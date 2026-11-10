@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"testing"
 )
@@ -139,4 +140,42 @@ func resetRunFlagGlobalsForTest() {
 	useTermOverlay = true
 	sessionCode = ""
 	skipAutostart = false
+}
+
+// TestParseRunCommandArgsHonorsRootSocketFlag: run disables cobra flag parsing,
+// so the root persistent --socket (`agnt --socket X run claude`) reached the
+// manual parser as plain args and was exec'd as the wrapped command. It must be
+// consumed and select the daemon socket for this process and its children (the
+// wrapped agent's own `agnt mcp` reads the same AGNT_SOCKET).
+func TestParseRunCommandArgsHonorsRootSocketFlag(t *testing.T) {
+	for _, args := range [][]string{
+		{"--socket", "/tmp/x.sock", "claude", "--resume"},
+		{"--socket=/tmp/x.sock", "claude", "--resume"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			resetRunFlagGlobalsForTest()
+			t.Setenv("AGNT_SOCKET", "")
+			got, err := parseRunCommandArgs(args)
+			if err != nil {
+				t.Fatalf("parseRunCommandArgs returned error: %v", err)
+			}
+			if want := []string{"claude", "--resume"}; !reflect.DeepEqual(got, want) {
+				t.Fatalf("command args = %v, want %v", got, want)
+			}
+			if p := os.Getenv("AGNT_SOCKET"); p != "/tmp/x.sock" {
+				t.Fatalf("AGNT_SOCKET = %q, want /tmp/x.sock", p)
+			}
+		})
+	}
+	t.Run("missing value", func(t *testing.T) {
+		resetRunFlagGlobalsForTest()
+		if _, err := parseRunCommandArgs([]string{"--socket"}); err == nil {
+			t.Fatal("--socket with no value must be an error")
+		}
+	})
+	t.Run("help after socket", func(t *testing.T) {
+		if !runHelpRequested([]string{"--socket", "/tmp/x.sock", "--help"}) {
+			t.Fatal("agnt --socket X run --help must show run help")
+		}
+	})
 }

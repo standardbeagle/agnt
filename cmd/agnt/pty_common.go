@@ -1002,7 +1002,7 @@ func runHelpRequested(args []string) bool {
 		switch args[i] {
 		case "-h", "--help", "help":
 			return true
-		case "--overlay-socket", "--session", "--debug-log", "--config":
+		case "--overlay-socket", "--session", "--debug-log", "--config", "--socket":
 			if i+1 >= len(args) {
 				return false
 			}
@@ -1010,6 +1010,9 @@ func runHelpRequested(args []string) bool {
 		case "--no-indicator", "--no-overlay", "--no-autostart", "--debug", "-d":
 			// Keep scanning leading agnt-run/global flags.
 		default:
+			if strings.HasPrefix(args[i], "--socket=") {
+				continue
+			}
 			// The first non-agnt flag is the wrapped command. From this point
 			// onward, arguments belong to that command.
 			return false
@@ -1035,6 +1038,18 @@ func parseRunCommandArgs(args []string) ([]string, error) {
 				return nil, fmt.Errorf("%s requires a value", args[i])
 			}
 			overlaySocketPath = args[i+1]
+			i++
+		case "--socket":
+			// The root persistent flag (`agnt --socket X run ...`): cobra hands
+			// it to us unparsed because run disables flag parsing. It selects the
+			// daemon through AGNT_SOCKET, so the wrapped agent's own `agnt mcp`
+			// reaches the same daemon.
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("%s requires a value", args[i])
+			}
+			if err := os.Setenv("AGNT_SOCKET", args[i+1]); err != nil {
+				return nil, fmt.Errorf("--socket: %w", err)
+			}
 			i++
 		case "--session":
 			if i+1 >= len(args) {
@@ -1073,6 +1088,12 @@ func parseRunCommandArgs(args []string) ([]string, error) {
 			}
 			i++
 		default:
+			if p, ok := strings.CutPrefix(args[i], "--socket="); ok {
+				if err := os.Setenv("AGNT_SOCKET", p); err != nil {
+					return nil, fmt.Errorf("--socket: %w", err)
+				}
+				continue
+			}
 			commandArgs = append(commandArgs, args[i])
 		}
 	}
