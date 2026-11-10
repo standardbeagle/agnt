@@ -179,3 +179,25 @@ func TestParseRunCommandArgsHonorsRootSocketFlag(t *testing.T) {
 		}
 	})
 }
+
+// TestWrappedCommandDefaultsInitAfterAgntFlags: `agnt init` defaults the agent
+// to claude, but only checked for zero raw args, so `agnt init --no-autostart`
+// or `agnt --socket X init` parsed down to no command and failed with
+// "command is required". The default applies after agnt's flags are removed,
+// and only for init.
+func TestWrappedCommandDefaultsInitAfterAgntFlags(t *testing.T) {
+	resetRunFlagGlobalsForTest()
+	t.Setenv("AGNT_SOCKET", "")
+	got, err := wrappedCommand([]string{"--socket", "/tmp/x.sock", "--no-autostart"}, true)
+	if err != nil {
+		t.Fatalf("wrappedCommand: %v", err)
+	}
+	if want := []string{"claude"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("init command = %v, want %v", got, want)
+	}
+
+	resetRunFlagGlobalsForTest()
+	if _, err := wrappedCommand([]string{"--no-autostart"}, false); err == nil {
+		t.Fatal("agnt run with only agnt flags must still require a command")
+	}
+}

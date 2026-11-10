@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -956,14 +957,9 @@ func runCommand(cmd *cobra.Command, args []string) {
 
 	// Parse our own flags from args.
 	overlaySocketPath = "" // will use default
-	commandArgs, err := parseRunCommandArgs(args)
+	commandArgs, err := wrappedCommand(args, setupOnlyMode)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
-	if len(commandArgs) == 0 {
-		fmt.Fprintln(os.Stderr, "Error: command is required")
 		os.Exit(1)
 	}
 
@@ -1019,6 +1015,23 @@ func runHelpRequested(args []string) bool {
 		}
 	}
 	return false
+}
+
+// wrappedCommand is the command line `agnt run` / `agnt init` launches: args
+// with agnt's own flags removed. `agnt init` defaults to claude when only agnt
+// flags were given; `agnt run` requires a command.
+func wrappedCommand(args []string, setupOnly bool) ([]string, error) {
+	commandArgs, err := parseRunCommandArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	if len(commandArgs) == 0 {
+		if !setupOnly {
+			return nil, errors.New("command is required")
+		}
+		commandArgs = []string{"claude"}
+	}
+	return commandArgs, nil
 }
 
 func parseRunCommandArgs(args []string) ([]string, error) {
