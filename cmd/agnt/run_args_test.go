@@ -4,6 +4,8 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 )
 
 func TestRunHelpRequestedOnlyBeforeWrappedCommand(t *testing.T) {
@@ -199,5 +201,22 @@ func TestWrappedCommandDefaultsInitAfterAgntFlags(t *testing.T) {
 	resetRunFlagGlobalsForTest()
 	if _, err := wrappedCommand([]string{"--no-autostart"}, false); err == nil {
 		t.Fatal("agnt run with only agnt flags must still require a command")
+	}
+}
+
+// TestExportSocketFlag_ReachesDefaultSocketPath: callers that never see the
+// cobra command (acp shim registration, PATH shims, child agents) resolve the
+// daemon through DefaultSocketPath, so the root --socket must land there.
+func TestExportSocketFlag_ReachesDefaultSocketPath(t *testing.T) {
+	t.Setenv("AGNT_SOCKET", "")
+	f := rootCmd.PersistentFlags().Lookup("socket")
+	prev := f.Value.String()
+	t.Cleanup(func() { _ = f.Value.Set(prev) })
+	if err := f.Value.Set("/tmp/x.sock"); err != nil {
+		t.Fatal(err)
+	}
+	exportSocketFlag()
+	if got := daemonclient.DefaultSocketPath(); got != "/tmp/x.sock" {
+		t.Fatalf("DefaultSocketPath() = %q after --socket /tmp/x.sock", got)
 	}
 }
