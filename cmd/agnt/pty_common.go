@@ -20,6 +20,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/agentadapter"
 	"github.com/standardbeagle/agnt/internal/agntprompt"
 	"github.com/standardbeagle/agnt/internal/aichannel"
+	"github.com/standardbeagle/agnt/internal/beagleterm"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
@@ -618,7 +619,11 @@ func displayAutostartResults(handle *daemonSessionHandle, notify overlay.Notifie
 // Returns nil if alerts are disabled or config can't be loaded.
 // If daemonHandle is non-nil, alerts are also pushed to the daemon's alert store
 // so they can be queried by the get_incidents MCP tool.
-func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, daemonHandle *daemonSessionHandle, actState func() overlay.ActivityState) *overlay.AlertScanner {
+//
+// onDelivered, when non-nil, is told about every batch text injected into the
+// agent and its match count. It is called from the queue's delivery callback,
+// after every gate, so a mirror (BeagleTerm) sees exactly what the agent saw.
+func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, daemonHandle *daemonSessionHandle, actState func() overlay.ActivityState, onDelivered func(text string, count int)) *overlay.AlertScanner {
 	agntCfg, err := loadResolvedConfig(projectPath)
 	if err != nil {
 		// No silent default substitution: a broken config must not quietly
@@ -668,6 +673,9 @@ func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, dae
 						Enter:   true,
 						Instant: true,
 					})
+					if onDelivered != nil {
+						onDelivered(text, len(batch.Matches))
+					}
 				}
 			}
 			// Push alert matches to daemon store for get_incidents queries.
@@ -1638,6 +1646,9 @@ type pipelineRuntime struct {
 	activityMon atomic.Pointer[overlay.ActivityMonitor]
 	daemonConn  *daemon.Conn
 	outputTap   *childOutputTap
+	// beagle drives BeagleTerm's dock, notifications, browser panel and panes
+	// when agnt runs inside BeagleTerm; nil otherwise (cmd/agnt/beagleterm.go).
+	beagle *beagleterm.Bridge
 	// launch records how the child was started so an abrupt exit can be
 	// explained in terms of what agnt actually ran.
 	launch agentLaunch
@@ -1683,6 +1694,7 @@ func (r *pipelineRuntime) Stop() {
 	if r.netOverlay != nil {
 		r.netOverlay.Stop()
 	}
+	closeBeagleBridge(r.beagle)
 	if r.daemonHandle != nil {
 		r.daemonHandle.Close()
 	}
@@ -1749,6 +1761,9 @@ func runOverlayPipeline(
 		SessionJobHandle: handle.SessionJobHandle,
 	})
 
+	// BeagleTerm mode: auto-detected, configured by `.agnt.kdl` beagleterm {}.
+	rt.beagle = newBeagleBridge(projectPath)
+
 	// Terminal overlay (indicator bar, menus, status fetcher, input router).
 	// From here on user messages go through the overlay's notification
 	// stack (or CRLF lines in raw passthrough); finishSession restores stderr.
@@ -1808,6 +1823,7 @@ func runOverlayPipeline(
 			autostartOut = rt.outputGate
 		}
 		displayAutostartResults(rt.daemonHandle, userNotifier.Load().n, rt.stdinModal, autostartOut, 10*time.Second)
+		beagleOnAutostart(rt.beagle, rt.daemonHandle, daemonSocketPath)
 	}()
 
 	// Resize watcher — platform-specific dispatcher (SIGWINCH on Unix,
@@ -1877,6 +1893,7 @@ func runOverlayPipeline(
 		activityCfg.OnOutputLine = rt.outputTap.Observe
 		activityCfg.OnStateChange = func(state overlay.ActivityState) {
 			rt.daemonHandle.BroadcastActivity(state == overlay.ActivityActive)
+			rt.beagle.Activity(state == overlay.ActivityActive)
 			if state == overlay.ActivityActive && rt.netOverlay != nil {
 				rt.netOverlay.NotifyActivity()
 			}
@@ -1896,7 +1913,7 @@ func runOverlayPipeline(
 				return am.State()
 			}
 			return overlay.ActivityIdle
-		})
+		}, rt.beagle.Alert)
 		rt.alertScanner.Store(scanner)
 		if scanner != nil {
 			// Wire the canonical queue into the auto-forward path so
