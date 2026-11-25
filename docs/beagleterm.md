@@ -92,3 +92,7 @@ In a terminal where `TMUX` pointed at the BeagleTerm shim and `/run/user/<uid>/b
 ### 9. Widgets for agnt data
 
 BeagleTerm renders widgets (tables, git panels) whose data it can read back. Letting an external process register a widget (`beaglectl widget publish agnt.incidents --json -`) would give agnt's incident list, proxy table and process table a native, clickable home in the window.
+
+### 10. Refresh the environment when Windows announces a change
+
+On Windows the session server (`BeagleTerm.SessionServer.dll --local`) keeps the environment it started with. Seen on a tablet on 2026-11-25: the user PATH had since gained `%USERPROFILE%\.local\bin`, `AppData\Roaming\npm` and `.dotnet\tools`, but every terminal still got the old PATH. `agnt run claude` then could not find `claude`. agnt now works around this by re-reading the registry PATH when a lookup fails (`refreshProcessPATH`, `cmd/agnt/resolve_windows.go`). The real fix belongs in BeagleTerm: listen for `WM_SETTINGCHANGE` ("Environment") and rebuild PATH from the machine and user registry values for new terminals, as Explorer and Windows Terminal do.
