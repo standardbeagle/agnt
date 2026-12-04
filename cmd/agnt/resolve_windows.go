@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/term"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/platform"
 )
 
@@ -136,6 +138,15 @@ func resolveCommand(command string) (path string, shellWrap bool, err error) {
 	if p, err := exec.LookPath(command); err == nil {
 		return p, false, nil
 	}
+	// The inherited PATH may predate an installer's edit (stale parent
+	// environment). Merge in the current registry PATH and retry before
+	// falling back to slower shell-based resolution. The merged PATH is set on
+	// this process so the agent's child environment carries it too.
+	if refreshProcessPATH() {
+		if p, err := exec.LookPath(command); err == nil {
+			return p, false, nil
+		}
+	}
 	if p := resolveViaPowerShell(command); p != "" {
 		return p, false, nil
 	}
@@ -147,6 +158,59 @@ func resolveCommand(command string) (path string, shellWrap bool, err error) {
 		return "", false, fmt.Errorf("command not found: %s (powershell.exe also not available for fallback)", command)
 	}
 	return psPath, true, nil
+}
+
+// refreshProcessPATH merges the machine and user PATH currently stored in the
+// registry into this process's PATH (see path_refresh.go). It reports whether
+// anything was added, and says so on screen: the parent's environment is
+// stale, which will also bite other tools started from it.
+func refreshProcessPATH() bool {
+	fresh := registryPATHs()
+	if len(fresh) == 0 {
+		return false
+	}
+	merged, added := mergePathLists(os.Getenv("PATH"), fresh, string(os.PathListSeparator))
+	if len(added) == 0 {
+		return false
+	}
+	if err := os.Setenv("PATH", merged); err != nil {
+		debug.Warn("run", "PATH refresh: setenv failed: %v", err)
+		return false
+	}
+	notifyUser(overlay.LevelWarn,
+		"PATH inherited from the parent process is out of date; added from the registry: %s (restart the terminal host to fix it everywhere)",
+		strings.Join(added, "; "))
+	return true
+}
+
+// registryPATHs returns the machine and user PATH values as stored now,
+// environment references expanded. Unreadable keys are skipped.
+func registryPATHs() []string {
+	var out []string
+	for _, src := range []struct {
+		root registry.Key
+		path string
+	}{
+		{registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`},
+		{registry.CURRENT_USER, `Environment`},
+	} {
+		k, err := registry.OpenKey(src.root, src.path, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		v, typ, err := k.GetStringValue("Path")
+		_ = k.Close()
+		if err != nil || v == "" {
+			continue
+		}
+		if typ == registry.EXPAND_SZ {
+			if ex, err := registry.ExpandString(v); err == nil {
+				v = ex
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // resolveViaPowerShell uses PowerShell's Get-Command to find a command's path.

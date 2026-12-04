@@ -17,6 +17,7 @@ Current, maintained references for specific subsystems:
 | [public-walkthroughs.md](public-walkthroughs.md) | Publishing a walkthrough as a token-gated public webapp: secure defaults, lifecycle (create/rotate/revoke), anonymous feedback, incident response |
 | [auth-breakout.md](auth-breakout.md) | Running OAuth/OIDC sign-in outside the content iframe |
 | [channel-mode.md](channel-mode.md) | Channel Mode beta (push events via MCP `claude/channel`) |
+| [beagleterm.md](beagleterm.md) | `agnt run` inside BeagleTerm: browser panel, activity dock, notifications, mailbox, process panes; proposed BeagleTerm features |
 | [overlay-internals.md](overlay-internals.md) | PTY overlay UI: command palette, ports/orphans panel, splash, output protection |
 | [agent-adapters.md](agent-adapters.md) | System-prompt injection per AI tool (Claude Code, Gemini, Aider, …) |
 | [agent-support-matrix.md](agent-support-matrix.md) | First-run setup skill delivery per agent (marketplace / skill-file / none) |

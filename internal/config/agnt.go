@@ -43,6 +43,11 @@ type AgntConfig struct {
 	// Channel configuration for MCP push-based event forwarding
 	Channel *ChannelConfig `kdl:"channel"`
 
+	// BeagleTerm configures `agnt run`'s integration with the BeagleTerm
+	// terminal (browser panel, activity dock, notifications, mailbox, process
+	// panes). Consumer: cmd/agnt/beagleterm.go (newBeagleBridge).
+	BeagleTerm *BeagleTermConfig `kdl:"beagleterm"`
+
 	// Session lifecycle configuration (daemon-side cleanup policies)
 	Session *SessionConfig `kdl:"session"`
 
@@ -335,6 +340,103 @@ type ChannelConfig struct {
 	// ReplyTool controls whether the channel-reply MCP tool is registered.
 	// Default: true.
 	ReplyTool *bool `kdl:"reply-tool"`
+}
+
+// BeagleTermConfig configures `agnt run` inside a BeagleTerm terminal. Every
+// field is optional: omitted means "on when agnt runs inside BeagleTerm"
+// except Mailbox (off unless an address is given) and ProcessPanes (off,
+// because it opens one pane per autostarted process).
+type BeagleTermConfig struct {
+	// Enabled: absent = auto-detect (BEAGLE_PROCESS_ID set and beaglectl
+	// found); true = expected, and its absence is reported; false = off.
+	Enabled *bool `kdl:"enabled"`
+	// BrowserPanel opens each autostarted proxy in a BeagleTerm browser panel.
+	BrowserPanel *bool `kdl:"browser-panel"`
+	// Activity mirrors agnt's agent-activity monitor (working / idle) to the
+	// BeagleTerm dock. Turn it off when the agent's own BeagleTerm hooks
+	// (`beaglectl hooks install`) already report activity.
+	Activity *bool `kdl:"activity"`
+	// Notify raises a BeagleTerm notification for each alert batch delivered
+	// to the agent.
+	Notify *bool `kdl:"notify"`
+	// Mailbox is a BeagleTerm address (%N pane, processId, @N window, or a
+	// unique name) that also receives each delivered alert batch.
+	Mailbox string `kdl:"mailbox"`
+	// ProcessPanes opens a pane per autostarted process following its output.
+	ProcessPanes *bool `kdl:"process-panes"`
+}
+
+func boolOr(p *bool, def bool) bool {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+// Mode reports the enabled setting: "auto", "on" or "off".
+func (c *BeagleTermConfig) Mode() string {
+	if c == nil || c.Enabled == nil {
+		return "auto"
+	}
+	if *c.Enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// BrowserPanelEnabled defaults to true.
+func (c *BeagleTermConfig) BrowserPanelEnabled() bool {
+	if c == nil {
+		return true
+	}
+	return boolOr(c.BrowserPanel, true)
+}
+
+// ActivityEnabled defaults to true.
+func (c *BeagleTermConfig) ActivityEnabled() bool {
+	if c == nil {
+		return true
+	}
+	return boolOr(c.Activity, true)
+}
+
+// NotifyEnabled defaults to true.
+func (c *BeagleTermConfig) NotifyEnabled() bool {
+	if c == nil {
+		return true
+	}
+	return boolOr(c.Notify, true)
+}
+
+// MailboxAddress defaults to "" (no mailbox delivery).
+func (c *BeagleTermConfig) MailboxAddress() string {
+	if c == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Mailbox)
+}
+
+// ProcessPanesEnabled defaults to false.
+func (c *BeagleTermConfig) ProcessPanesEnabled() bool {
+	if c == nil {
+		return false
+	}
+	return boolOr(c.ProcessPanes, false)
+}
+
+// validateBeagleTermConfig rejects a mailbox address beaglectl cannot take as
+// one argument.
+func validateBeagleTermConfig(cfg *BeagleTermConfig) error {
+	if cfg == nil {
+		return nil
+	}
+	if strings.ContainsAny(cfg.Mailbox, "\r\n") {
+		return fmt.Errorf("beagleterm: mailbox %q must be a single-line BeagleTerm address (%%N, processId, @N, or a name)", cfg.Mailbox)
+	}
+	if strings.HasPrefix(strings.TrimSpace(cfg.Mailbox), "-") {
+		return fmt.Errorf("beagleterm: mailbox %q must not start with '-' (it would be read as a beaglectl flag)", cfg.Mailbox)
+	}
+	return nil
 }
 
 // IsEnabled returns whether the channel is enabled (defaults to false).
@@ -1256,6 +1358,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 
 	// Validate channel config fields if present.
 	if err := validateChannelConfig(cfg.Channel); err != nil {
+		return nil, err
+	}
+
+	if err := validateBeagleTermConfig(cfg.BeagleTerm); err != nil {
 		return nil, err
 	}
 

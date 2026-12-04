@@ -38,7 +38,7 @@ func TestSetupAlertScanner_InvalidPatternConfigNotifiesAndDisables(t *testing.T)
 
 	scanner := setupAlertScanner(dir, "test-session", nil, nil, func() overlay.ActivityState {
 		return overlay.ActivityIdle
-	})
+	}, nil)
 	if scanner != nil {
 		scanner.Stop()
 		t.Fatal("a config that failed to load must not produce a scanner running on defaults")

@@ -1035,6 +1035,19 @@ MCP event forwarding; see [channel-mode.md](channel-mode.md).
 | `dedupe-window` | `2000` | Milliseconds; `0` disables deduplication. |
 | `reply-tool` | `true` | Register the channel-reply tool. |
 
+### `beagleterm`
+
+`agnt run` inside a BeagleTerm terminal; see [beagleterm.md](beagleterm.md).
+
+| Key | Default | Notes |
+|---|---|---|
+| `enabled` | auto | Omitted: on when `BEAGLE_PROCESS_ID` is set and `beaglectl` is found. `true`: warn when unavailable. `false`: off. |
+| `browser-panel` | `true` | Open autostarted proxies in a BeagleTerm browser panel. |
+| `activity` | `true` | Mirror agent working/idle to the BeagleTerm dock. Set `false` when BeagleTerm's own agent hooks report activity. |
+| `notify` | `true` | BeagleTerm notification per alert batch delivered to the agent. |
+| `mailbox` | none | BeagleTerm address (`%N`, processId, `@N`, name) that also receives each delivered batch. |
+| `process-panes` | `false` | Open a pane per autostarted process following its output. |
+
 ### `session`
 
 | Key | Default | Notes |
