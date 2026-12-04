@@ -45,13 +45,15 @@ If you installed BeagleTerm's own agent hooks (`beaglectl hooks install claude`)
 - **No silent failures.** The first failure of each kind (`open`, `activity`, `notify`, `mailbox`, `pane`, `queue`) is shown once through the overlay and recorded in the self-error log (`agnt hook log`). Later failures of the same kind are not repeated.
 - **Untrusted text.** A delivered batch can carry page text from a publicly tunnelled proxy, labelled `untrusted` (AGENTS.md § Exposure posture). A `mailbox` recipient receives that label along with the text. Treat a mailbox fed from a public proxy as visitor-authored input.
 
-## Not yet verified against a live BeagleTerm
+## Verified against a live BeagleTerm
 
-The unit tests (`internal/beagleterm`, `cmd/agnt/beagleterm_test.go`) pin the exact `beaglectl` argv. When this was written, `beaglectl` 0.1.0 could not find its session server from the development shell (`local-server.info` missing, control socket refusing connections). These calls still need an end-to-end check against a running BeagleTerm:
+The unit tests (`internal/beagleterm`, `cmd/agnt/beagleterm_test.go`) pin the exact `beaglectl` argv. On 2026-12-04 each call was also run by hand with `beaglectl` 0.1.0 from inside a BeagleTerm terminal, and each exited 0:
 
-- `activity report --notify` together with `--notify-title`;
-- `tmux split-window -d '<command>'`, specifically whether the shim runs a quoted shell command;
-- `msg send` from inside a terminal to that same terminal's own address.
+- `open --panel http://127.0.0.1:<port>/` opened a browser panel on a loopback page;
+- `activity report --state working|idle` and `--status <text>` updated the dock;
+- `activity report --notify <text> --notify-title <title>` (both flags together) raised the notification;
+- `msg send <own processId> <text>` queued the message in that same terminal's own mailbox;
+- `tmux split-window -d '<command>'` opened an unfocused pane and ran the quoted string through a shell (`$((2+3))` printed `5`).
 
 ## BeagleTerm features that would deepen the integration
 
