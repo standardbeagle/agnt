@@ -21,6 +21,15 @@ const SocketName = "devtool-mcp"
 //     without disturbing AGNT_SOCKET, which some scripts already set for
 //     other reasons. If both are set, AGNT_SOCKET wins, since it is the
 //     older and more specific name.
+// IsIsolatedSocket reports whether a daemon on path is an isolated one (a test's, a throwaway
+// workspace's) rather than the host's shared daemon on the platform default (or its legacy path).
+func IsIsolatedSocket(path string) bool {
+	if path == "" {
+		return false
+	}
+	return path != PlatformSocketPath() && (LegacySocketPath() == "" || path != LegacySocketPath())
+}
+
 func socketPathOverride() string {
 	if p := os.Getenv("AGNT_SOCKET"); p != "" {
 		return p
