@@ -1,5 +1,7 @@
 // The title-card wordmark comes from spec.cardBrand so demos of other products
 // do not carry agnt's; a spec without one keeps the agnt wordmark unchanged.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cardHTML} from '../lib/assemble.mjs';

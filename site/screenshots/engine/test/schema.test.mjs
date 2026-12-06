@@ -2,6 +2,8 @@
 // `make demo-check` runs over every demos/*/demo.json. Each malformation class
 // named in the task's acceptance criteria has its own test proving it fails, and
 // a well-formed spec proves it passes. No filesystem, no ffmpeg, no chromium.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {validateDemoSpec} from '../lib/schema.mjs';

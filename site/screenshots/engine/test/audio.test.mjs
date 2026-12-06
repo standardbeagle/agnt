@@ -1,5 +1,7 @@
 // The synthesized soundtrack: deterministic, loop-seamless, original. And the
 // effect-event tidy-up the mix relies on.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import {tempDir} from './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,8 +50,8 @@ test('encodeWav writes a valid 16-bit PCM header', () => {
   assert.equal(buf.readInt16LE(44 + 4), 32767); // L[1] = 1
 });
 
-test('ensureAudioAssets writes the bed and every effect once, versioned', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnt-audio-'));
+test('ensureAudioAssets writes the bed and every effect once, versioned', (t) => {
+  const dir = tempDir(t, 'agnt-audio-');
   let writes = 0;
   const write = (f, b) => { writes++; fs.writeFileSync(f, b); };
   const a = ensureAudioAssets(dir, {sr: SR, write});

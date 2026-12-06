@@ -3,6 +3,8 @@
 // Without them a recorded take flatlines at ~24 frames regardless of length
 // and Page.captureScreenshot never returns. The engine's own launch sites are
 // checked by source so a stray `chromium.launch()` cannot regress it silently.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

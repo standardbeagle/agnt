@@ -2,6 +2,8 @@
 // trim it becomes is applied to the spliced footage. Before the fix the take
 // time was used as the trim unchanged, so the cut landed late by everything
 // the keep ranges spliced out (or not at all). Real ffmpeg, a synthetic take.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import {tempDir} from './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,8 +31,8 @@ test('segmentTrimSec maps endAt through the keep ranges', () => {
   assert.equal(segmentTrimSec({id: 's', keep, trimSeconds: 4}, marks, 10), 4);
 });
 
-test('assemble cuts a spliced take at its endAt', {skip: !haveFfmpeg && 'ffmpeg is not installed', timeout: 120000}, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnt-endat-'));
+test('assemble cuts a spliced take at its endAt', {skip: !haveFfmpeg && 'ffmpeg is not installed', timeout: 120000}, async (t) => {
+  const dir = tempDir(t, 'agnt-endat-');
   const workDir = path.join(dir, 'out', '.work');
   fs.mkdirSync(workDir, {recursive: true});
   const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=10',

@@ -3,6 +3,8 @@
 // `-y -v error` prefix) so we assert the constructed command without ever
 // spawning ffmpeg. The brand overlay (Part A) and the EBU R128 loudnorm
 // (Part B) are both filters folded into the single final invocation.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

@@ -10,6 +10,8 @@
 // (where it reads the in-page `window`) and exercised here against a fake window
 // (passed as the argument). Testing them here proves the gate keys on the three
 // named signals — indicator/toast mounted AND ws connected — not on elapsed time.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromeInjectionReady, contentInjectionReady} from '../lib/browser.mjs';

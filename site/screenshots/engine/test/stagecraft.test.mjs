@@ -1,5 +1,8 @@
 // Narration-driven timing (d.say / tape `Say`), the camera, the cursor glide and
 // the page-load head trim — the pure parts, no chromium, ffmpeg or edge-tts.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import path from 'node:path';
+import {tempDir} from './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {expandSays, vhsSeconds} from '../lib/vhs.mjs';
@@ -93,11 +96,10 @@ test('resolveSayAnchor fails loud: unsaid, said twice, keep ranges, past trimSec
   assert.throws(() => resolveSayAnchor('n1', tl, one, [{id: 'a', trimSeconds: 4}]), /trimSeconds/);
 });
 
-test('synthNarration returns each line duration through the TTS cache seam', () => {
+test('synthNarration returns each line duration through the TTS cache seam', (t) => {
   const runs = [];
   const spec = {narration: {voice: 'v', rate: '+0%', segments: [{id: 'n1', text: 'agnt sees it'}, {id: 'n2', text: 'two'}]}};
-  const dir = process.env.TMPDIR || '/tmp';
-  const durs = synthNarration(spec, `${dir}/synth-test-${process.pid}`, {
+  const durs = synthNarration(spec, path.join(tempDir(t, 'synth-test-'), 'cache'), {
     run: (v, r, spoken, mp3, srt) => { runs.push(spoken); require_write(mp3); require_write(srt); },
     probe: (f) => (f.endsWith('vo-n1.mp3') ? 1.25 : 0.5),
     log: () => {},

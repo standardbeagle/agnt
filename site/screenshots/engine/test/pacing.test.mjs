@@ -1,4 +1,6 @@
 // Pacing lint and timing report (lib/pacing.mjs): pure, no ffmpeg.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {complement, deadAir, formatReport, lintTimeline, mergeIntervals, parseFreezes, voGaps} from '../lib/pacing.mjs';

@@ -7,6 +7,8 @@
 //     miss the zoom);
 //   - waits in a cross-origin off-screen frame fire (Chromium stops
 //     animation frames there, so Playwright's default polling never does).
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

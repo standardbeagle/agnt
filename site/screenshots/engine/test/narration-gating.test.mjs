@@ -1,6 +1,8 @@
 // Covers the narration/edge-tts gating decision in demo.mjs. The decision is
 // extracted as a pure function so these tests inject edge-tts availability as a
 // boolean and never depend on the real PATH.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveNarrationMode} from '../demo.mjs';

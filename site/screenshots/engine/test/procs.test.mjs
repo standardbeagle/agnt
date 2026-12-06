@@ -7,6 +7,8 @@
 //
 // The upstream fixture exits on SIGTERM without stopping its own child: the
 // old engine (SIGTERM to the upstream's pid only) orphaned that child.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import {tempDir} from './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -118,7 +120,7 @@ test('stopGroup escalates to SIGKILL when the leader ignores SIGTERM', {skip: !l
 const exitPath = (name, {mode, signal, code, stubborn = false}) =>
   test(`exit path: ${name} leaves no process behind`, {skip: (!linux && 'Linux only') || (!havePlaywright && 'playwright is not installed'), timeout: 90000}, async (t) => {
     const tag = crypto.randomUUID();
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'agnt-procs-'));
+    const work = tempDir(t, 'agnt-procs-');
     const port = await freePort();
     const h = spawn(process.execPath, [path.join(fixtures, 'harness.mjs'), mode, work, String(port)], {
       stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, AGNT_PROCS_TEST: tag, ...(stubborn ? {STUBBORN: '1'} : {})},
@@ -192,8 +194,8 @@ test('childGroups falls back to ps without /proc and finds the same groups', {sk
 const haveFfmpeg = linux && spawnSyncOk('ffmpeg', ['-version']);
 function spawnSyncOk(cmd, args) { try { return spawnSync(cmd, args, {stdio: 'ignore'}).status === 0; } catch { return false; } }
 
-const ffmpegRun = async (mode, sig) => {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'agnt-ff-'));
+const ffmpegRun = async (t, mode, sig) => {
+  const work = tempDir(t, 'agnt-ff-');
   const h = spawn(process.execPath, [path.join(fixtures, 'ffmpeg-harness.mjs'), mode, work], {stdio: ['ignore', 'ignore', 'pipe']});
   let log = '';
   h.stderr.on('data', (d) => { log += d; });
@@ -212,14 +214,14 @@ const ffmpegRun = async (mode, sig) => {
   return {c, took, left, done, log};
 };
 
-test('the old synchronous ff holds a signal until the encode ends (the cause)', {skip: !haveFfmpeg && 'ffmpeg: Linux with ffmpeg only', timeout: 30000}, async () => {
-  const r = await ffmpegRun('sync', 'SIGTERM');
+test('the old synchronous ff holds a signal until the encode ends (the cause)', {skip: !haveFfmpeg && 'ffmpeg: Linux with ffmpeg only', timeout: 30000}, async (t) => {
+  const r = await ffmpegRun(t, 'sync', 'SIGTERM');
   assert.ok(r.took > 2500, `the signal waited for ffmpeg (${r.took} ms)`);
 });
 
 for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
-  test(`${sig} during an assembly ffmpeg step stops it at once and exits ${code}`, {skip: !haveFfmpeg && 'ffmpeg: Linux with ffmpeg only', timeout: 30000}, async () => {
-    const r = await ffmpegRun('async', sig);
+  test(`${sig} during an assembly ffmpeg step stops it at once and exits ${code}`, {skip: !haveFfmpeg && 'ffmpeg: Linux with ffmpeg only', timeout: 30000}, async (t) => {
+    const r = await ffmpegRun(t, 'async', sig);
     assert.equal(r.c, code, r.log);
     assert.ok(r.took < 1500, `exited in ${r.took} ms`);
     assert.equal(r.done, false, 'the step did not run to the end');

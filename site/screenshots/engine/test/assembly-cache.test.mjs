@@ -5,6 +5,8 @@
 // so these tests assert "a second identical run does zero work" without ever
 // invoking edge-tts or ffmpeg. An in-memory fake fs (a Set of existing paths)
 // stands in for the on-disk cache.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ttsKey, mezzKey} from '../lib/util.mjs';

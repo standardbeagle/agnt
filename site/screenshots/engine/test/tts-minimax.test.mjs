@@ -2,6 +2,8 @@
 // missing-key failure and the gating decision. No network: the worker spawn is
 // injected, and the one end-to-end case runs the real worker against a local
 // stub server.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import {tempDir} from './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -68,8 +70,8 @@ test('runMiniMaxTTS surfaces the worker\'s stderr and status, never the key', ()
   err((e) => /exit 1/.test(e.message) && /insufficient balance/.test(e.message) && /hello world/.test(e.message) && !/sekret/.test(e.message));
 });
 
-test('worker end to end against a stub API: mp3 bytes and SRT from the subtitle file', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-'));
+test('worker end to end against a stub API: mp3 bytes and SRT from the subtitle file', async (t) => {
+  const dir = tempDir(t, 'mm-');
   let auth, body;
   const srv = http.createServer((req, res) => {
     if (req.url === '/subs') { res.end(JSON.stringify([{text: 'Hi there.', time_begin: 0, time_end: 900}])); return; }

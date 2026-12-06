@@ -5,6 +5,8 @@
 // And the closing-card lint: lint.maxOutro is honoured for both the card's
 // length and the picture after the last word, and a line said over the card
 // counts as the last word.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import './tmp.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveSayAnchor} from '../lib/narration.mjs';
