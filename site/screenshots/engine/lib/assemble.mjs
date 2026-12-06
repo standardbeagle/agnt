@@ -6,7 +6,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {resolveSayAnchor, spokenText} from './narration.mjs';
-import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, ffAsync, ffReport, probeDur, normalize, readJSON, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
+import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, ffAsync, ffReport, probeDur, normalize, readJSON, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
 import {formatReport, lintOptions, lintTimeline, mergeIntervals, parseFreezes} from './pacing.mjs';
@@ -581,6 +581,10 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   const bandPx = Math.round((view.band || 0) * 1440 / view.width);
   const cta = seg.cta || null;
   const cmd = cta?.cmd ? escapeHTML(cta.cmd) : '';
+  // cta.typed:false shows the whole command from the card's first frame, with
+  // no caret and no "copied" flash (an autoplaying README loop: the command
+  // has to be readable at once, and nothing reaches a viewer's clipboard).
+  const typed = cta?.typed !== false;
   return `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><meta charset="utf-8"><style>
   * { box-sizing: border-box; }
   body { margin:0; width:1440px; height:${H}px; overflow:hidden; color:#e9edf3;
@@ -625,14 +629,16 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
     ${seg.kicker ? `<div class="kicker rise r1">${escapeHTML(seg.kicker)}</div>` : '<div style="height:30px"></div>'}
     <h1 class="rise r2">${escapeHTML(seg.title)}</h1>
     <div class="sub rise r3">${escapeHTML(seg.sub)}</div>
-    ${cmd ? `<div class="row rise r4"><div class="cmd"><b>$</b><span id="t"></span><span class="caret"></span></div><div class="copy" id="cp">copy</div></div>` : ''}
+    ${cmd ? (typed
+      ? `<div class="row rise r4"><div class="cmd"><b>$</b><span id="t"></span><span class="caret"></span></div><div class="copy" id="cp">copy</div></div>`
+      : `<div class="row rise r4"><div class="cmd"><b>$</b><span id="t">${cmd}</span></div></div>`) : ''}
     ${cta?.url ? `<div class="url rise r4">${escapeHTML(cta.url)}</div>` : ''}
     ${seg.footer ? `<div class="foot rise r4">${escapeHTML(seg.footer)}</div>` : ''}
   </div></div>
 <script>
   window.__go = () => {
     document.body.classList.add('go');
-    const cmd = ${JSON.stringify(cta?.cmd || '')};
+    const cmd = ${JSON.stringify(typed ? cta?.cmd || '' : '')};
     if (!cmd) return;
     const el = document.getElementById('t');
     let i = 0;
@@ -771,7 +777,9 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   let browser = null, pg = null;
   if (needBrowser) {
     const {chromium} = await import('playwright');
-    browser = await launchTracked(() => chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS));
+    const waits = readyWaits(spec.setup);   // setup.browserLaunchMs, as for the takes
+    browser = await launchTracked(() => chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs}))
+      .catch((e) => { throw new Error(`card browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
     browsers.push(browser);
   }
 

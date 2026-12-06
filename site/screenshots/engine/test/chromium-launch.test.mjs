@@ -38,7 +38,11 @@ test('every chromium.launch in the screenshots tree passes the shared options', 
     assert.ok(launches.length > 0, `${rel}: expected a chromium.launch call`);
     const engine = rel.startsWith('engine/');
     for (const call of launches) {
-      assert.equal(call, engine ? 'chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS)' : 'chromium.launch(CHROMIUM_LAUNCH_OPTIONS)', `${rel}: ${call}`);
+      // An engine launch may add only a timeout (setup.browserLaunchMs) to the shared options.
+      const ok = engine
+        ? call === 'chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS)' || /^chromium\.launch\(\{\.\.\.ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: [\w.]+\}\)$/.test(call)
+        : call === 'chromium.launch(CHROMIUM_LAUNCH_OPTIONS)';
+      assert.ok(ok, `${rel}: ${call}`);
     }
     if (engine) {
       const tracked = src.match(/launchTracked\(\(\) => chromium\.launch\(/g) || [];

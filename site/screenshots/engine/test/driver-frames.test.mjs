@@ -199,3 +199,37 @@ test('d.waitFor fires in a cross-origin off-screen frame (animation frames stopp
   assert.ok(Date.now() - t0 < 1500, 'd.waitFor fired');
   await ctx.close();
 });
+
+// d.wipe labels are readable for the whole sweep: both up from the first frame
+// to the last, inside the pane, never overlapping, and on their own side of
+// the divider whenever that side has room for them.
+test('d.wipe keeps BEFORE and AFTER readable for the whole sweep', {skip}, async () => {
+  const app = await serve(`<body style="margin:0;background:#fff">${BTN('b', 300, 200)}</body>`);
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
+  const before = await d.snapshot();
+  const run = d.wipe(before, {ms: 1600, assert: false});
+  const samples = [];
+  for (let i = 0; i < 14; i++) {
+    await pg.waitForTimeout(110);
+    const s = await pg.evaluate(() => {
+      const w = document.getElementById('__agnt_stage_compare');
+      if (!w) return null;
+      const box = (e) => e.getBoundingClientRect();
+      const [tb, ta] = ['before', 'after'].map((k) => w.querySelector(`.w-tag[data-side="${k}"]`));
+      return {wrap: box(w), bar: box(w.querySelector('.w-bar')), b: box(tb), a: box(ta),
+        op: [getComputedStyle(tb).opacity, getComputedStyle(ta).opacity]};
+    });
+    if (s) samples.push(s);
+  }
+  await run;
+  assert.ok(samples.length >= 10, `sampled ${samples.length} frames of the wipe`);
+  for (const s of samples) {
+    assert.deepEqual(s.op, ['1', '1'], 'both labels shown');
+    for (const r of [s.b, s.a]) assert.ok(r.left >= s.wrap.left - 0.5 && r.right <= s.wrap.right + 0.5, 'label inside the pane');
+    assert.ok(s.b.right <= s.a.left + 0.5, 'BEFORE left of AFTER, not on top of it');
+    const mid = s.bar.left + s.bar.width / 2;
+    if (mid - s.wrap.left > s.b.width + 60) assert.ok(s.b.right <= mid, 'BEFORE on its side of the divider');
+    if (s.wrap.right - mid > s.a.width + 60) assert.ok(s.a.left >= mid, 'AFTER on its side of the divider');
+  }
+  await ctx.close();
+});

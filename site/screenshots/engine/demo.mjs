@@ -51,7 +51,7 @@ import {recordBrowser, setupLiveStack} from './lib/browser.mjs';
 import {assemble} from './lib/assemble.mjs';
 import {inspectDemo} from './lib/inspect.mjs';
 import {publishDemo} from './lib/publish.mjs';
-import {readJSON} from './lib/util.mjs';
+import {readJSON, readyWaits} from './lib/util.mjs';
 import {synthNarration} from './lib/narration.mjs';
 import {installTeardown} from './lib/procs.mjs';
 
@@ -181,16 +181,17 @@ if (spec.narration) {
 
 let stack = {stop: async () => {}};
 try {
+  const waits = readyWaits(spec.setup);   // setup.*Ms readiness waits, defaults otherwise
   if (spec.setup) stack = await setupLiveStack(demoDir, spec.setup, env);
 
   for (const seg of spec.segments) {
     if (only && !only.has(seg.id)) continue;
     if (seg.type === 'cli') {
       console.log('segment', seg.id, '(cli/vhs)');
-      await recordCLI(seg, {demoDir, workDir, terminal, sayDurs});
+      await recordCLI(seg, {demoDir, workDir, terminal, sayDurs, waits});
     } else if (seg.type === 'browser') {
       console.log('segment', seg.id, '(browser)');
-      await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true});
+      await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true, waits});
     }
   }
 } finally {

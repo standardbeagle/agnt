@@ -482,9 +482,9 @@ export function installStage(z) {
     // Full-frame wipe in reading order: BEFORE on the left of the divider,
     // AFTER (the live page) on the right. The `before` image covers the page;
     // progress p moves the divider from the right edge (p=0, all BEFORE) to
-    // the left (p=1, all AFTER). Labels sit at the foot of the picture, each
-    // fading out as its side gets too narrow to hold it; reaching p=1 removes
-    // the whole overlay, labels included.
+    // the left (p=1, all AFTER). Labels sit at the foot of the picture and ride
+    // beside the divider for the whole wipe; reaching p=1 removes the whole
+    // overlay, labels included.
     wipe(before, lb, la, ms, from = 0, to = 1, at = 'bottom') {
       // The wipe covers the app pane only: an open lane (assistant log,
       // terminal) stays live beside it. Progress p runs across the pane.
@@ -513,8 +513,8 @@ export function installStage(z) {
           const e = document.createElement('div');
           e.className = 'w-tag';
           e.textContent = t;
-          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;${side}:${24 / z}px;background:#0f1117f0;border:2px solid ${c};color:${c};` +
-            `border-radius:999px;padding:8px 18px;font:800 ${Math.max(20, LEG * 0.8)}px ${UI};white-space:nowrap;transition:opacity .25s;`;
+          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;left:0;background:#0f1117f0;border:2px solid ${c};color:${c};` +
+            `border-radius:999px;padding:8px 18px;font:800 ${Math.max(20, LEG * 0.8)}px ${UI};white-space:nowrap;`;
           return e;
         };
         const tb = tag(lb, '#e6e9ef', 'left'), ta = tag(la, '#22c55e', 'right');
@@ -531,10 +531,15 @@ export function installStage(z) {
         const x = W * (1 - p);
         img.style.clipPath = `inset(0 ${W - x}px 0 ${PX}px)`;
         bar.style.left = `${x - 3}px`;
-        for (const t of tags) {
-          const room = t.dataset.side === 'before' ? x : W - x;
-          t.style.opacity = room > t.offsetWidth + 60 / z && p < 0.95 && p > 0.02 ? '1' : '0';
-        }
+        // Both labels stay up for the whole wipe, riding beside the divider:
+        // BEFORE just left of it, AFTER just right, each held inside the pane
+        // and never on top of the other (at the ends they stack on one side).
+        const M = 24 / z, G = 18 / z;
+        const tb = tags.find((t) => t.dataset.side === 'before'), ta = tags.find((t) => t.dataset.side === 'after');
+        const wb = tb.offsetWidth, wa = ta.offsetWidth;
+        let bL = Math.min(Math.max(x - G - wb, M), W - M - wb), aL = Math.min(Math.max(x + G, M), W - M - wa);
+        if (bL + wb + G > aL) { if (x > W / 2) bL = aL - G - wb; else aL = bL + wb + G; }
+        tb.style.left = `${bL}px`; ta.style.left = `${aL}px`;
         if (u < 1) requestAnimationFrame(step);
         else if (to >= 1) setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 260);
       };
@@ -559,9 +564,13 @@ export function installStage(z) {
       }
       const ease = 'cubic-bezier(.65,0,.35,1)';
       f.style.transition = ms ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}, transform ${ms}ms ${ease}` : 'none';
-      const ind = window.__devtool_indicator && window.__devtool_indicator.state;
+      const api = window.__devtool_indicator;
+      const ind = api && api.state;
       const moveBug = (x) => {
         if (!ind || !ind.bug || !ind.position) return;
+        // setHome also moves the spot the indicator's own placement returns
+        // to; without it the bug drifts back under the lane on the next pass.
+        if (typeof api.setHome === 'function') { ind.bug.style.transition = `left ${ms || 0}ms ${ease}`; api.setHome(x, ind.position.y); return; }
         ind.bug.style.transition = `left ${ms || 0}ms ${ease}`;
         ind.position = {x, y: ind.position.y};
         ind.bug.style.left = x + 'px';

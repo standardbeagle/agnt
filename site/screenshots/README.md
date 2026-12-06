@@ -115,6 +115,19 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
 - **setup**: `demo.json` can spawn the upstream (`serve-live.mjs`) and
   start/stop the demo proxy over the daemon socket automatically — the daemon
   must already be running.
+- **readiness waits**: how long the engine waits for something to come up
+  is set per demo in `setup`, in ms. When a wait runs out, the error names the
+  key to raise.
+
+  | Key | Waits for | Default |
+  |---|---|---|
+  | `upstreamReadyMs` | `setup.waitFor` to answer after the upstream starts (a cold `dotnet build` first needs minutes) | 20000 |
+  | `reconcileMs` | agnt to apply the demo's `.agnt.kdl` (`setup.agntConfig`) | 30000 |
+  | `browserLaunchMs` | Chromium to start (for the takes and for rendering cards) | 30000 |
+  | `pageLoadMs` | the page to load through the proxy (also `d.goto`) | 30000 |
+  | `frameReadyMs` | the app's content frame to attach | 15000 |
+  | `injectReadyMs` | agnt's injected bundle to be live in each frame | 15000 |
+  | `vhsTimeoutMs` | one cli segment's whole vhs run | 600000 |
 - **process teardown** (`lib/procs.mjs`): every child the engine starts (the
   upstream, each Chromium, vhs, `agnt incidents watch`) runs in its own
   process group and is stopped as a group, so the upstream's own children
@@ -298,8 +311,7 @@ the tail after the last word, the effects, and the findings:
   shorter. The last word is the end of the last voice line wherever it falls,
   so a line said over the card moves it into the card and only the silent
   remainder counts as the tail. A longer CTA card (a command to copy plus a
-  last line) needs `"lint": {"maxOutro": 5}` and a deliberate choice; keep the
-  house cards at 3 s.
+  last line) needs `"lint": {"maxOutro": 5}`; 3 s is only the default.
 - `cold-open` — a still picture inside the first 2 s.
 - `agent-word` — narration says "agent" for the AI. Say "your coding
   assistant", "the AI" or "Claude".
@@ -316,7 +328,10 @@ caret and a "copied" flash, and the previous segment's last frame
 cross-dissolves into the card. Optional `chip` (a hero number beside the
 wordmark, e.g. `"F → A"`) and `footer` (one small line). Nothing is drawn in
 the caption band. `"animate": false` renders the old static card;
-`"dissolve": false` skips the cross-dissolve. Keep closing cards at 3 s.
+`"dissolve": false` skips the cross-dissolve. `"cta": {"typed": false}` shows the
+whole command from the first frame, with no caret or "copied" flash (for an
+autoplaying README loop, where the command must read at once). Closing cards
+default to 3 s (`lint.maxOutro`).
 
 **Cold open** segment — a flash-forward that starts on motion:
 

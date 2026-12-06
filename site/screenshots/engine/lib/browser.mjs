@@ -15,7 +15,7 @@ import {chromium} from 'playwright';
 import {toast as daemonToast, proxyStart, proxyStop, ping, reconcileProject, chaosAddRule, chaosClear, chaosEnable, exec as daemonExec,
   walkthrough as daemonWalkthrough} from './daemon.mjs';
 import {startAgentSession} from './agent-session.mjs';
-import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, waitForURL, writeJSON} from './util.mjs';
+import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, waitForURL, writeJSON} from './util.mjs';
 import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
   trackNewGroups} from './procs.mjs';
 import {trimTakeHead} from './browser-marks.mjs';
@@ -27,7 +27,6 @@ import {SAY_BREATH_MS} from './narration.mjs';
 // latency SLO — it is the "the bundle never came up at all" backstop. On an idle
 // machine the gate resolves in well under this; under CPU load it waits exactly
 // as long as the real signal takes, instead of the old fixed +1200ms floor.
-const INJECT_SETTLE_CEILING_MS = 15000;
 
 // Injection-readiness predicates: the ACTUAL runtime signals the recorder gates
 // on, replacing the old fixed 1200ms settle. Each keys on (a) the frame's
@@ -89,7 +88,8 @@ export function waitInFrame(frame, fn, arg, opts = {}) {
 }
 
 export class BrowserDriver {
-  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame'} = {}) {
+  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame', waits = readyWaits()} = {}) {
+    this.waits = waits;          // readiness waits (setup.*Ms; see READY_WAIT_DEFAULTS)
     this.frameName = frameName;  // the app's iframe name, or 'top' (see contentFrame)
     this.topContent = frameName === 'top';
     this.quiet = quiet;     // hide indicator noise (exec micro-toast, output preview)
@@ -159,8 +159,8 @@ export class BrowserDriver {
 
   // Navigate the top page and bring the stage (zoom, cursor) back up.
   async goto(url, opts = {}) {
-    await this.page.goto(url, {waitUntil: 'load', ...opts});
-    await waitInFrame(this.page.mainFrame(), chromeInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
+    await this.page.goto(url, {waitUntil: 'load', timeout: this.waits.pageLoadMs, ...opts});
+    await waitInFrame(this.page.mainFrame(), chromeInjectionReady, undefined, {timeout: this.waits.injectReadyMs});
     await this.stage();
   }
 
@@ -649,6 +649,7 @@ export class BrowserDriver {
 // on SIGTERM before what is left of its group is killed.
 export const setupLiveStack = async (demoDir, setup, env) => {
   installTeardown();
+  const waits = readyWaits(setup);
   const children = [];
   const configProxies = [];
   const stopProxies = async () => {
@@ -683,7 +684,7 @@ export const setupLiveStack = async (demoDir, setup, env) => {
     children.push(spawnGroup('node', [path.resolve(demoDir, setup.upstream)], {
       tag: 'upstream', env: port ? {PORT: port} : undefined, graceMs: setup.stopGraceMs ?? DEFAULT_STOP_GRACE_MS,
     }));
-    await waitForURL(setup.waitFor, 20000);
+    await waitForURL(setup.waitFor, waits.upstreamReadyMs, 'upstreamReadyMs');
   }
 
   if (setup.agntConfig) {
@@ -693,7 +694,9 @@ export const setupLiveStack = async (demoDir, setup, env) => {
     await ping(env.AGNT_SOCKET).catch(() => {
       throw new Error('agnt daemon socket not reachable — start the daemon first (agnt daemon start)');
     });
-    const plan = await reconcileProject(demoDir, env.AGNT_SOCKET);
+    const plan = await reconcileProject(demoDir, env.AGNT_SOCKET, waits.reconcileMs).catch((e) => {
+      throw new Error(`${e.message} (gave up ${raiseHint('reconcileMs', waits.reconcileMs)})`);
+    });
     configProxies.push(...(plan.start_proxies || []), ...(plan.restart_proxies || []));
     console.log('  .agnt.kdl proxies:', configProxies.join(', ') || '(none started)');
   }
@@ -724,15 +727,21 @@ export const contentFrameFinder = (pg, name = CONTENT_FRAME) => {
   };
 };
 
+// The first page load, bounded by setup.pageLoadMs (an upstream that renders
+// its first page slowly, behind a cold cache, needs more than Playwright's 30 s).
+export const gotoReady = (pg, url, waits) => pg.goto(url, {waitUntil: 'load', timeout: waits.pageLoadMs})
+  .catch((e) => { throw new Error(`page load ${url} failed ${raiseHint('pageLoadMs', waits.pageLoadMs)}: ${e.message}`); });
+
 // Record one browser segment; returns {video, marks}.
-export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false}) => {
+export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits()}) => {
   const scriptPath = path.resolve(demoDir, seg.script);
   const mod = await import(scriptPath);
   if (typeof mod.default !== 'function') throw new Error(`${seg.script}: must export default async function`);
   if (seg.contentFrame && !seg.raw) throw new Error(`segment ${seg.id}: contentFrame needs "raw": true (agnt's proxy chrome fixes the content frame)`);
   const frameName = seg.contentFrame || CONTENT_FRAME;
 
-  const browser = await launchTracked(() => chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS));
+  const browser = await launchTracked(() => chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs}))
+    .catch((e) => { throw new Error(`browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
   const t0 = Date.now();
   const events = [];
   // mark(name, offsetMs, extra): offsetMs dates the mark later than now (a
@@ -754,11 +763,11 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
   encoders = trackNewGroups(groupsBefore, 'video encoder');
   pg.on('pageerror', (e) => console.log('  pageerror:', e.message));
   const cf = contentFrameFinder(pg, frameName);
-  const waitForFrame = async (timeoutMs = 15000) => {
+  const waitForFrame = async (timeoutMs = waits.frameReadyMs) => {
     const start = Date.now();
     for (;;) {
       try { return cf(); } catch {
-        if (Date.now() - start > timeoutMs) throw new Error('content frame never attached');
+        if (Date.now() - start > timeoutMs) throw new Error(`content frame never attached ${raiseHint('frameReadyMs', timeoutMs)}`);
         await pg.waitForTimeout(200);
       }
     }
@@ -770,17 +779,18 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
     : null;
   if (seg.raw) {
     // Raw page (no proxy chrome / injected bundle) — for plain-page beats.
-    await pg.goto(seg.url || env.UPSTREAM_URL || env.PROXY_URL, {waitUntil: 'load'});
+    await gotoReady(pg, seg.url || env.UPSTREAM_URL || env.PROXY_URL, waits);
   } else {
-    await pg.goto(seg.url || env.PROXY_URL, {waitUntil: 'load'});
+    await gotoReady(pg, seg.url || env.PROXY_URL, waits);
     // Event-based injection settle: wait for the injected bundle to be actually
     // live in each frame — chrome indicator mounted + ws OPEN, then content
     // toast subsystem live + ws OPEN — instead of a fixed +1200ms floor.
     const settleStart = Date.now();
-    await waitInFrame(pg.mainFrame(), chromeInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
-    await waitInFrame(await waitForFrame(), contentInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
+    const injectHint = (e) => { throw new Error(`agnt's injected bundle not live ${raiseHint('injectReadyMs', waits.injectReadyMs)}: ${e.message}`); };
+    await waitInFrame(pg.mainFrame(), chromeInjectionReady, undefined, {timeout: waits.injectReadyMs}).catch(injectHint);
+    await waitInFrame(await waitForFrame(), contentInjectionReady, undefined, {timeout: waits.injectReadyMs}).catch(injectHint);
     console.log('  injection settle', (Date.now() - settleStart) + 'ms',
-      '(event-based, ws-connected gate; ceiling ' + INJECT_SETTLE_CEILING_MS + 'ms)');
+      '(event-based, ws-connected gate; ceiling ' + waits.injectReadyMs + 'ms)');
   }
 
   // The proxy chrome rewrites <html>'s style while it boots, which drops the
@@ -789,7 +799,7 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
     await pg.evaluate(applyZoom, uiZoom);
     await pg.waitForTimeout(300);
   }
-  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName});
+  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName, waits});
   d.session = session;
   if (quiet || frameName !== CONTENT_FRAME) await d.stage();
   // Optional off-camera prep (warm a lazy-loaded detector, take a "before"

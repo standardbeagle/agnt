@@ -41,3 +41,13 @@ test('animated card types the command, escapes text and keeps out of the caption
   assert.match(cardMotionHTML(seg, {width: 1920, height: 1080}, undefined, {fromImg: 'data:x'}), /<img class="from" src="data:x">/);
   assert.match(cardMotionHTML(seg, {width: 1920, height: 1080}, {name: 'mcp-tui'}), /<i><\/i>mcp-tui/);
 });
+
+test('cta.typed:false shows the whole command at once, with no caret and no copied flash', () => {
+  const seg = {title: 't', sub: 's', cta: {cmd: 'npx -y @standardbeagle/agnt', typed: false}};
+  const html = cardMotionHTML(seg, {width: 1280, height: 720, band: 72});
+  assert.match(html, /<span id="t">npx -y @standardbeagle\/agnt<\/span>/);
+  assert.doesNotMatch(html, /class="caret"/);
+  assert.doesNotMatch(html, /id="cp"/);
+  assert.match(html, /const cmd = "";/);                       // the typing script has nothing to type
+  assert.match(cardMotionHTML({...seg, cta: {cmd: 'x'}}, {width: 1280, height: 720}), /<span id="t"><\/span><span class="caret">/);
+});

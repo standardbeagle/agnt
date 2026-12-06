@@ -90,11 +90,29 @@ export const normalize = (src, dst, {width, height, fps, band = 0}, trimSeconds)
     '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
     '-row-mt', '1', '-pix_fmt', 'yuv420p', '-r', String(fps), dst]);
 
-export const waitForURL = (url, timeoutMs = 20000) => new Promise((resolve, reject) => {
+// Readiness waits: how long the engine waits for something to come up before
+// it gives up. Each is a setup.* key in demo.json (an upstream that does a cold
+// `dotnet build` first needs minutes, not 20 s); a missing key keeps the
+// default. Choreography pauses inside a take are the script's, not these.
+export const READY_WAIT_DEFAULTS = Object.freeze({
+  upstreamReadyMs: 20000,   // setup.waitFor answering after the upstream starts
+  reconcileMs: 30000,       // agnt applying the demo's .agnt.kdl (setup.agntConfig)
+  browserLaunchMs: 30000,   // Chromium starting
+  pageLoadMs: 30000,        // the first page load through the proxy
+  frameReadyMs: 15000,      // the app's content frame attaching
+  injectReadyMs: 15000,     // agnt's injected bundle live in each frame
+  vhsTimeoutMs: 600000,     // one cli segment's whole vhs run
+});
+export const readyWaits = (setup) => Object.fromEntries(Object.entries(READY_WAIT_DEFAULTS)
+  .map(([k, v]) => [k, (setup && typeof setup[k] === 'number') ? setup[k] : v]));
+// The tail of a timeout error: how long it waited and which setting raises it.
+export const raiseHint = (key, ms) => `after ${ms} ms (raise "setup.${key}" in demo.json)`;
+
+export const waitForURL = (url, timeoutMs = READY_WAIT_DEFAULTS.upstreamReadyMs, setting = 'upstreamReadyMs') => new Promise((resolve, reject) => {
   const deadline = Date.now() + timeoutMs;
   const attempt = () => http.get(url, (res) => { res.resume(); resolve(); })
     .on('error', (e) => {
-      if (Date.now() > deadline) return reject(new Error(`waitFor ${url}: ${e.message}`));
+      if (Date.now() > deadline) return reject(new Error(`waitFor ${url}: ${e.message}, still not answering ${raiseHint(setting, timeoutMs)}`));
       setTimeout(attempt, 250);
     });
   attempt();

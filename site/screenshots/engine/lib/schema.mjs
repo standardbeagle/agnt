@@ -21,6 +21,8 @@ const NARRATION_ANCHOR = /^([A-Za-z0-9_-]+)(?:\+(?:end|[0-9.]+|mark:[A-Za-z0-9_:
 // 'band' / 'cards' are the placements; the corners are legacy names (moved into
 // the band when there is one, otherwise shown on cards only).
 const BRAND_POSITIONS = ['band', 'cards', 'top-right', 'top-left', 'bottom-right', 'bottom-left'];
+import {READY_WAIT_DEFAULTS} from './util.mjs';
+
 const SEGMENT_TYPES = ['card', 'cli', 'browser', 'coldopen'];
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -95,6 +97,9 @@ function validateSetup(setup, err) {
   if (setup.waitFor !== undefined && !isString(setup.waitFor)) err('setup.waitFor: must be a string URL');
   if (setup.agntConfig !== undefined && typeof setup.agntConfig !== 'boolean') err('setup.agntConfig: must be a boolean');
   if (setup.stopGraceMs !== undefined && (!isNumber(setup.stopGraceMs) || setup.stopGraceMs < 0)) err('setup.stopGraceMs: must be a non-negative number of ms');
+  for (const k of Object.keys(READY_WAIT_DEFAULTS)) {
+    if (setup[k] !== undefined && (!isNumber(setup[k]) || setup[k] <= 0)) err(`setup.${k}: must be a positive number of ms`);
+  }
   if (setup.proxy !== undefined) {
     const p = setup.proxy;
     if (!isObject(p)) { err('setup.proxy: must be an object'); return; }

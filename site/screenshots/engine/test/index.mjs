@@ -20,3 +20,4 @@ import './keep-narration.test.mjs';
 import './driver-frames.test.mjs';
 import './procs.test.mjs';
 import './endat-keep.test.mjs';
+import './ready-waits.test.mjs';
