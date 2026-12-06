@@ -12,14 +12,14 @@ The version number is managed across multiple files:
 - `internal/daemonclient/upgrade.go` - Version variable
 
 ### npm Packages
-- `npm/agnt/package.json` - Primary npm package
-- `npm/devtool-mcp/package.json` - Deprecated wrapper (version + dependency)
+- `packaging/npm/agnt/package.json` - Primary npm package
+- `packaging/npm/devtool-mcp/package.json` - Deprecated wrapper (version + dependency)
 - `package.json` (root) - Root package metadata
 
 ### Python Packages
-- `python/agnt/pyproject.toml` - Primary Python package version
-- `python/agnt/src/agnt/__init__.py` - __version__ variable
-- `python/pyproject.toml` - Deprecated wrapper (version + dependency)
+- `packaging/python/agnt/pyproject.toml` - Primary Python package version
+- `packaging/python/agnt/src/agnt/__init__.py` - __version__ variable
+- `packaging/python/pyproject.toml` - Deprecated wrapper (version + dependency)
 
 ## Automated Version Management
 
@@ -65,9 +65,9 @@ agnt --version
 # Check all version files
 grep -h 'appVersion = ' cmd/agnt/main.go
 grep -h 'var Version = ' internal/daemon/daemon.go internal/daemonclient/upgrade.go
-grep -h '"version"' npm/agnt/package.json npm/devtool-mcp/package.json package.json
-grep -h '^version = ' python/agnt/pyproject.toml python/pyproject.toml
-grep -h '__version__ = ' python/agnt/src/agnt/__init__.py
+grep -h '"version"' packaging/npm/agnt/package.json packaging/npm/devtool-mcp/package.json package.json
+grep -h '^version = ' packaging/python/agnt/pyproject.toml packaging/python/pyproject.toml
+grep -h '__version__ = ' packaging/python/agnt/src/agnt/__init__.py
 ```
 
 ## Publishing the Release

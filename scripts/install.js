@@ -145,7 +145,7 @@ function unlinkQuietly(p) {
 // but it does allow renaming it, so the existing binary is first moved aside
 // to .old. If even that fails, the new binary is staged as .new and the next
 // run of this script puts it in place (this package has no launcher wrapper
-// to do it, unlike npm/agnt). Returns true when binaryPath is now the new one.
+// to do it, unlike packaging/npm/agnt). Returns true when binaryPath is now the new one.
 function placeBinary(srcPath, binaryPath) {
   const oldPath = binaryPath + '.old';
   const newPath = binaryPath + '.new';

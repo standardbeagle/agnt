@@ -139,7 +139,7 @@ if [ "$CURRENT_BRANCH" != "main" ] && [ "$ALLOW_BRANCH" != true ]; then
     exit 1
 fi
 
-VERSION_FILES="cmd/agnt/main.go internal/daemon/daemon.go internal/daemonclient/upgrade.go npm/agnt/package.json python/agnt/pyproject.toml python/agnt/src/agnt/__init__.py package.json npm/devtool-mcp/package.json python/pyproject.toml"
+VERSION_FILES="cmd/agnt/main.go internal/daemon/daemon.go internal/daemonclient/upgrade.go packaging/npm/agnt/package.json packaging/python/agnt/pyproject.toml packaging/python/agnt/src/agnt/__init__.py package.json packaging/npm/devtool-mcp/package.json packaging/python/pyproject.toml"
 
 # bump_with FILE CMD...: filter FILE through CMD (FILE on stdin) into a temp
 # file and move it into place, and abort the release (restoring every version
@@ -196,28 +196,28 @@ bump internal/daemon/daemon.go "s/var Version = \".*\"/var Version = \"$NEW_VERS
 bump internal/daemonclient/upgrade.go "s/var Version = \".*\"/var Version = \"$NEW_VERSION\"/"
 
 # Update npm package version
-echo "Updating npm/agnt/package.json..."
-bump npm/agnt/package.json "s/\"version\": \".*\"/\"version\": \"$NEW_VERSION\"/"
+echo "Updating packaging/npm/agnt/package.json..."
+bump packaging/npm/agnt/package.json "s/\"version\": \".*\"/\"version\": \"$NEW_VERSION\"/"
 
 # Update Python package version (both pyproject.toml and __init__.py)
-echo "Updating python/agnt/pyproject.toml..."
-bump python/agnt/pyproject.toml "s/^version = \".*\"/version = \"$NEW_VERSION\"/"
-echo "Updating python/agnt/src/agnt/__init__.py..."
-bump python/agnt/src/agnt/__init__.py "s/__version__ = \".*\"/__version__ = \"$NEW_VERSION\"/"
+echo "Updating packaging/python/agnt/pyproject.toml..."
+bump packaging/python/agnt/pyproject.toml "s/^version = \".*\"/version = \"$NEW_VERSION\"/"
+echo "Updating packaging/python/agnt/src/agnt/__init__.py..."
+bump packaging/python/agnt/src/agnt/__init__.py "s/__version__ = \".*\"/__version__ = \"$NEW_VERSION\"/"
 
 # Update root package.json
 echo "Updating package.json..."
 bump_first_version package.json
 
 # Update deprecated npm wrapper (version and dependency)
-echo "Updating npm/devtool-mcp/package.json..."
-bump_first_version npm/devtool-mcp/package.json
-bump npm/devtool-mcp/package.json "s/\"@standardbeagle\/agnt\": \".*\"/\"@standardbeagle\/agnt\": \"^$NEW_VERSION\"/"
+echo "Updating packaging/npm/devtool-mcp/package.json..."
+bump_first_version packaging/npm/devtool-mcp/package.json
+bump packaging/npm/devtool-mcp/package.json "s/\"@standardbeagle\/agnt\": \".*\"/\"@standardbeagle\/agnt\": \"^$NEW_VERSION\"/"
 
 # Update deprecated Python wrapper (version and dependency)
-echo "Updating python/pyproject.toml..."
-bump python/pyproject.toml "s/^version = \".*\"/version = \"$NEW_VERSION\"/"
-bump python/pyproject.toml "s/\"agnt>=.*\"/\"agnt>=$NEW_VERSION\"/"
+echo "Updating packaging/python/pyproject.toml..."
+bump packaging/python/pyproject.toml "s/^version = \".*\"/version = \"$NEW_VERSION\"/"
+bump packaging/python/pyproject.toml "s/\"agnt>=.*\"/\"agnt>=$NEW_VERSION\"/"
 
 # Verify updates
 echo ""
@@ -225,12 +225,12 @@ echo "Version files updated:"
 grep 'appVersion = ' cmd/agnt/main.go
 grep 'var Version = ' internal/daemon/daemon.go
 grep 'var Version = ' internal/daemonclient/upgrade.go
-grep '"version"' npm/agnt/package.json
-grep '^version = ' python/agnt/pyproject.toml
-grep '__version__ = ' python/agnt/src/agnt/__init__.py
+grep '"version"' packaging/npm/agnt/package.json
+grep '^version = ' packaging/python/agnt/pyproject.toml
+grep '__version__ = ' packaging/python/agnt/src/agnt/__init__.py
 grep '"version"' package.json | head -1
-grep '"version"' npm/devtool-mcp/package.json | head -1
-grep '^version = ' python/pyproject.toml
+grep '"version"' packaging/npm/devtool-mcp/package.json | head -1
+grep '^version = ' packaging/python/pyproject.toml
 
 # Commit and tag
 echo ""

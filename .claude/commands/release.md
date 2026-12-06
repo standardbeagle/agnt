@@ -54,9 +54,9 @@ Execute the release script with the appropriate version:
 This script will:
 - Update `cmd/agnt/main.go` (Go version)
 - Update `internal/daemon/daemon.go` (daemon version)
-- Update `npm/agnt/package.json` (npm version)
-- Update `python/agnt/pyproject.toml` (Python version)
-- Update `python/agnt/src/agnt/__init__.py` (Python __version__)
+- Update `packaging/npm/agnt/package.json` (npm version)
+- Update `packaging/python/agnt/pyproject.toml` (Python version)
+- Update `packaging/python/agnt/src/agnt/__init__.py` (Python __version__)
 - Create a git commit
 - Create a git tag
 

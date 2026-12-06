@@ -75,7 +75,7 @@ dist/
 *.tgz
 
 # Python package
-python/dist/
+packaging/python/dist/
 python/build/
 python/*.egg-info/
 __pycache__/
@@ -99,3 +99,6 @@ __pycache__/
 # tman shims
 /test
 /test.cmd
+
+# tman run locks and logs
+.tman/
