@@ -1,5 +1,15 @@
 # Changelog - agnt
 
+## [Unreleased]
+
+### Changed
+- **An isolated daemon exits when nothing uses it.** A daemon on a socket other
+  than the platform default (`AGNT_SOCKET`, `AGNT_DAEMON_SOCKET`, `--socket`)
+  exits after 30 minutes with no client and no process, proxy, tunnel or
+  browser. It stops as it would on SIGTERM. `AGNT_DAEMON_IDLE_EXIT` sets the
+  time for any daemon (`45m`, or `off`). The shared daemon on the default
+  socket never exits on its own.
+
 ## [0.16.0] - 2026-09-28
 
 Headline: **dev sign-in and protected sharing.** Sign the app you are building

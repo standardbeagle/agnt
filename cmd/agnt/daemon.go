@@ -217,6 +217,10 @@ func runDaemonStart(cmd *cobra.Command, args []string) {
 	}
 
 	daemonCfg := newDaemonConfig(appCfg, socketPath, os.Getenv("AGNT_PUBLIC_ADDR"))
+	// An isolated daemon (AGNT_SOCKET, --socket) exits once nothing uses it; see daemon.IdleExitFor.
+	if daemonCfg.IdleExit, err = daemon.IdleExitFor(socketPath, os.Getenv); err != nil {
+		log.Fatalf("%v", err)
+	}
 
 	d := daemon.New(daemonCfg)
 
@@ -225,6 +229,8 @@ func runDaemonStart(cmd *cobra.Command, args []string) {
 	// not delivered, so without this callback the process would linger
 	// after the hub has already torn down its socket.
 	d.SetOnShutdown(cancel)
+	// Idle exit: stop as on SIGTERM, managed resources first.
+	d.SetOnIdle(cancel)
 
 	// Start daemon
 	if err := d.Start(); err != nil {

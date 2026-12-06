@@ -29,6 +29,11 @@ func DefaultSocketPath() string {
 	if p := socketPathOverride(); p != "" {
 		return p
 	}
+	return PlatformSocketPath()
+}
+
+// PlatformSocketPath is the host's shared daemon socket, whatever the environment overrides say.
+func PlatformSocketPath() string {
 	return fmt.Sprintf("/tmp/%s-%d/%s.sock", SocketName, os.Getuid(), SocketName)
 }
 

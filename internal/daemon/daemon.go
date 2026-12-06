@@ -123,6 +123,11 @@ type DaemonConfig struct {
 	// Socket configuration
 	SocketPath string
 
+	// IdleExit, when positive, is how long the daemon may have no client and run nothing (no
+	// process, proxy, tunnel or browser) before it calls the SetOnIdle callback. 0 never exits.
+	// The CLI sets it from IdleExitFor: on by default for isolated sockets only.
+	IdleExit time.Duration
+
 	// Process manager configuration
 	ProcessConfig process.ManagerConfig
 
@@ -244,6 +249,9 @@ func DefaultDaemonConfig() DaemonConfig {
 // and handles session/client lifecycle. Daemon adds agnt-specific functionality:
 // proxy management, tunnel management, URL tracking, and scheduling.
 type Daemon struct {
+	// onIdle runs once the daemon has been idle for config.IdleExit (SetOnIdle).
+	onIdle func()
+
 	config DaemonConfig
 
 	// mem is the memory governor. Nil until Start (tests build daemons with
@@ -1130,6 +1138,10 @@ func (d *Daemon) Start() error {
 	// races against managed dotnet/node child process trees and kills
 	// legitimate descendants. dupScanner is still constructed because
 	// makeAutostartStartFn calls ScanForProject directly.
+
+	if after := d.config.IdleExit; after > 0 {
+		d.goTracked(func() { d.watchIdle(after, idleCheckInterval(after)) })
+	}
 
 	return nil
 }

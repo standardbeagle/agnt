@@ -10,6 +10,11 @@ func DefaultSocketPath() string {
 	if p := socketPathOverride(); p != "" {
 		return p
 	}
+	return PlatformSocketPath()
+}
+
+// PlatformSocketPath is the host's shared daemon pipe, whatever the environment overrides say.
+func PlatformSocketPath() string {
 	return socket.DefaultSocketPath(SocketName)
 }
 
