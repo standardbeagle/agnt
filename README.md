@@ -1,8 +1,12 @@
 # agnt
 
-[![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![Linux tests](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Give your AI coding tool eyes on your live browser and your build output.**
+
+agnt (pronounced "agent") is a local CLI. It runs your dev server behind a proxy
+on your machine, so your AI coding tool sees the page you are using, its errors
+and network traffic, and your build output.
 
 ![Animated: Claude says the dashboard is done, but a map pin ignores its click and the Incidents panel opens mid-page. agnt's layout check on the live page finds 14 layout problems; after Claude's fix it finds 0, the pin opens and the panel sits at the right edge](assets/readme-hero-demo.webp)
 
@@ -11,25 +15,27 @@
 
 ## Highlights
 
-- **Checks the page you're actually using**, with your data and your clicks: layout problems, each with its element and a suggested fix.
-- **Errors reach your AI as they happen.** A failed request, a JS error or a broken build arrives in its session; nobody pastes a log.
-- **Reads your build output**, so a Vite, webpack or Next.js failure is reported with its file and line instead of leaving a stale page.
-- **Explains why a page breaks on a phone**: drag the page narrower and agnt names each cause and the pixels it costs.
-- **Breaks your backend on purpose** to find errors the page swallows.
-- **Grades the design** on contrast, type and spacing, and measures layout shift.
-- **Works with your AI coding tool**: Claude Code, Codex, Gemini CLI, opencode, Cursor CLI, Aider, or any MCP client.
+- **[Layout checks on the page you're using](#layout-check)**, with your data and your clicks: each problem with its element and a fix.
+- **[Errors with their real cause](#incident-inbox)**: the failed request or JS error behind "Something went wrong".
+- **[Build failures with file and line](#build-output)** from Vite, webpack or Next.js, instead of a stale page.
+- **[Why a page breaks on a phone](#responsive-mode)**, cause by cause, in pixels.
+- **[Chosen requests made to fail](#chaos-mode)**, to see whether your page admits it.
+- **[A design grade](#design-audit)** for contrast, type, spacing and layout shift.
 
-**[Getting started →](https://dev.standardbeagle.com/agnt/getting-started)** · [Demos](https://dev.standardbeagle.com/agnt/demos/) · [Docs](https://dev.standardbeagle.com/agnt/)
+Works with Claude Code, Codex, Gemini CLI, opencode, Cursor CLI and Aider in the
+terminal, and with any MCP client (Cursor, Windsurf, VS Code Copilot).
 
-## Install
+[Quickstart](#quickstart) · [Compared with browser MCPs](#how-is-this-different-from-a-browser-mcp) · [Features](#features) · [What agnt doesn't do](#what-agnt-doesnt-do) · [Demos](https://dev.standardbeagle.com/agnt/demos/) · [Docs](https://dev.standardbeagle.com/agnt/)
 
-Run it in your project directory, no install needed (Node.js 18+, macOS, Linux and Windows):
+## Quickstart
 
-```bash
-npx -y @standardbeagle/agnt
-```
+| You use | Start here | Errors reach your AI |
+|---|---|---|
+| A terminal AI tool (Claude Code, Codex, Gemini CLI, …) | [Wrap your AI coding tool](#wrap-your-ai-coding-tool) | typed into its session as they happen |
+| The Cursor editor or another MCP client | [Connect through MCP](#connect-through-mcp) | when your AI asks |
 
-Or install the `agnt` binary:
+The commands below use `npx` (Node.js 18+; macOS, Linux and Windows). With the
+binary installed, type `agnt` instead of `npx -y @standardbeagle/agnt`:
 
 ```bash
 npm install -g @standardbeagle/agnt                          # Node.js 18+
@@ -37,29 +43,32 @@ pip install agnt                                             # Python 3.10+; or:
 go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+
 ```
 
-agnt starts your dev server behind a local proxy, then your AI coding tool.
-Open the proxy URL from agnt's terminal status bar (not your usual localhost
-port) and ask your AI: "Check this page for layout problems."
+### Wrap your AI coding tool
 
-### Which setup do I need?
-
-| You use | Setup | Your AI gets errors |
-|---|---|---|
-| A terminal AI tool (Claude Code, Codex, Gemini CLI, …) | [Wrap it](#wrap-your-ai-coding-tool) | pushed as they happen |
-| The Cursor editor or another MCP client | [Connect through MCP](#connect-through-mcp) | when it asks ([channel mode](docs/channel-mode.md) pushes to Claude Code, beta) |
-| Claude Code, and you want agnt's skills and slash commands | add the [plugin](#claude-code-plugin) to either | |
-
-#### Wrap your AI coding tool
+In your project directory:
 
 ```bash
-agnt                  # pick from the AI coding tools on your PATH
-agnt run claude       # or name one: codex, gemini, opencode, cursor-agent (Cursor CLI), aider, ...
+npx -y @standardbeagle/agnt               # pick from the AI coding tools on your PATH
+npx -y @standardbeagle/agnt run claude    # or name one: codex, gemini, opencode, cursor-agent, aider, ...
 ```
 
-agnt finds your dev command itself on common stacks (Node, Go, .NET, Python,
-Ruby, PHP, Elixir, static sites, docker-compose, Procfile) and writes it to
-`.agnt.kdl`. On anything else, your AI walks you through a one-time setup
-(`agnt init` runs only that). A small config looks like this:
+1. agnt finds your dev command, starts your dev server behind a local proxy,
+   then starts your AI coding tool.
+2. Open the proxy URL from agnt's status bar on the bottom row of the
+   terminal, not your usual localhost port.
+3. Ask your AI: "Check this page for layout problems." After its fix, ask it
+   to check again.
+
+From then on, when your AI is idle, agnt types a one-line summary of each new
+error into its session; while it is working, agnt holds the summary (for up to
+2 minutes) so it doesn't land mid-reply.
+
+agnt finds the dev command itself on common stacks (Node, Go, .NET, Python,
+Ruby, PHP, Elixir, static sites, docker-compose, Procfile) and saves it in
+`.agnt.kdl`. On anything else, your AI walks you through a one-time setup.
+
+<details>
+<summary>What a small <code>.agnt.kdl</code> looks like</summary>
 
 ```kdl
 scripts {
@@ -70,41 +79,117 @@ scripts {
 }
 
 proxies {
-    app {
+    dev {
         script "dev"   // proxy the dev server, wherever it says it is listening
     }
 }
 ```
 
-#### Connect through MCP
+</details>
 
-Most MCP clients take this JSON; check your client's docs for where it goes.
-With `agnt` installed, use `"command": "agnt", "args": ["mcp"]` instead.
+### Connect through MCP
 
-```json
-{ "mcpServers": { "agnt": { "command": "npx", "args": ["-y", "@standardbeagle/agnt", "mcp"] } } }
-```
+1. Create `.agnt.kdl` once, in your project directory. `init` lets an AI
+   coding tool in your terminal detect your dev command and write the file
+   (Claude Code by default; `init gemini` and so on for another). No terminal
+   tool? Write the file by hand from the example under
+   [Wrap your AI coding tool](#wrap-your-ai-coding-tool).
 
-For Claude Code through MCP only, without `agnt run`:
+   ```bash
+   npx -y @standardbeagle/agnt init
+   ```
 
-```bash
-claude mcp add agnt -s user -- npx -y @standardbeagle/agnt mcp
-```
+2. Add agnt to your MCP client. Most clients take this JSON; check your
+   client's docs for where it goes. With `agnt` installed, use
+   `"command": "agnt", "args": ["mcp"]`.
 
-#### Claude Code plugin
+   ```json
+   { "mcpServers": { "agnt": { "command": "npx", "args": ["-y", "@standardbeagle/agnt", "mcp"] } } }
+   ```
+
+   For Claude Code through MCP only:
+   `claude mcp add agnt -s user -- npx -y @standardbeagle/agnt mcp`
+
+3. When your client starts agnt, agnt starts the scripts `.agnt.kdl` marks
+   `autostart` and the proxy in front of each. Ask your AI for the agnt proxy
+   URL and open that.
+
+Your AI asks agnt for errors with `get_incidents`; Claude Code can also get
+them pushed in [channel mode](docs/channel-mode.md) (beta). Per-client steps:
+[Cursor](https://dev.standardbeagle.com/agnt/guides/ai-tools/cursor) · [Windsurf, Copilot](https://dev.standardbeagle.com/agnt/guides/ai-tools/windsurf-copilot).
+
+### Claude Code plugin (optional)
+
+With either setup, the plugin adds agnt's skills and slash commands. In a
+Claude Code session:
 
 ```text
 /plugin marketplace add standardbeagle/standardbeagle-tools
 /plugin install agnt@standardbeagle-tools
 ```
 
+## How it works
+
+```text
+your browser ──► agnt proxy ──► your dev server
+                    │                 │ build and server output
+                    ▼                 ▼
+          agnt: incidents, checks, verification ──► your AI
+```
+
+The proxy adds a small script to the HTML pages it serves; that script is how
+agnt sees the page, its errors and its layout, and how it draws its cards and
+panels on the page. Your source and your production build are untouched. Hot
+reload and other WebSockets pass through the proxy, and cookies your app sets
+are rewritten to work on the proxy's address. From the dev server, agnt reads
+build and server output.
+
+Your AI reads all of it through agnt's MCP tools, and a tool agnt wraps also
+gets errors typed into its session as they happen. After a fix, agnt checks
+again: a failed request is verified when the same request succeeds, a build
+failure retires when the next rebuild succeeds, and a layout or design check
+reruns when your AI asks.
+
+## How is this different from a browser MCP?
+
+| | Browser MCP (Playwright MCP, Chrome DevTools MCP) | agnt |
+|---|---|---|
+| Which browser | One your AI launches and drives | The tab you are using, with your data and sign-in |
+| Build and server output | Not seen | Read from the dev server, with file and line |
+| Errors | Seen when your AI looks | Sent to your AI as they happen (wrapped tools) |
+| Driving the page | Yes | Yes, through the same proxy |
+| Best for | Scripted runs on a page your AI controls | Debugging the app you are working on |
+
 ## Features
 
 Each one is from a recorded demo. Full list: [what agnt catches](https://dev.standardbeagle.com/agnt/scenarios).
 
-### Incident inbox: "The error only says 'Something went wrong'."
+### Layout check
 
-agnt sees the real response behind the message and pushes a summary to your AI:
+*"It says it's done, but nothing on the map responds."* agnt's layout check
+runs five kinds of check on the live page (click interception, containing-block
+traps, ignored z-index, clipped descendants, content that spills), and each
+finding names the element, the cause and a fix. One finding:
+
+```json
+{
+  "check": "ineffective-zindex",
+  "selector": ".modal-overlay",
+  "detail": "z-index 9999 is ignored: z-index only applies to positioned elements or flex/grid items, and this element is position:static with a non-flex/grid parent.",
+  "fix": "Set position:relative on the element (or make the parent display:flex/grid) so the z-index takes effect."
+}
+```
+
+In the [hero demo](https://dev.standardbeagle.com/agnt/demos/readme-hero), the
+check finds 14 problems on a dashboard Claude called done, 9 of them map pins
+an overlay blocks; after the fix it finds 0.
+
+[Demo](https://dev.standardbeagle.com/agnt/demos/readme-hero) · [Docs](docs/walkthroughs/layout-diagnostics.md)
+
+### Incident inbox
+
+*"The error only says 'Something went wrong'."* agnt sees the real response
+behind the message and sends your AI a summary:
 
 ```text
 [http error] 500 POST /api/customers
@@ -115,44 +200,48 @@ proxy: dev
 A card on the page shows the file and line (`api.mjs:4`), and your AI gets them
 when it opens the incident. After the fix, the same click succeeds and the card
 turns from 500 to 201, verified.
+
 [Demo](https://dev.standardbeagle.com/agnt/demos/incident-inbox) · [Docs](https://dev.standardbeagle.com/agnt/api/get_incidents)
 
-### Build output: "The build broke, and my AI kept editing a stale page."
+### Build output
 
-agnt runs your dev server, so it reads its output. A failed rebuild becomes an
-incident with its file and line, pushed to your AI and shown on the page; the
-next clean build retires it. A crashed server is recorded with the end of its
-stderr.
+*"The build broke, and my AI kept editing a stale page."* agnt runs your dev
+server, so it reads its output. A failed rebuild becomes an incident with its
+file and line, sent to your AI and shown on the page; the next clean build
+retires it. A crashed server is recorded with the end of its stderr.
 
 [![agnt's Build failed card on the checkout page: Expected ")" but found ";", vite build, src/cart.ts:9:39, received by Claude](assets/build-break-still.webp)](https://dev.standardbeagle.com/agnt/demos/build-break)
 
-[Demo](https://dev.standardbeagle.com/agnt/demos/build-break)
+[Demo](https://dev.standardbeagle.com/agnt/demos/build-break) · [Docs](https://dev.standardbeagle.com/agnt/api/get_incidents)
 
-### Responsive mode: "It works on my desktop, not on a phone."
+### Responsive mode
 
-Drag the edge of the live page. In the demo, a lobby at 375px is still 1140px
-wide; agnt names six causes and the pixels each costs (588 of the 765 extra),
-marks the other 177 as unexplained rather than guess, and previews each fix.
+*"It works on my desktop, not on a phone."* Drag the edge of the live page. In
+the demo, a lobby at 375px is still 1140px wide; agnt names six causes and the
+pixels each costs (588 of the 765 extra), marks the other 177 as unexplained,
+and previews each fix.
 
 [![agnt's responsive mode at 375px: the page is 1140px wide, with numbered causes and the pixels each one costs](assets/drag-resize-still.webp)](https://dev.standardbeagle.com/agnt/demos/drag-resize)
 
 [Demo](https://dev.standardbeagle.com/agnt/demos/drag-resize) · [Docs](https://dev.standardbeagle.com/agnt/api/frontend/responsive-mode)
 
-### Chaos mode: "It breaks when the backend fails."
+### Chaos mode
 
-agnt makes chosen requests fail. In the demo, a console fed nothing but 500s
-froze while still saying LIVE; agnt flagged the swallowed error, and after a
-status check and retry the page says RECONNECTING.
+*"It breaks when the backend fails."* agnt makes chosen requests fail. In the
+demo, a console fed nothing but 500s froze while still saying LIVE; agnt
+flagged the swallowed error, and after a status check and retry the page says
+RECONNECTING.
 
 [![Same injected 500s, before and after the fix: the console says LIVE over frozen data, then RECONNECTING](assets/chaos-testing-still.webp)](https://dev.standardbeagle.com/agnt/demos/chaos-testing)
 
 [Demo](https://dev.standardbeagle.com/agnt/demos/chaos-testing) · [Docs](https://dev.standardbeagle.com/agnt/features/chaos-engineering)
 
-### Design audit: "It looks generic, and it jumps while it loads."
+### Design audit
 
-agnt grades the live page on contrast, type and spacing, pins each finding to
-its element, and measures layout shift. In the demo, a launch page goes from F
-to A, and its layout shift from 0.119 to 0.
+*"It looks generic, and it jumps while it loads."* agnt grades the live page on
+contrast, type and spacing, pins each finding to its element, and measures
+layout shift. In the demo, a launch page goes from F to A, and its layout shift
+from 0.119 to 0.
 
 [![The same launch page before and after: F with a layout shift of 0.119, then A with 0](assets/design-audit-still.webp)](https://dev.standardbeagle.com/agnt/demos/design-audit)
 
@@ -167,37 +256,27 @@ to A, and its layout shift from 0.119 to 0.
 - [Sketch it, get it built](https://dev.standardbeagle.com/agnt/demos/sketch-build): three boxes drawn on the live page become pricing cards, each within 0px of its box.
 - [Debugging session to Playwright tests](https://dev.standardbeagle.com/agnt/demos/debug-to-e2e): a one-sentence bug report becomes a verified fix and two Playwright tests that fail on the old code.
 
-## How it works
-
-```text
-your browser ──► agnt proxy ──► your dev server
-                    │                 │ build and server output
-                    ▼                 ▼
-          agnt: incidents, checks, verification ──► your AI
-```
-
-Through the proxy, agnt sees the page, its errors and its network traffic; from
-the dev server, its build and server output. Your AI reads it all through
-agnt's MCP tools. After a fix, agnt checks again: a failed request is verified
-when the same request succeeds, a build failure retires when the next rebuild
-succeeds, and a layout or design check reruns when your AI asks.
-
 ## What agnt doesn't do
 
 - **It only sees pages opened through its proxy.** A tab on your usual
   localhost port is invisible to it.
-- **It pushes errors only to a tool it wraps.** Through MCP, your AI has to ask
-  (except Claude Code in [channel mode](docs/channel-mode.md), a beta).
+- **It only types errors into a tool it wraps.** Through MCP, your AI has to
+  ask (Claude Code's channel mode, a beta, is the exception).
 - **Layout and design checks run when asked**, not on every change. Errors and
   build failures are the parts that arrive by themselves.
-- **It doesn't guess.** When it can't explain something (like 177 of the
-  765 extra pixels above), it says so.
 - **It isn't a test suite.** It finds and verifies problems on the live page;
   [turning a session into Playwright tests](https://dev.standardbeagle.com/agnt/demos/debug-to-e2e)
   is a separate step.
-- **It stays on your machine by default.** Network listeners bind to
-  `127.0.0.1` and control sockets are private to your user. Tunnels and wider
-  binds are opt-in ([configuration](https://dev.standardbeagle.com/agnt/agnt-kdl)).
+- **A sign-in that redirects to your usual port leaves the proxy.** Register
+  the proxy URL as a callback too, or use agnt's
+  [dev sign-in personas](https://dev.standardbeagle.com/agnt/features/dev-auth).
+- **It has no telemetry.** What it learns goes only to the AI coding tool you
+  connect; the one call agnt makes on its own is an update check against
+  GitHub's releases API.
+- **It doesn't open your dev server to the network unless you ask.** Its
+  listeners bind to `127.0.0.1` and its control sockets are private to your
+  user; tunnels and wider binds are opt-in
+  ([configuration](https://dev.standardbeagle.com/agnt/agnt-kdl)).
 
 ## Documentation
 
@@ -215,11 +294,12 @@ succeeds, and a layout or design check reruns when your AI asks.
 
 ## Migrating from devtool-mcp
 
-agnt is the new name for devtool-mcp. Uninstall `@standardbeagle/devtool-mcp`
-(npm) or `devtool-mcp` (pip), install `agnt`, and point your MCP config at
-`agnt` with `["mcp"]`.
+agnt is the new name for devtool-mcp. Replace `@standardbeagle/devtool-mcp`
+with `@standardbeagle/agnt` (npm), or `devtool-mcp` with `agnt` (pip), and point
+your MCP config at `agnt` with `["mcp"]`.
 
-## License and contributing
+## Contributing and support
 
-Apache License 2.0. Contributions welcome; build and test instructions are in
-[AGENTS.md](AGENTS.md).
+Found a bug, or a page agnt can't see? [Open an issue](https://github.com/standardbeagle/agnt/issues).
+Contributions welcome; build and test instructions are in [AGENTS.md](AGENTS.md).
+Licensed under Apache 2.0.
