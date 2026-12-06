@@ -397,8 +397,13 @@ export function installStage(z) {
         body.appendChild(row);
       });
       h.appendChild(body);
-      // Lane: top-aligned until full, then scrolled so the newest line shows.
-      if (lane) body.scrollTop = body.scrollHeight;
+      // Lane: top-aligned until full, then the oldest whole rows drop off so
+      // the newest line shows. Scrolling instead would slice the top row in
+      // half under the title bar; a row is either fully on screen or gone.
+      if (lane) {
+        while (body.scrollHeight > body.clientHeight + 1 && body.children.length > 1) body.firstChild.remove();
+        while (body.firstChild && body.firstChild.style.height === '0.6em') body.firstChild.remove(); // no leading spacer
+      }
     },
     // A persistent status pill, e.g. a live score. Updating it pulses it so
     // each change registers. A counted change keeps the old colour until the

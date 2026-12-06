@@ -73,6 +73,28 @@ test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {s
   await ctx.close();
 });
 
+test('a full lane log drops whole rows: no row is ever sliced under the title bar', {skip}, async () => {
+  const app = await serve('<body></body>');
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
+  await d.lane(640, {ms: 0});
+  const lines = [];
+  for (let i = 0; i < 40; i++) lines.push({t: 'note', s: ''}, {t: i % 3 ? 'out' : 'call', s: `step ${i} with enough words to wrap across the lane at least once`});
+  await d.hud(lines, {pos: 'lane', title: 'Claude · via agnt'});
+  const r = await pg.evaluate(() => {
+    const body = document.getElementById('__agnt_stage_hud').lastChild;
+    const b = body.getBoundingClientRect(), pad = parseFloat(getComputedStyle(body).paddingTop);
+    const rows = [...body.children].map((c) => c.getBoundingClientRect());
+    return {scroll: body.scrollTop, top: b.top + pad, bottom: b.bottom, first: rows[0].top, last: rows[rows.length - 1].bottom,
+      text: body.lastElementChild.textContent, n: rows.length};
+  });
+  assert.equal(r.scroll, 0, 'the lane log is not scrolled');
+  assert.ok(r.first >= r.top - 0.5, `the first row starts inside the body (${r.first} < ${r.top})`);
+  assert.ok(r.last <= r.bottom + 0.5, `the last row ends inside the body (${r.last} > ${r.bottom})`);
+  assert.match(r.text, /step 39/, 'the newest line shows');
+  assert.ok(r.n < lines.length, 'older rows were dropped');
+  await ctx.close();
+});
+
 test('contentFrame "top": a raw page that is not in an iframe', {skip}, async () => {
   const url = await serve(`<body style="margin:0">${COUNTER}${BTN('t', 100, 300)}${BTN('u', 600, 300)}</body>`);
   const {ctx, pg, d} = await stagePage(url, 'top');
