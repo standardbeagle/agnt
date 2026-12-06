@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -66,17 +66,42 @@ func buildFailLocation(line string) (file, ln, col string) {
 // form and the URL path a dev server serves it at. Vite prints absolute paths
 // (under the project) or root-relative ones ("/src/App.jsx").
 func sourceRelAndURL(file, projectPath string) (rel, urlPath string) {
-	f := filepath.Clean(file)
-	if filepath.IsAbs(f) && projectPath != "" {
-		if r, err := filepath.Rel(projectPath, f); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			r = filepath.ToSlash(r)
+	// Build output carries either separator whatever the OS (Vite prints
+	// "/app/src/x.ts" under WSL, "C:/app/src/x.ts" or "C:\app\src\x.ts" on
+	// Windows), so the mapping works on slash-separated paths and treats both a
+	// leading "/" and a drive letter as absolute, on every OS.
+	f := slashPath(file)
+	if isAbsSlash(f) && projectPath != "" {
+		proj := strings.TrimSuffix(slashPath(projectPath), "/")
+		if hasPathPrefix(f, proj+"/") {
+			r := f[len(proj)+1:]
 			return r, "/" + r
 		}
-		s := filepath.ToSlash(f)
-		return strings.TrimPrefix(s, "/"), s
+		if strings.HasPrefix(f, "/") {
+			return strings.TrimPrefix(f, "/"), f
+		}
+		return f, "/" + f // a drive path outside the project: keep it whole
 	}
-	r := strings.TrimPrefix(filepath.ToSlash(f), "./")
+	r := strings.TrimPrefix(f, "./")
 	return r, "/" + r
+}
+
+// slashPath cleans p with "/" as its only separator.
+func slashPath(p string) string {
+	return path.Clean(strings.ReplaceAll(p, "\\", "/"))
+}
+
+var drivePathRe = regexp.MustCompile(`^[A-Za-z]:/`)
+
+func isAbsSlash(p string) bool { return strings.HasPrefix(p, "/") || drivePathRe.MatchString(p) }
+
+// hasPathPrefix compares a drive path case-insensitively (Windows paths are),
+// and anything else exactly.
+func hasPathPrefix(p, prefix string) bool {
+	if drivePathRe.MatchString(prefix) {
+		return len(p) >= len(prefix) && strings.EqualFold(p[:len(prefix)], prefix)
+	}
+	return strings.HasPrefix(p, prefix)
 }
 
 // noteBuildFail records a build failure the daemon is about to publish and
@@ -223,7 +248,7 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 	if err != nil || p == nil {
 		return
 	}
-	path := urlPathOnly(he.URL)
+	servedPath := urlPathOnly(he.URL)
 	project := normalizePath(p.Path)
 	var done []string
 	d.buildFails.Range(func(k, v any) bool {
@@ -233,10 +258,10 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 		if normalizePath(st.projectPath) != project {
 			return true
 		}
-		if _, hit := st.paths[path]; !hit {
+		if _, hit := st.paths[servedPath]; !hit {
 			return true
 		}
-		delete(st.paths, path)
+		delete(st.paths, servedPath)
 		if len(st.paths) == 0 && !st.unlocated {
 			done = append(done, k.(string))
 		}
@@ -247,7 +272,7 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 			continue
 		}
 		d.retireProcessErrors(processID, time.Now(), "clean-module-load")
-		d.resolveBuildFailCards(processID, "loaded", fmt.Sprintf("GET %s → %d from the dev server", path, he.StatusCode))
+		d.resolveBuildFailCards(processID, "loaded", fmt.Sprintf("GET %s → %d from the dev server", servedPath, he.StatusCode))
 	}
 }
 

@@ -210,6 +210,12 @@ func TestSourceRelAndURL(t *testing.T) {
 		{"src/main.ts", "/app", "src/main.ts", "/src/main.ts"},
 		{"./src/main.ts", "/app", "src/main.ts", "/src/main.ts"},
 		{"/other/x.ts", "/app", "other/x.ts", "/other/x.ts"},
+		// Windows build output, judged the same on every OS.
+		{`C:\app\src\price.ts`, `C:\app`, "src/price.ts", "/src/price.ts"},
+		{"C:/app/src/price.ts", `C:\app`, "src/price.ts", "/src/price.ts"},
+		{`c:\APP\src\price.ts`, `C:\app`, "src/price.ts", "/src/price.ts"},
+		{`src\main.ts`, `C:\app`, "src/main.ts", "/src/main.ts"},
+		{"/app2/x.ts", "/app", "app2/x.ts", "/app2/x.ts"}, // a sibling, not under /app
 	}
 	for _, c := range cases {
 		rel, url := sourceRelAndURL(c.file, c.project)
