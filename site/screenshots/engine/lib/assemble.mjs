@@ -2,6 +2,7 @@
 // browser takes) → title cards → concat → optional edge-tts narration with
 // burned + WebVTT captions. Generalized from narrate-assemble.mjs; that
 // one-shot script stays untouched.
+import {TTS_ATTEMPTS, edgeTTSVerdict, retryDelayMs, sleepSync} from './retry.mjs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,14 +28,25 @@ import {closeBrowser, launchTracked} from './procs.mjs';
 // Run edge-tts for one line. Fails loud with its stderr, exit status or kill
 // signal, and the line — a bare execFileSync throw hid why lines failed
 // intermittently (service 403/429, supervisor kill).
-export const runEdgeTTS = (voice, rate, spoken, mp3Out, srtOut, spawn = spawnSync) => {
-  const r = spawn('edge-tts',
-    ['--voice', voice, '--rate', rate, '--text', spoken, '--write-media', mp3Out, '--write-subtitles', srtOut],
-    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
-  if (r.error) throw new Error(`edge-tts could not start: ${r.error.message}`);
-  if (r.status !== 0) {
-    throw new Error(`edge-tts failed (${r.signal ? 'signal ' + r.signal : 'exit ' + r.status}) ` +
-      `voice=${voice} rate=${rate} text="${spoken.slice(0, 60)}"\n${(r.stderr || '').trim()}`);
+// A transient failure (the service's 403/429/503, a dropped socket) is retried
+// up to TTS_ATTEMPTS times with bounded backoff; a kill signal or a bad voice
+// or argument fails at once (edgeTTSVerdict).
+export const runEdgeTTS = (voice, rate, spoken, mp3Out, srtOut, spawn = spawnSync, {sleep = sleepSync, baseMs = 2000, log = (m) => process.stderr.write(m + '\n')} = {}) => {
+  for (let attempt = 1; ; attempt++) {
+    const r = spawn('edge-tts',
+      ['--voice', voice, '--rate', rate, '--text', spoken, '--write-media', mp3Out, '--write-subtitles', srtOut],
+      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
+    if (r.error) throw new Error(`edge-tts could not start: ${r.error.message}`);
+    const verdict = edgeTTSVerdict(r);
+    if (verdict === 'ok') return;
+    const why = `edge-tts failed (${r.signal ? 'signal ' + r.signal : 'exit ' + r.status})`;
+    if (verdict === 'fatal' || attempt >= TTS_ATTEMPTS) {
+      throw new Error(`${why}${verdict === 'fatal' ? ', not retried' : `, gave up after ${attempt} attempts`} ` +
+        `voice=${voice} rate=${rate} text="${spoken.slice(0, 60)}"\n${(r.stderr || '').trim()}`);
+    }
+    const wait = retryDelayMs(attempt + 1, {baseMs});
+    log(`[edge-tts] "${spoken.slice(0, 40)}": attempt ${attempt} ${why}; retrying in ${wait} ms`);
+    sleep(wait);
   }
 };
 

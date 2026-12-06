@@ -233,6 +233,14 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   eyes."` (0.01–10 s). MiniMax honours them, edge-tts reads the line without
   them, and captions never show them. A line may also carry its own `"minimax":
   {...}` overrides, such as a louder last word (`"vol": 1.4`).
+  **Transient voice failures are retried** (`lib/retry.mjs`): up to 4 attempts per
+  line with 2, 4, 8 s backoff (capped at 30 s; a `Retry-After` wins, also capped)
+  for a 5xx, a 429, a connection reset or timeout, and MiniMax's rate-limit and
+  internal-error codes (1000, 1001, 1002, 1013, 1039). Auth, quota and request
+  errors (HTTP 401/403/4xx, MiniMax 1004, 1008, 1026, 1027, 2013) fail at once
+  with the reason and the line. edge-tts retries the same way, except after a
+  kill signal or a bad voice or argument. Each retry is logged; when MiniMax's
+  subtitle file stays unreadable, the line gets one caption cue and the log says so.
   VO is loudness-normalized
   to the EBU R128 web target (`I=-16 LUFS, TP=-1.5 dBTP, LRA=11`) in the final
   mux — a single `loudnorm` pass on the mixed narration, so volume is even across

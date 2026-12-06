@@ -4,6 +4,7 @@
 // The API key comes from MINIMAX_API_KEY only: it never enters demo.json, argv,
 // the cache key or a log line.
 import {spawnSync} from 'node:child_process';
+import {TTS_ATTEMPTS} from './retry.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -55,16 +56,22 @@ export const subtitlesToSRT = (entries, text, durationMs) => {
 
 // Synthesize one line into mp3Out + srtOut. Same failure contract as runEdgeTTS:
 // throw with the provider's own reason and the line.
-export const runMiniMaxTTS = (settings, spoken, mp3Out, srtOut, {spawn = spawnSync, env = process.env} = {}) => {
+// The worker's whole budget: every attempt's request timeout plus the capped
+// backoffs, then the subtitle fetch. A kill before that would cut its retries.
+const WORKER_TIMEOUT_MS = TTS_ATTEMPTS * 120000 + (TTS_ATTEMPTS - 1) * 30000 + 3 * 30000 + 30000;
+
+export const runMiniMaxTTS = (settings, spoken, mp3Out, srtOut, {spawn = spawnSync, env = process.env, log = (m) => process.stderr.write(m + '\n')} = {}) => {
   if (!env.MINIMAX_API_KEY) {
     throw new Error('narration.provider is "minimax" but MINIMAX_API_KEY is not set ' +
       '(export it, or run the render under a secret runner that provides it).');
   }
   const r = spawn(process.execPath, [path.join(here, 'tts-minimax-worker.mjs')], {
     input: JSON.stringify({body: minimaxBody(settings, spoken), text: spoken, mp3Out, srtOut}),
-    encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env, timeout: 180000,
+    encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env, timeout: WORKER_TIMEOUT_MS,
   });
   if (r.error) throw new Error(`minimax tts could not start: ${r.error.message}`);
+  // Retries and a caption fallback are reported even when the line succeeds.
+  if (r.status === 0 && r.stderr) log(`[minimax] "${spoken.slice(0, 40)}": ${r.stderr.trim()}`);
   if (r.status !== 0) {
     throw new Error(`minimax tts failed (${r.signal ? 'signal ' + r.signal : 'exit ' + r.status}) ` +
       `voice=${settings.voice} text="${spoken.slice(0, 60)}"\n${(r.stderr || '').trim()}`);
