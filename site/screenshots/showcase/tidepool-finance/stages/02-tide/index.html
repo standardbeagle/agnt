@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tidepool · Overview</title>
+  <meta name="description" content="Tidepool: your accounts, spending, cash flow and goals in one place.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" fill="#0c3b46"/>
+        <path d="M4 22c4-4 8-4 12 0s8 4 12 0 6-3 8-2" fill="none" stroke="#7cc8b8" stroke-width="3" stroke-linecap="round"/>
+        <path d="M7 28c3-2.5 6-2.5 9 0s6 2.5 9 0 5-2 7-1" fill="none" stroke="#e7f2ef" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>
+        <circle cx="26" cy="12" r="3.2" fill="#f08a6c"/>
+      </svg>
+      <span>Tidepool</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#" aria-current="page">Overview</a><a href="#tx">Activity</a><a href="#goals">Goals</a><a href="#">Settings</a>
+    </nav>
+    <span class="user"><span id="user"></span><span class="avatar" aria-hidden="true">MO</span></span>
+  </header>
+
+  <main class="page">
+    <section class="hero" aria-labelledby="greeting">
+      <canvas id="tide" aria-hidden="true"></canvas>
+      <div class="hero-main">
+        <h1 class="greeting" id="greeting">Overview</h1>
+        <div class="networth">
+          <span class="nw-label">Net worth</span>
+          <span class="nw-value" id="networth">$0</span>
+          <span class="nw-change" id="nw-change"></span>
+        </div>
+      </div>
+      <div class="accounts" id="accounts" aria-label="Accounts"></div>
+    </section>
+
+    <div class="grid">
+      <section class="panel cashflow" aria-labelledby="cf-title">
+        <div class="panel-head">
+          <h2 id="cf-title">Cash flow</h2>
+          <span class="muted">Last 12 months</span>
+        </div>
+        <div class="cf-stats">
+          <div><span class="stat-label">Net saved</span><strong class="stat" id="cf-net">…</strong></div>
+          <div><span class="stat-label">Avg. income</span><strong class="stat small" id="cf-in">…</strong></div>
+          <div><span class="stat-label">Avg. spending</span><strong class="stat small" id="cf-out">…</strong></div>
+        </div>
+        <div class="chart-wrap" id="cf-chart" aria-label="Income and spending by month"></div>
+        <div class="legend"><span class="key income"></span>Income <span class="key spending"></span>Spending</div>
+      </section>
+
+      <section class="panel spending" aria-labelledby="sp-title">
+        <div class="panel-head">
+          <h2 id="sp-title">Spending</h2>
+          <span class="muted" id="sp-month"></span>
+        </div>
+        <div class="sunburst" id="sp-chart"></div>
+        <ul class="sp-list" id="sp-list"></ul>
+      </section>
+
+      <section class="panel tx" id="tx" aria-labelledby="tx-title">
+        <div class="panel-head">
+          <h2 id="tx-title">Recent activity</h2>
+          <a href="#tx" class="see-all">See all</a>
+        </div>
+        <ul class="tx-list" id="tx-body"></ul>
+      </section>
+
+      <section class="panel goals" id="goals" aria-labelledby="goals-title">
+        <div class="panel-head">
+          <h2 id="goals-title">Goals</h2>
+        </div>
+        <div class="empty" id="goals-empty">
+          <p>No goals yet.</p>
+          <p class="muted">Goals help you save for the things that matter.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

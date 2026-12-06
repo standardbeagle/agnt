@@ -13,74 +13,61 @@ Consolidated audits surface runtime quality problems — DOM bloat, blocking tim
 
 ## auditPerformance
 
-Capture runtime performance signals — Core Web Vitals, blocking time, layout shift, long tasks, and resource timing — in one structured report.
+Capture runtime performance signals (Core Web Vitals, render-blocking resources, unoptimized images, third-party cost and the slowest resources) in one graded report. LCP, CLS and INP come from a buffered observer that records from page start, so a layout shift during load is counted even when the audit runs later.
+
+*Seen in demo: [Score: zero](/demos/design-audit) measures a load-time layout shift too quick to see, then zero after the images get their size and the banner moves into the markup.*
 
 ```javascript
 window.__devtool.auditPerformance()
+window.__devtool.auditPerformance({raw: true})   // verbose: every fixable and informational finding
 ```
 
-**Returns:** Promise
+**Options:** `raw` (default `false`), `detailLevel` (`compact` default, `full` keeps whole URLs), `maxResources` (20), `maxUrlLength` (60).
+
+**Returns (default, AI-optimized):**
 ```javascript
 {
-  cls: {
-    score: 0.15,
-    rating: "needs-improvement",  // "good" | "needs-improvement" | "poor"
-    shifts: [
-      { value: 0.08, startTime: 1523, sources: [".ad-banner", ".hero-image"] }
-    ]
-  },
-  lcp: {
-    value: 1850,                  // LCP time in ms
-    element: "img.hero-image",
-    rating: "good"                // good < 2500ms, needs-improvement 2500-4000ms, poor > 4000ms
-  },
-  inp: {
-    p75INP: 180,                  // What Google uses for scoring
-    worstINP: 450,
-    rating: "good"                // good < 200ms, needs-improvement 200-500ms, poor > 500ms
-  },
-  tbt: {
-    totalBlockingTime: 350,
-    longTaskCount: 8,
-    rating: "needs-improvement"   // good < 200ms, needs-improvement 200-600ms, poor > 600ms
-  },
-  longTasks: [
-    { duration: 85, startTime: 234, name: "self" }
-  ],
-  resources: {
-    byType: {
-      script: { count: 12, totalSize: 450000, totalDuration: 1200 },
-      img: { count: 25, totalSize: 1200000, totalDuration: 2500 }
+  audit: "performance",
+  summary: "LCP 1.9s (good). 2 render-blocking scripts",
+  score: 78,
+  grade: "C",
+  raw: {
+    coreWebVitals: {
+      lcp: { value: 1850, rating: "good", target: 2500 },
+      fcp: { value: 620,  rating: "good", target: 1800 },
+      cls: { value: 0.15, rating: "needs-improvement", target: 0.1 },
+      inp: { value: 180,  rating: "good", target: 200 }
     },
-    largest: [ { url: "/images/hero.jpg", type: "img", size: 450000, duration: 800 } ],
-    slowest: [ { url: "/api/data", type: "fetch", size: 5000, duration: 1200 } ],
-    renderBlocking: [ { url: "/styles.css", type: "css", size: 45000, duration: 200 } ]
+    blockingScripts: [{ src: "/vendor.js", selector: "script", isExternal: false, domain: "..." }],
+    unoptimizedImages: [{ selector: "img.hero", size: "450.0KB", dimensions: "2400x1600", severity: "error" }],
+    thirdPartyImpact: [{ domain: "cdn.example.com", requests: 4, totalTime: 820, totalSize: 210000 }],
+    slowestResources: [{ url: "/api/data", duration: 1200, type: "fetch", size: 5000 }],
+    resourceSummary: { script: { count: 12, totalSize: 450000, totalSizeFormatted: "439.5KB" }, css: {...}, img: {...}, font: {...} },
+    fontCount: 3,
+    hasFontDisplaySwap: true,
+    inaccessibleStylesheets: 0
   },
-  paint: { firstPaint: 450, firstContentfulPaint: 620 },
-  totals: { pageWeight: 1855000, resourceCount: 46, loadTime: 2800 },
-  timestamp: 1699999999999
+  automationHints: { lookFor: [...], suggestionsNeeded: [...] }
 }
 ```
+
+With `raw: true` the report carries `coreWebVitals`, `fixable[]` (each with `id`, `type`, `severity`, `selector`, `impact`, `fix`), `informational[]`, `slowestResources`, `thirdPartyImpact`, `actions`, `stats`, and `memory` where the browser exposes it. A metric the browser cannot measure has `value: null` and `rating: "unknown"`.
 
 **Core Web Vitals thresholds:**
 | Metric | Good | Needs Improvement | Poor |
 |--------|------|-------------------|------|
-| LCP | < 2500ms | 2500-4000ms | > 4000ms |
-| INP | < 200ms | 200-500ms | > 500ms |
-| CLS | < 0.1 | 0.1-0.25 | > 0.25 |
-| TBT | < 200ms | 200-600ms | > 600ms |
+| LCP | ≤ 2500ms | ≤ 4000ms | > 4000ms |
+| FCP | ≤ 1800ms | ≤ 3000ms | > 3000ms |
+| INP | ≤ 200ms | ≤ 500ms | > 500ms |
+| CLS | ≤ 0.1 | ≤ 0.25 | > 0.25 |
 
 **Example:**
 ```javascript
-const perf = await window.__devtool.auditPerformance()
+const perf = window.__devtool.auditPerformance()
+const v = perf.raw.coreWebVitals
 
-console.log(`LCP: ${perf.lcp.value}ms (${perf.lcp.rating})`)
-console.log(`INP p75: ${perf.inp.p75INP}ms (${perf.inp.rating})`)
-console.log(`Page weight: ${(perf.totals.pageWeight / 1024 / 1024).toFixed(2)} MB`)
-
-if (perf.cls.rating !== 'good') {
-  console.log('Layout shift sources:', perf.cls.shifts)
-}
+console.log(`${perf.grade}: ${perf.summary}`)
+console.log(`CLS: ${v.cls.value} (${v.cls.rating})`)
 ```
 
 ---
@@ -261,13 +248,12 @@ Each audit is guarded — `auditAll` degrades cleanly when a module is absent ra
 ```javascript
 async function performanceBaseline() {
   const audit = await window.__devtool.auditPageQuality()
-  const perf = audit.details.performance
+  const vitals = window.__devtool.auditPerformance().raw.coreWebVitals
 
   return {
-    lcp: perf.lcp?.value,
-    inp: perf.inp?.p75INP,
-    tbt: perf.tbt?.totalBlockingTime,
-    cls: perf.cls?.score,
+    lcp: vitals.lcp.value,
+    inp: vitals.inp.value,
+    cls: vitals.cls.value,
     domNodes: audit.details.dom.totalNodes,
     grade: audit.grade,
     score: audit.overallScore
@@ -327,9 +313,9 @@ Without `document.getAnimations()` support the audit returns `notApplicable` rat
 
 ## auditDesign
 
-<DemoVideo src="/video/design-audit.webm" poster="/img/design-audit-poster.webp" label="auditDesign grades an AI-slop landing page F (10/100); the agent removes the tells live and the re-audit returns A (100/100)." />
+<DemoVideo src="/video/design-audit.webm" poster="/img/design-audit-poster.webp" label="auditDesign fails a purple launch page that jumps while it loads; three source passes reach an A and the layout shift drops to zero." />
 
-*Full story: [The AI-slop detector](/demos/design-audit).*
+*Full story: [Score: zero](/demos/design-audit).*
 
 Design anti-pattern audit backed by the vendored [Impeccable](https://impeccable.style) browser detector (Apache-2.0): 59 deterministic rules for the design tells AI-generated frontends share — overused fonts, purple-to-blue gradients, gradient text, cards nested in cards, gray text on colored backgrounds, side-tab borders, low contrast.
 
@@ -339,6 +325,10 @@ window.__devtool.audit.auditDesign({raw: true})   // full findings instead of gr
 ```
 
 **Delay-loaded.** The detector bundle is ~366KB and is never part of the injected instrumentation; the first `auditDesign()` call injects it from `/__devtool_impeccable` with auto-scan disabled, so loading it runs no work the caller didn't ask for. Subsequent calls reuse the loaded detector. This audit binds only Impeccable's live-DOM browser engine — the package's static-HTML and source-tree engines are out of scope, because an audit answers for the rendered page.
+
+**Scoring.** Each anti-pattern *type* costs its weight (error 12, warning 6) × (1 + log2 count), capped at 3× the weight, and the total penalty P maps to `score = 100·e^(−P/100)`. One warning scores 94; the fifth low-contrast label costs less than the first; a page with many problems approaches 0 without reaching it, so a meh page and a broken one still score differently (the old `100 − 6/warning − 12/error` hit 0 at 17 warnings). `scoring.explain` shows the arithmetic and `scoring.penalties` the per-type points.
+
+**agnt is never graded.** The detector reads the page through `window.__devtool_page` (see [Page access](./page-access.md)): agnt's injected root, its `data-agnt-*` nodes, its stylesheets and its `--agnt-*` / `--devtool-*` tokens are invisible to it, so agnt's purple palette never costs the page. Translucent panels are composited over the colours really behind them; a translucent panel on a page-level gradient is composited over the gradient's stops (their mean), not over an assumed white page.
 
 Result shape matches the audit family (`score`/`grade`/`summary`/`findingsByType`), with two Impeccable-specific rules: findings on hidden elements are skipped, and the detector's *advisory* findings surface as `info` and never affect the score — the detector's own contract is that advisories are not failures.
 

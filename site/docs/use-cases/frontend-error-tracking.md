@@ -6,6 +6,15 @@ sidebar_position: 6
 
 Capturing, analyzing, and debugging JavaScript errors using agnt's proxy.
 
+
+:::tip Seen in the demos
+
+- [The bug that reports itself](/demos/incident-inbox): the page shows a vague banner; agnt's proxy saw the 500, files it in the incident inbox with file and line, and verifies the fix as *Verified fixed*.
+- [You saved $0](/demos/hero-tidepool): a flaky backend fails once and the dashboard shows $0.00 with no error. agnt catches the real 500, and chaos reproduces it on demand.
+- [It said LIVE.](/demos/chaos-testing): under chaos, every telemetry call fails while the page says LIVE. agnt flags the swallowed error.
+
+:::
+
 ## Overview
 
 The proxy automatically captures:

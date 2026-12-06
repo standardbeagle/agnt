@@ -132,7 +132,7 @@ The agent identified both the JavaScript error and the hidden element without yo
 ## Tips for Best Results
 
 - **Always use `agnt run`** with OpenClaw and ClawdBot. The system prompt injection and browser-to-terminal event flow are what make the integration powerful. Running through MCP alone misses the feedback loop.
-- **Start with `get_incidents {}`** after the proxy is running. This gives the agent a unified view of JavaScript errors, network failures, and proxy-level issues in one call, with deduplication and noise filtering built in.
+- **Start with `get_incidents {}`** after the proxy is running. This gives your AI one deduplicated view of JavaScript errors, failed requests and proxy-level issues, most severe first.
 - **Use the floating indicator** in the browser to send messages to the agent. Click it, type what you see, and the agent receives your message as stdin. No window switching needed.
 - **Configure `.agnt.kdl`** so every session starts with the dev server and proxy already running. This eliminates repeated setup commands and lets the agent focus on the problem immediately.
 - **Let the agent run `window.__devtool` diagnostics** through `proxy exec`. There are 50+ primitives covering element inspection, layout analysis, accessibility auditing, and DOM complexity checks.

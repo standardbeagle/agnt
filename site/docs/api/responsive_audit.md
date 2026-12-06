@@ -8,7 +8,9 @@ import ModeVideo from '@site/src/components/ModeVideo';
 
 Headless responsive-design audit across multiple viewport sizes. Loads the page in hidden iframes at each target size and reports layout issues, content overflows, and viewport-specific accessibility problems — in one shot, no manual resizing.
 
-For an interactive loop where you dial into a specific break and hand it to the agent, see [Responsive Mode](/api/frontend/responsive-mode); Auto-sweep there runs this same audit.
+For an interactive loop where you dial into a specific break and hand it to your AI, see [Responsive Mode](/api/frontend/responsive-mode); Auto-sweep there runs this same audit.
+
+Seen in demos: [Drag until it breaks](/demos/drag-resize) and [Every width, measured live](/demos/resize-components) show the interactive side (a 375px page measured at 1140px wide, then every breakpoint edge re-checked after the fix).
 
 <ModeVideo src="/img/responsive-audit.webm" poster="/img/responsive-audit-poster.webp" label="The same responsive checks driven interactively — the page is stepped through desktop, tablet, and phone widths, and at 375px the fixed-minimum-width invoices table visibly overflows its panel, the kind of break the audit reports per viewport." />
 
@@ -18,6 +20,7 @@ For an interactive loop where you dial into a specific break and hand it to the 
 responsive_audit {proxy_id: "dev"}
 responsive_audit {proxy_id: "dev", checks: ["layout", "overflow"]}
 responsive_audit {proxy_id: "dev", viewports: [{name: "xs", width: 320, height: 568}]}
+responsive_audit {proxy_id: "dev", profile: "bug"}
 responsive_audit {proxy_id: "dev", raw: true}
 ```
 
@@ -25,11 +28,14 @@ responsive_audit {proxy_id: "dev", raw: true}
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `proxy_id` | string | Yes | — | Proxy ID to run the audit on |
+| `proxy_id` | string | Yes | — | Proxy ID to run the audit on (`id` is accepted as an alias) |
+| `target` | string | No | `inner` | `inner` audits the active page content frame; `outer` the chrome shell. Audits normally want `inner` |
+| `frame_id` | string | No | active frame | Audit a specific content frame |
 | `viewports` | array | No | mobile / tablet / desktop | Custom viewports `[{name, width, height}]` |
 | `checks` | array | No | all | Subset of `["layout", "overflow", "a11y"]` |
 | `timeout` | int | No | 10000 | Load timeout per viewport (ms) |
 | `raw` | bool | No | false | Return full JSON instead of compact text |
+| `profile` | string | No | `full` | Finding projection: `bug` (top 5 by severity), `release` or `full` (both render every finding) |
 
 ## Default Viewports
 
@@ -55,17 +61,25 @@ responsive_audit {proxy_id: "dev", raw: true}
 
 ## Compact Output (default)
 
+Every finding line is followed by its stable `id:` and one `next:` line: a concrete `__devtool` helper call with the finding's selector (horizontal scroll → `getContainer`, fixed-position trap → `getStacking`, clipped or truncated → `getBox`, image overflow → `inspect`).
+
 ```
 === Responsive Audit: 3 viewports ===
 
 MOBILE (375px) - 2 issues
-  ! [layout] .header - collapsed content, element has text but zero height
-  o [overflow] .sidebar - truncated text without title/tooltip
+  ! [layout] .header - collapsed content, element has text but zero height #a1b2c3d4
+    id: a1b2c3d4
+    next: __devtool.inspect('.header')
+  o [overflow] .sidebar - truncated text without title/tooltip #e5f60718
+    id: e5f60718
+    next: __devtool.getBox('.sidebar')
 
 TABLET (768px) - 0 issues
 
 DESKTOP (1440px) - 1 issues
-  ! [layout] .fixed-nav - fixed element covers 45% of viewport
+  ! [layout] .fixed-nav - fixed element covers 45% of viewport #29a3b4c5
+    id: 29a3b4c5
+    next: __devtool.getStacking('.fixed-nav')
 
 SUMMARY: 3 issues (1 critical, 2 minor)
 PATTERNS: 1 mobile-only, 0 tablet-only, 1 cross-viewport

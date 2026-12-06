@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:02.616
+Your AI coding assistant built these pricing
+
+00:00:02.616 --> 00:00:04.932
+cards from three boxes drawn on the live page.
+
+00:00:07.864 --> 00:00:09.589
+agnt wraps your AI coding tools,
+
+00:00:09.589 --> 00:00:11.907
+and gives them a live view of your browser.
+
+00:00:11.907 --> 00:00:13.309
+Pricing was still a to-do,
+
+00:00:13.309 --> 00:00:14.657
+so in agnt's sketch mode,
+
+00:00:14.657 --> 00:00:17.029
+you draw the cards right on the running app.
+
+00:00:17.577 --> 00:00:20.319
+Each box snaps to the page and to its neighbours.
+
+00:00:20.319 --> 00:00:22.446
+Type a label, and it binds to its box.
+
+00:00:24.335 --> 00:00:25.916
+Done attaches the sketch.
+
+00:00:25.916 --> 00:00:27.939
+One line, and send it to Claude.
+
+00:00:28.516 --> 00:00:30.830
+Claude gets three equal boxes with your labels,
+
+00:00:30.830 --> 00:00:32.159
+finds the to-do under them,
+
+00:00:32.159 --> 00:00:34.128
+and pulls the features from the catalog.
+
+00:00:34.664 --> 00:00:36.601
+It swaps the to-do for three cards
+
+00:00:36.601 --> 00:00:38.709
+in the page source. Watch the reload.
+
+00:00:41.388 --> 00:00:43.491
+agnt ghosts your sketch back over
+
+00:00:43.491 --> 00:00:45.530
+the page and measures every box.
+
+00:00:45.530 --> 00:00:47.441
+Built here, within six pixels.
+
+00:00:47.967 --> 00:00:50.909
+Your sketch, then the build. One round trip.
+
+00:00:51.458 --> 00:00:52.171
+agnt.
+
+00:00:52.421 --> 00:00:54.434
+Sketch it on your app. Get it
+
+00:00:54.782 --> 00:00:55.309
+built.
+

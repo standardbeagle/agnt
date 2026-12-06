@@ -226,7 +226,7 @@ window.__devtool.auditAccessibility()
 **Returns:**
 ```javascript
 {
-  score: 85,  // 0-100
+  score: 85,  // 0-100 (axe modes: per failing rule, see Scoring below)
   errors: [
     {
       type: "missing-alt",
@@ -309,6 +309,12 @@ if (audit.warnings.length > 0) {
   })
 }
 ```
+
+### Scoring
+
+With axe (the `standard`/`comprehensive` modes), the score is charged per failing **rule**, not per node: each rule costs its impact weight (critical 10, serious 8, moderate 5, minor 2) × (1 + log2 of its node count), capped at 3× the weight, and the total is taken from 100. One serious rule failing on 38 nodes (a palette's too-light grey) scores 76; it used to score 0, the same as a page with no labels, alt text or landmarks. Breadth still sinks the score: eight failing rules land below 30. `scoring.explain` spells out the arithmetic and `scoring.penalties` lists each rule's points.
+
+axe is handed an explicit context that excludes agnt's own injection (`#__devtool-root`, `[id^="__devtool"]`, `[class*="__devtool"]`, `[data-devtool-ui]`, `[data-agnt-scheme]`), with `options.selector` as the include. The basic checks read the page through `window.__devtool_page`, which excludes the same nodes (see [Page access](./page-access.md)).
 
 ## Common Patterns
 

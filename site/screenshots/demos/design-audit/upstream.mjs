@@ -1,15 +1,27 @@
-// Per-demo upstream for design-audit: serves slop.html on 8022 so the shared
-// serve-live.mjs (8021, dashboard page) stays untouched. Loopback only.
-import http from 'node:http';
+// Upstream for design-audit: the Lumen Studio showcase (Lumenfold Fold One launch page),
+// served from a per-demo working copy (out/.work/app) seeded from the showcase
+// stage 00-meh, so the scripted AI's runtime source edits never touch
+// site/screenshots/showcase/lumen-studio. The showcase upstream re-reads APP_DIR
+// on every request (no-store), so an edit shows on the next reload. The
+// segment's setup() resets the copy again before each take. Loopback only;
+// PORT comes from the engine.
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const html = fs.readFileSync(path.join(here, 'slop.html'), 'utf8');
-const PORT = 8022;
+export const SHOWCASE = path.resolve(here, '..', '..', 'showcase', 'lumen-studio');
+export const WORK = path.join(here, 'out', '.work', 'app');
 
-http.createServer((req, res) => {
-  res.writeHead(200, {'Content-Type': 'text/html'});
-  res.end(html);
-}).listen(PORT, '127.0.0.1', () => console.log(`slop upstream on http://127.0.0.1:${PORT}/`));
+export function resetWorkCopy(stage = '00-meh') {
+  fs.rmSync(WORK, {recursive: true, force: true});
+  fs.mkdirSync(WORK, {recursive: true});
+  fs.cpSync(path.join(SHOWCASE, 'stages', stage), WORK, {recursive: true});
+  return WORK;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  resetWorkCopy();
+  process.env.APP_DIR = WORK;
+  await import(pathToFileURL(path.join(SHOWCASE, 'upstream.mjs')).href);
+}

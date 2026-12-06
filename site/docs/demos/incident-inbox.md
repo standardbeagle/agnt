@@ -1,46 +1,67 @@
 ---
 id: incident-inbox
 title: "The bug that reports itself"
-description: Real failures stream through the proxy into the daemon event feed — watched live with agnt monitor, triaged by the agent with zero log-pasting.
+description: A customer leaves an optional field blank and the form says "Something went wrong". agnt's proxy saw the real 500, its incident card tells your AI, the AI fixes one line, and the same card rolls 500 → 201 and reads Verified fixed.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
 # The bug that reports itself
 
-Two failing API calls, fired through the proxy with `curl`. No browser open,
-no one watching a log. The daemon's event stream catches both, `agnt monitor`
-shows them landing live, and the agent triages the inbox with full request
-context — before anyone pastes a single log line.
+A user saves a customer and gets "Something went wrong. Please try again."
+That is all the page knows. agnt sits in front of your dev server, so it saw
+the real response, and it delivers the failure to your coding assistant before
+anyone pastes a log.
 
 <DemoVideo
   src="/video/incident-inbox.webm"
   poster="/img/incident-inbox-poster.webp"
-  label="Demo: agnt monitor streams two real failures (HTTP 500 and 409 on POST /api/customer) as they happen; the agent then triages both incidents in the browser overlay with root-cause hints." />
+  label="Demo: a Create customer click fails with Something went wrong; agnt monitor shows the real 500, agnt's incident card names POST /api/customers and api.mjs:4, the AI is pushed the incident and pulls it, fixes one line, reloads, and the same click turns the same card from 500 to 201, Verified fixed." />
 
-*Silent by design — 1:11. Every beat is legible with the sound off.*
+*Narrated, 0:52.*
 
-## What happens, step by step
+**At a glance**
 
-**The stream (0:04).** `agnt monitor --proxy demo-inc` tails the daemon event
-feed in the background. Two `curl` calls go through the proxy: one triggers a
-server-side 500, one a 409 duplicate-company conflict. Both responses come
-back as ordinary JSON — nothing screams.
+- **Problem:** A sign-up form passed every test, but a real customer gets "Something went wrong".
+- **Edge case:** An optional field left blank; the server code assumes it is there.
+- **agnt features:** The proxy's HTTP capture, the [incident inbox](/api/get_incidents), agnt's incident card, `agnt monitor`.
+- **Result:** A one-line fix. The same click on the same card rolls 500 → 201 and reads *Verified fixed*.
 
-**The reveal (0:32).** `cat` of the monitor log: both failures were captured
-as structured events — `[http:500] POST /api/customer → …`,
-`[http:409] POST /api/customer → …` — with method, path, status, and payload.
+## What happens
 
-**The triage (0:47).** In the browser, the agent pulls the same incidents from
-the inbox and reads them back with remediation hints: the 500 is server-side
-("payload is valid, the handler is not"), the 409 means the client should
-pre-check. Nobody pasted anything.
+**The click that breaks (0:00).** The video opens on the sign-up form your
+AI coding assistant built, then the edge case nobody tries by hand: a real
+customer leaves the optional Website blank and clicks *Create customer*. The
+page shows a vague red banner; a label says what should have happened
+(*Customer created*).
+
+**What agnt saw.** agnt is introduced in plain words, then `agnt monitor` (a real child process) streams the
+`[http:500] POST /api/customers` row, with the TypeError and the line the dev
+server's error handler reported. agnt's own incident card names the request
+and the file and line. Its stepper reads *Sent*.
+
+**The push.** A quiet session (Claude's) is pushed a one-line digest, `1 new
+error · POST /api/customers → 500`, and pulls the incident with `agnt
+incidents read` (the CLI form of `get_incidents`): agnt's incident inbox. The card lights *Received*.
+
+**Root cause, one line.** Line 4 calls `body.website.replace(…)`, and
+Website is optional. The diff shown is the file's own before and after.
+
+**Same draft, same click.** The AI reloads the page through `proxy
+exec` (the card lights *Working*). The form restores its draft, and the same
+click returns 201. The new customer joins the onboarding queue.
+
+**Verified fixed.** The same card rolls `500 → 201` and reads
+*Verified fixed · observed on this page, from a new page load*. agnt only says
+"Verified fixed" when the success came after a reload or code change.
+Otherwise it says "Succeeded on retry · no change observed". A fresh inbox
+read is empty.
 
 ## How it's made
 
 Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md)).
-The terminal segment is a VHS tape running the real `agnt monitor` CLI and
-real `curl` calls against a live proxy; the triage segment runs against the
-same proxy in a real browser, with the agent's toasts travelling the actual
-`PROXY TOAST` daemon transport. `make demo NAME=incident-inbox` re-records it.
+([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
+against a real daemon, proxy and dev server that reloads its handler on every
+request. The digest, the inbox reads and every card state are real, and the
+take throws if one doesn't happen. `make demo NAME=incident-inbox` re-records
+it.

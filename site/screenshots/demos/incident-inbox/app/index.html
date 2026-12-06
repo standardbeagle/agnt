@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Acme CRM — Onboarding</title>
+<style>
+  :root { --bg:#f6f3ee; --panel:#fffdf9; --line:#e4ddd2; --txt:#1d1b18; --mut:#6f675c; --acc:#2f5bd3; --ok:#177245; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; align-items:center; gap:14px; padding:14px 28px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .brand { font-weight:750; font-size:17px; letter-spacing:-.01em; } .brand span { color:var(--acc); }
+  .crumb { color:var(--mut); font-size:14px; }
+  main { padding:24px 28px; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:22px; align-items:start; max-width:1080px; }
+  @media (max-width: 720px) { main { grid-template-columns:1fr; } }
+  h1 { margin:0 0 2px; font-size:22px; letter-spacing:-.01em; } .sub { color:var(--mut); margin:0 0 16px; font-size:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px 22px; box-shadow:0 1px 2px rgba(60,40,10,.05); }
+  form { display:grid; grid-template-columns:1fr 1fr; gap:14px 16px; }
+  label { display:block; font-size:13px; color:var(--mut); margin-bottom:5px; font-weight:600; }
+  label i { font-style:normal; font-weight:400; color:#9a9084; }
+  input, select { width:100%; padding:9px 11px; background:#fff; border:1px solid #d8d0c3; border-radius:8px; color:var(--txt); font-size:14px; font-family:inherit; }
+  .full { grid-column:1/3; }
+  .actions { grid-column:1/3; display:flex; gap:10px; align-items:center; }
+  .draft { margin-left:auto; color:#9a9084; font-size:12.5px; }
+  button.primary { background:var(--acc); color:#fff; border:0; padding:10px 18px; border-radius:8px; font-weight:650; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mut); border:1px solid #d8d0c3; padding:10px 18px; border-radius:8px; font-size:14px; }
+  #banner { grid-column:1/3; padding:10px 14px; border-radius:8px; font-size:14px; font-weight:600; border:1px dashed var(--line); color:#b3aa9d; }
+  #banner:empty::before { content:'\00a0'; }
+  #banner.err { background:#fdecea; border:1px solid #f4b4ad; color:var(--bad); }
+  #banner.ok { background:#e8f5ee; border:1px solid #a6d8bb; color:var(--ok); }
+  aside h2 { margin:4px 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; justify-content:space-between; align-items:baseline; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  li:last-child { border-bottom:0; }
+  li b { font-weight:650; } li span { color:var(--mut); font-variant-numeric:tabular-nums; font-size:13px; }
+  li.new { animation:in .5s ease-out; } li.new b::after { content:'new'; margin-left:8px; font-size:11px; font-weight:700; color:var(--ok); background:#e8f5ee; padding:1px 6px; border-radius:99px; }
+  @keyframes in { from { opacity:0; transform:translateY(-6px); background:#e8f5ee; } to { opacity:1; transform:none; } }
+</style>
+</head>
+<body>
+<header><div class="brand">Acme<span>CRM</span></div><div class="crumb">/ Onboarding</div></header>
+<main>
+  <section>
+    <h1>New customer</h1>
+    <p class="sub">Add an account to the onboarding queue.</p>
+    <div class="card">
+      <form id="customer-form" onsubmit="return false">
+        <div><label>Company name</label><input id="f-company" value=""></div>
+        <div><label>Plan</label><select id="f-plan"><option>Starter</option><option selected>Pro</option><option>Enterprise</option></select></div>
+        <div><label>Contact email</label><input id="f-email" value="ops@northwind.io"></div>
+        <div><label>Seats</label><input id="f-seats" value="12"></div>
+        <div class="full"><label>Website <i>(optional)</i></label><input id="f-website" placeholder="https://"></div>
+        <div id="banner"></div>
+        <div class="actions"><button class="primary" type="button" id="f-submit">Create customer</button><button class="ghost" type="button">Cancel</button><span class="draft" id="draft"></span></div>
+      </form>
+    </div>
+  </section>
+  <aside class="card" id="recent-card">
+    <h2>Onboarding queue</h2>
+    <ul id="recent">
+      <li><b>Fabrikam</b><span>#1041</span></li>
+      <li><b>Contoso Ltd</b><span>#1040</span></li>
+      <li><b>Tailspin Toys</b><span>#1039</span></li>
+    </ul>
+  </aside>
+</main>
+<script>
+  // Drafts survive a reload, like most CRMs.
+  const FIELDS = ['f-company', 'f-plan', 'f-email', 'f-seats', 'f-website'];
+  const KEY = 'acme-draft';
+  try {
+    const d = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    if (d) { FIELDS.forEach((id) => { if (d[id] !== undefined) document.getElementById(id).value = d[id]; }); document.getElementById('draft').textContent = 'Draft restored'; }
+  } catch (e) { /* no draft */ }
+  const save = () => {
+    const d = {}; FIELDS.forEach((id) => { d[id] = document.getElementById(id).value; });
+    try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* storage blocked */ }
+    document.getElementById('draft').textContent = 'Draft saved';
+  };
+  FIELDS.forEach((id) => document.getElementById(id).addEventListener('input', save));
+
+  document.getElementById('f-submit').addEventListener('click', async () => {
+    const v = (id) => document.getElementById(id).value.trim();
+    const body = {company: v('f-company'), plan: v('f-plan'), email: v('f-email'), seats: Number(v('f-seats'))};
+    if (v('f-website')) body.website = v('f-website');
+    const banner = document.getElementById('banner');
+    banner.className = ''; banner.textContent = '';
+    try {
+      const r = await fetch('/api/customers', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      if (!r.ok) throw new Error('request failed');
+      const c = await r.json();
+      banner.className = 'ok'; banner.textContent = 'Customer created: ' + c.company + ' (#' + c.id + ')';
+      const li = document.createElement('li'); li.className = 'new';
+      li.innerHTML = '<b></b><span></span>'; li.querySelector('b').textContent = c.company; li.querySelector('span').textContent = '#' + c.id;
+      document.getElementById('recent').prepend(li);
+      try { sessionStorage.removeItem(KEY); } catch (e) { /* */ }
+      document.getElementById('draft').textContent = '';
+    } catch (e) {
+      banner.className = 'err'; banner.textContent = 'Something went wrong. Please try again.';
+    }
+  });
+</script>
+</body>
+</html>

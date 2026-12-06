@@ -1,10 +1,16 @@
 {
   "name": "design-audit",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
   "env": {
     "PROXY_ID": "demo-design",
     "PROXY_PORT": 18197,
@@ -19,41 +25,93 @@
       "port": 18197
     }
   },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo \u00b7 auditDesign",
-      "title": "This page looks great. The audit disagrees.",
-      "sub": "59 deterministic rules for the design tells AI frontends share \u2014 run against the live DOM."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "audit",
+      "at": "mark:beat:wipe+0.2",
+      "dur": 2.2,
+      "text": "F to A, on the live page.",
+      "push": 1.05
     },
     {
       "id": "audit",
       "type": "browser",
       "script": "./segments/audit.mjs",
-      "keep": [
-        [
-          "start",
-          "mark:shown+1.2"
-        ],
-        [
-          "mark:first-audit-0.6",
-          "mark:verdict-shown+0.2"
-        ],
-        [
-          "mark:fixed-0.2",
-          "end"
-        ]
-      ]
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "The agent can see the slop now",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt · design audit",
+      "title": "Give your AI eyes.",
+      "chip": "F → A",
+      "sub": "Design and performance audits on your real, rendered page. Every finding names its element.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this launch page. Watch it load: the banner lands late, and the whole page jumps. It should load in place."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude runs agnt's design audit on the rendered page. It fails."
+      },
+      {
+        "id": "n3",
+        "text": "Gradient headline. Purple-to-pink buttons. Grey text on grey. Icon tiles. Every finding names its element."
+      },
+      {
+        "id": "n4",
+        "text": "So Claude edits the source and runs the same audit again. Fewer tells, still failing."
+      },
+      {
+        "id": "n5",
+        "text": "Then one stylesheet: four neutrals, one brass accent, one type scale. An A."
+      },
+      {
+        "id": "n6",
+        "text": "Last, the jump. agnt's performance audit measures that layout shift: too quick to see, but enough to cause misclicks. Image sizes, and the banner in the markup. Nothing moves."
+      },
+      {
+        "id": "n7",
+        "beat": "wipe",
+        "text": "Same live page, same checks. F to A, and it holds still."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

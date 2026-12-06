@@ -6,6 +6,13 @@ sidebar_position: 3
 
 Using agnt to analyze, diagnose, and improve web application performance.
 
+
+:::tip Seen in the demos
+
+- [Score: zero](/demos/design-audit): a banner injected late makes the page jump, too quick to see but enough to cause misclicks. The performance audit measures the layout shift, and after sizing the images and moving the banner into the markup, it measures zero.
+
+:::
+
 ## Overview
 
 agnt provides multiple tools for performance analysis:

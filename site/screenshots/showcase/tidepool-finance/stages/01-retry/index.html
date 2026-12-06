@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tidepool · Overview</title>
+  <meta name="description" content="Tidepool: your accounts, spending, cash flow and goals in one place.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M5 18c3-3 6-3 9 0s6 3 9 0 4-2 4-2" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <span>Tidepool</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#" aria-current="page">Overview</a><a href="#tx">Activity</a><a href="#goals">Goals</a><a href="#">Settings</a>
+    </nav>
+    <span class="user" id="user"></span>
+  </header>
+
+  <main class="page">
+    <h1 class="greeting" id="greeting">Overview</h1>
+
+    <section class="accounts" id="accounts" aria-label="Accounts"></section>
+
+    <div class="grid">
+      <section class="panel cashflow" aria-labelledby="cf-title">
+        <div class="panel-head">
+          <h2 id="cf-title">Cash flow</h2>
+          <span class="muted">Last 12 months</span>
+        </div>
+        <div class="cf-net">Net cash flow: <strong id="cf-net">…</strong></div>
+        <div class="chart-wrap"><canvas id="cf-chart" height="240"></canvas></div>
+        <div class="legend"><span class="key income"></span>Income <span class="key spending"></span>Spending</div>
+      </section>
+
+      <section class="panel spending" aria-labelledby="sp-title">
+        <div class="panel-head">
+          <h2 id="sp-title">Spending</h2>
+          <span class="muted" id="sp-month"></span>
+        </div>
+        <div class="donut-wrap"><canvas id="sp-chart" width="220" height="220"></canvas><div class="donut-total" id="sp-total"></div></div>
+        <ul class="sp-list" id="sp-list"></ul>
+      </section>
+
+      <section class="panel tx" id="tx" aria-labelledby="tx-title">
+        <div class="panel-head">
+          <h2 id="tx-title">Recent activity</h2>
+          <a href="#tx" class="muted">See all</a>
+        </div>
+        <table class="tx-table"><tbody id="tx-body"></tbody></table>
+      </section>
+
+      <section class="panel goals" id="goals" aria-labelledby="goals-title">
+        <div class="panel-head">
+          <h2 id="goals-title">Goals</h2>
+        </div>
+        <div class="empty" id="goals-empty">
+          <p>No goals yet.</p>
+          <p class="small">Goals help you save for the things that matter.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

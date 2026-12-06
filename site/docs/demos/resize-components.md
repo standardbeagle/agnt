@@ -1,43 +1,64 @@
 ---
 id: resize-components
-title: "Shrink the page. Watch it break."
-description: Responsive mode's live width sweep exposes a fixed desktop layout at phone widths — the agent measures the overflow, adds a media query, and re-measures clean.
+title: "Every width, measured live"
+description: Responsive mode checks the live page at every preset width (5 of 6 break), names the components behind the phone break and previews each fix, then re-checks ten widths after your coding assistant's edit, all of them fitting.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# Shrink the page. Watch it break.
+# Every width, measured live
 
-"It works on my viewport" is the mobile-layout bug every agent ships blind.
-Responsive mode drags the live page through laptop, tablet, and phone widths
-while the overlay flags what's breaking — then the agent measures the actual
-overflow, fixes it, and proves the fix at the same width.
+Your AI coding assistant says the game lobby is responsive. "It's responsive"
+is easy to say and hard to check. agnt wraps your AI coding tools and gives
+them a live view of your browser. Responsive mode's *Check
+all widths* measures the live page at every preset width, and after a fix at
+both sides of every breakpoint the page declares. This film follows one page
+from 5 of 6 widths breaking to all ten fitting, one component at a time.
 
 <DemoVideo
   src="/video/resize-components.webm"
   poster="/img/resize-components-poster.webp"
-  label="Demo: responsive mode sweeps the dashboard down to 414px where it renders 958px wide; the agent adds a phone media query and the re-check fits the frame, verified again at 320px." />
+  label="Demo: Check all widths on the Orbit Arcade lobby finds 5 of 6 widths breaking; at 375px the party rail, the game grid and the leaderboard table are named as causes and their fixes previewed one by one; after the coding assistant's stylesheet edit, Check all widths finds ten widths, all fitting." />
 
-*Silent by design — 0:36. Every beat is legible with the sound off.*
+**At a glance**
+
+- **Problem:** Your AI coding assistant says the lobby is responsive.
+- **Edge case:** Every preset width, then both sides of each new breakpoint, where layouts quietly break.
+- **agnt features:** [responsive mode](/api/frontend/responsive-mode): *Check all widths*, per-component causes, *Preview fix*, *Send to AI*.
+- **Result:** 5 of 6 widths broke before; after the fix, all ten measured widths fit.
 
 ## What happens
 
-**The sweep (0:04).** Responsive mode opens and steps the live dashboard
-through 1024px → 768px → 414px. The overlay lights up: fixed three-column
-grids, a 220px sidebar, a table with `min-width: 640px` — nothing reflows.
+**The sweep.** The lobby fits at 1440px. *Check all widths* measures it at
+320, 375, 414, 768, 1024 and 1440px: five widths break, with up to 820px of
+sideways scroll.
 
-**The measurement (0:15).** Not vibes, a number: at 414px the page renders
-**958px wide — 544px of sideways scroll**.
+**The components.** Opening the 375px result shows the numbered causes. The
+film takes the top three in turn: the party rail that sits beside the lobby in
+a row that never wraps, the game grid's three fixed columns, and the
+leaderboard table that will not go below 720px. Each card's *Preview fix* is
+stacked live, and the spill shrinks with each one. Three previews remove most
+of the spill but not all of it, which is why the page needs real breakpoints
+rather than three patches.
 
-**The fix (0:21).** The agent adds a phone media query: collapse the sidebar,
-single-column grids with `minmax(0, 1fr)` (the grid-blowout fix), wrap the
-header, and let the table's panel scroll instead of clip.
+**The handoff.** *Send to AI* hands the report to your coding assistant:
+each component, its selector and the suggested fix. It edits `styles.css` per
+component and adds breakpoints at 900px and 600px. The dev server hot-reloads
+the stylesheet.
 
-**The proof (0:26).** Same width, re-measured: **page fits the frame**. Then
-one step further — 320px, still fits.
+**Every width again.** *Check all widths* now measures ten widths, because it
+tests one pixel either side of each new breakpoint (600/601, 900/901), where
+layouts quietly break. All ten fit, and the sweep lands back
+on 375px, where the workbench checks the fix against the report that was sent.
 
 ## How it's made
 
-Recorded by the scripted demo engine against the real stack; every number on
-screen is measured from the live page during the take. `make demo
-NAME=resize-components` re-records it.
+Recorded by the scripted demo engine against the real agnt stack, on a fresh
+copy of `site/screenshots/showcase/orbit-arcade` for every take. The sweep
+counts, the cause order, the shrinking previews and the final ten fitting
+widths are all checked against the live workbench during the take, and the
+take fails if one does not hold. `make demo NAME=resize-components`
+re-records it.
+
+For the single-width version, from the drag to the Recheck, see [Drag until it
+breaks](./drag-resize.md).

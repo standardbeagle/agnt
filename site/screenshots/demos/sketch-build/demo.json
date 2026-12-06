@@ -1,31 +1,123 @@
 {
   "name": "sketch-build",
-  "viewport": {"width": 1440, "height": 900},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-sketchbuild", "PROXY_PORT": 18200, "UPSTREAM_PORT": 8021},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-sketchbuild",
+    "PROXY_PORT": 18200,
+    "UPSTREAM_PORT": 8048
+  },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
-    "proxy": {"id": "demo-sketchbuild", "target": "http://127.0.0.1:8021", "port": 18200}
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8048/",
+    "proxy": {
+      "id": "demo-sketchbuild",
+      "target": "http://127.0.0.1:8048",
+      "port": 18200
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 4.0,
-      "kicker": "agnt demo · sketch mode",
-      "title": "Sketch the layout. The agent builds it.",
-      "sub": "Wireframe a new card row on the live app, annotate it, send it — watch it become real DOM."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "build",
+      "at": "mark:verdict-0.3",
+      "dur": 2.2,
+      "text": "Drew it. Got it.",
+      "push": 1.06
     },
     {
-      "id": "build", "type": "browser", "script": "./segments/build.mjs",
-      "keep": [
-        ["start", "mark:drawn+1.0"],
-        ["mark:sent-0.5", "end"]
-      ]
+      "id": "build",
+      "type": "browser",
+      "script": "./segments/build.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
-      "id": "card-outro", "type": "card", "dur": 4.0,
-      "kicker": "", "title": "From wireframe to working UI",
-      "sub": "github.com/standardbeagle/agnt"
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · sketch mode",
+      "title": "Sketch it on your app. Get it built.",
+      "footer": "Real proxy, real source edit, measured by agnt.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Your coding assistant gets the boxes and labels; agnt measures the build."
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Your AI coding assistant built these pricing cards from three boxes drawn on the live page."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Pricing was still a to-do, so in agnt's sketch mode, you draw the cards right on the running app."
+      },
+      {
+        "id": "n3",
+        "text": "Each box snaps to the page and to its neighbours. Type a label, and it binds to its box."
+      },
+      {
+        "id": "n5",
+        "beat": "chip",
+        "text": "Done attaches the sketch. One line, and send it to Claude."
+      },
+      {
+        "id": "n6",
+        "text": "Claude gets three equal boxes with your labels, finds the to-do under them, and pulls the features from the catalog."
+      },
+      {
+        "id": "n7",
+        "text": "It swaps the to-do for three cards in the page source. Watch the reload."
+      },
+      {
+        "id": "n8",
+        "beat": "ghost",
+        "text": "agnt ghosts your sketch back over the page and measures every box. Built here, within six pixels."
+      },
+      {
+        "id": "n9",
+        "text": "Your sketch, then the build. One round trip."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Sketch it on your app. Get it"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "built.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
 }

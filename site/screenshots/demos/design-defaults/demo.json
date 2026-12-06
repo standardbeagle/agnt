@@ -1,45 +1,145 @@
 {
   "name": "design-defaults",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
   "env": {
     "PROXY_ID": "demo-defaults",
     "PROXY_PORT": 18201,
-    "UPSTREAM_PORT": 8021
+    "UPSTREAM_PORT": 8042
   },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8042/",
     "proxy": {
       "id": "demo-defaults",
-      "target": "http://127.0.0.1:8021",
+      "target": "http://127.0.0.1:8042",
       "port": 18201
     }
   },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo \u00b7 design mode",
-      "title": "On-scheme by default",
-      "sub": "Alternatives arrive inside the site's design system \u2014 because the request carries the scheme, the slot, the siblings, and the page."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "defaults",
+      "at": "mark:beat:refused-0.4",
+      "dur": 2.2,
+      "text": "It refused the purple.",
+      "push": 1.06
     },
     {
       "id": "defaults",
       "type": "browser",
-      "script": "./segments/defaults.mjs"
+      "script": "./segments/defaults.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "Variation within the system",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt · design mode",
+      "title": "Any layout. Only your palette.",
+      "chip": "Matches preview",
+      "sub": "Off-palette options are refused. Options that break the slot are flagged. What ships is checked.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant is redesigning the order summary on this product page. agnt wraps your AI coding tools, and gives them a live view of your browser."
+      },
+      {
+        "id": "n1",
+        "text": "In agnt's design mode, you click the part to change. Claude gets the request, with the page's own colors and fonts."
+      },
+      {
+        "id": "n2",
+        "beat": "ghost",
+        "text": "Its first try: a purple gradient, in Poppins."
+      },
+      {
+        "id": "n3",
+        "beat": "refused",
+        "text": "agnt refused it: three colors and a font this page never uses. It sends back the page's own tokens instead."
+      },
+      {
+        "id": "n4",
+        "text": "The second try uses the page's own classes. Each option lands live, in the real slot."
+      },
+      {
+        "id": "n5",
+        "beat": "opt1",
+        "text": "Split header. Name left, price right."
+      },
+      {
+        "id": "n6",
+        "beat": "opt2",
+        "text": "Price first. The number leads."
+      },
+      {
+        "id": "n7",
+        "beat": "fit",
+        "text": "One line. agnt measured it in the real slot, and it doesn't fit."
+      },
+      {
+        "id": "n8",
+        "text": "Back to the split header. Ship it."
+      },
+      {
+        "id": "n8b",
+        "beat": "ship",
+        "text": "Claude writes that exact markup into the source."
+      },
+      {
+        "id": "n9",
+        "beat": "verified",
+        "text": "agnt reloads the page and checks it against the preview. It matches."
+      },
+      {
+        "id": "n10",
+        "beat": "compare",
+        "text": "The purple never reached the page."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.15#> Only your"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "palette.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

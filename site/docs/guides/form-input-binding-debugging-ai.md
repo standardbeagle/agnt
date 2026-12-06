@@ -37,7 +37,7 @@ proxy {action: "exec", id: "app", code: `
 **Framework diagnostics** catch the binding bugs React announces itself. The controlled/uncontrolled flip produces a specific console warning, and the [currentpage](/api/currentpage) triage classifies it with the fix and the trap:
 
 ```json
-currentpage {action: "get", proxy_id: "app"}
+currentpage {proxy_id: "app"}
 ```
 
 ```json

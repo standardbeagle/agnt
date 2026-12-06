@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel Grid · Pulse</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+      <path d="M20 2 36 11v18L20 38 4 29V11Z" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>
+      <path class="beat" d="M8 22h6l3-9 5 15 3-8h7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="brand-text"><span class="brand-name">Kestrel Grid</span><span class="brand-sub">Pulse · Operations</span></div>
+  </div>
+  <nav class="topnav" aria-label="Regions"><a class="on" href="#">All regions</a><a href="#">Harrow Basin</a><a href="#">Calder Valley</a><a href="#">Wynd Coast</a></nav>
+  <div class="top-right">
+    <div class="clock"><span id="clock">14:20:00</span><span class="clock-sub">UTC · T+<span id="elapsed">0</span>s</span></div>
+    <span id="live" class="link-state" data-state="loading"><i></i><span id="live-text">Connecting</span></span>
+    <button id="open-incidents" class="btn btn-incidents" type="button">Incidents <span id="inc-count" class="count">0</span></button>
+    <span class="avatar" title="R. Okafor, shift lead">RO</span>
+  </div>
+</header>
+
+<div class="shell">
+  <main class="main">
+    <section class="tiles">
+      <div class="tile" id="t-load" data-state="loading"><div class="tile-label">Grid load</div><div class="tile-val"><span class="v">—</span><span class="u">MW</span></div><canvas class="spark"></canvas></div>
+      <div class="tile" id="t-freq" data-state="loading"><div class="tile-label">Frequency</div><div class="tile-val"><span class="v">—</span><span class="u">Hz</span></div><canvas class="spark"></canvas></div>
+      <div class="tile" id="t-renew" data-state="loading"><div class="tile-label">Renewable share</div><div class="tile-val"><span class="v">—</span><span class="u">%</span></div><canvas class="spark"></canvas></div>
+      <div class="tile" id="t-lat" data-state="loading"><div class="tile-label">Telemetry latency</div><div class="tile-val"><span class="v">—</span><span class="u">ms</span></div><canvas class="spark"></canvas></div>
+    </section>
+
+    <section class="panel map-card" data-state="loading">
+      <div class="panel-head"><h2>Network topology</h2><span class="legend"><span><i class="k-solar"></i>Solar</span><span><i class="k-wind"></i>Wind</span><span><i class="k-storage"></i>Storage</span><span><i class="k-sub"></i>Substation</span><span class="panel-meta">9 sites · 13 links</span></span></div>
+      <div class="map" id="map">
+        <svg id="topo" viewBox="60 24 760 290" preserveAspectRatio="xMidYMid meet" aria-label="Network topology"></svg>
+        <div id="pins"></div>
+        <div class="map-vignette"></div>
+      </div>
+      <div class="state-banner" role="status"><span class="sb-text">Telemetry interrupted</span><button class="btn btn-retry" type="button">Retry now</button></div>
+    </section>
+
+    <section class="panel chart-card" id="p-load" data-state="loading">
+      <div class="panel-head"><h2>Grid load</h2><span class="panel-meta"><span class="key key-a"></span>MW · 90 s window</span></div>
+      <canvas id="c-load" class="chart"></canvas>
+      <div class="state-banner" role="status"><span class="sb-text">Telemetry interrupted</span><button class="btn btn-retry" type="button">Retry now</button></div>
+    </section>
+    <section class="panel chart-card" id="p-freq" data-state="loading">
+      <div class="panel-head"><h2>Frequency</h2><span class="panel-meta"><span class="key key-b"></span>Hz · ±0.05 band</span></div>
+      <canvas id="c-freq" class="chart"></canvas>
+      <div class="state-banner" role="status"><span class="sb-text">Telemetry interrupted</span><button class="btn btn-retry" type="button">Retry now</button></div>
+    </section>
+  </main>
+
+  <aside class="feed panel">
+    <div class="panel-head"><h2>Event feed</h2><span class="panel-meta">newest first</span></div>
+    <ul id="events" class="events"></ul>
+  </aside>
+</div>
+
+<!-- Incident drawer: a direct child of <body>, so position:fixed means the viewport -->
+<div id="scrim" class="scrim"></div>
+<div id="drawer" class="drawer" aria-hidden="true" role="dialog" aria-label="Open incidents">
+  <div class="drawer-head"><h2>Open incidents</h2><button id="close-drawer" class="btn btn-ghost" type="button">Close</button></div>
+  <div id="incident-list"></div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

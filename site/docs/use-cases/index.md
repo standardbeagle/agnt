@@ -8,7 +8,7 @@ agnt shines in scenarios where traditional debugging tools fall short. This guid
 
 ## Why agnt Changes the Game
 
-Traditional AI coding assistants are blind to what happens in the browser. When you say "the button looks wrong," you're spending tokens describing what the AI could just *see*. agnt fixes this by giving your AI agent direct access to:
+Traditional AI coding assistants are blind to what happens in the browser. When you say "the button looks wrong," you're spending tokens describing what the AI could just *see*. agnt fixes this by giving your AI direct access to:
 
 - **Visual state** - Screenshots, DOM structure, computed styles
 - **Runtime errors** - JavaScript exceptions with full stack traces
@@ -23,6 +23,8 @@ This enables entirely new workflows that weren't possible before.
 ## Hard-to-Diagnose Layout Issues
 
 Some layout bugs are notoriously difficult to describe: "the thing is slightly off," "it looks weird on my screen," "sometimes it overlaps." agnt gives your AI the tools to investigate these systematically.
+
+*Seen in the demos: in [From admin template to command centre](/demos/hero-pulse-ops), one `diagnoseLayoutIssues()` call finds a trapped drawer, an overlay eating clicks and tiles spilling under a feed, and returns zero after the fix. In [Three blind guesses vs one measured fix](/demos/vhs-spiral), it finds the invisible layer three blind guesses missed.*
 
 ### The Problem
 
@@ -76,6 +78,8 @@ proxy {action: "exec", id: "app", code: `
 ## Responsive Design Testing
 
 Testing responsive layouts traditionally requires manually resizing the browser and describing what you see. agnt automates the diagnosis.
+
+*Seen in the demos: [Drag until it breaks](/demos/drag-resize) (a 375px page that is really 1140px wide, fixed to zero sideways scroll) and [Every width, measured live](/demos/resize-components) (5 of 6 widths broken, then ten of ten fitting).*
 
 ### Viewport Testing Workflow
 
@@ -318,6 +322,8 @@ proxy {action: "exec", id: "app", code: `
 
 agnt enables a new design workflow where you can iterate on UI directly with AI assistance.
 
+*Seen in the demos: [Say it. See it. Ship it.](/demos/design-steer) and [It refused the purple](/demos/design-defaults) (design mode keeps redesigns on the page's palette and inside their slot), [Score: zero](/demos/design-audit) (the design audit from F to A), and [Draw it, don't describe it](/demos/live-sketch) and [Sketch it on your app. Get it built.](/demos/sketch-build) (sketch mode, with the build measured against the drawing).*
+
 ### The Design Mode Workflow
 
 1. **Select an element** - Click any element you want to redesign
@@ -368,6 +374,8 @@ proxy {action: "exec", id: "app", code: "window.__devtool.sketch.save()"}
 ## Chaos Testing & Resilience
 
 Most frontend bugs happen under conditions developers never test: slow networks, flaky APIs, race conditions. agnt's built-in chaos engineering makes it easy to simulate these.
+
+*Seen in the demos: [It said LIVE.](/demos/chaos-testing) simulates an overloaded network mid-emergency, and [You saved $0](/demos/hero-tidepool) a flaky one. In both, agnt flags the page that hid the failure, and verifies the fix under the same chaos.*
 
 ### Testing Network Conditions
 
@@ -457,14 +465,14 @@ See the [Chaos Engineering Guide](/features/chaos-engineering) for complete docu
 
 | Use Case | Primary Tools |
 |----------|---------------|
-| Layout debugging | `inspect`, `findOverflows`, `findStackingContexts` |
-| Responsive testing | `checkResponsiveRisk`, `checkTextFragility`, tunnels |
+| Layout debugging | `diagnoseLayoutIssues` (five checks, including `content-spill`), `inspect`, `findOverflows` |
+| Responsive testing | responsive mode, `responsive_audit`, `checkResponsiveRisk`, tunnels |
 | i18n testing | `checkTextFragility`, `findOverflows`, manual text expansion |
 | Writing tests | `captureDOM`, `getA11yInfo`, `selectElement`, `proxylog` |
 | Documentation | `screenshot`, `highlight`, sketch mode |
-| Design iteration | design mode, sketch mode, `addAlternative` |
-| Chaos testing | `proxy chaos`, presets: `flaky-api`, `mobile-3g`, `race-condition` |
-| Error debugging | `proxylog {types: ["error"]}`, `captureState` |
+| Design iteration | design mode, sketch mode, `addAlternative`, `auditDesign` (graded A–F) |
+| Chaos testing | `proxy chaos`, presets: `flaky-api`, `service-degradation`, `mobile-3g`, `race-condition`; swallowed-error detection |
+| Error debugging | `get_incidents` (incident inbox), `proxylog {types: ["error"]}`, `captureState` |
 | Performance | `proxylog {types: ["performance"]}`, resource timing |
 | Accessibility | `auditAccessibility`, `getA11yInfo`, `getContrast` |
 
@@ -473,6 +481,8 @@ See the [Chaos Engineering Guide](/features/chaos-engineering) for complete docu
 ## Detailed Guides
 
 For in-depth coverage of specific workflows:
+
+- [What agnt catches](/scenarios) - Every scenario the demos prove, with the check that finds it
 
 - [Chaos Engineering](/features/chaos-engineering) - Network failures, API errors, race conditions
 - [Debugging Web Apps](/use-cases/debugging-web-apps) - Complete debugging workflow

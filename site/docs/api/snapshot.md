@@ -33,12 +33,14 @@ snapshot {action: "list"}
 | `action` | string | all | One of the actions above |
 | `name` | string | baseline / compare / delete / get; optional for screenshot | Baseline or screenshot name |
 | `baseline` | string | compare | Baseline name to compare against |
-| `pages` | array | baseline / compare | Pages to capture: `[{url, viewport, screenshot_data}]` |
+| `pages` | array | baseline / compare | Pages: `[{url, viewport, screenshot_path \| screenshot_data}]`. `screenshot_path` takes the path the `screenshot` action returned; `screenshot_data` takes a base64 PNG |
 | `diff_threshold` | float | compare | Diff sensitivity 0.0–1.0 (default 0.01) |
 | `proxy_id` | string | screenshot | Proxy whose current page to capture (preferred) |
 | `id` | string | screenshot | Alias for `proxy_id` |
 | `selector` | string | screenshot | CSS selector to capture (default: full viewport) |
 | `full_page` | bool | screenshot | Capture the full scrollable page (default: viewport only) |
+| `target` | string | screenshot | `inner` (default) captures the active page content frame; `outer` the chrome shell |
+| `frame_id` | string | screenshot | Capture a specific content frame (default: the active one) |
 
 ## Capturing a Screenshot
 
@@ -53,13 +55,14 @@ The `screenshot` action requires daemon mode (it routes through the daemon's pro
 ## Baseline / Compare Workflow
 
 ```json
-// 1. Capture a baseline before changes
+// 1. Capture the page, then store it as a baseline
+snapshot {action: "screenshot", proxy_id: "dev", name: "home"}   // → PNG path
 snapshot {action: "baseline", name: "before-refactor",
-  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_data: "base64..."}]}
+  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"}]}
 
-// 2. After changes, compare
+// 2. After changes, capture again and compare
 snapshot {action: "compare", baseline: "before-refactor",
-  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_data: "base64..."}]}
+  pages: [{url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<new path>"}]}
 ```
 
 Comparison reports per-page `diff_percentage`, a saved diff-image path, and a summary:
@@ -79,5 +82,6 @@ A page counts as changed when its diff exceeds `diff_threshold`.
 ## See Also
 
 - [responsive_audit](/api/responsive_audit) — viewport-size regression checks
+- [Design Mode](/api/frontend/design-mode) — the fit guard and ship verification catch a redesign that outgrows its slot before a baseline is needed ([Say it. See it. Ship it.](/demos/design-steer))
 - [Visual Regression Testing with AI](/guides/visual-regression-testing-ai) — workflow guide
 - [proxy](/api/proxy) — proxy lifecycle the screenshot action drives

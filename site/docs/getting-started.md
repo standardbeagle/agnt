@@ -1,15 +1,34 @@
 ---
 sidebar_position: 2
+description: Install agnt, run it in your project, open your app through the proxy, and run your first live-page check.
 ---
 
 # Getting Started
 
-agnt gives your AI coding agent eyes into the browser. This guide gets you from install to your first instrumented debugging session.
+agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. This guide gets you from install to your first check on a live page.
+
+## The fastest path
+
+In your project directory:
+
+```bash
+npx @standardbeagle/agnt
+```
+
+In a terminal, a bare `agnt` finds the AI coding tools on your PATH (Claude Code, Codex, Gemini CLI, OpenCode, Cursor Agent, Copilot CLI, Aider and others), asks which one to use if there are several, and starts it under `agnt run`. When agnt recognises your project it writes a starter `.agnt.kdl`, then starts your dev server and the proxy. Open your app through the proxy URL, and your AI can inspect the page you are looking at.
+
+To start a specific tool, name it:
+
+```bash
+agnt run claude
+```
+
+The rest of this page installs agnt permanently and wires it up by hand.
 
 ## Prerequisites
 
 - An MCP-compatible AI assistant (Claude Code, Cursor, etc.)
-- **Go 1.25.0** or later (only if building from source)
+- **Go 1.26** or later (only if building from source)
 
 ## Installation
 
@@ -28,7 +47,7 @@ pip install agnt
 go install github.com/standardbeagle/agnt/cmd/agnt@latest
 ```
 
-Then register it as an MCP server for any agent:
+Then register it as an MCP server with your AI coding tool. For Claude Code:
 
 ```bash
 claude mcp add agnt -s user -- agnt mcp
@@ -63,7 +82,7 @@ make install-local   # installs to ~/.local/bin
 
 ```bash
 agnt --version
-# agnt version 0.13.22
+# agnt v0.16.0   (your installed version)
 ```
 
 ## Configuration
@@ -190,7 +209,7 @@ Starts the dev server in the background. The AI can now:
 - View output: `proc {action: "output", process_id: "dev", tail: 50}`
 - Stop it: `proc {action: "stop", process_id: "dev"}`
 
-### 3. Set Up Proxy for Browser Superpowers
+### 3. Put the Proxy in Front of Your App
 
 ```json
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
@@ -202,7 +221,7 @@ The proxy auto-assigns a stable port based on the target URL (check `listen_addr
 - Captures frontend JavaScript errors
 - Collects performance metrics
 - Injects the `window.__devtool` API with 50+ diagnostic primitives
-- Shows a floating indicator for browser-to-agent messaging
+- Shows a floating indicator, so you can message your AI from the page
 
 ### 4. Debug Frontend Issues
 
@@ -219,7 +238,15 @@ proxylog {proxy_id: "app", types: ["error"]}
 proxylog {proxy_id: "app", types: ["performance"]}
 ```
 
-Execute browser commands:
+Run a named check on the live page. Layout diagnostics returns every layout bug with its cause and fix (containing-block traps, ineffective z-index, click interception, clipped descendants, content spill):
+
+```json
+proxy {action: "exec", id: "app", code: "window.__devtool.diagnoseLayoutIssues()"}
+```
+
+After the fix, run the same call again and expect zero findings. That re-check is the loop every [demo](/demos) shows; [What agnt catches](/scenarios) lists the checks and what each one finds.
+
+Other browser commands:
 
 ```json
 // Take a screenshot
@@ -263,8 +290,9 @@ AI: Please open http://localhost:45849/dashboard in your browser.
 
 [User navigates to the page]
 
-[proxy {action: "exec", id: "app", code: "window.__devtool.diagnoseLayout()"}]
-→ Found 2 overflow issues, 1 stacking context problem
+[proxy {action: "exec", id: "app", code: "window.__devtool.diagnoseLayoutIssues()"}]
+→ 2 findings: containing-block-trap on .modal (cause: .header transform),
+  content-spill on .stats (covers .feed)
 
 [proxy {action: "exec", id: "app", code: "window.__devtool.checkTextFragility()"}]
 → Found text with long words that may overflow on mobile
@@ -286,12 +314,15 @@ AI: The dashboard has several issues:
 
 When you browse through the proxy, you'll see a floating bug icon. Click it to:
 
-- **Send messages** directly to your AI agent
+- **Send messages** directly to your AI
 - **Take screenshots** of selected areas
 - **Run audits** from a dropdown menu
 - **Open sketch mode** for wireframing
 
 ## Next Steps
+
+- See [What agnt catches](/scenarios): the defects agnt finds, and how each fix is verified
+- Watch the [demos](/demos)
 
 - Learn about [Project Detection](/features/project-detection)
 - Master [Process Management](/features/process-management)

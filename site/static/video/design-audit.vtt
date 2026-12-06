@@ -1,0 +1,74 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:04.835
+Your AI coding assistant built this launch page.
+
+00:00:04.835 --> 00:00:06.892
+Watch it load: the banner lands late,
+
+00:00:06.892 --> 00:00:09.672
+and the whole page jumps. It should load in place.
+
+00:00:11.008 --> 00:00:13.029
+agnt wraps your AI coding tools,
+
+00:00:13.029 --> 00:00:15.746
+and gives them a live view of your browser.
+
+00:00:15.746 --> 00:00:17.704
+Claude runs agnt's design audit
+
+00:00:17.704 --> 00:00:19.662
+on the rendered page. It fails.
+
+00:00:20.219 --> 00:00:23.217
+Gradient headline. Purple-to-pink buttons.
+
+00:00:23.217 --> 00:00:25.358
+Grey text on grey. Icon tiles.
+
+00:00:25.358 --> 00:00:27.642
+Every finding names its element.
+
+00:00:28.171 --> 00:00:29.813
+So Claude edits the source
+
+00:00:29.813 --> 00:00:31.707
+and runs the same audit again.
+
+00:00:31.707 --> 00:00:33.412
+Fewer tells, still failing.
+
+00:00:33.960 --> 00:00:36.614
+Then one stylesheet: four neutrals,
+
+00:00:36.614 --> 00:00:39.572
+one brass accent, one type scale. An A.
+
+00:00:40.108 --> 00:00:42.482
+Last, the jump. agnt's performance audit
+
+00:00:42.482 --> 00:00:45.154
+measures that layout shift: too quick to see,
+
+00:00:45.154 --> 00:00:47.706
+but enough to cause misclicks. Image sizes,
+
+00:00:47.706 --> 00:00:50.318
+and the banner in the markup. Nothing moves.
+
+00:00:53.630 --> 00:00:55.748
+Same live page, same checks.
+
+00:00:55.748 --> 00:00:57.791
+F to A, and it holds still.
+
+00:00:58.338 --> 00:00:59.051
+agnt.
+
+00:00:59.301 --> 00:01:00.571
+Give your AI
+
+00:01:00.916 --> 00:01:01.629
+eyes.
+

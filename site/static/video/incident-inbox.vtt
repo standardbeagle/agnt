@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:02.889
+Your AI coding assistant built this sign-up form.
+
+00:00:02.889 --> 00:00:04.127
+It passed every test.
+
+00:00:04.671 --> 00:00:06.102
+Then a real customer leaves
+
+00:00:06.102 --> 00:00:07.532
+the optional website blank.
+
+00:00:08.888 --> 00:00:10.228
+"Something went wrong."
+
+00:00:10.228 --> 00:00:11.394
+That's all they get.
+
+00:00:11.394 --> 00:00:13.200
+Usually, it's all you get, too.
+
+00:00:14.250 --> 00:00:16.007
+agnt wraps your AI coding tools,
+
+00:00:16.007 --> 00:00:18.752
+and gives them your live browser and build output.
+
+00:00:18.752 --> 00:00:20.124
+It saw the real response:
+
+00:00:20.124 --> 00:00:22.265
+a five hundred, with the file and line.
+
+00:00:23.377 --> 00:00:24.685
+Nobody pastes a log.
+
+00:00:24.685 --> 00:00:27.366
+agnt drops it in Claude's incident inbox,
+
+00:00:27.366 --> 00:00:30.243
+and Claude pulls it. The card says received.
+
+00:00:31.306 --> 00:00:32.583
+TypeError, line four.
+
+00:00:32.583 --> 00:00:33.799
+Website is optional;
+
+00:00:33.799 --> 00:00:35.502
+the code assumes it's there.
+
+00:00:36.049 --> 00:00:36.913
+One line.
+
+00:00:37.455 --> 00:00:40.281
+Reload. Same draft, same click.
+
+00:00:40.832 --> 00:00:44.319
+Two oh one, on the same card. Verified fixed.
+
+00:00:44.858 --> 00:00:45.536
+agnt.
+
+00:00:45.786 --> 00:00:47.276
+Your AI sees what
+
+00:00:47.583 --> 00:00:48.296
+broke.
+

@@ -1,117 +1,231 @@
-// Chaos testing: the loading cascade runs clean, then real CHAOS rules hit
-// /api/report — 3s latency, then hard 500s — and the incident stream catches
-// what the page swallows. Rules cleared, the cascade is fast again.
+// "It said LIVE." (v12, Pulse Ops). Context first, then agnt's chaos mode is
+// switched on during the take: a real CHAOS rule on the demo proxy (the daemon command behind the MCP `proxy {action:"chaos"}`
+// tool) fails every /api/telemetry call with a 500, and the Kestrel Grid
+// console keeps its frozen charts under a green LIVE and an "updated" stamp
+// that ticks every second. agnt's swallowed-error detector (the Chaos panel's
+// "Detect swallowed errors" switch) files a chaos_swallowed_error incident;
+// its own card says what failed and that the page showed nothing. The AI
+// session is pushed the incident and pulls it (card: Received), applies the
+// showcase's real 02-resilience edit (status check, console.error, backoff,
+// link states), reloads over the proxy (Working), and under the same chaos the
+// page now says RECONNECTING: agnt sees the page report the injected fault
+// and the SAME card turns verified. Chaos off: the page's own retry recovers.
+// Every count on screen is the product's own.
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {daemonConn, streamLines, incidentsRead, waitFor, camAll, camReset} from './session.mjs';
+import {APP, SHOWCASE, resetApp} from '../upstream.mjs';
+
+const {BEATS} = await import(path.join(SHOWCASE, 'beats.mjs'));
+const FIX = BEATS.find((b) => b.id === '02-resilience');
+const CARD = '#__devtool-agentloop .__dtal-card';
+const HUD = '#__devtool-chaos-hud';
+const RULE = {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
+  error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0};
+
+const LANE = 640;
+const log = [];
+const show = async (d, ...lines) => { log.push(...lines); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 18}); };
+const cards = (d) => d.page.evaluate(() => (window.__devtool_agentloop ? window.__devtool_agentloop.cards() : []));
+const waitAsync = async (pred, ms, step = 120) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { const v = await pred(); if (v) return v; await new Promise((r) => setTimeout(r, step)); }
+  return pred();
+};
+const pill = (d) => d.cf().evaluate(() => document.getElementById('live').textContent.trim());
+const ready = (d) => d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() &&
+  /\d/.test(document.getElementById('updated').textContent), undefined, {timeout: 15000});
+const union = (rs) => {
+  const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
+  return {x, y, width: Math.max(...rs.map((r) => r.x + r.width)) - x, height: Math.max(...rs.map((r) => r.y + r.height)) - y};
+};
+
+export async function setup(d) {
+  resetApp();
+  const sock = d.env.AGNT_SOCKET || process.env.AGNT_SOCKET;
+  const st = {code: null, digests: []};
+  st.watch = streamLines(['incidents', 'watch', '--register'], {cwd: path.dirname(APP), onLine: (l) => {
+    try {
+      const j = JSON.parse(l);
+      if (j.type === 'session') st.code = j.session_code;
+      else { st.digests.push(j); console.log('  [pushed]', l.slice(0, 240)); }
+    } catch { /* */ }
+  }});
+  await waitFor(() => st.code, 8000);
+  if (!st.code) throw new Error('incidents watch --register never named a session');
+  st.conn = daemonConn(sock);
+  await st.conn.req(`SESSION ATTACH ${path.dirname(APP)}`);
+  const {PROXY_ID, PROXY_PORT, UPSTREAM_PORT} = d.env;
+  await st.conn.req(`PROXY STOP ${PROXY_ID}`).catch(() => {});
+  await st.conn.req(`PROXY START ${PROXY_ID} http://127.0.0.1:${UPSTREAM_PORT} ${PROXY_PORT}`, {path: path.dirname(APP)});
+  await d.goto(d.env.PROXY_URL);
+  await d.cf().waitForSelector('#live', {timeout: 15000});
+  await ready(d);
+  await d.page.waitForFunction(() => window.__devtool_indicator_internal && window.__devtool_indicator_internal.chaosRequest, undefined, {timeout: 10000});
+  const sw = await d.page.evaluate(() => new Promise((res) => window.__devtool_indicator_internal.chaosRequest('set_swallow_detect', {enabled: true}, (r, e) => res(e || (r && r.swallow_detect)))));
+  if (sw !== true) throw new Error('swallow detect not enabled: ' + sw);
+  await d.sleep(2500);
+  await incidentsRead(st.code).catch(() => {});   // start from an empty inbox
+  st.digests.length = 0;
+  // Chaos is switched on during the take, as agnt's chaos mode is named.
+  st.chaos = (verb, data) => st.conn.req(`CHAOS ${verb} ${PROXY_ID}`, data);
+  await st.chaos('CLEAR').catch(() => {});
+  await d.moveTo(1500, 760, {ms: 0});
+  return st;
+}
+
 export default async function run(d) {
+  const st = d.prep;
   const cf = d.cf();
+  try {
+    // 0s — context first (this video is often seen alone), on a slow drift.
+    const vo0 = d.say('n0', {wait: false});
+    await d.push('.charts', {scale: 1.1, ms: 2600});
+    await vo0;
 
-  // Baseline: cascade at mock latency (~200-400ms per call).
-  await cf.locator('#report-grid').scrollIntoViewIfNeeded();
-  await d.sleep(800);
-  await cf.evaluate(() => window.__demoLoadingCascade());
-  await d.sleep(2600);
-  d.mark('baseline');
+    // agnt, named in plain words, then its chaos mode breaks the network.
+    const vo1 = d.say('n1', {wait: false});
+    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.sleep(3000);
+    await st.chaos('ADD-RULE', {chaos_rule: RULE});
+    await st.chaos('ENABLE');
+    await d.badge('chaos mode', 'HTTP 500 on every /api/telemetry request', {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 2800});
+    await vo1;
 
-  await d.toast('Baseline: report cascade completes in ~2s at mock latency', 'info', 4200);
-  await d.sleep(2400);
+    // The lie: every telemetry call fails, the pill says LIVE and the stamp
+    // keeps ticking. What the viewer sees, then what it should say.
+    if ((await pill(d)) !== '● LIVE') throw new Error('expected the broken page to say LIVE, got ' + await pill(d));
+    d.beat('lie');
+    const vo1c = d.say('n1c', {wait: false});
+    await d.focus('.top-right', {scale: 1.8, ms: 1700});
+    await d.label('#live', 'still says LIVE · data frozen', {tone: 'bad'});
+    await d.sleep(1300);
+    await d.label('#live', 'should say: reconnecting', {tone: 'warn', only: true});
+    await vo1c;
+    await d.clearLabels();
+    await d.unfocus({ms: 700});
+    const c0 = await waitAsync(async () => (await cards(d)).find((c) => c.kind === 'swallowed'), 8000);
+    if (!c0) throw new Error('no swallowed-error card: ' + JSON.stringify(await cards(d)));
+    console.log('  swallowed card:', JSON.stringify(c0));
+    st.before = await d.snapshot();
 
-  // Rule 1: latency floor on /api/report. The demo cascade is schedule-driven
-  // (fixed sleeps), so it can't show slowness — this phase uses a real awaited
-  // fetch with a labeled spinner, so the wait on screen IS the response time.
-  await d.agentToast('Chaos rule 1: /api/report now answers in 2.5–3.5s. Same page, same code.', 'warning', 5200);
-  await d.chaosAddRule({
-    id: 'slow-report', type: 'latency', url_pattern: '/api/report',
-    min_latency_ms: 2500, max_latency_ms: 3500, probability: 1.0,
-  });
-  d.mark('latency-rule');
-  await cf.evaluate(() => {
-    const status = document.getElementById('report-status');
-    status.innerHTML = '';
-    const step = document.createElement('span');
-    step.className = 'step';
-    step.id = 'latency-probe';
-    step.innerHTML = '<span class="spinner"></span>&nbsp;Loading revenue report… <span style="font-size:11px;color:var(--mut)">(waiting on /api/report)</span>';
-    status.appendChild(step);
-    // Resolve with the true response seconds — the number on screen is measured.
-    window.__latencyProbe = (function () {
-      const start = performance.now();
-      return fetch('/api/report?kind=revenue').then((r) => r.json())
-        .then(() => Math.round((performance.now() - start) / 100) / 10);
-    })();
-  });
-  await d.sleep(1600);
+    // agnt's own card: what failed, and that the page said nothing.
+    d.beat('card');
+    const vo2 = d.say('n2', {wait: false});
+    await camAll(d, CARD, {scale: 1.4, ms: 650});
+    await vo2;
+    await camReset(d, {ms: 450});
 
-  // Still pending well past baseline (420ms mock latency) — the page surfaces
-  // it: a "running slow" banner that only appears because the fetch is
-  // genuinely still open.
-  const pending = await cf.evaluate(() => !!document.getElementById('latency-probe'));
-  if (pending) {
+    // The handoff: pushed, pulled; the code that swallowed it.
+    const digest = await waitFor(() => st.digests.find((x) => x.type === 'incident_digest'), 6000);
+    if (!digest) throw new Error('no digest pushed to the session');
+    console.log('  digest:', digest.message, JSON.stringify(digest.payload?.summary));
+    await d.lane(LANE, {ms: 600});
+    d.sfx('tick');
+    d.beat('pushed');
+    const vo3 = d.say('n3', {wait: false});
+    await show(d, {t: 'warn', s: 'pushed by agnt → ' + digest.message.replace(/^\[agnt\]\s*/, '').replace(/ · pull:.*$/, '')});
+    await d.sleep(1100);
+    const inbox = await incidentsRead(st.code);
+    const sw = (inbox.incidents || []).filter((x) => x.source === 'chaos_swallowed_error');
+    if (!sw.length) throw new Error('inbox has no chaos_swallowed_error: ' + JSON.stringify(inbox).slice(0, 400));
+    await show(d, {t: 'call', s: 'agnt incidents read'}, {t: 'err', s: sw[0].summary.replace(/ — possible.*$/, '').slice(0, 120)});
+    await d.sleep(600);
+    const src = fs.readFileSync(path.join(APP, 'app.js'), 'utf8').split('\n');
+    const at = src.findIndex((l) => l.includes('// transient'));
+    if (at < 0) throw new Error('the empty catch is not in app.js');
+    await show(d, {t: 'call', s: `Read app.js:${at}`},
+      {t: 'out', s: `${at}  } catch (e) {`}, {t: 'out', s: `${at + 1}    // transient — the next poll will catch up`},
+      {t: 'out', s: `${at + 2}  }`}, {t: 'out', s: `${at + 3}  $('#updated').textContent = 'updated ' + …`});
+    await vo3;
+
+    // The fix: the showcase's real resilience edit, then a reload over the proxy.
+    d.beat('fix');
+    const vo4 = d.say('n4', {wait: false});
+    for (const [file, a, b] of FIX.edits) {
+      const p = path.join(APP, file);
+      const s = fs.readFileSync(p, 'utf8');
+      if (s.split(a).length !== 2) throw new Error(`fix anchor not unique in ${file}`);
+      fs.writeFileSync(p, s.replace(a, b));
+    }
+    const js = fs.readFileSync(path.join(APP, 'app.js'), 'utf8');
+    for (const must of ['if (!r.ok) throw', 'console.error(`telemetry fetch failed', 'setLink(\'stale\')', 'setTimeout(poll, wait)']) {
+      if (!js.includes(must)) throw new Error('the edit did not land: ' + must);
+    }
+    await show(d, {t: 'call', s: 'Edit app.js, styles.css'},
+      {t: 'ok', s: '+ if (!r.ok) throw new Error(`HTTP ${r.status} …`)'},
+      {t: 'ok', s: '+ console.error(`telemetry fetch failed …`)'},
+      {t: 'ok', s: "+ setLink('stale'); retry in 1, 2, 4, 8 s"},
+      {t: 'err', s: '- "updated" stamped on failure too'},
+      {t: 'call', s: 'proxy exec location.reload()'});
+    await d.agentExec('location.reload()');
+    await d.moveTo(760, 620, {ms: 400});
+    await d.sleep(300);
+    await cf.waitForSelector('#live', {timeout: 15000});
+    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
+    // Drain what the OLD page load raised before the reload (the swallowed
+    // incident keeps counting until then), so the check below sees only the
+    // fixed page.
+    const drained = await incidentsRead(st.code);
+    console.log('  drained at reload:', (drained.incidents || []).map((x) => x.source + ' ×' + (x.count || 1)).join(', '));
+    await vo4;
+
+    // Same chaos, honest page; the same card verifies.
+    const stale = await waitAsync(async () => /RECONNECTING/.test(await pill(d)), 6000);
+    if (!stale) throw new Error('the fixed page never said RECONNECTING under chaos: ' + await pill(d));
+    d.beat('honest');
+    const vo5 = d.say('n5', {wait: false});
+    await d.focus('.top-right', {scale: 1.6, ms: 600});
+    const rep = await waitAsync(async () => (await cards(d)).find((c) => c.reported), 7000);
+    console.log('  cards after fix:', JSON.stringify(await cards(d)));
+    if (!rep) throw new Error('agnt never saw the page report the injected failure');
+    await d.unfocus({ms: 500});
+    d.sfx('chime');
+    await camAll(d, CARD, {scale: 1.3, ms: 600});
+    const r2 = await incidentsRead(st.code);
+    console.log('  inbox after fix:', JSON.stringify((r2.incidents || []).map((x) => [x.source, (x.summary || '').slice(0, 90)])));
+    const again = (r2.incidents || []).filter((x) => x.source === 'chaos_swallowed_error').length;
+    if (again) throw new Error('expected no new swallowed errors after the fix; got ' + again);
+    await show(d, {t: 'call', s: 'agnt incidents read'}, {t: 'ok', s: 'no new swallowed errors'});
+    await vo5;
+    await camReset(d, {ms: 400});
+
+    // Before and after, under the same fault: the status line and the charts.
+    await d.unhud();
+    await d.lane(0, {ms: 600});
+    const box = union([await d.box('#t-renew'), await d.box('#t-lat'), await d.box('.top-right')]);
+    await d.compare(st.before, null, {labels: ['BEFORE · 500s · "LIVE"', 'AFTER · same 500s · "RECONNECTING"'], subject: box, pad: 28});
+    // Chaos off; the page's own backoff retry recovers (RECOVERED holds 2.4s,
+    // then LIVE). The compare stays up at least 2.2s; a page-side observer
+    // records the recovery even if it lands underneath it.
     await cf.evaluate(() => {
-      const banner = document.createElement('div');
-      banner.id = 'slow-banner';
-      banner.style.cssText = 'position:sticky;top:0;z-index:50;background:#7c2d12;color:#fdba74;padding:8px 14px;font-size:13px;text-align:center;border-radius:8px;margin-bottom:14px';
-      banner.textContent = 'Things are taking longer than usual — still loading your reports…';
-      const main = document.querySelector('main');
-      main.insertBefore(banner, main.firstChild);
+      window.__sawRecovered = false;
+      new MutationObserver(() => { if (/RECOVERED/.test(document.getElementById('live').textContent)) window.__sawRecovered = true; })
+        .observe(document.getElementById('live'), {childList: true, characterData: true, subtree: true});
     });
+    await st.chaos('CLEAR');
+    d.beat('compare');
+    const vo6 = d.say('n6', {wait: false});
+    await d.sleep(2200);
+    const rec = await waitAsync(() => cf.evaluate(() => window.__sawRecovered), 12000, 80);
+    if (!rec) throw new Error('the page never said RECOVERED after chaos off: ' + await pill(d));
+    console.log('  pill at uncompare:', await pill(d));
+    await d.uncompare();
+    await d.focus('.top-right', {scale: 1.7, ms: 350});
+    d.beat('recovered');
+    await vo6;
+    const vo7 = d.say('n7', {wait: false});
+    await d.sleep(900);
+    await vo7;
+    // The tagline's first words land on the last shot; the cut to the card is
+    // the pause before "do."
+    const vo8 = d.say('n8a', {wait: false, breathMs: 0});
+    await d.unfocus({ms: 2400});
+    await vo8;
+  } finally {
+    await st.chaos('CLEAR').catch(() => {});
+    st.watch?.kill();
+    st.conn?.end();
   }
-  d.mark('banner');
-  await d.sleep(1800);
-
-  // Wait for the actual response, then resolve the spinner with the real time.
-  const elapsed = await cf.evaluate(() => window.__latencyProbe);
-  await cf.evaluate((secs) => {
-    const el = document.getElementById('latency-probe');
-    if (el) el.outerHTML = '<span style="font-size:13px;color:#4ade80">Revenue report loaded in ' + secs + 's (mock baseline: 0.4s)</span>';
-  }, elapsed);
-  await d.toast('Latency rule: /api/report answered in ' + elapsed + 's — the spinner and banner tracked the real wait', 'warning', 5200);
-  await d.sleep(3200);
-
-  // Rule 2: hard 500s. The page swallows them; the inbox doesn't.
-  await d.agentToast('Chaos rule 2: every /api/report call now fails with a 500. Watch what the page tells you — nothing.', 'warning', 5600);
-  await d.chaosClear();
-  await cf.evaluate(() => document.getElementById('slow-banner')?.remove());
-  await d.chaosAddRule({
-    id: 'fail-report', type: 'http_error', url_pattern: '/api/report',
-    error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0,
-  });
-  d.mark('error-rule');
-  await cf.evaluate(() => window.__demoLoadingCascade());
-  await d.sleep(3600);
-
-  // Label the damage in place: cards that never got data carry the reason.
-  await cf.evaluate(() => {
-    for (const id of ['rg-a', 'rg-b', 'rg-c']) {
-      const el = document.getElementById(id);
-      if (el && !el.textContent.trim()) {
-        el.innerHTML = '<span style="font-size:12px;color:#f87171;font-weight:400">HTTP 500 — no data</span>';
-      }
-    }
-    const status = document.getElementById('report-status');
-    if (status) {
-      status.innerHTML = '<span style="font-size:12.5px;color:#f87171">Failed to load reports — HTTP 500 on /api/report</span>';
-    }
-  });
-  d.mark('labeled');
-
-  // Each swallowed 500 surfaces as a toast with its fix — report + remediation,
-  // the way the incident inbox hands them to the agent.
-  await d.toast('500 ×3 on /api/report?kind=* — fix: the report handler is throwing; payload valid, handler not', 'error', 5600);
-  await d.sleep(3400);
-  await d.toast('500 ×3 on /api/report?step=* — same handler, sequential path; one fix covers both', 'error', 5200);
-  await d.sleep(3200);
-  await d.agentToast('The page stayed quiet — but every 500 landed in the incident inbox with the request attached, and each got a remediation hint.', 'info', 5600);
-  await d.sleep(3800);
-
-  // Clear and re-run: labels replaced by real values, fast again.
-  await d.chaosClear();
-  d.mark('cleared');
-  await cf.evaluate(() => {
-    const status = document.getElementById('report-status');
-    if (status) status.innerHTML = '';
-    return window.__demoLoadingCascade();
-  });
-  await d.sleep(2600);
-  await d.toast('Rules cleared: cascade back to mock latency', 'success', 4800);
-  d.mark('recovered');
-  await d.sleep(3200);
 }

@@ -8,7 +8,7 @@ import DemoVideo from '@site/src/components/DemoVideo';
 
 Cursor-based pull from the always-active incident inbox. This is the authoritative tool for fetching errors and warnings from every signal source — browser JS, HTTP 4xx/5xx, process crashes, proxy diagnostics — normalized, deduplicated, and returned in priority order with remediation hints and suggested next tools.
 
-<DemoVideo src="/video/incident-inbox.webm" poster="/img/incident-inbox-poster.webp" label="Two failing API calls stream into the incident inbox live via agnt monitor, then the agent triages both with remediation hints — no log-pasting." />
+<DemoVideo src="/video/incident-inbox.webm" poster="/img/incident-inbox-poster.webp" label="A failed form submit becomes an incident your AI is pushed and pulls; after a one-line fix the same incident card rolls 500 → 201, Verified fixed." />
 
 *Full story: [The bug that reports itself](/demos/incident-inbox).*
 
@@ -40,18 +40,29 @@ get_incidents {since: "5m", detail: "full"}
 | `tag` | string | No | - | Note stored with a pin, returned on the pinned item |
 | `severity` | string[] | No | all | Filter by band: `critical`, `error`, `warning`, `info` |
 | `since` | string | No | beginning | Cursor from a prior pull (RFC3339 timestamp) **or** a duration like `5m` |
-| `sources` | string[] | No | all | Filter by signal source: `browser_js`, `http_5xx`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_crash`, `build_fail`, `chaos_swallowed_error`, `external` |
+| `sources` | string[] | No | all | Filter by signal source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `build_fail`, `chaos_swallowed_error` (a chaos-injected failure the page did not report), `chaos_reported_error` (the page reported a chaos-injected failure; severity info), `external`. The `_untrusted` sources are reports from a connection the proxy does not trust (for example a visitor through a public tunnel); they are not matched by their trusted counterparts. `process_output` is declared but no monitor emits it yet |
 | `fingerprints` | string[] | No | - | Retrieve specific incidents by fingerprint |
 | `proxy_id` | string | No | - | Filter to a specific proxy |
 | `process_id` | string | No | - | Filter to a specific process |
 | `detail` | string | No | `summary` | `summary` or `full` (hydrates the full payload from the blob store) |
 | `mark_read` | bool | No | false | Advance the cursor and mark returned incidents as read |
 | `limit` | int | No | 20 | Max incidents returned (max 100) |
-| `raw` | bool | No | false | Return full JSON instead of compact text |
+| `profile` | string | No | `bug` | Triage lens: `bug` (top 5 by severity), `changed` (unread since the cursor), `release` (all severities grouped), `full` (complete legacy output). When a profile drops rows, the returned cursor sits below the oldest dropped row, so a follow-up `since=<cursor>` with `profile:"changed"` returns exactly those rows |
+| `session` | string | No | - | Session code to read, from a prior `scope_candidates` list. Omit when already attached to a session |
+| `raw` | bool | No | false | Return full JSON instead of compact text (adds per-incident `next` and `producer` fields) |
 
 ## Priority Ordering
 
 Incidents are returned in band order: **critical → error → warning → info**. The inbox is partitioned into four priority bands, each capped at 100 entries; oldest entries in a band are evicted as new ones arrive. Poll with the returned cursor to drain the inbox before it wraps.
+
+A pull with no `since` under a triage profile (`bug` is the default) is *ranked*: filters apply across the whole inbox, matches are sorted by severity (newest first within a severity), then `limit` and the profile cut the page. That is the call to make when pinged. A pull that carries `since`, or uses `profile:"full"`, is *paged*: it returns the oldest `limit` entries after the cursor, so successive pulls sweep the inbox with no gaps.
+
+`critical` is a managed process crashing. Every other source lands in `error`, `warning` or `info`.
+
+## Seen in the demos
+
+- [The bug that reports itself](/demos/incident-inbox): an `http_5xx` incident names `POST /api/customers` and the source line; after the fix the same card rolls 500 → 201.
+- [You saved $0](/demos/hero-tidepool) and [It said LIVE.](/demos/chaos-testing): under a chaos rule, a page that swallows the failure files `chaos_swallowed_error`; after the fix the page reports it and the card turns verified.
 
 ## Compact Output (default)
 

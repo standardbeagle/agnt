@@ -21,6 +21,13 @@ who you are.
 *Narrated · 0:58. Recorded live against a real Next.js app on a build box,
 over the tailnet. Nothing in the flow is scripted on the app side.*
 
+**At a glance**
+
+- **Problem:** Testing the admin view usually needs a second real account and an identity provider.
+- **Edge case:** A real app on a remote build box, browsed over the tailnet.
+- **agnt features:** [Dev OIDC personas](/features/dev-auth) declared in `.agnt.kdl`, the indicator's persona chip, `devauth`.
+- **Result:** One click switches from the standard user to admin, and the app signs in again.
+
 ## What happens
 
 **The config (0:04).** A `dev-oidc` block declares a client for the app and two

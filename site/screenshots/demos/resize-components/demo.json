@@ -1,31 +1,137 @@
 {
   "name": "resize-components",
-  "viewport": {"width": 1440, "height": 900},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-resize", "PROXY_PORT": 18192, "UPSTREAM_PORT": 8021},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-resize",
+    "PROXY_PORT": 18192,
+    "UPSTREAM_PORT": 8047
+  },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
-    "proxy": {"id": "demo-resize", "target": "http://127.0.0.1:8021", "port": 18192}
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8047/",
+    "proxy": {
+      "id": "demo-resize",
+      "target": "http://127.0.0.1:8047",
+      "port": 18192
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "lint": {
+    "strict": true
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 4.0,
-      "kicker": "agnt demo · responsive mode",
-      "title": "Shrink the page. Watch it break.",
-      "sub": "A live width sweep finds the overflow; the agent names the rule that caused it."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "sweep",
+      "at": "mark:red-sweep-0.2",
+      "dur": 2.2,
+      "text": "5 of 6 widths break.",
+      "push": 1.06
     },
     {
-      "id": "resize", "type": "browser", "script": "./segments/resize.mjs",
-      "keep": [
-        ["start", "mark:broken+3.4"],
-        ["mark:fixed-1.2", "end"]
-      ]
+      "id": "sweep",
+      "type": "browser",
+      "script": "./segments/sweep.mjs"
     },
     {
-      "id": "card-outro", "type": "card", "dur": 4.0,
-      "kicker": "", "title": "Every width, checked live",
-      "sub": "github.com/standardbeagle/agnt"
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 responsive mode",
+      "title": "Every width, measured live.",
+      "chip": "5 of 6 \u2192 10 of 10",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Every preset and both sides of every breakpoint, checked on the live page."
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant says this game lobby is responsive."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Its responsive mode checks every width, in one click."
+      },
+      {
+        "id": "n2",
+        "beat": "sweep",
+        "text": "Five of six widths scroll sideways. Only the desktop fits."
+      },
+      {
+        "id": "n3",
+        "beat": "phone",
+        "text": "Open the phone width, and agnt names the components behind it."
+      },
+      {
+        "id": "n4",
+        "beat": "cause-1",
+        "text": "The party rail sits beside the lobby and never wraps."
+      },
+      {
+        "id": "n5",
+        "beat": "cause-2",
+        "text": "The game grid keeps three fixed columns."
+      },
+      {
+        "id": "n6",
+        "beat": "cause-3",
+        "text": "The leaderboard won't shrink below 720 pixels."
+      },
+      {
+        "id": "n7",
+        "beat": "previews",
+        "text": "Previewing all three removes most of the spill, not all of it."
+      },
+      {
+        "id": "n8",
+        "beat": "send",
+        "text": "So send it. Claude gets each component, its selector, and the fix."
+      },
+      {
+        "id": "n9",
+        "text": "It fixes each one, with breakpoints at 900 and 600."
+      },
+      {
+        "id": "n10",
+        "beat": "resweep",
+        "text": "Check every width again. Ten now: both sides of each new breakpoint, where layouts quietly break. All fit."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.4#> Every width, measured"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "live.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

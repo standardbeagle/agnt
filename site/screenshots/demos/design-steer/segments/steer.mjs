@@ -1,65 +1,232 @@
-// Design steering: the user steers with chat prompts, iterates a second
-// round, then applies the chosen alternative to the live DOM. The constraints
-// block rides with every chat: scheme axes preserved, UX axes vary, the
-// user's words steer.
+// "Say it. See it. Ship it." (narrated, Lumen Studio). One take against the
+// real agnt stack, with the scripted AI registered as a live agnt session:
+//   1. the user clicks the plain features section in design mode and types a
+//      steer into the dock's own field (a real design_chat, delivered)
+//   2. the AI reads the request with its contract (PROXYLOG QUERY) and sends
+//      two options through PROXY EXEC; both land in the slot, and design
+//      mode's fit guard flags both as taller than the slot they replace
+//   3. a second steer ("keep the height"); one option lands and passes
+//   4. Ship this: the AI reads the ship event, writes its current_html into
+//      the working copy's index.html, reloads, and design mode reports
+//      "Matches preview"
+// The take throws when the product does not say what the narration claims.
+import fs from 'node:fs';
+import path from 'node:path';
+import {resetWorkCopy, WORK} from '../upstream.mjs';
+import {execJSON, proxylog, reload, waitFor} from './agnt.mjs';
+import {startAssistant} from './assistant.mjs';
+
+const demoDir = path.resolve(WORK, '..', '..', '..');
+const F = [
+  ['Magnetic joints', 'Three joints click into place at any angle and hold it. No knobs, no springs, no sag.'],
+  ['Swap the shade', 'Dome, cone or drum. Each shade lifts off and the next one snaps on in a second.'],
+  ['Tunable light', 'A 96 CRI engine that runs from 2200K at night to 5000K for detail work.'],
+];
+const num = (n, size) => `<div style="font:500 var(${size})/1 var(--serif);color:var(--brass);margin-bottom:16px">0${n}</div>`;
+const R1 = [
+  {note: 'numbered columns', html: '<h2 class="features-title">Built to be rearranged</h2>' +
+    F.map(([h, p], i) => `<div class="feature" style="border-top:1px solid var(--line);padding-top:24px">${num(i + 1, '--t-76')}<h3>${h}</h3><p>${p}</p></div>`).join('')},
+  {note: 'heading left, list right', style: 'grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start',
+    html: '<h2 class="features-title" style="grid-column:auto">Built to be rearranged</h2><div>' +
+    F.map(([h, p], i) => `<div class="feature" style="display:grid;grid-template-columns:96px 1fr;gap:24px;padding:24px 0;border-top:1px solid var(--line)">${num(i + 1, '--t-44')}<div><h3>${h}</h3><p>${p}</p></div></div>`).join('') + '</div>'},
+];
+const R2 = {note: 'heading left, three across', style: 'grid-template-columns:minmax(0,1.15fr) repeat(3,minmax(0,1fr));align-items:start',
+  html: '<h2 class="features-title" style="grid-column:auto;font-size:var(--t-28)">Built to be rearranged</h2>' +
+  F.map(([h, p], i) => `<div class="feature" style="border-top:1px solid var(--brass);padding-top:16px">${num(i + 1, '--t-76')}<h3>${h}</h3><p>${p}</p></div>`).join('')};
+const P1 = 'Make it editorial: big brass numerals, heading on the left';
+const P2 = 'Heading left works. Keep all three across, same height';
+const ORIGINAL = /<section id="features" class="features">[\s\S]*?<\/section>/;
+
+const SEC = '#features:visible, [data-devtool-design-swap]:visible';
+const DOCK = '.dock';
+const INPUT = 'input[placeholder="Describe changes…"]';
+const SHIP = 'button[aria-label="Ship this option"]';
+const RESULT = '#__devtool-design-result .card';
+const LANE = 600;
+const TOP = 24;
+
+const appReady = () => !!document.querySelector('#finishes .swatch');
+const place = (top) => {
+  const el = [...document.querySelectorAll('#features, [data-devtool-design-swap]')].find((e) => e.getBoundingClientRect().height > 0);
+  window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - top);
+};
+// agnt restores the scroll position a moment after a reload: wait it out.
+const settle = async (d, wait = 1200) => {
+  await d.sleep(wait);
+  for (let i = 0; i < 5; i++) {
+    await d.cf().evaluate(place, TOP);
+    await d.sleep(400);
+    const y = await d.cf().evaluate(() => document.querySelector('#features').getBoundingClientRect().top);
+    if (Math.abs(y - TOP) < 4) return;
+  }
+  throw new Error('could not scroll the features section into place');
+};
+const add = (d, o) => execJSON(d, `window.__devtool.design.addAlternative(${JSON.stringify(o.html)}, ${JSON.stringify({label: 'variation', note: o.note, style: o.style})})`);
+const short = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const lastChat = async (d, pred) => waitFor(async () => {
+  const es = await proxylog(d, {types: ['design_chat'], limit: 6});
+  return es.map((e) => e.design_chat).filter((c) => c && pred(c)).pop();
+}, 6000);
+
+export async function setup(d) {
+  resetWorkCopy();
+  const ai = await startAssistant(d, demoDir, 'design-steer');
+  await reload(d, appReady);
+  await settle(d);
+  const before = await d.snapshot({indicator: true});
+  return {ai, before};
+}
+
 export default async function run(d) {
-  const pg = d.page;
+  try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; } finally { await d.prep.ai.stop(); }
+}
+
+async function film(d) {
   const cf = d.cf();
+  const {before} = d.prep;
+  const st = () => cf.evaluate(() => window.__devtool.design.getState());
+  const log = [];
+  const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 18}); };
+  const call = (s) => ({t: 'call', s});
+  await cf.evaluate(place, TOP);
+  await d.sleep(150);
 
-  await d.sleep(1500);
-  await cf.evaluate(() => {
-    window.__devtool.design.start();
-    window.__devtool.design.selectElement(document.querySelector('.cards .card'));
-  });
-  await d.sleep(2500);
-  d.mark('selected');
+  // ── 0. Context first (this video is often seen alone), on a slow drift.
+  const vo0 = d.say('n0', {wait: false});
+  await d.push('#features', {scale: 1.06, ms: 4200}); // never a still frame
+  await vo0;
 
-  // Round 1: steer toward a horizontal strip.
-  await cf.evaluate(() => window.__devtool.design.chat('make it a horizontal strip — label left, number right'));
-  d.mark('chat-1');
-  await d.sleep(1800);
-  await d.agentToast('steer: "horizontal strip" — preserve: palette, type, spacing · vary: layout, hierarchy, density', 'info', 5600);
-  await d.sleep(2600);
-
-  await cf.evaluate(() => {
-    var d = window.__devtool.design;
-    d.addAlternative('<div style="display:flex;justify-content:space-between;align-items:center"><div><div class="label">Revenue</div><div class="delta up" style="margin-top:4px">▲ 12.4% vs last week</div></div><div class="num" style="font-size:30px">$48,250</div></div>',
-      {label: 'variation', note: 'horizontal strip'});
-    d.addAlternative('<div style="display:flex;align-items:center;gap:16px"><div class="num" style="font-size:30px">$48,250</div><div><div class="label">Revenue</div><div class="delta up" style="margin-top:4px">▲ 12.4%</div></div></div>',
-      {label: 'variation', note: 'strip, number left'});
-  });
-  d.mark('round-1');
+  // ── 1. Name agnt and design mode. Pick the section, say what you want.
+  const vo1 = d.say('n1', {wait: false});
+  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.focus('#features', {scale: 1.12, ms: 2600, wait: false});
   await d.sleep(1600);
-  await cf.evaluate(() => window.__devtool.design.previous());
-  await d.sleep(1900);
+  await cf.evaluate(() => window.__devtool.design.start());
+  await d.sleep(1100);                        // let the camera land before aiming
+  const sb = await d.box('#features');
+  await d.click({x: Math.min(sb.x + sb.width * 0.7, 1700), y: Math.max(sb.y + 40, 40), width: 2, height: 2}, {ms: 600});
+  await waitFor(() => cf.evaluate(() => window.__devtool.design.getState().hasSelection), 5000);
+  await d.sleep(600);
+  await vo1;
+  await d.click(INPUT, {follow: true, scale: 1.7, ms: 500});
+  d.beat('typing');
+  const vo1b = d.say('n1b', {wait: false});
+  await d.page.keyboard.type(P1, {delay: 26});
+  await vo1b;
+  await d.page.keyboard.press('Enter');
+  d.sfx('tick');
 
-  // Round 2: iterate — denser, quieter.
-  await cf.evaluate(() => window.__devtool.design.chat('tighter — smaller number, drop the arrow'));
-  d.mark('chat-2');
-  await d.sleep(1800);
-  await d.agentToast('steer: "tighter, no arrow" — iteration keeps the same contract; only the direction changes', 'info', 5600);
-  await d.sleep(2600);
+  // ── 2. The AI side: the request, with the page's rules attached.
+  const c1 = await lastChat(d, (c) => c.message === P1);
+  if (!c1) throw new Error('the typed steer never reached the proxy log');
+  await d.unfocus({ms: 500, wait: false});
+  await d.lane(LANE, {fit: 'scale'});
+  const vo2 = d.say('n2', {wait: false});
+  const k = c1.constraints || {};
+  await show({t: 'user', s: c1.message},
+    call('proxylog  design_chat'),
+    {t: 'out', s: `preserve  ${(k.preserve || []).slice(0, 3).join(', ')}`},
+    {t: 'out', s: `vary      ${(k.vary || []).slice(0, 2).join(', ')}`});
+  await d.frame([SEC, DOCK], {pad: 30, max: 1.6, ms: 700});
+  await vo2;
 
-  await cf.evaluate(() => {
-    window.__devtool.design.addAlternative(
-      '<div style="display:flex;justify-content:space-between;align-items:baseline"><div class="label">Revenue</div><div style="display:flex;align-items:baseline;gap:10px"><div class="num" style="font-size:22px">$48,250</div><div class="delta up" style="font-size:12px">12.4%</div></div></div>',
-      {label: 'variation', note: 'compact strip'}
-    );
-  });
-  d.mark('round-2');
-  await d.sleep(2400);
+  let vo3 = null;
+  const flags = [];
+  for (const o of R1) {
+    await show(call(`design.addAlternative(<${o.note}>)`));
+    const r = await add(d, o);
+    if (!r.success) throw new Error(`${o.note} was refused: ${JSON.stringify(r)}`);
+    d.sfx('pop');
+    await d.sleep(900);
+    const s = await st();
+    const tall = (s.fitIssues || []).find((f) => /^Height changes/.test(f));
+    if (!tall) throw new Error(`${o.note}: expected the fit guard to flag its height, got ${JSON.stringify(s.fitIssues)}`);
+    flags.push(tall);
+    await show({t: 'warn', s: `flagged · ${short(tall.replace('Height changes ', 'height '), 38)}`});
+    await d.frame([SEC, DOCK], {pad: 30, max: 1.6, ms: 500});
+    // Say on the page what the fit guard measured (its own words are small).
+    const hm = tall.match(/(\d+)\s*→\s*(\d+)\s*px/);
+    // On the section below: the full-height slot has no room for a tag.
+    await d.label('#configure', hm ? `pushed down ${hm[2] - hm[1]}px · slot ${hm[1]} → ${hm[2]}px` : 'pushed down · taller than its slot', {tone: 'bad', only: true});
+    d.beat(o === R1[0] ? 'r1a' : 'r1b');
+    if (!vo3) vo3 = d.say('n3', {wait: false});
+    await d.sleep(700);
+  }
+  await vo3;
 
-  // Build: the agent ships the winning alternative. Design mode is
-  // deliberately preview-only (never writes into the target subtree), so the
-  // ship step is the agent's normal path — a source edit + HMR in a real
-  // project; on this static page, the direct DOM write is what that produces.
-  await cf.evaluate(() => {
-    const card = document.querySelector('.cards .card');
-    card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:baseline"><div class="label">Revenue</div><div style="display:flex;align-items:baseline;gap:10px"><div class="num" style="font-size:22px">$48,250</div><div class="delta up" style="font-size:12px">12.4%</div></div></div>';
-  });
-  d.mark('applied');
+  // ── 3. Say so: keep the height.
+  const vo4 = d.say('n4', {wait: false});
+  await d.click(INPUT, {follow: true, scale: 1.7, ms: 450});
+  await d.page.keyboard.type(P2, {delay: 14});
+  await d.sleep(250);
+  await d.page.keyboard.press('Enter');
+  d.sfx('tick');
+  const c2 = await lastChat(d, (c) => c.message === P2);
+  if (!c2) throw new Error('the second steer never reached the proxy log');
+  await show({t: 'note', s: ''}, {t: 'user', s: c2.message}, call(`design.addAlternative(<${R2.note}>)`));
+  const r2 = await add(d, R2);
+  if (!r2.success) throw new Error('round two was refused: ' + JSON.stringify(r2));
+  d.sfx('pop');
+  await d.sleep(450);
+  let s = await st();
+  if ((s.fitIssues || []).length) throw new Error('round two was flagged: ' + s.fitIssues.join('; '));
+  await show({t: 'ok', s: 'accepted · fits its slot'});
+  await d.frame([SEC, DOCK], {pad: 30, max: 1.6, ms: 400});
+  await d.label('#configure', 'fit guard · fits its slot', {tone: 'good', only: true});
+  await vo4;
+  d.beat('r2');
+  await d.say('n5');
+  await d.clearLabels();
+
+  // ── 4. Ship it from the dock.
+  await d.click(SHIP, {ms: 400});
+  d.beat('ship');
+  const vo6 = d.say('n6', {wait: false});
+  const ev = await lastChat(d, (c) => c.intent === 'ship');
+  if (!ev) throw new Error('no ship event reached the proxy log');
+  const html = ev.current_html || ev.currentHTML;
+  const file = path.join(WORK, 'index.html');
+  const src = fs.readFileSync(file, 'utf8');
+  if (!ORIGINAL.test(src)) throw new Error('index.html: features section not found');
+  fs.writeFileSync(file, src.replace(ORIGINAL, () => html));
+  await show({t: 'note', s: ''}, call('proxylog  design_chat · intent ship'),
+    call('Edit lumen/index.html'),
+    {t: 'err', s: '- <h2 class="features-title">Built to…'},
+    {t: 'ok', s: '+ <section … grid-template-columns:…1.15fr…'},
+    {t: 'ok', s: '+   <div …color:var(--brass)">01</div>'},
+    call('proxy exec  location.reload()'));
+  await vo6;
+  await reload(d, appReady);
+  await settle(d, 700);
+  const verified = await waitFor(async () => {
+    const t = await cf.locator(RESULT).first().textContent().catch(() => '');
+    return /Matches preview/.test(t) ? t : null;
+  }, 8000);
+  if (!verified) throw new Error('design mode did not report "Matches preview" after the reload');
+  d.sfx('chime');
+  await d.unhud();
+  await d.lane(0, {ms: 600});
+  await d.focus(RESULT, {pad: 40, ms: 650});
+  d.beat('verified');
+  const vo7 = d.say('n7', {wait: false});
+  await d.sleep(2200);
+  await d.frame(['#features', RESULT], {pad: 24, max: 1.15, ms: 700});
+  await vo7;
+
+  // ── Payoff: the same section, before and after, in one wipe.
+  await cf.locator(RESULT).first().evaluate((el) => { el.style.display = 'none'; }).catch(() => {});
+  await d.unfocus({ms: 500});
+  await d.wipe(before, {labels: ['Before', 'Two sentences later'], subject: '#features', to: 0.5, ms: 1300});
+  d.beat('wipe');
+  const vo8 = d.say('n8', {wait: false});
   await d.sleep(1600);
-  await d.toast('Shipped — the winning alternative lands in the page (in a real project: source edit + HMR)', 'success', 5200);
-  await d.sleep(3400);
-  d.mark('done');
+  await d.wipe(null, {ms: 1100});
+  await d.focus('#features', {scale: 1.08, ms: 5200, wait: false}); // slow push to the end
+  await vo8;
+  // The tagline's start lands on the last shot; the cut to the card is the
+  // pause before "Ship it."
+  const vo9 = d.say('n9a', {wait: false, breathMs: 0});
+  await vo9;
+  d.mark('tagline'); // endAt cuts here: a hesitation, not a teardown-length pause
+  await d.sleep(600);
 }

@@ -1,42 +1,60 @@
 ---
 id: design-steer
-title: "Steer it. Iterate. Then build."
-description: Design mode steered by chat prompts — a horizontal strip, then tighter — with the scheme preserved by contract, then the winner shipped to the page.
+title: "Say it. See it. Ship it."
+description: Two plain-language prompts typed into design mode turn a plain three-column section into an editorial layout. The fit guard flags the options that grow past their slot, and the shipped source is checked against the preview.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# Steer it. Iterate. Then build.
+# Say it. See it. Ship it.
 
-Defaults keep you on-scheme; prompts set the direction. Every chat message
-rides with an explicit contract — `preserve: palette, type, spacing · vary:
-layout, hierarchy, density · steer: your words` — so iteration changes the
-design without ever drifting off-system. When a round wins, the agent ships
-it.
+Your AI coding assistant built a launch page for a desk lamp, and its
+three-column features section is plain. agnt wraps your AI coding tools and
+gives them a live view of your browser: in agnt's design mode the user clicks
+the section and types what they want. Your coding assistant gets
+those words along with the page's design contract. Two rounds later, the
+section is an editorial layout with large brass numerals, shipped from source
+and verified.
 
 <DemoVideo
   src="/video/design-steer.webm"
   poster="/img/design-steer-poster.webp"
-  label="Demo: the Revenue card is steered via chat to a horizontal strip, iterated tighter in a second round, and the winning alternative lands in the live page." />
+  label="Demo: two prompts typed into the design dock steer a plain features section; two first-round options are flagged as taller than their slot, the second round fits, and the shipped section is verified as Matches preview." />
 
-*Silent by design — 0:34. Every beat is legible with the sound off.*
+*Narrated · 1:19.*
+
+**At a glance**
+
+- **Problem:** A features section works, but it is forgettable.
+- **Edge case:** A redesign that is taller than its slot would push the rest of the page down.
+- **agnt features:** [design mode](/api/frontend/design-mode): typed prompts with the page's design rules, the fit guard, ship and verify.
+- **Result:** Two sentences to an editorial layout that fits its slot; the shipped source reports **Matches preview**.
 
 ## What happens
 
-**Round 1 — steer (0:07).** *"make it a horizontal strip — label left, number
-right."* The alternatives arrive as strips: structure changed, palette and
-type untouched.
+**Say it.** The user types "Make it editorial: big brass numerals, heading on
+the left" into the dock. The `design_chat` event carries the contract:
+`preserve` the palette, font families and font sizes, `vary` the layout and
+hierarchy.
 
-**Round 2 — iterate (0:17).** *"tighter — smaller number, drop the arrow."*
-Same contract, new direction: a compact strip lands.
+**See it.** Two options come back in the page's own tokens and land in the
+live slot. The fit guard measures both and flags them as taller than the slot
+they replace (for example `Height changes 373 → 498px`): a taller section
+would shove the rest of the page down. The film labels each flagged option on
+the page with the measured heights.
 
-**Build (0:26).** The winner ships. Design mode is deliberately preview-only —
-it never writes into the target subtree — so the ship step is the agent's
-normal path: a source edit and an HMR reload, shown here as the direct DOM
-change it produces.
+**Steer again.** "Heading left works. Keep all three across, same height." One
+option comes back with the heading on the left, three columns and 76px brass
+numerals. It fits.
+
+**Ship it.** The user clicks **Ship this**. The AI writes the ship event's
+`current_html` into `index.html` and reloads. Design mode compares the
+reloaded section with the preview and reports **Matches preview**. A wipe then
+shows the section before and after.
 
 ## How it's made
 
-Recorded by the scripted demo engine against the real stack; every chat
-message is a real `design_chat` event with the full constraints block.
-`make demo NAME=design-steer` re-records it.
+Recorded by the scripted demo engine against the real stack, on the Lumen
+Studio showcase app. Both prompts are typed into the real dock, and the
+scripted AI is registered as a live agnt session. The take fails if a fit flag
+or the final check does not happen. `make demo NAME=design-steer` re-records it.

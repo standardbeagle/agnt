@@ -1,31 +1,129 @@
 {
   "name": "navigate-defect",
-  "viewport": {"width": 1440, "height": 900},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-nav", "PROXY_PORT": 18203, "UPSTREAM_PORT": 8023},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-nav",
+    "PROXY_PORT": 18203,
+    "UPSTREAM_PORT": 8023
+  },
   "setup": {
     "upstream": "./upstream.mjs",
     "waitFor": "http://127.0.0.1:8023/",
-    "proxy": {"id": "demo-nav", "target": "http://127.0.0.1:8023", "port": 18203}
+    "proxy": {
+      "id": "demo-nav",
+      "target": "http://127.0.0.1:8023",
+      "port": 18203
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 4.2,
-      "kicker": "agnt demo · proxy navigate",
-      "title": "The defect is three pages in",
-      "sub": "Tell the agent where it hurts — it drives the browser there and starts measuring."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "navigate",
+      "at": "mark:beat:invoice+0.2",
+      "dur": 2.4,
+      "text": "$1,200 + $450 = $2,100?",
+      "push": 1.08
     },
     {
-      "id": "navigate", "type": "browser", "script": "./segments/navigate.mjs",
-      "keep": [
-        ["start", "mark:typed+1.0"],
-        ["mark:list-1.8", "end"]
-      ]
+      "id": "navigate",
+      "type": "browser",
+      "script": "./segments/navigate.mjs"
     },
     {
-      "id": "card-outro", "type": "card", "dur": 4.2,
-      "kicker": "", "title": "Just say where it hurts",
-      "sub": "github.com/standardbeagle/agnt"
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 open source",
+      "title": "Tell your AI where it hurts.",
+      "chip": "$2,100 \u2192 $1,650",
+      "sub": "It drives your running app there, follows the number to the source, and checks the fix.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this billing app. A customer says their invoice total is wrong."
+      },
+      {
+        "id": "n1a",
+        "text": "agnt wraps your AI coding tools, and gives them your live browser and build output."
+      },
+      {
+        "id": "n1b",
+        "text": "Tell Claude on the page, in agnt's panel."
+      },
+      {
+        "id": "n2",
+        "text": "Claude drives the app to the one invoice, two pages deep."
+      },
+      {
+        "id": "n3",
+        "text": "Invoices."
+      },
+      {
+        "id": "n4",
+        "text": "Ten forty-two."
+      },
+      {
+        "id": "n5",
+        "text": "The line items add up to sixteen fifty. The total says twenty-one hundred."
+      },
+      {
+        "id": "n6",
+        "text": "Did the page add it wrong? No. agnt's traffic log shows the API sent twenty-one hundred."
+      },
+      {
+        "id": "n7",
+        "text": "In billing, the overage is counted twice."
+      },
+      {
+        "id": "n8",
+        "text": "One line. Reload. Same check: the total matches."
+      },
+      {
+        "id": "n9",
+        "text": "And on the customer's list, ten forty-two is right."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.4#> Tell your AI where it"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "hurts.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

@@ -49,7 +49,7 @@ window.__devtool.inspect(selector)
   stacking: {
     zIndex: "auto",
     createsContext: false,
-    parentContext: "body"
+    stackingRoot: null      // see getStacking for the full shape
   },
   visibility: {
     visible: true,

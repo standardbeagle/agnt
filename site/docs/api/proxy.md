@@ -8,9 +8,9 @@ import DemoVideo from '@site/src/components/DemoVideo';
 
 Manage reverse proxies with traffic logging and frontend instrumentation. The proxy sits between the browser and your dev server so the agent can capture frontend errors, inspect the live DOM, run JavaScript in the page, and inject chaos — without touching application code.
 
-<DemoVideo src="/video/navigate-defect.webm" poster="/img/navigate-defect-poster.webp" label="The agent navigates the browser two levels deep through the proxy and confirms an invoice total defect by measuring the line items." />
+<DemoVideo src="/video/navigate-defect.webm" poster="/img/navigate-defect-poster.webp" label="Your AI navigates the app two pages deep through the proxy, measures an invoice total against its line items, and verifies the fix." />
 
-*Navigation in action: [The defect is three pages in](/demos/navigate-defect).*
+*Navigation in action: [The defect is two pages in](/demos/navigate-defect).*
 
 ## Synopsis
 
@@ -252,7 +252,7 @@ Parameters:
 | `id` | string | Yes | Proxy ID |
 | `chaos_operation` | string | Yes | One of `enable`, `disable`, `status`, `set`, `preset`, `add_rule`, `remove_rule`, `list_rules`, `stats`, `clear` |
 | `chaos_preset` | string | For `preset` | Built-in preset name (see below) |
-| `chaos_rules` | array | - | Legacy field; for `set`, pass rules inside `chaos_config.rules` |
+| `chaos_rules` | array | - | For `set`: the rule set, as an alternative to `chaos_config.rules` (giving both is an error; `chaos_config` is still required) |
 | `chaos_rule` | object | For `add_rule` | A single rule to add |
 | `chaos_rule_id` | string | For `remove_rule` | ID of the rule to remove |
 | `chaos_config` | object | For `set` | Full chaos configuration (`enabled`, `rules`, `global_odds`, `seed`, `logging_mode`) |
@@ -264,12 +264,23 @@ Parameters:
 | `enable` / `disable` | Turn chaos on or off for the proxy |
 | `preset` | Apply a built-in preset (`chaos_preset`) |
 | `set` | Replace the full rule set — pass rules inside `chaos_config` |
-| `add_rule` | Add a single rule (`chaos_rule`) |
+| `add_rule` | Add a single rule (`chaos_rule`). It **stages** the rule: injection runs only while chaos is enabled. The reply says which state the rule landed in — `firing` when chaos is already on, otherwise "NOT firing: chaos is off (rule armed)" with the `enable` call to make — and the page's chaos HUD shows the same armed/firing state |
 | `remove_rule` | Remove a rule by id (`chaos_rule_id`) |
 | `list_rules` | List the active rules |
 | `status` | Get current chaos state |
 | `stats` | Get injection statistics |
 | `clear` | Remove all rules |
+
+### On the page
+
+While a proxy has chaos rules, a chaos HUD shows the engine's live state, from the same `chaos_state` pushes the indicator's Chaos tab reads. It sits bottom-centre by default and moves to the top centre or top right if that spot would cover the host page's nav or controls (drag it to any of six edge slots; the choice is kept for the tab). See [Agent Loop Cards and Chaos HUD](./frontend/agent-loop.md#chaos-hud).
+
+- **Ready · not injecting** (dashed outline) — rules are staged, injection is off. **Start injection** enables it.
+- **Injecting · 500 on /api/report · 3 requests** — a 2px chaos line runs across the top of the page; the count is the engine's affected-request counter, refreshed at most every 250ms. **Pause** disables injection and keeps the rules.
+- **Paused · rules kept** — injection is off after the rules ran. **Resume** turns it back on.
+- **N without error feedback** — swallowed-error incidents (`chaos_swallowed_error`) filed for this proxy, when the Chaos tab's *Detect swallowed errors* switch is on.
+
+Clicking the rule opens a popover with every rule (on/off switch, hits, remove), presets, and the hit log: the last requests a rule affected (`chaos_state.recent`). An app error raised within 2s of an injected failure is filed as `chaos_reported_error` (info): the page reporting the injected failure, not a new defect.
 
 ### Built-in Presets
 
@@ -283,6 +294,16 @@ Parameters:
 | `slow-connection` | 5KB/s bandwidth throttling |
 | `connection-drops` | 10% mid-response disconnects |
 | `rate-limited` | 20% 429 errors |
+| `auth-failures` | 10% 401/403 errors |
+| `data-corruption` | 5% of responses truncated to 80% |
+| `service-degradation` | Latency, 503s and truncation on 30% of requests |
+| `pressure-test` | Several fault types at once on 50% of requests |
+
+### Rule types
+
+`http_error` (`error_codes`, `error_message`), `latency` (`min_latency_ms`, `max_latency_ms`, `jitter_ms`), `out_of_order` (`reorder_min_requests`), `slow_drip` (`bytes_per_ms`, `chunk_size`), `disconnect` (`drop_after_percent`, `drop_after_bytes`), `truncate` (`truncate_percent`). Every rule takes `id`, `type`, `enabled`, and optional `url_pattern`, `methods` and `probability` (default 1.0).
+
+Seen in demo: [It said LIVE.](/demos/chaos-testing) adds one `http_error` rule on `/api/telemetry` and catches the page that kept saying LIVE.
 
 ### Examples
 
@@ -313,7 +334,7 @@ proxy {
 
 // Check status
 proxy {action: "chaos", id: "app", chaos_operation: "status"}
-→ {enabled: true, preset: "flaky-api", stats: {affected_count: 38, errors_injected: 7}}
+→ {chaos_enabled: true, chaos_stats: {total_requests: 120, affected_count: 38, errors_injected: 7, ...}, chaos_rules: [...]}
 
 // Disable chaos
 proxy {action: "chaos", id: "app", chaos_operation: "disable"}
@@ -340,6 +361,8 @@ Parameters:
 | `toast_type` | string | No | `success`, `error`, `warning`, `info` (default: `info`) |
 | `toast_title` | string | No | Optional title |
 | `toast_duration` | integer | No | Duration in milliseconds (default: 5000) |
+
+A toast with the same title as one already on screen (other than the default `Error` / `Warning`) updates that toast instead of stacking a second one, and an exact repeat shows a `×N` count. Toasts follow the page's light or dark scheme. See [Theming and Toasts](./frontend/theming-and-toasts.md).
 
 ### Examples
 
@@ -484,12 +507,11 @@ For testing on real mobile devices, you need to expose your proxy publicly. agnt
 ### Quick Setup
 
 ```json
-// 1. Start proxy on all interfaces
+// 1. Start the proxy (it stays on loopback; the tunnel connects to it locally)
 proxy {
   action: "start",
   id: "app",
-  target_url: "http://localhost:3000",
-  bind_address: "0.0.0.0"
+  target_url: "http://localhost:3000"
 }
 
 // 2. Start a Cloudflare tunnel pointing to the proxy
@@ -513,14 +535,13 @@ proxy {
   action: "start",
   id: "app",
   target_url: "http://localhost:3000",
-  bind_address: "0.0.0.0",
   public_url: "https://your-tunnel-url.trycloudflare.com"
 }
 ```
 
 ### Security Note
 
-By default, proxies bind to `127.0.0.1` (localhost only) for security. Only use `0.0.0.0` when you need external access (tunnels, mobile testing).
+By default, proxies bind to `127.0.0.1` (localhost only). A tunnel does not need more than that. Bind to `"tailscale"` for tailnet-only access, or to `0.0.0.0` with `allow_external: true` for LAN testing. Visitors through a public tunnel or the LAN are untrusted: their page telemetry is labelled, and `proxy exec` and indicator messages are refused for them.
 
 ## See Also
 

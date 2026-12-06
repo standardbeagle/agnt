@@ -1,59 +1,61 @@
 ---
 id: design-audit
-title: "The AI-slop detector"
-description: A gorgeous AI-generated landing page gets graded F by auditDesign's 59 Impeccable rules — then fixed live and re-graded A, without anyone looking at a screenshot.
+title: "Score: zero"
+description: A purple-gradient launch page that jumps while it loads fails agnt's design audit. Three source passes take it to an A with no layout shift, and every number is measured live.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# The AI-slop detector
+# Score: zero
 
-The page looks great. Purple-blue gradient hero, glowing accents, gradient
-display type — every current AI-design tell, executed well. `auditDesign`
-doesn't care how it *looks* to you: 59 deterministic rules grade the live DOM
-an F. Then the agent removes the tells and the re-audit comes back A —
-no screenshots, no taste arguments, just rules.
+The Lumenfold launch page looks finished: gradient headline, purple-to-pink
+buttons, icon tiles. It also jumps while it loads, because a banner is
+injected after 600ms and the hero image arrives late with no size. agnt's
+design audit fails it. Your coding assistant fixes the source in three passes
+and runs the same audits after each one.
 
 <DemoVideo
   src="/video/design-audit.webm"
   poster="/img/design-audit-poster.webp"
-  label="Demo: an AI-slop landing page (gradient text, purple-blue palette, nested cards, eyebrow chip) grades F 10/100 under auditDesign; the agent removes the tells live and the re-audit returns A 100/100." />
+  label="Demo: the Lumenfold launch page loads and jumps; auditDesign fails it with its AI-design tells pinned to their elements; three source passes take it to an A, and the layout shift measured on reload drops to zero." />
 
-*Silent by design — 0:33. Every beat is legible with the sound off.*
+*Narrated · 1:04.*
 
-## What happens, step by step
+**At a glance**
 
-**The page (0:04).** A polished AI-generated landing page: gradient hero,
-eyebrow chip with pulsing dot, gradient display text, nested feature cards,
-glow shadows. To a human eye: fine. Modern, even.
+- **Problem:** A launch page looks finished, but it reads as AI-generated and jumps while it loads.
+- **Edge case:** A layout shift too quick to see, but enough to cause misclicks.
+- **agnt features:** The [design audit](/api/frontend/quality-auditing#auditdesign), the [performance audit](/api/frontend/quality-auditing#auditperformance).
+- **Result:** The design audit goes from F to A, and the measured layout shift drops to zero.
 
-**The verdict (0:14).** The agent runs `auditDesign()` — the vendored
-[Impeccable](https://impeccable.style) detector delay-loads from the proxy on
-first call — and the grade comes back **F (10/100)**: 14 anti-patterns.
-gradient-text ×2, ai-color-palette ×5, dark-glow ×2, icon-tile-stack ×3,
-gray-on-color, low-contrast, side-tab, pulsing-dot. The flagged elements get
-outlined on the page.
+## What happens
 
-**The fix (0:22).** The agent swaps the stylesheet and flattens the structure:
-gradient text becomes solid, the palette goes neutral, nested cards flatten,
-chip and kickers come out, buzzword copy is replaced with plain sentences.
+**Load.** The voice opens on context (your coding assistant built this launch
+page) and says what should happen instead: it should load in place. The page
+reloads on camera. The banner and the late hero image move
+everything below them, and `auditPerformance` measures the layout shift (CLS).
 
-**The re-audit (0:27).** **A (100/100)** — every finding cleared, verified by
-the same deterministic rules that convicted it.
+**Audit.** agnt is introduced in plain words, on screen and in the voice. The
+AI calls `auditDesign()` through `proxy exec`. The grade, score
+and finding types are read from the result and shown live. The findings are
+pinned to their elements: gradient text, a purple gradient, low contrast, icon
+tiles.
 
-## Why the fix is a stylesheet swap
+**Pass 1, the markup tells.** Drop the gradient-text class and the icon tiles,
+and add a real `h2`. The audit runs again: fewer findings, still failing.
 
-One finding from recording this demo is worth knowing: Impeccable's detector
-reads every stylesheet *in the DOM* — including disabled ones. Overriding
-slop styles with a "fixed" class still grades an F, because the rules are
-still there to be read. The honest fix is removing the stylesheet node
-entirely (or never shipping it), which is what the demo does.
+**Pass 2, one design system.** Swap in a token stylesheet with four neutrals,
+one brass accent and a seven-step type scale. The audit runs again: an A.
+
+**Pass 3, the jump.** agnt's performance audit names the layout shift, too
+quick to see by eye but enough to cause misclicks. Give the images their size and put the banner in the
+markup. Reload again: the layout shift measures zero. The tagline is split across the
+cut to the end card: "agnt. Give your AI … eyes."
 
 ## How it's made
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against the real stack — live daemon, proxy injecting the bundle, the audit's
-366KB detector delay-loaded from `/__devtool_impeccable` exactly as in a real
-session. The demo page ships both stylesheets so the before/after is a DOM
-operation. `make demo NAME=design-audit` re-records it.
+Recorded by the scripted demo engine against the real stack, on the Lumen
+Studio showcase app. The edits are the showcase's own beat-01 edits
+(`showcase/lumen-studio/beats.mjs`), applied to a per-demo working copy. The
+take fails if the audit does not move in the direction the narration states.
+`make demo NAME=design-audit` re-records it.

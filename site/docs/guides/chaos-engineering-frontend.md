@@ -1,265 +1,119 @@
 ---
 title: "Chaos Engineering for Frontend Applications"
-description: "Test your frontend against slow networks, API failures, and race conditions. Built-in chaos engineering for web applications using AI coding agents."
-keywords: [frontend chaos engineering, chaos testing, resilience testing, fault injection, web application, AI coding agent]
+description: "Recreate the overloaded network in the middle of an emergency on localhost. agnt's proxy injects the failures, catches the page that says nothing, and verifies the fix under the same chaos."
+keywords: [frontend chaos engineering, chaos testing, resilience testing, fault injection, web application, AI coding agent, swallowed errors]
 sidebar_label: "Chaos Engineering"
 ---
 
+import DemoVideo from '@site/src/components/DemoVideo';
+
 # Chaos Engineering for Frontend Applications
 
-Frontend chaos engineering finds the bugs that only appear in production: the spinner that never stops, the form that submits twice, the dashboard that shows stale data after a network blip. agnt lets your AI coding agent inject these failures systematically through the proxy, then observe exactly what breaks using `get_incidents` and the `window.__devtool` diagnostics API.
+Your AI coding assistant builds a power-grid ops console. On localhost every request answers in milliseconds, so it looks done. Now picture the network during an outage: every `/api/telemetry` call fails. The charts freeze, but the badge still says **LIVE** and the "updated" clock keeps ticking, because an empty `catch` swallowed the error and the timestamp is written whether the fetch worked or not. Operators act on stale numbers. A page that crashes is better than one that lies.
 
-## The Problem
+You never see this failure on localhost. DevTools throttling slows every request equally and cannot fail one endpoint. Killing the server is not repeatable. Adding `if (CHAOS) return 500` to the backend pollutes the code and tests only the failures you predicted. And none of these tell your AI what the page did about it.
 
-Frontend code is written for the happy path. APIs respond in milliseconds, networks are stable, backends never return errors. Every demo works. Every staging test passes. Then a user on a train with a flaky LTE connection hits your checkout page, the payment API takes 8 seconds to respond, and the user clicks "Pay" three times because nothing happened. Three charges. One angry customer.
+<DemoVideo src="/video/chaos-testing.webm" poster="/img/chaos-testing-poster.webp" label="A chaos rule fails every telemetry call while the ops console still says LIVE; agnt catches the swallowed error, the AI fixes it, and under the same chaos the page says RECONNECTING, then recovers." />
 
-These failures are structurally difficult to test. They depend on timing, network conditions, and the specific order in which asynchronous operations resolve. A loading spinner might work when the API takes 200ms but fail to appear when it takes 50ms -- because the response arrives before React finishes its render cycle. A retry mechanism might work for a clean 500 error but corrupt state when the connection drops mid-response. You cannot find these bugs by reading code. You have to create the conditions and watch what happens.
+*Full story: [It said LIVE.](/demos/chaos-testing)*
 
-Manual approaches do not scale. Chrome DevTools network throttling applies uniformly -- it cannot simulate an API that fails 30% of the time while the CDN works fine. Stopping your server mid-request is imprecise and non-repeatable. And none of these approaches give your AI agent visibility into what actually broke.
+## The loop with agnt
 
-## The Traditional Approach
+agnt's proxy sits between the browser and your dev server, so it can fail, slow or cut off real responses without touching your code.
 
-The standard toolkit for testing frontend resilience:
-
-1. **DevTools network throttling** -- set "Slow 3G" and click around. Imprecise, applies to all requests equally, and your AI cannot see what you are doing.
-2. **Manually stopping the server** -- kill the process mid-request. Non-repeatable, tests only one failure mode, and you lose the server logs.
-3. **Conditional backend code** -- add `if (process.env.CHAOS) return 500` to your API routes. Pollutes production code, only tests errors you predicted, and requires redeployment for each scenario.
-4. **Hope** -- ship it and wait for the bug reports.
-
-None of these let an AI agent systematically inject failures and observe the results.
-
-## The agnt Approach
-
-agnt's `proxy exec` feature executes arbitrary JavaScript in the browser through the reverse proxy. This means the AI can intercept `fetch` and `XMLHttpRequest` at the browser level, injecting failures directly into the network layer your application uses. Combined with `get_incidents` to observe the impact, the AI can run structured chaos experiments: inject a failure, check what broke, fix it, verify the fix, move to the next scenario.
-
-The workflow is straightforward:
+1. **Check.** Add a chaos rule that fails the endpoint, then turn on *Detect swallowed errors* in the Chaos tab of agnt's indicator. When an injected failure draws no error from the page within 2 seconds, agnt files a `chaos_swallowed_error` incident and shows its own card: "An injected request failed. The page showed no error."
+2. **Evidence.** Your AI is pushed the incident and pulls it with `get_incidents`. It reads the code behind the request: an empty `catch`, a timestamp written on failure.
+3. **Fix.** It checks `r.ok`, logs the failure, retries with backoff and adds a visible RECONNECTING state.
+4. **Verify.** It reloads through the proxy under the same chaos. The page now reports the failure, the card turns green ("The page now reports the injected 500s"), and a fresh inbox read has no new swallowed errors. The page's own error is filed as `chaos_reported_error` (info): the page reporting the injected failure, not a new defect. Clear the rule and the page recovers by itself.
 
 ```json
-// 1. Start the proxy
-proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
+// 1. Fail every telemetry call with a 500
+proxy {action: "chaos", id: "app", chaos_operation: "add_rule",
+       chaos_rule: {id: "telemetry-500", type: "http_error", enabled: true,
+                    url_pattern: "/api/telemetry", error_codes: [500]}}
 
-// 2. Inject chaos via JavaScript
-proxy {action: "exec", id: "app", code: "<chaos script>"}
+// add_rule stages the rule; injection starts when chaos is enabled
+proxy {action: "chaos", id: "app", chaos_operation: "enable"}
 
-// 3. Interact with the app (or let the AI trigger actions)
+// 2. What did the page do about it?
+get_incidents {sources: ["chaos_swallowed_error"]}
 
-// 4. Check what broke
-get_incidents {}
-```
-
-Because the chaos is injected client-side via `fetch` interception, it affects exactly what real network failures affect -- your application's actual HTTP calls. No mock servers, no backend changes.
-
-## Chaos Scenarios
-
-Each scenario below shows the JavaScript that gets injected via `proxy exec`. These are not built-in presets -- they are plain scripts the AI writes and injects as needed.
-
-### Flaky API: Random 500 Errors
-
-Fail 30% of API calls with a 500 status. This tests error boundaries, retry logic, and whether your UI shows meaningful error messages or just a blank screen.
-
-```json
-proxy {action: "exec", id: "app", code: "
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-    if (url.includes('/api/') && Math.random() < 0.3) {
-      return new Response(JSON.stringify({error: 'Internal Server Error'}), {
-        status: 500,
-        headers: {'Content-Type': 'application/json'}
-      });
-    }
-    return originalFetch.apply(this, args);
-  };
-  'Chaos: 30% API failure rate active';
-"}
-```
-
-### Slow Network: High Latency
-
-Add 2-5 seconds of latency to every request. This exposes missing loading states, spinners that never appear, and timeouts set too aggressively.
-
-```json
-proxy {action: "exec", id: "app", code: "
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const delay = 2000 + Math.random() * 3000;
-    await new Promise(r => setTimeout(r, delay));
-    return originalFetch.apply(this, args);
-  };
-  'Chaos: 2-5s latency on all requests';
-"}
-```
-
-### Race Conditions: Randomized Response Order
-
-Randomize response timing so that earlier requests may resolve after later ones. This is how real networks behave and is the source of stale-data bugs in search inputs, filters, and pagination.
-
-```json
-proxy {action: "exec", id: "app", code: "
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const delay = Math.random() * 4000;
-    await new Promise(r => setTimeout(r, delay));
-    return originalFetch.apply(this, args);
-  };
-  'Chaos: randomized response timing (0-4s)';
-"}
-```
-
-### Partial Failures: Targeted Endpoint Errors
-
-Fail specific endpoints while the rest of the application works normally. This tests whether a single broken microservice cascades into a full-page crash or degrades gracefully.
-
-```json
-proxy {action: "exec", id: "app", code: "
-  const failEndpoints = ['/api/payments', '/api/inventory'];
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-    if (failEndpoints.some(ep => url.includes(ep))) {
-      return new Response(JSON.stringify({error: 'Service Unavailable'}), {
-        status: 503,
-        headers: {'Content-Type': 'application/json'}
-      });
-    }
-    return originalFetch.apply(this, args);
-  };
-  'Chaos: payments and inventory endpoints returning 503';
-"}
-```
-
-## Running a Chaos Test
-
-A structured chaos test follows five steps. Here is the full sequence an AI agent would run:
-
-```json
-// Step 1: Start the proxy and open the app
-proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
-
-// Step 2: Confirm the app works before injecting chaos
-get_incidents {}
-// Expected: no errors
-
-// Step 3: Inject the chaos scenario
-proxy {action: "exec", id: "app", code: "
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-    if (url.includes('/api/') && Math.random() < 0.3) {
-      return new Response(JSON.stringify({error: 'Internal Server Error'}), {
-        status: 500, headers: {'Content-Type': 'application/json'}
-      });
-    }
-    return originalFetch.apply(this, args);
-  };
-  'Chaos active';
-"}
-
-// Step 4: Trigger user actions and check for errors
+// 4. After the fix and a reload, same chaos
 get_incidents {}
 
-// Step 5: Inspect the page state
-proxy {action: "exec", id: "app", code: "window.__devtool.screenshot('chaos-test')"}
-proxy {action: "exec", id: "app", code: "window.__devtool.auditPageQuality()"}
+// Done: stop injecting and remove the rules
+proxy {action: "chaos", id: "app", chaos_operation: "clear"}
 ```
 
-After step 4, the AI sees exactly which components threw errors, which API calls failed, and whether the UI is in a broken state. It can then fix the issue and re-run the test to verify.
+The same loop runs in [From admin template to command centre](/demos/hero-pulse-ops) (the ops console goes from LIVE to RECONNECTING) and [You saved $0](/demos/hero-tidepool), where a chaos rule reproduces the one real backend 500 that made a finance dashboard show **$0.00**. After the fix, agnt also verifies it against the real flaky backend: one failure, the retry lands.
 
-## What to Verify
+## On the page
 
-When chaos is active, the AI should check for these specific behaviors:
+While a proxy has chaos rules, a chaos HUD shows the engine's live state: *Ready · not injecting*, *Injecting · 500 on /api/telemetry · 3 requests*, or *Paused · rules kept*. With swallow detection on, it also counts the injected failures that drew no error feedback. Clicking the rule opens every rule, the presets and the last requests each rule affected. See [Agent Loop Cards and Chaos HUD](/api/frontend/agent-loop#chaos-hud).
 
-**Error boundaries render.** Components that depend on failed API calls should show an error state, not a blank screen or a crash. The AI can verify this with `window.__devtool.inspect('.error-boundary')` or by checking whether the page still has meaningful content.
+## Fault types
 
-**Loading states appear.** Under high latency, spinners or skeleton screens should be visible. If the UI freezes with no feedback, users will assume the app is broken. The AI can take a screenshot during the delay to verify.
+Each rule has a `type`, a `url_pattern` (empty matches every request), optional `methods`, and a `probability` (default 1.0):
 
-**Retry logic works.** After a transient 500, does the UI offer a retry button? Does automatic retry actually re-fetch? The AI can inject a temporary failure, wait for the retry, then check `get_incidents` to see if the error count stabilized.
+| Type | Simulates | Key fields |
+|---|---|---|
+| `http_error` | A failing backend | `error_codes`, `error_message` |
+| `latency` | A slow or overloaded network | `min_latency_ms`, `max_latency_ms`, `jitter_ms` |
+| `out_of_order` | Responses arriving in a different order than requests | `reorder_min_requests` |
+| `slow_drip` | A response trickling in | `bytes_per_ms`, `chunk_size` |
+| `disconnect` | The connection dropping mid-response | `drop_after_percent`, `drop_after_bytes` |
+| `truncate` | A cut-off response body | `truncate_percent` |
 
-**No data corruption.** After race conditions or partial failures, the data on screen should be consistent. A product list should not show items from two different queries. The AI can use `proxy exec` to read DOM state and compare it against what the API would have returned.
-
-**User can recover.** After any failure, the user should be able to navigate away, refresh, or retry without the app staying stuck. The AI can simulate recovery by removing the chaos (reloading the page clears the fetch override) and verifying the app returns to normal.
-
-## Real-World Example: E-Commerce Checkout
-
-A payment API that takes 8 seconds to respond. Three questions every checkout flow must answer:
+## Presets
 
 ```json
-// Inject slow payment API
-proxy {action: "exec", id: "app", code: "
-  const originalFetch = window.fetch;
-  window.fetch = async function(...args) {
-    const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-    if (url.includes('/api/checkout') || url.includes('/api/payment')) {
-      await new Promise(r => setTimeout(r, 8000));
-    }
-    return originalFetch.apply(this, args);
-  };
-  'Chaos: 8s payment API delay';
-"}
+proxy {action: "chaos", id: "app", chaos_operation: "preset", chaos_preset: "flaky-api"}
 ```
 
-**Does the UI show a loading state?** After clicking "Pay", is there a spinner or a "Processing payment..." message? Or does the button just sit there, looking clickable?
+| Preset | Finds |
+|---|---|
+| `flaky-api` | Missing error states and retries (occasional 500s, timeouts, extra latency) |
+| `race-condition` | Stale data in search, filters and pagination (out-of-order responses) |
+| `mobile-3g` / `mobile-4g` | Missing loading states (mobile latency and packet loss) |
+| `slow-connection` | Spinners that never appear (5KB/s) |
+| `connection-drops` | Half-loaded state after a dropped response |
+| `rate-limited` | Unhandled 429s |
+| `auth-failures` | Unhandled 401/403 |
+| `stale-tab` | Token expiry on a tab left open for hours |
+| `data-corruption`, `service-degradation`, `pressure-test` | Truncated payloads, gradual slowdown, several faults at once |
+
+Full parameters: [proxy chaos reference](/api/proxy#chaos).
+
+## What to check under chaos
+
+- **The page tells the truth.** A failed request shows an error or a reconnecting state, not stale data with a "live" label. Swallow detection checks this for you.
+- **Loading states appear.** Under `latency`, a spinner or skeleton is visible. A `screenshot` during the delay shows it.
+- **Submit is not repeated.** With a slow payment endpoint, clicking **Pay** three times sends one request. Count them with `proxylog {proxy_id: "app", types: ["http"], url_pattern: "/api/payment"}`.
+- **Retries stop.** A retry with backoff should not hammer the endpoint. The `stats` operation shows the affected-request count.
+- **The page recovers.** After `clear`, the page returns to live data without a manual refresh.
+
+## Example: a slow checkout
 
 ```json
-// Check immediately after clicking Pay
-proxy {action: "exec", id: "app", code: "
-  const btn = document.querySelector('[data-testid=\"pay-button\"]');
-  const loading = document.querySelector('.payment-loading');
-  JSON.stringify({
-    buttonDisabled: btn?.disabled,
-    buttonText: btn?.textContent,
-    loadingVisible: loading !== null
-  });
-"}
+proxy {action: "chaos", id: "app", chaos_operation: "set",
+       chaos_config: {enabled: true, rules: [
+         {id: "slow-pay", type: "latency", enabled: true,
+          url_pattern: "/api/payment", min_latency_ms: 8000, max_latency_ms: 8000}
+       ]}}
 ```
 
-**Does double-click prevention work?** If the user clicks "Pay" three times during the 8-second delay, does the app send three payment requests or one? The AI can check the proxy traffic log:
+Click **Pay** and check, while the request hangs, whether the button is disabled and a "Processing payment" message shows:
 
 ```json
-proxylog {proxy_id: "app", types: ["http"], url_pattern: "/api/payment"}
+proxy {action: "exec", id: "app", code: "window.__devtool.inspect('[data-testid=pay-button]')"}
 ```
 
-If there are three POST entries, the submit button is not being disabled during the request.
-
-**Does timeout handling work?** If the payment API takes longer than the client-side timeout, does the UI show "Something went wrong, please try again" or does it hang indefinitely? The AI injects a longer delay and checks `get_incidents` for timeout-related errors:
-
-```json
-get_incidents {since: "30s"}
-```
-
-Each of these checks takes the AI about 10 seconds. In under a minute, it has tested three critical checkout failure modes that would take a human tester significant effort to reproduce manually.
-
-## Cleaning Up
-
-Reloading the page clears all injected chaos since the fetch override only exists in the current page's JavaScript context. For a clean reset without navigation:
-
-```json
-proxy {action: "exec", id: "app", code: "
-  if (window.__originalFetch) {
-    window.fetch = window.__originalFetch;
-    'Chaos removed';
-  } else {
-    'No chaos was active';
-  }
-"}
-```
-
-To make cleanup reliable, store the original reference when injecting chaos:
-
-```json
-proxy {action: "exec", id: "app", code: "
-  window.__originalFetch = window.__originalFetch || window.fetch;
-  window.fetch = async function(...args) {
-    // ... chaos logic
-    return window.__originalFetch.apply(this, args);
-  };
-"}
-```
+Then count the POSTs in `proxylog`. Three entries means the button is not disabled during the request.
 
 ## See Also
 
-- [Chaos Engineering Feature](/features/chaos-engineering) -- built-in proxy-level chaos presets for network simulation without JavaScript injection
-- [proxy API Reference](/api/proxy) -- full `proxy exec` documentation and parameter reference
-- [get_incidents API Reference](/api/get_incidents) -- error querying with filters, severity mapping, and output formats
-- [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- the error debugging workflow that pairs with chaos testing
-- [Frontend Error Tracking](/use-cases/frontend-error-tracking) -- broader patterns for monitoring and responding to frontend errors
+- [Chaos Engineering Feature](/features/chaos-engineering) -- the chaos engine, rules and presets in detail
+- [proxy API Reference](/api/proxy#chaos) -- `chaos_operation` parameters
+- [get_incidents API Reference](/api/get_incidents) -- `chaos_swallowed_error` and `chaos_reported_error`
+- [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- the incident-to-verified loop
+- Demos: [It said LIVE.](/demos/chaos-testing), [From admin template to command centre](/demos/hero-pulse-ops), [You saved $0](/demos/hero-tidepool)

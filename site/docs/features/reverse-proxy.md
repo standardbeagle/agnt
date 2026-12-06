@@ -110,6 +110,8 @@ proxy {action: "stop", id: "myapp"}
 
 ## Traffic Logging
 
+*In the demo [The defect is two pages in](/demos/navigate-defect), an invoice total is wrong. The traffic log shows the API response already carried the wrong total, so the bug is on the server, not in the page.*
+
 ### Query HTTP Traffic
 
 ```json
@@ -163,6 +165,8 @@ proxylog {proxy_id: "app", since: "2024-01-15T10:00:00Z", until: "2024-01-15T10:
 ```
 
 ## Error Tracking
+
+*Errors and failed responses the proxy sees also land in the [incident inbox](/api/get_incidents), with the request, the cause and file and line when the server reports them. In [The bug that reports itself](/demos/incident-inbox), a form that only says "Something went wrong" reaches the AI as a 500 with `api.mjs:4`, and the same card rolls 500 → 201 after the fix.*
 
 The proxy automatically captures frontend JavaScript errors:
 
@@ -292,7 +296,7 @@ Every proxied page includes a floating indicator bug in the corner that provides
 
 ### Features
 
-- **Message Panel** - Type messages to send to your AI agent
+- **Message Panel** - Type messages to send to your AI
 - **Screenshot** - Click and drag to select an area for screenshot
 - **Element Selection** - Click to select any element and capture its details
 - **Sketch Mode** - Draw wireframes directly on the page
@@ -614,7 +618,7 @@ tunnel {
 
 // 4. Open the URL on your phone - you now have:
 //    - Full error capture from mobile browser
-//    - Floating indicator to send messages to your AI agent
+//    - Floating indicator to send messages to your AI
 //    - Screenshot capabilities
 //    - All __devtool diagnostics
 ```

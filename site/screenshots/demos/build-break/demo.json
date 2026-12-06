@@ -1,0 +1,117 @@
+{
+  "name": "build-break",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-bb",
+    "PROXY_PORT": 18261,
+    "UPSTREAM_PORT": 8061
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8061/",
+    "proxy": {
+      "id": "demo-bb",
+      "target": "http://127.0.0.1:8061",
+      "port": 18261
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "build",
+      "type": "browser",
+      "script": "./segments/build.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Broken builds, straight to Claude.",
+      "chip": "build_fail → verified",
+      "sub": "agnt reads your dev server's output, files the failure in your AI's inbox, and verifies the clean rebuild.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant is adding a member discount to this checkout page."
+      },
+      {
+        "id": "n1",
+        "text": "It saves the edit. The page in your browser doesn't change."
+      },
+      {
+        "id": "n1b",
+        "beat": "stale",
+        "text": "The new code never built. The page itself won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. That red card is agnt."
+      },
+      {
+        "id": "n2",
+        "beat": "card",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It read Vite's output, and saw the build fail."
+      },
+      {
+        "id": "n3",
+        "beat": "pushed",
+        "text": "Nobody pastes a log. agnt drops it in Claude's incident inbox: a missing bracket in cart dot T S, line nine."
+      },
+      {
+        "id": "n4",
+        "beat": "diff",
+        "text": "One character."
+      },
+      {
+        "id": "n5",
+        "beat": "verified",
+        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build."
+      },
+      {
+        "id": "n6",
+        "beat": "live",
+        "text": "Reload, and the discount is live."
+      },
+      {
+        "id": "n7a",
+        "text": "agnt. <#0.15#> Your AI sees when the build"
+      },
+      {
+        "id": "n7",
+        "at": "card-outro+0.3",
+        "text": "breaks.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

@@ -1,97 +1,193 @@
-// The Impeccable confession: a gorgeous AI-slop landing page gets graded by
-// auditDesign (59 deterministic anti-pattern rules), then fixed live and
-// re-graded. One browser segment; the keep-ranges in demo.json trim the
-// audit latency and scroll pauses.
+// "Score: zero." The design audit, narrated, on the Lumen Studio launch page.
+// One take against the real agnt stack: the scripted AI calls agnt's design
+// and performance audits through PROXY EXEC (what MCP proxy exec sends),
+// applies the showcase's own beat-01 source edits (showcase/lumen-studio/
+// beats.mjs) to a per-demo working copy in three passes, reloads, and audits
+// again. Every number on screen is read live; the take throws when the
+// direction the narration states does not hold (fails → fewer tells → an A,
+// a layout shift → none).
+import fs from 'node:fs';
+import path from 'node:path';
+import {BEATS} from '../../../showcase/lumen-studio/beats.mjs';
+import {resetWorkCopy, SHOWCASE, WORK} from '../upstream.mjs';
+import {execJSON, reload} from './agnt.mjs';
+
+const EDITS = BEATS.find((b) => b.id === '01-audit').edits;
+// The beat's edits in three passes: the markup tells, the design system, the jump.
+const PASS = {
+  markup: EDITS.filter(([f, from]) => f === 'index.html' && /grad-text|icon-tile|features">\n/.test(from)),
+  system: EDITS.filter(([f, from]) => f === 'styles.css' || f === 'hero.svg' || (f === 'app.js' && /preview/.test(from))),
+  jump: EDITS.filter(([f, from]) => (f === 'index.html' && /<img|announce/.test(from)) || (f === 'app.js' && /banner/.test(from))),
+};
+if (PASS.markup.length + PASS.system.length + PASS.jump.length !== EDITS.length) {
+  throw new Error(`audit passes cover ${PASS.markup.length + PASS.system.length + PASS.jump.length} of ${EDITS.length} beat edits`);
+}
+
+const LANE = 600;
+const appReady = () => !!document.querySelector('#finishes .swatch');
+const design = (d) => execJSON(d, `window.__devtool.audit.auditDesign().then(function(r){return {score:r.score,grade:r.grade,n:(r.stats.errors||0)+(r.stats.warnings||0),types:Object.keys(r.findingsByType||{}),by:Object.fromEntries(Object.entries(r.findingsByType||{}).map(function(e){return [e[0],e[1].length]}))}})`);
+const cls = (d) => execJSON(d, `(function(){var j=JSON.stringify(window.__devtool.auditPerformance({detailLevel:'full'}));var m=j.match(/"cls":\\{"value":([\\d.]+|null)/);return m&&m[1]!=='null'?parseFloat(m[1]):null})()`);
+const gradeTone = (g) => (g === 'A' || g === 'B' ? 'good' : g === 'C' ? 'warn' : 'bad');
+
+// Apply [file, old, new] edits to the working copy; '*' replaces the file
+// ('@amazing/x' = the showcase's finished file). Old text must match once.
+const apply = (edits) => {
+  for (const [f, from, to] of edits) {
+    const p = path.join(WORK, f);
+    const body = typeof to === 'string' && to.startsWith('@amazing/') ? fs.readFileSync(path.join(SHOWCASE, 'app', 'amazing', to.slice(9)), 'utf8') : to;
+    if (from === '*') { fs.writeFileSync(p, body); continue; }
+    const s = fs.readFileSync(p, 'utf8');
+    const n = s.split(from).length - 1;
+    if (n !== 1) throw new Error(`edit ${f}: old text matched ${n} times: ${from.slice(0, 50)}`);
+    fs.writeFileSync(p, s.replace(from, () => body));
+  }
+};
+const first = (s) => (s || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+const clip = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+export async function setup(d) {
+  resetWorkCopy();
+  await reload(d, appReady);
+  await d.sleep(1600);                               // banner + late hero land
+  await d.cf().evaluate(() => window.scrollTo(0, 0));
+  const a0 = await design(d);                        // warms the lazy detector
+  await d.sleep(300);
+  const before = await d.snapshot({indicator: true});
+  return {before, a0};
+}
+
 export default async function run(d) {
+  try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
+}
+
+async function film(d) {
   const cf = d.cf();
+  const {before} = d.prep;
+  const log = [];
+  const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 18}); };
+  const call = (s) => ({t: 'call', s});
 
-  // Show off the page first — it genuinely looks good at a glance.
-  await d.sleep(1600);
-  await cf.evaluate(() => document.querySelector('.cards').scrollIntoView({behavior: 'smooth', block: 'center'}));
-  await d.sleep(1800);
-  await cf.evaluate(() => document.querySelector('.quote').scrollIntoView({behavior: 'smooth', block: 'center'}));
-  await d.sleep(1500);
+  // ── Hook: load the page on camera. The banner lands late and shoves the page.
+  const vo1 = d.say('n1', {wait: false});
+  await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
+  const push = d.push('h1', {scale: 1.15, ms: 2600});
+  await d.sleep(500);
+  await cf.waitForFunction(() => !!(window.__devtool && window.__devtool_core && window.__devtool_core.isConnected()), undefined, {timeout: 15000}).catch(() => {});
+  d.cf().waitForFunction(appReady, undefined, {timeout: 15000}).catch(() => {});
+  await d.sleep(500);
+  d.beat('jump');
+  await d.sleep(1200);
+  await cf.evaluate(() => window.scrollTo(0, 0));     // agnt restores the old scroll after a reload
+  const shift0 = await cls(d);
+  if (!(shift0 > 0.1)) throw new Error(`expected the meh page to shift on load (CLS ${shift0})`);
+  await d.label('.hero', `layout shift on load · CLS ${shift0}`, {tone: 'bad'});
+  await push;
+  await d.sleep(900);
+  await d.label('h1', 'should be: loads in place', {tone: 'warn', only: true});
+  await vo1;
+
+  // ── The audit, through the AI's own tool call.
+  await d.clearLabels();
+  await d.unfocus({ms: 500, wait: false});
+  await d.lane(LANE, {fit: 'scale'});
+  const vo2 = d.say('n2', {wait: false});
+  // Name the product on screen as the voice does, for viewers with no context.
+  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  // Let the agnt card hold before the grade stamp takes its place.
+  await d.sleep(3200);
+  await show({t: 'user', s: 'make the launch page look like ours'}, call('proxy exec  auditDesign()'));
+  const a0 = await design(d);
+  // The payoff line says "F to A": hold the take to it.
+  if (a0.grade !== 'F') throw new Error(`narration says the meh page grades F; the design audit says ${a0.grade} ${a0.score}`);
+  d.beat('audit');
+  await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100 · ${a0.n} findings`});
+  for (const t of a0.types.slice(0, 5)) await show({t: 'out', s: `  ${t.replace(/-/g, ' ')} ×${a0.by[t]}`});
+  await d.score('Design audit  {n}/100', a0.score, {tone: 'bad'});
+  await d.badge(`${a0.grade} · ${a0.score}/100`, `${a0.n} AI-design tells on a page that looks finished`, {tone: 'bad', mode: 'stamp', holdMs: 2600});
+  await vo2;
+
+  // ── The tells, pinned to their elements.
+  await cf.evaluate(() => window.scrollTo(0, 0));
+  const vo3 = d.say('n3', {wait: false});
+  await d.label('h1', 'gradient text', {tone: 'bad'});
+  await d.sleep(900);
+  await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad'});
+  await d.sleep(900);
+  await d.label('.lede', 'low contrast', {tone: 'warn'});
+  await d.sleep(800);
+  await d.clearLabels();
+  await cf.evaluate(() => document.querySelector('#features').scrollIntoView({block: 'center', behavior: 'smooth'}));
+  await d.sleep(700);
+  await d.label('.icon-tile', 'icon tiles', {tone: 'warn'});
+  await vo3;
+
+  // ── Pass 1: the markup tells.
+  await d.clearLabels();
+  const vo4 = d.say('n4', {wait: false});
+  apply(PASS.markup);
+  await show({t: 'note', s: ''}, call('Edit lumen/index.html'),
+    {t: 'err', s: '- <h1 class="grad-text">'}, {t: 'ok', s: '+ <h1>'},
+    {t: 'err', s: '- <div class="icon-tile t1">◎</div>  ×3'});
+  await reload(d, appReady);
+  await d.sleep(900);
+  await cf.evaluate(() => document.querySelector('#features').scrollIntoView({block: 'center'}));
+  const a1 = await design(d);
+  if (!(a1.n < a0.n)) throw new Error(`pass 1 did not reduce the findings (${a0.n} → ${a1.n})`);
+  if (['A', 'B'].includes(a1.grade)) throw new Error(`pass 1 already passes (${a1.grade}); the narration says it still fails`);
+  await show(call('proxy exec  reload · auditDesign()'), {t: 'warn', s: `${a0.n} → ${a1.n} findings · grade ${a1.grade}`});
+  await d.score('Design audit  {n}/100', a1.score, {tone: gradeTone(a1.grade)});
+  d.beat('pass1');
+  await vo4;
+
+  // ── Pass 2: one design system.
   await cf.evaluate(() => window.scrollTo({top: 0, behavior: 'smooth'}));
-  await d.sleep(1400);
-  d.mark('shown');
+  const vo5 = d.say('n5', {wait: false});
+  apply(PASS.system);
+  await show({t: 'note', s: ''}, call('Edit lumen/styles.css'),
+    {t: 'ok', s: '+ --ink-0 #0f0d0b  --bone #f2eadd  --brass #d9a65e'},
+    {t: 'ok', s: '+ --t-12 … --t-76  (7-step type scale)'});
+  await d.sleep(600);
+  await reload(d, appReady);
+  await d.sleep(900);
+  await cf.evaluate(() => window.scrollTo(0, 0));
+  const a2 = await design(d);
+  if (a2.grade !== 'A') throw new Error(`pass 2 did not reach an A (${a2.grade} ${a2.score})`);
+  await show(call('proxy exec  reload · auditDesign()'), {t: 'ok', s: `${a1.n} → ${a2.n} findings · grade ${a2.grade} · ${a2.score}/100`});
+  await d.score('Design audit  {n}/100', a2.score, {tone: 'good'});
+  d.beat('pass2');
+  await vo5;
 
-  await d.agentToast('Looks great, right? Running the Impeccable design audit — 59 rules for AI-design tells…', 'info', 4600);
-  await d.sleep(2200);
+  // ── Pass 3: the jump. Same reload, and nothing moves.
+  const vo6 = d.say('n6', {wait: false});
+  apply(PASS.jump);
+  await show({t: 'note', s: ''}, call('Edit lumen/index.html · app.js'),
+    {t: 'ok', s: '+ <img … width="560" height="460">'},
+    {t: 'err', s: '- setTimeout(() => banner…, 600)'});
+  await d.sleep(500);
+  await reload(d, appReady);
+  await d.sleep(1600);
+  const shift1 = await cls(d);
+  if (!(shift1 !== null && shift1 < 0.01)) throw new Error(`pass 3 left a layout shift (CLS ${shift1})`);
+  await show(call('proxy exec  reload · auditPerformance()'), {t: 'ok', s: `layout shift ${shift0} → ${shift1}`});
+  d.beat('pass3');
+  await vo6;
 
-  // First auditDesign() call delay-loads the 366KB detector from the proxy.
-  const first = await cf.evaluate(() => window.__devtool_audit_design.auditDesign());
-  d.mark('first-audit');
-
-  const top = Object.entries(first.findingsByType || {}).slice(0, 4)
-    .map(([type, list]) => `${type} ×${list.length}`).join(' · ');
-  await d.toast(`auditDesign: grade ${first.grade} (${first.score}/100) — ${first.summary}`, 'error', 5600);
-  await d.sleep(3600);
-  await d.toast(`Tells: ${top}`, 'warning', 5200);
-
-  // Outline a few flagged elements so the verdict is visible, not just text.
-  await cf.evaluate(() => {
-    const seen = new Set();
-    for (const el of document.querySelectorAll('h1, .chip, .card-inner, .sub')) {
-      if (seen.size >= 5) break;
-      const r = el.getBoundingClientRect();
-      if (r.width === 0) continue;
-      seen.add(el);
-      el.style.outline = '3px solid #ef4444';
-      el.style.outlineOffset = '3px';
-    }
-  });
-  await d.sleep(3000);
-  d.mark('verdict-shown');
-
-  await d.agentToast('Every flag is a deterministic tell — gradient text, purple-blue palette, nested cards, gray-on-color. Fixing.', 'info', 4800);
-  await cf.evaluate(() => {
-    for (const el of document.querySelectorAll('[style*="outline"]')) {
-      el.style.outline = '';
-      el.style.outlineOffset = '';
-    }
-    // Swap the whole stylesheet: the detector reads every stylesheet in the
-    // DOM — even disabled ones — so the slop sheet must be removed outright.
-    document.getElementById('slop').remove();
-    document.getElementById('clean').disabled = false;
-    // Structural + copy tells a stylesheet can't fix: chip/kicker scaffolding,
-    // nested card shells, icon tiles, buzzword copy, em-dash cadence.
-    document.querySelector('.chip')?.remove();
-    for (const k of document.querySelectorAll('.kicker')) k.remove();
-    for (const t of document.querySelectorAll('.icon-tile')) t.remove();
-    for (const inner of document.querySelectorAll('.card-inner')) {
-      while (inner.firstChild) inner.parentNode.insertBefore(inner.firstChild, inner);
-      inner.remove();
-    }
-    document.querySelector('h1').textContent = 'Project tracking for teams that ship';
-    document.querySelector('.sub').textContent = 'Plan, track, and ship work in one place. Free for teams of five or fewer.';
-    document.querySelector('.cta').textContent = 'Start a free trial';
-    const titles = ['Fast to set up', 'Easy to read', 'Secure by default'];
-    const bodies = [
-      'Import your existing issues and start planning in minutes.',
-      'Every screen uses plain language and visible system status.',
-      'SOC2 controls and audit logs are included on every plan.',
-    ];
-    document.querySelectorAll('.card h3').forEach((h, i) => { h.textContent = titles[i]; });
-    document.querySelectorAll('.card p').forEach((p, i) => { p.textContent = bodies[i]; });
-    const q = document.querySelector('.quote');
-    if (q) q.childNodes[0].textContent = '“Nimbusly cut our weekly planning meeting from an hour to fifteen minutes.” ';
-    const f = document.querySelector('footer.page');
-    if (f) f.textContent = '© 2026 Nimbusly Inc.';
-  });
-  d.mark('fixed');
+  // ── Payoff: same page, before and after.
+  await d.unhud();
+  await d.unpill();
+  await d.lane(0, {ms: 600});
+  await cf.evaluate(() => window.scrollTo(0, 0));
+  await d.sleep(300);
+  await d.wipe(before, {labels: [`Before · ${a0.grade} · CLS ${shift0}`, `After · ${a2.grade} · CLS ${shift1}`], to: 0.5, ms: 1300});
+  d.beat('wipe');
+  const vo7 = d.say('n7', {wait: false});
   await d.sleep(1800);
-
-  const second = await cf.evaluate(() => window.__devtool_audit_design.auditDesign());
-  d.mark('second-audit');
-  const passed = second.grade !== 'F' && second.grade !== 'D';
-  await d.toast(
-    `Re-audit: grade ${second.grade} (${second.score}/100) — was ${first.grade} (${first.score}/100)`,
-    passed ? 'success' : 'warning', 5600);
-  await d.agentToast(
-    passed
-      ? `${first.grade} (${first.score}) → ${second.grade} (${second.score}). The tells are gone — and the agent never had to look at a screenshot.`
-      : `${first.grade} (${first.score}) → ${second.grade} (${second.score}): ${second.summary}`,
-    passed ? 'success' : 'warning', 5200);
-  d.mark('done');
-  await d.sleep(3600);
+  await d.wipe(null, {ms: 1100});
+  await vo7;
+  // The tagline's first word lands on the last shot; the cut to the card is
+  // the pause before "Give your AI … eyes."
+  const vo8 = d.say('n8a', {wait: false, breathMs: 0}); // the cut is the breath
+  await d.push('h1', {scale: 1.08, ms: 2400});
+  await vo8;
+  d.mark('tagline'); // endAt cuts here: a hesitation, not a pause
 }

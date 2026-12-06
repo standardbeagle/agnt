@@ -1,0 +1,80 @@
+WEBVTT
+
+00:00:02.318 --> 00:00:04.485
+Your AI coding assistant is redesigning
+
+00:00:04.485 --> 00:00:06.653
+the order summary on this product page.
+
+00:00:06.653 --> 00:00:08.431
+agnt wraps your AI coding tools,
+
+00:00:08.431 --> 00:00:10.821
+and gives them a live view of your browser.
+
+00:00:11.346 --> 00:00:12.638
+In agnt's design mode,
+
+00:00:12.638 --> 00:00:14.340
+you click the part to change.
+
+00:00:14.340 --> 00:00:15.750
+Claude gets the request,
+
+00:00:15.750 --> 00:00:17.922
+with the page's own colors and fonts.
+
+00:00:18.465 --> 00:00:21.627
+Its first try: a purple gradient, in Poppins.
+
+00:00:22.194 --> 00:00:24.142
+agnt refused it: three colors
+
+00:00:24.142 --> 00:00:26.291
+and a font this page never uses.
+
+00:00:26.291 --> 00:00:29.246
+It sends back the page's own tokens instead.
+
+00:00:30.551 --> 00:00:33.478
+The second try uses the page's own classes.
+
+00:00:33.478 --> 00:00:36.268
+Each option lands live, in the real slot.
+
+00:00:37.338 --> 00:00:39.978
+Split header. Name left, price right.
+
+00:00:41.059 --> 00:00:43.026
+Price first. The number leads.
+
+00:00:44.701 --> 00:00:47.607
+One line. agnt measured it in the real slot,
+
+00:00:47.607 --> 00:00:48.862
+and it doesn't fit.
+
+00:00:49.409 --> 00:00:51.527
+Back to the split header. Ship it.
+
+00:00:52.064 --> 00:00:54.332
+Claude writes that exact markup into the source.
+
+00:00:58.170 --> 00:00:59.891
+agnt reloads the page and checks
+
+00:00:59.891 --> 00:01:01.774
+it against the preview. It matches.
+
+00:01:02.984 --> 00:01:04.811
+The purple never reached the page.
+
+00:01:05.352 --> 00:01:06.100
+agnt.
+
+00:01:06.350 --> 00:01:08.096
+Only your
+
+00:01:08.416 --> 00:01:09.047
+palette.
+

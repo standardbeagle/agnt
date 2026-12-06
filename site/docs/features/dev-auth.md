@@ -12,7 +12,7 @@ Testing an app with real sign-in usually means juggling real accounts in a real
 identity provider: one for a standard user, another for an admin, a third for
 the tenant that broke. agnt removes that setup. It serves a **dev-only OIDC
 issuer** on your dev proxy, with test users (*personas*) declared in
-`.agnt.kdl`, and lets you, or your agent, switch between them in one click.
+`.agnt.kdl`, and lets you, or your AI, switch between them in one click.
 
 When the app has to be reachable from somewhere else, a **named Cloudflare
 tunnel** puts the proxy on a stable hostname you own, with Cloudflare Access in
@@ -23,6 +23,8 @@ front and the Access token checked again at the origin.
   poster="/img/dev-oidc-personas-poster.webp"
   captions="/video/dev-oidc-personas.vtt"
   label="Demo: the story app on a build box, browsed over the tailnet. It signs in through agnt's dev issuer, which shows a persona picker; the dev picks Dev Standard, then switches to Dev Admin from the persona chip in the agnt indicator, and the app signs in again as admin." />
+
+*Full story: [Sign in as anyone. No IdP.](/demos/dev-oidc-personas): a real app on a build box, over the tailnet, switches from a standard user to admin in one click, with no second real account.*
 
 ## Dev OIDC personas
 
@@ -182,6 +184,8 @@ proxies {
   poster="/img/cloudflare-access-poster.webp"
   captions="/video/cloudflare-access.vtt"
   label="Demo: a proxy declared with a cloudflare-tunnel block at agnt-demo.sbdev.io. curl without login gets a 302 to the Cloudflare Access login; a forged Access header sent straight to agnt's ingress gets 403; an Access service token gets through. In the browser, the Access login page, then the app showing it was reached over https at the public hostname." />
+
+*Full story: [Share the dev build. Not with everyone.](/demos/cloudflare-access): a stranger gets the Access login, a forged token sent around Cloudflare gets 403 at the origin, and an allowed caller gets through.*
 
 - **Fail closed.** The block needs either `access { ... }` or an explicit
   `allow-unauthenticated true`. Without one of them, the config doesn't parse.

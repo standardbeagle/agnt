@@ -6,6 +6,19 @@ sidebar_position: 1
 
 agnt follows a five-layer architecture designed for performance, reliability, and extensibility.
 
+## How agnt fits the loop
+
+Every agnt workflow is the same loop: your AI coding assistant builds something that looks done, a defect shows only in a live browser or under a hard edge case, agnt finds it with a named check, your AI fixes it from structured evidence, and agnt re-runs the same check to verify the fix on the real page. The layers below map onto that loop:
+
+| Step | What does it | Where |
+|---|---|---|
+| Observe the live page and build output | The reverse proxy (traffic, injected `__devtool` runtime) and the process manager (dev-server output) | `internal/proxy/`, `go-cli-server/process` |
+| Find the defect with a named check | Layout diagnostics, design and performance audits, chaos, responsive mode, design and sketch mode, run in the page or the proxy | `internal/proxy/scripts/` |
+| Hand the evidence to your AI | The incident inbox (pull with `get_incidents`, pushed as one digest), MCP tools, and `agnt run`'s terminal injection | `internal/incident/`, `internal/tools/`, `internal/overlay/` |
+| Verify the fix | The same check re-run after a reload; incident cards that turn "Verified fixed" only after a reload or code change | `internal/proxy/scripts/`, `internal/daemon/` |
+
+The [demos](/demos) show this loop end to end, recorded through the real daemon and proxy.
+
 ## System Overview
 
 ```
@@ -22,7 +35,7 @@ agnt follows a five-layer architecture designed for performance, reliability, an
 │                      agnt                                    │
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                    MCP Tools Layer                       ││
-│  │  detect │ run │ proc │ proxy │ proxylog │ currentpage   ││
+│  │ run │ proc │ proxy │ proxylog │ get_incidents │ ...      ││
 │  └─────────────────────────────────────────────────────────┘│
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                       Daemon Layer                       ││
@@ -34,7 +47,7 @@ agnt follows a five-layer architecture designed for performance, reliability, an
 │  └─────────────────────────────────────────────────────────┘│
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                  Business Logic Layer                    ││
-│  │   ProjectDetector │ ProcessManager │ ProxyManager        ││
+│  │ ProjectDetector │ ProcessMgr │ ProxyManager │ Incidents  ││
 │  └─────────────────────────────────────────────────────────┘│
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                   Infrastructure Layer                   ││
@@ -99,21 +112,22 @@ this protocol rather than in-process calls.
 
 ### Business Logic Layer
 
-Location: `internal/project/`, `internal/process/`, `internal/proxy/`
+Location: `internal/project/`, `internal/proxy/`, `internal/incident/`, and the vendored `github.com/standardbeagle/go-cli-server/process` module (there is no `internal/process`)
 
 Contains the core functionality:
 
 | Package | Responsibility |
 |---------|---------------|
 | `project` | Project type detection, command mapping |
-| `process` | Process lifecycle, output capture, graceful shutdown |
-| `proxy` | HTTP proxying, traffic logging, JS injection |
+| `go-cli-server/process` | Process lifecycle, output capture, graceful shutdown |
+| `proxy` | HTTP proxying, traffic logging, JS injection, chaos |
+| `incident` | Normalizes browser errors, HTTP failures, crashes and chaos findings into one deduplicated, per-session inbox: the only path by which alerts reach your AI |
 
 This layer is independent of MCP - it can be used programmatically.
 
 ### Infrastructure Layer
 
-Location: `internal/process/ringbuf.go`, `internal/proxy/logger.go`
+Location: `go-cli-server/process/ringbuf.go`, `internal/proxy/logger.go`
 
 Provides low-level utilities:
 
@@ -272,24 +286,24 @@ WebSocket: Performance ───────────────────
 
 1. Create handler in `internal/tools/`
 2. Define input/output structs with JSON schema tags
-3. Register in `cmd/agnt/main.go`
+3. Register in `RegisterDaemonTools` (`internal/tools/daemon_tools.go`)
 
 ### Adding New Diagnostics
 
-1. Add function to injected JavaScript (`internal/proxy/injector.go`)
+1. Add the function to an injected script under `internal/proxy/scripts/` and expose it on `window.__devtool` in `api.js` (`internal/proxy/injector.go` assembles the bundle)
 2. Implement in frontend API style (return `{error: ...}` on failure)
 3. Document in frontend API reference
 
 ## Configuration
 
-Daemon-level defaults are hardcoded in `cmd/agnt/main.go`:
+Daemon-level process manager settings are wired in `cmd/agnt/daemon.go`:
 
 ```go
 ManagerConfig{
-    DefaultTimeout:    0,                  // No timeout
-    MaxOutputBuffer:   256 * 1024,        // 256KB
-    GracefulTimeout:   5 * time.Second,   // SIGTERM grace
-    HealthCheckPeriod: 10 * time.Second,  // Zombie detection
+    DefaultTimeout:    settings.DefaultTimeout,
+    MaxOutputBuffer:   settings.MaxOutputBuffer,  // per-stream output ring
+    GracefulTimeout:   settings.GracefulTimeout,  // SIGTERM grace before SIGKILL
+    HealthCheckPeriod: 10 * time.Second,          // zombie detection
 }
 ```
 
@@ -309,7 +323,7 @@ return nil, output, fmt.Errorf("process not found")
 return &mcp.CallToolResult{IsError: true}, output, nil
 ```
 
-This allows the AI assistant to understand and handle errors gracefully.
+This lets your AI read the error and act on it.
 
 ## Next Steps
 

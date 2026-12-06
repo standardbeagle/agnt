@@ -1,35 +1,88 @@
 ---
 sidebar_position: 1
 slug: /
-title: Browser superpowers for AI coding agents
+title: Your AI sees the live browser
 sidebar_label: Introduction
-description: An MCP server that gives your AI coding agent eyes into the browser — screenshots, DOM and layout inspection, live error capture, quality audits, sketch and design mode, and guided walkthroughs.
+description: agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It finds the defects that only show up in a real browser, and verifies the fix on the real page.
 ---
 
-import ModeVideo from '@site/src/components/ModeVideo';
+import DemoVideo from '@site/src/components/DemoVideo';
+import Link from '@docusaurus/Link';
 
 # agnt
 
-**Browser superpowers for AI coding agents.**
+**agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output.**
 
-<ModeVideo src="/img/vhs-spiral-hero.webm" poster="/img/vhs-spiral-hero-poster.webp" label="A submit button half off-screen: three rounds of blind terminal automation fail, then agnt fixes it in one pass" />
+Your AI coding assistant writes code it cannot see run. It says "Fixed" when
+the button still ignores clicks. It ships a dashboard that spills sideways on a
+phone, a form that answers a blank optional field with "Something went wrong",
+a status badge that says LIVE while every request fails. None of that shows up
+in a diff or a passing unit test. It shows up in the browser, usually yours,
+after you have already moved on.
 
-## Stop Describing Bugs. Let Your AI See Them.
+agnt sits between your dev server and your browser, and between your terminal
+and your AI. It watches the live page and the build output, finds those
+defects with named checks, hands your AI the evidence, and checks the fix on
+the real page.
 
-Every time you tell Claude "the button looks weird" or "there's an error somewhere," you're spending tokens on descriptions your AI could just *see*.
+<DemoVideo
+  src="/video/hero-pulse-ops.webm"
+  poster="/img/hero-pulse-ops-poster.webp"
+  label="Demo: an ops console looks finished; agnt's layout diagnostics find a trapped drawer, an overlay that eats clicks and tiles that spill under the event feed; chaos simulates an overloaded network and agnt catches the page hiding the failure; responsive mode finds a sideways spill at 390px; the design audit grades the look a C and, after the restyle, an A. Every fix is verified on the live page." />
 
-**agnt gives your AI coding agent eyes into the browser.**
+*[From admin template to command centre](/demos/hero-pulse-ops): one take, four
+defects, every fix verified live. 2:02, narrated.*
 
+<div style={{display: 'flex', gap: '0.75rem', flexWrap: 'wrap', margin: '1.5rem 0'}}>
+  <Link className="button button--primary button--lg" to="/getting-started">Get started</Link>
+  <Link className="button button--secondary button--lg" to="/scenarios">What agnt catches</Link>
+</div>
+
+## The loop
+
+Every agnt session, and every [demo](/demos), runs the same five steps:
+
+1. **It looks done.** Your AI coding assistant builds a page or a feature.
+2. **The defect hides.** It shows only in a live browser, or only under a hard
+   edge case: an overloaded or flaky network in the middle of an emergency, a
+   phone width, a swallowed error, an invisible overlay, a layout shift too
+   quick to see, an off-palette redesign.
+3. **agnt finds it.** Through its proxy, agnt observes the live page and the
+   build output, and a named check finds the defect:
+   [layout diagnostics](/api/frontend/layout-diagnostics),
+   the [design audit](/api/frontend/quality-auditing#auditdesign),
+   [chaos](/features/chaos-engineering), the
+   [incident inbox](/api/get_incidents),
+   [responsive mode](/api/frontend/responsive-mode),
+   [sketch mode](/api/frontend/sketch-mode),
+   [design mode](/api/frontend/design-mode), the
+   [performance audit](/api/frontend/quality-auditing#auditperformance).
+4. **Your AI fixes it from evidence.** It gets the selector or the file and
+   line, the cause and a suggested fix. Nobody pastes a log or describes a
+   screenshot.
+5. **agnt verifies the fix.** The same check runs again on the real page: zero
+   findings, 201 instead of 500, a design grade from C to A.
+
+The demos are real recordings through the real agnt daemon and proxy. The
+numbers on screen are live measurements, and a take fails if a claimed proof
+does not hold. [What agnt catches](/scenarios) lists every scenario, the check
+that finds it and how the fix is verified.
+
+## Try it in one command
+
+In your project directory:
+
+```bash
+npx @standardbeagle/agnt
 ```
-You: "The modal is behind the header"
-     ↓
-AI:  *takes screenshot*
-     *inspects stacking contexts*
-     *finds: modal z-index: 100, header creates new stacking context at z-index: 1000*
-     "The header creates a stacking context. Move the modal to a sibling of header, or increase its z-index above 1000."
-```
 
-No more alt-tabbing to describe what you see. No more pasting error messages. No more explaining layouts in words.
+agnt finds the AI coding tools on your PATH (Claude Code, Codex, Gemini CLI,
+Cursor Agent, Aider and others), asks which one to use if there are several,
+and starts it inside agnt's wrapper. When it recognises your project it writes
+a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
+walks you through setup. Open your app through the proxy, and your AI sees
+what you see. [Getting started](/getting-started) covers installing
+it permanently and registering the MCP server by hand.
 
 ## Everything agnt Does
 
@@ -39,29 +92,30 @@ One MCP server, one reverse proxy, one daemon. Behind them sits a full developme
 
 - **[Browser debugging](/features/frontend-diagnostics)** - screenshots, JavaScript errors with stack traces, DOM inspection, network traffic, and console output, all queryable by your AI.
 - **[Interaction & mutation tracking](/api/proxylog)** - every click, input, and DOM change is logged so the AI knows what you did and what the page did in response.
-- **[Incident inbox](/api/get_incidents)** - errors from every source (browser, HTTP, processes) deduplicated into one priority-ordered queue with remediation hints.
+- **[Incident inbox](/api/get_incidents)** - errors from every source (browser, HTTP, processes, errors a page swallows under chaos) deduplicated into one priority-ordered queue with remediation hints. New incidents are pushed to your AI, and the in-page card follows the fix from *Sent* to *Verified fixed*. [Demo](/demos/incident-inbox).
 - **[Floating indicator messaging](/api/frontend/indicator)** - click the in-page indicator to send messages, select elements, and capture context straight to your AI.
 - **Voice input** - speak annotations and commands instead of typing them; transcription streams through the proxy (Deepgram) with a Web Speech API fallback.
 
 ### Diagnose
 
-- **[Layout diagnostics](/api/frontend/layout-diagnostics)** - `diagnoseLayoutIssues()` maps cause to symptom: containing-block traps, ineffective z-index, click interception, clipped descendants - and names the offending ancestor.
-- **[Responsive audit](/api/responsive_audit)** + **[responsive mode](/api/frontend/responsive-mode)** - automated layout/overflow/a11y checks across viewport sizes, plus a live resizable preview with severity overlays.
+- **[Layout diagnostics](/api/frontend/layout-diagnostics)** - `diagnoseLayoutIssues()` maps cause to symptom with five checks: containing-block traps, ineffective z-index, click interception, clipped descendants and content spill. Each finding names the offending element and the fix. [Demo](/demos/vhs-spiral).
+- **[Responsive audit](/api/responsive_audit)** + **[responsive mode](/api/frontend/responsive-mode)** - automated layout/overflow/a11y checks across viewport sizes, plus a live resizable preview that names each root cause of sideways scroll. [Demo](/demos/drag-resize).
 - **[Accessibility audit](/api/frontend/accessibility)** - full axe-core audits plus contrast, tab order, and screen-reader-text primitives.
 - **[API efficiency audit](/api/api_audit)** - detects N+1 patterns, request waterfalls, duplicate calls, and chatty page loads from the fetch/XHR buffer.
 - **[Loading UX audit](/api/loading_audit)** - spinner cascades and fragmented concurrent loading, scored from the actual spinner timeline.
+- **[Design audit](/api/frontend/quality-auditing#auditdesign)** - `auditDesign()` grades the rendered page A–F for the design tells AI-generated frontends share (gradient text, purple gradients, low contrast, grey on colour), each finding pinned to its element. [Demo: F → A](/demos/design-audit).
 - **[Quality audit suite](/api/frontend/quality-auditing)** - `auditAll()` aggregates 8 scored audits: DOM, CSS, performance (Core Web Vitals: LCP/CLS/INP), security, SEO, accessibility, API efficiency, and loading UX.
 
 ### Test
 
 - **[Visual regression](/api/snapshot)** - baseline and compare screenshots with the `snapshot` tool.
 - **[Replay testing](/features/replay-testing)** - record live API traffic, then replay it against worker-served mocks, with fuzz presets to probe error handling (Pro; recording is alpha).
-- **[Chaos engineering](/features/chaos-engineering)** - simulate slow networks, 500s, timeouts, rate limits, and out-of-order responses at the proxy, no code changes.
+- **[Chaos engineering](/features/chaos-engineering)** - simulate an overloaded or flaky network, slow connections, 500s, timeouts, rate limits and out-of-order responses at the proxy, with no code changes. agnt flags a page that swallows the failure. [Demo](/demos/chaos-testing).
 
 ### Show
 
-- **[Sketch mode](/api/frontend/sketch-mode)** - draw wireframes and annotations directly on your live UI; the AI receives the drawing with element context.
-- **[Design mode](/api/frontend/design-mode)** - the AI proposes design alternatives you preview live, with a style editor for iterating on CSS in place.
+- **[Sketch mode](/api/frontend/sketch-mode)** - draw wireframes and annotations directly on your live UI; the AI receives the drawing with element context, and agnt measures the build against your sketch. [Demo](/demos/sketch-build).
+- **[Design mode](/api/frontend/design-mode)** - the AI proposes design alternatives you preview live in the real slot. agnt refuses options that leave the page's palette and flags ones that do not fit. [Demo](/demos/design-defaults).
 - **[Walkthrough mode](/features/walkthroughs)** - the AI runs a live guided demo of what it just built: step cards, element highlighting, gesture affordances, auto or click-to-advance.
 - **[Public walkthrough sharing](/features/walkthroughs#publishing-a-walkthrough)** - publish that demo behind a one-time share token as a self-contained public page, with anonymous feedback, instant revoke, and no public port bound unless you opt in.
 
@@ -71,7 +125,7 @@ One MCP server, one reverse proxy, one daemon. Behind them sits a full developme
 - **[Reverse proxy](/features/reverse-proxy)** - transparent HTTP interception, traffic logging, and JS instrumentation in front of any dev server.
 - **[Tunnels](/api/tunnel)** - expose your dev server to real phones via Cloudflare, ngrok, or Tailscale, with full instrumentation intact.
 - **[Project detection](/features/project-detection)** - Go/Node/Python projects and their scripts detected with zero configuration.
-- **[Detachable & remote sessions](/features/remote-sessions)** - the daemon owns the PTY, so your agent session survives a dropped terminal; `agnt ssh` drives a remote host's agnt with forwarded proxy ports, automatic reconnect, and `agnt push` for file delivery.
+- **[Detachable & remote sessions](/features/remote-sessions)** - the daemon owns the PTY, so your AI session survives a dropped terminal; `agnt ssh` drives a remote host's agnt with forwarded proxy ports, automatic reconnect, and `agnt push` for file delivery.
 
 ## Replaces 12+ Tools in Your Dev Loop
 
@@ -93,107 +147,24 @@ agnt doesn't replace your production monitoring stack. It replaces the pile of s
 | Postman (inspecting your own app's API) | Traffic log queries + API efficiency audits | [proxylog](/api/proxylog) / [api_audit](/api/api_audit) |
 | MSW / hand-written API mocks | Record real traffic, replay it against a worker mock (Pro; recording is alpha) | [Replay Testing](/features/replay-testing) |
 | Loom / screen-recorded demos | Live guided walkthrough on the real app, publishable as a token-gated page | [Walkthroughs](/features/walkthroughs) |
-| tmux / screen for long agent runs | Daemon-owned sessions that survive disconnects, locally or over SSH | [Remote Sessions](/features/remote-sessions) |
+| tmux / screen for long AI sessions | Daemon-owned sessions that survive disconnects, locally or over SSH | [Remote Sessions](/features/remote-sessions) |
 
 Each row is scoped to the development workflow: agnt won't monitor production for you, but during a coding session, your AI can do everything above without you switching apps.
 
-## What This Looks Like
-
-**Before agnt:**
-> "I'm seeing a TypeError on line 42 that says cannot read property map of undefined, and there's also this weird layout issue where the card is overlapping the sidebar, and when I click the submit button nothing happens but I'm not sure if that's related..."
-
-**With agnt:**
-```bash
-proxylog {types: ["error"]}
-→ TypeError: Cannot read property 'map' of undefined
-  at ProductList (products.js:42:15)
-  Data: products = null, expected array
-
-window.__devtool.inspect('.card')
-→ {position: "absolute", zIndex: 1, parent: {overflow: "visible"},
-   overlaps: [".sidebar"]}
-
-window.__devtool.interactions.getLastClickContext()
-→ {element: "button.submit", handler: null, formValid: false}
-```
-
-Structured data. Fewer tokens. Faster fixes.
-
-## Quick Start
-
-**Install:**
-```bash
-npm install -g @standardbeagle/agnt
-```
-
-**Configure MCP:**
-```json title="claude_desktop_config.json"
-{
-  "mcpServers": {
-    "agnt": {
-      "command": "agnt",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-**Use:**
-```bash
-# Start dev server
-run {script_name: "dev"}
-
-# Start proxy to capture errors and traffic
-proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
-
-# Open http://localhost:45849 in your browser
-# Now your AI sees everything
-```
-
-**Or configure once with `.agnt.kdl`:**
-```kdl title=".agnt.kdl"
-scripts {
-    dev {
-        run "npm run dev"
-        autostart true
-    }
-}
-
-proxies {
-    app {
-        target "http://localhost:3000"
-        autostart true
-    }
-}
-
-hooks {
-    on-response {
-        toast true      // Browser notifications
-        indicator true  // Flash indicator
-    }
-}
-```
-
-Then run `agnt run claude` and everything starts automatically.
-
-Ready for more? See the [Getting Started](/getting-started) guide.
-
----
-
 ## agnt vs Browser Automation Tools
 
-agnt is **not** a browser automation tool. It doesn't click buttons or fill forms. It instruments *your* browser session so your AI can see what you're doing.
+agnt is not a test-automation framework. It instruments the browser session you are already using, so your AI sees the same page you do, and you can point at things, sketch on them or send a message from the page. Your AI can still drive that page through the proxy: navigate with `proxy {action: "navigate"}` and run page JavaScript with `proxy exec`, as in [The defect is two pages in](/demos/navigate-defect).
 
 | | agnt | Playwright/Puppeteer MCP |
 |---|------|--------------------------|
-| **Who controls the browser?** | You | The AI |
-| **Purpose** | Development debugging | E2E testing, automation |
+| **Who controls the browser?** | You, with your AI driving it through the proxy when needed | The AI |
+| **Purpose** | Finding and verifying defects while you build | E2E testing, automation |
 | **Error capture** | Automatic | Manual |
 | **Two-way communication** | Yes (floating indicator) | No |
 | **Sketch/wireframe** | Yes | No |
-| **Click/type/navigate** | No | Yes |
+| **Scripted click/type flows** | No (navigate and `proxy exec` only) | Yes |
 
-**Use both together** - agnt for development, Playwright for automated testing:
+**Use both together**: agnt while you build, Playwright for the regression tests. In [From bug report to e2e coverage](/demos/debug-to-e2e), the fix agnt verified becomes two plain Playwright tests.
 
 ```json
 {
@@ -261,7 +232,7 @@ The proxy injects 50+ diagnostic functions into every page, accessible via `wind
 | `replaytest` | Record → worker-mock → replay frontend testing (Pro; recording is alpha) |
 | `walkthrough` | Live guided demo in the browser overlay: step list, highlights, gestures |
 | `publish` | Public walkthrough shares: create/status/list/rotate/revoke + feedback read |
-| `session` | `agnt run` session management and scheduled messages for AI agents |
+| `session` | `agnt run` session management and scheduled messages to your AI |
 | `store` | Persistent key-value storage with scoped namespaces |
 | `tunnel` | Mobile testing via Cloudflare/ngrok/Tailscale |
 | `daemon` | Daemon management |
@@ -273,6 +244,8 @@ The proxy injects 50+ diagnostic functions into every page, accessible via `wind
 ## Next Steps
 
 - [Getting Started](/getting-started) - Installation and setup
+- [What agnt catches](/scenarios) - Every scenario the demos prove
+- [Demos](/demos) - Narrated recordings of the loop
 - [Use Cases](/use-cases) - Detailed workflows
 - [Chaos Engineering](/features/chaos-engineering) - Test the unhappy paths
 - [Walkthroughs & Public Sharing](/features/walkthroughs) - Demo what the AI built, then share it

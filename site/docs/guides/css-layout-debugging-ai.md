@@ -1,199 +1,120 @@
 ---
-title: "Debugging CSS Layout Issues with AI Coding Agents"
-description: "Debug z-index battles, overflow issues, and flexbox edge cases with AI. Automatic stacking context analysis, overflow detection, and layout diagnostics."
-keywords: [CSS layout debugging, z-index debugging, overflow detection, stacking context, AI coding agent, flexbox debugging]
+title: "Debugging CSS Layout Issues with AI Coding Assistants"
+description: "Find the drawer trapped by a transform, the invisible layer eating clicks, and the grid that spills under its neighbour. agnt's layout diagnostics name the cause and the fix on the live page, then re-check it."
+keywords: [CSS layout debugging, z-index debugging, overflow detection, stacking context, AI coding agent, click interception, content spill]
 sidebar_label: "CSS Layout Debugging"
 ---
 
 import ModeVideo from '@site/src/components/ModeVideo';
 
-# Debugging CSS Layout Issues with AI Coding Agents
+# Debugging CSS Layout Issues with AI Coding Assistants
 
-**CSS layout debugging** is one of the most frustrating tasks in frontend development, and one of the hardest to hand off to an **AI coding agent**. A modal disappears behind a sidebar. A page develops a mysterious horizontal scrollbar. A flex item refuses to shrink below its content width. These bugs are inherently visual -- they manifest as "this element is in the wrong place" or "this thing is invisible but I know it is there." Describing that to an AI in words is like describing a painting over the phone.
+Your AI coding assistant builds an ops console. It looks done. Then you click **Incidents** and the drawer opens in the middle of the page, under the charts. The map pins ignore every click. At one width the stat tiles run under the event feed.
 
-The difficulty compounds because CSS layout bugs are rarely caused by the element you are looking at. A z-index problem on a modal is caused by a stacking context created three levels up in the DOM tree -- often by an unrelated `transform` or `opacity` rule that has nothing to do with z-index. An overflow issue on the page body is caused by a single element nested five layers deep that is 20 pixels wider than its container. The symptom and the cause live in different parts of the page, and finding the connection requires systematic inspection that is tedious to do by hand and nearly impossible to communicate to an AI through chat.
+None of this shows up in the source. The drawer is `position: fixed`, which reads as correct. It is wrong because an ancestor three levels up has a `transform`, and that turns the ancestor into the drawer's containing block. The pins are covered by a transparent edge-fade layer that no screenshot shows. The tiles spill because a grid track has a fixed minimum. In each case the symptom and the cause sit in different parts of the page.
 
-Traditional CSS debugging means toggling properties in DevTools, scrolling through computed styles, and mentally reconstructing the stacking context tree from memory. When you involve an AI assistant, the workflow breaks down further: you describe the symptom, the AI guesses at causes, you check each guess manually, report back, and iterate. A five-minute fix becomes a thirty-minute conversation.
+Without a browser, your AI can only guess. The usual guesses (`z-index: 999`, a rewritten click handler, `pointer-events: auto !important`) each come back "Fixed", and none of them work. The [Three blind guesses vs one measured fix](/demos/vhs-spiral) demo records exactly that.
 
 <ModeVideo src="/img/layout-diagnostics.webm" poster="/img/layout-diagnostics-poster.webp" label="diagnoseLayoutIssues running on a live page — a toast reports a containing-block trap, an ineffective z-index, and a clipped dropdown, then each symptom element is outlined in red with its offending ancestor outlined in dashed amber." />
 
-## The Traditional Approach
+## The loop with agnt
 
-Debugging CSS layout issues with AI assistance typically follows this pattern:
+1. **Check.** Your AI runs agnt's layout diagnostics on the live page through the proxy:
 
-1. Something looks wrong in the browser -- an element is mispositioned, hidden, or overflowing
-2. Open DevTools, find the element, inspect its computed styles
-3. Realize the problem might be a parent element, start walking up the DOM tree
-4. Toggle CSS properties on and off to isolate the cause
-5. Copy the relevant styles and HTML structure into your AI assistant
-6. Describe the visual symptom: "the modal appears behind the sidebar even though its z-index is 9999"
-7. AI suggests increasing z-index (which does not work because the real issue is a stacking context)
-8. Manually check what the AI suggested, report back that it did not work
-9. AI asks for more context: "what is the position and z-index of the parent elements?"
-10. Walk up the tree again, copy more styles, paste them
+   ```json
+   proxy {action: "exec", id: "app", code: "window.__devtool.diagnoseLayoutIssues()"}
+   ```
 
-By step 10, you have spent more time describing the problem than it would have taken to fix it yourself.
+2. **Evidence.** It gets back findings, not pixels. Each one names the element, the ancestor that causes the problem, the CSS property responsible, the fix, and the common wrong fix to avoid:
 
-## The agnt Approach
+   ```javascript
+   {
+     findings: [{
+       check: "containing-block-trap",
+       severity: "high",
+       selector: "#incidents-drawer",
+       cause: "main.workspace",
+       cause_property: "transform",
+       detail: "...",
+       fix: "...",
+       avoid: "..."
+     }],
+     count: 1, scanned: 812, capped: false,
+     by_check: {"containing-block-trap": 1, ...}, ignored: 0
+   }
+   ```
 
-agnt gives your AI coding agent direct access to the browser's layout engine through diagnostic primitives. Instead of you describing the problem, the AI programmatically inspects elements, scans for overflow issues, and maps the entire stacking context tree -- all through the proxy's JavaScript execution capability.
+3. **Fix.** Your AI edits the source from that evidence: move the drawer to `<body>` or drop the transform, give the overlay `pointer-events: none`, let grid tracks shrink with `minmax(0, 1fr)`.
+
+4. **Verify.** It reloads through the proxy and runs the same call. The fix holds when the findings reach zero and the click lands.
+
+In [From admin template to command centre](/demos/hero-pulse-ops), one `diagnoseLayoutIssues()` call returns the trapped drawer, the covered map pins, the spilling stat tiles and an ineffective `z-index`. After the edits, the same call returns zero findings.
+
+## The five checks
+
+`diagnoseLayoutIssues()` is one bounded pass over the page (4000-element budget, at most 15 findings per check, with a `capped` flag so nothing is dropped silently):
+
+| Check | What it catches | Typical cause |
+|---|---|---|
+| `containing-block-trap` | A `fixed` or `absolute` element positioned against the wrong box | An ancestor `transform`, `filter`, `perspective`, `will-change` or `contain` |
+| `ineffective-zindex` | `z-index` that the browser ignores | `z-index` on a `position: static` element that is not a flex or grid item |
+| `click-interception` | A visible control whose centre point hits a different element | A transparent overlay, sheen or fade layer on top |
+| `clipped-descendant` | Content cut off | The nearest ancestor with `overflow: hidden` or `clip` |
+| `content-spill` | A box whose content is wider than the box, spilling sideways over a neighbour | Grid tracks with a fixed minimum, a fixed-width child, flex items at `min-width: auto` |
+
+Deliberate overlap or clipping (a marquee, a decorative glare) can be marked with `data-agnt-ignore`. The result's `ignored` count shows how many findings the marker suppressed. Full reference: [Layout Diagnostics API](/api/frontend/layout-diagnostics).
+
+## Going deeper on one element
+
+When a finding needs more context, the per-element primitives answer narrower questions:
 
 ```json
-// Inspect an element's full layout context
+// Full layout picture in one call
 proxy {action: "exec", id: "app", code: "window.__devtool.inspect('.modal')"}
 
-// Find every element overflowing its container
-proxy {action: "exec", id: "app", code: "window.__devtool.findOverflows()"}
-
-// Map all stacking contexts on the page
-proxy {action: "exec", id: "app", code: "window.__devtool.findStackingContexts()"}
-```
-
-The AI reads structured data instead of guessing from descriptions. It sees exact pixel values, computed styles, stacking context reasons, and overflow measurements. It finds the root cause on the first try.
-
-## Element Inspection
-
-When an element is misbehaving, the AI starts with `inspect()` to get the full picture:
-
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.inspect('.modal')"}
-```
-
-This returns position, dimensions, box model, layout mode, stacking context, visibility state, and accessibility info in a single call. The AI sees everything DevTools shows across six different panels, in one structured response.
-
-For targeted questions, individual primitives are faster:
-
-```json
-// Just the position and dimensions
-proxy {action: "exec", id: "app", code: "window.__devtool.getPosition('.modal')"}
-
-// Specific computed properties
-proxy {action: "exec", id: "app", code: "window.__devtool.getComputed('.modal', ['z-index', 'position', 'display', 'opacity'])"}
-
-// Stacking context details
+// Which stacking context the element is in, and what created it
 proxy {action: "exec", id: "app", code: "window.__devtool.getStacking('.modal')"}
+
+// Which box a fixed/absolute element is really positioned against
+proxy {action: "exec", id: "app", code: "window.__devtool.getContainer('.drawer')"}
+
 ```
 
-The `getStacking()` call is particularly useful. It tells the AI whether an element creates a stacking context, why it creates one (position + z-index, transform, opacity, filter, etc.), and which parent context it belongs to. This is the information that takes the longest to find manually.
-
-## Finding Overflow Issues
-
-Overflow bugs are notoriously hard to track down because the overflowing element can be anywhere in the DOM. `findOverflows()` scans the entire page:
+Two MCP tools wrap the same evidence in one call:
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.findOverflows()"}
+// Dead-click triage: the last click, what sits on top of it, the stacking root,
+// any containing-block trap, and browser errors since the click
+diagnose {action: "click", proxy_id: "app"}
+
+// Layout triage, optionally narrowed to a subtree or at a given viewport
+diagnose {action: "layout", proxy_id: "app", viewport: {width: 375, height: 667}}
 ```
 
-The AI gets back a list of every element whose content exceeds its container, with exact measurements:
+`getStacking()` returns `createsContext`, the element's own `selfTriggers`, the `stackingRoot` it belongs to, the `rootTrigger` that created that root, and the full `chain`. That answers the question behind most z-index bugs: a modal with `z-index: 9999` inside a transformed sidebar is ranked only within the sidebar's context, so raising the number never helps.
 
-```javascript
-[
-  {
-    selector: ".data-table",
-    overflow: "horizontal",
-    scrollWidth: 1400,
-    clientWidth: 800,
-    excess: 600,
-    overflowStyle: "visible"
-  }
-]
-```
+For whole-page inventories, `findOverflows()`, `findStackingContexts()` and `findOffscreen()` list every overflowing box, every stacking context with its triggers, and every element outside the viewport.
 
-The `overflowStyle` field is critical. It tells the AI whether the overflow is visible (causing a scrollbar on a parent), hidden (content is clipped and invisible), or scrollable (contained but possibly unexpected). Combined with `excess` in pixels, the AI has everything it needs to decide the fix: add `overflow-x: auto`, constrain the child width, or restructure the layout.
+## Common cases
 
-## Stacking Context Analysis
+### A modal behind a sidebar
 
-Z-index problems are almost never about the z-index value itself. They are about stacking contexts. `findStackingContexts()` maps them all:
+A modal with `z-index: 9999` renders behind a sidebar with `z-index: 1`. `getStacking('.modal-overlay')` shows its `stackingRoot` is `.sidebar`, created by `transform: translateZ(0)`. The fix is to render the modal outside the sidebar or drop the transform, not to raise the number.
 
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.findStackingContexts()"}
-```
+### A button that ignores clicks
 
-The response includes the reason each stacking context exists:
+`diagnoseLayoutIssues()` reports `click-interception` on `#join` with `.glare` as the cause: a see-through sheen across the card. The fix is `.glare { pointer-events: none }`. The same check then reports nothing in the way. Seen in [vhs-spiral](/demos/vhs-spiral).
 
-```javascript
-[
-  {
-    selector: ".sidebar",
-    zIndex: 1,
-    reason: "transform",          // <-- this is the culprit
-    parentContext: "html"
-  },
-  {
-    selector: ".modal-overlay",
-    zIndex: 9999,
-    reason: "position: fixed with z-index",
-    parentContext: ".sidebar"     // <-- trapped inside sidebar's context
-  }
-]
-```
+### Tiles running under the next column
 
-The `parentContext` field immediately reveals the problem: the modal's z-index of 9999 is scoped to the sidebar's stacking context, not the root. No amount of increasing the z-index will fix it. The AI sees this instantly.
+At a narrower desktop width, `content-spill` reports the stat tiles: their grid lays out more content than the column is wide, and the spill lands on the event feed. The finding's `avoid` warns against `overflow: hidden` on the box, which only hides the content. The fix is to let the tracks shrink (`minmax(0, 1fr)`) and make the charts fluid. Seen in [hero-pulse-ops](/demos/hero-pulse-ops).
 
-## Real Examples of Common Layout Bugs
+### A horizontal scrollbar at phone width
 
-### Modal Behind a Sidebar
-
-**Symptom**: A modal with `z-index: 9999` renders behind a sidebar with `z-index: 1`.
-
-The AI runs `findStackingContexts()` and discovers that the sidebar has `transform: translateZ(0)` for GPU acceleration. This creates a new stacking context. The modal is a child of the sidebar in the DOM, so its z-index is scoped to the sidebar's context. The fix: move the modal outside the sidebar in the DOM, or remove the unnecessary transform from the sidebar.
-
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.getStacking('.sidebar')"}
-// → {createsContext: true, reason: "transform", zIndex: 1}
-
-proxy {action: "exec", id: "app", code: "window.__devtool.getStacking('.modal-overlay')"}
-// → {createsContext: true, zIndex: 9999, parentContext: ".sidebar"}
-```
-
-### Horizontal Scrollbar on the Page
-
-**Symptom**: The page has a horizontal scrollbar, but nothing looks wider than the viewport.
-
-The AI runs `findOverflows()` and finds a single element causing the issue:
-
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.findOverflows()"}
-// → [{selector: ".hero-decoration", overflow: "horizontal", excess: 40, overflowStyle: "visible"}]
-```
-
-A decorative element positioned with `left: -20px` and `width: calc(100% + 40px)` extends 40 pixels beyond the viewport. The fix: add `overflow-x: hidden` to the hero section's parent, or clip the decoration with `clip-path`.
-
-### Flex Item Refusing to Shrink
-
-**Symptom**: A flex item overflows its container instead of shrinking to fit.
-
-The AI inspects the element's layout and computed styles:
-
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.getComputed('.sidebar-nav', ['min-width', 'flex-shrink', 'flex-basis', 'width', 'overflow'])"}
-// → {"min-width": "300px", "flex-shrink": "1", "flex-basis": "auto", "width": "300px", "overflow": "visible"}
-
-proxy {action: "exec", id: "app", code: "window.__devtool.getOverflow('.app-layout')"}
-// → {hasHorizontalOverflow: true, scrollWidth: 1320, clientWidth: 1280, excess: 40}
-```
-
-Even though `flex-shrink` is 1, the explicit `min-width: 300px` prevents the item from shrinking below 300 pixels. When the viewport is narrow enough, the sidebar cannot shrink and the layout overflows. The fix: change `min-width` to a smaller value or `0`, or use `overflow: hidden` on the flex item to allow it to shrink below its content size.
-
-### Tooltip Clipped by Overflow Hidden
-
-**Symptom**: A tooltip appears but is cut off at the edge of its parent container.
-
-The AI walks up the DOM to find the clipping ancestor:
-
-```json
-proxy {action: "exec", id: "app", code: "window.__devtool.inspect('.tooltip')"}
-// → visibility: {visible: true, inViewport: true, intersection: 0.6}
-// → position: {rect: {top: 150, left: 400, width: 200, height: 80}}
-
-proxy {action: "exec", id: "app", code: "window.__devtool.getOverflow('.card-body')"}
-// → {overflowX: "hidden", overflowY: "hidden", hasHorizontalOverflow: false}
-```
-
-The tooltip's parent `.card-body` has `overflow: hidden`, which clips the tooltip at the card boundary. The `intersection: 0.6` in the visibility data confirms only 60% of the tooltip is visible. The fix: use a portal to render the tooltip outside the card, or change the card's overflow to `visible` if the hidden overflow is not needed.
+That is a responsive problem rather than a single bad box. agnt's responsive mode measures the page width at the target viewport and names every cause with the pixels it costs. See [Responsive Design Testing](/guides/responsive-design-testing-ai).
 
 ## See Also
 
-- [Layout Diagnostics API](/api/frontend/layout-diagnostics) -- findOverflows, findStackingContexts, findOffscreen reference
-- [Element Inspection API](/api/frontend/element-inspection) -- getPosition, getComputed, getStacking, getOverflow reference
-- [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- capture JavaScript and HTTP errors automatically
+- [Layout Diagnostics API](/api/frontend/layout-diagnostics) -- `diagnoseLayoutIssues`, `findOverflows`, `findStackingContexts`, `findOffscreen`
+- [Element Inspection API](/api/frontend/element-inspection) -- `getPosition`, `getComputed`, `getStacking`, `getOverflow`
+- Demos: [From admin template to command centre](/demos/hero-pulse-ops), [Three blind guesses vs one measured fix](/demos/vhs-spiral), [From bug report to e2e coverage](/demos/debug-to-e2e)

@@ -11,7 +11,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 8021;
+const PORT = Number(process.env.PORT) || 8021;
 
 const pageHTML = fs.readFileSync(path.join(here, 'page.html'), 'utf8');
 

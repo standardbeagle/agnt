@@ -1,37 +1,32 @@
 ---
-title: "Visual Regression Testing with AI Coding Agents"
+title: "Visual Regression Testing with AI Coding Assistants"
 description: "Catch visual regressions before they ship. Screenshot comparison, baseline management, and AI-assisted diff analysis for frontend development."
 keywords: [visual regression testing, screenshot comparison, UI testing, AI coding agent, MCP server, baseline management]
 sidebar_label: "Visual Regression Testing"
 ---
 
-# Visual Regression Testing with AI Coding Agents
+# Visual Regression Testing with AI Coding Assistants
 
-**Visual regression testing** catches the bugs that your test suite cannot see. You change a padding value on a card component. The unit tests pass. The integration tests pass. The linter is happy. But the nav bar is now 4 pixels taller and the hero section sits slightly off-center. Nobody notices until a designer opens the staging URL two days later.
+Your AI coding assistant restyles a section. The tests pass and the linter is happy. But the new section is 125px taller than the one it replaced, so everything below it moves down. Or the redesign is a purple gradient in Poppins on a page built from graphite and brass. Or the shipped markup drifts from the preview you approved. None of these are visible to a check that does not look at the rendered page.
 
-CSS changes are unpredictable by nature. A `font-size` bump in a base typography class cascades through every heading on every page. A `flex-wrap` change on a container reshapes the layout only when the content exceeds a certain width. A `z-index` fix on a modal uncovers a tooltip that was hiding behind it. These are real regressions that affect real users, and they are invisible to every automated check that does not actually look at the rendered page.
+CSS changes cascade. A `font-size` bump in a base class reaches every heading; a padding change on a shared button class overflows a fixed-height nav bar on one page. By the time a designer notices, the commit is weeks back. Cloud services (Chromatic, Percy) catch it in CI, minutes later; local diff tools need config and upkeep. Either way, a red overlay says pixels changed, not why or whether it matters.
 
-The cost compounds. Each unnoticed regression degrades the UI incrementally. By the time someone flags the problem, the offending commit is buried under weeks of changes. Preventing this requires comparing what the page looked like before and after every change -- something tedious enough that most teams skip it.
+## The loop with agnt
 
-## The Traditional Approach
+agnt checks the rendered page at three points: while a change is proposed, when it ships, and against a stored baseline.
 
-The standard options fall into three categories, each with significant friction.
+1. **Check.** In agnt's [design mode](/api/frontend/design-mode), every option your AI proposes lands in the live slot and is measured there. The fit guard flags an option that overflows its slot, squeezes a column or changes height by more than 25% (`Height changes 373 → 498px`) before anyone ships it. The scheme guard refuses an option that uses colours or fonts the page never uses and lists each clash with the page value to use instead.
+2. **Evidence.** Your AI gets the measurements and the refusal list, not a screenshot to interpret.
+3. **Fix.** It proposes again from the page's own classes and tokens.
+4. **Verify.** After **Ship this**, your AI writes the source and reloads. Design mode compares the reloaded element with the preview and reports **Matches preview**.
 
-**Manual inspection.** Open the page, squint, scroll, compare to your memory of what it looked like before. This catches obvious breakages but misses subtle shifts. It does not scale past a handful of pages, and it is entirely dependent on the developer remembering to look.
+[Say it. See it. Ship it.](/demos/design-steer) shows the fit guard flagging two options taller than their slot, and [It refused the purple](/demos/design-defaults) shows the scheme guard refusing an off-palette option. [Score: zero](/demos/design-audit) adds the design audit and the layout-shift measurement on reload.
 
-**Cloud services (Chromatic, Percy, Applitools).** These capture screenshots in CI and compare them against baselines stored in their platform. They work, but they are expensive, CI-only, and introduce a feedback delay -- you push a commit, wait for CI, review diffs in a web dashboard, then go back to fix things. The loop is measured in minutes, not seconds.
-
-**Local screenshot diffing tools.** Tools like `reg-suit` or `backstop.js` run locally but require config files, reference directories, headless browser management, and a workflow for updating baselines. Most developers set them up once and stop maintaining them.
-
-All three share a common problem: the developer is alone when interpreting the diff. A red overlay shows that pixels changed, but not why or whether the change is a problem.
-
-## The agnt Approach
-
-agnt provides visual regression testing as a conversation between you and your AI coding agent. The `snapshot` MCP tool captures screenshots, stores baselines, and compares them with pixel-level diffing. The AI agent -- being multimodal -- can look at both the baseline and the current screenshot, describe exactly what changed, and determine whether the change is intentional or a regression. The entire workflow happens inside a single coding session: take a baseline, make changes, capture new screenshots, compare. No context switching.
+For changes made outside design mode, the `snapshot` tool keeps baselines and diffs them pixel by pixel, as below.
 
 ## Taking Baselines
 
-A baseline is a named set of screenshots captured at a known-good state. Before starting any visual change, have your AI agent capture one.
+A baseline is a named set of screenshots captured at a known-good state. Before starting any visual change, have your AI capture one.
 
 First, the proxy must be running so screenshots can be captured from the browser:
 
@@ -39,20 +34,23 @@ First, the proxy must be running so screenshots can be captured from the browser
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
 ```
 
-Then capture the baseline. The AI takes screenshots via the browser and passes them to the snapshot tool:
+Then capture the baseline. `snapshot {action: "screenshot"}` writes a PNG of the proxy's current page and returns its path, which `baseline` accepts as `screenshot_path`:
 
 ```json
-proxy {action: "exec", id: "app", code: "__devtool.screenshot('homepage')"}
+snapshot {action: "screenshot", proxy_id: "app", name: "homepage"}
+// → path to the PNG
 
 snapshot {
   action: "baseline",
   name: "before-button-restyle",
   pages: [
-    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_data: "<base64>"},
-    {url: "/dashboard", viewport: {width: 1920, height: 1080}, screenshot_data: "<base64>"}
+    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<path from screenshot>"},
+    {url: "/dashboard", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"}
   ]
 }
 ```
+
+Base64 PNG data in `screenshot_data` works too.
 
 The baseline is stored locally in your project directory, tagged with the current git commit and branch. Name baselines descriptively -- `before-button-restyle`, `pre-typography-refactor`, `header-layout-v2` -- so you can find them later.
 
@@ -63,9 +61,9 @@ snapshot {
   action: "baseline",
   name: "responsive-checkout",
   pages: [
-    {url: "/checkout", viewport: {width: 1920, height: 1080}, screenshot_data: "<base64>"},
-    {url: "/checkout", viewport: {width: 768, height: 1024}, screenshot_data: "<base64>"},
-    {url: "/checkout", viewport: {width: 375, height: 812}, screenshot_data: "<base64>"}
+    {url: "/checkout", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"},
+    {url: "/checkout", viewport: {width: 768, height: 1024}, screenshot_path: "<path>"},
+    {url: "/checkout", viewport: {width: 375, height: 812}, screenshot_path: "<path>"}
   ]
 }
 ```
@@ -85,30 +83,23 @@ snapshot {
   action: "compare",
   baseline: "before-button-restyle",
   pages: [
-    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_data: "<base64>"},
-    {url: "/dashboard", viewport: {width: 1920, height: 1080}, screenshot_data: "<base64>"}
+    {url: "/", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"},
+    {url: "/dashboard", viewport: {width: 1920, height: 1080}, screenshot_path: "<path>"}
   ]
 }
 ```
 
-The tool performs pixel-level comparison and returns a structured report:
+The tool compares each page pixel by pixel and reports a per-page `diff_percentage`, a saved diff image and a summary:
 
-```
-Visual Regression Report: before-button-restyle -> current
-===================================================
-
-  2 of 2 pages changed (3.2% avg diff)
-
-  /
-   Layout shift detected in header region
-   Diff: .agnt/snapshots/before-button-restyle/diff-homepage.png
-
-  /dashboard
-   Minor color changes in navigation
-   Diff: .agnt/snapshots/before-button-restyle/diff-dashboard.png
-
-===================================================
-Summary: 2 unexpected changes found
+```json
+{
+  "baseline_name": "before-button-restyle",
+  "pages": [
+    {"url": "/", "diff_percentage": 2.1, "has_changes": true, "diff_image_path": "...", "description": "Moderate changes (2.10%)"},
+    {"url": "/dashboard", "diff_percentage": 7.2, "has_changes": true, "diff_image_path": "...", "description": "..."}
+  ],
+  "summary": {"total_pages": 2, "pages_changed": 2, "average_diff": 4.65, "has_regressions": true}
+}
 ```
 
 The diff threshold defaults to 1% -- changes below that are treated as noise (anti-aliasing differences, sub-pixel rendering). Adjust it for stricter or looser matching:
@@ -126,7 +117,7 @@ snapshot {
 
 The comparison report tells you that something changed. The AI tells you what changed and whether it matters.
 
-When the snapshot tool returns a regression report, the AI agent has access to all three images: the baseline screenshot, the current screenshot, and the generated diff image (changed pixels highlighted in red). Because the AI is multimodal, it can visually inspect all three and provide analysis that no pixel-diffing algorithm can:
+When the snapshot tool returns a regression report, your AI can open all three images: the baseline screenshot, the current screenshot, and the generated diff image (changed pixels highlighted in red). Because the AI is multimodal, it can visually inspect all three and provide analysis that no pixel-diffing algorithm can:
 
 - "The button padding increased by approximately 8px, which pushed the search bar down. The search bar now overlaps the first row of results on the dashboard page."
 - "The color change in the navigation is intentional -- it matches the new primary color you just defined in `theme.ts`. No regression here."
@@ -155,7 +146,7 @@ AI: I will capture a baseline first, then make the changes.
     on mobile viewports. I will fix the modal container padding.
 ```
 
-**Page-level vs. component-level snapshots.** Full-page screenshots catch layout shifts between components. But if you are editing a single component, you can also capture just that element using `__devtool.screenshot('component', '#my-component')` to get a tighter comparison without noise from unrelated page sections.
+**Page-level vs. component-level snapshots.** Full-page screenshots catch layout shifts between components. But if you are editing a single component, you can capture just that element with `snapshot {action: "screenshot", proxy_id: "app", selector: "#my-component"}` to get a tighter comparison without noise from unrelated page sections.
 
 **Managing baselines.** Delete baselines you no longer need to keep the snapshot directory clean:
 
@@ -177,6 +168,7 @@ Without the snapshot comparison, this nav bar overflow would have shipped. The u
 
 ## See Also
 
-- [Proxy API Reference](/api/proxy) -- screenshots via `proxy exec` and browser JavaScript execution
+- [snapshot API Reference](/api/snapshot) -- screenshot, baseline and compare
+- [Design Mode API](/api/frontend/design-mode) -- the fit guard, the scheme guard and ship verification
+- Demos: [Say it. See it. Ship it.](/demos/design-steer), [It refused the purple](/demos/design-defaults), [Score: zero](/demos/design-audit)
 - [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- catch runtime errors alongside visual regressions
-- [proxylog API Reference](/api/proxylog) -- query captured screenshots and traffic logs

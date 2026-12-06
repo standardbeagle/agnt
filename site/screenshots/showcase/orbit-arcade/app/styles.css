@@ -1,0 +1,175 @@
+/* Orbit Arcade lobby, v0.9 (internal beta) */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #222;
+  background: #f1f2f6;
+}
+a { color: #2f6fed; text-decoration: none; }
+h1, h2 { margin: 0; }
+
+/* ---------- top bar ---------- */
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 64px;
+  padding: 0 24px;
+  background: #1c2340;
+  color: #fff;
+  overflow: hidden;
+}
+#stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+.brand, .nav, .me { position: relative; }
+.brand { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 18px; }
+.brand-mark { width: 30px; height: 30px; color: #7fb2ff; }
+.nav { display: flex; gap: 22px; }
+.nav a { color: #c9d1ea; font-size: 14px; }
+.nav a[aria-current] { color: #fff; font-weight: 600; }
+.me { margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: 13px; color: #c9d1ea; }
+.avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #3b4a7a; color: #fff; font-weight: 600; font-size: 12px; }
+
+/* ---------- layout: content + party rail ---------- */
+.layout { display: flex; align-items: flex-start; }
+.main {
+  flex: 1;
+  padding: 24px;
+  /* promote to its own layer: fixes starfield jank on Safari */
+  transform: translateZ(0);
+}
+.rail {
+  position: sticky;
+  top: 0;
+  flex: 0 0 280px;
+  width: 280px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-left: 1px solid #dde0e8;
+  overflow: hidden;
+}
+
+/* ---------- hero ---------- */
+.hero {
+  position: relative;
+  display: flex;
+  gap: 24px;
+  padding: 24px;
+  background: #fff;
+  border: 1px solid #dde0e8;
+  border-radius: 6px;
+}
+.hero-art { flex: 0 0 300px; height: 190px; border-radius: 4px; }
+.art { display: grid; place-items: center; width: 100%; height: 100%; color: rgba(255, 255, 255, 0.85); font-size: 44px; font-weight: 700; border-radius: inherit; }
+.hero-copy { min-width: 0; }
+.hero-event { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; color: #d9480f; font-weight: 600; }
+.hero h1 { font-size: 30px; }
+.hero-blurb { color: #555; max-width: 52ch; }
+.hero-actions { margin-top: 16px; }
+.hero-actions .btn { margin-right: 8px; }
+.hero-online { font-size: 13px; color: #2b8a3e; }
+/* decorative sheen across the hero card */
+.glare {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 45%);
+}
+
+.btn {
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 16px;
+  border-radius: 4px;
+  border: 1px solid #c4c9d6;
+  background: #fff;
+  color: #222;
+  cursor: pointer;
+}
+.btn-join {
+  z-index: 10; /* keep Join above the hero art */
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #fff;
+  font-weight: 600;
+}
+.btn-ghost { background: transparent; }
+
+/* ---------- sections ---------- */
+.section { margin-top: 28px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+.section-head h2 { font-size: 19px; }
+.more, .season { font-size: 13px; color: #666; }
+
+/* ---------- game cards ---------- */
+.games {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(260px, 1fr));
+  gap: 16px;
+}
+.card {
+  background: #fff;
+  border: 1px solid #dde0e8;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.card-art { height: 120px; }
+.card-body { padding: 12px 14px 14px; }
+.card h3 { margin: 0 0 2px; font-size: 16px; }
+.card .genre { font-size: 12px; color: #777; }
+.card .blurb { font-size: 13px; color: #555; margin: 8px 0 10px; }
+.card .meta { display: flex; justify-content: space-between; font-size: 12px; color: #666; }
+
+/* ---------- leaderboard ---------- */
+.board { background: #fff; border: 1px solid #dde0e8; border-radius: 6px; }
+.board table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 14px; }
+.board th, .board td { padding: 9px 14px; text-align: left; border-bottom: 1px solid #eef0f4; white-space: nowrap; }
+.board th { font-size: 12px; text-transform: uppercase; color: #777; font-weight: 600; }
+.board td:last-child, .board th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.board tr.up td:last-child { color: #2b8a3e; }
+
+/* ---------- ready bar ---------- */
+.ready-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: #1c2340;
+  color: #fff;
+}
+
+/* ---------- party rail ---------- */
+.rail-head { position: relative; padding: 18px 16px 10px; border-bottom: 1px solid #eef0f4; }
+.rail-head h2 { font-size: 16px; }
+.party-code {
+  position: absolute;
+  top: 18px;
+  right: -26px; /* tuck the badge into the corner */
+  padding: 2px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  background: #fff4e6;
+  color: #d9480f;
+  border-radius: 10px;
+}
+.members { list-style: none; margin: 0; padding: 10px 16px; border-bottom: 1px solid #eef0f4; }
+.members li { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.members .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
+.members .status { margin-left: auto; font-size: 12px; color: #2b8a3e; }
+.members .status.picking { color: #e67700; }
+.chat { flex: 1; overflow-y: auto; padding: 12px 16px; font-size: 13px; }
+.chat p { margin: 0 0 8px; }
+.chat b { color: #333; }
+.chat-form { padding: 10px 16px 16px; border-top: 1px solid #eef0f4; display: flex; flex-wrap: wrap; gap: 8px; }
+.reactions { display: flex; gap: 6px; width: 100%; }
+.reactions button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #dde0e8; background: #f8f9fb; border-radius: 4px; cursor: pointer; }
+.chat-form input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid #c4c9d6; border-radius: 4px; }

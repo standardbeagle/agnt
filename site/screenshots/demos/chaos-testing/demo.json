@@ -1,59 +1,121 @@
 {
   "name": "chaos-testing",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
   "env": {
     "PROXY_ID": "demo-chaos",
     "PROXY_PORT": 18196,
-    "UPSTREAM_PORT": 8021
+    "UPSTREAM_PORT": 8041
   },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8041/",
     "proxy": {
       "id": "demo-chaos",
-      "target": "http://127.0.0.1:8021",
+      "target": "http://127.0.0.1:8041",
       "port": 18196
     }
   },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
-    {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo \u00b7 chaos engineering",
-      "title": "Break your API on purpose",
-      "sub": "Latency and 500s injected at the proxy \u2014 no code changes, no mocks to rewrite."
-    },
     {
       "id": "chaos",
       "type": "browser",
-      "script": "./segments/chaos.mjs",
-      "keep": [
-        [
-          "start",
-          "mark:baseline+2.6"
-        ],
-        [
-          "mark:latency-rule-0.8",
-          "mark:labeled+13.0"
-        ],
-        [
-          "mark:cleared-0.5",
-          "end"
-        ]
-      ]
+      "script": "./segments/chaos.mjs"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "Test the unhappy paths",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt \u00b7 open source",
+      "title": "Does your app say LIVE on a 500?",
+      "chip": "LIVE \u2192 RECONNECTING",
+      "sub": "Chaos at the proxy. Swallowed errors caught, sent to your AI, verified on the page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built this power-grid console."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them your live browser. Its chaos mode simulates the hard cases: an overloaded network, mid-emergency."
+      },
+      {
+        "id": "n1c",
+        "beat": "lie",
+        "text": "Every telemetry request fails. The data froze, but it still says live."
+      },
+      {
+        "id": "n2",
+        "beat": "card",
+        "text": "Operators would trust stale data. agnt flags it as a swallowed error."
+      },
+      {
+        "id": "n3",
+        "beat": "pushed",
+        "text": "Claude pulls it from agnt's incident inbox, and finds an empty catch."
+      },
+      {
+        "id": "n4",
+        "beat": "fix",
+        "text": "It checks the status, shows the outage, retries with backoff, and reloads."
+      },
+      {
+        "id": "n5",
+        "beat": "honest",
+        "text": "Same chaos. Now it says reconnecting, and agnt's card turns green."
+      },
+      {
+        "id": "n6",
+        "beat": "compare",
+        "text": "Same failures, before and after. Then, chaos off."
+      },
+      {
+        "id": "n7",
+        "beat": "recovered",
+        "text": "It retried, and recovered on its own."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.4#> Break it before your users"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "do.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
 }

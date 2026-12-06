@@ -1,43 +1,41 @@
 ---
-title: "How to Debug Responsive Design with AI Coding Agents"
-description: "Test responsive layouts across screen sizes with AI. Detect fixed-width elements, touch target issues, and viewport breakpoint problems automatically."
+title: "How to Debug Responsive Design with AI Coding Assistants"
+description: "A 375px page that is really 1140px wide. agnt's responsive mode measures the live page at every width, names each cause with the pixels it costs, and re-checks after your AI's fix."
 keywords: [responsive design testing, mobile layout debugging, viewport testing, AI coding agent, MCP server, touch targets]
 sidebar_label: "Responsive Design Testing"
 ---
 
 import ModeVideo from '@site/src/components/ModeVideo';
+import DemoVideo from '@site/src/components/DemoVideo';
 
-# How to Debug Responsive Design with AI Coding Agents
+# How to Debug Responsive Design with AI Coding Assistants
 
-Responsive design testing is one of the most tedious parts of frontend development. A layout that looks perfect on your 1440px monitor can break completely at 768px -- a sidebar that was comfortably beside the main content now overflows horizontally, creating an invisible scrollbar that users on tablets will hit immediately. You would never notice this at your desk. The bug exists only at that specific viewport width, hiding between the breakpoints you thought to check.
+Your AI coding assistant builds a game lobby on a wide desktop screen and says it is responsive. At 1440px it fits. On a 375px phone the page is really 1140px wide: 765px of sideways scroll, because a party rail never wraps, the game grid has fixed 260px columns, and the leaderboard table has `min-width: 720px`. You would never see it at your desk, and "it's responsive" is easy to say and hard to check.
 
-The problem compounds with interactive elements. A 32x28px icon button works fine with a mouse cursor, but on a phone it is a frustrating tap target that users miss repeatedly. Text that fits in a card at desktop width gets silently clipped by `overflow: hidden` on narrower screens -- no ellipsis, no visual indicator, just missing content. These are not edge cases. They are the everyday reality of responsive interfaces.
+Dragging the browser window and squinting catches the obvious breaks. It misses the width just past a breakpoint, the text silently clipped by `overflow: hidden`, and the 24px icon button that a thumb keeps missing. And when you do see the break, your AI only gets your description of it.
 
-Manual testing means dragging the browser window to different widths and squinting at elements that might be too small. You catch the obvious problems, but the subtle ones -- a fixed-width table that only overflows at exactly 375px, a long product name that gets clipped on one specific card -- slip through every time.
+<DemoVideo src="/video/drag-resize.webm" poster="/img/drag-resize-poster.webp" label="The edge handle pulled from 1440px to 375px: the hatched spill grows past the device edge, a cause's fix is previewed, Send to AI hands the report over, and Recheck retracts the spill to zero." />
 
-## The Traditional Approach
+*Full story: [Drag until it breaks](/demos/drag-resize).*
 
-The standard workflow relies on the DevTools device toolbar. Toggle responsive mode, pick a device preset, visually inspect the page. Pick another device, do it again. For each breakpoint, scroll through looking for horizontal overflow, text truncation, overlapping elements, and undersized buttons.
+## The loop with agnt
 
-This process has two fundamental problems. First, it does not scale. A page with 200 elements and 8 common breakpoints means 1,600 potential layout issues to visually verify. You will miss things. Second, it is subjective. "That button looks small enough to cause problems" is a judgment call that varies by person and by how tired you are at 5pm on a Friday.
+1. **Check.** In agnt's [responsive mode](/api/frontend/responsive-mode), pull the edge of the live page down to phone width. agnt measures the page on every frame and draws what no longer fits as a hatched spill past the device edge. When you let go it names the root causes, numbered, with the pixels each one costs and the fix for each. *Preview fix* applies one cause's fix to the live page so you can watch the spill shrink by exactly its share; nothing in the DOM changes.
+2. **Evidence.** *Send to AI* hands over the width, the page width and every cause. Your AI reads it with `proxylog {types: ["responsive_request"]}`: selectors and measurements, not a screenshot.
+3. **Fix.** It edits the stylesheet: `min-width: 0` on the main column, an auto-fill grid, no table minimum, breakpoints where the page needs them.
+4. **Verify.** *Recheck 375px* measures again at the width that was sent. The headline reads *Fixed · 375px viewport · sideways scroll 765 → 0px*. Then *Check all widths* measures every preset and both sides of every breakpoint the page declares.
 
-## The agnt Approach
+[Every width, measured live](/demos/resize-components) follows the same lobby from 5 of 6 widths breaking to all ten fitting, one component at a time. [From admin template to command centre](/demos/hero-pulse-ops) runs the loop at 390px on an ops console.
 
-agnt gives your AI coding agent programmatic layout diagnostics through the `window.__devtool` API. Instead of visually inspecting each breakpoint, the AI runs functions that scan every element on the page and report which ones will break, at which viewport widths, and why.
+Your AI can run the same checks without the workbench: the `__devtool` diagnostics below report the current viewport, and [`responsive_audit`](/api/responsive_audit) sweeps several viewports in one call.
 
-The key diagnostic functions for responsive testing are:
-
-- **`checkResponsiveRisk()`** -- scans all elements for fixed widths, small touch targets, viewport overflow, and other responsive hazards
-- **`checkTextFragility()`** -- finds text that will overflow, get clipped, or truncate at different sizes
-- **`findOverflows()`** -- finds elements currently overflowing their containers
-
-The AI calls these through the proxy's JavaScript execution capability:
+- **`checkResponsiveRisk()`** -- fixed widths, oversized minimums, small touch targets, wide tables and other hazards, with the breakpoints each one affects
+- **`checkTextFragility()`** -- text that is clipped, overflowing or truncated, and the widths where it will be
+- **`findOverflows()`** -- boxes overflowing their containers right now
 
 ```json
 proxy {action: "exec", id: "app", code: "window.__devtool.checkResponsiveRisk()"}
 ```
-
-No manual resizing. No visual guessing. The AI gets a structured report of every responsive issue on the page, with selectors, severity levels, and affected breakpoints.
 
 ## Detecting Fixed-Width Elements
 
@@ -171,16 +169,17 @@ proxy {action: "exec", id: "app", code: "window.__devtool.findOverflows()"}
 ```
 
 ```javascript
-[
-  {
-    selector: ".nav-breadcrumb",
-    overflow: "horizontal",
-    scrollWidth: 580,
-    clientWidth: 320,
-    excess: 260,
-    overflowStyle: "visible"
-  }
-]
+{
+  overflows: [
+    {
+      selector: ".nav-breadcrumb",
+      type: "scrollable",      // or "hidden" when overflow is clipped
+      scrollWidth: 580, scrollHeight: 24,
+      clientWidth: 320, clientHeight: 24
+    }
+  ],
+  count: 1, total: 1, scanned: 412, capped: false
+}
 ```
 
 This is useful for confirming that a fix actually resolved the overflow, or for quickly identifying what is causing the horizontal scrollbar a user reported.
@@ -195,19 +194,7 @@ responsive_audit {proxy_id: "app", checks: ["layout", "overflow"]}
 responsive_audit {proxy_id: "app", viewports: [{name: "xs", width: 320, height: 568}]}
 ```
 
-```
-=== Responsive Audit: 3 viewports ===
-
-MOBILE (375px) - 2 issues
-  ! [layout] .header - collapsed content, element has text but zero height
-  o [overflow] .sidebar - truncated text without title/tooltip
-
-DESKTOP (1440px) - 1 issues
-  ! [layout] .fixed-nav - fixed element covers 45% of viewport
-
-SUMMARY: 3 issues (1 critical, 2 minor)
-PATTERNS: 1 mobile-only, 0 tablet-only, 1 cross-viewport
-```
+Each finding line is followed by a stable `id:` and a `next:` line naming the `__devtool` helper to drill in with. See the [responsive_audit reference](/api/responsive_audit) for the output format.
 
 ## Dialing Into a Break Interactively
 
@@ -215,41 +202,31 @@ When you want to *find* the exact width where a layout breaks — not just confi
 
 <ModeVideo src="/img/responsive-mode.webm" poster="/img/responsive-mode-poster.webp" label="Responsive mode driving a live iframe to 414px, with layout-shift findings overlaid as severity-colored boxes that update as the width changes." />
 
-The human dials into the break and clicks **Send to agent**, which hands off `{width, shifts, selectors}`. The agent fixes the CSS, then drives the width back to verify:
+You dial into the break and click **Send to AI**, which emits a `responsive_request` with the width, the headline, the reconciled causes and any fix you previewed. Your AI reads it, fixes the CSS, then drives the width itself to verify:
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.responsive.setWidth(414)"}
+proxylog {proxy_id: "app", types: ["responsive_request"]}
+proxy {action: "exec", id: "app", code: "window.__devtool.responsive.setWidth(375)"}
 proxy {action: "exec", id: "app", code: "window.__devtool.responsive.getState()"}
 ```
 
-`getState()` returns the current width and the remaining `shifts` — an empty `shifts` array confirms the fix. **Auto-sweep** in the panel runs the full `responsive_audit` to check for regressions at the standard viewports.
+`getState()` returns the width, the live and settled measurements and the remaining causes. **Check all widths** sweeps every preset and both sides of every breakpoint for regressions.
 
 ## Testing with Real Devices
 
-Simulated viewport widths do not catch everything. Real phones have different font rendering, default zoom levels, and touch behavior. agnt's tunnel integration exposes your proxied dev server to real devices:
+Simulated widths do not catch everything. Real phones have their own font rendering, zoom and touch behavior. Two ways to put the proxied dev server on a phone:
 
 ```json
-// Start the proxy with external access
-proxy {
-  action: "start",
-  id: "app",
-  target_url: "http://localhost:3000",
-  bind_address: "0.0.0.0"
-}
+// Tailnet-private: reachable only from devices on your tailnet
+tunnel {action: "start", id: "phone", provider: "tailscale", local_port: 45849, proxy_id: "app"}
 
-// Create a public URL
-tunnel {
-  action: "start",
-  id: "app",
-  provider: "cloudflare",
-  local_port: 45849,
-  proxy_id: "app"
-}
+// Public HTTPS URL, unauthenticated: anyone with the link can open it
+tunnel {action: "start", id: "phone", provider: "cloudflare", local_port: 45849, proxy_id: "app"}
 ```
 
-The tunnel response includes a public HTTPS URL you can open on any phone. The full `window.__devtool` API works through the tunnel, so your AI can run `checkResponsiveRisk()` on the page as rendered on a real device. Errors from mobile browsers are captured in the same proxy log as desktop errors.
+`local_port` is the proxy's port from its `listen_addr`; the proxy itself stays on loopback. For LAN testing without a tunnel, start the proxy with `bind_address: "0.0.0.0"` and `allow_external: true`.
 
-For LAN-only testing (faster, no tunnel setup), `bind_address: "0.0.0.0"` lets you access the proxy directly from any device on your local network using your machine's IP address.
+Who your AI can trust matters here. A phone on your tailnet is an identified peer, so its page telemetry is trusted like your own browser. A phone reaching the proxy through a public tunnel is an unauthenticated visitor: its errors are recorded but labelled `untrusted` (a separate `browser_js_untrusted` incident), they are not pushed to your AI, and `proxy exec` does not run on that connection. Use the tailnet when you want your AI to drive and measure the page on the phone.
 
 ## Real-World Example: Dashboard Sidebar on Tablets
 
@@ -279,7 +256,7 @@ The result pinpoints the issue:
 
 The sidebar has `width: 280px`. The main content has `min-width: 600px`. Together, 280 + 600 = 880px, which exceeds the 768px iPad viewport. The media query that collapses the sidebar triggers at `max-width: 640px`, missing the 768px tablet breakpoint entirely.
 
-The AI adjusts the media query breakpoint to `max-width: 900px` and changes the sidebar width to `width: min(280px, 30vw)`. Running `checkResponsiveRisk()` again confirms the fixed-width warning is gone. Running `findOverflows()` confirms no horizontal overflow at 768px.
+The AI adjusts the media query breakpoint to `max-width: 900px` and changes the sidebar width to `width: min(280px, 30vw)`. Running `checkResponsiveRisk()` again confirms the fixed-width warning is gone, and responsive mode at 768px shows the page fits.
 
 The entire diagnosis and fix took seconds. Finding this manually would have required noticing the scrollbar on an actual iPad -- or methodically dragging the browser window pixel by pixel through the 640-768px range.
 
@@ -288,3 +265,5 @@ The entire diagnosis and fix took seconds. Finding this manually would have requ
 - [Mobile Device Testing](/use-cases/mobile-testing) -- tunnel setup, BrowserStack integration, and real device workflows
 - [Layout Robustness API](/api/frontend/layout-robustness) -- full reference for `checkResponsiveRisk()`, `checkTextFragility()`, and `auditPerformance()`
 - [Layout Diagnostics API](/api/frontend/layout-diagnostics) -- reference for `findOverflows()`, `findOffscreen()`, and `findStackingContexts()`
+- [Responsive Mode API](/api/frontend/responsive-mode) -- the workbench, its causes, actions and `responsive_request`
+- Demos: [Drag until it breaks](/demos/drag-resize), [Every width, measured live](/demos/resize-components)

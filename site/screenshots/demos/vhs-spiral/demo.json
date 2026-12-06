@@ -1,174 +1,118 @@
 {
   "name": "vhs-spiral",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
   "env": {
     "PROXY_ID": "demo-spiral",
     "PROXY_PORT": 18193,
-    "UPSTREAM_PORT": 8021
+    "UPSTREAM_PORT": 8049
   },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8049/",
     "proxy": {
       "id": "demo-spiral",
-      "target": "http://127.0.0.1:8021",
+      "target": "http://127.0.0.1:8049",
       "port": 18193
     }
   },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.5,
-      "kicker": "agnt demo",
-      "title": "Your agent can't see your app",
-      "sub": "A submit button, half off the screen. Three rounds of terminal automation \u2014 then one pass with eyes."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "spiral",
+      "at": "mark:beat:joined-0.9",
+      "dur": 2.2,
+      "text": "3 blind guesses. 1 measured fix.",
+      "push": 1.06
     },
     {
-      "id": "show-bug",
+      "id": "spiral",
       "type": "browser",
-      "raw": true,
-      "script": "./segments/show-bug.mjs"
-    },
-    {
-      "id": "card-a1",
-      "type": "card",
-      "dur": 2.6,
-      "kicker": "attempt 1",
-      "title": "Automate the agent with a tape",
-      "sub": "Blind prompt, blind edit."
-    },
-    {
-      "id": "attempt-1",
-      "type": "cli",
-      "trimSeconds": 12.0,
-      "tape": [
-        "Hide",
-        "Type \"alias claude='node agent-stub.mjs attempts/1.json'\"",
-        "Enter",
-        "Type \"clear\"",
-        "Enter",
-        "Show",
-        "Type \"claude\"",
-        "Sleep 600ms",
-        "Enter",
-        "Sleep 12.5s"
-      ]
-    },
-    {
-      "id": "check-1",
-      "type": "browser",
-      "raw": true,
-      "script": "./segments/check.mjs",
-      "args": {
-        "state": "half",
-        "holdMs": 3000
-      }
-    },
-    {
-      "id": "card-a2",
-      "type": "card",
-      "dur": 2.6,
-      "kicker": "attempt 2",
-      "title": "Paste in a screenshot description",
-      "sub": "The agent guesses harder."
-    },
-    {
-      "id": "attempt-2",
-      "type": "cli",
-      "trimSeconds": 18.0,
-      "tape": [
-        "Hide",
-        "Type \"alias claude='node agent-stub.mjs attempts/2.json'\"",
-        "Enter",
-        "Type \"clear\"",
-        "Enter",
-        "Show",
-        "Type \"claude\"",
-        "Sleep 600ms",
-        "Enter",
-        "Sleep 17.5s"
-      ]
-    },
-    {
-      "id": "check-2",
-      "type": "browser",
-      "raw": true,
-      "script": "./segments/check.mjs",
-      "args": {
-        "state": "gone",
-        "holdMs": 3000
-      }
-    },
-    {
-      "id": "card-a3",
-      "type": "card",
-      "dur": 2.6,
-      "kicker": "attempt 3",
-      "title": "Paste the DOM and computed styles",
-      "sub": "Maximum duct tape."
-    },
-    {
-      "id": "attempt-3",
-      "type": "cli",
-      "trimSeconds": 21.6,
-      "tape": [
-        "Hide",
-        "Type \"alias claude='node agent-stub.mjs attempts/3.json'\"",
-        "Enter",
-        "Type \"clear\"",
-        "Enter",
-        "Show",
-        "Type \"claude\"",
-        "Sleep 600ms",
-        "Enter",
-        "Sleep 21s"
-      ]
-    },
-    {
-      "id": "check-3",
-      "type": "browser",
-      "raw": true,
-      "script": "./segments/check.mjs",
-      "args": {
-        "state": "half",
-        "holdMs": 3200
-      }
-    },
-    {
-      "id": "card-turn",
-      "type": "card",
-      "dur": 3.4,
-      "kicker": "three rounds \u00b7 zero fixes",
-      "title": "The terminal was blind the whole time",
-      "sub": "Now give the agent the browser."
-    },
-    {
-      "id": "agnt-fix",
-      "type": "browser",
-      "script": "./segments/agnt-fix.mjs",
-      "keep": [
-        [
-          "start",
-          "mark:measured+3.2"
-        ],
-        [
-          "mark:fix-applied-0.8",
-          "end"
-        ]
-      ]
+      "script": "./segments/spiral.mjs"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.5,
-      "kicker": "",
-      "title": "Give your agent the browser",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt \u00b7 open source",
+      "title": "Give your AI eyes.",
+      "chip": "3 guesses \u2192 1 check",
+      "sub": "Three blind guesses, or one measured fix.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this game lobby. Join lobby should respond. Click it: nothing."
+      },
+      {
+        "id": "n2",
+        "text": "It can't see the page. Guess one: z-index nine ninety-nine. Fixed, it says. Nothing."
+      },
+      {
+        "id": "n3",
+        "text": "Guess two: rewrite the click handler. Still nothing."
+      },
+      {
+        "id": "n4",
+        "text": "Guess three: force it. Nothing."
+      },
+      {
+        "id": "n5",
+        "text": "Reset. Same assistant, now through agnt, which wraps your AI coding tools and gives them a live view of your browser."
+      },
+      {
+        "id": "n6",
+        "text": "agnt's layout diagnostics ask the live page what's on top of the button: an invisible sheen no screenshot would show."
+      },
+      {
+        "id": "n7",
+        "text": "One line. Reload. Same check: nothing in the way."
+      },
+      {
+        "id": "n8",
+        "text": "One click, and it responds.",
+        "beat": "joined"
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.4#> Give your AI"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

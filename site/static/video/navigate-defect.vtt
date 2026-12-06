@@ -1,0 +1,68 @@
+WEBVTT
+
+00:00:02.366 --> 00:00:05.107
+Your AI coding assistant built this billing app.
+
+00:00:05.107 --> 00:00:07.676
+A customer says their invoice total is wrong.
+
+00:00:08.226 --> 00:00:09.949
+agnt wraps your AI coding tools,
+
+00:00:09.949 --> 00:00:12.642
+and gives them your live browser and build output.
+
+00:00:13.186 --> 00:00:15.489
+Tell Claude on the page, in agnt's panel.
+
+00:00:17.810 --> 00:00:19.017
+Claude drives the app
+
+00:00:19.017 --> 00:00:20.110
+to the one invoice,
+
+00:00:20.110 --> 00:00:20.972
+two pages deep.
+
+00:00:21.511 --> 00:00:22.409
+Invoices.
+
+00:00:22.942 --> 00:00:24.061
+Ten forty-two.
+
+00:00:24.589 --> 00:00:26.992
+The line items add up to sixteen fifty.
+
+00:00:26.992 --> 00:00:29.087
+The total says twenty-one hundred.
+
+00:00:29.620 --> 00:00:31.461
+Did the page add it wrong?
+
+00:00:31.461 --> 00:00:33.443
+No. agnt's traffic log shows
+
+00:00:33.443 --> 00:00:35.708
+the API sent twenty-one hundred.
+
+00:00:36.235 --> 00:00:38.689
+In billing, the overage is counted twice.
+
+00:00:39.214 --> 00:00:42.597
+One line. Reload. Same check: the total matches.
+
+00:00:43.129 --> 00:00:44.636
+And on the customer's list,
+
+00:00:44.636 --> 00:00:45.920
+ten forty-two is right.
+
+00:00:46.470 --> 00:00:47.183
+agnt.
+
+00:00:47.683 --> 00:00:49.104
+Tell your AI where it
+
+00:00:49.749 --> 00:00:50.346
+hurts.
+

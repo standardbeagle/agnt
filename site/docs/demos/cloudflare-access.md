@@ -21,6 +21,13 @@ checks the Access token again at the origin.
 *Narrated · 1:10. Recorded live: a real named tunnel, a real Access
 application, and the proxy started from the demo's own `.agnt.kdl`.*
 
+**At a glance**
+
+- **Problem:** A quick tunnel is public to anyone who finds the URL.
+- **Edge case:** A forged Access token sent straight to the origin, around Cloudflare.
+- **agnt features:** A [named Cloudflare tunnel with Access](/features/dev-auth#named-cloudflare-tunnel-with-access) declared in `.agnt.kdl`, agnt's origin token check.
+- **Result:** A stranger gets the login, the forged token gets 403, and an allowed caller gets through.
+
 ## What happens
 
 **The config (0:04).** One `cloudflare-tunnel` block on the proxy: the tunnel

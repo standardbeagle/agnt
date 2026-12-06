@@ -1,59 +1,135 @@
 {
   "name": "design-steer",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
   "env": {
     "PROXY_ID": "demo-steer",
-    "PROXY_PORT": 18202,
-    "UPSTREAM_PORT": 8021
+    "PROXY_PORT": 18212,
+    "UPSTREAM_PORT": 8053
   },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8053/",
     "proxy": {
       "id": "demo-steer",
-      "target": "http://127.0.0.1:8021",
-      "port": 18202
+      "target": "http://127.0.0.1:8053",
+      "port": 18212
     }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo \u00b7 design mode",
-      "title": "Steer it. Iterate. Then build.",
-      "sub": "Chat prompts steer the alternatives, a second round tightens them, and the winner lands in the live DOM."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "steer",
+      "at": "mark:beat:verified-0.2",
+      "dur": 2.2,
+      "text": "Two sentences. Shipped.",
+      "push": 1.06
     },
     {
       "id": "steer",
       "type": "browser",
       "script": "./segments/steer.mjs",
-      "keep": [
-        [
-          "start",
-          "mark:chat-1+1.2"
-        ],
-        [
-          "mark:round-1-1.2",
-          "mark:round-1+3.4"
-        ],
-        [
-          "mark:chat-2+0.5",
-          "end"
-        ]
-      ]
+      "endAt": "mark:tagline+0.08",
+      "agentSession": true
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "Prompt-steerable, scheme-safe",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt \u00b7 design mode",
+      "title": "Say it. See it. Ship it.",
+      "chip": "Matches preview",
+      "sub": "Steer your live page in plain words. Every option is held to the page's own design.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built this launch page for a desk lamp. The features section works. It's also forgettable."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. In agnt's design mode, you click a section, and just say what you want."
+      },
+      {
+        "id": "n1b",
+        "beat": "typing",
+        "text": "Make it editorial. Big brass numerals, heading on the left."
+      },
+      {
+        "id": "n2",
+        "text": "Your words reach Claude with the page's design rules attached: keep the palette and the type, change the layout."
+      },
+      {
+        "id": "n3",
+        "beat": "r1a",
+        "text": "Two options land in the live page. Both are taller than the section they replace, which would shove the rest of the page down. agnt's fit guard flags it."
+      },
+      {
+        "id": "n4",
+        "text": "Not quite? Say so."
+      },
+      {
+        "id": "n5",
+        "beat": "r2",
+        "text": "Heading on the left, all three across, big brass numerals. And it fits its slot."
+      },
+      {
+        "id": "n6",
+        "beat": "ship",
+        "text": "Ship it. Claude writes it into the source file."
+      },
+      {
+        "id": "n7",
+        "beat": "verified",
+        "text": "agnt reloads the page and checks the shipped section against the preview. It matches."
+      },
+      {
+        "id": "n8",
+        "beat": "wipe",
+        "text": "Two sentences, from plain to editorial, inside the design system."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.4#> Say it. See it."
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "Ship it.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

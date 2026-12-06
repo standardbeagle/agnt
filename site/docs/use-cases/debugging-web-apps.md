@@ -6,6 +6,16 @@ sidebar_position: 1
 
 A comprehensive guide to debugging web applications using agnt's proxy and frontend diagnostics.
 
+
+:::tip Seen in the demos
+
+- [Three blind guesses vs one measured fix](/demos/vhs-spiral): **Join lobby** ignores clicks. Without a browser, three guesses each say "Fixed"; layout diagnostics find the invisible layer on top in one call.
+- [The bug that reports itself](/demos/incident-inbox): a form says only "Something went wrong". The incident inbox hands your AI the real 500 with file and line, and the same card rolls 500 → 201 after a one-line fix.
+- [The defect is two pages in](/demos/navigate-defect): your AI drives the app to a disputed invoice, and the traffic log shows the API sent the wrong total.
+- [From bug report to e2e coverage](/demos/debug-to-e2e): one sentence in agnt's panel, a fix verified on the page, then two Playwright tests that fail on the old code.
+
+:::
+
 ## Overview
 
 This use case covers the complete workflow for debugging frontend issues:

@@ -1,0 +1,141 @@
+{
+  "name": "hero-tidepool",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-hero-tide",
+    "PROXY_PORT": 18297,
+    "UPSTREAM_PORT": 8097
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8097/",
+    "proxy": {
+      "id": "demo-hero-tide",
+      "target": "http://127.0.0.1:8097",
+      "port": 18297
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/hero.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Give your AI the live page.",
+      "sub": "Real failures caught, fixes verified, designs measured.",
+      "chip": "$0 → $27,532",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant just built this personal finance app."
+      },
+      {
+        "id": "n1",
+        "text": "But the cash-flow card says you saved zero dollars this year."
+      },
+      {
+        "id": "n1b",
+        "text": "It should say twenty-seven thousand. The server failed once, and the page showed zero instead of an error."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser and your build output. It caught the real server error, and filed it in its incident inbox."
+      },
+      {
+        "id": "n3",
+        "text": "agnt can also simulate the hard edge cases, like this flaky network. Zero again, and agnt flags the swallowed error."
+      },
+      {
+        "id": "n4",
+        "text": "Claude adds a retry and an honest error state. Same failing network, and now the page says so."
+      },
+      {
+        "id": "n4b",
+        "beat": "reported",
+        "text": "agnt sees the failure reported, and marks it verified."
+      },
+      {
+        "id": "n5",
+        "text": "Then the real flaky server: one failure, the retry lands, and agnt verifies the fix."
+      },
+      {
+        "id": "n6",
+        "text": "It works, but looks like a bank site from 2014. agnt's design audit scores the look: contrast, type and spacing."
+      },
+      {
+        "id": "n7",
+        "text": "Claude restyles it in tide tones, with fluid charts. Re-audit, and the grade climbs."
+      },
+      {
+        "id": "n8",
+        "text": "The goals panel is still empty. agnt's sketch mode lets you draw on the live page: three circles for three goals."
+      },
+      {
+        "id": "n8b",
+        "text": "Attach the sketch, add a note, and send it to Claude."
+      },
+      {
+        "id": "n9",
+        "text": "Claude reads the sketch off the live page and builds the section."
+      },
+      {
+        "id": "n10",
+        "text": "Three circles in. Three live goal rings out, in the same slots."
+      },
+      {
+        "id": "n11",
+        "text": "Same app, same data. Now it tells the truth, and looks the part."
+      },
+      {
+        "id": "n12a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n12",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

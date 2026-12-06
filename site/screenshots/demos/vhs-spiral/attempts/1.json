@@ -1,10 +1,9 @@
 {
+  "edit": {"file": "styles.css", "append": ".btn-join { z-index: 999; }"},
   "lines": [
-    {"kind": "in", "text": "The submit button is half off the screen. Fix it.", "delayMs": 600},
-    {"kind": "out", "text": "Let me look at the layout code…", "delayMs": 1400},
-    {"kind": "out", "text": "The submit button likely has a margin issue.", "delayMs": 1600},
-    {"kind": "edit", "text": "styles.css → #f-submit { margin-left: 0 }", "delayMs": 1200},
-    {"kind": "out", "text": "Rebuilding…", "delayMs": 1800},
-    {"kind": "verdict", "text": "Fixed — the button should be fully visible now.", "delayMs": 1400}
+    {"kind": "in", "text": "Join lobby does nothing when I click it. Fix it.", "delayMs": 600},
+    {"kind": "out", "text": "Something is probably on top of it.", "delayMs": 1300},
+    {"kind": "edit", "text": "styles.css  + .btn-join { z-index: 999 }", "delayMs": 1100},
+    {"kind": "verdict", "text": "Fixed. Join sits above everything now.", "delayMs": 1300}
   ]
 }

@@ -6,6 +6,14 @@ sidebar_position: 7
 
 Test your web application on real mobile devices during development using agnt's tunnel integration with Cloudflare or ngrok, plus optional BrowserStack automation.
 
+
+:::tip Seen in the demos
+
+- [Drag until it breaks](/demos/drag-resize): in responsive mode, a page that fits at 1440px is still 1140px wide at 375px. Six numbered causes, a fix preview per cause, and **Recheck** takes the sideways scroll from 765px to zero.
+- [Every width, measured live](/demos/resize-components): *Check all widths* finds 5 of 6 widths broken; after the fix, ten widths, including both sides of each new breakpoint, all fit.
+
+:::
+
 ## The Challenge
 
 Testing on real mobile devices during development typically requires:

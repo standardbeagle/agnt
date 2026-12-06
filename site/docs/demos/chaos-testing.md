@@ -1,48 +1,75 @@
 ---
 id: chaos-testing
-title: "Break your API on purpose"
-description: Chaos rules inject 3s latency and hard 500s at the proxy — the page swallows the failures, the incident inbox doesn't. Rules cleared, the page is fast again.
+title: "It said LIVE."
+description: agnt's chaos mode simulates an overloaded network mid-emergency; the power-grid console keeps saying LIVE. agnt catches the swallowed error, your AI fixes it, and under the same chaos the page says RECONNECTING, then recovers on its own.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# Break your API on purpose
+# It said LIVE.
 
-Your app talks to a real network. Chaos engineering at the proxy lets you
-answer "what happens when it's slow / down / lying" without touching code or
-rewriting mocks — and because the proxy sees everything, the failures your
-page *swallows* still land in the incident inbox.
+An ops console that keeps a green **LIVE** badge and a ticking "updated" clock
+while every telemetry request fails is worse than one that crashes. You never
+see this failure on localhost. agnt's chaos mode recreates it on purpose (an
+overloaded network in the middle of an emergency), and agnt notices that the
+page said nothing. In an outage, operators would act on the stale numbers.
 
 <DemoVideo
   src="/video/chaos-testing.webm"
   poster="/img/chaos-testing-poster.webp"
-  label="Demo: a report-loading cascade runs at mock latency, then a chaos latency rule makes spinners crawl, then an http_error rule makes every call fail with a 500 that the page ignores but the inbox catches; rules cleared, the cascade is fast again." />
+  label="Demo: a chaos rule fails every /api/telemetry call with a 500 while the Kestrel Grid console still says LIVE; agnt's card reports the swallowed error, the AI fixes the empty catch and reloads, the same chaos now shows RECONNECTING and the card turns verified, then chaos off and the page recovers." />
 
-*Silent by design — 0:48. Every beat is legible with the sound off.*
+*Narrated, 0:56. The target app is the [Pulse Ops showcase](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/showcase/pulse-ops).*
+
+**At a glance**
+
+- **Problem:** A power-grid console keeps saying **LIVE** while its data is frozen.
+- **Edge case:** An overloaded network mid-emergency: every telemetry request fails.
+- **agnt features:** [chaos](/features/chaos-engineering) (an `http_error` rule), swallowed-error detection, the [incident inbox](/api/get_incidents).
+- **Result:** Under the same chaos the page says RECONNECTING and agnt's card turns verified; with chaos off, it recovers on its own.
 
 ## What happens
 
-**Baseline (0:04).** The dashboard's report cascade (three cards + a status
-sequence) completes in about two seconds at mock latency.
+**Context, then chaos (0:00).** The video says what it is looking at (a
+power-grid console your AI coding assistant built) and what agnt is. On
+camera, agnt's chaos mode adds an `http_error` rule that fails every
+`/api/telemetry` call with a 500. agnt's chaos HUD reads *Injecting · 500 on
+/api/telemetry*.
 
-**Latency rule (0:12).** `CHAOS ADD-RULE`: `/api/report` now answers in
-2.5–3.5s. A labeled spinner — *"Loading revenue report… (waiting on
-/api/report)"* — tracks a real awaited fetch, and when it outstays the 0.4s
-baseline the page puts up a **"Things are taking longer than usual"** banner.
-The wait on screen is the actual response time.
+**The lie (0:13).** The data is frozen, but the pill still says LIVE and the
+stamp ticks every second. Labels mark what is wrong and what it should say.
 
-**Error rule (0:22).** Rules swapped: every `/api/report` call now fails with
-a 500. The cards that never got data are labeled in place — **"HTTP 500 — no
-data"** — and each swallowed failure surfaces as a toast *with its fix*:
-"the report handler is throwing; payload valid, handler not."
+**The swallowed error (0:18).** The Chaos panel's *Detect swallowed errors*
+switch is on, so agnt files a `chaos_swallowed_error` incident when an injected
+failure draws no error from the page within 2s. Its card says what failed
+before it names the detector: *"An injected request failed. The page showed no
+error."*
 
-**Clear (0:38).** `CHAOS CLEAR` and the cascade is back to mock latency, real
-values replacing the labels. The unhappy path is a switch you can flip, not a
-deployment you have to wait for.
+**The handoff (0:24).** Claude's session is pushed the incident into agnt's incident inbox and pulls it with
+`agnt incidents read` (the CLI form of `get_incidents`). The card's stepper
+lights *Received*. The AI reads the code: an empty `catch`, and an "updated"
+stamp written whether the fetch worked or not.
+
+**The fix (0:29).** The AI checks `r.ok`, logs the failure, retries with
+backoff (1, 2, 4, 8 s) and adds RECONNECTING and RECOVERED states. This is the
+showcase's real `02-resilience` edit. It then reloads the page through
+`proxy exec`, and the stepper lights *Working*.
+
+**Same chaos, honest page (0:34).** The pill says RECONNECTING and the charts
+say "telemetry interrupted, retrying". agnt sees the page report the injected
+failure, and the same card turns green: *"The page now reports the injected
+500s"*, verified. A second, *Expected · injected by chaos* card is agnt
+labelling the page's new error as chaos-caused. A fresh inbox read has no new
+swallowed errors.
+
+**Before and after (0:41), then chaos off.** The status line and tiles under
+the same 500s: LIVE with stale numbers, then RECONNECTING with none. With the
+rule cleared, the page's own backoff retry recovers, and live data returns.
 
 ## How it's made
 
-Recorded by the scripted demo engine against the real stack. The chaos rules
-are real `CHAOS` daemon commands issued mid-take through the engine's daemon
-client — the same engine your MCP `chaos` tool drives. `make demo
-NAME=chaos-testing` re-records it.
+Recorded by the scripted demo engine against the real stack. The chaos rule is
+a real `CHAOS` daemon command (the engine behind the MCP 
+`proxy {action:"chaos"}` tool). The incident, the push, the inbox read and the card
+states all come from agnt's real pipeline, and the take throws if any of them
+don't happen. `make demo NAME=chaos-testing` re-records it.

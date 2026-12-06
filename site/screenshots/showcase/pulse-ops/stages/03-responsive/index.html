@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel Grid · Ops Console</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 18h6l3-8 5 14 3-6h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="brand-name">Kestrel Grid</span><span class="brand-sub">Ops Console</span>
+  </div>
+  <nav class="topnav"><a class="on" href="#">Overview</a><a href="#">Sites</a><a href="#">Dispatch</a><a href="#">Reports</a></nav>
+  <div class="top-right">
+    <span id="live" class="live">● LIVE</span>
+    <span id="updated" class="updated">updated —</span>
+    <button id="open-incidents" class="btn btn-danger" type="button">Incidents <span id="inc-count" class="count">0</span></button>
+    <span class="avatar">RO</span>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="side-title">Regions</div>
+    <ul class="side-list">
+      <li class="on">All regions</li><li>Harrow Basin</li><li>Calder Valley</li><li>Wynd Coast</li>
+    </ul>
+    <div class="side-title">Views</div>
+    <ul class="side-list">
+      <li>Load balance</li><li>Storage</li><li>Protection</li><li>Market</li>
+    </ul>
+  </aside>
+
+  <main class="main">
+    <section class="tiles">
+      <div class="tile" id="t-load"><div class="tile-label">Grid load</div><div class="tile-val">—</div><div class="trend">MW</div></div>
+      <div class="tile" id="t-freq"><div class="tile-label">Frequency</div><div class="tile-val">—</div><div class="trend">Hz</div></div>
+      <div class="tile" id="t-renew"><div class="tile-label">Renewable share</div><div class="tile-val">—</div><div class="trend">%</div></div>
+      <div class="tile" id="t-lat"><div class="tile-label">Telemetry latency</div><div class="tile-val">—</div><div class="trend">ms</div></div>
+    </section>
+
+    <section class="charts">
+      <div class="card">
+        <div class="card-head">Grid load (MW)</div>
+        <canvas id="c-load" class="chart"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-head">Frequency (Hz)</div>
+        <canvas id="c-freq" class="chart"></canvas>
+      </div>
+    </section>
+
+    <section class="card map-card">
+      <div class="card-head">Network topology</div>
+      <div class="map" id="map">
+        <svg id="topo" viewBox="0 0 860 320" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="pins"></div>
+        <div class="map-vignette"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <aside class="feed">
+    <div class="card-head">Event feed</div>
+    <ul id="events" class="events"></ul>
+  </aside>
+</div>
+
+<!-- Incident drawer: a direct child of <body>, so position:fixed means the viewport -->
+<div id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head">Open incidents <button id="close-drawer" class="btn btn-link" type="button">Close</button></div>
+  <div id="incident-list"></div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

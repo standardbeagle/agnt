@@ -1,5 +1,5 @@
 ---
-title: "Frontend Performance Monitoring with AI Coding Agents"
+title: "Frontend Performance Monitoring with AI Coding Assistants"
 description: "Monitor Core Web Vitals, load times, and resource performance with AI. Automatic performance capture and AI-assisted optimization suggestions."
 keywords: [frontend performance monitoring, Core Web Vitals, page speed, AI coding agent, MCP server, performance optimization]
 sidebar_label: "Performance Monitoring"
@@ -7,13 +7,28 @@ sidebar_label: "Performance Monitoring"
 
 import ModeVideo from '@site/src/components/ModeVideo';
 
-# Frontend Performance Monitoring with AI Coding Agents
+import DemoVideo from '@site/src/components/DemoVideo';
 
-**Frontend performance monitoring** is one of those tasks that developers know matters but rarely do well during active development. An **AI coding agent** with access to real performance data can change that -- catching regressions as they happen, identifying bottlenecks from timing data, and suggesting targeted fixes based on actual measurements rather than guesswork.
+# Frontend Performance Monitoring with AI Coding Assistants
 
-The gap between "this page feels slow" and "this specific API call takes 2.8 seconds and this image is 480KB uncompressed" is where most performance work stalls. A component re-renders 50 times per keystroke, but on a fast development machine with hot caches, the developer never notices. An API call takes 3 seconds, but the loading spinner masks the wait. A 600KB JavaScript bundle ships because nobody checked the bundle size after adding that one dependency. These problems compound silently until a Lighthouse audit returns a score of 38 and nobody knows where to start.
+Your AI coding assistant builds a launch page. It loads fine on your machine, except that it jumps: a banner is injected 600ms after load and the hero image arrives late with no size, so everything below them moves. The shift is too quick to see by eye, but long enough that a visitor reaching for a button clicks the wrong thing. On a fast dev machine with warm caches, the 2.8-second API call and the 480KB PNG go unnoticed too.
 
-The deeper issue is that performance data is scattered. Paint timings live in the Performance API. Network waterfalls live in the Network tab. Server response times live in the proxy logs. Pulling these together into a coherent picture requires switching between tools, copying timestamps, and mentally correlating events that happened milliseconds apart.
+"It feels slow" is where most performance work stalls. Paint timings live in the Performance API, the waterfall in the Network tab, server response times in a terminal. Lighthouse gives a score for one run and cannot tell you which edit moved it.
+
+<DemoVideo src="/video/design-audit.webm" poster="/img/design-audit-poster.webp" label="auditDesign fails a purple launch page that jumps while it loads; three source passes reach an A and the layout shift drops to zero." />
+
+*Full story: [Score: zero](/demos/design-audit).*
+
+## The loop with agnt
+
+1. **Check.** Your AI runs `auditPerformance()` on the live page through agnt's proxy. Layout shift, LCP and INP come from an observer that records from page start, so a shift during load counts even when the audit runs later.
+2. **Evidence.** It gets a graded report: Core Web Vitals with ratings, render-blocking scripts, unoptimized images with their size and dimensions, the slowest resources. The proxy log adds the server time of every request.
+3. **Fix.** It edits the source: `width` and `height` on the images, the banner in the markup instead of injected, `defer` on a blocking script.
+4. **Verify.** It reloads through the proxy and runs the same audit. In the demo the layout shift measures zero.
+
+```json
+proxy {action: "exec", id: "app", code: "window.__devtool.auditPerformance()"}
+```
 
 <ModeVideo src="/img/quality-audit.webm" poster="/img/quality-audit-poster.webp" label="Running a Full Page Audit from the floating indicator — the Audit menu opens over the panel, the audit runs, and the graded result attaches to the message composer ready to send to the agent." />
 
@@ -31,7 +46,7 @@ None of these approaches feed data directly to an AI that can analyze patterns, 
 
 ## The agnt Approach
 
-agnt captures performance metrics automatically through its reverse proxy. The injected JavaScript uses the browser's Performance API to collect paint timings, navigation events, and resource loading data, then sends it all to the proxy over a WebSocket connection. Your AI agent queries this data using MCP tools and identifies bottlenecks from actual measurements.
+agnt captures performance metrics automatically through its reverse proxy. The injected JavaScript uses the browser's Performance API to collect paint timings, navigation events, and resource loading data, then sends it all to the proxy over a WebSocket connection. Your AI queries this data using MCP tools and identifies bottlenecks from actual measurements.
 
 ```json
 // Start your dev server and proxy
@@ -100,26 +115,14 @@ Each entry includes `duration_ms`, so your AI can immediately spot that `GET /ap
 
 ## Core Web Vitals
 
-Core Web Vitals -- LCP, INP, and CLS -- require PerformanceObserver for accurate measurement. Use `proxy exec` to collect them from the live page:
+Core Web Vitals (LCP, INP and CLS) need a `PerformanceObserver` running from page start; a one-off `getEntriesByType` read after load misses them. agnt's injected script keeps that observer, and `auditPerformance()` reads it:
 
 ```json
-proxy {action: "exec", id: "app", code: `
-  const nav = performance.getEntriesByType('navigation')[0];
-  const paint = performance.getEntriesByType('paint');
-  const fcp = paint.find(p => p.name === 'first-contentful-paint');
-
-  // LCP requires observing over time; get the latest entry
-  const lcpEntries = performance.getEntriesByType('largest-contentful-paint');
-  const lcp = lcpEntries.length ? lcpEntries[lcpEntries.length - 1] : null;
-
-  ({
-    TTFB: Math.round(nav?.responseStart),
-    FCP: Math.round(fcp?.startTime),
-    LCP: lcp ? Math.round(lcp.startTime) : 'not yet recorded',
-    domContentLoaded: Math.round(nav?.domContentLoadedEventEnd),
-    loadEvent: Math.round(nav?.loadEventEnd)
-  })
-`}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditPerformance().raw.coreWebVitals"}
+// → {lcp: {value: 1850, rating: "good", target: 2500},
+//    fcp: {value: 620, rating: "good", target: 1800},
+//    cls: {value: 0.15, rating: "needs-improvement", target: 0.1},
+//    inp: {value: 180, rating: "good", target: 200}}
 ```
 
 | Metric | Good | Needs Improvement | Poor |
@@ -127,7 +130,6 @@ proxy {action: "exec", id: "app", code: `
 | LCP | < 2.5s | 2.5-4s | > 4s |
 | INP | < 200ms | 200-500ms | > 500ms |
 | CLS | < 0.1 | 0.1-0.25 | > 0.25 |
-| TTFB | < 800ms | 800-1800ms | > 1800ms |
 
 For a broader quality check that includes performance-related issues like excessive DOM depth, use the built-in audit:
 
@@ -145,30 +147,15 @@ The real value of AI-assisted performance monitoring is pattern recognition acro
 
 ```json
 proxy {action: "exec", id: "app", code: `
-  const network = window.__devtool.captureNetwork();
-  network.entries
-    .filter(e => e.transferSize > 100000)
-    .sort((a, b) => b.transferSize - a.transferSize)
-    .map(e => ({
-      name: e.name.split('/').pop(),
-      size: Math.round(e.transferSize / 1024) + 'KB',
-      duration: Math.round(e.duration) + 'ms',
-      type: e.initiatorType
-    }))
+  window.__devtool.captureNetwork().resources
+    .filter(r => r.size > 100000)
+    .sort((a, b) => b.size - a.size)
+    .map(r => ({name: r.name.split('/').pop(), size: Math.round(r.size / 1024) + 'KB',
+                duration: r.duration + 'ms', type: r.type}))
 `}
 ```
 
-**Find render-blocking resources:**
-
-```json
-proxy {action: "exec", id: "app", code: `
-  const network = window.__devtool.captureNetwork();
-  network.entries.filter(e =>
-    e.renderBlockingStatus === 'blocking' ||
-    (e.initiatorType === 'script' && !e.name.includes('async'))
-  )
-`}
-```
+**Find render-blocking scripts and unoptimized images:** `auditPerformance()` lists them under `raw.blockingScripts` and `raw.unoptimizedImages`, each with a selector and a fix.
 
 **Check DOM complexity as a performance factor:**
 
@@ -207,11 +194,11 @@ The `/api/dashboard/stats` endpoint takes 2.8 seconds. The AI checks resources n
 
 ```json
 proxy {action: "exec", id: "app", code: `
-  window.__devtool.captureNetwork().entries
-    .filter(e => e.transferSize > 50000)
-    .sort((a, b) => b.transferSize - a.transferSize)
+  window.__devtool.captureNetwork().resources
+    .filter(r => r.size > 50000)
+    .sort((a, b) => b.size - a.size)
     .slice(0, 5)
-    .map(e => ({name: e.name.split('/').pop(), size: Math.round(e.transferSize/1024) + 'KB', duration: Math.round(e.duration) + 'ms'}))
+    .map(r => ({name: r.name.split('/').pop(), size: Math.round(r.size/1024) + 'KB', duration: r.duration + 'ms'}))
 `}
 ```
 
@@ -242,4 +229,5 @@ Load time drops from 5.2 seconds to 1.8 seconds. FCP drops from 1.8 seconds to 6
 
 - [proxylog API Reference](/api/proxylog) -- full parameter docs for traffic log queries
 - [Performance Monitoring Use Case](/use-cases/performance-monitoring) -- optimization workflows and best practices
-- [Quality & Performance Auditing](/api/frontend/quality-auditing) -- frame rate monitoring, DOM complexity audits, and jank detection
+- [Quality & Performance Auditing](/api/frontend/quality-auditing) -- `auditPerformance`, `auditDOMComplexity`, `auditPageQuality` and `auditDesign`
+- Demo: [Score: zero](/demos/design-audit)

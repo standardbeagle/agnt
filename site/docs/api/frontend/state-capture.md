@@ -171,62 +171,25 @@ window.__devtool.captureNetwork()
 **Returns:**
 ```javascript
 {
-  entries: [
-    {
-      name: "http://localhost:8080/api/users",
-      type: "fetch",
-      initiatorType: "fetch",
-      startTime: 1234.5,
-      duration: 145.2,
-      transferSize: 2340,
-      encodedBodySize: 2340,
-      decodedBodySize: 2340,
-      responseStatus: 200,
-      protocol: "http/1.1"
-    },
-    {
-      name: "http://localhost:8080/static/js/main.js",
-      type: "script",
-      initiatorType: "script",
-      startTime: 100.0,
-      duration: 89.5,
-      transferSize: 45678,
-      cached: false
-    },
-    {
-      name: "http://localhost:8080/static/css/styles.css",
-      type: "link",
-      initiatorType: "link",
-      startTime: 50.0,
-      duration: 34.2,
-      transferSize: 8901,
-      cached: true
-    }
+  resources: [
+    { name: "http://localhost:8080/api/users", type: "fetch", duration: 145, size: 2340, startTime: 1235 },
+    { name: "http://localhost:8080/static/js/main.js", type: "script", duration: 90, size: 45678, startTime: 100 }
   ],
-  summary: {
-    totalResources: 42,
-    totalTransferSize: 234567,
-    totalDuration: 892,
-    byType: {
-      script: {count: 5, size: 156789},
-      link: {count: 3, size: 23456},
-      fetch: {count: 12, size: 34567},
-      img: {count: 22, size: 19755}
-    }
-  },
-  timestamp: "2024-01-15T10:30:00.000Z"
+  count: 42,
+  timestamp: 1705314600000
 }
 ```
 
+`type` is the resource's `initiatorType`; `size` is `transferSize` (0 for cached or cross-origin resources without timing headers). HTTP status codes are not in resource timing; query `proxylog` or `get_incidents` for failed requests.
+
 **Example:**
 ```javascript
-const network = window.__devtool.captureNetwork()
-console.log('Total resources:', network.summary.totalResources)
-console.log('Total size:', (network.summary.totalTransferSize / 1024).toFixed(1), 'KB')
+const { resources, count } = window.__devtool.captureNetwork()
+console.log('Total resources:', count)
+console.log('Total size:', (resources.reduce((n, r) => n + r.size, 0) / 1024).toFixed(1), 'KB')
 
 // Find slow resources
-const slow = network.entries.filter(e => e.duration > 1000)
-console.log('Slow resources:', slow.map(e => e.name))
+console.log('Slow:', resources.filter(r => r.duration > 1000).map(r => r.name))
 ```
 
 ## Common Patterns
@@ -276,21 +239,19 @@ watchForChanges()
 ### Performance Analysis
 
 ```javascript
-const network = window.__devtool.captureNetwork()
+const { resources } = window.__devtool.captureNetwork()
 
-// Find blocking resources
-const blocking = network.entries
-  .filter(e => e.type === 'script' && !e.name.includes('async'))
+// Slowest scripts
+resources
+  .filter(r => r.type === 'script')
   .sort((a, b) => b.duration - a.duration)
-
-console.log('Potentially blocking scripts:')
-blocking.forEach(e => {
-  console.log(`  ${e.name}: ${e.duration.toFixed(0)}ms`)
-})
+  .forEach(r => console.log(`  ${r.name}: ${r.duration}ms`))
 
 // Total JS size
-const jsSize = network.summary.byType.script?.size || 0
+const jsSize = resources.filter(r => r.type === 'script').reduce((n, r) => n + r.size, 0)
 console.log(`Total JS: ${(jsSize / 1024).toFixed(1)} KB`)
+
+// For render-blocking scripts with fixes, use auditPerformance()
 ```
 
 ### Session State Backup
@@ -338,7 +299,7 @@ function captureEverything() {
       scrollX: window.scrollX,
       scrollY: window.scrollY
     },
-    errors: window.__devtool.captureNetwork().entries.filter(e => e.responseStatus >= 400)
+    resources: window.__devtool.captureNetwork().resources   // resource timing; HTTP errors are in proxylog and get_incidents
   }
 }
 

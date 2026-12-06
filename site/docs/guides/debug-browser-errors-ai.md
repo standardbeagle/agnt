@@ -1,175 +1,120 @@
 ---
-title: "How to Debug Browser Errors with an AI Coding Agent"
-description: "Stop copy-pasting error messages. Let your AI coding agent see browser errors directly with automatic stack traces, source maps, and context."
-keywords: [debug browser errors, AI frontend debugging, javascript errors, browser debugging, AI coding agent, error tracking]
+title: "How to Debug Browser Errors with an AI Coding Assistant"
+description: "Stop copy-pasting error messages. agnt's proxy sees the real 500 behind 'Something went wrong', files it as an incident with the source line, and verifies the fix on the same request."
+keywords: [debug browser errors, AI frontend debugging, javascript errors, browser debugging, AI coding agent, error tracking, incident inbox]
 sidebar_label: "Debug Browser Errors with AI"
 ---
 
-# How to Debug Browser Errors with an AI Coding Agent
+import DemoVideo from '@site/src/components/DemoVideo';
 
-When you need to **debug browser errors**, working with an **AI coding agent** should be faster than doing it alone. In practice, it rarely is. You open DevTools, scan the console, copy the error message, copy the stack trace, paste it all into your AI assistant, then spend another minute explaining what page you were on and what you clicked. The AI finally has enough context to suggest something -- but by then you have already lost the thread of what you were building.
+# How to Debug Browser Errors with an AI Coding Assistant
 
-It gets worse with intermittent errors. A race condition that only triggers on fast repeated clicks. A null reference that appears when the API is slow but not when it is fast. An error that vanishes the moment you open DevTools because the act of inspecting changes timing. These are the bugs that eat hours, and the manual copy-paste workflow makes them nearly impossible to hand off to an AI assistant with enough fidelity.
+Your AI coding assistant builds a sign-up form. It works when you try it. Then a real customer leaves the optional **Website** field blank, clicks **Create customer**, and gets "Something went wrong. Please try again." That banner is all the page knows. The real failure, a 500 from `POST /api/customers` with a `TypeError` on line 4 of the handler, is in the dev server's output and the Network tab, where nobody is looking.
 
-And then there are cascading failures. One API endpoint returns a 500. That causes three React components to throw TypeErrors because they received `undefined` instead of an array. The console fills with a wall of red, and when you paste the first error to your AI, it fixes the symptom instead of the cause -- because it never saw the API failure that started it all.
+The usual workflow is to open DevTools, copy the error, copy the stack trace, find the failed request, paste it all into chat and explain what you clicked. When one failed request cascades into three component errors, the AI usually gets the first red line you pasted and fixes the symptom. And some failures never reach the console at all: an empty `catch` that turns a 500 into "$0.00" or a stale "LIVE" badge leaves nothing to copy.
 
-## The Traditional Approach
+<DemoVideo src="/video/incident-inbox.webm" poster="/img/incident-inbox-poster.webp" label="A failed form submit becomes an incident your AI is pushed and pulls; after a one-line fix the same incident card rolls 500 → 201, Verified fixed." />
 
-The manual workflow for AI frontend debugging typically looks like this:
+*Full story: [The bug that reports itself](/demos/incident-inbox).*
 
-1. Something breaks in the browser
-2. Open DevTools, find the Console tab
-3. Copy the error message
-4. Copy the stack trace (if you can find the relevant part among 30 lines of webpack internals)
-5. Switch to your AI assistant and paste it
-6. Describe what you were doing: "I was on the dashboard, I clicked the filter dropdown, selected 'Active', and then this error appeared"
-7. Describe the page state: "There were about 20 items in the list, and I had already filtered by date"
-8. AI asks: "Can you show me the network tab? Were there any failed API calls?"
-9. Switch back to the browser, check the Network tab, copy the failed request details
-10. Paste those too
-11. AI suggests a fix... for the TypeError, not the API failure that caused it
+## The loop with agnt
 
-By the time you reach step 11, five minutes have passed and the fix addresses a symptom. The real bug -- a missing null check in the API route handler -- is still there.
+agnt sits in front of your dev server as a reverse proxy, so it sees every response, every browser error and your dev server's output.
 
-## The agnt Approach
+1. **Check.** The failure becomes an incident in agnt's inbox the moment it happens. Nobody has to notice it first.
+2. **Evidence.** Your AI is pushed a one-line digest (`1 new error · POST /api/customers → 500`) and pulls the details with `get_incidents`: the request, the status, the first application stack frame, the page URL and a suggested next tool.
+3. **Fix.** It fixes the cause from that evidence. In the demo, line 4 called `body.website.replace(…)` on an optional field.
+4. **Verify.** It reloads the page through the proxy and the same click returns 201. agnt's incident card rolls `500 → 201` and reads **Verified fixed**. agnt says "Verified fixed" only when the success came after a reload or code change; a plain retry that happens to succeed reads "Succeeded on retry · no change observed".
 
-agnt is a browser debugging tool that gives your AI coding agent direct access to browser errors. It sits between your browser and your dev server as a reverse proxy. Every JavaScript error, HTTP failure, and server-side exception is captured automatically. Your AI queries all errors at once, with full context, without you touching the browser console.
-
-Here is what that looks like in practice.
-
-**Before** (manual copy-paste):
-```
-You: "I'm getting a TypeError on the dashboard page. The error says
-'Cannot read property map of undefined' at ProductList.tsx line 42.
-Also there might be a network error but I'm not sure if it's related."
-```
-
-**After** (with agnt):
 ```
 AI: get_incidents {}
 
 === Incidents (2) === [inbox: crit=0 err=2 warn=0 info=0 new=2]
 
+[error:http_5xx] 500 (1x, 12s ago)
+  id: 6e5af4c4a577c21a
+  POST /api/customers → 500
+  → http://localhost:3000/signup
+  next: proc {action:"output", process_id:"dev"}
+
 [error:browser_js] TypeError (3x, 5s ago)
   id: 4254c1319b8b161d
-  Cannot read property 'map' of undefined
-  at: src/components/ProductList.tsx:42:15
-  → http://localhost:3000/dashboard
-
-[error:http_5xx] 500 Internal Server Error (1x, 12s ago)
-  id: 6e5af4c4a577c21a
-  GET /api/products → "database connection refused"
+  Cannot read properties of undefined (reading 'map')
+  at: src/components/CustomerList.tsx:42:15
+  → http://localhost:3000/signup
 ```
 
-The AI immediately sees both errors and their relationship. The database connection failure causes the `/api/products` endpoint to return a 500. The component receives `undefined` instead of an array of products and throws when it calls `.map()`. The AI fixes the root cause, not the symptom.
+The AI sees the failed request and the component error it caused in one pull, so it fixes the handler rather than the component.
 
-## Step-by-Step Setup
-
-Getting agnt capturing errors takes about 30 seconds.
+## Setup
 
 ```bash
-# 1. Install agnt (Claude Code marketplace)
-claude mcp add agnt -- agnt mcp
+# Register agnt with Claude Code
+claude mcp add agnt -s user -- agnt mcp
 ```
 
-Once agnt is registered as an MCP server, your AI agent has access to all the tools. From inside your AI coding session:
+Then, from your AI coding session:
 
 ```json
-// 2. Start your dev server
+// Start your dev server
 run {script_name: "dev"}
 
-// 3. Start the proxy in front of it
+// Start the proxy in front of it
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
 ```
 
-The proxy response includes a `listen_addr` field with the proxy URL (something like `http://localhost:34521`). Open that URL in your browser instead of `localhost:3000`. From this point forward, every error is captured automatically -- no browser extensions, no code changes, no configuration.
+The proxy response includes a `listen_addr` (something like `http://localhost:34521`). Open that URL in your browser instead of `localhost:3000`. No browser extension and no code changes.
 
 ```json
-// 4. Check for errors at any time
+// Pull incidents at any time
 get_incidents {}
 ```
 
-That is it. Your AI can now see everything that goes wrong in the browser.
+## What becomes an incident
 
-## What Gets Captured
+| Source | What it is |
+|---|---|
+| `browser_js` | Uncaught exceptions and unhandled rejections in the page, with the first application frame |
+| `http_5xx` / `http_4xx` | Error responses through the proxy (5xx as errors, 4xx as warnings) |
+| `transport_err` | The proxy could not reach your backend |
+| `process_crash` / `process_alert` / `build_fail` | A managed process crashed, logged an error pattern, or failed a build |
+| `chaos_swallowed_error` | Under a chaos rule, an injected failure that the page never reported |
+| `external` | Alert patterns matched in your AI tool's terminal output under `agnt run` |
 
-agnt collects errors from four distinct sources, giving your AI a complete picture of what went wrong.
+Messages your app logs itself with `window.__devtool.log("Payment failed", "error", {orderId: "abc123"})` are recorded in the proxy log (`proxylog {types: ["custom"]}`), not the incident inbox.
 
-**JavaScript runtime errors** -- TypeError, ReferenceError, SyntaxError, and any uncaught exception. Stack traces are automatically reduced to application code frames, stripping out `node_modules`, webpack internals, and React scheduler noise. What your AI sees is `src/components/ProductList.tsx:42:15`, not 20 lines of framework plumbing.
+Some traffic never becomes an incident: a request the browser cancelled (recorded as 499), agnt's own routes, and the proxy's readiness 503 while a dependency is still starting. A browser error or 5xx from a connection the proxy does not trust (a visitor through a public tunnel) lands under a separate `_untrusted` source with labelled text.
 
-**HTTP failures** -- Every 4xx and 5xx response flowing through the proxy. The tool captures the HTTP method, URL, status code, and extracts a meaningful error message from the response body. JSON responses are parsed to pull out `message`, `error`, or `detail` fields. HTML error pages are stripped to their text content.
-
-**Process output errors** -- When running in daemon mode, agnt scans your dev server's stdout and stderr for compile errors, panics, unhandled promise rejections, and framework-specific error patterns. A webpack compilation failure or a Go panic shows up in the same `get_incidents` output as browser-side problems.
-
-**Custom application errors** -- Your application code can log errors directly via `window.__devtool.log("Payment processing failed", "error", {orderId: "abc123"})`. These appear alongside automatic captures, giving your AI context that only your application logic knows about.
-
-## Querying Errors
-
-The `get_incidents` tool accepts filters so your AI can focus on what matters.
+## Querying
 
 ```json
-// Everything -- errors and warnings from all sources
+// Default: the 5 most severe, most recent incidents
 get_incidents {}
 
-// Errors only, skip 404 warnings and other noise
+// Errors only
 get_incidents {severity: ["critical", "error"]}
 
-// Only errors from the last 5 minutes (useful during active debugging)
+// Last 5 minutes
 get_incidents {since: "5m"}
 
-// Errors from a specific proxy (when running multiple services)
+// One proxy, when several services run
 get_incidents {proxy_id: "app"}
 
-// Full JSON output for complex debugging scenarios
-get_incidents {raw: true, limit: 50}
+// Everything, as JSON
+get_incidents {profile: "full", raw: true, limit: 50}
 ```
 
-The default compact format is designed for AI consumption -- grouped by severity, deduplicated, with just enough context to identify each problem. The `raw: true` flag returns full JSON when your AI needs to do deeper analysis.
+Repeated occurrences merge into one entry with a count, so a `useEffect` that throws on every render reads `TypeError (47x, 2s ago)` rather than 47 stack traces. Stack traces are reduced to the first application frame, so the AI sees `src/components/CustomerList.tsx:42:15`, not `react-dom.development.js`. The full parameter list is in the [get_incidents reference](/api/get_incidents).
 
-## Built-in Intelligence
+## When the page hides the error
 
-agnt does not just forward raw errors. It processes them to make AI frontend debugging more effective.
+An empty `catch` produces no console error and no incident from the page itself. The backend 500 is still an `http_5xx` incident, which is how [You saved $0](/demos/hero-tidepool) starts: a finance dashboard shows **$0.00** after one failed API call, and agnt's inbox has the real 500.
 
-**Deduplication** -- A `useEffect` that throws on every render can produce hundreds of identical errors in seconds. agnt merges them into a single entry with a count. Your AI sees `TypeError (47x, 2s ago)` instead of 47 separate stack traces.
-
-**Noise filtering** -- Favicon 404s, source map request failures, HMR WebSocket disconnects, and other development noise are automatically stripped. Your AI only sees errors that matter.
-
-**Stack trace reduction** -- Instead of a 20-line trace full of `node_modules/react-dom/cjs/react-dom.development.js:12345`, agnt extracts the first application code frame: `src/components/ProductList.tsx:42:15`. Supports JavaScript, Go, and Python stack trace formats.
-
-**Error message extraction** -- When an API returns `{"error": "User not found", "code": "USER_404"}`, agnt pulls out `"User not found"` instead of showing the raw response body. Works with JSON, HTML, and plain text responses.
-
-**Severity sorting** -- Errors appear before warnings. Within each group, the most recent errors appear first. Your AI addresses the most critical, most recent problems first.
-
-## Real-World Example: Debugging a Race Condition
-
-Consider a search input that fires API calls on every keystroke. The user types "react hooks" quickly, and the results page shows stale data from the "rea" query instead of the full "react hooks" query.
-
-Without agnt, this bug is painful to describe to an AI. "Sometimes the search results are wrong but only when I type fast." With agnt, the AI runs `get_incidents {}` and sees:
-
-```
-=== Incidents (3) === [inbox: crit=0 err=1 warn=2 info=0 new=3]
-
-[error:browser_js] TypeError (2x, 1s ago)
-  id: 696982a46680422f
-  Cannot read property 'title' of undefined
-  at: src/components/SearchResults.tsx:28:34
-  → http://localhost:3000/search?q=react+hooks
-
-[warning:http_4xx] 409 Conflict (2x, 1s ago)
-  id: c2655f47b9ac8cee
-  GET /api/search?q=rea → "stale request superseded"
-
-[warning:http_4xx] 409 Conflict (1x, 2s ago)
-  id: f34374960518fce4
-  GET /api/search?q=reac → "stale request superseded"
-```
-
-The pattern is immediately clear: the API is correctly rejecting stale requests with 409s, but the frontend is not handling the rejection -- it is treating the 409 response body as valid search results and trying to render `undefined` items. The AI can now suggest adding a check for the 409 status code in the fetch handler, or implementing request cancellation with `AbortController`.
-
-No copy-pasting. No "can you show me the network tab." No guessing. The error context tells the whole story.
+To reproduce a flaky failure on demand, add a chaos rule. agnt then files `chaos_swallowed_error` when an injected failure draws no error from the page within 2 seconds, and marks it verified once the fixed page reports the failure. See [Chaos Engineering for Frontend](/guides/chaos-engineering-frontend).
 
 ## See Also
 
-- [get_incidents API Reference](/api/get_incidents) -- full parameter docs, severity mapping, and output format details
-- [Frontend Error Tracking Use Case](/use-cases/frontend-error-tracking) -- broader patterns for error monitoring workflows
-- [proxylog API Reference](/api/proxylog) -- detailed per-request traffic logs when you need to go deeper than aggregated errors
+- [get_incidents API Reference](/api/get_incidents) -- parameters, profiles, sources and output format
+- [Frontend Error Tracking](/guides/frontend-error-tracking-realtime) -- push delivery and watching errors as they happen
+- [proxylog API Reference](/api/proxylog) -- per-request traffic when you need more than the incident
+- Demos: [The bug that reports itself](/demos/incident-inbox), [You saved $0](/demos/hero-tidepool)

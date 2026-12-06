@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.720
+Your AI coding assistant built
+
+00:00:01.720 --> 00:00:03.209
+this power-grid dashboard.
+
+00:00:03.209 --> 00:00:05.386
+Click Incidents: the panel should open
+
+00:00:05.386 --> 00:00:07.506
+at the right edge. It opens mid-page.
+
+00:00:08.057 --> 00:00:09.954
+Click a site on the map: nothing.
+
+00:00:10.505 --> 00:00:12.260
+agnt wraps your AI coding tools,
+
+00:00:12.260 --> 00:00:15.003
+and gives them your live browser and build output.
+
+00:00:15.540 --> 00:00:17.503
+Say what's wrong right on the page,
+
+00:00:17.503 --> 00:00:18.401
+in agnt's panel.
+
+00:00:20.430 --> 00:00:22.334
+Claude reads it, and runs agnt's
+
+00:00:22.334 --> 00:00:24.475
+layout diagnostics on the live page.
+
+00:00:25.029 --> 00:00:28.022
+A transform on the main column traps the drawer.
+
+00:00:28.022 --> 00:00:30.827
+An invisible fade layer eats every pin click.
+
+00:00:31.356 --> 00:00:34.182
+Three edits. Reload. The same check finds nothing.
+
+00:00:34.732 --> 00:00:36.513
+agnt's panel keeps the receipt.
+
+00:00:38.416 --> 00:00:40.055
+The drawer opens at the edge.
+
+00:00:40.055 --> 00:00:41.242
+The pins take clicks.
+
+00:00:41.799 --> 00:00:44.439
+So it stays fixed, Claude writes two tests.
+
+00:00:45.003 --> 00:00:47.864
+On the old code, both fail, for the right reasons.
+
+00:00:48.421 --> 00:00:50.002
+On the fix, both pass.
+
+00:00:50.002 --> 00:00:51.224
+Plain Playwright:
+
+00:00:51.224 --> 00:00:52.733
+CI doesn't need agnt.
+
+00:00:53.272 --> 00:00:53.985
+agnt.
+
+00:00:54.485 --> 00:00:56.091
+Give your AI the
+
+00:00:56.616 --> 00:00:57.329
+browser.
+

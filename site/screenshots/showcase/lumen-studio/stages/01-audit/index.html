@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumenfold Fold One · The modular desk lamp</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="announce" class="announce"><p>Launch week: early-bird pricing on every Fold One until Friday</p></div>
+<header class="nav">
+  <a class="logo" href="#"><span class="logo-dot"></span>lumenfold</a>
+  <nav class="links"><a href="#features">Design</a><a href="#configure">Configure</a><a href="#pricing">Pricing</a><a href="#">Journal</a></nav>
+  <a class="btn btn-primary nav-cta" href="#configure">Pre-order</a>
+</header>
+
+<section class="hero">
+  <div class="hero-copy">
+    <h1>Light that folds to your life</h1>
+    <p class="lede">Fold One is the modular desk lamp with magnetic joints, swappable shades and a light engine you can tune from candle-warm to daylight.</p>
+    <div class="cta-row"><a class="btn btn-primary" href="#configure">Configure yours</a><a class="btn btn-outline" href="#features">See how it folds</a></div>
+    <p class="specs">2200–5000K · CRI 96 · 3 magnetic joints · USB-C</p>
+  </div>
+  <div class="hero-art">
+    <img class="hero-img" src="hero.svg" width="560" height="460" alt="Fold One lamp">
+  </div>
+</section>
+
+<section id="features" class="features">
+  <h2 class="features-title">Built to be rearranged</h2>
+  <div class="feature"><h3>Magnetic joints</h3><p>Three joints click into place at any angle and hold it. No knobs, no springs, no sag.</p></div>
+  <div class="feature"><h3>Swap the shade</h3><p>Dome, cone or drum. Each shade lifts off and the next one snaps on in a second.</p></div>
+  <div class="feature"><h3>Tunable light</h3><p>A 96 CRI engine that runs from 2200K at night to 5000K for detail work.</p></div>
+</section>
+
+<section id="configure" class="configurator">
+  <h2>Build your Fold One</h2>
+  <div class="config-grid">
+    <div class="preview" id="preview"><img class="preview-img" src="hero.svg" width="560" height="460" alt="Preview"></div>
+    <div class="options">
+      <fieldset class="opt"><legend>Finish</legend><div class="swatches" id="finishes"></div></fieldset>
+      <fieldset class="opt"><legend>Shade</legend><div class="seg" id="shades"></div></fieldset>
+      <fieldset class="opt"><legend>Arm</legend><div class="seg" id="arms"></div></fieldset>
+      <fieldset class="opt"><legend>Light</legend>
+        <select id="light"><option value="2200">Candle 2200K</option><option value="2700" selected>Warm 2700K</option><option value="4000">Neutral 4000K</option><option value="5000">Daylight 5000K</option></select>
+      </fieldset>
+      <div class="summary">
+        <div class="summary-name" id="sum-name">Fold One</div>
+        <div class="summary-line" id="sum-line">Graphite · Dome · Short arm</div>
+        <div class="summary-price" id="sum-price">$289</div>
+        <button class="btn btn-buy" type="button">Add to bag</button>
+        <div class="summary-note">Free shipping · ships in March</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pricing" class="pricing">
+  <h2>Pricing</h2>
+  <div class="todo">TODO: pricing tiers (waiting on final numbers from finance)</div>
+</section>
+
+<footer class="footer">
+  <span>© 2026 Lumenfold Studio</span><span>Made in small batches</span><a href="#">Support</a><a href="#">Press</a>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

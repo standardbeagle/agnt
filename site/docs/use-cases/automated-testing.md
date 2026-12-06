@@ -6,6 +6,13 @@ sidebar_position: 2
 
 Using agnt for test automation, CI/CD integration, and test result analysis.
 
+
+:::tip Seen in the demos
+
+- [From bug report to e2e coverage](/demos/debug-to-e2e): after agnt verifies a layout fix on the live page, your AI writes two plain Playwright tests. Both fail on the old code for the bug's own reasons and pass on the fix. CI runs them without agnt.
+
+:::
+
 ## Overview
 
 agnt can assist with:

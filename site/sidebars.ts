@@ -4,6 +4,54 @@ const sidebars: SidebarsConfig = {
   docsSidebar: [
     'intro',
     'getting-started',
+    'scenarios',
+    {
+      type: 'category',
+      label: 'Demos',
+      link: {type: 'doc', id: 'demos/index'},
+      items: [
+        'demos/readme-hero',
+        'demos/hero-pulse-ops',
+        'demos/hero-tidepool',
+        {
+          type: 'category',
+          label: 'Debugging & errors',
+          collapsed: true,
+          items: [
+            'demos/vhs-spiral',
+            'demos/incident-inbox',
+            'demos/build-break',
+            'demos/chaos-testing',
+            'demos/navigate-defect',
+            'demos/debug-to-e2e',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Responsive',
+          collapsed: true,
+          items: ['demos/drag-resize', 'demos/resize-components'],
+        },
+        {
+          type: 'category',
+          label: 'Design',
+          collapsed: true,
+          items: ['demos/design-audit', 'demos/design-steer', 'demos/design-defaults'],
+        },
+        {
+          type: 'category',
+          label: 'Sketch',
+          collapsed: true,
+          items: ['demos/live-sketch', 'demos/sketch-build'],
+        },
+        {
+          type: 'category',
+          label: 'Sign-in & sharing',
+          collapsed: true,
+          items: ['demos/dev-oidc-personas', 'demos/cloudflare-access'],
+        },
+      ],
+    },
     {
       type: 'category',
       label: 'Features',
@@ -27,16 +75,6 @@ const sidebars: SidebarsConfig = {
         'concepts/architecture',
         'concepts/lock-free-design',
         'concepts/graceful-shutdown',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Demos',
-      items: [
-        'demos/index',
-        'demos/debug-to-e2e',
-        'demos/dev-oidc-personas',
-        'demos/cloudflare-access',
       ],
     },
     'roadmap',
@@ -85,6 +123,7 @@ const sidebars: SidebarsConfig = {
             'api/frontend/interaction-tracking',
             'api/frontend/accessibility',
             'api/frontend/composite',
+            'api/frontend/page-access',
           ],
         },
         {
@@ -102,9 +141,12 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: [
             'api/frontend/indicator',
+            'api/frontend/theming-and-toasts',
+            'api/frontend/ui-kit',
             'api/frontend/sketch-mode',
             'api/frontend/design-mode',
             'api/frontend/responsive-mode',
+            'api/frontend/agent-loop',
           ],
         },
         {
@@ -125,6 +167,7 @@ const sidebars: SidebarsConfig = {
       label: 'Real-World Use Cases',
       collapsed: false,
       items: [
+        'use-cases/index',
         'use-cases/debugging-web-apps',
         'use-cases/automated-testing',
         'use-cases/mobile-testing',

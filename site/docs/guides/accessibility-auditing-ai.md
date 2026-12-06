@@ -9,9 +9,18 @@ import ModeVideo from '@site/src/components/ModeVideo';
 
 # AI-Powered Accessibility Auditing for Web Applications
 
-Running an **accessibility audit** on a web application is one of those tasks everyone agrees is important and almost nobody does thoroughly. An **AI coding agent** with agnt can run WCAG compliance checks directly against a rendered page, interpret the results, and generate code fixes -- all without you opening a browser tab.
+Your AI coding assistant builds a launch page: gradient headline, purple-to-pink buttons, pale grey captions on white. It looks finished. Some of that text is below a 4.5:1 contrast ratio, an icon button has no label, and a form input relies on its placeholder. None of it shows in a screenshot, and nobody tabs through the page with a screen reader before the release.
 
 <ModeVideo src="/img/accessibility-audit.webm" poster="/img/accessibility-audit-poster.webp" label="auditAccessibility running axe-core over a live page — a toast reports the WCAG AA grade with critical and serious issue counts, and every flagged element (image without alt text, low-contrast buttons, unlabeled input) is outlined in red." />
+
+## The loop with agnt
+
+1. **Check.** Your AI runs the audit on the live page through agnt's proxy: `auditAccessibility()` for WCAG checks (axe-core by default), or `auditDesign()`, whose findings include low contrast alongside other design problems.
+2. **Evidence.** It gets violations grouped by type, each with selectors, the WCAG criterion and a suggested fix. `getContrast(selector)` gives the exact ratio for one element.
+3. **Fix.** It edits the source: darker text or a token from the page's palette, a real `<label>`, `alt` text.
+4. **Verify.** It reloads and runs the same audit. The violation is gone from the results, or the grade moves.
+
+In [Score: zero](/demos/design-audit), `auditDesign()` pins low contrast, gradient text and a purple gradient to their elements on a launch page. Swapping in a token stylesheet (four neutrals, one brass accent) takes the same audit to an A.
 
 ## The Problem
 
@@ -39,14 +48,14 @@ Each violation takes 3-5 minutes to address through this copy-paste loop. A page
 
 ## The agnt Approach
 
-agnt sits between your browser and your dev server as a reverse proxy. It injects diagnostic JavaScript into every HTML response, giving your AI coding agent direct access to accessibility auditing functions through `window.__devtool`. The AI runs audits, reads results in an optimized format, and writes fixes -- all in a single conversation without switching tools.
+agnt sits between your browser and your dev server as a reverse proxy. It injects diagnostic JavaScript into every HTML response, giving your AI coding assistant direct access to accessibility auditing functions through `window.__devtool`. The AI runs audits, reads results in an optimized format, and writes fixes -- all in a single conversation without switching tools.
 
 ```json
 // Start the proxy in front of your dev server
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
 
 // Run a full accessibility audit
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('standard')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'standard'})"}
 ```
 
 The audit results go directly to the AI in a format designed for machine consumption -- grouped by issue type, deduplicated, with selectors that map back to your source code. The AI reads the violations, identifies the affected components, and generates fixes without you touching the browser console.
@@ -60,7 +69,7 @@ agnt provides four accessibility audit modes, each optimized for different stage
 The default mode. Uses the axe-core engine to evaluate WCAG 2.1 Level AA compliance across 90+ rules. This is the same engine behind Deque's browser extension, running through agnt's proxy instead.
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('standard')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'standard'})"}
 ```
 
 - **Rules**: 90+ WCAG 2.1 Level AA checks
@@ -72,7 +81,7 @@ proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('st
 Focuses on the two most commonly missed categories: focus indicators and color scheme preferences. Useful during active development when you want quick feedback without waiting for a full scan.
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('fast')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'fast'})"}
 ```
 
 - **Rules**: Focus visibility, `prefers-color-scheme` support, `prefers-reduced-motion` handling
@@ -84,7 +93,7 @@ proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('fa
 Extends the standard audit with state-specific contrast checks (hover, focus, active states) and responsive breakpoint testing. This mode simulates viewport changes and interaction states to catch issues that only appear under specific conditions.
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('comprehensive')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'comprehensive'})"}
 ```
 
 - **Rules**: Everything in standard, plus state-specific contrast, responsive layout checks
@@ -96,7 +105,7 @@ proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('co
 A lightweight fallback that runs minimal checks without external dependencies. Useful when axe-core loading fails or when you need the fastest possible feedback loop.
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('basic')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({useBasic: true})"}
 ```
 
 - **Rules**: Missing alt text, empty links, missing labels, document language
@@ -115,7 +124,7 @@ run {script_name: "dev"}
 proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
 
 // 3. Run the audit
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('standard')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'standard'})"}
 ```
 
 To audit a specific element instead of the full page, use `getA11yInfo` or `getContrast` with a CSS selector:
@@ -135,7 +144,7 @@ Audit output comes in two formats.
 **Default (AI-optimized)**: Issues are grouped by type with limited examples per group. This format minimizes token usage while giving the AI enough context to generate fixes. It is the format returned by default.
 
 ```json
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('standard')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'standard'})"}
 ```
 
 ```
@@ -160,7 +169,7 @@ Passes: 38/45
 
 ```json
 proxy {action: "exec", id: "app", code: `
-  window.__devtool.auditAccessibility('standard', {raw: true})
+  window.__devtool.auditAccessibility({mode: 'standard', raw: true})
 `}
 ```
 
@@ -257,17 +266,17 @@ The most effective approach is to run audits after every code change, not as a s
 // ... edits Nav.tsx ...
 
 // Immediately verify accessibility
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('fast')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'fast'})"}
 ```
 
 For thorough coverage during development, pair the fast mode for interactive work with a standard audit before committing:
 
 ```json
 // Quick check during iteration
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('fast')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'fast'})"}
 
 // Full check before commit
-proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility('standard')"}
+proxy {action: "exec", id: "app", code: "window.__devtool.auditAccessibility({mode: 'standard'})"}
 ```
 
 This turns accessibility from a gate at the end of the pipeline into a continuous feedback loop. Issues are caught and fixed within the same AI conversation that introduced the code, while the context is still fresh.
@@ -277,3 +286,5 @@ This turns accessibility from a gate at the end of the pipeline into a continuou
 - [Accessibility Auditing Use Case](/use-cases/accessibility-auditing) -- workflow patterns and CI integration
 - [Accessibility API Reference](/api/frontend/accessibility) -- full parameter docs for `getA11yInfo`, `getContrast`, `getTabOrder`, `getScreenReaderText`, and `auditAccessibility`
 - [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- capture JavaScript errors and HTTP failures alongside accessibility issues
+- [Quality Auditing API](/api/frontend/quality-auditing#auditdesign) -- `auditDesign`, which grades the page and flags low contrast
+- Demo: [Score: zero](/demos/design-audit)

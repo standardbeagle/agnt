@@ -1,0 +1,65 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.339
+Your AI coding assistant
+
+00:00:01.339 --> 00:00:03.012
+built this power-grid console.
+
+00:00:03.556 --> 00:00:05.472
+agnt wraps your AI coding tools,
+
+00:00:05.472 --> 00:00:07.448
+and gives them your live browser.
+
+00:00:07.448 --> 00:00:09.843
+Its chaos mode simulates the hard cases:
+
+00:00:09.843 --> 00:00:12.059
+an overloaded network, mid-emergency.
+
+00:00:12.586 --> 00:00:14.461
+Every telemetry request fails.
+
+00:00:14.461 --> 00:00:16.898
+The data froze, but it still says live.
+
+00:00:18.276 --> 00:00:20.402
+Operators would trust stale data.
+
+00:00:20.402 --> 00:00:22.657
+agnt flags it as a swallowed error.
+
+00:00:24.385 --> 00:00:26.803
+Claude pulls it from agnt's incident inbox,
+
+00:00:26.803 --> 00:00:28.209
+and finds an empty catch.
+
+00:00:28.768 --> 00:00:31.109
+It checks the status, shows the outage,
+
+00:00:31.109 --> 00:00:33.149
+retries with backoff, and reloads.
+
+00:00:33.698 --> 00:00:36.556
+Same chaos. Now it says reconnecting,
+
+00:00:36.556 --> 00:00:38.718
+and agnt's card turns green.
+
+00:00:40.938 --> 00:00:45.029
+Same failures, before and after. Then, chaos off.
+
+00:00:45.573 --> 00:00:48.178
+It retried, and recovered on its own.
+
+00:00:48.732 --> 00:00:49.410
+agnt.
+
+00:00:49.910 --> 00:00:51.517
+Break it before your users
+
+00:00:52.583 --> 00:00:53.110
+do.
+

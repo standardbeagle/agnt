@@ -1,227 +1,110 @@
 ---
-title: "Real-Time Frontend Error Tracking for AI Coding Agents"
-description: "Automatic JavaScript error capture with full stack traces, deduplication, and noise filtering. Feed browser errors directly to your AI assistant."
+title: "Real-Time Frontend Error Tracking for AI Coding Assistants"
+description: "Browser errors, failed requests and dev-server crashes land in one incident inbox as they happen. Your AI is pushed a digest, pulls the evidence, fixes the cause, and agnt verifies the fix."
 keywords: [frontend error tracking, javascript error monitoring, browser error capture, AI coding agent, MCP server, real-time]
 sidebar_label: "Real-Time Error Tracking"
 ---
 
-# Real-Time Frontend Error Tracking for AI Coding Agents
+import DemoVideo from '@site/src/components/DemoVideo';
 
-Effective **frontend error tracking** during development requires seeing every error as it happens -- JavaScript exceptions, failed API calls, server crashes -- in one place, with enough context to act on them immediately. agnt captures all of these automatically through its reverse proxy, deduplicates them, strips noise, and makes them available to your AI coding agent through a single MCP tool call.
+# Real-Time Frontend Error Tracking for AI Coding Assistants
 
-## The Problem
+Tidepool's cash-flow API hiccups once, and the dashboard tells its owner she saved **$0.00** this year. Nothing on the page says anything went wrong. The 500 shows in the Network tab for as long as nobody refreshes, and the dev server prints a stack trace that scrolls away.
 
-Frontend errors during development are scattered across at least three different surfaces. JavaScript runtime errors appear in the browser console. HTTP failures show up in the Network tab. Server-side exceptions print to your terminal. No single view connects them, and none of these surfaces are accessible to an AI coding agent.
+During development, errors are spread across three places (the console, the Network tab and the terminal), and your AI coding assistant can see none of them. Production tools like Sentry are built for deployed apps, not for `localhost:3000` with hot reload. The errors that matter most are the ones you are causing while you build, and they are the hardest to hand over.
 
-This fragmentation is tolerable when you are debugging alone. You can hold the mental model of which tab to check. But when you are working with an AI assistant, every piece of context requires a manual copy-paste. The AI cannot open your DevTools. It cannot check your terminal. It sees only what you give it, and what you give it is usually incomplete.
+<DemoVideo src="/video/hero-tidepool.webm" poster="/img/hero-tidepool-poster.webp" label="A finance dashboard shows $0.00 after a real backend 500; agnt files an http_5xx incident, a chaos rule reproduces it, Claude adds a retry and an error state, and agnt marks the fix verified against the real flaky backend." />
 
-Traditional error monitoring services like Sentry and Bugsnag solve this for production. They aggregate, deduplicate, and alert. But they are designed for deployed applications, not for `localhost:3000` with hot module replacement running. During development, errors are ephemeral. Refresh the page and the console clears. Restart the dev server and the terminal scrolls past the stack trace. The errors that matter most -- the ones you are actively causing while building features -- are the hardest to capture and hand off to an AI.
+*Full story: [You saved $0](/demos/hero-tidepool).*
 
-## The Traditional Approach
+## The loop with agnt
 
-Without automated capture, feeding browser errors to an AI assistant follows a predictable and slow pattern:
+1. **Check.** agnt's proxy sits in front of your dev server. Every browser exception, every 4xx/5xx through the proxy and every crash or build failure of a managed process becomes an incident in a per-session inbox as it happens.
+2. **Evidence.** Your AI is pushed a one-line digest (`1 new error · GET /api/cashflow → 500`). It pulls the incident with `get_incidents`: the request, the first application stack frame, the page URL and a suggested next tool.
+3. **Fix.** It fixes the cause. In the Tidepool demo that is a retry and a visible error state instead of a silent `$0.00`.
+4. **Verify.** agnt watches the same request again. When the real flaky backend fails once and the retry succeeds, the 500 card turns **Verified fixed**.
 
-1. Something breaks in the browser
-2. Open DevTools and check the Console tab for JavaScript errors
-3. Switch to the Network tab and look for red entries (failed HTTP requests)
-4. Switch to the terminal running your dev server and scan for server-side exceptions
-5. Copy the error message from the console
-6. Copy the stack trace -- scrolling past 20 lines of `node_modules/react-dom` internals to find the one line that is actually your code
-7. Paste it all into your AI assistant
-8. Describe the page URL, what you clicked, and what you expected to happen
-9. AI asks for more context: "Were there any failed network requests before this error?"
-10. Switch back to the browser, find the failed request, copy the response body
-11. Paste that too
-12. AI fixes the symptom because it never saw the root cause
+## How incidents reach your AI
 
-Each round trip takes 30-60 seconds. Three round trips to debug a single error chain is not unusual.
-
-## The agnt Approach
-
-agnt eliminates the copy-paste loop entirely. A reverse proxy sits between your browser and your dev server. Every HTTP response with `Content-Type: text/html` gets a small JavaScript payload injected into the `<head>`. That JavaScript installs error handlers, captures every exception and rejection, and sends them back to the proxy over a WebSocket. Your AI queries all captured errors with one tool call.
-
-**Before** -- manual context gathering:
-```
-You: "There's an error on the settings page. Console says
-'Cannot read properties of undefined (reading forEach)' at
-SettingsForm.tsx line 87. Also I think there was a 500 error
-from the API but I'm not sure which endpoint."
-```
-
-**After** -- automatic capture:
-```
-AI: get_incidents {}
-
-=== Incidents (2) === [inbox: crit=0 err=2 warn=0 info=0 new=2]
-
-[error:http_5xx] 500 Internal Server Error (1x, 3s ago)
-  id: 0874475bbf1f6214
-  GET /api/user/preferences → "column 'theme_mode' does not exist"
-
-[error:browser_js] TypeError (4x, 1s ago)
-  id: 9bcbf62d52ce066d
-  Cannot read properties of undefined (reading 'forEach')
-  at: src/components/SettingsForm.tsx:87:22
-  → http://localhost:3000/settings
-```
-
-The AI sees both errors, their ordering (the 500 happened first), and the causal chain: a missing database column causes the API to fail, the component receives `undefined` instead of a preferences object, and the `forEach` call throws. One tool call, zero copy-pasting, root cause visible.
-
-## How the Proxy Captures Errors
-
-The capture mechanism has three stages: injection, collection, and storage.
-
-**Stage 1: JavaScript Injection.** When the proxy forwards an HTTP response, it checks the `Content-Type` header. If the response is `text/html`, the proxy injects a `<script>` block before the closing `</head>` tag. If there is no `</head>`, it falls back to inserting after `<head>`, after `<body>`, after `<html>`, or as a last resort, prepends it to the document. The injection is transparent -- your application code does not change.
-
-**Stage 2: Error Collection.** The injected script installs two global error handlers:
-
-```javascript
-// Captures synchronous errors: TypeError, ReferenceError, SyntaxError, etc.
-window.addEventListener('error', function(event) {
-  send('error', {
-    message: event.message,
-    source: event.filename,
-    lineno: event.lineno,
-    colno: event.colno,
-    stack: event.error ? event.error.stack : '',
-    url: window.location.href,
-    timestamp: new Date().toISOString()
-  });
-});
-
-// Captures unhandled Promise rejections
-window.addEventListener('unhandledrejection', function(event) {
-  send('error', {
-    message: String(event.reason),
-    stack: event.reason && event.reason.stack ? event.reason.stack : '',
-    url: window.location.href,
-    timestamp: new Date().toISOString()
-  });
-});
-```
-
-These handlers send error data to the proxy via a WebSocket connection to `/__devtool_metrics` on the same host. The WebSocket reconnects automatically if the connection drops, with no attempt limit: the delay doubles from 1s (1s, 2s, 4s, ...) and is capped at 30s, and a reconnect is attempted immediately when the browser comes back online or the tab becomes visible again.
-
-**Stage 3: Storage.** The proxy's `TrafficLogger` stores errors in a circular buffer (1000 entries by default). Entries are typed -- `error`, `http`, `diagnostic`, `custom` -- and timestamped. The buffer overwrites the oldest entries when full, so recent errors are always available without unbounded memory growth.
-
-HTTP errors are captured separately. Every request flowing through the proxy is logged. Any response with a status code of 400 or higher is stored with the method, URL, status code, and an extracted error message from the response body.
-
-## The get_incidents Tool
-
-The `get_incidents` tool queries all captured errors across all active proxies and running processes. It returns a deduplicated, sorted, noise-filtered view.
+**Pulled.** `get_incidents` always works, whatever push settings are in place:
 
 ```json
-// All errors and warnings
+// The 5 most severe, most recent incidents (the default "bug" profile)
 get_incidents {}
 
-// Errors only, no warnings
-get_incidents {severity: ["critical", "error"]}
+// Errors only, last 2 minutes
+get_incidents {severity: ["critical", "error"], since: "2m"}
 
-// Errors from the last 2 minutes
-get_incidents {since: "2m"}
-
-// Errors from a specific proxy
+// One proxy
 get_incidents {proxy_id: "frontend"}
 
-// Full JSON output for programmatic analysis
-get_incidents {raw: true, limit: 50}
+// Unread only, since the last pull
+get_incidents {profile: "changed", since: "<cursor>"}
 ```
 
-The default output format is compact text optimized for AI consumption:
+**Pushed.** A new incident produces one digest message. If your AI tool was started with `agnt run`, the digest is typed into its terminal; otherwise the MCP server sends it as a notification. You choose the channels in `.agnt.kdl`:
 
-```
-=== Incidents (4) === [inbox: crit=0 err=3 warn=1 info=0 new=4]
-
-[error:browser_js] TypeError (12x, 2s ago)
-  id: fe92efeed672d386
-  Cannot read properties of null (reading 'classList')
-  at: src/components/Modal.tsx:34:18
-  → http://localhost:3000/dashboard
-
-[error:http_5xx] 500 Internal Server Error (1x, 8s ago)
-  id: df9611784a94b258
-  POST /api/orders → "constraint violation: orders_customer_fk"
-
-[error:build_fail] COMPILE ERROR (1x, 15s ago)
-  id: 7e6317f61640481b
-  src/utils/format.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'
-
-[warning:http_4xx] 404 Not Found (2x, 5s ago)
-  id: 11f75a9d652d1265
-  GET /api/feature-flags → "endpoint not implemented"
+```kdl
+alerts {
+    preset "claude-code"   // MCP notifications only, no terminal injection
+}
 ```
 
-Each entry shows the source (`browser:js`, `proxy:http`, `process:<id>`), the error category, occurrence count with recency, the message, the first application code frame from the stack trace, and the page URL. Errors sort before warnings, and within each group, the most recent appear first.
+See [Configuration](/agnt-kdl) for `alerts.push`.
 
-## Custom Error Logging
+**Watched.** `agnt monitor` streams daemon events in a terminal, and the `watch` tool returns that command so your AI can run it in the background.
 
-The injected JavaScript exposes `window.__devtool.log()` for application-level error reporting. Use this to capture errors that your code handles gracefully but that your AI should still know about.
+## How the proxy captures errors
+
+The proxy injects a small script into every HTML page it serves. The script listens for `error` and `unhandledrejection` events and sends them over a WebSocket (`/__devtool_metrics`) back to the proxy. The WebSocket reconnects with a doubling delay capped at 30 seconds, and immediately when the tab becomes visible or the browser comes back online. Your application code does not change.
+
+HTTP failures are recorded by the proxy itself, since every request passes through it. The proxy keeps a bounded traffic log (1000 entries by default) that `proxylog` can query in detail.
+
+## What is and is not an incident
+
+| Becomes an incident | Stays out of the inbox |
+|---|---|
+| Uncaught exceptions and unhandled rejections (`browser_js`) | A request the browser cancelled (logged as 499) |
+| 5xx responses (`http_5xx`, error) and 4xx responses (`http_4xx`, warning) | agnt's own routes (`/__agnt/*`, `/__devtool*`) |
+| Backend unreachable (`transport_err`) | The proxy's readiness 503 while a dependency starts |
+| Process crashes, alert patterns and build failures | 4xx responses to an untrusted caller, such as a visitor through a public tunnel |
+| A chaos-injected failure the page never reported (`chaos_swallowed_error`) | Messages from `window.__devtool.log()`, which go to the proxy log |
+
+Repeated occurrences merge into one entry with a count. Stack traces are reduced to the first application frame, so the location reads `src/hooks/useProductMutation.tsx:56:31`, not a line in `react-dom`.
+
+## Logging handled errors
+
+Errors your code catches and handles never reach `window.onerror`. Log them with `window.__devtool.log()` so your AI can still find them:
 
 ```javascript
-// Log a handled error
 try {
   await processPayment(order);
 } catch (err) {
   showUserNotification("Payment failed, please retry");
   window.__devtool.log("Payment processing failed: " + err.message, "error", {
     orderId: order.id,
-    amount: order.total,
-    provider: order.paymentMethod
-  });
-}
-
-// Log a warning about degraded behavior
-if (cachedData && Date.now() - cachedData.fetchedAt > 60000) {
-  window.__devtool.log("Serving stale cache data (>60s old)", "warn", {
-    endpoint: "/api/products",
-    age: Date.now() - cachedData.fetchedAt
   });
 }
 ```
 
-Custom errors appear in `get_incidents` output with the source `browser:custom`:
+These entries are stored in the proxy log as `custom` entries:
 
-```
-[browser:custom] CUSTOM ERROR (1x, 3s ago)
-  Payment processing failed: insufficient funds
-  page: http://localhost:3000/checkout
+```json
+proxylog {proxy_id: "app", types: ["custom"]}
 ```
 
-The `level` parameter accepts `"error"`, `"warn"`, `"info"`, or `"debug"`. Only `"error"` and `"warn"` levels surface in `get_incidents` results. The `"info"` and `"debug"` levels are stored in the traffic log and can be queried via `proxylog`.
+## Example: one failure, three symptoms
 
-## Noise Filtering
-
-Development environments produce a constant stream of irrelevant HTTP errors. agnt filters these out automatically so your AI focuses on real problems.
-
-**Filtered out:**
-- Favicon 404s (`/favicon.ico`)
-- Source map request failures (`.map` files)
-- Hot Module Replacement artifacts (`.hot-update.`, `__webpack_hmr`)
-- Dev server WebSocket endpoints (`sockjs-node`, `ws://`, `wss://`)
-- Redirects and cache responses (301, 302, 304 status codes)
-
-**Not filtered:**
-- Application API failures (any 4xx/5xx to your routes)
-- JavaScript runtime errors (all `window.onerror` events)
-- Unhandled Promise rejections
-- Custom `window.__devtool.log()` entries
-
-Stack traces are also cleaned up. Frames from `node_modules/`, `webpack/`, `node:internal/`, `<anonymous>`, and `webpack-internal` are stripped. The tool extracts the first application code frame -- the line in *your* source code where the error originated -- and displays that as the location. This works for JavaScript, Go, and Python stack trace formats.
-
-## Real-World Example: Tracking Down a Data Corruption Bug
-
-A user reports that editing a product description sometimes saves the wrong data. The bug is intermittent -- it happens maybe one in five times. Reproducing it manually while copying errors is impractical.
-
-With agnt's proxy running, you trigger the edit flow several times. Then the AI checks:
+An intermittent bug: editing a product sometimes saves the wrong data. With the proxy running, you try the edit a few times, and the AI pulls:
 
 ```
 AI: get_incidents {since: "2m"}
 
 === Incidents (3) === [inbox: crit=0 err=2 warn=1 info=0 new=3]
 
-[error:http_5xx] 500 Internal Server Error (2x, 8s ago)
+[error:http_5xx] 500 (2x, 8s ago)
   id: 542eff39be5499ac
-  PUT /api/products/42 → "deadlock detected"
+  PUT /api/products/42 → 500
 
 [error:browser_js] TypeError (2x, 7s ago)
   id: d6e45a38f89fa794
@@ -229,20 +112,17 @@ AI: get_incidents {since: "2m"}
   at: src/hooks/useProductMutation.tsx:56:31
   → http://localhost:3000/products/42/edit
 
-[warning:http_4xx] 409 Conflict (3x, 12s ago)
+[warning:http_4xx] 409 (3x, 12s ago)
   id: 6ff2de96a86836dc
-  PUT /api/products/42 → "row was modified by another transaction"
+  PUT /api/products/42 → 409
 ```
 
-The error pattern tells the whole story. The product edit triggers a `PUT` request. Sometimes a concurrent process (perhaps a background sync job or an optimistic UI retry) sends a second `PUT` for the same product. The database detects either a deadlock (500) or a write conflict (409). On the 500 case, the frontend tries to read `updatedAt` from the error response and throws a TypeError.
-
-The AI now has three pieces of information it would never get from a single copy-pasted console error: the 409 conflicts showing concurrent writes, the deadlock confirming a database-level race, and the frontend TypeError revealing missing error handling for non-200 responses. It can suggest fixing all three layers -- adding optimistic locking, handling the 409 with a retry, and guarding the `updatedAt` access.
-
-The two-minute window captured five separate events across two error sources. Without real-time tracking, you would have seen one TypeError in the console, assumed it was a simple null check, and missed the concurrency bug entirely.
+The 409s show concurrent writes, the 500 is a database deadlock, and the TypeError is the frontend reading a field from an error response. A single console error would have pointed at a null check and hidden the race.
 
 ## See Also
 
-- [get_incidents API Reference](/api/get_incidents) -- full parameter documentation, severity mapping, and output format details
-- [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- step-by-step setup and walkthrough of the error capture workflow
-- [proxylog API Reference](/api/proxylog) -- detailed per-request traffic logs when you need to go deeper than aggregated errors
-- [Frontend Error Tracking Use Case](/use-cases/frontend-error-tracking) -- broader patterns for error monitoring workflows
+- [get_incidents API Reference](/api/get_incidents) -- parameters, profiles and sources
+- [Debug Browser Errors with AI](/guides/debug-browser-errors-ai) -- setup and the incident-to-verified loop
+- [Chaos Engineering for Frontend](/guides/chaos-engineering-frontend) -- reproduce flaky failures on demand
+- [proxylog API Reference](/api/proxylog) -- per-request traffic
+- Demos: [The bug that reports itself](/demos/incident-inbox), [You saved $0](/demos/hero-tidepool)

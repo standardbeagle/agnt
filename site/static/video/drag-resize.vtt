@@ -1,0 +1,80 @@
+WEBVTT
+
+00:00:02.175 --> 00:00:03.826
+Your AI coding assistant built
+
+00:00:03.826 --> 00:00:05.421
+this game lobby on a desktop.
+
+00:00:05.421 --> 00:00:06.742
+Will it work on a phone?
+
+00:00:07.279 --> 00:00:09.197
+agnt wraps your AI coding tools,
+
+00:00:09.197 --> 00:00:11.774
+and gives them a live view of your browser.
+
+00:00:11.774 --> 00:00:13.332
+In agnt's responsive mode,
+
+00:00:13.332 --> 00:00:15.190
+grab the page's edge, and pull.
+
+00:00:15.730 --> 00:00:17.821
+It measures the live page as you drag.
+
+00:00:17.821 --> 00:00:20.297
+The hatched spill is what a phone can't show.
+
+00:00:20.986 --> 00:00:23.126
+At 375 pixels, a phone,
+
+00:00:23.126 --> 00:00:25.731
+the page is still 1140 wide.
+
+00:00:25.731 --> 00:00:27.592
+Six numbered causes,
+
+00:00:27.592 --> 00:00:30.383
+each with the pixels it costs.
+
+00:00:30.923 --> 00:00:32.574
+Each one comes with its fix.
+
+00:00:32.574 --> 00:00:34.047
+Preview it, and the spill
+
+00:00:34.047 --> 00:00:35.757
+shrinks by exactly that much.
+
+00:00:36.314 --> 00:00:38.432
+One click hands the whole report to Claude.
+
+00:00:38.982 --> 00:00:41.587
+It reads widths and selectors, not a screenshot,
+
+00:00:41.587 --> 00:00:43.921
+and adds two breakpoints to the stylesheet.
+
+00:00:45.412 --> 00:00:48.609
+Recheck, at the same 375 pixels.
+
+00:00:49.152 --> 00:00:50.797
+Zero sideways scroll,
+
+00:00:50.797 --> 00:00:53.383
+checked against the 765 you sent.
+
+00:00:54.651 --> 00:00:56.803
+Drag again. It fits all the way.
+
+00:00:57.347 --> 00:00:58.838
+Drag until it breaks.
+
+00:00:59.338 --> 00:01:00.341
+Recheck until it
+
+00:01:01.749 --> 00:01:02.380
+fits.
+

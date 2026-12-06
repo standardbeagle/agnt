@@ -280,6 +280,38 @@ window.__devtool.checkOverlap('.tooltip', '.button')
 
 ## Layout Diagnostics
 
+### diagnoseLayoutIssues
+
+One call returns every layout bug on the page with its cause, the fix and the common wrong fix to avoid. It runs five checks:
+
+| Check | What it finds |
+|-------|---------------|
+| `containing-block-trap` | A `position: fixed` or `absolute` element captured by an ancestor's `transform`, `filter`, `perspective`, `will-change` or `contain` |
+| `ineffective-zindex` | `z-index` on a static, non-flex/grid element, silently discarded |
+| `click-interception` | A visible control whose centre resolves to another element, usually a transparent overlay |
+| `clipped-descendant` | Content cut off by the nearest `overflow: hidden` / `clip` ancestor |
+| `content-spill` | A box whose in-flow content is wider than it is, spilling sideways over a neighbour (fixed grid minimums, fixed-width children, flex items at `min-width: auto`) |
+
+```javascript
+window.__devtool.diagnoseLayoutIssues()
+→ {findings: [{check: "containing-block-trap", selector: "#drawer",
+               cause: "main", cause_property: "transform", fix: "...", avoid: "..."}],
+   count: 1, by_check: {...}}
+```
+
+Fix the source, reload, and run the same call: zero findings means the fix holds on the live page. Full reference: [Layout Diagnostics](/api/frontend/layout-diagnostics).
+
+**Seen in the demos:**
+- [From admin template to command centre](/demos/hero-pulse-ops): the Incidents drawer opens mid-page (`containing-block-trap`), an edge-fade overlay eats map clicks (`click-interception`), and stat tiles spill under the event feed (`content-spill`). One call finds all three; after the fix it returns zero.
+- [Three blind guesses vs one measured fix](/demos/vhs-spiral): **Join lobby** ignores clicks. Three blind guesses fail; `click-interception` names an invisible sheen on top of the button.
+- [From bug report to e2e coverage](/demos/debug-to-e2e): the same check drives a fix, and the fix becomes two Playwright tests.
+
+### Design audit
+
+`window.__devtool.audit.auditDesign()` grades the rendered page A–F for the design tells AI-generated frontends share (gradient text, purple gradients, low contrast, grey on colour, icon tiles), and pins each finding to its element. See [auditDesign](/api/frontend/quality-auditing#auditdesign).
+
+**Seen in the demos:** [Score: zero](/demos/design-audit) takes a launch page from F to A, and the performance audit takes its layout shift to zero. In [From admin template to command centre](/demos/hero-pulse-ops) the audit grades an admin template a C, and the rebuilt console an A.
+
 ### findOverflows
 
 Find all elements with overflow:
@@ -745,3 +777,4 @@ window.__devtool.getContrast('.element-with-gradient')
 - See [Element Inspection API](/api/frontend/element-inspection)
 - Try [Accessibility Auditing](/use-cases/accessibility-auditing)
 - Explore [Debugging Web Apps](/use-cases/debugging-web-apps)
+- See [What agnt catches](/scenarios) for these checks on real defects

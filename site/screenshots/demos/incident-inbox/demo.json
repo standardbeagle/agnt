@@ -1,80 +1,122 @@
 {
   "name": "incident-inbox",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
   "env": {
     "PROXY_ID": "demo-inc",
     "PROXY_PORT": 18195,
-    "UPSTREAM_PORT": 8021
+    "UPSTREAM_PORT": 8045
   },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8045/",
     "proxy": {
       "id": "demo-inc",
-      "target": "http://127.0.0.1:8021",
+      "target": "http://127.0.0.1:8045",
       "port": 18195
     }
   },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo",
-      "title": "The bug that reports itself",
-      "sub": "Real failures through the proxy, streamed to your terminal, triaged by the agent \u2014 no log-pasting."
-    },
-    {
-      "id": "monitor-live",
-      "type": "cli",
-      "trimSeconds": 40,
-      "tape": [
-        "Type \"agnt monitor --proxy demo-inc > /tmp/inc-demo.log 2>&1 &\"",
-        "Sleep 500ms",
-        "Enter",
-        "Sleep 2.5s",
-        "Type `curl -s -X POST localhost:18195/api/customer -d '{\"company\":\"Crash Test\",\"email\":\"ops@crash.dev\",\"seats\":25}'; echo`",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 3s",
-        "Type `curl -s -X POST localhost:18195/api/customer -d '{\"company\":\"Globex Corp\",\"email\":\"ops@globex.com\",\"seats\":25}'; echo`",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 3s",
-        "Type \"kill %1\"",
-        "Sleep 300ms",
-        "Enter",
-        "Sleep 1s",
-        "Type \"cat /tmp/inc-demo.log\"",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 5s"
-      ]
-    },
-    {
-      "id": "card-triage",
-      "type": "card",
-      "dur": 2.8,
-      "kicker": "meanwhile, in the browser",
-      "title": "The agent already knows",
-      "sub": "Same incidents, same context \u2014 pulled from the inbox, not pasted by you."
-    },
-    {
-      "id": "triage",
+      "id": "inbox",
       "type": "browser",
-      "script": "./segments/triage.mjs"
+      "script": "./segments/inbox.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "Errors find the agent now",
-      "sub": "github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Real errors, straight to Claude.",
+      "chip": "500 → 201",
+      "sub": "Failures caught at the proxy, delivered to your AI's inbox, verified on the page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built this sign-up form. It passed every test."
+      },
+      {
+        "id": "n1",
+        "text": "Then a real customer leaves the optional website blank."
+      },
+      {
+        "id": "n1b",
+        "beat": "banner",
+        "text": "\"Something went wrong.\" That's all they get. Usually, it's all you get, too."
+      },
+      {
+        "id": "n2",
+        "beat": "card",
+        "text": "agnt wraps your AI coding tools, and gives them your live browser and build output. It saw the real response: a five hundred, with the file and line."
+      },
+      {
+        "id": "n3",
+        "beat": "pushed",
+        "text": "Nobody pastes a log. agnt drops it in Claude's incident inbox, and Claude pulls it. The card says received."
+      },
+      {
+        "id": "n4",
+        "beat": "line4",
+        "text": "TypeError, line four. Website is optional; the code assumes it's there."
+      },
+      {
+        "id": "n5",
+        "beat": "diff",
+        "text": "One line."
+      },
+      {
+        "id": "n6",
+        "beat": "retry",
+        "text": "Reload. Same draft, same click."
+      },
+      {
+        "id": "n7",
+        "beat": "verified",
+        "text": "Two oh one, on the same card. Verified fixed."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Your AI sees what"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "broke.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
 }

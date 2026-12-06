@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.842
+Your AI coding assistant is adding
+
+00:00:01.842 --> 00:00:04.010
+a member discount to this checkout page.
+
+00:00:04.564 --> 00:00:05.535
+It saves the edit.
+
+00:00:05.535 --> 00:00:07.692
+The page in your browser doesn't change.
+
+00:00:08.230 --> 00:00:09.584
+The new code never built.
+
+00:00:09.584 --> 00:00:11.263
+The page itself won't tell you,
+
+00:00:11.263 --> 00:00:13.538
+and Claude never reads the build terminal.
+
+00:00:13.538 --> 00:00:15.541
+You'd both keep testing a stale page.
+
+00:00:15.541 --> 00:00:16.733
+That red card is agnt.
+
+00:00:17.262 --> 00:00:18.994
+agnt wraps your AI coding tools,
+
+00:00:18.994 --> 00:00:20.833
+and gives them a supercharged view
+
+00:00:20.833 --> 00:00:23.160
+of your live browser and your build output.
+
+00:00:23.160 --> 00:00:25.649
+It read Vite's output, and saw the build fail.
+
+00:00:26.748 --> 00:00:28.050
+Nobody pastes a log.
+
+00:00:28.050 --> 00:00:30.719
+agnt drops it in Claude's incident inbox:
+
+00:00:30.719 --> 00:00:33.649
+a missing bracket in cart dot T S, line nine.
+
+00:00:34.712 --> 00:00:35.831
+One character.
+
+00:00:37.855 --> 00:00:39.113
+Vite rebuilds cleanly,
+
+00:00:39.113 --> 00:00:40.828
+and agnt retires the incident.
+
+00:00:40.828 --> 00:00:42.486
+The same card turns verified,
+
+00:00:42.486 --> 00:00:43.572
+by the clean build.
+
+00:00:46.167 --> 00:00:48.470
+Reload, and the discount is live.
+
+00:00:49.001 --> 00:00:49.679
+agnt.
+
+00:00:49.929 --> 00:00:51.570
+Your AI sees when the build
+
+00:00:52.166 --> 00:00:52.948
+breaks.
+

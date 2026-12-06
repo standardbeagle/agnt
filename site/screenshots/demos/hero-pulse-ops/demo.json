@@ -1,0 +1,145 @@
+{
+  "name": "hero-pulse-ops",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-hero-pulse",
+    "PROXY_PORT": 18291,
+    "UPSTREAM_PORT": 8091
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8091/",
+    "proxy": {
+      "id": "demo-hero-pulse",
+      "target": "http://127.0.0.1:8091",
+      "port": 18291
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/hero.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Give your AI the live page.",
+      "sub": "Find it in the browser. Fix it in the source. Verify it live.",
+      "chip": "verified live",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant just built this power-grid dashboard."
+      },
+      {
+        "id": "n1",
+        "text": "It looks finished. Then you click Incidents."
+      },
+      {
+        "id": "n1b",
+        "text": "The incident panel should slide in at the right edge of the screen. Instead, it opens in the middle of the page, stuck under the charts."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
+      },
+      {
+        "id": "n3",
+        "text": "A CSS transform on the main area traps the panel inside it. An invisible overlay swallows every click on the map. And the stat tiles are too wide for their column, so they spill under the event feed."
+      },
+      {
+        "id": "n4",
+        "text": "Claude fixes the source and runs it again. Zero issues, and the drawer opens."
+      },
+      {
+        "id": "n5",
+        "text": "agnt can also simulate the hard edge cases: here, an overloaded network in the middle of an emergency. The telemetry feed starts failing. The charts freeze, but the badge still says live."
+      },
+      {
+        "id": "n6",
+        "text": "Operators would trust stale data. agnt notices the page hid the failure, and files an incident. Claude picks it up from agnt's inbox."
+      },
+      {
+        "id": "n7",
+        "text": "Claude adds a status check and a retry with backoff. Same failing network, and now the page tells the truth: reconnecting."
+      },
+      {
+        "id": "n7b",
+        "beat": "reported",
+        "text": "The page reports the failure, and agnt marks it verified."
+      },
+      {
+        "id": "n8",
+        "text": "agnt's responsive mode resizes the live page to phone widths. At 390 pixels, the whole layout spills sideways."
+      },
+      {
+        "id": "n9",
+        "text": "One click sends the findings to Claude. agnt names every root cause, and Claude adds a breakpoint."
+      },
+      {
+        "id": "n10",
+        "text": "Recheck at the same width. It fits."
+      },
+      {
+        "id": "n11",
+        "text": "Last, agnt's design audit scores the look: contrast, type and spacing. It grades this page a C. It works, but it looks like a template."
+      },
+      {
+        "id": "n12",
+        "text": "So Claude rebuilds the look on the same live data. Re-audit, and the grade climbs."
+      },
+      {
+        "id": "n13",
+        "text": "Same app. Same data. Every problem found on the live page, and every fix verified."
+      },
+      {
+        "id": "n14a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n14",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

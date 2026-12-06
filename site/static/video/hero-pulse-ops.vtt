@@ -1,0 +1,161 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.626
+Your AI coding assistant just
+
+00:00:01.626 --> 00:00:03.419
+built this power-grid dashboard.
+
+00:00:03.951 --> 00:00:06.661
+It looks finished. Then you click Incidents.
+
+00:00:07.218 --> 00:00:08.845
+The incident panel should slide
+
+00:00:08.845 --> 00:00:10.683
+in at the right edge of the screen.
+
+00:00:10.683 --> 00:00:12.993
+Instead, it opens in the middle of the page,
+
+00:00:12.993 --> 00:00:14.200
+stuck under the charts.
+
+00:00:14.743 --> 00:00:16.558
+agnt wraps your AI coding tools,
+
+00:00:16.558 --> 00:00:18.486
+and gives them a supercharged view
+
+00:00:18.486 --> 00:00:20.925
+of your live browser and your build output.
+
+00:00:20.925 --> 00:00:23.023
+Claude asks agnt to check the layout.
+
+00:00:23.023 --> 00:00:24.838
+One call finds every layout bug,
+
+00:00:24.838 --> 00:00:25.916
+and what causes it.
+
+00:00:26.471 --> 00:00:28.605
+A CSS transform on the main area traps
+
+00:00:28.605 --> 00:00:30.459
+the panel inside it. An invisible
+
+00:00:30.459 --> 00:00:32.706
+overlay swallows every click on the map.
+
+00:00:32.706 --> 00:00:35.458
+And the stat tiles are too wide for their column,
+
+00:00:35.458 --> 00:00:37.424
+so they spill under the event feed.
+
+00:00:37.982 --> 00:00:40.320
+Claude fixes the source and runs it again.
+
+00:00:40.320 --> 00:00:42.213
+Zero issues, and the drawer opens.
+
+00:00:43.443 --> 00:00:46.008
+agnt can also simulate the hard edge cases:
+
+00:00:46.008 --> 00:00:47.619
+here, an overloaded network
+
+00:00:47.619 --> 00:00:49.409
+in the middle of an emergency.
+
+00:00:49.409 --> 00:00:51.438
+The telemetry feed starts failing.
+
+00:00:51.438 --> 00:00:54.361
+The charts freeze, but the badge still says live.
+
+00:00:54.918 --> 00:00:56.953
+Operators would trust stale data.
+
+00:00:56.953 --> 00:00:59.295
+agnt notices the page hid the failure,
+
+00:00:59.295 --> 00:01:00.652
+and files an incident.
+
+00:01:00.652 --> 00:01:02.933
+Claude picks it up from agnt's inbox.
+
+00:01:03.477 --> 00:01:05.548
+Claude adds a status check and a retry
+
+00:01:05.548 --> 00:01:07.456
+with backoff. Same failing network,
+
+00:01:07.456 --> 00:01:10.018
+and now the page tells the truth: reconnecting.
+
+00:01:10.562 --> 00:01:12.104
+The page reports the failure,
+
+00:01:12.104 --> 00:01:13.539
+and agnt marks it verified.
+
+00:01:15.659 --> 00:01:17.528
+agnt's responsive mode resizes
+
+00:01:17.528 --> 00:01:19.396
+the live page to phone widths.
+
+00:01:19.396 --> 00:01:22.386
+At 390 pixels, the whole layout spills sideways.
+
+00:01:22.921 --> 00:01:25.244
+One click sends the findings to Claude.
+
+00:01:25.244 --> 00:01:26.911
+agnt names every root cause,
+
+00:01:26.911 --> 00:01:28.638
+and Claude adds a breakpoint.
+
+00:01:29.176 --> 00:01:31.294
+Recheck at the same width. It fits.
+
+00:01:32.343 --> 00:01:35.237
+Last, agnt's design audit scores the look:
+
+00:01:35.237 --> 00:01:37.097
+contrast, type and spacing.
+
+00:01:37.097 --> 00:01:38.751
+It grades this page a C.
+
+00:01:38.751 --> 00:01:41.438
+It works, but it looks like a template.
+
+00:01:41.982 --> 00:01:44.894
+So Claude rebuilds the look on the same live data.
+
+00:01:44.894 --> 00:01:46.700
+Re-audit, and the grade climbs.
+
+00:01:48.896 --> 00:01:50.252
+Same app. Same data.
+
+00:01:50.252 --> 00:01:52.762
+Every problem found on the live page,
+
+00:01:52.762 --> 00:01:54.322
+and every fix verified.
+
+00:01:56.951 --> 00:01:57.664
+agnt.
+
+00:01:57.914 --> 00:01:59.068
+Give your AI
+
+00:01:59.416 --> 00:02:00.047
+eyes.
+

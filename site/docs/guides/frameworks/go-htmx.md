@@ -167,7 +167,7 @@ This shows whether the rebuild introduced compile errors, panics, or HTMX swap f
 
 **Template nil pointer errors look like panics.** If a Templ component receives a nil pointer, Go panics with `runtime error: invalid memory address or nil pointer dereference`. The AlertScanner captures this as a `go-panic` alert. The stack trace points to the generated `_templ.go` file, which maps back to your `.templ` source.
 
-**Air build errors include full compiler output.** When `go build` fails, air prints compiler output followed by `build failed`. agnt captures the trigger, and the full output is available via `proc {action: "output", id: "dev"}`.
+**Air build errors include full compiler output.** When `go build` fails, air prints compiler output followed by `build failed`. agnt captures the trigger, and the full output is available via `proc {action: "output", process_id: "dev"}`.
 
 ## Full Workflow Example
 

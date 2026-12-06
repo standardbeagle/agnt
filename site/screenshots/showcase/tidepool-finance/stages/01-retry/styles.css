@@ -1,0 +1,72 @@
+/* Tidepool web, v2.3 */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  color: #333;
+  background: #f4f5f7;
+}
+a { color: #1a73e8; text-decoration: none; }
+h1, h2 { margin: 0; }
+
+.topbar { display: flex; align-items: center; gap: 28px; height: 56px; padding: 0 24px; background: #1f4e8c; color: #fff; }
+.brand { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 19px; font-weight: bold; }
+.brand-mark { width: 26px; height: 26px; }
+.nav a { color: #cfdcf0; margin-right: 18px; font-size: 13px; }
+.nav a[aria-current] { color: #fff; text-decoration: underline; }
+.user { margin-left: auto; font-size: 12px; color: #cfdcf0; }
+
+.page { max-width: 1280px; margin: 0 auto; padding: 20px 24px 40px; }
+.greeting { font-size: 22px; font-weight: normal; margin-bottom: 14px; }
+
+.accounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.acct { background: #fff; border: 1px solid #dcdfe4; border-radius: 3px; }
+.acct-head { padding: 6px 12px; color: #fff; font-size: 12px; font-weight: bold; }
+.acct:nth-child(1) .acct-head { background: #e74c3c; }
+.acct:nth-child(2) .acct-head { background: #27ae60; }
+.acct:nth-child(3) .acct-head { background: #8e44ad; }
+.acct:nth-child(4) .acct-head { background: #f39c12; }
+.acct-body { padding: 10px 12px 12px; }
+.acct-bal { font-size: 26px; }
+.acct-kind { font-size: 11px; color: #999; }
+.acct-change { font-size: 12px; margin-top: 4px; }
+.pos { color: #2ecc71; }
+.neg { color: #e74c3c; }
+
+.grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-top: 14px; }
+.panel { background: #fff; border: 1px solid #dcdfe4; border-radius: 3px; padding: 14px; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.panel h2 { font-size: 15px; }
+.muted { font-size: 12px; color: #999; }
+
+.cf-net { font-size: 13px; color: #666; margin-bottom: 8px; }
+.cf-net strong { font-size: 17px; color: #333; }
+.chart-wrap canvas { width: 100%; display: block; }
+.legend { font-size: 11px; color: #888; margin-top: 6px; }
+.key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 10px; }
+.key.income { background: #3498db; }
+.key.spending { background: #e67e22; }
+
+.donut-wrap { position: relative; width: 220px; margin: 0 auto; }
+.donut-total { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19px; font-weight: bold; }
+.sp-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; }
+.sp-list li { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eee; }
+.sp-list .sw { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+
+.tx-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tx-table td { padding: 7px 4px; border-bottom: 1px solid #eee; }
+.tx-table td:first-child { color: #999; font-size: 12px; width: 60px; }
+.tx-table .cat { color: #aaa; font-size: 11px; }
+.tx-table td:last-child { text-align: right; }
+
+.empty { padding: 30px 10px; text-align: center; color: #aaa; background: #fafafa; border: 1px dashed #ddd; }
+.empty p { margin: 0 0 4px; }
+.small { font-size: 11px; }
+
+@media (max-width: 800px) {
+  .accounts { grid-template-columns: 1fr 1fr; }
+  .grid { grid-template-columns: 1fr; }
+}
+.cf-error { padding: 40px 12px; text-align: center; color: #a33; background: #fdf1f0; border: 1px solid #f3c9c4; }
+.cf-error button { margin-left: 6px; }

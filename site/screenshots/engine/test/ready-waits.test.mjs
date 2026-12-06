@@ -1,11 +1,12 @@
 // Readiness waits come from the demo (setup.*Ms), not hardcoded: an upstream
 // that does a cold build before it answers needs minutes, and when a wait runs
 // out the error names the setting that raises it.
+// First: every temp file this file makes goes in a sandbox removed at exit.
+import {tempDir} from './tmp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import {READY_WAIT_DEFAULTS, readyWaits, waitForURL} from '../lib/util.mjs';
 import {validateDemoSpec} from '../lib/schema.mjs';
@@ -47,8 +48,8 @@ test('waitForURL gives up at its timeout and names the setting', async () => {
 
 // The upstream starts listening after ~900 ms: a wait shorter than that fails
 // naming upstreamReadyMs; a longer one brings the stack up.
-test('setupLiveStack honours setup.upstreamReadyMs', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ready-waits-'));
+test('setupLiveStack honours setup.upstreamReadyMs', async (t) => {
+  const dir = tempDir(t, 'ready-waits-');
   const up = path.join(dir, 'slow-upstream.mjs');
   fs.writeFileSync(up, `import http from 'node:http';
 setTimeout(() => http.createServer((q, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1'), 900);

@@ -1,31 +1,130 @@
 {
   "name": "drag-resize",
-  "viewport": {"width": 1440, "height": 900},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-drag", "PROXY_PORT": 18190, "UPSTREAM_PORT": 8021},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-drag",
+    "PROXY_PORT": 18190,
+    "UPSTREAM_PORT": 8044
+  },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
-    "proxy": {"id": "demo-drag", "target": "http://127.0.0.1:8021", "port": 18190}
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8044/",
+    "proxy": {
+      "id": "demo-drag",
+      "target": "http://127.0.0.1:8044",
+      "port": 18190
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "lint": {
+    "strict": true
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 4.0,
-      "kicker": "agnt demo · responsive mode",
-      "title": "Drag until it breaks",
-      "sub": "The workbench's edge handle, one continuous pull — findings light up as the layout crosses its breakpoints."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "drag",
+      "at": "mark:spill-max-1.8",
+      "dur": 2.2,
+      "text": "1140px page. 375px phone.",
+      "push": 1.06
     },
     {
-      "id": "drag", "type": "browser", "script": "./segments/drag.mjs",
-      "keep": [
-        ["start", "mark:dragged+1.6"],
-        ["mark:sent-1.6", "end"]
-      ]
+      "id": "drag",
+      "type": "browser",
+      "script": "./segments/drag.mjs"
     },
     {
-      "id": "card-outro", "type": "card", "dur": 4.0,
-      "kicker": "", "title": "Find the exact width it breaks",
-      "sub": "github.com/standardbeagle/agnt"
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 responsive mode",
+      "title": "Drag until it breaks. Recheck until it fits.",
+      "chip": "765 \u2192 0",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Measured on the live page, sent to your coding assistant, rechecked at the same width."
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built this game lobby on a desktop. Will it work on a phone?"
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. In agnt's responsive mode, grab the page's edge, and pull."
+      },
+      {
+        "id": "n2",
+        "text": "It measures the live page as you drag. The hatched spill is what a phone can't show."
+      },
+      {
+        "id": "n3",
+        "beat": "settled",
+        "text": "At 375 pixels, a phone, the page is still 1140 wide. Six numbered causes, each with the pixels it costs."
+      },
+      {
+        "id": "n4",
+        "beat": "preview",
+        "text": "Each one comes with its fix. Preview it, and the spill shrinks by exactly that much."
+      },
+      {
+        "id": "n5",
+        "beat": "send",
+        "text": "One click hands the whole report to Claude."
+      },
+      {
+        "id": "n6",
+        "text": "It reads widths and selectors, not a screenshot, and adds two breakpoints to the stylesheet."
+      },
+      {
+        "id": "n7",
+        "beat": "recheck",
+        "text": "Recheck, at the same 375 pixels."
+      },
+      {
+        "id": "n8",
+        "beat": "fixed",
+        "text": "Zero sideways scroll, checked against the 765 you sent."
+      },
+      {
+        "id": "n9",
+        "text": "Drag again. It fits all the way."
+      },
+      {
+        "id": "n10a",
+        "text": "Drag until it breaks. <#0.4#> Recheck until it"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "fits.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
 }

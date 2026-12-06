@@ -1,31 +1,110 @@
 {
   "name": "live-sketch",
-  "viewport": {"width": 1440, "height": 900},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-sketch", "PROXY_PORT": 18191, "UPSTREAM_PORT": 8021},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-sketch",
+    "PROXY_PORT": 18191,
+    "UPSTREAM_PORT": 8046
+  },
   "setup": {
-    "upstream": "../../serve-live.mjs",
-    "waitFor": "http://127.0.0.1:8021/",
-    "proxy": {"id": "demo-sketch", "target": "http://127.0.0.1:8021", "port": 18191}
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8046/",
+    "proxy": {
+      "id": "demo-sketch",
+      "target": "http://127.0.0.1:8046",
+      "port": 18191
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 4.0,
-      "kicker": "agnt demo · sketch mode",
-      "title": "Draw it, don't describe it",
-      "sub": "Annotate the running app itself — the agent gets the drawing and the elements under it."
+      "id": "sketch",
+      "type": "browser",
+      "script": "./segments/sketch.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
     },
     {
-      "id": "sketch", "type": "browser", "script": "./segments/sketch.mjs",
-      "keep": [
-        ["start", "mark:drawn+1.0"],
-        ["mark:sent-0.5", "end"]
-      ]
-    },
-    {
-      "id": "card-outro", "type": "card", "dur": 4.0,
-      "kicker": "", "title": "Sketch on the live UI",
-      "sub": "github.com/standardbeagle/agnt"
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · sketch mode",
+      "title": "Don't describe it. Draw it.",
+      "sub": "Your coding assistant gets the drawing, the note, and the elements under it.",
+      "footer": "Real proxy, real source edit, measured by agnt.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
-  ]
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant is building this finance app, and the Goals panel is still empty. So you draw what belongs there."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Its sketch mode snaps each loop to a circle. Then a note, in your own words."
+      },
+      {
+        "id": "n3",
+        "beat": "chip",
+        "text": "Done drops the sketch into agnt's panel. Add one line, and send it to Claude."
+      },
+      {
+        "id": "n4",
+        "text": "It arrives as elements, not pixels: a row of three equal circles, your note, and what sits under them. The empty Goals panel."
+      },
+      {
+        "id": "n5",
+        "text": "Claude reads the goals from the app's own API, and writes a ring for each one, sized to your circles."
+      },
+      {
+        "id": "n6",
+        "beat": "ghost",
+        "text": "On reload, agnt ghosts your sketch over the page and checks every circle. Each ring landed where you drew it."
+      },
+      {
+        "id": "n7",
+        "text": "Seventy-seven, seventy-five, thirty-five percent. From three circles."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Don't describe it."
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "Draw it.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
 }

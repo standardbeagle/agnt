@@ -1,0 +1,126 @@
+{
+  "name": "debug-to-e2e",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.25,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-e2e",
+    "PROXY_PORT": 18250,
+    "UPSTREAM_PORT": 8050
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8050/",
+    "proxy": {
+      "id": "demo-e2e",
+      "target": "http://127.0.0.1:8050",
+      "port": 18250
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "segments": [
+    {
+      "id": "e2e",
+      "type": "browser",
+      "script": "./segments/e2e.mjs"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 open source",
+      "title": "Give your AI the browser.",
+      "chip": "1 sentence \u00b7 1 fix \u00b7 2 tests",
+      "sub": "Plain Playwright tests out. CI runs them without agnt.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this power-grid dashboard. Click Incidents: the panel should open at the right edge. It opens mid-page."
+      },
+      {
+        "id": "n1b",
+        "text": "Click a site on the map: nothing."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them your live browser and build output."
+      },
+      {
+        "id": "n2b",
+        "beat": "panel",
+        "text": "Say what's wrong right on the page, in agnt's panel."
+      },
+      {
+        "id": "n3",
+        "text": "Claude reads it, and runs agnt's layout diagnostics on the live page."
+      },
+      {
+        "id": "n4",
+        "text": "A transform on the main column traps the drawer. An invisible fade layer eats every pin click."
+      },
+      {
+        "id": "n5",
+        "text": "Three edits. Reload. The same check finds nothing."
+      },
+      {
+        "id": "n6",
+        "text": "agnt's panel keeps the receipt."
+      },
+      {
+        "id": "n7",
+        "text": "The drawer opens at the edge. The pins take clicks."
+      },
+      {
+        "id": "n8",
+        "text": "So it stays fixed, Claude writes two tests."
+      },
+      {
+        "id": "n9",
+        "beat": "red",
+        "text": "On the old code, both fail, for the right reasons."
+      },
+      {
+        "id": "n10",
+        "text": "On the fix, both pass. Plain Playwright: CI doesn't need agnt."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.4#> Give your AI the"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "browser.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

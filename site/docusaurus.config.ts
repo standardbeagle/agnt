@@ -9,7 +9,7 @@ const SITE_DESCRIPTION =
 
 const config: Config = {
   title: 'agnt',
-  tagline: 'Give your AI coding agent browser superpowers - Screenshots, DOM inspection, visual debugging, and real-time error capture',
+  tagline: 'agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and build output.',
   favicon: 'img/favicon.ico',
 
   future: {

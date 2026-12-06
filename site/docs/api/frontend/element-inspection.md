@@ -225,28 +225,27 @@ window.__devtool.getStacking(selector)
 **Returns:**
 ```javascript
 {
-  zIndex: 1000,
-  createsContext: true,
-  reason: "z-index with position: fixed",
-  parentContext: "body",
-  isolatesBlending: false
+  zIndex: "9999",
+  position: "fixed",
+  createsContext: true,                                   // does this element create its own context?
+  selfTriggers: [{ property: "z-index", value: "9999" }], // ...and via which properties
+  stackingRoot: ".sidebar",                               // nearest ancestor stacking context
+  rootTrigger: { property: "transform", value: "matrix(1, 0, 0, 1, 0, 0)" }, // why that ancestor is one
+  chain: [ /* ancestor contexts, nearest first, each with selector and triggers */ ],
+  opacity: 1,
+  transform: "none",
+  filter: "none"
 }
 ```
 
-Reasons an element creates a stacking context:
-- `"z-index with position: relative/absolute/fixed/sticky"`
-- `"opacity less than 1"`
-- `"transform"`
-- `"filter"`
-- `"perspective"`
-- `"isolation: isolate"`
-- `"will-change"`
-- `"mix-blend-mode"`
+`z-index` only ranks elements inside the same `stackingRoot`. When a modal with `z-index: 9999` loses to a sidebar, `rootTrigger` names the property to remove or move (here the sidebar's `transform`); raising the number never helps.
+
+Triggers cover the full spec set: positioned with `z-index`, `opacity` below 1, `transform`, `filter`, `backdrop-filter`, `perspective`, `clip-path`, `mask`, `mix-blend-mode`, `isolation: isolate`, `will-change`, `contain`, and flex/grid children with `z-index`.
 
 **Example:**
 ```javascript
-window.__devtool.getStacking('.dropdown-menu')
-→ {zIndex: 100, createsContext: true, reason: "z-index with position: absolute"}
+window.__devtool.getStacking('.modal-overlay')
+→ {createsContext: true, stackingRoot: ".sidebar", rootTrigger: {property: "transform", ...}, ...}
 ```
 
 ## getTransform

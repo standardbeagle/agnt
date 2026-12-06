@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbit Arcade · Kitebyte</title>
+  <meta name="description" content="Orbit Arcade is the Kitebyte lobby: featured games, the live leaderboard and your party.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="space" aria-hidden="true"></canvas>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+        <defs>
+          <linearGradient id="bm-planet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4ff3a"/><stop offset="1" stop-color="#ff6b2c"/></linearGradient>
+          <linearGradient id="bm-ring" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#ffc23d"/></linearGradient>
+        </defs>
+        <circle cx="24" cy="24" r="11" fill="url(#bm-planet)" stroke="#000" stroke-width="2"/>
+        <path d="M5 30 C 10 38, 40 24, 43 15" fill="none" stroke="url(#bm-ring)" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M37 6 l6 3 -6 3 2 -3z" fill="#fff4e8"/>
+      </svg>
+      <span class="brand-word">Orbit<b>Arcade</b></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#games" aria-current="page">Lobby</a>
+      <a href="#board">Leaderboard</a>
+      <a href="#party">Party</a>
+    </nav>
+    <div class="me"><span class="coins"><i></i>2,480 sparks</span><span class="avatar" aria-label="Your profile">YO</span></div>
+  </header>
+
+  <div class="feed" aria-label="Live feed"><span class="feed-tag">LIVE</span><span class="feed-line" id="feed" aria-live="off"></span><span class="feed-count" id="feed-count"></span></div>
+
+  <div class="layout">
+    <main class="main" id="main">
+      <section class="hero" id="hero" aria-labelledby="hero-title">
+        <div class="hero-art" id="hero-art" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <h1 id="hero-title">Halcyon Drift</h1>
+          <p class="hero-event" id="hero-event">Loading event</p>
+          <p class="hero-blurb" id="hero-blurb"></p>
+          <div class="hero-actions">
+            <button class="btn btn-join" id="join"><span>Join lobby</span></button>
+            <button class="btn btn-ghost" id="trailer">Watch trailer</button>
+            <span class="hero-online" id="hero-online"></span>
+          </div>
+        </div>
+        <div class="glare" aria-hidden="true"></div>
+      </section>
+
+      <section class="section" id="games" aria-labelledby="games-title">
+        <div class="section-head">
+          <h2 id="games-title">Featured games</h2>
+          <a href="#games" class="more">Browse all</a>
+        </div>
+        <div class="games" id="game-grid"></div>
+      </section>
+
+      <section class="section" id="board" aria-labelledby="board-title">
+        <div class="section-head">
+          <h2 id="board-title">Live leaderboard</h2>
+          <span class="season">Season 3 · week 6</span>
+        </div>
+        <ol class="board" id="board-list"></ol>
+      </section>
+
+    </main>
+
+    <aside class="rail" id="party" aria-labelledby="party-title">
+      <div class="rail-head">
+        <h2 id="party-title">Party</h2>
+        <span class="party-code" id="party-code"></span>
+      </div>
+      <ul class="members" id="members"></ul>
+      <div class="ready-bar" id="ready-bar">
+        <span class="ready-pips" id="ready-pips"></span>
+        <span id="ready-count">Party ready</span>
+        <button class="btn btn-join" id="ready"><span>Ready up</span></button>
+      </div>
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <form class="chat-form" id="chat-form">
+        <div class="reactions" id="reactions" aria-label="Quick reactions">
+          <button type="button">GG</button><button type="button">LOL</button><button type="button">GO</button><button type="button">o7</button>
+        </div>
+        <input id="chat-input" placeholder="Message your party" aria-label="Message your party" autocomplete="off">
+        <button class="btn btn-send" type="submit">Send</button>
+      </form>
+    </aside>
+  </div>
+
+  <script type="module" src="app.js"></script>
+  <script type="module" src="fx.js"></script>
+</body>
+</html>

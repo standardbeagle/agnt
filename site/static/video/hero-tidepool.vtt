@@ -1,0 +1,128 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.593
+Your AI coding assistant just
+
+00:00:01.593 --> 00:00:03.349
+built this personal finance app.
+
+00:00:03.880 --> 00:00:05.610
+But the cash-flow card says you
+
+00:00:05.610 --> 00:00:07.228
+saved zero dollars this year.
+
+00:00:07.759 --> 00:00:09.621
+It should say twenty-seven thousand.
+
+00:00:09.621 --> 00:00:10.811
+The server failed once,
+
+00:00:10.811 --> 00:00:13.139
+and the page showed zero instead of an error.
+
+00:00:13.695 --> 00:00:15.503
+agnt wraps your AI coding tools,
+
+00:00:15.503 --> 00:00:16.973
+and gives them a live view
+
+00:00:16.973 --> 00:00:19.120
+of your browser and your build output.
+
+00:00:19.120 --> 00:00:20.928
+It caught the real server error,
+
+00:00:20.928 --> 00:00:22.906
+and filed it in its incident inbox.
+
+00:00:23.441 --> 00:00:26.044
+agnt can also simulate the hard edge cases,
+
+00:00:26.044 --> 00:00:28.223
+like this flaky network. Zero again,
+
+00:00:28.223 --> 00:00:30.342
+and agnt flags the swallowed error.
+
+00:00:30.884 --> 00:00:33.585
+Claude adds a retry and an honest error state.
+
+00:00:33.585 --> 00:00:36.345
+Same failing network, and now the page says so.
+
+00:00:36.888 --> 00:00:38.629
+agnt sees the failure reported,
+
+00:00:38.629 --> 00:00:39.865
+and marks it verified.
+
+00:00:40.417 --> 00:00:43.138
+Then the real flaky server: one failure,
+
+00:00:43.138 --> 00:00:46.064
+the retry lands, and agnt verifies the fix.
+
+00:00:46.643 --> 00:00:50.227
+It works, but looks like a bank site from 2014.
+
+00:00:50.227 --> 00:00:52.971
+agnt's design audit scores the look:
+
+00:00:52.971 --> 00:00:55.030
+contrast, type and spacing.
+
+00:00:55.567 --> 00:00:57.587
+Claude restyles it in tide tones,
+
+00:00:57.587 --> 00:00:58.689
+with fluid charts.
+
+00:00:58.689 --> 00:01:00.587
+Re-audit, and the grade climbs.
+
+00:01:02.243 --> 00:01:04.089
+The goals panel is still empty.
+
+00:01:04.089 --> 00:01:07.067
+agnt's sketch mode lets you draw on the live page:
+
+00:01:07.067 --> 00:01:08.854
+three circles for three goals.
+
+00:01:09.398 --> 00:01:11.095
+Attach the sketch, add a note,
+
+00:01:11.095 --> 00:01:12.340
+and send it to Claude.
+
+00:01:13.781 --> 00:01:15.514
+Claude reads the sketch off the live
+
+00:01:15.514 --> 00:01:16.862
+page and builds the section.
+
+00:01:17.408 --> 00:01:19.524
+Three circles in. Three live goal
+
+00:01:19.524 --> 00:01:21.383
+rings out, in the same slots.
+
+00:01:23.451 --> 00:01:24.662
+Same app, same data.
+
+00:01:24.662 --> 00:01:26.055
+Now it tells the truth,
+
+00:01:26.055 --> 00:01:27.206
+and looks the part.
+
+00:01:28.948 --> 00:01:29.696
+agnt.
+
+00:01:29.946 --> 00:01:31.366
+Give your AI
+
+00:01:31.683 --> 00:01:32.314
+eyes.
+

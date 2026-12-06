@@ -1,33 +1,69 @@
 ---
 id: index
 title: Demos
-description: Narrated, real-stack demo videos of agnt workflows — recorded against a live daemon, proxy, and agent.
+description: Narrated, real-stack demo videos of agnt finding and verifying real defects, recorded against a live daemon, proxy and AI session.
 ---
 
 # Demos
 
-Narrated walkthroughs of complete agnt workflows. Every demo here is recorded
-against the **real stack** — a live `agnt` daemon, the reverse proxy injecting
-the `__devtool` bundle into a running app, and a live AI agent answering over
-the daemon channel. Nothing is mocked up in an editor: the toasts, diagnostics,
-and agent replies you see travelled the same transport your own sessions use.
+Each demo follows the same loop. Your AI coding assistant builds something
+that looks done. A real defect shows up only in a live browser or under a hard
+edge case. agnt finds it with a named check, the AI fixes it from structured
+evidence, and agnt runs the same check again to verify the fix on the real
+page. For the defects side by side, see [What agnt catches](/scenarios).
+
+Every demo is recorded against the **real stack**: a live `agnt` daemon, the
+reverse proxy injecting the `__devtool` bundle into a running app, and a live
+AI session answering over the daemon channel. The numbers on screen are live
+measurements, and the take fails if a claimed proof does not hold.
+
+## Start here
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [The VHS spiral](./vhs-spiral.md) | A button half off-screen: three rounds of blind terminal automation fail, then one measured pass through the proxy fixes it | 1:40 |
-| [The bug that reports itself](./incident-inbox.md) | Two failing API calls caught by `agnt monitor` live, then triaged from the incident inbox with remediation hints | 1:11 |
-| [The AI-slop detector](./design-audit.md) | `auditDesign` grades a gorgeous AI-generated landing page F (10/100), the agent removes the tells live, re-audit returns A (100/100) | 0:33 |
-| [On-scheme by default](./design-defaults.md) | Design-mode alternatives stay in the site's design system unasked — scheme, slot, exemplars, and a page thumbnail ride the request | 0:31 |
-| [Steer it. Iterate. Then build.](./design-steer.md) | Chat prompts steer alternatives via the preserve/vary/steer contract; the winner ships to the live page | 0:34 |
-| [Draw it, don't describe it](./live-sketch.md) | Sketch mode: draw on the live app, the agent gets the drawing plus the elements under it | 0:32 |
-| [Sketch the layout. The agent builds it.](./sketch-build.md) | A stat-card row wireframed and annotated on the live app, then built as real DOM in the app's own style | 0:39 |
-| [Shrink the page. Watch it break.](./resize-components.md) | Responsive mode sweep exposes 544px of sideways scroll at 414px; the agent's media query fixes it, verified at 320px | 0:36 |
-| [Drag until it breaks](./drag-resize.md) | The workbench's edge drag handle in one continuous pull — findings bloom live, then Send-to-agent hands off the measured break | 0:29 |
-| [Break your API on purpose](./chaos-testing.md) | Chaos latency + 500 rules at the proxy; the page swallows the failures, the incident inbox doesn't | 0:48 |
+| [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:43 |
+| [From admin template to command centre](./hero-pulse-ops.md) | One take on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:02 |
+| [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:34 |
+
+## Debugging and errors
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores clicks: three blind guesses each say "Fixed", then layout diagnostics find the invisible layer on top | 0:52 |
+| [The bug that reports itself](./incident-inbox.md) | A vague "Something went wrong" reaches the incident inbox with file and line; one-line fix, and the same card rolls 500 → 201, Verified fixed | 0:50 |
+| [The build that broke quietly](./build-break.md) | A Vite build fails after an AI edit and the open page still shows the old build; agnt reads the build output, files it in the incident inbox with file and line, and the same card turns verified on the clean rebuild | 0:55 |
+| [It said LIVE.](./chaos-testing.md) | Chaos fails every telemetry call while the console says LIVE; agnt catches the swallowed error, the fix says RECONNECTING, then recovers | 0:56 |
+| [The defect is two pages in](./navigate-defect.md) | A disputed invoice: your AI drives the app to it, follows the extra $450 through the traffic log to the source, fixes one line and re-checks | 0:44 |
+| [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence in the panel → layout diagnostics → fix verified on the page → two Playwright tests that fail on the old code and pass on the fix | 1:00 |
+
+## Responsive
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Drag until it breaks](./drag-resize.md) | One pull from 1440px to 375px: the page is really 1140px wide, six numbered causes, a live fix preview, then Recheck takes the spill to zero | 1:05 |
+| [Every width, measured live](./resize-components.md) | Check all widths on a game lobby: 5 of 6 break; three components named and their fixes previewed; after the edit, ten widths all fit | 1:03 |
+
+## Design
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Score: zero](./design-audit.md) | A purple launch page that jumps while it loads: the design audit goes F to A in two source passes, and a third takes the measured layout shift to zero | 1:04 |
+| [Say it. See it. Ship it.](./design-steer.md) | Two typed prompts steer a plain section to an editorial layout; the fit guard flags options that outgrow the slot; the shipped source matches the preview | 1:19 |
+| [It refused the purple](./design-defaults.md) | Design mode refuses an off-palette option, flags the option that overflows its slot, and checks the shipped source against the preview | 1:11 |
+
+## Sketch
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:55 |
+| [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:56 |
+
+## Sign-in and sharing
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
 | [Sign in as anyone. No IdP.](./dev-oidc-personas.md) | A real app on a build box, over the tailnet: dev OIDC persona picker, then Standard → Admin from the indicator's persona chip | 0:58 |
 | [Share the dev build. Not with everyone.](./cloudflare-access.md) | A named Cloudflare tunnel behind Access: a stranger gets the login, a forged token sent around Cloudflare gets 403 at the origin, an allowed caller gets through | 1:10 |
-| [The defect is three pages in](./navigate-defect.md) | "Take me there" — the agent drives the browser to a panel two levels down and measures the defect on arrival | 0:31 |
-| [From bug report to e2e coverage](./debug-to-e2e.md) | Floating-panel bug report → layout diagnostics + CSS audit → site-wide regression check (red → fix → green) → e2e tests for every failure path of a dynamic form | 1:37 |
 
 Shorter, silent feature clips live inline throughout the docs — see the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.

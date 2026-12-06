@@ -26,7 +26,7 @@ agnt gives the agent two runtime signals that make this bug class tractable, bot
 **Framework diagnostics** classify React's own runtime warnings. The proxy captures console output, and when a message carries a known signature — `Maximum update depth exceeded`, hook-order violations, missing `key` props, controlled/uncontrolled flips, hydration mismatches — the `currentpage` tool lifts it out of the raw stream and annotates it with the bug class, the correct remediation direction, and the common wrong fix to steer away from:
 
 ```json
-currentpage {action: "get", proxy_id: "app"}
+currentpage {proxy_id: "app"}
 ```
 
 ```json

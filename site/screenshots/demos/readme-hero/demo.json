@@ -1,0 +1,111 @@
+{
+  "name": "readme-hero",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "uiZoom": 1,
+  "fps": 30,
+  "captionBand": 72,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true,
+    "maxOutro": 5
+  },
+  "env": {
+    "PROXY_ID": "demo-readme-hero",
+    "PROXY_PORT": 18299,
+    "UPSTREAM_PORT": 8099
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8099/",
+    "proxy": {
+      "id": "demo-readme-hero",
+      "target": "http://127.0.0.1:8099",
+      "port": 18299
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 110,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "film",
+      "type": "browser",
+      "script": "./segments/film.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 5,
+      "kicker": "agnt · open source",
+      "title": "Give your AI eyes.",
+      "sub": "agnt finds the bug in your live browser. Claude fixes the source. agnt checks again.",
+      "chip": "verified live",
+      "cta": {
+        "cmd": "npx -y @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt",
+        "typed": false
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Claude says it's done."
+      },
+      {
+        "id": "n1a",
+        "text": "But the map pins ignore clicks."
+      },
+      {
+        "id": "n1b",
+        "text": "And Incidents opens in the middle of the page."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output."
+      },
+      {
+        "id": "n2b",
+        "beat": "found",
+        "text": "Claude asks agnt to check the page: fourteen layout problems, each with its cause."
+      },
+      {
+        "id": "n3",
+        "text": "An invisible layer eats the clicks on the map. A CSS transform traps the panel. And four z-index rules do nothing."
+      },
+      {
+        "id": "n4",
+        "text": "Claude fixes the source. agnt checks the live page again: zero."
+      },
+      {
+        "id": "n5",
+        "text": "Now the pin opens, and the panel sits at the right edge."
+      },
+      {
+        "id": "n6",
+        "at": "card-outro+1.0",
+        "text": "agnt. Give your AI eyes.",
+        "minimax": {
+          "vol": 1.2
+        }
+      }
+    ]
+  }
+}

@@ -1,57 +1,58 @@
 ---
 id: vhs-spiral
-title: "The VHS spiral: blind automation vs. seeing the page"
-description: A submit button rendered half off-screen. Three rounds of scripted terminal automation fail to fix it — then agnt, with eyes on the live page, fixes it in one pass.
+title: "Three blind guesses vs one measured fix"
+description: 'Join lobby ignores every click. An AI assistant with no browser guesses three times and says "Fixed" each time. The same assistant through agnt asks the page what is on top of the button and fixes it in one line.'
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# The VHS spiral
+# Three blind guesses vs one measured fix
 
-A submit button sits half off the screen. The fix is one CSS change — if you
-can *see* the page. Watch three rounds of blind terminal automation try and
-fail, then the same bug fixed in a single pass once the agent can measure the
-live page through the proxy.
+On the Orbit Arcade lobby (a demo game site), **Join lobby** ignores every
+click. Without a browser, an AI assistant can only guess. With agnt, it asks
+the page.
 
 <DemoVideo
   src="/video/vhs-spiral.webm"
   poster="/img/vhs-spiral-poster.webp"
-  label="Demo: a submit button is half off-screen. Three scripted terminal automation attempts fail — a blind edit, a pasted screenshot description, a pasted DOM dump. Then agnt measures the live page, names the exact clipping in pixels, and fixes it in one pass." />
+  captions="/video/vhs-spiral.vtt"
+  label="Narrated demo: Join lobby ignores clicks. An AI assistant without a browser tries z-index 999, a rewritten click handler and pointer-events !important, each declared fixed, none working. Through agnt the same assistant finds an invisible .glare sheen on top of the button, adds pointer-events: none, re-checks and the click lands." />
 
-*Silent by design — 1:40. Every beat is legible with the sound off.*
+*Narrated, with captions — 0:53.*
 
-## What happens, step by step
+**At a glance**
 
-**The bug (0:04).** The Add-customer form's submit button renders half off the
-right edge of the viewport. One line of CSS caused it; finding that line is
-the whole game.
+- **Problem:** **Join lobby** ignores every click. Without a browser, the assistant guesses three times and says "Fixed" each time.
+- **Edge case:** A see-through decorative layer on top of the button. No screenshot shows it.
+- **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`click-interception`), agnt's panel.
+- **Result:** One line, `pointer-events: none`. The same check finds nothing in the way, and the click lands.
 
-**Attempt 1 — blind prompt (0:11).** "The submit button is half off the
-screen. Fix it." The agent guesses a margin issue, edits a stylesheet it
-cannot see the effect of, and declares victory. The button doesn't move.
+## What happens
 
-**Attempt 2 — paste a screenshot description (0:29).** More context, same
-blindness: the agent guesses `position: absolute; left: 40px` — and now the
-button is gone entirely.
+**The bug.** Your AI coding assistant built the lobby. **Join lobby** should
+respond (it reads *Joining…*), but the cursor clicks it three times and
+nothing happens.
 
-**Attempt 3 — paste the DOM and computed styles (0:53).** Maximum duct tape.
-The agent reverts, tries flexbox, tries again, and lands exactly where it
-started: the button is still half off-screen.
+**Three blind guesses.** A replayed session of an assistant with no browser
+tool: `z-index: 999`, then a rewritten click handler, then
+`pointer-events: auto !important`. Each says "Fixed." Each edit is really
+applied and the page reloaded, and each time the click still does nothing.
 
-**The turn (1:17).** The terminal was blind the whole time.
+**The same assistant, through agnt.** agnt wraps your AI coding tools and
+gives them a live view of your browser. The original files are restored and
+the bug is reported in agnt's panel. The assistant runs agnt's layout
+diagnostics,
+[`diagnoseLayoutIssues()`](../api/frontend/layout-diagnostics.md) on the live
+page: `#join` is covered by `.glare`, a see-through decorative sheen across
+the whole hero card. No screenshot would show it. agnt's agent spotlight rings it.
 
-**One pass with agnt (1:21).** Same bug, same page — but now the agent is
-behind the agnt proxy. It measures the button's real box against the real
-viewport (`right edge 1456px, viewport 1440px — 16px clipped`), names the root
-cause, applies the fix, and re-measures green. No screenshots pasted, no DOM
-dumps, no guessing.
+**One line.** `.glare { pointer-events: none }`, a reload through the proxy,
+and the same check: nothing in the way. The panel shows **Verified**, and the
+click lands.
 
 ## How it's made
 
-Recorded by the scripted demo engine in
-[`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md):
-the terminal rounds are VHS tapes driving a deterministic scripted session,
-and the browser beats run against the real stack — a live daemon, the reverse
-proxy injecting the `__devtool` bundle, and the agent's replies travelling the
-same `PROXY TOAST` transport your own sessions use. `make demo NAME=vhs-spiral`
-re-records the whole thing.
+Recorded by the scripted demo engine against the real stack and a working copy
+of the [Orbit Arcade showcase](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/showcase/orbit-arcade).
+The blind rounds are replayed transcripts (`attempts/*.json`) whose edits are
+applied for real. `make demo NAME=vhs-spiral` re-records it.

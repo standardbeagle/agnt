@@ -11,13 +11,13 @@ AI-assisted UI iteration on an existing element. The developer picks an element 
 
 <ModeVideo src="/img/design-mode.webm" poster="/img/design-mode-poster.webp" label="Design mode active — a prompt at the bottom reads Click an element to start design iteration, ESC to cancel." />
 
-<DemoVideo src="/video/design-defaults.webm" poster="/img/design-defaults-poster.webp" label="Three alternatives for a stat card arrive inside the site's palette, typography, and radii without being told the house rules." />
+<DemoVideo src="/video/design-defaults.webm" poster="/img/design-defaults-poster.webp" label="Design mode refuses a purple-gradient option off the page scheme, flags an option that overflows its slot, and verifies the shipped one as Matches preview." />
 
-*Defaults that stay on-scheme: [On-scheme by default](/demos/design-defaults).*
+*Refusal, fit guard and verified ship: [It refused the purple](/demos/design-defaults).*
 
-<DemoVideo src="/video/design-steer.webm" poster="/img/design-steer-poster.webp" label="Chat prompts steer a card to a horizontal strip, then tighter; the winner ships to the live page." />
+<DemoVideo src="/video/design-steer.webm" poster="/img/design-steer-poster.webp" label="Two typed prompts steer a features section to an editorial layout; the shipped section is verified against its preview." />
 
-*Prompt-steered iteration: [Steer it. Iterate. Then build.](/demos/design-steer).*
+*Prompt-steered iteration: [Say it. See it. Ship it.](/demos/design-steer).*
 
 ## API
 
@@ -31,6 +31,9 @@ window.__devtool.design.addAlternative(d)   // add an agent-generated alternativ
 window.__devtool.design.applyAlternative(i) // select alternative i for preview (navigation only)
 window.__devtool.design.chat(message)       // refine via natural-language chat
 window.__devtool.design.getState()          // read current element + alternatives + index
+window.__devtool.design.ship()              // ask the agent to make the current option the source
+window.__devtool.design.setMode(m)          // preview mode: 'inplace' | 'side' | 'overlay'
+window.__devtool.design.addAlternatives(a)  // batch add [{html, note, style}]
 ```
 
 ## Workflow
@@ -38,8 +41,105 @@ window.__devtool.design.getState()          // read current element + alternativ
 1. **Select** — `design.start()` then `design.selectElement()`; the developer hovers and clicks the element to redesign.
 2. **Context to agent** — selecting emits a `design_state` event with the element's markup, computed styles, and surrounding context.
 3. **Generate** — the agent produces 3–5 alternatives and feeds them back with `design.addAlternative()`. A request for more is a `design_request` event.
-4. **Navigate** — `design.next()` / `design.previous()` cycle the alternatives in the isolated preview panel; the preview never writes into the target subtree (React/HMR would wipe it). Shipping the winner is the agent's normal path — a source edit and an HMR reload.
+4. **Navigate** — `design.next()` / `design.previous()` step through the alternatives, swapped into the real slot (and put back if the framework re-renders it). Shipping the winner is a request: the agent edits the source, and design mode compares the re-rendered element with the preview (see *Ship this, then verified*).
 5. **Refine** — `design.chat("make the CTA larger and use the brand green")` emits a `design_chat` event; the agent revises.
+
+## The design panel
+
+Selecting an element opens a panel built from the shared UI kit
+(`ui-kit.js`). Its colours are live `var(--agnt-*)` tokens, so it follows the
+host page's light or dark scheme; its type is agnt's own ramp, never the
+page's font. The header is the kit mode shell: drag grip, `Design`, the
+**In place / Compare / Side / Overlay** segmented control, **Ship this** as
+the primary action (`Mod+Enter`), and `×`.
+
+- **The element is marked on the page.** A ring sits 4px outside the slot
+  with a tag reading `Revenue · Value first · 2 of 4` (or `Original` while
+  you hold `O`). Instant options draw it dashed, a flagged option draws it
+  amber, and it dims after a moment so it doesn't compete with the content.
+  The ring lives in agnt's shadow root, never in the page DOM.
+- **Options animate.** Stepping slides the new option 6px in the direction
+  of travel and fades it in (180ms), and the slot eases between the old and
+  new heights. Reduced motion gets a short opacity fade. Holding `O` to peek
+  is instant. Motion uses the Web Animations API, so the page's inline
+  styles are never touched.
+- **Instant options are different decisions.** A stat card (label, number,
+  change line) gets up to three: *Value first* (how much), *Change first*
+  (which way, the change as a pill) and *Compact row* (for scanning). Each
+  keeps the card's own label, value and change, period included, verbatim.
+  An option with the same order as the original is dropped. Other elements
+  get *Compact*, *Spacious*, *Emphasis* and *Elevated* restyles.
+- **Fit guard.** Each option is measured in the real slot right after it is
+  swapped in. Overflow, a line that wraps onto 3+ lines, a column squeezed
+  under 48px, or a height change over 25% flags it: a *Tight fit* chip, an
+  amber dot and ring, and a card listing the measured issues with **Ask
+  agent to fix the fit** (a `design_chat` with `intent: "fit"` and
+  `constraints.fitIssues`). A flagged option is never silently accepted.
+- **Meaning guard.** An option that drops the label, the change or its
+  comparison period, or rewrites the period (`vs last week → this week`), is
+  flagged *Meaning changed* with each difference named, and **Ask your AI to
+  keep the meaning** sends them as `constraints.contentChanges`. The period
+  check stands down when your latest message talks about the period. Ship on
+  a flagged option needs a second, explicit **Ship anyway**.
+- **Compare** keeps the option in the real slot and lays the original over
+  it, clipped at a divider (`role="slider"`). Drag it, or use `[` / `]` to
+  move it 10%; it snaps to 0, 50 and 100. Holding `O` flips to the original.
+- **Side and Overlay** render inside a copy of the element's wrapper chain
+  at the slot's real width with the page's stylesheets. Side stacks
+  *Original* and the option, labelled `real width` or `shown at N%` when it
+  has to scale.
+- **Scheme guard**: an agent option using a colour or font the page doesn't
+  is refused; an inline card lists each off-scheme value next to the nearest
+  page colour and its token name (click to copy). It folds once on-scheme
+  options arrive.
+- **Docking.** The panel docks against occupied space: it never covers the
+  element, its row or sibling cards, and prefers spots that cover no nearby
+  section. When every spot would cover content it collapses to its header.
+  Drag the grip to pin it (kept per page); double-click the grip to unpin.
+
+### Status and delivery
+
+The status line is a whole sentence that wraps, never truncated. It reports
+what actually happened, from the proxy's `panel_ack` for each message:
+`request sent to your AI`, then `your AI has it` (delivered),
+`saved in agnt’s proxy log; no AI session is attached` (logged) or
+`Not sent · …` (failed or refused). It shows `AI working` only when the
+agent visibly acts (a proxy exec or tool event), with elapsed time, and a
+**Resend** after 60s. New agent options are tied to the prompt that asked
+for them (`for “tighter”`); they auto-select unless you are stepping through
+options, in which case a **View** action waits.
+
+### Ship this, then verified
+
+**Ship this** sends a `design_chat` with `intent: "ship"` whose
+`current_html` is the exact element as previewed. It is a request, not a
+result. A receipt (the kit stepper, `check` flow) advances only on observed
+events: *sending* → *sent* (proxy ack) → *working* (the agent edits a file)
+→ *verified*.
+
+Verification compares the live element with the preview's measured
+signature (text, type, structure, size):
+
+- If the dev server re-renders the element in place, the panel compares as
+  soon as it changes.
+- If the page reloads, the request survives in `sessionStorage` (up to 3
+  loads / 30 minutes). A result card next to the element reports **Matches
+  preview** (the element flashes green, `check.verified` is published) or
+  **Reloaded · differs from the preview** with each difference and **Ask
+  agent to match** (`intent: "match"`). If the element can't be found it
+  says so, with **Reselect**.
+
+### Keyboard
+
+When focus is not in a text field: `←` / `→` step, `1`–`9` jump, hold `O`
+for the original, `[` / `]` move the compare divider, `M` cycles preview
+modes, `/` focuses the composer, `Mod+Enter` ships, `Esc` closes.
+
+Stable hooks for scripts: `input[placeholder="Describe changes…"]`,
+`button[aria-label="Previous alternative"]`, `button[aria-label="Next alternative"]`,
+`button[aria-label="Ship this option"]`, `button[aria-label="Close design panel"]`,
+the mode buttons `In place`, `Compare with original`, `Side-by-side` and
+`Overlay`, and `[data-devtool-design-swap]`, which is the in-place clone.
 
 ## Events
 
@@ -47,7 +147,7 @@ window.__devtool.design.getState()          // read current element + alternativ
 |-------|--------------|---------|
 | `design_state` | An element is selected for iteration | element markup, computed styles, context, **slot geometry, same-signature exemplars, whole-page thumbnail** |
 | `design_request` | A request for new alternatives | current element + constraints (`preserve` / `vary` / `steer`), slot, exemplars |
-| `design_chat` | A chat refinement message | message + current element + slot + constraints |
+| `design_chat` | A chat refinement message, a fix request or Ship | message + `intent` (`fit`, `ship`, `match`, or none for a refinement) + current element + slot + constraints (incl. `fitIssues`, `contentChanges`) |
 
 The generation contract rides in `constraints`: `preserve` lists the scheme
 axes that stay fixed (palette, typography, spacing, radius), `vary` lists the
@@ -70,8 +170,13 @@ proxylog {proxy_id: "dev", types: ["design_state", "design_request", "design_cha
 
 ```javascript
 const s = window.__devtool.design.getState()
-// { element, alternatives: [...], index, ... }
+// { isActive, hasSelection, selector, currentIndex, alternativesCount,
+//   instantCount, agentCount,
+//   currentName, target, previewMode, status, refused, accent,
+//   fitIssues, contentChanges, shipStage, pinned }
 ```
+
+`alternativesCount` is every option in the list, the original and agnt's built-in instant variants included. `instantCount` counts the built-ins and `agentCount` the options an agent generated. A `design_request` carries the same split (`instant_count`, `agent_count`), and the agent's message reads "0 from an agent, 4 instant (agnt built-in), plus the original" rather than claiming five existing alternatives. The panel's option counter names the split in its tooltip and accessible label.
 
 ## See Also
 

@@ -27,7 +27,7 @@ tunnel {action: "<action>", ...params}
 |----------|--------|----------------|-------------|
 | `cloudflare` | `cloudflared` | Yes | Free quick tunnels via trycloudflare.com |
 | `ngrok` | `ngrok` | Yes | Popular tunneling service with stable URLs |
-| Tailscale | `tailscale` | Manual | Persistent URLs for Tailscale users |
+| `tailscale` | `tailscale` | Yes | `tailscale serve`: a stable HTTPS URL reachable only from your tailnet |
 
 ### Choosing a Provider
 
@@ -35,8 +35,10 @@ tunnel {action: "<action>", ...params}
 |----------|---------------------|
 | Quick testing, no signup | Cloudflare |
 | Stable URLs for webhooks | ngrok (paid) |
-| Team already on Tailscale | Tailscale Funnel |
-| Maximum privacy | Tailscale Funnel |
+| Team already on Tailscale | `tailscale` |
+| Private: only your own devices | `tailscale` |
+
+`cloudflare` and `ngrok` URLs are public and unauthenticated: anyone with the link can open the page. agnt records page telemetry from such a visitor but marks it `untrusted`: it is never pushed to your AI, its errors are separate `browser_js_untrusted` incidents, and `proxy exec` and indicator messages are refused on that connection. A device on your tailnet is an identified peer and is trusted. Seen in demo: [Share the dev build. Not with everyone.](/demos/cloudflare-access) covers a named Cloudflare tunnel behind Cloudflare Access, declared in `.agnt.kdl`.
 
 ## start
 
@@ -77,9 +79,9 @@ Response:
 When `proxy_id` is specified, the tunnel automatically updates the proxy's `public_url` once the tunnel URL is discovered:
 
 ```json
-// Start proxy first
-proxy {action: "start", id: "app", target_url: "http://localhost:3000", bind_address: "0.0.0.0"}
-// Response: {listen_addr: "0.0.0.0:45849"}
+// Start proxy first (it stays on loopback; the tunnel connects to it locally)
+proxy {action: "start", id: "app", target_url: "http://localhost:3000"}
+// Response: {listen_addr: "127.0.0.1:45849"}
 
 // Start tunnel with proxy auto-configuration
 tunnel {
@@ -199,47 +201,17 @@ brew install ngrok/ngrok/ngrok
 ngrok config add-authtoken <your-token>
 ```
 
-### Tailscale Funnel (Manual Setup)
+### Tailscale
 
-Tailscale Funnel provides persistent, memorable URLs for teams already using Tailscale. While not natively integrated, it works well with agnt's proxy.
+The `tailscale` provider runs `tailscale serve` on the proxy's port: an HTTPS URL on your machine's tailnet name, reachable only from devices on your tailnet.
 
-```bash
-# Install Tailscale (if not already installed)
-# macOS
-brew install tailscale
-
-# Linux
-curl -fsSL https://tailscale.com/install.sh | sh
-
-# Windows
-winget install --id Tailscale.Tailscale
+```json
+tunnel {action: "start", id: "app", provider: "tailscale", local_port: 45849, proxy_id: "app"}
 ```
 
-**Setup workflow**:
+Requirements: Tailscale installed and signed in (`tailscale up`), with HTTPS certificates enabled on the tailnet. To reach the proxy over the tailnet without a tunnel, start it with `bind_address: "tailscale"` instead.
 
-```bash
-# 1. Start agnt proxy on all interfaces
-proxy {action: "start", id: "app", target_url: "http://localhost:3000", bind_address: "0.0.0.0"}
-# Note the port from listen_addr (e.g., 45849)
-
-# 2. In a separate terminal, start Tailscale Funnel
-tailscale funnel 45849
-# Output: https://your-machine.tailnet-name.ts.net
-
-# 3. Configure proxy with the public URL (for proper URL rewriting)
-proxy {action: "start", id: "app", target_url: "http://localhost:3000", bind_address: "0.0.0.0", public_url: "https://your-machine.tailnet-name.ts.net"}
-```
-
-**Requirements**:
-- Tailscale installed and authenticated (`tailscale up`)
-- Funnel enabled on your tailnet (requires tailnet admin to enable)
-- HTTPS certificates are automatically managed by Tailscale
-
-**Advantages over other providers**:
-- Persistent URL (based on your machine name)
-- No third-party accounts if you already use Tailscale
-- End-to-end encrypted
-- Works with Tailscale ACLs for access control
+Tailscale Funnel (`tailscale funnel`) makes the URL public; agnt does not start it. If you run it yourself, pass its URL as the proxy's `public_url`, and treat visitors as untrusted.
 
 ## Real-World Patterns
 
@@ -252,12 +224,11 @@ run {script_name: "dev"}
 // 2. Wait for it to be ready
 proc {action: "output", process_id: "dev", grep: "ready"}
 
-// 3. Start proxy on all interfaces
+// 3. Start the proxy (loopback is enough for a tunnel)
 proxy {
   action: "start",
   id: "app",
-  target_url: "http://localhost:3000",
-  bind_address: "0.0.0.0"
+  target_url: "http://localhost:3000"
 }
 // Note the listen_addr port from the response
 

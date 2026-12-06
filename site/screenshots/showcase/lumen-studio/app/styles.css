@@ -1,0 +1,58 @@
+/* lumenfold landing — launch week */
+body { margin: 0; font-family: Montserrat, Arial, sans-serif; color: #2d2d3a; background: #fff; }
+a { color: #7b2ff7; }
+
+.announce { background: linear-gradient(90deg, #7b2ff7, #f107a3); color: #fff; text-align: center; font-size: 13px; }
+.announce p { margin: 0; padding: 11px; }
+
+.nav { display: flex; align-items: center; gap: 30px; padding: 18px 48px; }
+.logo { font-weight: 800; font-size: 23px; color: #1b1b2f; text-decoration: none; display: flex; align-items: center; gap: 8px; }
+.logo-dot { width: 14px; height: 14px; border-radius: 50%; background: #ffbe0b; }
+.links a { text-decoration: none; color: #555566; font-size: 15px; margin-right: 22px; }
+.nav-cta { margin-left: auto; }
+
+.btn { display: inline-block; padding: 13px 26px; border-radius: 30px; font-size: 15px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; }
+.btn-primary { background: linear-gradient(135deg, #7b2ff7, #f107a3); color: #fff; box-shadow: 0 8px 24px rgba(123, 47, 247, .35); }
+.btn-outline { border: 2px solid #f107a3; color: #f107a3; background: transparent; }
+
+.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; padding: 50px 48px 70px; }
+.grad-text { font-size: 57px; line-height: 1.05; margin: 0 0 18px; background: linear-gradient(90deg, #7b2ff7, #f107a3 60%, #ff6b6b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { font-size: 19px; line-height: 1.6; color: #8a8a9a; max-width: 520px; }
+.cta-row { display: flex; gap: 14px; margin: 28px 0 18px; }
+.specs { font-size: 13px; color: #a0a0b0; letter-spacing: .5px; }
+.hero-img { width: 100%; border-radius: 24px; }
+
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; padding: 40px 48px; background: #f7f5ff; }
+.feature { background: #fff; border-radius: 18px; padding: 28px; box-shadow: 0 10px 30px rgba(131, 56, 236, .08); }
+.feature h3 { font-size: 23px; margin: 16px 0 8px; color: #1b1b2f; }
+.feature p { font-size: 15px; line-height: 1.55; color: #77778a; margin: 0; }
+.icon-tile { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; font-size: 26px; color: #fff; }
+.t1 { background: #22c1c3; } .t2 { background: #ff6b35; } .t3 { background: #3a86ff; }
+
+.configurator { padding: 70px 48px; }
+.configurator h2 { font-size: 38px; margin: 0 0 30px; color: #1b1b2f; }
+.config-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; }
+.preview { border-radius: 22px; background: #eee; padding: 30px; display: grid; place-items: center; transition: background .3s; }
+.preview-img { width: 80%; mix-blend-mode: multiply; }
+.opt { border: 0; padding: 0; margin: 0 0 22px; }
+.opt legend { font-size: 17px; font-weight: 700; margin-bottom: 10px; color: #333344; }
+.swatches { display: flex; gap: 10px; }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ddd; cursor: pointer; padding: 0; }
+.swatch.on { border-color: #f107a3; }
+.seg { display: flex; gap: 8px; }
+.seg button { padding: 8px 16px; border: 1px solid #ccc; background: #fff; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.seg button.on { background: #3a86ff; color: #fff; border-color: #3a86ff; }
+select { padding: 8px; font-size: 14px; border-radius: 6px; border: 1px solid #ccc; }
+.summary { margin-top: 30px; padding: 26px; border-radius: 16px; background: #fff8f0; border: 1px solid #ffe0c2; }
+.summary-name { font-size: 21px; font-weight: 800; color: #1b1b2f; }
+.summary-line { font-size: 13px; color: #9a9aaa; margin-top: 4px; }
+.summary-price { font-size: 44px; font-weight: 800; color: #ff6b35; margin: 14px 0; }
+.btn-buy { background: #22c1c3; color: #fff; width: 100%; font-size: 17px; }
+.summary-note { font-size: 12px; color: #b0b0bb; margin-top: 10px; text-align: center; }
+
+.pricing { padding: 60px 48px 80px; background: #fafafa; }
+.pricing h2 { font-size: 34px; margin: 0 0 24px; color: #1b1b2f; }
+.todo { min-height: 360px; border: 2px dashed #d5d5df; border-radius: 16px; display: grid; place-items: center; color: #a5a5b5; font-size: 14px; }
+
+.footer { display: flex; gap: 26px; padding: 30px 48px; font-size: 13px; color: #9999aa; border-top: 1px solid #eee; }
+.footer a { color: #9999aa; }
