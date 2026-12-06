@@ -487,10 +487,15 @@ func parseDesignScheme(data map[string]interface{}) *DesignScheme {
 		Shadows:      getStringSliceField(raw, "shadows"),
 		CSSVars:      getStringMapField(raw, "cssVars"),
 	}
+	if acc, ok := raw["accent"].(map[string]interface{}); ok {
+		if v := getStringField(acc, "value"); v != "" {
+			scheme.Accent = &DesignAccent{Value: v, CSSVar: getStringField(acc, "cssVar"), Source: getStringField(acc, "source")}
+		}
+	}
 	if len(scheme.Palette) == 0 && len(scheme.FontFamilies) == 0 &&
 		len(scheme.FontSizes) == 0 && len(scheme.FontWeights) == 0 &&
 		len(scheme.Spacing) == 0 && len(scheme.Radius) == 0 &&
-		len(scheme.Shadows) == 0 && len(scheme.CSSVars) == 0 {
+		len(scheme.Shadows) == 0 && len(scheme.CSSVars) == 0 && scheme.Accent == nil {
 		return nil
 	}
 	return scheme
@@ -530,8 +535,15 @@ func parseDesignConstraints(data map[string]interface{}) *DesignConstraints {
 		Preserve: getStringSliceField(raw, "preserve"),
 		Vary:     getStringSliceField(raw, "vary"),
 		Steer:    getStringField(raw, "steer"),
+
+		FitIssues:      getStringSliceField(raw, "fitIssues"),
+		ContentChanges: getStringSliceField(raw, "contentChanges"),
 	}
 }
+
+// designChatIntents are the intents design mode sends; anything else is a
+// plain refinement.
+var designChatIntents = map[string]bool{"ship": true, "fit": true, "match": true}
 
 func parseDesignRequest(data map[string]interface{}, id string, timestamp time.Time, url string) DesignRequest {
 	request := DesignRequest{
@@ -544,6 +556,8 @@ func parseDesignRequest(data map[string]interface{}, id string, timestamp time.T
 		OriginalHTML:      getStringField(data, "originalHTML"),
 		ContextHTML:       getStringField(data, "contextHTML"),
 		AlternativesCount: getIntField(data, "alternativesCount"),
+		InstantCount:      getIntField(data, "instantCount"),
+		AgentCount:        getIntField(data, "agentCount"),
 	}
 
 	// Parse metadata
@@ -639,6 +653,9 @@ func parseDesignChat(data map[string]interface{}, id string, timestamp time.Time
 		OriginalHTML: getStringField(data, "originalHTML"),
 		ContextHTML:  getStringField(data, "contextHTML"),
 	}
+	if intent := getStringField(data, "intent"); designChatIntents[intent] {
+		chat.Intent = intent
+	}
 
 	// Parse metadata
 	if metaData, ok := data["metadata"].(map[string]interface{}); ok {
@@ -670,6 +687,37 @@ func parseResponsiveRequest(data map[string]interface{}, id string, timestamp ti
 		Timestamp: timestamp,
 		URL:       url,
 		Width:     getIntField(data, "width"),
+
+		Headline:      getStringField(data, "headline"),
+		PageWidth:     getIntField(data, "pageWidth"),
+		ViewportWidth: getIntField(data, "viewportWidth"),
+		Overflow:      getIntField(data, "overflow"),
+		ResidualPx:    getIntField(data, "residualPx"),
+		Ref:           getStringField(data, "ref"),
+	}
+	if b, ok := data["reconciled"].(bool); ok {
+		request.Reconciled = b
+	}
+	if _, ok := data["previewOverflow"].(float64); ok {
+		v := getIntField(data, "previewOverflow")
+		request.PreviewOverflow = &v
+	}
+	if tried, ok := data["tried"].([]interface{}); ok {
+		for _, item := range tried {
+			if t, ok := item.(map[string]interface{}); ok {
+				request.Tried = append(request.Tried, t)
+			}
+		}
+	}
+
+	// Parse root causes (n/selector/name/kind/label/title/fix/affected/
+	// forcesPx/savesPx/relax).
+	if causes, ok := data["causes"].([]interface{}); ok {
+		for _, item := range causes {
+			if causeData, ok := item.(map[string]interface{}); ok {
+				request.Causes = append(request.Causes, causeData)
+			}
+		}
 	}
 
 	// Parse shift findings (id/type/severity/selector/message/width/isNew).
@@ -700,6 +748,9 @@ func parseResponsiveState(data map[string]interface{}, id string, timestamp time
 		URL:        url,
 		Width:      getIntField(data, "width"),
 		ShiftCount: getIntField(data, "shiftCount"),
+		PageWidth:  getIntField(data, "pageWidth"),
+		Overflow:   getIntField(data, "overflow"),
+		CauseCount: getIntField(data, "causeCount"),
 	}
 }
 

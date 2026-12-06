@@ -51,7 +51,7 @@ flows that require a second manual Enter. See `docs/agent-adapters.md`.
 
 ### claude — Claude Code — `marketplace-install` (high)
 - **Mechanism**: `/plugin marketplace add <repo>` then `/plugin install <name>@<marketplace>` — first-class plugin marketplace bundling skills/agents/commands/MCP. Also supports drop-in `.claude/skills/`.
-- **Install text**: "Run `/plugin marketplace add standardbeagle/agnt` then `/plugin install agnt` in Claude Code. The `agnt:setup-project` skill becomes available immediately."
+- **Install text**: "Run `/plugin marketplace add standardbeagle/standardbeagle-tools` then `/plugin install agnt@standardbeagle-tools` in Claude Code. The `agnt:setup-project` skill becomes available immediately."
 - **Sources**:
   - https://code.claude.com/docs/en/discover-plugins — official: marketplace add + `/plugin` install flow
   - https://docs.litellm.ai/docs/tutorials/claude_code_plugin_marketplace — third-party: `/plugin install <name>@marketplace` + `.claude/skills/` scope

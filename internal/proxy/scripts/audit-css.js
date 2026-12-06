@@ -3,6 +3,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Shared audit helpers (audit-utils.js): stable FNV-1a finding ids + the
@@ -429,7 +434,7 @@
     var metrics = {
       inlineStyleCount: 0,
       importantCount: 0,
-      stylesheetCount: document.styleSheets.length,
+      stylesheetCount: pageDom.styleSheets().length,
       inaccessibleStylesheets: 0,
       cssVariableUsage: 0,
       hardcodedColors: 0,
@@ -560,7 +565,7 @@
     var zIndexCount = 0;
     var layoutIssueCount = 0;
 
-    var allElements = document.querySelectorAll('*');
+    var allElements = pageDom.queryAll('*');
     for (var i = 0; i < allElements.length; i++) {
       var elem = allElements[i];
       // Skip agnt/devtool UI elements
@@ -634,7 +639,7 @@
       // -- Z-index inflation (computed style; skipped once the finding cap is
       // reached so we stop paying for getComputedStyle) --
       if (zIndexCount < 10) {
-        var zIndex = window.getComputedStyle(elem).zIndex;
+        var zIndex = pageDom.computed(elem).zIndex;
         if (zIndex && zIndex !== 'auto') {
           var zValue = parseInt(zIndex, 10);
           if (zValue > TH.zIndex) {
@@ -757,9 +762,9 @@
       }
     }
 
-    for (var si = 0; si < document.styleSheets.length; si++) {
+    for (var si = 0; si < pageDom.styleSheets().length; si++) {
       try {
-        walkRules(document.styleSheets[si].cssRules || [], 0);
+        walkRules(pageDom.styleSheets()[si].cssRules || [], 0);
       } catch (e) {
         // Cross-origin stylesheets can't be accessed — count instead of
         // silently swallowing so the report is honest about coverage.

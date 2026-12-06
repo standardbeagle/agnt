@@ -45,5 +45,5 @@ func notifyUserID(id string, level overlay.Level, format string, args ...any) {
 // terminal of a streak: what was typed or injected did not arrive.
 func reportAgentWriteError(source string, err error) {
 	selflog.Record("agent-tty", "%s write to the agent failed: %v", source, err)
-	notifyUserID("agent-tty-write", overlay.LevelError, "Input not delivered to the agent (%s): %v", source, err)
+	notifyUserID("agent-tty-write", overlay.LevelError, "Input not delivered to your AI (%s): %v", source, err)
 }

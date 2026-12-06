@@ -75,8 +75,11 @@
       return 0;
     }
 
+    // generateSelector names any element, SVG included: an SVG <path> is an
+    // Element, not an HTMLElement, and once answered '' (an empty selector on
+    // every finding about SVG content).
     function generateSelector(element) {
-      if (!element || !(element instanceof HTMLElement)) return '';
+      if (!element || element.nodeType !== ELEMENT_NODE) return '';
 
       try {
         // Try ID first
@@ -102,7 +105,11 @@
             var selector = '';
 
             try {
-              selector = current.nodeName ? current.nodeName.toLowerCase() : 'unknown';
+              // Foreign (SVG/MathML) type selectors match case-sensitively:
+              // keep linearGradient, not lineargradient.
+              selector = current.namespaceURI && current.namespaceURI !== 'http://www.w3.org/1999/xhtml' && current.localName
+                ? current.localName
+                : (current.nodeName ? current.nodeName.toLowerCase() : 'unknown');
             } catch (e) {
               selector = 'unknown';
             }

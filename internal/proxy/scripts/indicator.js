@@ -78,7 +78,10 @@
       return;
     }
     createUI();
+    // agent-loop loads after the indicator: bind once the bundle has run.
+    setTimeout(function() { bindAgentLoop(); refreshIncidents(); }, 0);
     setupStatusPolling();
+    startBugPlacement();
   }
 
   // True when this script runs inside a frame rather than the top window.
@@ -116,11 +119,14 @@
     state.container = document.createElement('div');
     state.container.id = '__devtool-indicator';
     if (!state.isVisible) state.container.style.display = 'none';
+    applyTheme();
+    document.addEventListener('devtool:theme-change', applyTheme);
 
     createBug();
     createPanel();
     createOutputPreview();
     createMicroToast();
+    createReceiptPill();
 
     // Isolate clicks on the interactive surfaces (panel + bug) from page
     // handlers (e.g., dropdown "click outside" detectors). Scoped to those
@@ -129,6 +135,13 @@
     // events still reach children first; click/mousedown/pointerdown only —
     // NOT mouseup/pointerup, which must reach document for drag release
     // detection in handleDragStart.
+    // A click anywhere in the panel outside a dropdown closes the dropdowns.
+    if (state.panel) {
+      state.panel.addEventListener('click', function(e) {
+        var t = e.target;
+        if (!(t && t.closest && t.closest('.__devtool-hmenu'))) closeHeaderMenus(null);
+      });
+    }
     [state.panel, state.bug].forEach(function(el) {
       if (!el) return;
       el.addEventListener('click', function(e) { e.stopPropagation(); });
@@ -163,6 +176,408 @@
     // document.body in the fallback path). See mountRoot() helper at top.
     mountRoot().appendChild(state.container);
     createSparkline();
+  }
+
+  // applyTheme (re)defines the colour variables every indicator style string
+  // refers to, from ui-tokens' current palette. Runs at build, on every
+  // devtool:theme-change, and each time the panel opens (the host page may
+  // have switched scheme without telling anyone).
+  function applyTheme() {
+    var palette = I.currentPalette();
+    TOKENS.hex = palette;
+    var el = getInMount('__devtool-theme-vars');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = '__devtool-theme-vars';
+      styleTarget().appendChild(el);
+    }
+    var css = I.themeCss(palette);
+    if (el.textContent !== css) el.textContent = css;
+    var dark = false;
+    try { dark = !!(window.__devtoolTokens && window.__devtoolTokens.isDark()); } catch (e) { dark = false; }
+    if (state.container) state.container.setAttribute('data-scheme', dark ? 'dark' : 'light');
+  }
+
+  // ---------------------------------------------------------------------
+  // Activity capsule: while the panel is closed, the newest sent message's
+  // receipt grows out of the bug as one glass capsule ("Agent received it ·
+  // read from the proxy log", "Agent working · measuring #total",
+  // "Verified · diff 450 → 0"), drawn by the kit's compact stepper. The
+  // bug is the capsule's cap, so the corner holds one object. Clicking it
+  // opens the panel on that message. Fed by indicator-thread.js
+  // (I.onReceipt) — only observed steps ever appear.
+  // ---------------------------------------------------------------------
+  var receiptPillTimer = 0;
+  var receiptStepper = null;   // { id, ctl }
+
+  function createReceiptPill() {
+    var pill = document.createElement('div');
+    pill.id = '__devtool-receipt-pill';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+    pill.setAttribute('title', 'Open the conversation');
+    pill.style.cssText = STYLES.receiptPill;
+    var text = document.createElement('span');
+    text.className = '__devtool-receipt-pill-text';
+    pill.appendChild(text);
+    pill.addEventListener('click', function(e) {
+      e.stopPropagation();
+      hideReceiptPill();
+      if (state.activeTab !== 'compose') switchTab('compose');
+      togglePanel(true);
+    });
+    pill.addEventListener('mouseenter', function() { clearTimeout(receiptPillTimer); });
+    pill.addEventListener('mouseleave', function() { armReceiptPillHide(4000); });
+    state.receiptPill = pill;
+    state.container.appendChild(pill);
+  }
+
+  function armReceiptPillHide(ms) {
+    clearTimeout(receiptPillTimer);
+    receiptPillTimer = setTimeout(hideReceiptPill, ms);
+  }
+
+  function showReceiptPill(info) {
+    var pill = state.receiptPill;
+    if (!pill || !state.bug || !info || !info.step) return;
+    if (state.isExpanded) return; // the thread in the open panel shows it
+    var kit = window.__devtoolKit;
+    var slot = pill.querySelector('.__devtool-receipt-pill-text');
+    if (kit && info.entry && thread.syncStepper) {
+      if (!receiptStepper || receiptStepper.id !== info.id) {
+        if (receiptStepper) receiptStepper.ctl.destroy();
+        receiptStepper = { id: info.id, ctl: kit.stepper({ flow: 'check', compact: true }) };
+        slot.textContent = '';
+        slot.appendChild(receiptStepper.ctl.el);
+      }
+      thread.syncStepper(receiptStepper.ctl, info.entry);
+    } else {
+      slot.textContent = info.step.text;
+    }
+    pill.setAttribute('data-state', info.step.state);
+    pill.setAttribute('data-stage', info.stage);
+    placeReceiptPill();
+    pill.style.opacity = '1';
+    pill.style.pointerEvents = 'auto';
+    pill.style.transform = 'none';
+    var live = info.step.state === 'live' || info.stage === 'read' || info.stage === 'logged';
+    armReceiptPillHide(info.stage === 'verified' ? 9000 : (live ? 15000 : 7000));
+  }
+
+  // The capsule starts under the bug's centre and runs away from the nearer
+  // viewport edge, at the bug's height.
+  function placeReceiptPill() {
+    var pill = state.receiptPill;
+    if (!pill) return;
+    var v = panelLayout.viewport();
+    var pos = state.position;
+    var onLeft = pos.x + BUG_PX / 2 <= v.w / 2;
+    pill.style.bottom = pos.y + 'px';
+    if (onLeft) {
+      pill.style.left = (pos.x + BUG_PX / 2) + 'px';
+      pill.style.right = 'auto';
+      pill.style.padding = '0 14px 0 ' + (BUG_PX / 2 + 10) + 'px';
+      pill.style.transformOrigin = 'left center';
+    } else {
+      pill.style.left = 'auto';
+      pill.style.right = (v.w - pos.x - BUG_PX / 2) + 'px';
+      pill.style.padding = '0 ' + (BUG_PX / 2 + 10) + 'px 0 14px';
+      pill.style.transformOrigin = 'right center';
+    }
+  }
+
+  function hideReceiptPill() {
+    clearTimeout(receiptPillTimer);
+    receiptPillTimer = 0;
+    if (!state.receiptPill) return;
+    state.receiptPill.style.opacity = '0';
+    state.receiptPill.style.pointerEvents = 'none';
+    state.receiptPill.style.transform = 'scaleX(0.6)';
+  }
+
+  // footprint(): the viewport rect agnt's corner object (bug plus activity
+  // capsule) occupies, for other surfaces to pass to kit.layout.placeNear as
+  // `avoid` so nothing lands on top of it.
+  function footprint() {
+    var rects = [];
+    [state.bug, state.receiptPill].forEach(function(el) {
+      if (!el || !el.isConnected) return;
+      if (el === state.receiptPill && el.style.opacity === '0') return;
+      var r = el.getBoundingClientRect();
+      if (r.width && r.height) rects.push(r);
+    });
+    if (!rects.length) return null;
+    var out = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    rects.forEach(function(r) {
+      out.left = Math.min(out.left, r.left); out.top = Math.min(out.top, r.top);
+      out.right = Math.max(out.right, r.right); out.bottom = Math.max(out.bottom, r.bottom);
+    });
+    out.width = out.right - out.left;
+    out.height = out.bottom - out.top;
+    return out;
+  }
+
+  I.onReceipt = showReceiptPill;
+
+  // ---------------------------------------------------------------------------
+  // Incidents (panel side of agent-loop.js)
+  // ---------------------------------------------------------------------------
+  // Read only through window.__devtool_agentloop's public API: incidents()
+  // (newest first), onChange(fn) and the devtool:incidents /
+  // devtool:incident-open events. Nothing here invents a count or a stage:
+  // the badge is a filter of incidents(), the stepper shows the card's own
+  // stage. "Open" means the page has not verified it fixed, has not seen it
+  // reported to the user, and it is not an expected (chaos-injected,
+  // page-reported) failure.
+  var incidentView = { list: [], selected: '', bound: false, steppers: [] };
+  var OPEN_KINDS = { error: 1, critical: 1, warning: 1, swallowed: 1 };
+
+  function agentLoop() {
+    var al = window.__devtool_agentloop;
+    return al && typeof al.incidents === 'function' ? al : null;
+  }
+
+  function readIncidents() {
+    var al = agentLoop();
+    if (!al) return [];
+    try {
+      var list = al.incidents();
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      console.error('[DevTool] incidents() failed', e);
+      return [];
+    }
+  }
+
+  function isOpenIncident(i) {
+    return !!i && !i.fixed && !i.reported && OPEN_KINDS[i.kind] === 1;
+  }
+
+  // Badge tone: agent when the agent has read every open one, chaos when
+  // every unread one is an injected failure the page swallowed, else danger.
+  function incidentTone(open) {
+    if (!open.length) return '';
+    var unread = open.filter(function(i) { return !i.pulled; });
+    if (!unread.length) return 'agent';
+    if (unread.every(function(i) { return i.kind === 'swallowed'; })) return 'chaos';
+    return 'danger';
+  }
+
+  // Human state for one incident: what the page itself established.
+  function incidentState(i) {
+    if (i.fixed) return { key: 'verified', label: 'Verified fixed' + (i.fixedStatus ? ' · ' + i.fixedStatus : ''), tone: 'success' };
+    if (i.reported) return { key: 'reported', label: 'Reported to the user', tone: 'success' };
+    if (i.kind === 'expected') return { key: 'expected', label: 'Expected · injected', tone: 'chaos' };
+    if (i.kind === 'swallowed') return { key: 'open', label: 'Swallowed', tone: 'chaos' };
+    return { key: 'open', label: i.pulled ? 'Your AI has it' : 'Open', tone: i.pulled ? 'agent' : (i.kind === 'warning' ? 'warning' : 'danger') };
+  }
+
+  function incidentClock(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    try { return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(d); }
+    catch (e) { return d.toLocaleTimeString(); }
+  }
+
+  function paintIncidentBadge(open) {
+    var badge = state.incidentBadge;
+    if (!badge) return;
+    var n = open.length;
+    if (!n) {
+      badge.hidden = true;
+      badge.textContent = '';
+      badge.removeAttribute('data-tone');
+      badge.removeAttribute('data-count');
+      if (state.bug) state.bug.removeAttribute('data-incidents');
+      return;
+    }
+    badge.hidden = false;
+    badge.textContent = n > 9 ? '9+' : String(n);
+    badge.setAttribute('data-count', String(n));
+    badge.setAttribute('data-tone', incidentTone(open));
+    var label = n + (n === 1 ? ' open incident' : ' open incidents');
+    badge.title = label + ' · open the Errors tab';
+    badge.setAttribute('aria-label', label);
+    if (state.bug) state.bug.setAttribute('data-incidents', String(n));
+  }
+
+  function refreshIncidents() {
+    incidentView.list = readIncidents();
+    var open = incidentView.list.filter(isOpenIncident);
+    paintIncidentBadge(open);
+    var errorsTab = getInMount('__devtool-tab-errors');
+    if (errorsTab) errorsTab.setAttribute('data-incidents', String(open.length));
+    var section = getInMount('__devtool-incidents');
+    if (section) renderIncidents(section);
+  }
+
+  function bindAgentLoop() {
+    if (incidentView.bound) return;
+    var al = agentLoop();
+    if (!al || typeof al.onChange !== 'function') return;
+    incidentView.bound = true;
+    al.onChange(function() { refreshIncidents(); });
+  }
+
+  // Ring what the incident is about: its element when it names one, else a
+  // form or link on this page that targets its path. Says so when neither.
+  function ringIncident(i, row) {
+    var kit = window.__devtoolKit;
+    var note = row && row.querySelector('.__devtool-incident-ring');
+    var tone = i.fixed || i.reported ? 'success' : (i.kind === 'warning' ? 'warning' : 'danger');
+    var selector = typeof i.selector === 'string' ? i.selector : '';
+    if (!selector && i.path) {
+      var doc = null;
+      try { doc = I.targetWindow ? I.targetWindow().document : document; } catch (e) { doc = null; }
+      var esc = (window.CSS && CSS.escape) ? CSS.escape(i.path) : i.path.replace(/["\\]/g, '\\$&');
+      var cands = ['form[action$="' + esc + '"]', 'a[href$="' + esc + '"]'];
+      for (var c = 0; c < cands.length && doc; c++) {
+        try { if (doc.querySelector(cands[c])) { selector = cands[c]; break; } } catch (e2) { /* bad selector */ }
+      }
+    }
+    var shown = false;
+    if (selector && kit && kit.spotlight) {
+      try { shown = kit.spotlight.show({ selector: selector, label: i.title || i.path || '', tone: tone, ttl: 6000 }) !== false; }
+      catch (e3) { shown = false; }
+    }
+    if (note) {
+      note.hidden = shown;
+      note.textContent = shown ? '' : (i.path ? 'Nothing on this page targets ' + i.path : 'No element to show on this page');
+    }
+    return shown;
+  }
+
+  function renderIncidents(section) {
+    incidentView.steppers.forEach(function(s) { try { s.destroy(); } catch (e) { /* gone */ } });
+    incidentView.steppers = [];
+    section.textContent = '';
+    var list = incidentView.list;
+    var kit = window.__devtoolKit;
+    var open = list.filter(isOpenIncident).length;
+    section.hidden = !list.length && !agentLoop();
+    if (section.hidden) return;
+
+    var head = document.createElement('div');
+    head.className = '__devtool-incidents-head';
+    var h = document.createElement('span');
+    h.className = '__devtool-incidents-title';
+    h.textContent = 'Incidents';
+    var n = document.createElement('span');
+    n.className = '__devtool-incidents-count';
+    n.textContent = list.length ? open + ' open · ' + list.length + ' on this page' : 'none on this page';
+    head.appendChild(h);
+    head.appendChild(n);
+    section.appendChild(head);
+    if (!list.length) return;
+
+    var ol = document.createElement('ol');
+    ol.className = '__devtool-incident-list';
+    list.forEach(function(i) {
+      var st = incidentState(i);
+      var li = document.createElement('li');
+      li.className = '__devtool-incident';
+      li.setAttribute('data-fp', i.fp);
+      li.setAttribute('data-kind', i.kind || '');
+      li.setAttribute('data-state', st.key);
+      li.setAttribute('data-tone', st.tone);
+      li.setAttribute('role', 'button');
+      li.tabIndex = 0;
+      if (incidentView.selected === i.fp) li.setAttribute('data-selected', 'true');
+
+      var top = document.createElement('div');
+      top.className = '__devtool-incident-top';
+      var badge = kit && kit.chip ? kit.chip({ label: st.label, tone: st.tone }) : document.createElement('span');
+      if (!(kit && kit.chip)) badge.textContent = st.label;
+      badge.classList.add('__devtool-incident-state');
+      var time = document.createElement('time');
+      time.className = '__devtool-incident-time';
+      var ts = i.lastSeen || i.firstSeen;
+      if (ts) time.dateTime = new Date(ts).toISOString();
+      time.textContent = incidentClock(ts);
+      top.appendChild(badge);
+      top.appendChild(time);
+
+      var title = document.createElement('div');
+      title.className = '__devtool-incident-title';
+      title.textContent = (i.count > 1 ? '\u00d7' + i.count + ' ' : '') + (i.title || i.summary || i.fp);
+
+      li.appendChild(top);
+      li.appendChild(title);
+      if (i.detail) {
+        var det = document.createElement('div');
+        det.className = '__devtool-incident-detail';
+        det.textContent = i.detail;
+        li.appendChild(det);
+      }
+      if (kit && kit.stepper && i.stage) {
+        var ctl = kit.stepper({ flow: 'incident', compact: true });
+        ctl.set(i.stage);
+        ctl.el.classList.add('__devtool-incident-stepper');
+        incidentView.steppers.push(ctl);
+        li.appendChild(ctl.el);
+      }
+      var ring = document.createElement('div');
+      ring.className = '__devtool-incident-ring';
+      ring.hidden = true;
+      li.appendChild(ring);
+
+      var pick = function() {
+        incidentView.selected = i.fp;
+        ol.querySelectorAll('.__devtool-incident[data-selected]').forEach(function(x) { x.removeAttribute('data-selected'); });
+        li.setAttribute('data-selected', 'true');
+        ringIncident(i, li);
+      };
+      li.addEventListener('click', pick);
+      li.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+      });
+      ol.appendChild(li);
+    });
+    section.appendChild(ol);
+  }
+
+  function incidentsSection() {
+    var section = document.createElement('section');
+    section.id = '__devtool-incidents';
+    section.className = '__devtool-incidents';
+    section.setAttribute('aria-label', 'Incidents');
+    incidentView.list = readIncidents();
+    renderIncidents(section);
+    return section;
+  }
+
+  // Card's "Open in Errors": open the panel on Errors and select that item.
+  function onIncidentOpen(e) {
+    var fp = e && e.detail && e.detail.fp;
+    if (!fp || !state.panel) return;
+    incidentView.selected = fp;
+    if (!state.isExpanded) togglePanel(true);
+    if (state.activeTab !== 'errors') switchTab('errors');
+    refreshIncidents();
+    var row = null;
+    var section = getInMount('__devtool-incidents');
+    if (section) {
+      var rows = section.querySelectorAll('.__devtool-incident');
+      for (var r = 0; r < rows.length; r++) if (rows[r].getAttribute('data-fp') === fp) row = rows[r];
+    }
+    if (row) {
+      try { row.scrollIntoView({ block: 'nearest' }); } catch (e2) { /* jsdom */ }
+      try { row.focus({ preventScroll: true }); } catch (e3) { row.focus(); }
+    }
+  }
+
+  document.addEventListener('devtool:incidents', function() { bindAgentLoop(); refreshIncidents(); });
+  document.addEventListener('devtool:incident-open', onIncidentOpen);
+
+  // Closes every header / composer dropdown except `keep`.
+  function closeHeaderMenus(keep) {
+    if (!state.panel) return;
+    Array.prototype.forEach.call(state.panel.querySelectorAll('.__devtool-hmenu-pop'), function(m) {
+      if (m !== keep) m.hidden = true;
+    });
+    Array.prototype.forEach.call(state.panel.querySelectorAll('.__devtool-hmenu > button'), function(b) {
+      if (!keep || b.parentNode !== keep.parentNode) b.setAttribute('aria-expanded', 'false');
+    });
   }
 
   // Create floating output preview element
@@ -557,6 +972,14 @@
     chaosBadge.title = 'Chaos mode active — failures are being injected';
     bug.appendChild(chaosBadge);
 
+    // Open-incident count from agent-loop's incidents(); hidden at zero.
+    var incidentBadge = document.createElement('span');
+    incidentBadge.id = '__devtool-incident-badge';
+    incidentBadge.className = '__devtool-incident-badge';
+    incidentBadge.hidden = true;
+    bug.appendChild(incidentBadge);
+    state.incidentBadge = incidentBadge;
+
     // Inject CSS animation for pulse effect
     injectActivityAnimation();
 
@@ -602,6 +1025,8 @@
     // getInMount resolves to the correct scope automatically.
     if (getInMount('__devtool-activity-style')) return;
 
+    var AV = (window.__devtoolTokens && window.__devtoolTokens.vars) ||
+      { shieldOuter: 'rgba(0,0,0,0.4)', agentBg: 'rgba(34,211,238,0.2)', elev3: '0 10px 30px rgba(0,0,0,0.3)' };
     var style = document.createElement('style');
     style.id = '__devtool-activity-style';
     style.textContent = [
@@ -618,14 +1043,9 @@
       '  will-change: transform, opacity;',
       '  animation: __devtool-entrance 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;',
       '}',
-      // Idle breathing glow (box-shadow only; no transform/opacity -> no GPU promotion needed)
-      '@keyframes __devtool-breathe {',
-      '  0%, 100% { box-shadow: 0 10px 40px rgba(0,0,0,0.15), 0 0 20px rgba(99,102,241,0.2); }',
-      '  50% { box-shadow: 0 10px 40px rgba(0,0,0,0.15), 0 0 28px rgba(99,102,241,0.4); }',
-      '}',
-      '.__devtool-breathe {',
-      '  animation: __devtool-breathe 3s ease-in-out infinite;',
-      '}',
+      // Idle is still: the class stays for callers, but the bug no longer
+      // glows when nothing is happening (motion is reserved for state).
+      '.__devtool-breathe { animation: none; }',
       // Orbital ring - rotating glow
       // Spinning arc + throb. The arc (transparent border sides) makes the
       // rotation visible; the scale throb pulses the radius so the ring both
@@ -643,15 +1063,10 @@
       '  animation: __devtool-orbit 1s linear infinite;',
       '}',
       // Bug active pulse - scale + shadow throb
+      // Agent session busy: an agent-hue halo breathes outside the shield.
       '@keyframes __devtool-active-pulse {',
-      '  0%, 100% {',
-      '    transform: scale(1);',
-      '    box-shadow: 0 10px 40px rgba(0,0,0,0.15), 0 0 20px rgba(99,102,241,0.3), 0 0 0 0 rgba(245,158,11,0);',
-      '  }',
-      '  50% {',
-      '    transform: scale(1.06);',
-      '    box-shadow: 0 10px 40px rgba(0,0,0,0.15), 0 0 25px rgba(99,102,241,0.5), 0 0 12px rgba(245,158,11,0.35);',
-      '  }',
+      '  0%, 100% { box-shadow: 0 0 0 1px ' + AV.shieldOuter + ', 0 0 0 3px ' + AV.agentBg + ', ' + AV.elev3 + '; }',
+      '  50% { box-shadow: 0 0 0 1px ' + AV.shieldOuter + ', 0 0 0 7px ' + AV.agentBg + ', ' + AV.elev3 + '; }',
       '}',
       '.__devtool-bug-active {',
       // Toggled via setActivityState(true/false); removed when idle so the
@@ -700,6 +1115,15 @@
       '  0%, 100% { transform: rotate(-8deg) scale(1); }',
       '  50% { transform: rotate(8deg) scale(1.12); }',
       '}',
+      // Open-incident count: top-right of the bug, kit tone colours, a
+      // shield ring so it reads on any page.
+      '.__devtool-incident-badge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;' +
+        ' display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; pointer-events: none;' +
+        ' font: 700 11px/18px ' + ((window.__devtoolTokens && window.__devtoolTokens.font.sans) || 'system-ui, sans-serif') + '; font-variant-numeric: tabular-nums;' +
+        ' color: ' + (AV.onTone || '#fff') + '; background: ' + (AV.dangerFg || '#dc2626') + '; box-shadow: 0 0 0 2px ' + (AV.surfaceInset || '#fff') + ', 0 0 0 3px ' + AV.shieldOuter + '; }',
+      '.__devtool-incident-badge[hidden] { display: none; }',
+      '.__devtool-incident-badge[data-tone="chaos"] { background: ' + (AV.chaosFg || '#c026d3') + '; }',
+      '.__devtool-incident-badge[data-tone="agent"] { background: ' + (AV.agentFg || '#0891b2') + '; }',
       '.__devtool-chaos-badge-on {',
       '  animation: __devtool-chaos-wobble 1.6s ease-in-out infinite;',
       '}',
@@ -835,14 +1259,19 @@
     }, 750);
   }
 
-  // Panel stylesheet: header, tab grid, tool grid, dock/float chrome, and the
-  // resize handle. Lives in the mount root beside the panel. Rules here (not
-  // inline cssText) so :hover, :focus-visible and [data-dock] variants work.
+  // Panel stylesheet: header, tab strip, composer, menus, dock/float/popover
+  // chrome, and the resize handle. Lives in the mount root beside the panel.
+  // Rules here (not inline cssText) so :hover, :focus-visible and [data-dock]
+  // variants work. Colours are var() references (see indicator-styles.js), so
+  // a scheme change re-themes these rules without rebuilding them.
   function injectPanelStyles() {
     if (getInMount('__devtool-panel-style')) return;
 
     var c = TOKENS.colors;
-    var tint = 'color-mix(in srgb, ' + c.primary + ' 12%, transparent)';
+    var KV = (window.__devtoolTokens && window.__devtoolTokens.vars) || { shieldInner: c.border, shieldOuter: 'transparent' };
+    var KF = (window.__devtoolTokens && window.__devtoolTokens.font) || { sans: 'system-ui, sans-serif', mono: 'monospace' };
+    var tint = 'color-mix(in srgb, ' + c.primary + ' 14%, transparent)';
+    var hover = 'color-mix(in srgb, ' + c.text + ' 8%, transparent)';
     var style = document.createElement('style');
     style.id = '__devtool-panel-style';
     style.textContent = [
@@ -851,38 +1280,94 @@
       '#__devtool-panel[data-dock="left"] { border-right: 1px solid ' + c.border + '; }',
       '#__devtool-panel[data-dock="right"] { border-left: 1px solid ' + c.border + '; }',
       '#__devtool-panel[data-dock="left"], #__devtool-panel[data-dock="right"] { border-radius: 0; box-shadow: ' + TOKENS.shadow.md + '; }',
-      '#__devtool-panel[data-dock="float"] { border: 1px solid ' + c.border + '; border-radius: ' + TOKENS.radius.lg + '; box-shadow: ' + TOKENS.shadow.lg + '; }',
-      // Header: title, persona chip, position switch, close. The whole bar
+      '#__devtool-panel[data-dock="float"], #__devtool-panel[data-dock="pop"] { border: 1px solid ' + KV.shieldInner + '; border-radius: ' + TOKENS.radius.lg + ';',
+      '  box-shadow: 0 0 0 1px ' + KV.shieldOuter + ', 0 24px 56px -12px rgba(0,0,0,0.45), 0 8px 20px -8px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.06); }',
+      '#__devtool-panel[data-dock="pop"][data-pop-side="above"] { transform-origin: bottom left; }',
+      '#__devtool-panel[data-dock="pop"][data-pop-side="below"] { transform-origin: top left; }',
+      '#__devtool-panel[data-dock="pop"] .__devtool-panel-resize { display: none; }',
+      // Header: one row — title, tab strip, layout menu, close. The bar
       // (minus its buttons) is the drag handle.
       '.__devtool-panel-header {',
-      '  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;',
-      '  padding: 6px 8px 6px 12px; min-height: 40px; box-sizing: border-box;',
-      '  background: ' + c.surfaceAlt + '; border-bottom: 1px solid ' + c.border + ';',
+      '  display: flex; align-items: center; gap: 6px; flex: 0 0 auto; position: relative;',
+      '  padding: 6px 6px 6px 12px; min-height: 44px; box-sizing: border-box;',
+      '  border-bottom: 1px solid ' + c.border + ';',
       '  cursor: grab; user-select: none; touch-action: none;',
       '}',
-      '#__devtool-panel[data-dock="float"] .__devtool-panel-header { border-radius: ' + TOKENS.radius.lg + ' ' + TOKENS.radius.lg + ' 0 0; }',
-      '.__devtool-panel-title { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px;',
-      '  font-size: 13px; font-weight: 600; color: ' + c.text + '; white-space: nowrap; overflow: hidden; }',
-      '.__devtool-panel-grip { color: ' + c.textMuted + '; display: inline-flex; }',
-      '.__devtool-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid ' + c.border + '; border-radius: ' + TOKENS.radius.sm + '; flex: 0 0 auto; }',
-      '.__devtool-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;',
-      '  border: none; border-radius: 4px; background: transparent; color: ' + c.textMuted + '; cursor: pointer; flex: 0 0 auto; }',
-      '.__devtool-icon-btn:hover { background: ' + c.border + '; color: ' + c.text + '; }',
-      '.__devtool-icon-btn[aria-pressed="true"] { background: ' + tint + '; color: ' + c.primary + '; }',
-      '.__devtool-icon-btn:focus-visible, .__devtool-tab:focus-visible, .__devtool-tool-btn:focus-visible { outline: 2px solid ' + c.primary + '; outline-offset: 1px; }',
-      // Tabs: two even rows of four (one row of eight when wide) instead of
-      // one crushed row.
-      '.__devtool-tab-bar {',
-      '  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;',
-      '  padding: 8px; flex: 0 0 auto; background: ' + c.surface + '; border-bottom: 1px solid ' + c.border + ';',
-      '}',
-      '@container devtool-panel (min-width: 680px) { .__devtool-tab-bar { grid-template-columns: repeat(8, 1fr); } }',
-      '.__devtool-tab { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0;',
-      '  padding: 6px 8px; border: none; border-radius: ' + TOKENS.radius.sm + '; background: transparent;',
-      '  font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.2; color: ' + c.textMuted + '; cursor: pointer; white-space: nowrap;',
+      '#__devtool-panel[data-dock="float"] .__devtool-panel-header, #__devtool-panel[data-dock="pop"] .__devtool-panel-header { border-radius: ' + TOKENS.radius.lg + ' ' + TOKENS.radius.lg + ' 0 0; }',
+      '.__devtool-panel-title { flex: 0 0 auto; display: flex; align-items: center; gap: 7px;',
+      '  font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: ' + c.text + '; white-space: nowrap; margin-right: 4px;',
+      '  padding-right: 10px; border-right: 1px solid ' + (KV.hairline || c.border) + '; }',
+      '.__devtool-panel-mark { display: inline-flex; color: ' + (KV.accentFg || c.primary) + '; }',
+      '.__devtool-panel-mark svg { width: 16px; height: 16px; }',
+      '.__devtool-panel-spacer { flex: 1 1 auto; min-width: 0; }',
+      '.__devtool-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 30px; height: 30px; padding: 0;',
+      '  border: none; border-radius: 7px; background: transparent; color: ' + c.textMuted + '; cursor: pointer; flex: 0 0 auto; font: inherit; font-size: 13px; }',
+      '.__devtool-icon-btn:hover { background: ' + hover + '; color: ' + c.text + '; }',
+      '.__devtool-icon-btn[aria-pressed="true"], .__devtool-icon-btn[aria-expanded="true"] { background: ' + tint + '; color: ' + c.primary + '; }',
+      '.__devtool-icon-btn:focus-visible, .__devtool-tab:focus-visible, .__devtool-tool-btn:focus-visible, .__devtool-send:focus-visible { outline: 2px solid ' + c.primary + '; outline-offset: 1px; }',
+      // Header dropdowns (More views, Panel position, Tools).
+      '.__devtool-hmenu { position: relative; display: inline-flex; flex: 0 0 auto; }',
+      '.__devtool-hmenu-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 3; min-width: 168px; padding: 4px;',
+      '  display: flex; flex-direction: column; gap: 2px; box-sizing: border-box;',
+      '  background: ' + c.surface + '; border: 1px solid ' + c.border + '; border-radius: ' + TOKENS.radius.md + ';',
+      '  box-shadow: 0 12px 32px -8px rgba(0,0,0,0.4); cursor: default; }',
+      '.__devtool-hmenu-pop[hidden] { display: none; }',
+      '.__devtool-tab-more .__devtool-hmenu-pop { left: 0; right: auto; }',
+      '.__devtool-hmenu-pop .__devtool-tab, .__devtool-hmenu-pop .__devtool-icon-btn, .__devtool-hmenu-pop .__devtool-tool-btn {',
+      '  justify-content: flex-start; width: 100%; height: auto; padding: 7px 10px; border: none; text-align: left; }',
+      '.__devtool-layout-menu .__devtool-mode-switch { display: flex; flex-direction: column; gap: 2px; }',
+      // Tabs: one compact strip in the header.
+      '.__devtool-tab-bar { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }',
+      '.__devtool-tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0;',
+      '  padding: 6px 9px; border: none; border-radius: 7px; background: transparent;',
+      '  font-family: inherit; font-size: 13px; font-weight: 550; line-height: 1.2; color: ' + c.textMuted + '; cursor: pointer; white-space: nowrap;',
       '  transition: ' + IND_MOTION.transition('color 0.15s ease, background 0.15s ease') + '; }',
-      '.__devtool-tab:hover { color: ' + c.text + '; background: ' + c.surfaceAlt + '; }',
-      '.__devtool-tab[aria-selected="true"] { color: ' + c.primary + '; background: ' + tint + '; }',
+      '.__devtool-tab:hover { color: ' + c.text + '; background: ' + hover + '; }',
+      '.__devtool-tab[aria-selected="true"] { color: ' + c.text + '; background: ' + tint + '; }',
+      '.__devtool-tab svg { flex: 0 0 auto; opacity: 0.7; }',
+      // Composer: the message card is the hero; capture actions and Send
+      // sit in its bottom bar, the rest behind Tools.
+      // Wraps rather than clipping: Send must never be pushed out of view.
+      '.__devtool-compose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 8px 8px; }',
+      '.__devtool-compose-bar .__devtool-tool-btn { width: auto; padding: 5px 7px; gap: 5px; }',
+      '.__devtool-compose-bar .__devtool-tool-btn:hover { background: ' + hover + '; color: ' + c.text + '; border-color: transparent; }',
+      '.__devtool-compose-bar .__devtool-hmenu-pop { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; min-width: 190px; }',
+      '.__devtool-compose-bar .__devtool-hmenu-pop .__devtool-dropdown { width: 100%; }',
+      '.__devtool-compose-spacer { flex: 1 1 auto; }',
+      '.__devtool-send-hint { font-size: 12px; color: ' + c.textMuted + '; margin-right: 4px; white-space: nowrap; }',
+      '@container devtool-panel (max-width: 470px) { .__devtool-send-hint { display: none; } }',
+      // Tools is icon-only in the bar (its name is its tooltip and label) so
+      // the three capture pills and Send share one row.
+      '.__devtool-tools-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }',
+      '.__devtool-send { margin-left: auto; }',
+      '.__devtool-send[aria-disabled="true"] { opacity: 0.45; cursor: default; filter: none; }',
+      // Errors tab: Incidents section (agent-loop's incidents()).
+      '.__devtool-incidents { margin: 0 0 16px; }',
+      '.__devtool-incidents[hidden] { display: none; }',
+      '.__devtool-incidents-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }',
+      '.__devtool-incidents-title { font: 600 14px/20px ' + KF.sans + '; color: ' + c.text + '; }',
+      '.__devtool-incidents-count { font: 450 13px/18px ' + KF.sans + '; color: ' + c.textMuted + '; font-variant-numeric: tabular-nums; }',
+      '.__devtool-incident-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }',
+      '.__devtool-incident { position: relative; padding: 10px 12px 10px 14px; border-radius: 10px; cursor: pointer; background: ' + (KV.surfaceInset || c.surfaceAlt) + '; border: 1px solid ' + (KV.hairline || c.border) + '; outline: none; }',
+      '.__devtool-incident::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: ' + (KV.dangerFg || '#dc2626') + '; }',
+      '.__devtool-incident[data-tone="warning"]::before { background: ' + (KV.warningFg || '#d97706') + '; }',
+      '.__devtool-incident[data-tone="chaos"]::before { background: ' + (KV.chaosFg || '#c026d3') + '; }',
+      '.__devtool-incident[data-tone="agent"]::before { background: ' + (KV.agentFg || '#0891b2') + '; }',
+      '.__devtool-incident[data-tone="success"]::before { background: ' + (KV.successFg || '#16a34a') + '; }',
+      '.__devtool-incident:hover { border-color: ' + (KV.border || c.border) + '; }',
+      '.__devtool-incident:focus-visible, .__devtool-incident[data-selected="true"] { border-color: ' + (KV.accentBorder || c.active) + '; box-shadow: 0 0 0 3px ' + (KV.accentBg || 'transparent') + '; }',
+      '.__devtool-incident-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }',
+      '.__devtool-incident-time { margin-left: auto; font: 450 12px/16px ' + KF.sans + '; color: ' + c.textMuted + '; font-variant-numeric: tabular-nums; }',
+      '.__devtool-incident-title { font: 600 14px/20px ' + KF.sans + '; color: ' + c.text + '; overflow-wrap: anywhere; }',
+      '.__devtool-incident-detail { margin-top: 2px; font: 450 12px/18px ' + KF.mono + '; color: ' + c.textMuted + '; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+      '.__devtool-incident-stepper { margin-top: 8px; }',
+      '.__devtool-incident-ring { margin-top: 6px; font: 450 12px/16px ' + KF.sans + '; color: ' + c.textMuted + '; }',
+      '.__devtool-incident-ring[hidden] { display: none; }',
+      '.__devtool-scope { display: flex; align-items: center; gap: 6px; padding: 9px 14px 0; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.02em; color: ' + c.textMuted + '; }',
+      '.__devtool-scope[hidden] { display: none; }',
+      '.__devtool-scope-path { font: 450 12px/16px ' + ((window.__devtoolTokens && window.__devtoolTokens.font.mono) || 'monospace') + '; letter-spacing: 0; color: ' + c.text + '; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }',
+      '.__devtool-send:hover { filter: brightness(1.08); }',
+      '.__devtool-send:active { transform: translateY(1px); }',
       // Resize handle: inner edge of a docked drawer, corner of a float window.
       '.__devtool-panel-resize { position: absolute; z-index: 1; touch-action: none; }',
       '#__devtool-panel[data-dock="left"] .__devtool-panel-resize { top: 0; bottom: 0; right: -4px; width: 8px; cursor: ew-resize; }',
@@ -891,6 +1376,15 @@
       '  background: linear-gradient(to right, transparent 3px, ' + c.primary + ' 3px, ' + c.primary + ' 5px, transparent 5px); }',
       '#__devtool-panel[data-dock="float"] .__devtool-panel-resize { right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize;',
       '  background: linear-gradient(135deg, transparent 50%, ' + c.border + ' 50%, ' + c.border + ' 60%, transparent 60%, transparent 75%, ' + c.border + ' 75%, ' + c.border + ' 85%, transparent 85%); }',
+      // Receipt pill beside the bug: same dot language as the thread.
+      // Activity capsule: the compact kit stepper in one line; the verified
+      // stage gets a success ring.
+      '#__devtool-receipt-pill .__devtool-receipt-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }',
+      '#__devtool-receipt-pill .agnt-stepper { margin: 0; padding: 0; background: none; border: 0; }',
+      '#__devtool-receipt-pill .agnt-stepper .agnt-step { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '#__devtool-receipt-pill[data-stage="verified"] { border-color: ' + (KV.successBorder || c.success) + ' !important; box-shadow: 0 0 0 1px ' + (KV.success || c.success) + ', 0 0 0 4px ' + (KV.successBg || 'transparent') + ', ' + (KV.elev3 || TOKENS.shadow.lg) + ' !important; }',
+      '#__devtool-receipt-pill[data-state="bad"] { border-color: ' + (KV.dangerBorder || c.error) + ' !important; }',
+      '#__devtool-receipt-pill:hover { filter: brightness(1.06); }',
       // Drop target shown while a dragged window is over a side edge.
       '.__devtool-snap-hint { position: fixed; top: 0; bottom: 0; display: none; pointer-events: none; z-index: ' + IND_Z.panel + ';',
       '  background: ' + tint + '; border: 2px dashed ' + c.primary + '; box-sizing: border-box; }'
@@ -991,9 +1485,9 @@
     panel.style.opacity = '0';
     panel.style.transform = panelLayout.closedTransform();
 
+    // One header row: title, tabs, layout menu, close.
     var header = createPanelHeader();
     panel.appendChild(header);
-    panel.appendChild(createTabBar());
 
     var tabContent = document.createElement('div');
     tabContent.id = '__devtool-tab-content';
@@ -1016,8 +1510,8 @@
     switchTab(state.activeTab);
   }
 
-  // Panel header: drag handle (detach / move / re-dock), persona chip,
-  // position switch, close.
+  // Panel header — a single row: title (also the drag handle for detach /
+  // move / re-dock), the tab strip, persona chip, the layout menu, close.
   function createPanelHeader() {
     var header = document.createElement('div');
     header.className = '__devtool-panel-header';
@@ -1025,8 +1519,14 @@
 
     var title = document.createElement('div');
     title.className = '__devtool-panel-title';
-    title.innerHTML = '<span class="__devtool-panel-grip">' + ICONS.grip + '</span><span>agnt</span>';
+    title.innerHTML = '<span class="__devtool-panel-mark" aria-hidden="true">' + ICONS.logo + '</span><span>agnt</span>';
     header.appendChild(title);
+
+    header.appendChild(createTabBar());
+
+    var spacer = document.createElement('div');
+    spacer.className = '__devtool-panel-spacer';
+    header.appendChild(spacer);
 
     // Dev OIDC persona chip (persona-chip.js). It renders nothing when the
     // project declares no dev-oidc block.
@@ -1034,7 +1534,7 @@
       header.appendChild(window.__devtool_personaChip.create());
     }
 
-    header.appendChild(panelLayout.createModeSwitch());
+    header.appendChild(createLayoutMenu());
 
     var closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -1048,11 +1548,51 @@
     return header;
   }
 
+  // A small menu button in the header; the panel-position buttons
+  // (popover / dock left / dock right / float) live in its dropdown.
+  function createLayoutMenu() {
+    var wrap = document.createElement('div');
+    wrap.className = '__devtool-hmenu';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = '__devtool-icon-btn __devtool-layout-btn';
+    btn.innerHTML = ICONS.layout;
+    btn.setAttribute('aria-label', 'Panel position');
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.title = 'Panel position';
+    var menu = document.createElement('div');
+    menu.className = '__devtool-hmenu-pop __devtool-layout-menu';
+    menu.hidden = true;
+    var sw = panelLayout.createModeSwitch();
+    // Each position button carries its name beside the icon in the menu.
+    Array.prototype.forEach.call(sw.querySelectorAll('button'), function(b) {
+      var label = document.createElement('span');
+      label.textContent = b.getAttribute('aria-label');
+      b.appendChild(label);
+      b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
+    });
+    menu.appendChild(sw);
+    btn.onclick = function(e) { e.stopPropagation(); setHeaderMenu(menu, btn, menu.hidden); };
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    return wrap;
+  }
+
+  // Opens or closes one header dropdown; opening one closes the others.
+  function setHeaderMenu(menu, btn, open) {
+    if (open) closeHeaderMenus(menu);
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(!!open));
+  }
+
+  // Message first: the composer is the panel's job. Errors and Network carry
+  // live badges; the rest sit behind "More".
   var TABS = [
-    { id: 'compose', label: 'Message', title: 'Send message to agent' },
+    { id: 'compose', label: 'Message', title: 'Send message to your AI', primary: true },
+    { id: 'errors', label: 'Errors', title: 'JavaScript errors', primary: true },
+    { id: 'network', label: 'Network', title: 'Network requests', primary: true },
     { id: 'overview', label: 'Overview', title: 'Page overview' },
-    { id: 'errors', label: 'Errors', title: 'JavaScript errors' },
-    { id: 'network', label: 'Network', title: 'Network requests' },
     { id: 'performance', label: 'Perf', title: 'Performance metrics' },
     { id: 'interactions', label: 'Interact', title: 'User interactions' },
     { id: 'history', label: 'History', title: 'Event history' },
@@ -1065,6 +1605,21 @@
     tabBar.className = '__devtool-tab-bar';
     tabBar.setAttribute('role', 'tablist');
 
+    var moreWrap = document.createElement('div');
+    moreWrap.className = '__devtool-hmenu __devtool-tab-more';
+    var moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.id = '__devtool-tab-more';
+    moreBtn.className = '__devtool-tab';
+    moreBtn.setAttribute('aria-haspopup', 'true');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.title = 'More views';
+    moreBtn.innerHTML = '<span class="__devtool-tab-more-label">More</span>' + ICONS.chevronDown;
+    var moreMenu = document.createElement('div');
+    moreMenu.className = '__devtool-hmenu-pop __devtool-tab-more-menu';
+    moreMenu.hidden = true;
+    moreBtn.onclick = function(e) { e.stopPropagation(); setHeaderMenu(moreMenu, moreBtn, moreMenu.hidden); };
+
     TABS.forEach(function(tabInfo) {
       var tab = document.createElement('button');
       tab.type = 'button';
@@ -1074,11 +1629,30 @@
       tab.setAttribute('aria-selected', String(state.activeTab === tabInfo.id));
       tab.textContent = tabInfo.label;
       tab.title = tabInfo.title;
-      tab.onclick = function() { switchTab(tabInfo.id); };
-      tabBar.appendChild(tab);
+      tab.onclick = function() {
+        setHeaderMenu(moreMenu, moreBtn, false);
+        switchTab(tabInfo.id);
+      };
+      (tabInfo.primary ? tabBar : moreMenu).appendChild(tab);
     });
 
+    moreWrap.appendChild(moreBtn);
+    moreWrap.appendChild(moreMenu);
+    tabBar.appendChild(moreWrap);
     return tabBar;
+  }
+
+  // The More button names the overflow view that is showing, so the header
+  // always says where you are.
+  function syncMoreTab(tabId) {
+    var moreBtn = getInMount('__devtool-tab-more');
+    if (!moreBtn) return;
+    var info = null;
+    for (var i = 0; i < TABS.length; i++) if (TABS[i].id === tabId) info = TABS[i];
+    var inMore = !!(info && !info.primary);
+    var label = moreBtn.querySelector('.__devtool-tab-more-label');
+    if (label) label.textContent = inMore ? info.label : 'More';
+    moreBtn.setAttribute('aria-selected', String(inMore));
   }
 
   function switchTab(tabId) {
@@ -1095,12 +1669,14 @@
       var tab = getInMount('__devtool-tab-' + id);
       if (tab) tab.setAttribute('aria-selected', String(id === tabId));
     });
+    syncMoreTab(tabId);
 
     // Render tab content
     var content = getInMount('__devtool-tab-content');
     if (!content) return;
 
     content.innerHTML = '';
+    content.style.padding = TOKENS.spacing.lg; // the compose tab tightens it
 
     // Refresh data for the tab before rendering
     switch (tabId) {
@@ -1110,6 +1686,7 @@
         break;
       case 'errors':
         refreshErrorsData();
+        content.appendChild(incidentsSection());
         van.add(content, ErrorsTabComponent());
         break;
       case 'network':
@@ -1237,6 +1814,13 @@
       var chaosOn = store.chaos.val.enabled;
       updateTabBadge(chaosTab, chaosOn ? '●' : null, chaosOn ? 'purple' : null);
     }
+    // Chaos lives behind More: the More button carries its marker too, so
+    // "failures are being injected" is visible without opening the menu.
+    var moreTab = getInMount('__devtool-tab-more');
+    if (moreTab) {
+      var chaosLive = store.chaos.val.enabled;
+      updateTabBadge(moreTab, chaosLive ? '●' : null, chaosLive ? 'purple' : null);
+    }
 
     // Update performance tab badge
     var perfTab = getInMount('__devtool-tab-performance');
@@ -1315,16 +1899,31 @@
     // Compose area (exact copy of original)
     var compose = document.createElement('div');
     compose.style.cssText = 'padding: 0;'; // Remove extra padding since tab content already has padding
+    container.style.padding = '12px';
 
     // Message card (groups message + attachments - Gestalt: Common Region)
     var card = document.createElement('div');
     card.id = '__devtool-card';
     card.style.cssText = STYLES.messageCard;
 
+    // Scope: the page the message will be about (frozen on the sent bubble).
+    var scope = document.createElement('div');
+    scope.className = '__devtool-scope';
+    scope.title = 'Your AI gets this page with your message';
+    var scopePath = '';
+    scopePath = thread.pagePath();
+    scope.appendChild(document.createTextNode('This page'));
+    var scopeCode = document.createElement('span');
+    scopeCode.className = '__devtool-scope-path';
+    scopeCode.textContent = scopePath;
+    scope.appendChild(scopeCode);
+    scope.hidden = !scopePath;
+    card.appendChild(scope);
+
     var textarea = document.createElement('textarea');
     textarea.id = '__devtool-message';
     textarea.style.cssText = STYLES.textarea;
-    textarea.placeholder = 'Describe what you need help with\u2026';
+    textarea.placeholder = 'Tell your AI what\u2019s wrong on this page\u2026';
     textarea.value = store.message.val;
     textarea.onfocus = function() {
       card.style.cssText = STYLES.messageCard + ';' + STYLES.messageCardFocused;
@@ -1391,7 +1990,7 @@
         m.textContent = textarea.value + ' ';
         // Read measurement element's height (safe — no pending write on it)
         var measured = m.offsetHeight;
-        var newHeight = Math.min(Math.max(measured, 80), 200);
+        var newHeight = Math.min(Math.max(measured, 48), 160);
         if (newHeight === textareaLastHeight) return;
 
         textarea.style.height = newHeight + 'px';
@@ -1417,67 +2016,118 @@
     // This automatically updates when store.attachments changes
     van.add(card, AttachmentAreaComponent());
 
-    thread.mount(compose);
-    compose.appendChild(card);
-    container.appendChild(compose);
+    // Composer bar, inside the card: capture actions on the left (what you
+    // attach), Send on the right (what you do with it). Everything else is
+    // one click away under Tools.
+    var bar = document.createElement('div');
+    bar.className = '__devtool-compose-bar';
 
-    // Send row sits directly under the message: the primary action stays
-    // next to the input it acts on.
-    var sendRow = document.createElement('div');
-    sendRow.style.cssText = 'display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 8px 0 16px;';
+    var elementBtn = createToolBtn('Element', ICONS.element, startElementMode);
+    elementBtn.title = 'Pick an element on the page to attach';
+    var screenshotBtn = createToolBtn('Screenshot', ICONS.screenshot, startScreenshotMode);
+    screenshotBtn.title = 'Capture an area of the page';
+    var sketchBtn = createToolBtn('Sketch', ICONS.sketch, openSketch);
+    sketchBtn.title = 'Draw on the page';
+    [elementBtn, screenshotBtn, sketchBtn].forEach(function(b) {
+      b.style.width = 'auto'; // inline pills in the bar, not menu rows
+      b.style.padding = '5px 7px';
+      bar.appendChild(b);
+    });
+    bar.appendChild(createToolsMenu());
+
+    var spacer = document.createElement('span');
+    spacer.className = '__devtool-compose-spacer';
+    bar.appendChild(spacer);
+
     var sendHint = document.createElement('span');
-    sendHint.textContent = 'Ctrl+Enter';
-    sendHint.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
+    sendHint.className = '__devtool-send-hint';
+    if (window.__devtoolKit) sendHint.appendChild(window.__devtoolKit.kbd('Mod+Enter'));
+    else sendHint.textContent = (/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl') + '↵';
+    sendHint.setAttribute('aria-hidden', 'true');
+    bar.appendChild(sendHint);
+
     var sendBtn = document.createElement('button');
     sendBtn.type = 'button';
+    sendBtn.className = '__devtool-send';
     sendBtn.style.cssText = STYLES.sendBtn;
     sendBtn.innerHTML = ICONS.send + ' Send';
     sendBtn.title = 'Send message (Ctrl+Enter)';
     sendBtn.onclick = handleSend;
-    sendBtn.onmouseenter = function() { sendBtn.style.background = TOKENS.colors.primaryDark; };
-    sendBtn.onmouseleave = function() { sendBtn.style.background = TOKENS.colors.primary; };
-    sendRow.appendChild(sendHint);
-    sendRow.appendChild(sendBtn);
-    container.appendChild(sendRow);
+    sendBtn.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+    bar.appendChild(sendBtn);
+    card.appendChild(bar);
+    // Send reads as unavailable while there is nothing to send. aria-disabled,
+    // not disabled: a click still reaches handleSend, which ignores it.
+    van.derive(function() {
+      var empty = !String(store.message.val || '').trim() && !(store.attachments.val || []).length;
+      sendBtn.setAttribute('aria-disabled', empty ? 'true' : 'false');
+    });
+    sendBtn.setAttribute('aria-disabled', String(!String(store.message.val || '').trim() && !(store.attachments.val || []).length));
 
-    var toolsLabel = document.createElement('div');
-    toolsLabel.textContent = 'Capture & tools';
-    toolsLabel.style.cssText = 'font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; color: ' + TOKENS.colors.textMuted + '; margin-bottom: 8px;';
-    container.appendChild(toolsLabel);
+    thread.mount(compose);
+    compose.appendChild(card);
+    container.appendChild(compose);
+    // Focus the composer when the panel opens on it, so typing just works.
+    if (state.isExpanded) {
+      requestAnimationFrame(function() {
+        if (state.isExpanded && state.activeTab === 'compose' && textarea.isConnected) {
+          try { textarea.focus({ preventScroll: true }); } catch (e) { /* best effort */ }
+        }
+      });
+    }
+  }
 
-    var toolbar = document.createElement('div');
-    toolbar.style.cssText = STYLES.toolbar;
+  // Tools menu in the composer bar: the modes and actions that are not
+  // attachments. Every entry is still a .__devtool-tool-btn with its plain
+  // label, so scripted callers that click a tool by name keep working.
+  function createToolsMenu() {
+    var wrap = document.createElement('div');
+    wrap.className = '__devtool-hmenu __devtool-tools';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = '__devtool-icon-btn __devtool-tools-btn';
+    btn.innerHTML = ICONS.actions + '<span>Tools</span>' + ICONS.chevronDown;
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.title = 'Tools: design, inspect, responsive, audit, reload';
+    btn.style.padding = '0 6px';
+    btn.style.gap = '2px';
+    var menu = document.createElement('div');
+    menu.className = '__devtool-hmenu-pop __devtool-tools-menu';
+    menu.hidden = true;
+    btn.onclick = function(e) { e.stopPropagation(); setHeaderMenu(menu, btn, menu.hidden); };
 
-    var refreshBtn = createToolBtn('Refresh', ICONS.refresh, refreshContent);
-    refreshBtn.title = 'Reload the app (content frame) without dropping the agnt connection';
-    var screenshotBtn = createToolBtn('Screenshot', ICONS.screenshot, startScreenshotMode);
-    var elementBtn = createToolBtn('Element', ICONS.element, startElementMode);
-    var sketchBtn = createToolBtn('Sketch', ICONS.sketch, openSketch);
     var designBtn = createToolBtn('Design', ICONS.design, startDesignMode);
+    designBtn.title = 'Design mode — ask your AI for variants of an element';
     state.inspectBtn = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
     state.inspectBtn.title = 'Live style editor — inspect and edit CSS';
     var responsiveBtn = createToolBtn('Responsive', ICONS.responsive, startResponsiveMode);
     responsiveBtn.title = 'Responsive mode — live iframe at controllable width';
+    var refreshBtn = createToolBtn('Refresh', ICONS.refresh, refreshContent);
+    refreshBtn.title = 'Reload the app (content frame) without dropping the agnt connection';
     // Inline active-state colors (updateInspectBtnState) must survive hover-out.
     state.inspectBtn.onmouseleave = function() {
       var sw = targetWindow();
       var active = sw.__devtool_style_editor && sw.__devtool_style_editor.isOpen();
       if (!active) {
         state.inspectBtn.style.background = 'transparent';
-        state.inspectBtn.style.borderColor = TOKENS.colors.border;
+        state.inspectBtn.style.borderColor = 'transparent';
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-
-    toolbar.appendChild(screenshotBtn);
-    toolbar.appendChild(elementBtn);
-    toolbar.appendChild(sketchBtn);
-    toolbar.appendChild(designBtn);
-    toolbar.appendChild(state.inspectBtn);
-    toolbar.appendChild(responsiveBtn);
-    toolbar.appendChild(createActionsDropdown());
-    toolbar.appendChild(refreshBtn);
-    container.appendChild(toolbar);
+    [designBtn, state.inspectBtn, responsiveBtn, refreshBtn].forEach(function(b) {
+      b.style.borderColor = 'transparent';
+      b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
+      menu.appendChild(b);
+    });
+    // Audit opens its own popover anchored to its button, so the Tools menu
+    // stays open behind it.
+    var audit = createActionsDropdown();
+    audit.className = '__devtool-dropdown';
+    menu.insertBefore(audit, refreshBtn);
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    return wrap;
   }
 
   function createToolBtn(label, icon, onClick) {
@@ -1485,16 +2135,16 @@
     btn.type = 'button';
     btn.className = '__devtool-tool-btn';
     btn.style.cssText = STYLES.toolBtn;
+    btn.style.borderColor = 'transparent';
     btn.innerHTML = icon + ' ' + label;
     btn.onclick = onClick;
     btn.onmouseenter = function() {
-      btn.style.background = TOKENS.colors.surface;
-      btn.style.borderColor = TOKENS.colors.primary;
-      btn.style.color = TOKENS.colors.primary;
+      btn.style.background = 'color-mix(in srgb, ' + TOKENS.colors.text + ' 8%, transparent)';
+      btn.style.color = TOKENS.colors.text;
     };
     btn.onmouseleave = function() {
       btn.style.background = 'transparent';
-      btn.style.borderColor = TOKENS.colors.border;
+      btn.style.borderColor = 'transparent';
       btn.style.color = TOKENS.colors.textMuted;
     };
     return btn;
@@ -1740,7 +2390,8 @@
     // positioning regressions.
     btn.id = '__devtool-audit-btn';
     btn.style.cssText = STYLES.dropdownBtn;
-    btn.innerHTML = ICONS.actions + ' Audit ' + ICONS.chevronDown;
+    btn.style.borderColor = 'transparent';
+    btn.innerHTML = ICONS.audit + ' Audit ' + ICONS.chevronDown;
     container.appendChild(btn);
 
     var menu = document.createElement('div');
@@ -1965,15 +2616,15 @@
     // Hover affordance on the audit button. Shared by both paths.
     btn.onmouseenter = function() {
       if (!isOpen) {
-        btn.style.background = TOKENS.colors.surface;
-        btn.style.borderColor = TOKENS.colors.primary;
+        btn.style.background = 'color-mix(in srgb, ' + TOKENS.colors.text + ' 8%, transparent)';
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.primary;
       }
     };
     btn.onmouseleave = function() {
       if (!isOpen) {
         btn.style.background = 'transparent';
-        btn.style.borderColor = TOKENS.colors.border;
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.textMuted;
       }
     };
@@ -2026,8 +2677,8 @@
         // Initial positioning: sync (not rAF) so the menu never flashes at 0,0.
         repositionMenu();
 
-        btn.style.background = TOKENS.colors.surface;
-        btn.style.borderColor = TOKENS.colors.primary;
+        btn.style.background = 'color-mix(in srgb, ' + TOKENS.colors.text + ' 8%, transparent)';
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.primary;
 
         // Lifecycle listeners. scroll uses capture:true so it catches scrolls
@@ -2053,7 +2704,7 @@
         }
 
         btn.style.background = 'transparent';
-        btn.style.borderColor = TOKENS.colors.border;
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.textMuted;
 
         // Remove with the same function references and option flags used in open.
@@ -2163,8 +2814,8 @@
         // injectAuditMenuStyles(). No rAF, no resize listener.
 
         // Active button styling.
-        btn.style.background = TOKENS.colors.surface;
-        btn.style.borderColor = TOKENS.colors.primary;
+        btn.style.background = 'color-mix(in srgb, ' + TOKENS.colors.text + ' 8%, transparent)';
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.primary;
 
         // Close on any ancestor scroll (matches legacy path behavior,
@@ -2185,7 +2836,7 @@
 
         // Reset button styling.
         btn.style.background = 'transparent';
-        btn.style.borderColor = TOKENS.colors.border;
+        btn.style.borderColor = 'transparent';
         btn.style.color = TOKENS.colors.textMuted;
 
         // Clear computed coordinates so stale top/left from this open does
@@ -2625,6 +3276,12 @@
       }
     } else if (attachment.type === 'sketch' && attachment.data) {
       // Sketch preview - show thumbnail or info
+      if (attachment.data.thumbnail) {
+        var sketchImg = document.createElement('img');
+        sketchImg.src = attachment.data.thumbnail;
+        sketchImg.style.cssText = STYLES.attachmentPreviewImage;
+        popup.appendChild(sketchImg);
+      }
       var sketchInfo = document.createElement('div');
       sketchInfo.style.cssText = STYLES.attachmentPreviewElement;
       var elements = attachment.data.elements || [];
@@ -2746,7 +3403,10 @@
   // addAttachment - now uses reactive store (VanJS)
   // DOM updates automatically via AttachmentAreaComponent
   function addAttachment(type, data) {
-    return actions.addAttachment(type, data);
+    var id = actions.addAttachment(type, data);
+    // An attached element must stay visible beside the open popover.
+    if (type === 'element' && state.isExpanded) panelLayout.apply();
+    return id;
 
     return attachment.id;
   }
@@ -2762,6 +3422,41 @@
   function clearAttachments() {
     hideAttachmentPreview();
     actions.clearAttachments();
+  }
+
+  // flySent: the sentence lifts out of the composer into its bubble (a ghost
+  // copy travels from the textarea to the new bubble, 240ms emphasized), and
+  // the Send arrow nudges. Opacity only under reduced motion; skipped where
+  // the Web Animations API is missing.
+  function flySent(textarea, text) {
+    try {
+      var T = window.__devtoolTokens;
+      var reduce = T ? T.motion().reduce : false;
+      var send = state.panel && state.panel.querySelector('.__devtool-send svg');
+      if (send && typeof send.animate === 'function' && !reduce) {
+        send.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }],
+          { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+      }
+      if (!textarea || !text || typeof textarea.animate !== 'function') return;
+      var from = textarea.getBoundingClientRect();
+      requestAnimationFrame(function() {
+        var bubbles = state.panel ? state.panel.querySelectorAll('.__devtool-thread-msg[data-role="user"] .__devtool-bubble') : [];
+        var bubble = bubbles[bubbles.length - 1];
+        if (!bubble || typeof bubble.animate !== 'function') return;
+        var to = bubble.getBoundingClientRect();
+        if (!to.width) return;
+        if (reduce) {
+          bubble.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
+          return;
+        }
+        var dx = from.left + 14 - to.left;
+        var dy = from.top + 10 - to.top;
+        bubble.animate([
+          { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1.02)', opacity: 0.4 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+      });
+    } catch (e) { /* decoration only */ }
   }
 
   // Send message - assembles everything into a structured message
@@ -2836,7 +3531,8 @@
     // Send via panel_message. core.send returns false when the socket is not
     // open (e.g. reconnecting); the message did not go out, so keep the text,
     // the attachments and the panel for a retry instead of clearing them.
-    var clientId = thread.addUserMessage(userMessage || '(attachments only)', state.attachments.length);
+    var clientId = thread.addUserMessage(userMessage || '(attachments only)', state.attachments.length,
+      state.attachments.map(function(a) { return I.describeAttachment(a).label; }));
     var sent = core.send('panel_message', {
       timestamp: Date.now(),
       payload: {
@@ -2873,6 +3569,7 @@
       return;
     }
 
+    flySent(textarea, userMessage);
     // Clear the draft; the panel stays open so the reply lands in view.
     if (textarea) textarea.value = '';
     store.message.val = '';
@@ -3313,28 +4010,89 @@
   }
 
   // Sketch mode - opens sketch, on save adds as attachment
-  function openSketch() {
+  function openSketch(opts) {
     togglePanel(false);
     // Run sketch in the content frame so its overlay draws over the real page,
     // not over the shell (where it would float above an opaque iframe). The
-    // onSave closure stays a shell function — it captures addAttachment/
+    // attach closure stays a shell function — it captures addAttachment/
     // togglePanel here and runs them in the shell when the content frame fires
     // it (same-origin cross-frame call).
     var w = targetWindow();
-    if (w.__devtool_sketch) {
-      // Set callback for when sketch is saved
-      w.__devtool_sketch.onSave = function(sketchData) {
-        // Use reactive addAttachment - DOM updates automatically
-        addAttachment('sketch', {
-          label: sketchData.elementCount + ' elements',
-          summary: 'Sketch with ' + sketchData.elementCount + ' elements',
-          elements: sketchData.elements,
-          elementCount: sketchData.elementCount
-        });
+    if (!w.__devtool_sketch) return;
+    // sketchId -> attachment id, so an edited sketch replaces its own chip.
+    state.sketchChips = state.sketchChips || {};
 
-        togglePanel(true);
+    var attach = function(sketchData) {
+      var count = sketchData.elementCount;
+      // sketch.js hands over {sketch: toJSON(), image, thumbnail (a chip-sized
+      // crop of the marked region), summary, shapes, labels, caption,
+      // elementCount, sketchId, captureState, compose}; the shapes live under
+      // sketch.elements, each annotated with what it means on the page.
+      var data = {
+        label: 'Sketch \u00b7 ' + count + (count === 1 ? ' shape' : ' shapes'),
+        // The readable digest ("4 shapes: 1) row of 3 equal boxes ...") is
+        // what the agent reads beside the image file.
+        summary: sketchData.summary || ('Sketch with ' + count + ' elements'),
+        elements: (sketchData.sketch && sketchData.sketch.elements) || sketchData.elements || [],
+        elementCount: count,
+        shapes: sketchData.shapes || [],
+        labels: sketchData.labels || [],
+        // Second line for the chip: "Paid, Pending, Invoiced · 3 boxes".
+        caption: sketchData.caption || '',
+        sketchId: sketchData.sketchId || null,
+        // 'capturing' -> 'page' (picture of the page + ink) | 'shapes-only'.
+        captureState: sketchData.captureState || 'capturing',
+        // The chip can reopen the drawing: targetWindow().__devtool_sketch.edit().
+        editable: true,
+        sketch: sketchData.sketch,
+        image: sketchData.image,
+        imageKind: sketchData.imageKind || 'sketch',
+        thumbnail: sketchData.thumbnail || null
       };
+      // Re-attaching an edited sketch replaces the chip it came from.
+      var prev = data.sketchId && state.sketchChips[data.sketchId];
+      if (prev && state.attachments.some(function(a) { return a.id === prev; })) removeAttachment(prev);
+      // addAttachment sends sketch_capture (the proxy saves `image` as a PNG
+      // and resolves its path into the panel message). The stored copy then
+      // drops the base64 so it is not resent inside panel_message.
+      var id = addAttachment('sketch', data);
+      if (data.sketchId) state.sketchChips[data.sketchId] = id;
+      delete data.image;
+      delete data.sketch;
 
+      togglePanel(true);
+
+      // Upgrade the image to the sketch drawn over the page once the capture
+      // lands. The proxy keeps the newest image for this id; if the message
+      // was already sent, the sketch-only image it carried stands.
+      if (typeof sketchData.compose === 'function') {
+        sketchData.compose(function(result) {
+          data.imageKind = result.imageKind;
+          data.captureState = result.captureState || (result.imageKind === 'page' ? 'page' : 'shapes-only');
+          data.thumbnail = result.thumbnail || data.thumbnail;
+          var pending = null;
+          state.attachments.forEach(function(a) { if (a.id === id) pending = a; });
+          if (result.error) {
+            data.imageError = result.error;
+            // No silent downgrade: the agent is told its image lacks the page.
+            if (pending) pending.summary += ' (image shows the sketch alone: ' + result.error + ')';
+          }
+          if (result.imageKind !== 'page' || !pending) return;
+          core.send('sketch_capture', {
+            id: id,
+            timestamp: Date.now(),
+            data: { elementCount: count, image: result.image, sketch: sketchData.sketch, imageKind: 'page' }
+          });
+        });
+      }
+    };
+
+    w.__devtool_sketch.onSave = attach;
+    // Kept for edit(): "Edit sketch" (chip or compare pill) reattaches here.
+    w.__devtool_sketch.attachHandler = attach;
+    if (opts && opts.edit && typeof w.__devtool_sketch.edit === 'function') {
+      w.__devtool_sketch.edit();
+    } else {
       w.__devtool_sketch.toggle();
     }
   }
@@ -3386,6 +4144,7 @@
       // A preview already visible before the panel opened must not linger
       // above it during the panel's enter transition.
       hideOutputPreview();
+      hideReceiptPill();
       // Register on the shared Escape stack so Esc closes the panel when it
       // is the top-most devtool surface.
       if (window.__devtoolOverlayStack) {
@@ -3399,6 +4158,7 @@
       // A close still inside its fade must not hide the panel we reopen now.
       clearTimeout(state.panelHideTimeout);
       state.panelHideTimeout = null;
+      applyTheme();
       panelLayout.apply();
       state.panel.style.display = 'flex';
       state.panel.style.pointerEvents = '';
@@ -3432,6 +4192,9 @@
         try { state.prevFocus.focus({ preventScroll: true }); } catch (e) { /* focus restore is best-effort */ }
       }
       state.prevFocus = null;
+      closeHeaderMenus(null);
+      // The bug was held still as the popover's anchor; re-check it now.
+      scheduleBugPlacement(400);
       state.panel.style.willChange = 'transform, opacity';
       // A closing panel stops taking clicks now, not when its fade ends: a
       // tool button closes it and the user's next click is meant for the page.
@@ -3456,6 +4219,177 @@
         state.tabUpdateInterval = null;
       }
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Edge-aware bug placement
+  //
+  // The bug floats over the app, so it must not sit on the app's content.
+  // From its home position (where the developer last put it) it slides along
+  // its edge — then along the bottom/top edge — to the nearest spot where it
+  // covers no text, control or media in the page. It re-checks after load, a
+  // drag, a resize, a scroll settling, and a content-frame navigation, and
+  // goes back home when home is clear again. Auto moves are never saved; the
+  // home position is.
+  // ---------------------------------------------------------------------
+  var BUG_PX = 40;
+  var PLACE_STEP = 16;
+  var PLACE_MARGIN = 12;
+  var CONTENT_SELECTOR = 'a,button,input,select,textarea,label,summary,img,svg,video,canvas,iframe,' +
+    '[role="button"],[role="link"],[role="tab"],[role="menuitem"],[onclick],[contenteditable="true"]';
+  var bugHome = null;
+  // A home set by the host page (setHome), used over bugHome and never saved.
+  var hostHome = null;
+  var placeTimer = 0;
+  var placeBound = null; // { win, onScroll } for the page window being watched
+  var placeFrame = 0; // interval watching for a new page window
+
+  // True when page content is under the square (x, top, size) in page
+  // viewport coordinates.
+  function bugCoversContent(doc, x, top, size) {
+    var r = { left: x, top: top, right: x + size, bottom: top + size };
+    var inset = 8;
+    var pts = [
+      [x + size / 2, top + size / 2],
+      [x + inset, top + inset], [x + size - inset, top + inset],
+      [x + inset, top + size - inset], [x + size - inset, top + size - inset]
+    ];
+    var seen = [];
+    for (var i = 0; i < pts.length; i++) {
+      var el = null;
+      try { el = doc.elementFromPoint(pts[i][0], pts[i][1]); } catch (e) { el = null; }
+      if (!el || el === doc.documentElement || el === doc.body || seen.indexOf(el) >= 0) continue;
+      seen.push(el);
+      if (el.id && String(el.id).indexOf('__devtool') === 0) continue;
+      if (el.closest && el.closest(CONTENT_SELECTOR)) return true;
+      if (textUnder(doc, el, r)) return true;
+    }
+    return false;
+  }
+
+  // True when one of el's own text nodes paints inside rect r.
+  function textUnder(doc, el, r) {
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType !== 3 || !n.nodeValue || !n.nodeValue.trim()) continue;
+      var rects = [];
+      try {
+        var range = doc.createRange();
+        range.selectNodeContents(n);
+        rects = range.getClientRects ? range.getClientRects() : [];
+      } catch (e) { rects = []; }
+      if (!rects || !rects.length) return true; // cannot measure: assume it is there
+      for (var i = 0; i < rects.length; i++) {
+        var t = rects[i];
+        if (t.right > r.left && t.left < r.right && t.bottom > r.top && t.top < r.bottom) return true;
+      }
+    }
+    return false;
+  }
+
+  // placeBug moves the bug to the clear spot nearest its home. Skipped while
+  // the panel is open (it is the popover's anchor) or the bug is dragged.
+  function placeBug() {
+    placeTimer = 0;
+    if (!state.bug || !state.isVisible || state.isExpanded || state.isDragging) return;
+    var pageWin = targetWindow();
+    var doc = pageWin && pageWin.document;
+    if (!doc || typeof doc.elementFromPoint !== 'function') return;
+    var v = panelLayout.viewport();
+    var pageH = pageWin.innerHeight || v.h;
+    var home = hostHome || bugHome || state.position;
+    var maxX = Math.max(0, v.w - BUG_PX);
+    var maxY = Math.max(0, v.h - BUG_PX);
+    var clear = function(x, y) { return !bugCoversContent(doc, x, pageH - y - BUG_PX, BUG_PX); };
+    var best = null;
+    var prevPE = state.container.style.pointerEvents;
+    state.container.style.pointerEvents = 'none';
+    try {
+      if (clear(home.x, home.y)) {
+        best = { x: home.x, y: home.y };
+      } else {
+        // Along the vertical edge first (keep x), nearest first.
+        for (var d = PLACE_STEP; d <= v.h && !best; d += PLACE_STEP) {
+          var up = home.y + d, down = home.y - d;
+          if (up <= maxY - PLACE_MARGIN && clear(home.x, up)) best = { x: home.x, y: up };
+          else if (down >= PLACE_MARGIN && clear(home.x, down)) best = { x: home.x, y: down };
+        }
+        // Then along the horizontal edge (keep y).
+        for (var dx = PLACE_STEP; dx <= v.w && !best; dx += PLACE_STEP) {
+          var right = home.x + dx, left = home.x - dx;
+          if (right <= maxX - PLACE_MARGIN && clear(right, home.y)) best = { x: right, y: home.y };
+          else if (left >= PLACE_MARGIN && clear(left, home.y)) best = { x: left, y: home.y };
+        }
+      }
+    } finally {
+      state.container.style.pointerEvents = prevPE;
+    }
+    if (!best) best = { x: home.x, y: home.y }; // nothing is clear: stay home
+    if (best.x === state.position.x && best.y === state.position.y) return;
+    moveBugTo(best.x, best.y);
+  }
+
+  function moveBugTo(x, y) {
+    var bug = state.bug;
+    state.position = { x: x, y: y };
+    if (!IND_MOTION.reduce) {
+      bug.style.transition = 'transform 0.2s ease, box-shadow 0.2s ease, left 0.35s cubic-bezier(0.16,1,0.3,1), bottom 0.35s cubic-bezier(0.16,1,0.3,1)';
+      setTimeout(function() {
+        if (state.bug === bug) bug.style.transition = IND_MOTION.transition('transform 0.2s ease, box-shadow 0.2s ease');
+        positionSparkline();
+      }, 400);
+    }
+    bug.style.left = x + 'px';
+    bug.style.bottom = y + 'px';
+    var h = hostHome || bugHome;
+    bug.setAttribute('data-placed', (h && (x !== h.x || y !== h.y)) ? 'moved' : 'home');
+    positionSparkline();
+  }
+
+  function scheduleBugPlacement(ms) {
+    if (placeTimer) clearTimeout(placeTimer);
+    placeTimer = setTimeout(placeBug, typeof ms === 'number' ? ms : 250);
+  }
+
+  // Watches the page window's scroll (rebound when the content frame
+  // navigates) and the viewport size.
+  function bindPagePlacement() {
+    var win = targetWindow();
+    if (placeBound && placeBound.win === win) return;
+    unbindPagePlacement();
+    var onScroll = function() { scheduleBugPlacement(350); };
+    try { win.addEventListener('scroll', onScroll, { passive: true, capture: true }); } catch (e) { return; }
+    placeBound = { win: win, onScroll: onScroll };
+  }
+
+  function unbindPagePlacement() {
+    if (!placeBound) return;
+    try { placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true }); } catch (e) { /* window gone */ }
+    placeBound = null;
+  }
+
+  function onPlacementResize() { scheduleBugPlacement(300); }
+
+  function startBugPlacement() {
+    bugHome = { x: state.position.x, y: state.position.y };
+    window.addEventListener('resize', onPlacementResize);
+    // The content frame's window is replaced on every navigation; a cheap
+    // identity check rebinds the scroll watch and re-places the bug then.
+    placeFrame = setInterval(function() {
+      var before = placeBound && placeBound.win;
+      bindPagePlacement();
+      if (placeBound && placeBound.win !== before) scheduleBugPlacement(600);
+    }, 2000);
+    bindPagePlacement();
+    scheduleBugPlacement(900);
+  }
+
+  function stopBugPlacement() {
+    if (placeTimer) clearTimeout(placeTimer);
+    placeTimer = 0;
+    window.removeEventListener('resize', onPlacementResize);
+    if (placeFrame) clearInterval(placeFrame);
+    placeFrame = null;
+    unbindPagePlacement();
   }
 
   // Drag handling
@@ -3491,6 +4425,8 @@
       state.bug.style.left = x + 'px';
       state.bug.style.bottom = y + 'px';
       positionSparkline();
+      // The popover is anchored to the bug: it follows the drag.
+      if (state.isExpanded) panelLayout.apply();
     }
 
     function onMove(e) {
@@ -3522,8 +4458,12 @@
       }
 
       if (dragged) {
+        // Where the developer drops the bug is its new home.
+        bugHome = { x: state.position.x, y: state.position.y };
+        hostHome = null; // the developer's drag wins over a host-set home
+        state.bug.setAttribute('data-placed', 'home');
         savePrefs();
-        setTimeout(function() { state.isDragging = false; }, 0);
+        setTimeout(function() { state.isDragging = false; scheduleBugPlacement(150); }, 0);
       } else {
         togglePanel();
       }
@@ -3576,6 +4516,10 @@
   // #rgb / #rrggbb -> rgba(). Falls back to the input untouched for any other
   // notation so a token change cannot break the dot.
   function rgbaOf(hex, alpha) {
+    // Colour tokens are var() references: mix those with transparent.
+    if (typeof hex === 'string' && hex.indexOf('var(') === 0) {
+      return 'color-mix(in srgb, ' + hex + ' ' + Math.round(alpha * 100) + '%, transparent)';
+    }
     if (typeof hex !== 'string' || hex.charAt(0) !== '#') return hex;
     var h = hex.slice(1);
     if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
@@ -3693,7 +4637,7 @@
       state.inspectBtn.style.color = TOKENS.colors.primary;
     } else {
       state.inspectBtn.style.background = 'transparent';
-      state.inspectBtn.style.borderColor = TOKENS.colors.border;
+      state.inspectBtn.style.borderColor = 'transparent';
       state.inspectBtn.style.color = TOKENS.colors.textMuted;
     }
   }
@@ -3707,10 +4651,10 @@
       thread.setAgentActive(active);
       if (active) {
         showMicroToast('\u26a1 Working...', TOKENS.colors.active);
-        logHistoryEvent('system', 'Agent active', '');
+        logHistoryEvent('system', 'AI active', '');
       } else {
         showMicroToast('\u2713 Idle', TOKENS.colors.success);
-        logHistoryEvent('system', 'Agent idle', '');
+        logHistoryEvent('system', 'AI idle', '');
       }
     } else if (message.type === 'panel_ack') {
       thread.handleAck(message);
@@ -3718,7 +4662,7 @@
       // Agent replies (channel_reply, proxy toast) are toasts; toast.js shows
       // the notification, the thread keeps it.
       thread.addAgentMessage(message.payload || message);
-      logHistoryEvent('message', 'Agent replied', ((message.payload || message).message || '').substring(0, 80));
+      logHistoryEvent('message', 'AI replied', ((message.payload || message).message || '').substring(0, 80));
     } else if (message.type === 'output_preview') {
       var payload = message.payload || message;
       var previewLines = Array.isArray(payload.lines) ? payload.lines : [];
@@ -3730,9 +4674,19 @@
       // storm the DOM (see enqueueToolEvent).
       var payload = message.payload || message;
       enqueueToolEvent(payload.name || 'unknown', payload.action || 'call', payload.detail || '');
+      // An agent tool call is an observed agent action: it advances the
+      // newest sent message's receipt to "Agent working".
+      if ((payload.action || 'call') === 'call') thread.noteTool(payload.name || 'tool', payload.detail || '');
     } else if (message.type === 'execute') {
-      showMicroToast('\u25b6 exec', TOKENS.colors.secondary);
-      logHistoryEvent('tool', 'Proxy exec', (message.code || '').substring(0, 80));
+      // Named in words (thread.describeAction / the kit's verb table), never
+      // shown as code.
+      var act = thread.describeAction(message.code);
+      thread.noteExec(message);
+      logHistoryEvent('tool', act ? act.phrase : 'AI ran a script on the page', '');
+    } else if (message.type === 'exec_done') {
+      thread.handleExecDone(message);
+    } else if (message.type === 'panel_read') {
+      thread.handleRead(message);
     } else if (message.type === 'proxy_diagnostic') {
       var payload = message.payload || message;
       var level = payload.level || 'info';
@@ -3765,7 +4719,8 @@
   function savePrefs() {
     try {
       localStorage.setItem('__devtool_prefs', JSON.stringify({
-        position: state.position,
+        // An automatic nudge off page content is not the developer's choice.
+        position: bugHome || state.position,
         isVisible: state.isVisible
       }));
     } catch (e) {}
@@ -3817,6 +4772,11 @@
     clearTimeout(state.panelHideTimeout);
     clearTimeout(state.panelWillChangeTimeout);
     state.panelHideTimeout = null;
+    document.removeEventListener('devtool:theme-change', applyTheme);
+    clearTimeout(receiptPillTimer);
+    if (receiptStepper) { receiptStepper.ctl.destroy(); receiptStepper = null; }
+    state.receiptPill = null;
+    stopBugPlacement();
     panelLayout.detach();
     if (state.container && state.container.parentNode) {
       state.container.parentNode.removeChild(state.container);
@@ -3826,6 +4786,35 @@
     state.panel = null;
     state.sparkline = null;
   }
+
+  // reportedTarget: the newest element attached to the draft, resolved on
+  // the page, with its rect in this (chrome shell) viewport. indicator-layout
+  // keeps the popover off it. null when there is none or it is gone.
+  I.reportedTarget = function() {
+    var atts = state.attachments || [];
+    for (var i = atts.length - 1; i >= 0; i--) {
+      var a = atts[i];
+      if (a.type !== 'element' || !a.data || !a.data.selector) continue;
+      try {
+        var w = targetWindow();
+        var el = w.document.querySelector(a.data.selector);
+        if (!el) return null;
+        var r = el.getBoundingClientRect();
+        var ox = 0;
+        var oy = 0;
+        if (w !== window && w.frameElement) {
+          var fr = w.frameElement.getBoundingClientRect();
+          ox = fr.left;
+          oy = fr.top;
+        }
+        if (!(r.width > 0 && r.height > 0)) return null;
+        return { el: el, rect: { left: r.left + ox, top: r.top + oy, right: r.right + ox, bottom: r.bottom + oy } };
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  };
 
   // Chrome-shell functions invoked from indicator-data.js / indicator-tabs.js
   // at runtime (after all indicator-* modules have evaluated).
@@ -3877,9 +4866,25 @@
     conversation: thread.entries,
     setMessage: actions.setMessage,
     setActivityState: setActivityState,
+    // The corner object's viewport rect (bug + activity capsule), for other
+    // surfaces to avoid.
+    footprint: footprint,
     addAttachment: addAttachment,
     showMicroToast: showMicroToast,
     logHistoryEvent: logHistoryEvent,
+    // Move the bug's home (the spot placement returns to) and the bug with it,
+    // for a host that covers part of the viewport (the demo engine's lane).
+    // Not saved to prefs: the user's own drag still decides the stored home.
+    setHome: function(x, y) {
+      if (!state.bug || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+      // Clamp like a drag does: a home off-screen would pin the bug there.
+      x = Math.min(Math.max(0, x), Math.max(0, window.innerWidth - BUG_PX));
+      y = Math.min(Math.max(0, y), Math.max(0, window.innerHeight - BUG_PX));
+      hostHome = { x: x, y: y };
+      moveBugTo(x, y);
+      if (state.isExpanded) panelLayout.apply();
+      return true;
+    },
     state: state
   };
 })();

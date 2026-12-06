@@ -273,6 +273,7 @@ type Daemon struct {
 	incidentProxyOwner   sync.Map                               // proxy ID -> *health.ResourceOwner for one lifetime
 	devIssuers           sync.Map                               // normalized project path -> *devoidc.Issuer (dev-oidc block)
 	incidentProcessOwner sync.Map                               // process ID -> *health.ResourceOwner for one lifetime
+	buildFails           sync.Map                               // process ID -> *buildFailState: open build failures (build_fail_cards.go)
 	hookRing             *hookRingBuffer                        // Claude Code hook event ring buffer (phase 1 scope)
 
 	// tunnelURLTimeout overrides defaultTunnelURLTimeout for a TUNNEL START
@@ -1259,12 +1260,22 @@ func (d *Daemon) buildProjectAlertScanner(projectPath string) *overlay.AlertScan
 	scannerCfg := overlay.AlertScannerConfig{
 		OnAlert: func(batch *overlay.AlertBatch) {
 			ts := time.Now()
+			// A build failure shown as an incident card on the project's
+			// page is not toasted too: the toast would repeat it, with
+			// restart advice that is wrong for a build error.
+			rest := make([]*overlay.AlertMatch, 0, len(batch.Matches))
 			for i := range batch.Matches {
-				d.ingestProcessAlert(batch.Matches[i], ts)
+				if !d.ingestProcessAlert(batch.Matches[i], ts) {
+					rest = append(rest, batch.Matches[i])
+				}
 			}
-			formatted := batch.Format()
+			toast := batch
+			if len(rest) != len(batch.Matches) {
+				toast = &overlay.AlertBatch{Matches: rest, ScriptID: batch.ScriptID, Suppressed: batch.Suppressed}
+			}
+			formatted := toast.Format()
 			if formatted != "" {
-				d.eventHub.Deliver(string(batch.MaxSeverity()), formatted)
+				d.eventHub.Deliver(string(toast.MaxSeverity()), formatted)
 			}
 		},
 	}
@@ -1297,8 +1308,10 @@ func (d *Daemon) buildProjectAlertScanner(projectPath string) *overlay.AlertScan
 // (get_incidents). Before this, process alerts reached only alertStore + the
 // browser toast (EventHub.Deliver), so process errors appeared as toasts but
 // never entered registered session inboxes.
-// fallbackTS is used when the match carries no timestamp.
-func (d *Daemon) ingestProcessAlert(m *overlay.AlertMatch, fallbackTS time.Time) {
+// fallbackTS is used when the match carries no timestamp. It reports whether
+// the match was published as a build failure that the project's pages show as
+// an incident card (the caller then leaves it out of the browser toast).
+func (d *Daemon) ingestProcessAlert(m *overlay.AlertMatch, fallbackTS time.Time) bool {
 	mts := m.Timestamp
 	if mts.IsZero() {
 		mts = fallbackTS
@@ -1332,26 +1345,35 @@ func (d *Daemon) ingestProcessAlert(m *overlay.AlertMatch, fallbackTS time.Time)
 	}
 	// Retention trigger 1: a clean build retires the process's stale errors
 	// (timestamp-bounded at the success line; see retention.go).
-	d.maybeRetireOnBuildSuccess(m.Pattern.ID, m.ScriptID, mts)
+	d.maybeRetireOnBuildSuccess(m.Pattern.ID, m.ScriptID, m.Line, mts)
 	// Mirror into the always-active incident pipeline. The bus is a no-op when no
 	// session inbox is registered, so this is safe to call unconditionally — it
 	// matches the dual-write pattern fireToIncidentBus uses for proxy signals.
 	if d.incidentBus != nil {
-		d.ingestProcessIncident(m)
+		return d.ingestProcessIncident(m)
 	}
+	return false
 }
 
-func (d *Daemon) ingestProcessIncident(m *overlay.AlertMatch) {
+// ingestProcessIncident publishes a scanner match to the incident bus and
+// reports whether it was a build failure the project's pages show as a card.
+func (d *Daemon) ingestProcessIncident(m *overlay.AlertMatch) bool {
 	// Rebuild-lifecycle lines (build succeeded, rebuilding, page reload) are
 	// health/retention signals handled by the caller, not incidents.
 	if !incident.AlertMatchIsIncident(m) {
-		return
+		return false
 	}
 	ev := incident.FromAlertMatch(m, m.ScriptID)
 	owner, _ := m.LifetimeToken.(*health.ResourceOwner)
-	if d.stampIncidentOwner(&ev, &d.incidentProcessOwner, m.ScriptID, owner) {
-		d.incidentBus.Publish(ev)
+	if !d.stampIncidentOwner(&ev, &d.incidentProcessOwner, m.ScriptID, owner) {
+		return false
 	}
+	// A build failure is tracked so the project's pages show it as a card
+	// and learn when it is retired (build_fail_cards.go).
+	project := d.projectOfProcess(m.ScriptID)
+	d.noteBuildFail(&ev, project)
+	d.incidentBus.Publish(ev)
+	return ev.Source == incident.SourceBuildFail && len(d.projectProxies(project)) > 0
 }
 
 // AlertStore returns the process alert store.

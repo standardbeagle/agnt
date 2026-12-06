@@ -364,7 +364,7 @@ func TestAgentInputFrames_RefusedForUntrustedCaller(t *testing.T) {
 			assert.Equal(t, "toast", toast["type"])
 			payload := toast["payload"].(map[string]interface{})
 			assert.Equal(t, "error", payload["type"])
-			assert.Equal(t, "Not sent to the agent", payload["title"])
+			assert.Equal(t, "Not sent to your AI", payload["title"])
 			assert.Contains(t, payload["message"], "requires a local, tailnet or Cloudflare Access-verified caller")
 		})
 	}
@@ -471,7 +471,7 @@ func TestAgentInput_E2E_LocalDeliveredTunnelVisitorRefused(t *testing.T) {
 		require.NoError(t, err)
 		var frame map[string]interface{}
 		if json.Unmarshal(raw, &frame) == nil && frame["type"] == "toast" {
-			if payload, ok := frame["payload"].(map[string]interface{}); ok && payload["title"] == "Not sent to the agent" {
+			if payload, ok := frame["payload"].(map[string]interface{}); ok && payload["title"] == "Not sent to your AI" {
 				toast = payload
 			}
 		}

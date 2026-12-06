@@ -40,7 +40,7 @@ describe('panel send', { timeout: 30_000 }, () => {
     expect(ind.state.isExpanded).toBe(true);
     const row = root.querySelector('.__devtool-thread-msg');
     expect(row.getAttribute('data-status')).toBe('failed');
-    expect(row.textContent).toMatch(/not delivered.*not connected/i);
+    expect(row.textContent).toMatch(/not sent.*not connected/i);
   });
 
   it('clears the draft and stays open after a send the socket accepted', async () => {

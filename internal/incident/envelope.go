@@ -39,6 +39,11 @@ const (
 	SourceProcessCrash     Source = "process_crash"
 	SourceBuildFail        Source = "build_fail"
 	SourceChaosSwallow     Source = "chaos_swallowed_error"
+	// SourceChaosReported is an app error that came within the swallow
+	// window of a chaos-injected fault on the same proxy: the page reporting
+	// the injected failure (what a fixed error path does), not a new defect.
+	// Severity info. See ChaosReported.
+	SourceChaosReported Source = "chaos_reported_error"
 	// SourceExternal is a failure reported from outside agnt's own monitors
 	// (CI, deploy logs, a hosted service) through the error_queue tool.
 	SourceExternal Source = "external"
@@ -73,9 +78,14 @@ type Context struct {
 	// also folded into the fingerprint: the same error in two frames is two
 	// failures, not one.
 	FrameID string
-	PID     int
-	PGID    int
-	Port    int
+	// ChaosURL and ChaosStatus name the chaos-injected fault a
+	// SourceChaosReported incident answered (the faulted request and the
+	// status the proxy injected). Empty for every other source.
+	ChaosURL    string
+	ChaosStatus int
+	PID         int
+	PGID        int
+	Port        int
 }
 
 // Remediation hints which MCP tool and skill should address this incident.

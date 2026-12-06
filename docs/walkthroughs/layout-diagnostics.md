@@ -79,13 +79,15 @@ Expected output shape (from `layout.js` `diagnose()`):
     "containing-block-trap": 0,
     "ineffective-zindex": 1,
     "click-interception": 0,
-    "clipped-descendant": 0
+    "clipped-descendant": 0,
+    "content-spill": 0
   }
 }
 ```
 
-The four `check` classes are exactly: `containing-block-trap`,
-`ineffective-zindex`, `click-interception`, `clipped-descendant`. Each finding
+The five `check` classes are exactly: `containing-block-trap`,
+`ineffective-zindex`, `click-interception`, `clipped-descendant`,
+`content-spill`. Each finding
 names the offending ancestor in `cause`, the property in `cause_property`, and
 carries `fix` + `avoid`. Findings are capped at 15 per check; `capped` and
 `by_check` make truncation explicit.
@@ -189,6 +191,15 @@ Recognized categories include `hydration-mismatch`, `infinite-render-loop`,
 `solid-root-scope`. Each carries `fix` and `avoid`.
 
 ## Gotchas
+
+- **Deliberate overlap or clipping:** mark it with `data-agnt-ignore` (empty
+  for every check, or a list such as `data-agnt-ignore="clipped-descendant"`)
+  on the element or its cause. The result's `ignored` count shows how many
+  findings were suppressed.
+- **Not reported:** SVG drawing clipped by its own `<svg>`, `.sr-only`
+  controls, controls under a fixed/sticky bar that scrolling uncovers,
+  `absolute` children of an already-positioned transformed card, and agnt's
+  own injected root.
 
 - **These helpers are read through `proxy {action:"exec"}`.** There is no
   dedicated `getStacking` MCP tool. `diagnoseLayoutIssues()` is also reachable

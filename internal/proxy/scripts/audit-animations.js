@@ -37,6 +37,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   // === THRESHOLDS (named constants) ===
   var OVERLAY_VIEWPORT_RATIO = 0.9;   // fixed element covering ≥ this fraction of the viewport → overlay
   var FILTER_AREA_RATIO = 0.25;       // filter/backdrop-filter over ≥ this fraction of viewport → large-area
@@ -71,7 +76,7 @@
   // exists.
   function isRenderedVisible(el) {
     if (!el || el.nodeType !== 1 || !el.isConnected) return false;
-    var s = window.getComputedStyle(el);
+    var s = pageDom.computed(el);
     if (s.display === 'none' || s.visibility === 'hidden') return false;
     if (parseFloat(s.opacity) === 0) return false;
     var r = el.getBoundingClientRect();
@@ -170,7 +175,7 @@
   function scanAmplifiers(addFinding, pumpActive) {
     var vw = window.innerWidth, vh = window.innerHeight;
     var viewportArea = Math.max(1, vw * vh);
-    var all = document.querySelectorAll('*');
+    var all = pageDom.queryAll('*');
     var n = Math.min(all.length, MAX_ELEMENT_SCAN);
     var truncated = all.length > MAX_ELEMENT_SCAN;
     var willChangeCount = 0;
@@ -181,7 +186,7 @@
 
     for (var i = 0; i < n; i++) {
       var el = all[i];
-      var s = window.getComputedStyle(el);
+      var s = pageDom.computed(el);
 
       if (s.willChange && s.willChange !== 'auto') {
         willChangeCount++;

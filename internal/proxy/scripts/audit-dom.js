@@ -3,6 +3,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Shared audit helpers (audit-utils.js): stable FNV-1a finding ids + the
@@ -40,7 +45,7 @@
     var detailLevel = options.detailLevel || 'compact';
     var raw = options.raw === true; // Default: false (AI-optimized format)
     var TH = auditUtils.mergeThresholds(DEFAULT_THRESHOLDS, options.thresholds);
-    var allElements = document.querySelectorAll('*');
+    var allElements = pageDom.queryAll('*');
     var totalElementCount = allElements.length;
     var capped = totalElementCount > MAX_SCAN_ELEMENTS;
     var scanCount = capped ? MAX_SCAN_ELEMENTS : totalElementCount;
@@ -115,7 +120,7 @@
       // Skip agnt/devtool UI elements
       if (utils.isDevtoolElement && utils.isDevtoolElement(el)) continue;
       var depth = calculateDepth(el);
-      var childCount = el.children.length;
+      var childCount = pageDom.children(el).length;
 
       if (depth > maxDepth) maxDepth = depth;
       totalDepth += depth;
@@ -140,7 +145,7 @@
     // 1. Duplicate IDs
     var ids = {};
     var duplicateIdMap = {};
-    var elementsWithId = document.querySelectorAll('[id]');
+    var elementsWithId = pageDom.queryAll('[id]');
     for (var j = 0; j < elementsWithId.length; j++) {
       var idEl = elementsWithId[j];
       // Skip agnt/devtool UI elements
@@ -242,7 +247,7 @@
     }
 
     // 5. Large lists without virtualization hints
-    var lists = document.querySelectorAll('ul, ol');
+    var lists = pageDom.queryAll('ul, ol');
     for (var p = 0; p < lists.length; p++) {
       var list = lists[p];
       // Skip agnt/devtool UI elements
@@ -266,7 +271,7 @@
     }
 
     // 6. Large tables
-    var tables = document.querySelectorAll('table');
+    var tables = pageDom.queryAll('table');
     for (var q = 0; q < tables.length; q++) {
       var table = tables[q];
       // Skip agnt/devtool UI elements
@@ -292,7 +297,7 @@
     }
 
     // 7. Large forms (>20 inputs)
-    var forms = document.querySelectorAll('form');
+    var forms = pageDom.queryAll('form');
     for (var r = 0; r < forms.length; r++) {
       var form = forms[r];
       // Skip agnt/devtool UI elements
@@ -316,7 +321,7 @@
     }
 
     // 8. Excessive inline event handlers
-    var elementsWithHandlers = document.querySelectorAll('[onclick], [onload], [onerror], [onchange], [onsubmit]');
+    var elementsWithHandlers = pageDom.queryAll('[onclick], [onload], [onerror], [onchange], [onsubmit]');
     for (var s = 0; s < elementsWithHandlers.length; s++) {
       var handlerEl = elementsWithHandlers[s];
       // Skip agnt/devtool UI elements
@@ -514,9 +519,9 @@
         var el = hotspotElements[hi];
         if (!el || !el.isConnected) {
           try {
-            el = document.querySelector(h.selector) || document.body;
+            el = pageDom.query(h.selector) || pageDom.body();
           } catch (e) {
-            el = document.body;
+            el = pageDom.body();
           }
         }
         var childTags = {};
@@ -575,9 +580,9 @@
             scannedElements: scanCount,
             maxDepth: maxDepth,
             averageChildren: Math.round(averageChildren * 10) / 10,
-            forms: document.forms.length,
-            tables: document.querySelectorAll('table').length,
-            lists: document.querySelectorAll('ul, ol').length
+            forms: pageDom.queryAll('form').length,
+            tables: pageDom.queryAll('table').length,
+            lists: pageDom.queryAll('ul, ol').length
           },
           duplicateIds: rawDuplicateIds,
           hotspots: rawHotspots,
@@ -628,12 +633,12 @@
         maxDepth: maxDepth,
         averageChildren: Math.round(averageChildren * 10) / 10,
         elementsWithId: elementsWithId.length,
-        forms: document.forms.length,
-        images: document.images.length,
-        links: document.links.length,
-        scripts: document.scripts.length,
-        stylesheets: document.styleSheets.length,
-        iframes: document.querySelectorAll('iframe').length
+        forms: pageDom.queryAll('form').length,
+        images: pageDom.queryAll('img').length,
+        links: pageDom.queryAll('a[href], area[href]').length,
+        scripts: pageDom.queryAll('script').length,
+        stylesheets: pageDom.styleSheets().length,
+        iframes: pageDom.queryAll('iframe').length
       },
 
       stats: {

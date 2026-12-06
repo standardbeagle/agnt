@@ -44,35 +44,107 @@
   // VanJS Components
   // ============================================
 
-  // Chip component - renders a single attachment chip
+  // describeAttachment names an attachment for a chip and for the sent
+  // message: kind ("Element", "Sketch · 3 shapes"), a short specific label
+  // ('div.card "Revenue"'), a thumbnail image URL when one exists, and a
+  // glyph for the thumbnail tile when not.
+  function firstTextRun(text) {
+    var t = String(text || '').trim();
+    if (!t) return '';
+    var run = t.split(/\n|\s{2,}/)[0].trim();
+    if (run.length > 28) run = run.slice(0, 27).replace(/\s+\S*$/, '') + '…';
+    return run;
+  }
+
+  function describeAttachment(att) {
+    var d = (att && att.data) || {};
+    var out = { kind: 'Attachment', label: (att && att.label) || '', thumb: null, glyph: '' };
+    if (!att) return out;
+    if (att.type === 'element') {
+      var tag = d.tag || 'element';
+      var cls = Array.isArray(d.classes) && d.classes.length ? '.' + d.classes[0] : '';
+      var name = tag + (d.id ? '#' + d.id : cls);
+      var text = firstTextRun(d.aria_label || d.text);
+      out.kind = d.component ? d.component + ' · element' : 'Element';
+      out.label = name + (text ? ' "' + text + '"' : '');
+      out.glyph = '<' + (tag.length > 4 ? tag.slice(0, 4) : tag) + '>';
+    } else if (att.type === 'screenshot') {
+      var area = d.area;
+      out.kind = 'Screenshot';
+      out.label = area ? Math.round(area.width) + '×' + Math.round(area.height) : (att.label || 'Screenshot');
+      out.thumb = d.thumbnail || null;
+      out.glyph = 'IMG';
+    } else if (att.type === 'sketch') {
+      var count = typeof d.elementCount === 'number' ? d.elementCount : (Array.isArray(d.elements) ? d.elements.length : 0);
+      var shapes = Array.isArray(d.shapes) ? d.shapes : [];
+      var note = null;
+      (Array.isArray(d.elements) ? d.elements : []).forEach(function(el) {
+        if (!note && el && el.type === 'text' && el.text) note = String(el.text);
+      });
+      out.kind = 'Sketch · ' + count + (count === 1 ? ' shape' : ' shapes');
+      // sketch.js's caption names the sketch whole ("Paid, Pending,
+      // Invoiced · 3 boxes"); older attachments fall back to the first note.
+      var caption = typeof d.caption === 'string' ? d.caption.trim() : '';
+      out.label = caption || (note ? '“' + firstTextRun(note) + '”' : (shapes[0] ? String(shapes[0]) : (att.label || 'Sketch')));
+      out.thumb = d.thumbnail || null;
+      out.glyph = '✎';
+      out.wide = true;
+    } else if (att.type === 'audit') {
+      out.kind = 'Audit';
+      out.label = d.label || d.auditType || att.label || 'Audit';
+      out.glyph = '✓';
+    } else if (att.type === 'style-edit') {
+      var n = Array.isArray(d.changes) ? d.changes.length : 0;
+      out.kind = 'Style edit · ' + n + (n === 1 ? ' change' : ' changes');
+      out.label = d.selector || att.label || 'style edit';
+      out.glyph = 'CSS';
+    }
+    if (!out.label) out.label = out.kind;
+    return out;
+  }
+
+  // Chip component - renders a single attachment chip: thumbnail tile,
+  // kind over label, remove. Hover outlines the element on the page (and
+  // previews an image); clicking an element chip scrolls it into view.
   function ChipComponent(attachment) {
-    var iconSvg = ICONS.element;
-    if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
-    else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
-    else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit') iconSvg = ICONS.styleEdit;
+    var info = describeAttachment(attachment);
+    var thumb = tags.span({style: STYLES.chipThumb, 'aria-hidden': 'true'});
+    if (info.thumb) {
+      thumb.appendChild(tags.img({src: info.thumb, alt: '', style: STYLES.chipThumbImage}));
+    } else {
+      thumb.textContent = info.glyph;
+    }
 
     var chip = tags.div({
       style: STYLES.chip + '; cursor: pointer;',
-      'data-id': attachment.id
+      'data-id': attachment.id,
+      'data-type': attachment.type,
+      class: '__devtool-chip',
+      title: info.kind + ': ' + info.label
     },
-      tags.span({style: STYLES.chipIcon}),
-      tags.span({style: STYLES.chipLabel}, attachment.label),
+      thumb,
+      tags.span({style: STYLES.chipText},
+        tags.span({style: STYLES.chipKind}, info.kind),
+        tags.span({style: STYLES.chipLabel, class: '__devtool-chip-label'}, info.label)
+      ),
       tags.button({
+        type: 'button',
         style: STYLES.chipRemove,
+        'aria-label': 'Remove ' + info.label,
+        title: 'Remove',
         onclick: function(e) {
           e.stopPropagation();
           actions.removeAttachment(attachment.id);
           I.hideAttachmentPreview();
         },
-        onmouseenter: function(e) { e.target.style.color = TOKENS.colors.error; },
-        onmouseleave: function(e) { e.target.style.color = TOKENS.colors.textMuted; }
+        onmouseenter: function(e) { e.currentTarget.style.color = TOKENS.colors.error; },
+        onmouseleave: function(e) { e.currentTarget.style.color = TOKENS.colors.textMuted; }
       })
     );
 
     // Set innerHTML for SVG icons (VanJS doesn't parse HTML strings)
-    chip.children[0].innerHTML = iconSvg;
-    chip.children[2].innerHTML = ICONS.close;
+    chip.children[2].innerHTML = ICONS.x;
+    if (attachment.type === 'sketch') decorateSketchChip(chip, attachment, info);
 
     // Hover preview handlers
     chip.onmouseenter = function() {
@@ -82,8 +154,102 @@
     chip.onmouseleave = function() {
       I.hideAttachmentPreview();
     };
+    chip.onclick = function() {
+      if (attachment.type !== 'element' || !attachment.data || !attachment.data.selector) return;
+      try {
+        var w = I.targetWindow();
+        var el = w && w.document && w.document.querySelector(attachment.data.selector);
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: IND_MOTION.reduce ? 'auto' : 'smooth' });
+      } catch (err) { /* invalid selector or cross-origin frame: nothing to scroll */ }
+    };
 
     return chip;
+  }
+
+  // Sketch chips: the 224×144 thumbnail at a readable 84×54, the caption on
+  // two lines (full text in the tooltip), what the image holds while the
+  // page capture is pending or after it failed, and Edit when sketch.js can
+  // reopen the drawing. Existing hooks (.__devtool-chip, -label, data-id)
+  // stay as they are.
+  var CAPTURE_HINT = {
+    capturing: 'Adding the page…',
+    'shapes-only': 'Shapes only · no page image'
+  };
+
+  function sketchApi() {
+    try {
+      var w = I.targetWindow();
+      var sk = w && w.__devtool_sketch;
+      return sk && typeof sk.edit === 'function' ? sk : null;
+    } catch (e) { return null; }
+  }
+
+  function paintCaptureHint(hint, d) {
+    var st = d.captureState || '';
+    var text = CAPTURE_HINT[st] || '';
+    hint.hidden = !text;
+    hint.textContent = text;
+    hint.setAttribute('data-state', st);
+    var V = window.__devtoolTokens && window.__devtoolTokens.vars;
+    hint.style.color = st === 'shapes-only' ? ((V && V.warningFg) || '#b45309') : TOKENS.colors.textMuted;
+    hint.title = st === 'shapes-only'
+      ? 'The image your AI gets shows the sketch alone' + (d.imageError ? ': ' + d.imageError : '')
+      : (st === 'capturing' ? 'Capturing the page under the sketch' : '');
+  }
+
+  function decorateSketchChip(chip, attachment, info) {
+    var d = attachment.data || {};
+    chip.classList.add('__devtool-chip-sketch');
+    chip.title = info.kind + ' — ' + info.label;
+    var thumb = chip.children[0];
+    thumb.classList.add('__devtool-chip-thumb');
+    if (info.thumb) thumb.style.cssText = STYLES.chipThumbSketch;
+    var text = chip.children[1];
+    var label = text.querySelector('.__devtool-chip-label');
+    label.style.cssText = STYLES.chipCaption;
+    label.title = info.label;
+
+    var hint = tags.span({ class: '__devtool-chip-capture', style: STYLES.chipCapture });
+    paintCaptureHint(hint, d);
+    text.appendChild(hint);
+    // compose() updates the stored data in place when the capture lands; the
+    // hint follows that, never ahead of it, and stops when the chip goes.
+    if (d.captureState === 'capturing') {
+      var polls = 0;
+      var tick = setInterval(function() {
+        polls++;
+        if (!chip.isConnected && polls > 4) { clearInterval(tick); return; }
+        if (d.captureState !== 'capturing' || polls > 240) {
+          paintCaptureHint(hint, d);
+          if (d.thumbnail && d.thumbnail !== info.thumb) {
+            var img = thumb.querySelector('img');
+            if (img) img.src = d.thumbnail;
+          }
+          clearInterval(tick);
+        }
+      }, 250);
+    }
+
+    if (d.editable && d.sketchId && sketchApi()) {
+      var edit = tags.button({
+        type: 'button',
+        class: '__devtool-chip-edit',
+        style: STYLES.chipEdit,
+        'aria-label': 'Edit sketch',
+        title: 'Reopen this sketch to change it',
+        onclick: function(e) {
+          e.stopPropagation();
+          var sk = sketchApi();
+          if (!sk) return;
+          I.hideAttachmentPreview();
+          if (I.togglePanel) I.togglePanel(false);
+          var ok = false;
+          try { ok = sk.edit(d.sketchId) !== false; } catch (err) { ok = false; }
+          if (!ok && I.togglePanel) I.togglePanel(true);
+        }
+      }, 'Edit');
+      chip.insertBefore(edit, chip.children[2]);
+    }
   }
 
   // AttachmentArea component - reactive list of chips
@@ -244,7 +410,7 @@
 
         var sendBtn = document.createElement('button');
         sendBtn.style.cssText = 'padding: 2px 8px; font-size: 10px; background: ' + TOKENS.colors.active + '; border: none; border-radius: 3px; color: white; cursor: pointer;';
-        sendBtn.textContent = '\u2709 send to agent';
+        sendBtn.textContent = '\u2709 send to AI';
         sendBtn.onclick = function(e) {
           e.stopPropagation();
           actions.sendToAgent('error', error.message.substring(0, 80), fullText);
@@ -335,7 +501,7 @@
         if (isError) {
           var sendBtn = document.createElement('button');
           sendBtn.style.cssText = 'padding: 2px 8px; font-size: 10px; background: ' + TOKENS.colors.active + '; border: none; border-radius: 3px; color: white; cursor: pointer;';
-          sendBtn.textContent = '\u2709 send to agent';
+          sendBtn.textContent = '\u2709 send to AI';
           sendBtn.onclick = function(e) {
             e.stopPropagation();
             var summary = call.status + ' ' + call.method + ' ' + call.url.substring(0, 60);
@@ -756,6 +922,7 @@
 
   // Shared with indicator.js (tab bar + panel construction).
   I.AttachmentAreaComponent = AttachmentAreaComponent;
+  I.describeAttachment = describeAttachment;
   I.OverviewTabComponent = OverviewTabComponent;
   I.ErrorsTabComponent = ErrorsTabComponent;
   I.NetworkTabComponent = NetworkTabComponent;

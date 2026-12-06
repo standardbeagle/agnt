@@ -5,6 +5,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Shared audit helpers (audit-utils.js): stable FNV-1a finding ids + the
@@ -216,7 +221,7 @@
 
     // Try associated label
     if (el.id) {
-      var label = document.querySelector('label[for="' + el.id + '"]');
+      var label = pageDom.query('label[for="' + el.id + '"]');
       if (label) return label.textContent.trim();
     }
 
@@ -270,7 +275,7 @@
   }
 
   function getTabOrder() {
-    var focusable = document.querySelectorAll(
+    var focusable = pageDom.queryAll(
       'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
     );
 
@@ -346,7 +351,7 @@
   // Check heading hierarchy (no skipped levels)
   function checkHeadingHierarchy() {
     var issues = [];
-    var headings = document.querySelectorAll('h1, h2, h3, h4, h5, h6');
+    var headings = pageDom.queryAll('h1, h2, h3, h4, h5, h6');
     var prevLevel = 0;
 
     for (var i = 0; i < headings.length; i++) {
@@ -374,7 +379,7 @@
     }
 
     // Check for missing h1
-    var h1s = document.querySelectorAll('h1');
+    var h1s = pageDom.queryAll('h1');
     if (h1s.length === 0) {
       issues.push({
         id: computeFindingID('missing-h1', 'body', 'Page has no h1 heading'),
@@ -411,7 +416,7 @@
   function checkLinkText() {
     var issues = [];
     var badPhrases = ['click here', 'read more', 'learn more', 'here', 'more', 'link'];
-    var links = document.querySelectorAll('a[href]');
+    var links = pageDom.queryAll('a[href]');
 
     for (var i = 0; i < links.length; i++) {
       var link = links[i];
@@ -445,10 +450,10 @@
   // Check for missing skip link
   function checkSkipLink() {
     var issues = [];
-    var skipLink = document.querySelector('a[href^="#main"], a[href="#content"], a[href="#maincontent"], .skip-link, .skip-to-content');
+    var skipLink = pageDom.query('a[href^="#main"], a[href="#content"], a[href="#maincontent"], .skip-link, .skip-to-content');
 
     if (!skipLink) {
-      var firstLink = document.querySelector('a[href]');
+      var firstLink = pageDom.query('a[href]');
       if (firstLink && !firstLink.href.includes('#')) {
         var skipMsg = 'No skip link to main content found';
         issues.push({
@@ -484,7 +489,7 @@
     };
 
     for (var role in rolesWithRequired) {
-      var elements = document.querySelectorAll('[role="' + role + '"]');
+      var elements = pageDom.queryAll('[role="' + role + '"]');
       var required = rolesWithRequired[role];
 
       for (var i = 0; i < elements.length; i++) {
@@ -513,7 +518,7 @@
     }
 
     // Check for aria-hidden on focusable elements
-    var hiddenFocusable = document.querySelectorAll('[aria-hidden="true"] a, [aria-hidden="true"] button, [aria-hidden="true"] input');
+    var hiddenFocusable = pageDom.queryAll('[aria-hidden="true"] a, [aria-hidden="true"] button, [aria-hidden="true"] input');
     for (var k = 0; k < hiddenFocusable.length; k++) {
       var el = hiddenFocusable[k];
       if (!el.disabled && el.tabIndex >= 0) {
@@ -541,11 +546,11 @@
   // Check for keyboard traps
   function checkKeyboardTraps() {
     var issues = [];
-    var modals = document.querySelectorAll('[role="dialog"], [role="alertdialog"], .modal, .popup');
+    var modals = pageDom.queryAll('[role="dialog"], [role="alertdialog"], .modal, .popup');
 
     for (var i = 0; i < modals.length; i++) {
       var modal = modals[i];
-      var style = window.getComputedStyle(modal);
+      var style = pageDom.computed(modal);
 
       // Only check visible modals
       if (style.display === 'none' || style.visibility === 'hidden') continue;
@@ -577,7 +582,7 @@
   // Check color contrast (basic check for visible text)
   function checkColorContrast() {
     var issues = [];
-    var textElements = document.querySelectorAll('p, span, a, button, label, h1, h2, h3, h4, h5, h6, li');
+    var textElements = pageDom.queryAll('p, span, a, button, label, h1, h2, h3, h4, h5, h6, li');
     var checked = 0;
     var maxCheck = 50; // Limit for performance
 
@@ -585,7 +590,7 @@
       var el = textElements[i];
       if (el.offsetParent === null) continue; // Not visible
 
-      var style = window.getComputedStyle(el);
+      var style = pageDom.computed(el);
       var color = style.color;
       var bgColor = style.backgroundColor;
 
@@ -635,7 +640,7 @@
 
     // Check 1: Images without alt
     checksRun.push('image-alt');
-    var images = document.querySelectorAll('img');
+    var images = pageDom.queryAll('img');
     for (var i = 0; i < images.length; i++) {
       var img = images[i];
       // Skip agnt/devtool UI elements
@@ -661,7 +666,7 @@
 
     // Check 2: Form inputs without labels
     checksRun.push('input-label');
-    var inputs = document.querySelectorAll('input, select, textarea');
+    var inputs = pageDom.queryAll('input, select, textarea');
     for (var j = 0; j < inputs.length; j++) {
       var input = inputs[j];
       // Skip agnt/devtool UI elements
@@ -671,7 +676,7 @@
       var hasLabel = input.getAttribute('aria-label') ||
                      input.getAttribute('aria-labelledby') ||
                      input.getAttribute('placeholder') ||
-                     (input.id && document.querySelector('label[for="' + input.id + '"]')) ||
+                     (input.id && pageDom.query('label[for="' + input.id + '"]')) ||
                      input.closest('label');
 
       if (!hasLabel) {
@@ -695,7 +700,7 @@
 
     // Check 3: Buttons without accessible names
     checksRun.push('button-name');
-    var buttons = document.querySelectorAll('button, [role="button"]');
+    var buttons = pageDom.queryAll('button, [role="button"]');
     for (var k = 0; k < buttons.length; k++) {
       var btn = buttons[k];
       // Skip agnt/devtool UI elements
@@ -722,7 +727,7 @@
 
     // Check 4: Empty links
     checksRun.push('link-content');
-    var links = document.querySelectorAll('a[href]');
+    var links = pageDom.queryAll('a[href]');
     for (var l = 0; l < links.length; l++) {
       var link = links[l];
       // Skip agnt/devtool UI elements
@@ -773,7 +778,7 @@
     fixable = fixable.concat(checkColorContrast());
 
     // Add informational items
-    var focusableCount = document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])').length;
+    var focusableCount = pageDom.queryAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])').length;
     var focusableMsg = focusableCount + ' focusable elements found';
     informational.push({
       id: computeFindingID('focusable-count', 'document', focusableMsg),
@@ -783,7 +788,7 @@
       context: { count: focusableCount }
     });
 
-    var landmarkCount = document.querySelectorAll('header, nav, main, aside, footer, [role="banner"], [role="navigation"], [role="main"], [role="complementary"], [role="contentinfo"]').length;
+    var landmarkCount = pageDom.queryAll('header, nav, main, aside, footer, [role="banner"], [role="navigation"], [role="main"], [role="complementary"], [role="contentinfo"]').length;
     var landmarkMsg = landmarkCount + ' landmark regions found';
     informational.push({
       id: computeFindingID('landmark-count', 'document', landmarkMsg),
@@ -945,6 +950,33 @@
     'minor': 2
   };
 
+  // axeScore scores axe violations PER RULE, not per node. Each failed rule
+  // costs its impact weight × (1 + log2(nodes)), capped at 3× the weight, so
+  // breadth (many different failures) is what drives a page to 0, while one
+  // miss repeated on every label (38 low-contrast nodes) costs 24, not 304.
+  // The old per-node sum floored any page with 13+ contrast misses at 0 and
+  // made 13 and 300 failures indistinguishable. Returns the score and the
+  // per-rule breakdown that explains it.
+  function axeScore(violations) {
+    var penalties = [];
+    var total = 0;
+    (violations || []).forEach(function(v) {
+      var nodes = (v.nodes || []).length;
+      if (!nodes) return;
+      var w = impactPenalty[v.impact] || 5;
+      var points = Math.round(Math.min(3 * w, w * (1 + Math.log(nodes) / Math.LN2)));
+      total += points;
+      penalties.push({ rule: v.id, impact: v.impact || 'unknown', nodes: nodes, points: points });
+    });
+    penalties.sort(function(a, b) { return b.points - a.points; });
+    var score = Math.max(0, Math.min(100, 100 - total));
+    var explain = penalties.length === 0
+      ? 'No axe violations: 100.'
+      : '100 − ' + penalties.map(function(p) { return p.points + ' (' + p.rule + ', ' + p.impact + ', ' + p.nodes + ' node' + (p.nodes === 1 ? '' : 's') + ')'; }).join(' − ') +
+        ' = ' + score + '. Each failed rule costs its impact weight (critical 10, serious 8, moderate 5, minor 2) × (1 + log2 nodes), capped at 3× the weight.';
+    return { score: score, penalties: penalties, explain: explain };
+  }
+
   // Generate fix instructions for axe rule IDs
   function getFixInstruction(ruleId, node) {
     var fixes = {
@@ -990,23 +1022,30 @@
       runOnly: {
         type: 'tag',
         values: runOnly
-      },
-      // Exclude agnt/devtool UI elements from audit
+      }
+    };
+
+    // axe-core is third-party and walks the document itself, so it gets an
+    // explicit context: the host page minus agnt's own injection (the same
+    // nodes __devtool_page excludes). The exclude list lives in the CONTEXT
+    // argument: inside the options object axe read it as the context and
+    // dropped runOnly.
+    var axeContext = {
       exclude: [
-        ['#__devtool-indicator'],
-        ['#__devtool-panel'],
-        ['#__devtool-overlays'],
+        ['#__devtool-root'],
         ['[id^="__devtool"]'],
-        ['[class*="__devtool"]']
+        ['[class*="__devtool"]'],
+        ['[data-devtool-ui]'],
+        ['[data-agnt-scheme]']
       ]
     };
 
     // Allow custom element selection
     if (options.selector) {
-      axeOptions.selector = options.selector;
+      axeContext.include = [[options.selector]];
     }
 
-    return window.axe.run(axeOptions).then(function(results) {
+    return window.axe.run(axeContext, axeOptions).then(function(results) {
       // === AI-OPTIMIZED RESPONSE (DEFAULT) ===
       // Groups issues by type with limited examples for token efficiency
       if (!raw) {
@@ -1045,9 +1084,9 @@
           };
         });
 
-        // Calculate score based on issue counts and impact
-        var score = 100 - (criticalCount * 10) - (seriousCount * 8) - (moderateCount * 5) - (minorCount * 2);
-        score = Math.max(0, Math.min(100, score));
+        // Per-rule score with its own explanation (see axeScore).
+        var scored = axeScore(results.violations);
+        var score = scored.score;
 
         return {
           audit: 'accessibility',
@@ -1057,6 +1096,7 @@
           checkedAt: new Date().toISOString(),
           score: score,
           grade: getGrade(score),
+          scoring: { explain: scored.explain, penalties: scored.penalties },
           stats: {
             totalIssues: totalIssues,
             critical: criticalCount,
@@ -1139,12 +1179,9 @@
         });
       }
 
-      // Calculate score - start at 100, subtract based on issues
-      var score = 100;
-      for (var i = 0; i < fixable.length; i++) {
-        score -= (fixable[i].impact || 5);
-      }
-      score = Math.max(0, Math.min(100, score));
+      // Same per-rule score as the default response (see axeScore).
+      var scored = axeScore(results.violations);
+      var score = scored.score;
       var grade = getGrade(score);
 
       // Generate summary and actions
@@ -1172,6 +1209,7 @@
         summary: summary,
         score: score,
         grade: grade,
+        scoring: { explain: scored.explain, penalties: scored.penalties },
         checkedAt: new Date().toISOString(),
         checksRun: checksRun.slice(0, 50), // Limit for token efficiency
         fixable: fixable,
@@ -1195,8 +1233,8 @@
     // Get all stylesheets
     var cssRules = [];
     try {
-      for (var i = 0; i < document.styleSheets.length; i++) {
-        var sheet = document.styleSheets[i];
+      for (var i = 0; i < pageDom.styleSheets().length; i++) {
+        var sheet = pageDom.styleSheets()[i];
         try {
           if (sheet.cssRules) {
             for (var j = 0; j < sheet.cssRules.length; j++) {
@@ -1212,7 +1250,7 @@
     }
 
     // Check for focus indicators
-    var focusable = document.querySelectorAll(
+    var focusable = pageDom.queryAll(
       'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
     );
 
@@ -1266,7 +1304,7 @@
       }
 
       // Check for visible focus indicator by comparing styles
-      var baseOutline = window.getComputedStyle(el).outline;
+      var baseOutline = pageDom.computed(el).outline;
       if (!hasFocusStyle && (baseOutline === 'none' || baseOutline === '0px none rgb(0, 0, 0)')) {
         noFocusIndicatorCount++;
         var fiSel = utils.generateSelector(el);
@@ -1366,8 +1404,8 @@
     };
 
     try {
-      for (var i = 0; i < document.styleSheets.length; i++) {
-        var sheet = document.styleSheets[i];
+      for (var i = 0; i < pageDom.styleSheets().length; i++) {
+        var sheet = pageDom.styleSheets()[i];
         try {
           if (!sheet.cssRules) {
             index.crossOriginSheets.push({
@@ -1558,7 +1596,7 @@
     var largeThreshold = level === 'aaa' ? 4.5 : 3;
 
     // Test interactive elements in current state
-    var interactive = document.querySelectorAll(
+    var interactive = pageDom.queryAll(
       'a, button, input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])'
     );
 
@@ -1576,7 +1614,7 @@
       var affectingQueries = categorizeElement(el, index);
 
       // Get base styles
-      var baseStyle = window.getComputedStyle(el);
+      var baseStyle = pageDom.computed(el);
       var baseColor = baseStyle.color;
       var baseBg = baseStyle.backgroundColor;
 
@@ -1612,7 +1650,7 @@
       // Test focus state
       try {
         el.focus();
-        var focusStyle = window.getComputedStyle(el);
+        var focusStyle = pageDom.computed(el);
         var focusColor = focusStyle.color;
         var focusBg = focusStyle.backgroundColor;
         var focusOutline = focusStyle.outlineColor;

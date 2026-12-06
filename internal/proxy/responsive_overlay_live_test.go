@@ -77,20 +77,14 @@ func TestResponsiveOverlay_Live(t *testing.T) {
 	runCtx, runCancel := context.WithTimeout(bctx, 40*time.Second)
 	defer runCancel()
 
-	// Reads the overlay box tops out of the shell mount root. A box is an
-	// absolute-positioned div with a 2px border (the shift outline).
-	// A responsive shift box is an absolute-positioned div with a 2px border whose
-	// only child (the label tag) reads the finding type ('overflow' / 'layout').
-	// Filtering on that text isolates it from other modules' overlay divs.
+	// Reads the overlay box tops out of the shell mount root. In the default
+	// Causes mode each root cause is an outline div carrying data-cause="<n>"
+	// (the #wide element below is one); the attribute isolates it from other
+	// modules' overlay divs.
 	boxFn := `function(){
 	  var root = (typeof window.__devtoolGetMountRoot==='function') ? window.__devtoolGetMountRoot() : document.body;
-	  var all = root.querySelectorAll('div'); var tops=[];
-	  for (var i=0;i<all.length;i++){ var d=all[i]; var s=d.style;
-	    if (s.position==='absolute' && s.border && s.border.indexOf('2px')>=0) {
-	      var t = d.textContent || '';
-	      if (t.indexOf('overflow')>=0 || t.indexOf('layout')>=0) { tops.push(parseFloat(s.top)); }
-	    }
-	  }
+	  var all = root.querySelectorAll('div[data-cause]'); var tops=[];
+	  for (var i=0;i<all.length;i++){ tops.push(parseFloat(all[i].style.top)); }
 	  return tops;
 	}`
 

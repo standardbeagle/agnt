@@ -108,3 +108,25 @@ func TestFromHTTPEntry_BodyTruncationKeepsRunesWhole(t *testing.T) {
 	require.True(t, ev.PayloadRef != nil || len(ev.payload) > 0)
 	assert.True(t, utf8.Valid(ev.payload), "stored payload must be valid UTF-8")
 }
+
+// agnt's own routes are agnt's traffic: the persona chip's /__agnt/oidc/state
+// probe answered 404 by an app without dev-oidc surfaced as an http_4xx
+// warning. Neither /__agnt/* nor /__devtool* is ever an app incident.
+func TestFromHTTPEntry_AgntRoutesAreNotIncidents(t *testing.T) {
+	for _, u := range []string{
+		"/__agnt/oidc/state",
+		"http://localhost:4000/__agnt/oidc/state?x=1",
+		"/__devtool_metrics",
+		"/__devtool/bundle.js",
+	} {
+		_, ok := FromHTTPEntry(httpEntry("GET", u, 404), "dev")
+		assert.False(t, ok, u)
+		_, ok = FromHTTPEntry(httpEntry("GET", u, 500), "dev")
+		assert.False(t, ok, u)
+	}
+	// Near misses: the app's own paths that merely look similar still count.
+	for _, u := range []string{"/api/__agnt/oidc/state", "/__agntish", "/devtool/x"} {
+		_, ok := FromHTTPEntry(httpEntry("GET", u, 404), "dev")
+		assert.True(t, ok, u)
+	}
+}

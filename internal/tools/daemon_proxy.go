@@ -536,9 +536,26 @@ func (dt *DaemonTools) handleProxyChaos(input ProxyInput) (*mcp.CallToolResult, 
 		if err := dt.currentClient().ChaosAddRule(input.ID, rule); err != nil {
 			return formatDaemonError(err, "chaos"), ProxyOutput{}, nil
 		}
+		// add_rule stages the rule; injection runs only while chaos is
+		// enabled. Report which state it landed in rather than let an idle
+		// rule pass for a running fault.
+		status, err := dt.currentClient().ChaosStatus(input.ID)
+		if err != nil {
+			return nil, ProxyOutput{
+				Success: true,
+				Message: fmt.Sprintf("Rule %q added; could not read whether chaos is enabled (%v) — check chaos_operation:\"status\"", rule.ID, err),
+			}, nil
+		}
+		if on, _ := status["enabled"].(bool); on {
+			return nil, ProxyOutput{
+				Success:      true,
+				ChaosEnabled: true,
+				Message:      fmt.Sprintf("Rule %q added; chaos is on, so it is firing now", rule.ID),
+			}, nil
+		}
 		return nil, ProxyOutput{
 			Success: true,
-			Message: fmt.Sprintf("Rule %q added", rule.ID),
+			Message: fmt.Sprintf("Rule %q added but NOT firing: chaos is off (rule armed). Call chaos_operation:\"enable\" to start injecting", rule.ID),
 		}, nil
 
 	case "remove_rule":

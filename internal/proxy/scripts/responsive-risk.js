@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Standard breakpoints to test
@@ -21,7 +26,7 @@
   // of the exported check functions get one computed lazily.
   function buildContext(element, th) {
     return {
-      computed: window.getComputedStyle(element),
+      computed: pageDom.computed(element),
       rect: element.getBoundingClientRect(),
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
@@ -283,7 +288,7 @@
 
       // Table without responsive wrapper
       var parent = element.parentElement;
-      var parentOverflow = parent ? window.getComputedStyle(parent).overflowX : '';
+      var parentOverflow = parent ? pageDom.computed(parent).overflowX : '';
       if (rect.width > 400 && parentOverflow !== 'auto' && parentOverflow !== 'scroll') {
         issues.push({
           type: 'table-not-scrollable',
@@ -318,7 +323,7 @@
         ? auditUtils.mergeThresholds(DEFAULT_THRESHOLDS, options.thresholds)
         : DEFAULT_THRESHOLDS;
 
-      var elements = document.body.querySelectorAll('*');
+      var elements = pageDom.body().querySelectorAll('*');
       var issues = [];
       var summary = {
         total: 0,
@@ -344,7 +349,7 @@
 
       // --- Phase 2: batched computed-style reads ---
       for (var j = 0; j < entries.length; j++) {
-        entries[j].computed = window.getComputedStyle(entries[j].el);
+        entries[j].computed = pageDom.computed(entries[j].el);
       }
 
       // --- Checks consume the pre-read data ---

@@ -25,6 +25,8 @@ func TestBuildSuccessPattern_FirstMatchDiscrimination(t *testing.T) {
 		"✓ built in 342ms",
 		"running... ok",
 		"Build OK",
+		"built in 9ms.",   // vite build --watch, after each clean rebuild
+		"  built in 1.2s", // vite build --watch, slow build
 	}
 	for _, line := range successLines {
 		if got := firstMatch(line); got != "rebuild-build-success" {
@@ -37,6 +39,8 @@ func TestBuildSuccessPattern_FirstMatchDiscrimination(t *testing.T) {
 		"recompiling module graph",
 		"compiling...",
 		"watch: restarting due to file change",
+		"build started...", // vite build --watch, before it knows the result
+		"rebuilt in 9ms",   // not Vite's wording; must not borrow the success signal
 	}
 	for _, line := range startLines {
 		if got := firstMatch(line); got == "rebuild-build-success" {

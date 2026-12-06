@@ -351,6 +351,10 @@ type PanelMessage struct {
 	Attachments         []PanelAttachment `json:"attachments,omitempty"`
 	URL                 string            `json:"url"`
 	RequestNotification bool              `json:"request_notification,omitempty"`
+	// ClientID is the sending panel's id for the message (echoed in its
+	// panel_ack). A proxylog read that returns the message tells that panel
+	// the agent picked it up (BroadcastPanelRead), keyed by this id.
+	ClientID string `json:"client_id,omitempty"`
 }
 
 // PanelAttachment represents an attachment to a panel message.
@@ -476,6 +480,16 @@ type DesignScheme struct {
 	Radius       []string          `json:"radius,omitempty"`        // observed border-radius values
 	Shadows      []string          `json:"shadows,omitempty"`       // observed box-shadow samples
 	CSSVars      map[string]string `json:"css_vars,omitempty"`      // declared --* custom properties
+	Accent       *DesignAccent     `json:"accent,omitempty"`        // the page's accent colour role
+}
+
+// DesignAccent is the page's accent colour as design mode resolved it: a
+// semantic custom property (--acc, --brand, --primary...) first, else the
+// colour its interactive elements use, else the most-used saturated fill.
+type DesignAccent struct {
+	Value  string `json:"value"`
+	CSSVar string `json:"css_var,omitempty"`
+	Source string `json:"source,omitempty"` // css-var | interactive | fill
 }
 
 // DesignSlot describes the parent container geometry a design alternative
@@ -497,6 +511,13 @@ type DesignConstraints struct {
 	Preserve []string `json:"preserve,omitempty"`
 	Vary     []string `json:"vary,omitempty"`
 	Steer    string   `json:"steer,omitempty"`
+	// FitIssues are the slot-fit problems design mode measured on the
+	// previewed option ("“▲ 12.4% this week” wraps onto 4 lines at 324px").
+	FitIssues []string `json:"fit_issues,omitempty"`
+	// ContentChanges are the ways the option changes what the metric says
+	// (label, value, change or comparison period), measured against the
+	// original element.
+	ContentChanges []string `json:"content_changes,omitempty"`
 }
 
 // DesignChatMessage represents a chat message in the design iteration history.
@@ -532,7 +553,9 @@ type DesignRequest struct {
 	OriginalHTML      string                `json:"original_html"` // Original HTML before any changes
 	ContextHTML       string                `json:"context_html"`  // Parent context
 	Metadata          DesignElementMetadata `json:"metadata"`
-	AlternativesCount int                   `json:"alternatives_count"` // How many alternatives already exist
+	AlternativesCount int                   `json:"alternatives_count"` // Every option shown, original and instant variants included
+	InstantCount      int                   `json:"instant_count"`      // agnt's built-in instant variants among them
+	AgentCount        int                   `json:"agent_count"`        // options an agent generated among them
 	ChatHistory       []DesignChatMessage   `json:"chat_history,omitempty"`
 	Scheme            *DesignScheme         `json:"scheme,omitempty"` // live-extracted design tokens of the proxied app
 	Slot              *DesignSlot           `json:"slot,omitempty"`
@@ -561,9 +584,14 @@ type DesignEdit struct {
 
 // DesignChat represents a chat message about the selected element.
 type DesignChat struct {
-	ID             string                `json:"id"`
-	Timestamp      time.Time             `json:"timestamp"`
-	Message        string                `json:"message"` // User's chat message
+	ID        string    `json:"id"`
+	Timestamp time.Time `json:"timestamp"`
+	Message   string    `json:"message"` // User's chat message
+	// Intent says what the message asks for: "" (refine: send alternatives),
+	// "ship" (make the previewed option the source), "fit" (fix the measured
+	// slot-fit issues) or "match" (the shipped source differs from the
+	// preview after the reload; make it match).
+	Intent         string                `json:"intent,omitempty"`
 	Selector       string                `json:"selector"`
 	XPath          string                `json:"xpath"`
 	CurrentHTML    string                `json:"current_html"`
@@ -599,12 +627,32 @@ type WalkthroughEntry struct {
 // ResponsiveRequest represents a handoff from responsive mode asking the agent to
 // fix the layout shifts detected at a particular viewport width.
 type ResponsiveRequest struct {
-	ID        string                   `json:"id"`
-	Timestamp time.Time                `json:"timestamp"`
-	URL       string                   `json:"url"`
-	Width     int                      `json:"width"`
-	Shifts    []map[string]interface{} `json:"shifts,omitempty"`    // layout-shift findings (id/type/severity/selector/message/width/isNew)
-	Selectors []map[string]interface{} `json:"selectors,omitempty"` // flat {id, selector} list for quick targeting
+	ID        string    `json:"id"`
+	Timestamp time.Time `json:"timestamp"`
+	URL       string    `json:"url"`
+	Width     int       `json:"width"`
+	// Headline is the one-line measured result, e.g. "page 957px in a 375px
+	// viewport · +582px sideways scroll · 3 causes".
+	Headline      string `json:"headline,omitempty"`
+	PageWidth     int    `json:"page_width,omitempty"`     // document scrollWidth at Width
+	ViewportWidth int    `json:"viewport_width,omitempty"` // the framed page's own innerWidth
+	Overflow      int    `json:"overflow,omitempty"`       // PageWidth - ViewportWidth (sideways scroll px)
+	// Causes are the few constraints the per-element findings collapse to
+	// (n/selector/name/kind/property/value/label/title/fix/affected/forcesPx/
+	// savesPx/relax). When Reconciled, they are in fix order and
+	// sum(savesPx) + ResidualPx == Overflow.
+	Causes     []map[string]interface{} `json:"causes,omitempty"`
+	Reconciled bool                     `json:"reconciled,omitempty"`
+	ResidualPx int                      `json:"residual_px,omitempty"` // overflow no detected rule explains
+	// Ref identifies this report; the browser's receipt follows it.
+	Ref string `json:"ref,omitempty"`
+	// Tried lists the causes whose fix the user previewed in the browser
+	// (n/selector/property/relax) and PreviewOverflow what the page measured
+	// with those relaxations applied. Absent when nothing was tried.
+	Tried           []map[string]interface{} `json:"tried,omitempty"`
+	PreviewOverflow *int                     `json:"preview_overflow,omitempty"`
+	Shifts          []map[string]interface{} `json:"shifts,omitempty"`    // layout-shift findings (id/type/severity/selector/message/width/isNew)
+	Selectors       []map[string]interface{} `json:"selectors,omitempty"` // flat {id, selector} list for quick targeting
 }
 
 // ResponsiveState represents the responsive mode panel state at a settled width.
@@ -614,6 +662,9 @@ type ResponsiveState struct {
 	URL        string    `json:"url"`
 	Width      int       `json:"width"`
 	ShiftCount int       `json:"shift_count"`
+	PageWidth  int       `json:"page_width,omitempty"`
+	Overflow   int       `json:"overflow,omitempty"`
+	CauseCount int       `json:"cause_count,omitempty"`
 }
 
 // ProcessOutputEvent represents a line of output from a managed process.

@@ -19,9 +19,11 @@ const STATE = {
 // what /state answers (null = the app's own HTML, as on a proxy without
 // dev-oidc); `withFrame` adds the content iframe the frame-context adapter
 // hands out.
-function shell({ state, withFrame = true }) {
+function shell({ state, withFrame = true, devOidc = state !== null }) {
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'http://localhost:4000/' });
   const w = dom.window;
+  // The shell document sets this only when the proxy mounts an issuer.
+  if (devOidc) w.__devtool_dev_oidc = true;
   let frame = null;
   if (withFrame) {
     frame = w.document.createElement('iframe');
@@ -60,11 +62,17 @@ async function mounted(opts) {
 }
 
 describe('persona chip', () => {
-  it('stays hidden when the proxy has no dev-oidc issuer', async () => {
+  it('without a dev-oidc issuer never asks /__agnt/oidc/state (the app would 404 it) and stays hidden', async () => {
     const { chip, fetched } = await mounted({ state: null });
-    expect(fetched[0].url).toBe('/__agnt/oidc/state');
+    expect(fetched).toEqual([]);
     expect(chip.style.display).toBe('none');
     expect(chip.querySelectorAll('[role=menuitemradio]')).toHaveLength(0);
+  });
+
+  it('with an issuer flagged but /state answered by the app, still asks and stays hidden (near miss)', async () => {
+    const { chip, fetched } = await mounted({ state: null, devOidc: true });
+    expect(fetched[0].url).toBe('/__agnt/oidc/state');
+    expect(chip.style.display).toBe('none');
   });
 
   it('shows the current persona and lists every persona', async () => {

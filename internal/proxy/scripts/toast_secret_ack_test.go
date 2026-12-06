@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -37,8 +38,8 @@ func TestToastSecretSavedOnlyOnAck(t *testing.T) {
 		t.Fatalf("toast.js calls onSubmitted %d times, want exactly one (finish's ok branch)", n)
 	}
 	finish := strings.Index(src, "function finish(ok, reason)")
-	call := strings.Index(src, "if (ok) {\n            if (options.onSubmitted) options.onSubmitted();")
-	if finish < 0 || call < finish {
+	loc := regexp.MustCompile(`if \(ok\) \{\s*if \(options\.onSubmitted\) options\.onSubmitted\(\);`).FindStringIndex(src)
+	if finish < 0 || loc == nil || loc[0] < finish {
 		t.Fatal("toast.js must call onSubmitted only inside finish's ok branch")
 	}
 }

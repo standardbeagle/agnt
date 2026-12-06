@@ -637,9 +637,20 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 	// "watched" only when the proxy's runtime swallow-detect panel toggle was
 	// on at injection (stamped ChaosSwallowWatch); otherwise nothing is
 	// recorded and the lazy sweeper never starts.
+	//
+	// Every injected error fault (watched or not) is also noted for
+	// correlation: an app error right after one is the page reporting the
+	// injected failure — what a fixed error path does — and is re-filed as
+	// chaos_reported_error (info) instead of a new browser_js error, so a
+	// correct fix for a swallowed error never reads as a fresh defect.
+	var answered incident.InjectedFault
+	var reportsChaos bool
 	if d.swallowDetector != nil {
 		switch entry.Type {
 		case proxy.LogTypeHTTP:
+			if entry.HTTP != nil && entry.HTTP.Chaos && entry.HTTP.StatusCode >= 400 {
+				d.swallowDetector.RecordInjected(proxyID, entry.HTTP.URL, entry.HTTP.StatusCode, time.Now())
+			}
 			if entry.HTTP != nil && entry.HTTP.ChaosSwallowWatch && entry.HTTP.StatusCode >= 400 {
 				d.swallowDetector.RecordFault(proxyID, entry.HTTP.URL, entry.HTTP.StatusCode, time.Now())
 				d.startSwallowSweeperOnce()
@@ -648,9 +659,10 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 			// Only an error the app itself is known to have raised clears a
 			// pending fault. One reported by an untrusted connection is that
 			// sender's claim: counting it would let a tunnel visitor mask a
-			// swallowed fault by sending an error frame.
+			// swallowed fault by sending an error frame (and re-file a real
+			// error as expected).
 			if !entry.Untrusted && (entry.Error == nil || !entry.Error.Untrusted) {
-				d.swallowDetector.RecordAppError(proxyID, time.Now())
+				answered, reportsChaos = d.swallowDetector.RecordAppError(proxyID, time.Now())
 			}
 		}
 	}
@@ -676,6 +688,9 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		if entry.HTTP.Chaos {
 			return
 		}
+		// A dev server's clean answer for a source a build failure named is
+		// that failure's retirement evidence (build_fail_cards.go).
+		d.noteDevServerResponse(proxyID, entry.HTTP)
 		// As for browser errors below: either placement of the trust marker
 		// must reach the adapter.
 		he := *entry.HTTP
@@ -695,6 +710,9 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		fe := *entry.Error
 		fe.Untrusted = fe.Untrusted || entry.Untrusted
 		ev := incident.FromFrontendError(fe, proxyID, entry.FrameID)
+		if reportsChaos && !fe.Untrusted {
+			ev = incident.ChaosReported(ev, answered)
+		}
 		if d.stampIncidentOwner(&ev, &d.incidentProxyOwner, proxyID, owner) {
 			d.incidentBus.Publish(ev)
 		}

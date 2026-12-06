@@ -47,6 +47,12 @@ func (d *Daemon) hubHandleProxyLogQuery(conn *hubpkg.Connection, cmd *hubproto.C
 	}
 
 	entries := p.Logger().Query(filter)
+	// A read that returns panel messages is the agent picking them up: tell
+	// the sending panels, so their receipt shows "Received" on an observed
+	// read rather than a guess.
+	if ids := proxy.PanelReadClientIDs(entries); len(ids) > 0 {
+		p.BroadcastPanelRead(ids)
+	}
 	if filter.OmitBodies {
 		entries = stripHTTPBodies(entries)
 	}

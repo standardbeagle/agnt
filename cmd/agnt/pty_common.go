@@ -1742,7 +1742,7 @@ func runOverlayPipeline(
 	rt.netOverlay = newOverlay(resolvedOverlayPath, agentTTY)
 	rt.netOverlay.ttyRecorder = agentTTY.Recorder()
 	if err := rt.netOverlay.Start(ctx); err != nil {
-		notifyUser(overlay.LevelWarn, "overlay socket failed to start: %v (proxy→agent messages will not work)", err)
+		notifyUser(overlay.LevelWarn, "overlay socket failed to start: %v (browser messages will not reach your AI)", err)
 	}
 
 	// Daemon session registration (autostart + overlay endpoint scoping).

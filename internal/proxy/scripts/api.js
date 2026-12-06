@@ -267,7 +267,10 @@
       addAlternative: design.addAlternative,
       applyAlternative: design.applyAlternative,
       chat: design.chat,
-      getState: design.getState
+      getState: design.getState,
+      addAlternatives: design.addAlternatives,
+      setMode: design.setMode,
+      ship: design.ship
     },
 
     // ========================================================================
@@ -295,7 +298,10 @@
       close: function() { return responsive.close ? responsive.close() : { error: 'Responsive mode not loaded' }; },
       toggle: function() { return responsive.toggle ? responsive.toggle() : { error: 'Responsive mode not loaded' }; },
       setWidth: function(w) { return responsive.setWidth ? responsive.setWidth(w) : { error: 'Responsive mode not loaded' }; },
-      getState: function() { return responsive.getState ? responsive.getState() : { error: 'Responsive mode not loaded' }; }
+      getState: function() { return responsive.getState ? responsive.getState() : { error: 'Responsive mode not loaded' }; },
+      recheck: function() { return responsive.recheck ? responsive.recheck() : { error: 'Responsive mode not loaded' }; },
+      setOverlayMode: function(m) { return responsive.setOverlayMode ? responsive.setOverlayMode(m) : { error: 'Responsive mode not loaded' }; },
+      toggleOverlays: function(v) { return responsive.toggleOverlays ? responsive.toggleOverlays(v) : { error: 'Responsive mode not loaded' }; }
     },
 
     // ========================================================================

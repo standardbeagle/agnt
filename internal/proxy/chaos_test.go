@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -814,3 +815,38 @@ func (w *testResponseWriter) Write(p []byte) (int, error) {
 }
 
 func (w *testResponseWriter) WriteHeader(code int) {}
+
+// TestChaosEngine_HitLog pins the page's hit log: every affected request is
+// recorded newest first with its rules, capped at chaosHitLogSize, and a
+// request no rule touched is not.
+func TestChaosEngine_HitLog(t *testing.T) {
+	engine := NewChaosEngine(nil)
+	engine.Enable()
+	engine.AddRule(&ChaosRule{ID: "fail-report", Type: ChaosHTTPError, Enabled: true, URLPattern: "/api/report", ErrorCodes: []int{500}})
+
+	engine.MatchingRules(httptest.NewRequest("GET", "http://x/other", nil))
+	if got := engine.Snapshot().Recent; len(got) != 0 {
+		t.Fatalf("an unaffected request must not be logged: %+v", got)
+	}
+	for i := 0; i < chaosHitLogSize+3; i++ {
+		engine.MatchingRules(httptest.NewRequest("GET", fmt.Sprintf("http://x/api/report?kind=%d", i), nil))
+		time.Sleep(2 * time.Millisecond) // distinct millisecond stamps
+	}
+	got := engine.Snapshot().Recent
+	if len(got) != chaosHitLogSize {
+		t.Fatalf("hit log not capped: %d", len(got))
+	}
+	last := fmt.Sprintf("/api/report?kind=%d", chaosHitLogSize+2)
+	if got[0].Path != last || got[0].Method != "GET" || len(got[0].Rules) != 1 || got[0].Rules[0] != "fail-report" {
+		t.Fatalf("newest hit wrong: %+v", got[0])
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i].At > got[i-1].At {
+			t.Fatalf("hit log not newest first at %d", i)
+		}
+	}
+	engine.Clear()
+	if got := engine.Snapshot().Recent; len(got) != 0 {
+		t.Fatalf("Clear must empty the hit log: %d", len(got))
+	}
+}

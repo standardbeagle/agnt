@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/selflog"
@@ -42,6 +44,21 @@ type TopEntry struct {
 	Count       int      `json:"count"`
 	Severity    Severity `json:"severity"`
 	Summary     string   `json:"summary,omitempty"`
+	// Source and ProxyID say where the incident came from, so a consumer can
+	// route it (the daemon pushes proxy incidents to that proxy's page).
+	Source  Source `json:"source,omitempty"`
+	ProxyID string `json:"proxy_id,omitempty"`
+	// Headline is the human-readable form: the failed operation and the cause
+	// the evidence names. It leads the digest line.
+	Headline
+	// FirstSeen is the incident's first occurrence. Not part of the agent
+	// payload; the daemon passes it to the page so the agent-loop card can
+	// tell whether a later success came from a different page load.
+	FirstSeen time.Time `json:"-"`
+	// ProcessID names the managed process a process-sourced incident (a build
+	// failure) came from. Not part of the agent payload; the daemon routes
+	// build failures to the pages of that process's project by it.
+	ProcessID string `json:"-"`
 }
 
 // PingPayload is the stable schema for all channels. Target size < 2KB.
@@ -236,6 +253,11 @@ func (pe *PingEmitter) buildPayload(stats Stats, entries []InboxEntry) PingPaylo
 		}
 		if e.Sample != nil {
 			te.Category = e.Sample.Category
+			te.Source = e.Sample.Source
+			te.ProxyID = e.Sample.Ctx.ProxyID
+			te.Headline = HeadlineFor(e)
+			te.FirstSeen = e.FirstSeenAt
+			te.ProcessID = e.Sample.Ctx.ProcessID
 			if pe.config.IncludeSummary {
 				te.Summary = truncateToBytes(e.Sample.Summary, maxSummaryInPing)
 			}
@@ -312,16 +334,95 @@ func CompactDigestText(p PingPayload) string {
 	return compactText(p)
 }
 
+// compactText renders the digest line a person and an agent read first. It
+// leads with what failed — "[agnt] 1 new error · POST /api/customers → 500 ·
+// TypeError: … at api.mjs:4" — names the remaining unread incidents in words
+// with zero buckets left out, and ends with the pull hint. The exact counts,
+// fingerprints and per-incident fields stay machine-readable in the structured
+// PingPayload the digest carries (DigestPayloadKey), so nothing a parser needs
+// lives only in this text.
 func compactText(p PingPayload) string {
-	return fmt.Sprintf("[agnt] incidents: crit=%d err=%d warn=%d info=%d (new=%d). pull: get_incidents",
-		p.Summary.Critical, p.Summary.Error, p.Summary.Warning, p.Summary.Info, p.Summary.New)
+	return digestLine(p, maxHeadlineInCompact) + " · pull: get_incidents"
 }
 
 func ptyLine(p PingPayload) string {
 	// The hint must be a call the tool accepts verbatim: mark_read is how a
 	// pull advances the cursor (a literal `since=cursor` is rejected).
-	return fmt.Sprintf("[agnt] incidents: crit=%d err=%d warn=%d (new=%d). pull: get_incidents {severity: [\"critical\",\"error\"], mark_read: true}\n",
-		p.Summary.Critical, p.Summary.Error, p.Summary.Warning, p.Summary.New)
+	const hint = " · pull: get_incidents {severity: [\"critical\",\"error\"], mark_read: true}\n"
+	line := digestLine(p, maxHeadlineInCompact)
+	// The whole line, hint included, stays under maxPTYLineBytes: it is typed
+	// into the agent's input box. A long headline is cut, never the hint.
+	if budget := maxPTYLineBytes - len(hint); len(line) > budget {
+		line = strings.TrimSpace(truncateToBytes(line, budget-len("…"))) + "…"
+	}
+	return line + hint
+}
+
+const (
+	maxHeadlineInCompact = 160 // runes of title+detail in the stream/MCP line
+	maxPTYLineBytes      = 200 // the whole PTY line, newline included
+)
+
+// digestLine is the shared head of both digest forms: the unread count in
+// words, then the top incident's headline (capped at maxHeadline runes, with
+// any other unread bands appended as "+N more").
+func digestLine(p PingPayload, maxHeadline int) string {
+	s := p.Summary
+	total := s.Critical + s.Error + s.Warning + s.Info
+	if total == 0 {
+		return "[agnt] no unread incidents"
+	}
+	var top *TopEntry
+	if len(p.Top) > 0 {
+		top = &p.Top[0]
+	}
+	head := "[agnt] " + countPhrase(s)
+	if top == nil || top.Title == "" {
+		if top != nil && top.Summary != "" {
+			return head + " · " + clipRunes(firstLine(top.Summary), maxHeadline)
+		}
+		return head
+	}
+	h := top.Title
+	if top.Count > 1 {
+		h += fmt.Sprintf(" (×%d)", top.Count)
+	}
+	if top.Detail != "" {
+		h += " · " + top.Detail
+	}
+	return head + " · " + clipRunes(h, maxHeadline)
+}
+
+// countPhrase says how many unread incidents there are, in words: "1 new
+// error", "2 new: 1 error, 1 warning". Zero bands are left out. "new" is the
+// unread count; when only some are unread-new the band totals still read.
+func countPhrase(s PingStats) string {
+	type band struct {
+		n    int
+		word string
+	}
+	bands := []band{{s.Critical, "critical"}, {s.Error, "error"}, {s.Warning, "warning"}, {s.Info, "info"}}
+	var parts []string
+	for _, b := range bands {
+		if b.n == 0 {
+			continue
+		}
+		w := b.word
+		if b.n > 1 && w != "critical" && w != "info" {
+			w += "s"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", b.n, w))
+	}
+	total := s.Critical + s.Error + s.Warning + s.Info
+	lead := "new"
+	if s.New == 0 {
+		lead = "unread"
+	}
+	if len(parts) == 1 {
+		n, word, _ := strings.Cut(parts[0], " ")
+		return n + " " + lead + " " + word
+	}
+	return fmt.Sprintf("%d %s: %s", total, lead, strings.Join(parts, ", "))
 }
 
 // PingPayloadSize returns the JSON-marshalled byte count of a payload for

@@ -109,7 +109,7 @@ func TestChannelMode_OneErrorOneNotification(t *testing.T) {
 	}
 	// Channel mode's promise is error text in the conversation: the digest
 	// carries what broke, not only a count, and stays one line per incident.
-	for _, want := range []string{"err=1", "get_incidents", "[error:TypeError]", "Cannot read property 'map' of undefined", "41bd07f0aa11bb22"} {
+	for _, want := range []string{"1 new error", "get_incidents", "[error:TypeError]", "Cannot read property 'map' of undefined", "41bd07f0aa11bb22"} {
 		if !strings.Contains(got.Content, want) {
 			t.Errorf("digest content missing %q:\n%s", want, got.Content)
 		}
@@ -303,5 +303,30 @@ func TestForwardIncidentDigest_WithoutPayloadFallsBackToSummaryLine(t *testing.T
 	ForwardIncidentDigest(context.Background(), entry, true, tr.log, tr.notify)
 	if len(tr.channel) != 1 || tr.channel[0].Content != entry.Custom.Message {
 		t.Fatalf("want the summary line alone, got %+v", tr.channel)
+	}
+}
+
+// The digest headline already leads with the top incident's text; the incident
+// list under it must not repeat that sentence, only its label, count and id.
+func TestDigestChannelContent_DoesNotRepeatHeadlineIncident(t *testing.T) {
+	p := onePingPayload()
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]interface{}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	c := &proxy.CustomLog{
+		Message: "[agnt] 1 new error · TypeError: Cannot read property 'map' of undefined · pull: get_incidents",
+		Data:    map[string]interface{}{incident.DigestPayloadKey: raw},
+	}
+	got := digestChannelContent(c)
+	if n := strings.Count(got, "Cannot read property 'map'"); n != 1 {
+		t.Fatalf("top incident text appears %d times, want 1:\n%s", n, got)
+	}
+	if !strings.Contains(got, "id: 41bd07f0aa11bb22") {
+		t.Fatalf("incident id dropped:\n%s", got)
 	}
 }

@@ -321,6 +321,9 @@ func extractChannelFields(entry proxy.LogEntry) (string, map[string]string) {
 		if entry.ResponsiveRequest.URL != "" {
 			meta["page"] = entry.ResponsiveRequest.URL
 		}
+		if rr := entry.ResponsiveRequest; rr.Headline != "" {
+			return fmt.Sprintf("Responsive handoff at %dpx: %s", rr.Width, rr.Headline), meta
+		}
 		return fmt.Sprintf("Responsive handoff at %dpx: %d layout shift(s)",
 			entry.ResponsiveRequest.Width, len(entry.ResponsiveRequest.Shifts)), meta
 

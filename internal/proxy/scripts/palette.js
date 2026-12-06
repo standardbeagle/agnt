@@ -17,6 +17,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   // PALETTE_WIDTH must match the inline width set in show() — used by the
   // positioning math (rect.right + GAP + PALETTE_WIDTH > viewport check)
   // and by the drag clamp. Keep in sync with paletteEl.style.width below.
@@ -494,7 +499,7 @@
 
     // Mount into the devtool shadow root (style isolation from host page);
     // falls back to document.body when shadow-root.js is unavailable.
-    var mount = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+    var mount = pageDom.agntRoot(); // agnt's own UI root, not the page
     mount.appendChild(palette);
     state.paletteEl = palette;
 

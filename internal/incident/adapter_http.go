@@ -2,6 +2,7 @@ package incident
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -25,6 +26,11 @@ func FromHTTPEntry(he proxy.HTTPLogEntry, proxyID string) (IncidentEvent, bool) 
 	// not a backend failure; the proxy records it as 499 so it lands here
 	// instead of as an http_5xx error.
 	if he.StatusCode == proxy.StatusClientClosedRequest {
+		return IncidentEvent{}, false
+	}
+	// agnt's own routes (/__agnt/*, /__devtool*) are agnt's traffic, not the
+	// app's: their errors are agnt's to surface, never an app incident.
+	if proxy.IsAgntRoute(urlPath(he.URL)) {
 		return IncidentEvent{}, false
 	}
 
@@ -90,4 +96,15 @@ func FromHTTPEntry(he proxy.HTTPLogEntry, proxyID string) (IncidentEvent, bool) 
 func isReadinessSentinel(responseBody, errField string) bool {
 	return strings.Contains(errField, proxy.ReadinessSentinel) ||
 		strings.Contains(responseBody, proxy.ReadinessSentinel)
+}
+
+// urlPath is the path of a logged request URL (absolute or request-URI).
+func urlPath(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		return u.Path
+	}
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		return raw[:i]
+	}
+	return raw
 }

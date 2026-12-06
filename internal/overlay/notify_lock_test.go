@@ -162,7 +162,7 @@ func TestPalette_MuteDoesNotFreezeInput(t *testing.T) {
 			if len(toggled) != 1 || toggled[0] != (cmd == "mute") {
 				t.Errorf("forwarding toggle calls = %v", toggled)
 			}
-			if !hasToast(ov, "agent forwarding") {
+			if !hasToast(ov, "forwarding to your AI") {
 				t.Errorf("no forwarding toast; toasts = %q", toastTexts(ov))
 			}
 			pressKey(t, r, "Escape")

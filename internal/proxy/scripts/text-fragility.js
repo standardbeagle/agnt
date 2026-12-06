@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Default detection thresholds; override per-call via options.thresholds.
@@ -17,7 +22,7 @@
   function getTextElements() {
     var elements = [];
     var walker = document.createTreeWalker(
-      document.body,
+      pageDom.body(),
       NodeFilter.SHOW_ELEMENT,
       {
         acceptNode: function(node) {
@@ -93,7 +98,7 @@
   }
 
   function measureTextWidth(text, element) {
-    var computed = window.getComputedStyle(element);
+    var computed = pageDom.computed(element);
     var font = [
       computed.fontStyle,
       computed.fontWeight,
@@ -129,7 +134,7 @@
    * Check if element has text overflow issues
    */
   function checkTextOverflow(element) {
-    var computed = window.getComputedStyle(element);
+    var computed = pageDom.computed(element);
     var issues = [];
 
     // Check for truncation settings
@@ -238,7 +243,7 @@
       result = { width: 0, word: '' };
     } else {
       var width = measureTextWidth(longestWord.word, element);
-      var computed = window.getComputedStyle(element);
+      var computed = pageDom.computed(element);
 
       // Add padding
       var paddingLeft = parseFloat(computed.paddingLeft) || 0;
@@ -265,7 +270,7 @@
    * Check for layout shift risk factors
    */
   function checkLayoutShiftRisk(element, th) {
-    var computed = window.getComputedStyle(element);
+    var computed = pageDom.computed(element);
     var risks = [];
 
     // Check for auto height with dynamic content potential

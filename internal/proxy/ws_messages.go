@@ -199,8 +199,8 @@ func (c *wsConnState) refuseAgentInput(msgType string) bool {
 			"type": "toast",
 			"payload": map[string]interface{}{
 				"type":     "error",
-				"title":    "Not sent to the agent",
-				"message":  "This connection cannot send to the agent: " + privilegedRefusalMessage + ".",
+				"title":    "Not sent to your AI",
+				"message":  "This connection cannot send to your AI: " + privilegedRefusalMessage + ".",
 				"duration": 8000,
 			},
 		}); err == nil {
@@ -616,8 +616,12 @@ func (c *wsConnState) handleExecution(msg *wsMessage) {
 
 	c.ps.logger.LogExecution(execResult)
 
-	// Send result to the waiter, if this exec is still pending.
-	c.ps.deliverExecResult(execID, c.connID, &execResult)
+	// Send result to the waiter, if this exec is still pending. An answer the
+	// agent actually receives is also announced to the trusted pages, so the
+	// panel can show what the agent's check found (broadcastExecDone).
+	if _, accepted := c.ps.deliverExecResult(execID, c.connID, &execResult); accepted {
+		c.ps.broadcastExecDone(execID, execResult.FilePath == "", result, execResult.Error, duration)
+	}
 }
 
 // handleInteractions handles batched interaction events from the frontend.
@@ -723,6 +727,7 @@ func (c *wsConnState) handlePanelMessage(msg *wsMessage) {
 		return
 	}
 	panelMsg := parsePanelMessage(msg.Data, c.id, c.timestamp, msg.URL)
+	panelMsg.ClientID = clientID
 
 	// Process attachments: resolve file paths from registry or save inline data
 	for i := range panelMsg.Attachments {
@@ -818,7 +823,7 @@ func (c *wsConnState) handlePanelMessage(msg *wsMessage) {
 		c.sendPanelAck(clientID, panelLogged, "")
 	case err != nil:
 		debug.Error("proxy", "panel_message not delivered to overlay on proxy %s: %v", c.ps.ID, err)
-		c.sendPanelAck(clientID, panelFailed, "the agent session did not accept it")
+		c.sendPanelAck(clientID, panelFailed, "your AI session did not accept it")
 	default:
 		c.sendPanelAck(clientID, panelDelivered, "")
 	}
@@ -985,23 +990,41 @@ func (c *wsConnState) handleStyleEditCapture(msg *wsMessage) {
 // handleDesignState handles design state when an element is selected for
 // iteration.
 func (c *wsConnState) handleDesignState(msg *wsMessage) {
+	clientID := getStringField(msg.Data, "client_id")
 	if c.refuseAgentInput("design_state") {
+		c.sendPanelAck(clientID, panelFailed, privilegedRefusalMessage)
 		return
 	}
 	designState := parseDesignState(msg.Data, c.id, c.timestamp, msg.URL)
 	c.ps.logger.LogDesignState(designState)
+	c.forwardDesign(clientID, "design state", func() error {
+		return c.ps.overlayNotifier.NotifyDesignState(c.ps.ID, &designState)
+	})
+}
 
-	// Forward to overlay if configured
-	if c.ps.overlayNotifier.IsEnabled() {
-		if err := c.ps.overlayNotifier.NotifyDesignState(c.ps.ID, &designState); err != nil {
-			debug.Log("proxy", "failed to forward design state to overlay: %v", err)
-		}
+// forwardDesign hands a design-mode message to the bound agent session and
+// tells the sending page what became of it with the same panel_ack frame a
+// panel message gets (keyed by the page's client_id): delivered, logged only
+// (no session bound), or failed. Design mode shows that outcome on its
+// status line and ship receipt instead of assuming the agent got it.
+func (c *wsConnState) forwardDesign(clientID, what string, notify func() error) {
+	if !c.ps.overlayNotifier.IsEnabled() {
+		c.sendPanelAck(clientID, panelLogged, "")
+		return
 	}
+	if err := notify(); err != nil {
+		debug.Log("proxy", "failed to forward %s to overlay: %v", what, err)
+		c.sendPanelAck(clientID, panelFailed, "your AI session did not accept it")
+		return
+	}
+	c.sendPanelAck(clientID, panelDelivered, "")
 }
 
 // handleDesignRequest handles a request for new design alternatives.
 func (c *wsConnState) handleDesignRequest(msg *wsMessage) {
+	clientID := getStringField(msg.Data, "client_id")
 	if c.refuseAgentInput("design_request") {
+		c.sendPanelAck(clientID, panelFailed, privilegedRefusalMessage)
 		return
 	}
 	designRequest := parseDesignRequest(msg.Data, c.id, c.timestamp, msg.URL)
@@ -1013,18 +1036,16 @@ func (c *wsConnState) handleDesignRequest(msg *wsMessage) {
 		}
 	}
 	c.ps.logger.LogDesignRequest(designRequest)
-
-	// Forward to overlay if configured
-	if c.ps.overlayNotifier.IsEnabled() {
-		if err := c.ps.overlayNotifier.NotifyDesignRequest(c.ps.ID, &designRequest); err != nil {
-			debug.Log("proxy", "failed to forward design request to overlay: %v", err)
-		}
-	}
+	c.forwardDesign(clientID, "design request", func() error {
+		return c.ps.overlayNotifier.NotifyDesignRequest(c.ps.ID, &designRequest)
+	})
 }
 
 // handleDesignChat handles a chat message about a selected element.
 func (c *wsConnState) handleDesignChat(msg *wsMessage) {
+	clientID := getStringField(msg.Data, "client_id")
 	if c.refuseAgentInput("design_chat") {
+		c.sendPanelAck(clientID, panelFailed, privilegedRefusalMessage)
 		return
 	}
 	designChat := parseDesignChat(msg.Data, c.id, c.timestamp, msg.URL)
@@ -1034,13 +1055,9 @@ func (c *wsConnState) handleDesignChat(msg *wsMessage) {
 		}
 	}
 	c.ps.logger.LogDesignChat(designChat)
-
-	// Forward to overlay if configured
-	if c.ps.overlayNotifier.IsEnabled() {
-		if err := c.ps.overlayNotifier.NotifyDesignChat(c.ps.ID, &designChat); err != nil {
-			debug.Log("proxy", "failed to forward design chat to overlay: %v", err)
-		}
-	}
+	c.forwardDesign(clientID, "design chat", func() error {
+		return c.ps.overlayNotifier.NotifyDesignChat(c.ps.ID, &designChat)
+	})
 }
 
 // handleDesignEdit handles a committed direct-manipulation geometry edit.

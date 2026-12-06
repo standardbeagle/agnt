@@ -5,7 +5,7 @@
 // added to (or reordered in) the bundle is picked up by these tests without an
 // edit. Each file is evaluated verbatim — the same bytes the proxy injects.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -89,6 +89,10 @@ export function loadModules(names, opts = {}) {
   if (opts.before) opts.before(win);
 
   const errors = {};
+  // A module that reads the page through window.__devtool_page needs
+  // page-dom loaded first, as the bundle's moduleOrder guarantees. A subset
+  // that names such a module without page-dom gets it inserted before it.
+  names = withPageDom(names);
   for (const name of names) {
     try {
       win.eval(shipped(`${name}.js`));
@@ -97,6 +101,13 @@ export function loadModules(names, opts = {}) {
     }
   }
   return { window: win, sockets, errors, close: () => win.close() };
+}
+
+function withPageDom(names) {
+  if (names.includes('page-dom') || !existsSync(join(SCRIPTS_DIR, 'page-dom.js'))) return names;
+  const i = names.findIndex((n) => shipped(`${n}.js`).includes('window.__devtool_page'));
+  if (i === -1) return names;
+  return [...names.slice(0, i), 'page-dom', ...names.slice(i)];
 }
 
 // loadBundle evaluates every module in the bundle, in bundle order.

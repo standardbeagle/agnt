@@ -427,9 +427,11 @@ func DefaultLineRules() []LineRule {
 		// process's stale errors once a rebuild lands cleanly. Start-of-build
 		// phrasings ("recompiling", "restarting") must NOT match here — a
 		// build that is merely starting may still fail.
+		// Vite: one-shot builds print "✓ built in 47ms"; `vite build --watch`
+		// prints a bare "built in 9ms." after each clean rebuild.
 		{
 			ID:          "rebuild-build-success",
-			Pattern:     regexp.MustCompile(`(?i)(build (succeeded|completed|finished|ok)|rebuild finished|compiled successfully|✓ built in|running\.\.\. ok)`),
+			Pattern:     regexp.MustCompile(`(?i)(build (succeeded|completed|finished|ok)|rebuild finished|compiled successfully|✓ built in|running\.\.\. ok|^\s*built in \d+(?:\.\d+)?\s*m?s\.?\s*$)`),
 			Severity:    SeverityInfo,
 			Category:    "rebuild",
 			Description: "Build success signal",

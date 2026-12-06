@@ -216,11 +216,18 @@ func (d *Daemon) hubHandleChaosAddRule(conn *hubpkg.Connection, cmd *hubproto.Co
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "rule id is required")
 	}
 
-	if err := p.ChaosEngine().AddRule(&wrapper.Rule); err != nil {
+	engine := p.ChaosEngine()
+	if err := engine.AddRule(&wrapper.Rule); err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
 
-	return conn.WriteOK("rule added")
+	// ADD-RULE stages a rule; it does not switch injection on (ENABLE does).
+	// Say which state the rule landed in, so an armed-but-idle rule is never
+	// mistaken for a running fault (the page's chaos HUD shows the same).
+	if engine.IsEnabled() {
+		return conn.WriteOK("rule added; chaos is on, rule is firing")
+	}
+	return conn.WriteOK("rule added; chaos is off, rule is armed but not firing until CHAOS ENABLE")
 }
 
 // hubHandleChaosRemoveRule handles CHAOS REMOVE-RULE command.

@@ -811,7 +811,8 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 	// An error response becomes an incident whose text is the request's method
 	// and path, so the caller's trust is recorded with it: a visitor on a
 	// public tunnel chooses that path. Only error responses pay for the check.
-	isError := httpEntry.StatusCode >= 400 && httpEntry.StatusCode != StatusClientClosedRequest
+	isError := httpEntry.StatusCode >= 400 && httpEntry.StatusCode != StatusClientClosedRequest &&
+		!IsAgntRoute(r.URL.Path)
 	if isError {
 		httpEntry.Untrusted = !ps.httpCallerTrusted(r)
 	}
@@ -963,4 +964,13 @@ func (rr *responseRecorder) Flush() {
 	if flusher, ok := rr.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+// IsAgntRoute reports whether path is one of agnt's own routes: /__agnt/...
+// (dev OIDC and friends) or /__devtool... (the injected bundle, the metrics
+// WebSocket, assets). A response on one is agnt's traffic, never an app
+// fault, so it is never an HTTP incident or an overlay-forwarded error; it
+// stays in the traffic log.
+func IsAgntRoute(path string) bool {
+	return path == "/__agnt" || strings.HasPrefix(path, "/__agnt/") || strings.HasPrefix(path, "/__devtool")
 }

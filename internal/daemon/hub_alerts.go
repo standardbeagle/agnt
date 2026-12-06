@@ -74,7 +74,7 @@ func (d *Daemon) hubHandleAlertsReport(conn *hubpkg.Connection, cmd *hubproto.Co
 
 	// Retention trigger 1 (PTY-reported path): a clean build retires the
 	// process's stale errors, same as the daemon-scanner path.
-	d.maybeRetireOnBuildSuccess(payload.PatternID, payload.ScriptID, ts)
+	d.maybeRetireOnBuildSuccess(payload.PatternID, payload.ScriptID, payload.Line, ts)
 
 	// An externally reported failure (error_queue tool, `agnt errors`) has no
 	// other route into the incident pipeline, and the inbox is the only

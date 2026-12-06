@@ -7,8 +7,10 @@
 // own login. It is the same POST the `devauth` MCP tool and the overlay's
 // `:as` command make.
 //
-// A proxy without dev-oidc answers /state with the app's own response (or an
-// error); the chip then renders nothing.
+// The shell document sets window.__devtool_dev_oidc only when the proxy has an
+// issuer mounted. Without it the chip never asks: /__agnt/oidc is then the
+// app's path, and asking made the app 404 on every page load (a request of
+// agnt's own that surfaced to the agent as an http_4xx warning).
 
 (function() {
   'use strict';
@@ -28,6 +30,7 @@
   };
 
   function fetchState() {
+    if (!window.__devtool_dev_oidc) { return Promise.resolve(null); }
     return fetch(PREFIX + '/state', { credentials: 'same-origin', cache: 'no-store' })
       .then(function(resp) {
         var type = resp.headers.get('Content-Type') || '';

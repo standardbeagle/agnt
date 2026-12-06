@@ -24,8 +24,14 @@ var (
 	//go:embed shadow-root.js
 	shadowRootJS string
 
+	//go:embed ui-kit.js
+	uiKitJS string
+
 	//go:embed utils.js
 	utilsJS string
+
+	//go:embed page-dom.js
+	pageDomJS string
 
 	//go:embed overlay.js
 	overlayJS string
@@ -122,6 +128,9 @@ var (
 
 	//go:embed persona-chip.js
 	personaChipJS string
+
+	//go:embed agent-loop.js
+	agentLoopJS string
 
 	//go:embed indicator.js
 	indicatorJS string
@@ -304,23 +313,37 @@ var moduleOrder = []moduleEntry{
 	// window.__devtoolGetMountRoot() is available when indicator/overlay init.
 	// It has no dependencies of its own — pure DOM bootstrap.
 	{"shadow-root", nil},
+	// ui-kit.js publishes window.__devtoolKit (primitives: button, chip,
+	// icons, kbd, status row, mode shell, activity stepper; the layout
+	// contract; the agent spotlight) and window.__devtool_activity (the agent
+	// activity bus, derived from core's proxy frames). It builds its
+	// stylesheet from the tokens and adopts it into the shadow root, so it
+	// loads after ui-tokens + shadow-root and before every UI consumer.
+	// Shared role: the spotlight must draw in the frame that owns the element.
+	{"ui-kit", []string{"frames", "core", "ui-tokens", "shadow-root"}},
 	{"framework-detector", nil},
 	{"api-tracker", nil},
 	{"utils", nil},
+	// page-dom publishes window.__devtool_page, the single page-access layer
+	// every auditor and analyzer reads the host page through (host document
+	// via __devtool_context, light DOM, agnt's own injection excluded). It
+	// loads right after utils (its selectorFor builds on generateSelector)
+	// and before every consumer. Guarded by TestAuditorsReadThePageThroughPageDom.
+	{"page-dom", []string{"frames", "utils"}},
 	{"overlay", []string{"utils", "shadow-root"}},
-	{"inspection", []string{"utils"}},
+	{"inspection", []string{"utils", "page-dom"}},
 	{"tree", []string{"utils"}},
 	{"visual", []string{"utils"}},
-	{"layout", []string{"utils", "inspection", "visual"}},
+	{"layout", []string{"utils", "inspection", "visual", "page-dom"}},
 	{"interactive", []string{"utils"}},
 	{"capture", []string{"utils"}},
-	{"accessibility", []string{"utils"}},
+	{"accessibility", []string{"utils", "page-dom"}},
 	{"audit-utils", nil},
 	{"audit-report", nil},
-	{"audit-dom", []string{"utils"}},
-	{"audit-css", []string{"utils"}},
-	{"audit-security", []string{"utils", "audit-utils"}},
-	{"audit-performance", []string{"utils", "audit-utils"}},
+	{"audit-dom", []string{"utils", "page-dom"}},
+	{"audit-css", []string{"utils", "page-dom"}},
+	{"audit-security", []string{"utils", "audit-utils", "page-dom"}},
+	{"audit-performance", []string{"utils", "audit-utils", "page-dom"}},
 	// audit-api reads the recorded fetch/XHR buffer exposed by api-tracker, so
 	// it must load after api-tracker (and utils for the shared conventions).
 	{"audit-api", []string{"utils", "api-tracker"}},
@@ -332,18 +355,18 @@ var moduleOrder = []moduleEntry{
 	// audit-animations reads document.getAnimations() (the browser's own
 	// registry) at call time — no observer module dependency; audit-utils is
 	// required for the shared finding-id / grade / selector conventions.
-	{"audit-animations", []string{"utils", "audit-utils"}},
+	{"audit-animations", []string{"utils", "audit-utils", "page-dom"}},
 	// audit-design lazy-loads the vendored Impeccable browser detector from
 	// /__devtool_impeccable on first call (html2canvas-loader pattern), then
 	// adapts window.impeccableDetect() findings to the shared audit shape.
-	{"audit-design", []string{"utils", "audit-utils"}},
-	{"audit-quality", []string{"utils", "audit-dom", "audit-css", "audit-security", "audit-performance"}},
+	{"audit-design", []string{"utils", "audit-utils", "page-dom"}},
+	{"audit-quality", []string{"utils", "audit-dom", "audit-css", "audit-security", "audit-performance", "page-dom"}},
 	{"interaction", []string{"utils", "core"}},
 	{"mutation", []string{"utils", "core"}},
-	{"toast", nil},
+	{"toast", []string{"ui-tokens", "ui-kit"}},
 	{"voice", []string{"core"}},
-	{"sketch", []string{"core", "voice"}},
-	{"design", []string{"core", "utils"}},
+	{"sketch", []string{"core", "voice", "page-dom"}},
+	{"design", []string{"core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
 	// walkthrough-proxy installs the non-host forwarding surface
 	// (window.__devtool_walkthrough → parent host) in content/passive frames.
 	// Shared role set: it ships in every bundle and self-gates on the same
@@ -392,7 +415,7 @@ var moduleOrder = []moduleEntry{
 	// on its own — double-gated on the RolePublic version marker and the
 	// /s/{token} route so it stays inert in every dev bundle.
 	{"public-boot", []string{"variant-engine", "walkthrough-viewer"}},
-	{"palette", []string{"core", "utils"}},
+	{"palette", []string{"core", "utils", "page-dom"}},
 	{"style-editor", []string{"core", "utils"}},
 	// override-store injects the delta stylesheet; transform renders the
 	// geometry handles, listens for design.js's palette-show, snaps drags, and
@@ -425,15 +448,21 @@ var moduleOrder = []moduleEntry{
 	// header; self-contained, so it only needs the design tokens.
 	{"persona-chip", []string{"ui-tokens", "frames"}},
 	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "persona-chip"}},
+	// agent-loop renders the in-page read-out of the incident pipeline (the
+	// "caught by agnt · sent to agent" cards, the verified-fixed re-check) and
+	// the chaos HUD, from the daemon's agent_loop frames and the proxy's
+	// chaos_state pushes. Self-contained IIFE (leading comment keeps wrapModule
+	// from merging it into the shared scope); chrome-only like the indicator.
+	{"agent-loop", []string{"core", "frames", "ui-tokens", "shadow-root", "ui-kit", "api-tracker"}},
 	{"snapshot-helper", []string{"core"}},
-	{"diagnostics", []string{"utils", "core"}},
+	{"diagnostics", []string{"utils", "core", "page-dom"}},
 	{"session", []string{"core"}},
 	{"store", []string{"core"}},
 	{"content", []string{"utils"}},
-	{"text-fragility", []string{"utils"}},
-	{"responsive-risk", []string{"utils"}},
+	{"text-fragility", []string{"utils", "page-dom"}},
+	{"responsive-risk", []string{"utils", "page-dom"}},
 	{"wireframe", []string{"utils"}},
-	{"responsive", []string{"utils"}},
+	{"responsive", []string{"utils", "page-dom"}},
 	// responsive-mode augments the window.__devtool_responsive object created by
 	// responsive.js with the interactive panel API, so it must load after it.
 	{"responsive-mode", []string{"responsive"}},
@@ -485,6 +514,7 @@ var moduleRole = map[string]Role{
 	"indicator-thread": RoleChrome,
 	"persona-chip":     RoleChrome,
 	"indicator":        RoleChrome,
+	"agent-loop":       RoleChrome,
 	"walkthrough":      RoleChrome,
 
 	// Content-only: page-operating/telemetry modules the shell never
@@ -552,9 +582,11 @@ var moduleScript = map[string]string{
 	"authbreakout":       authBreakoutJS,
 	"ui-tokens":          uiTokensJS,
 	"shadow-root":        shadowRootJS,
+	"ui-kit":             uiKitJS,
 	"framework-detector": frameworkDetectorJS,
 	"api-tracker":        apiTrackerJS,
 	"utils":              utilsJS,
+	"page-dom":           pageDomJS,
 	"overlay":            overlayJS,
 	"inspection":         inspectionJS,
 	"tree":               treeJS,
@@ -599,6 +631,7 @@ var moduleScript = map[string]string{
 	"indicator-thread":   indicatorThreadJS,
 	"persona-chip":       personaChipJS,
 	"indicator":          indicatorJS,
+	"agent-loop":         agentLoopJS,
 	"snapshot-helper":    snapshotHelperJS,
 	"diagnostics":        diagnosticsJS,
 	"session":            sessionJS,

@@ -3,6 +3,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
   var auditUtils = window.__devtool_audit_utils;
 
@@ -49,7 +54,7 @@
     var candidates = [];
     try {
       var origin = window.location.origin;
-      var scriptEls = document.querySelectorAll('script[src]');
+      var scriptEls = pageDom.queryAll('script[src]');
       for (var i = 0; i < scriptEls.length; i++) {
         var s = scriptEls[i];
         if (isDevtoolScript(s)) continue;
@@ -140,7 +145,7 @@
     }
 
     // === SCAN UNITS: inline user scripts + cached same-origin externals ===
-    var userScripts = Array.prototype.slice.call(document.querySelectorAll('script')).filter(function(s) {
+    var userScripts = Array.prototype.slice.call(pageDom.queryAll('script')).filter(function(s) {
       return !isDevtoolScript(s);
     });
 
@@ -226,7 +231,7 @@
     }
 
     // Check HTML attributes for secrets
-    var allElements = document.querySelectorAll('[data-api-key], [data-token], [data-secret]');
+    var allElements = pageDom.queryAll('[data-api-key], [data-token], [data-secret]');
     for (var ae = 0; ae < allElements.length; ae++) {
       var el = allElements[ae];
       // Skip agnt/devtool UI elements
@@ -399,17 +404,17 @@
     if (window.location.protocol === 'https:') {
       var mixedContent = [];
 
-      var scripts = document.querySelectorAll('script[src^="http:"]');
+      var scripts = pageDom.queryAll('script[src^="http:"]');
       for (var mc1 = 0; mc1 < scripts.length; mc1++) {
         mixedContent.push({ type: 'script', url: scripts[mc1].src, element: scripts[mc1] });
       }
 
-      var links = document.querySelectorAll('link[href^="http:"]');
+      var links = pageDom.queryAll('link[href^="http:"]');
       for (var mc2 = 0; mc2 < links.length; mc2++) {
         mixedContent.push({ type: 'stylesheet', url: links[mc2].href, element: links[mc2] });
       }
 
-      var images = document.querySelectorAll('img[src^="http:"]');
+      var images = pageDom.queryAll('img[src^="http:"]');
       for (var mc3 = 0; mc3 < images.length; mc3++) {
         mixedContent.push({ type: 'image', url: images[mc3].src, element: images[mc3] });
       }
@@ -436,7 +441,7 @@
 
     // 6. Check for insecure forms
     checksRun.push('insecure-forms');
-    var insecureForms = document.querySelectorAll('form[action^="http:"]');
+    var insecureForms = pageDom.queryAll('form[action^="http:"]');
     if (insecureForms.length > 0) {
       errors.push({
         id: generateId('insecure-form', 0),
@@ -451,7 +456,7 @@
     }
 
     // Check for password fields without proper autocomplete
-    var passwordFieldsNoAutocomplete = document.querySelectorAll('input[type="password"]:not([autocomplete="new-password"]):not([autocomplete="current-password"])');
+    var passwordFieldsNoAutocomplete = pageDom.queryAll('input[type="password"]:not([autocomplete="new-password"]):not([autocomplete="current-password"])');
     if (passwordFieldsNoAutocomplete.length > 0) {
       warnings.push({
         id: generateId('password-autocomplete', 0),
@@ -466,7 +471,7 @@
     }
 
     // Check for login forms over HTTP
-    var loginForms = document.querySelectorAll('form');
+    var loginForms = pageDom.queryAll('form');
     for (var lf = 0; lf < loginForms.length; lf++) {
       var form = loginForms[lf];
       // Skip agnt/devtool UI elements
@@ -537,7 +542,7 @@
     checksRun.push('clickjacking');
     var hasXFrameOptions = false;
     var hasCSPFrameAncestors = false;
-    var metaTags = document.querySelectorAll('meta[http-equiv]');
+    var metaTags = pageDom.queryAll('meta[http-equiv]');
     for (var mt = 0; mt < metaTags.length; mt++) {
       var httpEquiv = metaTags[mt].getAttribute('http-equiv');
       if (httpEquiv && httpEquiv.toLowerCase() === 'x-frame-options') {
@@ -596,7 +601,7 @@
     checksRun.push('third-party-scripts');
     var currentOrigin = window.location.origin;
     var thirdPartyScripts = [];
-    var scriptSources = document.querySelectorAll('script[src]');
+    var scriptSources = pageDom.queryAll('script[src]');
     for (var tps = 0; tps < scriptSources.length; tps++) {
       var scriptEl = scriptSources[tps];
       // Skip devtool scripts
@@ -630,7 +635,7 @@
 
     // 11. Check for inline scripts without nonce
     checksRun.push('inline-scripts');
-    var inlineScripts = document.querySelectorAll('script:not([src])');
+    var inlineScripts = pageDom.queryAll('script:not([src])');
     var scriptsWithoutNonce = [];
     for (var isn = 0; isn < inlineScripts.length; isn++) {
       var inlineScript = inlineScripts[isn];
@@ -655,7 +660,7 @@
 
     // 12. Check for external resources without SRI
     checksRun.push('sri');
-    var externalResources = document.querySelectorAll('script[src], link[rel="stylesheet"][href]');
+    var externalResources = pageDom.queryAll('script[src], link[rel="stylesheet"][href]');
     var resourcesWithoutSRI = [];
     for (var sri = 0; sri < externalResources.length; sri++) {
       var resource = externalResources[sri];
@@ -686,7 +691,7 @@
 
     // 13. Check for missing noopener
     checksRun.push('noopener');
-    var unsafeLinks = document.querySelectorAll('a[target="_blank"]:not([rel*="noopener"])');
+    var unsafeLinks = pageDom.queryAll('a[target="_blank"]:not([rel*="noopener"])');
     if (unsafeLinks.length > 0) {
       warnings.push({
         id: generateId('missing-noopener', 0),

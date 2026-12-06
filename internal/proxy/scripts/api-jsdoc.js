@@ -1120,13 +1120,14 @@
 
   /**
    * Cause-to-symptom layout diagnostics: one bounded synchronous pass
-   * (~30-80ms) over four high-diagnostic-distance CSS bug classes, naming the
+   * (~30-80ms) over five high-diagnostic-distance CSS bug classes, naming the
    * OFFENDING ANCESTOR and the correct fix plus the common wrong fix to avoid.
    * Checks: containing-block-trap (fixed/absolute captured by an ancestor
    * transform/filter/will-change/contain), ineffective-zindex (z-index on
    * position:static, silently ignored), click-interception (an overlay eats a
    * visible control's clicks), clipped-descendant (content cut off by an
-   * ancestor overflow:hidden/clip).
+   * ancestor overflow:hidden/clip), content-spill (a box whose content is
+   * wider than it is spills sideways over a neighbouring element).
    *
    * @devtool diagnoseLayoutIssues
    * @category layout

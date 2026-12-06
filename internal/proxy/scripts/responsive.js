@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Default viewports for responsive testing
@@ -74,7 +79,7 @@
       'z-index: -9999'
     ].join('; ');
 
-    document.body.appendChild(container);
+    pageDom.body().appendChild(container);
     iframePool.container = container;
 
     return container;
@@ -257,7 +262,7 @@
     var issues = [];
     var isMobile = viewportWidth < 768;
 
-    var elements = doc.querySelectorAll('*');
+    var elements = pageDom.forWindow(win).queryAll('*'); // light DOM, agnt excluded
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
 
@@ -350,7 +355,7 @@
     var doc = win.document;
     var issues = [];
 
-    var elements = doc.querySelectorAll('*');
+    var elements = pageDom.forWindow(win).queryAll('*'); // light DOM, agnt excluded
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
 
@@ -543,7 +548,7 @@
       return issues;
     }
 
-    var elements = doc.querySelectorAll('*');
+    var elements = pageDom.forWindow(win).queryAll('*'); // light DOM, agnt excluded
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
 
@@ -744,15 +749,14 @@
 
       var parent = current.parentElement;
       if (parent) {
-        var siblings = parent.querySelectorAll(tag);
+        // nth-of-type counts SIBLINGS of the same tag (querySelectorAll would
+        // count every descendant and emit a selector that resolves elsewhere).
+        var siblings = [];
+        for (var c = parent.firstElementChild; c; c = c.nextElementSibling) {
+          if (c.tagName === current.tagName) { siblings.push(c); }
+        }
         if (siblings.length > 1) {
-          var index = 1;
-          for (var i = 0; i < siblings.length; i++) {
-            if (siblings[i] === current) {
-              break;
-            }
-            index++;
-          }
+          var index = siblings.indexOf(current) + 1;
           path.unshift(tag + ':nth-of-type(' + index + ')');
         } else {
           path.unshift(tag);
@@ -1114,7 +1118,7 @@
       return false;
     }
 
-    var el = document.querySelector(selector);
+    var el = pageDom.query(selector);
     if (!el) {
       return false;
     }
@@ -1137,6 +1141,635 @@
     return true;
   }
 
+  // ---------------------------------------------------------------------------
+  // Root-cause clustering
+  //
+  // detectOverflowIssues flags EVERY element whose box ends past the viewport,
+  // so one 640px table yields a finding per row, cell and badge. That is a true
+  // symptom list but a useless diagnosis. clusterCauses walks the flagged
+  // elements and their ancestors, reads the specified CSS that pins a width
+  // (min-width, a px width, fixed grid tracks, grid columns that cannot stack,
+  // a flex row that does not wrap, nowrap text), and returns the few elements
+  // whose constraints force the sideways scroll, each with the flagged
+  // elements it explains.
+  //
+  // Where the browser supports constructed stylesheets, each cause is then
+  // MEASURED rather than guessed: every candidate constraint is relaxed through
+  // a temporary adopted stylesheet (no DOM mutation, so page MutationObservers
+  // and agnt's own mutation log see nothing; removed in the same task, so
+  // nothing paints), and forcesPx is how much page width that one constraint
+  // still forces when all the others are relaxed. A candidate that forces 0px
+  // at this width is dropped. Without that support the heuristic list stands
+  // and measured is false.
+  // ---------------------------------------------------------------------------
+
+  var MAX_CAUSES = 6;
+
+  // collectStyleRules flattens the document's same-origin style rules, keeping
+  // rules inside @media blocks that match the current (framed) viewport and
+  // descending into @supports / @layer / @import. Cross-origin sheets throw on
+  // cssRules access and are skipped.
+  function collectStyleRules(win) {
+    var out = [];
+    var sheets;
+    try { sheets = pageDom.forWindow(win).styleSheets(); } catch (e) { return out; } // agnt's sheets excluded
+    if (!sheets) return out;
+    function mediaMatches(media) {
+      var text = media && (media.mediaText !== undefined ? media.mediaText : String(media));
+      if (!text) return true;
+      try { return win.matchMedia(text).matches; } catch (e) { return true; }
+    }
+    function walk(rules, depth) {
+      if (!rules || depth > 8) return;
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (!r) continue;
+        if (typeof r.selectorText === 'string' && r.style) { out.push(r); continue; }
+        if (r.styleSheet) { // @import
+          if (mediaMatches(r.media)) {
+            try { walk(r.styleSheet.cssRules, depth + 1); } catch (e) { /* cross-origin */ }
+          }
+          continue;
+        }
+        if (r.media && r.cssRules) { // @media
+          if (mediaMatches(r.media)) walk(r.cssRules, depth + 1);
+          continue;
+        }
+        if (r.cssRules) walk(r.cssRules, depth + 1); // @supports, @layer
+      }
+    }
+    for (var s = 0; s < sheets.length; s++) {
+      var rules;
+      try { rules = sheets[s].cssRules; } catch (e) { continue; }
+      walk(rules, 0);
+    }
+    return out;
+  }
+
+  // specifiedValue returns the author-specified value of prop for el: the last
+  // matching rule in document order (an !important declaration beats a normal
+  // one), then the inline style. Specificity is not ranked — this names the
+  // rule to look at, it does not re-implement the cascade.
+  function specifiedValue(el, prop, rules) {
+    var val = '';
+    var imp = false;
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      var v;
+      try { v = r.style.getPropertyValue(prop); } catch (e) { continue; }
+      if (!v) continue;
+      var m = false;
+      try { m = el.matches(r.selectorText); } catch (e) { m = false; }
+      if (!m) continue;
+      var pri = r.style.getPropertyPriority(prop) === 'important';
+      if (pri || !imp) { val = v; imp = imp || pri; }
+    }
+    try {
+      var inl = el.style && el.style.getPropertyValue(prop);
+      if (inl && (!imp || el.style.getPropertyPriority(prop) === 'important')) val = inl;
+    } catch (e) { /* no inline style */ }
+    return String(val || '').trim();
+  }
+
+  // splitTopLevel splits a track list on whitespace outside (), [].
+  function splitTopLevel(s) {
+    var out = [];
+    var depth = 0;
+    var cur = '';
+    s = String(s || '');
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '(' || ch === '[') depth++;
+      if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+      if (depth === 0 && /\s/.test(ch)) {
+        if (cur) { out.push(cur); cur = ''; }
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  // splitArgs splits "a, b" on top-level commas.
+  function splitArgs(s) {
+    var out = [];
+    var depth = 0;
+    var cur = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue; }
+      cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  function pxValue(t) {
+    var m = /^(-?\d*\.?\d+)px$/i.exec(String(t || '').trim());
+    return m ? parseFloat(m[1]) : null;
+  }
+
+  // classifyTrack: {fixed: px} for a px track or a minmax() with a px minimum;
+  // {shrink: true} when the track may shrink to nothing (minmax(0, …), %);
+  // {content: true} when its minimum is its content (fr, auto, min-content…).
+  function classifyTrack(t) {
+    t = String(t || '').trim().toLowerCase();
+    var px = pxValue(t);
+    if (px !== null) return { fixed: px };
+    var mm = /^minmax\((.*)\)$/.exec(t);
+    if (mm) {
+      var args = splitArgs(mm[1]);
+      var lo = args[0] || '';
+      var lpx = pxValue(lo);
+      if (lpx !== null && lpx > 0) return { fixed: lpx };
+      if (lo === '0' || lpx === 0 || /%$/.test(lo)) return { shrink: true };
+      return { content: true };
+    }
+    if (/%$/.test(t)) return { shrink: true };
+    return { content: true };
+  }
+
+  // parseTracks expands a grid-template-columns value into classified tracks.
+  // repeat(N, …) expands; repeat(auto-fit|auto-fill, …) reports its minimum.
+  function parseTracks(spec) {
+    var res = { tracks: [], autoMin: null };
+    if (!spec || spec === 'none' || /subgrid|masonry/.test(spec)) return res;
+    var toks = splitTopLevel(spec);
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      if (t.charAt(0) === '[') continue; // line names
+      var rep = /^repeat\((.*)\)$/i.exec(t);
+      if (rep) {
+        var args = splitArgs(rep[1]);
+        var count = parseInt(args[0], 10);
+        var inner = splitTopLevel(args.slice(1).join(',')).filter(function(x) { return x.charAt(0) !== '['; });
+        if (isNaN(count)) {
+          for (var a = 0; a < inner.length; a++) {
+            var c = classifyTrack(inner[a]);
+            if (c.fixed) res.autoMin = Math.max(res.autoMin || 0, c.fixed);
+          }
+          continue;
+        }
+        for (var n = 0; n < Math.min(count, 64); n++) {
+          for (var k = 0; k < inner.length; k++) res.tracks.push(classifyTrack(inner[k]));
+        }
+        continue;
+      }
+      res.tracks.push(classifyTrack(t));
+    }
+    return res;
+  }
+
+  // shortName: '#id', '.class' for a div/span, 'tag.class', or 'tag'.
+  function shortName(el) {
+    if (!el || !el.tagName) return '?';
+    var tag = el.tagName.toLowerCase();
+    if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) return '#' + el.id;
+    var cls = '';
+    if (typeof el.className === 'string') {
+      var parts = el.className.split(/\s+/).filter(function(c) { return c && c.indexOf('__devtool') !== 0; });
+      cls = parts[0] || '';
+    }
+    if (cls) return (tag === 'div' || tag === 'span') ? '.' + cls : tag + '.' + cls;
+    return tag;
+  }
+
+  function trackItemName(el, index) {
+    var kids = el.children || [];
+    var child = kids[index];
+    return child ? shortName(child) : '';
+  }
+
+  // constraintFor returns the width-pinning constraint el carries, or null.
+  // Strong kinds name an explicit px value; weak kinds (columns, flex-row,
+  // nowrap) only count when the element really is wider than it should be.
+  function constraintFor(el, win, viewportWidth, rules, flagged) {
+    var style;
+    try { style = win.getComputedStyle(el); } catch (e) { return null; }
+    if (!style || style.display === 'none' || style.display === 'contents') return null;
+
+    // Computed min-width is the px value in browsers; the specified value
+    // covers engines that do not resolve it (jsdom reports 0px).
+    var minW = Math.max(pxValue(style.minWidth) || 0, pxValue(specifiedValue(el, 'min-width', rules)) || 0);
+    if (minW !== null && minW > viewportWidth * 0.5) {
+      return {
+        kind: 'min-width', property: 'min-width', value: minW + 'px', weight: minW,
+        label: 'min-width ' + Math.round(minW) + 'px',
+        title: 'Can\'t shrink below ' + Math.round(minW) + 'px',
+        fix: 'min-width: 0 at this width, or wrap it in an overflow-x: auto container',
+        relax: 'min-width: 0 !important;'
+      };
+    }
+
+    var display = style.display || '';
+    if (display === 'grid' || display === 'inline-grid') {
+      var spec = specifiedValue(el, 'grid-template-columns', rules);
+      var parsed = parseTracks(spec);
+      var fixedSum = 0;
+      var fixedIdx = [];
+      var shrinkable = false;
+      for (var i = 0; i < parsed.tracks.length; i++) {
+        var tr = parsed.tracks[i];
+        if (tr.fixed) { fixedSum += tr.fixed; fixedIdx.push(i); }
+        if (tr.shrink) shrinkable = true;
+      }
+      var n = parsed.tracks.length;
+      var relaxGrid = 'grid-template-columns: minmax(0, 1fr) !important;';
+      if (fixedSum > 0 && (n >= 2 || fixedSum > viewportWidth * 0.5)) {
+        var vals = fixedIdx.map(function(ix) { return Math.round(parsed.tracks[ix].fixed); });
+        var item = fixedIdx.length === 1 ? trackItemName(el, fixedIdx[0]) : '';
+        return {
+          highlightEl: fixedIdx.length === 1 ? (el.children || [])[fixedIdx[0]] || null : null,
+          kind: 'grid-fixed-track', property: 'grid-template-columns', value: spec, weight: fixedSum,
+          label: 'fixed ' + vals.join(' + ') + 'px column' + (vals.length > 1 ? 's' : '') + (item ? ' (' + item + ')' : ''),
+          title: 'Fixed ' + vals.join(' + ') + 'px column' + (vals.length > 1 ? 's' : '') + (item ? ' (' + item + ')' : '') + ' never collapse' + (vals.length > 1 ? '' : 's'),
+          fix: 'collapse to one column at this width: grid-template-columns: minmax(0, 1fr)',
+          relax: relaxGrid
+        };
+      }
+      if (parsed.autoMin && parsed.autoMin > viewportWidth * 0.5) {
+        return {
+          kind: 'grid-columns', property: 'grid-template-columns', value: spec, weight: parsed.autoMin,
+          label: 'columns at least ' + Math.round(parsed.autoMin) + 'px wide',
+          title: 'Columns stay at least ' + Math.round(parsed.autoMin) + 'px wide',
+          fix: 'lower the minmax() minimum, e.g. minmax(min(100%, ' + Math.round(parsed.autoMin) + 'px), 1fr)',
+          relax: relaxGrid
+        };
+      }
+      if (n >= 2 && !shrinkable && flagged) {
+        return {
+          kind: 'grid-columns', property: 'grid-template-columns', value: spec, weight: n,
+          label: n + ' columns that never stack',
+          title: n + ' columns never stack',
+          fix: 'stack them at this width: grid-template-columns: 1fr (or repeat(auto-fit, minmax(…, 1fr)))',
+          relax: relaxGrid
+        };
+      }
+    }
+
+    var specW = specifiedValue(el, 'width', rules);
+    var wpx = pxValue(specW);
+    if (wpx !== null && wpx > viewportWidth * 0.5) {
+      var maxW = pxValue(style.maxWidth);
+      if (maxW === null || maxW > viewportWidth) {
+        return {
+          kind: 'fixed-width', property: 'width', value: specW, weight: wpx,
+          label: 'width ' + Math.round(wpx) + 'px',
+          title: 'Fixed at ' + Math.round(wpx) + 'px wide',
+          fix: 'max-width: 100% (or a fluid width) instead of a fixed px width',
+          relax: 'width: auto !important; max-width: 100% !important;'
+        };
+      }
+    }
+
+    var overflowsSelf = el.scrollWidth > el.clientWidth + 1;
+    if ((display === 'flex' || display === 'inline-flex') &&
+        String(style.flexDirection || 'row').indexOf('row') === 0 &&
+        (style.flexWrap || 'nowrap') === 'nowrap' && overflowsSelf) {
+      var count = (el.children || []).length;
+      return {
+        kind: 'flex-nowrap', property: 'flex-wrap', value: 'nowrap', weight: el.scrollWidth - el.clientWidth,
+        label: count + ' item' + (count === 1 ? '' : 's') + ' in a row that never wraps',
+        title: 'Row of ' + count + ' item' + (count === 1 ? '' : 's') + ' never wraps',
+        fix: 'flex-wrap: wrap at this width',
+        relax: 'flex-wrap: wrap !important;'
+      };
+    }
+
+    var ws = style.whiteSpace || '';
+    if (flagged && (ws === 'nowrap' || ws === 'pre') && el.textContent && el.textContent.trim()) {
+      return {
+        kind: 'nowrap', property: 'white-space', value: ws, weight: el.scrollWidth,
+        label: 'text set to white-space: ' + ws,
+        title: 'Text never wraps',
+        fix: 'allow wrapping: white-space: normal (or truncate with text-overflow: ellipsis)',
+        relax: 'white-space: normal !important;'
+      };
+    }
+    return null;
+  }
+
+  // measurePage reads the framed page's real width against its viewport.
+  function measurePage(win) {
+    var doc = win.document;
+    var de = doc.documentElement;
+    var page = Math.max(de ? de.scrollWidth : 0, doc.body ? doc.body.scrollWidth : 0);
+    var view = win.innerWidth || (de ? de.clientWidth : 0) || 0;
+    return { pageWidth: page, viewportWidth: view, overflow: Math.max(0, page - view) };
+  }
+
+  // withRelaxSheet runs fn(relaxOnly) with a temporary adopted stylesheet on
+  // the framed document. relaxOnly(list) rewrites that sheet to relax exactly
+  // the given causes and returns the page width that results. No DOM
+  // mutation (page MutationObservers and agnt's own mutation log see
+  // nothing), and the sheet is removed in the same task, so nothing paints.
+  // Returns null when constructed stylesheets are unavailable or fn threw.
+  function withRelaxSheet(win, fn) {
+    var doc = win.document;
+    if (typeof win.CSSStyleSheet !== 'function' || !('adoptedStyleSheets' in doc)) return null;
+    var sheet;
+    try {
+      sheet = new win.CSSStyleSheet();
+      if (typeof sheet.replaceSync !== 'function') return null;
+    } catch (e) { return null; }
+    // adoptedStyleSheets is a live ObservableArray in Chrome: keep a COPY, or
+    // the restore below would reassign the array that already holds the
+    // relax sheet and leave the page permanently "fixed".
+    var prev = Array.prototype.slice.call(doc.adoptedStyleSheets || []);
+    var relaxOnly = function(list) {
+      var css = [];
+      for (var i = 0; i < list.length; i++) css.push(list[i].selector + ' { ' + list[i].relax + ' }');
+      try { sheet.replaceSync(css.join('\n')); } catch (e) { sheet.replaceSync(''); }
+      return measurePage(win).pageWidth;
+    };
+    try {
+      doc.adoptedStyleSheets = prev.concat([sheet]);
+      return fn(relaxOnly);
+    } catch (e) {
+      return null;
+    } finally {
+      try { sheet.replaceSync(''); } catch (e3) { /* emptied below by removal */ }
+      try { doc.adoptedStyleSheets = prev; } catch (e2) { /* restore best-effort */ }
+    }
+  }
+
+  // measureContributions records each candidate's forcesPx: how much page
+  // width it still forces when every other candidate is relaxed. Returns
+  // false when constructed stylesheets are unavailable (the heuristic list
+  // then stands).
+  function measureContributions(win, causes) {
+    if (!causes.length) return false;
+    var out = withRelaxSheet(win, function(relaxOnly) {
+      var allRelaxed = relaxOnly(causes);
+      for (var i = 0; i < causes.length; i++) {
+        var others = causes.filter(function(c) { return c !== causes[i]; });
+        causes[i].forcesPx = Math.max(0, Math.round(relaxOnly(others) - allRelaxed));
+      }
+      return { allRelaxed: allRelaxed };
+    });
+    return out || false;
+  }
+
+  // reconcileSavings splits the overflow into slices that ADD UP to it.
+  // forcesPx answers "what does this constraint force on its own", and those
+  // numbers overlap (a sidebar and a table inside the column next to it both
+  // push the same page edge), so they never sum to the headline. Here the
+  // measured causes are relaxed one at a time, cumulatively, always taking
+  // the one that saves the most next (ties: the larger forcesPx). savesPx is
+  // what fixing that cause saves once the causes before it are fixed;
+  // residualPx is what remains with every detected rule relaxed. So
+  // sum(savesPx) + residualPx === overflow, exactly, in whole px.
+  // Returns the causes in that order, or null when nothing was measurable.
+  function reconcileSavings(win, causes, metrics) {
+    var measured = causes.filter(function(c) { return c.relax && c.forcesPx !== undefined; });
+    if (!measured.length) return null;
+    var order = withRelaxSheet(win, function(relaxOnly) {
+      var done = [];
+      var left = measured.slice();
+      var prevW = Math.round(metrics.pageWidth);
+      while (left.length) {
+        var best = null;
+        var bestW = 0;
+        for (var i = 0; i < left.length; i++) {
+          var w = Math.round(relaxOnly(done.concat([left[i]])));
+          if (!best || w < bestW || (w === bestW && (left[i].forcesPx || 0) > (best.forcesPx || 0))) {
+            best = left[i];
+            bestW = w;
+          }
+        }
+        best.savesPx = Math.max(0, prevW - Math.max(bestW, metrics.viewportWidth));
+        prevW = Math.max(bestW, metrics.viewportWidth);
+        done.push(best);
+        left.splice(left.indexOf(best), 1);
+      }
+      return done;
+    });
+    if (!order) return null;
+    var sum = 0;
+    order.forEach(function(c) { sum += c.savesPx; });
+    return { order: order, residualPx: Math.max(0, metrics.overflow - sum) };
+  }
+
+  /**
+   * Collapse per-element overflow findings into the few constraints causing
+   * them. Returns {pageWidth, viewportWidth, overflow, causes[], unattributed,
+   * flagged, measured, reconciled, residualPx?, headline}. Each cause: {n,
+   * selector, name, kind, property, value, label, title, fix, affected,
+   * forcesPx?, savesPx?, relax?, overflowPx}. When reconciled, the causes
+   * are in fix order and sum(savesPx) + residualPx === overflow.
+   * @param {Window} win - framed page window
+   * @param {array} findings - detector findings at this width
+   */
+  function clusterCauses(win, findings) {
+    var doc = win.document;
+    var metrics = measurePage(win);
+    var vw = metrics.viewportWidth;
+    var result = {
+      pageWidth: metrics.pageWidth,
+      viewportWidth: vw,
+      overflow: metrics.overflow,
+      causes: [],
+      unattributed: 0,
+      flagged: 0,
+      measured: false,
+      headline: ''
+    };
+
+    // Flagged = elements forcing horizontal scroll.
+    var flaggedEls = [];
+    var flaggedSet = new Map();
+    (findings || []).forEach(function(f) {
+      if (!f || f.type !== 'overflow' || !f.details || f.details.overflow === undefined || !f.selector) return;
+      var el = null;
+      el = pageDom.forWindow(win).query(f.selector);
+      if (!el || flaggedSet.has(el)) return;
+      flaggedSet.set(el, f);
+      flaggedEls.push(el);
+    });
+    result.flagged = flaggedEls.length;
+
+    var rules = collectStyleRules(win);
+    var root = doc.documentElement;
+    var body = doc.body;
+
+    // Candidates: flagged elements and their ancestors (below body), in
+    // document order.
+    var candSet = new Map();
+    var cands = [];
+    flaggedEls.forEach(function(el) {
+      var cur = el;
+      var guard = 0;
+      while (cur && cur !== body && cur !== root && cur.nodeType === 1 && guard++ < 64) {
+        if (!candSet.has(cur)) { candSet.set(cur, true); cands.push(cur); }
+        cur = cur.parentElement;
+      }
+    });
+    cands.sort(function(a, b) {
+      if (a === b) return 0;
+      var pos = a.compareDocumentPosition(b);
+      return (pos & 4) ? -1 : 1; // DOCUMENT_POSITION_FOLLOWING
+    });
+
+    var causes = [];
+    var causeOf = new Map();
+    cands.forEach(function(el) {
+      var c = constraintFor(el, win, vw, rules, flaggedSet.has(el));
+      if (!c) return;
+      c.el = el;
+      c.name = shortName(el);
+      c.selector = flaggedSet.has(el) ? flaggedSet.get(el).selector : generateSelectorInContext(el, win);
+      c.affected = 0;
+      var r = el.getBoundingClientRect();
+      c.overflowPx = Math.max(0, Math.round(Math.max(r.right, r.left + el.scrollWidth) - vw));
+      causes.push(c);
+      causeOf.set(el, c);
+    });
+
+    if (causes.length) {
+      var m = measureContributions(win, causes);
+      if (m) {
+        result.measured = true;
+        result.residualPx = Math.max(0, Math.round(m.allRelaxed - vw));
+        causes = causes.filter(function(c) { return c.forcesPx > 0; });
+        causeOf = new Map();
+        causes.forEach(function(c) { causeOf.set(c.el, c); });
+      }
+    }
+
+    // Attribute every flagged element to its nearest cause (self or ancestor).
+    var orphans = [];
+    flaggedEls.forEach(function(el) {
+      var cur = el;
+      var guard = 0;
+      while (cur && cur !== body && guard++ < 64) {
+        var c = causeOf.get(cur);
+        if (c) { c.affected++; return; }
+        cur = cur.parentElement;
+      }
+      orphans.push(el);
+    });
+
+    // Overflow no constraint explains: name the outermost flagged elements so
+    // the residue is visible rather than silently dropped.
+    if (orphans.length && (!result.measured || result.residualPx > 0 || !causes.length)) {
+      var outer = orphans.filter(function(el) {
+        var p = el.parentElement;
+        while (p && p !== body) {
+          if (flaggedSet.has(p) && orphans.indexOf(p) !== -1) return false;
+          p = p.parentElement;
+        }
+        return true;
+      });
+      outer.slice(0, 2).forEach(function(el) {
+        var f = flaggedSet.get(el);
+        var px = f.details.overflow || 0;
+        var under = 0;
+        orphans.forEach(function(o) { if (o === el || el.contains(o)) under++; });
+        causes.push({
+          el: el, name: shortName(el), selector: f.selector, kind: 'overflow',
+          property: '', value: '', weight: px, overflowPx: px, affected: under,
+          label: 'ends ' + px + 'px past the edge',
+          title: 'Unexplained · ends ' + px + 'px past the edge',
+          fix: 'inspect its width: __devtool.getContainer(\'' + f.selector + '\')'
+        });
+        orphans = orphans.filter(function(o) { return !(o === el || el.contains(o)); });
+      });
+    }
+    result.unattributed = orphans.length;
+
+    causes.sort(function(a, b) {
+      var fa = a.forcesPx !== undefined ? a.forcesPx : -1;
+      var fb = b.forcesPx !== undefined ? b.forcesPx : -1;
+      if (fa !== fb) return fb - fa;
+      return (b.weight || 0) - (a.weight || 0);
+    });
+    causes = causes.slice(0, MAX_CAUSES);
+    result.reconciled = false;
+    if (result.measured && metrics.overflow > 0) {
+      var rec = reconcileSavings(win, causes, metrics);
+      if (rec) {
+        var rest = causes.filter(function(c) { return rec.order.indexOf(c) === -1; });
+        causes = rec.order.concat(rest);
+        result.residualPx = rec.residualPx;
+        result.reconciled = true;
+      }
+    }
+    result.causes = causes.map(function(c, i) {
+      var out = {
+        n: i + 1,
+        selector: c.selector,
+        name: c.name,
+        kind: c.kind,
+        property: c.property,
+        value: c.value,
+        label: c.label,
+        title: c.title || c.label,
+        fix: c.fix,
+        affected: c.affected,
+        overflowPx: c.overflowPx
+      };
+      if (c.highlightEl) {
+        try { out.highlightSelector = generateSelectorInContext(c.highlightEl, win); } catch (e) { /* outline the grid */ }
+      }
+      if (c.forcesPx !== undefined) out.forcesPx = c.forcesPx;
+      if (c.savesPx !== undefined) out.savesPx = c.savesPx;
+      if (c.relax) out.relax = c.relax;
+      return out;
+    });
+    result.headline = headlineFor(result);
+    return result;
+  }
+
+  function headlineFor(r) {
+    if (r.overflow <= 0) {
+      return 'fits at ' + r.viewportWidth + 'px · no sideways scroll';
+    }
+    var n = r.causes.length;
+    return 'page ' + r.pageWidth + 'px in a ' + r.viewportWidth + 'px viewport · +' +
+      r.overflow + 'px sideways scroll · ' + n + ' cause' + (n === 1 ? '' : 's');
+  }
+
+  /**
+   * The page's own width breakpoints, parsed from @media rules (min-/max-width
+   * and range syntax, px or em/rem at 16px). Sorted, unique, in px.
+   */
+  function parseBreakpoints(win) {
+    var seen = {};
+    var out = [];
+    function add(v) {
+      v = Math.round(v);
+      if (v >= 200 && v <= 4000 && !seen[v]) { seen[v] = true; out.push(v); }
+    }
+    function scanText(t) {
+      var re = /(?:(?:min|max)-width\s*:\s*|width\s*[<>]=?\s*)(\d*\.?\d+)(px|em|rem)/gi;
+      var m;
+      while ((m = re.exec(t)) !== null) {
+        var v = parseFloat(m[1]);
+        add(m[2].toLowerCase() === 'px' ? v : v * 16);
+      }
+    }
+    function walk(rules, depth) {
+      if (!rules || depth > 8) return;
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (!r) continue;
+        if (r.media && r.media.mediaText) scanText(r.media.mediaText);
+        if (r.styleSheet) { try { walk(r.styleSheet.cssRules, depth + 1); } catch (e) { /* x-origin */ } }
+        if (r.cssRules) walk(r.cssRules, depth + 1);
+      }
+    }
+    var sheets;
+    try { sheets = pageDom.forWindow(win).styleSheets(); } catch (e) { return out; } // agnt's sheets excluded
+    for (var s = 0; sheets && s < sheets.length; s++) {
+      try { walk(sheets[s].cssRules, 0); } catch (e) { /* cross-origin */ }
+    }
+    out.sort(function(a, b) { return a - b; });
+    return out;
+  }
+
   // Export module
   window.__devtool_responsive = {
     audit: audit,
@@ -1145,6 +1778,13 @@
     detectViewportA11yIssues: detectViewportA11yIssues,
     filterViewportRelevant: filterViewportRelevant,
     runResponsiveA11yCheck: runResponsiveA11yCheck,
+    clusterCauses: clusterCauses,
+    measurePage: measurePage,
+    relaxedPageWidth: function(win, causes) {
+      return withRelaxSheet(win, function(relaxOnly) { return relaxOnly(causes || []); });
+    },
+    parseBreakpoints: parseBreakpoints,
+    parseTracks: parseTracks,
     DEFAULT_VIEWPORTS: DEFAULT_VIEWPORTS
   };
 

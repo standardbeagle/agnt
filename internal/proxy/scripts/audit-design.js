@@ -19,6 +19,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   function computeFindingID(type, selector, message) {
     return window.__devtool_audit_utils.computeFindingID(type, selector, message);
   }
@@ -48,7 +53,9 @@
       window.__IMPECCABLE_CONFIG__ = window.__IMPECCABLE_CONFIG__ || {};
       window.__IMPECCABLE_CONFIG__.autoScan = false;
 
-      var existing = document.querySelector('script[data-devtool-impeccable]');
+      // The detector is agnt's own script, so look it up on the raw host
+      // document (pageDom.query would, rightly, never return an agnt node).
+      var existing = pageDom.doc().querySelector('script[data-devtool-impeccable]');
       if (existing) {
         existing.addEventListener('load', function() { resolve(); });
         existing.addEventListener('error', function() { reject(new Error('impeccable detector failed to load')); });
@@ -68,7 +75,7 @@
         inflight = null; // allow a retry on the next audit call
         reject(new Error('impeccable detector failed to load from /__devtool_impeccable'));
       };
-      (document.head || document.documentElement).appendChild(script);
+      (pageDom.doc().head || pageDom.html()).appendChild(script);
     });
     return inflight;
   }
@@ -79,10 +86,38 @@
   // Flatten into the shared audit shape. Advisory findings are surfaced as
   // info and never scored — the detector's own contract is that advisories
   // are not failures.
+  // designScore: a weighted deduction per anti-pattern TYPE, not per element.
+  // Each type costs its weight (error 12, warning 6) × (1 + log2 count),
+  // capped at 3× the weight, so the fifth low-contrast label costs less than
+  // the first and one rule cannot sink the page alone. The penalty total P
+  // maps to 100·e^(−P/100): one warning is 94 (as before), and a page with
+  // many problems approaches but never reaches 0, so a meh page and a broken
+  // one still score differently (the old 100 − 6/warning − 12/error hit 0 at
+  // 17 warnings and stopped telling pages apart).
+  var DESIGN_WEIGHT = { error: 12, critical: 12, warning: 6 };
+  function designScore(counts) {
+    var penalties = [];
+    var total = 0;
+    Object.keys(counts).forEach(function(key) {
+      var c = counts[key];
+      var w = DESIGN_WEIGHT[c.severity] || 6;
+      var points = Math.min(3 * w, w * (1 + Math.log(c.count) / Math.LN2));
+      total += points;
+      penalties.push({ type: c.type, severity: c.severity, count: c.count, points: Math.round(points * 10) / 10 });
+    });
+    penalties.sort(function(a, b) { return b.points - a.points; });
+    var score = Math.round(100 * Math.exp(-total / 100));
+    var explain = penalties.length === 0
+      ? 'No design anti-patterns: 100.'
+      : 'penalty ' + (Math.round(total * 10) / 10) + ' = ' + penalties.map(function(p) { return p.points + ' (' + p.type + ' ×' + p.count + ', ' + p.severity + ')'; }).join(' + ') +
+        '; score = 100·e^(−penalty/100) = ' + score + '. Each anti-pattern type costs its weight (error 12, warning 6) × (1 + log2 count), capped at 3× the weight.';
+    return { score: score, penalties: penalties, explain: explain };
+  }
+
   function buildReport(elements, raw) {
     var findings = [];
     var findingSelectors = {};
-    var score = 100;
+    var counts = {};
     var errorCount = 0, warningCount = 0, infoCount = 0;
 
     for (var i = 0; i < elements.length; i++) {
@@ -106,12 +141,16 @@
           message: message,
           description: f.description || ''
         });
-        if (severity === 'error' || severity === 'critical') { errorCount++; score -= 12; }
-        else if (severity === 'warning') { warningCount++; score -= 6; }
-        else { infoCount++; }
+        if (severity === 'error' || severity === 'critical' || severity === 'warning') {
+          if (severity === 'warning') warningCount++; else errorCount++;
+          var key = f.type + '|' + severity;
+          if (!counts[key]) counts[key] = { type: f.type, severity: severity, count: 0 };
+          counts[key].count++;
+        } else { infoCount++; }
       }
     }
-    if (score < 0) score = 0;
+    var scoring = designScore(counts);
+    var score = scoring.score;
     var grade = calculateGrade(score);
 
     var actionable = errorCount + warningCount;
@@ -131,6 +170,7 @@
         audit: 'design',
         score: score,
         grade: grade,
+        scoring: { explain: scoring.explain, penalties: scoring.penalties },
         summary: summary,
         checkedAt: new Date().toISOString(),
         findings: findings,
@@ -155,6 +195,7 @@
       audit: 'design',
       score: score,
       grade: grade,
+      scoring: { explain: scoring.explain, penalties: scoring.penalties },
       summary: summary,
       checkedAt: new Date().toISOString(),
       stats: {

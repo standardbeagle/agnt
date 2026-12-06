@@ -8,27 +8,68 @@
 
   var I = window.__devtool_indicator_internal = window.__devtool_indicator_internal || {};
 
-  // Design tokens - consistent visual language. Colors come from the shared
-  // ui-tokens module (light/dark picked at load via prefers-color-scheme);
-  // the literal block is the fallback for the defensive "ui-tokens failed to
-  // load" case.
+  // Design tokens - consistent visual language. Colours come from the shared
+  // ui-tokens module (theme() picks light or dark); the literal block is the
+  // fallback for the defensive "ui-tokens failed to load" case.
+  //
+  // Every colour token is a CSS custom property reference
+  // (var(--agnt-ind-<key>, <hex>)), not a literal: the style strings below are
+  // built once, but the variables are redefined by indicator.js (applyTheme)
+  // whenever ui-tokens reports a scheme change, so the bug, the panel and
+  // every chip re-theme in place. TOKENS.hex holds the current literal values
+  // for the few callers that must compute with a colour.
+  var FALLBACK_COLORS = {
+    primary: '#6366f1',      // Indigo
+    primaryDark: '#4f46e5',
+    secondary: '#64748b',    // Slate
+    success: '#22c55e',
+    error: '#ef4444',
+    warning: '#f59e0b',
+    info: '#3b82f6',
+    active: '#f59e0b',       // Amber - for activity state
+    chaos: '#a855f7',        // Purple - for chaos mode
+    chaosDeep: '#7c3aed',    // Violet - chaos accents
+    surface: '#ffffff',
+    surfaceAlt: '#f8fafc',
+    border: '#e2e8f0',
+    text: '#1e293b',
+    textMuted: '#64748b',
+    textInverse: '#ffffff'
+  };
+
+  function currentPalette() {
+    var p = null;
+    try { p = window.__devtoolTokens && window.__devtoolTokens.theme(); } catch (e) { p = null; }
+    return Object.assign({}, FALLBACK_COLORS, p || {});
+  }
+
+  function cssVarName(key) {
+    return '--agnt-ind-' + key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
+  }
+
+  var initialPalette = currentPalette();
+  // Prefer ui-tokens' live references (var(--agnt-<key>)), which ui-tokens
+  // rewrites on the shadow host whenever the host page's scheme changes. Keys
+  // it does not define fall back to this module's own --agnt-ind-* variables.
+  var sharedVars = (window.__devtoolTokens && window.__devtoolTokens.vars) || {};
+  var colorRefs = {};
+  Object.keys(initialPalette).forEach(function(k) {
+    colorRefs[k] = sharedVars[k] || ('var(' + cssVarName(k) + ', ' + initialPalette[k] + ')');
+  });
+
+  // themeCss returns the stylesheet text that defines every colour variable
+  // for a palette. :host matches the shadow mount's host; :root is the
+  // fallback when the indicator mounts straight into document.body.
+  function themeCss(palette) {
+    var decls = Object.keys(palette).map(function(k) {
+      return cssVarName(k) + ': ' + palette[k] + ';';
+    });
+    return ':host, :root { ' + decls.join(' ') + ' }';
+  }
+
   var TOKENS = {
-    colors: (window.__devtoolTokens && window.__devtoolTokens.theme()) || {
-      primary: '#6366f1',      // Indigo
-      primaryDark: '#4f46e5',
-      secondary: '#64748b',    // Slate
-      success: '#22c55e',
-      error: '#ef4444',
-      active: '#f59e0b',       // Amber - for activity state
-      chaos: '#a855f7',        // Purple - for chaos mode
-      chaosDeep: '#7c3aed',    // Violet - chaos accents
-      surface: '#ffffff',
-      surfaceAlt: '#f8fafc',
-      border: '#e2e8f0',
-      text: '#1e293b',
-      textMuted: '#64748b',
-      textInverse: '#ffffff'
-    },
+    colors: colorRefs,
+    hex: initialPalette,
     radius: {
       sm: '6px',
       md: '10px',
@@ -58,38 +99,48 @@
   var IND_Z = window.__devtoolTokens ? window.__devtoolTokens.z : { panel: 2147483644, toast: 2147483646, critical: 2147483647 };
   var IND_MOTION = window.__devtoolTokens ? window.__devtoolTokens.motion() : { reduce: false, transition: function(spec) { return spec; } };
 
+  // The kit's agent hue: what the agent is doing (activity ring, ripples).
+  var AGENT_HUE = (window.__devtoolTokens && window.__devtoolTokens.vars.agent) || TOKENS.colors.active;
+
   // Styles
   var STYLES = {
     // The floating bug - entry point
+    // The floating bug: a glass instrument button — the kit's floating
+    // material (glass + the dual-ring host contrast shield), an indigo mark,
+    // and one integrated connection dot. No idle glow: colour and motion are
+    // reserved for state (agent working, chaos, disconnected).
     bug: [
       'position: fixed',
-      'width: 52px',
-      'height: 52px',
+      'width: 40px',
+      'height: 40px',
+      'box-sizing: border-box',
       'border-radius: ' + TOKENS.radius.full,
-      'background: ' + TOKENS.colors.primary,
-      'box-shadow: ' + TOKENS.shadow.lg + ', ' + TOKENS.shadow.glow,
+      (window.__devtoolTokens ? window.__devtoolTokens.material('floating') :
+        'background: ' + TOKENS.colors.surface + '; border: 1px solid ' + TOKENS.colors.border + '; box-shadow: ' + TOKENS.shadow.lg + ';').replace(/;\s*$/, ''),
+      'color: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.accentFg) || TOKENS.colors.primary),
       'cursor: pointer',
       'z-index: ' + IND_Z.toast,
       'display: flex',
       'align-items: center',
       'justify-content: center',
-      'transition: ' + IND_MOTION.transition('transform 0.2s ease, box-shadow 0.2s ease'),
+      'transition: ' + IND_MOTION.transition('transform 120ms ease, box-shadow 180ms ease'),
       'user-select: none',
-      // Size is fixed (52x52), so layout/style invalidation here cannot affect
-      // the rest of the document. paint is intentionally omitted because the
-      // glow box-shadow and activity ring (position:absolute with top:-4px...)
-      // deliberately extend outside the 52x52 box.
+      // Size is fixed, so layout/style invalidation here cannot affect the
+      // rest of the document. paint is omitted: the shield and activity ring
+      // deliberately extend outside the box.
       'contain: layout style'
     ].join(';'),
 
     statusDot: [
       'position: absolute',
-      'top: 0',
-      'right: 0',
-      'width: 14px',
-      'height: 14px',
+      'bottom: 1px',
+      'right: 1px',
+      'width: 10px',
+      'height: 10px',
+      'box-sizing: border-box',
       'border-radius: ' + TOKENS.radius.full,
-      'border: 2.5px solid ' + TOKENS.colors.surface,
+      // A ring in the glass colour cuts the dot out of the button.
+      'border: 2px solid ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.surfaceInset) || TOKENS.colors.surface),
       // Connection state changes fill colour, fill opacity, and the inset/halo
       // shadow together (see CONN_STATES in indicator.js) — all three must
       // animate or the dot appears to change in two steps.
@@ -107,8 +158,8 @@
       // Arc spinner: transparent sides make the rotation visible (a uniform
       // circular border looks identical at every angle and reads as static).
       'border: 3px solid transparent',
-      'border-top-color: ' + TOKENS.colors.active,
-      'border-right-color: ' + TOKENS.colors.active,
+      'border-top-color: ' + AGENT_HUE,
+      'border-right-color: ' + AGENT_HUE,
       'opacity: 0',
       'pointer-events: none'
     ].join(';'),
@@ -121,7 +172,7 @@
       'right: 0',
       'bottom: 0',
       'border-radius: ' + TOKENS.radius.full,
-      'border: 2px solid ' + TOKENS.colors.active,
+      'border: 2px solid ' + AGENT_HUE,
       'opacity: 0',
       'pointer-events: none'
     ].join(';'),
@@ -230,10 +281,12 @@
     // API activity sparkline - thin strip below the bug
     sparkline: [
       'position: fixed',
-      'width: 52px',
+      'width: 40px',
       'height: 12px',
       'border-radius: 6px',
-      'background: rgba(99,102,241,0.15)',
+      // No slab under the bug when nothing is happening: only the traffic
+      // bars themselves draw.
+      'background: transparent',
       'overflow: hidden',
       'pointer-events: none',
       'z-index: ' + IND_Z.panel,
@@ -249,46 +302,57 @@
       'display: flex',
       'flex-direction: column',
       'box-sizing: border-box',
-      'background: ' + TOKENS.colors.surface,
+      // Glass: the host page shows faintly through on every scheme, so the
+      // panel reads as part of the page rather than a slab pasted over it.
+      // The kit's floating material: glass + blur + the dual-ring host
+      // contrast shield, so the panel edge reads on light and dark apps.
+      (window.__devtoolTokens ? window.__devtoolTokens.material('floating') :
+        'background: ' + TOKENS.colors.surface).replace(/;\s*$/, ''),
       // Radius, border and shadow vary by dock mode: see injectPanelStyles.
       'z-index: ' + IND_Z.panel,
       // visible so the docked resize handle can straddle the inner edge;
       // the tab content scrolls inside its own box.
       'overflow: visible',
-      'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      'font-family: ' + (window.__devtoolTokens ? window.__devtoolTokens.font.sans : 'system-ui, sans-serif'),
       'font-size: 14px',
       'color: ' + TOKENS.colors.text,
-      'transition: ' + IND_MOTION.transition('opacity 0.2s ease, transform 0.2s ease'),
+      // Opens in 180ms on the emphasized curve from the bug's corner, closes
+      // in 120ms (transform-origin is set per side in injectPanelStyles).
+      'transition: ' + IND_MOTION.transition('opacity 180ms cubic-bezier(0.16,1,0.3,1), transform 180ms cubic-bezier(0.16,1,0.3,1)'),
       // Geometry (dock/float position and size) is written by
       // indicator-layout.js. Scope layout/style invalidation to the panel.
       'contain: layout style'
     ].join(';'),
 
     // Message card - groups message + attachments (Gestalt: Common Region)
+    // The composer well: the one input surface in the panel.
     messageCard: [
-      'border: 1px solid ' + TOKENS.colors.border,
+      'border: 1px solid ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.border) || TOKENS.colors.border),
       'border-radius: ' + TOKENS.radius.md,
-      'background: ' + TOKENS.colors.surface,
+      'background: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.surfaceInset) || TOKENS.colors.surface),
       'overflow: hidden',
       'transition: ' + IND_MOTION.transition('border-color 0.2s ease, box-shadow 0.2s ease')
     ].join(';'),
 
     messageCardFocused: [
-      'border-color: ' + TOKENS.colors.primary,
-      'box-shadow: 0 0 0 3px rgba(99,102,241,0.1)'
+      'border-color: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.focus) || TOKENS.colors.primary),
+      'box-shadow: 0 0 0 3px ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.accentBg) || 'rgba(99,102,241,0.1)')
     ].join(';'),
 
     // Text input within card
     textarea: [
+      'display: block',
       'width: 100%',
-      'min-height: 80px',
-      'padding: ' + TOKENS.spacing.md,
+      'min-height: 48px',
+      'max-height: 160px',
+      'padding: 12px 14px 4px',
       'border: none',
       'outline: none',
       'resize: none',
-      'font-size: 14px',
+      // 15px: the request stays legible in a 1080p recording.
+      'font-size: 15px',
       'font-family: inherit',
-      'line-height: 1.5',
+      'line-height: 22px',
       'color: ' + TOKENS.colors.text,
       'background: transparent',
       'box-sizing: border-box'
@@ -296,25 +360,112 @@
 
     // Attachment chips area (Gestalt: Proximity - grouped with message)
     attachmentArea: [
-      'padding: 0 ' + TOKENS.spacing.md + ' ' + TOKENS.spacing.md,
+      'padding: 4px 10px 8px',
       'display: flex',
       'flex-wrap: wrap',
-      'gap: ' + TOKENS.spacing.sm
+      'gap: 6px'
     ].join(';'),
 
     // Individual attachment chip
+    // Rich chip: a 28px thumbnail (sketch / screenshot image, or the
+    // element's tag) beside a two-line label — what it is, and which one.
     chip: [
       'display: inline-flex',
       'align-items: center',
-      'gap: 6px',
-      'padding: 5px 10px',
+      'gap: 8px',
+      'padding: 3px 6px 3px 3px',
       'background: ' + TOKENS.colors.surfaceAlt,
       'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.full,
-      'font-size: 12px',
+      'border-radius: ' + TOKENS.radius.md,
+      'font-size: 13px',
       'color: ' + TOKENS.colors.text,
-      'max-width: 200px',
-      'overflow: hidden'
+      'max-width: 100%',
+      'min-width: 0',
+      'overflow: hidden',
+      'box-sizing: border-box'
+    ].join(';'),
+
+    chipThumb: [
+      'flex: 0 0 auto',
+      'width: 30px',
+      'height: 30px',
+      'border-radius: 6px',
+      'overflow: hidden',
+      'display: flex',
+      'align-items: center',
+      'justify-content: center',
+      'background: color-mix(in srgb, ' + TOKENS.colors.primary + ' 16%, ' + TOKENS.colors.surface + ')',
+      'color: ' + TOKENS.colors.primary,
+      'font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace'
+    ].join(';'),
+
+    chipThumbImage: [
+      'width: 100%',
+      'height: 100%',
+      'object-fit: cover',
+      'display: block'
+    ].join(';'),
+
+    // Sketch chip: the 224×144 thumbnail at 84×54 (same ratio), readable.
+    chipThumbSketch: [
+      'flex: 0 0 auto',
+      'width: 84px',
+      'height: 54px',
+      'border-radius: 6px',
+      'overflow: hidden',
+      'display: flex',
+      'background: ' + TOKENS.colors.surface,
+      'box-shadow: inset 0 0 0 1px ' + TOKENS.colors.border
+    ].join(';'),
+
+    chipCaption: [
+      'display: -webkit-box',
+      '-webkit-line-clamp: 2',
+      '-webkit-box-orient: vertical',
+      'overflow: hidden',
+      'overflow-wrap: anywhere',
+      'max-width: 260px',
+      'font-size: 13px',
+      'line-height: 18px',
+      'font-weight: 500'
+    ].join(';'),
+
+    chipCapture: [
+      'font-size: 12px',
+      'line-height: 16px',
+      'color: ' + TOKENS.colors.textMuted,
+      'white-space: nowrap'
+    ].join(';'),
+
+    chipEdit: [
+      'flex-shrink: 0',
+      'align-self: center',
+      'height: 28px',
+      'padding: 0 10px',
+      'border-radius: 6px',
+      'border: 1px solid ' + TOKENS.colors.border,
+      'background: ' + TOKENS.colors.surface,
+      'color: ' + TOKENS.colors.text,
+      'font-family: inherit',
+      'font-size: 13px',
+      'font-weight: 500',
+      'line-height: 26px',
+      'cursor: pointer'
+    ].join(';'),
+
+    chipText: [
+      'display: flex',
+      'flex-direction: column',
+      'min-width: 0',
+      'line-height: 1.2'
+    ].join(';'),
+
+    chipKind: [
+      'font-size: 11px',
+      'color: ' + TOKENS.colors.textMuted,
+      'white-space: nowrap',
+      'overflow: hidden',
+      'text-overflow: ellipsis'
     ].join(';'),
 
     chipIcon: [
@@ -326,7 +477,9 @@
     chipLabel: [
       'white-space: nowrap',
       'overflow: hidden',
-      'text-overflow: ellipsis'
+      'text-overflow: ellipsis',
+      'max-width: 220px',
+      'font-weight: 500'
     ].join(';'),
 
     chipRemove: [
@@ -403,7 +556,7 @@
       'background: transparent',
       'border: 1px solid ' + TOKENS.colors.border,
       'border-radius: ' + TOKENS.radius.sm,
-      'font-size: 12px',
+      'font-size: 13px',
       'font-weight: 500',
       'color: ' + TOKENS.colors.textMuted,
       'cursor: pointer',
@@ -417,13 +570,15 @@
       'align-items: center',
       'justify-content: center',
       'gap: 5px',
-      'padding: 8px 16px',
-      'background: ' + TOKENS.colors.primary,
+      'padding: 7px 14px',
+      // The kit's filled primary: AA under white in both schemes (the old
+      // dark-scheme pastel button under dark text inverted the light one).
+      'background: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.primarySolid) || TOKENS.colors.primary),
       'border: none',
       'border-radius: ' + TOKENS.radius.sm,
-      'font-size: 13px',
+      'font-size: 14px',
       'font-weight: 600',
-      'color: ' + TOKENS.colors.textInverse,
+      'color: ' + ((window.__devtoolTokens && window.__devtoolTokens.vars.onPrimary) || TOKENS.colors.textInverse),
       'cursor: pointer',
       'transition: ' + IND_MOTION.transition('background 0.15s ease, transform 0.1s ease'),
       'white-space: nowrap'
@@ -765,6 +920,35 @@
       'will-change: transform, opacity'
     ].join(';'),
 
+    // Receipt pill beside the bug (see showReceiptPill in indicator.js).
+    // Activity capsule: while the panel is closed the newest request's
+    // receipt grows out of the bug as one glass capsule (the bug is its left
+    // cap), so the corner holds one object instead of a button plus a
+    // floating label. See showReceiptPill in indicator.js.
+    receiptPill: [
+      'position: fixed',
+      'display: inline-flex',
+      'align-items: center',
+      'gap: 8px',
+      'height: 40px',
+      'padding: 0 14px 0 30px',
+      'box-sizing: border-box',
+      (window.__devtoolTokens ? window.__devtoolTokens.material('floating') :
+        'background: ' + TOKENS.colors.surface + '; border: 1px solid ' + TOKENS.colors.border + ';').replace(/;\s*$/, ''),
+      'border-radius: ' + TOKENS.radius.full,
+      (window.__devtoolTokens ? window.__devtoolTokens.typeCss('control') : 'font: 500 13px/18px sans-serif;').replace(/;\s*$/, ''),
+      'white-space: nowrap',
+      'max-width: min(460px, calc(100vw - 32px))',
+      'overflow: hidden',
+      'cursor: pointer',
+      'z-index: ' + (IND_Z.toast - 1),
+      'opacity: 0',
+      'pointer-events: none',
+      'transform-origin: left center',
+      'transform: scaleX(0.6)',
+      'transition: ' + IND_MOTION.transition('opacity 180ms ease, transform 240ms cubic-bezier(0.16,1,0.3,1), max-width 240ms cubic-bezier(0.16,1,0.3,1)')
+    ].join(';'),
+
     microToastVisible: [
       'opacity: 1',
       'transform: translateY(0) scale(1)'
@@ -819,8 +1003,10 @@
 
   // Icons (compact SVGs)
   var ICONS = {
-    logo: '<svg width="24" height="24" viewBox="0 0 24 24" fill="white"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>',
+    logo: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L3 7.5l9 4.5 9-4.5L12 3z" fill="currentColor" fill-opacity="0.22"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg>',
     grip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    layout: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/></svg>',
+    copy: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     send: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>',
     screenshot: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
@@ -840,6 +1026,8 @@
 
   // Shared with indicator-data.js / indicator-tabs.js / indicator.js.
   I.TOKENS = TOKENS;
+  I.currentPalette = currentPalette;
+  I.themeCss = themeCss;
   I.IND_Z = IND_Z;
   I.IND_MOTION = IND_MOTION;
   I.STYLES = STYLES;

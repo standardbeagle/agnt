@@ -538,7 +538,7 @@ func TestFormatDesignRequestMessage_WithHistory(t *testing.T) {
 		{Message: "Done", Role: "assistant"},
 		{Message: "Now add shadow", Role: "user"},
 	}
-	result := formatDesignRequestMessage(".card", 2, history, "<div>old</div>", "proxy-xyz", nil)
+	result := formatDesignRequestMessage(".card", "2", history, "<div>old</div>", "proxy-xyz", nil)
 
 	assertContains(t, result, "More Premium Alternatives")
 	assertContains(t, result, "**Element:** .card")
@@ -553,7 +553,7 @@ func TestFormatDesignRequestMessage_WithHistory(t *testing.T) {
 
 func TestFormatDesignRequestMessage_CurrentHTMLTruncated(t *testing.T) {
 	longHTML := "<div>" + strings.Repeat("x", 600) + "</div>"
-	result := formatDesignRequestMessage(".el", 0, nil, longHTML, "p1", nil)
+	result := formatDesignRequestMessage(".el", "0", nil, longHTML, "p1", nil)
 
 	// HTML should be truncated at 500 chars
 	assertContains(t, result, "...")
@@ -564,7 +564,7 @@ func TestFormatDesignRequestMessage_CurrentHTMLTruncated(t *testing.T) {
 
 func TestFormatDesignRequestMessage_SchemeAndConcurrency(t *testing.T) {
 	scheme := &designScheme{Palette: []string{"#123456"}, FontFamilies: []string{"Inter"}}
-	result := formatDesignRequestMessage(".el", 3, nil, "<div/>", "p9", scheme)
+	result := formatDesignRequestMessage(".el", "3", nil, "<div/>", "p9", scheme)
 
 	assertContains(t, result, "App design scheme")
 	assertContains(t, result, "#123456")
@@ -942,4 +942,124 @@ func TestTypeText_SanitizesAtBoundary(t *testing.T) {
 	// Legible structure must survive.
 	assertContains(t, got, "from agnt browser:")
 	assertContains(t, got, "proxy: app:dev")
+}
+
+// The agent reads the measured headline and the root causes first; the
+// per-element finding list follows, capped so a 96-finding flood cannot
+// bury the request.
+func TestFormatProxyEventText_ResponsiveRequestLeadsWithCauses(t *testing.T) {
+	shifts := make([]map[string]interface{}, 0, 40)
+	for i := 0; i < 40; i++ {
+		shifts = append(shifts, map[string]interface{}{"severity": "critical", "type": "overflow", "selector": "td", "message": "forces horizontal scroll +500px"})
+	}
+	event := makeEvent("responsive_request", "proxy-1", map[string]interface{}{
+		"url":      "http://localhost:3000/",
+		"width":    375,
+		"headline": "page 957px in a 375px viewport · +582px sideways scroll · 2 causes",
+		"causes": []map[string]interface{}{
+			{"n": 1, "selector": "table", "label": "min-width 640px", "forcesPx": 289, "fix": "min-width: 0"},
+			{"n": 2, "selector": ".layout", "label": "fixed 220px column (aside)"},
+		},
+		"shifts": shifts,
+	})
+	result := formatProxyEventText(event, nil)
+	assertContains(t, result, "**Measured:** page 957px in a 375px viewport")
+	assertContains(t, result, "1. `table` — min-width 640px (forces +289px); fix: min-width: 0")
+	assertContains(t, result, "2. `.layout` — fixed 220px column (aside)")
+	assertContains(t, result, "… 15 more")
+	if strings.Index(result, "Root causes") > strings.Index(result, "Layout shifts found") {
+		t.Errorf("root causes must precede the finding list:\n%s", result)
+	}
+}
+
+// Reconciled savings add up to the headline in the text the agent reads, and
+// a fix the user previewed in the browser is reported with its measured
+// result, labelled as a temporary stylesheet.
+func TestFormatProxyEventText_ResponsiveRequestReconcilesAndReportsPreview(t *testing.T) {
+	event := makeEvent("responsive_request", "proxy-1", map[string]interface{}{
+		"url": "http://localhost:3000/", "width": 375, "overflow": 582,
+		"reconciled": true, "residual_px": 50,
+		"causes": []map[string]interface{}{
+			{"n": 1, "selector": "table", "label": "min-width 640px", "forcesPx": 289, "savesPx": 314},
+			{"n": 2, "selector": ".layout", "label": "fixed 220px column (aside)", "forcesPx": 180, "savesPx": 213},
+			{"n": 3, "selector": ".cards", "label": "3 columns that never stack", "forcesPx": 5, "savesPx": 5},
+		},
+		"tried":            []map[string]interface{}{{"n": 1, "selector": "table", "relax": "min-width: 0 !important;"}},
+		"preview_overflow": 268,
+	})
+	got := formatProxyEventText(event, nil)
+	assertContains(t, got, "1. `table` — min-width 640px (fixing it saves 314px)")
+	assertContains(t, got, "Fix order: 314 + 213 + 5 + 50 unexplained = 582px sideways scroll.")
+	assertContains(t, got, "**Previewed in the browser:** #1 `table { min-width: 0 !important; }` left +268px sideways scroll")
+
+	fits := makeEvent("responsive_request", "proxy-1", map[string]interface{}{
+		"width": 375, "tried": []map[string]interface{}{{"n": 1, "selector": "table", "relax": "min-width: 0"}}, "preview_overflow": 0,
+	})
+	assertContains(t, formatProxyEventText(fits, nil), "made the page fit")
+}
+
+func TestFormatSchemeBlock_LeadsWithAccent(t *testing.T) {
+	s := &designScheme{Palette: []string{"#0b0d12"}}
+	s.Accent = &struct {
+		Value  string `json:"value"`
+		CSSVar string `json:"css_var"`
+	}{Value: "#4f8cff", CSSVar: "--acc"}
+	got := formatSchemeBlock(s)
+	if !strings.Contains(got, "- Accent: #4f8cff (--acc)") {
+		t.Fatalf("accent line missing: %q", got)
+	}
+	if strings.Index(got, "Accent") > strings.Index(got, "Palette") {
+		t.Fatalf("accent should lead the scheme block: %q", got)
+	}
+}
+
+// A ship request is a source edit with a verification step, never the
+// "send more alternatives" refinement prompt.
+func TestFormatDesignChatText_ShipIsASourceEdit(t *testing.T) {
+	event := makeEvent("design_chat", "proxy-1", map[string]interface{}{
+		"message":      "Ship option 5 (“Compact strip”)",
+		"intent":       "ship",
+		"selector":     ".cards > .card:nth-child(1)",
+		"current_html": `<div class="card"><div class="num">$48,250</div></div>`,
+		"constraints":  map[string]interface{}{"content_changes": []string{"Comparison period dropped: “vs last week”"}},
+	})
+	got := formatDesignChatText(event)
+	assertContains(t, got, "ship this option to the source")
+	assertContains(t, got, `<div class="num">$48,250</div>`)
+	assertContains(t, got, "Comparison period dropped")
+	assertContains(t, got, "Matches preview")
+	if strings.Contains(got, "addAlternatives([") {
+		t.Errorf("ship prompt must not ask for more alternatives:\n%s", got)
+	}
+}
+
+// A refinement carries the fit issues design mode measured on the option.
+func TestFormatDesignChatText_CarriesMeasuredChecks(t *testing.T) {
+	event := makeEvent("design_chat", "proxy-1", map[string]interface{}{
+		"message":     "Fix the fit",
+		"intent":      "fit",
+		"selector":    ".card",
+		"constraints": map[string]interface{}{"fit_issues": []string{"“▲ 12.4% this week” wraps onto 4 lines at 324px"}},
+	})
+	got := formatDesignChatText(event)
+	assertContains(t, got, "Fit issues measured in the page")
+	assertContains(t, got, "wraps onto 4 lines at 324px")
+	assertContains(t, got, "Design Refinement Request")
+}
+
+// Design mode's four built-in instant variants are agnt's, not an agent's:
+// the request counts them apart so "Existing alternatives: 5" never claims the
+// agent already produced five options.
+func TestExistingAlternatives_SeparatesInstantFromAgent(t *testing.T) {
+	got := existingAlternatives(5, 4, 0)
+	if got != "0 from an agent, 4 instant (agnt built-in), plus the original" {
+		t.Errorf("got %q", got)
+	}
+	if got := existingAlternatives(7, 4, 2); got != "2 from an agent, 4 instant (agnt built-in), plus the original" {
+		t.Errorf("got %q", got)
+	}
+	// Near miss: a page that sends no split keeps the plain total.
+	if got := existingAlternatives(3, 0, 0); got != "3" {
+		t.Errorf("got %q", got)
+	}
 }

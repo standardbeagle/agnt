@@ -225,7 +225,13 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		// Shell id is distinct from the content frame id (shellFrameID) so the two
 		// frames — which share a WS and both run the exec handler — are separately
 		// addressable as "outer" (chrome) vs "inner" (content).
-		modifiedBody = BuildShellDocument(ps.ID, shellFrameID(fid), contentFrameSrc(reqURI, fid), authCfgJS)
+		shellCfgJS := authCfgJS
+		if ps.devOIDC.issuer.Load() != nil {
+			// The persona chip asks /__agnt/oidc/state only when an issuer is
+			// mounted; without one that path belongs to the app (which 404s it).
+			shellCfgJS += "window.__devtool_dev_oidc=true;"
+		}
+		modifiedBody = BuildShellDocument(ps.ID, shellFrameID(fid), contentFrameSrc(reqURI, fid), shellCfgJS)
 	} else {
 		// Stamp the content role only when this is genuinely our content frame
 		// (the request carries the frame marker minted in the shell). A

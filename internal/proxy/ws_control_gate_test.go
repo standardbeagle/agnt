@@ -652,7 +652,7 @@ func TestPanelMessage_AckReportsDelivery(t *testing.T) {
 	}{
 		{"delivered to a bound session", true, liveSock, "m-1", panelDelivered, ""},
 		{"logged without a session", true, "", "m-2", panelLogged, ""},
-		{"failed when the session is gone", true, deadSock, "m-3", panelFailed, "the agent session did not accept it"},
+		{"failed when the session is gone", true, deadSock, "m-3", panelFailed, "your AI session did not accept it"},
 		{"failed for an untrusted caller", false, liveSock, "m-4", panelFailed, privilegedRefusalMessage},
 		{"no ack without a client id", true, "", "", "", ""},
 	}

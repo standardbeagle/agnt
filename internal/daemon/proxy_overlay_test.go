@@ -186,3 +186,36 @@ func TestRebindProxyOverlays_ReplacesStaleEndpoint(t *testing.T) {
 
 	assert.Equal(t, "/tmp/new.sock", ps.OverlayEndpoint())
 }
+
+// A channel session or Claude Code mod registers the "-" overlay placeholder.
+// It names no socket: binding it made every panel message dial a socket called
+// "-" and come back "Not delivered" instead of "saved to the proxy log".
+func TestRebindProxyOverlays_PlaceholderBindsNothing(t *testing.T) {
+	t.Parallel()
+	pm := proxy.NewProxyManager()
+	d := &Daemon{proxym: pm}
+	tmpDir := shortTempDir(t)
+	ps, err := pm.Create(context.Background(), proxy.ProxyConfig{
+		ID:         "mod-proxy",
+		TargetURL:  ephemeralTargetURL(t),
+		ListenPort: -1,
+		Path:       tmpDir,
+	})
+	require.NoError(t, err)
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		pm.Shutdown(ctx)
+	}()
+
+	d.rebindProxyOverlays(&Session{Code: "claude-mod-1", ProjectPath: tmpDir, OverlayPath: "-"})
+	assert.False(t, ps.HasOverlayEndpoint(), "a placeholder session must leave the proxy unbound")
+}
+
+func TestProxyOverlayEndpoint(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "", proxyOverlayEndpoint(nil))
+	assert.Equal(t, "", proxyOverlayEndpoint(&Session{OverlayPath: "-"}))
+	assert.Equal(t, "", proxyOverlayEndpoint(&Session{OverlayPath: ""}))
+	assert.Equal(t, "/run/x.sock", proxyOverlayEndpoint(&Session{OverlayPath: "/run/x.sock"}))
+}

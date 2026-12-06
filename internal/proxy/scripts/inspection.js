@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   function getElementInfo(selector) {
@@ -81,7 +86,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
 
       return {
         margin: {
@@ -117,7 +122,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
       var display = computed.display;
 
       var result = {
@@ -137,7 +142,7 @@
           alignItems: computed.alignItems,
           alignContent: computed.alignContent
         };
-      } else if (el.parentElement && window.getComputedStyle(el.parentElement).display.indexOf('flex') !== -1) {
+      } else if (el.parentElement && pageDom.computed(el.parentElement).display.indexOf('flex') !== -1) {
         result.flexbox = {
           container: false,
           flex: computed.flex,
@@ -158,7 +163,7 @@
           gap: computed.gap,
           autoFlow: computed.gridAutoFlow
         };
-      } else if (el.parentElement && window.getComputedStyle(el.parentElement).display.indexOf('grid') !== -1) {
+      } else if (el.parentElement && pageDom.computed(el.parentElement).display.indexOf('grid') !== -1) {
         result.grid = {
           container: false,
           column: computed.gridColumn,
@@ -178,7 +183,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
       var pos = computed.position;
 
       var result = {
@@ -203,8 +208,8 @@
         var actual = null;
         var parent = el.parentElement;
         var depth = 0;
-        while (parent && parent !== document.documentElement && depth < 50) {
-          var pc = window.getComputedStyle(parent);
+        while (parent && parent !== pageDom.html() && depth < 50) {
+          var pc = pageDom.computed(parent);
           // A transform/filter/etc. ancestor establishes the containing block
           // for BOTH fixed and absolute descendants.
           var t = utils.containingBlockTrap(pc);
@@ -243,7 +248,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
       var selfTriggers = utils.stackingContextTriggers(computed, utils.isFlexOrGridItem(el));
       var chain = utils.getStackingChain(el);
       var root = chain.length > 0 ? chain[0] : null;
@@ -277,7 +282,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
       var transform = computed.transform;
 
       if (!transform || transform === 'none') {
@@ -330,7 +335,7 @@
     if (!el) return { error: 'Element not found' };
 
     try {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
 
       return {
         x: computed.overflowX,

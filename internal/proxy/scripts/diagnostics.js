@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
   var core = window.__devtool_core;
 
@@ -179,7 +184,7 @@
 
     panel.appendChild(header);
     panel.appendChild(body);
-    document.body.appendChild(panel);
+    pageDom.body().appendChild(panel);
 
     state.panels[id] = panel;
     return id;
@@ -218,7 +223,7 @@
     ].join('\n');
 
     injectCSS(css, 'outline-all');
-    document.body.classList.add('__devtool-outline-all');
+    pageDom.body().classList.add('__devtool-outline-all');
 
     return { success: true, mode: 'outline-all' };
   }
@@ -238,7 +243,7 @@
     ].join('\n');
 
     injectCSS(css, 'semantic');
-    document.body.classList.add('__devtool-semantic');
+    pageDom.body().classList.add('__devtool-semantic');
 
     return {
       success: true,
@@ -270,7 +275,7 @@
     ].join('\n');
 
     injectCSS(css, 'containers');
-    document.body.classList.add('__devtool-containers');
+    pageDom.body().classList.add('__devtool-containers');
 
     return { success: true, mode: 'containers' };
   }
@@ -305,7 +310,7 @@
     ].join('\n');
 
     injectCSS(css, 'grid');
-    document.body.classList.add('__devtool-grid');
+    pageDom.body().classList.add('__devtool-grid');
 
     return { success: true, mode: 'grid', options: options };
   }
@@ -338,7 +343,7 @@
     ].join('\n');
 
     injectCSS(css, 'flexbox');
-    document.body.classList.add('__devtool-flexbox');
+    pageDom.body().classList.add('__devtool-flexbox');
 
     return { success: true, mode: 'flexbox', options: options };
   }
@@ -368,7 +373,7 @@
     ].join('\n');
 
     injectCSS(css, 'gaps');
-    document.body.classList.add('__devtool-gaps');
+    pageDom.body().classList.add('__devtool-gaps');
 
     return { success: true, mode: 'gaps', options: options };
   }
@@ -378,12 +383,12 @@
   // ============================================================================
 
   function showTypographyPanel() {
-    var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, span, a, li, td, th, label, button');
+    var elements = pageDom.queryAll('p, h1, h2, h3, h4, h5, h6, span, a, li, td, th, label, button');
     var styles = {};
 
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
 
       var key = [
         computed.fontSize,
@@ -452,11 +457,11 @@
   }
 
   function highlightInconsistentText() {
-    var elements = document.querySelectorAll('p, h1, h2, h3, h4, h5, h6, span, a, li');
+    var elements = pageDom.queryAll('p, h1, h2, h3, h4, h5, h6, span, a, li');
     var fontSizes = {};
 
     for (var i = 0; i < elements.length; i++) {
-      var size = window.getComputedStyle(elements[i]).fontSize;
+      var size = pageDom.computed(elements[i]).fontSize;
       fontSizes[size] = (fontSizes[size] || 0) + 1;
     }
 
@@ -469,7 +474,7 @@
 
     if (css.length > 0) {
       injectCSS(css.join('\n'), 'inconsistent-text');
-      document.body.classList.add('__devtool-inconsistent-text');
+      pageDom.body().classList.add('__devtool-inconsistent-text');
     }
 
     return { success: true, mode: 'inconsistent-text', oneOffStyles: css.length };
@@ -492,7 +497,7 @@
     ].join('\n');
 
     injectCSS(css, 'text-bounds');
-    document.body.classList.add('__devtool-text-bounds');
+    pageDom.body().classList.add('__devtool-text-bounds');
 
     return { success: true, mode: 'text-bounds' };
   }
@@ -502,11 +507,11 @@
   // ============================================================================
 
   function showStacking() {
-    var elements = document.querySelectorAll('*');
+    var elements = pageDom.queryAll('*');
     var zIndexElements = [];
 
     for (var i = 0; i < elements.length; i++) {
-      var zIndex = window.getComputedStyle(elements[i]).zIndex;
+      var zIndex = pageDom.computed(elements[i]).zIndex;
       if (zIndex !== 'auto' && zIndex !== '0') {
         // Selector only — no live node in the return value (a DOM element
         // JSON.stringifies to {} and bloats the exec result).
@@ -526,7 +531,7 @@
     ].join('\n');
 
     injectCSS(css, 'stacking');
-    document.body.classList.add('__devtool-stacking');
+    pageDom.body().classList.add('__devtool-stacking');
 
     return {
       success: true,
@@ -547,7 +552,7 @@
     ].join('\n');
 
     injectCSS(css, 'opacity');
-    document.body.classList.add('__devtool-opacity');
+    pageDom.body().classList.add('__devtool-opacity');
 
     return { success: true, mode: 'opacity', level: level };
   }
@@ -569,7 +574,7 @@
     ].join('\n');
 
     injectCSS(css, 'positioned');
-    document.body.classList.add('__devtool-positioned');
+    pageDom.body().classList.add('__devtool-positioned');
 
     return {
       success: true,
@@ -601,13 +606,13 @@
     ].join('\n');
 
     injectCSS(css, 'interactive');
-    document.body.classList.add('__devtool-interactive');
+    pageDom.body().classList.add('__devtool-interactive');
 
     return { success: true, mode: 'interactive' };
   }
 
   function showFocusOrder() {
-    var focusable = document.querySelectorAll('a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    var focusable = pageDom.queryAll('a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
     var css = [];
 
     for (var i = 0; i < Math.min(focusable.length, 50); i++) {
@@ -636,7 +641,7 @@
     }
 
     injectCSS(css.join('\n'), 'focus-order');
-    document.body.classList.add('__devtool-focus-order');
+    pageDom.body().classList.add('__devtool-focus-order');
 
     return { success: true, mode: 'focus-order', count: focusable.length };
   }
@@ -653,7 +658,7 @@
     ].join('\n');
 
     injectCSS(css, 'click-targets');
-    document.body.classList.add('__devtool-click-targets');
+    pageDom.body().classList.add('__devtool-click-targets');
 
     return { success: true, mode: 'click-targets' };
   }
@@ -691,11 +696,11 @@
   // ============================================================================
 
   function showColorPalette() {
-    var elements = document.querySelectorAll('*');
+    var elements = pageDom.queryAll('*');
     var colors = {};
 
     for (var i = 0; i < elements.length; i++) {
-      var computed = window.getComputedStyle(elements[i]);
+      var computed = pageDom.computed(elements[i]);
       var color = computed.color;
       var bg = computed.backgroundColor;
 
@@ -746,11 +751,11 @@
   }
 
   function showSpacingScale() {
-    var elements = document.querySelectorAll('*');
+    var elements = pageDom.queryAll('*');
     var spacing = {};
 
     for (var i = 0; i < Math.min(elements.length, 500); i++) {
-      var computed = window.getComputedStyle(elements[i]);
+      var computed = pageDom.computed(elements[i]);
 
       [computed.marginTop, computed.marginRight, computed.marginBottom, computed.marginLeft,
        computed.paddingTop, computed.paddingRight, computed.paddingBottom, computed.paddingLeft].forEach(function(val) {
@@ -822,7 +827,7 @@
 
       // Remove CSS class
       var className = '__devtool-' + mode;
-      document.body.classList.remove(className);
+      pageDom.body().classList.remove(className);
 
       // Remove CSS rules
       removeCSS(mode);
@@ -837,7 +842,7 @@
     // Remove all CSS classes
     for (var mode in state.activeModes) {
       var className = '__devtool-' + mode;
-      document.body.classList.remove(className);
+      pageDom.body().classList.remove(className);
     }
 
     // Remove style element
@@ -1108,7 +1113,7 @@
     }
     if (pt) {
       try {
-        var hit = document.elementFromPoint(pt.x, pt.y);
+        var hit = pageDom.elementFromPoint(pt.x, pt.y);
         if (hit) {
           result.atPoint = { selector: utils.generateSelector(hit) };
           result.obstructed = !!(hit !== targetEl && !targetEl.contains(hit) && !hit.contains(targetEl));
@@ -1148,7 +1153,7 @@
 
     // Capture computed styles (if requested)
     if (includeStyles) {
-      var computed = window.getComputedStyle(el);
+      var computed = pageDom.computed(el);
 
       if (captureAllStyles) {
         // Capture all computed style properties
@@ -1209,7 +1214,7 @@
 
   function captureDOMSnapshot(options) {
     options = options || {};
-    var root = options.root || document.body;
+    var root = options.root || pageDom.body();
     var includeStyles = options.includeStyles !== false; // Default true
     var captureAllStyles = options.captureAllStyles || false; // Default false (captures key styles only)
     var maxNodes = typeof options.maxNodes === 'number' ? options.maxNodes : SNAPSHOT_MAX_NODES;

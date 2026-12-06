@@ -569,6 +569,8 @@ func TestParseDesignRequest_WithChatHistory(t *testing.T) {
 		"currentHTML":       "<button class=\"btn old\">Click</button>",
 		"originalHTML":      "<button class=\"btn\">Click</button>",
 		"alternativesCount": float64(2),
+		"instantCount":      float64(4),
+		"agentCount":        float64(1),
 		"metadata": map[string]interface{}{
 			"tag": "button",
 		},
@@ -591,6 +593,8 @@ func TestParseDesignRequest_WithChatHistory(t *testing.T) {
 	assert.Equal(t, ".button", req.Selector)
 	assert.Equal(t, "<button class=\"btn old\">Click</button>", req.CurrentHTML)
 	assert.Equal(t, 2, req.AlternativesCount)
+	assert.Equal(t, 4, req.InstantCount)
+	assert.Equal(t, 1, req.AgentCount)
 	require.Len(t, req.ChatHistory, 2)
 	assert.Equal(t, "Make it bigger", req.ChatHistory[0].Message)
 	assert.Equal(t, "user", req.ChatHistory[0].Role)
@@ -704,4 +708,101 @@ func TestGetBoolField_Present(t *testing.T) {
 
 func TestGetBoolField_Missing(t *testing.T) {
 	assert.False(t, getBoolField(map[string]interface{}{}, "flag"))
+}
+
+// ── parseResponsiveRequest ─────────────────────────────────────────────────
+
+// The hand-off keeps the measured headline and the root causes the
+// workbench collapsed the findings to, alongside the full finding list.
+func TestParseResponsiveRequest_CarriesCausesAndHeadline(t *testing.T) {
+	data := map[string]interface{}{
+		"width":         float64(375),
+		"headline":      "page 957px in a 375px viewport · +582px sideways scroll · 2 causes",
+		"pageWidth":     float64(957),
+		"viewportWidth": float64(375),
+		"overflow":      float64(582),
+		"causes": []interface{}{
+			map[string]interface{}{"n": float64(1), "selector": "table", "label": "min-width 640px", "forcesPx": float64(289)},
+			map[string]interface{}{"n": float64(2), "selector": ".layout", "label": "fixed 220px column (aside)"},
+			"not-a-map",
+		},
+		"shifts": []interface{}{map[string]interface{}{"id": "a1", "selector": "td"}},
+	}
+	r := parseResponsiveRequest(data, "id-1", testTS, testURL)
+	assert.Equal(t, 375, r.Width)
+	assert.Equal(t, 957, r.PageWidth)
+	assert.Equal(t, 375, r.ViewportWidth)
+	assert.Equal(t, 582, r.Overflow)
+	assert.Contains(t, r.Headline, "+582px sideways scroll")
+	require.Len(t, r.Causes, 2)
+	assert.Equal(t, "table", r.Causes[0]["selector"])
+	assert.Len(t, r.Shifts, 1)
+}
+
+// The reconciled savings, the report ref and the browser-previewed fixes ride
+// along; an absent previewOverflow stays nil (nothing was tried), never 0.
+func TestParseResponsiveRequest_CarriesReconciliationAndTriedFixes(t *testing.T) {
+	data := map[string]interface{}{
+		"ref": "resp-abc", "width": float64(375), "overflow": float64(582),
+		"reconciled": true, "residualPx": float64(50), "previewOverflow": float64(268),
+		"tried": []interface{}{map[string]interface{}{"n": float64(1), "selector": "table", "relax": "min-width: 0 !important;"}, 7},
+	}
+	r := parseResponsiveRequest(data, "id-1", testTS, testURL)
+	assert.Equal(t, "resp-abc", r.Ref)
+	assert.True(t, r.Reconciled)
+	assert.Equal(t, 50, r.ResidualPx)
+	require.NotNil(t, r.PreviewOverflow)
+	assert.Equal(t, 268, *r.PreviewOverflow)
+	require.Len(t, r.Tried, 1)
+	assert.Equal(t, "table", r.Tried[0]["selector"])
+
+	plain := parseResponsiveRequest(map[string]interface{}{"width": float64(375)}, "id-2", testTS, testURL)
+	assert.Nil(t, plain.PreviewOverflow)
+	assert.False(t, plain.Reconciled)
+	assert.Empty(t, plain.Tried)
+}
+
+func TestParseResponsiveState_CarriesMeasurement(t *testing.T) {
+	s := parseResponsiveState(map[string]interface{}{
+		"width": float64(414), "shiftCount": float64(96), "pageWidth": float64(957),
+		"overflow": float64(543), "causeCount": float64(2),
+	}, "id-2", testTS, testURL)
+	assert.Equal(t, ResponsiveState{ID: "id-2", Timestamp: testTS, URL: testURL, Width: 414, ShiftCount: 96,
+		PageWidth: 957, Overflow: 543, CauseCount: 2}, s)
+}
+
+func TestParseDesignScheme_CarriesAccentRole(t *testing.T) {
+	s := parseDesignScheme(map[string]interface{}{"scheme": map[string]interface{}{
+		"palette": []interface{}{"#0b0d12"},
+		"accent":  map[string]interface{}{"value": "#4f8cff", "cssVar": "--acc", "source": "css-var"},
+	}})
+	if assert.NotNil(t, s) && assert.NotNil(t, s.Accent) {
+		assert.Equal(t, "#4f8cff", s.Accent.Value)
+		assert.Equal(t, "--acc", s.Accent.CSSVar)
+		assert.Equal(t, "css-var", s.Accent.Source)
+	}
+	noAcc := parseDesignScheme(map[string]interface{}{"scheme": map[string]interface{}{"palette": []interface{}{"#fff"}, "accent": map[string]interface{}{}}})
+	assert.Nil(t, noAcc.Accent, "an accent with no value is dropped")
+}
+
+// A design_chat carries what it asks for (ship / fit / match) and the checks
+// design mode measured; an unknown intent is a plain refinement.
+func TestParseDesignChat_IntentAndChecks(t *testing.T) {
+	chat := parseDesignChat(map[string]interface{}{
+		"message":  "Ship option 3",
+		"intent":   "ship",
+		"selector": ".card",
+		"constraints": map[string]interface{}{
+			"preserve":       []interface{}{"palette"},
+			"fitIssues":      []interface{}{"“▲ 12.4% this week” wraps onto 4 lines at 324px"},
+			"contentChanges": []interface{}{"Comparison changed: vs last week → this week"},
+		},
+	}, "m-1", testTS, testURL)
+	assert.Equal(t, "ship", chat.Intent)
+	require.NotNil(t, chat.Constraints)
+	assert.Equal(t, []string{"“▲ 12.4% this week” wraps onto 4 lines at 324px"}, chat.Constraints.FitIssues)
+	assert.Equal(t, []string{"Comparison changed: vs last week → this week"}, chat.Constraints.ContentChanges)
+
+	odd := parseDesignChat(map[string]interface{}{"message": "x", "intent": "rm -rf"}, "m-2", testTS, testURL)
+	assert.Empty(t, odd.Intent, "an intent design mode never sends is dropped")
 }

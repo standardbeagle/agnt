@@ -5,6 +5,7 @@ import (
 	mrand "math/rand/v2"
 	"net/http"
 	"regexp"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -153,7 +154,42 @@ type ChaosEngine struct {
 	// notifyPending coalesces bursts of mutations onto a single in-flight
 	// notification goroutine instead of one unbounded goroutine per change.
 	notifyPending atomic.Bool
+	// notifyDirty records a change that arrived while a notification was in
+	// flight, so the in-flight goroutine runs once more and the last state is
+	// always pushed (a burst never ends on a stale snapshot).
+	notifyDirty atomic.Bool
+	// statsArmed throttles injection-driven pushes: the live intercept count
+	// on the page (agent-loop.js chaos HUD) updates at most every
+	// statsPushInterval however fast requests are injected.
+	statsArmed atomic.Bool
+
+	// hits is the hit log the page's chaos HUD lists: the last
+	// chaosHitLogSize requests a rule affected, written lock-free on the hot
+	// path (hitSeq picks the slot). Read by Snapshot (RecentHits).
+	hits   [chaosHitLogSize]atomic.Pointer[ChaosHit]
+	hitSeq atomic.Uint64
 }
+
+// chaosHitLogSize bounds the hit log carried in every chaos_state push.
+const chaosHitLogSize = 8
+
+// maxHitPath caps the request path+query a hit records.
+const maxHitPath = 160
+
+// ChaosHit is one request chaos rules affected: when, which request, and the
+// ids of the rules that matched it. The page names the fault from the rule
+// (its error codes or latency), so the hit log reads "GET /api/report?kind=
+// orders → 500 injected".
+type ChaosHit struct {
+	At     int64    `json:"at"` // unix milliseconds
+	Method string   `json:"method"`
+	Path   string   `json:"path"`
+	Rules  []string `json:"rules"`
+}
+
+// statsPushInterval bounds how often an injected fault pushes a chaos_state
+// refresh to the page.
+const statsPushInterval = 250 * time.Millisecond
 
 // chaosRuleState holds a rule with atomic enabled state
 type chaosRuleState struct {
@@ -230,15 +266,40 @@ func (ce *ChaosEngine) notifyChange() {
 	if ce.onChange.Load() == nil {
 		return
 	}
+	ce.notifyDirty.Store(true)
 	if !ce.notifyPending.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		defer ce.notifyPending.Store(false)
-		if fn := ce.onChange.Load(); fn != nil && *fn != nil {
-			(*fn)()
+		for {
+			ce.notifyDirty.Store(false)
+			if fn := ce.onChange.Load(); fn != nil && *fn != nil {
+				(*fn)()
+			}
+			ce.notifyPending.Store(false)
+			// A change that landed while fn ran must still be pushed; re-take
+			// the slot unless another goroutine already has.
+			if !ce.notifyDirty.Load() || !ce.notifyPending.CompareAndSwap(false, true) {
+				return
+			}
 		}
 	}()
+}
+
+// notifyStats schedules one state push after an injection, throttled to
+// statsPushInterval, so the page's intercept counter tracks live traffic
+// without a broadcast per request.
+func (ce *ChaosEngine) notifyStats() {
+	if ce.onChange.Load() == nil {
+		return
+	}
+	if !ce.statsArmed.CompareAndSwap(false, true) {
+		return
+	}
+	time.AfterFunc(statsPushInterval, func() {
+		ce.statsArmed.Store(false)
+		ce.notifyChange()
+	})
 }
 
 // Enable enables chaos injection
@@ -387,6 +448,8 @@ type ChaosSnapshot struct {
 	// SwallowDetect mirrors the runtime swallowed-error toggle so the panel
 	// renders the switch in the right position.
 	SwallowDetect bool `json:"swallow_detect"`
+	// Recent is the hit log, newest first (at most chaosHitLogSize).
+	Recent []ChaosHit `json:"recent,omitempty"`
 }
 
 // Snapshot returns the live engine state: master enabled flag, config-level
@@ -415,7 +478,47 @@ func (ce *ChaosEngine) Snapshot() *ChaosSnapshot {
 	ce.mu.RUnlock()
 
 	snap.Stats = ce.GetStats()
+	snap.Recent = ce.RecentHits()
 	return snap
+}
+
+// recordHit appends one affected request to the hit log. Lock-free: each
+// writer claims the next slot of the ring.
+func (ce *ChaosEngine) recordHit(req *http.Request, rules []*ChaosRule) {
+	path := req.URL.Path
+	if req.URL.RawQuery != "" {
+		path += "?" + req.URL.RawQuery
+	}
+	if len(path) > maxHitPath {
+		path = path[:maxHitPath] + "…"
+	}
+	ids := make([]string, 0, len(rules))
+	for _, r := range rules {
+		ids = append(ids, r.ID)
+	}
+	h := &ChaosHit{At: time.Now().UnixMilli(), Method: req.Method, Path: path, Rules: ids}
+	n := ce.hitSeq.Add(1)
+	ce.hits[(n-1)%chaosHitLogSize].Store(h)
+}
+
+// RecentHits returns the hit log, newest first.
+func (ce *ChaosEngine) RecentHits() []ChaosHit {
+	out := make([]ChaosHit, 0, chaosHitLogSize)
+	for i := range ce.hits {
+		if h := ce.hits[i].Load(); h != nil {
+			out = append(out, *h)
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].At > out[b].At })
+	return out
+}
+
+// clearHits empties the hit log (a cleared rule set or reset stats starts a
+// fresh run).
+func (ce *ChaosEngine) clearHits() {
+	for i := range ce.hits {
+		ce.hits[i].Store(nil)
+	}
 }
 
 // Clear clears all chaos rules
@@ -430,6 +533,7 @@ func (ce *ChaosEngine) Clear() {
 	// Reset stats with atomic stores, not struct overwrite (races with the
 	// lock-free hot path / GetStats).
 	ce.stats.reset()
+	ce.clearHits()
 
 	ce.notifyChange()
 }
@@ -528,6 +632,7 @@ func (ce *ChaosEngine) GetStats() ChaosStats {
 // ResetStats resets all statistics
 func (ce *ChaosEngine) ResetStats() {
 	ce.stats.reset()
+	ce.clearHits()
 
 	ce.mu.RLock()
 	for _, r := range ce.rules {
@@ -576,6 +681,8 @@ func (ce *ChaosEngine) MatchingRules(req *http.Request) []*ChaosRule {
 
 	if len(matches) > 0 {
 		ce.stats.affectedCount.Add(1)
+		ce.recordHit(req, matches)
+		ce.notifyStats()
 	}
 
 	return matches

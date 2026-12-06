@@ -14,10 +14,35 @@
   var originalXHROpen = XMLHttpRequest.prototype.open;
   var originalXHRSend = XMLHttpRequest.prototype.send;
 
+  // Page-load identity. Every call is stamped with the document load it was
+  // made from (loadId: new on every load, reload or navigation, because the
+  // bundle evaluates afresh) and the code revision within that load (rev:
+  // bumped each time the page pulls a hot-module update, Vite's ?t=<ms> or a
+  // webpack *.hot-update.* file). agent-loop.js compares them: a success from
+  // the SAME load and revision as the failure is a retry, not a verified fix.
+  var LOAD_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  // loadAt: when this document load started (ms since epoch).
+  var LOAD_AT = Math.round((window.performance && performance.timeOrigin) || Date.now());
+  var rev = 0;
+  var HOT_UPDATE = /\.hot-update\.(js|json)(\?|$)|[?&]t=\d{12,}(&|$)/;
+  try {
+    if (typeof PerformanceObserver === 'function') {
+      new PerformanceObserver(function(list) {
+        list.getEntries().forEach(function(e) { if (HOT_UPDATE.test(e.name || '')) rev++; });
+      }).observe({ type: 'resource', buffered: false });
+    }
+  } catch (e) { /* no resource timing: reloads still count */ }
+  function pageLoad() { return { loadId: LOAD_ID, loadAt: LOAD_AT, rev: rev }; }
+
   /**
    * Add call to buffer (circular)
    */
   function addCall(call) {
+    if (call && !call.loadId) {
+      call.loadId = LOAD_ID;
+      call.loadAt = LOAD_AT;
+      call.rev = rev;
+    }
     callBuffer.push(call);
     if (callBuffer.length > MAX_ENTRIES) {
       callBuffer.shift();
@@ -438,6 +463,7 @@
     getRecentCalls: getRecentCalls,
     getErrorSummary: getErrorSummary,
     getSparklineData: getSparklineData,
+    pageLoad: pageLoad,
     clear: clear
   };
 })();

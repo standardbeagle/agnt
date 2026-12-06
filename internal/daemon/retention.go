@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"strings"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/config"
@@ -83,7 +84,9 @@ func (d *Daemon) retireProcessErrors(processID string, before time.Time, trigger
 
 // maybeRetireOnBuildSuccess fires trigger 1 when the matched pattern is the
 // build-success signal. ts is the success line's timestamp — the boundary.
-func (d *Daemon) maybeRetireOnBuildSuccess(patternID, processID string, ts time.Time) {
+// line is the success line itself: the evidence the page's build-failure card
+// shows when it turns verified.
+func (d *Daemon) maybeRetireOnBuildSuccess(patternID, processID, line string, ts time.Time) {
 	if patternID != buildSuccessPatternID || processID == "" {
 		return
 	}
@@ -91,6 +94,7 @@ func (d *Daemon) maybeRetireOnBuildSuccess(patternID, processID string, ts time.
 		return
 	}
 	d.retireProcessErrors(processID, ts, "build-success")
+	d.resolveBuildFailCards(processID, "rebuilt", strings.TrimSpace(line))
 }
 
 // maybeRetireOnProcStop fires trigger 2 for explicit PROC STOP / RESTART.
@@ -98,7 +102,9 @@ func (d *Daemon) maybeRetireOnProcStop(processID string) int {
 	if !d.retentionForProcess(processID).ClearOnProcStop() {
 		return 0
 	}
-	return d.retireProcessErrors(processID, time.Now(), "proc-stop")
+	n := d.retireProcessErrors(processID, time.Now(), "proc-stop")
+	d.resolveBuildFailCards(processID, "stopped", "process stopped")
+	return n
 }
 
 // maybeRetireOnSessionEnd fires trigger 3 from doCleanup's last-session path.

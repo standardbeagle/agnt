@@ -711,7 +711,11 @@ func handleProxyLogQueryCompact(entries []proxy.LogEntry, pag *Pagination) (*mcp
 		case proxy.LogTypeDesignRequest:
 			if entry.DesignRequest != nil {
 				timestamp = entry.DesignRequest.Timestamp
-				data = fmt.Sprintf("Design request: %s with %d existing alternatives", entry.DesignRequest.Selector, entry.DesignRequest.AlternativesCount)
+				if dr := entry.DesignRequest; dr.InstantCount > 0 || dr.AgentCount > 0 {
+					data = fmt.Sprintf("Design request: %s with %d agent alternatives and %d instant variants", dr.Selector, dr.AgentCount, dr.InstantCount)
+				} else {
+					data = fmt.Sprintf("Design request: %s with %d existing alternatives", entry.DesignRequest.Selector, entry.DesignRequest.AlternativesCount)
+				}
 			}
 		case proxy.LogTypeDesignChat:
 			if entry.DesignChat != nil {

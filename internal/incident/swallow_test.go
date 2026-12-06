@@ -92,3 +92,74 @@ func TestSwallowDetector_NilSafe(t *testing.T) {
 		t.Fatalf("nil detector swept %d", len(evs))
 	}
 }
+
+func TestSwallowDetector_AppErrorReportsTheFaultItAnswered(t *testing.T) {
+	d := NewSwallowDetector(time.Second)
+	d.RecordFault("px1", "http://app/api/report?kind=a", 500, base)
+	d.RecordFault("px1", "http://app/api/report?kind=b", 503, base.Add(100*time.Millisecond))
+
+	f, ok := d.RecordAppError("px1", base.Add(300*time.Millisecond))
+	if !ok || f.Status != 503 || f.URL != "http://app/api/report?kind=b" {
+		t.Fatalf("want the newest answered fault (503 kind=b), got ok=%v %+v", ok, f)
+	}
+	if _, ok := d.RecordAppError("px2", base.Add(300*time.Millisecond)); ok {
+		t.Fatal("an error on another proxy must not answer px1's fault")
+	}
+}
+
+// An unwatched injected fault (swallow detection off) is still correlated:
+// the page reporting it is expected, not a new defect.
+func TestSwallowDetector_UnwatchedInjectedFaultIsCorrelated(t *testing.T) {
+	d := NewSwallowDetector(time.Second)
+	d.RecordInjected("px1", "http://app/api/x", 500, base)
+
+	f, ok := d.RecordAppError("px1", base.Add(400*time.Millisecond))
+	if !ok || f.Status != 500 {
+		t.Fatalf("unwatched injected fault not correlated: ok=%v %+v", ok, f)
+	}
+	if evs := d.Sweep(base.Add(2 * time.Second)); len(evs) != 0 {
+		t.Fatalf("an unwatched fault must never be swept as swallowed: %d", len(evs))
+	}
+	if _, ok := d.RecordAppError("px1", base.Add(1500*time.Millisecond)); ok {
+		t.Fatal("an error after the window must not be attributed to the fault")
+	}
+}
+
+func TestSwallowDetector_RecentFaultsAreBounded(t *testing.T) {
+	d := NewSwallowDetector(time.Hour)
+	for i := 0; i < maxRecentFaults*3; i++ {
+		d.RecordInjected("px1", "http://app/x", 500, base.Add(time.Duration(i)*time.Millisecond))
+	}
+	if len(d.recent) != maxRecentFaults {
+		t.Fatalf("recent list not bounded: %d", len(d.recent))
+	}
+}
+
+func TestChaosReported_RefilesAsExpectedAndCollapsesPerPath(t *testing.T) {
+	f := InjectedFault{URL: "http://app/api/report?kind=revenue", Status: 500, At: base}
+	mk := func(msg string) IncidentEvent {
+		ev := NewIncidentEvent(SourceBrowserJS, SeverityError, "Error", msg, Context{ProxyID: "px1", URL: "http://app/"}, nil)
+		return ChaosReported(ev, f)
+	}
+	a := mk("report revenue failed: HTTP 500")
+	b := mk("report orders failed: HTTP 500")
+	if a.Source != SourceChaosReported || a.Severity != SeverityInfo {
+		t.Fatalf("want chaos_reported_error/info, got %s/%s", a.Source, a.Severity)
+	}
+	if a.Fingerprint != b.Fingerprint {
+		t.Fatal("two widgets reporting the same injected 500 on one path must be one incident")
+	}
+	if a.Ctx.ChaosStatus != 500 || a.Ctx.ChaosURL != f.URL {
+		t.Fatalf("injected fault not carried: %+v", a.Ctx)
+	}
+	h := headlineForEvent(&a, 1)
+	if h.Title != "Page reported the injected 500 on /api/report" || h.Path != "/api/report" || h.Status != 500 {
+		t.Fatalf("headline: %+v", h)
+	}
+	if h.Detail != "Console: report revenue failed: HTTP 500" {
+		t.Fatalf("detail should keep the app's own words: %q", h.Detail)
+	}
+	if h3 := headlineForEvent(&a, 3); h3.Title != "Page reported 3 injected 500s on /api/report" {
+		t.Fatalf("count title: %q", h3.Title)
+	}
+}

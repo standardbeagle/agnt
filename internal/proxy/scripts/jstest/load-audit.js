@@ -11,7 +11,7 @@ const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Load order matches the injected bundle: utils, then the shared audit
 // helpers, then the audit itself.
-const SHIPPED = ['utils.js', 'audit-utils.js', 'audit-css.js'];
+const SHIPPED = ['utils.js', 'page-dom.js', 'audit-utils.js', 'audit-css.js'];
 
 export function loadAuditScripts() {
   // Each audit run starts from a clean registry so one test's findings can

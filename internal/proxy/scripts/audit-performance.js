@@ -3,6 +3,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
   var auditUtils = window.__devtool_audit_utils;
 
@@ -227,7 +232,7 @@
 
     // 1. Check for render-blocking scripts
     checksRun.push('render-blocking-resources');
-    var blockingScripts = document.querySelectorAll('script[src]:not([async]):not([defer]):not([type="module"])');
+    var blockingScripts = pageDom.queryAll('script[src]:not([async]):not([defer]):not([type="module"])');
     for (var k = 0; k < blockingScripts.length; k++) {
       var script = blockingScripts[k];
       // Skip agnt/devtool UI elements
@@ -247,7 +252,7 @@
     }
 
     // 2. Check for render-blocking stylesheets
-    var blockingStyles = document.querySelectorAll('link[rel="stylesheet"]:not([media="print"])');
+    var blockingStyles = pageDom.queryAll('link[rel="stylesheet"]:not([media="print"])');
     for (var l = 0; l < blockingStyles.length; l++) {
       var link = blockingStyles[l];
       // Skip agnt/devtool UI elements
@@ -263,7 +268,7 @@
 
     // 3. Check for unoptimized images
     checksRun.push('unoptimized-images');
-    var images = document.querySelectorAll('img[src]');
+    var images = pageDom.queryAll('img[src]');
     var unoptimizedCount = 0;
     for (var m = 0; m < images.length; m++) {
       var img = images[m];
@@ -320,9 +325,9 @@
 
     var hasSwap = false;
     var inaccessibleSheets = 0;
-    for (var p = 0; p < document.styleSheets.length; p++) {
+    for (var p = 0; p < pageDom.styleSheets().length; p++) {
       try {
-        var rules = document.styleSheets[p].cssRules || [];
+        var rules = pageDom.styleSheets()[p].cssRules || [];
         for (var q = 0; q < rules.length; q++) {
           if (rules[q].cssText && rules[q].cssText.indexOf('@font-face') !== -1) {
             if (rules[q].cssText.indexOf('font-display') !== -1) {
@@ -354,7 +359,7 @@
         id: 'stylesheet-coverage',
         type: 'stylesheet-coverage',
         severity: 'info',
-        message: inaccessibleSheets + ' of ' + document.styleSheets.length +
+        message: inaccessibleSheets + ' of ' + pageDom.styleSheets().length +
           ' stylesheets are cross-origin and could not be inspected for @font-face rules'
       });
     }

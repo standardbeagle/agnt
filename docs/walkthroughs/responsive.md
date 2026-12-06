@@ -119,7 +119,7 @@ width where the sweep flagged the overflow. A human can instead grab the edge
 handle and drag — both paths update the same `state` object, so the agent and
 the human never disagree about the current width.
 
-When the human finds the precise breaking width, the panel's **[Send to agent]**
+When the human finds the precise breaking width, the panel's **[Send to AI]**
 button emits a `responsive_request` event (`core.send('responsive_request', …)`)
 that lands in the agent's context — no copy-paste of "it breaks around 400px."
 

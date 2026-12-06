@@ -79,6 +79,7 @@ var allSources = []Source{
 	SourceProcessCrash,
 	SourceBuildFail,
 	SourceChaosSwallow,
+	SourceChaosReported,
 	SourceExternal,
 }
 

@@ -6,7 +6,7 @@ import (
 )
 
 // TestLayoutDiagnoseEmbedded guards that the cause→symptom layout diagnostic and
-// its four checks ship in the combined bundle and are reachable on the public
+// its five checks ship in the combined bundle and are reachable on the public
 // __devtool API. Behavior is verified by the real-browser e2e in internal/proxy;
 // this is the fast presence/wiring check.
 func TestLayoutDiagnoseEmbedded(t *testing.T) {
@@ -20,6 +20,7 @@ func TestLayoutDiagnoseEmbedded(t *testing.T) {
 		"ineffective-zindex",
 		"click-interception",
 		"clipped-descendant",
+		"content-spill",
 	} {
 		if !strings.Contains(combined, needle) {
 			t.Errorf("combined bundle missing %q", needle)

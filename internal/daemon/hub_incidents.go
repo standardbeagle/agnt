@@ -251,6 +251,12 @@ func (d *Daemon) hubHandleIncidentsQuery(conn *hubpkg.Connection, cmd *hubproto.
 			dropped))
 	}
 
+	// The agent read these incidents: advance their in-page cards to "agent
+	// pulled it". Only the rows the profile rendered were returned.
+	if rendered, err := profiledIncidentEntries(entries, filter); err == nil {
+		d.notifyPagesIncidentsPulled(rendered)
+	}
+
 	data, _ := json.Marshal(result)
 	return conn.WriteJSON(data)
 }

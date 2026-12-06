@@ -69,7 +69,7 @@ Cursor-based pull from the always-active incident inbox. This is the authoritati
 | `severity` | string[] | all | Filter: `critical`, `error`, `warning`, `info` |
 | `since` | string | beginning | Cursor from a prior pull (RFC3339) or duration like `5m` |
 | `fingerprints` | string[] | — | Retrieve specific incident fingerprints |
-| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `build_fail`, `chaos_swallowed_error`, `external`. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet |
+| `sources` | string[] | all | Filter by source: `browser_js`, `browser_js_untrusted`, `http_5xx`, `http_5xx_untrusted`, `http_4xx`, `transport_err`, `proxy_diag`, `process_alert`, `process_output`, `process_crash`, `build_fail`, `chaos_swallowed_error`, `chaos_reported_error`, `external`. `chaos_reported_error` (severity info) is an app error that came within 2s of a chaos-injected failure on the same proxy: the page reporting the injected failure, not a new defect. The `_untrusted` sources are reports from a connection the proxy does not trust and are not matched by their trusted counterparts. `process_output` is a declared source that no monitor emits yet. A response on agnt's own routes (`/__agnt/*`, `/__devtool*`) is never an `http_*` incident or overlay-forwarded error; it stays in the traffic log. The persona chip asks `/__agnt/oidc/state` only when a dev-oidc issuer is mounted |
 | `proxy_id` / `process_id` | string | — | Filter to a specific proxy/process |
 | `detail` | string | `summary` | `full` hydrates from the caller session's bounded blob store; evicted payloads fall back to summary |
 | `mark_read` | bool | false | Advance cursor and mark returned incidents read. With an active `profile`, the daemon projects the page first, so exactly the rendered rows are marked read and dropped rows raise `truncated` instead of being swept past the cursor |
@@ -973,22 +973,58 @@ context. `getStackingChain` is not a `__devtool` method: it exists only as
 
 - **`diagnoseLayoutIssues()`** (= `window.__devtool_layout.diagnose()`) → one
   bounded synchronous pass (~30-80ms; 4000-element budget, 15 findings per
-  check, `capped` flag) over four cause→symptom layout-bug classes, each
+  check, `capped` flag) over five cause→symptom layout-bug classes, each
   finding naming the offending ancestor (`cause`/`cause_property`), the correct
   `fix`, and the common wrong fix to `avoid`:
   - **containing-block-trap** — `position:fixed`/`absolute` captured by an
     ancestor `transform`/`perspective`/`filter`/`will-change`/`contain`, so the
     element resolves against that ancestor instead of the viewport/positioned
-    parent the author expects.
+    parent the author expects. An `absolute` child of an ancestor that is
+    already positioned (a `position:relative` card with a tilt transform) is
+    not trapped: the positioned ancestor was its containing block anyway.
   - **ineffective-zindex** — `z-index` on a `position:static`, non-flex/grid
     element: silently discarded, not losing a comparison.
   - **click-interception** — a visible interactive element whose center point
     resolves to a different element (a transparent overlay eats clicks/taps).
+    Skipped: visually hidden (`.sr-only`) controls, and a control under a
+    fixed/sticky bar that page scrolling can move clear of it.
   - **clipped-descendant** — content cut off by the nearest ancestor with
     `overflow:hidden/clip`; only the boundary element is reported, not every
-    descendant.
-  Returns `{findings:[{check, severity, selector, cause, cause_property,
-  detail, fix, avoid}], count, scanned, capped, by_check}`.
+    descendant. SVG content clipped by its own `<svg>` viewport is drawing,
+    not clipping; the outer `<svg>` box is still checked.
+  - **content-spill** — a box whose in-flow content is wider than it is
+    (grid tracks with a fixed minimum, a fixed-width child, flex items at
+    `min-width:auto`) spills sideways over a neighbouring element. Reported on
+    the box whose own child sticks out (not its ancestors), with the element
+    under the spilled strip as `cause`. Not reported when the strip covers
+    nothing (a page-width matter), when an ancestor clips it, or for
+    absolutely positioned or scrolling content.
+  Returns `{findings:[{check, severity, selector, selector_ambiguous, cause,
+  cause_property, detail, fix, avoid}], count, scanned, capped, by_check,
+  ignored}`. `selector` is never empty (SVG elements included);
+  `selector_ambiguous: true` marks a tag/class path that may match more than
+  one element. Mark deliberate overlap or clipping with `data-agnt-ignore`
+  on the element or its cause: empty or `"true"` covers every check, otherwise
+  a space/comma list of check names (`data-agnt-ignore="clipped-descendant"`).
+  `ignored` counts the findings it suppressed. agnt's own injection is never
+  a subject, a cause or an overlay (all reads go through
+  `window.__devtool_page`, below).
+
+- **`window.__devtool_page`** (`page-dom.js`) is the one way auditors and
+  analyzers read the host page. Root: the host app's document, resolved
+  through `window.__devtool_context` (in the chrome shell, the active content
+  frame; never the shell). Light DOM only; shadow roots are not pierced.
+  Always excluded: `#__devtool-root` and its shadow tree, `#__devtool-*`,
+  `[data-agnt-*]` (except the developer's `data-agnt-ignore`) and
+  `[data-devtool-ui]` nodes, agnt's stylesheets, and `--agnt-*` /
+  `--devtool-*` custom properties. API: `doc()`, `html()`, `body()`,
+  `query`/`queryAll`/`getById`/`walk`/`children`, `styleSheets()`,
+  `cssRules()`, `customProperties()`, `computed(el, pseudo)`, `rect(el)`,
+  `elementFromPoint`/`elementsFromPoint`, `selectorFor(el)`, `cleanClone()`,
+  `view()` (a document proxy for vendored code), `forWindow(win)`,
+  `isAgntNode`/`isAgntProperty`/`isAgntSheet`, and `agntRoot()` (agnt UI's
+  own mount, the counterpart for agnt-UI modules). Guarded by
+  `TestAuditorsReadThePageThroughPageDom`.
 
 **Promotion** (findability): `getStacking`/`getContainer` are in the injected
 cheat sheet (`internal/agntprompt/cheatsheet.go`) under a symptom→helper map,
@@ -1044,7 +1080,7 @@ Interactive responsive workbench (4th indicator mode beside sketch/design):
    another shell) so it loads unwrapped and registers as its own content frame.
 2. Width control — slider, numeric input (320–1920), preset chips (375/768/1440), edge drag handle; every control funnels through one `applyWidth()` so human-driven and agent-driven (`setWidth`) changes share one source of truth
 3. Programmatic layout-shift detection (debounced 250ms) reuses `responsive.js` detectors against the iframe at the current width; findings new at the current width are flagged `isNew` and overlaid as severity-colored boxes on the frame; returned via `getState().shifts/selectors`
-4. `[Send to agent]` emits a `responsive_request` event `{width, shifts[], selectors[]}` → proxylog + overlay notifier + channel sink; agent fixes then re-verifies via `setWidth(w)`
+4. `[Send to AI]` emits a `responsive_request` event `{width, shifts[], selectors[]}` → proxylog + overlay notifier + channel sink; agent fixes then re-verifies via `setWidth(w)`
 5. `[Auto-sweep]` runs the headless multi-viewport `responsive.js` audit and lists all findings
 
 **Event types**: `responsive_request` (channel-forwarded handoff), `responsive_state` (`{width, shiftCount}` on open/settle; proxylog/overlay only, intentionally NOT channel-forwarded to avoid per-settle spam).

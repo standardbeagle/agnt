@@ -92,12 +92,12 @@ Browser JS errors, HTTP 4xx/5xx responses and warning/error proxy diagnostics ar
 
 ```xml
 <channel source="agnt" type="incident_digest" severity="error">
-[agnt] incidents: crit=0 err=1 warn=0 info=0 (new=1). pull: get_incidents
+[agnt] 1 new error · TypeError: Cannot read property 'map' of undefined · at List.tsx:14 · pull: get_incidents
 [error:TypeError] TypeError: Cannot read property 'map' of undefined (1x, id: 41bd07f0aa11bb22)
 </channel>
 ```
 
-The first line counts unread incidents; each following line is one of the top five unread incidents (severity, category, first line of its summary truncated to 100 bytes, occurrence count, id). The stack and full payload are one call away: `get_incidents {fingerprints: ["<id>"], detail: "full"}`.
+The first line leads with the most severe unread incident — the failed operation and the cause its evidence names (for an HTTP failure: `POST /api/customers → 500 · TypeError: … at api.mjs:4`, read from the response body) — preceded by the unread count in words, zero bands left out. The exact counts, fingerprints and per-incident `title` / `detail` / `method` / `path` / `status` stay machine-readable in the structured `PingPayload` attached to the digest. Each following line is one of the top five unread incidents (severity, category, first line of its summary truncated to 100 bytes, occurrence count, id). The stack and full payload are one call away: `get_incidents {fingerprints: ["<id>"], detail: "full"}`.
 
 Because it is the pipeline's delivery, the digest is:
 

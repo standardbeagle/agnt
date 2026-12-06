@@ -95,7 +95,7 @@ Every proxied page gets a floating bug icon. Click to:
 Draw directly on your UI:
 - Shapes: rectangles, circles, arrows, freehand
 - Wireframes: buttons, inputs, sticky notes
-- Save and send to agent instantly
+- Save and send to your AI instantly
 
 ### Real-Time Error Capture
 

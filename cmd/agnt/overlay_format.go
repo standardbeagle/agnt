@@ -470,6 +470,10 @@ type designScheme struct {
 	Radius       []string          `json:"radius"`
 	Shadows      []string          `json:"shadows"`
 	CSSVars      map[string]string `json:"css_vars"`
+	Accent       *struct {
+		Value  string `json:"value"`
+		CSSVar string `json:"css_var"`
+	} `json:"accent"`
 }
 
 // formatSchemeBlock renders the extracted design tokens as a compact markdown
@@ -483,6 +487,13 @@ func formatSchemeBlock(s *designScheme) string {
 	row := func(label string, vals []string) {
 		if len(vals) > 0 {
 			b.WriteString(fmt.Sprintf("- %s: %s\n", label, strings.Join(vals, ", ")))
+		}
+	}
+	if s.Accent != nil && s.Accent.Value != "" {
+		if s.Accent.CSSVar != "" {
+			b.WriteString(fmt.Sprintf("- Accent: %s (%s)\n", s.Accent.Value, s.Accent.CSSVar))
+		} else {
+			b.WriteString(fmt.Sprintf("- Accent: %s\n", s.Accent.Value))
 		}
 	}
 	row("Palette", s.Palette)
@@ -621,6 +632,8 @@ func formatDesignRequestText(event ProxyEvent) string {
 		OriginalHTML      string `json:"original_html"`
 		ContextHTML       string `json:"context_html"`
 		AlternativesCount int    `json:"alternatives_count"`
+		InstantCount      int    `json:"instant_count"`
+		AgentCount        int    `json:"agent_count"`
 		URL               string `json:"url"`
 		Metadata          struct {
 			Tag     string   `json:"tag"`
@@ -640,7 +653,7 @@ func formatDesignRequestText(event ProxyEvent) string {
 		return ""
 	}
 
-	text := formatDesignRequestMessage(data.Selector, data.AlternativesCount,
+	text := formatDesignRequestMessage(data.Selector, existingAlternatives(data.AlternativesCount, data.InstantCount, data.AgentCount),
 		data.ChatHistory, data.CurrentHTML, event.ProxyID, data.Scheme)
 	return text + screenshotBlock(data.ScreenshotPath)
 }
@@ -655,16 +668,26 @@ func screenshotBlock(path string) string {
 }
 
 // formatDesignRequestMessage formats the design request message for continuation.
-func formatDesignRequestMessage(selector string, altCount int, chatHistory []struct {
+// existingAlternatives describes the options already shown. agnt's built-in
+// instant variants are not agent alternatives, so they are counted apart; a
+// page too old to send the split falls back to the plain total.
+func existingAlternatives(total, instant, agent int) string {
+	if instant == 0 && agent == 0 {
+		return fmt.Sprintf("%d", total)
+	}
+	return fmt.Sprintf("%d from an agent, %d instant (agnt built-in), plus the original", agent, instant)
+}
+
+func formatDesignRequestMessage(selector string, existing string, chatHistory []struct {
 	Message string `json:"message"`
 	Role    string `json:"role"`
 }, currentHTML, proxyID string, scheme *designScheme) string {
 	text := fmt.Sprintf(`[🎨 Design Mode: More Premium Alternatives Requested]
 
 **Element:** %s
-**Existing alternatives:** %d
+**Existing alternatives:** %s
 
-`, selector, altCount)
+`, selector, existing)
 
 	if len(chatHistory) > 0 {
 		text += "**User feedback/requests:**\n"
@@ -686,14 +709,14 @@ func formatDesignRequestMessage(selector string, altCount int, chatHistory []str
 
 	text += fmt.Sprintf(`
 
-**Write 2-3 fresh alternatives yourself (no subagents)**, distinctly different from the %d existing
-options and following the feedback above. Push them in ONE call:
+**Write 2-3 fresh alternatives yourself (no subagents)**, distinctly different from the existing
+options (%s) and following the feedback above. Push them in ONE call:
   %s
 
 %s
 
 **Quick diagnostics if needed:** %s`,
-		altCount,
+		existing,
 		addAlternativesExec(proxyID),
 		designOnSchemeRules,
 		proxyExec(proxyID, "__devtool.screenshot('design-iteration')"))
@@ -705,23 +728,36 @@ options and following the feedback above. Push them in ONE call:
 func formatDesignChatText(event ProxyEvent) string {
 	var data struct {
 		Message        string `json:"message"`
+		Intent         string `json:"intent"`
 		Selector       string `json:"selector"`
 		CurrentHTML    string `json:"current_html"`
 		OriginalHTML   string `json:"original_html"`
 		URL            string `json:"url"`
 		ScreenshotPath string `json:"screenshot_path"`
+		Constraints    *struct {
+			FitIssues      []string `json:"fit_issues"`
+			ContentChanges []string `json:"content_changes"`
+		} `json:"constraints"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse design_chat: %v", err)
 		return ""
+	}
+	var fit, changes []string
+	if data.Constraints != nil {
+		fit, changes = data.Constraints.FitIssues, data.Constraints.ContentChanges
+	}
+	if data.Intent == "ship" || data.Intent == "match" {
+		return formatDesignShipMessage(data.Intent, data.Message, data.Selector, data.CurrentHTML, changes)
 	}
 
 	currentHTML := data.CurrentHTML
 	if len(currentHTML) > 400 {
 		currentHTML = currentHTML[:400] + "..."
 	}
+	checks := designChecksBlock(fit, changes)
 
-	return fmt.Sprintf(`[🎨 Design Refinement Request]
+	return checks + fmt.Sprintf(`[🎨 Design Refinement Request]
 
 **User says:** "%s"
 
@@ -744,6 +780,63 @@ If you need more context:
 		data.Message, data.Selector, currentHTML, screenshotBlock(data.ScreenshotPath),
 		event.ProxyID, event.ProxyID, event.ProxyID, event.ProxyID,
 		addAlternativesExec(event.ProxyID), designOnSchemeRules)
+}
+
+// designChecksBlock lists what design mode measured on the option the user is
+// asking about: slot-fit issues and changes to what the metric says. Empty
+// when nothing was flagged.
+func designChecksBlock(fit, changes []string) string {
+	if len(fit) == 0 && len(changes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	if len(fit) > 0 {
+		b.WriteString("**Fit issues measured in the page (fix these; keep the slot width):**\n")
+		for _, f := range fit {
+			b.WriteString("- " + f + "\n")
+		}
+	}
+	if len(changes) > 0 {
+		b.WriteString("**The option changes what the metric says (keep label, value, change and comparison period unless the user asked):**\n")
+		for _, c := range changes {
+			b.WriteString("- " + c + "\n")
+		}
+	}
+	return b.String() + "\n"
+}
+
+// formatDesignShipMessage asks the agent to make the previewed option the
+// source (intent "ship"), or to make the reloaded source match the preview
+// it differs from (intent "match"). It is a source edit, not a request for
+// more alternatives: design mode verifies the result itself after the page
+// reloads, so the agent must not claim it matches.
+func formatDesignShipMessage(intent, message, selector, currentHTML string, changes []string) string {
+	title := "[🎨 Design Mode: ship this option to the source]"
+	ask := "Edit the source file that renders this element so it produces exactly this markup and inline style."
+	if intent == "match" {
+		title = "[🎨 Design Mode: the shipped source differs from the preview]"
+		ask = "The page reloaded after your edit, and the element does not match the preview the user chose. Fix the source so it does."
+	}
+	html := currentHTML
+	if len(html) > 1500 {
+		html = html[:1500] + "..."
+	}
+	var b strings.Builder
+	b.WriteString(title + "\n\n")
+	b.WriteString("**User:** " + message + "\n")
+	b.WriteString("**Element:** " + selector + "\n\n")
+	b.WriteString("**Previewed element (current_html):**\n" + html + "\n\n")
+	if len(changes) > 0 {
+		b.WriteString("**The user shipped it knowing it changes what the metric says:**\n")
+		for _, c := range changes {
+			b.WriteString("- " + c + "\n")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(ask + " Keep the page's classes and CSS variables. Then reload the page through the proxy " +
+		"(proxy exec `location.reload()`): design mode compares the reloaded element with the preview and shows " +
+		"Matches preview or Differs on the page. Do not report it as matching yourself, and do not call addAlternatives.")
+	return b.String()
 }
 
 // formatDesignEditText formats a design_edit event (a committed
@@ -808,9 +901,16 @@ Locate the source if needed:
 // what width, plus the tools to look closer.
 func formatResponsiveRequestText(event ProxyEvent) string {
 	var data struct {
-		URL    string                   `json:"url"`
-		Width  int                      `json:"width"`
-		Shifts []map[string]interface{} `json:"shifts"`
+		URL             string                   `json:"url"`
+		Width           int                      `json:"width"`
+		Headline        string                   `json:"headline"`
+		Overflow        int                      `json:"overflow"`
+		Reconciled      bool                     `json:"reconciled"`
+		ResidualPx      int                      `json:"residual_px"`
+		Causes          []map[string]interface{} `json:"causes"`
+		Tried           []map[string]interface{} `json:"tried"`
+		PreviewOverflow *int                     `json:"preview_overflow"`
+		Shifts          []map[string]interface{} `json:"shifts"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse responsive_request: %v", err)
@@ -819,12 +919,58 @@ func formatResponsiveRequestText(event ProxyEvent) string {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "[📱 Responsive Mode: Layout Fix Requested]\n\n**Width:** %dpx\n**URL:** %s\n", data.Width, data.URL)
+	if data.Headline != "" {
+		fmt.Fprintf(&b, "**Measured:** %s\n", data.Headline)
+	}
 
+	// Root causes lead: the few constraints the per-element findings collapse
+	// to. The full finding list follows, capped, for targeting.
+	if len(data.Causes) > 0 {
+		fmt.Fprintf(&b, "\n**Root causes (%d):**\n", len(data.Causes))
+		for _, c := range data.Causes {
+			line := fmt.Sprintf("%v. `%s` — %s", c["n"], shiftField(c, "selector"), shiftField(c, "label"))
+			if f, ok := c["savesPx"].(float64); ok && data.Reconciled {
+				line += fmt.Sprintf(" (fixing it saves %dpx)", int(f))
+			} else if f, ok := c["forcesPx"].(float64); ok {
+				line += fmt.Sprintf(" (forces +%dpx)", int(f))
+			}
+			if fix := shiftField(c, "fix"); fix != "" {
+				line += "; fix: " + fix
+			}
+			b.WriteString("- " + line + "\n")
+		}
+		if data.Reconciled && data.Overflow > 0 {
+			b.WriteString("  " + responsiveSavingsSum(data.Causes, data.ResidualPx, data.Overflow) + "\n")
+		}
+	}
+	if len(data.Tried) > 0 {
+		parts := make([]string, 0, len(data.Tried))
+		for _, t := range data.Tried {
+			parts = append(parts, fmt.Sprintf("#%v `%s { %s }`", t["n"], shiftField(t, "selector"), shiftField(t, "relax")))
+		}
+		result := "was not measured"
+		if data.PreviewOverflow != nil {
+			if *data.PreviewOverflow == 0 {
+				result = "made the page fit"
+			} else {
+				result = fmt.Sprintf("left +%dpx sideways scroll", *data.PreviewOverflow)
+			}
+		}
+		fmt.Fprintf(&b, "\n**Previewed in the browser:** %s %s (applied as a temporary stylesheet, not saved).\n",
+			strings.Join(parts, ", "), result)
+	}
+
+	const maxShifts = 25
 	if len(data.Shifts) == 0 {
 		b.WriteString("\n(No layout-shift findings were attached — the user flagged this width directly.)\n")
 	} else {
 		fmt.Fprintf(&b, "\n**Layout shifts found (%d):**\n", len(data.Shifts))
-		for _, shift := range data.Shifts {
+		for i, shift := range data.Shifts {
+			if i == maxShifts {
+				fmt.Fprintf(&b, "- … %d more (full list: proxylog {proxy_id: %q, types: [\"responsive_request\"], limit: 1})\n",
+					len(data.Shifts)-maxShifts, event.ProxyID)
+				break
+			}
 			fmt.Fprintf(&b, "- [%s] %s `%s`: %s\n",
 				shiftField(shift, "severity"), shiftField(shift, "type"),
 				shiftField(shift, "selector"), shiftField(shift, "message"))
@@ -832,11 +978,28 @@ func formatResponsiveRequestText(event ProxyEvent) string {
 	}
 
 	fmt.Fprintf(&b, "\nFix these at %dpx without regressing other widths. Look closer with:\n"+
+		"- Re-measure at this width: proxy {action: \"exec\", id: %q, target: \"outer\", code: \"__devtool.responsive.setWidth(%d)\"} then getState()\n"+
 		"- Resize + screenshot: proxy {action: \"exec\", id: %q, code: \"__devtool.resize(%d, window.innerHeight)\"}\n"+
 		"- Recent panel state: proxylog {proxy_id: %q, types: [\"responsive_state\"], limit: 5}",
-		data.Width, event.ProxyID, data.Width, event.ProxyID)
+		data.Width, event.ProxyID, data.Width, event.ProxyID, data.Width, event.ProxyID)
 
 	return b.String()
+}
+
+// responsiveSavingsSum states how the per-cause savings add up to the
+// measured overflow: "Fix order: 314 + 213 + 5 + 50 unexplained = 582px
+// sideways scroll."
+func responsiveSavingsSum(causes []map[string]interface{}, residual, overflow int) string {
+	parts := []string{}
+	for _, c := range causes {
+		if f, ok := c["savesPx"].(float64); ok && int(f) > 0 {
+			parts = append(parts, fmt.Sprintf("%d", int(f)))
+		}
+	}
+	if residual > 0 {
+		parts = append(parts, fmt.Sprintf("%d unexplained", residual))
+	}
+	return fmt.Sprintf("Fix order: %s = %dpx sideways scroll.", strings.Join(parts, " + "), overflow)
 }
 
 // shiftField reads a string field out of a loosely-typed layout-shift

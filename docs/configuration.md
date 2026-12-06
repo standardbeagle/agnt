@@ -636,7 +636,7 @@ alerts {
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `on-build-success` | bool | `true` | `rebuild-build-success` classify pattern ("Build succeeded", "compiled successfully", "✓ built in", …) clears the process's errors stamped at or before the success line. Errors emitted after it survive. Build-start signals ("recompiling…") never clear. |
+| `on-build-success` | bool | `true` | `rebuild-build-success` classify pattern ("Build succeeded", "compiled successfully", "✓ built in", …) clears the process's errors stamped at or before the success line. Errors emitted after it survive. Build-start signals ("recompiling…") never clear. `vite build --watch`'s bare "built in 9ms." counts. The Vite dev server prints no success line: there a build failure is retired when every source it named is served without an error (2xx/3xx GET) through a proxy of the same project. A retired build failure turns its in-page card *Verified*; a stopped process only clears it. |
 | `on-proc-stop` | bool | `true` | Explicit stop/restart clears that process's errors. Crash restarts do **not** clear — crash evidence is preserved for diagnosis. |
 | `on-session-end` | bool | `true` | When a project's last session disconnects, its alert-ring entries are cleared alongside the startup log (incident inboxes are per-session and torn down anyway). |
 

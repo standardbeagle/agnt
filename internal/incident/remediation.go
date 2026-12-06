@@ -82,6 +82,19 @@ var routes = map[Source]route{
 		skill:   "agnt:browser-debug",
 		context: []string{"proxy_id"},
 	},
+	SourceChaosReported: {
+		// The page reported a chaos-injected failure: expected under chaos.
+		// The proxy log pairs the injected request with the error the page
+		// raised; the page triage shows whether the user was told.
+		primary: toolCall{"proxylog", map[string]any{
+			"types": []string{"http", "error"},
+		}},
+		fallback: toolCall{"currentpage", map[string]any{
+			"action": "triage",
+		}},
+		skill:   "agnt:browser-debug",
+		context: []string{"proxy_id"},
+	},
 	SourceHTTP5xx: {
 		primary: toolCall{"proxylog", map[string]any{
 			"types":        []string{"http"},

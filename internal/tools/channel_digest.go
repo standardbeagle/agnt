@@ -97,8 +97,13 @@ func digestChannelContent(c *proxy.CustomLog) string {
 			// A summary can be a message plus stack; keep the event one line
 			// per incident. The full text is one get_incidents call away.
 			first, _, _ := strings.Cut(top.Summary, "\n")
-			b.WriteString(strings.TrimSpace(first))
-			b.WriteString(" ")
+			first = strings.TrimSpace(first)
+			// The headline already leads with the top incident's text: repeat
+			// only its label, count and id, not the sentence the agent just read.
+			if first != "" && !strings.Contains(c.Message, first) {
+				b.WriteString(first)
+				b.WriteString(" ")
+			}
 		}
 		fmt.Fprintf(&b, "(%dx, id: %s)", top.Count, top.Fingerprint)
 	}

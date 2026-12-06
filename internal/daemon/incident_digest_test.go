@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ func TestBroadcastIncidentDigest_ReachesStreamSink(t *testing.T) {
 		assert.Equal(t, proxy.LogTypeIncidentDigest, entry.Type)
 		require.NotNil(t, entry.Custom)
 		assert.Equal(t, "error", entry.Custom.Level)
-		assert.Contains(t, entry.Custom.Message, "err=3")
+		assert.Contains(t, entry.Custom.Message, "3 errors, 1 warning")
 		assert.Contains(t, entry.Custom.Message, "get_incidents")
 	case <-time.After(time.Second):
 		t.Fatal("digest never reached the stream sink")
@@ -113,10 +114,80 @@ func TestIncidentDigest_EndToEnd_StormToStream(t *testing.T) {
 				continue
 			}
 			require.NotNil(t, entry.Custom)
-			assert.Contains(t, entry.Custom.Message, "err=")
+			assert.Regexp(t, `^\[agnt\] 1 new error · GET /api/e\d → 500`, entry.Custom.Message, "the digest leads with the failed operation")
 			return
 		case <-deadline:
 			t.Fatal("no incident digest reached the stream within 4s")
 		}
 	}
+}
+
+// The page card shows only what a page may show: proxy-scoped incidents with a
+// headline from trusted callers, grouped by the proxy that produced them.
+func TestAgentLoopItemsByProxy_FiltersAndGroups(t *testing.T) {
+	t.Parallel()
+	payload := incident.PingPayload{Top: []incident.TopEntry{
+		{Fingerprint: "a", Source: incident.SourceHTTP5xx, ProxyID: "px1", Severity: incident.SeverityError, Count: 1,
+			Headline: incident.Headline{Title: "POST /api/customers → 500", Method: "POST", Path: "/api/customers", Status: 500}},
+		{Fingerprint: "b", Source: incident.SourceHTTP5xxUntrusted, ProxyID: "px1", Headline: incident.Headline{Title: "GET /x → 500"}},
+		{Fingerprint: "c", Source: incident.SourceProcessCrash, Headline: incident.Headline{Title: "dev crashed"}},
+		{Fingerprint: "d", Source: incident.SourceChaosSwallow, ProxyID: "px2", Headline: incident.Headline{Title: "Page swallowed"}},
+		{Fingerprint: "e", Source: incident.SourceBrowserJS, ProxyID: "px2"}, // no headline
+	}}
+	got := agentLoopItemsByProxy(payload)
+	require.Len(t, got, 2)
+	require.Len(t, got["px1"], 1, "the untrusted report is not shown as a caught error")
+	assert.Equal(t, "a", got["px1"][0].Fingerprint)
+	assert.Equal(t, "/api/customers", got["px1"][0].Path)
+	require.Len(t, got["px2"], 1)
+	assert.Equal(t, "d", got["px2"][0].Fingerprint)
+}
+
+// A read carries the headlines of what it returned, so the page can resolve a
+// swallowed card from a chaos report no ping carried yet; untrusted and
+// proxy-less entries stay off the page.
+func TestPulledByProxy_CarriesHeadlines(t *testing.T) {
+	t.Parallel()
+	rep := incident.ChaosReported(
+		incident.NewIncidentEvent(incident.SourceBrowserJS, incident.SeverityError, "js", "Console Error: report b failed: HTTP 500",
+			incident.Context{ProxyID: "px1"}, nil),
+		incident.InjectedFault{URL: "/api/report?kind=b", Status: 500},
+	)
+	untrusted := incident.NewIncidentEvent(incident.SourceBrowserJSUntrusted, incident.SeverityWarning, "js", "x", incident.Context{ProxyID: "px1"}, nil)
+	crash := incident.NewIncidentEvent(incident.SourceProcessCrash, incident.SeverityError, "crash", "dev crashed", incident.Context{}, nil)
+	entries := []incident.InboxEntry{
+		{Fingerprint: rep.Fingerprint, Count: 3, Severity: rep.Severity, Sample: &rep},
+		{Fingerprint: "u", Count: 1, Severity: untrusted.Severity, Sample: &untrusted},
+		{Fingerprint: "c", Count: 1, Severity: crash.Severity, Sample: &crash},
+	}
+	fps, items := pulledByProxy(entries)
+	require.Len(t, fps, 1)
+	assert.Equal(t, []string{rep.Fingerprint}, fps["px1"])
+	require.Len(t, items["px1"], 1)
+	it := items["px1"][0]
+	assert.Equal(t, string(incident.SourceChaosReported), it.Source)
+	assert.Equal(t, "/api/report", it.Path)
+	assert.Equal(t, 500, it.Status)
+	assert.Equal(t, "Console: report b failed: HTTP 500", it.Detail, "the console label is said once")
+}
+
+// The page needs the incident's first occurrence to tell a fix (success on a
+// later page load) from a retry on the same load; the agent payload does not
+// carry it (TopEntry.FirstSeen is json:"-").
+func TestAgentLoopItems_CarryFirstSeen(t *testing.T) {
+	t.Parallel()
+	seen := time.UnixMilli(1_790_000_000_000)
+	payload := incident.PingPayload{Top: []incident.TopEntry{
+		{Fingerprint: "a", Source: incident.SourceHTTP5xx, ProxyID: "px1", FirstSeen: seen,
+			Headline: incident.Headline{Title: "GET /api/cashflow → 500", Method: "GET", Path: "/api/cashflow", Status: 500}},
+		{Fingerprint: "b", Source: incident.SourceHTTP5xx, ProxyID: "px1", // zero time: omitted, never 1970
+			Headline: incident.Headline{Title: "GET /api/x → 500", Method: "GET", Path: "/api/x", Status: 500}},
+	}}
+	got := agentLoopItemsByProxy(payload)["px1"]
+	require.Len(t, got, 2)
+	assert.Equal(t, seen.UnixMilli(), got[0].FirstSeen)
+	assert.Equal(t, int64(0), got[1].FirstSeen)
+	raw, err := json.Marshal(payload.Top[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "first_seen", "the agent ping schema is unchanged")
 }

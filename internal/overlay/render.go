@@ -1820,7 +1820,7 @@ func (r *Renderer) drawAlertQueueSection(row, col, width, bottom int, q QueueDep
 	}
 	if q.Suppressed > 0 && row < bottom {
 		r.moveTo(row, col+1)
-		r.write(fmt.Sprintf("%s%s%d suppressed%s %s(queue full while agent busy)%s",
+		r.write(fmt.Sprintf("%s%s%d suppressed%s %s(queue full while AI busy)%s",
 			FgRed, IconWarning, q.Suppressed, Reset, FgBrightBlack, Reset))
 		row++
 	}

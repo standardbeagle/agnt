@@ -109,3 +109,65 @@ func TestSwallowHeuristic_AppErrorSuppressesIncident(t *testing.T) {
 		}
 	}
 }
+
+// TestChaosReportedError_FixedPageIsNotANewDefect pins the reconciliation: an
+// app error right after an injected fault (the page now reporting the
+// failure, as a fix for a swallowed error does) is filed as
+// chaos_reported_error at info, never as a fresh browser_js error — with or
+// without swallow detection watching the fault.
+func TestChaosReportedError_FixedPageIsNotANewDefect(t *testing.T) {
+	t.Parallel()
+	for _, watch := range []bool{true, false} {
+		sess := "sess-reported"
+		if !watch {
+			sess += "-unwatched"
+		}
+		d := NewForTest(t, DaemonConfig{})
+		d.addIncidentSession(sess)
+		d.registerIncidentProxyOwner("px1", sess)
+		d.swallowDetector = incident.NewSwallowDetector(2 * time.Second)
+
+		d.fireToIncidentBus(chaosHTTPEntry(500, true, watch), "px1")
+		d.fireToIncidentBus(proxy.LogEntry{
+			Type:  proxy.LogTypeError,
+			Error: &proxy.FrontendError{Message: "report revenue failed: HTTP 500", URL: "http://app"},
+		}, "px1")
+
+		var got *incident.IncidentEvent
+		require.Eventually(t, func() bool {
+			entries, _ := d.incidentBus.QuerySession(sess, incident.QueryFilter{})
+			for _, e := range entries {
+				if e.Sample != nil {
+					got = e.Sample
+					return true
+				}
+			}
+			return false
+		}, 3*time.Second, 20*time.Millisecond, "the page's report should still be recorded")
+		require.Equal(t, incident.SourceChaosReported, got.Source, "watch=%v", watch)
+		require.Equal(t, incident.SeverityInfo, got.Severity)
+		require.Equal(t, 500, got.Ctx.ChaosStatus)
+	}
+}
+
+// TestChaosReportedError_UnrelatedErrorStaysAnError is the near miss: with no
+// injected fault in the window, the same error is a real browser_js error.
+func TestChaosReportedError_UnrelatedErrorStaysAnError(t *testing.T) {
+	t.Parallel()
+	d := NewForTest(t, DaemonConfig{})
+	d.addIncidentSession("sess-real")
+	d.registerIncidentProxyOwner("px1", "sess-real")
+	d.fireToIncidentBus(proxy.LogEntry{
+		Type:  proxy.LogTypeError,
+		Error: &proxy.FrontendError{Message: "report revenue failed: HTTP 500", URL: "http://app"},
+	}, "px1")
+	require.Eventually(t, func() bool {
+		entries, _ := d.incidentBus.QuerySession("sess-real", incident.QueryFilter{})
+		for _, e := range entries {
+			if e.Sample != nil && e.Sample.Source == incident.SourceBrowserJS && e.Sample.Severity == incident.SeverityError {
+				return true
+			}
+		}
+		return false
+	}, 3*time.Second, 20*time.Millisecond)
+}

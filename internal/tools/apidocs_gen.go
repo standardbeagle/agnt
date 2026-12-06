@@ -699,7 +699,7 @@ var DevToolAPIFunctions = []APIFunction{
 	{
 		Name:        "diagnoseLayoutIssues",
 		Category:    "layout",
-		Description: "Cause-to-symptom layout diagnostics: one bounded synchronous pass (~30-80ms) over four high-diagnostic-distance CSS bug classes, naming the OFFENDING ANCESTOR and the correct fix plus the common wrong fix to avoid. Checks: containing-block-trap (fixed/absolute captured by an ancestor transform/filter/will-change/contain), ineffective-zindex (z-index on position:static, silently ignored), click-interception (an overlay eats a visible control's clicks), clipped-descendant (content cut off by an ancestor overflow:hidden/clip).",
+		Description: "Cause-to-symptom layout diagnostics: one bounded synchronous pass (~30-80ms) over five high-diagnostic-distance CSS bug classes, naming the OFFENDING ANCESTOR and the correct fix plus the common wrong fix to avoid. Checks: containing-block-trap (fixed/absolute captured by an ancestor transform/filter/will-change/contain), ineffective-zindex (z-index on position:static, silently ignored), click-interception (an overlay eats a visible control's clicks), clipped-descendant (content cut off by an ancestor overflow:hidden/clip), content-spill (a box whose content is wider than it is spills sideways over a neighbouring element).",
 		Signature:   "diagnoseLayoutIssues()",
 		Parameters:  []string{},
 		Returns:     "{findings:[{check, severity, selector, cause, cause_property, detail, fix, avoid}], count, scanned, capped, by_check} - max 15 findings per check, 4000-element scan budget; capped:true when the budget was exceeded",

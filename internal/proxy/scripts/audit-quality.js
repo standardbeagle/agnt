@@ -3,6 +3,11 @@
 (function() {
   'use strict';
 
+  // The host page, read only through window.__devtool_page (page-dom.js):
+  // the host app's document via __devtool_context, light DOM, agnt's own
+  // injection excluded. See TestAuditorsReadThePageThroughPageDom.
+  var pageDom = window.__devtool_page;
+
   var utils = window.__devtool_utils;
 
   // Shared audit helpers (audit-utils.js): stable FNV-1a finding ids, the
@@ -36,7 +41,7 @@
     // Helper to get meta tag content
     function getMetaContent(name, property) {
       var selector = property ? 'meta[property="' + name + '"]' : 'meta[name="' + name + '"]';
-      var meta = document.querySelector(selector);
+      var meta = pageDom.query(selector);
       return meta ? meta.getAttribute('content') : null;
     }
 
@@ -149,7 +154,7 @@
     }
 
     // Canonical URL
-    var canonical = document.querySelector('link[rel="canonical"]');
+    var canonical = pageDom.query('link[rel="canonical"]');
     if (canonical) {
       var canonicalUrl = canonical.href;
       var selfReferencing = canonicalUrl === window.location.href;
@@ -217,7 +222,7 @@
     }
 
     // Hreflang
-    var hreflangLinks = document.querySelectorAll('link[rel="alternate"][hreflang]');
+    var hreflangLinks = pageDom.queryAll('link[rel="alternate"][hreflang]');
     if (hreflangLinks.length > 0) {
       var hreflangLangs = [];
       for (var i = 0; i < hreflangLinks.length; i++) {
@@ -300,7 +305,7 @@
 
     // === STRUCTURED DATA ===
     checksRun.push('structured-data');
-    var jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+    var jsonLdScripts = pageDom.queryAll('script[type="application/ld+json"]');
     var structuredData = {
       present: jsonLdScripts.length > 0,
       types: [],
@@ -348,7 +353,7 @@
     checksRun.push('content-quality');
 
     // Heading hierarchy
-    var headings = document.querySelectorAll('h1, h2, h3, h4, h5, h6');
+    var headings = pageDom.queryAll('h1, h2, h3, h4, h5, h6');
     var headingLevels = [];
     var headingValid = true;
     var previousLevel = 0;
@@ -365,7 +370,7 @@
       previousLevel = level;
     }
 
-    var h1Count = document.querySelectorAll('h1').length;
+    var h1Count = pageDom.queryAll('h1').length;
     if (h1Count === 0) {
       score -= 5;
       var h1MissingMsg = 'Add H1 heading to page';
@@ -403,8 +408,8 @@
     }
 
     // Alt text coverage
-    var images = document.querySelectorAll('img');
-    var imagesWithAlt = document.querySelectorAll('img[alt]');
+    var images = pageDom.queryAll('img');
+    var imagesWithAlt = pageDom.queryAll('img[alt]');
     var altCoverage = images.length > 0 ? Math.round((imagesWithAlt.length / images.length) * 100) : 100;
     var missingAlt = images.length - imagesWithAlt.length;
 
@@ -428,7 +433,7 @@
     }
 
     // Link text quality
-    var links = document.querySelectorAll('a[href]');
+    var links = pageDom.queryAll('a[href]');
     var genericTerms = ['click here', 'read more', 'learn more', 'more', 'here', 'link', 'click'];
     var genericLinks = [];
 
@@ -464,9 +469,12 @@
     }
 
     // Content-to-code ratio (rough estimate)
-    var bodyText = (document.body.textContent || '').trim();
+    // Measured on the page's own markup: agnt's injected host is not page code.
+    var pageClone = pageDom.cleanClone();
+    var pageBody = pageClone && pageClone.querySelector('body');
+    var bodyText = ((pageBody && pageBody.textContent) || '').trim();
     var textLength = bodyText.length;
-    var htmlLength = document.documentElement.outerHTML.length;
+    var htmlLength = pageClone ? pageClone.outerHTML.length : 0;
     var contentRatio = htmlLength > 0 ? Math.round((textLength / htmlLength) * 100) : 0;
 
     if (contentRatio < 10 && textLength > 100) {
@@ -503,7 +511,7 @@
     checksRun.push('technical-seo');
 
     // Language attribute
-    if (!document.documentElement.lang) {
+    if (!pageDom.html().lang) {
       score -= 4;
       var langMsg = 'Add lang attribute to <html> element';
       fixable.push({
@@ -517,7 +525,7 @@
     }
 
     // Crawlable links
-    var uncrawlableLinks = document.querySelectorAll('a[href^="javascript:"], a[href="#"]');
+    var uncrawlableLinks = pageDom.queryAll('a[href^="javascript:"], a[href="#"]');
     var totalUncrawlable = uncrawlableLinks.length;
 
     if (totalUncrawlable > 0) {
@@ -540,8 +548,8 @@
     }
 
     // Image optimization hints
-    var webpImages = document.querySelectorAll('img[src$=".webp"]');
-    var lazyImages = document.querySelectorAll('img[loading="lazy"]');
+    var webpImages = pageDom.queryAll('img[src$=".webp"]');
+    var lazyImages = pageDom.queryAll('img[loading="lazy"]');
     var lazyPercentage = images.length > 0 ? Math.round((lazyImages.length / images.length) * 100) : 0;
 
     if (images.length > 5 && lazyPercentage < 50) {
@@ -594,7 +602,7 @@
 
       // Images needing alt text
       var imagesNeedingAlt = [];
-      var imgElements = document.querySelectorAll('img:not([alt])');
+      var imgElements = pageDom.queryAll('img:not([alt])');
       for (var ia = 0; ia < Math.min(imgElements.length, 10); ia++) {
         var img = imgElements[ia];
         // Skip agnt/devtool UI elements
@@ -631,8 +639,8 @@
           // Content for AI to understand page context
           pageContent: {
             headingStructure: contentAnalysis.headingStructure,
-            firstH1: document.querySelector('h1') ? document.querySelector('h1').textContent.trim().substring(0, 100) : null,
-            bodyTextSample: (document.body.textContent || '').trim().substring(0, 500)
+            firstH1: pageDom.query('h1') ? pageDom.query('h1').textContent.trim().substring(0, 100) : null,
+            bodyTextSample: bodyText.substring(0, 500)
           },
           // Images needing descriptions
           imagesNeedingAlt: imagesNeedingAlt,

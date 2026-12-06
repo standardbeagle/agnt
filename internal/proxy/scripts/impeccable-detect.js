@@ -11,6 +11,35 @@
  */
 (function () {
 if (typeof window === 'undefined') return;
+// --- agnt patch: read the page through window.__devtool_page ---------------
+// agnt proxies the page and injects its own UI (the #__devtool-root shadow
+// host, whose inline style carries `all: initial` plus every --agnt-* token,
+// purple included; other #__devtool-* / data-agnt-* nodes; this detector's own
+// <script data-devtool-impeccable>). None of it is the page's design.
+// `document` below is rebound to __devtool_page.view(): the host app's
+// document (resolved through __devtool_context), light DOM, with agnt's nodes
+// filtered out of querySelector(All) / getElementById / elementFromPoint /
+// elementsFromPoint and agnt's sheets out of styleSheets. Every walk in this
+// file reads through it. The two raw reads that remain (the documentElement
+// clone for the regex corpus, and the custom-property map) strip agnt
+// explicitly. Re-apply these "agnt patch" blocks when re-vendoring;
+// TestAuditDesign_ReadsThePageThroughPageDom fails if they are lost.
+const __agntPage = window.__devtool_page || null;
+const document = __agntPage ? __agntPage.view() : window.document;
+const AGNT_PROP_RE = /^--(?:agnt|devtool)-/;
+const AGNT_SELF_SELECTOR = '[id^="__devtool"], [class^="__devtool"], [data-devtool-ui], [data-devtool-impeccable]';
+function stripAgntFromClone(root) {
+  for (const node of root.querySelectorAll('*')) {
+    const agnt = __agntPage ? __agntPage.isAgntNode(node) : node.matches(AGNT_SELF_SELECTOR);
+    if (agnt) node.remove();
+  }
+  for (const node of root.querySelectorAll('[style*="--agnt-"], [style*="--devtool-"]')) {
+    const kept = String(node.getAttribute('style') || '').split(';')
+      .filter((decl) => !AGNT_PROP_RE.test(decl.trim()));
+    node.setAttribute('style', kept.join(';'));
+  }
+}
+// --- end agnt patch ---------------------------------------------------------
 // --- cli/engine/shared/constants.mjs ---
 // ─── Section 1: Constants ───────────────────────────────────────────────────
 
@@ -2526,6 +2555,24 @@ function resolveBackground(el, win, customPropMap) {
     //     bgs worth checking against).
     if (hasGradientOrUrl) {
       if (current.tagName === 'BODY' || current.tagName === 'HTML') {
+        // agnt patch: translucent panels over a page-level gradient. The
+        // panel is composited over what is really behind it, the gradient's
+        // own opaque stops (their mean, the colour a mostly-uniform backdrop
+        // reads as), not over an assumed white page: a dark glass panel on a
+        // dark gradient was measured as light grey and its text flagged at
+        // 2.6:1 when it was above 7:1. Without a translucent layer the
+        // decorative-texture assumption below still holds.
+        if (overlays.length) {
+          const stops = parseGradientColors(bgImage).filter(s => (s.a ?? 1) >= 0.99);
+          if (stops.length) {
+            const mean = { r: 0, g: 0, b: 0, a: 1 };
+            for (const s of stops) { mean.r += s.r; mean.g += s.g; mean.b += s.b; }
+            mean.r = Math.round(mean.r / stops.length);
+            mean.g = Math.round(mean.g / stops.length);
+            mean.b = Math.round(mean.b / stops.length);
+            return flatten(mean);
+          }
+        }
         return flatten({ r: 255, g: 255, b: 255, a: 1 });
       }
       return null;
@@ -2926,6 +2973,7 @@ function buildCustomPropMap(document) {
       for (let i = 0; i < style.length; i++) {
         const prop = style[i];
         if (!prop || !prop.startsWith('--')) continue;
+        if (AGNT_PROP_RE.test(prop)) continue; // agnt patch: agnt's tokens are not the page's
         const val = style.getPropertyValue(prop).trim();
         if (val) map.set(prop, val);
       }
@@ -5593,6 +5641,10 @@ function isRenderedForBrowserRule(el) {
 function checkElementTextOverflowDOM(el) {
   const tag = el.tagName.toLowerCase();
   if (TEXT_OVERFLOW_SKIP_TAGS.has(tag)) return [];
+  // agnt patch: SVG content is placed by x/y inside its SVG viewport, not by
+  // CSS boxes, so scrollWidth vs clientWidth says nothing about it (a topology
+  // map's <text> region labels were reported as overflowing their "box").
+  if (el.namespaceURI === 'http://www.w3.org/2000/svg') return [];
   if (!isRenderedForBrowserRule(el)) return [];
   // Only the element that actually owns overflowing text — not its ancestors,
   // which inherit a wider scrollWidth from the spilling descendant.
@@ -5975,6 +6027,32 @@ function isPaintedForOcclusion(el) {
 // scan's current viewport (scroll 0), so the ground-truth paths cover the
 // first-viewport composition where collisions matter most. The inline-leak
 // path is pure geometry and runs anywhere on the page.
+// agnt patch: paintsAbove approximates CSS paint order for two elements that
+// are not ancestor/descendant: compare the branches below their common
+// ancestor by z-index, then positioned over non-positioned, then document
+// order (later paints on top).
+function paintsAbove(a, b) {
+  let common = a.parentElement;
+  while (common && !common.contains(b)) common = common.parentElement;
+  if (!common) return true;
+  const layer = (n) => {
+    let z = 0, positioned = false;
+    for (let cur = n; cur && cur !== common; cur = cur.parentElement) {
+      const cs = getComputedStyle(cur);
+      if (String(cs.position || 'static') !== 'static') {
+        positioned = true;
+        const zi = parseInt(cs.zIndex, 10);
+        z = Number.isFinite(zi) ? zi : 0;
+      }
+    }
+    return { z, positioned };
+  };
+  const la = layer(a), lb = layer(b);
+  if (la.z !== lb.z) return la.z > lb.z;
+  if (la.positioned !== lb.positioned) return la.positioned;
+  return !!(b.compareDocumentPosition(a) & 4 /* Node.DOCUMENT_POSITION_FOLLOWING */);
+}
+
 const OCCLUSION_TEXT_SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'title']);
 
 function checkTextOcclusionDOM() {
@@ -6028,6 +6106,11 @@ function checkTextOcclusionDOM() {
     if (seenVictims.has(el)) continue;
     const style = getComputedStyle(el);
     if (isScreenReaderOnlyTextStyle(style, { width: rect.width, height: rect.height, clientWidth: el.clientWidth, clientHeight: el.clientHeight })) continue;
+    // agnt patch: elementFromPoint skips pointer-events:none elements, so for
+    // such a victim the probe returns what lies UNDER the text, not over it
+    // (a donut's centre label answers with the donut). Count a hit only if it
+    // really paints above the victim.
+    const probeBlind = String(style.pointerEvents || '') === 'none';
 
     const cols = Math.max(6, Math.min(30, Math.round(rect.width / 12)));
     const rows = Math.max(1, Math.min(4, Math.round(rect.height / 14)));
@@ -6047,13 +6130,19 @@ function checkTextOcclusionDOM() {
         // Text visible here: the probe returns the text itself, a descendant,
         // or one of its ancestors (the text's own container / background).
         if (top === el || el.contains(top) || top.contains(el)) continue;
+        if (probeBlind && !paintsAbove(top, el)) continue; // agnt patch
         const topCs = getComputedStyle(top);
         if (isFloated(topCs) || isMarqueeish(top, topCs) || isPinnedOverlay(top)) continue;
         const topTag = top.tagName.toLowerCase();
         // Text sitting under a raw image/video is contrast territory (deduped
         // against the pixel low-contrast rule); leave those alone here.
         if (['img', 'video', 'canvas', 'picture'].includes(topTag)) continue;
-        const topHasText = elementDirectText(top).length > 0 || !!top.closest('svg');
+        // agnt patch: inside an <svg> only a <text> run is text. A hit on a
+        // donut ring, a chart path or the <svg> box itself is graphics, which,
+        // like an <img> or <canvas>, is contrast territory, not occluding text.
+        const topSvg = top.closest('svg');
+        if (topSvg && !top.closest('text')) continue;
+        const topHasText = elementDirectText(top).length > 0 || !!topSvg;
         if (isOpaqueDecoratedBox(topCs)) {
           occluded++;
           if (!occluderEl) { occluderEl = top; occluderKind = 'box'; }
@@ -7878,6 +7967,7 @@ if (IS_BROWSER) {
     for (const node of docClone.querySelectorAll('[id^="impeccable-live-"]')) {
       node.remove();
     }
+    stripAgntFromClone(docClone); // agnt patch
     const htmlPatternFindings = checkHtmlPatterns(docClone.outerHTML);
     if (htmlPatternFindings.length > 0) {
       const mapped = htmlPatternFindings.map(f => {

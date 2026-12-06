@@ -1,0 +1,225 @@
+// @vitest-environment node
+// The test owns its JSDOM window (load-bundle.js), so the default jsdom
+// environment would only build a second, unused DOM per file.
+// The panel's presentation contract: a one-row header (three primary tabs +
+// More), a composer-first Message tab whose bar holds the capture actions and
+// Send (everything else under Tools, still clickable by label), attachment
+// chips that say what is attached, colours that follow ui-tokens' scheme at
+// runtime, a receipt beside the bug while the panel is closed, and a bug that
+// slides off page content.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadIndicator } from './load-bundle.js';
+
+let rt = null;
+afterEach(() => { if (rt) { rt.close(); rt = null; } });
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const header = (root) => root.querySelector('.__devtool-panel-header');
+// A tab's own label, without its live badge.
+const labels = (els) => [...els].map((b) => (b.firstChild ? b.firstChild.textContent : b.textContent).trim());
+const texts = (els) => [...els].map((b) => b.textContent.trim());
+
+describe('panel presentation', { timeout: 30_000 }, () => {
+  it('has one header row: title, Message / Errors / Network, and More naming the overflow view', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { ind, root } = rt;
+    ind.togglePanel(true);
+    const h = header(root);
+    const strip = h.querySelector('[role="tablist"]');
+    expect(strip, 'the tab strip is inside the header').toBeTruthy();
+    expect(root.querySelectorAll('.__devtool-tab-bar')).toHaveLength(1);
+    const primary = [...strip.children].filter((el) => el.getAttribute('role') === 'tab');
+    expect(labels(primary)).toEqual(['Message', 'Errors', 'Network']);
+    const more = root.getElementById('__devtool-tab-more');
+    const menu = h.querySelector('.__devtool-tab-more-menu');
+    expect(menu.hidden).toBe(true);
+    expect(labels(menu.querySelectorAll('[role="tab"]'))).toEqual(['Overview', 'Perf', 'Interact', 'History', 'Chaos']);
+
+    more.click();
+    expect(menu.hidden).toBe(false);
+    root.getElementById('__devtool-tab-history').click();
+    expect(menu.hidden).toBe(true);
+    expect(more.textContent).toContain('History');
+    expect(more.getAttribute('aria-selected')).toBe('true');
+    root.getElementById('__devtool-tab-compose').click();
+    expect(more.textContent).toContain('More');
+    expect(more.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('puts the capture actions and Send in the composer, the other tools behind Tools — all still named buttons', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { ind, root } = rt;
+    ind.togglePanel(true);
+    const bar = root.querySelector('#__devtool-card .__devtool-compose-bar');
+    expect(bar, 'the action bar sits inside the message card').toBeTruthy();
+    const send = [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Send');
+    expect(send.title).toBe('Send message (Ctrl+Enter)');
+
+    const visible = [...bar.querySelectorAll('.__devtool-tool-btn')].filter((b) => !b.closest('.__devtool-hmenu-pop'));
+    expect(texts(visible)).toEqual(['Element', 'Screenshot', 'Sketch']);
+    const all = texts(root.querySelectorAll('.__devtool-tool-btn'));
+    for (const name of ['Element', 'Screenshot', 'Sketch', 'Design', 'Inspect', 'Responsive', 'Refresh']) {
+      expect(all.filter((l) => l === name), name).toHaveLength(1);
+    }
+    expect(root.querySelector('#__devtool-audit-btn').closest('.__devtool-tools-menu')).toBeTruthy();
+    // The old full-width tool grid is gone.
+    expect(root.querySelector('#__devtool-tab-content').textContent).not.toMatch(/Capture & tools/i);
+
+    const toolsMenu = bar.querySelector('.__devtool-tools-menu');
+    expect(toolsMenu.hidden).toBe(true);
+    bar.querySelector('.__devtool-tools-btn').click();
+    expect(toolsMenu.hidden).toBe(false);
+    // A click elsewhere in the panel closes it.
+    root.querySelector('#__devtool-message').click();
+    expect(toolsMenu.hidden).toBe(true);
+  });
+
+  it('shows each attachment as a chip that names it, with the sketch thumbnail', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { ind, root } = rt;
+    ind.togglePanel(true);
+    ind.addAttachment('element', { selector: 'main > div.card:nth-child(1)', tag: 'div', classes: ['card', 'kpi'], text: 'Revenue\n      $48,250\n  ▲ 12.4%' });
+    ind.addAttachment('sketch', {
+      label: 'Sketch · 3 shapes', elementCount: 3, thumbnail: 'data:image/png;base64,iVBORw0KGgo=',
+      elements: [{ type: 'rectangle' }, { type: 'arrow' }, { type: 'text', text: 'make this the hero' }],
+    });
+    await wait(50); // VanJS applies state changes on its next tick
+    const chips = [...root.querySelectorAll('#__devtool-attachments .__devtool-chip')];
+    expect(chips).toHaveLength(2);
+    expect(chips[0].querySelector('.__devtool-chip-label').textContent).toBe('div.card "Revenue"');
+    expect(chips[0].textContent).toContain('Element');
+    expect(chips[0].textContent).toContain('<div>');
+    expect(chips[1].textContent).toContain('Sketch · 3 shapes');
+    expect(chips[1].querySelector('.__devtool-chip-label').textContent).toBe('“make this the hero”');
+    expect(chips[1].querySelector('img').getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(chips.every((c) => !/\b\d+ elements\b/.test(c.textContent))).toBe(true);
+  });
+
+  it('re-themes in place when ui-tokens reports a scheme change', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { win, ind, root } = rt;
+    // Style strings reference variables, so they need no rebuild: the panel
+    // is the kit's floating material (glass + host contrast shield).
+    expect(ind.state.panel.style.cssText).toContain('var(--agnt-glass');
+    expect(ind.state.panel.style.cssText).toContain('var(--agnt-shield');
+    const vars = () => root.getElementById('__devtool-theme-vars').textContent;
+    expect(vars()).toContain('--agnt-ind-surface: #ffffff;');
+
+    const dark = { ...win.__devtoolTokens.colorDark, surface: '#101114' };
+    win.__devtoolTokens.theme = () => dark;
+    win.__devtoolTokens.isDark = () => true;
+    win.document.dispatchEvent(new win.CustomEvent('devtool:theme-change', { detail: { dark: true } }));
+    expect(vars()).toContain('--agnt-ind-surface: #101114;');
+    expect(vars()).toContain('--agnt-ind-text-muted: ' + dark.textMuted + ';');
+    expect(ind.state.container.getAttribute('data-scheme')).toBe('dark');
+  });
+
+  it('shows the newest receipt beside the bug while the panel is closed', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { win, ind, root } = rt;
+    const sock = rt.sockets[0];
+    sock.open();
+    ind.togglePanel(true);
+    const ta = root.querySelector('#__devtool-message');
+    ta.value = 'the export menu is cut off';
+    ta.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    ind.togglePanel(false);
+    const id = sock.sent.find((m) => m.type === 'panel_message').data.payload.client_id;
+    const pill = root.getElementById('__devtool-receipt-pill');
+    expect(pill.style.opacity).toBe('0');
+
+    sock.onmessage({ data: JSON.stringify({ type: 'panel_ack', client_id: id, status: 'delivered' }) });
+    expect(pill.style.opacity).toBe('1');
+    // The kit's compact stepper, in one capsule that grows out of the bug:
+    // it starts under the bug's centre (default 20,20 bottom-left, 40px bug)
+    // at the bug's height, and its text clears the bug.
+    expect(pill.querySelector('.agnt-stepper[data-compact]')).toBeTruthy();
+    expect(pill.textContent).toBe('Your AI has it · in your AI session');
+    expect(pill.style.left).toBe((20 + 20) + 'px');
+    expect(pill.style.bottom).toBe('20px');
+    expect(pill.style.padding).toBe('0px 14px 0px 30px');
+
+    sock.onmessage({ data: JSON.stringify({ type: 'execute', id: 'e1', code: '__devtool.diagnoseLayoutIssues()' }) });
+    expect(pill.textContent).toBe('AI working · diagnosing the layout');
+    expect(pill.getAttribute('data-state')).toBe('live');
+    expect(pill.textContent).not.toContain('(');
+
+    // Clicking the capsule opens the conversation.
+    pill.click();
+    expect(ind.state.isExpanded).toBe(true);
+    ind.togglePanel(false);
+    ind.togglePanel(true);
+
+    ind.togglePanel(true);
+    expect(pill.style.opacity, 'the open thread shows it instead').toBe('0');
+  });
+});
+
+describe('edge-aware bug', { timeout: 30_000 }, () => {
+  it('slides up its edge off page content, never saving the nudge as its position', async () => {
+    rt = await loadIndicator({
+      before: (win) => {
+        // A footer of controls along the bottom 168px of the 768px viewport.
+        win.document.addEventListener('DOMContentLoaded', () => {
+          const btn = win.document.createElement('button');
+          btn.textContent = 'Export';
+          win.document.body.appendChild(btn);
+          win.document.elementFromPoint = (x, y) => (y > 600 ? btn : win.document.body);
+        });
+      },
+    });
+    const { win, ind } = rt;
+    expect(ind.state.position).toEqual({ x: 20, y: 20 });
+    await wait(1200);
+    // Bottom 20 + 16k until the bug's lowest sample point (top + 44) is
+    // at or above y=600: 768 - y - 52 + 44 <= 600 → y >= 160 → 164.
+    expect(ind.state.position).toEqual({ x: 20, y: 164 });
+    expect(ind.state.bug.style.bottom).toBe('164px');
+    expect(ind.state.bug.getAttribute('data-placed')).toBe('moved');
+    ind.hide();
+    expect(JSON.parse(win.localStorage.getItem('__devtool_prefs')).position).toEqual({ x: 20, y: 20 });
+  });
+
+  it('stays home when nothing is under it', async () => {
+    rt = await loadIndicator({
+      before: (win) => {
+        win.document.addEventListener('DOMContentLoaded', () => {
+          win.document.elementFromPoint = () => win.document.body;
+        });
+      },
+    });
+    await wait(1200);
+    expect(rt.ind.state.position).toEqual({ x: 20, y: 20 });
+  });
+
+  // The demo engine's lane covers the left of the viewport: setHome moves the
+  // spot placement returns to, so the next pass does not pull the bug back.
+  it('setHome moves the bug and its home, and leaves the saved position alone', async () => {
+    rt = await loadIndicator({
+      before: (win) => {
+        win.document.addEventListener('DOMContentLoaded', () => {
+          win.document.elementFromPoint = () => win.document.body;
+        });
+      },
+    });
+    const { win, ind } = rt;
+    await wait(1200);
+    expect(ind.setHome(443, 20)).toBe(true);
+    expect(ind.state.position).toEqual({ x: 443, y: 20 });
+    expect(ind.state.bug.style.left).toBe('443px');
+    win.dispatchEvent(new win.Event('resize'));        // schedules a placement pass
+    await wait(700);
+    expect(ind.state.position, 'placement keeps the new home').toEqual({ x: 443, y: 20 });
+    expect(ind.state.bug.getAttribute('data-placed')).toBe('home');
+    expect(ind.setHome('x', 20), 'non-numbers are refused').toBe(false);
+    expect(ind.setHome(NaN, 20), 'NaN is refused').toBe(false);
+    expect(ind.setHome(Infinity, 20), 'Infinity is refused').toBe(false);
+    expect(ind.setHome(99999, -50)).toBe(true);
+    expect(ind.state.position, 'an off-screen home is clamped into the viewport')
+      .toEqual({ x: win.innerWidth - 40, y: 0 });
+    expect(ind.setHome(443, 20)).toBe(true);
+    ind.hide();
+    expect(JSON.parse(win.localStorage.getItem('__devtool_prefs')).position).toEqual({ x: 20, y: 20 });
+  });
+});

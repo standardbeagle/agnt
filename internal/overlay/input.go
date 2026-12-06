@@ -252,9 +252,9 @@ func (r *InputRouter) setForwarding(paused bool) {
 	}
 	r.overlay.SetForwardPaused(paused)
 	if paused {
-		r.overlay.Notify(Notification{ID: "forwarding", Level: LevelInfo, Text: "🔇 agent forwarding paused — errors still pullable via get_incidents"})
+		r.overlay.Notify(Notification{ID: "forwarding", Level: LevelInfo, Text: "🔇 forwarding to your AI paused — errors still pullable via get_incidents"})
 	} else {
-		r.overlay.Notify(Notification{ID: "forwarding", Level: LevelInfo, Text: "🔊 agent forwarding resumed"})
+		r.overlay.Notify(Notification{ID: "forwarding", Level: LevelInfo, Text: "🔊 forwarding to your AI resumed"})
 	}
 }
 
@@ -833,7 +833,7 @@ func (r *InputRouter) startSummarize() {
 		return
 	}
 	if !r.summarizer.IsAvailable() {
-		r.overlay.summaryErr = "AI agent not available in PATH"
+		r.overlay.summaryErr = "AI CLI not available in PATH"
 		r.overlay.draw()
 		return
 	}
