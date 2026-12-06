@@ -11,6 +11,8 @@ import {buildFinalMuxArgs} from '../lib/assemble.mjs';
 const fc = (r) => r.argv[r.argv.indexOf('-filter_complex') + 1];
 const alwaysExists = () => true;
 const NARR = [{mp3: '/w/vo-n1.mp3', at: 1.2}, {mp3: '/w/vo-n2.mp3', at: 5.0}];
+// Without a caption band the logo shows over card segments only.
+const CARDS = [[8, 12.5]];
 
 // --- refactor parity: no-brand paths reproduce today's exact behavior --------
 
@@ -69,7 +71,7 @@ test('brand + narrated → overlay in the same graph, still exactly one encode',
   const r = buildFinalMuxArgs(
     {name: 'd', brand: {image: 'brand.png'}},
     {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
-    {voiced: NARR, totalDur: 12.5, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists});
+    {voiced: NARR, totalDur: 12.5, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: CARDS});
   assert.equal(r.encodeCount, 1);
   assert.equal(r.path, 'narrated-brand');
   const g = fc(r);
@@ -92,7 +94,7 @@ test('brand + silent → one necessary encode with overlay (no more stream-copy)
   const r = buildFinalMuxArgs(
     {name: 'd', brand: {image: 'brand.png'}},
     {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
-    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists});
+    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: CARDS});
   assert.equal(r.encodeCount, 1);
   assert.equal(r.path, 'silent-brand');
   assert.ok(!r.argv.includes('copy'));
@@ -102,22 +104,23 @@ test('brand + silent → one necessary encode with overlay (no more stream-copy)
   assert.equal(r.argv.filter((a) => a === '-c:v').length, 1);
 });
 
-test('brand defaults: width 220, opacity 0.85, top-right corner', () => {
+test('brand defaults (no band): width 220, opacity 0.85, top-right corner, cards only', () => {
   const r = buildFinalMuxArgs(
     {name: 'd', brand: {image: 'brand.png'}},
     {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
-    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists});
+    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: CARDS});
   const g = fc(r);
   assert.match(g, /scale=220:-1/);
   assert.match(g, /colorchannelmixer=aa=0\.85/);
   assert.match(g, /overlay=main_w-overlay_w-\d+:\d+/); // top-right
+  assert.match(g, /enable='between\(t,8\.000,12\.500\)'/); // never over the recorded app
 });
 
 test('brand overrides: width/opacity/position honored', () => {
   const r = buildFinalMuxArgs(
     {name: 'd', brand: {image: 'logo.png', width: 320, opacity: 0.5, position: 'bottom-left'}},
     {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
-    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists});
+    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: CARDS});
   const g = fc(r);
   assert.match(g, /scale=320:-1/);
   assert.match(g, /colorchannelmixer=aa=0\.5/);
@@ -128,7 +131,7 @@ test('brand.image resolves relative to the demo dir', () => {
   const r = buildFinalMuxArgs(
     {name: 'd', brand: {image: 'assets/brand.png'}},
     {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
-    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo/mine', fileExists: alwaysExists});
+    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo/mine', fileExists: alwaysExists, cardRanges: CARDS});
   assert.ok(r.argv.includes(path.resolve('/demo/mine', 'assets/brand.png')));
 });
 
@@ -146,6 +149,73 @@ test('invalid brand.position → hard error listing the valid corners', () => {
     () => buildFinalMuxArgs(
       {name: 'd', brand: {image: 'brand.png', position: 'middle'}},
       {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
-      {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists}),
+      {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists, cardRanges: CARDS}),
     /position/);
+});
+
+// --- brand placement: never over the recorded product -------------------------
+
+test('with a caption band a corner brand moves into the band slot, all the way through', () => {
+  const r = buildFinalMuxArgs(
+    {name: 'd', brand: {image: 'brand.png', position: 'top-right', width: 200, opacity: 0.8}},
+    {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
+    {voiced: NARR, totalDur: 12.5, view: {fps: 25, band: 100}, demoDir: '/demo', fileExists: alwaysExists});
+  const g = fc(r);
+  assert.match(g, /scale=150:-1/);                         // capped to the band slot
+  assert.match(g, /colorchannelmixer=aa=0\.6/);            // subdued
+  assert.match(g, /overlay=main_w-overlay_w-40:main_h-100\+\(100-overlay_h\)\/2/);
+  assert.doesNotMatch(g, /enable=/);
+});
+
+test('without a band and without cards a brand is left off rather than put on the app', () => {
+  const r = buildFinalMuxArgs(
+    {name: 'd', brand: {image: 'brand.png'}},
+    {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: null},
+    {voiced: [], totalDur: 10, view: {fps: 25}, demoDir: '/demo', fileExists: alwaysExists});
+  assert.equal(r.path, 'silent');
+  assert.equal(r.encodeCount, 0);
+});
+
+// --- sound: bed ducked under the voice, effects at their marks ------------------
+
+const AUDIO = {
+  bed: {file: '/w/bed.wav', gainDb: -12.5}, duckDb: 10, sfxGainDb: 0,
+  sfx: [{name: 'click', at: 1.5, file: '/w/click.wav'}, {name: 'whoosh', at: 4, file: '/w/whoosh.wav'},
+    {name: 'click', at: 6.25, file: '/w/click.wav'}],
+};
+
+test('narrated + audio → voice loudnorm, looped bed sidechain-ducked by the voice, effects delayed to their marks', () => {
+  const r = buildFinalMuxArgs(
+    {name: 'd'},
+    {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
+    {voiced: NARR, totalDur: 12.5, view: {fps: 25}, demoDir: '/demo', audio: AUDIO});
+  const g = fc(r);
+  // inputs: 0 video, 1-2 voice, 3 bed (looped), 4 click, 5 whoosh
+  const i = r.argv.indexOf('/w/bed.wav');
+  assert.equal(r.argv[i - 1], '-i');
+  assert.deepEqual(r.argv.slice(i - 3, i - 1), ['-stream_loop', '-1']);
+  assert.equal(r.argv.filter((a) => a === '/w/click.wav').length, 1, 'one input per distinct effect');
+  assert.match(g, /loudnorm=I=-16:TP=-1\.5:LRA=11,aresample=48000/);
+  assert.match(g, /\[vo\]asplit=2\[vom\]\[vosc\]/);
+  assert.match(g, /\[3:a\].*atrim=0:12\.500.*volume=-12\.50dB/);
+  assert.match(g, /\[bedraw\]\[vosc\]sidechaincompress=/);
+  assert.match(g, /asplit=2\[s_click0\]\[s_click1\]/);
+  assert.match(g, /adelay=1500\|1500/);
+  assert.match(g, /adelay=6250\|6250/);
+  assert.match(g, /adelay=4000\|4000/);
+  assert.match(g, /\[vom\]\[bed\]\[sfx\]amix=inputs=3:normalize=0,alimiter=limit=0\.84:level=0/);
+  assert.equal(r.encodeCount, 1);
+  assert.equal(r.argv.filter((a) => a === '-c:v').length, 1);
+});
+
+test('wordmark: dim in the band throughout, full strength while the name is spoken', () => {
+  const r = buildFinalMuxArgs(
+    {name: 'd'},
+    {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
+    {voiced: NARR, totalDur: 12.5, view: {fps: 25, band: 100}, demoDir: '/demo',
+      wordmark: {image: '/w/wordmark.png', ranges: [[1, 3.5], [6, 7]]}});
+  const g = fc(r);
+  assert.ok(r.argv.includes('/w/wordmark.png'));
+  assert.match(g, /colorchannelmixer=aa=0\.45\[wmdim\]/);
+  assert.match(g, /\[wmB\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1:enable='between\(t,1\.000,3\.500\)\+between\(t,6\.000,7\.000\)'/);
 });

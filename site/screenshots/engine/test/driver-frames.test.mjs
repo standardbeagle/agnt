@@ -1,0 +1,179 @@
+// The browser driver against real Chromium, at the 1080p stage's uiZoom 1.5:
+//   - d.lane(0) takes the lane log and the lane terminal down with the lane;
+//   - a raw page that is not in an iframe ("contentFrame": "top") and one
+//     whose app iframe has its own name are driven like agnt's content frame;
+//   - d.boxOf returns frame px for a Locator from any frame, so a click at
+//     its centre lands on the element (Playwright's own child-frame boxes
+//     miss the zoom);
+//   - waits in a cross-origin off-screen frame fire (Chromium stops
+//     animation frames there, so Playwright's default polling never does).
+import {test, before, after} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {BrowserDriver, contentFrameFinder, waitInFrame, FRAME_POLL_MS} from '../lib/browser.mjs';
+import {installZoom, applyZoom} from '../lib/stage.mjs';
+import {CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
+
+let chromium = null;
+try { ({chromium} = await import('playwright')); } catch { /* skipped below */ }
+const skip = !chromium && 'playwright is not installed';
+const Z = 1.5;
+const VIEW = {width: 1920, height: 980};
+
+let browser, servers = [];
+const serve = (html) => new Promise((r) => {
+  const s = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(typeof html === 'function' ? html(q) : html); })
+    .listen(0, '127.0.0.1', () => { servers.push(s); r(`http://127.0.0.1:${s.address().port}`); });
+});
+// Every clickable element counts its clicks and records mouse down/up.
+const COUNTER = `<script>addEventListener('click', (e) => { e.target.dataset.hits = String(+(e.target.dataset.hits || 0) + 1); }, true);
+addEventListener('mousedown', (e) => { window.down = e.target.id; }, true); addEventListener('mouseup', (e) => { window.up = e.target.id; }, true);</script>`;
+const BTN = (id, l, t) => `<button id="${id}" style="position:absolute;left:${l}px;top:${t}px;width:160px;height:48px">${id}</button>`;
+
+before(async () => { if (chromium) browser = await chromium.launch(CHROMIUM_LAUNCH_OPTIONS); });
+after(async () => { await browser?.close(); for (const s of servers) s.close(); });
+
+// A page at uiZoom (as recordBrowser sets it up) and a driver on it.
+const stagePage = async (url, frameName = '__devtool_content_frame') => {
+  const ctx = await browser.newContext({viewport: VIEW});
+  await ctx.addInitScript(installZoom, Z);
+  const pg = await ctx.newPage();
+  await pg.goto(url, {waitUntil: 'load'});
+  await pg.evaluate(applyZoom, Z);
+  const d = new BrowserDriver(pg, contentFrameFinder(pg, frameName), () => {}, {}, {uiZoom: Z, frameName});
+  await d.stage();
+  return {ctx, pg, d};
+};
+const hits = (frame, sel) => frame.locator(sel).evaluate((e) => +(e.dataset.hits || 0));
+
+test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {skip}, async () => {
+  const app = await serve(`<body>${COUNTER}${BTN('b', 300, 200)}</body>`);
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
+  const present = (id) => pg.evaluate((i) => !!document.getElementById(i), id);
+  await d.lane(640, {ms: 0});
+  await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}], {pos: 'lane', title: 'Claude · via agnt'});
+  await d.term('agnt monitor');
+  assert.ok(await present('__agnt_stage_hud'));
+  assert.ok(await present('__agnt_stage_term'));
+  await d.lane(0, {ms: 0});
+  await d.sleep(400);
+  assert.equal(await present('__agnt_stage_hud'), false, 'lane log left drawn over the app');
+  assert.equal(await present('__agnt_stage_term'), false, 'lane terminal left drawn over the app');
+  // A HUD elsewhere is not the lane's.
+  await d.hud([{t: 'note', s: 'corner'}], {pos: 'bottom-left'});
+  await d.lane(500, {ms: 0});
+  await d.lane(0, {ms: 0});
+  await d.sleep(400);
+  assert.ok(await present('__agnt_stage_hud'), 'a bottom-left HUD survives the lane closing');
+  // unhud() then hud() at once: the new HUD is not removed by the old fade-out.
+  await d.unhud();
+  await d.hud([{t: 'note', s: 'again'}], {pos: 'bottom-left'});
+  await d.sleep(450);
+  assert.ok(await present('__agnt_stage_hud'), 'a HUD shown right after unhud() survives its fade-out');
+  await ctx.close();
+});
+
+test('contentFrame "top": a raw page that is not in an iframe', {skip}, async () => {
+  const url = await serve(`<body style="margin:0">${COUNTER}${BTN('t', 100, 300)}${BTN('u', 600, 300)}</body>`);
+  const {ctx, pg, d} = await stagePage(url, 'top');
+  assert.equal(d.cf(), pg.mainFrame());
+  // Frame px: CSS (100,300) under zoom 1.5.
+  const b = await d.boxOf('#t');
+  assert.deepEqual([b.x, b.y, b.width, b.height], [150, 450, 240, 72]);
+  await d.click('#t', {sfx: false, after: 50});
+  assert.equal(await hits(pg.mainFrame(), '#t'), 1, 'd.click lands on a top-page target');
+  // A drag between two targets, through boxOf.
+  await d.drag(['#t', pg.locator('#u')], {ms: 100});
+  assert.deepEqual(await pg.evaluate(() => [window.down, window.up]), ['t', 'u']);
+  // No iframe to narrow: the lane covers its side, and closing it is clean.
+  await d.lane(500, {ms: 0, fit: 'scale'});
+  assert.equal(d.laneState.mode, 'cover');
+  assert.deepEqual(d.pane(), {x: 500, y: 0, width: VIEW.width - 500, height: VIEW.height});
+  await d.lane(0, {ms: 0});
+  assert.equal(d.laneState.w, 0);
+  await d.label('#t', 'here', {tone: 'good'});
+  await d.focus('#t', {scale: 1.4, ms: 0});
+  await d.unfocus({ms: 0});
+  await ctx.close();
+});
+
+test('contentFrame "<name>": an app iframe with its own name, lane reflows it', {skip}, async () => {
+  const app = await serve(`<body style="margin:0">${COUNTER}${BTN('b', 300, 200)}</body>`);
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe id="side" name="other" src="about:blank"></iframe><iframe name="app" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`), 'app');
+  await d.click('#b', {sfx: false, after: 50});
+  assert.equal(await hits(d.cf(), '#b'), 1, 'd.click lands in the named frame');
+  await d.lane(600, {ms: 0});
+  assert.equal(await pg.locator('iframe[name="app"]').evaluate((f) => f.style.left), `${600 / Z}px`, 'the named iframe is the one narrowed');
+  assert.equal(await pg.locator('iframe[name="other"]').evaluate((f) => f.style.left), '', 'another iframe is left alone');
+  await d.lane(0, {ms: 0});
+  await ctx.close();
+});
+
+test('the default content frame missing names the fix', {skip}, async () => {
+  const {ctx, d} = await stagePage(await serve('<body>no iframe</body>'));
+  assert.throws(() => d.cf(), /contentFrame": "top"/);
+  await ctx.close();
+});
+
+test('d.boxOf: frame px for Locators from the top page, the content frame and a side frame', {skip}, async () => {
+  const app = await serve(`<body style="margin:0">${COUNTER}${BTN('b', 100, 100)}</body>`);
+  const side = await serve(`<body style="margin:0">${COUNTER}${BTN('s', 40, 60)}</body>`);
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0">${COUNTER}${BTN('top', 20, 600)}
+    <iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;left:0;top:0;width:600px;height:400px;border:0"></iframe>
+    <iframe name="side" src="${side}/" style="position:fixed;left:700px;top:0;width:500px;height:400px;border:0"></iframe></body>`));
+  const sideFrame = pg.frames().find((f) => f.name() === 'side');
+  // Playwright's own box in a child frame misses the zoom (the bug probes hit).
+  const raw = await sideFrame.locator('#s').boundingBox();
+  assert.equal(raw.x, 740, 'Playwright reports the child-frame box without the parent zoom');
+  const cases = [
+    [pg.mainFrame(), pg.locator('#top'), '#top', [30, 900]],
+    [d.cf(), d.cf().locator('#b'), '#b', [150, 150]],
+    [sideFrame, sideFrame.locator('#s'), '#s', [1110, 90]],
+  ];
+  for (const [fr, loc, sel, [x, y]] of cases) {
+    const b = await d.boxOf(loc);
+    assert.deepEqual([Math.round(b.x), Math.round(b.y)], [x, y], `${sel} box in frame px`);
+    await pg.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    assert.equal(await hits(fr, sel), 1, `a raw mouse click at d.boxOf(${sel})'s centre lands`);
+  }
+  // Every coordinate-taking call goes through boxOf.
+  await d.moveTo(sideFrame.locator('#s'), {ms: 50});
+  assert.deepEqual(d.pointer, {x: 1110 + 120, y: 90 + 36});
+  await d.click(sideFrame.locator('#s'), {sfx: false, after: 50});
+  assert.equal(await hits(sideFrame, '#s'), 2, 'd.click on a side-frame Locator lands');
+  await d.click(pg.locator('#top'), {sfx: false, after: 50});
+  assert.equal(await hits(pg.mainFrame(), '#top'), 2, 'd.click on a top-page Locator lands');
+  await ctx.close();
+});
+
+test('waitInFrame polls on animation frames in the top page, on an interval in child frames', () => {
+  const frame = (parent) => ({parentFrame: () => parent, waitForFunction: (fn, arg, opts) => opts});
+  assert.equal(waitInFrame(frame(null), () => true, null, {timeout: 5}).polling, 'raf');
+  assert.equal(waitInFrame(frame({}), () => true, null, {}).polling, FRAME_POLL_MS);
+  assert.equal(waitInFrame(frame({}), () => true, null, {polling: 'raf'}).polling, 'raf', 'an explicit polling wins');
+});
+
+test('d.waitFor fires in a cross-origin off-screen frame (animation frames stopped)', {skip}, async () => {
+  const inner = await serve('<body>side</body>');
+  const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0">
+    <iframe name="__devtool_content_frame" src="${inner}/" style="position:fixed;left:0;top:0;width:600px;height:400px;border:0"></iframe>
+    <iframe name="pre" src="${inner.replace('127.0.0.1', 'localhost')}/" style="position:fixed;left:100%;top:0;width:600px;height:400px;border:0"></iframe></body>`));
+  const pre = pg.frames().find((f) => f.name() === 'pre');
+  await pre.waitForLoadState('load');
+  const rafRuns = (fr) => fr.evaluate(() => new Promise((r) => { let done = false; requestAnimationFrame(() => { done = true; r(true); }); setTimeout(() => { if (!done) r(false); }, 400); }));
+  // The premise: Chromium has stopped animation frames in the preloaded frame.
+  // Chromium throttles the frame once it has painted off screen: give it a
+  // moment rather than probing the first frames.
+  let stopped = false;
+  for (let i = 0; i < 8 && !stopped; i++) stopped = !(await rafRuns(pre));
+  assert.equal(stopped, true, 'expected Chromium to stop rAF in an off-screen cross-origin frame');
+  assert.equal(await rafRuns(d.cf()), true);
+  await pre.evaluate(() => setTimeout(() => { window.ready = 1; }, 150));
+  const viaRaf = await pre.waitForFunction(() => window.ready === 1, null, {timeout: 1200}).then(() => 'fired', () => 'timeout');
+  assert.equal(viaRaf, 'timeout', "Playwright's default (rAF) polling never fires there");
+  await pre.evaluate(() => { window.ready = 0; setTimeout(() => { window.ready = 1; }, 150); });
+  const t0 = Date.now();
+  await d.waitFor(() => window.ready === 1, null, {frame: pre, timeout: 3000});
+  assert.ok(Date.now() - t0 < 1500, 'd.waitFor fired');
+  await ctx.close();
+});

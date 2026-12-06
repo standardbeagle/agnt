@@ -18,8 +18,10 @@ const KEEP_ENDPOINT = /^(start|end|mark:[A-Za-z0-9_:-]+(?:[+-][0-9.]+)?)$/;
 //   | "<seg-id>+mark:<name>[+|-<seconds>]"   (e.g. a walkthrough "step:2" mark)
 const NARRATION_ANCHOR = /^([A-Za-z0-9_-]+)(?:\+(?:end|[0-9.]+|mark:[A-Za-z0-9_:-]+(?:[+-][0-9.]+)?))?$/;
 // Brand overlay positions, mirrored from lib/assemble.mjs BRAND_POS.
-const BRAND_POSITIONS = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
-const SEGMENT_TYPES = ['card', 'cli', 'browser'];
+// 'band' / 'cards' are the placements; the corners are legacy names (moved into
+// the band when there is one, otherwise shown on cards only).
+const BRAND_POSITIONS = ['band', 'cards', 'top-right', 'top-left', 'bottom-right', 'bottom-left'];
+const SEGMENT_TYPES = ['card', 'cli', 'browser', 'coldopen'];
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v) => typeof v === 'string';
@@ -64,6 +66,20 @@ export function validateDemoSpec(spec) {
 
   if (spec.narration !== undefined) validateNarration(spec.narration, segIds, err);
   if (spec.brand !== undefined) validateBrand(spec.brand, err);
+  if (spec.audio !== undefined) validateAudio(spec.audio, err);
+  if (spec.lint !== undefined) validateLint(spec.lint, err);
+  if (spec.wordmark !== undefined && typeof spec.wordmark !== 'boolean') err('wordmark: must be a boolean');
+  if (spec.captionMaxChars !== undefined && (!isNumber(spec.captionMaxChars) || spec.captionMaxChars < 20)) {
+    err('captionMaxChars: must be a number >= 20');
+  }
+  // A cold open takes its picture from another segment.
+  if (Array.isArray(spec.segments)) {
+    spec.segments.forEach((seg, i) => {
+      if (isObject(seg) && seg.type === 'coldopen' && isString(seg.from) && !segIds.has(seg.from)) {
+        err(`segments[${i}].from: coldopen source ${JSON.stringify(seg.from)} is not a segment id`);
+      }
+    });
+  }
   if (spec.cardBrand !== undefined) {
     const b = spec.cardBrand;
     if (!isObject(b) || !isString(b.name) || b.name.trim() === '') err('cardBrand.name: required non-empty string');
@@ -78,6 +94,7 @@ function validateSetup(setup, err) {
   if (setup.upstream !== undefined && !isString(setup.upstream)) err('setup.upstream: must be a string');
   if (setup.waitFor !== undefined && !isString(setup.waitFor)) err('setup.waitFor: must be a string URL');
   if (setup.agntConfig !== undefined && typeof setup.agntConfig !== 'boolean') err('setup.agntConfig: must be a boolean');
+  if (setup.stopGraceMs !== undefined && (!isNumber(setup.stopGraceMs) || setup.stopGraceMs < 0)) err('setup.stopGraceMs: must be a non-negative number of ms');
   if (setup.proxy !== undefined) {
     const p = setup.proxy;
     if (!isObject(p)) { err('setup.proxy: must be an object'); return; }
@@ -98,6 +115,32 @@ function validateSegment(seg, i, err) {
   if (seg.type === 'card') validateCard(seg, at, err);
   else if (seg.type === 'cli') validateCli(seg, at, err);
   else if (seg.type === 'browser') validateBrowser(seg, at, err);
+  else if (seg.type === 'coldopen') validateColdOpen(seg, at, err);
+}
+
+function validateColdOpen(seg, at, err) {
+  if (!isString(seg.from)) err(`${at}.from: coldopen requires the id of the segment it shows`);
+  if (seg.at !== undefined && !isNumber(seg.at) && !(isString(seg.at) && KEEP_ENDPOINT.test(seg.at))) {
+    err(`${at}.at: must be seconds or start|end|mark:<name>[+|-<sec>]`);
+  }
+  if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur < 0.8 || seg.dur > 4)) err(`${at}.dur: must be 0.8-4 seconds`);
+  if (seg.text !== undefined && !isString(seg.text)) err(`${at}.text: must be a string`);
+  if (seg.push !== undefined && (!isNumber(seg.push) || seg.push < 1 || seg.push > 1.4)) err(`${at}.push: must be 1-1.4`);
+}
+
+function validateAudio(a, err) {
+  if (a === false) return;
+  if (!isObject(a)) { err('audio: must be false or an object'); return; }
+  for (const k of ['music', 'sfx']) if (a[k] !== undefined && typeof a[k] !== 'boolean') err(`audio.${k}: must be a boolean`);
+  for (const k of ['musicLufs', 'duckDb', 'sfxGainDb']) if (a[k] !== undefined && !isNumber(a[k])) err(`audio.${k}: must be a number`);
+}
+
+function validateLint(l, err) {
+  if (!isObject(l)) { err('lint: must be an object'); return; }
+  if (l.strict !== undefined && typeof l.strict !== 'boolean') err('lint.strict: must be a boolean');
+  for (const k of ['maxGap', 'cueLead', 'maxOutro', 'hookWindow', 'minFreeze']) {
+    if (l[k] !== undefined && (!isNumber(l[k]) || l[k] < 0)) err(`lint.${k}: must be a non-negative number`);
+  }
 }
 
 function validateCard(seg, at, err) {
@@ -105,6 +148,8 @@ function validateCard(seg, at, err) {
   if (!isString(seg.sub)) err(`${at}.sub: card requires a string sub`);
   if (seg.kicker !== undefined && !isString(seg.kicker)) err(`${at}.kicker: must be a string`);
   if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur <= 0)) err(`${at}.dur: must be a positive number`);
+  for (const k of ['animate', 'dissolve']) if (seg[k] !== undefined && typeof seg[k] !== 'boolean') err(`${at}.${k}: must be a boolean`);
+  for (const k of ['chip', 'footer']) if (seg[k] !== undefined && !isString(seg[k])) err(`${at}.${k}: must be a string`);
 }
 
 function validateCli(seg, at, err) {
@@ -118,9 +163,17 @@ function validateCli(seg, at, err) {
 function validateBrowser(seg, at, err) {
   if (!isString(seg.script)) err(`${at}.script: browser requires a string script path`);
   if (seg.raw !== undefined && typeof seg.raw !== 'boolean') err(`${at}.raw: must be a boolean`);
+  if (seg.contentFrame !== undefined) {
+    if (!isString(seg.contentFrame) || seg.contentFrame.trim() === '') err(`${at}.contentFrame: must be "top" or an iframe name`);
+    else if (seg.raw !== true) err(`${at}.contentFrame: needs "raw": true (agnt's proxy chrome fixes the content frame)`);
+  }
   if (seg.args !== undefined && !isObject(seg.args)) err(`${at}.args: must be an object`);
   if (seg.trimSeconds !== undefined && !isNumber(seg.trimSeconds)) err(`${at}.trimSeconds: must be a number`);
   if (seg.keep !== undefined) validateKeep(seg.keep, at, err);
+  if (seg.endAt !== undefined) {
+    if (!isString(seg.endAt) || !/^mark:[A-Za-z0-9_:-]+([+-][\d.]+)?$/.test(seg.endAt)) err(`${at}.endAt: must be "mark:<name>[+|-<sec>]"`);
+    if (seg.trimSeconds !== undefined) err(`${at}.endAt: use endAt or trimSeconds, not both`);
+  }
 }
 
 function validateKeep(keep, at, err) {
@@ -140,10 +193,36 @@ function validateKeep(keep, at, err) {
   });
 }
 
+function validateMiniMax(m, at, err) {
+  if (!isObject(m)) { err(`${at}: must be an object`); return; }
+  for (const k of Object.keys(m)) {
+    if (!['model', 'speed', 'vol', 'pitch', 'timbre', 'intensity', 'emotion'].includes(k)) err(`${at}.${k}: unknown setting`);
+  }
+  if (m.model !== undefined && !isString(m.model)) err(`${at}.model: must be a string`);
+  if (m.emotion !== undefined && !isString(m.emotion)) err(`${at}.emotion: must be a string`);
+  const range = (k, lo, hi) => {
+    if (m[k] !== undefined && !(typeof m[k] === 'number' && m[k] >= lo && m[k] <= hi)) err(`${at}.${k}: must be a number from ${lo} to ${hi}`);
+  };
+  range('speed', 0.5, 2); range('vol', 0.1, 10); range('pitch', -12, 12); range('timbre', -100, 100); range('intensity', -100, 100);
+}
+
 function validateNarration(narration, segIds, err) {
   if (!isObject(narration)) { err('narration: must be an object'); return; }
   if (!isString(narration.voice)) err('narration.voice: required string');
   if (narration.rate !== undefined && !isString(narration.rate)) err('narration.rate: must be a string');
+  if (narration.provider !== undefined && !['edge', 'minimax'].includes(narration.provider)) {
+    err('narration.provider: must be edge or minimax');
+  }
+  if (narration.minimax !== undefined) {
+    if (narration.provider !== 'minimax') err('narration.minimax: set narration.provider to "minimax" to use it');
+    validateMiniMax(narration.minimax, 'narration.minimax', err);
+  }
+  if (narration.captionLayout !== undefined && !['bottom', 'lower-left', 'top', 'band'].includes(narration.captionLayout)) {
+    err('narration.captionLayout: must be bottom, lower-left, top or band');
+  }
+  if (narration.captions !== undefined && !['burn', 'sidecar'].includes(narration.captions)) {
+    err('narration.captions: must be burn or sidecar');
+  }
   if (narration.optional !== undefined && typeof narration.optional !== 'boolean') {
     err('narration.optional: must be a boolean');
   }
@@ -154,7 +233,19 @@ function validateNarration(narration, segIds, err) {
       if (!isObject(n)) { err(`${at}: must be an object`); return; }
       if (!isString(n.id)) err(`${at}.id: required string`);
       if (!isString(n.text) || n.text.trim() === '') err(`${at}.text: required non-empty string`);
-      if (!isString(n.at)) { err(`${at}.at: required anchor string`); return; }
+      if (n.beat !== undefined && !isString(n.beat)) err(`${at}.beat: must be a mark name`);
+      if (isString(n.text)) {
+        for (const m of n.text.matchAll(/<#([^#>]*)#>/g)) {
+          if (!/^\d+(\.\d+)?$/.test(m[1]) || !(+m[1] >= 0.01 && +m[1] <= 10)) err(`${at}.text: pause ${m[0]} must be <#seconds#> with 0.01–10 s`);
+        }
+      }
+      if (n.minimax !== undefined) {
+        if (narration.provider !== 'minimax') err(`${at}.minimax: set narration.provider to "minimax" to use it`);
+        else validateMiniMax(n.minimax, `${at}.minimax`, err);
+      }
+      // No `at`: the line is anchored to the take that says it (d.say / tape Say).
+      if (n.at === undefined) return;
+      if (!isString(n.at)) { err(`${at}.at: must be an anchor string`); return; }
       const m = n.at.match(NARRATION_ANCHOR);
       if (!m) { err(`${at}.at: bad narration anchor ${JSON.stringify(n.at)} (expected <seg-id>[+<sec>|+end])`); return; }
       if (!segIds.has(m[1])) {

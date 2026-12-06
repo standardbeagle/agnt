@@ -111,6 +111,14 @@ export const chaosAddRule = async (proxyId, rule, socketPath) => {
   return res;
 };
 
+// CHAOS ENABLE <proxy-id>: rules added with ADD-RULE do nothing until the
+// proxy's chaos engine is switched on.
+export const chaosEnable = async (proxyId, socketPath) => {
+  const res = await request(`CHAOS ENABLE ${proxyId};;`, socketPath);
+  if (res.startsWith('ERR')) throw new Error(`CHAOS ENABLE ${proxyId}: ${res}`);
+  return res;
+};
+
 export const chaosClear = async (proxyId, socketPath) => {
   const res = await request(`CHAOS CLEAR ${proxyId};;`, socketPath);
   if (res.startsWith('ERR')) throw new Error(`CHAOS CLEAR ${proxyId}: ${res}`);

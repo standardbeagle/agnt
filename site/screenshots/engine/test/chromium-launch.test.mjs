@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
+import {CHROMIUM_LAUNCH_OPTIONS, ENGINE_CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 
 const screenshotsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const launchSites = ['engine/lib/browser.mjs', 'engine/lib/assemble.mjs',
@@ -20,13 +20,29 @@ test('launch options drop swiftshader and disable the GPU', () => {
   assert.ok(Object.isFrozen(CHROMIUM_LAUNCH_OPTIONS));
 });
 
+// The engine's own launches use the shared options plus Playwright's signal
+// handlers off (the engine's teardown owns the signals, lib/procs.mjs), and
+// are tracked so a signal or a dead engine takes the browser's group down.
+test('engine launch options extend the shared ones and leave the signals to the engine', () => {
+  for (const [k, v] of Object.entries(CHROMIUM_LAUNCH_OPTIONS)) assert.deepEqual(ENGINE_CHROMIUM_LAUNCH_OPTIONS[k], v, k);
+  assert.equal(ENGINE_CHROMIUM_LAUNCH_OPTIONS.handleSIGINT, false);
+  assert.equal(ENGINE_CHROMIUM_LAUNCH_OPTIONS.handleSIGTERM, false);
+  assert.equal(ENGINE_CHROMIUM_LAUNCH_OPTIONS.handleSIGHUP, false);
+  assert.ok(Object.isFrozen(ENGINE_CHROMIUM_LAUNCH_OPTIONS));
+});
+
 test('every chromium.launch in the screenshots tree passes the shared options', () => {
   for (const rel of launchSites) {
     const src = fs.readFileSync(path.join(screenshotsDir, rel), 'utf8');
     const launches = src.match(/chromium\.launch\([^)]*\)/g) || [];
     assert.ok(launches.length > 0, `${rel}: expected a chromium.launch call`);
+    const engine = rel.startsWith('engine/');
     for (const call of launches) {
-      assert.equal(call, 'chromium.launch(CHROMIUM_LAUNCH_OPTIONS)', `${rel}: ${call}`);
+      assert.equal(call, engine ? 'chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS)' : 'chromium.launch(CHROMIUM_LAUNCH_OPTIONS)', `${rel}: ${call}`);
+    }
+    if (engine) {
+      const tracked = src.match(/launchTracked\(\(\) => chromium\.launch\(/g) || [];
+      assert.equal(tracked.length, launches.length, `${rel}: every launch goes through launchTracked`);
     }
   }
 });

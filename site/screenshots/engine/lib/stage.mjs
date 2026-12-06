@@ -1,0 +1,664 @@
+// Stagecraft for recorded browser takes: UI zoom, a camera that pushes in on
+// the action, and a visible cursor. Headless Chromium draws no pointer and
+// records the whole viewport flat, which is what made the old takes read as
+// "small text in a corner, things just happen" — these three fix that in the
+// browser itself, so text stays vector-crisp at any zoom (no video upscaling).
+//
+// Everything here runs in the TOP frame (the proxy chrome). The camera
+// transforms <body>, so the content iframe and everything the app draws in it
+// (including product UI that lives in the content frame, e.g. design mode's
+// panel) move together. agnt's own chrome (indicator, panel, responsive
+// workbench) lives in a shadow root on <html>, outside the camera. The cursor,
+// lane, badges and wipes also hang off <html>: they are drawn in viewport
+// coordinates.
+
+// --- pure geometry (unit-tested) -------------------------------------------
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Camera framing a viewport-space rect: scale s and translate t such that the
+// rect's centre lands at the centre of `pane` (default: the whole viewport),
+// without showing past the edge of `bounds` (the part of page space that has
+// picture; default the whole viewport). Returns {s, tx, ty} in VIEWPORT px
+// (p' = s*p + t). A pane is the part of the frame the app owns, e.g. beside an
+// open agent lane; with a reflowed lane the bounds are that same pane.
+export const cameraFor = (rect, view, {scale, pad = 48, min = 1, max = 2.6, pane, bounds} = {}) => {
+  const P = pane || {x: 0, y: 0, width: view.width, height: view.height};
+  const B = bounds || {x: 0, y: 0, width: view.width, height: view.height};
+  const fit = Math.min(P.width / (rect.width + 2 * pad), P.height / (rect.height + 2 * pad));
+  const s = Math.max(min, Math.min(max, scale ?? fit));
+  const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2;
+  // Keep the bounds covering the pane: tx in [pane.end - s*bounds.end, pane.start - s*bounds.start].
+  const axis = (pstart, plen, bstart, blen, c) => {
+    const lo = pstart + plen - s * (bstart + blen), hi = pstart - s * bstart;
+    return lo <= hi ? clamp(pstart + plen / 2 - s * c, lo, hi) : pstart + plen / 2 - s * (bstart + blen / 2);
+  };
+  return {s, tx: axis(P.x, P.width, B.x, B.width, cx), ty: axis(P.y, P.height, B.y, B.height, cy)};
+};
+
+// Map a rect measured under camera `cam` back to un-zoomed viewport space.
+export const uncamera = (rect, cam) => ({
+  x: (rect.x - cam.tx) / cam.s, y: (rect.y - cam.ty) / cam.s,
+  width: rect.width / cam.s, height: rect.height / cam.s,
+});
+
+// The smallest rect holding every rect.
+export const unionRect = (rects) => {
+  const xs = rects.filter(Boolean);
+  if (!xs.length) return null;
+  const x0 = Math.min(...xs.map((r) => r.x)), y0 = Math.min(...xs.map((r) => r.y));
+  const x1 = Math.max(...xs.map((r) => r.x + r.width)), y1 = Math.max(...xs.map((r) => r.y + r.height));
+  return {x: x0, y: y0, width: x1 - x0, height: y1 - y0};
+};
+
+// Is rect r inside region g (with `margin` px to spare on every side)?
+export const rectInside = (r, g, margin = 0) =>
+  r.x >= g.x + margin && r.y >= g.y + margin &&
+  r.x + r.width <= g.x + g.width - margin && r.y + r.height <= g.y + g.height - margin;
+
+// Where the wipe's divider stops so it crosses `rect`: the progress p (0 =
+// all BEFORE, 1 = all AFTER) that puts the divider (x = W*(1-p)) on the rect's
+// centre. BEFORE is the left of the divider, AFTER the right.
+export const wipeSplitFor = (rect, width) => clamp(1 - (rect.x + rect.width / 2) / width, 0.05, 0.95);
+export const wipeDividerX = (p, width) => width * (1 - p);
+
+// Tile layout for a full-frame two-up compare: two tiles side by side that
+// fill the frame under a label row, and the image placement that shows
+// `subject` (viewport px; default the whole frame) as large as it fits.
+export const compareLayout = (view, subject, {gap = 24, labelH = 64, maxScale = 1.6} = {}) => {
+  const tw = (view.width - 3 * gap) / 2, th = view.height - labelH - gap;
+  const r = subject || {x: 0, y: 0, width: view.width, height: view.height};
+  const s = Math.min(maxScale, tw / r.width, th / r.height);
+  const iw = view.width * s, ih = view.height * s;
+  const place = (tlen, ilen, c) => (ilen <= tlen ? (tlen - ilen) / 2 : clamp(tlen / 2 - s * c, tlen - ilen, 0));
+  return {
+    tile: {width: tw, height: th, gap, labelH},
+    img: {width: iw, height: ih, left: place(tw, iw, r.x + r.width / 2), top: place(th, ih, r.y + r.height / 2)},
+    scale: s,
+  };
+};
+
+// Eased points from a to b for a cursor glide (ease-in-out cubic).
+export const glidePath = (a, b, steps) => {
+  const pts = [];
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps;
+    const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    pts.push({x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e});
+  }
+  return pts;
+};
+
+// Smallest CSS font size that renders at >= `px` on the 1080p frame under
+// the stage's UI zoom.
+export const legiblePx = (z, px = 26) => Math.ceil((px / (z || 1)) * 2) / 2;
+
+// --- in-page installers (serialized into the top frame) --------------------
+
+// Applied as an init script: zoom the whole chrome (and so the content iframe)
+// by z. The iframe lays out at viewport/z CSS px and Chromium rasterizes it at
+// the zoomed size, so a 1920x1080 take of a 1280x720 layout is crisp.
+export function installZoom(z) {
+  if (window.top !== window) return;
+  const apply = () => { document.documentElement.style.zoom = String(z); };
+  if (document.documentElement) apply();
+  else document.addEventListener('readystatechange', apply, {once: true});
+}
+
+// Re-apply the zoom (idempotent) — the proxy chrome resets <html>'s style.
+export function applyZoom(z) {
+  if (document.documentElement.style.zoom !== String(z)) document.documentElement.style.zoom = String(z);
+}
+
+// Hide indicator chrome that is noise in a recording (the "exec" micro-toast,
+// the live agent output preview). Idempotent; the indicator lives in a
+// shadow mount root.
+export function quietIndicator() {
+  const root = (typeof window.__devtoolGetMountRoot === 'function' && window.__devtoolGetMountRoot()) || document;
+  if (root.getElementById && root.getElementById('__agnt_stage_quiet')) return;
+  const st = document.createElement('style');
+  st.id = '__agnt_stage_quiet';
+  st.textContent = '#__devtool-micro-toast,#__devtool-output-preview{display:none!important}';
+  (root.host ? root : document.head).appendChild(st);
+}
+
+// Hide (or restore) transient product chrome for a snapshot: toasts and the
+// micro-toast always, the indicator too when `indicator` is set. Runs in any
+// frame (the content frame has its own toast container).
+export function productChrome([hide, indicator]) {
+  const root = (typeof window.__devtoolGetMountRoot === 'function' && window.__devtoolGetMountRoot()) || document;
+  const ids = ['__devtool-toast-container', '__devtool-micro-toast', '__devtool-output-preview'];
+  if (indicator) ids.push('__devtool-indicator');
+  for (const id of ids) {
+    const e = (root.getElementById && root.getElementById(id)) || document.getElementById(id);
+    if (!e) continue;
+    if (hide) { e.dataset.agntVis = e.style.visibility; e.style.visibility = 'hidden'; }
+    else if ('agntVis' in e.dataset) { e.style.visibility = e.dataset.agntVis; delete e.dataset.agntVis; }
+  }
+}
+
+// Fraction of differing pixels between two image data URLs inside `rect`
+// (viewport px; whole frame when null), plus the bounding box of the
+// difference over the whole frame. In-page (canvas), so no image library.
+export async function imageDiff([a, b, rect, w, h]) {
+  const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const [ia, ib] = await Promise.all([load(a), load(b)]);
+  const S = 4;                            // sample every 4th px
+  const cw = Math.ceil(w / S), ch = Math.ceil(h / S);
+  const px = (img) => {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, cw, ch);
+    return g.getImageData(0, 0, cw, ch).data;
+  };
+  const da = px(ia), db = px(ib);
+  let n = 0, hit = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  const r = rect || {x: 0, y: 0, width: w, height: h};
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const k = (y * cw + x) * 4;
+      const d = Math.abs(da[k] - db[k]) + Math.abs(da[k + 1] - db[k + 1]) + Math.abs(da[k + 2] - db[k + 2]);
+      const diff = d > 60;
+      if (diff) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const vx = x * S, vy = y * S;
+      if (vx >= r.x && vx < r.x + r.width && vy >= r.y && vy < r.y + r.height) { n++; if (diff) hit++; }
+    }
+  }
+  return {fraction: n ? hit / n : 0, bbox: x1 < 0 ? null : {x: x0 * S, y: y0 * S, width: (x1 - x0 + 1) * S, height: (y1 - y0 + 1) * S}};
+}
+
+// Install (idempotent) the cursor element and camera state in the top frame.
+export function installStage(z) {
+  if (window.__agntStage) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const UI = "'Inter','Noto Sans','Segoe UI',Roboto,sans-serif";
+  const MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace";
+  // Legible on a 1080p frame: >= 26 px after the UI zoom.
+  const LEG = Math.ceil((26 / z) * 2) / 2;
+  const toneColor = (tone) => tone === 'good' ? '#22c55e' : tone === 'bad' ? '#ef4444' : tone === 'warn' ? '#f59e0b' : '#4f8cff';
+  const cur = document.createElement('div');
+  cur.id = '__agnt_stage_cursor';
+  cur.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;' +
+    'transition:opacity .25s;opacity:0;';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '26'); svg.setAttribute('height', '30'); svg.setAttribute('viewBox', '0 0 26 30');
+  svg.style.cssText = 'position:absolute;left:-3px;top:-2px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));';
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', 'M3 2 L3 24 L9 18.5 L13.2 27.5 L17 25.8 L12.8 17 L21 17 Z');
+  p.setAttribute('fill', '#fff'); p.setAttribute('stroke', '#111'); p.setAttribute('stroke-width', '1.6');
+  p.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(p);
+  const ring = document.createElement('div');
+  ring.style.cssText = 'position:absolute;left:-18px;top:-18px;width:36px;height:36px;border-radius:50%;' +
+    'border:3px solid #4f8cff;opacity:0;transform:scale(.4);';
+  cur.appendChild(ring); cur.appendChild(svg);
+  document.documentElement.appendChild(cur);
+
+  // Break opportunities after punctuation, so a long tool call wraps at a
+  // boundary ("{types:[" / "responsive_request]}") and never mid-token.
+  const breakable = (s) => {
+    const frag = document.createDocumentFragment();
+    let buf = '';
+    for (let i = 0; i < s.length; i++) {
+      buf += s[i];
+      if (',;/{}()[]:=|&>.'.includes(s[i]) && i + 1 < s.length && !/[\s\d]/.test(s[i + 1])) {
+        frag.appendChild(document.createTextNode(buf)); frag.appendChild(document.createElement('wbr')); buf = '';
+      }
+    }
+    if (buf) frag.appendChild(document.createTextNode(buf));
+    return frag;
+  };
+
+  window.__agntStage = {
+    z,
+    laneW: 0,
+    laneSide: 'left',
+    move(x, y) { cur.style.opacity = '1'; cur.style.transform = `translate(${x / z}px, ${y / z}px)`; },
+    hide() { cur.style.opacity = '0'; },
+    press() {
+      ring.animate([{opacity: .9, transform: 'scale(.4)'}, {opacity: 0, transform: 'scale(1.4)'}],
+        {duration: 420, easing: 'ease-out'});
+      svg.animate([{transform: 'scale(1)'}, {transform: 'scale(.86)'}, {transform: 'scale(1)'}], {duration: 200});
+    },
+    // Multiplier from getBoundingClientRect() values in this frame to
+    // viewport px (Chromium reports zoomed or unzoomed px by version).
+    rectScale() {
+      if (this._rk) return this._rk;
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:1px;visibility:hidden;';
+      document.documentElement.appendChild(probe);
+      const w = probe.getBoundingClientRect().width;
+      probe.remove();
+      this._rk = w > 0 ? (100 * z) / w : 1;
+      return this._rk;
+    },
+    // The part of the frame the app owns (viewport px): everything but the
+    // agent lane.
+    pane() {
+      const W = innerWidth, H = innerHeight;
+      if (!this.laneW) return {x: 0, y: 0, width: W, height: H};
+      return this.laneSide === 'right' ? {x: 0, y: 0, width: W - this.laneW, height: H}
+        : {x: this.laneW, y: 0, width: W - this.laneW, height: H};
+    },
+    // --- overlays ----------------------------------------------------------
+    // Labels live INSIDE the camera (on <body>) so they stay pinned to the
+    // element they mark as the camera moves; the badge and HUD hang off
+    // <html> in screen space. All coordinates are viewport px at camera 1.
+    // The tag goes on the side with free room (above, below, right, left):
+    // clear of the frame edge, the lane, and the other labels' tags.
+    label(r, text, tone, only) {
+      const c = tone === 'good' ? '#22c55e' : tone === 'warn' ? '#f59e0b' : tone === 'info' ? '#4f8cff' : '#ef4444';
+      if (only) this.clearLabels();
+      let layer = document.getElementById('__agnt_stage_labels');
+      if (!layer) {
+        layer = document.createElement('div');
+        layer.id = '__agnt_stage_labels';
+        layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483600;pointer-events:none;';
+        document.body.appendChild(layer);
+      }
+      const box = document.createElement('div');
+      box.style.cssText = `position:absolute;left:${(r.x - 4) / z}px;top:${(r.y - 4) / z}px;width:${(r.width + 8) / z}px;` +
+        `height:${(r.height + 8) / z}px;border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` +
+        'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
+      layer.appendChild(box);
+      if (text) {
+        const tag = document.createElement('div');
+        tag.className = 'agnt-tag';
+        tag.textContent = text;
+        tag.style.cssText = `position:absolute;background:${c};color:#fff;font:700 ${LEG}px/1.2 ${UI};` +
+          'padding:4px 10px;border-radius:6px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35);';
+        box.appendChild(tag);
+        const sides = [
+          {bottom: '100%', left: '-2px', marginBottom: '6px'},
+          {top: '100%', left: '-2px', marginTop: '6px'},
+          {left: '100%', top: '-2px', marginLeft: '8px'},
+          {right: '100%', top: '-2px', marginRight: '8px'},
+        ];
+        const apply = (o) => {
+          for (const k of ['top', 'bottom', 'left', 'right', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight']) tag.style[k] = '';
+          Object.assign(tag.style, o);
+        };
+        const k = this.rectScale();
+        const pane = this.pane();
+        const vp = (b) => ({left: b.left * k, right: b.right * k, top: b.top * k, bottom: b.bottom * k});
+        const others = [...layer.querySelectorAll('.agnt-tag')].filter((t) => t !== tag).map((t) => vp(t.getBoundingClientRect()));
+        const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        let chosen = sides[0];
+        for (const o of sides) {
+          apply(o);
+          const b = vp(tag.getBoundingClientRect());
+          const inPane = b.left >= pane.x && b.right <= pane.x + pane.width && b.top >= 0 && b.bottom <= pane.height;
+          if (inPane && !others.some((q) => hits(b, q))) { chosen = o; break; }
+        }
+        apply(chosen);
+      }
+      requestAnimationFrame(() => { box.style.opacity = '1'; box.style.transform = 'scale(1)'; });
+    },
+    clearLabels() { document.getElementById('__agnt_stage_labels')?.remove(); },
+    // A verdict card. mode 'modal' (default): centred, the frame dimmed
+    // behind it. mode 'stamp': a compact card that springs in at the top of
+    // the app pane over an undimmed page and leaves after `holdMs`.
+    badge(big, sub, tone, mode, holdMs, at = 'top') {
+      this.unbadge(true);
+      const c = toneColor(tone);
+      const stamp = mode === 'stamp';
+      const wrap = document.createElement('div');
+      wrap.id = '__agnt_stage_badge';
+      const pane = this.pane();
+      wrap.style.cssText = stamp
+        ? `position:fixed;left:${pane.x / z}px;width:${pane.width / z}px;${at === 'bottom' ? `bottom:${28 / z}px` : at === 'middle' ? 'top:50%;transform:translateY(-50%)' : `top:${28 / z}px`};display:flex;justify-content:center;` +
+          'z-index:2147483646;pointer-events:none;'
+        : 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;' +
+          'z-index:2147483646;pointer-events:none;background:rgba(8,10,16,0);transition:background .35s,backdrop-filter .35s;';
+      const card = document.createElement('div');
+      card.style.cssText = `background:#0f1117f2;border:2px solid ${c};border-radius:${stamp ? 18 : 22}px;` +
+        `padding:${stamp ? '16px 34px 15px' : '26px 46px 24px'};text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.55);` +
+        `opacity:0;transform:${stamp ? 'translateY(-16px) scale(.92)' : 'scale(.86)'};` +
+        `transition:opacity .25s,transform .4s cubic-bezier(.2,1.4,.4,1);font-family:${UI};`;
+      const b = document.createElement('div');
+      b.textContent = big;
+      b.style.cssText = `color:${c};font-size:${stamp ? 46 : 76}px;font-weight:800;letter-spacing:-.02em;line-height:1;`;
+      const s = document.createElement('div');
+      s.textContent = sub || '';
+      s.style.cssText = `color:#e6e9ef;font-size:${stamp ? Math.max(18, LEG * 0.72) : 20}px;margin-top:${stamp ? 8 : 12}px;font-weight:500;max-width:${stamp ? 760 : 620}px;line-height:1.35;`;
+      card.appendChild(b); if (sub) card.appendChild(s);
+      wrap.appendChild(card);
+      document.documentElement.appendChild(wrap);
+      const hudEl = document.getElementById('__agnt_stage_hud');
+      if (hudEl && !stamp) hudEl.style.visibility = 'hidden';
+      requestAnimationFrame(() => {
+        if (!stamp) { wrap.style.background = 'rgba(8,10,16,.74)'; wrap.style.backdropFilter = 'blur(4px)'; }
+        card.style.opacity = '1'; card.style.transform = 'none';
+      });
+      if (stamp && holdMs) setTimeout(() => { if (document.getElementById('__agnt_stage_badge') === wrap) this.unbadge(); }, holdMs);
+    },
+    unbadge(now) {
+      const hudEl = document.getElementById('__agnt_stage_hud');
+      if (hudEl) hudEl.style.visibility = '';
+      const w = document.getElementById('__agnt_stage_badge');
+      if (!w) return;
+      if (now) { w.remove(); return; }
+      w.style.background = 'rgba(8,10,16,0)'; w.firstChild.style.opacity = '0';
+      setTimeout(() => w.remove(), 380);
+    },
+    // A terminal-style panel: what the agent is doing, as the tool calls it
+    // makes. `lines` are [{t:'user'|'call'|'out'|'ok'|'err'|'warn'|'note', s}].
+    // In the lane: legible type (>= 26 px on the frame), wrapping only at word
+    // or punctuation boundaries with a hanging indent, older steps dimmed so
+    // the newest call and its result read first.
+    hud(title, lines, pos) {
+      let h = document.getElementById('__agnt_stage_hud');
+      // A HUD still fading out from unhud() is taken back, not removed under
+      // the new one.
+      if (h) delete h.dataset.leaving;
+      if (!h) {
+        h = document.createElement('div');
+        h.id = '__agnt_stage_hud';
+        document.documentElement.appendChild(h);
+      }
+      const lane = pos === 'lane';
+      const lw = (this.laneW || 640) / z;
+      const side = this.laneSide === 'right' ? 'right' : 'left';
+      const place = lane ? `${side}:0;top:0;bottom:0;border-radius:0;border-width:0 ${side === 'left' ? '1px 0 0' : '0 0 1px'};width:${lw}px!important;`
+        : pos === 'top-left' ? 'left:24px;top:76px;' : pos === 'bottom-left' ? 'left:24px;bottom:96px;'
+        : pos === 'bottom-right' ? 'right:24px;bottom:24px;'
+        : 'right:24px;top:96px;';
+      h.style.cssText = `position:fixed;width:${lane ? lw : 430}px;${place}z-index:2147483645;pointer-events:none;` +
+        'background:#0d1017f5;border:1px solid #2a3142;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.5);' +
+        `font:${lane ? LEG : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
+        'transition:opacity .3s;opacity:1;';
+      if (lane) { h.style.background = '#0b0e14'; h.style.boxShadow = 'none'; }
+      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24'};
+      const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! '};
+      h.innerHTML = '';
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +
+        `font:600 ${Math.max(12.5, LEG * 0.66)}px ${UI};color:#aab3c2;white-space:nowrap;overflow:hidden;`;
+      for (const dc of ['#ff5f57', '#febc2e', '#28c840']) {
+        const dot = document.createElement('span');
+        dot.style.cssText = `flex:none;width:10px;height:10px;border-radius:50%;background:${dc};display:inline-block;`;
+        bar.appendChild(dot);
+      }
+      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'margin-left:8px;overflow:hidden;text-overflow:ellipsis;';
+      bar.appendChild(tt); h.appendChild(bar);
+      const body = document.createElement('div');
+      const barH = Math.max(12.5, LEG * 0.66) * 1.25 + 21;
+      body.style.cssText = lane
+        ? `padding:12px 16px 14px;position:absolute;left:0;right:0;top:${barH}px;bottom:${this.termH ? this.termH / z + 8 : 72}px;overflow:hidden;`
+        : 'padding:11px 15px 13px;';
+      // The newest step starts at the last call/user line.
+      let stepStart = 0;
+      lines.forEach((ln, i) => { if (ln.t === 'call' || ln.t === 'user') stepStart = i; });
+      lines.forEach((ln, i) => {
+        const row = document.createElement('div');
+        if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
+        row.appendChild(breakable((pre[ln.t] || '') + ln.s));
+        row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
+          `padding-left:2ch;text-indent:-2ch;${lane && i < stepStart ? 'opacity:.55;' : ''}`;
+        body.appendChild(row);
+      });
+      h.appendChild(body);
+      // Lane: top-aligned until full, then scrolled so the newest line shows.
+      if (lane) body.scrollTop = body.scrollHeight;
+    },
+    // A persistent status pill, e.g. a live score. Updating it pulses it so
+    // each change registers. A counted change keeps the old colour until the
+    // number lands, so a frame never shows a mid-count number in the final tone.
+    pill(text, tone, num) {
+      const c = toneColor(tone);
+      let el = document.getElementById('__agnt_stage_pill');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__agnt_stage_pill';
+        document.documentElement.appendChild(el);
+      }
+      // With an agent lane open the pill docks in the lane's reserved foot
+      // row, clear of the app and of the log; otherwise bottom-right of the
+      // frame (top-left sits on product toolbars; bottom-left is agnt's
+      // indicator).
+      const lw = this.laneW / z;
+      const place = this.laneW ? (this.laneSide === 'right' ? `right:${16}px;bottom:16px;max-width:${lw - 32}px;` : `left:16px;bottom:16px;max-width:${lw - 32}px;`)
+        : 'right:22px;bottom:20px;';
+      const prev = el.dataset.color || c;
+      el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;background:#0f1117f0;` +
+        `border:2px solid ${prev};color:${prev};border-radius:999px;padding:8px 18px 8px 16px;white-space:nowrap;` +
+        `font:800 ${Math.max(22, LEG * 0.95)}px ${UI};letter-spacing:.01em;box-shadow:0 10px 30px rgba(0,0,0,.45);` +
+        'transition:border-color .25s,color .25s,left .5s;font-variant-numeric:tabular-nums;';
+      const land = () => {
+        el.dataset.color = c;
+        el.style.borderColor = c; el.style.color = c;
+        el.animate([{transform: 'scale(1)'}, {transform: 'scale(1.16)'}, {transform: 'scale(1)'}], {duration: 520, easing: 'ease-out'});
+      };
+      // num = {from, to, ms}: count the number in `text` ("{n}") from `from`.
+      if (num && typeof num.to === 'number' && typeof num.from === 'number' && num.from !== num.to) {
+        const from = num.from, t0 = performance.now(), ms = num.ms || 600;
+        const tick = (now) => {
+          const u = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - u, 3);
+          el.textContent = text.replace('{n}', String(Math.round(from + (num.to - from) * e)));
+          if (u < 1) requestAnimationFrame(tick); else land();
+        };
+        requestAnimationFrame(tick);
+      } else {
+        el.textContent = text.replace('{n}', num && typeof num.to === 'number' ? String(num.to) : '');
+        land();
+      }
+    },
+    unpill() { document.getElementById('__agnt_stage_pill')?.remove(); },
+    // Full-frame two-up before/after from two image data URLs. `L` is a
+    // compareLayout() result: two tiles fill the frame, each showing the
+    // subject as large as it fits. BEFORE gets a neutral frame, AFTER green.
+    compare(before, after, lb, la, L) {
+      this.uncompare();
+      const wrap = document.createElement('div');
+      wrap.id = '__agnt_stage_compare';
+      const {tile, img} = L;
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:#0b0d12;' +
+        `display:flex;gap:${tile.gap / z}px;padding:${tile.gap / z}px;padding-top:0;align-items:flex-end;`;
+      [[before, lb, '#5b6578', '#c9d1e0'], [after, la, '#22c55e', '#4ade80']].forEach(([src, lab, border, ink], i) => {
+        const col = document.createElement('div');
+        col.style.cssText = `display:flex;flex-direction:column;gap:${10 / z}px;opacity:0;transform:translateY(14px);` +
+          `transition:opacity .35s ${i * 0.3}s,transform .45s ${i * 0.3}s cubic-bezier(.2,.8,.2,1);`;
+        const tag = document.createElement('div');
+        tag.textContent = lab;
+        tag.style.cssText = `color:${ink};font:800 ${Math.max(22, LEG)}px ${UI};letter-spacing:.01em;height:${(tile.labelH - 10) / z}px;` +
+          'display:flex;align-items:flex-end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        const frame = document.createElement('div');
+        frame.style.cssText = `position:relative;width:${tile.width / z}px;height:${tile.height / z}px;overflow:hidden;` +
+          `border:3px solid ${border};border-radius:14px;background:#11141b;box-shadow:0 20px 50px rgba(0,0,0,.5);`;
+        const im = document.createElement('img');
+        im.src = src;
+        im.style.cssText = `position:absolute;left:${img.left / z}px;top:${img.top / z}px;width:${img.width / z}px;height:${img.height / z}px;max-width:none;`;
+        frame.appendChild(im);
+        col.appendChild(tag); col.appendChild(frame); wrap.appendChild(col);
+      });
+      document.documentElement.appendChild(wrap);
+      requestAnimationFrame(() => wrap.querySelectorAll(':scope > div').forEach((c) => { c.style.opacity = '1'; c.style.transform = 'none'; }));
+    },
+    uncompare() { document.getElementById('__agnt_stage_compare')?.remove(); },
+    // Full-frame wipe in reading order: BEFORE on the left of the divider,
+    // AFTER (the live page) on the right. The `before` image covers the page;
+    // progress p moves the divider from the right edge (p=0, all BEFORE) to
+    // the left (p=1, all AFTER). Labels sit at the foot of the picture, each
+    // fading out as its side gets too narrow to hold it; reaching p=1 removes
+    // the whole overlay, labels included.
+    wipe(before, lb, la, ms, from = 0, to = 1, at = 'bottom') {
+      // The wipe covers the app pane only: an open lane (assistant log,
+      // terminal) stays live beside it. Progress p runs across the pane.
+      let wrap = document.getElementById('__agnt_stage_compare');
+      const H = innerHeight / z, pn = this.pane(), PX = pn.x / z, W = pn.width / z;
+      if (before || !wrap || !wrap.dataset.wipe) {
+        this.uncompare();
+        wrap = document.createElement('div');
+        wrap.id = '__agnt_stage_compare';
+        wrap.dataset.wipe = '1';
+        wrap.style.cssText = `position:fixed;top:0;bottom:0;left:${PX}px;width:${W}px;overflow:hidden;z-index:2147483646;pointer-events:none;`;
+        const img = document.createElement('img');
+        img.src = before;
+        img.className = 'w-img';
+        img.style.cssText = `position:absolute;left:${-PX}px;top:0;width:${innerWidth / z}px;height:${H}px;object-fit:cover;clip-path:inset(0 0 0 0);`;
+        const bar = document.createElement('div');
+        bar.className = 'w-bar';
+        bar.style.cssText = `position:absolute;top:0;bottom:0;left:${W - 3}px;width:6px;background:#f5f7fa;` +
+          'box-shadow:0 0 24px rgba(255,255,255,.55),0 0 0 1px rgba(0,0,0,.25);';
+        const knob = document.createElement('div');
+        knob.style.cssText = 'position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;' +
+          `background:#f5f7fa;box-shadow:0 6px 18px rgba(0,0,0,.45);color:#0b0d12;font:800 20px/44px ${UI};text-align:center;`;
+        knob.textContent = '‹ ›';
+        bar.appendChild(knob);
+        const tag = (t, c, side) => {
+          const e = document.createElement('div');
+          e.className = 'w-tag';
+          e.textContent = t;
+          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;${side}:${24 / z}px;background:#0f1117f0;border:2px solid ${c};color:${c};` +
+            `border-radius:999px;padding:8px 18px;font:800 ${Math.max(20, LEG * 0.8)}px ${UI};white-space:nowrap;transition:opacity .25s;`;
+          return e;
+        };
+        const tb = tag(lb, '#e6e9ef', 'left'), ta = tag(la, '#22c55e', 'right');
+        tb.dataset.side = 'before'; ta.dataset.side = 'after';
+        wrap.append(img, bar, tb, ta);
+        document.documentElement.appendChild(wrap);
+      }
+      const img = wrap.querySelector('.w-img'), bar = wrap.querySelector('.w-bar');
+      const tags = [...wrap.querySelectorAll('.w-tag')];
+      const t0 = performance.now();
+      const step = (now) => {
+        const u = Math.min(1, (now - t0) / ms), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const p = from + (to - from) * e;
+        const x = W * (1 - p);
+        img.style.clipPath = `inset(0 ${W - x}px 0 ${PX}px)`;
+        bar.style.left = `${x - 3}px`;
+        for (const t of tags) {
+          const room = t.dataset.side === 'before' ? x : W - x;
+          t.style.opacity = room > t.offsetWidth + 60 / z && p < 0.95 && p > 0.02 ? '1' : '0';
+        }
+        if (u < 1) requestAnimationFrame(step);
+        else if (to >= 1) setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 260);
+      };
+      requestAnimationFrame(step);
+    },
+    // Split screen: give the agent lane `w` viewport px on one side.
+    //   fit 'reflow' — the app's iframe narrows to the remaining width.
+    //   fit 'scale'  — the iframe keeps its full layout width and is scaled
+    //                  to fit the pane (for apps that would clip when narrowed).
+    // agnt's indicator is moved clear of a left lane rather than hidden, so
+    // its receipts stay on screen. Returns what was applied.
+    lane(w, ms, side = 'left', fit = 'reflow') {
+      // The app's iframe: the segment's contentFrame name (default agnt's
+      // content frame, or the page's first iframe). 'top': no iframe.
+      const name = this.frameName || '__devtool_content_frame';
+      const f = name === 'top' ? null
+        : document.querySelector(`iframe[name="${name}"]`) || (name === '__devtool_content_frame' ? document.querySelector('iframe') : null);
+      if (!f) return null;
+      if (!f.dataset.agntLane) {
+        f.dataset.agntLane = '1';
+        f.dataset.agntOrig = f.getAttribute('style') || '';
+      }
+      const ease = 'cubic-bezier(.65,0,.35,1)';
+      f.style.transition = ms ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}, transform ${ms}ms ${ease}` : 'none';
+      const ind = window.__devtool_indicator && window.__devtool_indicator.state;
+      const moveBug = (x) => {
+        if (!ind || !ind.bug || !ind.position) return;
+        ind.bug.style.transition = `left ${ms || 0}ms ${ease}`;
+        ind.position = {x, y: ind.position.y};
+        ind.bug.style.left = x + 'px';
+      };
+      if (!w) {
+        if (this._bugX !== undefined) { moveBug(this._bugX); delete this._bugX; }
+        this.laneW = 0;
+        f.style.left = '0px'; f.style.width = '100%'; f.style.transform = 'none';
+        setTimeout(() => { f.setAttribute('style', f.dataset.agntOrig); delete f.dataset.agntLane; }, (ms || 0) + 40);
+        return {fit: null};
+      }
+      document.documentElement.style.background = '#0b0e14';
+      this.laneSide = side;
+      f.style.position = 'fixed'; f.style.top = '0px'; f.style.transformOrigin = '0 0';
+      if (!f.style.left) { f.style.left = '0px'; f.style.width = '100%'; f.style.height = '100%'; f.getBoundingClientRect(); }
+      const lw = w / z;
+      if (fit === 'scale') {
+        const k = (innerWidth - w) / innerWidth;
+        f.style.width = '100%'; f.style.height = `${100 / k}%`;
+        f.style.left = '0px';
+        f.style.transform = `translateX(${side === 'left' ? lw : 0}px) scale(${k})`;
+      } else {
+        f.style.height = '100%'; f.style.transform = 'none';
+        f.style.left = side === 'left' ? `${lw}px` : '0px';
+        f.style.width = `calc(100% - ${lw}px)`;
+      }
+      if (side === 'left' && ind && ind.position) {
+        if (this._bugX === undefined) this._bugX = ind.position.x;
+        if (this._bugX < lw + 8) moveBug(lw + 16);
+      }
+      this.laneW = w;
+      return {fit};
+    },
+    // A terminal docked at the foot of the lane (e.g. `agnt monitor` output),
+    // in the lane's type scale. The lane log above it stops at its top edge.
+    term(title, h) {
+      document.getElementById('__agnt_stage_term')?.remove();
+      this.termH = h;
+      const lw = (this.laneW || 640) / z;
+      const side = this.laneSide === 'right' ? 'right' : 'left';
+      const t = document.createElement('div');
+      t.id = '__agnt_stage_term';
+      t.style.cssText = `position:fixed;${side}:0;bottom:0;width:${lw}px;height:${h / z}px;z-index:2147483646;pointer-events:none;` +
+        'background:#0b0e14;border-top:2px solid #2a3142;overflow:hidden;' +
+        `font:${LEG * 0.9}px/1.4 ${MONO};color:#c9d1e0;`;
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +
+        `font:600 ${Math.max(12.5, LEG * 0.66)}px ${UI};color:#aab3c2;white-space:nowrap;overflow:hidden;`;
+      for (const dc of ['#ff5f57', '#febc2e', '#28c840']) {
+        const dot = document.createElement('span');
+        dot.style.cssText = `flex:none;width:10px;height:10px;border-radius:50%;background:${dc};display:inline-block;`;
+        bar.appendChild(dot);
+      }
+      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'margin-left:8px;overflow:hidden;text-overflow:ellipsis;';
+      bar.appendChild(tt); t.appendChild(bar);
+      const body = document.createElement('div');
+      body.id = '__agnt_stage_term_body';
+      body.style.cssText = 'position:absolute;left:0;right:0;bottom:0;top:' + (Math.max(12.5, LEG * 0.66) * 1.25 + 21) + 'px;' +
+        'padding:10px 16px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;overflow:hidden;';
+      t.appendChild(body);
+      document.documentElement.appendChild(t);
+      const hb = document.getElementById('__agnt_stage_hud')?.lastElementChild;
+      if (hb) hb.style.bottom = (h / z + 8) + 'px';
+    },
+    termLine(text, tone, id, keep) {
+      const body = document.getElementById('__agnt_stage_term_body');
+      if (!body) return;
+      const row = document.createElement('div');
+      if (id) row.id = id;
+      const col = {prompt: '#e6e9ef', bad: '#f87171', good: '#4ade80', mut: '#8b93a7'}[tone] || '#c9d1e0';
+      row.style.cssText = `color:${col};white-space:pre-wrap;overflow-wrap:normal;padding-left:2ch;text-indent:-2ch;` +
+        (tone === 'bad' || tone === 'good' ? `background:${tone === 'bad' ? '#f8717114' : '#4ade8014'};border-radius:6px;padding:4px 8px 4px calc(8px + 2ch);margin:0 -8px;` : '');
+      row.appendChild(breakable(text));
+      row.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
+      body.appendChild(row);
+      // Keep the first (prompt) line and the newest `keep - 1`.
+      while (body.children.length > (keep || 4)) body.removeChild(body.children[1]);
+    },
+    termMark(id, text, tone) {
+      const row = document.getElementById(id);
+      if (!row) return;
+      const c = tone === 'good' ? '#22c55e' : '#ef4444';
+      row.style.outline = `2.5px solid ${c}`; row.style.outlineOffset = '2px';
+      const tag = document.createElement('div');
+      tag.textContent = text;
+      tag.style.cssText = `display:table;margin-top:6px;text-indent:0;background:${c};color:#fff;font:700 ${LEG * 0.8}px ${UI};padding:3px 10px;border-radius:6px;`;
+      row.appendChild(tag);
+    },
+    unterm() { document.getElementById('__agnt_stage_term')?.remove(); this.termH = 0; },
+    unhud() {
+      const h = document.getElementById('__agnt_stage_hud');
+      if (!h) return;
+      h.dataset.leaving = '1';
+      h.style.opacity = '0';
+      setTimeout(() => { if (h.dataset.leaving) h.remove(); }, 320);
+    },
+    camera(s, tx, ty, ms, easing) {
+      const b = document.body;
+      b.style.transformOrigin = '0 0';
+      b.style.transition = ms ? `transform ${ms}ms ${easing || 'cubic-bezier(.65,0,.35,1)'}` : 'none';
+      // body's local px are viewport px / z (html carries the zoom).
+      b.style.transform = s === 1 && tx === 0 && ty === 0 ? '' : `translate(${tx / z}px, ${ty / z}px) scale(${s})`;
+    },
+  };
+}

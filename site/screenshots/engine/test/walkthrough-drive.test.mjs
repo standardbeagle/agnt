@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import {buildWalkthroughCall} from '../lib/daemon.mjs';
 import {walkthroughAtStep, walkthroughPanelVisible} from '../lib/browser.mjs';
-import {endpointSec, narrationAnchorSec} from '../lib/assemble.mjs';
+import {endpointSec, endAtSec, narrationAnchorSec} from '../lib/assemble.mjs';
 import {validateDemoSpec} from '../lib/schema.mjs';
 
 test('buildWalkthroughCall mirrors the MCP tool exec snippet', () => {
@@ -72,9 +72,11 @@ test('narration anchors resolve against a step mark', () => {
   assert.equal(narrationAnchorSec('tour+1.5', 2, seg, specSeg, marks), 11.5);
   assert.equal(narrationAnchorSec('tour+end', 2, seg, specSeg, marks), 15);
   // Fail loud rather than silently misalign: mark times are take-relative, so a
-  // spliced or trimmed segment has no honest mapping.
+  // spliced segment has no honest mapping.
   assert.throws(() => narrationAnchorSec('tour+mark:step:2', 2, seg, {...specSeg, keep: [['start', 'end']]}, marks),
     /keep/);
+  // A tail trim keeps earlier take times: only an anchor past it fails.
+  assert.equal(narrationAnchorSec('tour+mark:step:2', 2, seg, {...specSeg, trimSeconds: 5}, marks), 13);
   assert.throws(() => narrationAnchorSec('tour+mark:step:2', 2, seg, {...specSeg, trimSeconds: 3}, marks),
     /trimSeconds/);
   assert.throws(() => narrationAnchorSec('tour+mark:step:9', 2, seg, specSeg, marks), /missing mark/);
@@ -90,4 +92,21 @@ test('schema accepts step-mark keep endpoints and narration anchors', () => {
 
   const bad = {...spec, narration: {voice: 'en-US-AvaNeural', segments: [{id: 'n1', at: 'nope+mark:step:2', text: 'hi'}]}};
   assert.equal(validateDemoSpec(bad).ok, false);
+});
+
+test('endAt ends a take at a mark, as a tail trim', () => {
+  const marks = [{name: 'tagline', tMs: 6000}];
+  assert.ok(Math.abs(endAtSec({id: 'f', endAt: 'mark:tagline+0.08'}, marks, 7) - 6.08) < 1e-9);
+  assert.throws(() => endAtSec({id: 'f', endAt: 'mark:tagline+2'}, marks, 7), /outside/);
+  assert.equal(endAtSec({id: 'f', endAt: 'mark:tagline+0.3'}, marks, 6.1), 6.1); // a hair past the end clamps
+  assert.throws(() => endAtSec({id: 'f', endAt: 'mark:nope'}, marks, 7), /missing mark/);
+  assert.throws(() => endAtSec({id: 'f', endAt: 'end'}, marks, 7), /must be/);
+});
+
+test('schema: endAt is a mark endpoint and excludes trimSeconds', () => {
+  const mk = (extra) => ({name: 'x', segments: [{id: 'f', type: 'browser', script: 's.mjs', ...extra}]});
+  const errs = (extra) => validateDemoSpec(mk(extra)).errors.join('\n');
+  assert.doesNotMatch(errs({endAt: 'mark:tagline+0.08'}), /endAt/);
+  assert.match(errs({endAt: 'tagline'}), /endAt/);
+  assert.match(errs({endAt: 'mark:t', trimSeconds: 3}), /not both/);
 });

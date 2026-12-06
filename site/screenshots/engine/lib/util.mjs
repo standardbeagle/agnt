@@ -3,6 +3,7 @@ import {execFileSync, spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import {runGroup} from './procs.mjs';
 
 // --- content-keyed assembly cache: pure key functions -----------------------
 // Fields are NUL-joined before hashing so "a|b","c" and "a","b|c" cannot collide
@@ -20,7 +21,7 @@ export const mezzKey = (takeFastKey, seg, view) => sha256([
   takeFastKey,
   JSON.stringify(seg.keep ?? null),
   String(seg.trimSeconds ?? ''),
-  String(view.width), String(view.height), String(view.fps),
+  String(view.width), String(view.height), String(view.fps), String(view.band ?? ''),
 ]);
 
 // Cheap content identity for a take file: size + mtime. Re-recording a take
@@ -43,17 +44,49 @@ export const CHROMIUM_LAUNCH_OPTIONS = Object.freeze({
   args: ['--disable-gpu'],
 });
 
+// The engine's own launches add: Playwright's signal handlers off. The engine
+// installs its own (lib/procs.mjs), which close every browser, stop the
+// upstream's whole process group and only then exit. Playwright's SIGINT
+// handler would otherwise race it and exit as soon as the browser is closed.
+// Playwright's exit handler (SIGKILL to the browser's process group) stays.
+export const ENGINE_CHROMIUM_LAUNCH_OPTIONS = Object.freeze({
+  ...CHROMIUM_LAUNCH_OPTIONS,
+  handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
+});
+
+// Inside a booked fleet run (fleet-run / `fleet-run hold`) ffmpeg must stay
+// within the cores the run booked: FLEET_RUN_CORES caps the encoder threads.
+// It goes just before the output path, the last argument.
+export const ffThreads = (args, cores = process.env.FLEET_RUN_CORES) => {
+  const n = parseInt(cores, 10);
+  if (!(n > 0) || args.length === 0 || args.includes('-threads')) return args;
+  return [...args.slice(0, -1), '-threads', String(n), args[args.length - 1]];
+};
+
 export const ff = (args) =>
-  execFileSync('ffmpeg', ['-y', '-v', 'error', ...args], {stdio: ['ignore', 'inherit', 'inherit']});
+  execFileSync('ffmpeg', ['-y', '-v', 'error', ...ffThreads(args)], {stdio: ['ignore', 'inherit', 'inherit']});
+
+// The same, interruptible: ffmpeg runs in a tracked process group and the
+// event loop stays free, so a signal to the engine stops it at once and the
+// engine exits with the signal's code. Every ffmpeg step of a render
+// (recording and assembly) uses this; `ff` stays for the read-only tools
+// (--inspect) and outside callers.
+export const ffAsync = (args) => runGroup('ffmpeg', ['-y', '-v', 'error', ...ffThreads(args)], {tag: 'ffmpeg', graceMs: 2000});
+// ffmpeg for its stderr report (ebur128, freezedetect), interruptible.
+export const ffReport = (args) => runGroup('ffmpeg', ['-hide_banner', '-nostats', ...args], {tag: 'ffmpeg', capture: true, graceMs: 2000});
 
 export const probeDur = (f) =>
   parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString());
 
 // Re-encode any segment source (vhs webm, playwright webm, card loop) into the
 // uniform mezzanine every segment is concatenated from: vp9, fixed size/fps.
-export const normalize = (src, dst, {width, height, fps}, trimSeconds) =>
-  ff(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
-    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0f1117`,
+// With a caption band the take was recorded `band` px short and is pinned to
+// the top, leaving a dark strip at the bottom that only captions use.
+export const normalize = (src, dst, {width, height, fps, band = 0}, trimSeconds) =>
+  ffAsync(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
+    '-vf', band
+      ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:0:color=#0b0d12`
+      : `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0f1117`,
     '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
     '-row-mt', '1', '-pix_fmt', 'yuv420p', '-r', String(fps), dst]);
 
@@ -67,9 +100,11 @@ export const waitForURL = (url, timeoutMs = 20000) => new Promise((resolve, reje
   attempt();
 });
 
-// Start a background process (e.g. serve-live.mjs); caller kills it in teardown.
-export const spawnLogged = (cmd, args, tag) => {
-  const p = spawn(cmd, args, {stdio: ['ignore', 'pipe', 'pipe']});
+// Start a background process; caller kills it in teardown. The engine itself
+// starts its children with lib/procs.mjs spawnGroup (own process group,
+// stopped as a group); this stays for scripts outside the engine.
+export const spawnLogged = (cmd, args, tag, env) => {
+  const p = spawn(cmd, args, {stdio: ['ignore', 'pipe', 'pipe'], ...(env ? {env: {...process.env, ...env}} : {})});
   p.stdout.on('data', (d) => process.stdout.write(`  [${tag}] ${d}`));
   p.stderr.on('data', (d) => process.stdout.write(`  [${tag}!] ${d}`));
   return p;

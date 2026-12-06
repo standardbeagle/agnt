@@ -24,3 +24,20 @@ test('cardBrand must name the product', () => {
   assert.equal(ok, false);
   assert.ok(errors.some((e) => e.startsWith('cardBrand')), errors.join('\n'));
 });
+
+// The animated card (default): wordmark, typed command, chip, nothing in the band.
+import {cardMotionHTML} from '../lib/assemble.mjs';
+
+test('animated card types the command, escapes text and keeps out of the caption band', () => {
+  const seg = {title: 'Errors <find> you', sub: 's', kicker: 'k', chip: 'F → A', footer: 'open source',
+    cta: {cmd: 'npx @standardbeagle/agnt', url: 'github.com/x'}};
+  const html = cardMotionHTML(seg, {width: 1920, height: 1080, band: 100});
+  assert.match(html, /Errors &lt;find&gt; you/);
+  assert.match(html, /"npx @standardbeagle\/agnt"/);       // typed by the script
+  assert.match(html, /class="chip">F → A</);
+  assert.match(html, /class="foot rise r4">open source</);
+  assert.match(html, /\.stage \{[^}]*bottom:75px/);           // 100 px band at 1920 → 75 logical px
+  assert.doesNotMatch(html, /class="from"/);
+  assert.match(cardMotionHTML(seg, {width: 1920, height: 1080}, undefined, {fromImg: 'data:x'}), /<img class="from" src="data:x">/);
+  assert.match(cardMotionHTML(seg, {width: 1920, height: 1080}, {name: 'mcp-tui'}), /<i><\/i>mcp-tui/);
+});

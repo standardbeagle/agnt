@@ -115,32 +115,252 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
 - **setup**: `demo.json` can spawn the upstream (`serve-live.mjs`) and
   start/stop the demo proxy over the daemon socket automatically — the daemon
   must already be running.
+- **process teardown** (`lib/procs.mjs`): every child the engine starts (the
+  upstream, each Chromium, vhs, `agnt incidents watch`) runs in its own
+  process group and is stopped as a group, so the upstream's own children
+  (hosts, dev servers) and Chromium's renderers go with it. Stopping is
+  leader-first: SIGTERM to the leader alone so it can tear down in order,
+  then after `setup.stopGraceMs` (default 10000; vhs and browsers 3000)
+  SIGTERM and then SIGKILL to whatever is left of the group. Every exit path
+  does this: a normal exit and a thrown take (the `finally` awaits it),
+  SIGINT / SIGTERM / SIGHUP (browsers closed, proxies stopped, groups
+  stopped, then exit 130 / 143 / 129; a second signal kills at once), any
+  other exit (the leaders get SIGTERM), and the engine killed outright
+  (SIGKILL, OOM): a small detached reaper (`lib/reaper.mjs`) holds a pipe
+  from the engine and stops every group still listed when it closes. The
+  engine's own Chromium launches turn Playwright's signal handlers off
+  (`ENGINE_CHROMIUM_LAUNCH_OPTIONS`) so they cannot exit before the upstream
+  is down. An upstream no longer receives a terminal's Ctrl-C directly (it is
+  in its own group); the engine sends it SIGTERM. Every ffmpeg step of a
+  render (head trim, splice, normalize, cards, cold opens, loudness and
+  freeze scans, the final mux) runs the same way, asynchronously in a
+  tracked group (`ffAsync` / `ffReport` in `lib/util.mjs`), so a signal stops
+  ffmpeg at once and the engine exits with the signal's code; the old
+  `execFileSync` held the signal until the encode ended. Once a signal has
+  started the teardown, errors it causes in interrupted work (a closed
+  browser, the take's own promise) are logged, not allowed to exit first
+  with code 1. Chromium's group is found as a new process-group leader among
+  the engine's children: from `/proc` on Linux, from `ps -A -o
+  pid=,pgid=,ppid=` where there is no `/proc` (macOS).
+- **narration-driven timing**: a narration line may omit `at`. The engine
+  synthesizes every line **before** recording, so a take can pace itself to
+  the voice: `await d.say('n3')` in a browser segment drops a `say:n3` mark and
+  holds the take for the line's spoken length plus a breath (`{wait:false}`
+  returns the hold as a promise so the script can act while the line plays);
+  `Say n3` in a cli tape becomes a `Sleep` of the same length. At assembly the
+  line is anchored to its `say:` mark. A segment that says lines may also
+  declare `keep`: each `say:` mark is carried through the keep ranges to where
+  its footage lands (the same mapping a coldopen's `at` uses), and a line said
+  inside footage the splice cuts away fails the assembly. A cut that lands
+  while a line is still being spoken logs a warning (the voice runs on over
+  the next kept footage). To end a take tightly
+  after its last line, drop `d.mark('tagline')` once the line's promise
+  resolves and set `"endAt": "mark:tagline+0.08"` on the segment: the take is
+  cut there (a tail trim, so earlier marks still line up) instead of running on
+  through teardown. On a segment that also declares `keep`, `endAt` is carried
+  through the keep ranges to where its footage lands in the spliced take (an
+  `endAt` inside spliced-out footage fails loud).
+- **raw segments and the content frame**: a browser segment with `"raw":
+  true` records `url` straight, without agnt's proxy chrome. Stagecraft
+  (`d.click`, `d.label`, `d.focus`, `d.lane`, `d.wipe`, ...) works on the
+  segment's *content frame*: by default the iframe named
+  `__devtool_content_frame` (agnt's chrome, or a raw page that names its app
+  iframe so). A raw segment can say where its app is instead:
+  `"contentFrame": "top"` for a page that is not in an iframe at all
+  (`d.cf()` is then the page's main frame and selectors resolve there), or
+  `"contentFrame": "<name>"` for an app iframe with another name (`d.lane`
+  narrows that iframe). With `"top"` there is no iframe to narrow, so
+  `d.lane(w)` covers its side of the frame (as `reflow:false` does) and the
+  camera frames the app beside it; `fit` is ignored with a warning.
+  `contentFrame` on a proxied segment is a spec error.
+- **1080p stage** (`"viewport": {"width": 1920, "height": 1080}, "uiZoom":
+  1.5`): the page lays out at 1280x720 CSS px and Chromium rasterizes it at
+  1.5x, so UI text is large and crisp. Under the zoom Playwright reports a
+  box inside a child frame without it (2/3 of its true position at 1.5), so
+  a probe that clicks at `locator.boundingBox()` misses; use `d.boxOf(target)`
+  for frame px (see the driver table). `"captionBand": 100` records every take
+  100px short and pins it to the top, leaving a dark strip that only captions
+  use; long caption cues are split to one line at clause boundaries
+  (`captionMaxChars`, default 50 in the band, 64 otherwise).
+  `"terminal": {...}` sets VHS defaults for every cli segment (e.g.
+  `FontSize`, `Margin`, `MarginFill`, `WindowBar`, `BorderRadius`,
+  `TypingSpeed`); Width/Height follow the stage.
+- **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
+  ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
+  selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
+  the top frame); `d.click(target)`, `d.type(target, text)`, `d.moveTo(x, y)`
+  and `d.drag(points)` drive a visible cursor with a press ring;
+  `d.label(target, text, {tone})` pins an outlined tag to an element (rides the
+  camera); `d.badge(big, sub, {tone})` / `d.unbadge()` show a centred verdict
+  card; `d.hud(lines, {title, pos})` / `d.hudAppend(line)` / `d.unhud()` show
+  the agent's tool calls as a terminal panel (`{t:'call'|'out'|'ok'|'err'|
+  'warn'|'note', s}`); `d.goto(url)` navigates and restores the stage. Every
+  browser take is cut to start at page-ready, so no blank white frames lead it
+  (`"keepHead": true` on a segment opts out). `demos/design-audit` is the
+  reference narrated demo.
 - **narration** (optional): edge-tts VO + burned/WebVTT captions, anchors
   `"<seg-id>"`, `"<seg-id>+<sec>"`, `"<seg-id>+end"`, or
   `"<seg-id>+mark:<name>±<sec>"` — anchoring a line to a recorded mark (e.g. a
   walkthrough's `step:2`) so a re-record on a slower machine moves the voice
-  line with the step instead of desyncing. Mark times are take-relative, so a
-  segment that declares `keep` or `trimSeconds` **rejects** mark anchors loudly
-  rather than drifting. If edge-tts is not on
-  PATH the engine assembles silent instead of failing. VO is loudness-normalized
+  line with the step instead of desyncing. On a segment with `keep` ranges a
+  mark anchor is mapped through them (a mark in spliced-out footage fails
+  loud); on one with `trimSeconds` an anchor past the trim fails loud. If the
+  voice is unavailable the run fails loud, unless
+  `"optional": true` lets it assemble silent.
+  **Voice provider:** edge-tts by default (`"voice": "en-US-AndrewNeural", "rate":
+  "+6%"`, needs `edge-tts` on PATH). For MiniMax set `"provider": "minimax"`, a
+  MiniMax `voice` id, and optional `"minimax": {"model": "speech-2.8-hd", "speed":
+  1.15, "vol": 1, "pitch": -1, "timbre": -10, "intensity": 0, "emotion": "calm"}` (speed
+  0.5–2, vol 0.1–10, pitch ±12, timbre/intensity ±100). It needs `MINIMAX_API_KEY` in the
+  environment (never in demo.json). Captions are timed per sentence from
+  MiniMax's subtitle file. Every take is cached per demo under `out/.work/cache` and
+  keyed on the text and all sound settings, so a re-render reuses the approved
+  read. MiniMax varies take to take, so deleting the cache gives a fresh read.
+  A line may hold timed pauses, `"text": "agnt. <#0.6#> Give your AI <#0.9#>
+  eyes."` (0.01–10 s). MiniMax honours them, edge-tts reads the line without
+  them, and captions never show them. A line may also carry its own `"minimax":
+  {...}` overrides, such as a louder last word (`"vol": 1.4`).
+  VO is loudness-normalized
   to the EBU R128 web target (`I=-16 LUFS, TP=-1.5 dBTP, LRA=11`) in the final
   mux — a single `loudnorm` pass on the mixed narration, so volume is even across
   lines and demos with no per-clip tuning.
-- **brand** (optional): `"brand": {"image": "...", "position": "...", "opacity":
-  0.85, "width": 220}` overlays a logo natively in the **single** final mux — no
+- **brand** (optional): `"brand": {"image": "...", "position": "band", "opacity":
+  0.6, "width": 150}` overlays a logo natively in the **single** final mux — no
   second encode. `image` resolves relative to the demo dir and must exist (a
-  missing file is a hard error, never a silent unbranded output). `position` is
-  one of `top-right` (default — bottom is captions + the card brand), `top-left`,
-  `bottom-right`, `bottom-left`. The narrated path already re-encodes to burn
-  subtitles, so the overlay is free there; the silent path (normally a
-  stream-copy) takes its one necessary encode only when a brand is present.
+  missing file is a hard error, never a silent unbranded output). The logo is
+  never drawn over the recorded app: it sits in the caption band's right-hand
+  slot, or over card segments only when there is no band (see *Picture, sound
+  and pacing* below). The narrated path already re-encodes to burn subtitles,
+  so the overlay is free there; the silent path (normally a stream-copy) takes
+  its one necessary encode only when a brand is shown.
 
   This retires step 4 of the `create-demo-video` skill (a second full vp9 encode
   applied after assembly to stamp the logo — slower and a generation loss). Once
   a demo declares `brand`, drop that post-encode from the skill recipe; the skill
   edit itself lives in the skill repo, not here.
 
-Output lands in `demos/<name>/out/<name>.webm` (gitignored).
+Output lands in `demos/<name>/out/<name>.webm` (gitignored), with
+`out/<name>.timing.txt` / `.timing.json` (the timing report, below).
+
+### Picture, sound and pacing (engine v11)
+
+**Brand.** The logo never sits on the recorded product. With a caption band
+it lives in the band's right-hand slot (150 px, 60% opacity) for the whole
+video; without a band it shows over card segments only. `brand.position`
+accepts `band`, `cards`, or a legacy corner name (moved into the band when
+there is one, otherwise placed in that corner on cards only). The product
+wordmark (`agnt`, or `cardBrand.name`) sits dim in the band's left slot and
+turns full strength while a caption containing the name is on screen, so the
+name is always visible when it is spoken (the voice says agnt as "agent").
+`"wordmark": false` turns it off.
+
+**Captions.** Band captions are bold Noto Sans at about 41 px, centred between
+the wordmark and logo slots, one line at a time (`captionMaxChars`, default 50
+in the band). Long cues break at clause boundaries (after `, ; : . ? !`) and
+never end a line on an article or preposition (`breakLine` in
+`lib/assemble.mjs`).
+
+**Sound** (`lib/audio.mjs`, all synthesized in code, nothing downloaded). A
+narrated demo gets a quiet music bed (96 bpm pad chords, sub pulse, muted
+kick, no melody; a seamless 20 s loop) that sits at -30 LUFS where nobody
+speaks and is sidechain-ducked about 10 dB under the voice (so about -24 dB
+below a -16 LUFS voice), plus restrained effects placed at take marks:
+
+| Effect | Fired by |
+|---|---|
+| `click` | `d.click` (opt out with `{sfx:false}`) |
+| `whoosh` | `d.wipe`, `d.compare`, `d.lane(w)` opening, every cut into a card, the end of a cold open |
+| `thud` / `chime` / `pop` | `d.badge` with tone `bad` / `good` / other |
+| `chime` | `d.score` landing on a changed value with tone `good` |
+| any | `d.sfx(name, {offsetMs})` — `click whoosh chime thud pop tick` |
+
+The voice is loudness-normalized to -16 LUFS first, the bed and effects are
+added at fixed levels, and a limiter (no auto-level) catches stray peaks, so
+the master stays at -16 LUFS integrated. `"audio": false` keeps the old
+voice-only mix; `"audio": {"music": false}` / `{"sfx": false}` drop one bus;
+`musicLufs`, `duckDb` and `sfxGainDb` tune levels. Silent demos stay silent.
+
+**Pacing lint and timing report** (`lib/pacing.mjs`, run at every assembly).
+The thresholds are the defaults overridden by the demo's `lint` block.
+The report lists each segment, each voice line with the silence before it,
+the tail after the last word, the effects, and the findings:
+
+- `dead-air` — more than 2.5 s with no voice, no effect and a still picture
+  (ffmpeg `freezedetect`). `await d.hold(reason, ms)` excuses a deliberate still.
+- `cue-early` — a narration line with `"beat": "<mark>"` starts more than
+  0.4 s before that mark (`d.beat(name)` drops one): the caption names
+  something the picture has not shown yet.
+- `outro-long` — the closing card runs over `maxOutro` (3 s), or the picture
+  runs on more than `maxOutro` after the last word. One threshold covers both,
+  and both are checked only when the video ends on a card. The card counts
+  its whole time on screen, voiced or not: the house rule caps how long a
+  closing card holds, and a line said over it does not make a long card
+  shorter. The last word is the end of the last voice line wherever it falls,
+  so a line said over the card moves it into the card and only the silent
+  remainder counts as the tail. A longer CTA card (a command to copy plus a
+  last line) needs `"lint": {"maxOutro": 5}` and a deliberate choice; keep the
+  house cards at 3 s.
+- `cold-open` — a still picture inside the first 2 s.
+- `agent-word` — narration says "agent" for the AI. Say "your coding
+  assistant", "the AI" or "Claude".
+- `vo-cut` — a voice line runs past the end of the video.
+- `vo-overlap` — a voice line starts more than 0.15 s before the previous one ends, so the two talk over each other.
+
+Findings are warnings; `"lint": {"strict": true}` (or `AGNT_DEMO_STRICT=1`)
+fails the render instead. Thresholds: `lint.maxGap`, `cueLead`, `maxOutro`,
+`hookWindow`, `minFreeze`.
+
+**Cards** are animated by default (recorded, not screenshotted): the wordmark
+draws on, kicker / title / sub rise in, a `cta.cmd` types itself out with a
+caret and a "copied" flash, and the previous segment's last frame
+cross-dissolves into the card. Optional `chip` (a hero number beside the
+wordmark, e.g. `"F → A"`) and `footer` (one small line). Nothing is drawn in
+the caption band. `"animate": false` renders the old static card;
+`"dissolve": false` skips the cross-dissolve. Keep closing cards at 3 s.
+
+**Cold open** segment — a flash-forward that starts on motion:
+
+```json
+{"id": "hook", "type": "coldopen", "from": "audit", "at": "mark:verified-0.5", "dur": 2, "text": "F to A, live", "push": 1.07}
+```
+
+`dur` seconds (0.8-4) of segment `from`'s picture starting at `at` (a take
+mark endpoint, through any keep ranges, or seconds), with a slow push-in and
+one line of kinetic type rising in. A whoosh marks the cut back.
+
+### Driver API added in engine v11
+
+All existing calls keep working; new options are additive.
+
+| Call | What it does |
+|---|---|
+| `d.click(target, {follow, scale, camMs, sfx, ...})` | Brings the target on camera first (`d.onCamera`), clicks with a click sound. `follow:true` pushes in on it (default scale 1.5) and stays. |
+| `await d.onCamera(target, {frame})` → box | Pans the camera (same zoom) or pulls back so a content target sits inside the app pane; throws when a target (or a chrome-frame target under the lane) cannot be shown. |
+| `await d.frame(targets, {pad, scale, ms, max, wait})` | Frames several things at once (array of selectors / Locators / rects / `{target, frame}`), e.g. the edited element and the design panel beside it. Chrome-frame targets are checked to be in the pane, not framed. |
+| `await d.push(target, {from, scale, pad, ms = 2600, frame, wait = false})` | Hook helper: camera at `from` (default the whole pane) at once, then a long gentle ease in on `target` while the script carries on. Returns a promise for the end of the move. |
+| `d.focus(target, {..., wait})`, `d.unfocus({ms, wait})` | Now frame inside the app pane beside an open lane. `wait:false` returns immediately. |
+| `d.label(target, text, {tone, frame, only})` | 26 px-on-frame tag on the side with free room (above, below, right, left), clear of the lane and other tags. `only:true` clears earlier labels. |
+| `d.badge(big, sub, {tone, mode = 'modal', at = 'top', holdMs, sfx})` | `mode:'stamp'`: compact card over the undimmed page at `at` (`top`/`middle`/`bottom` of the app pane), leaves after `holdMs` (default 2200) without blocking. |
+| `d.score(text, value, {tone, ms = 600, sfx})` | Counts to the value; the colour changes only when the count lands. |
+| `d.hud(lines, {title, pos, maxLines})` | Lane type is >= 26 px on the frame, wraps only at word/punctuation boundaries with a hanging indent, older steps dimmed. `{t:'note', s:''}` is a spacer. Default title `Claude · via agnt`; a title saying "agent" logs a warning. |
+| `d.lane(w, {ms, side = 'left', fit, reflow})` | `side:'right'`. `fit:'reflow'` narrows the app; if it then overflows sideways the lane switches to `fit:'scale'` (full layout, scaled into the pane) by itself. A left lane moves agnt's indicator clear instead of hiding it. `reflow:false` still covers its side (for responsive mode). |
+| `d.term(title, {height})`, `d.termLine(text, {tone, id, keep})`, `d.termMark(id, text, {tone})`, `d.unterm()` | A terminal docked under the lane log in the lane's type scale (real process output, e.g. `agnt monitor`). Tones `prompt`/`bad`/`good`/`mut`. |
+| `await d.snapshot({indicator})` | Also hides toasts and the exec micro-toast (both frames); `indicator:true` hides agnt's indicator. |
+| `await d.diff(a, b, rect)` → `{fraction, bbox}` | Pixel difference of two snapshots inside `rect`, and the box of everything that changed. |
+| `d.wipe(before, {labels, labelsAt = 'bottom', ms, hold, from, to, subject, frame, assert = true})` | Covers the app pane only (an open lane stays live). Reading order: BEFORE left of the divider, AFTER right; the divider travels right to left. `labelsAt:'top'` keeps the tags off bottom-docked receipts. A hold (`to < 1`) is placed on `subject` (selector / rect) or on the changed pixels, and the take throws if nothing changed or the divider would miss the change. Labels sit at the foot of the picture and clear as the wipe completes. `wipe(null, {})` finishes from the last hold. |
+| `d.compare(before, after, {labels, subject = 'auto', pad})` | Two tiles filling the frame, staggered in, each showing the subject (default: what changed, padded) as large as it fits; neutral frame for BEFORE, green for AFTER. |
+| `d.sfx(name, {offsetMs})`, `d.beat(name)`, `await d.hold(reason, ms)` | Marks for the sound track and the pacing lint (see above). |
+| `d.pane()`, `d.bounds()` | The app's part of the frame / of page space, in viewport px. |
+| `await d.boxOf(target, {frame})` → `{x, y, width, height}` | Where a target is on the recorded frame, in frame (viewport) px: the space of `d.moveTo`, `d.drag` and `page.mouse`. Takes a Locator from any frame (top page, content frame, a split's side frame, a `frameLocator` chain), a selector (content frame; `{frame:'chrome'}` for the top page) or a rect. Corrects for `uiZoom`, which Playwright's child-frame boxes miss. `d.box` is the same call. Every driver call that takes a target or coordinates goes through it. |
+| `d.moveTo(x, y, {ms})` / `d.moveTo(target, {ms})`, `d.drag(points, {ms, frame})` | Coordinates are frame px; a target (or a drag point given as a target) is resolved through `d.boxOf` to its centre. |
+| `await d.waitFor(fn, arg, {frame = 'content', timeout, polling})` | `waitForFunction` in a frame (a Playwright Frame, `'content'` or `'chrome'`) that also fires in an off-screen frame: Chromium stops animation frames in a cross-origin frame off screen (a preloaded split), where Playwright's default rAF polling never fires. Child frames poll every 100 ms; the top page keeps rAF. The engine's own waits do the same (`waitInFrame`). |
+| `d.lane(0)` | Closing the lane also removes the lane log (`d.hud(..., {pos:'lane'})`) and the lane terminal (`d.term`); a HUD at another position stays. |
+
+Pure helpers exported from `lib/stage.mjs` for scripts and tests:
+`cameraFor(rect, view, {scale, pad, min, max, pane, bounds})`,
+`unionRect(rects)`, `rectInside(r, g, margin)`, `wipeSplitFor(rect, width)`,
+`wipeDividerX(p, width)`, `compareLayout(view, subject, {gap, labelH, maxScale})`,
+`legiblePx(z, px = 26)`.
 
 ### Publish a demo into the site
 
@@ -185,11 +405,14 @@ make demo-publish-check  # integration: --publish poster/webp geometry + nothing
 ffmpeg is absent; its loudness leg uses real edge-tts VO when available (the
 -16 LUFS target is calibrated for speech).
 
-`demos/vhs-spiral/` is the reference demo: a submit button rendered half
-off-screen, three rounds of blind terminal automation (`agent-stub.mjs`
-plays canned sessions so the failing attempts stay deterministic — point the
-tape at the real `claude` for a live take), then agnt fixes it in one pass
-through the real proxy.
+`demos/vhs-spiral/` is the reference demo for a two-act story: "Join lobby"
+on a working copy of the Orbit Arcade showcase ignores clicks, three replayed
+blind guesses (`attempts/*.json`, each edit really applied) fail, then the same
+assistant fixes it in one pass through the real proxy. `demos/debug-to-e2e/`
+shows the panel receipts end to end (report, steps, "Verified · issues N → 0")
+and runs generated Playwright tests red on an untouched copy of the app, green
+on the fix. Both use a per-demo copy of a showcase app (see their
+`upstream.mjs`), so takes never edit `showcase/`.
 
 ## Files
 

@@ -113,3 +113,25 @@ test('setup.agntConfig must be a boolean when present', () => {
   s.setup.agntConfig = true;
   assert.equal(validateDemoSpec(s).ok, true, JSON.stringify(validateDemoSpec(s).errors));
 });
+
+test('contentFrame: "top" or an iframe name, on raw segments only', () => {
+  const s = valid();
+  s.segments[1].raw = true;
+  s.segments[1].contentFrame = 'top';
+  assert.equal(validateDemoSpec(s).ok, true, JSON.stringify(validateDemoSpec(s).errors));
+  s.segments[1].contentFrame = 'app';
+  assert.equal(validateDemoSpec(s).ok, true);
+  s.segments[1].contentFrame = '';
+  assert.ok(validateDemoSpec(s).errors.some((e) => /contentFrame/.test(e)));
+  s.segments[1].contentFrame = 'top';
+  delete s.segments[1].raw;
+  assert.ok(validateDemoSpec(s).errors.some((e) => /contentFrame: needs "raw": true/.test(e)));
+});
+
+test('setup.stopGraceMs must be a non-negative number', () => {
+  const s = valid();
+  s.setup = {upstream: './up.mjs', waitFor: 'http://127.0.0.1:1/', stopGraceMs: 3000};
+  assert.equal(validateDemoSpec(s).ok, true);
+  s.setup.stopGraceMs = 'soon';
+  assert.ok(validateDemoSpec(s).errors.some((e) => /stopGraceMs/.test(e)));
+});

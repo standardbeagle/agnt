@@ -52,27 +52,31 @@ import {assemble} from './lib/assemble.mjs';
 import {inspectDemo} from './lib/inspect.mjs';
 import {publishDemo} from './lib/publish.mjs';
 import {readJSON} from './lib/util.mjs';
+import {synthNarration} from './lib/narration.mjs';
+import {installTeardown} from './lib/procs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const screenshotsDir = path.dirname(here);
 
-// Decide what to do with a spec's narration given whether edge-tts is available.
+// Decide what to do with a spec's narration given whether its voice is
+// available (edge-tts on PATH, or MINIMAX_API_KEY for provider "minimax").
 // Pure and side-effect-free so tests can inject the availability boolean instead
-// of depending on the real PATH.
+// of depending on the real PATH or environment.
 //   assemble   → keep narration (or there is none); proceed normally.
-//   warn-drop  → narration.optional:true but edge-tts absent; drop VO, go silent.
-//   abort      → narration required but edge-tts absent; caller must fail loud.
-export function resolveNarrationMode(spec, edgeTtsAvailable) {
-  if (!spec.narration || edgeTtsAvailable) return {mode: 'assemble'};
+//   warn-drop  → narration.optional:true but the voice is unavailable; go silent.
+//   abort      → narration required but the voice is unavailable; fail loud.
+export function resolveNarrationMode(spec, voiceAvailable) {
+  if (!spec.narration || voiceAvailable) return {mode: 'assemble'};
   if (spec.narration.optional === true) return {mode: 'warn-drop'};
-  return {
-    mode: 'abort',
-    error:
-      'edge-tts is not on PATH, but this demo declares narration. ' +
-      'Install it with: pip install edge-tts ' +
-      '(or set narration.optional:true in demo.json to assemble silent).',
-  };
+  const why = spec.narration.provider === 'minimax'
+    ? 'narration.provider is "minimax" but MINIMAX_API_KEY is not set. Export it for this run'
+    : 'edge-tts is not on PATH, but this demo declares narration. Install it with: pip install edge-tts';
+  return {mode: 'abort', error: why + ' (or set narration.optional:true in demo.json to assemble silent).'};
 }
+
+// Whether the spec's narration voice can run here.
+export const narrationVoiceAvailable = (spec, {env = process.env, hasEdge = () => spawnSync('which', ['edge-tts']).status === 0} = {}) =>
+  spec.narration?.provider === 'minimax' ? Boolean(env.MINIMAX_API_KEY) : hasEdge();
 
 const isMain =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -130,12 +134,12 @@ if (process.argv.includes('--publish')) {
 
 // Narration needs edge-tts. A demo written WITH narration must fail loud rather
 // than silently assemble silent — unless it explicitly opted into that fallback.
-const narration = resolveNarrationMode(spec, spawnSync('which', ['edge-tts']).status === 0);
+const narration = resolveNarrationMode(spec, narrationVoiceAvailable(spec));
 if (narration.mode === 'abort') {
   console.error(narration.error);
   process.exit(1);
 } else if (narration.mode === 'warn-drop') {
-  console.warn('edge-tts not on PATH — dropping optional narration, assembling silent');
+  console.warn(`narration voice unavailable (${spec.narration.provider === 'minimax' ? 'MINIMAX_API_KEY not set' : 'edge-tts not on PATH'}) — dropping optional narration, assembling silent`);
   delete spec.narration;
 }
 
@@ -153,9 +157,26 @@ if (spec.setup?.proxy) {
 }
 if (spec.setup?.waitFor) env.UPSTREAM_URL = spec.setup.waitFor;
 
+// Every child from here on (upstream, browsers, vhs) runs in its own process
+// group and is stopped as a group on any exit: normal, a thrown take, SIGINT,
+// SIGTERM, SIGHUP, or the engine killed outright (lib/procs.mjs).
+installTeardown();
+
 if (assembleOnly) {
   await assemble(spec, {demoDir, workDir, outDir});
   process.exit(0);
+}
+
+// Narration first: takes pace themselves to each line's spoken length
+// (d.say / tape `Say`), so the durations must exist before anything records.
+const sayDurs = spec.narration ? synthNarration(spec, workDir) : {};
+// A caption band records every take `captionBand` px short (see normalize).
+const band = spec.captionBand || 0;
+const recordView = {width: spec.viewport.width, height: spec.viewport.height - band};
+const terminal = {Width: recordView.width, Height: recordView.height, ...(spec.terminal || {})};
+if (spec.narration) {
+  const total = Object.values(sayDurs).reduce((a, b) => a + b, 0);
+  console.log(`narration: ${Object.keys(sayDurs).length} lines, ${total.toFixed(1)}s spoken`);
 }
 
 let stack = {stop: async () => {}};
@@ -166,10 +187,10 @@ try {
     if (only && !only.has(seg.id)) continue;
     if (seg.type === 'cli') {
       console.log('segment', seg.id, '(cli/vhs)');
-      await recordCLI(seg, {demoDir, workDir});
+      await recordCLI(seg, {demoDir, workDir, terminal, sayDurs});
     } else if (seg.type === 'browser') {
       console.log('segment', seg.id, '(browser)');
-      await recordBrowser(seg, {demoDir, workDir, viewport: spec.viewport, env});
+      await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true});
     }
   }
 } finally {

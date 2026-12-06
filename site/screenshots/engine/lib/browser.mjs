@@ -12,9 +12,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {chromium} from 'playwright';
-import {toast as daemonToast, proxyStart, proxyStop, ping, reconcileProject, chaosAddRule, chaosClear, exec as daemonExec,
+import {toast as daemonToast, proxyStart, proxyStop, ping, reconcileProject, chaosAddRule, chaosClear, chaosEnable, exec as daemonExec,
   walkthrough as daemonWalkthrough} from './daemon.mjs';
-import {CHROMIUM_LAUNCH_OPTIONS, spawnLogged, waitForURL, writeJSON} from './util.mjs';
+import {startAgentSession} from './agent-session.mjs';
+import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, waitForURL, writeJSON} from './util.mjs';
+import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
+  trackNewGroups} from './procs.mjs';
+import {trimTakeHead} from './browser-marks.mjs';
+import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, imageDiff, installStage, installZoom, productChrome,
+  rectInside, uncamera, unionRect, wipeDividerX, wipeSplitFor} from './stage.mjs';
+import {SAY_BREATH_MS} from './narration.mjs';
 
 // Generous liveness ceiling for the event-based injection settle. This is NOT a
 // latency SLO — it is the "the bundle never came up at all" backstop. On an idle
@@ -66,13 +73,499 @@ export function walkthroughPanelVisible(win) {
   return !!el && (el.textContent || '').trim() !== '';
 }
 
+// Poll interval for waits in a child frame. Playwright's default polls on
+// requestAnimationFrame, and Chromium stops animation frames in a cross-origin
+// frame that is off screen (a split's preloaded side app), so such a wait
+// never fires. The top page is the recorded page and always renders, so it
+// keeps animation-frame polling (and its marks keep their timing).
+export const FRAME_POLL_MS = 100;
+
+// waitForFunction in `frame`, polling on animation frames in the top page and
+// every FRAME_POLL_MS in a child frame. An explicit `polling` wins.
+export function waitInFrame(frame, fn, arg, opts = {}) {
+  const top = !frame.parentFrame();
+  const polling = opts.polling ?? (top ? 'raf' : FRAME_POLL_MS);
+  return frame.waitForFunction(fn, arg, {...opts, polling});
+}
+
 export class BrowserDriver {
-  constructor(pg, cf, mark, env) {
+  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame'} = {}) {
+    this.frameName = frameName;  // the app's iframe name, or 'top' (see contentFrame)
+    this.topContent = frameName === 'top';
+    this.quiet = quiet;     // hide indicator noise (exec micro-toast, output preview)
     this.page = pg;
     this.cf = cf;           // () => content frame (inside the proxy chrome)
     this.mark = mark;       // (name) => timestamped mark for keep-ranges
     this.env = env;         // demo env (PROXY_URL, PROXY_ID, UPSTREAM_URL, ...)
     this.viewport = pg.viewportSize();
+    this.sayDurs = sayDurs; // narration line id → spoken seconds (pre-synthesized)
+    this.uiZoom = uiZoom;
+    this.cam = {s: 1, tx: 0, ty: 0};
+    this.pointer = {x: this.viewport.width * 0.62, y: this.viewport.height * 0.58};
+    this.laneState = {w: 0, side: 'left', mode: null};   // mode: 'reflow' | 'scale' | 'cover'
+  }
+
+  // --- marks: sound, beats, holds -------------------------------------------
+  // A sound effect at this moment of the take ('click'|'whoosh'|'chime'|'thud'|
+  // 'pop'|'tick'), placed on the final timeline at assembly. offsetMs places
+  // it later than now (e.g. when a counter lands).
+  sfx(name, {offsetMs = 0} = {}) { this.mark('sfx:' + name, offsetMs); }
+  // A picture beat a narration line can wait for: `"beat": "<name>"` on the
+  // line makes the pacing lint flag a caption that starts before it.
+  beat(name) { this.mark('beat:' + name); }
+  // An intentional still: hold the take `ms` and excuse that span from the
+  // dead-air lint (e.g. letting a result read).
+  async hold(reason, ms) { this.mark('hold:' + reason, 0, {durMs: ms}); await this.sleep(ms); }
+
+  // The part of the frame the app owns (viewport px), and the part of page
+  // space the app's picture occupies there.
+  pane() {
+    const {w, side} = this.laneState;
+    const {width: W, height: H} = this.viewport;
+    if (!w) return {x: 0, y: 0, width: W, height: H};
+    return side === 'right' ? {x: 0, y: 0, width: W - w, height: H} : {x: w, y: 0, width: W - w, height: H};
+  }
+  bounds() {
+    const {mode} = this.laneState;
+    return mode === 'reflow' || mode === 'scale' ? this.pane() : {x: 0, y: 0, ...this.viewport};
+  }
+  _camFor(rect, opts = {}) {
+    return cameraFor(rect, this.viewport, {...opts, pane: this.pane(), bounds: this.bounds()});
+  }
+  async _applyCam(cam, ms, easing) {
+    await this.page.evaluate(([s, tx, ty, t, e]) => window.__agntStage.camera(s, tx, ty, t, e), [cam.s, cam.tx, cam.ty, ms, easing || null]);
+    this.cam = cam;
+  }
+
+  // --- narration ------------------------------------------------------------
+  // Speak narration line `id` here: drop a `say:<id>` mark (assembly anchors the
+  // voice to it) and hold the take for the line plus a breath. With
+  // {wait:false} it returns the hold as a promise so the script can act while
+  // the line plays: `const vo = d.say('n2', {wait:false}); ...; await vo;`.
+  say(id, {wait = true, breathMs = SAY_BREATH_MS} = {}) {
+    if (!(id in this.sayDurs)) throw new Error(`d.say('${id}'): no such narration line in demo.json`);
+    this.mark('say:' + id);
+    const hold = this.page.waitForTimeout(Math.round(this.sayDurs[id] * 1000 + breathMs));
+    return wait ? hold : Promise.resolve(hold);
+  }
+
+  // --- stage: cursor + camera ------------------------------------------------
+  async stage() {
+    await this.page.evaluate(installStage, this.uiZoom);
+    if (this.frameName !== '__devtool_content_frame') await this.page.evaluate((n) => { window.__agntStage.frameName = n; }, this.frameName);
+    if (this.uiZoom !== 1) await this.page.evaluate(applyZoom, this.uiZoom);
+    if (this.quiet) await this.page.evaluate(quietIndicator);
+  }
+
+  // Navigate the top page and bring the stage (zoom, cursor) back up.
+  async goto(url, opts = {}) {
+    await this.page.goto(url, {waitUntil: 'load', ...opts});
+    await waitInFrame(this.page.mainFrame(), chromeInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
+    await this.stage();
+  }
+
+  // Wait for fn(arg) to hold in a frame (default: the content frame), polling
+  // in a way that works in off-screen frames too (see waitInFrame). frame: a
+  // Playwright Frame, 'content' or 'chrome'.
+  waitFor(fn, arg, {frame = 'content', ...opts} = {}) {
+    const fr = frame === 'chrome' ? this.page.mainFrame() : frame === 'content' ? this.cf() : frame;
+    return waitInFrame(fr, fn, arg, opts);
+  }
+
+  // Glide the visible cursor (and the real mouse) to viewport point (x, y),
+  // or to the centre of a target (anything boxOf takes): d.moveTo(locator).
+  async moveTo(x, y, opts = {}) {
+    if (typeof x !== 'number') {
+      if (y && typeof y === 'object') opts = y;
+      const b = await this.boxOf(x, opts);
+      ({x, y} = {x: b.x + b.width / 2, y: b.y + b.height / 2});
+    }
+    const {ms = 650} = opts || {};
+    await this.stage();
+    const steps = Math.max(1, Math.round(ms / 16));
+    for (const pt of glidePath(this.pointer, {x, y}, steps)) {
+      await this.page.mouse.move(pt.x, pt.y);
+      await this.page.evaluate(([a, b]) => window.__agntStage.move(a, b), [pt.x, pt.y]);
+      await this.page.waitForTimeout(ms / steps / 2);
+    }
+    this.pointer = {x, y};
+  }
+
+  async hideCursor() { await this.stage(); await this.page.evaluate(() => window.__agntStage.hide()); }
+
+  // Where a target is on the recorded frame, in frame (viewport) px: the
+  // space d.moveTo, d.drag, page.mouse and every stagecraft call use. A
+  // target is a Playwright Locator (any frame), a CSS selector (content frame
+  // by default; {frame:'chrome'} for the top page), or a literal
+  // {x, y, width, height} (returned as is).
+  //
+  // Under uiZoom the top page carries CSS zoom, and Playwright reports a box
+  // inside a child frame without it (a 1.5x stage: 2/3 of the true position),
+  // while top-page boxes come back right. So a child-frame box is scaled by
+  // uiZoom here; a probe that clicks at locator.boundingBox() itself lands in
+  // the wrong place. Use d.boxOf (or d.click) instead.
+  async boxOf(target, {frame = 'content'} = {}) {
+    if (target && typeof target === 'object' && 'width' in target && 'x' in target) return target;
+    const sel = typeof target === 'string';
+    const fr = sel ? (frame === 'chrome' ? this.page.mainFrame() : this.cf()) : null;
+    const loc = sel ? fr.locator(target).first() : target;
+    const b = await loc.boundingBox();
+    if (!b) throw new Error(`d.boxOf: ${sel ? target : 'locator'} is not visible`);
+    let z = 1;
+    if (this.uiZoom !== 1) {
+      // Which frame the element is in: a selector knows; a Locator is asked
+      // (it may come from the top page, the content frame, a side frame or a
+      // frameLocator chain).
+      const inTop = sel ? !fr.parentFrame() : await loc.evaluate(() => window === window.top);
+      z = inTop ? 1 : this.uiZoom;
+    }
+    return {x: b.x * z, y: b.y * z, width: b.width * z, height: b.height * z};
+  }
+  // The name every stagecraft call has always used internally.
+  box(target, opts) { return this.boxOf(target, opts); }
+
+  // Make sure a target is on camera before the cursor goes to it. A content
+  // target outside the app pane makes the camera pan to it (keeping the
+  // current zoom) or pull back; a chrome target (agnt's own UI, outside the
+  // camera) must already sit in the pane. Throws when it cannot be shown,
+  // so a take never clicks something the viewer cannot see.
+  async onCamera(target, opts = {}) {
+    let b = await this.box(target, opts);
+    const pane = this.pane();
+    if (rectInside(b, pane, 2)) return b;
+    if (opts.frame !== 'chrome') {
+      const rect = uncamera(b, this.cam);
+      const cam = this._camFor(rect, {scale: this.cam.s, pad: 40});
+      await this._applyCam(cam, opts.camMs ?? 600);
+      await this.sleep(opts.camMs ?? 600);
+      b = await this.box(target, opts);
+      if (!rectInside(b, pane, 0) && this.cam.s > 1) { await this.unfocus({ms: 600}); b = await this.box(target, opts); }
+    }
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    if (cx < pane.x || cx > pane.x + pane.width || cy < pane.y || cy > pane.y + pane.height) {
+      throw new Error(`d.click: ${typeof target === 'string' ? target : 'target'} is off camera ` +
+        `(centre ${Math.round(cx)},${Math.round(cy)}; app pane ${JSON.stringify(pane)})`);
+    }
+    return b;
+  }
+
+  // Glide to a target's centre and click it, with a press ring and a click
+  // sound. The target is brought on camera first (see onCamera); {follow:true}
+  // pushes the camera in on it before the click and stays there.
+  async click(target, opts = {}) {
+    if (opts.follow) await this.focus(target, {scale: opts.scale ?? 1.5, ms: opts.camMs ?? 700, frame: opts.frame});
+    const b = await this.onCamera(target, opts);
+    const x = b.x + b.width / 2 + (opts.dx || 0), y = b.y + b.height / 2 + (opts.dy || 0);
+    await this.moveTo(x, y, opts);
+    await this.page.evaluate(() => window.__agntStage.press());
+    if (opts.sfx !== false) this.sfx('click');
+    await this.page.mouse.down(); await this.page.waitForTimeout(70); await this.page.mouse.up();
+    await this.page.waitForTimeout(opts.after ?? 250);
+  }
+
+  // Click a field and type into it at a human, legible pace.
+  async type(target, text, {delay = 38, ...opts} = {}) {
+    await this.click(target, opts);
+    await this.page.keyboard.type(text, {delay});
+  }
+
+  // Drag with the visible cursor along a list of viewport points; a point may
+  // also be a target (its centre, through boxOf).
+  async drag(points, {ms = 900, frame} = {}) {
+    if (!points.length) return;
+    points = await Promise.all(points.map(async (p) => {
+      if (p && typeof p.x === 'number' && typeof p.y === 'number' && !('width' in p)) return p;
+      const b = await this.boxOf(p, {frame});
+      return {x: b.x + b.width / 2, y: b.y + b.height / 2};
+    }));
+    await this.moveTo(points[0].x, points[0].y, {ms: 450});
+    await this.page.mouse.down();
+    const per = ms / Math.max(1, points.length - 1);
+    for (let i = 1; i < points.length; i++) await this.moveTo(points[i].x, points[i].y, {ms: per});
+    await this.page.mouse.up();
+  }
+
+  // Push the camera in on a target (Locator / selector / rect). Scale fits the
+  // target with padding unless {scale} is given; capped so text never goes
+  // soft. The target is measured un-zoomed, so focus→focus pans directly.
+  async focus(target, {scale, pad = 56, ms = 900, frame, wait = true} = {}) {
+    await this.stage();
+    const raw = await this.box(target, {frame});
+    const rect = frame === 'chrome' ? raw : uncamera(raw, this.cam);
+    const cam = this._camFor(rect, {scale, pad});
+    await this._applyCam(cam, ms);
+    if (wait) await this.page.waitForTimeout(ms);
+  }
+
+  // Frame several things at once — e.g. the element being edited and the
+  // design panel that docked beside it — so the next interaction happens on
+  // camera. targets: selectors / Locators / rects, or {target, frame}.
+  // Chrome-frame targets (agnt's own UI) do not move with the camera; they
+  // are checked to be inside the app pane instead.
+  async frame(targets, {pad = 48, scale, ms = 900, max = 2.2, wait = true} = {}) {
+    await this.stage();
+    const rects = [];
+    for (const t of [].concat(targets)) {
+      const spec = t && typeof t === 'object' && 'target' in t ? t : {target: t};
+      const b = await this.box(spec.target, {frame: spec.frame});
+      if (spec.frame === 'chrome') {
+        if (!rectInside(b, this.pane(), 0)) console.warn(`  d.frame: chrome target ${spec.target} sits outside the app pane`);
+        continue;
+      }
+      rects.push(uncamera(b, this.cam));
+    }
+    const u = unionRect(rects);
+    if (!u) return;
+    await this._applyCam(this._camFor(u, {scale, pad, max}), ms);
+    if (wait) await this.page.waitForTimeout(ms);
+  }
+
+  // Hook helper: start the take already moving. Sets the camera to `from`
+  // (default: the whole app pane) at once, then eases in on `target` over a
+  // long, gentle `ms` while the script carries on (await the returned promise
+  // to wait). Use it on the first beat so no opening frame is still.
+  async push(target, {from, scale, pad = 64, ms = 2600, frame, wait = false} = {}) {
+    await this.stage();
+    const start = from ? this._camFor(uncamera(await this.box(from, {frame}), this.cam)) : this._camFor(this.bounds(), {pad: 0, min: 1});
+    await this._applyCam(start, 0);
+    await this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const rect = uncamera(await this.box(target, {frame}), this.cam);
+    await this._applyCam(this._camFor(rect, {scale, pad}), ms, 'cubic-bezier(.3,0,.2,1)');
+    const done = this.sleep(ms);
+    return wait ? done : Promise.resolve(done);
+  }
+
+  // Outline a target with a coloured box and a tag ('bad'|'warn'|'good'|'info').
+  // Pinned inside the camera, so it rides along with focus/unfocus.
+  // {only:true} clears the previous labels first (one callout at a time).
+  async label(target, text, {tone = 'bad', frame, only = false} = {}) {
+    await this.stage();
+    const r = uncamera(await this.box(target, {frame}), this.cam);
+    await this.page.evaluate(([rr, t, tn, o]) => window.__agntStage.label(rr, t, tn, o), [r, text, tone, only]);
+  }
+  async clearLabels() { await this.stage(); await this.page.evaluate(() => window.__agntStage.clearLabels()); }
+
+  // A verdict card ('bad'|'good'|'warn'|'info'), screen-space.
+  //   mode 'modal' (default): centred over a dimmed frame; holdMs sleeps then
+  //     removes it.
+  //   mode 'stamp': a compact card over the live, undimmed page, in the app
+  //     pane at `at` ('top' | 'middle' | 'bottom'; keep it off the controls);
+  //     it leaves by itself after holdMs (default 2200) while the script
+  //     carries on.
+  // A bad verdict thuds, a good one chimes.
+  async badge(big, sub = '', {tone = 'info', holdMs, mode = 'modal', at = 'top', sfx = true} = {}) {
+    await this.stage();
+    const stampHold = mode === 'stamp' ? (holdMs ?? 2200) : 0;
+    await this.page.evaluate(([b, s, t, m, h, a]) => window.__agntStage.badge(b, s, t, m, h, a), [big, sub, tone, mode, stampHold, at]);
+    if (sfx) this.sfx(tone === 'bad' ? 'thud' : tone === 'good' ? 'chime' : 'pop');
+    if (holdMs && mode !== 'stamp') { await this.sleep(holdMs); await this.unbadge(); }
+  }
+  async unbadge() { await this.stage(); await this.page.evaluate(() => window.__agntStage.unbadge()); await this.sleep(380); }
+
+  // The agent's side of the story as a terminal panel: the tool calls it makes
+  // and what comes back. lines: [{t:'call'|'out'|'ok'|'err'|'warn'|'note', s}].
+  async hud(lines, opts = {}) {
+    await this.stage();
+    this._hudOpts = {...(this._hudOpts || {}), ...opts};
+    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5} = this._hudOpts;
+    if (/\bagents?\b/i.test(title) && !this._titleWarned) {
+      this._titleWarned = true;
+      console.warn(`  hud title "${title}": the AI is "your coding assistant" / "AI assistant", not "agent" (the voice says agnt as "agent")`);
+    }
+    this._hud = lines;
+    const shown = lines.slice(-maxLines);
+    await this.page.evaluate(([tt, l, p]) => window.__agntStage.hud(tt, l, p), [title, shown, pos]);
+  }
+  // A terminal docked at the foot of the lane, in the lane's type scale: real
+  // process output (e.g. `agnt monitor`) shown line by line. height is
+  // viewport px. termLine keeps the first (prompt) line plus the newest ones.
+  async term(title, {height = 330} = {}) {
+    await this.stage();
+    await this.page.evaluate(([t, h]) => window.__agntStage.term(t, h), [title, height]);
+  }
+  termLine(text, {tone, id, keep = 4} = {}) {
+    return this.page.evaluate(([t, tn, i, k]) => window.__agntStage.termLine(t, tn, i, k), [text, tone || null, id || null, keep]);
+  }
+  termMark(id, text, {tone = 'bad'} = {}) {
+    return this.page.evaluate(([i, t, tn]) => window.__agntStage.termMark(i, t, tn), [id, text, tone]);
+  }
+  async unterm() { await this.page.evaluate(() => window.__agntStage.unterm()); }
+  async hudAppend(line) { await this.hud([...(this._hud || []), line]); }
+  async unhud() { await this.stage(); this._hud = []; await this.page.evaluate(() => window.__agntStage.unhud()); }
+
+  // A persistent status pill, top-left (e.g. a live score).
+  async pill(text, {tone = 'info'} = {}) {
+    await this.stage();
+    await this.page.evaluate(([t, tn]) => window.__agntStage.pill(t, tn), [text, tone]);
+  }
+
+  // A live metric in the pill that counts up/down to `value` from the last one.
+  // `text` carries a {n} placeholder, e.g. 'Design score  {n}/100'.
+  // The colour changes only when the count lands; a good landing chimes.
+  async score(text, value, {tone = 'info', ms = 600, sfx = true} = {}) {
+    await this.stage();
+    const from = this._score;
+    this._score = value;
+    await this.page.evaluate(([t, tn, num]) => window.__agntStage.pill(t, tn, num), [text, tone, {from, to: value, ms}]);
+    if (sfx && tone === 'good' && from !== value) this.sfx('chime', {offsetMs: typeof from === 'number' ? ms : 0});
+  }
+  async unpill() { await this.stage(); await this.page.evaluate(() => window.__agntStage.unpill()); }
+
+  // Grab the current viewport as a JPEG data URL with the stage overlays and
+  // transient product chrome (toasts, the exec micro-toast) hidden — for a
+  // before/after later in the take. {indicator:true} hides agnt's indicator
+  // too.
+  async snapshot({indicator = false} = {}) {
+    await this.stage();
+    const ids = ['__agnt_stage_cursor', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
+    const frames = [this.page.mainFrame()];
+    try { const c = this.cf(); if (c !== frames[0]) frames.push(c); } catch { /* raw page */ }
+    await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; }), ids);
+    for (const f of frames) await f.evaluate(productChrome, [true, indicator]).catch(() => {});
+    const buf = await this.page.screenshot({type: 'jpeg', quality: 85});
+    for (const f of frames) await f.evaluate(productChrome, [false, indicator]).catch(() => {});
+    await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = ''; }), ids);
+    return 'data:image/jpeg;base64,' + buf.toString('base64');
+  }
+
+  // Where two snapshots differ: {fraction} inside `rect` (viewport px) and
+  // the {bbox} of every changed pixel. Computed in the page (canvas).
+  diff(a, b, rect = null) {
+    return this.page.evaluate(imageDiff, [a, b, rect, this.viewport.width, this.viewport.height]);
+  }
+
+  // Resolve a wipe/compare subject: a target (selector / Locator / rect) →
+  // its viewport box; 'auto' or nothing → the box of what changed.
+  async _subject(subject, before, after, opts = {}) {
+    if (subject && subject !== 'auto') {
+      const rect = await this.box(subject, opts);
+      const {fraction} = await this.diff(before, after, rect);
+      return {rect, fraction};
+    }
+    const {bbox} = await this.diff(before, after, null);
+    return {rect: bbox, fraction: bbox ? 1 : 0};
+  }
+
+  // Full-frame two-up before/after: two tiles filling the frame, each showing
+  // the subject as large as it fits (default: the region that changed, with
+  // room around it). `after` defaults to a fresh snapshot.
+  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame} = {}) {
+    const a = after || await this.snapshot();
+    const {rect} = await this._subject(subject, before, a, {frame});
+    const r = rect ? {x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad} : null;
+    const L = compareLayout(this.viewport, r);
+    await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [before, a, labels[0], labels[1], L]);
+    this.sfx('whoosh');
+  }
+
+  // Full-frame before/after wipe in reading order: BEFORE (the snapshot) left
+  // of the divider, AFTER (the live page) right of it. The divider travels
+  // from the right edge (all BEFORE) to the left (all AFTER).
+  //   wipe(before, {to: .5})   reveal up to a split and hold there
+  //   wipe(null, {})           finish from wherever the last wipe stopped
+  // The hold point is placed on what changed: on `subject` when given (a
+  // selector / Locator / rect), otherwise on the bounding box of the pixels
+  // that differ, and the take throws if the divider would not cross it or if
+  // nothing changed at all. Labels clear as the wipe completes.
+  async wipe(before, {labels = ['BEFORE', 'AFTER'], labelsAt = 'bottom', ms = 1800, hold = 0, from, to = 1, subject, frame, assert = true} = {}) {
+    await this.stage();
+    // Divider geometry is relative to the app pane (the wipe leaves a lane live).
+    const pn = await this.pane();
+    const W = pn.width;
+    const rel = (r) => r && {...r, x: r.x - pn.x};
+    if (before) {
+      if (assert) {
+        const after = await this.snapshot();
+        const sub = await this._subject(subject, before, after, {frame});
+        const fraction = sub.fraction, rect = rel(sub.rect);
+        if (!rect || fraction < 0.002) {
+          throw new Error(`d.wipe: before and after are identical${subject && subject !== 'auto' ? ' inside ' + subject : ''} — nothing for the wipe to show`);
+        }
+        if (to < 1) {
+          const x = wipeDividerX(to, W);
+          if (subject || x < rect.x || x > rect.x + rect.width) {
+            const p = wipeSplitFor(rect, W);
+            if (Math.abs(p - to) > 0.01) console.log(`  wipe: hold moved ${to.toFixed(2)} → ${p.toFixed(2)} so the divider crosses the change`);
+            to = p;
+          }
+          const x2 = wipeDividerX(to, W);
+          if (x2 < rect.x - 1 || x2 > rect.x + rect.width + 1) throw new Error(`d.wipe: divider x=${Math.round(x2)} misses the change ${JSON.stringify(rect)}`);
+        }
+      }
+      from = from ?? 0;
+    } else {
+      from = from ?? this._wipeP ?? 0;
+      if (this._wipeP !== undefined) from = this._wipeP;
+    }
+    this._wipeP = to < 1 ? to : undefined;
+    this.sfx('whoosh');
+    await this.page.evaluate(([b, l1, l2, t, f, tt, at]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at),
+      [before, labels[0], labels[1], ms, from, to, labelsAt]);
+    await this.sleep(ms + hold + (to >= 1 ? 280 : 0));
+  }
+
+  async uncompare() { await this.stage(); await this.page.evaluate(() => window.__agntStage.uncompare()); }
+
+  // Split screen: give the agent lane `w` viewport px (0 closes it). Use with
+  // d.hud(lines, {pos:'lane'}).
+  //   side   'left' (default) | 'right'
+  //   fit    'reflow' — the app narrows into the remaining width; when the app
+  //          then overflows sideways (it would be clipped) the lane switches
+  //          to 'scale' on its own: the app keeps its full layout, scaled to
+  //          fit the pane. Pass fit to force one.
+  //   reflow:false — for modes that own the iframe (responsive mode): the
+  //          lane covers its side of the frame without touching the app.
+  // agnt's indicator moves clear of a left lane instead of hiding, so its
+  // receipts stay visible. Opening and closing whooshes.
+  // Closing the lane (w = 0) also takes down what is drawn in it: a lane log
+  // (d.hud with pos:'lane') and the lane terminal (d.term). A HUD at another
+  // position stays.
+  // With "contentFrame": "top" there is no iframe to narrow, so the lane
+  // covers its side (as reflow:false does) and the camera frames the rest.
+  async lane(w, {ms = 700, reflow = true, side = 'left', fit} = {}) {
+    await this.stage();
+    if (w) this.sfx('whoosh');
+    if (!w) await this._closeLaneLog();
+    if (reflow && this.topContent) {
+      if (w && fit && !this._topLaneWarned) {
+        this._topLaneWarned = true;
+        console.warn(`  d.lane: fit '${fit}' needs an app iframe; with contentFrame "top" the lane covers its side`);
+      }
+      reflow = false;
+    }
+    if (!reflow) {
+      await this.page.evaluate(([ww, sd]) => { window.__agntStage.laneW = ww; window.__agntStage.laneSide = sd; }, [w, side]);
+      this.laneState = {w, side, mode: w ? 'cover' : null};
+      return;
+    }
+    await this.page.evaluate(([ww, t, sd, ft]) => window.__agntStage.lane(ww, t, sd, ft), [w, ms, side, fit || 'reflow']);
+    this.laneState = {w, side, mode: w ? (fit || 'reflow') : null};
+    // Closing restores the iframe's own style after the transition; give the
+    // reflowed app a moment to repaint before anything snapshots it.
+    await this.sleep(ms + (w ? 60 : 450));
+    if (w && !fit) {
+      let over = 0;
+      try { over = await this.cf().evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); } catch { /* raw page */ }
+      if (over > 2) {
+        console.log(`  lane: the app overflows ${over}px at the narrowed width; scaling it to fit instead`);
+        await this.page.evaluate(([ww, t, sd]) => window.__agntStage.lane(ww, t, sd, 'scale'), [w, 350, side]);
+        this.laneState.mode = 'scale';
+        await this.sleep(400);
+      }
+    }
+  }
+
+  async _closeLaneLog() {
+    if (this._hudOpts?.pos === 'lane' && this._hud?.length) await this.unhud();
+    await this.page.evaluate(() => window.__agntStage.unterm());
+  }
+
+  // Pull the camera back to the full page.
+  async unfocus({ms = 800, wait = true} = {}) {
+    await this.stage();
+    await this.page.evaluate((t) => window.__agntStage.camera(1, 0, 0, t), ms);
+    this.cam = {s: 1, tx: 0, ty: 0};
+    if (wait) await this.page.waitForTimeout(ms);
   }
 
   // Toast rendered by the page's own injected bundle (narration-style beats).
@@ -89,6 +582,7 @@ export class BrowserDriver {
   // Chaos engineering on this demo's proxy (real CHAOS daemon commands).
   chaosAddRule(rule) { return chaosAddRule(this.env.PROXY_ID, rule, this.env.AGNT_SOCKET); }
   chaosClear() { return chaosClear(this.env.PROXY_ID, this.env.AGNT_SOCKET); }
+  chaosEnable() { return chaosEnable(this.env.PROXY_ID, this.env.AGNT_SOCKET); }
 
   // The scripted agent acts: real PROXY EXEC in the content frame — the same
   // path MCP proxy exec/navigate take.
@@ -127,8 +621,8 @@ export class BrowserDriver {
   // wait is on the real in-page state, never a sleep, so the mark carries the
   // transition's true time.
   async walkthroughStep(n, {timeout = 30000} = {}) {
-    await this.page.waitForFunction(walkthroughAtStep, n - 1, {timeout});
-    await this.page.waitForFunction(walkthroughPanelVisible, undefined, {timeout});
+    await waitInFrame(this.page.mainFrame(), walkthroughAtStep, n - 1, {timeout});
+    await waitInFrame(this.page.mainFrame(), walkthroughPanelVisible, undefined, {timeout});
     this.mark('step:' + n);
     return this;
   }
@@ -147,23 +641,48 @@ export class BrowserDriver {
   sleep(ms) { return this.page.waitForTimeout(ms); }
 }
 
-// Bring up the live stack per demo setup config. Returns {proxyURL, stop()}.
+// Bring up the live stack per demo setup config. Returns {stop()}.
+// The upstream runs in its own process group; stop() (and a signal, and a
+// dead engine: see lib/procs.mjs) stops the whole group leader-first, so the
+// upstream's own children (hosts, dev servers) never outlive the render.
+// `setup.stopGraceMs` (default 10000) is how long the upstream gets to exit
+// on SIGTERM before what is left of its group is killed.
 export const setupLiveStack = async (demoDir, setup, env) => {
+  installTeardown();
   const children = [];
   const configProxies = [];
-  const stop = async () => {
+  const stopProxies = async () => {
     for (const id of configProxies) {
       try { await proxyStop(id, env.AGNT_SOCKET); } catch { /* already gone */ }
     }
-    if (setup.proxy?.stop !== false && env.PROXY_ID) {
+    if (setup.proxy && setup.proxy.stop !== false && env.PROXY_ID) {
       try { await proxyStop(env.PROXY_ID, env.AGNT_SOCKET); } catch { /* already gone */ }
     }
-    for (const c of children) c.kill('SIGTERM');
+  };
+  // On a signal the proxies stop before the engine exits (the groups are
+  // stopped by the signal handler itself).
+  const unregister = onSignalCleanup(stopProxies);
+  const stop = async () => {
+    unregister();
+    await stopProxies();
+    await Promise.all(children.map((c) => c.stop()));
   };
 
+  try {
+    return await bringUp();
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+
+  async function bringUp() {
   if (setup.upstream) {
-    const up = spawnLogged('node', [path.resolve(demoDir, setup.upstream)], 'upstream');
-    children.push(up);
+    // The upstream listens where waitFor points (PORT), so demos sharing one
+    // upstream script can record side by side on distinct ports.
+    const port = setup.waitFor ? new URL(setup.waitFor).port : '';
+    children.push(spawnGroup('node', [path.resolve(demoDir, setup.upstream)], {
+      tag: 'upstream', env: port ? {PORT: port} : undefined, graceMs: setup.stopGraceMs ?? DEFAULT_STOP_GRACE_MS,
+    }));
     await waitForURL(setup.waitFor, 20000);
   }
 
@@ -187,27 +706,54 @@ export const setupLiveStack = async (demoDir, setup, env) => {
     console.log('  proxy:', res);
   }
   return {stop};
+  }
+};
+
+// The frame a segment's app lives in. Default: the iframe named
+// __devtool_content_frame (agnt's proxy chrome, or a raw page that names its
+// app iframe so). A raw segment may name another iframe, or "top" for a page
+// that is not in an iframe at all.
+export const CONTENT_FRAME = '__devtool_content_frame';
+export const contentFrameFinder = (pg, name = CONTENT_FRAME) => {
+  if (name === 'top') return () => pg.mainFrame();
+  return () => {
+    const f = pg.frames().find((fr) => fr.name() === name);
+    if (!f) throw new Error(`content frame not found (no iframe named "${name}"` +
+      (name === CONTENT_FRAME ? '; a raw page that is not in an iframe needs "contentFrame": "top" on its segment)' : ')'));
+    return f;
+  };
 };
 
 // Record one browser segment; returns {video, marks}.
-export const recordBrowser = async (seg, {demoDir, workDir, viewport, env}) => {
+export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false}) => {
   const scriptPath = path.resolve(demoDir, seg.script);
   const mod = await import(scriptPath);
   if (typeof mod.default !== 'function') throw new Error(`${seg.script}: must export default async function`);
+  if (seg.contentFrame && !seg.raw) throw new Error(`segment ${seg.id}: contentFrame needs "raw": true (agnt's proxy chrome fixes the content frame)`);
+  const frameName = seg.contentFrame || CONTENT_FRAME;
 
-  const browser = await chromium.launch(CHROMIUM_LAUNCH_OPTIONS);
-  const ctx = await browser.newContext({viewport, recordVideo: {dir: workDir, size: viewport}});
+  const browser = await launchTracked(() => chromium.launch(ENGINE_CHROMIUM_LAUNCH_OPTIONS));
   const t0 = Date.now();
   const events = [];
-  const mark = (name) => { events.push({name, tMs: Date.now() - t0}); console.log('  mark', name, Date.now() - t0); };
-
-  const pg = await ctx.newPage();
-  pg.on('pageerror', (e) => console.log('  pageerror:', e.message));
-  const cf = () => {
-    const f = pg.frames().find((fr) => fr.name() === '__devtool_content_frame');
-    if (!f) throw new Error('content frame not found');
-    return f;
+  // mark(name, offsetMs, extra): offsetMs dates the mark later than now (a
+  // sound that lands when an animation ends); extra fields ride along (a
+  // hold's durMs).
+  const mark = (name, offsetMs = 0, extra = {}) => {
+    const tMs = Date.now() - t0 + offsetMs;
+    events.push({name, tMs, ...extra});
+    if (!name.startsWith('sfx:')) console.log('  mark', name, tMs);
   };
+  let ctx = null, pg = null, session = null, started = false, encoders = null;
+  try {
+  ctx = await browser.newContext({viewport, recordVideo: {dir: workDir, size: viewport}});
+
+  if (uiZoom !== 1) await ctx.addInitScript(installZoom, uiZoom);
+  const groupsBefore = childGroups();
+  pg = await ctx.newPage();
+  // Playwright's video encoder (ffmpeg) runs as a group of its own.
+  encoders = trackNewGroups(groupsBefore, 'video encoder');
+  pg.on('pageerror', (e) => console.log('  pageerror:', e.message));
+  const cf = contentFrameFinder(pg, frameName);
   const waitForFrame = async (timeoutMs = 15000) => {
     const start = Date.now();
     for (;;) {
@@ -217,6 +763,11 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env}) => {
       }
     }
   };
+  // Real agent session (off-camera): the proxy is re-created under it before
+  // the page loads, so panel sends and incidents reach a session.
+  session = seg.agentSession
+    ? await startAgentSession({sock: env.AGNT_SOCKET || process.env.AGNT_SOCKET, demoDir, env})
+    : null;
   if (seg.raw) {
     // Raw page (no proxy chrome / injected bundle) — for plain-page beats.
     await pg.goto(seg.url || env.UPSTREAM_URL || env.PROXY_URL, {waitUntil: 'load'});
@@ -226,24 +777,45 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env}) => {
     // live in each frame — chrome indicator mounted + ws OPEN, then content
     // toast subsystem live + ws OPEN — instead of a fixed +1200ms floor.
     const settleStart = Date.now();
-    await pg.waitForFunction(chromeInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
-    await (await waitForFrame()).waitForFunction(contentInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
+    await waitInFrame(pg.mainFrame(), chromeInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
+    await waitInFrame(await waitForFrame(), contentInjectionReady, undefined, {timeout: INJECT_SETTLE_CEILING_MS});
     console.log('  injection settle', (Date.now() - settleStart) + 'ms',
       '(event-based, ws-connected gate; ceiling ' + INJECT_SETTLE_CEILING_MS + 'ms)');
   }
 
-  const d = new BrowserDriver(pg, cf, mark, env);
-  try {
-    await mod.default(d, seg.args || {});
+  // The proxy chrome rewrites <html>'s style while it boots, which drops the
+  // init-script zoom — so apply it again now the page has settled.
+  if (uiZoom !== 1) {
+    await pg.evaluate(applyZoom, uiZoom);
+    await pg.waitForTimeout(300);
+  }
+  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName});
+  d.session = session;
+  if (quiet || frameName !== CONTENT_FRAME) await d.stage();
+  // Optional off-camera prep (warm a lazy-loaded detector, take a "before"
+  // snapshot): runs before the ready mark, so it is cut from the take.
+  if (typeof mod.setup === 'function') d.prep = await mod.setup(d, seg.args || {});
+  // Everything before this point is a blank page loading — the white flash the
+  // old takes opened with. The take is cut to start here (see trimTakeHead).
+  mark('ready');
+  started = true;
+  await mod.default(d, seg.args || {});
   } finally {
-    mark('end');
-    const video = pg.video();
-    await ctx.close();
-    await browser.close();
-    const out = path.join(workDir, seg.id + '.webm');
-    if (video) fs.renameSync(await video.path(), out);
-    writeJSON(path.join(workDir, seg.id + '.json'), {events});
-    console.log('  recorded', seg.id + '.webm');
+    if (started) mark('end');
+    await session?.stop();
+    const video = started ? pg.video() : null;
+    // The context and the browser close even when the other fails, so a
+    // thrown take never leaves Chromium running.
+    await closeBrowser(browser, ctx);
+    for (const p of encoders || []) await stopTracked(p);
+    if (started) {
+      const out = path.join(workDir, seg.id + '.webm');
+      if (video) fs.renameSync(await video.path(), out);
+      const kept = seg.keepHead ? events : await trimTakeHead(out, events, 'ready');
+      writeJSON(path.join(workDir, seg.id + '.json'), {events: kept});
+      console.log('  recorded', seg.id + '.webm');
+    }
   }
   return {video: path.join(workDir, seg.id + '.webm'), marks: events};
 };
+
