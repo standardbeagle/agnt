@@ -838,6 +838,15 @@
     grid.appendChild(eraser);
     grid.appendChild(ui.redoBtn);
     grid.appendChild(ui.clearBtn);
+    // Board: a blank wireframe (stencils, templates, CSS-grid containers,
+    // breakpoints) over the page. Sketch closes so the board takes the
+    // pointer; the board's Draw button brings these tools back over it.
+    if (window.__devtool_board) {
+      var boardBtn = k.button({ label: 'Wireframe board', icon: 'layers', variant: 'ghost', size: 'sm',
+        onClick: function() { hidePopovers(); close('api'); window.__devtool_board.open(); } });
+      boardBtn.id = '__devtool-sketch-board';
+      grid.appendChild(boardBtn);
+    }
     var voice = window.__devtool_voice;
     if (voice && voice.isSupported && voice.isSupported().any) {
       var voiceBtn = k.button({ label: 'Dictate a note', icon: 'message', variant: 'ghost', size: 'sm', pressed: false,

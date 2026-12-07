@@ -832,6 +832,7 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
   toasts) are added as they arrive; the panel stays open after Send. Kept per tab in
   `sessionStorage['__devtool_thread']`, newest 50 entries.
 - `sketch.open/close/toggle/save/toJSON/fromJSON()`
+- `board.open/close/list/load/save/toHTML/compileCSS/validate()` — wireframe and hi-fi boards: real HTML/CSS (flex, CSS grid, `min-width` breakpoints), saved as `.agnt/designs/<slug>.json` + `.html` + `.png` over the privileged `board_request` frame (`site/docs/api/frontend/boards.md`)
 - `design.start/stop/selectElement/next/previous/addAlternative/addAlternatives/chat()` — alternatives swap into the page in place; off-scheme colours or fonts are refused with the clashes listed
 - `responsive.open/close/toggle/setWidth/getState()` — responsive mode (4th indicator mode)
 

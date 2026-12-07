@@ -144,6 +144,7 @@ const sidebars: SidebarsConfig = {
             'api/frontend/theming-and-toasts',
             'api/frontend/ui-kit',
             'api/frontend/sketch-mode',
+            'api/frontend/boards',
             'api/frontend/design-mode',
             'api/frontend/responsive-mode',
             'api/frontend/agent-loop',

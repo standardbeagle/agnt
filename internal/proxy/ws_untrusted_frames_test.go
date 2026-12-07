@@ -66,6 +66,28 @@ func TestUntrustedControlFrames_Refused(t *testing.T) {
 			effect: func(t *testing.T, ps *ProxyServer) bool { return captureFiles(t, ps) > 0 },
 		},
 		{
+			name: "board_request save",
+			send: func(c *wsConnState) {
+				dispatch(c, &wsMessage{Type: "board_request", Data: map[string]interface{}{
+					"request_id": "b1", "action": "save",
+					"params": map[string]interface{}{"slug": "gate", "doc": map[string]interface{}{"version": 1, "root": map[string]interface{}{"id": "n1", "kind": "frame"}}},
+				}})
+			},
+			effect: func(_ *testing.T, ps *ProxyServer) bool {
+				// The trusted save runs on a spawned handler: allow it a moment.
+				deadline := time.Now().Add(2 * time.Second)
+				for {
+					if _, err := os.Stat(filepath.Join(ps.Path, ".agnt", BoardDirName, "gate.json")); err == nil {
+						return true
+					}
+					if time.Now().After(deadline) {
+						return false
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			},
+		},
+		{
 			name:   "binary screenshot frame",
 			send:   func(c *wsConnState) { c.handleBinaryFrame(binaryShot) },
 			effect: func(t *testing.T, ps *ProxyServer) bool { return captureFiles(t, ps) > 0 },

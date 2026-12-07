@@ -170,6 +170,7 @@ var DevToolAPIDocs = devToolAPIDocs{
 		{Name: "mutations", Description: "Track and query DOM mutations (added, removed, modified)"},
 		{Name: "indicator", Description: "Control the floating indicator bug"},
 		{Name: "sketch", Description: "Wireframing and annotation mode"},
+		{Name: "board", Description: "Wireframe and hi-fi boards saved to .agnt/designs"},
 		{Name: "content", Description: "Content extraction, navigation, sitemaps, and markdown conversion"},
 		{Name: "connection", Description: "WebSocket connection status"},
 	},

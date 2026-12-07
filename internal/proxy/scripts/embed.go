@@ -138,6 +138,9 @@ var (
 	//go:embed sketch.js
 	sketchJS string
 
+	//go:embed board.js
+	boardJS string
+
 	//go:embed design.js
 	designJS string
 
@@ -366,6 +369,9 @@ var moduleOrder = []moduleEntry{
 	{"toast", []string{"ui-tokens", "ui-kit"}},
 	{"voice", []string{"core"}},
 	{"sketch", []string{"core", "voice", "page-dom"}},
+	// board: wireframe and hi-fi boards (docs/design/2026-12-07-boards-wireframe-and-hifi.md).
+	// Opens sketch mode over a board for ink, so it loads after sketch.
+	{"board", []string{"core", "sketch"}},
 	{"design", []string{"core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
 	// walkthrough-proxy installs the non-host forwarding surface
 	// (window.__devtool_walkthrough → parent host) in content/passive frames.
@@ -470,7 +476,7 @@ var moduleOrder = []moduleEntry{
 		"core", "frames", "utils", "overlay", "inspection", "tree", "visual",
 		"layout", "interactive", "capture", "accessibility",
 		"audit-quality", "audit-api", "audit-loading", "audit-animations", "audit-design", "audit-report", "interaction", "mutation",
-		"voice", "indicator", "sketch", "design", "walkthrough", "palette",
+		"voice", "indicator", "sketch", "board", "design", "walkthrough", "palette",
 		"diagnostics", "session", "store", "content",
 		"wireframe", "responsive", "responsive-mode", "style-editor",
 		"text-fragility", "responsive-risk", "snapshot-helper", "toast",
@@ -611,6 +617,7 @@ var moduleScript = map[string]string{
 	"toast":              toastJS,
 	"voice":              voiceJS,
 	"sketch":             sketchJS,
+	"board":              boardJS,
 	"design":             designJS,
 	"walkthrough":        walkthroughJS,
 	"demo-indicator":     demoIndicatorJS,

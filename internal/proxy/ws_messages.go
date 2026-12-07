@@ -244,6 +244,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"responsive_state":   (*wsConnState).handleResponsiveState,
 	"session_request":    (*wsConnState).handleSessionRequestMsg,
 	"store_request":      (*wsConnState).handleStoreRequestMsg,
+	"board_request":      (*wsConnState).handleBoardRequestMsg,
 	"chaos_request":      (*wsConnState).handleChaosRequestMsg,
 	"voice_start":        (*wsConnState).handleVoiceStart,
 	"voice_stop":         (*wsConnState).handleVoiceStop,
@@ -1135,6 +1136,18 @@ func (c *wsConnState) handleStoreRequestMsg(msg *wsMessage) {
 		return
 	}
 	c.spawnHandler(func() { c.ps.handleStoreRequest(c.asyncConn, msg.Data) })
+}
+
+// handleBoardRequestMsg serves board list/get/save/delete (board_store.go).
+//
+// Refused to an untrusted caller: saving writes files into the project's
+// .agnt/designs, which the AI reads and builds from.
+func (c *wsConnState) handleBoardRequestMsg(msg *wsMessage) {
+	if c.refusePrivileged("board_request") {
+		writeControlResponse(c.asyncConn, "board_response", getStringField(msg.Data, "request_id"), nil, privilegedRefusalMessage)
+		return
+	}
+	c.spawnHandler(func() { c.ps.handleBoardRequest(c.asyncConn, msg.Data) })
 }
 
 // handleChaosRequestMsg handles chaos control requests from the indicator

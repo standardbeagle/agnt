@@ -986,6 +986,84 @@
   var __jsdoc_sketch_clear = null;
 
   /**
+   * Open the board editor: a wireframe or hi-fi page layout built from stencils, flex/CSS-grid containers and min-width breakpoints
+   *
+   * @devtool board.open
+   * @category board
+   * @signature board.open(opts?)
+   * @param {object} [opts] - {template: "landing"|"dashboard"|"signin"|"settings"|"pricing"|"listdetail"|"blog"|"checkout"|"blank"} or {slug} of a saved board, or {doc}
+   * @returns {object} the board API
+   * @example
+   * __devtool.board.open({template: "dashboard"})
+   */
+  var __jsdoc_board_open = null;
+
+  /**
+   * List the boards saved in the project under .agnt/designs
+   *
+   * @devtool board.list
+   * @category board
+   * @signature board.list()
+   * @returns {Promise<Array<{slug, name, fidelity, modified, has_png}>>}
+   * @example
+   * await __devtool.board.list()
+   */
+  var __jsdoc_board_list = null;
+
+  /**
+   * Read a saved board document
+   *
+   * @devtool board.load
+   * @category board
+   * @signature board.load(slug)
+   * @param {string} slug - Board file name without .json
+   * @returns {Promise<object>} the normalized board document
+   * @example
+   * await __devtool.board.load("checkout")
+   */
+  var __jsdoc_board_load = null;
+
+  /**
+   * Save a board as .agnt/designs/<slug>.json, .html (static render) and optional .png
+   *
+   * @devtool board.save
+   * @category board
+   * @signature board.save(doc, opts?)
+   * @param {object} doc - Board document
+   * @param {object} [opts] - {slug, png}
+   * @returns {Promise<{slug, files}>} files written, relative to the project
+   * @example
+   * await __devtool.board.save(doc, {slug: "checkout"})
+   */
+  var __jsdoc_board_save = null;
+
+  /**
+   * Render a board to the static HTML page it is built from
+   *
+   * @devtool board.toHTML
+   * @category board
+   * @signature board.toHTML(doc)
+   * @param {object} doc - Board document
+   * @returns {string} a standalone HTML page with @media breakpoints
+   * @example
+   * __devtool.board.toHTML(await __devtool.board.load("checkout"))
+   */
+  var __jsdoc_board_toHTML = null;
+
+  /**
+   * Check a board document: kinds, stencils, unique ids, allowed styles
+   *
+   * @devtool board.validate
+   * @category board
+   * @signature board.validate(doc)
+   * @param {object} doc - Board document
+   * @returns {string[]} problems, empty when valid
+   * @example
+   * __devtool.board.validate(doc)
+   */
+  var __jsdoc_board_validate = null;
+
+  /**
    * Extract all links from the page with context (navigation, footer, etc.)
    *
    * @devtool content.extractLinks
