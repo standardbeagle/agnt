@@ -43,6 +43,20 @@ Two injection strategies are supported:
 | `cursor-agent` | context file + setup stdin fallback | 500ms fallback delay (checked before `cursor` for specificity) |
 | `opencode` | context file + setup stdin fallback | 500ms fallback delay |
 | `auggie` | context file + setup stdin fallback | 500ms fallback delay |
+
+### Session MCP server (Claude Code)
+
+The injected prompt tells the AI to call agnt's MCP tools. In a coding session,
+when Claude Code has no agnt server (`claude mcp get agnt` and
+`claude mcp get plugin:agnt:agnt` both exit non-zero), `agnt run claude` also
+appends `--mcp-config '{"mcpServers":{"agnt":{"command":"<this agnt>","args":["mcp"]}}}'`,
+for that session only; nothing is written to Claude Code's settings
+(`cmd/agnt/run_session_mcp.go`). It is skipped when the adapter is disabled,
+when you pass `--mcp-config` or `--strict-mcp-config` yourself, and in setup
+mode. If the check cannot finish (5 s bound), no server is added; agnt prints
+how to register one before the session starts and records it in
+`agnt hook log`. Other tools still need the server registered
+once (`docs/mcp-tools.md`).
 | `codex` | context file + setup stdin fallback | `AGENTS.md` |
 | `qwen` | context file + setup stdin fallback | `QWEN.md` |
 | `crush` | context file + setup stdin fallback | `AGENTS.md` |

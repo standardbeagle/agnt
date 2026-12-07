@@ -1361,6 +1361,16 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 		}
 	}
 	built := adapter.BuildArgs(cmdArgs, prompt)
+	if !setupPhase && wantsSessionMCP(adapter.Name(), cmdArgs, built) {
+		mcpArgs, notice := claudeSessionMCPArgs(command, projectDir, agntExecutable(), claudeMCPProbe)
+		built = append(built, mcpArgs...)
+		if notice != "" {
+			// Printed before the session clears the screen, so keep it in
+			// the self-log too, where the exit banner sends people.
+			selflog.Record("run", "%s", notice)
+			notifyUser(overlay.LevelWarn, "%s", notice)
+		}
+	}
 	return agentLaunch{
 		Command:  command,
 		Args:     built,

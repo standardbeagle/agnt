@@ -36,9 +36,9 @@ npx -y @standardbeagle/agnt
 ```
 
 That starts your dev server behind agnt's proxy, then starts your AI coding
-tool: the one on your PATH, or the one you pick when there are several. Before
-the first run, register agnt's MCP server with the tool
-([one command](#wrap-your-ai-coding-tool)) so your AI can run agnt's checks.
+tool: the one on your PATH, or the one you pick when there are several. Claude
+Code gets agnt's tools for the session automatically; other tools need
+[one registration step](#wrap-your-ai-coding-tool) first.
 
 | You use | Start here | Errors reach your AI |
 |---|---|---|
@@ -55,18 +55,14 @@ go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+
 
 ### Wrap your AI coding tool
 
-Once per machine, give your AI coding tool agnt's tools by registering agnt's
-MCP server. For Claude Code:
+Your AI runs agnt's checks through agnt's MCP server. With Claude Code, agnt
+adds the server to the session itself when Claude Code doesn't already have
+one, and changes nothing in your Claude Code settings. For other tools,
+register it once per machine with the JSON under
+[Connect through MCP](#connect-through-mcp), step 2. Without it, errors still
+reach your AI's session, but your AI cannot run agnt's checks.
 
-```bash
-claude mcp add agnt -s user -- npx -y @standardbeagle/agnt mcp
-```
-
-Other tools take the JSON under [Connect through MCP](#connect-through-mcp),
-step 2. Without it, errors still reach your AI's session, but your AI cannot
-run agnt's checks.
-
-Then, in your project directory:
+In your project directory:
 
 ```bash
 npx -y @standardbeagle/agnt               # starts the AI coding tool on your PATH; asks if there are several
