@@ -934,8 +934,15 @@ func (d *Daemon) StartScriptExplicit(ctx context.Context, name string, scriptCfg
 	if !skip {
 		if proc, err := d.hub.ProcessManager().Get(processID); err == nil {
 			switch proc.State() {
-			case process.StateRunning, process.StateStarting:
+			case process.StateRunning:
 				skip = true
+				// The process is the truth: an entry that missed its state
+				// (a fresh entry swapped in by a config change) would show a
+				// live script as stopped.
+				entry.SetState(script.StateRunning)
+			case process.StateStarting:
+				skip = true
+				entry.SetState(script.StateStarting)
 			}
 		}
 	}

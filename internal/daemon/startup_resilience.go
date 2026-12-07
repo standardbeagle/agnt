@@ -99,15 +99,24 @@ func (d *Daemon) StartScript(ctx context.Context, cfg StartScriptConfig) (*Start
 	// The registry keys on (projectPath, name); with either empty the entry is
 	// unreachable from SCRIPT LIST and the project-scoped cleanup paths, so a
 	// registration would be write-only. Skip it rather than store an orphan.
+	//
+	// Only when no entry exists: an autostarted script was registered with its
+	// full .agnt.kdl config a moment ago, and upserting this reduced config
+	// (command and args only) over it replaced that entry. The next autostart
+	// then saw a config change and swapped in a fresh idle entry for a script
+	// that was still running.
 	scriptName := stripProcessPrefix(cfg.ProcessID)
-	if scriptName != "" && projectPath != "" {
+	switch _, registered := d.scriptRegistry.Get(scriptName, projectPath); {
+	case registered:
+		// keep the registered entry and its config
+	case scriptName != "" && projectPath != "":
 		if _, err := d.registerScriptEntry(scriptName, projectPath, &script.Config{
 			Command: cfg.Command,
 			Args:    cfg.Args,
 		}); err != nil {
 			return nil, fmt.Errorf("script registry: %w", err)
 		}
-	} else {
+	default:
 		debug.Warn("daemon", "StartScript: no script entry for %q (name=%q project=%q)", cfg.ProcessID, scriptName, projectPath)
 	}
 

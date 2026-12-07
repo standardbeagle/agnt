@@ -218,6 +218,51 @@ scripts {
 		require.NotEqual(t, script.StateIdle, entry.State(), "standalone started script should not be idle")
 	})
 
+	// SecondAutostartKeepsRunningState: a second RunAutostart for a project
+	// whose script is already running (the MCP server Claude starts inside an
+	// `agnt run` session, a session reconnect) must leave the script reported
+	// Running. The start path used to re-register the script under a reduced
+	// config (command and args only), so the second autostart's full config
+	// differed, the registry swapped in a fresh idle entry, and the start was
+	// then skipped because the process was alive: the overlay showed the dev
+	// server stopped while it served.
+	t.Run("SecondAutostartKeepsRunningState", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		run := "sleep 30"
+		if runtime.GOOS == "windows" {
+			run = "ping -n 30 127.0.0.1"
+		}
+		configContent := `
+scripts {
+    dev {
+        run "` + run + `"
+        autostart true
+    }
+}
+`
+		require.NoError(t, writeFile(filepath.Join(tmpDir, ".agnt.kdl"), configContent))
+		projectPath := normalizePath(tmpDir)
+		t.Cleanup(func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = d.ProcessManager().Stop(stopCtx, makeProcessID(projectPath, "dev"))
+		})
+
+		state := func() script.State {
+			if e, ok := d.ScriptRegistry().Get("dev", projectPath); ok {
+				return e.State()
+			}
+			return script.StateIdle
+		}
+		d.RunAutostart(context.Background(), tmpDir)
+		require.Eventually(t, func() bool { return state() == script.StateRunning },
+			10*time.Second, 20*time.Millisecond, "dev never reached Running after the first autostart")
+
+		d.RunAutostart(context.Background(), tmpDir)
+		require.Never(t, func() bool { return state() != script.StateRunning },
+			1500*time.Millisecond, 20*time.Millisecond, "dev left Running after a second autostart")
+	})
+
 	// ScriptListViaProtocol: registry survives the underlying process
 	// exiting. The ProcessManager may or may not still hold a record,
 	// but the script is still listable.
