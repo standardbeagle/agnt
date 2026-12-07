@@ -240,7 +240,7 @@ func (d *Daemon) notifyPagesIncidentsPulled(entries []incident.InboxEntry) {
 		if err != nil || p == nil {
 			continue
 		}
-		p.BroadcastAgentLoop(proxy.AgentLoopEvent{Kind: "pulled", Fingerprints: fps, Items: itemsByProxy[id]})
+		d.broadcastAgentLoop(p, proxy.AgentLoopEvent{Kind: "pulled", Fingerprints: fps, Items: itemsByProxy[id]})
 	}
 }
 

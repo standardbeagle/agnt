@@ -18,6 +18,15 @@ func TestBuildGetIncidentsFilter_ThreadsSession(t *testing.T) {
 	}
 }
 
+// TestBuildGetIncidentsFilter_MarksAgentRead: get_incidents is the agent's own
+// read, the only one that may light "your AI pulled it" on the page.
+func TestBuildGetIncidentsFilter_MarksAgentRead(t *testing.T) {
+	t.Parallel()
+	if !buildGetIncidentsFilter(GetIncidentsInput{}).AgentRead {
+		t.Fatal("get_incidents must mark its query as the agent's read")
+	}
+}
+
 // TestFormatIncidents_ScopeAmbiguous_RendersCandidates pins that a scope
 // disambiguation response renders the sessions to pick from (not "no incidents")
 // so the agent can re-call with session:<code> in one more round trip.

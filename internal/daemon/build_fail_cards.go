@@ -235,7 +235,7 @@ func (d *Daemon) resolveBuildFailCards(processID, reason, evidence string) {
 	}
 	ev := proxy.AgentLoopEvent{Kind: "resolved", Reason: reason, Evidence: evidence, Fingerprints: fps}
 	for _, p := range d.projectProxies(st.projectPath) {
-		p.BroadcastAgentLoop(ev)
+		d.broadcastAgentLoop(p, ev)
 	}
 }
 
