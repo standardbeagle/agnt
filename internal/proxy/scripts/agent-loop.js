@@ -1081,6 +1081,14 @@
         card.resolvedBy = '';
         card.resolvedEvidence = '';
         card.pulled = false;
+        card.pulledAt = 0;
+        // Nothing from the earlier showing carries over: a retry or agent
+        // work seen then says nothing about the failure happening now.
+        card.retried = false;
+        card.retriedStatus = 0;
+        card.retriedAt = 0;
+        card.worked = false;
+        card.fixedStatus = 0;
         card.el = null;
         card.parts = null;
         if (card.stepper) card.stepper.destroy();
@@ -1213,38 +1221,41 @@
     return String(c.method || 'GET').toUpperCase() === item.method && pathOf(c.url) === item.path;
   }
 
-  // failingCall: the page's record of the failure the card stands for, the
-  // last matching >= 500 call made before the card appeared (the incident
-  // reaches the page after the response did). Null when the page has none.
-  function failingCall(calls, card) {
-    var best = null;
-    for (var j = 0; j < calls.length; j++) {
+  // failingCall: the page's record of the failure a success answers, the
+  // newest matching >= 500 call recorded before the success at index okAt.
+  // Not "the newest before the card appeared": a recurrence on a card
+  // already showing (or a reload between failures) makes that an older
+  // load's failure, and a same-load retry would read as a change. A call
+  // without a loadId cannot be compared and is skipped (api-tracker stamps
+  // every call it records). Null when the page has none.
+  function failingCall(calls, card, okAt) {
+    for (var j = okAt - 1; j >= 0; j--) {
       var c = calls[j];
-      if (!c || typeof c.status !== 'number' || c.status < 500) continue;
-      if (!sameRequest(c, card.item)) continue;
-      if ((c.timestamp || 0) > card.shownAt) continue;
-      best = c;
+      if (!c || !c.loadId || typeof c.status !== 'number' || c.status < 500) continue;
+      if (sameRequest(c, card.item)) return c;
     }
-    return best;
+    return null;
   }
 
   // changedSince: did the page that succeeded come from a different load (a
   // reload, a navigation) or a newer hot-updated revision than the one that
-  // failed? Only then is the success evidence of a fix. Two records answer it:
-  //   - the page's own record of the failing call (same loadId and rev as the
-  //     success means nothing changed);
-  //   - the incident's first occurrence (item.first_seen, from the daemon):
-  //     first seen before the succeeding load started means the failure the
-  //     card stands for came from an earlier load, even when this shell was
-  //     reloaded since and keeps no record of it. 1s of slack absorbs clock
+  // failed? Only then is the success evidence of a fix. Two records answer it,
+  // in this order:
+  //   - the page's own record of the failing call (failingCall): it decides
+  //     whenever it exists. Same loadId and rev as the success means nothing
+  //     changed, however long ago the incident first happened (failed in load
+  //     1, failed again in load 2, a retry in load 2 succeeds: not a fix);
+  //   - only with no such record, the incident's first occurrence
+  //     (item.first_seen, from the daemon): first seen before the succeeding
+  //     load started means the failure came from an earlier load this shell
+  //     keeps no record of (it was reloaded since). 1s of slack absorbs clock
   //     skew between daemon and browser.
   // With neither, the answer is no: nothing observed changed.
   var LOAD_SKEW_MS = 1000;
   function changedSince(fail, ok, item) {
     if (!ok || !ok.loadId) return false;
-    if (item && item.first_seen && ok.loadAt && item.first_seen < ok.loadAt - LOAD_SKEW_MS) return true;
-    if (!fail || !fail.loadId) return false;
-    return fail.loadId !== ok.loadId || (fail.rev || 0) !== (ok.rev || 0);
+    if (fail && fail.loadId) return fail.loadId !== ok.loadId || (fail.rev || 0) !== (ok.rev || 0);
+    return !!(item && item.first_seen && ok.loadAt && item.first_seen < ok.loadAt - LOAD_SKEW_MS);
   }
 
   // verifyNow scans the page's own fetch/XHR record (api-tracker) for the
@@ -1262,13 +1273,12 @@
     for (var i = 0; i < state.cards.length; i++) {
       var card = state.cards[i];
       if (card.fixed || !canVerify(card.item)) continue;
-      var fail = failingCall(calls, card);
       for (var j = calls.length - 1; j >= 0; j--) {
         var c = calls[j];
         if (!c || typeof c.status !== 'number' || c.status <= 0 || c.status >= 400) continue;
         if ((c.timestamp || 0) < card.shownAt) continue;
         if (!sameRequest(c, card.item)) continue;
-        if (changedSince(fail, c, card.item)) markFixed(card, c.status, c.timestamp || Date.now());
+        if (changedSince(failingCall(calls, card, j), c, card.item)) markFixed(card, c.status, c.timestamp || Date.now());
         else if (!card.retried) markRetried(card, c.status, c.timestamp || Date.now());
         break;
       }
