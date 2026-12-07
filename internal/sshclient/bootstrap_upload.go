@@ -107,6 +107,15 @@ func writeUploadTemp(session uploadWriteSession, src io.Reader, writeCmd string)
 	_, copyErr := io.Copy(stdin, io.TeeReader(src, hasher))
 	closeErr := stdin.Close()
 	if copyErr != nil {
+		// Let the remote write finish before the caller removes its temp
+		// file. The remote `mkdir -p && cat > tmp` may not have created tmp
+		// yet; returning at once let the cleanup's `rm -f` run first and the
+		// late `cat` leave a partial upload behind. With stdin closed, cat
+		// sees EOF and exits, so the wait is short. A failed close means the
+		// channel is already broken and there is nothing to wait for.
+		if closeErr == nil {
+			_ = session.Wait()
+		}
 		return "", "", fmt.Errorf("sshclient: reading upload source: %w", copyErr)
 	}
 	if closeErr != nil {
