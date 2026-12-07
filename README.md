@@ -2,11 +2,11 @@
 
 [![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![Linux tests](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml) [![macOS tests](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml) [![Windows tests](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Give your AI coding tool eyes on your live browser and your build output.**
+**agnt shows your AI coding tool the page you are working on (its layout, errors and network traffic) and your build output.**
 
 agnt (pronounced "agent") is a local CLI. It runs your dev server behind a proxy
-on your machine, so your AI coding tool sees the page you are using, its errors
-and network traffic, and your build output.
+on your machine. You open your app through the proxy, and your AI coding tool
+sees what that page shows and does.
 
 ![Animated: Claude says the dashboard is done, but a map pin ignores its click and the Incidents panel opens mid-page. agnt's layout check on the live page finds 14 layout problems; after Claude's fix it finds 0, the pin opens and the panel sits at the right edge](assets/readme-hero-demo.webp)
 
@@ -18,24 +18,34 @@ and network traffic, and your build output.
 - **[Layout checks on the page you're using](#layout-check)**, with your data and your clicks: each problem with its element and a fix.
 - **[Errors with their real cause](#incident-inbox)**: the failed request or JS error behind "Something went wrong".
 - **[Build failures with file and line](#build-output)** from Vite, webpack or Next.js, instead of a stale page.
-- **[Why a page breaks on a phone](#responsive-mode)**, cause by cause, in pixels.
-- **[Chosen requests made to fail](#chaos-mode)**, to see whether your page admits it.
+- **[Why a page breaks on a phone](#responsive-mode)**: each cause, and how many pixels it costs.
+- **[Test a backend failure](#chaos-mode)**: make chosen requests fail and see what your page tells the user.
 - **[A design grade](#design-audit)** for contrast, type, spacing and layout shift.
 
 Works with Claude Code, Codex, Gemini CLI, opencode, Cursor CLI and Aider in the
 terminal, and with any MCP client (Cursor, Windsurf, VS Code Copilot).
 
-[Quickstart](#quickstart) · [Compared with browser MCPs](#how-is-this-different-from-a-browser-mcp) · [Features](#features) · [What agnt doesn't do](#what-agnt-doesnt-do) · [Demos](https://dev.standardbeagle.com/agnt/demos/) · [Docs](https://dev.standardbeagle.com/agnt/)
+[Quickstart](#quickstart) · [Compared with browser MCPs](#how-is-this-different-from-a-browser-mcp) · [Features](#features) · [What agnt doesn't do](#what-agnt-doesnt-do) · [Privacy](#privacy-and-security) · [Demos](https://dev.standardbeagle.com/agnt/demos/) · [Docs](https://dev.standardbeagle.com/agnt/)
 
 ## Quickstart
 
+In your project directory (Node.js 18+; macOS, Linux and Windows):
+
+```bash
+npx -y @standardbeagle/agnt
+```
+
+That starts your dev server behind agnt's proxy, then starts your AI coding
+tool: the one on your PATH, or the one you pick when there are several. Before
+the first run, register agnt's MCP server with the tool
+([one command](#wrap-your-ai-coding-tool)) so your AI can run agnt's checks.
+
 | You use | Start here | Errors reach your AI |
 |---|---|---|
-| A terminal AI tool (Claude Code, Codex, Gemini CLI, …) | [Wrap your AI coding tool](#wrap-your-ai-coding-tool) | typed into its session as they happen |
+| A terminal AI tool (Claude Code, Codex, Gemini CLI, …) | [Wrap your AI coding tool](#wrap-your-ai-coding-tool) | typed into its session when it is idle |
 | The Cursor editor or another MCP client | [Connect through MCP](#connect-through-mcp) | when your AI asks |
 
-The commands below use `npx` (Node.js 18+; macOS, Linux and Windows). With the
-binary installed, type `agnt` instead of `npx -y @standardbeagle/agnt`:
+Optional: install the binary, then type `agnt` instead of `npx -y @standardbeagle/agnt`:
 
 ```bash
 npm install -g @standardbeagle/agnt                          # Node.js 18+
@@ -45,10 +55,21 @@ go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+
 
 ### Wrap your AI coding tool
 
-In your project directory:
+Once per machine, give your AI coding tool agnt's tools by registering agnt's
+MCP server. For Claude Code:
 
 ```bash
-npx -y @standardbeagle/agnt               # pick from the AI coding tools on your PATH
+claude mcp add agnt -s user -- npx -y @standardbeagle/agnt mcp
+```
+
+Other tools take the JSON under [Connect through MCP](#connect-through-mcp),
+step 2. Without it, errors still reach your AI's session, but your AI cannot
+run agnt's checks.
+
+Then, in your project directory:
+
+```bash
+npx -y @standardbeagle/agnt               # starts the AI coding tool on your PATH; asks if there are several
 npx -y @standardbeagle/agnt run claude    # or name one: codex, gemini, opencode, cursor-agent, aider, ...
 ```
 
@@ -62,8 +83,9 @@ npx -y @standardbeagle/agnt run claude    # or name one: codex, gemini, opencode
    From a real first run. The green dot marks the running dev script. The
    proxy port is derived from your dev server's URL, so it stays the same from
    run to run.
-3. Ask your AI: "Check this page for layout problems." After its fix, ask it
-   to check again.
+3. Ask your AI: "Check this page for layout problems." Each finding names the
+   element, the cause and a fix; after the fix, ask it to check again. No
+   findings means the check found none of the problems it looks for.
 
 From then on, when your AI is idle, agnt types a one-line summary of each new
 error into its session; while it is working, agnt holds the summary (for up to
@@ -151,7 +173,8 @@ are rewritten to work on the proxy's address. From the dev server, agnt reads
 build and server output.
 
 Your AI reads all of it through agnt's MCP tools, and a tool agnt wraps also
-gets errors typed into its session as they happen. After a fix, agnt checks
+gets a one-line summary of each new error typed into its session when it is
+idle. After a fix, agnt checks
 again: a failed request is verified when the same request succeeds, a build
 failure retires when the next rebuild succeeds, and a layout or design check
 reruns when your AI asks.
@@ -162,7 +185,7 @@ reruns when your AI asks.
 |---|---|---|
 | Which browser | One your AI launches and drives | The tab you are using, with your data and sign-in |
 | Build and server output | Not seen | Read from the dev server, with file and line |
-| Errors | Seen when your AI looks | Sent to your AI as they happen (wrapped tools) |
+| Errors | Seen when your AI looks | Typed into your AI's session when it is idle (wrapped tools) |
 | Driving the page | Yes | Yes, through the same proxy |
 | Best for | Scripted runs on a page your AI controls | Debugging the app you are working on |
 
@@ -276,12 +299,14 @@ from 0.119 to 0.
 - **A sign-in that redirects to your usual port leaves the proxy.** Register
   the proxy URL as a callback too, or use agnt's
   [dev sign-in personas](https://dev.standardbeagle.com/agnt/features/dev-auth).
-- **It has no telemetry.** What it learns goes only to the AI coding tool you
+
+## Privacy and security
+
+- **No telemetry.** What agnt learns goes only to the AI coding tool you
   connect; the one call agnt makes on its own is an update check against
   GitHub's releases API.
-- **It doesn't open your dev server to the network unless you ask.** Its
-  listeners bind to `127.0.0.1` and its control sockets are private to your
-  user; tunnels and wider binds are opt-in
+- **Local by default.** Its listeners bind to `127.0.0.1` and its control
+  sockets are private to your user. Tunnels and wider binds are opt-in
   ([configuration](https://dev.standardbeagle.com/agnt/agnt-kdl)).
 
 ## Documentation
