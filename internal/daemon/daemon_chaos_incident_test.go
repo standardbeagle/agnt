@@ -171,3 +171,85 @@ func TestChaosReportedError_UnrelatedErrorStaysAnError(t *testing.T) {
 		return false
 	}, 3*time.Second, 20*time.Millisecond)
 }
+
+// firstSample waits for the session's first incident and returns its sample.
+func firstSample(t *testing.T, d *Daemon, sess string) *incident.IncidentEvent {
+	t.Helper()
+	var got *incident.IncidentEvent
+	require.Eventually(t, func() bool {
+		entries, _ := d.incidentBus.QuerySession(sess, incident.QueryFilter{})
+		for _, e := range entries {
+			if e.Sample != nil {
+				got = e.Sample
+				return true
+			}
+		}
+		return false
+	}, 3*time.Second, 20*time.Millisecond)
+	return got
+}
+
+// TestChaosReportedError_CrashAfterFaultStaysADefect pins the review finding:
+// correlation with an injected fault is time-only, so an app that does not
+// handle the injected 500 and then crashes must not have its crash filed as
+// "the page reported the injected 500". An uncaught exception or unhandled
+// rejection is never a report, whatever it says; a console.error that is a
+// logged exception is not one either. A console.error report of the failure
+// (the near miss) still is.
+func TestChaosReportedError_CrashAfterFaultStaysADefect(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		fe     proxy.FrontendError
+		source incident.Source
+	}{
+		{"uncaught TypeError", proxy.FrontendError{
+			Message: "Uncaught TypeError: Cannot read properties of undefined (reading 'total')",
+			Error:   "TypeError: Cannot read properties of undefined (reading 'total')",
+			Source:  "http://app/assets/report.js", LineNo: 41, ColNo: 7, URL: "http://app",
+		}, incident.SourceBrowserJS},
+		{"uncaught without prefix (Firefox)", proxy.FrontendError{
+			Message: "TypeError: data is undefined",
+			Error:   "TypeError: data is undefined",
+			Source:  "http://app/assets/report.js", LineNo: 41, URL: "http://app",
+		}, incident.SourceBrowserJS},
+		{"unhandled rejection naming the status", proxy.FrontendError{
+			Message: "Unhandled Promise Rejection: Error: HTTP 500",
+			Error:   "Error: HTTP 500", URL: "http://app",
+		}, incident.SourceBrowserJS},
+		{"console.error of an exception", proxy.FrontendError{
+			Message: "Console Error: TypeError: Cannot read properties of undefined (reading 'total')",
+			Error:   "TypeError: Cannot read properties of undefined (reading 'total')",
+			Source:  "console", URL: "http://app",
+		}, incident.SourceBrowserJS},
+		{"console.error report (near miss)", proxy.FrontendError{
+			Message: "Console Error: Could not load the revenue report",
+			Error:   "Could not load the revenue report",
+			Source:  "console", URL: "http://app",
+		}, incident.SourceChaosReported},
+		{"console.error exception naming the path (near miss)", proxy.FrontendError{
+			Message: "Console Error: Error: GET /api/x failed",
+			Error:   "Error: GET /api/x failed",
+			Source:  "console", URL: "http://app",
+		}, incident.SourceChaosReported},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := "sess-crash-" + string(rune('a'+i))
+			d := NewForTest(t, DaemonConfig{})
+			d.addIncidentSession(sess)
+			d.registerIncidentProxyOwner("px1", sess)
+			d.swallowDetector = incident.NewSwallowDetector(2 * time.Second)
+
+			d.fireToIncidentBus(chaosHTTPEntry(500, true, false), "px1")
+			fe := tc.fe
+			d.fireToIncidentBus(proxy.LogEntry{Type: proxy.LogTypeError, Error: &fe}, "px1")
+
+			got := firstSample(t, d, sess)
+			require.Equal(t, tc.source, got.Source)
+			if tc.source == incident.SourceBrowserJS {
+				require.Equal(t, incident.SeverityError, got.Severity)
+			}
+		})
+	}
+}

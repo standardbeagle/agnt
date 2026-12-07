@@ -2,8 +2,12 @@ package incident
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
 // SwallowDetector implements the chaos "swallowed error" heuristic: when the
@@ -179,6 +183,72 @@ func swallowedIncident(p pendingFault, window time.Duration) IncidentEvent {
 	ev.Fingerprint = computeStormFingerprint(string(SourceChaosSwallow), "swallowed", p.proxyID)
 	return ev
 }
+
+// ReportsInjectedFault reports whether a trusted app error that followed the
+// injected fault f in time (RecordAppError's ok result) is evidently the page
+// reporting that fault, which is what ChaosReported may re-file. Correlation
+// alone is time-only, so it is not enough: an app that does not handle the
+// injected 500 and then crashes on the missing data is the defect chaos
+// testing exists to find, and must stay a browser_js error.
+//
+//   - An uncaught exception (window "error" event: it carries the script that
+//     threw, or the browser's "Uncaught" lead) or an unhandled rejection is
+//     never a report, whatever its text says.
+//   - Otherwise the error is a report when its text names the injected status
+//     or the faulted request's path.
+//   - A console.error that names neither is a report unless it is a logged
+//     exception (its text leads with an error type such as TypeError): an app
+//     printing "could not load the report" is reporting; one logging a
+//     TypeError from a render is crashing.
+func ReportsInjectedFault(fe proxy.FrontendError, f InjectedFault) bool {
+	if isUncaughtFrontendError(fe) {
+		return false
+	}
+	text := fe.Message + "\n" + fe.Error
+	if f.Status > 0 && containsNumberWord(text, strconv.Itoa(f.Status)) {
+		return true
+	}
+	if p := pathOnly(f.URL); p != "" && p != "/" && strings.Contains(text, p) {
+		return true
+	}
+	if fe.Source == "console" && strings.HasPrefix(fe.Message, "Console Error:") {
+		body := fe.Error
+		if body == "" {
+			body = strings.TrimSpace(strings.TrimPrefix(fe.Message, "Console Error:"))
+		}
+		return extractErrorType(body) == ""
+	}
+	return false
+}
+
+// isUncaughtFrontendError reports whether fe came from the page's uncaught
+// error or unhandled-rejection handlers (core.js setupErrorTracking) rather
+// than from console.error. The window "error" event names the throwing
+// script in Source; console reports carry Source "console".
+func isUncaughtFrontendError(fe proxy.FrontendError) bool {
+	if strings.HasPrefix(fe.Message, "Unhandled Promise Rejection:") || strings.HasPrefix(fe.Message, "Uncaught") {
+		return true
+	}
+	return fe.Source != "" && fe.Source != "console"
+}
+
+// containsNumberWord reports whether num occurs in s not adjoined by another
+// digit ("HTTP 500" names 500; "15000ms" does not).
+func containsNumberWord(s, num string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], num)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(num)
+		if (start == 0 || !isDigitByte(s[start-1])) && (end == len(s) || !isDigitByte(s[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+func isDigitByte(b byte) bool { return b >= '0' && b <= '9' }
 
 // ChaosReported re-files an app error that answered an injected fault
 // (RecordAppError's ok result) as the page reporting chaos: source
