@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
@@ -14,7 +15,15 @@ import (
 func TestRun_ReusedProcessHonoursForegroundMode(t *testing.T) {
 	// No t.Parallel(): starts real processes.
 	_, client, tmpDir := newHubProcTestDaemon(t)
-	command, args := shellExec("sleep 1; echo built; exit 3")
+	// The line is shell syntax, so it is spelled per shell: cmd.exe does not
+	// split commands on `;` and has no `sleep` builtin, so the sh form ran as
+	// one malformed command there and exited 1 at once. `ping -n 2` waits
+	// about a second without needing a console (unlike `timeout`).
+	line := "sleep 1; echo built; exit 3"
+	if runtime.GOOS == "windows" {
+		line = "ping -n 2 127.0.0.1 >nul & echo built & exit 3"
+	}
+	command, args := shellExec(line)
 
 	if _, err := client.Run(protocol.RunConfig{ID: "build", Path: tmpDir, Raw: true, Command: command, Args: args}); err != nil {
 		t.Fatalf("background RUN: %v", err)

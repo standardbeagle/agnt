@@ -20,7 +20,7 @@ import (
 func TestBootstrap_MissingRemoteAgntInstallsAndSessionLaunches(t *testing.T) {
 	remoteHome := t.TempDir()
 	fixture := newFixtureServer(t)
-	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(remoteHome)...)
+	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(t, remoteHome)...)
 	stop := fixture.serve(t)
 	defer stop()
 
@@ -86,7 +86,7 @@ func TestBootstrap_MissingRemoteAgntInstallsAndSessionLaunches(t *testing.T) {
 func TestCheckRemoteBinary_CompatibleVersionNeedsNoInstall(t *testing.T) {
 	remoteHome := t.TempDir()
 	fixture := newFixtureServer(t)
-	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(remoteHome)...)
+	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(t, remoteHome)...)
 	stop := fixture.serve(t)
 	defer stop()
 
@@ -114,7 +114,7 @@ func TestCheckRemoteBinary_CompatibleVersionNeedsNoInstall(t *testing.T) {
 func TestCheckRemoteBinary_OutsideCompatWindowNeedsInstall(t *testing.T) {
 	remoteHome := t.TempDir()
 	fixture := newFixtureServer(t)
-	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(remoteHome)...)
+	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(t, remoteHome)...)
 	stop := fixture.serve(t)
 	defer stop()
 
@@ -204,7 +204,7 @@ func TestReleaseDownloadURL_MatchesInstallShNamingConvention(t *testing.T) {
 func TestFixtureProbesLeaveNoToolchainStateInRemoteHome(t *testing.T) {
 	remoteHome := t.TempDir()
 	fixture := newFixtureServer(t)
-	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(remoteHome)...)
+	fixture.onSession = execFixtureHandler(t, remoteHome, remoteHomeEnv(t, remoteHome)...)
 	stop := fixture.serve(t)
 	defer stop()
 
@@ -216,6 +216,7 @@ func TestFixtureProbesLeaveNoToolchainStateInRemoteHome(t *testing.T) {
 
 	for _, unwanted := range []string{
 		filepath.Join(remoteHome, ".config", "go"),
+		filepath.Join(remoteHome, "Library", "Application Support", "go"), // os.UserConfigDir on macOS
 		filepath.Join(remoteHome, "go", "pkg"),
 	} {
 		if _, statErr := os.Stat(unwanted); statErr == nil {

@@ -109,15 +109,32 @@ type closeSpyUploadSession struct {
 	stdin             bytes.Buffer
 	startErr, waitErr error
 	closeCount        int
+	waitCount         int
 }
 
 func (s *closeSpyUploadSession) StdinPipe() (io.WriteCloser, error) {
 	return nopWriteCloser{&s.stdin}, nil
 }
 func (s *closeSpyUploadSession) Start(string) error  { return s.startErr }
-func (s *closeSpyUploadSession) Wait() error         { return s.waitErr }
+func (s *closeSpyUploadSession) Wait() error         { s.waitCount++; return s.waitErr }
 func (s *closeSpyUploadSession) Close() error        { s.closeCount++; return nil }
 func (s *closeSpyUploadSession) setStderr(io.Writer) {}
+
+// TestWriteUploadTemp_SourceErrorWaitsForRemoteWrite: an aborted source read
+// still waits for the remote `cat > tmp` to finish before returning, so the
+// caller's `rm -f tmp` cannot run before cat creates the file. Returning at
+// once left partial upload temp files behind (seen as a TempDir cleanup
+// "directory not empty" on macOS CI).
+func TestWriteUploadTemp_SourceErrorWaitsForRemoteWrite(t *testing.T) {
+	session := &closeSpyUploadSession{}
+	_, _, err := writeUploadTemp(session, &errAfterReader{data: []byte("partial"), n: 3, err: errSimulatedAbort}, "write")
+	if !errors.Is(err, errSimulatedAbort) {
+		t.Fatalf("err = %v, want the source error", err)
+	}
+	if session.waitCount != 1 {
+		t.Fatalf("Wait calls = %d, want 1: the remote write must finish before cleanup", session.waitCount)
+	}
+}
 
 type nopWriteCloser struct{ io.Writer }
 
@@ -165,6 +182,9 @@ func TestUploadFile_AbortedUploadLeavesNoPartialBinary(t *testing.T) {
 		for _, e := range entries {
 			if e.Name() == "agnt" {
 				t.Errorf("found a file literally named 'agnt' after aborted upload: %v", e.Name())
+			}
+			if strings.HasPrefix(e.Name(), "agnt.upload.") {
+				t.Errorf("aborted upload left its temp file behind: %v", e.Name())
 			}
 		}
 	}

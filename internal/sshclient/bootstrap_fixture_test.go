@@ -1,11 +1,11 @@
 package sshclient
 
 import (
-	"go/build"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -74,25 +74,42 @@ func execFixtureHandler(t *testing.T, cwd string, extraEnv ...string) func(chann
 // whose "remote $HOME" is homeDir — PATH is prepended with $HOME/.local/bin
 // so an agnt binary installed there becomes runnable via bare "agnt".
 //
-// It also pins the Go toolchain's own directories to their real locations.
-// One of the probes runs "go version", and the toolchain writes its telemetry
-// config and its module cache under $HOME: without this the fixture's temp
-// HOME collects both, the background telemetry writer races t.TempDir's
-// cleanup ("directory not empty"), and the module cache's read-only
-// directories can defeat the removal outright. Overriding HOME is what these
-// tests are about; seeding it with toolchain state is not.
-func remoteHomeEnv(homeDir string) []string {
-	env := []string{
+// It also keeps the Go toolchain's own state out of homeDir. One of the
+// probes runs "go version", and the toolchain writes its telemetry config
+// and its module cache under $HOME: the fixture's temp HOME then collects
+// both, the background telemetry writer races t.TempDir's cleanup
+// ("directory not empty"), and the module cache's read-only directories can
+// defeat the removal outright. Overriding HOME is what these tests are
+// about; seeding it with toolchain state is not.
+//
+// Pinning XDG_CONFIG_HOME is not enough: it moves os.UserConfigDir only on
+// Linux, while on macOS the telemetry lands in $HOME/Library/Application
+// Support/go whatever XDG says (the cleanup failure macOS CI kept hitting).
+// So "go" on the fixture's PATH is a wrapper that runs the real toolchain
+// with the real HOME, which covers every OS's default locations at once.
+func remoteHomeEnv(t *testing.T, homeDir string) []string {
+	t.Helper()
+	path := os.Getenv("PATH")
+	if realGo, err := exec.LookPath("go"); err == nil {
+		if realGo, err = filepath.Abs(realGo); err != nil {
+			t.Fatalf("resolve go: %v", err)
+		}
+		wrapperDir := t.TempDir()
+		script := "#!/bin/sh\nHOME=" + shellQuote(os.Getenv("HOME")) + " exec " + shellQuote(realGo) + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(wrapperDir, "go"), []byte(script), 0o755); err != nil {
+			t.Fatalf("write go wrapper: %v", err)
+		}
+		path = wrapperDir + ":" + path
+	}
+	return []string{
 		"HOME=" + homeDir,
-		"PATH=" + filepath.Join(homeDir, ".local", "bin") + ":" + os.Getenv("PATH"),
+		"PATH=" + filepath.Join(homeDir, ".local", "bin") + ":" + path,
 	}
-	if configDir, err := os.UserConfigDir(); err == nil {
-		env = append(env, "XDG_CONFIG_HOME="+configDir)
-	}
-	if gopath := build.Default.GOPATH; gopath != "" {
-		env = append(env, "GOPATH="+gopath)
-	}
-	return env
+}
+
+// shellQuote single-quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // bootstrap's tests reuse forward_test.go's dialFixtureClient helper (same
