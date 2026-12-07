@@ -38,10 +38,22 @@ type buildFailState struct {
 	projectPath string
 	fps         map[string]struct{}
 	// paths are the URL paths a dev server serves the failing sources at
-	// ("/src/price.ts"). unlocated is set when a failure named no source: a
-	// clean load can then never prove it fixed.
-	paths     map[string]struct{}
+	// ("/src/price.ts"), each with the time of the latest failure naming it:
+	// only a response that started after that time proves the source
+	// compiles. unlocated is set when a failure named no source: a clean load
+	// can then never prove it fixed.
+	paths     map[string]time.Time
 	unlocated bool
+	// retired is set, under mu, once the state has been judged for
+	// retirement. A retired state takes no new failure: noteBuildFail
+	// replaces it, so a failure noted while the old ones are being retired
+	// is never retired or forgotten with them.
+	retired bool
+}
+
+// newBuildFailState is an empty open-failure record for projectPath.
+func newBuildFailState(projectPath string) *buildFailState {
+	return &buildFailState{projectPath: projectPath, fps: map[string]struct{}{}, paths: map[string]time.Time{}}
 }
 
 var (
@@ -129,20 +141,34 @@ func (d *Daemon) noteBuildFail(ev *incident.IncidentEvent, projectPath string) {
 			ev.Ctx.Location = loc
 		}
 	}
-	v, _ := d.buildFails.LoadOrStore(ev.Ctx.ProcessID, &buildFailState{
-		projectPath: projectPath,
-		fps:         map[string]struct{}{},
-		paths:       map[string]struct{}{},
-	})
-	st := v.(*buildFailState)
-	st.mu.Lock()
-	st.fps[ev.Fingerprint] = struct{}{}
-	if urlPath != "" {
-		st.paths[urlPath] = struct{}{}
-	} else {
-		st.unlocated = true
+	// The failure's time is the event's own stamp, which is also its inbox
+	// LastSeenAt, so a clean load bounded by its start retires exactly the
+	// failures it proves fixed.
+	failedAt := ev.ReceivedAt
+	if failedAt.IsZero() {
+		failedAt = time.Now()
 	}
-	st.mu.Unlock()
+	for {
+		v, _ := d.buildFails.LoadOrStore(ev.Ctx.ProcessID, newBuildFailState(projectPath))
+		st := v.(*buildFailState)
+		st.mu.Lock()
+		if st.retired {
+			// Being retired: this failure starts a fresh record.
+			st.mu.Unlock()
+			d.buildFails.CompareAndDelete(ev.Ctx.ProcessID, st)
+			continue
+		}
+		st.fps[ev.Fingerprint] = struct{}{}
+		if urlPath != "" {
+			if failedAt.After(st.paths[urlPath]) {
+				st.paths[urlPath] = failedAt
+			}
+		} else {
+			st.unlocated = true
+		}
+		st.mu.Unlock()
+		return
+	}
 }
 
 // projectOfProcess returns the project a managed process runs in: the process
@@ -220,6 +246,16 @@ func (d *Daemon) resolveBuildFailCards(processID, reason, evidence string) {
 		return
 	}
 	st := v.(*buildFailState)
+	// A noteBuildFail still holding st must not add to a forgotten record.
+	st.mu.Lock()
+	st.retired = true
+	st.mu.Unlock()
+	d.announceBuildFailResolved(st, reason, evidence)
+}
+
+// announceBuildFailResolved tells the pages of st's project that st's build
+// failures were retired. st must already be retired (no failure joins it).
+func (d *Daemon) announceBuildFailResolved(st *buildFailState, reason, evidence string) {
 	st.mu.Lock()
 	fps := make([]string, 0, len(st.fps))
 	for fp := range st.fps {
@@ -246,9 +282,21 @@ func (d *Daemon) resolveBuildFailCards(processID, reason, evidence string) {
 // 500 while it fails. When every failing source of a process has loaded
 // cleanly since its failure, its build failures are retired. A failure that
 // named no source is never retired this way.
+//
+// "Since its failure" is judged on the response's start: a response is
+// logged when it finishes, so one served before the broken edit can be
+// logged after the failure was noted. With on-build-success off nothing is
+// judged or consumed. The record judged is retired by identity: it is marked
+// retired under its lock, removed only if it is still the one stored, and
+// only failures up to the response's start leave the inbox, so a failure
+// noted meanwhile starts a fresh record and survives.
 func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 	if he == nil || he.StatusCode < 200 || he.StatusCode >= 400 || !strings.EqualFold(he.Method, "GET") || d.proxym == nil {
 		return
+	}
+	started := he.Timestamp
+	if started.IsZero() {
+		return // no start time: nothing proves the response followed the failure
 	}
 	p, err := d.proxym.Get(proxyID)
 	if err != nil || p == nil {
@@ -256,29 +304,47 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 	}
 	servedPath := urlPathOnly(he.URL)
 	project := normalizePath(p.Path)
-	var done []string
+	type retiring struct {
+		processID string
+		st        *buildFailState
+	}
+	var done []retiring
 	d.buildFails.Range(func(k, v any) bool {
+		processID := k.(string)
 		st := v.(*buildFailState)
-		st.mu.Lock()
-		defer st.mu.Unlock()
+		// projectPath is fixed at construction.
 		if normalizePath(st.projectPath) != project {
 			return true
 		}
-		if _, hit := st.paths[servedPath]; !hit {
+		if !d.retentionForProcess(processID).ClearOnBuildSuccess() {
+			return true
+		}
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if st.retired {
+			return true
+		}
+		failedAt, hit := st.paths[servedPath]
+		if !hit || !started.After(failedAt) {
 			return true
 		}
 		delete(st.paths, servedPath)
 		if len(st.paths) == 0 && !st.unlocated {
-			done = append(done, k.(string))
+			st.retired = true
+			done = append(done, retiring{processID, st})
 		}
 		return true
 	})
-	for _, processID := range done {
-		if !d.retentionForProcess(processID).ClearOnBuildSuccess() {
-			continue
+	evidence := fmt.Sprintf("GET %s → %d from the dev server", servedPath, he.StatusCode)
+	for _, r := range done {
+		if d.cleanLoadEvaluated != nil {
+			d.cleanLoadEvaluated(r.processID)
 		}
-		d.retireProcessErrors(processID, time.Now(), "clean-module-load")
-		d.resolveBuildFailCards(processID, "loaded", fmt.Sprintf("GET %s → %d from the dev server", servedPath, he.StatusCode))
+		// A failure noted since has already replaced the record; then there
+		// is nothing to remove.
+		d.buildFails.CompareAndDelete(r.processID, r.st)
+		d.retireProcessErrorsUpTo(r.processID, started, "clean-module-load")
+		d.announceBuildFailResolved(r.st, "loaded", evidence)
 	}
 }
 

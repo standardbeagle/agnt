@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
@@ -129,13 +130,13 @@ func TestBuildFail_ViteDev_RetiredByCleanModuleLoad(t *testing.T) {
 	ev := publishBuildFail(t, d, "sess-dev", "dev", dir, `[vite] Expected ")" but found ";" (`+dir+`/src/price.ts:2:34)`)
 	assert.Equal(t, "src/price.ts:2:34", ev.Ctx.Location, "project-relative position")
 
-	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Method: "GET", URL: "http://127.0.0.1:1/src/price.ts", StatusCode: 500})
-	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Method: "GET", URL: "/src/main.ts", StatusCode: 200})
-	d.noteDevServerResponse("px-other", &proxy.HTTPLogEntry{Method: "GET", URL: "/src/price.ts", StatusCode: 200})
+	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "http://127.0.0.1:1/src/price.ts", StatusCode: 500})
+	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "/src/main.ts", StatusCode: 200})
+	d.noteDevServerResponse("px-other", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "/src/price.ts", StatusCode: 200})
 	time.Sleep(300 * time.Millisecond)
 	require.Len(t, buildFailsInInbox(t, d, "sess-dev"), 1, "a 500, another source or another project proves nothing")
 
-	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Method: "GET", URL: "http://127.0.0.1:1/src/price.ts?t=1733470000", StatusCode: 200})
+	d.noteDevServerResponse("px-own", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "http://127.0.0.1:1/src/price.ts?t=1733470000", StatusCode: 200})
 	require.Eventually(t, func() bool { return len(buildFailsInInbox(t, d, "sess-dev")) == 0 },
 		3*time.Second, 20*time.Millisecond, "the clean load of the failing source retires it")
 	_, tracked := d.buildFails.Load("dev")
@@ -151,7 +152,7 @@ func TestBuildFail_UnlocatedIsNotRetiredByLoad(t *testing.T) {
 	d.addIncidentSession("sess-u")
 	publishBuildFail(t, d, "sess-u", "dev", dir, `[vite] Expected ")" but found ";" (`+dir+`/src/price.ts:2:34)`)
 	publishBuildFail(t, d, "sess-u", "dev", dir, `[vite] Out of memory in the transform worker`)
-	d.noteDevServerResponse("px-u", &proxy.HTTPLogEntry{Method: "GET", URL: "/src/price.ts", StatusCode: 200})
+	d.noteDevServerResponse("px-u", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "/src/price.ts", StatusCode: 200})
 	time.Sleep(300 * time.Millisecond)
 	assert.Len(t, buildFailsInInbox(t, d, "sess-u"), 2)
 }
@@ -275,7 +276,7 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 			d.addIncidentSession("sess-t")
 			d.registerIncidentProcessOwner("web", "sess-t")
 			// "web" runs in dir (what the process manager would say).
-			d.buildFails.Store("web", &buildFailState{projectPath: dir, fps: map[string]struct{}{}, paths: map[string]struct{}{}})
+			d.buildFails.Store("web", newBuildFailState(dir))
 			owner, _ := d.incidentProcessOwner.Load("web")
 			scanner := d.alertScannerFor(dir)
 			for _, l := range viteWatchBroken {
@@ -292,4 +293,87 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 			assert.Zero(t, pb.calls.Load(), "the card shows it; no toast")
 		})
 	}
+}
+
+// newCleanLoadFixture is a project with one proxy, a session, and one located
+// build failure of process "dev" naming /src/price.ts.
+func newCleanLoadFixture(t *testing.T, session string) (*Daemon, string, incident.IncidentEvent) {
+	t.Helper()
+	d := NewForTest(t, defaultTestDaemonConfig(t))
+	dir := normalizePath(shortTempDir(t))
+	_, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{ID: "px-cl", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir})
+	require.NoError(t, err)
+	d.addIncidentSession(session)
+	ev := publishBuildFail(t, d, session, "dev", dir, `[vite] Expected ")" but found ";" (`+dir+`/src/price.ts:2:34)`)
+	return d, dir, ev
+}
+
+func cleanGET(path string, started time.Time) *proxy.HTTPLogEntry {
+	return &proxy.HTTPLogEntry{Timestamp: started, Method: "GET", URL: "http://127.0.0.1:1" + path, StatusCode: 200}
+}
+
+// A response is logged when it finishes. A GET served from before the broken
+// edit, logged after the failure was noted, proves nothing about the broken
+// source: only a response that started after the failure retires it.
+func TestBuildFail_CleanLoad_ResponseMustStartAfterTheFailure(t *testing.T) {
+	d, _, ev := newCleanLoadFixture(t, "sess-cl-stale")
+	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", ev.ReceivedAt.Add(-time.Second)))
+	time.Sleep(300 * time.Millisecond)
+	require.Len(t, buildFailsInInbox(t, d, "sess-cl-stale"), 1, "a response that started before the failure retired it")
+	_, tracked := d.buildFails.Load("dev")
+	require.True(t, tracked)
+
+	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", time.Now()))
+	require.Eventually(t, func() bool { return len(buildFailsInInbox(t, d, "sess-cl-stale")) == 0 },
+		3*time.Second, 20*time.Millisecond, "a response that started after the failure retires it")
+}
+
+// With on-build-success off, a clean load retires nothing and must not
+// consume the evidence either: the failing path stays recorded.
+func TestBuildFail_CleanLoad_RetentionOffMutatesNothing(t *testing.T) {
+	d, _, _ := newCleanLoadFixture(t, "sess-cl-off")
+	off := false
+	d.retentionCfg.Store(&config.RetentionConfig{OnBuildSuccess: &off})
+	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", time.Now()))
+	time.Sleep(300 * time.Millisecond)
+	require.Len(t, buildFailsInInbox(t, d, "sess-cl-off"), 1)
+	v, ok := d.buildFails.Load("dev")
+	require.True(t, ok)
+	st := v.(*buildFailState)
+	st.mu.Lock()
+	_, kept := st.paths["/src/price.ts"]
+	st.mu.Unlock()
+	require.True(t, kept, "the failing path was deleted though nothing was retired")
+}
+
+// A new failure of the same process noted after the clean load was judged,
+// before the old failure is retired, must survive: in the inbox and in the
+// daemon's record of open failures.
+func TestBuildFail_CleanLoad_NewFailureInTheWindowSurvives(t *testing.T) {
+	d, dir, _ := newCleanLoadFixture(t, "sess-cl-race")
+	var fresh incident.IncidentEvent
+	d.cleanLoadEvaluated = func(string) {
+		d.cleanLoadEvaluated = nil
+		fresh = publishBuildFail(t, d, "sess-cl-race", "dev", dir, `[vite] Unexpected token (`+dir+`/src/cart.ts:9:1)`)
+	}
+	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", time.Now()))
+	require.Eventually(t, func() bool {
+		for _, e := range buildFailsInInbox(t, d, "sess-cl-race") {
+			if e.Fingerprint != fresh.Fingerprint {
+				return false // the old failure is still there
+			}
+		}
+		return true
+	}, 3*time.Second, 20*time.Millisecond, "the cleanly loaded failure is retired")
+	got := buildFailsInInbox(t, d, "sess-cl-race")
+	require.Len(t, got, 1, "the failure noted in the window was retired with the old one")
+	require.Equal(t, fresh.Fingerprint, got[0].Fingerprint)
+	v, ok := d.buildFails.Load("dev")
+	require.True(t, ok, "the daemon forgot the open failure noted in the window")
+	st := v.(*buildFailState)
+	st.mu.Lock()
+	_, hasFresh := st.fps[fresh.Fingerprint]
+	_, hasPath := st.paths["/src/cart.ts"]
+	st.mu.Unlock()
+	require.True(t, hasFresh && hasPath)
 }
