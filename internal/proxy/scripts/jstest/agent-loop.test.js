@@ -299,7 +299,7 @@ describe('verified fixed is only claimed for a different page load or code revis
     const t = boot();
     const loadAt = Date.now() - 2000;
     const born = { ...http500, first_seen: loadAt - 60000 }; // the old code failed a minute ago
-    t.win.__devtool_api_ingest({ ...POST(500, Date.now() - 100, 'L2'), loadAt }); // flaky first call on the new code
+    // No record of the failure on this page: the shell was reloaded since.
     t.send(incident([born]));
     t.win.__devtool_api_ingest({ ...POST(201, Date.now() + 30, 'L2'), loadAt });
     t.fire(600);
@@ -310,11 +310,72 @@ describe('verified fixed is only claimed for a different page load or code revis
     const t = boot();
     const loadAt = Date.now() - 2000;
     const born = { ...http500, first_seen: loadAt + 500 };
-    t.win.__devtool_api_ingest({ ...POST(500, Date.now() - 100, 'L2'), loadAt });
     t.send(incident([born]));
     t.win.__devtool_api_ingest({ ...POST(201, Date.now() + 30, 'L2'), loadAt });
     t.fire(600);
     expect(t.card('fp-http').dataset.kind).toBe('retried');
+  });
+
+  it('a plain retry in the load that failed is not verified, though the incident was first seen in an earlier load', () => {
+    const t = boot();
+    const verified = [];
+    t.win.__devtool_activity.on('incident.verified', (e) => verified.push(e));
+    const l1At = Date.now() - 60000;
+    const l2At = Date.now() - 2000;
+    // Failed in load L1, the user reloaded, it failed again in L2: the card shows.
+    t.win.__devtool_api_ingest({ ...POST(500, l1At + 100, 'L1'), loadAt: l1At });
+    t.win.__devtool_api_ingest({ ...POST(500, Date.now() - 100, 'L2'), loadAt: l2At });
+    t.send(incident([{ ...http500, count: 2, first_seen: l1At + 100 }]));
+    // The page retries in L2 and gets a 201: nothing changed.
+    t.win.__devtool_api_ingest({ ...POST(201, Date.now() + 30, 'L2'), loadAt: l2At });
+    t.fire(600);
+    expect(t.card('fp-http').dataset.kind).toBe('retried');
+    expect(verified).toEqual([]);
+  });
+
+  it('a recurrence on a card already showing moves the baseline: a same-load retry after it is not verified', () => {
+    const t = boot();
+    const verified = [];
+    t.win.__devtool_activity.on('incident.verified', (e) => verified.push(e));
+    t.win.__devtool_api_ingest(POST(500, Date.now() - 100, 'L1'));
+    t.send(incident([http500]));
+    // The user reloads (L2) while the card shows; it fails again there.
+    t.win.__devtool_api_ingest(POST(500, Date.now() + 10, 'L2'));
+    t.send(incident([{ ...http500, count: 2 }]));
+    t.win.__devtool_api_ingest(POST(201, Date.now() + 30, 'L2'));
+    t.fire(600);
+    expect(t.card('fp-http').dataset.kind).toBe('retried');
+    expect(verified).toEqual([]);
+    // Near miss: a success after the next reload (L3) is verified.
+    t.win.__devtool_api_ingest(POST(201, Date.now() + 60, 'L3'));
+    t.fire(600);
+    expect(t.card('fp-http').dataset.kind).toBe('fixed');
+    expect(verified.map((e) => e.measure)).toEqual(['500 → 201']);
+  });
+
+  it('a card back from history starts failing, without the earlier showing\'s retry or work', () => {
+    const t = boot();
+    const verified = [];
+    t.win.__devtool_activity.on('incident.verified', (e) => verified.push(e));
+    t.win.__devtool_api_ingest(POST(500, Date.now() - 100, 'L1'));
+    t.send(incident([http500]));
+    t.send(pulled(['fp-http']));
+    t.send({ type: 'tool_event', payload: { name: 'Edit', action: 'call', detail: 'app/api.mjs' } });
+    t.win.__devtool_api_ingest(POST(201, Date.now() + 30, 'L1'));
+    t.fire(600);
+    expect(t.card('fp-http').dataset.kind).toBe('retried');
+    t.al.dismiss('fp-http');
+
+    // It happens again: the card returns from history, failing now.
+    t.send(incident([{ ...http500, count: 2 }]));
+    expect(t.card('fp-http').dataset.kind).toBe('error');
+    expect(t.al.incident('fp-http')).toMatchObject({ retried: false, retriedStatus: 0, pulled: false });
+
+    // Verified after a reload: the rail lists only what this showing saw.
+    t.win.__devtool_api_ingest(POST(201, Date.now() + 60, 'L2'));
+    t.fire(600);
+    expect(t.card('fp-http').dataset.kind).toBe('fixed');
+    expect(verified.map((e) => e.observed)).toEqual([['sent']]);
   });
 
   it('api-tracker stamps every recorded call with its page load', () => {
@@ -537,15 +598,76 @@ describe('chaos HUD', () => {
     hud(t).querySelector('[data-role="end"]').click();
     const clear = t.sent('chaos_request').pop();
     expect(clear.action).toBe('clear');
+    expect(t.root().getElementById('__devtool-chaos-ended')).toBeNull(); // not before the proxy confirms
     t.send({ type: 'chaos_response', request_id: clear.request_id, result: { enabled: false, rules: [], stats: {} } });
     expect(hud(t)).toBeNull();
     const ended = t.root().getElementById('__devtool-chaos-ended');
     expect(ended.textContent).toContain('Chaos ended');
     ended.querySelector('button').click();
-    const after = t.sent('chaos_request').slice(-2);
-    expect(after[0]).toMatchObject({ action: 'add_rule', params: { rule: { id: 'r', type: 'http_error' } } });
-    expect(after[0].params.rule.applied).toBeUndefined();
-    expect(after[1].action).toBe('enable');
+    const add = t.sent('chaos_request').pop();
+    expect(add).toMatchObject({ action: 'add_rule', params: { rule: { id: 'r', type: 'http_error' } } });
+    expect(add.params.rule.applied).toBeUndefined();
+    t.send({ type: 'chaos_response', request_id: add.request_id, result: { enabled: false, rules: [rule], stats: {} } });
+    const en = t.sent('chaos_request').pop();
+    expect(en.action).toBe('enable');
+    t.send({ type: 'chaos_response', request_id: en.request_id, result: st(true).payload });
+    expect(hud(t).dataset.state).toBe('firing');
+    expect(t.root().getElementById('__devtool-chaos-ended')).toBeNull();
+  });
+
+  it('a clear that fails or gets no answer never claims chaos ended', () => {
+    const t = boot();
+    t.send(st(true));
+    hud(t).querySelector('[data-role="end"]').click();
+    const clear = t.sent('chaos_request').pop();
+    t.send({ type: 'chaos_response', request_id: clear.request_id, error: 'engine busy' });
+    expect(t.root().getElementById('__devtool-chaos-ended')).toBeNull();
+    expect(hud(t).querySelector('[data-role="error"]').textContent).toBe('Couldn’t end chaos · engine busy');
+
+    hud(t).querySelector('[data-role="end"]').click();
+    t.fire(4000); // no chaos_response
+    expect(t.root().getElementById('__devtool-chaos-ended')).toBeNull();
+    expect(hud(t).querySelector('[data-role="error"]').textContent).toBe('Couldn’t end chaos · no answer from the proxy');
+  });
+
+  it('Undo restores one request at a time and says when a step fails, with a Retry that resumes it', () => {
+    const t = boot();
+    const rule2 = { ...rule, id: 'r2', url_pattern: '/api/other' };
+    t.send({ type: 'chaos_state', payload: { enabled: true, rules: [rule, rule2], stats: { affected_count: 0, total_requests: 0 } } });
+    hud(t).querySelector('[data-role="end"]').click();
+    const clear = t.sent('chaos_request').pop();
+    t.send({ type: 'chaos_response', request_id: clear.request_id, result: { enabled: false, rules: [], stats: {} } });
+    const before = t.sent('chaos_request').length;
+    t.root().getElementById('__devtool-chaos-ended').querySelector('button').click();
+    expect(t.sent('chaos_request').length).toBe(before + 1); // one at a time, not all at once
+    const a1 = t.sent('chaos_request').pop();
+    expect(a1).toMatchObject({ action: 'add_rule', params: { rule: { id: 'r' } } });
+    t.send({ type: 'chaos_response', request_id: a1.request_id, result: { enabled: false, rules: [rule], stats: {} } });
+    const a2 = t.sent('chaos_request').pop();
+    expect(a2).toMatchObject({ action: 'add_rule', params: { rule: { id: 'r2' } } });
+    t.send({ type: 'chaos_response', request_id: a2.request_id, error: 'bad rule' });
+    expect(t.sent('chaos_request').length).toBe(before + 2); // enable never sent after a failure
+    const pill = t.root().getElementById('__devtool-chaos-ended');
+    expect(pill.querySelector('[role="alert"]').textContent).toBe('Couldn’t restore the rules · bad rule');
+
+    // Retry resumes at the step that failed.
+    pill.querySelector('button').click();
+    const again = t.sent('chaos_request').pop();
+    expect(again).toMatchObject({ action: 'add_rule', params: { rule: { id: 'r2' } } });
+    t.send({ type: 'chaos_response', request_id: again.request_id, result: { enabled: false, rules: [rule, rule2], stats: {} } });
+    expect(t.sent('chaos_request').pop().action).toBe('enable');
+  });
+
+  it('an Undo with no answer from the proxy says so', () => {
+    const t = boot();
+    t.send(st(true));
+    hud(t).querySelector('[data-role="end"]').click();
+    const clear = t.sent('chaos_request').pop();
+    t.send({ type: 'chaos_response', request_id: clear.request_id, result: { enabled: false, rules: [], stats: {} } });
+    t.root().getElementById('__devtool-chaos-ended').querySelector('button').click();
+    t.fire(4000);
+    expect(t.root().getElementById('__devtool-chaos-ended').querySelector('[role="alert"]').textContent)
+      .toBe('Couldn’t restore the rules · no answer from the proxy');
   });
 
   it('stays off the host nav: skips a slot that covers host controls, and remembers a chosen slot', () => {
