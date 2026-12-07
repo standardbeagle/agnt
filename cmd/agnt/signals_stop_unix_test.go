@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -119,18 +120,29 @@ func TestAwaitChildExitReturnsOnNormalExit(t *testing.T) {
 }
 
 // TestAwaitChildExitEndsWhenAJobOutlivesTheAgent: the agent exits while a
-// job it backgrounded still holds the PTY slave, so the output stream never
-// ends. That is Ctrl+C out of Claude Code with an MCP server or dev server
-// still running, and agnt used to wait forever. The agent's exit must end the
-// session, and reapSessionPGID must leave nothing of its group alive. Real
-// PTY and processes, so no t.Parallel().
+// job it backgrounded still holds the PTY slave, so on Linux the output
+// stream never ends. That is Ctrl+C out of Claude Code with an MCP server or
+// dev server still running, and agnt used to wait forever. The agent's exit
+// must end the session, and reapSessionPGID must leave nothing of its group
+// alive. Real PTY and processes, so no t.Parallel().
+//
+// The agent blocks on a line of input until the test has the job's pid, so
+// "awaitChildExit does not return while the agent runs" is checked while the
+// agent is known to be alive. Once released, the agent's exit is awaited but
+// not required to precede awaitChildExit's return: on macOS (and the BSDs)
+// the kernel revokes the controlling terminal when the session leader exits,
+// so the output stream can end a moment before c.Wait has reaped the agent.
+// On Linux the job keeps the slave open and only the agent's exit
+// (childExited) ends the wait.
 func TestAwaitChildExitEndsWhenAJobOutlivesTheAgent(t *testing.T) {
 	// The job ignores SIGHUP (as nohup and many Node servers do): a plain
 	// job dies of the hangup when the session leader exits, ends the output
 	// by itself, and the test would pass against the old wait.
 	// The ignore is set before the fork so the job inherits it: a trap set
-	// inside the job races the leader's exit and its hangup.
-	c := exec.Command("sh", "-c", `trap "" HUP; sleep 600 & echo $!; exit 0`)
+	// inside the job races the leader's exit and its hangup. A non-interactive
+	// shell gives the background job /dev/null for stdin, so only the agent
+	// reads the PTY.
+	c := exec.Command("sh", "-c", `trap "" HUP; sleep 600 & echo $!; read _; exit 0`)
 	ptmx, err := startPollablePTY(c)
 	if err != nil {
 		t.Skipf("cannot start a PTY child: %v", err)
@@ -139,10 +151,13 @@ func TestAwaitChildExitEndsWhenAJobOutlivesTheAgent(t *testing.T) {
 	pgid := c.Process.Pid
 	defer func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) }()
 
-	var out strings.Builder
+	firstLine := make(chan string, 1)
 	done := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(&out, ptmx)
+		br := bufio.NewReader(ptmx)
+		line, _ := br.ReadString('\n')
+		firstLine <- line
+		_, _ = io.Copy(io.Discard, br)
 		close(done)
 	}()
 	childExited := make(chan struct{})
@@ -156,6 +171,30 @@ func TestAwaitChildExitEndsWhenAJobOutlivesTheAgent(t *testing.T) {
 		awaitChildExit(context.Background(), done, childExited, c, ptmx, time.Hour)
 		close(returned)
 	}()
+
+	var line string
+	select {
+	case line = <-firstLine:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the agent never echoed the job's pid")
+	}
+	jobPID, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatalf("job pid not echoed: %q", line)
+	}
+
+	// The agent is blocked on its read: the session is not over.
+	select {
+	case <-returned:
+		t.Fatal("awaitChildExit returned while the agent was still running")
+	case <-childExited:
+		t.Fatal("the agent exited before it was released")
+	default:
+	}
+
+	if _, err := ptmx.Write([]byte("\n")); err != nil {
+		t.Fatalf("release the agent: %v", err)
+	}
 	select {
 	case <-returned:
 	case <-time.After(30 * time.Second):
@@ -163,14 +202,10 @@ func TestAwaitChildExitEndsWhenAJobOutlivesTheAgent(t *testing.T) {
 	}
 	select {
 	case <-childExited:
-	default:
-		t.Fatal("awaitChildExit returned before the agent exited")
+	case <-time.After(10 * time.Second):
+		t.Fatal("awaitChildExit returned but the agent never exited")
 	}
 
-	jobPID, err := strconv.Atoi(strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0]))
-	if err != nil {
-		t.Fatalf("job pid not echoed: %q", out.String())
-	}
 	if err := syscall.Kill(jobPID, 0); err != nil {
 		t.Fatalf("job %d already gone before the reap (%v): the test proves nothing", jobPID, err)
 	}
