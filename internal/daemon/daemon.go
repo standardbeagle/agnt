@@ -477,10 +477,10 @@ type Daemon struct {
 	buildFailToasts sync.Map // fingerprint -> *heldBuildFailToast
 	// buildFailToastWait overrides defaultBuildFailToastWait (tests).
 	buildFailToastWait time.Duration
-	// cleanLoadEvaluated is a test seam: called by noteDevServerResponse for
-	// each process a clean load is about to retire, after the evaluation and
-	// before the retirement.
-	cleanLoadEvaluated func(processID string)
+	// buildFailRetiring is a test seam: called for each process a retirement
+	// trigger (clean load, clean-build line, PROC STOP) is about to retire,
+	// after the trigger's time is fixed and before the retirement.
+	buildFailRetiring func(processID string)
 
 	// Update checker
 	updateChecker *updater.UpdateChecker

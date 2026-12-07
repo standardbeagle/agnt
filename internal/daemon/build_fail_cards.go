@@ -36,7 +36,10 @@ import (
 type buildFailState struct {
 	mu          sync.Mutex
 	projectPath string
-	fps         map[string]struct{}
+	// fps are the open failures by fingerprint, each with the time of its
+	// latest occurrence and the URL path it names ("" for none): a trigger
+	// retires only the failures from before its own time.
+	fps map[string]buildFailFP
 	// paths are the URL paths a dev server serves the failing sources at
 	// ("/src/price.ts"), each with the time of the latest failure naming it:
 	// only a response that started after that time proves the source
@@ -51,9 +54,15 @@ type buildFailState struct {
 	retired bool
 }
 
+// buildFailFP is one open failure in a buildFailState.
+type buildFailFP struct {
+	at   time.Time
+	path string
+}
+
 // newBuildFailState is an empty open-failure record for projectPath.
 func newBuildFailState(projectPath string) *buildFailState {
-	return &buildFailState{projectPath: projectPath, fps: map[string]struct{}{}, paths: map[string]time.Time{}}
+	return &buildFailState{projectPath: projectPath, fps: map[string]buildFailFP{}, paths: map[string]time.Time{}}
 }
 
 var (
@@ -148,20 +157,27 @@ func (d *Daemon) noteBuildFail(ev *incident.IncidentEvent, projectPath string) {
 	if failedAt.IsZero() {
 		failedAt = time.Now()
 	}
+	d.addBuildFail(ev.Ctx.ProcessID, projectPath, ev.Fingerprint, buildFailFP{at: failedAt, path: urlPath})
+}
+
+// addBuildFail records one open failure of processID. A record being retired
+// takes no new failure: the failure starts a fresh record instead.
+func (d *Daemon) addBuildFail(processID, projectPath, fp string, f buildFailFP) {
 	for {
-		v, _ := d.buildFails.LoadOrStore(ev.Ctx.ProcessID, newBuildFailState(projectPath))
+		v, _ := d.buildFails.LoadOrStore(processID, newBuildFailState(projectPath))
 		st := v.(*buildFailState)
 		st.mu.Lock()
 		if st.retired {
-			// Being retired: this failure starts a fresh record.
 			st.mu.Unlock()
-			d.buildFails.CompareAndDelete(ev.Ctx.ProcessID, st)
+			d.buildFails.CompareAndDelete(processID, st)
 			continue
 		}
-		st.fps[ev.Fingerprint] = struct{}{}
-		if urlPath != "" {
-			if failedAt.After(st.paths[urlPath]) {
-				st.paths[urlPath] = failedAt
+		if prev, ok := st.fps[fp]; !ok || f.at.After(prev.at) {
+			st.fps[fp] = f
+		}
+		if f.path != "" {
+			if f.at.After(st.paths[f.path]) {
+				st.paths[f.path] = f.at
 			}
 		} else {
 			st.unlocated = true
@@ -237,31 +253,50 @@ func (d *Daemon) buildFailPulledByProxy(entries []incident.InboxEntry) (map[stri
 	return fps, items
 }
 
-// resolveBuildFailCards tells the pages of the process's project that its
-// build failures were retired, and forgets them. Call it only after the
-// retirement itself happened (retireProcessErrors).
-func (d *Daemon) resolveBuildFailCards(processID, reason, evidence string) {
-	v, ok := d.buildFails.LoadAndDelete(processID)
+// resolveBuildFailCards retires processID's build failures from up to
+// triggerAt (the trigger's own time), tells the pages of its project that
+// they were retired, and forgets them. Call it only after the retirement
+// itself happened, bounded by the same triggerAt (retireProcessErrorsUpTo).
+//
+// The record is retired by identity: marked retired under its lock and
+// removed only if it is still the one stored. A failure from after triggerAt
+// that it already holds moves to a fresh record, and one noted later starts
+// one (addBuildFail), so neither is announced as resolved or forgotten.
+func (d *Daemon) resolveBuildFailCards(processID string, triggerAt time.Time, reason, evidence string) {
+	v, ok := d.buildFails.Load(processID)
 	if !ok {
 		return
 	}
 	st := v.(*buildFailState)
-	// A noteBuildFail still holding st must not add to a forgotten record.
 	st.mu.Lock()
+	if st.retired {
+		st.mu.Unlock()
+		return // another retirement owns it
+	}
 	st.retired = true
-	st.mu.Unlock()
-	d.announceBuildFailResolved(st, reason, evidence)
-}
-
-// announceBuildFailResolved tells the pages of st's project that st's build
-// failures were retired. st must already be retired (no failure joins it).
-func (d *Daemon) announceBuildFailResolved(st *buildFailState, reason, evidence string) {
-	st.mu.Lock()
-	fps := make([]string, 0, len(st.fps))
-	for fp := range st.fps {
-		fps = append(fps, fp)
+	var retired []string
+	survivors := map[string]buildFailFP{}
+	for fp, f := range st.fps {
+		if f.at.After(triggerAt) {
+			survivors[fp] = f
+			continue
+		}
+		retired = append(retired, fp)
 	}
 	st.mu.Unlock()
+	d.buildFails.CompareAndDelete(processID, st)
+	for fp, f := range survivors {
+		d.addBuildFail(processID, st.projectPath, fp, f)
+	}
+	d.announceBuildFailResolved(st.projectPath, retired, reason, evidence)
+}
+
+// announceBuildFailResolved tells the pages of projectPath that the build
+// failures fps were retired.
+func (d *Daemon) announceBuildFailResolved(projectPath string, fps []string, reason, evidence string) {
+	if len(fps) == 0 {
+		return
+	}
 	sort.Strings(fps)
 	// A held toast for a failure already retired would announce a fixed build.
 	for _, fp := range fps {
@@ -270,7 +305,7 @@ func (d *Daemon) announceBuildFailResolved(st *buildFailState, reason, evidence 
 		}
 	}
 	ev := proxy.AgentLoopEvent{Kind: "resolved", Reason: reason, Evidence: evidence, Fingerprints: fps}
-	for _, p := range d.projectProxies(st.projectPath) {
+	for _, p := range d.projectProxies(projectPath) {
 		d.broadcastAgentLoop(p, ev)
 	}
 }
@@ -337,14 +372,20 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 	})
 	evidence := fmt.Sprintf("GET %s → %d from the dev server", servedPath, he.StatusCode)
 	for _, r := range done {
-		if d.cleanLoadEvaluated != nil {
-			d.cleanLoadEvaluated(r.processID)
+		if d.buildFailRetiring != nil {
+			d.buildFailRetiring(r.processID)
 		}
 		// A failure noted since has already replaced the record; then there
 		// is nothing to remove.
 		d.buildFails.CompareAndDelete(r.processID, r.st)
 		d.retireProcessErrorsUpTo(r.processID, started, "clean-module-load")
-		d.announceBuildFailResolved(r.st, "loaded", evidence)
+		r.st.mu.Lock()
+		fps := make([]string, 0, len(r.st.fps))
+		for fp := range r.st.fps {
+			fps = append(fps, fp)
+		}
+		r.st.mu.Unlock()
+		d.announceBuildFailResolved(r.st.projectPath, fps, "loaded", evidence)
 	}
 }
 

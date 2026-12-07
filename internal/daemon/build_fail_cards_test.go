@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -352,8 +353,8 @@ func TestBuildFail_CleanLoad_RetentionOffMutatesNothing(t *testing.T) {
 func TestBuildFail_CleanLoad_NewFailureInTheWindowSurvives(t *testing.T) {
 	d, dir, _ := newCleanLoadFixture(t, "sess-cl-race")
 	var fresh incident.IncidentEvent
-	d.cleanLoadEvaluated = func(string) {
-		d.cleanLoadEvaluated = nil
+	d.buildFailRetiring = func(string) {
+		d.buildFailRetiring = nil
 		fresh = publishBuildFail(t, d, "sess-cl-race", "dev", dir, `[vite] Unexpected token (`+dir+`/src/cart.ts:9:1)`)
 	}
 	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", time.Now()))
@@ -376,4 +377,74 @@ func TestBuildFail_CleanLoad_NewFailureInTheWindowSurvives(t *testing.T) {
 	_, hasPath := st.paths["/src/cart.ts"]
 	st.mu.Unlock()
 	require.True(t, hasFresh && hasPath)
+}
+
+// The clean-build line and PROC STOP retire a process's build failures up to
+// the trigger's own time. A failure noted after the trigger, before the
+// retirement completes, must survive: in the inbox, in the daemon's record of
+// open failures, and off the "resolved" frame the pages are sent.
+func TestBuildFail_TriggerRetirement_NewFailureInTheWindowSurvives(t *testing.T) {
+	triggers := map[string]func(d *Daemon){
+		"rebuilt": func(d *Daemon) {
+			d.maybeRetireOnBuildSuccess(buildSuccessPatternID, "web", "built in 9ms.", time.Now())
+		},
+		"stopped": func(d *Daemon) { d.maybeRetireOnProcStop("web") },
+	}
+	for name, fire := range triggers {
+		t.Run(name, func(t *testing.T) {
+			session := "sess-trig-" + name
+			d := NewForTest(t, defaultTestDaemonConfig(t))
+			dir := normalizePath(shortTempDir(t))
+			_, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{ID: "px-trig", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir})
+			require.NoError(t, err)
+			d.addIncidentSession(session)
+			var resolved [][]string
+			var mu sync.Mutex
+			d.agentLoopBroadcast = func(_ *proxy.ProxyServer, ev proxy.AgentLoopEvent) int {
+				if ev.Kind == "resolved" {
+					mu.Lock()
+					resolved = append(resolved, ev.Fingerprints)
+					mu.Unlock()
+				}
+				return 1
+			}
+			old := publishBuildFail(t, d, session, "web", dir, `[vite] Expected ")" but found ";" (`+dir+`/src/price.ts:2:34)`)
+			var fresh incident.IncidentEvent
+			d.buildFailRetiring = func(string) {
+				d.buildFailRetiring = nil
+				// Strictly after the trigger, whatever the clock's resolution.
+				time.Sleep(2 * time.Millisecond)
+				fresh = publishBuildFail(t, d, session, "web", dir, `[vite] Unexpected token (`+dir+`/src/cart.ts:9:1)`)
+			}
+			fire(d)
+
+			require.Eventually(t, func() bool {
+				for _, e := range buildFailsInInbox(t, d, session) {
+					if e.Fingerprint == old.Fingerprint {
+						return false
+					}
+				}
+				return true
+			}, 3*time.Second, 20*time.Millisecond, "the failure before the trigger is retired")
+			got := buildFailsInInbox(t, d, session)
+			require.Len(t, got, 1, "the failure noted after the trigger was retired with the old one")
+			require.Equal(t, fresh.Fingerprint, got[0].Fingerprint)
+
+			v, ok := d.buildFails.Load("web")
+			require.True(t, ok, "the daemon forgot the open failure noted after the trigger")
+			st := v.(*buildFailState)
+			st.mu.Lock()
+			_, hasFresh := st.fps[fresh.Fingerprint]
+			_, hasOld := st.fps[old.Fingerprint]
+			_, hasPath := st.paths["/src/cart.ts"]
+			st.mu.Unlock()
+			require.True(t, hasFresh && hasPath, "the surviving record must hold the new failure")
+			require.False(t, hasOld)
+
+			mu.Lock()
+			defer mu.Unlock()
+			require.Len(t, resolved, 1)
+			require.Equal(t, []string{old.Fingerprint}, resolved[0], "the pages are told only the retired failure resolved")
+		})
+	}
 }

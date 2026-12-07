@@ -54,46 +54,27 @@ func (d *Daemon) retentionForProcess(processID string) *config.RetentionConfig {
 	return d.retention(projectPath)
 }
 
-// retireProcessErrors clears processID's errors stamped at or before the
-// boundary from the alert ring and every session's incident inbox. Pinned
-// copies are unaffected. The clear is logged with its trigger so retention
-// activity is diagnosable, and the removed count is returned for surfacing
-// in command responses (never a silent skip).
-func (d *Daemon) retireProcessErrors(processID string, before time.Time, trigger string) int {
-	if processID == "" {
-		return 0
-	}
-	removed := d.alertStore.ClearProcessBefore(processID, before)
-	if d.incidentBus != nil {
-		// The bus boundary is trigger time, not the match-line time: incident
-		// events are stamped ReceivedAt at publish, so a backdated match ts
-		// would miss events already in flight. FIFO on the inbound channel
-		// guarantees everything published before this call sorts below the
-		// boundary, and anything published after it is stamped later.
-		busBoundary := time.Now()
-		if before.After(busBoundary) {
-			busBoundary = before
-		}
-		d.incidentBus.ClearProcessBefore(processID, busBoundary)
-	}
-	if removed > 0 {
-		debug.Log("retention", "retired %d alert(s) for process %s (trigger: %s)", removed, processID, trigger)
-	}
-	return removed
+// retireProcessErrorsUpTo clears processID's errors stamped at or before the
+// boundary from the alert ring and every session's incident inbox, and never
+// one stamped after it. Pinned copies are unaffected. The clear is logged with
+// its trigger so retention activity is diagnosable, and the removed count is
+// returned for surfacing in command responses (never a silent skip).
+func (d *Daemon) retireProcessErrorsUpTo(processID string, before time.Time, trigger string) int {
+	return d.retireProcessErrorsBounded(processID, before, before, trigger)
 }
 
-// retireProcessErrorsUpTo is retireProcessErrors with an exact boundary in
-// the incident inboxes too: only errors last seen at or before before are
-// retired, never one stamped after it. For a trigger whose evidence has a
-// time of its own (a clean response's start), so an error that arrived after
-// the evidence is not retired by it.
-func (d *Daemon) retireProcessErrorsUpTo(processID string, before time.Time, trigger string) int {
+// retireProcessErrorsBounded is retireProcessErrorsUpTo with separate
+// boundaries: alertBefore for the alert ring (stamped with output-line time),
+// busBefore for the incident inboxes (stamped with publish time). FIFO on the
+// bus's inbound channel puts every event published before this call ahead of
+// the clear, so the boundary alone decides which are retired.
+func (d *Daemon) retireProcessErrorsBounded(processID string, alertBefore, busBefore time.Time, trigger string) int {
 	if processID == "" {
 		return 0
 	}
-	removed := d.alertStore.ClearProcessBefore(processID, before)
+	removed := d.alertStore.ClearProcessBefore(processID, alertBefore)
 	if d.incidentBus != nil {
-		d.incidentBus.ClearProcessBefore(processID, before)
+		d.incidentBus.ClearProcessBefore(processID, busBefore)
 	}
 	if removed > 0 {
 		debug.Log("retention", "retired %d alert(s) for process %s (trigger: %s)", removed, processID, trigger)
@@ -102,9 +83,14 @@ func (d *Daemon) retireProcessErrorsUpTo(processID string, before time.Time, tri
 }
 
 // maybeRetireOnBuildSuccess fires trigger 1 when the matched pattern is the
-// build-success signal. ts is the success line's timestamp — the boundary.
-// line is the success line itself: the evidence the page's build-failure card
-// shows when it turns verified.
+// build-success signal. ts is the success line's timestamp — the alert ring's
+// boundary. line is the success line itself: the evidence the page's
+// build-failure card shows when it turns verified.
+//
+// The inboxes are retired up to the trigger's own time, taken once here (or
+// ts, if later): incident events are stamped at publish, so the line's time
+// would miss failures already in flight, while a later clock reading would
+// also retire a failure that arrived after the clean build.
 func (d *Daemon) maybeRetireOnBuildSuccess(patternID, processID, line string, ts time.Time) {
 	if patternID != buildSuccessPatternID || processID == "" {
 		return
@@ -112,17 +98,30 @@ func (d *Daemon) maybeRetireOnBuildSuccess(patternID, processID, line string, ts
 	if !d.retentionForProcess(processID).ClearOnBuildSuccess() {
 		return
 	}
-	d.retireProcessErrors(processID, ts, "build-success")
-	d.resolveBuildFailCards(processID, "rebuilt", strings.TrimSpace(line))
+	triggerAt := time.Now()
+	if ts.After(triggerAt) {
+		triggerAt = ts
+	}
+	if d.buildFailRetiring != nil {
+		d.buildFailRetiring(processID)
+	}
+	d.retireProcessErrorsBounded(processID, ts, triggerAt, "build-success")
+	d.resolveBuildFailCards(processID, triggerAt, "rebuilt", strings.TrimSpace(line))
 }
 
-// maybeRetireOnProcStop fires trigger 2 for explicit PROC STOP / RESTART.
+// maybeRetireOnProcStop fires trigger 2 for explicit PROC STOP / RESTART,
+// retiring up to the stop's own time: a failure from after it (a restarted
+// process's first build) is not the stopped process's.
 func (d *Daemon) maybeRetireOnProcStop(processID string) int {
 	if !d.retentionForProcess(processID).ClearOnProcStop() {
 		return 0
 	}
-	n := d.retireProcessErrors(processID, time.Now(), "proc-stop")
-	d.resolveBuildFailCards(processID, "stopped", "process stopped")
+	triggerAt := time.Now()
+	if d.buildFailRetiring != nil {
+		d.buildFailRetiring(processID)
+	}
+	n := d.retireProcessErrorsUpTo(processID, triggerAt, "proc-stop")
+	d.resolveBuildFailCards(processID, triggerAt, "stopped", "process stopped")
 	return n
 }
 
