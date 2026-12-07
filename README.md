@@ -1,6 +1,6 @@
 # agnt
 
-[![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![Linux tests](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![npm](https://img.shields.io/npm/v/@standardbeagle/agnt)](https://www.npmjs.com/package/@standardbeagle/agnt) [![PyPI](https://img.shields.io/pypi/v/agnt)](https://pypi.org/project/agnt/) [![Linux tests](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-linux.yml) [![macOS tests](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-macos.yml) [![Windows tests](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml/badge.svg)](https://github.com/standardbeagle/agnt/actions/workflows/test-windows.yml) [![MCP](https://img.shields.io/badge/MCP-compatible-green.svg)](https://modelcontextprotocol.io) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Give your AI coding tool eyes on your live browser and your build output.**
 
