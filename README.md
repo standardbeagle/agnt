@@ -37,12 +37,12 @@ npx -y @standardbeagle/agnt
 
 That starts your dev server behind agnt's proxy, then starts your AI coding
 tool: the one on your PATH, or the one you pick when there are several. Claude
-Code gets agnt's tools for the session automatically; other tools need
-[one registration step](#wrap-your-ai-coding-tool) first.
+Code, Codex and opencode get agnt's tools for the session automatically; other
+tools need [one registration step](#wrap-your-ai-coding-tool) first.
 
 | You use | Start here | Errors reach your AI |
 |---|---|---|
-| A terminal AI tool (Claude Code, Codex, Gemini CLI, …) | [Wrap your AI coding tool](#wrap-your-ai-coding-tool) | typed into its session when it is idle |
+| A terminal AI tool (Claude Code, Codex, opencode, …) | [Wrap your AI coding tool](#wrap-your-ai-coding-tool) | typed into its session when it is idle |
 | The Cursor editor or another MCP client | [Connect through MCP](#connect-through-mcp) | when your AI asks |
 
 Optional: install the binary, then type `agnt` instead of `npx -y @standardbeagle/agnt`:
@@ -55,9 +55,9 @@ go install github.com/standardbeagle/agnt/cmd/agnt@latest    # Go 1.26+
 
 ### Wrap your AI coding tool
 
-Your AI runs agnt's checks through agnt's MCP server. With Claude Code, agnt
-adds the server to the session itself when Claude Code doesn't already have
-one, and changes nothing in your Claude Code settings. For other tools,
+Your AI runs agnt's checks through agnt's MCP server. With Claude Code, Codex
+and opencode, agnt adds the server to the session itself when the tool doesn't
+already have one, and changes nothing in the tool's settings. For other tools,
 register it once per machine with the JSON under
 [Connect through MCP](#connect-through-mcp), step 2. Without it, errors still
 reach your AI's session, but your AI cannot run agnt's checks.

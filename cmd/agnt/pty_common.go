@@ -1280,6 +1280,9 @@ type agentLaunch struct {
 	// its folder-trust prompt, quit, a crash), so agnt does not blame its own
 	// flags for that exit.
 	LaunchedAt time.Time
+	// Env are KEY=value entries agnt adds to the child's environment (the
+	// opencode session MCP server).
+	Env []string
 }
 
 // CommandLine renders the launch for display, e.g. `kimi --agent-file /tmp/x`.
@@ -1361,21 +1364,25 @@ func phaseCmdArgsAndPrompt(adapter agentadapter.Adapter, command string, cmdArgs
 		}
 	}
 	built := adapter.BuildArgs(cmdArgs, prompt)
-	if !setupPhase && wantsSessionMCP(adapter.Name(), cmdArgs, built) {
-		mcpArgs, notice := claudeSessionMCPArgs(command, projectDir, agntExecutable(), claudeMCPProbe)
-		built = append(built, mcpArgs...)
-		if notice != "" {
+	injected := injectedArgs(cmdArgs, built)
+	var mcp sessionMCP
+	if !setupPhase {
+		mcp = sessionMCPFor(adapter, command, projectDir, cmdArgs, built, agntExecutable())
+		built = append(append(append([]string{}, mcp.Prepend...), built...), mcp.Append...)
+		injected = append(append(append([]string{}, mcp.Prepend...), injected...), mcp.Append...)
+		if mcp.Notice != "" {
 			// Printed before the session clears the screen, so keep it in
 			// the self-log too, where the exit banner sends people.
-			selflog.Record("run", "%s", notice)
-			notifyUser(overlay.LevelWarn, "%s", notice)
+			selflog.Record("run", "%s", mcp.Notice)
+			notifyUser(overlay.LevelWarn, "%s", mcp.Notice)
 		}
 	}
 	return agentLaunch{
 		Command:  command,
 		Args:     built,
-		Injected: injectedArgs(cmdArgs, built),
+		Injected: injected,
 		Adapter:  adapter.Name(),
+		Env:      mcp.Env,
 	}, prompt, injectInitialPrompt
 }
 

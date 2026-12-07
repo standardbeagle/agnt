@@ -71,6 +71,7 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	stopSpinner := spinner(fmt.Sprintf("Starting %s...", command))
 	c := commandWithArgs(command, launch.Args...)
 	env := append(os.Environ(), "AGNT_PROJECT_PATH="+projectPath, hookrules.AgntRunEnv+"=1", "AGNT_SESSION_CODE="+sessionCode)
+	env = append(env, launch.Env...)
 	c.Env = shimChildEnv(env, projectPath)
 
 	ptmx, err := startPollablePTY(c)

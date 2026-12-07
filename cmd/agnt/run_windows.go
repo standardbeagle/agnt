@@ -102,7 +102,7 @@ func runConPTYChild(ctx context.Context, quit func(), args []string, socketPath 
 	} else {
 		cmd = ptmx.Command(resolvedPath, launch.Args...)
 	}
-	cmd.Env = shimChildEnv(append(os.Environ(), "AGNT_PROJECT_PATH="+projectPath, hookrules.AgntRunEnv+"=1", "AGNT_SESSION_CODE="+sessionCode), projectPath)
+	cmd.Env = shimChildEnv(append(append(os.Environ(), "AGNT_PROJECT_PATH="+projectPath, hookrules.AgntRunEnv+"=1", "AGNT_SESSION_CODE="+sessionCode), launch.Env...), projectPath)
 	if err := cmd.Start(); err != nil {
 		stopSpinner()
 		return 0, fmt.Errorf("failed to start process: %w", err)

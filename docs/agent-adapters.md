@@ -43,24 +43,33 @@ Two injection strategies are supported:
 | `cursor-agent` | context file + setup stdin fallback | 500ms fallback delay (checked before `cursor` for specificity) |
 | `opencode` | context file + setup stdin fallback | 500ms fallback delay |
 | `auggie` | context file + setup stdin fallback | 500ms fallback delay |
-
-### Session MCP server (Claude Code)
-
-The injected prompt tells the AI to call agnt's MCP tools. In a coding session,
-when Claude Code has no agnt server (`claude mcp get agnt` and
-`claude mcp get plugin:agnt:agnt` both exit non-zero), `agnt run claude` also
-appends `--mcp-config '{"mcpServers":{"agnt":{"command":"<this agnt>","args":["mcp"]}}}'`,
-for that session only; nothing is written to Claude Code's settings
-(`cmd/agnt/run_session_mcp.go`). It is skipped when the adapter is disabled,
-when you pass `--mcp-config` or `--strict-mcp-config` yourself, and in setup
-mode. If the check cannot finish (5 s bound), no server is added; agnt prints
-how to register one before the session starts and records it in
-`agnt hook log`. Other tools still need the server registered
-once (`docs/mcp-tools.md`).
 | `codex` | context file + setup stdin fallback | `AGENTS.md` |
 | `qwen` | context file + setup stdin fallback | `QWEN.md` |
 | `crush` | context file + setup stdin fallback | `AGENTS.md` |
 | `kimi-cli` (`kimi`, `kimi-cli`) | context file + setup stdin fallback | `AGENTS.md`; never adds an unverified CLI flag |
+
+### Session MCP server (Claude Code, Codex, opencode)
+
+The injected prompt tells the AI to call agnt's MCP tools. In a coding session,
+when the tool has no agnt server, `agnt run` hands it one for that session
+only, through the tool's documented per-session mechanism; nothing is written
+to the tool's settings (`cmd/agnt/run_session_mcp.go`):
+
+| Tool | "Already has one" check | Session mechanism |
+|---|---|---|
+| Claude Code | `claude mcp get agnt` or `claude mcp get plugin:agnt:agnt` exits 0 | appends `--mcp-config '{"mcpServers":{"agnt":{"command":"<this agnt>","args":["mcp"]}}}'` |
+| Codex | `codex mcp list --json` lists an agnt server | prepends `-c mcp_servers.agnt.command="<this agnt>" -c mcp_servers.agnt.args=["mcp"]` |
+| opencode | `opencode debug config` lists an agnt server | sets `OPENCODE_CONFIG_CONTENT` (merged over your config; your own value, if a JSON object, is kept with agnt's server merged in) |
+
+A server counts as agnt's when it is named `agnt` or its command runs `agnt`,
+`agnt-daemon`, `devtool-mcp` or `@standardbeagle/agnt` with `mcp`, so one you
+registered under another name is not doubled. It is skipped when the adapter
+is disabled, when you pass your own MCP config (`--mcp-config` /
+`--strict-mcp-config` for Claude, any `mcp_servers` override for Codex), and in
+setup mode. If the check cannot finish (5 s bound), no server is added; agnt
+prints how to register one before the session starts and records it in
+`agnt hook log`. Other tools still need the server registered once
+(`docs/mcp-tools.md`).
 
 A command that matches no adapter (`agnt run bash`) gets the universal stdin adapter: the setup prompt can be typed into it, but no context file is written for it — only an agent in the support matrix (`cmd/agnt/support_matrix.go`) gets the file agnt knows it loads.
 
