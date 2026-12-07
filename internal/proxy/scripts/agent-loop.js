@@ -1494,7 +1494,8 @@
   // control(action): one HUD control at a time; only that control is
   // disabled while pending; a failure restores the last confirmed state and
   // says so with a Retry.
-  function control(action, params) {
+  // onOk runs only after the proxy confirmed the action.
+  function control(action, params, onOk) {
     if (state.ctl) return;
     state.ctl = { action: action, label: (CTL[action] && CTL[action].pending) || 'Working…' };
     state.ctlError = '';
@@ -1504,18 +1505,25 @@
       if (err) state.ctlError = ((CTL[action] && CTL[action].fail) || 'Couldn’t change chaos') + ' · ' + err;
       updateHud();
       if (state.popOpen) renderPop();
+      if (!err && onOk) onOk();
     });
   }
 
+  // endChaos: "Chaos ended · rules removed" is claimed only once the proxy
+  // confirmed the clear. A failed or unanswered clear keeps the HUD, with
+  // the failure, through control()'s error path.
   function endChaos() {
     var snap = state.chaos;
     if (!snap || !snap.rules || !snap.rules.length || state.ctl) return;
     var saved = { rules: snap.rules.map(stripRule), enabled: snap.enabled === true };
-    control('clear');
-    clearEndUndo();
-    state.endUndo = saved;
-    saved.timer = setTimeout(clearEndUndo, UNDO_MS);
-    renderEndPill();
+    control('clear', null, function() {
+      clearEndUndo();
+      state.endUndo = saved;
+      saved.steps = saved.rules.map(function(r) { return ['add_rule', { rule: r }]; });
+      if (saved.enabled) saved.steps.push(['enable', null]);
+      saved.timer = setTimeout(clearEndUndo, UNDO_MS);
+      renderEndPill();
+    });
   }
 
   function stripRule(r) {
@@ -1524,16 +1532,49 @@
     return o;
   }
 
+  // undoEnd restores the ended rule set one request at a time, each waiting
+  // for the proxy's answer: the proxy handles every chaos_request in its own
+  // goroutine, so requests sent together can apply out of order. A failed
+  // or unanswered step stops the restore and says so on the pill, with a
+  // Retry that resumes at that step (the HUD may be gone: no rules yet).
   function undoEnd() {
     var u = state.endUndo;
-    if (!u) return;
-    clearEndUndo();
-    u.rules.forEach(function(r) { chaosAction('add_rule', { rule: r }); });
-    if (u.enabled) chaosAction('enable');
+    if (!u || u.busy || state.ctl) return;
+    clearTimeout(u.timer);
+    u.busy = true;
+    u.error = '';
+    state.ctl = { action: 'restore', label: 'Restoring…' };
+    renderEndPill();
+    updateHud();
+    (function next() {
+      if (state.endUndo !== u) return;
+      if (!u.steps.length) {
+        state.ctl = null;
+        clearEndUndo();
+        updateHud();
+        return;
+      }
+      var step = u.steps[0];
+      chaosAction(step[0], step[1], function(err) {
+        if (state.endUndo !== u) return;
+        if (err) {
+          state.ctl = null;
+          u.busy = false;
+          u.error = 'Couldn’t restore the rules · ' + err;
+          u.timer = setTimeout(clearEndUndo, UNDO_MS);
+          renderEndPill();
+          updateHud();
+          return;
+        }
+        u.steps.shift();
+        next();
+      });
+    })();
   }
 
   function clearEndUndo() {
     if (state.endUndo) clearTimeout(state.endUndo.timer);
+    if (state.endUndo && state.endUndo.busy && state.ctl && state.ctl.action === 'restore') state.ctl = null;
     state.endUndo = null;
     if (endPill) endPill.remove();
     endPill = null;
@@ -1548,9 +1589,18 @@
       endPill.style.cssText = 'position:fixed;z-index:' + Z + ';';
       mountRoot.appendChild(endPill);
     }
+    var u = state.endUndo;
     endPill.textContent = '';
-    endPill.appendChild(el('span', null, 'Chaos ended · rules removed'));
-    endPill.appendChild(kit.button({ label: 'Undo', variant: 'ghost', size: 'sm', onClick: undoEnd }));
+    if (u.error) {
+      var note = el('span', null, u.error);
+      note.setAttribute('role', 'alert');
+      endPill.appendChild(note);
+    } else {
+      endPill.appendChild(el('span', null, u.busy ? 'Restoring the rules…' : 'Chaos ended · rules removed'));
+    }
+    var undo = kit.button({ label: u.error ? 'Retry' : 'Undo', variant: 'ghost', size: 'sm', onClick: undoEnd });
+    if (u.busy) undo.disabled = true;
+    endPill.appendChild(undo);
     placeFixed(endPill, currentSlot());
   }
 
