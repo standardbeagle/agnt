@@ -1,7 +1,7 @@
 # Boards: Balsamiq-style wireframes and Webflow-style hi-fi designs
 
 **Date:** 2026-12-07
-**Status:** plan; phase 1 in progress.
+**Status:** phase 1 shipped (38eeb6e6), checked in a real browser; phase 2 has the hi-fi theme, tokens and style inspector. Components, pages, "Build this" and phase 3 sharing are open.
 
 ## Decisions (operator, 2026-12-07)
 

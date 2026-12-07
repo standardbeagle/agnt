@@ -4385,6 +4385,7 @@
     toggle: toggle,
     toJSON: toJSON,
     fromJSON: fromJSON,
+    loadHandFont: loadHandFont, // the 'agnt-hand' face, shared with boards
     toDataURL: toDataURL,
     saveAndSend: saveAndSend,
     saveAndClose: saveAndClose,

@@ -82,6 +82,23 @@ describe('board model', () => {
 });
 
 describe('board CSS', () => {
+  it('styles the root node, which is the .agb element itself, at every breakpoint', () => {
+    const B = boot();
+    const doc = B.template('dashboard');
+    const root = doc.root;
+    expect(root.at && root.at.desktop && root.at.desktop.gridTemplateColumns).toBeTruthy();
+    const r = B.render(doc, 'media');
+    const doc2 = rt.window.document;
+    doc2.head.appendChild(r.style);
+    doc2.body.appendChild(r.root);
+    try {
+      // jsdom applies the base rule (it ignores @media): the root must match.
+      expect(r.root.matches(`.agb[data-b="${root.id}"]`)).toBe(true);
+      expect(rt.window.getComputedStyle(r.root).display).toBe(root.style.display);
+      expect(r.style.textContent).toMatch(new RegExp(`@media[^{]*\\{[^}]*\\.agb\\[data-b="${root.id}"\\]`));
+    } finally { r.root.remove(); r.style.remove(); }
+  });
+
   it('compiles grid containers and spans to real CSS, and breakpoints to min-width queries', () => {
     const B = boot();
     const doc = B.create();

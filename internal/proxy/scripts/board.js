@@ -224,7 +224,13 @@
     }).join('');
   }
 
-  var HAND = '"agnt-hand", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+  // Wireframe lettering: sketch mode's embedded hand face ('agnt-hand',
+  // registered by sketch's loadHandFont when a board opens) for headings,
+  // buttons and the logo; a plain UI sans for body text, so a board reads as
+  // UI. Neither stack ends in a bare `cursive`, which is a serif on most Linux
+  // desktops; the exported page has no webfont and uses the fallbacks.
+  var HAND = '"agnt-hand", "Comic Sans MS", "Segoe Print", "Bradley Hand", "Chalkboard SE", ui-rounded, system-ui, sans-serif';
+  var UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
   // Theme CSS. Every rule is scoped under .agb (the board root), so the same
   // text works inside the editor's shadow root and in the exported page.
@@ -247,9 +253,11 @@
   ].join('\n');
 
   var WIREFRAME_CSS = [
-    '.agb.wf { font-family: ' + HAND + '; color: #222; background: #fff; font-size: 16px; }',
+    '.agb.wf { font-family: ' + UI_SANS + '; color: #222; background: #fff; font-size: 16px; }',
+    '.agb.wf .s-heading, .agb.wf .s-button, .agb.wf .s-logo, .agb.wf .s-modal-title, .agb.wf .s-tab, .agb.wf .s-badge, .agb.wf .s-caption { font-family: ' + HAND + '; }',
+    '.agb.wf .s-heading { letter-spacing: .01em; }',
     '.agb.wf [data-k="frame"].boxed, .agb.wf .s-card, .agb.wf .s-modal, .agb.wf .s-alert, .agb.wf .s-sidebar { border: 2px solid #333; border-radius: 6px; padding: 12px; background: #fff; }',
-    '.agb.wf .s-button { display: inline-flex; align-items: center; justify-content: center; border: 2px solid #222; border-radius: 8px; padding: 8px 18px; background: #eee; font-weight: 700; }',
+    '.agb.wf .s-button { font-size: 1.15em; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #222; border-radius: 8px; padding: 8px 18px; background: #eee; font-weight: 700; }',
     '.agb.wf .s-button.primary { background: #333; color: #fff; }',
     '.agb.wf .s-link { color: #1d4ed8; text-decoration: underline; }',
     '.agb.wf .s-input, .agb.wf .s-select, .agb.wf .s-textarea, .agb.wf .s-search { border: 2px solid #333; border-radius: 4px; padding: 8px 10px; background: #fff; color: #888; min-height: 40px; display: flex; align-items: center; justify-content: space-between; }',
@@ -716,7 +724,9 @@
     var base = [];
     var tiers = {};
     walk(doc.root, function(n) {
-      var sel = '.agb [data-b="' + n.id + '"]';
+      // The root node is the .agb element itself, so it needs the compound
+      // selector; every other node is a descendant.
+      var sel = '.agb[data-b="' + n.id + '"], .agb [data-b="' + n.id + '"]';
       var s = sanitizeStyle(n.style).style;
       if (Object.keys(s).length) base.push(sel + '{' + declarations(s) + '}');
       Object.keys(n.at || {}).forEach(function(bp) {
@@ -886,16 +896,19 @@
     '.btn.primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }',
     '.btn:focus-visible, .seg button:focus-visible, .pal button:focus-visible { outline: 2px solid #4f46e5; outline-offset: 1px; }',
     '.sp { flex: 1; }',
-    '.pal { background: #fff; border-right: 1px solid #d9dde5; overflow: auto; padding: 8px; }',
+    '.pal { background: #fff; border-right: 1px solid #d9dde5; overflow: auto; padding: 8px 8px 72px; }',
     '.pal h4 { margin: 12px 4px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }',
     '.pal .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }',
     '.pal button { text-align: left; border: 1px solid #e5e7eb; background: #fafafa; border-radius: 6px; padding: 6px 8px; font: inherit; cursor: grab; }',
     '.pal button:hover { border-color: #a5b4fc; background: #eef2ff; }',
     '.stage { overflow: auto; padding: 24px; display: flex; gap: 32px; align-items: flex-start; }',
     '.frame-wrap { flex: none; }',
+    '.frame-sizer { position: relative; }',
+    '.frame-sizer > .frame { transform-origin: 0 0; }',
     '.frame-label { font-size: 12px; color: #6b7280; margin-bottom: 6px; }',
     '.frame { container-type: inline-size; container-name: board; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); position: relative; }',
-    '.frame .agb { min-height: 100%; }',
+    '.frame { display: flex; flex-direction: column; }',
+    '.frame > .agb { flex: 1 0 auto; }',
     '.frame [data-b] { cursor: default; }',
     '.frame [data-b].hover { outline: 1px dashed #818cf8; outline-offset: -1px; }',
     '.frame [data-b].sel { outline: 2px solid #4f46e5; outline-offset: -2px; }',
@@ -917,7 +930,9 @@
     '.insp .tree div.sel { background: #eef2ff; color: #3730a3; }',
     '.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 14px; border-radius: 8px; font: 13px system-ui; max-width: 70vw; }',
     '.toast.err { background: #b91c1c; }',
-    '.dlg { position: fixed; inset: 0; background: rgba(15,23,42,.35); display: grid; place-items: center; }',
+    '.dlg { position: fixed; inset: 0; background: rgba(15,23,42,.35); display: grid; place-items: center; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }',
+    '.dlg button { font: inherit; }',
+    '.dlg input[type="color"] { width: 32px; height: 26px; padding: 0; border: 1px solid #cbd2dd; border-radius: 4px; box-sizing: border-box; }',
     '.dlg > div { background: #fff; border-radius: 12px; padding: 16px; width: min(560px, 90vw); max-height: 80vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,.25); }',
     '.dlg h3 { margin: 0 0 12px; }',
     '.dlg .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }',
@@ -956,6 +971,12 @@
       host: host, shadow: shadow, doc: doc, slug: opts.slug || null,
       bp: 'base', showAll: false, selected: null, history: [], future: [], dirty: false
     };
+    var sk = window.__devtool_sketch;
+    var fontWait = sk && typeof sk.loadHandFont === 'function' ? sk.loadHandFont() : null;
+    if (fontWait && typeof fontWait.then === 'function') {
+      var board = ed;
+      fontWait.then(function() { if (ed === board) paint(); });
+    }
     buildChrome();
     commit(true);
     document.addEventListener('keydown', onKey, true);
@@ -1087,8 +1108,21 @@
       var frame = el('div', { class: 'frame' }, [r.style, r.root]);
       frame.style.width = bp.width + 'px';
       frame.style.minHeight = Math.round(bp.width * (bp.width < 600 ? 1.8 : 0.62)) + 'px';
-      var wrap = el('div', { class: 'frame-wrap' }, [el('div', { class: 'frame-label', text: bp.label + ' · ' + bp.width + 'px' }), frame]);
-      ed.stage.appendChild(wrap);
+      var label = el('div', { class: 'frame-label', text: bp.label + ' · ' + bp.width + 'px' });
+      var sizer = el('div', { class: 'frame-sizer' }, [frame]);
+      ed.stage.appendChild(el('div', { class: 'frame-wrap' }, [label, sizer]));
+      // A frame wider than the stage is scaled down to fit, never reflowed:
+      // the transform leaves its CSS width (and so its container queries)
+      // at the breakpoint's width. "All" scrolls instead.
+      var avail = ed.stage.clientWidth - 48;
+      var scale = !ed.showAll && avail > 200 && bp.width > avail ? avail / bp.width : 1;
+      frame.agbScale = scale;
+      if (scale < 1) {
+        frame.style.transform = 'scale(' + scale + ')';
+        sizer.style.width = Math.round(bp.width * scale) + 'px';
+        sizer.style.height = Math.round(frame.offsetHeight * scale) + 'px';
+        label.textContent += ' · shown at ' + Math.round(scale * 100) + '%';
+      }
       wireFrame(frame, r.ids, bp);
       ed.frames.push({ frame: frame, ids: r.ids, bp: bp });
     });
@@ -1190,10 +1224,11 @@
     var fr = frame.getBoundingClientRect();
     var xr = x.getBoundingClientRect();
     var gap = parseFloat(cs.columnGap) || 0;
+    var k = frame.agbScale || 1; // rects are scaled; the overlay is placed in frame px
     var overlay = el('div', { class: 'cols' });
-    overlay.style.left = (xr.left - fr.left + (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0)) + 'px';
-    overlay.style.top = (xr.top - fr.top) + 'px';
-    overlay.style.height = xr.height + 'px';
+    overlay.style.left = ((xr.left - fr.left) / k + (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0)) + 'px';
+    overlay.style.top = ((xr.top - fr.top) / k) + 'px';
+    overlay.style.height = (xr.height / k) + 'px';
     overlay.style.gap = gap + 'px';
     tracks.forEach(function(w) { var i = document.createElement('i'); i.style.width = w + 'px'; overlay.appendChild(i); });
     frame.appendChild(overlay);
