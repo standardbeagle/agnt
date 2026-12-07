@@ -55,7 +55,13 @@ npx -y @standardbeagle/agnt run claude    # or name one: codex, gemini, opencode
 1. agnt finds your dev command, starts your dev server behind a local proxy,
    then starts your AI coding tool.
 2. Open the proxy URL from agnt's status bar on the bottom row of the
-   terminal, not your usual localhost port.
+   terminal: the first link after ⇄, not your usual localhost port.
+
+   ![agnt's status bar from a real first run: a green dot by the dev-server icon, then two links after ⇄: the proxy at http://localhost:36492, then the dev server's own port, http://localhost:41737](assets/first-run-status-bar.webp)
+
+   From a real first run. The green dot marks the running dev script. The
+   proxy port is derived from your dev server's URL, so it stays the same from
+   run to run.
 3. Ask your AI: "Check this page for layout problems." After its fix, ask it
    to check again.
 
