@@ -378,7 +378,11 @@ func (d *Daemon) noteDevServerResponse(proxyID string, he *proxy.HTTPLogEntry) {
 		// A failure noted since has already replaced the record; then there
 		// is nothing to remove.
 		d.buildFails.CompareAndDelete(r.processID, r.st)
-		d.retireProcessErrorsUpTo(r.processID, started, "clean-module-load")
+		// Strictly before the response's start: the failure it answers is
+		// strictly earlier (started.After(failedAt) above), and a failure
+		// stamped the same instant (Windows' coarse wall clock ties them) must
+		// survive rather than be retired by a load that cannot have seen it.
+		d.retireProcessErrorsUpTo(r.processID, started.Add(-time.Nanosecond), "clean-module-load")
 		r.st.mu.Lock()
 		fps := make([]string, 0, len(r.st.fps))
 		for fp := range r.st.fps {
