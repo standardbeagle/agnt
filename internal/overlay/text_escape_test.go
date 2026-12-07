@@ -43,6 +43,10 @@ func TestCleanLine_StripsWholeEscapeSequences(t *testing.T) {
 		"\x1b(Bplain \x1b[1;31mred\x1b[0m":                           "plain red",
 		"\x1b[?25lhidden cursor\r\n":                                 "hidden cursor",
 		"unterminated \x1b]0;title never ends":                       "unterminated",
+		// Claude Code draws word gaps as cursor-forward, not spaces.
+		"Quick\x1b[1Csafety\x1b[Ccheck:\x1b[2CIs": "Quick safety check:  Is",
+		"\x1b[3Cindented":                         "indented",
+		"a\x1b[?5Cb":                              "ab",
 	}
 	for in, want := range cases {
 		if got := am.cleanLine(in); got != want {

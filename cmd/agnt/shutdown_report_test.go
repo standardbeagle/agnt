@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -348,4 +349,45 @@ func TestAwaitForcedExit(t *testing.T) {
 			t.Fatalf("force-killed child reported as clean (err=%v)", got)
 		}
 	})
+}
+
+// A real first run: Claude Code's folder-trust prompt defaults to "No, exit",
+// so an Enter there ends claude with status 1 some seconds after launch. The
+// banner used to blame agnt's appended --append-system-prompt for that exit
+// and print the whole prompt. An exit past flagRejectionWindow does not blame
+// the flags, and a long argument is shortened.
+func TestFormatShutdownBanner_LateExitDoesNotBlameFlags(t *testing.T) {
+	prompt := strings.Repeat("agnt steering text for the system prompt. ", 200)
+	claude := agentLaunch{
+		Command:    "claude",
+		Args:       []string{"--append-system-prompt", prompt},
+		Injected:   []string{"--append-system-prompt", prompt},
+		Adapter:    "claude",
+		LaunchedAt: time.Now().Add(-9 * time.Second),
+	}
+	out := formatShutdownBanner("agent process exited with status 1", exitStatus, claude, []string{"No, exit"}, nil)
+	for _, bad := range []string{"an appended flag above is the cause", "disabled true", "agnt appended", prompt[:200]} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("late exit banner contains %q:\n%s", bad, out)
+		}
+	}
+	for _, want := range []string{"claude ran for 9s", "not the likely cause", "Run `claude` on its own"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("banner missing %q in:\n%s", want, out)
+		}
+	}
+
+	// The same launch dying at once is a flag suspect: guidance shown, and the
+	// prompt shortened with its length instead of printed whole.
+	claude.LaunchedAt = time.Now()
+	out = formatShutdownBanner("agent process exited with status 1", exitStatus, claude, []string{"error: unknown option"}, nil)
+	for _, want := range []string{"an appended flag above is the cause", "adapters { claude { disabled true } }",
+		fmt.Sprintf("(%d characters)", len(prompt)), "agnt appended --append-system-prompt \"agnt steering"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("early-exit banner missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, prompt[:200]) {
+		t.Fatalf("early-exit banner printed the whole prompt:\n%s", out)
+	}
 }

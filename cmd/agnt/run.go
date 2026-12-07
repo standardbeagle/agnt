@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -73,6 +74,7 @@ func runPTYChild(ctx context.Context, quit func(), args []string, socketPath str
 	c.Env = shimChildEnv(env, projectPath)
 
 	ptmx, err := startPollablePTY(c)
+	launch.LaunchedAt = time.Now()
 	stopSpinner()
 	if err != nil {
 		return 0, fmt.Errorf("failed to start pty: %w", err)

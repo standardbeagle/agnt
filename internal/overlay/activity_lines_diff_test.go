@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,12 +22,19 @@ type refLineTap struct {
 	out                              []string
 }
 
+var refCursorForward = regexp.MustCompile(`^\x1b\[([0-9]{0,4})C$`)
+
 func refCleanLine(line string) string {
 	line = strings.TrimRight(line, "\r\n")
 	result := make([]byte, 0, len(line))
 	for i := 0; i < len(line); {
 		if line[i] == '\x1b' {
-			i = aichannel.SkipEscape(line, i)
+			end := aichannel.SkipEscape(line, i)
+			if m := refCursorForward.FindStringSubmatch(line[i:end]); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				result = append(result, strings.Repeat(" ", min(max(n, 1), 256))...)
+			}
+			i = end
 			continue
 		}
 		if line[i] >= 32 || line[i] == '\t' {
@@ -78,6 +87,7 @@ func randomOutput(rng *rand.Rand) []byte {
 	pieces := []string{
 		"hello", " ", "\r", "\n", "\r\n", "\x1b[31m", "\x1b[0m", "\x1b]0;title\a", "\x1b]8;;http://x\x1b\\",
 		"│", "┃ boxed ┃", "日本語", "👩‍💻", "\t", "\x07", "\x1b[2K", "\x1b", "error: boom", "   ",
+		"\x1b[C", "\x1b[3C", "\x1b[0C", "\x1b[?3C", "\x1b[1;2C",
 	}
 	var b bytes.Buffer
 	for b.Len() < 6000 {

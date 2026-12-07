@@ -1274,11 +1274,36 @@ type agentLaunch struct {
 	// the user needs to override its behavior. May differ from Command (the
 	// kimi-cli adapter answers to "kimi").
 	Adapter string
+	// LaunchedAt is when the child started (zero when unknown). A flag the
+	// agent rejects fails it at startup; an agent that ran past
+	// flagRejectionWindow stopped for some other reason (the user declined
+	// its folder-trust prompt, quit, a crash), so agnt does not blame its own
+	// flags for that exit.
+	LaunchedAt time.Time
 }
 
 // CommandLine renders the launch for display, e.g. `kimi --agent-file /tmp/x`.
+// Long arguments (the injected system prompt runs to kilobytes) are shortened,
+// or the report would push its own explanation off the screen.
 func (l agentLaunch) CommandLine() string {
-	return strings.TrimSpace(l.Command + " " + strings.Join(l.Args, " "))
+	return strings.TrimSpace(l.Command + " " + displayArgs(l.Args))
+}
+
+// displayArgs joins args for a human, eliding the middle of any argument
+// longer than maxDisplayArg runes and saying how long it was.
+func displayArgs(args []string) string {
+	const maxDisplayArg = 60
+	out := make([]string, len(args))
+	for i, a := range args {
+		r := []rune(a)
+		if len(r) <= maxDisplayArg {
+			out[i] = a
+			continue
+		}
+		head := strings.Join(strings.Fields(string(r[:maxDisplayArg-12])), " ")
+		out[i] = fmt.Sprintf("%q… (%d characters)", head, len(r))
+	}
+	return strings.Join(out, " ")
 }
 
 // injectedArgs returns the args BuildArgs appended to base. Adapters append

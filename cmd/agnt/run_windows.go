@@ -107,6 +107,7 @@ func runConPTYChild(ctx context.Context, quit func(), args []string, socketPath 
 		stopSpinner()
 		return 0, fmt.Errorf("failed to start process: %w", err)
 	}
+	launch.LaunchedAt = time.Now()
 	stopSpinner()
 
 	// Create a Job Object so all child processes are killed when agnt

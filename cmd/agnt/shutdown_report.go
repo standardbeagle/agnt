@@ -319,10 +319,10 @@ func formatShutdownBanner(reason string, kind exitKind, launch agentLaunch, tail
 		}
 	}
 
-	if kind == exitStatus && len(launch.Injected) > 0 {
+	if kind == exitStatus && flagsSuspect(launch) {
 		b.WriteString("\r\n  agnt launched:\r\n")
 		b.WriteString("    " + launch.CommandLine() + "\r\n")
-		b.WriteString("  agnt appended " + strings.Join(launch.Injected, " ") + " to inject its system prompt.\r\n")
+		b.WriteString("  agnt appended " + displayArgs(launch.Injected) + " to inject its system prompt.\r\n")
 	}
 
 	b.WriteString("\r\n  How to resolve:\r\n")
@@ -347,6 +347,22 @@ func attribution(agent string, kind exitKind) string {
 	}
 }
 
+// flagRejectionWindow bounds how long after launch an exit can still be a
+// rejected flag. Argument parsing happens before an agent draws anything; one
+// that ran longer reached its UI and stopped for another reason, such as
+// Claude Code's folder-trust prompt, whose default answer is "No, exit".
+const flagRejectionWindow = 5 * time.Second
+
+// flagsSuspect reports whether a flag agnt appended could explain the exit:
+// agnt appended something, and the agent died inside flagRejectionWindow (or
+// the launch time is unknown).
+func flagsSuspect(launch agentLaunch) bool {
+	if len(launch.Injected) == 0 {
+		return false
+	}
+	return launch.LaunchedAt.IsZero() || time.Since(launch.LaunchedAt) < flagRejectionWindow
+}
+
 // resolutionSteps lists what the user can actually do next, most-likely cause
 // first. The list differs by kind: for a signal the question is who sent it, and
 // nothing in the agent's own output will answer that.
@@ -366,13 +382,17 @@ func resolutionSteps(kind exitKind, launch agentLaunch) []string {
 	}
 
 	var steps []string
-	if len(launch.Injected) > 0 {
+	if flagsSuspect(launch) {
 		steps = append(steps,
 			"Run `"+agent+"` on its own. If it starts fine, an appended flag above is the cause.",
 			"Stop agnt from appending them — add to .agnt.kdl:\r\n        ai { adapters { "+launch.Adapter+" { disabled true } } }",
 			"Or point agnt at the right flag instead: ai { adapters { "+launch.Adapter+" { flag-name \"--your-flag\" } } }",
 		)
 	} else {
+		if len(launch.Injected) > 0 {
+			steps = append(steps, fmt.Sprintf("%s ran for %s before exiting, past where a rejected flag fails, so agnt's appended flags are not the likely cause.",
+				agent, time.Since(launch.LaunchedAt).Round(time.Second)))
+		}
 		steps = append(steps, "Run `"+agent+"` on its own to see whether it fails the same way outside agnt.")
 	}
 	return append(steps, logStep)

@@ -397,7 +397,12 @@ func cleanText[T string | []byte](scratch []byte, line T) (string, []byte) {
 	b := scratch[:0]
 	for i := 0; i < n; {
 		if line[i] == '\x1b' {
-			i = aichannel.SkipEscape(line[:n], i)
+			end := aichannel.SkipEscape(line[:n], i)
+			// Ink-based TUIs (Claude Code) draw the gap between words as a
+			// cursor-forward (CSI n C), not a space; dropping it glued the
+			// replayed words together ("Quicksafetycheck").
+			b = appendCursorForward(b, line[i:end])
+			i = end
 			continue
 		}
 		// Copy the run of printable bytes up to the next control byte whole.
@@ -439,6 +444,36 @@ func cleanText[T string | []byte](scratch []byte, line T) (string, []byte) {
 		}
 	}
 	return string(b), scratch
+}
+
+// appendCursorForward appends the blanks a cursor-forward sequence (ESC [ n C,
+// n defaulting to 1) skips over, capped at maxCursorForward; any other
+// sequence appends nothing.
+func appendCursorForward[T string | []byte](b []byte, seq T) []byte {
+	const maxCursorForward = 256
+	if len(seq) < 3 || seq[1] != '[' || seq[len(seq)-1] != 'C' {
+		return b
+	}
+	cols := 0
+	for k := 2; k < len(seq)-1; k++ {
+		c := seq[k]
+		if c < '0' || c > '9' {
+			return b // a private or multi-parameter form: not a plain cursor-forward
+		}
+		if cols < maxCursorForward {
+			cols = cols*10 + int(c-'0')
+		}
+	}
+	if cols == 0 {
+		cols = 1
+	}
+	if cols > maxCursorForward {
+		cols = maxCursorForward
+	}
+	for ; cols > 0; cols-- {
+		b = append(b, ' ')
+	}
+	return b
 }
 
 // screenTail reads the virtual screen and returns the last previewMaxLines rows
