@@ -227,6 +227,12 @@ func (d *Daemon) resolveBuildFailCards(processID, reason, evidence string) {
 	}
 	st.mu.Unlock()
 	sort.Strings(fps)
+	// A held toast for a failure already retired would announce a fixed build.
+	for _, fp := range fps {
+		if v, ok := d.buildFailToasts.LoadAndDelete(fp); ok {
+			v.(*heldBuildFailToast).timer.Stop()
+		}
+	}
 	ev := proxy.AgentLoopEvent{Kind: "resolved", Reason: reason, Evidence: evidence, Fingerprints: fps}
 	for _, p := range d.projectProxies(st.projectPath) {
 		p.BroadcastAgentLoop(ev)

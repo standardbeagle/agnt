@@ -467,6 +467,16 @@ type Daemon struct {
 	alertPushConfigs sync.Map // normalized project path -> *config.PushConfig
 	// incidentPTYInject is a test seam; nil uses sendMessageToOverlay.
 	incidentPTYInject func(socketPath, line string) error
+	// agentLoopBroadcast is a test seam; nil uses ProxyServer.BroadcastAgentLoop.
+	agentLoopBroadcast func(p *proxy.ProxyServer, ev proxy.AgentLoopEvent) int
+	// buildFailToasts holds the browser toast of a build failure that should
+	// show as an incident card instead, keyed by incident fingerprint, until a
+	// card carrying it reaches a page (toast dropped) or buildFailToastWait
+	// passes without one (toast delivered). Read by the toast path only
+	// (build_fail_toast.go); the toast it holds is user-visible.
+	buildFailToasts sync.Map // fingerprint -> *heldBuildFailToast
+	// buildFailToastWait overrides defaultBuildFailToastWait (tests).
+	buildFailToastWait time.Duration
 
 	// Update checker
 	updateChecker *updater.UpdateChecker
@@ -1384,8 +1394,15 @@ func (d *Daemon) ingestProcessIncident(m *overlay.AlertMatch) bool {
 	// and learn when it is retired (build_fail_cards.go).
 	project := d.projectOfProcess(m.ScriptID)
 	d.noteBuildFail(&ev, project)
+	// Its toast is held, not dropped: only a card that reaches a page drops
+	// it (build_fail_toast.go). Held before Publish so a prompt ping cannot
+	// card it first.
+	carded := ev.Source == incident.SourceBuildFail && len(d.projectProxies(project)) > 0
+	if carded {
+		d.holdBuildFailToast(ev.Fingerprint, m)
+	}
 	d.incidentBus.Publish(ev)
-	return ev.Source == incident.SourceBuildFail && len(d.projectProxies(project)) > 0
+	return carded
 }
 
 // AlertStore returns the process alert store.

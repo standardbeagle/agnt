@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,18 +229,49 @@ func TestSourceRelAndURL(t *testing.T) {
 
 // A build failure that becomes a card on the project's page is not toasted
 // too ("Process Error … consider restarting the dev server" is wrong advice
-// for a build error). With no page to show the card, the toast stays.
+// for a build error). The toast is dropped only when a card was actually
+// broadcast to a page: the project having a proxy is not enough, because the
+// card appears only if a ping carries the failure (Top is capped, a repeat of
+// an already-pinged unread fingerprint pings nothing, the session may be gone)
+// and that ping reaches a trusted page connection.
 func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
-	for _, withProxy := range []bool{true, false} {
-		t.Run(map[bool]string{true: "carded", false: "no page: toast stays"}[withProxy], func(t *testing.T) {
+	cases := []struct {
+		name      string
+		withProxy bool
+		session   bool // registered, so the ping reaches pushIncidentsToPages
+		reached   int  // trusted page connections a card broadcast reaches
+		toast     bool
+	}{
+		{"carded on a page: no toast", true, true, 1, false},
+		{"proxy but no trusted page: toast", true, true, 0, true},
+		{"proxy but the ping never reaches the pages: toast", true, false, 1, true},
+		{"no proxy: toast", false, true, 1, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			d := NewForTest(t, defaultTestDaemonConfig(t))
+			// Past the first ping (500ms), short of the test budget.
+			d.buildFailToastWait = 1500 * time.Millisecond
 			dir := normalizePath(shortTempDir(t))
-			if withProxy {
+			if tc.withProxy {
 				_, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{ID: "px-t", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir})
 				require.NoError(t, err)
 			}
+			var cards atomic.Int32
+			d.agentLoopBroadcast = func(_ *proxy.ProxyServer, ev proxy.AgentLoopEvent) int {
+				if ev.Kind == "incident" {
+					cards.Add(1)
+				}
+				return tc.reached
+			}
 			pb := &stubProxyBroadcaster{}
 			d.eventHub.SetProxyBroadcaster(pb)
+			if tc.session {
+				require.NoError(t, d.sessionRegistry.Register(&Session{
+					Code: "sess-t", ProjectPath: dir, OverlayPath: "-",
+					StartedAt: time.Now(), Status: SessionStatusActive, LastSeen: time.Now(),
+				}))
+			}
 			d.addIncidentSession("sess-t")
 			d.registerIncidentProcessOwner("web", "sess-t")
 			// "web" runs in dir (what the process manager would say).
@@ -250,12 +282,14 @@ func TestBuildFail_CardedFailureIsNotToasted(t *testing.T) {
 				scanner.ProcessLineWithLifetime(l, "web", ownerAsIncidentResource(owner))
 			}
 			require.Eventually(t, func() bool { return len(buildFailsInInbox(t, d, "sess-t")) == 1 }, 5*time.Second, 20*time.Millisecond)
-			time.Sleep(300 * time.Millisecond)
-			if withProxy {
-				assert.Zero(t, pb.calls.Load(), "the card shows it; no toast")
-			} else {
-				assert.NotZero(t, pb.calls.Load(), "no page shows a card: the toast is the browser surface")
+			if tc.toast {
+				require.Eventually(t, func() bool { return pb.calls.Load() > 0 }, 5*time.Second, 20*time.Millisecond,
+					"no card reached a page: the toast is the browser surface")
+				return
 			}
+			require.Eventually(t, func() bool { return cards.Load() > 0 }, 5*time.Second, 20*time.Millisecond, "the ping carded it")
+			time.Sleep(d.buildFailToastWait + 500*time.Millisecond)
+			assert.Zero(t, pb.calls.Load(), "the card shows it; no toast")
 		})
 	}
 }
