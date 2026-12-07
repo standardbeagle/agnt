@@ -121,20 +121,35 @@ func TestHandleScriptStopped_KeepsProxiesOfLiveReplacement(t *testing.T) {
 
 // Take reads and removes one registration; Registration followed by
 // Unregister could drop a registration made in between and return the old one.
+//
+// The registration is backed by a live process. Register starts a monitor
+// goroutine, and a monitor that finds no process under the id drops the
+// registration as removed (by design); with nothing behind "p1" the test
+// raced that goroutine and failed whenever it ran before Take, as it did on
+// Windows CI.
 func TestAutoRestarterTake_ReturnsAndRemovesRegistration(t *testing.T) {
 	d := newReviewBatchDaemon(t)
 	r := d.autoRestarter
+	dir := normalizePath(shortTempDir(t))
+	id := makeProcessID(dir, "web")
+	cmd, args := stayAliveExec()
+	proc, err := d.hub.ProcessManager().StartCommand(context.Background(), goprocess.ProcessConfig{
+		ID: id, ProjectPath: dir, Command: cmd, Args: args,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = d.hub.ProcessManager().StopProcess(context.Background(), proc) })
+
 	cfg := DefaultAutoRestartConfig()
 	cfg.Enabled = true
-	r.Register("p1", cfg, "true", nil, []string{"A=1"}, []int{3000}, "/proj", "/proj/web")
+	r.Register(id, cfg, cmd, args, []string{"A=1"}, []int{3000}, dir, "/proj/web")
 
-	got, ok := r.Take("p1")
+	got, ok := r.Take(id)
 	require.True(t, ok)
 	assert.Equal(t, []string{"A=1"}, got.Env)
 	assert.Equal(t, []int{3000}, got.ExpectedPorts)
 	assert.Equal(t, "/proj/web", got.WorkingDir)
-	assert.False(t, r.IsRegistered("p1"))
+	assert.False(t, r.IsRegistered(id))
 
-	_, ok = r.Take("p1")
+	_, ok = r.Take(id)
 	assert.False(t, ok)
 }
