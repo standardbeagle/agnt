@@ -82,6 +82,25 @@ func (d *Daemon) retireProcessErrors(processID string, before time.Time, trigger
 	return removed
 }
 
+// retireProcessErrorsUpTo is retireProcessErrors with an exact boundary in
+// the incident inboxes too: only errors last seen at or before before are
+// retired, never one stamped after it. For a trigger whose evidence has a
+// time of its own (a clean response's start), so an error that arrived after
+// the evidence is not retired by it.
+func (d *Daemon) retireProcessErrorsUpTo(processID string, before time.Time, trigger string) int {
+	if processID == "" {
+		return 0
+	}
+	removed := d.alertStore.ClearProcessBefore(processID, before)
+	if d.incidentBus != nil {
+		d.incidentBus.ClearProcessBefore(processID, before)
+	}
+	if removed > 0 {
+		debug.Log("retention", "retired %d alert(s) for process %s (trigger: %s)", removed, processID, trigger)
+	}
+	return removed
+}
+
 // maybeRetireOnBuildSuccess fires trigger 1 when the matched pattern is the
 // build-success signal. ts is the success line's timestamp — the boundary.
 // line is the success line itself: the evidence the page's build-failure card

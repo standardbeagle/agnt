@@ -639,10 +639,11 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 	// recorded and the lazy sweeper never starts.
 	//
 	// Every injected error fault (watched or not) is also noted for
-	// correlation: an app error right after one is the page reporting the
-	// injected failure — what a fixed error path does — and is re-filed as
-	// chaos_reported_error (info) instead of a new browser_js error, so a
-	// correct fix for a swallowed error never reads as a fresh defect.
+	// correlation: an app error right after one that evidently reports the
+	// injected failure (incident.ReportsInjectedFault) — what a fixed error
+	// path does — is re-filed as chaos_reported_error (info) instead of a new
+	// browser_js error, so a correct fix for a swallowed error never reads as
+	// a fresh defect. An uncaught crash in the window stays browser_js.
 	var answered incident.InjectedFault
 	var reportsChaos bool
 	if d.swallowDetector != nil {
@@ -710,7 +711,10 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		fe := *entry.Error
 		fe.Untrusted = fe.Untrusted || entry.Untrusted
 		ev := incident.FromFrontendError(fe, proxyID, entry.FrameID)
-		if reportsChaos && !fe.Untrusted {
+		// Only an error that evidently reports the injected fault is
+		// re-filed: an uncaught crash right after one is the defect chaos
+		// testing exists to find and stays browser_js.
+		if reportsChaos && !fe.Untrusted && incident.ReportsInjectedFault(fe, answered) {
 			ev = incident.ChaosReported(ev, answered)
 		}
 		if d.stampIncidentOwner(&ev, &d.incidentProxyOwner, proxyID, owner) {

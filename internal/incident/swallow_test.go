@@ -3,6 +3,8 @@ package incident
 import (
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
 // base is a fixed clock origin; tests advance from it deterministically.
@@ -161,5 +163,24 @@ func TestChaosReported_RefilesAsExpectedAndCollapsesPerPath(t *testing.T) {
 	}
 	if h3 := headlineForEvent(&a, 3); h3.Title != "Page reported 3 injected 500s on /api/report" {
 		t.Fatalf("count title: %q", h3.Title)
+	}
+}
+
+// TestReportsInjectedFault_StatusMustBeAWholeNumber: the status counts as
+// named only as a whole number, so "timed out after 15000ms" is no report of
+// an injected 500; an unhandled rejection is never one, whatever it names.
+func TestReportsInjectedFault_StatusMustBeAWholeNumber(t *testing.T) {
+	f := InjectedFault{URL: "http://app/api/report", Status: 500}
+	if ReportsInjectedFault(proxy.FrontendError{Message: "request timed out after 15000ms"}, f) {
+		t.Fatal("15000 read as naming 500")
+	}
+	if !ReportsInjectedFault(proxy.FrontendError{Message: "report failed: HTTP 500"}, f) {
+		t.Fatal("HTTP 500 not read as naming 500")
+	}
+	if !ReportsInjectedFault(proxy.FrontendError{Message: "could not GET /api/report"}, f) {
+		t.Fatal("faulted path not read as a report")
+	}
+	if ReportsInjectedFault(proxy.FrontendError{Message: "Unhandled Promise Rejection: Error: HTTP 500"}, f) {
+		t.Fatal("unhandled rejection downgraded")
 	}
 }

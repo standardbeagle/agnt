@@ -252,9 +252,13 @@ func (d *Daemon) hubHandleIncidentsQuery(conn *hubpkg.Connection, cmd *hubproto.
 	}
 
 	// The agent read these incidents: advance their in-page cards to "agent
-	// pulled it". Only the rows the profile rendered were returned.
-	if rendered, err := profiledIncidentEntries(entries, filter); err == nil {
-		d.notifyPagesIncidentsPulled(rendered)
+	// pulled it". Only the rows the profile rendered were returned. A read
+	// not marked as the agent's (the incidents CLI, diagnose) is a human's
+	// and claims nothing on the page.
+	if filter.AgentRead {
+		if rendered, err := profiledIncidentEntries(entries, filter); err == nil {
+			d.notifyPagesIncidentsPulled(rendered)
+		}
 	}
 
 	data, _ := json.Marshal(result)

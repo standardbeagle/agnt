@@ -335,6 +335,9 @@ func buildGetIncidentsFilter(input GetIncidentsInput) protocol.IncidentQueryFilt
 		// (empty input defaults to bug) rather than relying on the hub's
 		// legacy identity default.
 		Profile: normalizeIncidentProfile(input.Profile),
+		// get_incidents is the agent's own read, so the pages may say "your
+		// AI pulled it". The incidents CLI and diagnose leave this unset.
+		AgentRead: true,
 	}
 }
 

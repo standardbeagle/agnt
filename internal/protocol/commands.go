@@ -623,6 +623,11 @@ type IncidentQueryFilter struct {
 	// rather than a bare "no session attached" error. Contrast IncidentPinPayload,
 	// which forbids a selector because it is a WRITE path.
 	SessionCode string `json:"session_code,omitempty"`
+	// AgentRead says the read is the AI agent's own (the get_incidents MCP
+	// tool sets it). Only such a read tells the project's pages "your AI
+	// pulled it"; a human's read (`agnt incidents`, the diagnose tool) does
+	// not. Absent, as from an older client, means not an agent read.
+	AgentRead bool `json:"agent_read,omitempty"`
 }
 
 // SessionCandidate is a metadata-only descriptor of a session a scope-failing

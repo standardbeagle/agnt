@@ -183,7 +183,10 @@ func (d *Daemon) pushIncidentsToPages(payload incident.PingPayload, delivery, vi
 		if err != nil || p == nil {
 			continue
 		}
-		p.BroadcastAgentLoop(proxy.AgentLoopEvent{Kind: "incident", Delivery: delivery, Via: via, Items: items})
+		// A build failure carded on a page that was reached needs no toast.
+		if d.broadcastAgentLoop(p, proxy.AgentLoopEvent{Kind: "incident", Delivery: delivery, Via: via, Items: items}) > 0 {
+			d.buildFailCardShown(items)
+		}
 	}
 }
 
@@ -237,7 +240,7 @@ func (d *Daemon) notifyPagesIncidentsPulled(entries []incident.InboxEntry) {
 		if err != nil || p == nil {
 			continue
 		}
-		p.BroadcastAgentLoop(proxy.AgentLoopEvent{Kind: "pulled", Fingerprints: fps, Items: itemsByProxy[id]})
+		d.broadcastAgentLoop(p, proxy.AgentLoopEvent{Kind: "pulled", Fingerprints: fps, Items: itemsByProxy[id]})
 	}
 }
 
