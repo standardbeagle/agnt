@@ -40,6 +40,8 @@ Open sketch mode, then **More → Wireframe board**, or call `window.__devtool.b
 - **Select several** with Shift+click. Delete, duplicate, copy, cut and group act on all of them.
 - **Copy and paste:** Ctrl+C / Ctrl+X / Ctrl+V. Copied elements paste into the selected container, or after the selected element, and into a board in another tab. Pasted text becomes a text element.
 - **Zoom and pan:** the − / Fit / + control, Ctrl+wheel, Ctrl+= and Ctrl+−, Ctrl+0 to fit, Ctrl+1 for 100%. Drag with the middle button, or hold Space and drag, to pan.
+- **Components:** select an element and press **Make component** in the inspector. It becomes the master, and an instance takes its place. Add more instances from **Components** at the top of the palette. **Edit component** opens the master on the canvas: change it once and every instance on every page follows. An instance can change its own text; **Detach** turns it into a plain copy. Deleting a component turns its instances into plain copies, so the pages look the same.
+- **Pages:** the page menu in the top bar switches pages; **Pages** adds, renames and removes them. Give any element a **Links to** page in the inspector, then press **Play** to click through the prototype (Esc stops). Linked elements show a dashed outline while you edit.
 - **Draw** brings the sketch tools over the board for notes and arrows. The ink is saved with the board.
 - **Keys:** Delete, Ctrl+D duplicate, Ctrl+G group in a stack (Ctrl+Shift+G in a row), Alt+↑/↓ reorder, Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+S save, Esc deselect or close.
 
@@ -80,6 +82,9 @@ Saving needs a local, tailnet or Cloudflare Access-verified browser: a visitor o
 ```
 
 - `kind` is `frame` (a container), `stencil`, `text`, `image` or `html` (markup in `html`, cleaned as described above).
+- More pages go in `pages` (`[{"id": "pricing", "name": "Pricing", "root": {…}}]`); `root` is the first page, `home`. Any node may carry `link` (a page id).
+- Components go in `components` (`{"card": {"name": "Card", "root": {…}}}`). An `instance` node has `ref` (the component's key) and optional `overrides`, text keyed by the master's node ids.
+- The export puts each page in `<section class="agb-page" id="page-<id>">` and each link in `<a href="#page-<id>">`, so the HTML file clicks through with CSS `:target` alone. The build request lists the pages and components.
 - An `image` with `src` (`assets/<32 hex>.png|jpg|gif|webp`) shows that uploaded file, with `text` as its alt text; without one it is a placeholder. Any other `src` is dropped.
 - `style` holds camelCase CSS declarations, and `at.<breakpoint>` holds that breakpoint's overrides.
 - Stencils with several entries (tabs, lists, tables) take them from `items`, one per line, with table cells split by `|`.

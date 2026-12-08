@@ -149,7 +149,7 @@ var boardAttrs = map[string]bool{
 	"colspan": true, "rowspan": true, "scope": true, "type": true, "placeholder": true, "value": true,
 	"checked": true, "disabled": true, "selected": true, "readonly": true, "name": true, "for": true,
 	"role": true, "open": true, "max": true, "min": true, "datetime": true, "lang": true, "dir": true,
-	"target": true, "data-b": true, "data-k": true,
+	"target": true, "data-b": true, "data-k": true, "data-m": true, "id": true,
 }
 
 var boardSVGAttrs = map[string]bool{
@@ -158,10 +158,14 @@ var boardSVGAttrs = map[string]bool{
 }
 
 var (
-	boardHref      = regexp.MustCompile(`(?i)^(https?:|mailto:|#|/[^/\\])`)
-	boardSrc       = regexp.MustCompile(`(?i)^(https:|data:image/(png|jpeg|gif|webp);base64,)`)
-	boardAria      = regexp.MustCompile(`^aria-[a-z]+$`)
-	boardNodeID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+	boardHref   = regexp.MustCompile(`(?i)^(https?:|mailto:|#|/[^/\\])`)
+	boardSrc    = regexp.MustCompile(`(?i)^(https:|data:image/(png|jpeg|gif|webp);base64,)`)
+	boardAria   = regexp.MustCompile(`^aria-[a-z]+$`)
+	boardNodeID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+	// boardPageID is the one id a board may carry: a page's anchor, which
+	// prototype links (href="#page-…") target with CSS :target. The prefix
+	// keeps it off every id agnt's own page furniture uses (__agnt_…).
+	boardPageID    = regexp.MustCompile(`^page-[a-z0-9][a-z0-9-]{0,39}$`)
 	boardSVGNumber = regexp.MustCompile(`^[0-9. -]{1,40}$`)
 	inputTypes     = map[string]bool{"text": true, "email": true, "password": true, "search": true, "number": true,
 		"tel": true, "url": true, "checkbox": true, "radio": true, "range": true, "date": true, "button": true}
@@ -256,10 +260,12 @@ func cleanBoardNode(n *html.Node, inSVG bool) []*html.Node {
 			case "target":
 				ok = val == "_blank"
 				hasTarget = ok
-			case "data-b":
+			case "data-b", "data-m":
 				ok = boardNodeID.MatchString(val)
+			case "id":
+				ok = boardPageID.MatchString(val)
 			case "data-k":
-				ok = val == "frame" || val == "stencil" || val == "text" || val == "image" || val == "html"
+				ok = val == "frame" || val == "stencil" || val == "text" || val == "image" || val == "html" || val == "instance"
 			}
 		}
 		if ok {

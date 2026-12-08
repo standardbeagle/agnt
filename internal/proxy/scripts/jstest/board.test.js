@@ -3,6 +3,9 @@
 // and min-width breakpoints), the static HTML export, templates, the editor's
 // structural edits, and the board_request save path.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadBundle } from './load-bundle.js';
 
@@ -562,5 +565,251 @@ describe('board selection, clipboard, images and zoom', () => {
     expect(B.zoom()).toBe(4);
     B.setZoom(null);
     expect(B.zoom()).toBe(1); // jsdom has no layout, so fit is 100%
+  });
+});
+
+describe('board pages, components and prototype links', () => {
+  const shadowAll = (sel) => [...rt.window.document.querySelectorAll('*')].map((e) => e.shadowRoot).filter(Boolean).flatMap((r) => [...r.querySelectorAll(sel)]);
+
+  function boardWithComponent(B) {
+    const d = B.create('Comp');
+    const card = B.container('box', { name: 'Card', children: [B.stencil('heading', { text: 'Plan' }), B.stencil('button', { text: 'Buy' })] });
+    d.components = { card: { name: 'Card', root: card } };
+    d.root.children = [
+      { id: 'i1', kind: 'instance', ref: 'card', style: { gridColumn: 'span 2' } },
+      { id: 'i2', kind: 'instance', ref: 'card', overrides: { [card.children[0].id]: 'Pro' } },
+    ];
+    return { d, card };
+  }
+
+  it('normalize keeps valid pages and components, repairs the rest, and ids stay unique across every tree', () => {
+    const B = boot();
+    const d = B.normalize({ version: 1,
+      root: { id: 'r', kind: 'frame', children: [
+        { id: 'a', kind: 'instance', ref: 'card', link: 'pricing' },
+        { id: 'b', kind: 'instance', ref: 'nope' },
+        { id: 'c', kind: 'text', text: 'x', link: 'nowhere', ref: 'card' },
+      ] },
+      pages: [{ id: 'pricing', name: 'Pricing', root: { id: 'a', kind: 'frame', children: [] } }, { id: 'home', root: {} }, { id: 'Bad Id', root: {} }],
+      components: { card: { name: 'Card', root: { id: 'r', kind: 'text', text: 'card' } }, 'bad key!': { root: {} } },
+    });
+    expect(d.pages.map((p) => p.id)).toEqual(['pricing']);
+    expect(Object.keys(d.components)).toEqual(['card']);
+    expect(d.root.children[0]).toMatchObject({ kind: 'instance', ref: 'card', link: 'pricing' });
+    expect(d.root.children[1]).toMatchObject({ kind: 'text', text: 'Missing component nope' });
+    expect(d.root.children[2].link).toBeUndefined();
+    expect(d.root.children[2].ref).toBeUndefined();
+    const ids = [];
+    const w = (n) => { ids.push(n.id); (n.children || []).forEach(w); };
+    w(d.root); w(d.pages[0].root); w(d.components.card.root);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(B.validate(d)).toEqual([]);
+    expect(B.validate({ ...d, root: { ...d.root, children: [{ id: 'z', kind: 'instance', ref: 'gone' }, { id: 'y', kind: 'text', link: 'gone' }] } }).join('\n'))
+      .toMatch(/unknown component "gone"[\s\S]*unknown page "gone"/);
+  });
+
+  it('an instance renders its master with text overrides, styled by the master\'s rules', () => {
+    const B = boot();
+    const { d, card } = boardWithComponent(B);
+    const nd = B.normalize(d);
+    const r = B.render(nd, 'media');
+    const insts = r.root.querySelectorAll('.s-instance');
+    expect(insts).toHaveLength(2);
+    expect(insts[0].getAttribute('data-b')).toBe('i1');
+    // Inside an instance the master's nodes are data-m, so a click selects the instance.
+    expect(insts[0].querySelector('[data-b]')).toBeNull();
+    expect(insts[0].querySelector('[data-m="' + card.id + '"]')).not.toBeNull();
+    expect(insts[0].textContent).toContain('Plan');
+    expect(insts[1].textContent).toContain('Pro');
+    expect(insts[1].textContent).not.toContain('Plan');
+    expect(B.compileCSS(nd, 'media')).toContain('.agb [data-m="' + card.id + '"]');
+
+    // A component that contains itself renders a marker, not an endless tree.
+    const loop = B.normalize({ version: 1, root: { id: 'r', kind: 'frame', children: [{ id: 'x', kind: 'instance', ref: 'a' }] },
+      components: { a: { root: { id: 'm', kind: 'frame', children: [{ id: 'y', kind: 'instance', ref: 'a' }] } } } });
+    expect(B.render(loop, 'media').root.textContent).toContain('Component inside itself');
+  });
+
+  it('exports pages as sections a link opens with :target, and a one-page board as before', () => {
+    const B = boot();
+    const d = B.create('Site');
+    d.root.children = [B.stencil('button', { text: 'See pricing', link: 'pricing' })];
+    d.pages = [{ id: 'pricing', name: 'Pricing', root: B.container('stack', { children: [B.stencil('heading', { text: 'Pricing' })] }) }];
+    const html = B.toHTML(B.normalize(d));
+    expect(html).toContain('<div class="agb-pages">');
+    expect(html).toContain('<section class="agb-page" id="page-home">');
+    expect(html).toContain('<section class="agb-page" id="page-pricing">');
+    expect(html).toMatch(/<a class="agb-link" href="#page-pricing"><[a-z]+ [^>]*data-b="[^"]+"[^>]*>See pricing/);
+    expect(html).toContain('.agb-page:target{display:block}');
+    expect(html).not.toContain('<script');
+
+    const one = B.toHTML(B.normalize(B.create('One')));
+    expect(one).not.toContain('agb-pages');
+    expect(one).not.toContain('agb-page');
+  });
+
+  it('make component, edit the master once, override, detach and delete', () => {
+    const B = boot();
+    const d = B.create('Edit');
+    d.root.style = { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' };
+    d.root.children = [B.container('box', { name: 'Plan card', style: { padding: '8px', gridColumn: 'span 2' }, children: [B.stencil('heading', { text: 'Basic' })] })];
+    B.open({ doc: d });
+    const cardId = B.current().root.children[0].id;
+    B.select(cardId);
+    B.makeComponent();
+    let cur = B.current();
+    expect(Object.keys(cur.components)).toEqual(['plan-card']);
+    const inst = cur.root.children[0];
+    expect(inst).toMatchObject({ kind: 'instance', ref: 'plan-card', style: { gridColumn: 'span 2' } });
+    expect(cur.components['plan-card'].root.style.gridColumn).toBeUndefined();
+    expect(cur.components['plan-card'].root.id).toBe(cardId);
+
+    // A second instance from the palette's maker, then edit the master once.
+    B.select(null);
+    B.insert({ id: 'i2x', kind: 'instance', ref: 'plan-card', style: {} });
+    B.editComponent('plan-card');
+    expect(B.view()).toEqual({ kind: 'component', id: 'plan-card' });
+    const headingId = B.current().components['plan-card'].root.children[0].id;
+    B.select(headingId);
+    // Change the master's text through the model (the inspector field does the same).
+    const doc = B.current();
+    doc.components['plan-card'].root.children[0].text = 'Starter';
+    B.close();
+    B.open({ doc });
+    const texts = shadowAll('.s-instance').map((e) => e.textContent);
+    expect(texts).toHaveLength(2);
+    expect(texts.every((t) => t.includes('Starter'))).toBe(true);
+
+    // Detach turns an instance into a plain copy with fresh ids.
+    B.select(B.current().root.children[0].id);
+    B.detach();
+    cur = B.current();
+    expect(cur.root.children[0].kind).toBe('frame');
+    expect(cur.root.children[0].id).not.toBe(cardId);
+    expect(cur.root.children[0].style.gridColumn).toBe('span 2');
+    expect(cur.root.children[1].kind).toBe('instance');
+
+    // Deleting the component leaves the page looking the same.
+    const before = shadowAll('.frame .agb').map((e) => e.textContent).join('|');
+    B.removeComponent('plan-card');
+    cur = B.current();
+    expect(cur.components).toBeUndefined();
+    expect(cur.root.children.map((n) => n.kind)).toEqual(['frame', 'frame']);
+    expect(shadowAll('.frame .agb').map((e) => e.textContent).join('|')).toBe(before);
+  });
+
+  it('adds pages, links an element, and Play follows the link', () => {
+    const B = boot();
+    const d = B.create('Flow');
+    d.root.children = [B.stencil('button', { text: 'Next' })];
+    B.open({ doc: d });
+    const btnId = B.current().root.children[0].id;
+    const pid = B.addPage('Checkout');
+    expect(pid).toBe('checkout');
+    expect(B.view()).toEqual({ kind: 'page', id: 'checkout' });
+    B.insert(B.stencil('heading', { text: 'Pay here' }));
+    expect(B.current().pages[0].root.children[0].text).toBe('Pay here');
+    expect(B.current().root.children).toHaveLength(1);
+
+    B.goPage('home');
+    const doc = B.current();
+    doc.root.children[0].link = 'checkout';
+    B.close(); B.open({ doc });
+    B.setPlay(true);
+    const btn = shadowAll('[data-link="checkout"]')[0];
+    expect(btn).toBeTruthy();
+    btn.dispatchEvent(new rt.window.MouseEvent('click', { bubbles: true }));
+    expect(B.view()).toEqual({ kind: 'page', id: 'checkout' });
+    expect(shadowAll('.frame .agb')[0].textContent).toContain('Pay here');
+
+    // Removing the page removes the links to it.
+    B.setPlay(false);
+    B.removePage('checkout');
+    expect(B.current().pages).toBeUndefined();
+    expect(B.current().root.children.find((n) => n.id === btnId).link).toBeUndefined();
+    expect(B.view()).toEqual({ kind: 'page', id: 'home' });
+  });
+
+  it('the build request lists pages and components', () => {
+    const B = boot();
+    const { d } = boardWithComponent(B);
+    d.pages = [{ id: 'about', name: 'About', root: B.container('stack') }];
+    const text = B.buildRequest(B.normalize(d), ['.agnt/designs/comp.json', '.agnt/designs/comp.html'], '');
+    expect(text).toContain('Page "Home" (#page-home):');
+    expect(text).toContain('Page "About" (#page-about):');
+    expect(text).toContain('Component "Card"');
+    expect(text).toContain('◆ Card with text "Pro"');
+    expect(text).toMatch(/Each page is a route/);
+    expect(text).toMatch(/reusable component/);
+  });
+});
+
+// The exact snippets the board MCP tool sends (internal/tools/board_tools.go),
+// from the fixture TestBoardExecFixture keeps current, run against board.js.
+describe('board MCP tool snippets', () => {
+  const fx = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../tools/testdata/board-exec.json'), 'utf8'));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  async function answer(sock, action, result) {
+    let f;
+    for (let i = 0; i < 20 && !f; i++) {
+      f = sock.sent.filter((x) => x.type === 'board_request' && (x.data || x).action === action && !x.answered).pop();
+      if (!f) await tick();
+    }
+    expect(f, 'a ' + action + ' request').toBeTruthy();
+    f.answered = true;
+    const data = f.data || f;
+    sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, result }) });
+    return data;
+  }
+  function start() {
+    const B = boot();
+    const sock = rt.sockets[0];
+    sock.open();
+    return { B, sock, run: (name) => Promise.resolve(rt.window.eval(fx[name])).then((t) => JSON.parse(t)) };
+  }
+  const handDoc = { version: 1, name: 'Hand', root: { id: 'r', kind: 'frame', children: [{ id: 'a', kind: 'stencil', stencil: 'nope' }] } };
+
+  it('templates lists the template ids', async () => {
+    const { run } = start();
+    const r = await run('templates');
+    expect(r.ok.map((t) => t.id)).toContain('checkout');
+  });
+
+  it('validate reports the problems in the board on disk', async () => {
+    const { run } = start();
+    const r = await run('validate');
+    expect(r.ok.join('\n')).toMatch(/unknown stencil "nope"/);
+  });
+
+  it('create saves a new board from the template, and refuses a slug that exists', async () => {
+    const { run, sock } = start();
+    const p = run('create');
+    await answer(sock, 'list', [{ slug: 'other' }]);
+    const save = await answer(sock, 'save', { slug: 'checkout', files: ['.agnt/designs/checkout.json', '.agnt/designs/checkout.html'] });
+    expect(save.params.slug).toBe('checkout');
+    expect(save.params.doc).toMatchObject({ name: 'Checkout', fidelity: 'hifi' });
+    expect(save.params.html).toContain('<title>Checkout</title>');
+    expect((await p).ok.files).toHaveLength(2);
+
+    const again = run('create');
+    await answer(sock, 'list', [{ slug: 'checkout' }]);
+    expect((await again).error).toMatch(/already exists/);
+  });
+
+  it('export normalizes the board and rewrites its files', async () => {
+    const { run, sock } = start();
+    const p = run('export');
+    await answer(sock, 'get', handDoc);
+    const save = await answer(sock, 'save', { slug: 'hand', files: ['.agnt/designs/hand.json', '.agnt/designs/hand.html'] });
+    expect(save.params.slug).toBe('hand');
+    expect(save.params.doc.root.children[0]).toMatchObject({ kind: 'text', text: 'nope' });
+    expect((await p).ok.slug).toBe('hand');
+  });
+
+  it('open opens the board in the editor', async () => {
+    const { B, run } = start();
+    const r = await run('open');
+    expect(r.ok).toBe('opened');
+    expect(B.isOpen()).toBe(true);
   });
 });

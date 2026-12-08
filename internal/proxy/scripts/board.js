@@ -31,7 +31,16 @@
     { id: 'desktop', label: 'Desktop', width: 1280, minWidth: 1024 }
   ];
 
-  var KINDS = { frame: 1, stencil: 1, text: 1, image: 1, html: 1 };
+  var KINDS = { frame: 1, stencil: 1, text: 1, image: 1, html: 1, instance: 1 };
+  // Pages and components. The first page is the board's root (id "home");
+  // more pages live in doc.pages, and components (masters) in
+  // doc.components, keyed by a slug. An "instance" node renders its master's
+  // tree, with text overrides keyed by the master's node ids.
+  var HOME = 'home';
+  var PAGE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  var COMPONENT_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+  var MAX_PAGES = 20;
+  var MAX_COMPONENTS = 60;
   // An image node's src is an uploaded image stored beside the board
   // (board_request asset_put): .agnt/designs/assets/<hash>.<ext>.
   var ASSET_RE = /^assets\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/;
@@ -194,8 +203,11 @@
     if (!doc.root || typeof doc.root !== 'object') { errors.push('board has no root node'); return errors; }
     var count = 0;
     var seen = {};
-    walk(doc.root, function(n, parent, depth) {
+    var pageIds = {}; pageList(doc).forEach(function(pg) { pageIds[pg.id] = 1; });
+    allRoots(doc).forEach(function(root) { walk(root, function(n, parent, depth) {
       count++;
+      if (n.kind === 'instance' && !(doc.components && doc.components[n.ref])) errors.push('node ' + n.id + ': unknown component ' + JSON.stringify(n.ref));
+      if (n.link != null && !pageIds[n.link]) errors.push('node ' + n.id + ': links to unknown page ' + JSON.stringify(n.link));
       if (depth > MAX_DEPTH) { errors.push('nesting deeper than ' + MAX_DEPTH); return false; }
       if (!KINDS[n.kind]) errors.push('node ' + (n.id || '?') + ': unknown kind ' + JSON.stringify(n.kind));
       if (n.kind === 'stencil' && !STENCILS[n.stencil]) errors.push('node ' + n.id + ': unknown stencil ' + JSON.stringify(n.stencil));
@@ -212,7 +224,7 @@
         var o = sanitizeStyle(n.at[bp]);
         if (o.dropped.length) errors.push('node ' + n.id + ' at ' + bp + ': unsupported style ' + o.dropped.join(', '));
       });
-    });
+    }); });
     if (count > MAX_NODES) errors.push('more than ' + MAX_NODES + ' nodes');
     return errors;
   }
@@ -233,9 +245,27 @@
       if (!/^[a-z][a-z0-9.-]{0,40}$/.test(k) || typeof d.tokens[k] !== 'string' || BAD_VALUE.test(d.tokens[k])) delete d.tokens[k];
     });
     if (!d.root || typeof d.root !== 'object') d.root = create().root;
+    var pageIds = {}; pageIds[HOME] = 1;
+    d.pages = (Array.isArray(d.pages) ? d.pages : []).filter(function(pg) {
+      if (!pg || typeof pg !== 'object' || !PAGE_ID_RE.test(pg.id) || pageIds[pg.id] || !pg.root || typeof pg.root !== 'object') return false;
+      pageIds[pg.id] = 1;
+      return true;
+    }).slice(0, MAX_PAGES - 1).map(function(pg) {
+      return { id: pg.id, name: String(pg.name || pg.id).slice(0, 60), root: pg.root };
+    });
+    if (!d.pages.length) delete d.pages;
+    var comps = {};
+    var compKeys = d.components && typeof d.components === 'object' && !Array.isArray(d.components) ? Object.keys(d.components) : [];
+    compKeys.filter(function(k) {
+      var c = d.components[k];
+      return COMPONENT_ID_RE.test(k) && c && typeof c === 'object' && c.root && typeof c.root === 'object';
+    }).slice(0, MAX_COMPONENTS).forEach(function(k) {
+      comps[k] = { name: String(d.components[k].name || k).slice(0, 60), root: d.components[k].root };
+    });
+    if (Object.keys(comps).length) d.components = comps; else delete d.components;
     var seen = {};
     var count = 0;
-    (function fix(n, depth) {
+    var fix = function(n, depth) {
       count++;
       if (!n.id || seen[n.id] || !/^[A-Za-z0-9_-]{1,40}$/.test(n.id)) n.id = newId();
       seen[n.id] = 1;
@@ -249,6 +279,20 @@
       if (n.kind === 'html') n.html = sanitizeHTML(n.html).html;
       else delete n.html;
       if (n.kind !== 'image' || typeof n.src !== 'string' || !ASSET_RE.test(n.src)) delete n.src;
+      if (n.kind === 'instance' && !comps[n.ref]) { n.kind = 'text'; n.text = 'Missing component ' + String(n.ref || '').slice(0, 60); }
+      if (n.kind === 'instance') {
+        var ov = {};
+        if (n.overrides && typeof n.overrides === 'object') {
+          Object.keys(n.overrides).forEach(function(k) {
+            if (/^[A-Za-z0-9_-]{1,40}$/.test(k) && typeof n.overrides[k] === 'string') ov[k] = n.overrides[k].slice(0, MAX_TEXT);
+          });
+        }
+        if (Object.keys(ov).length) n.overrides = ov; else delete n.overrides;
+      } else {
+        delete n.ref;
+        delete n.overrides;
+      }
+      if (typeof n.link !== 'string' || !pageIds[n.link]) delete n.link;
       if (n.kind === 'frame') {
         n.children = Array.isArray(n.children) ? n.children.filter(function(c) { return c && typeof c === 'object'; }) : [];
         if (depth >= MAX_DEPTH) n.children = [];
@@ -257,8 +301,25 @@
       } else {
         delete n.children;
       }
-    })(d.root, 0);
+    };
+    allRoots(d).forEach(function(r) { fix(r, 0); });
     return d;
+  }
+
+  // allRoots lists every tree in a board: its pages, then its components.
+  function allRoots(doc) {
+    var out = [doc.root];
+    (doc.pages || []).forEach(function(pg) { out.push(pg.root); });
+    Object.keys(doc.components || {}).forEach(function(k) { out.push(doc.components[k].root); });
+    return out;
+  }
+  // pageList lists the pages with the first (the board's root) as "home".
+  function pageList(doc) {
+    return [{ id: HOME, name: doc.root.name && doc.root.name !== 'Page' ? doc.root.name : 'Home', root: doc.root }].concat(doc.pages || []);
+  }
+  function pageName(doc, id) {
+    var pg = pageList(doc).filter(function(x) { return x.id === id; })[0];
+    return pg ? pg.name : id;
   }
 
   function findNode(doc, id) {
@@ -315,6 +376,7 @@
     '.agb, .agb * { box-sizing: border-box; }',
     '.agb { margin: 0; }',
     '.agb [data-k="frame"] { min-height: 24px; }',
+    '.agb .s-instance { display: block; }',
     '.agb [data-k="image"], .agb .s-image, .agb .s-video, .agb .s-map, .agb .s-chart, .agb .s-avatar { position: relative; overflow: hidden; }',
     '.agb .s-row { display: flex; align-items: center; gap: 8px; }',
     '.agb .s-grow { flex: 1; }',
@@ -799,17 +861,20 @@
   function compileCSS(doc, query) {
     var base = [];
     var tiers = {};
-    walk(doc.root, function(n) {
+    var inComponent = {};
+    Object.keys(doc.components || {}).forEach(function(k) { walk(doc.components[k].root, function(n) { inComponent[n.id] = 1; }); });
+    allRoots(doc).forEach(function(root) { walk(root, function(n) {
       // The root node is the .agb element itself, so it needs the compound
-      // selector; every other node is a descendant.
-      var sel = '.agb[data-b="' + n.id + '"], .agb [data-b="' + n.id + '"]';
+      // selector; every other node is a descendant. A component's nodes are
+      // data-m inside an instance (and data-b while the master is edited).
+      var sel = '.agb[data-b="' + n.id + '"], .agb [data-b="' + n.id + '"]' + (inComponent[n.id] ? ', .agb [data-m="' + n.id + '"]' : '');
       var s = sanitizeStyle(n.style).style;
       if (Object.keys(s).length) base.push(sel + '{' + declarations(s) + '}');
       Object.keys(n.at || {}).forEach(function(bp) {
         var o = sanitizeStyle(n.at[bp]).style;
         if (Object.keys(o).length) (tiers[bp] = tiers[bp] || []).push(sel + '{' + declarations(o) + '}');
       });
-    });
+    }); });
     var out = [BASE_CSS, doc.fidelity === 'hifi' ? HIFI_CSS : WIREFRAME_CSS,
       '.agb{' + tokenVars(doc.tokens || DEFAULT_TOKENS) + '}', base.join('\n')];
     doc.breakpoints.forEach(function(bp, i) {
@@ -820,11 +885,25 @@
     return out.join('\n');
   }
 
-  function renderNode(n, ids) {
+  // renderDoc is the board being rendered, for instances to find their
+  // masters. ctx is set inside an instance: nodes there carry data-m (the
+  // master's id) instead of data-b, so a click selects the instance.
+  var renderDoc = null;
+  function renderNode(n, ids, ctx) {
     var el;
+    if (ctx && ctx.overrides && typeof ctx.overrides[n.id] === 'string') n = Object.assign({}, n, { text: ctx.overrides[n.id] });
     if (n.kind === 'frame') {
       el = h(n.tag && /^(section|header|main|aside|nav|footer|article|form|div)$/.test(n.tag) ? n.tag : 'div', n.boxed ? 'boxed' : '');
-      n.children.forEach(function(c) { el.appendChild(renderNode(c, ids)); });
+      n.children.forEach(function(c) { el.appendChild(renderNode(c, ids, ctx)); });
+    } else if (n.kind === 'instance') {
+      el = h('div', 's-instance');
+      var comp = renderDoc && renderDoc.components && renderDoc.components[n.ref];
+      var stack = ctx && ctx.stack || [];
+      if (!comp || stack.indexOf(n.ref) >= 0 || stack.length > 8) {
+        el.appendChild(placeholderBox(h('div', 's-missing'), comp ? 'Component inside itself' : 'Missing component'));
+      } else {
+        el.appendChild(renderNode(comp.root, null, { stack: stack.concat(n.ref), overrides: n.overrides || {} }));
+      }
     } else if (n.kind === 'stencil') {
       el = STENCILS[n.stencil].render(n);
     } else if (n.kind === 'image' && n.src && ASSET_RE.test(n.src)) {
@@ -847,20 +926,33 @@
     } else {
       el = h('div', '', n.text || '');
     }
-    el.setAttribute('data-b', n.id);
+    el.setAttribute(ctx ? 'data-m' : 'data-b', n.id);
     el.setAttribute('data-k', n.kind);
-    if (ids) ids[n.id] = el;
+    if (ids && !ctx) ids[n.id] = el;
+    if (n.link) {
+      // A prototype link: in the export an anchor to the page's section
+      // (CSS :target shows it, no script); in the editor, Play follows it.
+      if (renderForExport) {
+        var a = document.createElement('a');
+        a.className = 'agb-link';
+        a.setAttribute('href', '#page-' + n.link);
+        a.appendChild(el);
+        return a;
+      }
+      el.setAttribute('data-link', n.link);
+    }
     return el;
   }
 
   // render builds the board DOM: a <style> and the .agb root. Returns the
   // root element and a map from node id to element.
   var renderForExport = false;
-  function render(doc, query) {
+  function render(doc, query, tree) {
     var ids = {};
     renderForExport = query === 'media';
+    renderDoc = doc;
     var root;
-    try { root = renderNode(doc.root, ids); } finally { renderForExport = false; }
+    try { root = renderNode(tree || doc.root, ids); } finally { renderForExport = false; renderDoc = null; }
     root.classList.add('agb', doc.fidelity === 'hifi' ? 'hifi' : 'wf');
     var style = document.createElement('style');
     style.textContent = compileCSS(doc, query);
@@ -877,19 +969,42 @@
   // breakpoints. It is what the AI builds from.
   function toHTML(doc) {
     var r = render(doc, 'media');
+    var pages = pageList(doc);
+    var body = r.root.outerHTML;
+    var css = r.style.textContent;
+    if (pages.length > 1) {
+      // Each page is a section; a prototype link (#page-<id>) shows its
+      // page with :target, and the first page shows when none is targeted.
+      body = '<div class="agb-pages">\n' + pages.map(function(pg) {
+        return '<section class="agb-page" id="page-' + pg.id + '">' + render(doc, 'media', pg.root).root.outerHTML + '</section>';
+      }).join('\n') + '\n</div>';
+      css += '\n' + PAGES_CSS;
+    }
     return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
       '<title>' + escapeHTML(doc.name) + '</title>\n' +
       '<!-- agnt board (' + doc.fidelity + '). Source: the .json file of the same name. -->\n' +
-      '<style>\nbody{margin:0}\n' + r.style.textContent + '\n</style>\n</head>\n<body>\n' +
-      r.root.outerHTML + '\n</body>\n</html>\n';
+      '<style>\nbody{margin:0}\n' + css + '\n</style>\n</head>\n<body>\n' +
+      body + '\n</body>\n</html>\n';
   }
+  var PAGES_CSS = '.agb-page{display:none}.agb-page:first-child,.agb-page:target{display:block}' +
+    '.agb-pages:has(.agb-page:target) .agb-page:first-child:not(:target){display:none}' +
+    'a.agb-link{display:contents;color:inherit;text-decoration:none}';
 
   // describe is the plain-words digest sent to the AI with the board.
   function describe(doc) {
+    var pages = pageList(doc);
+    var comps = Object.keys(doc.components || {});
+    if (pages.length === 1 && !comps.length) return describeTree(doc, doc.root, '');
     var out = [];
-    walk(doc.root, function(n, parent, depth) {
-      var pad = new Array(depth + 1).join('  ');
+    pages.forEach(function(pg) { out.push('Page "' + pg.name + '" (#page-' + pg.id + '):'); out.push(describeTree(doc, pg.root, '  ')); });
+    comps.forEach(function(k) { out.push('Component "' + doc.components[k].name + '" (reused by every ◆ instance):'); out.push(describeTree(doc, doc.components[k].root, '  ')); });
+    return out.join('\n');
+  }
+  function describeTree(doc, root, indent) {
+    var out = [];
+    walk(root, function(n, parent, depth) {
+      var pad = indent + new Array(depth + 1).join('  ');
       var label;
       if (n.kind === 'frame') {
         var s = n.style || {};
@@ -903,10 +1018,14 @@
         label = STENCILS[n.stencil].label + (n.text ? ' "' + n.text + '"' : '');
       } else if (n.kind === 'html') {
         label = 'HTML block (' + (n.html || '').length + ' characters)';
+      } else if (n.kind === 'instance') {
+        var c = doc.components && doc.components[n.ref];
+        label = '◆ ' + (c ? c.name : n.ref) + (n.overrides ? ' with text ' + Object.keys(n.overrides).map(function(k) { return '"' + n.overrides[k] + '"'; }).join(', ') : '');
       } else {
         label = n.kind + (n.text ? ' "' + n.text + '"' : '');
       }
       if (n.style && n.style.gridColumn) label += ' span ' + n.style.gridColumn;
+      if (n.link) label += ' → links to page "' + pageName(doc, n.link) + '"';
       out.push(pad + '- ' + label);
     });
     return out.join('\n');
@@ -1017,8 +1136,9 @@
 
   var EDITOR_CSS = [
     ':host { all: initial; }',
-    '.ed { position: fixed; inset: 0; display: grid; grid-template-columns: 220px 1fr 260px; grid-template-rows: 48px 1fr; background: #eef0f4; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }',
-    '.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #fff; border-bottom: 1px solid #d9dde5; }',
+    '.ed { position: fixed; inset: 0; display: grid; grid-template-columns: 220px 1fr 260px; grid-template-rows: auto minmax(0, 1fr); background: #eef0f4; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }',
+    '.bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; min-height: 48px; box-sizing: border-box; background: #fff; border-bottom: 1px solid #d9dde5; }',
+    '.bar .btn, .seg button { white-space: nowrap; }',
     '.bar input.name { font: inherit; font-weight: 600; border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; width: 200px; }',
     '.bar input.name:hover, .bar input.name:focus { border-color: #cbd2dd; outline: none; }',
     '.seg { display: inline-flex; border: 1px solid #cbd2dd; border-radius: 8px; overflow: hidden; }',
@@ -1037,6 +1157,13 @@
     '.pal button:hover { border-color: #a5b4fc; background: #eef2ff; }',
     '.stage { overflow: auto; padding: 24px; display: flex; gap: 32px; align-items: flex-start; }',
     '.stage.pan-ready, .stage.pan-ready .frame * { cursor: grab !important; }',
+    '.stage.playing .frame * { cursor: default !important; }',
+    '.stage.playing .frame [data-link], .stage.playing .frame [data-link] * { cursor: pointer !important; }',
+    '.stage:not(.playing) .frame [data-link] { outline: 1px dashed #7c3aed; outline-offset: 2px; }',
+    '.stage.playing .frame .sel, .stage.playing .frame .hover { outline: none !important; }',
+    '.frame .s-instance { outline: 1px dotted #a855f7; outline-offset: 1px; }',
+    '.bar select.pages { max-width: 160px; padding: 4px; font: inherit; }',
+    '.btn[aria-pressed="true"] { background: #7c3aed; color: #fff; border-color: #7c3aed; }',
     '.stage.panning, .stage.panning .frame * { cursor: grabbing !important; user-select: none; }',
     '.frame-wrap { flex: none; }',
     '.frame-sizer { position: relative; }',
@@ -1124,7 +1251,7 @@
       var opening = ed;
       Promise.all([load(opts.slug), request('stat', { slug: opts.slug })]).then(function(r) {
         if (ed !== opening) return;
-        ed.doc = r[0]; ed.slug = opts.slug; ed.modified = r[1] && r[1].modified || 0;
+        ed.doc = r[0]; ed.view = null; ed.slug = opts.slug; ed.modified = r[1] && r[1].modified || 0;
         commit(true);
         watchFile(ed);
       }, function(e) { toast(e.message, true); });
@@ -1156,8 +1283,15 @@
     ]);
     var name = el('input', { class: 'name', 'aria-label': 'Board name', onchange: function() { ed.doc.name = name.value || 'Untitled board'; commit(); } });
     ed.nameInput = name;
+    ed.pageSel = el('select', { class: 'pages', 'aria-label': 'Page', onchange: function() {
+      var v = ed.pageSel.value;
+      if (v.slice(0, 2) === 'p:') goPage(v.slice(2));
+    } });
+    ed.playBtn = el('button', { class: 'btn', text: 'Play', title: 'Click through the prototype links; Esc stops', 'aria-pressed': 'false', onclick: function() { setPlay(!ed.play); } });
     var bar = el('div', { class: 'bar' }, [
-      name, bpSeg, fidSeg,
+      name, ed.pageSel,
+      el('button', { class: 'btn', text: 'Pages', title: 'Add, rename and remove pages', onclick: showPages }),
+      ed.playBtn, bpSeg, fidSeg,
       el('div', { class: 'seg', role: 'group', 'aria-label': 'Zoom' }, [
         el('button', { text: '−', title: 'Zoom out (Ctrl+−)', 'aria-label': 'Zoom out', onclick: function() { stepZoom(-1); } }),
         ed.zoomLabel = el('button', { 'data-zoom': '', text: 'Fit', title: 'Fit to the canvas (Ctrl+0); Ctrl+1 for 100%', onclick: function() { setZoom(ed.zoom ? null : 1); } }),
@@ -1176,6 +1310,8 @@
     ]);
 
     var pal = el('div', { class: 'pal', 'aria-label': 'Stencils' });
+    ed.compPal = el('div', {});
+    pal.appendChild(ed.compPal);
     pal.appendChild(el('h4', { text: 'Containers' }));
     var ct = el('div', { class: 'tiles' });
     Object.keys(CONTAINERS).forEach(function(id) {
@@ -1236,7 +1372,7 @@
         min.addEventListener('change', function() { bp.minWidth = num(min.value, bp.minWidth || bp.width); apply(); });
         var del = i === 0 ? el('span', {}) : el('button', { class: 'btn', text: 'Remove', 'aria-label': 'Remove ' + bp.label, onclick: function() {
           ed.doc.breakpoints.splice(ed.doc.breakpoints.indexOf(bp), 1);
-          walk(ed.doc.root, function(n) { if (n.at) { delete n.at[bp.id]; if (!Object.keys(n.at).length) delete n.at; } });
+          allRoots(ed.doc).forEach(function(root) { walk(root, function(n) { if (n.at) { delete n.at[bp.id]; if (!Object.keys(n.at).length) delete n.at; } }); });
           if (ed.bp === bp.id) ed.bp = ed.doc.breakpoints[0].id;
           apply();
         } });
@@ -1328,16 +1464,21 @@
       b.setAttribute('aria-pressed', String(ed.showAll ? b.getAttribute('data-bp') === '*' : b.getAttribute('data-bp') === ed.bp));
     });
     s.querySelectorAll('[data-fid]').forEach(function(b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-fid') === ed.doc.fidelity)); });
+    var tree = viewRoot();
+    fillPages();
+    fillComponentPalette();
+    var editingComp = ed.view && ed.view.kind === 'component' ? ed.doc.components[ed.view.id] : null;
+    ed.stage.classList.toggle('playing', !!ed.play);
 
     ed.stage.textContent = '';
     ed.frames = [];
     var bps = ed.showAll ? ed.doc.breakpoints : [currentBreakpoint()];
     bps.forEach(function(bp) {
-      var r = render(ed.doc, 'container');
+      var r = render(ed.doc, 'container', tree);
       var frame = el('div', { class: 'frame' }, [r.style, r.root]);
       frame.style.width = bp.width + 'px';
       frame.style.minHeight = Math.round(bp.width * (bp.width < 600 ? 1.8 : 0.62)) + 'px';
-      var label = el('div', { class: 'frame-label', text: bp.label + ' · ' + bp.width + 'px' });
+      var label = el('div', { class: 'frame-label', text: (editingComp ? '◆ ' + editingComp.name + ' (component, every instance follows) · ' : '') + bp.label + ' · ' + bp.width + 'px' });
       var sizer = el('div', { class: 'frame-sizer' }, [frame]);
       ed.stage.appendChild(el('div', { class: 'frame-wrap' }, [label, sizer]));
       // A frame wider than the stage is scaled down to fit, never reflowed:
@@ -1425,10 +1566,22 @@
     input.click();
   }
 
+  function setPlay(on) {
+    ed.play = !!on;
+    if (ed.playBtn) ed.playBtn.setAttribute('aria-pressed', String(ed.play));
+    if (ed.play) { ed.selected = null; ed.multi = []; }
+    paint();
+  }
+
   function wireFrame(frame, ids, bp) {
     frame.addEventListener('click', function(e) {
       var t = e.target.closest && e.target.closest('[data-b]');
       e.preventDefault();
+      if (ed.play) {
+        var link = e.target.closest && e.target.closest('[data-link]');
+        if (link) goPage(link.getAttribute('data-link'));
+        return;
+      }
       if (ed.spaceDown) return;
       if (!ed.showAll) { /* stay */ } else { ed.bp = bp.id; }
       if (e.shiftKey && t) toggleSelect(t.getAttribute('data-b'));
@@ -1452,14 +1605,14 @@
       e.preventDefault();
       frame.querySelectorAll('.drop').forEach(function(x) { x.classList.remove('drop'); });
       var t = dropTarget(e.target);
-      var parentId = t ? t.getAttribute('data-b') : ed.doc.root.id;
+      var parentId = t ? t.getAttribute('data-b') : viewRoot().id;
       var index = dropIndex(t, e);
       if (ed.dragMake) { insert(ed.dragMake(), parentId, index); ed.dragMake = null; }
       else if (ed.dragId) { move(ed.dragId, parentId, index); ed.dragId = null; }
     });
     // Existing nodes drag to reorder or re-parent.
     Object.keys(ids).forEach(function(id) {
-      if (id === ed.doc.root.id) return;
+      if (id === viewRoot().id) return;
       var x = ids[id];
       x.setAttribute('draggable', 'true');
       x.addEventListener('dragstart', function(e) {
@@ -1502,7 +1655,7 @@
 
   // toggleSelect adds or removes id from a multi-selection (Shift+click).
   function toggleSelect(id) {
-    if (!id || id === ed.doc.root.id) return select(id);
+    if (!id || id === viewRoot().id) return select(id);
     var all = selectedIds();
     var i = all.indexOf(id);
     if (i >= 0) all.splice(i, 1); else all.push(id);
@@ -1518,12 +1671,12 @@
     if (!ed) return [];
     var ids = (ed.multi || []).concat(ed.selected ? [ed.selected] : []);
     var seen = {};
-    ids = ids.filter(function(id) { if (seen[id] || !findNode(ed.doc, id)) return false; seen[id] = 1; return true; });
+    ids = ids.filter(function(id) { if (seen[id] || !findNode(view(), id)) return false; seen[id] = 1; return true; });
     return ids.filter(function(id) {
       return !ids.some(function(other) {
         if (other === id) return false;
         var inside = false;
-        walk(findNode(ed.doc, other).node, function(x) { if (x.id === id) inside = true; });
+        walk(findNode(view(), other).node, function(x) { if (x.id === id) inside = true; });
         return inside;
       });
     });
@@ -1561,20 +1714,192 @@
     frame.appendChild(overlay);
   }
 
-  function selectedNode() { return ed.selected ? findNode(ed.doc, ed.selected) : null; }
+  // ---- pages and components in the editor -----------------------------------
+  // ed.view says which tree the canvas edits: a page, or a component's master.
+  function viewRoot() {
+    var v = ed.view || { kind: 'page', id: HOME };
+    if (v.kind === 'component' && ed.doc.components && ed.doc.components[v.id]) return ed.doc.components[v.id].root;
+    if (v.kind === 'page' && v.id !== HOME) {
+      var pg = (ed.doc.pages || []).filter(function(x) { return x.id === v.id; })[0];
+      if (pg) return pg.root;
+    }
+    if (v.kind !== 'page' || v.id !== HOME) ed.view = { kind: 'page', id: HOME };
+    return ed.doc.root;
+  }
+  function view() { return { root: viewRoot() }; }
+  function goPage(id) {
+    ed.view = { kind: 'page', id: id };
+    ed.lastPage = id;
+    ed.selected = null; ed.multi = [];
+    paint();
+  }
+  function uniqueKey(base, taken) {
+    var k = base, i = 2;
+    while (taken[k]) k = base + '-' + (i++);
+    return k;
+  }
+  function addPage(name) {
+    var pages = pageList(ed.doc);
+    if (pages.length >= MAX_PAGES) { toast('A board has at most ' + MAX_PAGES + ' pages', true); return null; }
+    var taken = {}; pages.forEach(function(pg) { taken[pg.id] = 1; });
+    name = String(name || 'Page ' + (pages.length + 1)).slice(0, 60);
+    var id = uniqueKey(slugify(name).slice(0, 36), taken);
+    var root = node('frame', { name: name, style: Object.assign({}, ed.doc.root.style || {}) });
+    ed.doc.pages = (ed.doc.pages || []).concat([{ id: id, name: name, root: root }]);
+    ed.view = { kind: 'page', id: id };
+    ed.lastPage = id;
+    ed.selected = null;
+    commit();
+    return id;
+  }
+  function removePage(id) {
+    if (id === HOME) return;
+    ed.doc.pages = (ed.doc.pages || []).filter(function(pg) { return pg.id !== id; });
+    if (!ed.doc.pages.length) delete ed.doc.pages;
+    allRoots(ed.doc).forEach(function(r) { walk(r, function(n) { if (n.link === id) delete n.link; }); });
+    if (ed.view && ed.view.id === id) ed.view = { kind: 'page', id: HOME };
+    commit();
+  }
+  function renamePage(id, name) {
+    name = String(name || '').trim().slice(0, 60);
+    if (!name) return;
+    if (id === HOME) ed.doc.root.name = name;
+    else (ed.doc.pages || []).forEach(function(pg) { if (pg.id === id) pg.name = name; });
+    commit();
+  }
+
+  // makeComponent turns the selected element into a component: the element
+  // becomes the master, and an instance takes its place.
+  function makeComponent() {
+    var sel = selectedNode();
+    if (!sel || !sel.parent) return;
+    if (sel.node.kind === 'instance') { toast('That is already an instance of a component', true); return; }
+    ed.doc.components = ed.doc.components || {};
+    if (Object.keys(ed.doc.components).length >= MAX_COMPONENTS) { toast('A board has at most ' + MAX_COMPONENTS + ' components', true); return; }
+    var n = sel.node;
+    var name = (n.kind === 'frame' && n.name && n.name !== 'Stack' && n.name !== 'Row' ? n.name :
+      n.kind === 'stencil' ? STENCILS[n.stencil].label : 'Component').slice(0, 60);
+    var id = uniqueKey(slugify(name), ed.doc.components);
+    // Placement in the parent belongs to the instance, not the master.
+    var inst = node('instance', { ref: id, style: {} });
+    ['gridColumn', 'gridRow', 'gridArea', 'alignSelf', 'justifySelf', 'order', 'flex'].forEach(function(k) {
+      if (n.style && n.style[k] != null) { inst.style[k] = n.style[k]; delete n.style[k]; }
+    });
+    ed.doc.components[id] = { name: name, root: n };
+    sel.parent.children.splice(sel.index, 1, inst);
+    ed.selected = inst.id; ed.multi = [];
+    commit();
+    toast('Made the component "' + name + '". Edit it once and every instance follows.');
+  }
+  function instanceCopy(inst) {
+    var comp = ed.doc.components && ed.doc.components[inst.ref];
+    if (!comp) return null;
+    var copy = JSON.parse(JSON.stringify(comp.root));
+    var ov = inst.overrides || {};
+    walk(copy, function(x) { if (typeof ov[x.id] === 'string') x.text = ov[x.id]; });
+    copy = cloneWithNewIds(copy);
+    copy.style = Object.assign({}, copy.style || {}, inst.style || {});
+    if (inst.at) copy.at = Object.assign({}, copy.at || {}, inst.at);
+    if (inst.link) copy.link = inst.link;
+    return copy;
+  }
+  function detachSelected() {
+    var sel = selectedNode();
+    if (!sel || sel.node.kind !== 'instance' || !sel.parent) return;
+    var copy = instanceCopy(sel.node);
+    if (!copy) return;
+    sel.parent.children.splice(sel.index, 1, copy);
+    ed.selected = copy.id;
+    commit();
+  }
+  function removeComponent(id) {
+    // Every instance becomes a plain copy first, so nothing on the pages changes.
+    var roots = allRoots(ed.doc).filter(function(r) { return r !== ed.doc.components[id].root; });
+    roots.forEach(function(r) {
+      walk(r, function(n) {
+        (n.children || []).forEach(function(c, i) { if (c.kind === 'instance' && c.ref === id) n.children[i] = instanceCopy(c); });
+      });
+    });
+    delete ed.doc.components[id];
+    if (!Object.keys(ed.doc.components).length) delete ed.doc.components;
+    ed.view = { kind: 'page', id: ed.lastPage || HOME };
+    ed.selected = null;
+    commit();
+  }
+  function editComponent(id) {
+    if (!ed.doc.components || !ed.doc.components[id]) return;
+    if (ed.view && ed.view.kind === 'page') ed.lastPage = ed.view.id;
+    ed.view = { kind: 'component', id: id };
+    ed.selected = null; ed.multi = [];
+    paint();
+  }
+  function textNodes(root) {
+    var out = [];
+    walk(root, function(n) { if (n.kind !== 'frame' && n.kind !== 'instance' && n.kind !== 'html' && typeof n.text === 'string') out.push(n); });
+    return out;
+  }
+
+  function fillPages() {
+    var selEl = ed.pageSel;
+    if (!selEl) return;
+    selEl.textContent = '';
+    pageList(ed.doc).forEach(function(pg) {
+      var o = el('option', { value: 'p:' + pg.id, text: pg.name });
+      selEl.appendChild(o);
+    });
+    var v = ed.view || { kind: 'page', id: HOME };
+    if (v.kind === 'component') {
+      selEl.appendChild(el('option', { value: 'c:' + v.id, text: '◆ ' + ed.doc.components[v.id].name + ' (component)' }));
+    }
+    selEl.value = (v.kind === 'component' ? 'c:' : 'p:') + v.id;
+  }
+  function fillComponentPalette() {
+    var box = ed.compPal;
+    if (!box) return;
+    box.textContent = '';
+    var keys = Object.keys(ed.doc.components || {});
+    if (!keys.length) return;
+    box.appendChild(el('h4', { text: 'Components' }));
+    var tiles = el('div', { class: 'tiles' });
+    keys.forEach(function(k) {
+      tiles.appendChild(paletteButton('◆ ' + ed.doc.components[k].name, function() { return node('instance', { ref: k, style: {} }); }));
+    });
+    box.appendChild(tiles);
+  }
+
+  function showPages() {
+    var body = el('div', {});
+    var dlg = dialog('Pages', body);
+    function fill() {
+      body.textContent = '';
+      pageList(ed.doc).forEach(function(pg) {
+        var name = el('input', { 'aria-label': 'Name of page ' + pg.name, style: 'width:100%;box-sizing:border-box;padding:4px', onchange: function() { renamePage(pg.id, name.value); fill(); } });
+        name.value = pg.name;
+        var row = el('div', { style: 'display:grid;grid-template-columns:1fr 70px 80px;gap:6px;align-items:center;margin:6px 0' }, [name,
+          el('button', { text: 'Open', onclick: function() { goPage(pg.id); dlg.remove(); } })]);
+        row.appendChild(pg.id === HOME ? el('span', { class: 'meta', text: 'first page' }) : el('button', { text: 'Remove', 'aria-label': 'Remove page ' + pg.name, onclick: function() { removePage(pg.id); fill(); } }));
+        body.appendChild(row);
+      });
+      body.appendChild(el('button', { class: 'btn', text: 'Add page', onclick: function() { addPage(); fill(); } }));
+      body.appendChild(el('div', { class: 'note', text: 'Link any element to a page in the inspector ("Links to"), then press Play to click through. The export opens each page at #page-<id>.' }));
+    }
+    fill();
+  }
+
+  function selectedNode() { return ed.selected ? findNode(view(), ed.selected) : null; }
 
   // insert adds n into parentId at index; with no parent given, into the
   // selected frame, or after the selected leaf, or at the end of the root.
   function insert(n, parentId, index) {
     var parent;
     if (parentId) {
-      parent = findNode(ed.doc, parentId);
-      parent = parent && parent.node.kind === 'frame' ? parent.node : ed.doc.root;
+      parent = findNode(view(), parentId);
+      parent = parent && parent.node.kind === 'frame' ? parent.node : viewRoot();
     } else {
       var sel = selectedNode();
       if (sel && sel.node.kind === 'frame') { parent = sel.node; index = -1; }
       else if (sel && sel.parent) { parent = sel.parent; index = sel.index + 1; }
-      else parent = ed.doc.root;
+      else parent = viewRoot();
     }
     if (index == null || index < 0 || index > parent.children.length) index = parent.children.length;
     parent.children.splice(index, 0, n);
@@ -1583,9 +1908,9 @@
   }
 
   function move(id, parentId, index) {
-    if (id === ed.doc.root.id) return;
-    var from = findNode(ed.doc, id);
-    var to = findNode(ed.doc, parentId);
+    if (id === viewRoot().id) return;
+    var from = findNode(view(), id);
+    var to = findNode(view(), parentId);
     if (!from || !to || to.node.kind !== 'frame') return;
     var inside = false;
     walk(from.node, function(x) { if (x.id === parentId) inside = true; });
@@ -1598,27 +1923,27 @@
   }
 
   function removeSelected() {
-    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    var ids = selectedIds().filter(function(id) { return id !== viewRoot().id; });
     if (!ids.length) return;
     var next = null;
     ids.forEach(function(id) {
-      var sel = findNode(ed.doc, id);
+      var sel = findNode(view(), id);
       if (!sel || !sel.parent) return;
       sel.parent.children.splice(sel.index, 1);
       var sib = sel.parent.children[Math.min(sel.index, sel.parent.children.length - 1)];
       next = sib ? sib.id : sel.parent.id;
     });
     ed.multi = [];
-    ed.selected = next && findNode(ed.doc, next) ? next : null;
+    ed.selected = next && findNode(view(), next) ? next : null;
     commit();
   }
 
   function duplicateSelected() {
-    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    var ids = selectedIds().filter(function(id) { return id !== viewRoot().id; });
     if (!ids.length) return;
     var made = [];
     ids.forEach(function(id) {
-      var sel = findNode(ed.doc, id);
+      var sel = findNode(view(), id);
       var c = cloneWithNewIds(sel.node);
       sel.parent.children.splice(sel.index + 1, 0, c);
       made.push(c.id);
@@ -1634,9 +1959,9 @@
   var CLIP_MARK = 'agnt-board-nodes:';
   var clip = null;
   function copySelected(cut) {
-    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    var ids = selectedIds().filter(function(id) { return id !== viewRoot().id; });
     if (!ids.length) return false;
-    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(ed.doc, id).node)); });
+    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(view(), id).node)); });
     var text = CLIP_MARK + JSON.stringify(clip);
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function() {}); } catch (e) {}
     if (cut) removeSelected();
@@ -1649,10 +1974,13 @@
   // nodes pass through normalize like a loaded board.
   function pasteNodes(nodes) {
     if (!nodes || !nodes.length) return;
-    var fresh = normalize({ version: VERSION, root: { kind: 'frame', children: nodes } }).root.children.map(cloneWithNewIds);
+    // Pasted instances and links keep pointing at this board's components
+    // and pages; ones this board does not have are repaired by normalize.
+    var fresh = normalize({ version: VERSION, pages: ed.doc.pages, components: ed.doc.components,
+      root: { kind: 'frame', children: nodes } }).root.children.map(cloneWithNewIds);
     if (!fresh.length) return;
     var sel = selectedNode();
-    var parent = ed.doc.root, index = -1;
+    var parent = viewRoot(), index = -1;
     if (sel && sel.node.kind === 'frame') parent = sel.node;
     else if (sel && sel.parent) { parent = sel.parent; index = sel.index + 1; }
     if (index < 0 || index > parent.children.length) index = parent.children.length;
@@ -1695,9 +2023,9 @@
 
   // groupSelected wraps the selected siblings in a new container.
   function groupSelected(kind) {
-    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    var ids = selectedIds().filter(function(id) { return id !== viewRoot().id; });
     if (!ids.length) return;
-    var found = ids.map(function(id) { return findNode(ed.doc, id); });
+    var found = ids.map(function(id) { return findNode(view(), id); });
     var parent = found[0].parent;
     if (found.some(function(f) { return f.parent !== parent; })) { toast('Group needs elements in the same container', true); return; }
     found.sort(function(a, b) { return a.index - b.index; });
@@ -1787,6 +2115,16 @@
     var sel = selectedNode();
     var bp = currentBreakpoint();
     var isBase = bp.id === ed.doc.breakpoints[0].id;
+    if (!sel && ed.view && ed.view.kind === 'component') {
+      var cid = ed.view.id, comp = ed.doc.components[cid];
+      p.appendChild(el('h3', { text: '◆ ' + comp.name }));
+      field('Component name', comp.name, function(v) { comp.name = (v || comp.name).slice(0, 60); commit(); }).forEach(function(x) { p.appendChild(x); });
+      p.appendChild(el('div', { class: 'note', text: 'You are editing the master. Every instance on every page follows; instances keep their own text overrides.' }));
+      p.appendChild(chips([{ label: 'Done', fn: function() { goPage(ed.lastPage || HOME); } },
+        { label: 'Delete component', fn: function() { removeComponent(cid); } }], function(it) { it.fn(); }));
+      appendTree(p);
+      return;
+    }
     if (!sel) {
       p.appendChild(el('h3', { text: 'Board' }));
       p.appendChild(el('div', { class: 'note', text: 'Click an element to edit it. Add stencils from the left: click adds into the selected container, drag drops anywhere. Layout is real CSS: what you see is what the HTML export and your AI get.' }));
@@ -1795,12 +2133,34 @@
       return;
     }
     var n = sel.node;
-    var title = n.kind === 'stencil' ? STENCILS[n.stencil].label : n.kind === 'frame' ? (n.name || 'Frame') : n.kind;
+    var title = n.kind === 'stencil' ? STENCILS[n.stencil].label : n.kind === 'frame' ? (n.name || 'Frame') :
+      n.kind === 'instance' ? '◆ ' + ((ed.doc.components || {})[n.ref] || { name: n.ref }).name : n.kind;
     p.appendChild(el('h3', { text: title }));
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
     var s = effectiveStyle(n);
 
-    if (n.kind === 'frame') {
+    if (n.kind === 'instance') {
+      var master = ed.doc.components && ed.doc.components[n.ref];
+      p.appendChild(el('div', { class: 'note', text: 'An instance of a component. Change its text here; change everything else in the component.' }));
+      if (master) {
+        textNodes(master.root).forEach(function(t) {
+          // Labelled with the master's text, so two headings are told apart.
+          var lbl = (t.kind === 'stencil' ? STENCILS[t.stencil].label : 'Text') + ' "' + String(t.text || '').slice(0, 24) + '"';
+          var cur = n.overrides && typeof n.overrides[t.id] === 'string' ? n.overrides[t.id] : t.text;
+          field(lbl, cur, function(v) {
+            n.overrides = n.overrides || {};
+            if (v === t.text) delete n.overrides[t.id]; else n.overrides[t.id] = v;
+            if (!Object.keys(n.overrides).length) delete n.overrides;
+            commit();
+          }).forEach(function(x) { p.appendChild(x); });
+        });
+      }
+      p.appendChild(chips([
+        { label: 'Edit component', fn: function() { editComponent(n.ref); } },
+        { label: 'Detach', title: 'Replace with a plain copy that no longer follows the component', fn: detachSelected },
+        { label: 'Reset text', fn: function() { delete n.overrides; commit(); } }
+      ], function(it) { it.fn(); }));
+    } else if (n.kind === 'frame') {
       field('Name', n.name, function(v) { n.name = v; commit(); }).forEach(function(x) { p.appendChild(x); });
       p.appendChild(el('label', { text: 'Layout' }));
       p.appendChild(chips([
@@ -1880,7 +2240,18 @@
       p.appendChild(chips([
         { label: '↑ Up', fn: function() { nudge(-1); } }, { label: '↓ Down', fn: function() { nudge(1); } },
         { label: 'Duplicate', fn: duplicateSelected }, { label: 'Wrap in stack', fn: wrapSelected }, { label: 'Delete', fn: removeSelected }
-      ], function(it) { it.fn(); }));
+      ].concat(n.kind === 'instance' ? [] : [{ label: 'Make component', fn: makeComponent }]), function(it) { it.fn(); }));
+      // Prototype link: clicking this element in Play (or in the export)
+      // goes to the page.
+      p.appendChild(el('label', { text: 'Links to' }));
+      var linkSel = el('select', { 'aria-label': 'Links to page', onchange: function() {
+        if (linkSel.value) n.link = linkSel.value; else delete n.link;
+        commit();
+      } });
+      linkSel.appendChild(el('option', { value: '', text: 'No link' }));
+      pageList(ed.doc).forEach(function(pg) { linkSel.appendChild(el('option', { value: pg.id, text: pg.name })); });
+      linkSel.value = n.link || '';
+      p.appendChild(linkSel);
     }
     appendTree(p);
   }
@@ -1906,7 +2277,7 @@
     if (ed.doc.fidelity === 'hifi') details.setAttribute('open', '');
     details.appendChild(el('summary', { text: 'Style', style: 'margin-top:12px;cursor:pointer;font-weight:600' }));
     STYLE_FIELDS.forEach(function(f) {
-      if (f.k === 'margin' && n.kind === 'frame' && n === ed.doc.root) return;
+      if (f.k === 'margin' && n.kind === 'frame' && n === viewRoot()) return;
       field(f.label, s[f.k], function(v) { var o = {}; o[f.k] = v; setStyle(n, o); }, { placeholder: f.ph }).forEach(function(x) { details.appendChild(x); });
       if (f.token) {
         var picks = Object.keys(ed.doc.tokens).filter(function(t) { return t.indexOf(f.token + '.') === 0; });
@@ -1963,9 +2334,9 @@
 
   function appendTree(p) {
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
-    walk(ed.doc.root, function(n, parent, depth) {
+    walk(viewRoot(), function(n, parent, depth) {
       var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || 'Frame') :
-        n.kind === 'html' ? 'HTML block' : (n.text || n.kind);
+        n.kind === 'html' ? 'HTML block' : n.kind === 'instance' ? '◆ ' + ((ed.doc.components || {})[n.ref] || { name: n.ref }).name : (n.text || n.kind);
       var row = el('div', { text: label, class: n.id === ed.selected ? 'sel' : '', onclick: function() { select(n.id); } });
       row.style.paddingLeft = (4 + depth * 12) + 'px';
       tree.appendChild(row);
@@ -1990,9 +2361,9 @@
   function onCutEvent(e) { clipEvent(e, true); }
   function clipEvent(e, cut) {
     if (!boardOwnsClipboard(e)) return;
-    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    var ids = selectedIds().filter(function(id) { return id !== viewRoot().id; });
     if (!ids.length) return;
-    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(ed.doc, id).node)); });
+    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(view(), id).node)); });
     if (e.clipboardData) e.clipboardData.setData('text/plain', CLIP_MARK + JSON.stringify(clip));
     e.preventDefault();
     if (cut) removeSelected();
@@ -2013,6 +2384,8 @@
     var handled = true;
     var openDialog = ed.shadow.querySelector('.dlg');
     if (e.key === 'Escape' && openDialog) openDialog.remove();
+    else if (e.key === 'Escape' && ed.play) setPlay(false);
+    else if (e.key === 'Escape' && ed.view && ed.view.kind === 'component') goPage(ed.lastPage || HOME);
     else if (e.key === 'Escape') { if (ed.selected) select(null); else close(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
     else if (mod && (e.key === 'z' || e.key === 'Z')) { if (e.shiftKey) redo(); else undo(); }
@@ -2052,7 +2425,7 @@
     Object.keys(TEMPLATES).forEach(function(id) {
       grid.appendChild(el('button', { text: TEMPLATES[id].label, onclick: function() {
         d.remove();
-        ed.doc = TEMPLATES[id].build();
+        ed.doc = TEMPLATES[id].build(); ed.view = null;
         ed.doc.fidelity = ed.doc.fidelity || 'wireframe';
         ed.slug = null;
         ed.modified = 0;
@@ -2075,7 +2448,7 @@
           var board = ed;
           Promise.all([load(it.slug), request('stat', { slug: it.slug })]).then(function(r) {
             if (ed !== board) return;
-            ed.doc = r[0]; ed.slug = it.slug; ed.selected = null; ed.modified = r[1] && r[1].modified || 0;
+            ed.doc = r[0]; ed.view = null; ed.slug = it.slug; ed.selected = null; ed.modified = r[1] && r[1].modified || 0;
             clearInterval(ed.watchTimer); ed.watchTimer = null;
             commit(true);
             watchFile(ed);
@@ -2170,6 +2543,8 @@
       (stack ? 'This project uses ' + stack + ': build it with those, reusing the project\'s existing components and styles where they fit.' :
         'Build it with this project\'s framework, reusing its existing components and styles where they fit.') +
       (doc.fidelity === 'hifi' ? ' Map the board\'s tokens (colours, radii, fonts) onto the project\'s theme rather than hard-coding them.' : ' It is a wireframe: take layout and content from it, and the look from the project.') +
+      (pageList(doc).length > 1 ? '\nEach page is a route; an element marked "links to page" navigates there.' : '') +
+      (doc.components ? '\nEach ◆ component is one reusable component in the code, used wherever it appears.' : '') +
       '\n\nStructure:\n' + describe(doc);
   }
 
@@ -2318,6 +2693,18 @@
     addImages: function(files) { return ed ? addImageFiles(files) : Promise.resolve(); },
     uploadImage: uploadImage,
     setZoom: function(z) { if (ed) setZoom(z); },
+    // pages, components, prototype links
+    pages: function() { return ed ? pageList(ed.doc).map(function(pg) { return { id: pg.id, name: pg.name }; }) : []; },
+    addPage: function(name) { return ed ? addPage(name) : null; },
+    goPage: function(id) { if (ed) goPage(id); },
+    removePage: function(id) { if (ed) removePage(id); },
+    renamePage: function(id, name) { if (ed) renamePage(id, name); },
+    view: function() { return ed ? Object.assign({}, ed.view || { kind: 'page', id: HOME }) : null; },
+    makeComponent: function() { if (ed) makeComponent(); },
+    editComponent: function(id) { if (ed) editComponent(id); },
+    detach: function() { if (ed) detachSelected(); },
+    removeComponent: function(id) { if (ed) removeComponent(id); },
+    setPlay: function(on) { if (ed) setPlay(on); },
     zoom: function() { return ed ? currentZoom() : 1; }
   };
 

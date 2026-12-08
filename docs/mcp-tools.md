@@ -49,6 +49,7 @@ for an explicit audit request, not routine debugging.
 | `replaytest` | Record/replay browser replay-tests (Pro: `advanced_testing`): record, stop, cancel, refine, replay, explore; list and show are free |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
+| `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open) |
 | `publish` | Public walkthrough shares — create/status/list/revoke/rotate + owner-scoped feedback read |
 | `demo` | Narrated demo-video authoring — list/record/assemble/inspect/publish via the in-repo engine as a daemon-managed process (repo-checkout capability) |
 
@@ -248,6 +249,34 @@ CSP/SSRF caveats apply. See [public-walkthroughs.md §6](public-walkthroughs.md)
 **Key Files**: `internal/tools/publish_tools.go`, `internal/daemon/hub_publish.go`,
 `internal/daemon/publish_public.go`, `internal/daemon/feedback_events.go`,
 `internal/proxy/public_routes.go`, `internal/publish/feedback_store.go`
+
+## board Tool
+
+Design boards drawn in the browser's board editor (sketch mode → Wireframe
+board) are files in the project: `.agnt/designs/<slug>.json` (the source),
+`.html` (a static export) and `.png` (a preview). Format:
+[site/docs/api/frontend/boards.md](../site/docs/api/frontend/boards.md).
+
+| Action | Needs | Does |
+|---|---|---|
+| `list` | — | The project's boards: name, fidelity, page and component counts, last change. Reads the files; no proxy |
+| `templates` | `proxy_id` | The template ids `create` accepts |
+| `create` | `proxy_id`, `slug`; `template`, `name`, `fidelity` optional | Saves a new board (refuses a slug that exists) |
+| `validate` | `proxy_id`, `slug` | Checks the `.json` after you edit it, with the editor's own `validate` |
+| `export` | `proxy_id`, `slug` | Normalizes the `.json` (repairing or dropping what `validate` reported), saves it back and rewrites the `.html` |
+| `open` | `proxy_id`, `slug` | Opens the board in the user's browser |
+
+Every action but `list` runs the board editor's code in the proxied page
+(`window.__devtool_board`), so a board the AI writes is checked and exported
+exactly as a user's save is. An open board reloads within 2 s when its `.json`
+changes. Share a board with `publish {action: "create", board: "<slug>"}`.
+
+```
+board {action: "list"}
+board {action: "create", proxy_id: "dev", slug: "checkout", template: "checkout", name: "Checkout"}
+board {action: "validate", proxy_id: "dev", slug: "checkout"}
+board {action: "export", proxy_id: "dev", slug: "checkout"}
+```
 
 ## demo Tool
 

@@ -951,7 +951,8 @@ What the plane does with it, in order:
    `agnt publish serve`) sanitizes the markup with `SanitizeBoardHTML`: an
    allowlist rebuild with the HTML tokenizer. No script, style, link, meta, base,
    iframe, object, form (renamed to `div`), template or noscript; no event
-   handler, inline `style`, or `id`; `href` only http(s), mailto, `#` and
+   handler, inline `style`, or `id` other than a page anchor (`page-` plus a
+   lowercase slug, which prototype links target with CSS `:target`); `href` only http(s), mailto, `#` and
    same-origin paths; `src` only https and raster `data:image`.
 2. **Validate** (`Board.Validate`, inside `PublishedWalkthrough.Validate`)
    refuses a board whose markup is not already in sanitized form (the

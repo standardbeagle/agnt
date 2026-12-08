@@ -126,6 +126,7 @@ Available tools:
 - automation: Headless browser sessions (screenshot, navigate, evaluate)
 - replaytest: Record and replay deterministic browser replay-tests (Pro)
 - walkthrough: Live in-browser walkthrough step list
+- board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open)
 - publish: Public walkthrough shares (create/status/list/revoke/rotate/feedback)
 - demo: Narrated demo-video authoring (repo-checkout capability)
 - devauth: Dev OIDC personas
@@ -193,6 +194,9 @@ Available tools:
 
 	// Register walkthrough tool (live-demo step list; daemon mode only).
 	tools.RegisterWalkthroughTool(server, dt)
+
+	// Register board tool (wireframe / hi-fi boards in .agnt/designs).
+	tools.RegisterBoardTool(server, dt)
 
 	// Resolve working directory once — used for digest/channel sink scoping and
 	// session registration so all three operate on the same project path.

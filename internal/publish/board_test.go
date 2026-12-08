@@ -39,6 +39,10 @@ func TestSanitizeBoardHTMLClosesHostileInputClasses(t *testing.T) {
 		{"comment", `<!-- <script>x</script> --><p>t</p>`, "script", "<p>t</p>"},
 		{"target blank gets rel", `<a href="https://example.com" target="_blank">x</a>`, "", `<a href="https://example.com" target="_blank" rel="noopener noreferrer">x</a>`},
 		{"unknown element unwrapped", `<custom-el><b>kept</b></custom-el>`, "custom", "<b>kept</b>"},
+		{"page anchor id kept", `<section class="agb-page" id="page-pricing">x</section>`, "", `<section class="agb-page" id="page-pricing">x</section>`},
+		{"page id with a foreign prefix", `<section id="page-">x</section><div id="__agnt_x">y</div><div id="page-A">z</div>`, "id=", `<section>x</section><div>y</div><div>z</div>`},
+		{"page id breaking out", `<div id="page-a&quot; onclick=&quot;x">y</div>`, "onclick", "<div>y</div>"},
+		{"component node key", `<div data-m="n7" data-k="instance">y</div><div data-m="a b">z</div>`, "a b", `<div data-m="n7" data-k="instance">y</div><div>z</div>`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -175,5 +179,24 @@ func TestExtractBoardExport(t *testing.T) {
 	}
 	if title != "Check & out" || css != ".agb{color:red}" || body != `<div data-b="root" class="agb wf"><p>Pay</p></div>` {
 		t.Fatalf("title=%q css=%q body=%q", title, css, body)
+	}
+}
+
+// A multi-page board with components and prototype links, as board.js
+// exports it, is already in sanitized form: it publishes unchanged.
+func TestSanitizeBoardHTMLKeepsPagesComponentsAndLinks(t *testing.T) {
+	in := `<div class="agb-pages"><section class="agb-page" id="page-home"><div data-b="r" data-k="frame" class="agb wf">` +
+		`<a class="agb-link" href="#page-pricing"><button data-b="n1" data-k="stencil" class="s-button">See pricing</button></a>` +
+		`<div class="s-instance" data-b="i1" data-k="instance"><div class="boxed" data-m="m1" data-k="frame"><h2 data-m="m2" data-k="stencil">Pro</h2></div></div>` +
+		`</div></section><section class="agb-page" id="page-pricing"><div data-b="p1" data-k="frame" class="agb wf">Pricing</div></section></div>`
+	got, err := SanitizeBoardHTML(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != in {
+		t.Fatalf("the export changed:\n got  %s\n want %s", got, in)
+	}
+	if err := checkBoardCSS(`.agb-page{display:none}.agb-page:first-child,.agb-page:target{display:block}.agb-pages:has(.agb-page:target) .agb-page:first-child:not(:target){display:none}a.agb-link{display:contents;color:inherit;text-decoration:none}`); err != nil {
+		t.Fatalf("the pages stylesheet is refused: %v", err)
 	}
 }

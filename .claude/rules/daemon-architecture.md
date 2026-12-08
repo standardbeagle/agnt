@@ -158,7 +158,7 @@ Browser-debug surfaces with an explicit `proxy_id` (`proxy exec`, `responsive_au
 
 ### Client-side project-scoped
 
-`detect`, `demo list/inspect` read the resolved project tree directly (no hub verb). `demo record/assemble` run via `PROC RUN` with explicit `ProjectPath` (`AutoRestart:false`).
+`detect`, `demo list/inspect`, `board list` (and the file read behind `board validate`) read the resolved project tree directly (no hub verb). The other `board` actions are browser-debug exec with an explicit `proxy_id`. `demo record/assemble` run via `PROC RUN` with explicit `ProjectPath` (`AutoRestart:false`).
 
 ### Why STARTUP-LOG is prefix-matched
 
