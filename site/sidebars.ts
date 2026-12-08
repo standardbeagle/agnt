@@ -48,7 +48,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Sign-in & sharing',
           collapsed: true,
-          items: ['demos/dev-oidc-personas', 'demos/cloudflare-access'],
+          items: ['demos/walkthrough-tour', 'demos/dev-oidc-personas', 'demos/cloudflare-access'],
         },
       ],
     },

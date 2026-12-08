@@ -1,0 +1,86 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:01.927
+Your AI coding assistant just built
+
+00:00:01.927 --> 00:00:03.578
+order-ahead for a coffee shop.
+
+00:00:03.578 --> 00:00:04.954
+Before you read the code,
+
+00:00:04.954 --> 00:00:06.275
+you want to see it work.
+
+00:00:06.834 --> 00:00:08.512
+agnt wraps your AI coding tools,
+
+00:00:08.512 --> 00:00:10.296
+and gives them a supercharged view
+
+00:00:10.296 --> 00:00:12.551
+of your live browser and your build output.
+
+00:00:13.090 --> 00:00:15.824
+So Claude gives you a tour. agnt's walkthrough
+
+00:00:15.824 --> 00:00:18.143
+tool puts a live step list in the page,
+
+00:00:18.143 --> 00:00:20.699
+and highlights each part as it explains it.
+
+00:00:21.387 --> 00:00:23.919
+A gesture shows you what to do, with a label.
+
+00:00:23.919 --> 00:00:25.664
+This step waits for your click.
+
+00:00:26.201 --> 00:00:27.945
+This one waits on the app itself,
+
+00:00:27.945 --> 00:00:29.688
+and moves on when checkout opens.
+
+00:00:30.224 --> 00:00:32.423
+The rest run on a timer, hands-free.
+
+00:00:34.951 --> 00:00:35.952
+When the tour ends,
+
+00:00:35.952 --> 00:00:37.742
+a replay button stays in the page.
+
+00:00:38.960 --> 00:00:41.071
+To show someone outside your dev setup,
+
+00:00:41.071 --> 00:00:42.911
+agnt's publish tool turns the tour
+
+00:00:42.911 --> 00:00:45.454
+into a share link, over a snapshot of the page.
+
+00:00:46.134 --> 00:00:47.574
+Anyone with the link takes
+
+00:00:47.574 --> 00:00:49.401
+the same tour, with no dev setup.
+
+00:00:51.594 --> 00:00:53.897
+They can leave feedback, right on the page.
+
+00:00:56.597 --> 00:00:58.213
+Claude reads that feedback back
+
+00:00:58.213 --> 00:00:59.829
+through agnt, and gets to work.
+
+00:01:00.369 --> 00:01:01.082
+agnt.
+
+00:01:01.332 --> 00:01:02.567
+Your AI shows its
+
+00:01:03.149 --> 00:01:03.780
+work.
+

@@ -62,6 +62,7 @@ measurements, and the take fails if a claimed proof does not hold.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
+| [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
 | [Sign in as anyone. No IdP.](./dev-oidc-personas.md) | A real app on a build box, over the tailnet: dev OIDC persona picker, then Standard → Admin from the indicator's persona chip | 0:58 |
 | [Share the dev build. Not with everyone.](./cloudflare-access.md) | A named Cloudflare tunnel behind Access: a stranger gets the login, a forged token sent around Cloudflare gets 403 at the origin, an allowed caller gets through | 1:10 |
 

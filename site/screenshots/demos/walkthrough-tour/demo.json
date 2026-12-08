@@ -1,29 +1,144 @@
 {
   "name": "walkthrough-tour",
-  "viewport": {"width": 1280, "height": 800},
-  "fps": 25,
-  "env": {"PROXY_ID": "demo-wt", "PROXY_PORT": 18207, "UPSTREAM_PORT": 8027},
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-wt",
+    "PROXY_PORT": 18233,
+    "UPSTREAM_PORT": 8033,
+    "PUBLIC_URL": "http://127.0.0.1:18234"
+  },
   "setup": {
     "upstream": "./upstream.mjs",
-    "waitFor": "http://127.0.0.1:8027/",
-    "proxy": {"id": "demo-wt", "target": "http://127.0.0.1:8027", "port": 18207}
+    "waitFor": "http://127.0.0.1:8033/",
+    "proxy": {
+      "id": "demo-wt",
+      "target": "http://127.0.0.1:8033",
+      "port": 18233
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro", "type": "card", "dur": 3.6,
-      "kicker": "agnt demo · walkthrough",
-      "title": "Author the tour once",
-      "sub": "The same guided walkthrough the agent runs live is what the camera records."
+      "id": "tour",
+      "type": "browser",
+      "script": "./segments/tour.mjs",
+      "agentSession": true,
+      "endAt": "mark:tour-end+0.1"
     },
     {
-      "id": "tour", "type": "browser", "script": "./segments/tour.mjs"
+      "id": "share",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8033/",
+      "script": "./segments/share.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.35"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Let your AI show you what it built",
+      "chip": "tour → share link",
+      "sub": "A live walkthrough in your browser. Shared as a link, with feedback back to your AI.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
   ],
   "narration": {
-    "voice": "en-US-AndrewNeural",
-    "rate": "+4%",
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
     "segments": [
-      {"id": "n1", "at": "tour+mark:step:2", "text": "Step two lands on rollout — the narration is anchored to the tour step, not to a stopwatch."}
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, you want to see it work."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output."
+      },
+      {
+        "id": "n2",
+        "beat": "tour",
+        "text": "So Claude gives you a tour. agnt's walkthrough tool puts a live step list in the page, and highlights each part as it explains it."
+      },
+      {
+        "id": "n3",
+        "beat": "gesture",
+        "text": "A gesture shows you what to do, with a label. This step waits for your click."
+      },
+      {
+        "id": "n4",
+        "beat": "wait",
+        "text": "This one waits on the app itself, and moves on when checkout opens."
+      },
+      {
+        "id": "n5",
+        "beat": "timer",
+        "text": "The rest run on a timer, hands-free."
+      },
+      {
+        "id": "n6",
+        "beat": "replay",
+        "text": "When the tour ends, a replay button stays in the page."
+      },
+      {
+        "id": "n7",
+        "beat": "publish",
+        "text": "To show someone outside your dev setup, agnt's publish tool turns the tour into a share link, over a snapshot of the page."
+      },
+      {
+        "id": "n8",
+        "beat": "viewer",
+        "text": "Anyone with the link takes the same tour, with no dev setup."
+      },
+      {
+        "id": "n8b",
+        "beat": "form",
+        "text": "They can leave feedback, right on the page."
+      },
+      {
+        "id": "n9",
+        "beat": "feedback",
+        "text": "Claude reads that feedback back through agnt, and gets to work."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Your AI shows its"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "work.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
     ]
   }
 }
