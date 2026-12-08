@@ -134,14 +134,17 @@ describe('board CSS', () => {
     expect(B.render(doc).root.classList.contains('hifi')).toBe(true);
   });
 
-  it('toHTML is a standalone page with the board markup and @media CSS', () => {
+  it('toHTML is a standalone page with the board markup and container-query CSS', () => {
     const B = boot();
     const doc = B.template('pricing');
     const html = B.toHTML(doc);
     expect(html).toMatch(/^<!doctype html>/);
     expect(html).toContain('<title>Pricing</title>');
     expect(html).toContain('<meta name="viewport"');
-    expect(html).toContain('@media (min-width: 768px)');
+    expect(html).toContain('@container board (min-width: 768px)');
+    expect(html).not.toContain('@media');
+    expect(html).toContain('.agb-stage{container-type:inline-size;container-name:board}');
+    expect(html).toMatch(/<body>\n<div class="agb-stage"><div [^>]*class="agb wf"/);
     expect(html).toContain('class="agb wf"');
     expect(html).toContain('Choose Pro');
   });

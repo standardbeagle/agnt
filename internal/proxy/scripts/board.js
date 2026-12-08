@@ -855,9 +855,11 @@
   }
 
   // compileCSS turns every node's style into rules keyed on data-b. Breakpoint
-  // overrides become min-width queries: @container in the editor (the board
-  // frame is the query container, so a 375px frame on a wide screen still
-  // shows the mobile layout) and @media in the exported page.
+  // overrides become min-width container queries on the "board" container:
+  // the editor's frame, and the exported page's .agb-stage. A 375px frame on
+  // a wide screen still shows the mobile layout, and the export's layout
+  // follows the width it is given, not the window. query 'media' emits
+  // @media instead, for a caller that wants viewport queries.
   function compileCSS(doc, query) {
     var base = [];
     var tiers = {};
@@ -949,7 +951,7 @@
   var renderForExport = false;
   function render(doc, query, tree) {
     var ids = {};
-    renderForExport = query === 'media';
+    renderForExport = query === 'media' || query === 'export';
     renderDoc = doc;
     var root;
     try { root = renderNode(tree || doc.root, ids); } finally { renderForExport = false; renderDoc = null; }
@@ -965,10 +967,10 @@
     });
   }
 
-  // toHTML is the static page saved next to the board: real CSS with @media
-  // breakpoints. It is what the AI builds from.
+  // toHTML is the static page saved next to the board: real CSS with
+  // container-query breakpoints on .agb-stage. It is what the AI builds from.
   function toHTML(doc) {
-    var r = render(doc, 'media');
+    var r = render(doc, 'export');
     var pages = pageList(doc);
     var body = r.root.outerHTML;
     var css = r.style.textContent;
@@ -976,10 +978,12 @@
       // Each page is a section; a prototype link (#page-<id>) shows its
       // page with :target, and the first page shows when none is targeted.
       body = '<div class="agb-pages">\n' + pages.map(function(pg) {
-        return '<section class="agb-page" id="page-' + pg.id + '">' + render(doc, 'media', pg.root).root.outerHTML + '</section>';
+        return '<section class="agb-page" id="page-' + pg.id + '">' + render(doc, 'export', pg.root).root.outerHTML + '</section>';
       }).join('\n') + '\n</div>';
       css += '\n' + PAGES_CSS;
     }
+    body = '<div class="agb-stage">' + body + '</div>';
+    css += '\n' + STAGE_CSS;
     return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
       '<title>' + escapeHTML(doc.name) + '</title>\n' +
@@ -987,6 +991,7 @@
       '<style>\nbody{margin:0}\n' + css + '\n</style>\n</head>\n<body>\n' +
       body + '\n</body>\n</html>\n';
   }
+  var STAGE_CSS = '.agb-stage{container-type:inline-size;container-name:board}';
   var PAGES_CSS = '.agb-page{display:none}.agb-page:first-child,.agb-page:target{display:block}' +
     '.agb-pages:has(.agb-page:target) .agb-page:first-child:not(:target){display:none}' +
     'a.agb-link{display:contents;color:inherit;text-decoration:none}';
@@ -1358,7 +1363,7 @@
     function num(v, fallback) { var x = Math.round(Number(v)); return x > 0 && x <= 4096 ? x : fallback; }
     function rows() {
       body.textContent = '';
-      body.appendChild(el('div', { class: 'meta', text: 'Mobile first: the first breakpoint has no query; each other one applies from its min-width up, as @media (min-width) in the export.' }));
+      body.appendChild(el('div', { class: 'meta', text: 'Mobile first: the first breakpoint has no query; each other one applies from its min-width up, as a min-width container query in the export.' }));
       ed.doc.breakpoints.forEach(function(bp, i) {
         var label = el('input', { 'aria-label': 'Name of ' + bp.label, style: 'width:100%;box-sizing:border-box;padding:4px' });
         label.value = bp.label;

@@ -11,7 +11,7 @@ Boards are saved in your project, next to the code:
 | File | What it is |
 |---|---|
 | `.agnt/designs/<name>.json` | The board itself: the source of truth. Commit it, review it, or let your AI edit it. |
-| `.agnt/designs/<name>.html` | A static page rendered from the board, with real `@media` breakpoints. Your AI builds from this. |
+| `.agnt/designs/<name>.html` | A static page rendered from the board. Its breakpoints are real CSS container queries (`@container board (min-width: …)` on the `.agb-stage` wrapper), so the layout follows the width it is given. Your AI builds from this. |
 | `.agnt/designs/<name>.png` | A preview image, when the page can render one. |
 
 ## Open a board
@@ -34,7 +34,7 @@ Open sketch mode, then **More → Wireframe board**, or call `window.__devtool.b
 - **Stencils:** navigation (navbar, tabs, breadcrumb, pagination, sidebar, footer, link), text (heading, paragraph, text lines, badge, alert), forms (button, text input, text area, dropdown, search, checkbox, radio group, toggle, slider, progress), media (image, video, map, chart, avatar, icon) and content (card, list, table, dialog). Click one to add it into the selected container, or after the selected element. You can also drag it onto the board.
 - **Containers:** Stack (`flex-direction: column`), Row, Box (with a border) and Grid.
 - **Grid setups** are literal CSS, shown and edited as written: `repeat(12, 1fr)`, `repeat(3, 1fr)`, `repeat(auto-fit, minmax(220px, 1fr))`, `240px 1fr`, `1fr 2fr 1fr`, and holy grail with `grid-template-areas`. A child's placement is its `grid-column` / `grid-row` (`span 2`, `1 / -1`, `2 / 5`) or `grid-area`. Selecting a grid overlays the columns the browser actually laid out.
-- **Breakpoints:** Mobile 375, Tablet 768 (from 768px) and Desktop 1280 (from 1024px) to start with; **+** edits them (name, preview width, the min-width the rule starts at), adds your own (up to 8) and removes one along with its overrides. An edit made while a wider breakpoint is showing is saved as an override for that width and up, exactly like a mobile-first `@media (min-width: …)` rule. **All** shows every breakpoint side by side; a breakpoint wider than the canvas is scaled to fit and labelled with the zoom.
+- **Breakpoints:** Mobile 375, Tablet 768 (from 768px) and Desktop 1280 (from 1024px) to start with; **+** edits them (name, preview width, the min-width the rule starts at), adds your own (up to 8) and removes one along with its overrides. An edit made while a wider breakpoint is showing is saved as an override for that width and up, exactly like a mobile-first `@container board (min-width: …)` rule. **All** shows every breakpoint side by side; a breakpoint wider than the canvas is scaled to fit and labelled with the zoom.
 - **HTML block** (in Containers) holds plain markup for what the stencils cannot say. It is cleaned on every edit and when the board opens: scripts, styles, forms, frames, event handlers, `id`s and links other than http(s), mailto, in-page anchors and same-origin paths are removed, and inline `style` keeps only the allowed declarations.
 - **Images:** **Upload image** in Containers, or drop or paste PNG, JPEG, GIF or WebP files (4 MB each) onto the board. They are stored beside the board in `.agnt/designs/assets/`, named by their content, so the export and your AI refer to `assets/<hash>.png`.
 - **Select several** with Shift+click. Delete, duplicate, copy, cut and group act on all of them.
