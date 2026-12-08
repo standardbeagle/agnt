@@ -385,6 +385,29 @@ const subStyleFor = (spec) => {
 };
 // Longest caption line, in characters, before a cue is split. In the band the
 // text sits between the wordmark and logo slots (about 1220 px at 1920).
+// Rewrite cue text back to the script's spelling ("agnt" is voiced as
+// "agent"). Cues are mapped word for word onto the script, so the word counts
+// must agree. MiniMax sometimes drops the space after a full stop
+// ("browser.This"), so a cue word is also split where sentence punctuation
+// runs straight into a capital letter. When the counts still disagree the
+// cues keep the voice's spelling and onMismatch says so.
+const cueWords = (text) => text.trim().split(/\s+|(?<=[.!?])(?=[A-Z])/).filter(Boolean);
+export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
+  const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
+  const total = cues.reduce((s, c) => s + cueWords(c.text).length, 0);
+  if (total !== orig.length) {
+    onMismatch(`captions keep the voice's spelling: ${total} spoken words vs ${orig.length} in the script`);
+    return cues;
+  }
+  let i = 0;
+  return cues.map((c) => {
+    const k = cueWords(c.text).length;
+    const text = orig.slice(i, i + k).join(' ');
+    i += k;
+    return {...c, text};
+  });
+};
+
 export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 50 : 64);
 // The single vp9 video-encode flag set the final mux uses whenever it re-encodes.
 const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1'];
@@ -559,11 +582,14 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
   if (wmOn) {
     // Dim wordmark always in the band; full strength while the name is spoken.
     const y = `main_h-${band}+(${band}-overlay_h)/2`;
-    vparts.push(`[${wmIdx}:v]format=rgba,split=2[wmA][wmB]`);
+    // The image input loops forever (-loop 1): every branch of it must end in
+    // a shortest=1 overlay. A branch parked in nullsink never ends, and ffmpeg
+    // then encodes forever (a narration that never names the product).
+    const lit = wordmark.ranges?.length > 0;
+    vparts.push(lit ? `[${wmIdx}:v]format=rgba,split=2[wmA][wmB]` : `[${wmIdx}:v]format=rgba[wmA]`);
     vparts.push(`[wmA]colorchannelmixer=aa=${wordmark.dim ?? 0.45}[wmdim]`);
     step(`[wmdim]overlay=${BAND_INSET}:${y}:shortest=1`);
-    if (wordmark.ranges?.length) step(`[wmB]overlay=${BAND_INSET}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
-    else vparts.push('[wmB]nullsink');
+    if (lit) step(`[wmB]overlay=${BAND_INSET}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
   }
   if (brandOn) {
     vparts.push(logoChain(brandIdx, brand));
@@ -899,17 +925,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
       cachedTTS(tts.voice, tts.rate, spoken, {cacheDir, mp3Out: mp3, srtOut: srt}, {run: tts.run});
       const dur = probeDur(mp3);
       let cues = parseSRT(srt);
-      // Rewrite cue text back to the original spelling ("agnt" ≠ "agent").
-      const orig = stripPauses(n.text).split(/\s+/);
-      if (cues.reduce((s, c) => s + c.text.split(/\s+/).length, 0) === orig.length) {
-        let i = 0;
-        cues = cues.map((c) => {
-          const k = c.text.split(/\s+/).length;
-          const text = orig.slice(i, i + k).join(' ');
-          i += k;
-          return {...c, text};
-        });
-      }
+      cues = restoreCueSpelling(cues, n.text, (m) => console.warn(`  narration ${n.id}: ${m}`));
       const lineAt = n.at ? anchorSec(n.at, dur) : resolveSayAnchor(n.id, timeline, marksById, spec.segments, mapById);
       if (!n.at) {
         const cut = sayCutInside(n.id, dur, timeline, marksById, mapById);

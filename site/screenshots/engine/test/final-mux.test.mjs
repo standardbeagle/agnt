@@ -221,3 +221,23 @@ test('wordmark: dim in the band throughout, full strength while the name is spok
   assert.match(g, /colorchannelmixer=aa=0\.45\[wmdim\]/);
   assert.match(g, /\[wmB\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1:enable='between\(t,1\.000,3\.500\)\+between\(t,6\.000,7\.000\)'/);
 });
+
+// A narration that never says the product name has no full-strength ranges.
+// The looped wordmark image then feeds only the dim overlay: a second branch
+// parked in nullsink never ends, and ffmpeg encoded forever (video-builder's
+// inner demo, 2026-12-08).
+test('wordmark never spoken: one branch of the looped image, no nullsink', () => {
+  for (const ranges of [[], undefined]) {
+    const r = buildFinalMuxArgs(
+      {name: 'd'},
+      {silent: '/w/visual.webm', out: '/o/d.webm', srtPath: '/w/captions.srt'},
+      {voiced: NARR, totalDur: 12.5, view: {fps: 25, band: 100}, demoDir: '/demo',
+        wordmark: {image: '/w/wordmark.png', ranges}});
+    const g = fc(r);
+    assert.doesNotMatch(g, /nullsink/);
+    assert.doesNotMatch(g, /split=2\[wmA\]\[wmB\]/);
+    assert.doesNotMatch(g, /\[wmB\]/);
+    assert.match(g, /format=rgba\[wmA\];\[wmA\]colorchannelmixer=aa=0\.45\[wmdim\]/);
+    assert.match(g, /\[wmdim\]overlay=40:main_h-100\+\(100-overlay_h\)\/2:shortest=1/);
+  }
+});

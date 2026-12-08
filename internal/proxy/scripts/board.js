@@ -2411,6 +2411,10 @@
 
   function toast(msg, isErr) {
     if (!ed) return;
+    // One notice at a time: they share a fixed spot, so a second one would
+    // draw over the first. The newest replaces the old.
+    var old = ed.shadow.querySelectorAll('.toast');
+    for (var i = 0; i < old.length; i++) old[i].remove();
     var t = el('div', { class: 'toast' + (isErr ? ' err' : ''), role: isErr ? 'alert' : 'status', text: msg });
     ed.shadow.appendChild(t);
     setTimeout(function() { t.remove(); }, isErr ? 7000 : 4000);

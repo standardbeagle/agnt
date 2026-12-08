@@ -204,6 +204,20 @@ describe('board editor', () => {
     B.close();
   });
 
+  it('shows one notice at a time: a new one replaces the old', () => {
+    const B = boot();
+    B.open({ template: 'blank' });
+    const a = B.stencil('button');
+    B.insert(a);
+    B.select(a.id);
+    B.copy();
+    B.cut();
+    const shadow = rt.window.document.querySelector('[data-agnt-board]').shadowRoot;
+    const toasts = [...shadow.querySelectorAll('.toast')];
+    expect(toasts.map((t) => t.textContent)).toEqual(['Cut 1 element']);
+    B.close();
+  });
+
   it('shows every breakpoint side by side in All', () => {
     const B = boot();
     B.open({ template: 'dashboard' });

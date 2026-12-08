@@ -231,7 +231,11 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   read. MiniMax varies take to take, so deleting the cache gives a fresh read.
   A line may hold timed pauses, `"text": "agnt. <#0.6#> Give your AI <#0.9#>
   eyes."` (0.01–10 s). MiniMax honours them, edge-tts reads the line without
-  them, and captions never show them. A line may also carry its own `"minimax":
+  them, and captions never show them. Captions are mapped word for word back to
+  the script's spelling ("agnt" is voiced as "agent"), counting a full stop run
+  straight into a capital ("browser.This", which MiniMax sometimes returns) as a
+  word break; if the counts still differ, the log says the line keeps the
+  voice's spelling (`restoreCueSpelling`). A line may also carry its own `"minimax":
   {...}` overrides, such as a louder last word (`"vol": 1.4`).
   **Transient voice failures are retried** (`lib/retry.mjs`): up to 4 attempts per
   line with 2, 4, 8 s backoff (capped at 30 s; a `Retry-After` wins, also capped)
@@ -273,7 +277,7 @@ there is one, otherwise placed in that corner on cards only). The product
 wordmark (`agnt`, or `cardBrand.name`) sits dim in the band's left slot and
 turns full strength while a caption containing the name is on screen, so the
 name is always visible when it is spoken (the voice says agnt as "agent").
-`"wordmark": false` turns it off.
+A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off.
 
 **Captions.** Band captions are bold Noto Sans at about 41 px, centred between
 the wordmark and logo slots, one line at a time (`captionMaxChars`, default 50

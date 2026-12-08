@@ -25,3 +25,4 @@ import './driver-frames.test.mjs';
 import './procs.test.mjs';
 import './endat-keep.test.mjs';
 import './ready-waits.test.mjs';
+import './cue-spelling.test.mjs';
