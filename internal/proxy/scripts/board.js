@@ -32,6 +32,9 @@
   ];
 
   var KINDS = { frame: 1, stencil: 1, text: 1, image: 1, html: 1 };
+  // An image node's src is an uploaded image stored beside the board
+  // (board_request asset_put): .agnt/designs/assets/<hash>.<ext>.
+  var ASSET_RE = /^assets\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/;
   var MAX_HTML = 20000;
 
   // CSS properties a node may set (camelCase). Everything layout, box,
@@ -245,6 +248,7 @@
       if (typeof n.text === 'string') n.text = n.text.slice(0, MAX_TEXT);
       if (n.kind === 'html') n.html = sanitizeHTML(n.html).html;
       else delete n.html;
+      if (n.kind !== 'image' || typeof n.src !== 'string' || !ASSET_RE.test(n.src)) delete n.src;
       if (n.kind === 'frame') {
         n.children = Array.isArray(n.children) ? n.children.filter(function(c) { return c && typeof c === 'object'; }) : [];
         if (depth >= MAX_DEPTH) n.children = [];
@@ -320,7 +324,8 @@
     '.agb table { border-collapse: collapse; width: 100%; }',
     '.agb th, .agb td { text-align: left; padding: 6px 8px; }',
     '.agb .s-x { position: absolute; inset: 0; width: 100%; height: 100%; }',
-    '.agb .s-caption { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; height: 100%; }'
+    '.agb .s-caption { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; height: 100%; }',
+    '.agb img.s-img { display: block; width: 100%; height: auto; max-width: 100%; object-fit: cover; }'
   ].join('\n');
 
   var WIREFRAME_CSS = [
@@ -822,6 +827,18 @@
       n.children.forEach(function(c) { el.appendChild(renderNode(c, ids)); });
     } else if (n.kind === 'stencil') {
       el = STENCILS[n.stencil].render(n);
+    } else if (n.kind === 'image' && n.src && ASSET_RE.test(n.src)) {
+      // The export refers to the file beside it; the editor shows the bytes
+      // fetched over the control socket (no HTTP route serves project files).
+      var url = renderForExport ? n.src : assetURL(n.src);
+      if (url) {
+        el = document.createElement('img');
+        el.className = 's-img';
+        el.setAttribute('src', url);
+        el.setAttribute('alt', n.text || '');
+      } else {
+        el = placeholderBox(h('div', ''), 'Loading image…');
+      }
     } else if (n.kind === 'image') {
       el = placeholderBox(h('div', ''), n.text || 'Image');
     } else if (n.kind === 'html') {
@@ -838,9 +855,12 @@
 
   // render builds the board DOM: a <style> and the .agb root. Returns the
   // root element and a map from node id to element.
+  var renderForExport = false;
   function render(doc, query) {
     var ids = {};
-    var root = renderNode(doc.root, ids);
+    renderForExport = query === 'media';
+    var root;
+    try { root = renderNode(doc.root, ids); } finally { renderForExport = false; }
     root.classList.add('agb', doc.fidelity === 'hifi' ? 'hifi' : 'wf');
     var style = document.createElement('style');
     style.textContent = compileCSS(doc, query);
@@ -938,6 +958,44 @@
 
   function list() { return request('list'); }
 
+  // ---- images ----------------------------------------------------------------
+  var assetCache = {};   // path -> data URL
+  var assetLoading = {}; // path -> true while a fetch is in flight
+  function assetURL(path) {
+    if (assetCache[path]) return assetCache[path];
+    if (!assetLoading[path]) {
+      assetLoading[path] = true;
+      request('asset_get', { path: path }).then(function(r) {
+        delete assetLoading[path];
+        if (r && r.data) { assetCache[path] = r.data; if (ed) paint(); }
+      }, function(e) {
+        delete assetLoading[path];
+        console.warn('[DevTool] board: image ' + path + ' could not be loaded: ' + e.message);
+      });
+    }
+    return null;
+  }
+
+  var IMAGE_TYPES = { 'image/png': 1, 'image/jpeg': 1, 'image/gif': 1, 'image/webp': 1 };
+  // uploadImage stores a File (or Blob) beside the board and resolves with its
+  // asset path.
+  function uploadImage(file) {
+    if (!file || !IMAGE_TYPES[file.type]) return Promise.reject(new Error('Images must be PNG, JPEG, GIF or WebP'));
+    if (file.size > 4 * 1024 * 1024) return Promise.reject(new Error('Images must be 4 MB or smaller'));
+    return new Promise(function(resolve, reject) {
+      var r = new FileReader();
+      r.onload = function() { resolve(r.result); };
+      r.onerror = function() { reject(new Error('the image could not be read')); };
+      r.readAsDataURL(file);
+    }).then(function(dataURL) {
+      return request('asset_put', { data: dataURL }).then(function(res) {
+        assetCache[res.path] = dataURL;
+        return res.path;
+      });
+    });
+  }
+  function imageNode(path, alt) { return node('image', { src: path, text: alt || '', style: {} }); }
+
   function load(slug) {
     return request('get', { slug: slug }).then(function(doc) { return normalize(doc); });
   }
@@ -978,6 +1036,8 @@
     '.pal button { text-align: left; border: 1px solid #e5e7eb; background: #fafafa; border-radius: 6px; padding: 6px 8px; font: inherit; cursor: grab; }',
     '.pal button:hover { border-color: #a5b4fc; background: #eef2ff; }',
     '.stage { overflow: auto; padding: 24px; display: flex; gap: 32px; align-items: flex-start; }',
+    '.stage.pan-ready, .stage.pan-ready .frame * { cursor: grab !important; }',
+    '.stage.panning, .stage.panning .frame * { cursor: grabbing !important; user-select: none; }',
     '.frame-wrap { flex: none; }',
     '.frame-sizer { position: relative; }',
     '.frame-sizer > .frame { transform-origin: 0 0; }',
@@ -1056,6 +1116,10 @@
     buildChrome();
     commit(true);
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keyup', onKeyUp, true);
+    document.addEventListener('paste', onPaste, true);
+    document.addEventListener('copy', onCopyEvent, true);
+    document.addEventListener('cut', onCutEvent, true);
     if (opts.slug && !opts.doc) {
       var opening = ed;
       Promise.all([load(opts.slug), request('stat', { slug: opts.slug })]).then(function(r) {
@@ -1071,6 +1135,10 @@
   function close() {
     if (!ed) return;
     document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keyup', onKeyUp, true);
+    document.removeEventListener('paste', onPaste, true);
+    document.removeEventListener('copy', onCopyEvent, true);
+    document.removeEventListener('cut', onCutEvent, true);
     clearInterval(ed.inkTimer);
     clearInterval(ed.watchTimer);
     ed.host.remove();
@@ -1089,7 +1157,13 @@
     var name = el('input', { class: 'name', 'aria-label': 'Board name', onchange: function() { ed.doc.name = name.value || 'Untitled board'; commit(); } });
     ed.nameInput = name;
     var bar = el('div', { class: 'bar' }, [
-      name, bpSeg, fidSeg, el('span', { class: 'sp' }),
+      name, bpSeg, fidSeg,
+      el('div', { class: 'seg', role: 'group', 'aria-label': 'Zoom' }, [
+        el('button', { text: '−', title: 'Zoom out (Ctrl+−)', 'aria-label': 'Zoom out', onclick: function() { stepZoom(-1); } }),
+        ed.zoomLabel = el('button', { 'data-zoom': '', text: 'Fit', title: 'Fit to the canvas (Ctrl+0); Ctrl+1 for 100%', onclick: function() { setZoom(ed.zoom ? null : 1); } }),
+        el('button', { text: '+', title: 'Zoom in (Ctrl+=)', 'aria-label': 'Zoom in', onclick: function() { stepZoom(1); } })
+      ]),
+      el('span', { class: 'sp' }),
       el('button', { class: 'btn', text: 'New', title: 'Start from a template', onclick: showTemplates }),
       el('button', { class: 'btn', text: 'Open', onclick: showOpen }),
       el('button', { class: 'btn', text: 'Tokens', title: 'Colours, radii and fonts for the hi-fi look', onclick: showTokens }),
@@ -1109,6 +1183,7 @@
     });
     ct.appendChild(paletteButton('Text', function() { return node('text', { text: 'Text' }); }));
     ct.appendChild(paletteButton('Image', function() { return node('image', { text: 'Image', style: { minHeight: '160px' } }); }));
+    ct.appendChild(el('button', { text: 'Upload image', title: 'PNG, JPEG, GIF or WebP; you can also drop or paste images onto the board', onclick: chooseImage }));
     ct.appendChild(paletteButton('HTML', function() { return node('html', { html: '<p>Custom <strong>HTML</strong></p>' }); }));
     pal.appendChild(ct);
     var cats = {};
@@ -1121,6 +1196,7 @@
     });
 
     ed.stage = el('div', { class: 'stage' });
+    wireStage(ed.stage);
     ed.insp = el('div', { class: 'insp', 'aria-label': 'Inspector' });
     s.appendChild(el('div', { class: 'ed' }, [bar, pal, ed.stage, ed.insp]));
   }
@@ -1267,10 +1343,11 @@
       // A frame wider than the stage is scaled down to fit, never reflowed:
       // the transform leaves its CSS width (and so its container queries)
       // at the breakpoint's width. "All" scrolls instead.
+      // A zoom the user picked (ed.zoom) applies to every frame instead.
       var avail = ed.stage.clientWidth - 48;
-      var scale = !ed.showAll && avail > 200 && bp.width > avail ? avail / bp.width : 1;
+      var scale = ed.zoom ? ed.zoom : (!ed.showAll && avail > 200 && bp.width > avail ? avail / bp.width : 1);
       frame.agbScale = scale;
-      if (scale < 1) {
+      if (scale !== 1) {
         frame.style.transform = 'scale(' + scale + ')';
         sizer.style.width = Math.round(bp.width * scale) + 'px';
         sizer.style.height = Math.round(frame.offsetHeight * scale) + 'px';
@@ -1279,16 +1356,83 @@
       wireFrame(frame, r.ids, bp);
       ed.frames.push({ frame: frame, ids: r.ids, bp: bp });
     });
+    if (ed.zoomLabel) ed.zoomLabel.textContent = ed.zoom ? Math.round(ed.zoom * 100) + '%' : 'Fit';
     markSelection();
     paintInspector();
+  }
+
+  // ---- zoom and pan ----------------------------------------------------------
+  var ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3];
+  // setZoom: a number from 0.1 to 4, or null to fit wide frames to the stage.
+  function setZoom(z) {
+    ed.zoom = z == null ? null : Math.min(4, Math.max(0.1, z));
+    paint();
+  }
+  function currentZoom() {
+    if (ed.zoom) return ed.zoom;
+    var f = ed.frames[0];
+    return f && f.frame.agbScale || 1;
+  }
+  function stepZoom(dir) {
+    var z = currentZoom();
+    var next = dir > 0 ? ZOOMS.filter(function(x) { return x > z + 0.001; })[0] : ZOOMS.filter(function(x) { return x < z - 0.001; }).pop();
+    setZoom(next || z);
+  }
+  function wireStage(stage) {
+    stage.addEventListener('wheel', function(e) {
+      if (!e.ctrlKey && !e.metaKey) return; // plain wheel scrolls
+      e.preventDefault();
+      setZoom(currentZoom() * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+    }, { passive: false });
+    // Pan: drag with the middle button, or with Space held.
+    var pan = null;
+    stage.addEventListener('pointerdown', function(e) {
+      if (e.button !== 1 && !(e.button === 0 && ed.spaceDown)) return;
+      e.preventDefault();
+      pan = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
+      stage.classList.add('panning');
+      if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    stage.addEventListener('pointermove', function(e) {
+      if (!pan) return;
+      stage.scrollLeft = pan.l - (e.clientX - pan.x);
+      stage.scrollTop = pan.t - (e.clientY - pan.y);
+    });
+    var end = function() { pan = null; stage.classList.remove('panning'); };
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
+    // Images dropped from the desktop become image elements.
+    stage.addEventListener('dragover', function(e) {
+      if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault();
+    });
+    stage.addEventListener('drop', function(e) {
+      var files = e.dataTransfer && e.dataTransfer.files;
+      if (!files || !files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var t = e.target.closest && e.target.closest('[data-b]');
+      if (t) select(t.getAttribute('data-b'));
+      addImageFiles(files);
+    }, true);
+  }
+
+  function chooseImage() {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp';
+    input.multiple = true;
+    input.addEventListener('change', function() { if (input.files && input.files.length) addImageFiles(input.files); });
+    input.click();
   }
 
   function wireFrame(frame, ids, bp) {
     frame.addEventListener('click', function(e) {
       var t = e.target.closest && e.target.closest('[data-b]');
       e.preventDefault();
+      if (ed.spaceDown) return;
       if (!ed.showAll) { /* stay */ } else { ed.bp = bp.id; }
-      select(t ? t.getAttribute('data-b') : null);
+      if (e.shiftKey && t) toggleSelect(t.getAttribute('data-b'));
+      else select(t ? t.getAttribute('data-b') : null);
     });
     frame.addEventListener('mouseover', function(e) {
       frame.querySelectorAll('.hover').forEach(function(x) { x.classList.remove('hover'); });
@@ -1351,19 +1495,49 @@
 
   function select(id) {
     ed.selected = id;
+    ed.multi = [];
     markSelection();
     paintInspector();
+  }
+
+  // toggleSelect adds or removes id from a multi-selection (Shift+click).
+  function toggleSelect(id) {
+    if (!id || id === ed.doc.root.id) return select(id);
+    var all = selectedIds();
+    var i = all.indexOf(id);
+    if (i >= 0) all.splice(i, 1); else all.push(id);
+    ed.selected = all.length ? all[all.length - 1] : null;
+    ed.multi = all.slice(0, -1);
+    markSelection();
+    paintInspector();
+  }
+
+  // selectedIds lists the selection, primary last; nodes inside another
+  // selected node are left out, so an action never applies twice.
+  function selectedIds() {
+    if (!ed) return [];
+    var ids = (ed.multi || []).concat(ed.selected ? [ed.selected] : []);
+    var seen = {};
+    ids = ids.filter(function(id) { if (seen[id] || !findNode(ed.doc, id)) return false; seen[id] = 1; return true; });
+    return ids.filter(function(id) {
+      return !ids.some(function(other) {
+        if (other === id) return false;
+        var inside = false;
+        walk(findNode(ed.doc, other).node, function(x) { if (x.id === id) inside = true; });
+        return inside;
+      });
+    });
   }
 
   function markSelection() {
     ed.shadow.querySelectorAll('.sel').forEach(function(x) { x.classList.remove('sel'); });
     ed.shadow.querySelectorAll('.cols').forEach(function(x) { x.remove(); });
     if (!ed.selected) return;
+    var ids = selectedIds();
     ed.frames.forEach(function(f) {
+      ids.forEach(function(id) { var x = f.ids[id]; if (x) x.classList.add('sel'); });
       var x = f.ids[ed.selected];
-      if (!x) return;
-      x.classList.add('sel');
-      showColumns(f.frame, x);
+      if (x && ids.length === 1) showColumns(f.frame, x);
     });
   }
 
@@ -1424,20 +1598,116 @@
   }
 
   function removeSelected() {
-    var sel = selectedNode();
-    if (!sel || !sel.parent) return;
-    sel.parent.children.splice(sel.index, 1);
-    ed.selected = sel.parent.children[Math.min(sel.index, sel.parent.children.length - 1)] ?
-      sel.parent.children[Math.min(sel.index, sel.parent.children.length - 1)].id : sel.parent.id;
+    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    if (!ids.length) return;
+    var next = null;
+    ids.forEach(function(id) {
+      var sel = findNode(ed.doc, id);
+      if (!sel || !sel.parent) return;
+      sel.parent.children.splice(sel.index, 1);
+      var sib = sel.parent.children[Math.min(sel.index, sel.parent.children.length - 1)];
+      next = sib ? sib.id : sel.parent.id;
+    });
+    ed.multi = [];
+    ed.selected = next && findNode(ed.doc, next) ? next : null;
     commit();
   }
 
   function duplicateSelected() {
+    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    if (!ids.length) return;
+    var made = [];
+    ids.forEach(function(id) {
+      var sel = findNode(ed.doc, id);
+      var c = cloneWithNewIds(sel.node);
+      sel.parent.children.splice(sel.index + 1, 0, c);
+      made.push(c.id);
+    });
+    ed.selected = made[made.length - 1];
+    ed.multi = made.slice(0, -1);
+    commit();
+  }
+
+  // ---- clipboard -------------------------------------------------------------
+  // Copied nodes travel as text with a marker, so they paste into a board in
+  // another tab; the in-memory copy covers pages without the clipboard API.
+  var CLIP_MARK = 'agnt-board-nodes:';
+  var clip = null;
+  function copySelected(cut) {
+    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    if (!ids.length) return false;
+    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(ed.doc, id).node)); });
+    var text = CLIP_MARK + JSON.stringify(clip);
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function() {}); } catch (e) {}
+    if (cut) removeSelected();
+    toast((cut ? 'Cut ' : 'Copied ') + ids.length + (ids.length === 1 ? ' element' : ' elements'));
+    return true;
+  }
+
+  // pasteNodes puts copies of nodes into the selected container, or after the
+  // selected element, or at the end of the page, all at one place. Pasted
+  // nodes pass through normalize like a loaded board.
+  function pasteNodes(nodes) {
+    if (!nodes || !nodes.length) return;
+    var fresh = normalize({ version: VERSION, root: { kind: 'frame', children: nodes } }).root.children.map(cloneWithNewIds);
+    if (!fresh.length) return;
     var sel = selectedNode();
-    if (!sel || !sel.parent) return;
-    var c = cloneWithNewIds(sel.node);
-    sel.parent.children.splice(sel.index + 1, 0, c);
-    ed.selected = c.id;
+    var parent = ed.doc.root, index = -1;
+    if (sel && sel.node.kind === 'frame') parent = sel.node;
+    else if (sel && sel.parent) { parent = sel.parent; index = sel.index + 1; }
+    if (index < 0 || index > parent.children.length) index = parent.children.length;
+    Array.prototype.splice.apply(parent.children, [index, 0].concat(fresh));
+    ed.selected = fresh[fresh.length - 1].id;
+    ed.multi = fresh.slice(0, -1).map(function(n) { return n.id; });
+    commit();
+  }
+
+  function onPaste(e) {
+    if (!ed) return;
+    var path = e.composedPath ? e.composedPath() : [];
+    if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return;
+    var dt = e.clipboardData;
+    var files = dt && dt.files ? Array.prototype.filter.call(dt.files, function(f) { return IMAGE_TYPES[f.type]; }) : [];
+    var text = dt ? dt.getData('text/plain') : '';
+    if (files.length) {
+      e.preventDefault();
+      addImageFiles(files);
+    } else if (text && text.indexOf(CLIP_MARK) === 0) {
+      e.preventDefault();
+      var parsed = null;
+      try { parsed = JSON.parse(text.slice(CLIP_MARK.length)); } catch (err) { toast('Could not paste: the copied elements are damaged', true); }
+      if (Array.isArray(parsed)) pasteNodes(parsed);
+    } else if (text && text.trim()) {
+      e.preventDefault();
+      pasteNodes([node('text', { text: text.trim().slice(0, MAX_TEXT) })]);
+    } else if (clip) {
+      e.preventDefault();
+      pasteNodes(clip);
+    }
+  }
+
+  function addImageFiles(files) {
+    return Promise.all(Array.prototype.map.call(files, function(f) {
+      return uploadImage(f).then(function(p) { pasteNodes([imageNode(p, (f.name || '').replace(/\.[a-z0-9]+$/i, ''))]); },
+        function(err) { toast(err.message, true); });
+    }));
+  }
+
+  // groupSelected wraps the selected siblings in a new container.
+  function groupSelected(kind) {
+    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    if (!ids.length) return;
+    var found = ids.map(function(id) { return findNode(ed.doc, id); });
+    var parent = found[0].parent;
+    if (found.some(function(f) { return f.parent !== parent; })) { toast('Group needs elements in the same container', true); return; }
+    found.sort(function(a, b) { return a.index - b.index; });
+    var box = container(kind || 'stack');
+    var at = found[0].index;
+    found.slice().reverse().forEach(function(f) { parent.children.splice(f.index, 1); });
+    box.children = found.map(function(f) { return f.node; });
+    parent.children.splice(at, 0, box);
+    ed.selected = box.id;
+    ed.multi = [];
     commit();
   }
 
@@ -1703,6 +1973,32 @@
     p.appendChild(tree);
   }
 
+  function onKeyUp(e) {
+    if (ed && e.key === ' ') { ed.spaceDown = false; if (ed.stage) ed.stage.classList.remove('pan-ready'); }
+  }
+  // Copy and cut follow the browser's own events so the system clipboard gets
+  // the nodes even where navigator.clipboard is refused; text selected in a
+  // field copies normally.
+  function boardOwnsClipboard(e) {
+    if (!ed || !ed.selected) return false;
+    var path = e.composedPath ? e.composedPath() : [];
+    if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return false;
+    var sel = window.getSelection && window.getSelection();
+    return !(sel && String(sel).length);
+  }
+  function onCopyEvent(e) { clipEvent(e, false); }
+  function onCutEvent(e) { clipEvent(e, true); }
+  function clipEvent(e, cut) {
+    if (!boardOwnsClipboard(e)) return;
+    var ids = selectedIds().filter(function(id) { return id !== ed.doc.root.id; });
+    if (!ids.length) return;
+    clip = ids.map(function(id) { return JSON.parse(JSON.stringify(findNode(ed.doc, id).node)); });
+    if (e.clipboardData) e.clipboardData.setData('text/plain', CLIP_MARK + JSON.stringify(clip));
+    e.preventDefault();
+    if (cut) removeSelected();
+    toast((cut ? 'Cut ' : 'Copied ') + ids.length + (ids.length === 1 ? ' element' : ' elements'));
+  }
+
   function onKey(e) {
     if (!ed) return;
     var path = e.composedPath ? e.composedPath() : [];
@@ -1722,6 +2018,12 @@
     else if (mod && (e.key === 'z' || e.key === 'Z')) { if (e.shiftKey) redo(); else undo(); }
     else if (mod && e.key === 'y') redo();
     else if (mod && e.key === 'd') duplicateSelected();
+    else if (mod && (e.key === 'g' || e.key === 'G')) groupSelected(e.shiftKey ? 'row' : 'stack');
+    else if (mod && (e.key === '=' || e.key === '+')) stepZoom(1);
+    else if (mod && e.key === '-') stepZoom(-1);
+    else if (mod && e.key === '0') setZoom(null);
+    else if (mod && e.key === '1') setZoom(1);
+    else if (e.key === ' ' && !mod) { ed.spaceDown = true; if (ed.stage) ed.stage.classList.add('pan-ready'); }
     else if (mod && e.key === 's') saveCurrent(false);
     else if (e.altKey && e.key === 'ArrowUp') nudge(-1);
     else if (e.altKey && e.key === 'ArrowDown') nudge(1);
@@ -2003,7 +2305,20 @@
     saveCurrent: function(sendToAI) { return saveCurrent(sendToAI === 'share' ? 'share' : !!sendToAI); },
     shareRequest: shareRequest,
     undo: function() { if (ed) undo(); },
-    redo: function() { if (ed) redo(); }
+    redo: function() { if (ed) redo(); },
+    // selection, clipboard, images, zoom
+    toggleSelect: function(id) { if (ed) toggleSelect(id); },
+    selection: function() { return ed ? selectedIds() : []; },
+    copy: function() { return ed ? copySelected(false) : false; },
+    cut: function() { return ed ? copySelected(true) : false; },
+    paste: function(nodes) { if (ed) pasteNodes(nodes || clip); },
+    group: function(kind) { if (ed) groupSelected(kind); },
+    remove: function() { if (ed) removeSelected(); },
+    duplicate: function() { if (ed) duplicateSelected(); },
+    addImages: function(files) { return ed ? addImageFiles(files) : Promise.resolve(); },
+    uploadImage: uploadImage,
+    setZoom: function(z) { if (ed) setZoom(z); },
+    zoom: function() { return ed ? currentZoom() : 1; }
   };
 
   window.__devtool_board = api;

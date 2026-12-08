@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,46 @@ import (
 )
 
 var boardSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// boardImageRef matches an uploaded image as the board export writes it: a
+// src naming a content-addressed file beside the board.
+var boardImageRef = regexp.MustCompile(`src="(assets/[0-9a-f]{32}\.(png|jpg|gif|webp))"`)
+
+var boardImageMedia = map[string]string{"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+// inlineBoardImages replaces each uploaded image reference with the image as
+// a data: URL, so the published page carries its images: the public plane
+// serves no project files, and its CSP allows images only from 'self' and
+// data:. A missing image is an error, not a silently broken picture. The
+// size of the result is bounded by the daemon (publish.MaxBoardHTMLBytes).
+func inlineBoardImages(designsDir, body string) (string, error) {
+	var missing error
+	cache := map[string]string{}
+	out := boardImageRef.ReplaceAllStringFunc(body, func(m string) string {
+		sub := boardImageRef.FindStringSubmatch(m)
+		rel, ext := sub[1], sub[2]
+		if data, ok := cache[rel]; ok {
+			return `src="` + data + `"`
+		}
+		raw, err := os.ReadFile(filepath.Join(designsDir, filepath.FromSlash(rel)))
+		if err != nil {
+			if missing == nil {
+				missing = fmt.Errorf("image .agnt/designs/%s is missing: %v", rel, err)
+			}
+			return m
+		}
+		data := "data:" + boardImageMedia[ext] + ";base64," + base64.StdEncoding.EncodeToString(raw)
+		cache[rel] = data
+		return `src="` + data + `"`
+	})
+	if missing != nil {
+		return "", missing
+	}
+	if len(out) > publish.MaxBoardHTMLBytes {
+		return "", fmt.Errorf("with its images the board is %d KiB, over the %d KiB a shared board may be; use smaller images", len(out)>>10, publish.MaxBoardHTMLBytes>>10)
+	}
+	return out, nil
+}
 
 // maxBoardExportBytes bounds the export read; the board's own caps
 // (publish.MaxBoardHTMLBytes + MaxBoardCSSBytes) are checked by the daemon.
@@ -42,6 +83,10 @@ func boardArtifact(projectPath, slug string, walkthrough json.RawMessage) (json.
 		return nil, fmt.Errorf("board %q: %v", slug, err)
 	}
 	title, css, body, err := publish.ExtractBoardExport(string(page))
+	if err != nil {
+		return nil, fmt.Errorf("board %q: %v", slug, err)
+	}
+	body, err = inlineBoardImages(filepath.Join(projectPath, ".agnt", "designs"), body)
 	if err != nil {
 		return nil, fmt.Errorf("board %q: %v", slug, err)
 	}

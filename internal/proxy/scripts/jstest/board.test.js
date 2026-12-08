@@ -434,3 +434,133 @@ describe('board share', () => {
     expect(text).toContain('share URL');
   });
 });
+
+describe('board selection, clipboard, images and zoom', () => {
+  function answer(sock, action, result) {
+    const frames = sock.sent.filter((f) => f.type === 'board_request' && (f.data || f).action === action && !f.answered);
+    const f = frames[frames.length - 1];
+    expect(f, 'a ' + action + ' request').toBeTruthy();
+    f.answered = true;
+    const data = f.data || f;
+    sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, result }) });
+    return data;
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  function kids(B) { return B.current().root.children; }
+  function host() { return rt.window.document.querySelector('[data-agnt-board]') || rt.window.document.body.lastElementChild; }
+
+  it('shift-click builds a multi-selection; delete, duplicate and group act on all of it once', () => {
+    const B = boot();
+    const d = B.create('Multi');
+    d.root.children = [B.stencil('button', { text: 'A' }), B.stencil('button', { text: 'B' }), B.stencil('button', { text: 'C' })];
+    B.open({ doc: d });
+    const [a, b, c] = kids(B).map((n) => n.id);
+    B.select(a);
+    B.toggleSelect(c);
+    expect(B.selection()).toEqual([a, c]);
+    B.toggleSelect(a);
+    expect(B.selection()).toEqual([c]);
+    B.toggleSelect(a);
+
+    B.duplicate();
+    expect(kids(B).map((n) => n.text)).toEqual(['A', 'A', 'B', 'C', 'C']);
+    B.undo();
+    B.select(a); B.toggleSelect(c);
+    B.group('row');
+    const after = kids(B);
+    expect(after).toHaveLength(2);
+    expect(after[0].kind).toBe('frame');
+    expect(after[0].children.map((n) => n.text)).toEqual(['A', 'C']);
+    expect(after[1].text).toBe('B');
+    expect(B.selection()).toEqual([after[0].id]);
+    B.undo();
+    B.select(a); B.toggleSelect(b);
+    B.remove();
+    expect(kids(B).map((n) => n.text)).toEqual(['C']);
+  });
+
+  it('copies and pastes nodes with fresh ids, through the clipboard text and the paste event', () => {
+    const B = boot();
+    const d = B.create('Clip');
+    d.root.children = [B.container('row'), B.stencil('button', { text: 'Pay' })];
+    B.open({ doc: d });
+    const [row, pay] = kids(B);
+    B.select(pay.id);
+    expect(B.copy()).toBe(true);
+    B.select(row.id);
+    B.paste();
+    expect(kids(B)[0].children.map((n) => n.text)).toEqual(['Pay']);
+    expect(kids(B)[0].children[0].id).not.toBe(pay.id);
+
+    // A paste event carrying the board's marker (from another tab) pastes nodes,
+    // and the nodes are normalized: a hostile style does not survive.
+    const w = rt.window;
+    B.select(null);
+    const text = 'agnt-board-nodes:' + JSON.stringify([{ id: 'x', kind: 'stencil', stencil: 'button', text: 'From tab', style: { background: 'url(https://evil.test/a)' } }]);
+    const ev = new w.Event('paste', { bubbles: true, cancelable: true });
+    ev.clipboardData = { files: [], getData: (t) => (t === 'text/plain' ? text : '') };
+    w.document.body.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    const last = kids(B)[kids(B).length - 1];
+    expect(last.text).toBe('From tab');
+    expect(last.style).toEqual({});
+
+    // Plain text pastes as a text element.
+    const ev2 = new w.Event('paste', { bubbles: true, cancelable: true });
+    ev2.clipboardData = { files: [], getData: () => '  Hello board  ' };
+    w.document.body.dispatchEvent(ev2);
+    expect(kids(B)[kids(B).length - 1]).toMatchObject({ kind: 'text', text: 'Hello board' });
+  });
+
+  it('uploads an image beside the board and shows it; the export refers to the file', async () => {
+    const B = boot();
+    const sock = rt.sockets[0];
+    sock.open();
+    B.open({ doc: B.create('Pics') });
+    const w = rt.window;
+    const png = new w.Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: 'image/png' });
+    png.name = 'hero.png';
+    const done = B.addImages([png]);
+    for (let i = 0; i < 20 && !sock.sent.some((f) => f.type === 'board_request' && (f.data || f).action === 'asset_put'); i++) await tick();
+    const path = 'assets/' + 'a'.repeat(32) + '.png';
+    const req = answer(sock, 'asset_put', { path });
+    expect(req.params.data).toMatch(/^data:image\/png;base64,/);
+    await done;
+    const img = kids(B)[0];
+    expect(img).toMatchObject({ kind: 'image', src: path, text: 'hero' });
+    // The editor shows the uploaded bytes (no request: they are cached).
+    const shown = [...rt.window.document.querySelectorAll('*')].map((e) => e.shadowRoot).filter(Boolean)
+      .flatMap((r) => [...r.querySelectorAll('img.s-img')]);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown[0].getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    // The export points at the file beside it.
+    expect(B.toHTML(B.current())).toContain('src="' + path + '"');
+
+    // A non-image or an SVG is refused before anything is sent.
+    await expect(B.uploadImage(new w.Blob(['<svg/>'], { type: 'image/svg+xml' }))).rejects.toThrow(/PNG, JPEG, GIF or WebP/);
+  });
+
+  it('drops an image src that is not a stored asset', () => {
+    const B = boot();
+    const d = B.normalize({ version: 1, root: { id: 'r', kind: 'frame', children: [
+      { id: 'i1', kind: 'image', src: 'https://evil.test/a.png' },
+      { id: 'i2', kind: 'image', src: '../../etc/passwd.png' },
+      { id: 'i3', kind: 'image', src: 'assets/' + 'b'.repeat(32) + '.webp' },
+      { id: 't', kind: 'text', text: 'x', src: 'assets/' + 'b'.repeat(32) + '.webp' },
+    ] } });
+    expect(d.root.children.map((n) => n.src)).toEqual([undefined, undefined, 'assets/' + 'b'.repeat(32) + '.webp', undefined]);
+  });
+
+  it('zooms by step, to a value, and back to fit', () => {
+    const B = boot();
+    B.open({ doc: B.create('Zoom') });
+    B.setZoom(1);
+    expect(B.zoom()).toBe(1);
+    B.setZoom(0.5);
+    expect(B.zoom()).toBe(0.5);
+    B.setZoom(99);
+    expect(B.zoom()).toBe(4);
+    B.setZoom(null);
+    expect(B.zoom()).toBe(1); // jsdom has no layout, so fit is 100%
+  });
+});

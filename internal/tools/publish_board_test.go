@@ -72,3 +72,40 @@ func TestBoardArtifactRefusesBadSlugsAndMissingBoards(t *testing.T) {
 		t.Fatal("no project path must fail")
 	}
 }
+
+func TestBoardArtifactCarriesItsImages(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".agnt", "designs")
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "assets/" + strings.Repeat("c", 32) + ".png"
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0}
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := strings.Replace(boardExport, `<p onclick="x()">Pay</p>`, `<img class="s-img" src="`+name+`" alt="Hero"/>`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "pics.html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := boardArtifact(root, "pics", nil)
+	if err != nil {
+		t.Fatalf("boardArtifact: %v", err)
+	}
+	pw, err := publish.DecodePublishedWalkthrough(raw)
+	if err != nil {
+		t.Fatalf("the daemon refuses the artifact: %v", err)
+	}
+	want := `src="data:image/png;base64,iVBORw0KGgoAAAAA"`
+	if !strings.Contains(pw.Board.HTML, want) {
+		t.Fatalf("the shared board lost its image:\n%s", pw.Board.HTML)
+	}
+
+	// A missing image is reported, not published as a broken picture.
+	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := boardArtifact(root, "pics", nil); err == nil || !strings.Contains(err.Error(), "is missing") {
+		t.Fatalf("missing image: %v", err)
+	}
+}

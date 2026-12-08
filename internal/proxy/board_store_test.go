@@ -166,3 +166,37 @@ func TestDetectDesignStack(t *testing.T) {
 	}
 	assert.Equal(t, "", detectDesignStack(""), "no project directory, no stack")
 }
+
+func TestBoardStore_Assets(t *testing.T) {
+	root := t.TempDir()
+	s := boardStore{root: root}
+
+	path, err := s.putAsset(tinyPNGDataURL)
+	require.NoError(t, err)
+	assert.Regexp(t, `^assets/[0-9a-f]{32}\.png$`, path)
+	again, err := s.putAsset(tinyPNGDataURL)
+	require.NoError(t, err)
+	assert.Equal(t, path, again, "an identical image is stored once")
+	entries, _ := os.ReadDir(filepath.Join(root, ".agnt", "designs", "assets"))
+	assert.Len(t, entries, 1)
+
+	data, err := s.getAsset(path)
+	require.NoError(t, err)
+	assert.Equal(t, tinyPNGDataURL, data, "round trip")
+
+	for name, bad := range map[string]string{
+		"svg is a document, not a raster": "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+",
+		"html":                            "data:text/html;base64,PGI+",
+		"png media type with gif bytes":   "data:image/png;base64,R0lGODlhAQABAAAAACw=",
+		"not base64":                      "data:image/png;base64,!!!",
+		"no data url":                     "https://example.com/a.png",
+		"base64 marker missing":           "data:image/png,abc",
+	} {
+		_, err := s.putAsset(bad)
+		assert.Error(t, err, name)
+	}
+	for _, p := range []string{"../board.json", "assets/../../etc/passwd", "assets/x.png", "assets/" + strings.Repeat("a", 32) + ".svg", "/etc/passwd"} {
+		_, err := s.getAsset(p)
+		assert.Error(t, err, "path %q", p)
+	}
+}

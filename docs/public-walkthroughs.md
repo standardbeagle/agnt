@@ -964,6 +964,9 @@ What the plane does with it, in order:
    `<style>`; the CSP is the self-contained shape, unchanged — `script-src` is
    the bundle hash alone and `style-src` is `'self'` plus that nonce.
 
+Images uploaded to the board are inlined by the MCP tool as `data:image` URLs
+(a missing file is an error), so they count against the 512 KiB markup cap.
+
 Limits a viewer will notice: inline `style` inside an HTML block is dropped (the
 shell authorises no inline style); `https` images inside an HTML block are
 blocked by `img-src 'self' data:`; the wireframe hand font is not shipped, so

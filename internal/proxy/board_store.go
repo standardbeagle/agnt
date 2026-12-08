@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +35,34 @@ const (
 )
 
 var boardSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// Board images live beside the boards, content-addressed, so a saved board
+// and its .html export refer to them by a stable relative path
+// ("assets/<hash>.<ext>") and an identical upload is stored once.
+const (
+	boardAssetDir      = "assets"
+	maxBoardAssetBytes = 4 << 20
+	maxBoardAssets     = 500
+)
+
+var boardAssetRe = regexp.MustCompile(`^assets/[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
+
+// boardImageKinds maps an upload's data-URL media type to its extension and
+// the file signature its bytes must start with. SVG is not accepted: it is a
+// document that can carry script, not a raster image.
+var boardImageKinds = map[string]struct {
+	ext string
+	sig func([]byte) bool
+}{
+	"image/png":  {"png", func(b []byte) bool { return bytes.HasPrefix(b, pngSignature) }},
+	"image/jpeg": {"jpg", func(b []byte) bool { return len(b) > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF }},
+	"image/gif": {"gif", func(b []byte) bool {
+		return bytes.HasPrefix(b, []byte("GIF87a")) || bytes.HasPrefix(b, []byte("GIF89a"))
+	}},
+	"image/webp": {"webp", func(b []byte) bool { return len(b) > 12 && string(b[0:4]) == "RIFF" && string(b[8:12]) == "WEBP" }},
+}
+
+var boardMediaByExt = map[string]string{"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 // BoardSummary is one entry of a board listing.
 type BoardSummary struct {
@@ -274,6 +304,76 @@ func (s boardStore) stat(slug string) (BoardStat, error) {
 	return BoardStat{Slug: slug, Modified: info.ModTime().UnixMilli()}, nil
 }
 
+// putAsset stores an uploaded image (a data:image/… base64 URL) and returns
+// its path relative to the designs directory.
+func (s boardStore) putAsset(dataURL string) (string, error) {
+	head, b64, ok := strings.Cut(dataURL, ",")
+	media, isB64 := strings.CutSuffix(strings.TrimPrefix(head, "data:"), ";base64")
+	kind, known := boardImageKinds[media]
+	if !ok || !strings.HasPrefix(head, "data:") || !isB64 || !known {
+		return "", errors.New("an image must be a PNG, JPEG, GIF or WebP data URL")
+	}
+	if base64.StdEncoding.DecodedLen(len(b64)) > maxBoardAssetBytes+3 {
+		return "", fmt.Errorf("the image is over the %d MB limit", maxBoardAssetBytes>>20)
+	}
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return "", fmt.Errorf("the image is not valid base64: %v", err)
+	}
+	if len(data) > maxBoardAssetBytes {
+		return "", fmt.Errorf("the image is over the %d MB limit", maxBoardAssetBytes>>20)
+	}
+	if !kind.sig(data) {
+		return "", fmt.Errorf("the file is not a %s image", strings.TrimPrefix(media, "image/"))
+	}
+	dir, err := s.dir()
+	if err != nil {
+		return "", err
+	}
+	adir := filepath.Join(dir, boardAssetDir)
+	if err := os.MkdirAll(adir, 0o755); err != nil {
+		return "", fmt.Errorf("cannot create .agnt/designs/assets: %v", err)
+	}
+	sum := sha256.Sum256(data)
+	name := hex.EncodeToString(sum[:16]) + "." + kind.ext
+	rel := boardAssetDir + "/" + name
+	if _, err := os.Stat(filepath.Join(adir, name)); err == nil {
+		return rel, nil // the same image is already stored
+	}
+	if entries, err := os.ReadDir(adir); err == nil && len(entries) >= maxBoardAssets {
+		return "", fmt.Errorf("the project already has %d board images, the limit", maxBoardAssets)
+	}
+	if err := writeFileAtomic(filepath.Join(adir, name), data); err != nil {
+		return "", fmt.Errorf("cannot write the image: %v", err)
+	}
+	return rel, nil
+}
+
+// getAsset returns a stored image as a data URL, for the editor to show.
+func (s boardStore) getAsset(rel string) (string, error) {
+	if !boardAssetRe.MatchString(rel) {
+		return "", fmt.Errorf("%q is not a board image path", rel)
+	}
+	dir, err := s.dir()
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("no board image %s", rel)
+	}
+	if info.Size() > maxBoardAssetBytes {
+		return "", fmt.Errorf("board image %s is over the size limit", rel)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	ext := rel[strings.LastIndexByte(rel, '.')+1:]
+	return "data:" + boardMediaByExt[ext] + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
 func (s boardStore) remove(slug string) error {
 	if err := checkBoardSlug(slug); err != nil {
 		return err
@@ -354,10 +454,16 @@ func (ps *ProxyServer) handleBoardRequest(conn wsJSONWriter, data map[string]int
 		reply(map[string]string{"slug": slug}, err)
 	case "stat":
 		reply(store.stat(slug))
+	case "asset_put":
+		path, err := store.putAsset(getStringField(params, "data"))
+		reply(map[string]string{"path": path}, err)
+	case "asset_get":
+		data, err := store.getAsset(getStringField(params, "path"))
+		reply(map[string]string{"data": data}, err)
 	case "context":
 		// What the build request names: the project's UI stack.
 		reply(map[string]string{"stack": detectDesignStack(ps.Path)}, nil)
 	default:
-		reply(nil, fmt.Errorf("unknown board action %q (want list, get, save, delete, stat or context)", action))
+		reply(nil, fmt.Errorf("unknown board action %q (want list, get, save, delete, stat, context, asset_put or asset_get)", action))
 	}
 }
