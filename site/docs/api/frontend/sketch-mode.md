@@ -59,8 +59,8 @@ Sketch mode draws straight on the live page: no dim, no dot grid, just the kit's
   (page ink, red, amber, green, blue: a palette of its own, not the status colours), stroke
   Thin 2 / Medium 4 / Bold 6, text size S 18 / M 24 / L 32, and Outline / Tinted fill. The active
   swatch is ringed and checked.
-- **More** holds Pin, Eraser, Redo, Clear sketch, Dictate a note (when speech is available),
-  Snap / Free, the background (Live page / Snapshot / Wash, wash opacity), Grid / Invert /
+- **More** holds Pin, Eraser, Make room, Redo, Clear sketch, Dictate a note (when speech is
+  available), Page (This page / New page in this layout), Snap / Free, the background (Live page / Snapshot / Wash, wash opacity), Grid / Invert /
   Sketchy, Toolbar Top / Bottom, and Recapture page.
 - **Attach sketch** (`#__devtool-sketch-done`) is disabled until something is drawn.
 - **The hint pill** (`#__devtool-sketch-hint`, bottom centre, above the dock when the dock is
@@ -97,6 +97,34 @@ The drawing knows the page it is on.
 - **Editing.** Select to move; drag a corner to resize; arrow keys nudge 1px (`Shift` 10px);
   `Ctrl/⌘+D` duplicates.
 
+## Changing the page while you sketch
+
+Two tools change the live page so the drawing has somewhere to go. Both are previews: agnt sets
+inline styles on the page's own elements, keeps what was there, and puts it back when sketch
+closes (after an attach, once the picture of the page is taken). The page's source never changes;
+the AI reads what you meant in the summary.
+
+- **Make room** (More > Make room, `K`): press on a page section and drag down. The section moves
+  down by the drag (its `margin-top` grows, so the page reflows and a real gap opens above it),
+  drawn as a dashed `New space · 300px` area. The section is the first section-like block above
+  the pointer: a `section`, `article`, `aside`, `header`, `footer`, `form` or `figure`, or a child
+  of `main` or the body. `main` and the body never move. A pinned section (`position: fixed`,
+  `sticky` or `absolute`) is refused, and so is a spot with no section, with the reason in the
+  hint. Dragging the same section again resizes its room; a drag under 12px adds nothing. Undo,
+  redo, Clear sketch and the Eraser move the section back with the room. The summary says:
+  `make room: move section#features "Built to be rearranged" down 300px; the new content drawn in
+  the 300px gap above it goes there`, and every shape drawn in the gap is placed `in the new space
+  above section#features …` (`target.relation: 'new-space'`).
+- **New page in this layout** (More > Page): the app's header, navigation and footer stay, and its
+  content area is shown empty (its children hidden, the area at least the rest of the screen tall)
+  so a new page is drawn in the app's own layout. The content area is `main` (or `role="main"`),
+  else the largest block beside a `header`, `nav` or `footer`, looking through single wrappers
+  such as `div#root`. With neither, nothing changes and the hint says why. The summary starts
+  `New page in this app's layout (as on /): keep its header, navigation and footer; main is shown
+  empty, and what is drawn in it is the new page's content.`, and `toJSON().page` is
+  `{mode: 'new-page', layout, content}` (`null` for This page). `__devtool_sketch.blankPage(on)`
+  switches it from code and returns whether it took effect.
+
 ## Tools
 
 Pass any of these to `setTool(name)`:
@@ -104,6 +132,7 @@ Pass any of these to `setTool(name)`:
 | Group | Tools |
 |-------|-------|
 | Shapes | `rectangle`, `ellipse`, `line`, `arrow`, `freedraw`, `text`, `marker` (pin), `eraser`, `select` |
+| Page | `room` (Make room) |
 | Wireframe primitives | `button`, `input`, `note`, `image` (placeholder) |
 
 ## Keyboard Shortcuts
@@ -112,7 +141,7 @@ Pass any of these to `setTool(name)`:
 |-----|--------|
 | `Escape` | Staged: finish the text, close a popover, cancel the stroke, clear the selection; with shapes on the page the next Escape asks (`Discard 3 shapes? Esc again to discard · ⌘↵ attach`), and only the one after exits. Close (×) asks the same way. |
 | `Ctrl+Enter` / `Cmd+Enter` | Attach the sketch to your message |
-| `V` `R` `O` `A` `P` `T` `M` `E` | Select, box, ellipse, arrow, pen, text, pin, eraser |
+| `V` `R` `O` `A` `P` `T` `M` `E` `K` | Select, box, ellipse, arrow, pen, text, pin, eraser, make room |
 | `1`–`5` | Ink swatch |
 | `F` | Toggle fill |
 | `G` | Toggle the dot grid |

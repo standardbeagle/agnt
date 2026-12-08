@@ -206,7 +206,8 @@
     freedraw: { name: 'Pen', icon: 'pen', key: 'P' },
     text: { name: 'Text', icon: 'type', key: 'T' },
     marker: { name: 'Pin', icon: null, key: 'M' },
-    eraser: { name: 'Eraser', icon: 'eraser', key: 'E' }
+    eraser: { name: 'Eraser', icon: 'eraser', key: 'E' },
+    room: { name: 'Make room', icon: null, key: 'K' }
   };
   var DOCK_TOOLS = ['select', 'rectangle', 'ellipse', 'arrow', 'freedraw', 'text'];
   // Single-key tool shortcuts (kept as a map for voice and docs).
@@ -497,6 +498,7 @@
       sketchState.selectedElements = [];
       sketchState.history = [];
       sketchState.historyIndex = -1;
+      sketchState.blankPage = null;
     }
     if (!sketchState.sketchId) sketchState.sketchId = 'sk_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     loadHandFont();
@@ -594,6 +596,7 @@
     setupEventListeners();
 
     sketchState.isActive = true;
+    applyPreview();
     setTool(sketchState.tool || 'rectangle');
     refreshStyleBar();
     placeDock();
@@ -834,8 +837,13 @@
     ui.redoBtn.id = '__devtool-sketch-redo';
     ui.clearBtn = k.button({ label: 'Clear sketch', icon: 'trash', variant: 'ghost', size: 'sm', onClick: function() { hidePopovers(); clearAll(); } });
     ui.clearBtn.id = '__devtool-sketch-clear';
+    var room = k.button({ label: 'Make room', icon: 'plus', variant: 'ghost', size: 'sm', kbd: 'K', onClick: function() { setTool('room'); hidePopovers(); } });
+    room.id = '__devtool-tool-room';
+    room.setAttribute('data-tool', 'room');
+    room.title = 'Drag a page section down to open space above it';
     grid.appendChild(pin);
     grid.appendChild(eraser);
+    grid.appendChild(room);
     grid.appendChild(ui.redoBtn);
     grid.appendChild(ui.clearBtn);
     // Board: a blank wireframe (stencils, templates, CSS-grid containers,
@@ -856,6 +864,17 @@
       grid.appendChild(voiceBtn);
     }
     pop.appendChild(grid);
+
+    // A new page: this app's header, navigation and footer stay, its
+    // content area is shown empty, and the drawing is the new content.
+    pop.appendChild(popLabel('Page'));
+    pop.appendChild(segRow([
+      { id: '__devtool-sketch-page-this', text: 'This page', title: 'Sketch over this page as it is',
+        isOn: function() { return !sketchState.blankPage; }, onClick: function() { setBlankPage(false); } },
+      { id: '__devtool-sketch-page-new', text: 'New page in this layout',
+        title: 'Keep the header, navigation and footer, empty the content area, and draw a new page in it',
+        isOn: function() { return !!sketchState.blankPage; }, onClick: function() { setBlankPage(true); } }
+    ]));
 
     pop.appendChild(popLabel('Snap to the page'));
     pop.appendChild(segRow([
@@ -929,7 +948,7 @@
 
     var keys = document.createElement('div');
     keys.className = 'sk-keys';
-    keys.textContent = 'V R O A P T tools · 1–5 ink · F fill · Alt draws free · Shift squares · arrows nudge';
+    keys.textContent = 'V R O A P T K tools · 1–5 ink · F fill · Alt draws free · Shift squares · arrows nudge';
     pop.appendChild(keys);
 
     host.appendChild(pop);
@@ -1106,7 +1125,8 @@
     freedraw: [[null, 'Pen · close a loop to circle something'], ['Alt', 'keeps freehand']],
     text: [[null, 'Text · click to write · inside a box it becomes the label']],
     marker: [[null, 'Pin · click to drop a numbered pin']],
-    eraser: [[null, 'Eraser · click a mark to remove it']]
+    eraser: [[null, 'Eraser · click a mark to remove it']],
+    room: [[null, 'Make room · drag a page section down to open space above it, then draw what goes there']]
   };
 
   function setHintItems(items, tone) {
@@ -1279,6 +1299,7 @@
   }
 
   function cancelGesture() {
+    if (sketchState.roomDrag) { sketchState.roomDrag = null; applyRooms(); }
     sketchState.isDrawing = false;
     sketchState.currentElement = null;
     sketchState.selectionBox = null;
@@ -1318,7 +1339,9 @@
     sketchState.startPoint = pos;
     var tool = sketchState.tool;
 
-    if (tool === 'select') {
+    if (tool === 'room') {
+      beginRoomDrag(pos);
+    } else if (tool === 'select') {
       var only = sketchState.selectedElements.length === 1 ? sketchState.selectedElements[0] : null;
       var end = only && endpointAt(only, pos);
       var corner = !end && only && cornerAt(only, pos);
@@ -1386,7 +1409,9 @@
     }
     var tool = sketchState.tool;
 
-    if (tool === 'select') {
+    if (tool === 'room') {
+      if (sketchState.roomDrag) dragRoom(pos);
+    } else if (tool === 'select') {
       if (sketchState.endpointDrag) {
         moveEndpoint(pos, e);
       } else if (sketchState.resize) {
@@ -1474,7 +1499,9 @@
     var tool = sketchState.tool;
     var made = null;
 
-    if (tool === 'select') {
+    if (tool === 'room') {
+      made = endRoomDrag();
+    } else if (tool === 'select') {
       if (sketchState.selectionBox) {
         var box = normalizeRect(sketchState.selectionBox);
         sketchState.selectedElements = sketchState.elements.filter(function(el) {
@@ -1679,6 +1706,7 @@
       }
     }
     if (toolId !== 'select') sketchState.selectedElements = [];
+    if (sketchState.ui && sketchState.ui.moreBtn && toolId === 'room' && !sketchState.ui.openPop) sketchState.ui.moreBtn.setAttribute('aria-pressed', 'true');
     refreshStyleBar();
     updateCursor();
     updateHint();
@@ -1690,6 +1718,7 @@
     if (sketchState.tool === 'select') cursor = sketchState.hoveredElement ? 'move' : 'default';
     else if (sketchState.tool === 'text') cursor = 'text';
     else if (sketchState.tool === 'eraser') cursor = 'pointer';
+    else if (sketchState.tool === 'room') cursor = 'ns-resize';
     if (sketchState.canvas) sketchState.canvas.style.cursor = cursor;
   }
 
@@ -1697,9 +1726,13 @@
   // GEOMETRY
   // ==========================================================================
 
+  // A room is moved by dragging its section again (Make room), so only the
+  // Eraser picks one up; every other tool draws through it.
   function hitTest(pos) {
     for (var i = sketchState.elements.length - 1; i >= 0; i--) {
-      if (isPointInElement(pos, sketchState.elements[i])) return sketchState.elements[i];
+      var el = sketchState.elements[i];
+      if (el.type === 'room' && sketchState.tool !== 'eraser') continue;
+      if (isPointInElement(pos, el)) return el;
     }
     return null;
   }
@@ -1929,6 +1962,7 @@
     saveHistory();
     sketchState.elements = sketchState.elements.filter(function(el) { return el.id !== id; });
     sketchState.selectedElements = sketchState.selectedElements.filter(function(el) { return el.id !== id; });
+    applyRooms();
   }
 
   function updateSelectedElements(props) {
@@ -2544,6 +2578,7 @@
     sketchState.elements = sketchState.elements.filter(function(el) { return gone.indexOf(el.id) === -1; });
     sketchState.selectedElements = [];
     hideTags();
+    applyRooms();
     render();
   }
 
@@ -2573,6 +2608,7 @@
     sketchState.history[index] = live;
     sketchState.selectedElements = [];
     hideTags();
+    applyRooms();
     render();
   }
 
@@ -2620,6 +2656,7 @@
     sketchState.elements = [];
     sketchState.selectedElements = [];
     hideTags();
+    applyRooms();
     render();
     var toast = window.__devtool_toast;
     if (toast && toast.show) {
@@ -2631,6 +2668,311 @@
     } else {
       flashHint([[null, 'Sketch cleared'], ['Mod+Z', 'undo']], 3000);
     }
+  }
+
+  // ==========================================================================
+  // PAGE PREVIEWS: make room, and a new page in this app's layout
+  // ==========================================================================
+  //
+  // Both change the live page while sketch is open, and only then. agnt sets
+  // inline styles on the page's own elements, keeping what was there, and
+  // puts them back when the room is undone, erased or cleared, when the
+  // blank page is switched off, and when sketch closes. The page's source
+  // never changes: the AI reads the intent in the sketch summary.
+
+  var ROOM_MIN = 12, ROOM_MAX = 2400;
+  var preview = { rooms: [], blank: null };
+
+  function hasPreview() { return preview.rooms.length > 0 || !!preview.blank; }
+
+  // sectionAt: the page section a Make room drag moves. From the element
+  // under the pointer it walks up to the first section-like block (section,
+  // article, aside, header, footer, form, figure, or a child of main or the
+  // body). main and the body never move, and a pinned element (fixed,
+  // sticky, absolute) is refused: moving it opens no space. Returns {el} or
+  // {error} with the reason for the hint.
+  function sectionAt(x, y) {
+    var hits = pageElementsAt(x, y);
+    for (var cur = hits[0]; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      var tag = cur.tagName.toLowerCase();
+      if (tag === 'html' || tag === 'body' || tag === 'main' || cur.getAttribute('role') === 'main') break;
+      var parent = cur.parentElement;
+      var ptag = parent ? parent.tagName.toLowerCase() : '';
+      var sectionLike = /^(section|article|aside|header|footer|form|figure)$/.test(tag) ||
+        ptag === 'body' || ptag === 'main' || (parent && parent.getAttribute('role') === 'main');
+      if (!sectionLike) continue;
+      var position = '';
+      try { position = getComputedStyle(cur).position; } catch (e) { position = ''; }
+      if (position === 'fixed' || position === 'sticky' || position === 'absolute') {
+        return { error: shortName(cur) + ' is pinned (position: ' + position + '), so moving it opens no space' };
+      }
+      return { el: cur };
+    }
+    return { error: 'No page section under the pointer to move' };
+  }
+
+  function roomEntry(el) {
+    for (var i = 0; i < preview.rooms.length; i++) if (preview.rooms[i].el === el) return preview.rooms[i];
+    var base = 0;
+    try { base = parseFloat(getComputedStyle(el).marginTop) || 0; } catch (e) { base = 0; }
+    var entry = { el: el, value: el.style.getPropertyValue('margin-top'), priority: el.style.getPropertyPriority('margin-top'), base: base, extra: 0 };
+    preview.rooms.push(entry);
+    return entry;
+  }
+
+  function setRoom(el, gap) {
+    var entry = roomEntry(el);
+    el.style.setProperty('margin-top', Math.round(entry.base + gap + entry.extra) + 'px', 'important');
+    return entry;
+  }
+
+  function restoreRoom(entry) {
+    if (entry.value) entry.el.style.setProperty('margin-top', entry.value, entry.priority);
+    else entry.el.style.removeProperty('margin-top');
+  }
+
+  function roomTarget(r) {
+    var el = null;
+    try { el = r.selector ? document.querySelector(r.selector) : null; } catch (e) { el = null; }
+    return el && !isOwnNode(el) ? el : null;
+  }
+
+  // applyRooms makes the page match the room shapes in the drawing: every
+  // room's section is moved down by its gap, and a section whose room is
+  // gone gets its own margin back. A section that is no longer on the page
+  // is named in the hint, never skipped quietly.
+  function applyRooms() {
+    var want = [], missing = [];
+    sketchState.elements.forEach(function(r) {
+      if (r.type !== 'room') return;
+      var el = roomTarget(r);
+      if (!el) { missing.push(r.name); return; }
+      want.push(el);
+      setRoom(el, r.gap);
+    });
+    preview.rooms = preview.rooms.filter(function(entry) {
+      if (want.indexOf(entry.el) !== -1) return true;
+      restoreRoom(entry);
+      return false;
+    });
+    if (missing.length && sketchState.isActive) {
+      flashHint([[null, 'Cannot find ' + missing.join(', ') + ' on the page now, so it is not moved']], 3600, 'warning');
+    }
+  }
+
+  function beginRoomDrag(pos) {
+    var found = sectionAt(pos.x, pos.y);
+    if (!found.el) {
+      sketchState.isDrawing = false;
+      flashHint([[null, found.error]], 3200, 'warning');
+      return;
+    }
+    var el = found.el;
+    var selector = selectorFor(el);
+    var existing = null;
+    sketchState.elements.forEach(function(r) { if (r.type === 'room' && roomTarget(r) === el) existing = r; });
+    var base = existing ? existing.gap : 0;
+    var rect = el.getBoundingClientRect();
+    var top = existing ? existing.y : rect.top;
+    var shape = createElement('room', { x: rect.left, y: top, width: rect.width, height: base, strokeColor: chrome().accent });
+    shape.gap = base;
+    shape.selector = selector;
+    shape.name = targetName(el);
+    sketchState.roomDrag = { el: el, existing: existing, base: base, startY: pos.y, top: top, shape: shape };
+  }
+
+  function dragRoom(pos) {
+    var d = sketchState.roomDrag;
+    var gap = Math.max(0, Math.min(ROOM_MAX, Math.round(d.base + pos.y - d.startY)));
+    d.shape.gap = gap;
+    d.shape.height = gap;
+    setRoom(d.el, gap);
+    showReadout(pos, 'Move ' + shortName(d.el) + ' down ' + gap + 'px');
+  }
+
+  // endRoomDrag commits the room as one undoable step and returns it, or
+  // puts the page back when the drag was too short to mean anything.
+  function endRoomDrag() {
+    var d = sketchState.roomDrag;
+    sketchState.roomDrag = null;
+    hideReadout();
+    if (!d) return null;
+    var gap = d.shape.gap;
+    if (gap < ROOM_MIN) {
+      if (d.existing) {
+        saveHistory();
+        sketchState.elements = sketchState.elements.filter(function(r) { return r !== d.existing; });
+      }
+      applyRooms();
+      return null;
+    }
+    // Margins can collapse into a neighbour's: measure the space that really
+    // opened, and make up the difference once.
+    var entry = setRoom(d.el, gap);
+    var opened = d.el.getBoundingClientRect().top - d.top;
+    if (opened > 0 && opened < gap - 1) { entry.extra += gap - opened; setRoom(d.el, gap); }
+    var room = d.existing;
+    if (room) {
+      saveHistory();
+      room.gap = gap;
+      room.height = gap;
+    } else {
+      room = d.shape;
+      addElement(room);
+    }
+    applyRooms();
+    flashHint([[null, 'Room made: ' + gap + 'px above ' + shortName(d.el) + ' · draw what goes there']], 2400);
+    return room;
+  }
+
+  // roomAround: the room whose gap holds the middle of bounds b, or null.
+  function roomAround(b) {
+    var cx = b.x + b.width / 2, cy = b.y + b.height / 2, hit = null;
+    sketchState.elements.forEach(function(r) {
+      if (r.type !== 'room') return;
+      if (cx >= r.x - CONTAIN_TOL && cx <= r.x + r.width + CONTAIN_TOL && cy >= r.y - CONTAIN_TOL && cy <= r.y + r.height + CONTAIN_TOL) hit = r;
+    });
+    return hit;
+  }
+
+  function drawRoom(ctx, el) {
+    var ch = chrome();
+    var accent = el.strokeColor || ch.accent;
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = accent;
+    ctx.fillRect(el.x, el.y, el.width, el.height);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(el.x + 1, el.y + 1, Math.max(0, el.width - 2), Math.max(0, el.height - 2));
+    ctx.setLineDash([]);
+    if (el.height >= 28) {
+      ctx.font = '600 14px ' + SANS_FAMILY;
+      ctx.fillStyle = accent;
+      ctx.fillText('New space · ' + Math.round(el.gap) + 'px', el.x + 12, el.y + 22);
+    }
+    ctx.restore();
+  }
+
+  // contentRegion: the element that holds this page's content: <main> (or
+  // role=main), else the largest block beside the page's header, navigation
+  // or footer, looking through single wrappers such as div#root. With
+  // neither, it says so instead of guessing.
+  var FRAME_TAGS = /^(header|nav|footer)$/;
+  var FRAME_ROLES = /^(banner|navigation|contentinfo)$/;
+  var INERT_TAGS = /^(script|style|template|noscript|link|meta)$/;
+  function isFrame(el) {
+    return FRAME_TAGS.test(el.tagName.toLowerCase()) || FRAME_ROLES.test(el.getAttribute('role') || '');
+  }
+  function contentRegion() {
+    var main = null;
+    try { main = document.querySelector('main, [role="main"]'); } catch (e) { main = null; }
+    if (main && !isOwnNode(main)) return { el: main };
+    var scope = document.body;
+    for (var depth = 0; scope && depth < 4; depth++) {
+      var kids = [];
+      for (var i = 0; i < scope.children.length; i++) {
+        var k = scope.children[i];
+        if (!isOwnNode(k) && !INERT_TAGS.test(k.tagName.toLowerCase())) kids.push(k);
+      }
+      var frame = kids.some(isFrame);
+      var content = kids.filter(function(k) { return !isFrame(k); });
+      if (frame && content.length) {
+        var best = null, bestArea = -1;
+        content.forEach(function(k) {
+          var r = k.getBoundingClientRect();
+          if (r.width * r.height > bestArea) { best = k; bestArea = r.width * r.height; }
+        });
+        return { el: best };
+      }
+      if (kids.length !== 1) break;
+      scope = kids[0];
+    }
+    return { error: 'Cannot find this page\'s content area: no <main>, and no block beside a header, nav or footer' };
+  }
+
+  // setBlankPage(true) shows this app's layout as a blank page: the header,
+  // navigation and footer stay, the content area's children are hidden and
+  // it keeps at least the rest of the screen's height. Returns false (and
+  // says why in the hint) when there is no content area to empty.
+  function setBlankPage(on) {
+    if (on && !sketchState.isActive) return false;
+    if (!on) {
+      sketchState.blankPage = null;
+      clearBlank();
+      refreshStyleBar();
+      return true;
+    }
+    if (preview.blank) return true;
+    var found = contentRegion();
+    if (!found.el) {
+      flashHint([[null, found.error]], 4000, 'warning');
+      refreshStyleBar();
+      return false;
+    }
+    sketchState.blankPage = {
+      selector: selectorFor(found.el),
+      name: targetName(found.el).replace(/ ".*"$/, ''),
+      path: location.pathname || '/'
+    };
+    applyBlank(found.el);
+    flashHint([[null, 'New page in this layout · draw its content in the empty area']], 2400);
+    refreshStyleBar();
+    render();
+    return true;
+  }
+
+  function applyBlank(el) {
+    clearBlank();
+    var r = el.getBoundingClientRect();
+    var hidden = [];
+    for (var i = 0; i < el.children.length; i++) {
+      var c = el.children[i];
+      if (isOwnNode(c) || isFrame(c) || INERT_TAGS.test(c.tagName.toLowerCase())) continue;
+      hidden.push({ el: c, value: c.style.getPropertyValue('display'), priority: c.style.getPropertyPriority('display') });
+      c.style.setProperty('display', 'none', 'important');
+    }
+    var minHeight = Math.max(400, Math.round((window.innerHeight || 0) - Math.max(0, r.top)));
+    preview.blank = { el: el, hidden: hidden, value: el.style.getPropertyValue('min-height'), priority: el.style.getPropertyPriority('min-height') };
+    el.style.setProperty('min-height', minHeight + 'px', 'important');
+  }
+
+  function clearBlank() {
+    var b = preview.blank;
+    if (!b) return;
+    preview.blank = null;
+    b.hidden.forEach(function(h) {
+      if (h.value) h.el.style.setProperty('display', h.value, h.priority);
+      else h.el.style.removeProperty('display');
+    });
+    if (b.value) b.el.style.setProperty('min-height', b.value, b.priority);
+    else b.el.style.removeProperty('min-height');
+  }
+
+  // applyPreview: on open (or reopen to edit), put the drawing's page
+  // changes back on the page.
+  function applyPreview() {
+    if (sketchState.blankPage && !preview.blank) {
+      var el = null;
+      try { el = document.querySelector(sketchState.blankPage.selector); } catch (e) { el = null; }
+      if (el) applyBlank(el);
+      else flashHint([[null, 'Cannot find the content area for the new page any more']], 3600, 'warning');
+    }
+    applyRooms();
+  }
+
+  function revertPreview() {
+    preview.rooms.forEach(restoreRoom);
+    preview.rooms = [];
+    clearBlank();
+  }
+
+  function blankPageSentence() {
+    var b = sketchState.blankPage;
+    return 'New page in this app\'s layout (as on ' + b.path + '): keep its header, navigation and footer; ' +
+      (b.name || b.selector) + ' is shown empty, and what is drawn in it is the new page\'s content.';
   }
 
   // ==========================================================================
@@ -2682,6 +3024,8 @@
 
     var halo = pageBackgroundColor();
     sketchState.elements.forEach(function(el) { drawElement(ctx, el, { haloColor: halo }); });
+
+    if (sketchState.roomDrag && sketchState.roomDrag.shape) drawElement(ctx, sketchState.roomDrag.shape, { haloColor: halo });
 
     // The shape being drawn: full ink (direct manipulation never fades),
     // plus the arrow's open tail so the start is visible.
@@ -2808,6 +3152,10 @@
 
       case 'marker':
         drawPin(ctx, el, halo, ink);
+        break;
+
+      case 'room':
+        drawRoom(ctx, el);
         break;
 
       case 'freedraw':
@@ -3067,6 +3415,7 @@
       timestamp: Date.now(),
       elements: elementsWithPending(),
       viewport: { width: window.innerWidth, height: window.innerHeight, scrollX: window.scrollX || 0, scrollY: window.scrollY || 0 },
+      page: sketchState.blankPage ? { mode: 'new-page', layout: sketchState.blankPage.path, content: sketchState.blankPage.selector } : null,
       settings: {
         strokeColor: sketchState.strokeColor,
         fillColor: sketchState.fillColor,
@@ -3094,6 +3443,7 @@
       sketchState.roughness = data.settings.roughness !== undefined ? data.settings.roughness : sketchState.roughness;
       sketchState.fontSize = data.settings.fontSize || sketchState.fontSize;
     }
+    if (sketchState.isActive) applyRooms();
     remeasureText();
     refreshStyleBar();
     render();
@@ -3452,7 +3802,7 @@
       }
       var near = null, nd = 80;
       els.forEach(function(s) {
-        if (s === t || s.type === 'text') return;
+        if (s === t || s.type === 'text' || s.type === 'room') return;
         var d;
         if (s.type === 'arrow' || s.type === 'line') {
           d = Math.min(rectDistance(b, { x: s.x, y: s.y, width: 0, height: 0 }),
@@ -3530,6 +3880,11 @@
   function describeElement(el) {
     var b = elementBounds(el);
     var size = Math.round(b.width) + '×' + Math.round(b.height);
+    if (el.type === 'room') {
+      el.target = { relation: 'move-down', selector: el.selector, name: el.name };
+      var gap = Math.round(el.gap) + 'px';
+      return 'make room: move ' + el.name + ' down ' + gap + '; the new content drawn in the ' + gap + ' gap above it goes there';
+    }
     if (el.type === 'arrow' || el.type === 'line') {
       var from = endpointTarget(el.x, el.y, el);
       var to = endpointTarget(el.x + el.width, el.y + el.height, el);
@@ -3539,6 +3894,15 @@
       // A note the arrow starts from is already named as its tail.
       var tailNote = from && from.sketch && from.sketch.type === 'text' && from.sketch.noteOf === el.id;
       return tailNote ? clause : withNote(clause, el);
+    }
+    var room = el.type === 'arrow' || el.type === 'line' ? null : roomAround(b);
+    if (room) {
+      el.target = { relation: 'new-space', selector: room.selector, name: room.name };
+      if (el.type === 'text') return 'note ' + quote(el.text, 60) + ' in the new space above ' + room.name;
+      var rk = shapeKind(el);
+      if (el.text && (el.type === 'note' || el.type === 'button' || el.type === 'input')) rk += ' ' + quote(el.text, 40);
+      if (el.label) rk += ' ' + quote(el.label, 40);
+      return withNote(rk + ' ' + size + ' in the new space above ' + room.name, el);
     }
     if (el.type === 'text') {
       var over = pointTarget(b.x + Math.min(b.width, 40) / 2, b.y + b.height / 2);
@@ -3634,10 +3998,14 @@
       (equal ? Math.round(w0) + '×' + Math.round(h0) + ', ' : '') + gapText + ')';
     // A row that sits wholly inside one page element is "inside" it; only a
     // row with no holder smaller than the page frame is placed by neighbour.
-    var holder = containerOf(bs);
+    var room = roomAround(all);
+    var holder = room ? null : containerOf(bs);
     var cref = holder ? containerRef(holder) : null;
-    var n = holder ? null : neighbourOf(all);
-    if (cref) s += ' inside ' + cref.name;
+    var n = holder || room ? null : neighbourOf(all);
+    if (room) {
+      cref = { relation: 'new-space', selector: room.selector, name: room.name };
+      s += ' in the new space above ' + room.name;
+    } else if (cref) s += ' inside ' + cref.name;
     else if (n) s += ' ' + n.relation + ' ' + targetName(n.el);
     var cols = alignedColumns(row);
     if (cols) s += ', aligned to ' + targetName(cols).replace(/ ".*"$/, '') + ' columns';
@@ -3663,7 +4031,9 @@
     var items = [];
     try {
       bindLabels();
-      var els = sketchState.elements;
+      // A moved section comes first: the shapes drawn in its gap refer to it.
+      var els = sketchState.elements.filter(function(el) { return el.type === 'room'; })
+        .concat(sketchState.elements.filter(function(el) { return el.type !== 'room'; }));
       els.forEach(function(el) { delete el.container; });
       var free = els.filter(function(el) {
         if (el.type !== 'rectangle' && el.type !== 'ellipse') return false;
@@ -3689,7 +4059,7 @@
     }
     var n = sketchState.elements.length;
     var head = n + (n === 1 ? ' shape' : ' shapes');
-    var out = head + ': ';
+    var out = (sketchState.blankPage ? blankPageSentence() + ' ' : '') + head + ': ';
     var shown = 0;
     for (var i = 0; i < items.length; i++) {
       var clause = (i + 1) + ') ' + items[i];
@@ -4274,7 +4644,21 @@
     var cb = window.__devtool_sketch.onSave || window.__devtool_sketch.attachHandler || defaultAttach;
     window.__devtool_sketch.onSave = null; // one-shot
 
+    // A moved section or a blank page stays as drawn until the picture of
+    // the page is taken, so the image matches the summary; then (or after
+    // 15s if nobody asks for the picture) the page goes back.
+    var held = hasPreview();
+    sketchState.holdPreview = held;
     close('attach');
+    sketchState.holdPreview = false;
+    var released = false;
+    var release = function() {
+      if (released) return;
+      released = true;
+      clearTimeout(holdTimer);
+      if (!sketchState.isActive) revertPreview();
+    };
+    var holdTimer = held ? setTimeout(release, 15000) : null;
 
     cb({
       sketch: sketchData,
@@ -4299,6 +4683,7 @@
             out = null;
             reason = 'composite export failed: ' + (err && err.message || err);
           }
+          if (held) release();
           if (out) {
             deliver({ image: out.image, thumbnail: out.thumbnail, preview: out.preview, imageKind: 'page', captureState: 'page', error: '' });
           } else {
@@ -4349,6 +4734,10 @@
     }
     document.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('resize', handleResize);
+    sketchState.roomDrag = null;
+    // The page goes back as it was, except while an attach is still
+    // capturing it (saveAndClose reverts once the picture is taken).
+    if (!sketchState.holdPreview) revertPreview();
 
     sketchState.container = null;
     sketchState.canvas = null;
@@ -4369,6 +4758,7 @@
       sketchState.history = [];
       sketchState.historyIndex = -1;
       sketchState.sketchId = null;
+      sketchState.blankPage = null;
     }
     console.log('[DevTool] Sketch mode deactivated');
   }
@@ -4395,6 +4785,8 @@
     redo: redo,
     clearAll: clearAll,
     describe: describeSketch,
+    // New page in this layout (true) or this page as it is (false).
+    blankPage: function(on) { return setBlankPage(on !== false); },
     // Compare with sketch (the panel's toggle calls these).
     ghost: ghost,
     compare: compare,
