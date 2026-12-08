@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,4 +95,74 @@ func TestBoardStore_ListSkipsFilesThatAreNotBoards(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, "ok", list[0].Slug)
 	assert.False(t, list[0].HasPNG)
+}
+
+func TestBoardStore_StatTracksTheFileOnDisk(t *testing.T) {
+	root := t.TempDir()
+	s := boardStore{root: root}
+
+	st, err := s.stat("checkout")
+	require.NoError(t, err)
+	assert.Zero(t, st.Modified, "a board that is not on disk has modified 0")
+
+	saved, err := s.save("checkout", json.RawMessage(boardDoc), "", "")
+	require.NoError(t, err)
+	require.NotZero(t, saved.Modified)
+	st, err = s.stat("checkout")
+	require.NoError(t, err)
+	assert.Equal(t, saved.Modified, st.Modified, "the editor compares its own save with the file")
+
+	// Someone else (the AI) rewrites the file: the time moves.
+	path := filepath.Join(root, ".agnt", "designs", "checkout.json")
+	later := time.UnixMilli(saved.Modified).Add(3 * time.Second)
+	require.NoError(t, os.Chtimes(path, later, later))
+	st, err = s.stat("checkout")
+	require.NoError(t, err)
+	assert.Equal(t, later.UnixMilli(), st.Modified)
+
+	_, err = s.stat("../etc")
+	assert.Error(t, err, "stat checks the slug like every other action")
+}
+
+func TestDetectDesignStack(t *testing.T) {
+	write := func(t *testing.T, dir, name, body string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
+	}
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"next with tailwind and shadcn", map[string]string{
+			"package.json":    `{"dependencies":{"next":"15","react":"19","@radix-ui/react-slot":"1"},"devDependencies":{"tailwindcss":"4","typescript":"5"}}`,
+			"components.json": `{}`,
+		}, "Next.js (React), Tailwind CSS, shadcn/ui, TypeScript"},
+		{"meta framework named before its library", map[string]string{
+			"package.json": `{"dependencies":{"@sveltejs/kit":"2","svelte":"5"}}`,
+		}, "SvelteKit"},
+		{"vue with vuetify", map[string]string{
+			"package.json": `{"dependencies":{"vue":"3","vuetify":"3"}}`,
+		}, "Vue, Vuetify"},
+		{"radix alone is not shadcn", map[string]string{
+			"package.json": `{"dependencies":{"react":"19","@radix-ui/react-slot":"1"}}`,
+		}, "React"},
+		{"rails falls back to project detection", map[string]string{
+			"Gemfile":               "source 'https://rubygems.org'\ngem 'rails', '~> 8.0'\n",
+			"config/application.rb": "",
+		}, "Ruby on Rails"},
+		{"nothing recognised", map[string]string{"README.md": "hi"}, ""},
+		{"broken package.json", map[string]string{"package.json": `{`}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for n, b := range c.files {
+				write(t, dir, n, b)
+			}
+			assert.Equal(t, c.want, detectDesignStack(dir))
+		})
+	}
+	assert.Equal(t, "", detectDesignStack(""), "no project directory, no stack")
 }

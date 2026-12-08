@@ -167,6 +167,9 @@ type PublishedWalkthrough struct {
 	Upstream   *UpstreamConfig `json:"upstream,omitempty"`
 	Steps      []Step          `json:"steps"`
 	VariantSet *VariantSet     `json:"variantSet,omitempty"`
+	// Board, when set, makes this a published board (board.go): the board's
+	// markup is the page and steps are optional.
+	Board *Board `json:"board,omitempty"`
 }
 
 // validAdvanceTypes / validWaitWhen mirror the walkthrough script model.

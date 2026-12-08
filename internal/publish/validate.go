@@ -45,6 +45,11 @@ func DecodePublishedWalkthrough(data []byte) (*PublishedWalkthrough, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A board is sanitized on the way in (both publish entry points decode
+	// here), so Validate's fixed-point check holds for what is stored.
+	if err := pw.Board.Normalize(); err != nil {
+		return nil, errf("walkthrough %q: %w", pw.ID, err)
+	}
 	if err := pw.Validate(); err != nil {
 		return nil, err
 	}
@@ -216,7 +221,20 @@ func (pw *PublishedWalkthrough) Validate() error {
 	if err := pw.Upstream.Validate(); err != nil {
 		return errf("walkthrough %q: %w", pw.ID, err)
 	}
-	if len(pw.Steps) == 0 {
+	if pw.Board != nil {
+		if pw.Upstream != nil {
+			return errf("walkthrough %q: %w", pw.ID, errBoardWithUpstream)
+		}
+		if pw.VariantSet != nil {
+			return errf("walkthrough %q: %w", pw.ID, errBoardWithVariantSet)
+		}
+		if err := pw.Board.Validate(); err != nil {
+			return errf("walkthrough %q: %w", pw.ID, err)
+		}
+	}
+	// A published board is the page itself; a plain walkthrough has nothing
+	// to show without steps.
+	if len(pw.Steps) == 0 && pw.Board == nil {
 		return errf("walkthrough %q: at least one step required", pw.ID)
 	}
 	if len(pw.Steps) > MaxStepsPerWalkthrough {

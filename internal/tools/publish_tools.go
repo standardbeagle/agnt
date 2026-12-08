@@ -23,6 +23,7 @@ type PublishInput struct {
 	Action      string          `json:"action"                jsonschema:"Action: create | status | list | revoke | rotate | feedback"`
 	Walkthrough json.RawMessage `json:"walkthrough,omitempty" jsonschema:"create: the published walkthrough artifact as JSON - steps plus an optional variantSet whose ops may include the raw-content ops setHTML and addStyle (validated before publish; addScript is refused on a published walkthrough)"`
 	Upstream    string          `json:"upstream,omitempty"    jsonschema:"create: https URL of the live origin this walkthrough is demonstrated against; equivalent to walkthrough.upstream.url and rejected if it contradicts one already present"`
+	Board       string          `json:"board,omitempty"       jsonschema:"create: slug of a saved board (.agnt/designs/<slug>.html in this project) to publish read-only with the feedback widget; walkthrough is then optional and, when given, supplies a title and steps that point into the board"`
 	ID          string          `json:"id,omitempty"          jsonschema:"status/revoke/rotate/feedback: the viewer-safe share id returned by create"`
 	Cursor      string          `json:"cursor,omitempty"      jsonschema:"feedback: opaque pagination cursor from a prior call's next_cursor (empty = first page)"`
 	Limit       int             `json:"limit,omitempty"       jsonschema:"feedback: max rows to return this page (<=0 = all remaining)"`
@@ -99,6 +100,7 @@ Actions:
 Examples:
   publish {action: "create", walkthrough: {...}}
   publish {action: "create", walkthrough: {...}, upstream: "https://shop.example.com/cart"}
+  publish {action: "create", board: "checkout"}   // a saved board, read-only, with feedback
   publish {action: "list"}
   publish {action: "status", id: "<share-id>"}
   publish {action: "revoke", id: "<share-id>"}
@@ -123,10 +125,20 @@ func makePublishHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolRequ
 
 		switch action {
 		case "create":
-			if len(input.Walkthrough) == 0 {
-				return fail[PublishOutput]("publish create: walkthrough is required")
+			if len(input.Walkthrough) == 0 && input.Board == "" {
+				return fail[PublishOutput]("publish create: walkthrough or board is required")
 			}
-			artifact, err := mergeUpstream(input.Walkthrough, input.Upstream)
+			walkthrough := input.Walkthrough
+			if input.Board != "" {
+				if input.Upstream != "" {
+					return fail[PublishOutput]("publish create: a board is self-contained and cannot take an upstream")
+				}
+				var err error
+				if walkthrough, err = boardArtifact(getProjectPath(), input.Board, walkthrough); err != nil {
+					return fail[PublishOutput]("publish create: " + err.Error())
+				}
+			}
+			artifact, err := mergeUpstream(walkthrough, input.Upstream)
 			if err != nil {
 				return fail[PublishOutput]("publish create: " + err.Error())
 			}

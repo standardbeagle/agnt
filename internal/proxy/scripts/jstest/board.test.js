@@ -282,3 +282,155 @@ describe('board save', () => {
     await expect(p).rejects.toThrow(/not available on this connection/);
   });
 });
+
+describe('board HTML blocks', () => {
+  it('keeps safe markup and drops scripts, handlers, frames, forms and unsafe links', () => {
+    const B = boot();
+    const clean = B.sanitizeHTML(
+      '<p class="lead" onclick="x()">Hi <strong>there</strong></p>' +
+      '<script>alert(1)</script><style>p{}</style><iframe src="https://x"></iframe>' +
+      '<form action="/x"><input type="text" name="q"></form>' +
+      '<a href="javascript:alert(1)">bad</a><a href="https://example.com" target="_blank">ok</a>' +
+      '<a href="//evil.example">proto-relative</a><a href="/docs">local</a>' +
+      '<img src="x" onerror="alert(1)"><img src="https://example.com/a.png" alt="a">' +
+      '<img src="data:image/svg+xml;base64,PHN2Zy8+">' +
+      '<custom-el>kept text</custom-el><div id="hijack" data-b="n1" style="color: red; position: fixed; background: url(x)">s</div>');
+    expect(clean).toContain('<p class="lead">Hi <strong>there</strong></p>');
+    for (const bad of ['<script', 'alert(1)', '<style', '<iframe', '<form', 'onclick', 'onerror', 'javascript:', '//evil', 'svg+xml', 'id="hijack"', 'data-b', 'fixed', 'url(']) {
+      expect(clean).not.toContain(bad);
+    }
+    expect(clean).toContain('<input type="text" name="q">'); // the form's content survives, the form does not
+    expect(clean).toContain('href="https://example.com" target="_blank" rel="noopener noreferrer"');
+    expect(clean).toContain('href="/docs"');
+    expect(clean).toContain('<img src="https://example.com/a.png" alt="a">');
+    expect(clean).toContain('kept text');
+    expect(clean).not.toContain('custom-el');
+    expect(clean).toContain('style="color:red;"');
+  });
+
+  it('renders an html node from sanitized markup, and normalize cleans what the AI wrote', () => {
+    const B = boot();
+    const doc = B.create();
+    doc.root.children.push({ id: 'h1', kind: 'html', html: '<h2>Plans</h2><img src=x onerror="window.__pwned=1">' });
+    expect(B.validate(doc).join(' ')).toMatch(/removed when the board opens/);
+    const d = B.normalize(doc);
+    expect(d.root.children[0].html).toBe('<h2>Plans</h2><img>');
+    const r = B.render(d, 'media');
+    rt.window.document.body.appendChild(r.root);
+    expect(r.ids.h1.querySelector('h2').textContent).toBe('Plans');
+    expect(rt.window.__pwned).toBeUndefined();
+    expect(B.toHTML(d)).toContain('<h2>Plans</h2>');
+    expect(B.validate(d)).toEqual([]);
+  });
+});
+
+describe('board build request', () => {
+  it('names the files, the preview image, the breakpoints and the project stack', () => {
+    const B = boot();
+    const doc = B.template('pricing');
+    const files = ['.agnt/designs/pricing.json', '.agnt/designs/pricing.html', '.agnt/designs/pricing.png'];
+    const text = B.buildRequest(doc, files, 'Next.js (React), Tailwind CSS');
+    expect(text).toContain('from .agnt/designs/pricing.html');
+    expect(text).toContain('preview image .agnt/designs/pricing.png');
+    expect(text).toContain('Desktop 1280px from min-width 1024px');
+    expect(text).toContain('This project uses Next.js (React), Tailwind CSS');
+    expect(text).toContain('Structure:');
+    const plain = B.buildRequest(doc, files.slice(0, 2), '');
+    expect(plain).not.toContain('preview image');
+    expect(plain).toContain("this project's framework");
+  });
+});
+
+describe('board file watch and breakpoints', () => {
+  function answer(sock, action, result) {
+    const frames = sock.sent.filter((f) => f.type === 'board_request' && (f.data || f).action === action && !f.answered);
+    const f = frames[frames.length - 1];
+    expect(f, 'a ' + action + ' request').toBeTruthy();
+    f.answered = true;
+    const data = f.data || f;
+    sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, result }) });
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('reloads a board when its file changes on disk, and offers instead when there are unsaved edits', async () => {
+    const B = boot();
+    const sock = rt.sockets[0];
+    sock.open();
+    const first = B.template('signin');
+    B.open({ slug: 'sign-in' });
+    await tick();
+    answer(sock, 'get', first);
+    answer(sock, 'stat', { slug: 'sign-in', modified: 1000 });
+    await tick(); await tick();
+    expect(B.current().name).toBe(first.name);
+
+    // Unchanged on disk: nothing happens.
+    let p = B.checkForChanges();
+    await tick();
+    answer(sock, 'stat', { slug: 'sign-in', modified: 1000 });
+    await expect(p).resolves.toBe(false);
+
+    // The AI rewrote it: reloaded.
+    const second = Object.assign({}, first, { name: 'Sign in v2' });
+    p = B.checkForChanges();
+    await tick();
+    answer(sock, 'stat', { slug: 'sign-in', modified: 2000 });
+    await tick();
+    answer(sock, 'get', second);
+    await expect(p).resolves.toBe(true);
+    expect(B.current().name).toBe('Sign in v2');
+
+    // Unsaved edits here: a dialog offers the disk version instead.
+    B.insert(B.stencil('button', { text: 'Mine' }));
+    p = B.checkForChanges();
+    await tick();
+    answer(sock, 'stat', { slug: 'sign-in', modified: 3000 });
+    await expect(p).resolves.toBe(true);
+    const shadow = rt.window.document.querySelector('[data-agnt-board]').shadowRoot;
+    const dlg = shadow.querySelector('[role="dialog"][aria-label="Board changed on disk"]');
+    expect(dlg).toBeTruthy();
+    expect(B.current().name).toBe('Sign in v2');
+    [...dlg.querySelectorAll('button')].find((b) => /Keep mine/.test(b.textContent)).click();
+    p = B.checkForChanges();
+    await tick();
+    answer(sock, 'stat', { slug: 'sign-in', modified: 3000 });
+    await expect(p).resolves.toBe(false); // kept: the same disk version is not offered again
+  });
+
+  it('adds and removes custom breakpoints; removing one drops its overrides', () => {
+    const B = boot();
+    B.open({ template: 'dashboard' });
+    B.showBreakpoints();
+    const shadow = rt.window.document.querySelector('[data-agnt-board]').shadowRoot;
+    const dlg = shadow.querySelector('[role="dialog"][aria-label="Breakpoints"]');
+    const name = dlg.querySelector('input[placeholder="Name, e.g. Wide"]');
+    const width = dlg.querySelector('input[placeholder="width px"]');
+    const set = (input, v) => { input.value = v; };
+    set(name, 'Wide'); set(width, '1600');
+    [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Add breakpoint').click();
+    let bps = B.current().breakpoints;
+    expect(bps.map((b) => b.id)).toEqual(['base', 'tablet', 'desktop', 'wide']);
+    expect(bps[3]).toMatchObject({ label: 'Wide', width: 1600, minWidth: 1600 });
+    expect([...shadow.querySelectorAll('[data-bp]')].map((b) => b.textContent)).toContain('Wide 1600');
+    expect(B.compileCSS(B.current(), 'media')).not.toContain('min-width: 1600px'); // no overrides yet, no rule
+
+    B.setBreakpoint('wide');
+    B.select(B.current().root.id);
+    // the dashboard root has a desktop override; removing desktop drops it
+    expect(B.current().root.at.desktop).toBeTruthy();
+    const dlg2 = shadow.querySelector('[role="dialog"][aria-label="Breakpoints"]');
+    [...dlg2.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Remove Desktop').click();
+    bps = B.current().breakpoints;
+    expect(bps.map((b) => b.id)).toEqual(['base', 'tablet', 'wide']);
+    expect(B.current().root.at && B.current().root.at.desktop).toBeFalsy();
+  });
+});
+
+describe('board share', () => {
+  it('asks the AI to publish the saved board with the publish tool', () => {
+    const B = boot();
+    const text = B.shareRequest({ name: 'Checkout' }, 'checkout');
+    expect(text).toContain('publish {action: "create", board: "checkout"}');
+    expect(text).toContain('share URL');
+  });
+});

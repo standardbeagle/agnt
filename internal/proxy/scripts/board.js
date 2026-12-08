@@ -31,7 +31,8 @@
     { id: 'desktop', label: 'Desktop', width: 1280, minWidth: 1024 }
   ];
 
-  var KINDS = { frame: 1, stencil: 1, text: 1, image: 1 };
+  var KINDS = { frame: 1, stencil: 1, text: 1, image: 1, html: 1 };
+  var MAX_HTML = 20000;
 
   // CSS properties a node may set (camelCase). Everything layout, box,
   // typography, colour, border and effect; nothing that escapes the board
@@ -77,6 +78,70 @@
       if (t) clean[prop] = t;
     });
     return { style: clean, dropped: dropped };
+  }
+
+  // ---- HTML blocks ---------------------------------------------------------
+  // An html node is the hi-fi escape hatch: markup the stencils cannot say.
+  // It is parsed in an inert <template> (no script runs, no image loads) and
+  // rebuilt from an allowlist: no script, style, iframe, form, event handler,
+  // id, or link to anything but http(s), mailto and in-page anchors. Inline
+  // style goes through the same sanitizeStyle as every node.
+  var HTML_TAGS = ('div span p a strong em b i u s small mark sub sup br hr ul ol li dl dt dd h1 h2 h3 h4 h5 h6 ' +
+    'blockquote q cite code pre kbd img figure figcaption picture table caption thead tbody tfoot tr th td ' +
+    'section header footer nav article aside main address time abbr button label input select option textarea ' +
+    'details summary progress meter').split(' ').reduce(function(m, t) { m[t] = 1; return m; }, {});
+  var HTML_DROP = { script: 1, style: 1, iframe: 1, frame: 1, frameset: 1, object: 1, embed: 1, link: 1, meta: 1,
+    base: 1, template: 1, svg: 1, math: 1, noscript: 1, title: 1, head: 1, audio: 1, video: 1, source: 1, track: 1, canvas: 1, portal: 1 };
+  var HTML_ATTRS = ('class alt title href src width height colspan rowspan scope type placeholder value checked ' +
+    'disabled selected readonly name for role open max min datetime lang dir target rel loading').split(' ')
+    .reduce(function(m, a) { m[a] = 1; return m; }, {});
+  var INPUT_TYPES = { text: 1, email: 1, password: 1, search: 1, number: 1, tel: 1, url: 1, checkbox: 1, radio: 1, range: 1, date: 1, button: 1 };
+
+  function styleText(css) {
+    var obj = {};
+    String(css).split(';').forEach(function(decl) {
+      var i = decl.indexOf(':');
+      if (i < 1) return;
+      var prop = decl.slice(0, i).trim().toLowerCase().replace(/-([a-z])/g, function(m, c) { return c.toUpperCase(); });
+      obj[prop] = decl.slice(i + 1).trim();
+    });
+    return declarations(sanitizeStyle(obj).style);
+  }
+
+  // sanitizeHTML returns the cleaned markup and a fragment built from it.
+  function sanitizeHTML(markup) {
+    var t = document.createElement('template');
+    t.innerHTML = String(markup || '').slice(0, MAX_HTML);
+    (function clean(parent) {
+      Array.prototype.slice.call(parent.childNodes).forEach(function(c) {
+        if (c.nodeType === 3) return;
+        if (c.nodeType !== 1) { c.remove(); return; }
+        var tag = c.localName;
+        if (HTML_DROP[tag]) { c.remove(); return; }
+        clean(c);
+        if (!HTML_TAGS[tag]) {
+          while (c.firstChild) parent.insertBefore(c.firstChild, c);
+          c.remove();
+          return;
+        }
+        Array.prototype.slice.call(c.attributes).forEach(function(a) {
+          var n = a.name.toLowerCase();
+          var v = a.value;
+          var ok = HTML_ATTRS[n] || /^aria-[a-z]+$/.test(n) || n === 'style';
+          if (ok && n === 'href') ok = /^(https?:|mailto:|#|\/(?!\/))/i.test(v.trim());
+          if (ok && n === 'src') ok = /^(https:|data:image\/(png|jpeg|gif|webp);base64,)/i.test(v.trim());
+          if (ok && n === 'type' && tag === 'input') ok = !!INPUT_TYPES[v.toLowerCase()];
+          if (ok && n === 'target') ok = v === '_blank';
+          if (!ok) { c.removeAttribute(a.name); return; }
+          if (n === 'style') {
+            var st = styleText(v);
+            if (st) c.setAttribute('style', st); else c.removeAttribute('style');
+          }
+        });
+        if (tag === 'a' && c.getAttribute('target')) c.setAttribute('rel', 'noopener noreferrer');
+      });
+    })(t.content);
+    return { html: t.innerHTML, fragment: t.content };
   }
 
   var idCounter = 0;
@@ -132,6 +197,10 @@
       if (!KINDS[n.kind]) errors.push('node ' + (n.id || '?') + ': unknown kind ' + JSON.stringify(n.kind));
       if (n.kind === 'stencil' && !STENCILS[n.stencil]) errors.push('node ' + n.id + ': unknown stencil ' + JSON.stringify(n.stencil));
       if (n.children && n.kind !== 'frame') errors.push('node ' + n.id + ': only frames have children');
+      if (n.kind === 'html' && typeof n.html === 'string') {
+        if (n.html.length > MAX_HTML) errors.push('node ' + n.id + ': HTML over ' + MAX_HTML + ' characters');
+        else if (sanitizeHTML(n.html).html !== n.html) errors.push('node ' + n.id + ': HTML has markup that is removed when the board opens');
+      }
       if (n.id && seen[n.id]) errors.push('duplicate id ' + n.id);
       if (n.id) seen[n.id] = 1;
       var s = sanitizeStyle(n.style);
@@ -174,6 +243,8 @@
         Object.keys(n.at).forEach(function(bp) { n.at[bp] = sanitizeStyle(n.at[bp]).style; });
       }
       if (typeof n.text === 'string') n.text = n.text.slice(0, MAX_TEXT);
+      if (n.kind === 'html') n.html = sanitizeHTML(n.html).html;
+      else delete n.html;
       if (n.kind === 'frame') {
         n.children = Array.isArray(n.children) ? n.children.filter(function(c) { return c && typeof c === 'object'; }) : [];
         if (depth >= MAX_DEPTH) n.children = [];
@@ -753,6 +824,9 @@
       el = STENCILS[n.stencil].render(n);
     } else if (n.kind === 'image') {
       el = placeholderBox(h('div', ''), n.text || 'Image');
+    } else if (n.kind === 'html') {
+      el = h('div', 's-html');
+      el.appendChild(sanitizeHTML(n.html).fragment);
     } else {
       el = h('div', '', n.text || '');
     }
@@ -807,6 +881,8 @@
         });
       } else if (n.kind === 'stencil') {
         label = STENCILS[n.stencil].label + (n.text ? ' "' + n.text + '"' : '');
+      } else if (n.kind === 'html') {
+        label = 'HTML block (' + (n.html || '').length + ' characters)';
       } else {
         label = n.kind + (n.text ? ' "' + n.text + '"' : '');
       }
@@ -981,7 +1057,13 @@
     commit(true);
     document.addEventListener('keydown', onKey, true);
     if (opts.slug && !opts.doc) {
-      load(opts.slug).then(function(d) { ed.doc = d; ed.slug = opts.slug; commit(true); }, function(e) { toast(e.message, true); });
+      var opening = ed;
+      Promise.all([load(opts.slug), request('stat', { slug: opts.slug })]).then(function(r) {
+        if (ed !== opening) return;
+        ed.doc = r[0]; ed.slug = opts.slug; ed.modified = r[1] && r[1].modified || 0;
+        commit(true);
+        watchFile(ed);
+      }, function(e) { toast(e.message, true); });
     }
     return api;
   }
@@ -990,6 +1072,7 @@
     if (!ed) return;
     document.removeEventListener('keydown', onKey, true);
     clearInterval(ed.inkTimer);
+    clearInterval(ed.watchTimer);
     ed.host.remove();
     ed = null;
   }
@@ -997,10 +1080,8 @@
   function buildChrome() {
     var s = ed.shadow;
     var bpSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Breakpoint' });
-    ed.doc.breakpoints.forEach(function(bp) {
-      bpSeg.appendChild(el('button', { 'data-bp': bp.id, text: bp.label + ' ' + bp.width, onclick: function() { ed.bp = bp.id; ed.showAll = false; paint(); } }));
-    });
-    bpSeg.appendChild(el('button', { 'data-bp': '*', text: 'All', onclick: function() { ed.showAll = true; paint(); } }));
+    ed.bpSeg = bpSeg;
+    fillBreakpoints();
     var fidSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Fidelity' }, [
       el('button', { 'data-fid': 'wireframe', text: 'Wireframe', onclick: function() { setFidelity('wireframe'); } }),
       el('button', { 'data-fid': 'hifi', text: 'Hi-fi', onclick: function() { setFidelity('hifi'); } })
@@ -1015,6 +1096,7 @@
       el('button', { class: 'btn', text: 'Draw', title: 'Annotate with the sketch tools', onclick: drawOver }),
       el('button', { class: 'btn', text: 'Export HTML', onclick: exportHTML }),
       el('button', { class: 'btn', text: 'Save', onclick: function() { saveCurrent(false); } }),
+      el('button', { class: 'btn', text: 'Share', title: 'Save, then ask your AI to publish a read-only link with comments', onclick: function() { saveCurrent('share'); } }),
       el('button', { class: 'btn primary', text: 'Send to AI', title: 'Save, then put a build request in the agnt panel', onclick: function() { saveCurrent(true); } }),
       el('button', { class: 'btn', text: 'Close', 'aria-label': 'Close board', onclick: close })
     ]);
@@ -1027,6 +1109,7 @@
     });
     ct.appendChild(paletteButton('Text', function() { return node('text', { text: 'Text' }); }));
     ct.appendChild(paletteButton('Image', function() { return node('image', { text: 'Image', style: { minHeight: '160px' } }); }));
+    ct.appendChild(paletteButton('HTML', function() { return node('html', { html: '<p>Custom <strong>HTML</strong></p>' }); }));
     pal.appendChild(ct);
     var cats = {};
     Object.keys(STENCILS).forEach(function(id) { (cats[STENCILS[id].cat] = cats[STENCILS[id].cat] || []).push(id); });
@@ -1040,6 +1123,75 @@
     ed.stage = el('div', { class: 'stage' });
     ed.insp = el('div', { class: 'insp', 'aria-label': 'Inspector' });
     s.appendChild(el('div', { class: 'ed' }, [bar, pal, ed.stage, ed.insp]));
+  }
+
+  // fillBreakpoints (re)builds the breakpoint switcher from the document, so
+  // a board with custom breakpoints shows its own.
+  function fillBreakpoints() {
+    var seg = ed.bpSeg;
+    seg.textContent = '';
+    ed.doc.breakpoints.forEach(function(bp) {
+      seg.appendChild(el('button', { 'data-bp': bp.id, text: bp.label + ' ' + bp.width, onclick: function() { ed.bp = bp.id; ed.showAll = false; paint(); } }));
+    });
+    seg.appendChild(el('button', { 'data-bp': '*', text: 'All', onclick: function() { ed.showAll = true; paint(); } }));
+    seg.appendChild(el('button', { 'data-bp-edit': '', text: '+', title: 'Edit breakpoints', 'aria-label': 'Edit breakpoints', onclick: showBreakpoints }));
+  }
+
+  // showBreakpoints edits the board's breakpoints: name, preview width and
+  // the min-width the rule starts at. The first is the base (mobile-first,
+  // no query). Removing one drops its overrides.
+  function showBreakpoints() {
+    var body = el('div', {});
+    var d = dialog('Breakpoints', body);
+    function num(v, fallback) { var x = Math.round(Number(v)); return x > 0 && x <= 4096 ? x : fallback; }
+    function rows() {
+      body.textContent = '';
+      body.appendChild(el('div', { class: 'meta', text: 'Mobile first: the first breakpoint has no query; each other one applies from its min-width up, as @media (min-width) in the export.' }));
+      ed.doc.breakpoints.forEach(function(bp, i) {
+        var label = el('input', { 'aria-label': 'Name of ' + bp.label, style: 'width:100%;box-sizing:border-box;padding:4px' });
+        label.value = bp.label;
+        var width = el('input', { type: 'number', 'aria-label': bp.label + ' preview width', style: 'width:100%;box-sizing:border-box;padding:4px' });
+        width.value = bp.width;
+        var min = el('input', { type: 'number', 'aria-label': bp.label + ' min-width', style: 'width:100%;box-sizing:border-box;padding:4px' });
+        min.value = i === 0 ? '' : (bp.minWidth || bp.width);
+        if (i === 0) { min.disabled = true; min.placeholder = 'base'; }
+        label.addEventListener('change', function() { bp.label = label.value.trim().slice(0, 24) || bp.label; apply(); });
+        width.addEventListener('change', function() { bp.width = num(width.value, bp.width); apply(); });
+        min.addEventListener('change', function() { bp.minWidth = num(min.value, bp.minWidth || bp.width); apply(); });
+        var del = i === 0 ? el('span', {}) : el('button', { class: 'btn', text: 'Remove', 'aria-label': 'Remove ' + bp.label, onclick: function() {
+          ed.doc.breakpoints.splice(ed.doc.breakpoints.indexOf(bp), 1);
+          walk(ed.doc.root, function(n) { if (n.at) { delete n.at[bp.id]; if (!Object.keys(n.at).length) delete n.at; } });
+          if (ed.bp === bp.id) ed.bp = ed.doc.breakpoints[0].id;
+          apply();
+        } });
+        body.appendChild(el('div', { style: 'display:grid;grid-template-columns:1fr 90px 90px 80px;gap:6px;align-items:center;margin:6px 0' }, [label, width, min, del]));
+      });
+      var addLabel = el('input', { placeholder: 'Name, e.g. Wide', style: 'padding:4px' });
+      var addWidth = el('input', { type: 'number', placeholder: 'width px', style: 'padding:4px;width:100px' });
+      body.appendChild(el('div', { class: 'row', style: 'display:flex;gap:6px;margin-top:10px' }, [addLabel, addWidth,
+        el('button', { class: 'btn', text: 'Add breakpoint', onclick: function() {
+          var w = num(addWidth.value, 0);
+          var name = addLabel.value.trim().slice(0, 24);
+          if (!w || !name) { toast('A breakpoint needs a name and a width in px', true); return; }
+          if (ed.doc.breakpoints.length >= 8) { toast('A board has at most 8 breakpoints', true); return; }
+          var id = slugify(name).slice(0, 20) || 'bp';
+          if (!/^[a-z]/.test(id)) id = 'bp-' + id;
+          var base = id, k = 2;
+          while (ed.doc.breakpoints.some(function(b) { return b.id === id; })) id = base + '-' + (k++);
+          ed.doc.breakpoints.push({ id: id, label: name, width: w, minWidth: w });
+          apply();
+        } })]));
+    }
+    function apply() {
+      var first = ed.doc.breakpoints[0];
+      var rest = ed.doc.breakpoints.slice(1).sort(function(a, b) { return (a.minWidth || a.width) - (b.minWidth || b.width); });
+      ed.doc.breakpoints = [first].concat(rest);
+      fillBreakpoints();
+      commit();
+      rows();
+    }
+    rows();
+    return d;
   }
 
   function paletteButton(label, make) {
@@ -1095,6 +1247,7 @@
   function paint() {
     var s = ed.shadow;
     ed.nameInput.value = ed.doc.name;
+    if (ed.bpSeg) fillBreakpoints(); // undo can change the breakpoints too
     s.querySelectorAll('[data-bp]').forEach(function(b) {
       b.setAttribute('aria-pressed', String(ed.showAll ? b.getAttribute('data-bp') === '*' : b.getAttribute('data-bp') === ed.bp));
     });
@@ -1408,7 +1561,15 @@
       field('padding', s.padding, function(v) { setStyle(n, { padding: v }); }, { placeholder: '16px' }).forEach(function(x) { p.appendChild(x); });
       p.appendChild(chips([{ label: n.boxed ? 'Remove border' : 'Add border' }], function() { n.boxed = !n.boxed; commit(); }));
     } else {
-      if (n.text != null || n.kind === 'text' || n.kind === 'image') field('Text', n.text, function(v) { n.text = v; commit(); }).forEach(function(x) { p.appendChild(x); });
+      if (n.kind === 'html') {
+        field('HTML', n.html, function(v) {
+          var clean = sanitizeHTML(v).html;
+          n.html = clean;
+          commit();
+          if (clean !== v) toast('Some markup was removed: scripts, styles, forms, frames, event handlers and unsafe links are not allowed', true);
+        }, { multiline: true }).forEach(function(x) { p.appendChild(x); });
+        p.appendChild(el('div', { class: 'note', text: 'Plain markup for what the stencils cannot say. Style the block itself below.' }));
+      } else if (n.text != null || n.kind === 'text' || n.kind === 'image') field('Text', n.text, function(v) { n.text = v; commit(); }).forEach(function(x) { p.appendChild(x); });
       if (n.items != null) {
         field(n.stencil === 'table' ? 'Rows (cells split by |)' : n.stencil === 'scribble' ? 'Line count' : 'Items (one per line)', n.items,
           function(v) { n.items = v; commit(); }, { multiline: n.stencil !== 'scribble' }).forEach(function(x) { p.appendChild(x); });
@@ -1533,7 +1694,8 @@
   function appendTree(p) {
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
     walk(ed.doc.root, function(n, parent, depth) {
-      var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || 'Frame') : (n.text || n.kind);
+      var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || 'Frame') :
+        n.kind === 'html' ? 'HTML block' : (n.text || n.kind);
       var row = el('div', { text: label, class: n.id === ed.selected ? 'sel' : '', onclick: function() { select(n.id); } });
       row.style.paddingLeft = (4 + depth * 12) + 'px';
       tree.appendChild(row);
@@ -1576,7 +1738,7 @@
 
   function dialog(title, body) {
     var box = el('div', { role: 'dialog', 'aria-label': title }, [el('h3', { text: title }), body,
-      el('div', { class: 'row', style: 'margin-top:12px;text-align:right' }, [el('button', { class: 'btn', text: 'Cancel', onclick: function() { d.remove(); } })])]);
+      el('div', { class: 'row', style: 'margin-top:12px;text-align:right' }, [el('button', { class: 'btn', text: 'Close', onclick: function() { d.remove(); } })])]);
     var d = el('div', { class: 'dlg', onclick: function(e) { if (e.target === d) d.remove(); } }, [box]);
     ed.shadow.appendChild(d);
     return d;
@@ -1591,6 +1753,8 @@
         ed.doc = TEMPLATES[id].build();
         ed.doc.fidelity = ed.doc.fidelity || 'wireframe';
         ed.slug = null;
+        ed.modified = 0;
+        clearInterval(ed.watchTimer); ed.watchTimer = null;
         ed.selected = null;
         commit();
       } }));
@@ -1606,8 +1770,14 @@
       items.forEach(function(it) {
         grid.appendChild(el('button', { onclick: function() {
           d.remove();
-          load(it.slug).then(function(doc) { ed.doc = doc; ed.slug = it.slug; ed.selected = null; commit(true); },
-            function(e) { toast(e.message, true); });
+          var board = ed;
+          Promise.all([load(it.slug), request('stat', { slug: it.slug })]).then(function(r) {
+            if (ed !== board) return;
+            ed.doc = r[0]; ed.slug = it.slug; ed.selected = null; ed.modified = r[1] && r[1].modified || 0;
+            clearInterval(ed.watchTimer); ed.watchTimer = null;
+            commit(true);
+            watchFile(ed);
+          }, function(e) { toast(e.message, true); });
         } }, [el('div', { text: it.name || it.slug }), el('div', { class: 'meta', text: it.slug + ' · ' + it.fidelity })]));
       });
     }, function(e) { grid.textContent = e.message; });
@@ -1616,12 +1786,38 @@
   // preview renders the current breakpoint to a PNG data URL through the
   // html2canvas loader the rest of agnt uses, when present; boards save
   // without a preview otherwise.
+  // previewPNG renders the board at one breakpoint (default: the widest)
+  // into a PNG data URL. html2canvas is loaded on demand from the proxy. The
+  // board is rendered off-screen in the page's light DOM, in a frame that is
+  // its own query container, so the capture sees the real layout at that
+  // width with no editor chrome, scaling or selection outlines.
+  function previewPNG(doc, bpId) {
+    doc = normalize(doc || (ed && ed.doc));
+    var bps = doc.breakpoints;
+    var bp = bps.filter(function(b) { return b.id === bpId; })[0] || bps[bps.length - 1];
+    var ensure = typeof window.__devtool_ensureHtml2canvas === 'function' ? window.__devtool_ensureHtml2canvas() : Promise.resolve();
+    return Promise.resolve(ensure).then(function() {
+      var h2c = window.html2canvas;
+      if (typeof h2c !== 'function') throw new Error('html2canvas is not available');
+      var r = render(doc, 'container');
+      var host = document.createElement('div');
+      host.setAttribute('data-agnt-board-capture', '');
+      host.style.cssText = 'position:absolute;left:-30000px;top:0;width:' + bp.width + 'px;container-type:inline-size;container-name:board;background:#fff;display:flex;flex-direction:column;';
+      r.root.style.flex = '1 0 auto';
+      host.appendChild(r.style);
+      host.appendChild(r.root);
+      document.body.appendChild(host);
+      var done = function() { host.remove(); };
+      return h2c(host, { backgroundColor: '#ffffff', scale: 1, logging: false, width: bp.width, windowWidth: Math.max(bp.width, window.innerWidth) })
+        .then(function(c) { done(); return c.toDataURL('image/png'); }, function(e) { done(); throw e; });
+    });
+  }
+
   function preview() {
-    var f = ed.frames && ed.frames[0];
-    var h2c = window.html2canvas;
-    if (!f || typeof h2c !== 'function') return Promise.resolve('');
-    return h2c(f.frame, { backgroundColor: '#ffffff', scale: 1, logging: false })
-      .then(function(c) { return c.toDataURL('image/png'); }, function() { return ''; });
+    return previewPNG(ed.doc).catch(function(e) {
+      console.warn('[DevTool] board: preview not captured (' + (e && e.message || e) + '); the board is saved without a PNG');
+      return '';
+    });
   }
 
   function saveCurrent(sendToAI) {
@@ -1632,27 +1828,117 @@
       var ink = sk.toJSON();
       if (ink && ink.elements && ink.elements.length) ed.doc.ink = ink;
     }
+    var board = ed;
     return preview().then(function(png) {
-      return save(ed.doc, { slug: slug, png: png });
+      return save(board.doc, { slug: slug, png: png });
     }).then(function(res) {
-      ed.slug = slug;
-      ed.dirty = false;
+      board.slug = slug;
+      board.dirty = false;
+      board.modified = res.modified || 0;
+      watchFile(board);
       toast('Saved ' + res.files.join(', '));
-      if (sendToAI) handToAI(res);
+      if (sendToAI === 'share' && ed === board) {
+        handToPanel(shareRequest(board.doc, slug), 'Saved. The share request is in the agnt panel: review it and press Send.');
+        return res;
+      }
+      if (sendToAI && ed === board) {
+        return request('context').then(function(ctx) { return ctx && ctx.stack || ''; }, function() { return ''; })
+          .then(function(stack) { if (ed === board) handToAI(res, stack); return res; });
+      }
       return res;
     }, function(e) { toast('Not saved: ' + e.message, true); throw e; });
+  }
+
+  // shareRequest asks the AI to publish the board on agnt's public plane: a
+  // read-only page with the feedback widget, reachable only where the
+  // operator exposed the plane (AGNT_PUBLIC_ADDR or agnt publish serve).
+  function shareRequest(doc, slug) {
+    return 'Publish the board "' + doc.name + '" as a read-only link people can comment on: ' +
+      'publish {action: "create", board: "' + slug + '"}. Give me the share URL, and tell me if the public plane is not exposed yet.';
+  }
+
+  // buildRequest is the text Send to AI puts in the panel: what to build,
+  // from which files, with what, and the layout in words.
+  function buildRequest(doc, files, stack) {
+    var pick = function(re) { return files.filter(function(f) { return re.test(f); })[0]; };
+    var json = pick(/\.json$/), html = pick(/\.html$/), png = pick(/\.png$/);
+    return 'Build the ' + (doc.fidelity === 'hifi' ? 'design' : 'wireframe') + ' "' + doc.name + '" from ' + html +
+      ' (source ' + json + (png ? ', preview image ' + png : '') + ').\n' +
+      'Match its layout at each breakpoint (' + doc.breakpoints.map(function(b) { return b.label + ' ' + b.width + 'px' + (b.minWidth ? ' from min-width ' + b.minWidth + 'px' : ''); }).join(', ') + ').\n' +
+      (stack ? 'This project uses ' + stack + ': build it with those, reusing the project\'s existing components and styles where they fit.' :
+        'Build it with this project\'s framework, reusing its existing components and styles where they fit.') +
+      (doc.fidelity === 'hifi' ? ' Map the board\'s tokens (colours, radii, fonts) onto the project\'s theme rather than hard-coding them.' : ' It is a wireframe: take layout and content from it, and the look from the project.') +
+      '\n\nStructure:\n' + describe(doc);
+  }
+
+  // watchFile polls the saved document's modification time while the board
+  // is open, so an edit on disk (the AI rewriting .agnt/designs/<slug>.json)
+  // shows up: reloaded at once when there are no unsaved changes, offered
+  // when there are. A poll that fails stays quiet and tries again.
+  var WATCH_MS = 2000;
+  function watchFile(board) {
+    if (board.watchTimer || !board.slug) return;
+    board.watchTimer = setInterval(function() {
+      if (ed !== board) { clearInterval(board.watchTimer); return; }
+      checkFile(board);
+    }, WATCH_MS);
+  }
+
+  // checkFile is one poll: it resolves true when the board was reloaded or a
+  // reload was offered.
+  function checkFile(board) {
+    if (!board || !board.slug || board.checking || board.conflict) return Promise.resolve(false);
+    board.checking = true;
+    return request('stat', { slug: board.slug }).then(function(st) {
+      board.checking = false;
+      if (ed !== board || !st || !st.modified || !board.modified || st.modified === board.modified) return false;
+      if (board.dirty) { offerReload(board, st.modified); return true; }
+      return reloadFromDisk(board, st.modified, 'Reloaded: ' + board.slug + '.json changed on disk').then(function() { return true; });
+    }, function() { board.checking = false; return false; });
+  }
+
+  function reloadFromDisk(board, modified, msg) {
+    return load(board.slug).then(function(d) {
+      if (ed !== board) return;
+      board.doc = d;
+      board.modified = modified;
+      board.dirty = false;
+      board.conflict = false;
+      if (board.selected && !findNode(d, board.selected)) board.selected = null;
+      commit(true);
+      toast(msg);
+    }, function(e) { board.conflict = false; toast('Could not reload ' + board.slug + ': ' + e.message, true); });
+  }
+
+  function offerReload(board, modified) {
+    board.conflict = true;
+    var body = el('div', {}, [el('p', { text: board.slug + '.json was changed on disk (by your AI or an editor) while you have unsaved changes here.' })]);
+    var d = dialog('Board changed on disk', body);
+    body.appendChild(el('div', { class: 'row', style: 'display:flex;gap:8px;margin-top:8px' }, [
+      el('button', { class: 'btn primary', text: 'Load the version on disk', onclick: function() { d.remove(); reloadFromDisk(board, modified, 'Loaded the version on disk'); } }),
+      el('button', { class: 'btn', text: 'Keep mine (Save overwrites it)', onclick: function() { d.remove(); board.modified = modified; board.conflict = false; } })
+    ]));
   }
 
   // handToAI puts a build request into the agnt panel's composer: the user
   // reviews and sends it, so it travels the one path every panel message
   // takes to the AI.
-  function handToAI(res) {
+  function handToPanel(text, okMsg) {
     var ind = window.__devtool_indicator;
-    var json = res.files.filter(function(f) { return /\.json$/.test(f); })[0];
+    if (ind && typeof ind.setMessage === 'function') {
+      ind.setMessage(text);
+      if (typeof ind.togglePanel === 'function') ind.togglePanel(true);
+      toast(okMsg);
+      return true;
+    }
+    toast('Saved. The agnt panel is not available on this page, so ask your AI directly.', true);
+    return false;
+  }
+
+  function handToAI(res, stack) {
+    var ind = window.__devtool_indicator;
     var html = res.files.filter(function(f) { return /\.html$/.test(f); })[0];
-    var text = 'Build the ' + (ed.doc.fidelity === 'hifi' ? 'design' : 'wireframe') + ' "' + ed.doc.name + '" from ' + html +
-      ' (source ' + json + '). Match its layout at each breakpoint (' + ed.doc.breakpoints.map(function(b) { return b.label + ' ' + b.width + 'px'; }).join(', ') +
-      ') using this project\'s framework and components.\n\nStructure:\n' + describe(ed.doc);
+    var text = buildRequest(ed.doc, res.files, stack);
     if (ind && typeof ind.setMessage === 'function') {
       ind.setMessage(text);
       // togglePanel(true) opens the panel, and leaves an open one open.
@@ -1698,7 +1984,8 @@
     STENCILS: STENCILS, CONTAINERS: CONTAINERS, GRID_PRESETS: GRID_PRESETS, TEMPLATES: TEMPLATES,
     template: function(id) { return TEMPLATES[id] ? TEMPLATES[id].build() : null; },
     // rendering
-    compileCSS: compileCSS, render: render, toHTML: toHTML,
+    compileCSS: compileCSS, render: render, toHTML: toHTML, sanitizeHTML: function(m) { return sanitizeHTML(m).html; },
+    previewPNG: previewPNG, buildRequest: buildRequest,
     // persistence
     list: list, load: load, save: save,
     // editor
@@ -1711,7 +1998,10 @@
     showAll: function() { if (ed) { ed.showAll = true; paint(); } },
     setFidelity: function(f) { if (ed) setFidelity(f); },
     showTokens: function() { if (ed) showTokens(); },
-    saveCurrent: function(sendToAI) { return saveCurrent(!!sendToAI); },
+    showBreakpoints: function() { if (ed) showBreakpoints(); },
+    checkForChanges: function() { return checkFile(ed); },
+    saveCurrent: function(sendToAI) { return saveCurrent(sendToAI === 'share' ? 'share' : !!sendToAI); },
+    shareRequest: shareRequest,
     undo: function() { if (ed) undo(); },
     redo: function() { if (ed) redo(); }
   };

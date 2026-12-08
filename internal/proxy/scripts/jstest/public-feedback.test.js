@@ -372,3 +372,21 @@ describe('feedback client transport', () => {
     expect(p.posts).toHaveLength(1);
   });
 });
+
+describe('published boards', () => {
+  it('mounts the feedback widget on a board with no steps, without starting a player', async () => {
+    const p = await page({ walkthrough: { version: 'v1', id: 'checkout', title: 'Checkout', steps: [], board: { html: '<p>x</p>', css: '' } } });
+    expect(p.root).not.toBeNull();
+    expect(p.w.__agntPublicBoot.player()).toBeNull();
+    expect(p.doc.getElementById('__wt_public_notice')).toBeNull();
+    await send(p, 'Make the pay button bigger', '4');
+    expect(p.posts).toHaveLength(1);
+    expect(p.posts[0].body.message).toBe('Make the pay button bigger');
+  });
+
+  it('still says a step-less walkthrough without a board has no steps', async () => {
+    const p = await page({ walkthrough: { version: 'v1', id: 'w', title: 'T', steps: [] } });
+    expect(p.root).toBeNull();
+    expect(p.doc.getElementById('__wt_public_notice').textContent).toMatch(/no steps/);
+  });
+});

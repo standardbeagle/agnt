@@ -148,6 +148,13 @@
       }).then(function (wt) {
         if (!wt) { return; }
         if (!wt.steps || !wt.steps.length) {
+          // A published board is the page itself (the server rendered it
+          // into the shell's body); with no steps it only needs the
+          // feedback widget.
+          if (wt.board) {
+            mountFeedback(token, []);
+            return;
+          }
           notice('This walkthrough has no steps.');
           return;
         }

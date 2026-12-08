@@ -947,6 +947,23 @@ func (h *PublicHandler) serveSelfContainedArtifact(w http.ResponseWriter, r *htt
 	b.WriteString(html.EscapeString(title))
 	b.WriteString("</title>")
 	b.WriteString("<style nonce=\"" + nonce + "\">html,body{margin:0;height:100%}</style>")
+	// A published board (publish.Board) is the page: its stylesheet in the
+	// shell's one nonced <style>, its markup in the body. Both were validated
+	// at publish and load; the markup is sanitized again here, at the sink,
+	// and CSS that fails the board CSS rule is not served at all.
+	var boardBody string
+	if rev != nil && rev.Board != nil {
+		clean, err := publish.SanitizeBoardHTML(rev.Board.HTML)
+		check := (&publish.Board{HTML: clean, CSS: rev.Board.CSS}).Validate()
+		if err != nil || check != nil {
+			boardBody = "<p>This board could not be shown.</p>"
+		} else {
+			b.WriteString("<style nonce=\"" + nonce + "\">")
+			b.WriteString(rev.Board.CSS)
+			b.WriteString("</style>")
+			boardBody = clean
+		}
+	}
 	// Pin the exact bundle bytes with Subresource Integrity. The SRI hash is
 	// what makes the CSP script-src hash-source real for this EXTERNAL script:
 	// a CSP 'sha256-…' source only authorises an external <script src> when the
@@ -955,7 +972,9 @@ func (h *PublicHandler) serveSelfContainedArtifact(w http.ResponseWriter, r *htt
 	// the public plane loads THIS bundle and nothing else. crossorigin makes the
 	// fetch integrity-checkable; same-origin requests are not CORS-blocked.
 	b.WriteString("<script src=\"" + h.assetPath + "\" integrity=\"" + h.cspHash + "\" crossorigin=\"anonymous\"></script>")
-	b.WriteString("</head><body></body></html>")
+	b.WriteString("</head><body>")
+	b.WriteString(boardBody)
+	b.WriteString("</body></html>")
 	body := b.String()
 
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))

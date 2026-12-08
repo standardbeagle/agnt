@@ -215,6 +215,7 @@ subscriber on another project never receives it.
 **Examples**:
 ```
 publish {action: "create", walkthrough: {...}}   // token shown ONCE
+publish {action: "create", board: "checkout"}     // a saved board (.agnt/designs/checkout.html), read-only, with feedback
 publish {action: "list"}
 publish {action: "status", id: "<share-id>"}
 publish {action: "revoke", id: "<share-id>"}

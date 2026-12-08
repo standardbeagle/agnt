@@ -43,10 +43,20 @@ type BoardSummary struct {
 	HasPNG   bool      `json:"has_png"`
 }
 
-// BoardSaved reports what a save wrote, relative to the project root.
+// BoardSaved reports what a save wrote, relative to the project root, and
+// the document's modification time (Unix ms) so the editor can tell its own
+// save from a later edit on disk.
 type BoardSaved struct {
-	Slug  string   `json:"slug"`
-	Files []string `json:"files"`
+	Slug     string   `json:"slug"`
+	Files    []string `json:"files"`
+	Modified int64    `json:"modified"`
+}
+
+// BoardStat is what the editor polls while a board is open: the document's
+// modification time (Unix ms), 0 when the file is gone.
+type BoardStat struct {
+	Slug     string `json:"slug"`
+	Modified int64  `json:"modified"`
 }
 
 // boardStore reads and writes boards under one project root.
@@ -238,7 +248,30 @@ func (s boardStore) save(slug string, doc json.RawMessage, html, pngDataURL stri
 			return saved, err
 		}
 	}
+	if info, err := os.Stat(filepath.Join(dir, slug+".json")); err == nil {
+		saved.Modified = info.ModTime().UnixMilli()
+	}
 	return saved, nil
+}
+
+// stat reports the document's modification time, so an open editor notices
+// when the AI (or anyone) rewrote the file.
+func (s boardStore) stat(slug string) (BoardStat, error) {
+	if err := checkBoardSlug(slug); err != nil {
+		return BoardStat{}, err
+	}
+	dir, err := s.dir()
+	if err != nil {
+		return BoardStat{}, err
+	}
+	info, err := os.Stat(filepath.Join(dir, slug+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return BoardStat{Slug: slug}, nil
+	}
+	if err != nil {
+		return BoardStat{}, err
+	}
+	return BoardStat{Slug: slug, Modified: info.ModTime().UnixMilli()}, nil
 }
 
 func (s boardStore) remove(slug string) error {
@@ -289,7 +322,8 @@ func writeFileAtomic(path string, data []byte) error {
 }
 
 // handleBoardRequest serves the browser's board_request frames: list, get,
-// save, delete. The caller has already refused untrusted connections.
+// save, delete, stat (the open editor's change check) and context (the
+// project's UI stack for the build request). The caller has already refused untrusted connections.
 func (ps *ProxyServer) handleBoardRequest(conn wsJSONWriter, data map[string]interface{}) {
 	requestID := getStringField(data, "request_id")
 	params := getMapField(data, "params")
@@ -318,7 +352,12 @@ func (ps *ProxyServer) handleBoardRequest(conn wsJSONWriter, data map[string]int
 	case "delete":
 		err := store.remove(slug)
 		reply(map[string]string{"slug": slug}, err)
+	case "stat":
+		reply(store.stat(slug))
+	case "context":
+		// What the build request names: the project's UI stack.
+		reply(map[string]string{"stack": detectDesignStack(ps.Path)}, nil)
 	default:
-		reply(nil, fmt.Errorf("unknown board action %q (want list, get, save or delete)", action))
+		reply(nil, fmt.Errorf("unknown board action %q (want list, get, save, delete, stat or context)", action))
 	}
 }

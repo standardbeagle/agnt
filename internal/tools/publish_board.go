@@ -1,0 +1,71 @@
+package tools
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"github.com/standardbeagle/agnt/internal/publish"
+)
+
+var boardSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// maxBoardExportBytes bounds the export read; the board's own caps
+// (publish.MaxBoardHTMLBytes + MaxBoardCSSBytes) are checked by the daemon.
+const maxBoardExportBytes = 1 << 20
+
+// boardArtifact builds the published-walkthrough JSON for a saved board: the
+// board's export (.agnt/designs/<slug>.html, written by the board editor) split
+// into stylesheet and markup. A walkthrough given alongside supplies the title
+// and steps; otherwise the board is published on its own. The daemon
+// sanitizes and validates the result (publish.DecodePublishedWalkthrough).
+func boardArtifact(projectPath, slug string, walkthrough json.RawMessage) (json.RawMessage, error) {
+	if !boardSlugRe.MatchString(slug) {
+		return nil, fmt.Errorf("board %q is not a board name (lowercase letters, digits and dashes)", slug)
+	}
+	if projectPath == "" {
+		return nil, errors.New("board: could not determine the project path")
+	}
+	path := filepath.Join(projectPath, ".agnt", "designs", slug+".html")
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("board %q: no export at .agnt/designs/%s.html (save the board in the editor first): %v", slug, slug, err)
+	}
+	if info.Size() > maxBoardExportBytes {
+		return nil, fmt.Errorf("board %q: export is %d bytes, over the %d byte limit", slug, info.Size(), maxBoardExportBytes)
+	}
+	page, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("board %q: %v", slug, err)
+	}
+	title, css, body, err := publish.ExtractBoardExport(string(page))
+	if err != nil {
+		return nil, fmt.Errorf("board %q: %v", slug, err)
+	}
+	art := map[string]any{}
+	if len(walkthrough) > 0 {
+		if err := json.Unmarshal(walkthrough, &art); err != nil {
+			return nil, fmt.Errorf("walkthrough is not a JSON object: %v", err)
+		}
+	}
+	if _, ok := art["version"]; !ok {
+		art["version"] = string(publish.SchemaV1)
+	}
+	if _, ok := art["id"]; !ok {
+		art["id"] = slug
+	}
+	if t, _ := art["title"].(string); t == "" {
+		if title == "" {
+			title = slug
+		}
+		art["title"] = title
+	}
+	if _, ok := art["steps"]; !ok {
+		art["steps"] = []any{}
+	}
+	art["board"] = map[string]string{"html": body, "css": css}
+	return json.Marshal(art)
+}

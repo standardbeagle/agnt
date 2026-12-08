@@ -931,3 +931,45 @@ under the same transport/connection caps.
 
 Full config reference:
 [`configuration.md`](configuration.md#public-walkthrough-feedback-internalconfigfeedbackgo-feedback-in-the-global-configkdl).
+
+---
+
+## 12. Published boards
+
+A board drawn in agnt's board editor (`.agnt/designs/<slug>.html`) publishes on
+this plane as a read-only page with the feedback widget:
+`publish {action: "create", board: "<slug>"}`, or the board's **Share** button,
+which puts that request in the agnt panel. The MCP tool splits the board's
+export into its stylesheet and body markup and sends them as the optional
+`board` section of a published walkthrough (`publish.Board`,
+`internal/publish/board.go`). A walkthrough given alongside supplies a title
+and steps that point into the board; on its own a board needs no steps.
+
+What the plane does with it, in order:
+
+1. **Decode** (`DecodePublishedWalkthrough`, both the daemon's `create` and
+   `agnt publish serve`) sanitizes the markup with `SanitizeBoardHTML`: an
+   allowlist rebuild with the HTML tokenizer. No script, style, link, meta, base,
+   iframe, object, form (renamed to `div`), template or noscript; no event
+   handler, inline `style`, or `id`; `href` only http(s), mailto, `#` and
+   same-origin paths; `src` only https and raster `data:image`.
+2. **Validate** (`Board.Validate`, inside `PublishedWalkthrough.Validate`)
+   refuses a board whose markup is not already in sanitized form (the
+   sanitizer's output is a fixed point), CSS containing `<`, a backslash escape,
+   `@import`, or a `url()` other than `data:image`, markup over 512 KiB, CSS over
+   192 KiB, and a board with an `upstream` or a `variantSet` (not implemented).
+3. **Serve** (`serveSelfContainedArtifact`) sanitizes the markup again at the
+   sink and re-checks the CSS; a record that fails renders "This board could not
+   be shown." instead of the board. The CSS goes in the shell's one nonced
+   `<style>`; the CSP is the self-contained shape, unchanged — `script-src` is
+   the bundle hash alone and `style-src` is `'self'` plus that nonce.
+
+Limits a viewer will notice: inline `style` inside an HTML block is dropped (the
+shell authorises no inline style); `https` images inside an HTML block are
+blocked by `img-src 'self' data:`; the wireframe hand font is not shipped, so
+wireframe lettering uses the system fallbacks. The disclosure badge mounts as on
+every share. A board's CSS is authored like a variant's `addStyle`, so the same
+residual applies: the badge resists ordinary page CSS, but treat it as honest
+disclosure to a cooperating page, not a control against a determined publisher
+(§9b).
+
