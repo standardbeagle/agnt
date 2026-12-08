@@ -6,7 +6,17 @@
 
 ## Decisions (operator, 2026-12-08)
 
-1. **Breakpoint edits use container queries, not viewport media queries.** Boards and their exports now do: rules are `@container board (min-width: …)`, on the editor frame and on the export's `.agb-stage` wrapper (the commit after 90ae29bc). On the live page, an edit made while a wider breakpoint is showing is a width-scoped rule in a stylesheet agnt injects, not an inline style, so the page's own responsive rules keep working. **Open:** a container query there needs a query container in the app. Declaring `container-type` on the app's `body` or root makes it the containing block for every `position: fixed` descendant (modals, sticky headers), which changes the page. The candidate that keeps that property is a `@media` rule inside the content frame: the page runs in agnt's iframe wrapper, so its viewport is the responsive frame's width, and the rule behaves like a container query on that frame. To be confirmed with the operator before phase 2b.
+1. **Breakpoint edits use container queries, with containers declared where needed** (decided 2026-12-08). Boards and their exports do this already: `@container board (min-width: …)` on the editor frame and on the export's `.agb-stage` wrapper (b6491911). On the live page, an edit scoped to a width becomes a rule in a stylesheet agnt injects, never an inline style, so the page's own rules keep working:
+   - **Which container.** agnt walks up from the edited element's parent and stops at the first ancestor where declaring `container-type: inline-size` changes nothing:
+     - its border-box width and height are the same before and after the declaration, measured in the page;
+     - no descendant is `position: fixed` (containment would make the ancestor their containing block);
+     - it is not the document's root, `body`, or an element that already declares a different `container-name`.
+
+     An existing named container that qualifies is used as is.
+   - **Declaring it.** The declaration is a rule in agnt's stylesheet (`container: agnt-c<n> / inline-size`), keyed by the selector agnt generated for the ancestor. It is listed in the change set as its own entry ("made `main.content` a query container"), so it is reviewed, sent to the AI and reverted like any other change.
+   - **Thresholds are container widths.** The scope control reads "`main.content` ≥ 820px (now 960px)" rather than a viewport breakpoint, and it offers the container's current width as the starting threshold. The board's breakpoints are frame widths, so they are already container widths and need no mapping.
+   - **No safe ancestor.** The edit applies unscoped, and the inspector says so: "No container can be declared here without changing the page; this change applies at every width". It is never silently widened.
+
 2. **Two value-source markers.** Amber means "set at a narrower breakpoint, in effect here"; a separate outlined badge means "the page's own inline style". § Value source is to be updated to match.
 3. **Focus previews on boards only.** On the live page a value changes only on commit (Enter or blur), and every change is recorded; § Edits and history's live preview row no longer applies.
 
@@ -405,4 +415,4 @@ Flag: `localStorage.__devtool_inspector_v2 = '1'` (also `__devtool.inspector.use
 
 ## Out of scope
 
-Writing stylesheet rules on the live page (agnt writes inline styles and asks the AI for the source change); forced pseudo-states on the live page (possible later through the CDP when agnt drives the browser); animation timelines; multi-select on the board (the live page's "matching elements" covers the common case there).
+forced pseudo-states on the live page (possible later through the CDP when agnt drives the browser); animation timelines; multi-select on the board (the live page's "matching elements" covers the common case there).
