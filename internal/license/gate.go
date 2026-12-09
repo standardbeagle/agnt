@@ -86,29 +86,28 @@ func NewManagerForTest(s Status) *Manager {
 func (m *Manager) Load() error {
 	// Stamp before reading: a write that lands in between leaves a stale
 	// stamp, so the next read reloads rather than trusting what was read.
+	// The stamp is published together with the status it was read for, so
+	// two concurrent loads can never leave a newer stamp paired with an
+	// older license.
 	stamp := currentStamp()
-	m.mu.Lock()
-	m.stamp = stamp
-	m.mu.Unlock()
-
 	blob, err := Load()
 	if err == ErrNoLicense {
-		m.set(Status{State: StateMissing}, nil)
+		m.publish(Status{State: StateMissing}, nil, stamp)
 		return nil
 	}
 	if err != nil {
 		// Cache the failure so Status/Check can report the real problem
 		// (e.g. a permission error) instead of misreading the zero-value
 		// status as "no license installed".
-		m.set(Status{State: StateMissing}, err)
+		m.publish(Status{State: StateMissing}, err, stamp)
 		return err
 	}
 	payload, err := Validate(blob)
 	if err != nil {
-		m.set(Status{State: StateInvalid}, nil)
+		m.publish(Status{State: StateInvalid}, nil, stamp)
 		return nil
 	}
-	m.set(Evaluate(payload, now()), nil)
+	m.publish(Evaluate(payload, now()), nil, stamp)
 	return nil
 }
 
@@ -116,6 +115,15 @@ func (m *Manager) set(s Status, loadErr error) {
 	m.mu.Lock()
 	m.status = s
 	m.loadErr = loadErr
+	m.loaded = true
+	m.mu.Unlock()
+}
+
+func (m *Manager) publish(s Status, loadErr error, stamp fileStamp) {
+	m.mu.Lock()
+	m.status = s
+	m.loadErr = loadErr
+	m.stamp = stamp
 	m.loaded = true
 	m.mu.Unlock()
 }

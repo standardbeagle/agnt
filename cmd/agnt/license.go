@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -19,15 +20,21 @@ func getEnvSigningKey() string {
 
 // activateCmd is the top-level activation entry point users reach for first.
 var activateCmd = &cobra.Command{
-	Use:   "activate <key>",
+	Use:   "activate <key | file | ->",
 	Short: "Install an agnt Pro license key",
 	Long: `Validate a license key against the embedded public key and install it.
 
-The key is the base32 license blob issued for your purchase. It is verified
-offline (no network) and stored per-user under XDG state.`,
+The argument is the base32 license blob issued for your purchase, a file
+holding it (such as a seat's file from the team admin page or the team zip,
+for an air-gapped machine), or "-" to read it from standard input. It is
+verified offline (no network) and stored per-user under XDG state.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runActivate(args[0])
+		key, err := activationKey(args[0], os.Stdin)
+		if err != nil {
+			return err
+		}
+		return runActivate(key)
 	},
 }
 
@@ -105,12 +112,13 @@ network on their own; this command is the only time a seat license is renewed.`,
 }
 
 var (
-	issueKey   string
-	issueEmail string
-	issueCust  string
-	issuePlan  string
-	issueDays  int
-	issueCaps  []string
+	issueKey     string
+	issueKeyFile string
+	issueEmail   string
+	issueCust    string
+	issuePlan    string
+	issueDays    int
+	issueCaps    []string
 )
 
 var licenseIssueCmd = &cobra.Command{
@@ -118,8 +126,11 @@ var licenseIssueCmd = &cobra.Command{
 	Short: "Mint a license blob with a signing private key (server/admin use)",
 	Long: `Sign a license payload into a distributable blob.
 
-This is the same operation a Stripe webhook performs server-side. The signing
-private key must be kept secret and is never embedded in the client binary.`,
+This signs offline with the root key, for the cases the license service
+(agnt-license) does not cover. The signing private key must be kept secret
+and is never embedded in the client binary. Pass it in a file (--key-file)
+or AGNT_LICENSE_SIGNING_KEY; --key puts it on the command line, where other
+users can see it in the process list and it lands in shell history.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runLicenseIssue()
 	},
@@ -146,7 +157,8 @@ server. Run once per signing identity.`,
 }
 
 func init() {
-	licenseIssueCmd.Flags().StringVar(&issueKey, "key", "", "signing private key (base32); else AGNT_LICENSE_SIGNING_KEY")
+	licenseIssueCmd.Flags().StringVar(&issueKey, "key", "", "signing private key (base32; visible in the process list, prefer --key-file)")
+	licenseIssueCmd.Flags().StringVar(&issueKeyFile, "key-file", "", "file holding the signing private key (base32); else AGNT_LICENSE_SIGNING_KEY")
 	licenseIssueCmd.Flags().StringVar(&issueEmail, "email", "", "licensee email (required)")
 	licenseIssueCmd.Flags().StringVar(&issueCust, "customer-id", "", "upstream customer id")
 	licenseIssueCmd.Flags().StringVar(&issuePlan, "plan", "team", "plan label")
@@ -169,6 +181,44 @@ func init() {
 
 	rootCmd.AddCommand(activateCmd)
 	rootCmd.AddCommand(licenseCmd)
+}
+
+// maxLicenseFile bounds what activate reads from a file or stdin; a license
+// blob is a few hundred bytes.
+const maxLicenseFile = 64 << 10
+
+// activationKey resolves activate's argument: "-" reads stdin, an existing
+// regular file is read, anything else is the key itself. A license blob is
+// base32 and never names a file, so the two cannot be confused.
+func activationKey(arg string, stdin io.Reader) (string, error) {
+	var r io.Reader
+	switch {
+	case arg == "-":
+		r = stdin
+	default:
+		info, err := os.Stat(arg)
+		if err != nil || !info.Mode().IsRegular() {
+			return strings.TrimSpace(arg), nil
+		}
+		f, err := os.Open(arg)
+		if err != nil {
+			return "", fmt.Errorf("reading license file: %w", err)
+		}
+		defer f.Close()
+		r = f
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxLicenseFile+1))
+	if err != nil {
+		return "", fmt.Errorf("reading license: %w", err)
+	}
+	if len(b) > maxLicenseFile {
+		return "", fmt.Errorf("license input is larger than %d bytes; is this the right file?", maxLicenseFile)
+	}
+	key := strings.TrimSpace(string(b))
+	if key == "" {
+		return "", fmt.Errorf("no license in the input")
+	}
+	return key, nil
 }
 
 func runActivate(key string) error {
@@ -231,11 +281,21 @@ func printStatus(st license.Status) {
 
 func runLicenseIssue() error {
 	key := issueKey
+	if key == "" && issueKeyFile != "" {
+		k, err := activationKey(issueKeyFile, nil)
+		if err != nil {
+			return fmt.Errorf("read --key-file: %w", err)
+		}
+		if k == strings.TrimSpace(issueKeyFile) {
+			return fmt.Errorf("read --key-file: %s is not a readable file", issueKeyFile)
+		}
+		key = k
+	}
 	if key == "" {
 		key = getEnvSigningKey()
 	}
 	if key == "" {
-		return fmt.Errorf("no signing key: pass --key or set AGNT_LICENSE_SIGNING_KEY")
+		return fmt.Errorf("no signing key: pass --key-file or set AGNT_LICENSE_SIGNING_KEY")
 	}
 	if issueEmail == "" {
 		return fmt.Errorf("--email is required")

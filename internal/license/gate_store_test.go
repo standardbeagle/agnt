@@ -214,3 +214,18 @@ func TestManagerCheck_SeatLicenseSaysRefresh(t *testing.T) {
 		})
 	}
 }
+
+// A load publishes its status together with the stamp it read for: a load
+// of an older file version that finishes last leaves a stamp that no longer
+// matches the disk, so the next read reloads instead of serving it.
+func TestManagerPublishesStampWithStatus(t *testing.T) {
+	m := NewManager()
+	old := fileStamp{exists: true, size: 1}
+	m.publish(Status{State: StateInvalid}, nil, old)
+	m.mu.RLock()
+	stamp, state := m.stamp, m.status.State
+	m.mu.RUnlock()
+	if stamp != old || state != StateInvalid {
+		t.Fatalf("stamp and status published apart: %+v %v", stamp, state)
+	}
+}
