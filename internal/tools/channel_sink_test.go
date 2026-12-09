@@ -592,3 +592,55 @@ func TestChannelSink_CustomWarnPassesWarningAndInfoThresholds(t *testing.T) {
 		t.Fatalf("custom warn must not pass an error threshold, got %d", len(calls))
 	}
 }
+
+// feedbackArrival is the entry the daemon's FeedbackHub broadcasts when a
+// public share gets feedback (internal/daemon/feedback_events.go).
+func feedbackArrival(total int) proxy.LogEntry {
+	return proxy.LogEntry{Type: proxy.LogTypeCustom, Custom: &proxy.CustomLog{
+		ID: "feedback_arrival", Level: "info",
+		Message: "run `publish feedback` with this share id to read the new rows",
+		Data:    map[string]interface{}{"share_id": "wt_launch", "revision_id": "rev_2", "total": total, "dropped": 0},
+	}}
+}
+
+// A share's feedback arrival reaches the agent under the default channel
+// config (severity "warning", a 2s dedupe window), carries the share id its
+// hint tells the agent to use, and a second arrival inside the window is not
+// collapsed into the first.
+func TestChannelSink_FeedbackArrivalReachesTheAgent(t *testing.T) {
+	var calls []capturedNotification
+	notify, mu := fakeNotify(&calls)
+	cfg := enabledChannelConfig()
+	cfg.DedupeWindow = 2000
+	sink := NewChannelSink(cfg, notify)
+	sink.HandleEntry(context.Background(), feedbackArrival(1))
+	sink.HandleEntry(context.Background(), feedbackArrival(2))
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 2 {
+		t.Fatalf("feedback arrivals delivered %d times under the default config, want 2", len(calls))
+	}
+	m := calls[1].params.Meta
+	if m["share_id"] != "wt_launch" || m["total"] != "2" || m["kind"] != "feedback_arrival" {
+		t.Fatalf("the arrival lacks the share id and count the agent needs: %v", m)
+	}
+}
+
+// The exemption is the daemon's arrival only: an ordinary info custom log
+// (a page's __devtool.log) is still held back by the default threshold.
+func TestChannelSink_InfoCustomLogStillFiltered(t *testing.T) {
+	var calls []capturedNotification
+	notify, mu := fakeNotify(&calls)
+	entry := feedbackArrival(1)
+	entry.Custom.ID = "metric-7"
+	NewChannelSink(enabledChannelConfig(), notify).HandleEntry(context.Background(), entry)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 0 {
+		t.Fatalf("an info custom log from a page passed the warning threshold")
+	}
+	if isFeedbackArrival(proxy.LogEntry{Type: proxy.LogTypeCustom}) {
+		t.Fatal("an entry with no custom payload counted as a feedback arrival")
+	}
+}

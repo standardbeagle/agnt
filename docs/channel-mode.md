@@ -120,11 +120,13 @@ The browser→agent conversation and the event types the incident pipeline does 
 | `panel_message` | Message typed into the floating panel |
 | `interaction` | User interaction (click, key, …) |
 | `responsive_request` | Responsive-mode handoff (width + layout shifts) |
-| `custom` | `__devtool.log()` messages |
+| `custom` | `__devtool.log()` messages, and `feedback_arrival` (someone left feedback on one of the project's public shares) |
 | `diagnostic` | Info-level proxy diagnostics only |
 | `http` | A request that failed with no HTTP status (transport failure) only |
 
 **The rule:** a user action (`panel_message`, `interaction`, `responsive_request`) is the developer talking to the agent, not a log line. It is delivered immediately, is never filtered by `severity` (so the default `"warning"` threshold does not drop it, even though its `severity` meta reads `info`), and is never deduplicated — sending the same message twice delivers it twice. Only `events` can exclude it. The machine-generated types (`custom`, `diagnostic`, `http`) are subject to `events`, `severity` and `dedupe-window`.
+
+A `feedback_arrival` is treated like a user action for `severity` and `dedupe-window`: it is a person answering the agent's demo, stamped `info`, and its text is the same fixed hint each time. It carries counts only, never the token or the feedback text, with `share_id`, `revision_id`, `total` and `dropped` in its meta, so the agent can run `publish {action: "feedback", id: "<share_id>"}` ([public walkthroughs](public-walkthroughs.md) §8).
 
 Listing `error` in `events` no longer forwards anything: errors arrive as the digest.
 

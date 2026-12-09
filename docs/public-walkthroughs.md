@@ -501,6 +501,10 @@ arrival event to the owning project's dev/agent surface — carrying `share_id`,
 `revision_id`, `total`, `dropped`, and a static remediation hint, and **never** the
 token or the body. Subscribers on other projects never receive it.
 
+In [channel mode](channel-mode.md) the agent is told as it happens: the arrival is
+forwarded whatever the channel's `severity`, with the `share_id` to read the rows by
+(`publish {action: "feedback", id}`).
+
 ---
 
 ## 9. Live upstream proxying — and the limitation that will bite you first

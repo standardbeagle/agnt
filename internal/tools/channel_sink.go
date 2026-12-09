@@ -116,7 +116,12 @@ func (s *ChannelSink) HandleEntry(ctx context.Context, entry proxy.LogEntry) {
 	// default threshold ("warning") dropped every panel message and
 	// interaction, so a default-config channel delivered no user actions at
 	// all. `events` (above) remains the selector for user actions.
-	if !isUserAction(entry.Type) && !passesSeverityFilter(meta, s.cfg.GetSeverity()) {
+	//
+	// A feedback arrival on one of the project's public shares is exempt the
+	// same way: it is the daemon telling the agent that someone answered its
+	// demo, stamped "info", and the default threshold dropped every one.
+	direct := isUserAction(entry.Type) || isFeedbackArrival(entry)
+	if !direct && !passesSeverityFilter(meta, s.cfg.GetSeverity()) {
 		return
 	}
 
@@ -127,7 +132,10 @@ func (s *ChannelSink) HandleEntry(ctx context.Context, entry proxy.LogEntry) {
 	// render loop, a repeating info diagnostic). A user action is never
 	// collapsed: sending the same panel message twice, or clicking the same
 	// element twice, is two deliberate actions and both are delivered.
-	if s.cfg.DedupeWindow > 0 && !isUserAction(entry.Type) {
+	// A feedback arrival is not collapsed either: its text is the same fixed
+	// hint every time, so a second row inside the window was dropped with the
+	// newer total it carries.
+	if s.cfg.DedupeWindow > 0 && !direct {
 		w := time.Duration(s.cfg.DedupeWindow) * time.Millisecond
 		if s.isDuplicate(content, meta, w) {
 			return
@@ -177,6 +185,18 @@ func pipelineOwned(entry proxy.LogEntry) bool {
 	default:
 		return false
 	}
+}
+
+// feedbackArrivalID is the custom-log id the daemon's FeedbackHub stamps on a
+// public share's feedback arrival (internal/daemon/feedback_events.go). A page
+// cannot author it: a browser custom log carries its connection's own
+// "metric-N" id (wsConnState).
+const feedbackArrivalID = "feedback_arrival"
+
+// isFeedbackArrival reports whether the entry is the daemon's feedback
+// arrival notice for one of the project's public shares.
+func isFeedbackArrival(entry proxy.LogEntry) bool {
+	return entry.Type == proxy.LogTypeCustom && entry.Custom != nil && entry.Custom.ID == feedbackArrivalID
 }
 
 // isUserAction reports whether the entry is something the developer did in the
@@ -287,6 +307,17 @@ func extractChannelFields(entry proxy.LogEntry) (string, map[string]string) {
 			return "", nil
 		}
 		meta["severity"] = entry.Custom.Level
+		if isFeedbackArrival(entry) {
+			// The hint says "run `publish feedback` with this share id": the
+			// id has to travel with it. Counts only; the token and the
+			// feedback text never ride on the event.
+			meta["kind"] = feedbackArrivalID
+			for _, k := range []string{"share_id", "revision_id", "total", "dropped"} {
+				if v, ok := entry.Custom.Data[k]; ok && v != nil {
+					meta[k] = fmt.Sprint(v)
+				}
+			}
+		}
 		return entry.Custom.Message, meta
 
 	case proxy.LogTypePanelMessage:
