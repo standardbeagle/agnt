@@ -659,6 +659,63 @@ describe('compare with sketch', () => {
     expect(!g || g.hasAttribute('data-leaving')).toBe(true);
   });
 
+  it('holds back a box drawn inside a menu that is closed now, and says where it is', async () => {
+    const { win, sketch } = await boot();
+    const page = stubPage(win);
+    const doc = win.document;
+    const menu = doc.createElement('div');
+    menu.className = 'mega';
+    const foot = doc.createElement('div');
+    foot.className = 'mega-foot';
+    menu.appendChild(foot);
+    page.main.appendChild(menu);
+    page.box(menu, 600, 420, 400, 200);
+    page.box(foot, 620, 560, 360, 50);
+    page.hitList.push(foot, menu);
+    sketch.fromJSON({ version: 1, elements: [
+      { id: 'b1', type: 'rectangle', x: 100, y: 400, width: 150, height: 100, strokeColor: '#f59e0b', strokeWidth: 4 },
+      { id: 'm', type: 'rectangle', x: 820, y: 570, width: 140, height: 30, strokeColor: '#f59e0b', strokeWidth: 4, label: 'Compare lamps' },
+    ] });
+    sketch.onSave = () => {};
+    sketch.saveAndClose();
+    const stored = JSON.parse(win.sessionStorage.getItem('__devtool_sketch_ghost'));
+    expect(doc.querySelector(stored.hosts.m), 'premise: the box was drawn on the menu').toBe(foot);
+
+    // The menu closes (as after a reload).
+    menu.style.display = 'none';
+    let res = sketch.compare(true);
+    const root = win.__devtoolGetMountRoot();
+    const tags = () => [...root.querySelectorAll('#__devtool-sketch-ghost .sk-ghost-tag')].map((t) => t.textContent);
+    expect(res.info.verdicts.map((v) => v.status)).toEqual(['missing', 'closed']);
+    expect(tags()).toEqual(['≠ Nothing here yet']);
+    const bar = root.querySelector('#__devtool-sketch-compare').textContent;
+    expect(bar).toMatch(/0 of 1 box has a new or changed element/);
+    expect(bar).toMatch(/1 box is in a part of the page that is closed now \(div\.mega-foot\): open it and press Compare/);
+
+    // Opened again, the box is measured like any other.
+    menu.style.display = '';
+    res = sketch.compare(true);
+    expect(res.info.verdicts[1].status).not.toBe('closed');
+    expect(tags()).toHaveLength(2);
+  });
+
+  it('treats a host that is gone from the page as missing, not closed', async () => {
+    const { win, sketch } = await boot();
+    const page = stubPage(win);
+    const tmp = win.document.createElement('div');
+    tmp.className = 'promo';
+    page.main.appendChild(tmp);
+    page.box(tmp, 600, 420, 300, 120);
+    page.hitList.push(tmp);
+    sketch.fromJSON({ version: 1, elements: [{ id: 'p', type: 'rectangle', x: 700, y: 450, width: 60, height: 40, strokeColor: '#f00', strokeWidth: 4 }] });
+    sketch.onSave = () => {};
+    sketch.saveAndClose();
+    tmp.remove();
+    page.hitList.pop();
+    const res = sketch.compare(true);
+    expect(res.info.verdicts[0].status).toBe('missing');
+  });
+
   it('fades a note and its plate with the ghost instead of drawing them at full strength', async () => {
     const { win, sketch } = await boot();
     stubPage(win);

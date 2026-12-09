@@ -206,6 +206,12 @@ and each box gets a verdict measured against the live DOM:
 | `Unchanged since the sketch` | the same element, in the same place |
 | `≠ Nothing here yet` / `≠ Element moved or removed` | nothing overlaps the box |
 
+A mark drawn inside a part of the page that is closed now (a menu, dialog or panel that was
+open when you sketched: hidden by `display`, `visibility`, `opacity: 0` or `hidden`) is not
+replayed and gets no verdict; its box has status `closed`, and the pill says `1 box is in a part of
+the page that is closed now (div.mega-foot): open it and press Compare`. A host that is gone from
+the page is not "closed": its box gets the usual `≠` verdict.
+
 Offsets are only claimed when the viewport width matches the sketch's; otherwise the pill says
 `Page layout changed (1440 → 1280px wide)` and no numbers are shown. A matched element gets a
 green hairline. The verdicts are measurements of the page, not a report of agent activity.

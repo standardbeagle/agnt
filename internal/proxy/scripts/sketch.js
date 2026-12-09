@@ -4248,6 +4248,20 @@
         before: o.el && o.score >= 0.35 ? { selector: selectorFor(o.el), x: o.rect.left + sx, y: o.rect.top + sy, width: o.rect.width, height: o.rect.height } : null
       });
     });
+    // hosts: per drawn element, the page element under its centre when it
+    // was drawn. A mark drawn inside an open menu or dialog is replayed only
+    // while that part of the page is open again.
+    var hosts = {}, hostNames = {};
+    elements.forEach(function(el) {
+      var b;
+      try { b = elementBounds(el); } catch (e) { return; }
+      if (!b) return;
+      var hit = pageElementsAt(b.x + b.width / 2, b.y + b.height / 2).filter(function(n) {
+        var t = n.tagName.toLowerCase();
+        return t !== 'html' && t !== 'body';
+      })[0];
+      if (hit) { hosts[el.id] = selectorFor(hit); hostNames[el.id] = shortName(hit); }
+    });
     return {
       v: 1,
       id: sketchState.sketchId,
@@ -4257,17 +4271,49 @@
       sx: sx, sy: sy,
       elements: elements,
       boxes: boxes,
+      hosts: hosts,
+      hostNames: hostNames,
       reveal: true
     };
+  }
+
+  // isShown: el takes up space and nothing up its tree hides it (display,
+  // visibility, opacity 0, the hidden attribute): a closed menu's items fail.
+  function isShown(el) {
+    if (!el || !el.isConnected) return false;
+    var r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return false;
+    for (var cur = el, d = 0; cur && cur.nodeType === 1 && d < 40; cur = cur.parentElement, d++) {
+      if (cur.hasAttribute('hidden')) return false;
+      var cs = window.getComputedStyle ? window.getComputedStyle(cur) : null;
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+    }
+    return true;
+  }
+
+  // closedHosts: the ids of drawn elements whose host is on the page but
+  // not shown now, with that host's selector. An unknown or removed host
+  // is not "closed": the verdicts say what became of it.
+  function closedHosts(rec) {
+    var out = {};
+    var hosts = rec.hosts || {};
+    Object.keys(hosts).forEach(function(id) {
+      var el = null;
+      try { el = document.querySelector(hosts[id]); } catch (e) { el = null; }
+      if (el && !isShown(el)) out[id] = (rec.hostNames && rec.hostNames[id]) || hosts[id];
+    });
+    return out;
   }
 
   // measureGhost compares each box with the live DOM. Pure reads.
   function measureGhost(rec) {
     var sx = window.scrollX || 0, sy = window.scrollY || 0;
     var layoutChanged = Math.abs(window.innerWidth - rec.vw) > 2;
+    var closed = closedHosts(rec);
     var verdicts = rec.boxes.map(function(bx) {
       var vr = { x: bx.x - sx, y: bx.y - sy, width: bx.width, height: bx.height };
       var out = { id: bx.id, label: bx.label, rect: vr };
+      if (closed[bx.id]) { out.status = 'closed'; out.text = ''; out.host = closed[bx.id]; return out; }
       if (layoutChanged) { out.status = 'layout'; out.text = ''; return out; }
       if (vr.y + vr.height < 0 || vr.y > window.innerHeight) { out.status = 'offscreen'; out.text = ''; return out; }
       var o = bestOverlap(vr);
@@ -4300,7 +4346,7 @@
       }
       return out;
     });
-    return { layoutChanged: layoutChanged, verdicts: verdicts, ageMs: Date.now() - rec.ts, vw: rec.vw };
+    return { layoutChanged: layoutChanged, verdicts: verdicts, ageMs: Date.now() - rec.ts, vw: rec.vw, closed: closed };
   }
 
   function ago(ms) {
@@ -4316,10 +4362,16 @@
     if (info.layoutChanged) {
       return 'Page layout changed (' + info.vw + ' → ' + window.innerWidth + 'px wide): showing the sketch where it was drawn';
     }
-    var vs = info.verdicts.filter(function(x) { return x.status !== 'offscreen'; });
+    var vs = info.verdicts.filter(function(x) { return x.status !== 'offscreen' && x.status !== 'closed'; });
+    var shut = info.verdicts.filter(function(x) { return x.status === 'closed'; });
     var built = vs.filter(function(x) { return x.status === 'built' || x.status === 'changed'; }).length;
-    if (!vs.length) return 'Your sketch from ' + ago(info.ageMs);
-    return 'Your sketch from ' + ago(info.ageMs) + ' · ' + built + ' of ' + vs.length + (vs.length === 1 ? ' box has' : ' boxes have') + ' a new or changed element';
+    var out = 'Your sketch from ' + ago(info.ageMs);
+    if (vs.length) out += ' · ' + built + ' of ' + vs.length + (vs.length === 1 ? ' box has' : ' boxes have') + ' a new or changed element';
+    if (shut.length) {
+      out += ' · ' + shut.length + (shut.length === 1 ? ' box is' : ' boxes are') + ' in a part of the page that is closed now (' +
+        shut[0].host + '): open it and press Compare';
+    }
+    return out;
   }
 
   // ghost(elements | record, {ttl, record, pill}) draws the sketch over the
@@ -4363,13 +4415,16 @@
       if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       var dx = rec.sx - (window.scrollX || 0), dy = rec.sy - (window.scrollY || 0);
+      var info = measureGhost(rec);
       ctx.save();
       ctx.translate(dx, dy);
       ctx.globalAlpha = 0.45;
       var halo = pageBackgroundColor();
-      (rec.elements || []).forEach(function(el) { drawElement(ctx, el, { ghost: true, haloColor: halo }); });
+      (rec.elements || []).forEach(function(el) {
+        if (info.closed[el.id]) return; // drawn in a menu or dialog that is closed now
+        drawElement(ctx, el, { ghost: true, haloColor: halo });
+      });
       ctx.restore();
-      var info = measureGhost(rec);
       ghostState.info = info;
       tags.textContent = '';
       info.verdicts.forEach(function(vd) {
