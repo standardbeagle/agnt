@@ -4300,7 +4300,8 @@
     Object.keys(hosts).forEach(function(id) {
       var el = null;
       try { el = document.querySelector(hosts[id]); } catch (e) { el = null; }
-      if (el && !isShown(el)) out[id] = (rec.hostNames && rec.hostNames[id]) || hosts[id];
+      // The name without its quoted text, so the pill's sentence fits.
+      if (el && !isShown(el)) out[id] = String((rec.hostNames && rec.hostNames[id]) || hosts[id]).replace(/\s*[“"].*$/, '');
     });
     return out;
   }
