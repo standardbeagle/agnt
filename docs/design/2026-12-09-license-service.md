@@ -16,7 +16,7 @@ Sell agnt Pro to individuals and teams through Paddle, the merchant of record. P
 What bounds that exposure, in numbers (§6, §8):
 - Money that has not settled (a new customer's first payment, a seat increase, a switch from monthly to annual) buys 30-day licenses until it is 30 days old. A refund or chargeback inside that window leaves at most 30 days plus grace. A seat increase covers only the seats it paid for (§6), so refunding one increase cannot leave another payment covering its seats.
 - After 30 days, money is treated as settled, and licenses run the full term. Card chargebacks can arrive later, up to about 120 days after payment. A late chargeback, or a refund of a settled payment, holds or stops *new* issuance at once, but the full-term licenses already issued run on: up to one term plus grace. This is the residual the no-phone-home promise costs, and the operator is alerted on every refund and chargeback.
-- Per billing period, at most `seats + max(2, ⌈seats/4⌉)` different people are issued licenses (13 for a 10-seat team). Anyone past the first `settled_seats` people of the period is a *replacement* and gets 30-day licenses for the rest of that period, however long they hold the seat.
+- Per billing period, at most `seats + max(2, ⌈seats/4⌉)` different people are issued licenses (13 for a 10-seat team). Anyone past the first *covered* seats' worth of people this period (seats some money covers, §8) is a *replacement* and gets 30-day licenses for the rest of that period, however long they hold the seat.
 - So a 10-seat annual team that churns seats on purpose ends a period with at most 10 full-term licenses and 3 short ones (≤ 30 days + 14 grace each), not 20 full-term ones.
 - A seat reduction gets no credit for the rest of the period (§5), so removing people and reducing seats cannot buy back money for licenses that keep running.
 - A partial refund does not reduce what is issued; the operator is alerted and decides (usually by reducing the quantity in Paddle).
@@ -54,7 +54,7 @@ later  `agnt license refresh` (device token) ─► license to the current paid-
 ## 3. Signing keys
 
 - **Root key:** the existing key, offline on beagle-ab. Uncapped. Used only for hand issuance.
-- **Online key `online-Y`:** signs from January 1 of year Y to the end of Y. Its **not-after** is the end of Y + 400 days, which is about February 4 of Y+2.
+- **Online key `online-Y`:** signs from the day it is installed (the first week of December of Y−1, §13.5) to the end of Y. Its **not-after** is the end of Y + 400 days, which is about February 4 of Y+2. The window has no enforced start: installing early only lengthens the time a key sits in the Worker by a month.
 - **Standby key `standby-Y`:** may sign from the day it is installed until the end of Y+1. Its not-after is the end of Y+1 + 400 days. It is installed only by the compromise runbook (§13.4).
 
 The binary accepts a license from an online or standby key only when all of these hold:
@@ -83,7 +83,7 @@ Dropping the key in a release protects only upgraded binaries. It also invalidat
 
 **The Cloudflare account is the real trust root,** since anyone who can deploy code can read the key. That account:
 - uses hardware-key 2FA, with no other members;
-- deploys only with an API token scoped to this Worker, its D1 databases and its R2 bucket;
+- deploys only with an API token scoped to this Worker and its D1 databases; the token carries no R2 permission (§13.7);
 - runs a Worker with **no runtime npm dependencies**; the bundle is reviewed source. Paddle.js, a third-party script, runs only on the separate checkout origin (§12), never on the origin that holds admin sessions;
 - uses a Paddle API key limited to:
   - reading subscriptions, transactions, adjustments and customers;
@@ -118,7 +118,7 @@ One product, agnt Pro, with monthly and annual **seat-quantity** prices. `PLANS`
 
 - **Self-serve by card:** Paddle Checkout on the checkout origin (§12), with a seat count. A one-seat purchase **auto-assigns** the seat to the buyer and puts the claim link in the welcome mail.
 - **Changing seats:** an owner-only form on the team page, in two steps:
-  1. **Preview** (`PATCH /subscriptions/{id}/preview`) shows what Paddle will charge or credit.
+  1. **Preview** (`PATCH /subscriptions/{id}/preview`) shows what Paddle will charge. The change is built from Paddle's live subscription, not the service's copy, and the confirmation names the quantity the preview started from; if Paddle's quantity has moved since, the confirmation is refused and the owner previews again.
   2. **Confirm** (`PATCH /subscriptions/{id}`) sends the complete item list with the new quantity and `on_payment_failure: prevent_change`.
   - Increases use `proration_billing_mode: prorated_immediately`: Paddle charges at once and changes the quantity only if the charge succeeds. A refused payment changes nothing, and the page says so.
   - Reductions use `do_not_bill`: the seats go at once, the next bill is for fewer seats, and nothing is credited for the rest of the period, because licenses already issued keep running to their expiry. The form says so before the owner confirms. A reduction below the number of people holding seats is refused ("remove people first"). (Paddle's `scheduled_change` covers cancel, pause and resume only, not quantity.)
@@ -138,12 +138,12 @@ One product, agnt Pro, with monthly and annual **seat-quantity** prices. `PLANS`
 
 - **The base:** the newest payment that proves the seats it paid for.
   - By card: a non-zero payment at least `SETTLE_DAYS` (default 30) old. A one-off charge or a payment-method check is never a base, and neither is a zero-total payment (it proves nothing about the card).
-  - By invoice (`collection_mode: manual`): the newest paid invoice. Wire money carries no chargeback risk, so it is settled at once.
-  - `settled_seats` = min(the seat count, the base's quantity).
+  - By invoice (`collection_mode: manual`): the newest paid invoice not paid by card. Money that did not come by card (a bank transfer) carries no chargeback risk, so it is settled at once. An invoice paid by card through its payment link (`payments[].method_details.type` = `card`) settles like any card payment.
+- **Settled seats** (card): the newest settled payment for every seat (a checkout, renewal or plan switch) sets the count. A settled seat increase after it extends the count only if it continues it; one that does not (it followed a refunded increase) keeps its own settled span. A later payment for every seat with a smaller quantity (a renewal after a reduction) caps the count. By invoice: the newest settled invoice's quantity.
 - **Settled paid-through:** the latest period end among payments that are settled: by invoice; zero-total; at least `SETTLE_DAYS` old; or *trusted*. A later payment is trusted only if it is no longer than a period already settled, so a settled monthly renewal is trusted, but a first annual payment after months of monthly payments is not.
 - **Paid date:** the transaction's first captured payment (`payments[].captured_at`), else its `billed_at`.
 - **Extra coverage, per payment** (for seats above `settled_seats`): each payment newer than the base that has not settled covers a span of seat ranks, until min(paid date + `SETTLE_DAYS`, period end + 7 days), or period end + 7 days for a zero-total one.
-  - A seat increase (`origin: subscription_update` inside a period already paid for) covers the ranks from the highest quantity of any earlier payment, refunded or not, up to its own quantity: only the seats it bought.
+  - A seat increase (`origin: subscription_update` inside a period other payments already cover) covers the ranks from the highest quantity paid earlier *in that period*, refunded or not, up to its own quantity: only the seats it bought. Payments of earlier periods do not count, so a team that went from 10 to 5 at renewal and then to 8 is covered for seats 6–8 by the payment for them.
   - A renewal, a checkout, or a plan switch (an update that starts a new period) charges for every seat, so it covers ranks from 0.
   - A seat's extra cutoff is the latest among the spans holding its rank. A refunded or charged-back payment contributes no span, so its seats stop being issuable, and a later small increase cannot cover them.
 - **Manual credit:** an invoice that is `billed` or `past_due` but unpaid earns credit for the period it bills until min(period end, billed date + the team's `credit_days`). It covers ranks from 0 to its quantity. For an invoiced subscription the credit deadline decides, not the subscription's `past_due` status, so an invoice past its due date but inside its credit still issues, to new seats as well.
@@ -187,7 +187,11 @@ The answer changes with time as well as with events (a payment reaching 30 days,
 | Invoice, net-30, billed 2027-03-10, unpaid, `credit_days` 45 | expires 2027-04-24, works to 2027-05-08 with grace |
 | Same invoice never paid | nothing more is issued; worst case 59 days from billing |
 | Invoice paid by wire 2027-03-10 for a year | expires 2028-03-17 at once (period end + 7) |
-| 1 settled seat; +100 paid 2027-03-09 and refunded; +1 paid 2027-03-11 | the first seat as before; the 101st seat: 2027-04-10; seats 2–101: `402` |
+| 1 settled seat; +100 paid 2027-03-09 and refunded; +1 paid 2027-03-11 | the first seat as before; the 102nd seat: 2027-04-10, then 2028-01-17 once its payment settles; seats 2–101: `402`, also after settlement |
+| 10 seats settled, renewed at 5 on 2027-01-10, raised to 8 on 2027-01-18 | seats 1–5: 2028-01-17; seats 6–8: 2027-02-17, then the full term |
+| Invoice paid by card 2027-03-10 | expires 2027-04-09 (paid + 30), like any card payment |
+
+A refunded seat increase leaves Paddle's quantity where it was: the refund alert tells the operator, who reduces the quantity in Paddle so the next renewal does not bill seats that cannot be issued.
 
 ## 7. Webhooks and the processor
 
@@ -227,7 +231,7 @@ Transaction and adjustment events that carry a `subscription_id` mark **the subs
 | refunds + credits + chargebacks summing to ≥ the transaction's grand total | the transaction is reversed: it counts toward nothing |
 | a smaller sum | no change; logged |
 | `chargeback` | `billing_hold = chargeback` (blocked); the operator is alerted |
-| `chargeback_reverse` | clears that transaction's hold. Each disputed transaction is tracked on its own, so clearing one does not clear another |
+| `chargeback_reverse` | clears that transaction's hold: its amount is subtracted from the transaction's chargebacks, so a won dispute leaves it counted again. Each disputed transaction is tracked on its own, so clearing one does not clear another |
 | `credit_reverse` | subtracts from the credits counted |
 | `chargeback_warning` | alert only (`HOLD_ON_CHARGEBACK_WARNING`, default off) |
 | status other than `approved` | counts for nothing |
@@ -243,14 +247,15 @@ Adjustment *types* (`full`, `partial`, `tax`, `proration`) do not change the rul
   - Manual subscriptions: the quantity on the newest paid or credited invoice for the period (plus its 7 days of slack).
 - **Within count:** active seats rank by (`assigned_at`, insertion order). Only the first *count* are issuable; the rank also picks the seat's tier (§6). When there are too many, assigning stops, the admin page asks for removals, and seats over the count get `402`.
 - **Issuance ledger:** `issuances(id, seat_id, team_id, recipient_email, device_id NULL, via, key_id, issued_at, expiry, license_sha256)` records every license before it is returned. Redeem, refresh and download each run their eligibility check and their ledger insert as one conditional statement set, so concurrent requests cannot both slip past the budget.
-- **Budget against churn:** per billing period, distinct `recipient_email`s issued a license may number at most `seats + max(2, ⌈seats/4⌉)`: 3 for one seat, 13 for ten, 125 for a hundred. The operator can raise it per team for a real reorganisation.
-- **Replacements:** a person who is not among the first `settled_seats` people issued a license this period gets licenses capped at 30 days from issue, for the rest of the period. Refresh is automatic for online devices, so a replacement notices nothing; at the next period they are among its first people and get the full term. A churned replacement therefore leaves behind at most 30 days plus grace. (Air-gapped replacements need a file every month until the period turns.)
+- **Budget against churn:** per billing period, distinct `recipient_email`s issued a license may number at most `covered + max(2, ⌈covered/4⌉)`: 3 for one seat, 13 for ten, 125 for a hundred. The operator can raise it per team for a real reorganisation.
+- **Covered seats:** the seats, from rank 0, that some money covers (the settled seats, extended by payment spans that continue them). Seats above are `402`, so neither the budget nor the threshold below counts them. A refunded increase therefore adds nothing to either.
+- **Replacements:** a person who is not among the first *covered* people issued a license this period gets licenses capped at 30 days from issue, for the rest of the period. Refresh is manual (§1 non-goals): the replacement runs `agnt license refresh` each month, and the gate's expiry warning and the status line say when. At the next period they are among its first people and get the full term. This is the price of the churn bound, and it falls only on people who replace someone mid-period. A churned replacement therefore leaves behind at most 30 days plus grace. (Air-gapped replacements need a file every month until the period turns.)
 - **Removing a seat** ends its claim links and device tokens at once. The page shows "has a license valid until <expiry> (+14 days of grace)", read from the ledger.
 
 ## 9. People and roles
 
 **Billing owner.**
-- The billing owner is the email on the Paddle customer, kept in `customers`, re-read with every subscription read, and updated by `customer.updated`.
+- The billing owner is the email on the Paddle customer, kept in `customers`, re-read with every subscription read, and updated by `customer.updated`. Both paths write the row; Paddle's own `updated_at` orders them, so an older read that commits last changes nothing.
 - Only the billing owner changes seats (§5) and opens Paddle's customer portal, because that session covers the whole Paddle customer, every subscription billed to it. Both are POSTs from the team page; the portal is a redirect to the session Paddle creates.
 - Changing the billing owner is done in Paddle, by the customer or by Paddle support. It is never done by this service, because Paddle is the billing authority. Seat-admin rights the former owner holds as a separate admin row stay until an admin removes them; the team page lists every admin.
 - The billing owner can also act as a seat admin.
@@ -271,7 +276,7 @@ Adjustment *types* (`full`, `partial`, `tax`, `proration`) do not change the rul
 **On every admin route, GET or POST** (pages, CSV export, downloads):
 - the session's email must be an active admin of the `team_id` asked for, or the billing owner where the action is billing;
 - every write repeats that check **inside the write itself** (assign, remove, revoke, resend, admins, downloads), so an admin removed mid-request changes nothing; the Paddle calls for seats and the portal are the exception, checked just before the call;
-- every POST requires `Origin` to be exactly the site, refusing a missing or `null` value; `Sec-Fetch-Site`, when the browser sends it, must be `same-origin`;
+- every POST requires `Origin` to be exactly the site, refusing a missing or `null` value; `Sec-Fetch-Site`, when the browser sends it, must be `same-origin`. The checkout host is a sibling subdomain, so it is same-*site* and `SameSite=Strict` does not stop its scripts sending the cookie; the exact-`Origin` check does, on every write, and GET pages answer with no CORS headers, so a sibling cannot read them. Every route that issues a license is a POST;
 - **Sign out** deletes the session row at once;
 - admin POSTs are limited to 60 per minute per session.
 
@@ -331,7 +336,7 @@ Every route is bounded. The routes that need no session are:
 
 - **Bodies:** JSON at most 16 KiB; webhook at most 1 MiB, read with a counted limit.
 - **Rate limits:**
-  - **Cloudflare rate-limit bindings**, per IP, in 60-second periods: login 5 (also on the sign-in link POST), resend 5, redeem 10, refresh 30, claim POST 10. They count per Cloudflare location, so they are approximate. A missing binding **fails closed** (`503`), except with `ALLOW_NO_RATE_LIMITS=1` for a local run.
+  - **Cloudflare rate-limit bindings**, per IP, in 60-second periods: login 5 (also on the sign-in link POST), resend 5, redeem 10, refresh 30, claim POST 10. They count per Cloudflare location, so they are approximate. A company behind one egress address onboarding many people at once can meet them; the error says to wait a minute, and the operator can raise them per deployment. A missing binding **fails closed** (`503`), except with `ALLOW_NO_RATE_LIMITS=1` for a local run.
   - **D1 counters** for the long windows, checked in the same statement as the work:
     - login links: at most 10 per email per hour;
     - resend: 3 per email per day;
@@ -385,7 +390,11 @@ Every route is bounded. The routes that need no session are:
    7. Mail active seats to upgrade and refresh.
    8. Record the incident.
 
-   Device tokens and sessions are not invalidated by default, because they live in D1, not in the key. If D1 access may have been compromised too, revoke all devices and sessions and mail new claim links.
+   Device tokens and sessions are not invalidated by default, because they live in D1, not in the key. If D1 access may have been compromised too (the Worker's secrets were exposed), also:
+   - revoke all devices and sessions and mail new claim links;
+   - check `team_admins`, `devices` and the override columns against the R2 snapshot and journal for rows no one asked for;
+   - check Paddle for seat changes and charges the audit log does not explain;
+   - rotate `EMAIL_PEPPER`, keeping the old one offline for 31 days, since R2 objects written before the rotation still need it for a restore.
 5. **Yearly, in October:**
    1. Generate `online-Y+2` and `standby-Y+1`.
    2. Ship their public halves.
@@ -395,12 +404,12 @@ Every route is bounded. The routes that need no session are:
 6. **Webhook secret rotation:** add the new secret as `…_NEXT`. Once both have verified in production for 48 hours, promote it and remove the old one.
 7. **D1 and its restore:**
    - Migrations through `wrangler d1 migrations`, and Time Travel (30 days).
-   - R2 (`SNAPSHOTS` binding, bucket `agnt-license-snapshots`) holds the journal (each minute; emails as tags) and a daily snapshot of the access tables (plain emails). Both are deleted after 30 days by the cron, with a bucket lifecycle rule at the same age as a backstop. The deploy token carries no R2 permission (deploying needs none), and a 30-day bucket lock refuses any earlier deletion, the Worker's own included.
+   - R2 (`SNAPSHOTS` binding, bucket `agnt-license-snapshots`) holds the journal (each minute; emails as tags) and a daily snapshot of the access tables (plain emails). Both are deleted by the cron a day after their 30 days (so a 30-day bucket lock never refuses the delete), with a bucket lifecycle rule at the same age as a backstop. The deploy token carries no R2 permission (deploying needs none), and a 30-day bucket lock refuses any earlier deletion, the Worker's own included.
    - **Restore checklist:**
-     1. Set `MAINTENANCE=1` (every route but `/healthz` answers `503`, so no admin write lands on the database being rolled back), `SIGNING_DISABLED=1` and `WEBHOOKS_ENABLED=0`, and remove the cron trigger.
+     1. Set `MAINTENANCE=1` (every route but `/healthz` answers `503`, so no admin write lands on the database being rolled back) (the cron also stands still: no mail, pruning or journal shipping), `SIGNING_DISABLED=1` and `WEBHOOKS_ENABLED=0`.
      2. Restore D1 with Time Travel to point P.
      3. Mark outbox rows older than P as sent.
-     4. Download the journal objects from P's day on, and the newest snapshot; run `scripts/restore.mjs`. It starts after the restored database's own journal high-water mark (the larger of the last shipped id and the highest unshipped id), so it follows commit order, not request clocks. It turns tags back into addresses (from the restored D1 and the snapshot) and prints SQL that re-applies, in order, every seat removal, device revocation, admin change, override, deletion request and ledger line made after P. Anything it cannot name (a seat assigned after P to someone in neither source) is listed for the team's admin to redo. It also voids every unspent redeem code and sign-in link and ends every admin session, because spending them after P is not journaled. Review the SQL, then run it, and clear `MAINTENANCE`.
+     4. Download the journal objects from P's day on, and the newest snapshot; run `scripts/restore.mjs`. It starts after the restored database's own journal high-water mark (the larger of the last shipped id and the highest unshipped id), so it follows commit order, not request clocks. It turns tags back into addresses (from the restored D1 and the snapshot) and prints SQL that re-applies, in order, every seat removal, device revocation, admin change, override, deletion request and ledger line made after P. Anything it cannot name (a seat assigned after P to someone in neither source) is listed for the team's admin to redo. Device evictions are journaled, so an evicted token stays revoked. It also voids every unspent redeem code, sign-in link and claim link and ends every admin session, because spending or superseding them after P is not journaled; seat holders ask for a new link. Finally it writes a mark at the highest replayed journal id, so new journal rows never reuse an id already in R2. Review the SQL, then run it, and clear `MAINTENANCE`.
      5. Restore the cron, set `WEBHOOKS_ENABLED=1` (Paddle redelivers failed webhooks), and let reconcile re-read Paddle.
      6. Clear `SIGNING_DISABLED`.
 
@@ -426,8 +435,8 @@ Every route is bounded. The routes that need no session are:
   - Cloudflare (Worker, D1, R2; D1 location hint chosen at creation);
   - Postmark (email).
 - **Data held:** billing-owner, admin and seat emails; seat assignments; Paddle ids; the issuance ledger. No machine identifiers, no usage, no IP addresses stored.
-- **Retention** (the minute cron, in small batches): a removed seat's rows (seat, devices, links, ledger) are deleted, and audit lines naming the person reworded, 90 days after its last license's expiry or its removal, whichever is later. Expired links, codes and sessions go after 7 days, rate counters after 2, sent mail and unshipped journal rows after 30, webhook event ids after 90. R2 journal and snapshot objects go after 30 days.
-- **Export and deletion:** on request, through the support script, at once in D1: seats, devices, links, codes, ledger, sessions, sign-in links, unshipped journal rows, and the person's name in audit and admin rows. The one exception is a billing owner's address on the Paddle customer record, which Paddle holds as merchant of record; it goes when the customer is changed or deleted in Paddle. The R2 journal holds only keyed tags. Daily snapshots hold plain emails, so a deletion reaches them when they age out, at most 30 days later; until then, a restore re-applies the deletion from the journal (§13.7). The DPA states this.
+- **Retention** (the minute cron, in small batches): a removed seat's rows (seat, devices, links, ledger) are deleted, and audit lines naming the person reworded, 90 days after its last license's expiry or its removal, whichever is later. Ledger lines of the team's current period stay, with the address replaced, so they keep counting toward the budget (§8). Expired links, codes and sessions go after 7 days, rate counters after 2, sent mail and unshipped journal rows after 30, webhook event ids after 90. A sent welcome or alert keeps its row without address or content, because its reference is what stops a re-read from sending it again. R2 journal and snapshot objects go after 31 days.
+- **Export and deletion:** on request, through the support script, at once in D1: seats, devices, links, codes, ledger (current-period lines stay, with the address replaced, for the budget), sessions, sign-in links, unshipped journal rows, and the person's name in audit and admin rows. The one exception is a billing owner's address on the Paddle customer record, which Paddle holds as merchant of record; it goes when the customer is changed or deleted in Paddle. The R2 journal holds only keyed tags. Daily snapshots hold plain emails, so a deletion reaches them when they age out, at most 31 days later; until then, a restore re-applies the deletion from the journal (§13.7). The DPA states this.
 - A one-page security summary and a DPA template ship with the pricing page.
 
 ## 15. Where the code lives
@@ -473,7 +482,7 @@ The contract is pinned by `vectors.json`, owned here and copied there, plus a cr
 
 ## 17. Implementation status (2026-12-09)
 
-Built in `agnt-license` and covered by its tests (120 tests; 75 mutants of the guards, each killed by the suite):
+Built in `agnt-license` and covered by its tests (129 tests; 83 mutants of the guards, each killed by the suite):
 - the lk signer and the contract vectors;
 - webhook verification, dedupe and dirty marking;
 - the leased, generation- and owner-guarded processor, with boundary re-reads;
@@ -495,6 +504,8 @@ Built in agnt (`internal/license`, `cmd/agnt/license.go`): trusted keys with cap
 **Known residuals:**
 - An issued license cannot be recalled (§1): a chargeback after settlement, or a refund of settled money, stops new licenses but not ones already issued.
 - A partial refund changes nothing automatically; the operator decides.
+- Two first issuances racing can both take the last full-term place (the probation count is read before the ledger write); the budget itself is checked inside the write.
+- Every refresh writes a ledger line; a device refreshing far more than needed is bounded by the per-device rate limit, not deduplicated.
 - The seat-change and portal Paddle calls check the owner just before calling Paddle, not inside a D1 write. The money-moving action rests on the billing owner's mailbox, like every admin action (no second factor, §1).
 - A restore names a person assigned after the restore point only if they appear in the restored D1 or the newest snapshot; otherwise the admin redoes it.
 - One operator; continuity is the encrypted key backup and the runbook (§13).
