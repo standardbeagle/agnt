@@ -313,16 +313,32 @@ func TestPortForwardManager_EndToEnd(t *testing.T) {
 
 		require.True(t, mapping.Remapped, "collision must produce a remapped mapping")
 		require.NotEqual(t, remotePort, mapping.LocalPort)
-		// "Nearest free port" is the contract, and remotePort+1 is not always
-		// free: the OS hands out neighbouring ephemeral ports to this test's
-		// own fixtures. Assert the property — the choice is above the remote
-		// port and every port skipped on the way was genuinely taken.
-		require.Greater(t, mapping.LocalPort, remotePort, "the remap must search upward from the remote port")
-		for skipped := remotePort + 1; skipped < mapping.LocalPort; skipped++ {
+		// "Nearest free port" is the contract (listenNearestFreePort: by
+		// increasing distance, the higher port first on a tie). remotePort+1
+		// is not always free: the OS hands out neighbouring ephemeral ports to
+		// this test's own fixtures, and then remotePort-1 is a correct answer.
+		// Assert the property: every candidate tried before the chosen one
+		// was genuinely taken.
+		dist := mapping.LocalPort - remotePort
+		if dist < 0 {
+			dist = -dist
+		}
+		require.Positive(t, dist)
+		var earlier []int
+		for d := 1; d < dist; d++ {
+			earlier = append(earlier, remotePort+d, remotePort-d)
+		}
+		if mapping.LocalPort < remotePort {
+			earlier = append(earlier, remotePort+dist) // the tie goes to the higher port
+		}
+		for _, skipped := range earlier {
+			if skipped < 1 || skipped > 65535 {
+				continue
+			}
 			ln, listenErr := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", skipped))
 			if listenErr == nil {
 				ln.Close()
-				t.Fatalf("port %d was free but the remap skipped it for %d", skipped, mapping.LocalPort)
+				t.Fatalf("port %d was free and nearer (or tied higher) but the remap chose %d for remote %d", skipped, mapping.LocalPort, remotePort)
 			}
 		}
 
