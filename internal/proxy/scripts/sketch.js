@@ -3507,6 +3507,22 @@
     return t || '';
   }
 
+  // firstShown: the first match of sel inside el that is not hidden (no
+  // [hidden] or display:none between it and el). A closed menu's heading
+  // must not name the header that holds it.
+  function firstShown(el, sel) {
+    var list = el.querySelectorAll(sel);
+    for (var i = 0; i < list.length; i++) {
+      var shown = true;
+      for (var n = list[i]; n && n !== el; n = n.parentElement) {
+        if (n.hidden) { shown = false; break; }
+        try { if (getComputedStyle(n).display === 'none') { shown = false; break; } } catch (e) { /* no styles */ }
+      }
+      if (shown) return list[i];
+    }
+    return null;
+  }
+
   // targetName: a short, readable name such as div.card "Revenue". A layout
   // container is named by its tag and class only.
   function targetName(el) {
@@ -3522,12 +3538,12 @@
     var text = '';
     try {
       if (!isHuge(el)) {
-        var h = el.querySelector('h1,h2,h3,h4,h5,h6,label,legend,caption,th,[class*="label"],[class*="title"]');
+        var h = firstShown(el, 'h1,h2,h3,h4,h5,h6,label,legend,caption,th,[class*="label"],[class*="title"]');
         text = cleanText(visibleText(h || el), 28);
       } else if (!isLayoutShell(el)) {
         // A big panel is still named by its own heading (a direct child, or
         // one level down), never by a heading deep inside its content.
-        var own = el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > * > h1, :scope > * > h2, :scope > * > h3');
+        var own = firstShown(el, ':scope > h1, :scope > h2, :scope > h3, :scope > * > h1, :scope > * > h2, :scope > * > h3');
         if (own) text = cleanText(visibleText(own), 28);
       }
     } catch (e) { text = ''; }
@@ -3718,7 +3734,7 @@
     try {
       var t = labelledByText(el);
       if (t) return t;
-      var own = el.querySelector(OWN_HEADING_SEL);
+      var own = firstShown(el, OWN_HEADING_SEL);
       if (own) return cleanText(visibleText(own), 28);
       var cur = el;
       for (var depth = 0; depth < 3; depth++) {

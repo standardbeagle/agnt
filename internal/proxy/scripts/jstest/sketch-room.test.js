@@ -219,3 +219,27 @@ describe('sketch: New page in this layout', () => {
     expect(sketch.toJSON().page).toBeNull();
   });
 });
+
+describe('sketch: names skip hidden headings', () => {
+  // The hidden menu comes first, as a heading the header's name would pick.
+  const MENU = '<header class="nav"><div class="mega" hidden><h4>Lamps</h4></div><span class="site-title">Brand</span></header>' +
+    '<main><section id="body"><p>Body</p></section></main>';
+  const BOXES = { 'header.nav': [0, 0, 1024, 80], main: [0, 80, 1024, 600], '#body': [0, 80, 1024, 600] };
+
+  it('a closed menu\'s heading does not name the header that holds it', async () => {
+    const { win, sketch } = await boot(MENU);
+    layout(win, BOXES);
+    sketch.setTool('room');
+    drag(win, sketch, [500, 40], [500, 140]);
+    expect(sketch.toJSON().elements.find((e) => e.type === 'room').name).toBe('header.nav "Brand"');
+  });
+
+  it('near miss: the same heading, shown, does name it', async () => {
+    const { win, doc, sketch } = await boot(MENU);
+    layout(win, BOXES);
+    doc.querySelector('.mega').hidden = false;
+    sketch.setTool('room');
+    drag(win, sketch, [500, 40], [500, 140]);
+    expect(sketch.toJSON().elements.find((e) => e.type === 'room').name).toBe('header.nav "Lamps"');
+  });
+});
