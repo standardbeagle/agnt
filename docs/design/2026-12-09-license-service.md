@@ -138,7 +138,7 @@ One product, agnt Pro, with monthly and annual **seat-quantity** prices. `PLANS`
 
 - **The base:** the newest payment that proves the seats it paid for.
   - By card: a non-zero payment at least `SETTLE_DAYS` (default 30) old. A one-off charge or a payment-method check is never a base, and neither is a zero-total payment (it proves nothing about the card).
-  - By invoice (`collection_mode: manual`): the newest paid invoice not paid by card. Money that did not come by card (a bank transfer) carries no chargeback risk, so it is settled at once. An invoice paid by card through its payment link (`payments[].method_details.type` = `card`) settles like any card payment.
+  - By invoice (`collection_mode: manual`): the newest paid invoice not paid by card. Money that did not come by card (a bank transfer) carries no chargeback risk, so it is settled at once. Only a bank transfer (`payments[].method_details.type` `wire_transfer` or `bank_transfer`) counts as final. An invoice paid through its payment link by card, PayPal, Apple Pay, Google Pay or any other method settles like a card payment. The method names are confirmed in the sandbox (§16).
 - **Settled seats** (card): the newest settled payment for every seat (a checkout, renewal or plan switch) sets the count. A settled seat increase after it extends the count only if it continues it; one that does not (it followed a refunded increase) keeps its own settled span. A later payment for every seat with a smaller quantity (a renewal after a reduction) caps the count. By invoice: the newest settled invoice's quantity.
 - **Settled paid-through:** the latest period end among payments that are settled: by invoice; zero-total; at least `SETTLE_DAYS` old; or *trusted*. A later payment is trusted only if it is no longer than a period already settled, so a settled monthly renewal is trusted, but a first annual payment after months of monthly payments is not.
 - **Paid date:** the transaction's first captured payment (`payments[].captured_at`), else its `billed_at`.
@@ -482,7 +482,7 @@ The contract is pinned by `vectors.json`, owned here and copied there, plus a cr
 
 ## 17. Implementation status (2026-12-09)
 
-Built in `agnt-license` and covered by its tests (129 tests; 83 mutants of the guards, each killed by the suite):
+Built in `agnt-license` and covered by its tests (130 tests; 84 mutants of the guards, each killed by the suite):
 - the lk signer and the contract vectors;
 - webhook verification, dedupe and dirty marking;
 - the leased, generation- and owner-guarded processor, with boundary re-reads;
