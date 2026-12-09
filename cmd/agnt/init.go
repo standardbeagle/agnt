@@ -26,7 +26,7 @@ skips the setup nudge.
 
 Examples:
   agnt init            # configure with claude
-  agnt init gemini     # configure with gemini
+  agnt init codex      # configure with codex
   agnt init claude --dangerously-skip-permissions`,
 	DisableFlagParsing: true,
 	Run: func(cmd *cobra.Command, args []string) {

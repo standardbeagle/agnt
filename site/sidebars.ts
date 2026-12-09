@@ -209,10 +209,12 @@ const sidebars: SidebarsConfig = {
       collapsed: true,
       items: [
         'guides/ai-tools/claude-code',
+        'guides/ai-tools/codex',
+        'guides/ai-tools/opencode',
         'guides/ai-tools/cursor',
         'guides/ai-tools/windsurf-copilot',
         'guides/ai-tools/openclaw-clawdbot',
-        'guides/ai-tools/aider-gemini',
+        'guides/ai-tools/aider',
       ],
     },
     {

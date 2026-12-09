@@ -76,8 +76,8 @@ In your project directory:
 npx @standardbeagle/agnt
 ```
 
-agnt finds the AI coding tools on your PATH (Claude Code, Codex, Gemini CLI,
-Cursor Agent, Aider and others), asks which one to use if there are several,
+agnt finds the AI coding tools on your PATH (Claude Code, Codex,
+opencode, Cursor Agent, Aider and others), asks which one to use if there are several,
 and starts it inside agnt's wrapper. When it recognises your project it writes
 a starter `.agnt.kdl` and starts your dev server and the proxy; otherwise it
 walks you through setup. Open your app through the proxy, and your AI sees

@@ -1,6 +1,6 @@
 # Agent Adapters
 
-`agnt run` injects or persists agnt-aware guidance for whatever AI coding CLI it wraps (Claude Code, Gemini, Copilot, Aider, Cursor, etc.). Claude takes a `--append-system-prompt` flag. Other known agents use project context files during normal coding sessions, and stdin prompt delivery only for one-shot setup mode. The abstraction that captures that per-agent strategy is an **Adapter**.
+`agnt run` injects or persists agnt-aware guidance for whatever AI coding CLI it wraps (Claude Code, Codex, opencode, Copilot, Aider, Cursor, etc.). Claude takes a `--append-system-prompt` flag. Other known agents use project context files during normal coding sessions, and stdin prompt delivery only for one-shot setup mode. The abstraction that captures that per-agent strategy is an **Adapter**.
 
 This doc explains the adapter model, lists the built-in adapters, and walks through adding a new one.
 
@@ -29,19 +29,19 @@ type Adapter interface {
 Two injection strategies are supported:
 
 - **Flag-based.** `BuildArgs` appends an injection flag and the prompt to the argv; `InitialStdin` returns nil. Example: Claude Code (`--append-system-prompt`).
-- **Stdin-capable.** `BuildArgs` returns `baseArgs` unchanged; `InitialStdin` returns the bytes to write to the child's stdin after `StdinDelay()` has elapsed. Normal coding sessions do not call it; setup mode uses it for one-shot inline setup prompts. Example: Gemini, Aider, Cursor, etc.
+- **Stdin-capable.** `BuildArgs` returns `baseArgs` unchanged; `InitialStdin` returns the bytes to write to the child's stdin after `StdinDelay()` has elapsed. Normal coding sessions do not call it; setup mode uses it for one-shot inline setup prompts. Example: Codex, opencode, Aider, Cursor, etc.
 
 ## Built-in adapters
 
 | Adapter name | Strategy | Notes |
 |--------------|----------|-------|
 | `claude` | flag | `--append-system-prompt <prompt>` |
-| `gemini` | context file + setup stdin fallback | 500ms fallback delay |
+| `gemini` | context file + setup stdin fallback | `GEMINI.md`. Gemini CLI is still recognised, but no longer maintained or tested |
 | `copilot` | context file + setup stdin fallback | 500ms fallback delay |
 | `aider` | setup stdin only | 500ms setup delay. No context file: aider reads `CONVENTIONS.md` only with `--read`, and agnt does not add that flag, so a coding session gets no agnt guidance and says so in a one-line notice |
 | `cursor` | context file + setup stdin fallback | 500ms fallback delay |
 | `cursor-agent` | context file + setup stdin fallback | 500ms fallback delay (checked before `cursor` for specificity) |
-| `opencode` | context file + setup stdin fallback | 500ms fallback delay |
+| `opencode` | context file + setup stdin fallback | `AGENTS.md`; 500ms fallback delay |
 | `auggie` | context file + setup stdin fallback | 500ms fallback delay |
 | `codex` | context file + setup stdin fallback | `AGENTS.md` |
 | `qwen` | context file + setup stdin fallback | `QWEN.md` |
@@ -109,7 +109,7 @@ ai {
             // Wait a little longer before sending the initial prompt
             stdin-delay-ms 1500
         }
-        gemini {
+        copilot {
             // Disable agnt-prompt injection for this agent entirely
             disabled true
         }
@@ -121,7 +121,7 @@ Fields:
 
 | KDL key | Type | Applies to | Purpose |
 |---------|------|-----------|---------|
-| `disabled` | bool | all | Skip prompt injection for this agent on every channel. `BuildArgs` returns `baseArgs` unchanged, `InitialStdin` returns nil, and the persistent context file (`AGENTS.md`, `GEMINI.md`, …) is not written. Code that delivers the prompt some other way must check `agentadapter.InjectionDisabled`. |
+| `disabled` | bool | all | Skip prompt injection for this agent on every channel. `BuildArgs` returns `baseArgs` unchanged, `InitialStdin` returns nil, and the persistent context file (`AGENTS.md`, `QWEN.md`, …) is not written. Code that delivers the prompt some other way must check `agentadapter.InjectionDisabled`. |
 | `flag-name` | string | flag-based | Replace the injection flag. Ignored by stdin adapters. |
 | `stdin-delay-ms` | int | stdin-capable | Delay in milliseconds before writing setup-mode stdin. Ignored by flag adapters and normal coding sessions. A value of 0 inherits the adapter default (500ms). |
 | `aliases` | strings | all | Extra command base names that resolve to this adapter, checked before built-in matching. If two adapters declare the same alias, the adapter whose name sorts first alphabetically keeps it. |

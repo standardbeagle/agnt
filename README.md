@@ -22,7 +22,7 @@ sees what that page shows and does.
 - **[Test a backend failure](#chaos-mode)**: make chosen requests fail and see what your page tells the user.
 - **[A design grade](#design-audit)** for contrast, type, spacing and layout shift.
 
-Works with Claude Code, Codex, Gemini CLI, opencode, Cursor CLI and Aider in the
+Works with Claude Code, Codex, opencode, Cursor CLI and Aider in the
 terminal, and with any MCP client (Cursor, Windsurf, VS Code Copilot).
 
 [Quickstart](#quickstart) · [Compared with browser MCPs](#how-is-this-different-from-a-browser-mcp) · [Features](#features) · [What agnt doesn't do](#what-agnt-doesnt-do) · [Privacy](#privacy-and-security) · [Demos](https://dev.standardbeagle.com/agnt/demos/) · [Docs](https://dev.standardbeagle.com/agnt/)
@@ -66,7 +66,7 @@ In your project directory:
 
 ```bash
 npx -y @standardbeagle/agnt               # starts the AI coding tool on your PATH; asks if there are several
-npx -y @standardbeagle/agnt run claude    # or name one: codex, gemini, opencode, cursor-agent, aider, ...
+npx -y @standardbeagle/agnt run claude    # or name one: codex, opencode, cursor-agent, aider, ...
 ```
 
 1. agnt finds your dev command, starts your dev server behind a local proxy,
@@ -115,7 +115,7 @@ proxies {
 
 1. Create `.agnt.kdl` once, in your project directory. `init` lets an AI
    coding tool in your terminal detect your dev command and write the file
-   (Claude Code by default; `init gemini` and so on for another). No terminal
+   (Claude Code by default; `init codex` and so on for another). No terminal
    tool? Write the file by hand from the example under
    [Wrap your AI coding tool](#wrap-your-ai-coding-tool).
 
@@ -312,7 +312,7 @@ from 0.119 to 0.
 | MCP tools and parameters | [docs/mcp-tools.md](docs/mcp-tools.md) |
 | Browser API (`window.__devtool`) | [Frontend API](https://dev.standardbeagle.com/agnt/api/frontend/overview) |
 | `.agnt.kdl` configuration | [.agnt.kdl reference](https://dev.standardbeagle.com/agnt/agnt-kdl) |
-| Setup guides by tool | [Claude Code](https://dev.standardbeagle.com/agnt/guides/ai-tools/claude-code) · [Cursor](https://dev.standardbeagle.com/agnt/guides/ai-tools/cursor) · [Aider, Gemini](https://dev.standardbeagle.com/agnt/guides/ai-tools/aider-gemini) · [Windsurf, Copilot](https://dev.standardbeagle.com/agnt/guides/ai-tools/windsurf-copilot) |
+| Setup guides by tool | [Claude Code](https://dev.standardbeagle.com/agnt/guides/ai-tools/claude-code) · [Codex](https://dev.standardbeagle.com/agnt/guides/ai-tools/codex) · [opencode](https://dev.standardbeagle.com/agnt/guides/ai-tools/opencode) · [Cursor](https://dev.standardbeagle.com/agnt/guides/ai-tools/cursor) · [Aider](https://dev.standardbeagle.com/agnt/guides/ai-tools/aider) · [Windsurf, Copilot](https://dev.standardbeagle.com/agnt/guides/ai-tools/windsurf-copilot) |
 | Channel mode (Claude Code, beta) | [docs/channel-mode.md](docs/channel-mode.md) |
 | Remote dev over SSH | [docs/remote-ssh.md](docs/remote-ssh.md) |
 | Dev sign-in personas and protected sharing | [Dev auth](https://dev.standardbeagle.com/agnt/features/dev-auth) |

@@ -19,7 +19,7 @@ Current, maintained references for specific subsystems:
 | [channel-mode.md](channel-mode.md) | Channel Mode beta (push events via MCP `claude/channel`) |
 | [beagleterm.md](beagleterm.md) | `agnt run` inside BeagleTerm: browser panel, activity dock, notifications, mailbox, process panes; proposed BeagleTerm features |
 | [overlay-internals.md](overlay-internals.md) | PTY overlay UI: command palette, ports/orphans panel, splash, output protection |
-| [agent-adapters.md](agent-adapters.md) | System-prompt injection per AI tool (Claude Code, Gemini, Aider, …) |
+| [agent-adapters.md](agent-adapters.md) | System-prompt injection per AI tool (Claude Code, Codex, opencode, Aider, …) |
 | [agent-support-matrix.md](agent-support-matrix.md) | First-run setup skill delivery per agent (marketplace / skill-file / none) |
 | [hook-dispatcher.md](hook-dispatcher.md) | `agnt hook` telemetry forwarder — events, drain fan-out, sample settings |
 | [hook-rules.md](hook-rules.md) | `agnt hook check-bash`/`check-prompt` Bash-interceptor rules |

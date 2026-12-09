@@ -905,7 +905,7 @@ above:
 | `proxies.<id>.host` / `.port` / `.target` | Target host/port, or full backend URL (`target` is deprecated in favor of `url`). |
 | `session.orphan-pgid-scan` | Daemon-startup crash-recovery scan for orphaned process groups. Default: `true`. |
 | `setup.renudge-ttl-days` | Days to suppress the first-run setup nudge after a decline. Default: `7`. |
-| `ai.persist-context` | Writes the agnt steering block into the agent's always-loaded context file (`AGENTS.md`, `GEMINI.md`, …) for non-Claude agents. Default: `true`. |
+| `ai.persist-context` | Writes the agnt steering block into the agent's always-loaded context file (`AGENTS.md`, `QWEN.md`, …) for non-Claude agents. Default: `true`. |
 | `ai.context` | Short project description injected at the top of the system prompt (ports, URLs, what the project is). |
 
 ## Live reconcile vs. restart required

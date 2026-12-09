@@ -26,10 +26,10 @@ use).
 | Agent | agnt adapter | Classification | Mechanism (one line) | Confidence |
 |-------|-------------|----------------|----------------------|-----------|
 | claude | flag (`--append-system-prompt`) | `marketplace-install` | `/plugin marketplace add` + `/plugin install`; also `.claude/skills/` | high |
-| gemini | stdin | `skill-file` | `~/.gemini/commands/` or `.gemini/commands/` TOML/`.md` → `/ns:cmd` | high |
+| gemini (still recognised, no longer maintained or tested) | context file + setup stdin fallback | `skill-file` | `~/.gemini/commands/` or `.gemini/commands/` TOML/`.md` → `/ns:cmd` | high |
 | copilot | stdin | `skill-file` | `.github/agents/*.agent.md` or `~/.copilot/agents/`; `AGENTS.md` | high |
 | codex | context file + setup stdin fallback | `skill-file` | `.agents/skills/<name>/SKILL.md` or `~/.agents/skills/` | high |
-| opencode | stdin | `skill-file` | `.opencode/commands/*.md` or `~/.config/opencode/commands/` | high |
+| opencode | context file + setup stdin fallback | `skill-file` | `.opencode/commands/*.md` or `~/.config/opencode/commands/` | high |
 | cursor-agent | stdin | `skill-file` | `.cursor/commands/*.md` (+ `AGENTS.md`/`.cursor/rules/` for CLI) | medium |
 | qwen | context file + setup stdin fallback | `skill-file` | `~/.qwen/commands/` or `.qwen/commands/` `.md`/frontmatter → `/ns:cmd` | high |
 | crush | context file + setup stdin fallback | `skill-file` | `.crush/skills/<name>/SKILL.md` or `~/.config/crush/skills/`; `user-invocable` | high |
