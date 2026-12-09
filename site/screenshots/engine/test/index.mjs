@@ -26,3 +26,4 @@ import './procs.test.mjs';
 import './endat-keep.test.mjs';
 import './ready-waits.test.mjs';
 import './cue-spelling.test.mjs';
+import './spoken-ids.test.mjs';

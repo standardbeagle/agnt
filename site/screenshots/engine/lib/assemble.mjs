@@ -6,7 +6,7 @@ import {TTS_ATTEMPTS, edgeTTSVerdict, retryDelayMs, sleepSync} from './retry.mjs
 import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {resolveSayAnchor, spokenText} from './narration.mjs';
+import {resolveSayAnchor, speakIds, spokenText} from './narration.mjs';
 import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, ffAsync, ffReport, probeDur, normalize, readJSON, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
@@ -386,26 +386,34 @@ const subStyleFor = (spec) => {
 // Longest caption line, in characters, before a cue is split. In the band the
 // text sits between the wordmark and logo slots (about 1220 px at 1920).
 // Rewrite cue text back to the script's spelling ("agnt" is voiced as
-// "agent"). Cues are mapped word for word onto the script, so the word counts
-// must agree. MiniMax sometimes drops the space after a full stop
-// ("browser.This"), so a cue word is also split where sentence punctuation
-// runs straight into a capital letter. When the counts still disagree the
-// cues keep the voice's spelling and onMismatch says so.
+// "agent", "TenantId" as "Tenant I D"). Cues are mapped word for word onto the
+// script: each script word stands for the words the voice said for it
+// (speakIds), so the spoken word counts must agree. MiniMax sometimes drops
+// the space after a full stop ("browser.This"), so a cue word is also split
+// where sentence punctuation runs straight into a capital letter. A script
+// word whose spoken words straddle two cues goes to the cue its first spoken
+// word is in. When the counts still disagree the cues keep the voice's
+// spelling and onMismatch says so.
 const cueWords = (text) => text.trim().split(/\s+|(?<=[.!?])(?=[A-Z])/).filter(Boolean);
 export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
+  // ends[k]: the spoken-word index just past script word k.
+  const ends = [];
+  for (const w of orig) ends.push((ends.at(-1) || 0) + speakIds(w).split(/\s+/).length);
+  const spoken = ends.at(-1) || 0;
   const total = cues.reduce((s, c) => s + cueWords(c.text).length, 0);
-  if (total !== orig.length) {
-    onMismatch(`captions keep the voice's spelling: ${total} spoken words vs ${orig.length} in the script`);
+  if (total !== spoken) {
+    onMismatch(`captions keep the voice's spelling: ${total} spoken words vs ${spoken} for the script`);
     return cues;
   }
-  let i = 0;
+  let at = 0, k = 0;
   return cues.map((c) => {
-    const k = cueWords(c.text).length;
-    const text = orig.slice(i, i + k).join(' ');
-    i += k;
-    return {...c, text};
-  });
+    at += cueWords(c.text).length;
+    const from = k;
+    // A script word belongs here when its first spoken word does.
+    while (k < orig.length && (k ? ends[k - 1] : 0) < at) k++;
+    return {...c, text: orig.slice(from, k).join(' ')};
+  }).filter((c) => c.text); // a cue holding only the tail of a split word
 };
 
 export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 50 : 64);

@@ -22,10 +22,52 @@ import {probeDur} from './util.mjs';
 // The pause after a line before the next beat starts, in ms.
 export const SAY_BREATH_MS = 350;
 
-// What the TTS voice is asked to pronounce: "agnt" is spoken as "agent", and
-// `<#sec#>` pauses go to MiniMax as written (edge-tts has no pause markup).
+// "ID" is spoken as the letters, never the word "id" (MiniMax reads "id",
+// "Id" and "TenantId" as the word). The voice is given "I D": rendered
+// samples showed "I.D." makes MiniMax pause after each "D." as if a sentence
+// ended (+1.3 s on one line), "I-D" comes out clipped (0.26 s, heard as "the
+// idea" after "the"), and "I D" gives two clear letters (0.36-0.50 s) on both
+// MiniMax and edge-tts with no added pause. The plural is "I D's".
+// The rule works on one whitespace-separated script word and returns what
+// the voice says for it (one or more words). It covers id / ID / Id, ids /
+// IDs / ID's, an Id or ID closing a camelCase or PascalCase part (CustomerId,
+// tenantID, customerIds, TenantIdColumn) and an id part of a snake_case or
+// kebab-case name (tenant_id, id-token), which is then read with spaces.
+// Words that merely contain the letters (idea, idle, valid, Idaho, UUID,
+// Identity) are left alone, and so is any code-ish token (id=3, user.id,
+// /users/:id, id(), `id`, a <#0.3#> pause), which a narrator would not read
+// aloud anyway.
+const SPOKEN_ID = 'I D';
+const ID_PART = /^(?:id|ids|id's|id’s)$/i;
+const speakIdPart = (p) => SPOKEN_ID + (/s$/i.test(p) ? "'s" : '');
+const CODE_ISH = /[=/\\:{}[\]<>@#$%^&*+|~`]|\w\.\w|\w\(/;
+export const speakIds = (word) => {
+  if (CODE_ISH.test(word)) return word;
+  const m = word.match(/^([^A-Za-z0-9_]*)(.*?)([^A-Za-z0-9_]*)$/s);
+  const [, lead, core, trail] = m;
+  if (!core || /[^A-Za-z0-9_\-'’]/.test(core)) return word;
+  if (ID_PART.test(core)) return lead + speakIdPart(core) + trail;
+  if (/[_-]/.test(core)) {
+    const parts = core.split(/[_-]+/).filter(Boolean);
+    const said = parts.map((p) => (ID_PART.test(p) ? speakIdPart(p) : speakIds(p)));
+    return said.every((p, i) => p === parts[i]) ? word : lead + said.join(' ') + trail;
+  }
+  // camelCase / PascalCase: an Id or ID after a lowercase letter or digit, closing
+  // the word (with an optional plural) or followed by the next capitalised part
+  // (TenantIdColumn; not myIDE, where the capitals run on).
+  const camel = core.replace(/(?<=[a-z0-9])I[dD](?:(s|'s|’s)$|(?=[A-Z][a-z]|$))/g,
+    (_m, plural) => ' ' + SPOKEN_ID + (plural ? "'s" : '') + ' ');
+  return camel === core ? word : lead + camel.trim().replace(/\s+/g, ' ') + trail;
+};
+
+// What the TTS voice is asked to pronounce: "agnt" is spoken as "agent", "ID"
+// as its letters (speakIds), and `<#sec#>` pauses go to MiniMax as written
+// (edge-tts has no pause markup). A pause marker is a word break for
+// speakIds, as it is for the caption mapping (restoreCueSpelling).
+const PAUSE_SPLIT = /(\s*<#\d+(?:\.\d+)?#>\s*)/; // PAUSE_RE, as one capture
 export const spokenText = (text, provider = 'edge') => {
-  const t = text.replace(/\bagnt\b/gi, 'agent');
+  const t = text.replace(/\bagnt\b/gi, 'agent').split(PAUSE_SPLIT)
+    .map((piece, i) => (i % 2 ? piece : piece.replace(/\S+/g, speakIds))).join('');
   return provider === 'minimax' ? t : stripPauses(t);
 };
 

@@ -231,8 +231,13 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   read. MiniMax varies take to take, so deleting the cache gives a fresh read.
   A line may hold timed pauses, `"text": "agnt. <#0.6#> Give your AI <#0.9#>
   eyes."` (0.01–10 s). MiniMax honours them, edge-tts reads the line without
-  them, and captions never show them. Captions are mapped word for word back to
-  the script's spelling ("agnt" is voiced as "agent"), counting a full stop run
+  them, and captions never show them. "ID" is always voiced as its letters:
+  `id`, `ID`, `Id`, `ids`/`IDs`, and an Id closing a camelCase, PascalCase or
+  snake_case name (`TenantId`, `customer_id`) go to the voice as "I D" ("I D's"
+  for a plural), while `idea`, `valid`, `UUID` and code-ish tokens (`id=3`,
+  `user.id`) are left alone (`speakIds` in `lib/narration.mjs`). Captions are
+  mapped word for word back to the script's spelling ("agnt" is voiced as
+  "agent", "TenantId" as "Tenant I D"), counting a full stop run
   straight into a capital ("browser.This", which MiniMax sometimes returns) as a
   word break; if the counts still differ, the log says the line keeps the
   voice's spelling (`restoreCueSpelling`). A line may also carry its own `"minimax":
