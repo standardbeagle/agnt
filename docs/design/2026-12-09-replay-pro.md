@@ -106,6 +106,7 @@ ci_minutes_saved     = (live_median − replay_median) minutes × runs_per_month
 - WebSocket, EventSource and `navigator.sendBeacon` traffic is not recorded or replayed. The worker shim covers `fetch` and `XMLHttpRequest` only.
 - Documents, scripts, styles and images are not replayed. Replay needs the static front end served (a static server or `vite preview`); the API backend and third parties can be down.
 - The 300ms settle per step is the same in both lanes, so it shrinks the measured speedup and never inflates it.
+- Assertions are rechecked every 100ms for at most 5s until they hold. The first real-Chrome run of `compare` checked once, after the 300ms settle. It failed every live run whose 600ms API call had succeeded, and reported a flake rate of 1.0 that was the driver's, not the backend's.
 
 ## 5. Tests
 

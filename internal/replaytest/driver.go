@@ -35,6 +35,9 @@ type Driver struct {
 	// so a flaky backend is measured rather than aborting the measurement.
 	// Starting the browser or injecting the bundle still fails with an error.
 	StepErrorsFail bool
+	// AssertWait bounds how long a step's assertions (and its DOM signature)
+	// may take to hold; zero means DefaultAssertWait.
+	AssertWait time.Duration
 }
 
 // NewDriver returns a seed-lane driver. proxyURL may be "" when the bundle fully
@@ -203,21 +206,60 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		return "", nil, fmt.Errorf("settle: %w", err)
 	}
 
-	failures = d.evalAssertions(sess, *step)
-
-	// DOM signature regression check (volatile attrs stripped so cosmetic noise
-	// does not register), baseline lane only.
-	if compareSig && (step.DOMSignature != "" || captureSig) {
-		var html string
-		if e := sess.Run(chromedp.OuterHTML("body", &html, chromedp.ByQuery)); e != nil {
+	// The page reaches the asserted state when its data arrives: instantly
+	// from the replay worker, after real round trips live. Checking once after
+	// a fixed settle failed every live run whose API took longer than the
+	// settle, so the check is retried until it holds or AssertWait runs out.
+	// A signature the scenario already has is part of the check; a missing one
+	// is captured once the assertions hold.
+	check := func() []string {
+		fs := d.evalAssertions(sess, *step)
+		if compareSig && step.DOMSignature != "" {
+			if got, e := d.domSignature(sess); e != nil {
+				fs = append(fs, fmt.Sprintf("dom signature: read body: %v", e))
+			} else if got != step.DOMSignature {
+				fs = append(fs, fmt.Sprintf("dom signature changed: want %s got %s", step.DOMSignature, got))
+			}
+		}
+		return fs
+	}
+	wait := d.AssertWait
+	if wait <= 0 {
+		wait = DefaultAssertWait
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		failures = check()
+		if len(failures) == 0 || !time.Now().Before(deadline) {
+			break
+		}
+		if err = sess.Run(chromedp.Sleep(assertPollInterval)); err != nil {
+			return "", nil, fmt.Errorf("settle: %w", err)
+		}
+	}
+	if captureSig && step.DOMSignature == "" && len(failures) == 0 {
+		if got, e := d.domSignature(sess); e != nil {
 			failures = append(failures, fmt.Sprintf("dom signature: read body: %v", e))
-		} else if got := DOMSignature(html, defaultVolatileAttrs); step.DOMSignature == "" {
+		} else {
 			step.DOMSignature = got
-		} else if got != step.DOMSignature {
-			failures = append(failures, fmt.Sprintf("dom signature changed: want %s got %s", step.DOMSignature, got))
 		}
 	}
 	return route, failures, nil
+}
+
+// DefaultAssertWait bounds how long a step's assertions may take to hold.
+const DefaultAssertWait = 5 * time.Second
+
+// assertPollInterval is the gap between assertion checks while waiting.
+const assertPollInterval = 100 * time.Millisecond
+
+// domSignature signs the current body with volatile attributes stripped.
+func (d *Driver) domSignature(sess *cdp.AutomationSession) (string, error) {
+	var html string
+	if err := sess.Run(chromedp.OuterHTML("body", &html, chromedp.ByQuery)); err != nil {
+		return "", err
+	}
+	return DOMSignature(html, defaultVolatileAttrs), nil
 }
 
 // defaultVolatileAttrs are attributes whose values commonly churn between runs
