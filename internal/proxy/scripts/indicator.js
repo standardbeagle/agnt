@@ -256,7 +256,24 @@
     }
     pill.setAttribute('data-state', info.step.state);
     pill.setAttribute('data-stage', info.stage);
-    placeReceiptPill();
+    pill.style.transform = 'none';
+    if (!placeReceiptPill()) {
+      // Every spot covers the page: stay folded, keep the step on the bug.
+      pill.setAttribute('data-spot', 'folded');
+      hideReceiptPill();
+      state.bug.setAttribute('title', (pill.textContent || info.step.text) + ' · click to open');
+      state.bug.setAttribute('data-activity', info.step.state);
+      var bug = state.bug;
+      receiptPillTimer = setTimeout(function() {
+        bug.removeAttribute('data-activity');
+        bug.removeAttribute('title');
+      }, info.stage === 'verified' ? 9000 : 15000);
+      return;
+    }
+    if (state.bug.hasAttribute('data-activity')) {
+      state.bug.removeAttribute('data-activity');
+      state.bug.removeAttribute('title');
+    }
     pill.style.opacity = '1';
     pill.style.pointerEvents = 'auto';
     pill.style.transform = 'none';
@@ -265,25 +282,103 @@
   }
 
   // The capsule starts under the bug's centre and runs away from the nearer
-  // viewport edge, at the bug's height.
+  // viewport edge, at the bug's height. That spot can cover the page's own
+  // controls (a top nav when the bug sits at the top), and a capsule over a
+  // menu toggle takes the click meant for it. So the capsule tries, in order:
+  // away from the nearer edge, toward it, then stacked above or below the bug,
+  // and takes the first spot that covers no text, control or media in the
+  // page. When none is clear it stays folded and the bug's title carries the
+  // step instead, so the status is still one hover away and the page keeps
+  // its clicks.
+  function receiptPillSpots(v, pos) {
+    var onLeft = pos.x + BUG_PX / 2 <= v.w / 2;
+    var side = function(left) {
+      return left ? { kind: 'side', left: (pos.x + BUG_PX / 2) + 'px', right: 'auto', bottom: pos.y,
+        padding: '0 14px 0 ' + (BUG_PX / 2 + 10) + 'px', origin: 'left center' }
+        : { kind: 'side', left: 'auto', right: (v.w - pos.x - BUG_PX / 2) + 'px', bottom: pos.y,
+          padding: '0 ' + (BUG_PX / 2 + 10) + 'px 0 14px', origin: 'right center' };
+    };
+    var stack = function(bottom) {
+      return onLeft ? { kind: 'stack', left: pos.x + 'px', right: 'auto', bottom: bottom, padding: '0 14px', origin: 'left center' }
+        : { kind: 'stack', left: 'auto', right: (v.w - pos.x - BUG_PX) + 'px', bottom: bottom, padding: '0 14px', origin: 'right center' };
+    };
+    var spots = [side(onLeft), side(!onLeft)];
+    var h = 40;
+    if (pos.y + BUG_PX + 8 + h <= v.h - 4) spots.push(stack(pos.y + BUG_PX + 8));
+    if (pos.y - 8 - h >= 4) spots.push(stack(pos.y - 8 - h));
+    return spots;
+  }
+
+  function applyReceiptSpot(pill, spot) {
+    pill.style.left = spot.left;
+    pill.style.right = spot.right;
+    pill.style.bottom = spot.bottom + 'px';
+    pill.style.padding = spot.padding;
+    pill.style.transformOrigin = spot.origin;
+  }
+
+  // The capsule's rect for spot, in viewport coordinates. Layout-free
+  // environments report no width, so the text length stands in.
+  function receiptSpotRect(pill, spot, v) {
+    var w = pill.offsetWidth || 0;
+    if (!w) {
+      var pad = spot.kind === 'side' ? 14 + BUG_PX / 2 + 10 : 28;
+      w = Math.min(460, (pill.textContent || '').length * 7 + pad);
+    }
+    var h = pill.offsetHeight || 40;
+    var left = spot.left !== 'auto' ? parseFloat(spot.left) : v.w - parseFloat(spot.right) - w;
+    var top = v.h - spot.bottom - h;
+    return { left: left, top: top, right: left + w, bottom: top + h };
+  }
+
+  // True when page content is under rect r, sampled along its rows.
+  function rectCoversContent(doc, r) {
+    var inset = 6, seen = [];
+    var ys = [r.top + inset, (r.top + r.bottom) / 2, r.bottom - inset];
+    for (var x = r.left + inset; x <= r.right - inset + 0.5; x += 16) {
+      for (var j = 0; j < ys.length; j++) {
+        var el = null;
+        try { el = doc.elementFromPoint(Math.min(x, r.right - inset), ys[j]); } catch (e) { el = null; }
+        if (!el || el === doc.documentElement || el === doc.body || seen.indexOf(el) >= 0) continue;
+        seen.push(el);
+        if (el.id && String(el.id).indexOf('__devtool') === 0) continue;
+        if (el.closest && el.closest('[id^="__devtool"]')) continue;
+        if (el.closest && el.closest(CONTENT_SELECTOR)) return true;
+        if (textUnder(doc, el, r)) return true;
+      }
+    }
+    return false;
+  }
+
+  // placeReceiptPill places the capsule on the first clear spot and returns
+  // true, or returns false when every spot covers page content.
   function placeReceiptPill() {
     var pill = state.receiptPill;
-    if (!pill) return;
+    if (!pill) return false;
     var v = panelLayout.viewport();
-    var pos = state.position;
-    var onLeft = pos.x + BUG_PX / 2 <= v.w / 2;
-    pill.style.bottom = pos.y + 'px';
-    if (onLeft) {
-      pill.style.left = (pos.x + BUG_PX / 2) + 'px';
-      pill.style.right = 'auto';
-      pill.style.padding = '0 14px 0 ' + (BUG_PX / 2 + 10) + 'px';
-      pill.style.transformOrigin = 'left center';
-    } else {
-      pill.style.left = 'auto';
-      pill.style.right = (v.w - pos.x - BUG_PX / 2) + 'px';
-      pill.style.padding = '0 ' + (BUG_PX / 2 + 10) + 'px 0 14px';
-      pill.style.transformOrigin = 'right center';
+    var spots = receiptPillSpots(v, state.position);
+    var pageWin = targetWindow();
+    var doc = pageWin && pageWin.document;
+    if (!doc || typeof doc.elementFromPoint !== 'function') { applyReceiptSpot(pill, spots[0]); return true; }
+    var pageH = pageWin.innerHeight || v.h;
+    var prevPE = state.container.style.pointerEvents;
+    state.container.style.pointerEvents = 'none';
+    try {
+      for (var i = 0; i < spots.length; i++) {
+        applyReceiptSpot(pill, spots[i]);
+        var r = receiptSpotRect(pill, spots[i], v);
+        if (r.left < 0 || r.right > v.w || r.top < 0) continue; // runs off screen
+        var dy = pageH - v.h;
+        if (!rectCoversContent(doc, { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy })) {
+          pill.setAttribute('data-spot', spots[i].kind + (i === 0 ? '' : '-' + i));
+          return true;
+        }
+      }
+    } finally {
+      state.container.style.pointerEvents = prevPE;
     }
+    applyReceiptSpot(pill, spots[0]);
+    return false;
   }
 
   function hideReceiptPill() {

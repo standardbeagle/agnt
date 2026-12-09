@@ -156,6 +156,61 @@ describe('panel presentation', { timeout: 30_000 }, () => {
   });
 });
 
+describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
+  // A row of page controls where the capsule would grow out of the bug
+  // (default bug 20,20 bottom-left, 40px; 768px viewport: the side capsule
+  // spans y 708..748). x < 70 is left clear so the bug itself stays home.
+  const receipt = async (hit) => {
+    rt = await loadIndicator({
+      role: 'chrome',
+      before: (win) => {
+        win.document.addEventListener('DOMContentLoaded', () => {
+          const btn = win.document.createElement('button');
+          btn.textContent = 'Shop';
+          win.document.body.appendChild(btn);
+          win.document.elementFromPoint = (x, y) => (hit(x, y) ? btn : win.document.body);
+        });
+      },
+    });
+    const { win, ind, root } = rt;
+    await wait(1200);
+    expect(ind.state.position, 'premise: the bug stays home').toEqual({ x: 20, y: 20 });
+    const sock = rt.sockets[0];
+    sock.open();
+    ind.togglePanel(true);
+    const ta = root.querySelector('#__devtool-message');
+    ta.value = 'the menu is cut off';
+    ta.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    ind.togglePanel(false);
+    const id = sock.sent.find((m) => m.type === 'panel_message').data.payload.client_id;
+    sock.onmessage({ data: JSON.stringify({ type: 'panel_ack', client_id: id, status: 'delivered' }) });
+    return { ind, pill: root.getElementById('__devtool-receipt-pill') };
+  };
+
+  it('stacks above the bug when its usual spot would cover page controls', async () => {
+    const { pill } = await receipt((x, y) => x >= 70 && y > 700);
+    expect(pill.style.opacity).toBe('1');
+    expect(pill.getAttribute('data-spot')).toBe('stack-2');
+    expect(pill.style.bottom).toBe((20 + 40 + 8) + 'px');
+    expect(pill.style.left).toBe('20px');
+  });
+
+  it('keeps its usual spot when nothing is under it', async () => {
+    const { pill } = await receipt(() => false);
+    expect(pill.getAttribute('data-spot')).toBe('side');
+    expect(pill.style.left).toBe('40px');
+    expect(pill.style.bottom).toBe('20px');
+  });
+
+  it('stays folded, with the step on the bug, when every spot covers the page', async () => {
+    const { ind, pill } = await receipt((x) => x >= 70);
+    expect(pill.style.opacity).toBe('0');
+    expect(pill.style.pointerEvents).toBe('none');
+    expect(pill.getAttribute('data-spot')).toBe('folded');
+    expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
+  });
+});
+
 describe('edge-aware bug', { timeout: 30_000 }, () => {
   it('slides up its edge off page content, never saving the nudge as its position', async () => {
     rt = await loadIndicator({
