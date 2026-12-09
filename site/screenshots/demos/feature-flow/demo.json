@@ -1,0 +1,193 @@
+{
+ "name": "feature-flow",
+ "viewport": {
+  "width": 1920,
+  "height": 1080
+ },
+ "uiZoom": 1.5,
+ "fps": 30,
+ "captionBand": 100,
+ "quietIndicator": true,
+ "lint": {
+  "strict": true
+ },
+ "env": {
+  "PROXY_ID": "demo-ff",
+  "PROXY_PORT": 18217,
+  "UPSTREAM_PORT": 8066,
+  "TRACKER_PORT": 8068,
+  "PUBLIC_URL": "http://127.0.0.1:18236"
+ },
+ "setup": {
+  "upstream": "./upstream.mjs",
+  "waitFor": "http://127.0.0.1:8066/",
+  "proxy": {
+   "id": "demo-ff",
+   "target": "http://127.0.0.1:8066",
+   "port": 18217
+  }
+ },
+ "brand": {
+  "image": "../../assets/sb-logo-light.png",
+  "position": "band",
+  "width": 150,
+  "opacity": 0.6
+ },
+ "segments": [
+  {
+   "id": "hook",
+   "type": "coldopen",
+   "from": "review",
+   "at": "mark:updated-0.3",
+   "dur": 2.8,
+   "text": "Feedback in the demo. Shipped.",
+   "push": 1.06
+  },
+  {
+   "id": "ticket",
+   "type": "browser",
+   "raw": true,
+   "contentFrame": "top",
+   "url": "http://127.0.0.1:8068/",
+   "script": "./segments/ticket.mjs",
+   "endAt": "mark:ticket-end+0.1"
+  },
+  {
+   "id": "build",
+   "type": "browser",
+   "script": "./segments/build.mjs",
+   "endAt": "mark:build-end+0.1"
+  },
+  {
+   "id": "review",
+   "type": "browser",
+   "raw": true,
+   "contentFrame": "top",
+   "url": "http://127.0.0.1:8068/",
+   "script": "./segments/review.mjs",
+   "endAt": "mark:tagline+0.08"
+  },
+  {
+   "id": "card-outro",
+   "type": "card",
+   "dur": 3,
+   "kicker": "agnt · ticket to release",
+   "title": "From the ticket to the release, in one flow",
+   "footer": "Sketch on the live app. Share it live. Feedback back to your AI.",
+   "cta": {
+    "cmd": "npx @standardbeagle/agnt",
+    "url": "github.com/standardbeagle/agnt"
+   },
+   "sub": "Your coding assistant builds from your sketches, publishes a demo link, and hears the feedback."
+  }
+ ],
+ "narration": {
+  "provider": "minimax",
+  "voice": "English_captivating_female1",
+  "minimax": {
+   "model": "speech-2.8-hd",
+   "speed": 1.15,
+   "pitch": -1,
+   "timbre": -10
+  },
+  "segments": [
+   {
+    "id": "n0",
+    "text": "From the ticket, to the release.",
+    "at": "hook"
+   },
+   {
+    "id": "n1",
+    "text": "Maya, in product, files a ticket: reviews on the launch page, a Compare lamps button in the Shop menu, and a checkout."
+   },
+   {
+    "id": "n2",
+    "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. So the developer answers by sketching on the running app."
+   },
+   {
+    "id": "n3",
+    "text": "In agnt's sketch mode, New page in this layout keeps the app's header, menu and footer, and empties the rest."
+   },
+   {
+    "id": "n4",
+    "text": "Draw the checkout in it: payment on the left, then the order summary, and its button on the right."
+   },
+   {
+    "id": "n5",
+    "text": "On the launch page, Make room drags the features panel down, and the live page opens real space."
+   },
+   {
+    "id": "n6",
+    "text": "Draw the reviews there: a heading, and three quote cards."
+   },
+   {
+    "id": "n6b",
+    "text": "Each card gets its label: a quote, and who said it."
+   },
+   {
+    "id": "n7",
+    "text": "Then open the Shop menu."
+   },
+   {
+    "id": "n7b",
+    "text": "Sketch the button it's missing: Compare lamps."
+   },
+   {
+    "id": "n8",
+    "text": "Send. Claude gets each sketch as a picture and a plain description of the change."
+   },
+   {
+    "id": "n9",
+    "text": "It builds the checkout in the app's own layout, adds the reviews above the features, and puts the new button in the menu."
+   },
+   {
+    "id": "n10",
+    "text": "The reviews sit where you made room, and Pre-order opens the checkout."
+   },
+   {
+    "id": "n11",
+    "text": "To show Maya, Claude opens an agnt tunnel to the dev server, publishes a share link to the live page, and posts it on the ticket."
+   },
+   {
+    "id": "n12",
+    "text": "Maya opens the link. agnt serves her the dev server's page, live, with no dev setup."
+   },
+   {
+    "id": "n13",
+    "text": "A short tour shows her what changed: Compare lamps in the Shop menu, then the reviews."
+   },
+   {
+    "id": "n14",
+    "text": "She leaves feedback right in the demo."
+   },
+   {
+    "id": "n15",
+    "text": "agnt tells Claude that feedback arrived. Claude reads it, and makes both changes in the source."
+   },
+   {
+    "id": "n16",
+    "text": "Maya reloads the same link. The button is primary, and every review has its stars."
+   },
+   {
+    "id": "n17",
+    "text": "On the ticket, she signs off."
+   },
+   {
+    "id": "n18",
+    "text": "Claude commits, tags the release, checks agnt for open incidents, and moves the ticket to Released."
+   },
+   {
+    "id": "n19a",
+    "text": "agnt. <#0.15#> From the ticket to the release, in one"
+   },
+   {
+    "id": "n19",
+    "text": "flow.",
+    "at": "card-outro+0.05",
+    "minimax": {
+     "vol": 1.4
+    }
+   }
+  ]
+ }
+}

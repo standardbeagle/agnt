@@ -58,13 +58,14 @@ measurements, and the take fails if a claimed proof does not hold.
 | [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:55 |
 | [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:56 |
 | [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:33 |
+| [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:22 |
 
 ## Sign-in and sharing
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
-| [Sign in as anyone. No IdP.](./dev-oidc-personas.md) | A real app on a build box, over the tailnet: dev OIDC persona picker, then Standard → Admin from the indicator's persona chip | 0:58 |
+| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:16 |
 | [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:12 |
 
 Shorter, silent feature clips live inline throughout the docs — see the

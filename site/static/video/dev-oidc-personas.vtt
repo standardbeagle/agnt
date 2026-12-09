@@ -1,23 +1,95 @@
 WEBVTT
 
-00:00:04.750 --> 00:00:08.498
-Declare test users once, in the project's agnt config.
+00:00:00.400 --> 00:00:01.651
+Your AI coding assistant
 
-00:00:19.047 --> 00:00:21.605
-The app signs in through agnt's dev issuer.
+00:00:01.651 --> 00:00:03.110
+just built an approval flow.
 
-00:00:21.605 --> 00:00:27.230
-Over the tailnet, agnt asks Tailscale who you are, and offers only the personas you're allowed.
+00:00:03.771 --> 00:00:05.547
+An employee asks for a laptop,
 
-00:00:31.321 --> 00:00:33.302
-Signed in as the standard user.
+00:00:05.547 --> 00:00:07.620
+a manager approves it, and IT ships
 
-00:00:36.293 --> 00:00:39.488
-To check the admin view, switch persona from the indicator.
+00:00:07.620 --> 00:00:10.344
+it. Testing it means playing all three people,
 
-00:00:39.488 --> 00:00:41.711
-The app signs in again, as admin.
+00:00:10.344 --> 00:00:12.831
+and signing out and back in at every step.
 
-00:00:46.221 --> 00:00:48.947
-Agents get the same switch through the devauth tool.
+00:00:13.881 --> 00:00:15.845
+agnt wraps your AI coding tools,
+
+00:00:15.845 --> 00:00:18.483
+and gives them a live view of your browser.
+
+00:00:19.020 --> 00:00:21.650
+Here the app signs in through agnt's dev sign-in,
+
+00:00:21.650 --> 00:00:24.065
+with test users from the project's agnt file.
+
+00:00:24.065 --> 00:00:25.514
+You're Riley, the employee.
+
+00:00:26.067 --> 00:00:28.547
+So you ask Claude for the other people's steps,
+
+00:00:28.547 --> 00:00:30.077
+without leaving Riley's page.
+
+00:00:30.886 --> 00:00:33.717
+Claude writes each one as a small handoff file:
+
+00:00:33.717 --> 00:00:35.825
+approve as Morgan, and ship as Sam.
+
+00:00:37.306 --> 00:00:39.609
+Meanwhile, you start a note for IT.
+
+00:00:40.141 --> 00:00:42.556
+agnt's persona chip lists the handoffs under
+
+00:00:42.556 --> 00:00:45.300
+Other people, filled in for the request on screen.
+
+00:00:45.856 --> 00:00:48.618
+Press approve. agnt signs Morgan in through
+
+00:00:48.618 --> 00:00:51.573
+the app's own login, and approves the request.
+
+00:00:53.068 --> 00:00:55.485
+You're still Riley, on the same page,
+
+00:00:55.485 --> 00:00:57.380
+and your note is still there.
+
+00:00:57.922 --> 00:00:59.297
+Claude can run the same
+
+00:00:59.297 --> 00:01:00.970
+steps from its devauth tool.
+
+00:01:00.970 --> 00:01:02.524
+Here, IT ships the laptop.
+
+00:01:03.061 --> 00:01:04.950
+Every run is in agnt's proxy log,
+
+00:01:04.950 --> 00:01:06.381
+marked as a test persona,
+
+00:01:06.381 --> 00:01:08.441
+so nothing happens behind your back.
+
+00:01:09.950 --> 00:01:10.628
+agnt.
+
+00:01:10.878 --> 00:01:13.181
+Play every part. Stay in your
+
+00:01:13.516 --> 00:01:14.229
+flow.
 

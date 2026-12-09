@@ -22,9 +22,9 @@ front and the Access token checked again at the origin.
   src="/video/dev-oidc-personas.webm"
   poster="/img/dev-oidc-personas-poster.webp"
   captions="/video/dev-oidc-personas.vtt"
-  label="Demo: the story app on a build box, browsed over the tailnet. It signs in through agnt's dev issuer, which shows a persona picker; the dev picks Dev Standard, then switches to Dev Admin from the persona chip in the agnt indicator, and the app signs in again as admin." />
+  label="Demo: an equipment request app where Riley asks, Morgan approves and Sam ships. Signed in as Riley, the developer gets the other two steps done through persona handoffs from agnt's persona chip and Claude, and the request moves on Riley's page live." />
 
-*Full story: [Sign in as anyone. No IdP.](/demos/dev-oidc-personas): a real app on a build box, over the tailnet, switches from a standard user to admin in one click, with no second real account.*
+*Full story: [Play every part. Stay in your flow.](/demos/dev-oidc-personas): a three-person approval flow, tested from the employee's page while handoffs approve as the manager and ship as IT.*
 
 ## Dev OIDC personas
 

@@ -1,58 +1,60 @@
 ---
 id: dev-oidc-personas
-title: "Sign in as anyone. No IdP."
-description: The story app on a remote build box, browsed over the tailnet, signs in through agnt's dev OIDC issuer; the dev switches from a standard user to an admin from the indicator's persona chip.
+title: "Play every part. Stay in your flow."
+description: A three-person approval flow signs in through agnt's dev OIDC issuer. The developer stays on the employee's page while persona handoffs approve as the manager and ship as IT.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
 
-# Sign in as anyone. No IdP.
+# Play every part. Stay in your flow.
 
-Testing the admin view shouldn't need a second real account. The personas live
-in `.agnt.kdl`, the dev proxy serves the OIDC issuer, and one click switches
-who you are.
+Testing a flow with several people in it usually means signing out and back in
+at every step. With agnt the test users live in `.agnt.kdl`, the app signs in
+through agnt's dev issuer, and the other people's steps are one press away
+while you stay in yours.
 
 <DemoVideo
   src="/video/dev-oidc-personas.webm"
   poster="/img/dev-oidc-personas-poster.webp"
   captions="/video/dev-oidc-personas.vtt"
-  label="Demo: the story app on a build box, browsed over the tailnet. It signs in through agnt's dev issuer, which shows a persona picker; the dev picks Dev Standard, then switches to Dev Admin from the persona chip in the agnt indicator, and the app signs in again as admin." />
+  label="Demo: an equipment request app where Riley asks, Morgan approves and Sam ships. The developer, signed in as Riley, asks Claude for the other people's steps; Claude writes two handoff files; agnt's persona chip lists them under Other people; pressing Approve signs Morgan in through the app's login and approves, and Riley's page updates live with the draft note intact; Claude ships as Sam the same way; both runs are in agnt's proxy log." />
 
-*Narrated · 0:58. Recorded live against a real Next.js app on a build box,
-over the tailnet. Nothing in the flow is scripted on the app side.*
+*Narrated · 1:16. Recorded against a small demo app on loopback that signs in
+through agnt's real dev issuer. The handoffs run through the app's real login
+and API.*
 
 **At a glance**
 
-- **Problem:** Testing the admin view usually needs a second real account and an identity provider.
-- **Edge case:** A real app on a remote build box, browsed over the tailnet.
-- **agnt features:** [Dev OIDC personas](/features/dev-auth) declared in `.agnt.kdl`, the indicator's persona chip, `devauth`.
-- **Result:** One click switches from the standard user to admin, and the app signs in again.
+- **Problem:** A multi-user flow (request → approve → ship) means playing every person, signing out and in at each step, and losing your place.
+- **agnt features:** [Dev OIDC personas](/features/dev-auth) declared in `.agnt.kdl`, persona handoffs in `.agnt/handoffs`, the persona chip's *Other people*, `devauth {action: "handoff"}`, the proxy log.
+- **Result:** The developer stays on the employee's page with an unsent note while the manager's and IT's steps happen, and watches the request move live.
 
 ## What happens
 
-**The config (0:04).** A `dev-oidc` block declares a client for the app and two
-personas. The proxy is bound to the tailnet, and `allow` grants both personas
-to one Tailscale login.
+**The flow.** Harbor Desk has three people: Riley (employee) requests a laptop,
+Morgan (manager) approves it, Sam (IT) ships it. The app signs in through agnt's
+dev issuer with a `dev-oidc` block declaring the client and the three personas;
+the browser is Riley, the `default-persona`.
 
-**The picker (0:19).** The app's "Continue as dev persona" button starts a
-normal OIDC login against agnt's issuer. The browser is on another tailnet
-device, so agnt asks `tailscale whois` who is on the other end and offers only
-the personas `allow` grants that login. Off loopback the picker always shows.
+**The ask.** In agnt's panel the developer asks Claude for the other people's
+steps. Claude writes two handoff files into `.agnt/handoffs`: approve as Morgan
+and ship as Sam, each a page pattern (`/requests/{id}`) and one API request.
 
-**Standard (0:31).** Picking *Dev Standard* completes the code flow and the
-app greets "Dev Standard".
+**Other people.** The persona chip in agnt's panel lists both under *Other
+people*, filled in for the request on screen.
 
-**The switch (0:36).** The indicator panel's persona chip reads
-`as: Dev Standard`. Choosing *Dev Admin* posts the issuer's switch form: the
-persona changes, the app's session cookies expire, and the app lands on its
-login path. Its sign-in button now completes silently as the admin.
+**Approve.** Pressing it makes agnt sign Morgan in through the app's own login
+(its own cookie session, not the browser's) and send the approval. Riley's page
+polls the request and shows it approved; the header still says Riley and the
+draft note is untouched.
 
-**Agents (0:46).** The same switch is `:as admin` in the `agnt run` overlay and
-`devauth {action: "as", persona: "admin"}` for an agent. `devauth` can also
-mint an access token for API checks as each role.
+**Ship.** Claude runs the other handoff with `devauth`, the same endpoint the
+chip uses, and the page shows Shipped.
+
+**Receipts.** Each run is a `persona_handoff` entry in agnt's proxy log, naming
+the test persona and what it sent. A failure is a warning that reaches the AI.
 
 ## Set it up
 
-See [Dev Sign-in & Protected Sharing](../features/dev-auth.md) for the config,
-the trust rules for loopback, tailnet and Cloudflare Access, and how to point
-your app at the issuer.
+See [Dev Sign-in & Protected Sharing](../features/dev-auth.md) for the
+`dev-oidc` config and the handoff file format.

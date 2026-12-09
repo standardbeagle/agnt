@@ -42,7 +42,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Sketch',
           collapsed: true,
-          items: ['demos/live-sketch', 'demos/sketch-build', 'demos/boards'],
+          items: ['demos/live-sketch', 'demos/sketch-build', 'demos/boards', 'demos/feature-flow'],
         },
         {
           type: 'category',

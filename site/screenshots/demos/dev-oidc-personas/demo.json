@@ -1,87 +1,139 @@
 {
   "name": "dev-oidc-personas",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-handoff",
+    "PROXY_PORT": 18241,
+    "UPSTREAM_PORT": 8071
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8071/__health",
+    "proxy": {
+      "id": "demo-handoff",
+      "target": "http://127.0.0.1:8071",
+      "port": 18241
+    }
+  },
   "brand": {
-    "image": "../../assets/sb-logo.png",
-    "position": "top-right",
-    "width": 220,
-    "opacity": 0.85
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo · dev OIDC",
-      "title": "Sign in as anyone. No IdP.",
-      "sub": "Personas live in .agnt.kdl. The dev proxy serves the OIDC issuer — here over the tailnet, from a build box."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "flow",
+      "at": "mark:approved-0.3",
+      "dur": 2.4,
+      "text": "Approved by Morgan. Still on Riley's page.",
+      "push": 1.06
     },
     {
-      "id": "config",
-      "type": "cli",
-      "tape": [
-        "Hide",
-        "Type \"clear\"",
-        "Enter",
-        "Show",
-        "Type \"cat story.agnt.kdl\"",
-        "Sleep 500ms",
-        "Enter",
-        "Sleep 7s"
-      ],
-      "settings": {
-        "FontSize": 17
-      }
-    },
-    {
-      "id": "signin",
+      "id": "flow",
       "type": "browser",
-      "raw": true,
-      "url": "http://build1-wsl.raccoon-torino.ts.net:31536/auth/signin",
-      "script": "./segments/signin.mjs"
+      "script": "./segments/flow.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "One block. Every role.",
-      "sub": "Persona chip · :as in the overlay · devauth for agents — github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt \u00b7 dev sign-in",
+      "title": "Play every part. Stay in your flow.",
+      "footer": "Test users in your agnt file. Other people's steps, one press away.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Your app signs in through agnt as anyone you declare, and your coding assistant finishes the other side of the flow."
     }
   ],
   "narration": {
-    "voice": "en-US-AndrewNeural",
-    "rate": "+4%",
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
     "segments": [
       {
+        "id": "n0",
+        "text": "Your AI coding assistant just built an approval flow.",
+        "at": "hook"
+      },
+      {
+        "id": "n0b",
+        "text": "An employee asks for a laptop, a manager approves it, and IT ships it. Testing it means playing all three people, and signing out and back in at every step."
+      },
+      {
         "id": "n1",
-        "at": "config+0.5",
-        "text": "Declare test users once, in the project's agnt config."
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser."
       },
       {
         "id": "n2",
-        "at": "signin+mark:picker",
-        "text": "The app signs in through agnt's dev issuer. Over the tailnet, agnt asks Tailscale who you are, and offers only the personas you're allowed."
+        "text": "Here the app signs in through agnt's dev sign-in, with test users from the project's agnt file. You're Riley, the employee."
       },
       {
         "id": "n3",
-        "at": "signin+mark:standard",
-        "text": "Signed in as the standard user."
+        "text": "So you ask Claude for the other people's steps, without leaving Riley's page."
       },
       {
         "id": "n4",
-        "at": "signin+mark:chip",
-        "text": "To check the admin view, switch persona from the indicator. The app signs in again, as admin."
+        "text": "Claude writes each one as a small handoff file: approve as Morgan, and ship as Sam."
+      },
+      {
+        "id": "n5a",
+        "text": "Meanwhile, you start a note for IT."
       },
       {
         "id": "n5",
-        "at": "signin+mark:admin",
-        "text": "Agents get the same switch through the devauth tool."
+        "text": "agnt's persona chip lists the handoffs under Other people, filled in for the request on screen."
+      },
+      {
+        "id": "n6",
+        "text": "Press approve. agnt signs Morgan in through the app's own login, and approves the request."
+      },
+      {
+        "id": "n6b",
+        "beat": "approved",
+        "text": "You're still Riley, on the same page, and your note is still there."
+      },
+      {
+        "id": "n7",
+        "text": "Claude can run the same steps from its devauth tool. Here, IT ships the laptop."
+      },
+      {
+        "id": "n8",
+        "beat": "shipped",
+        "text": "Every run is in agnt's proxy log, marked as a test persona, so nothing happens behind your back."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Play every part. Stay in your"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "flow.",
+        "minimax": {
+          "vol": 1.4
+        }
       }
     ]
+  },
+  "lint": {
+    "strict": true
   }
 }
