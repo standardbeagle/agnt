@@ -96,6 +96,9 @@ var (
 	//go:embed framework-detector.js
 	frameworkDetectorJS string
 
+	//go:embed react-renders.js
+	reactRendersJS string
+
 	//go:embed api-tracker.js
 	apiTrackerJS string
 
@@ -324,6 +327,10 @@ var moduleOrder = []moduleEntry{
 	// loads after ui-tokens + shadow-root and before every UI consumer.
 	// Shared role: the spotlight must draw in the frame that owns the element.
 	{"ui-kit", []string{"frames", "core", "ui-tokens", "shadow-root"}},
+	// react-renders installs (or wraps) React's DevTools global hook, so it
+	// must evaluate before the app's own scripts — the bundle runs in <head>.
+	// framework-detector reads the hook's renderers after it.
+	{"react-renders", nil},
 	{"framework-detector", nil},
 	{"api-tracker", nil},
 	{"utils", nil},
@@ -540,6 +547,7 @@ var moduleRole = map[string]Role{
 	"text-fragility":   RoleContent,
 	"responsive-risk":  RoleContent,
 	"wireframe":        RoleContent,
+	"react-renders":    RoleContent,
 }
 
 // rolePublicModules is the EXPLICIT ALLOWLIST for the public bundle (P4). Unlike
@@ -590,6 +598,7 @@ var moduleScript = map[string]string{
 	"shadow-root":        shadowRootJS,
 	"ui-kit":             uiKitJS,
 	"framework-detector": frameworkDetectorJS,
+	"react-renders":      reactRendersJS,
 	"api-tracker":        apiTrackerJS,
 	"utils":              utilsJS,
 	"page-dom":           pageDomJS,

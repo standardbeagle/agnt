@@ -742,6 +742,9 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 		body:           &bytes.Buffer{},
 		reqID:          reqID,
 	}
+	if ps.flowCaptureWanted(r) {
+		recorder.flowBody = &bytes.Buffer{}
+	}
 
 	// Under a real server, ReverseProxy aborts a response whose body copy
 	// fails — a client that went away mid-body, a chaos disconnect — by
@@ -817,6 +820,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 		httpEntry.Untrusted = !ps.httpCallerTrusted(r)
 	}
 	ps.logger.LogFromConnection(LogEntry{Type: LogTypeHTTP, HTTP: &httpEntry}, httpEntry.Untrusted)
+	ps.recordFlow(r, startTime, duration, httpEntry.StatusCode, reqBody, recorder)
 
 	// Track page session
 	ps.pageTracker.TrackHTTPRequest(httpEntry)
@@ -855,6 +859,12 @@ type responseRecorder struct {
 	typeChecked  bool
 	binaryType   string
 	skippedBytes int64
+
+	// flowBody, when non-nil, is the flow recording's larger capture
+	// (FlowMaxBody); flowSize counts every body byte streamed.
+	flowBody      *bytes.Buffer
+	flowTruncated bool
+	flowSize      int64
 
 	// reqID is handleProxy's id for this request; errorHandler reuses it.
 	reqID string
@@ -925,6 +935,7 @@ func (rr *responseRecorder) Write(b []byte) (int, error) {
 		rr.typeChecked = true
 		rr.binaryType = uncapturableBodyType(rr.Header())
 	}
+	rr.captureFlow(b)
 	if rr.binaryType != "" {
 		// Images, fonts, wasm and compressed payloads are not readable as the
 		// string the log stores; keeping 10KB of each per request (and again in
@@ -945,6 +956,30 @@ func (rr *responseRecorder) Write(b []byte) (int, error) {
 		rr.truncated = true
 	}
 	return rr.ResponseWriter.Write(b)
+}
+
+// captureFlow keeps up to FlowMaxBody bytes for a running flow recording. It
+// keeps content-encoded bodies too (gzip/deflate are decoded at analysis); it
+// skips media, which no flow rule reads.
+func (rr *responseRecorder) captureFlow(b []byte) {
+	rr.flowSize += int64(len(b))
+	if rr.flowBody == nil {
+		return
+	}
+	if rr.binaryType != "" && !strings.HasPrefix(rr.binaryType, "content-encoded") {
+		rr.flowBody = nil
+		return
+	}
+	if remaining := FlowMaxBody - rr.flowBody.Len(); remaining > 0 {
+		if len(b) <= remaining {
+			rr.flowBody.Write(b)
+		} else {
+			rr.flowBody.Write(b[:remaining])
+			rr.flowTruncated = true
+		}
+	} else if len(b) > 0 {
+		rr.flowTruncated = true
+	}
 }
 
 // Hijack implements http.Hijacker for WebSocket support.

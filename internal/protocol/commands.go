@@ -93,6 +93,9 @@ func (f *DirectoryFilter) UnmarshalJSON(data []byte) error {
 const (
 	SubVerbExec           = "EXEC"
 	SubVerbToast          = "TOAST"
+	SubVerbFlowStart      = "FLOW-START"
+	SubVerbFlowStop       = "FLOW-STOP"
+	SubVerbFlowStatus     = "FLOW-STATUS"
 	SubVerbQuery          = "QUERY"
 	SubVerbSetForwards    = "SET-FORWARDS"
 	SubVerbDeveloperEvent = "DEVELOPER-EVENT"

@@ -65,6 +65,21 @@
   // Main DevTool API
   window.__devtool = {
     // ========================================================================
+    // REACT RENDER TRACKER (react-renders.js, content frame; free)
+    // ========================================================================
+    react: {
+      renders: function() {
+        return window.__devtool_react ? window.__devtool_react.renders() : {
+          react: 'absent',
+          reason: 'the React render tracker runs in the page\'s content frame — run this with target "inner"'
+        };
+      },
+      reset: function() {
+        if (window.__devtool_react) window.__devtool_react.reset();
+      }
+    },
+
+    // ========================================================================
     // LOGGING API
     // ========================================================================
 

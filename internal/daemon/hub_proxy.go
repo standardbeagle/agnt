@@ -30,6 +30,10 @@ func (d *Daemon) proxyActions() map[string]handlerFn {
 		"LIST":    noCtx(d.hubHandleProxyList),
 		"EXEC":    noCtx(d.hubHandleProxyExec),
 		"TOAST":   noCtx(d.hubHandleProxyToast),
+
+		protocol.SubVerbFlowStart:  noCtx(d.hubHandleProxyFlowStart),
+		protocol.SubVerbFlowStop:   noCtx(d.hubHandleProxyFlowStop),
+		protocol.SubVerbFlowStatus: noCtx(d.hubHandleProxyFlowStatus),
 	}
 }
 

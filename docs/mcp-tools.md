@@ -47,6 +47,7 @@ for an explicit audit request, not routine debugging.
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record/replay browser replay-tests (Pro: `advanced_testing`): record, stop, cancel, refine, replay, explore; list and show are free |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open) |
@@ -592,6 +593,66 @@ Finding ids are stable (`finding.StableID("click", selector, cause)`) so
 identical evidence reproduces the same id.
 
 **Key Files**: `internal/tools/diagnose.go`, `internal/tools/diagnose_test.go`, `internal/proxy/scripts/diagnostics.js`
+
+## flow Tool
+
+Pro (`whole_site`). Records a whole multi-page flow through the proxy and reports its API waste with evidence. `api_audit` reads one page's in-page buffer; `flow` reads the proxy's own record of every page the flow visited.
+
+**Recording.**
+
+- **What is recorded.** While a recording runs, the proxy keeps one entry per navigation and per fetch/XHR. Each entry has its method, URL, status, timing, response size and response body. The browser's `Sec-Fetch-Dest` decides which is which:
+  - `document`/`iframe` is a navigation;
+  - an empty value is a call;
+  - scripts, styles, images and fonts are skipped;
+  - a request without Fetch Metadata is a call when its response is JSON.
+- **Page.** The page a call came from is its `Referer`, so SPA route changes become separate page views.
+- **Bounds.** Every bound hit appears as a `LIMIT:` line in the report:
+  - 3000 calls;
+  - 512 KB per body;
+  - 8 MB of bodies in all.
+- **Lifetime.** One recording per proxy. A proxy restart discards it, and `stop` says so.
+
+**Findings.** Each finding has evidence, the avoidable calls, ms and bytes, and a fix:
+
+| Kind | Rule |
+|---|---|
+| `duplicate` | The same `GET`/`HEAD` URL answered with a byte-identical 2xx body more than once. `warning` within one page view, `info` across page views (cache it). Unsafe methods are never flagged. |
+| `n_plus_one` | A JSON list (an array, or an object field holding one) of objects with `id`, then at least 3 calls on the same page view sharing one URL template, each with an id from that list. |
+| `computable` | A 2xx JSON response that an earlier, already-finished response on the same page view contains. Either an object with at least 2 keys found inside it, or a number (bare, or an object's only field) equal to an array's length or the sum of one numeric field. The array must have at least 2 elements, and the value must not be 0 or 1. |
+| `render_storm` | A React component rendering at least 20 times in one second, from the free render tracker (below). |
+
+**Actions.**
+
+| Action | Parameters | Licence |
+|---|---|---|
+| `start` | `proxy_id`, `name` | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/flows/<name>.json`, returns the report | Pro |
+| `status` | `proxy_id` | Pro |
+| `report` | `name` — re-analyses a saved recording | Pro |
+| `compare` | `before`, `after` — per-finding `fixed` / `reduced` / `unchanged` / `worse` / `new`, plus calls, bytes and request time | Pro |
+| `list` | — | Free |
+
+All actions take an optional `directory` (default: the session project) and `raw` (full JSON).
+
+**Clean-up loop.**
+
+1. `flow start` → walk the flow → `flow stop`.
+2. Fix the app.
+3. `flow start` under a new name → walk the same flow → `flow stop`.
+4. `flow compare {before, after}`.
+
+**Daemon verbs.** `PROXY FLOW-START <id>` (`{name}` payload), `PROXY FLOW-STOP <id>` (returns the recording), `PROXY FLOW-STATUS <id>`. These are ID-scoped. The licence gate lives in the tool; the daemon holds no licence state.
+
+**Key files.** `internal/proxy/flow_recorder.go`, `internal/daemon/hub_proxy_flow.go`, `internal/flowhistory/`, `internal/tools/flow_tool.go`. Design: `docs/design/2026-12-09-flow-history-pro.md`.
+
+### React render tracker (free)
+
+`react-renders.js` (content frame) installs React's DevTools global hook before the app loads. When the React DevTools extension already installed one, it wraps that one instead.
+
+- **Counting.** It counts component renders per commit and records which were *unchanged-props* renders: props shallow-equal, state the same. It also records the props that changed identity but not value, such as a new arrow function or a new object literal.
+- **Storms.** A storm is 20 or more renders inside one second. It is reported once per component per page load as a `custom_log` at `debug` level with `data.kind = "react_render_storm"`. That level keeps it in the traffic log and below every push threshold, which is where `flow stop` reads it.
+- **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, commits, renders, storms, components}`.
+- **Status values.** `react` is `present` once a renderer has registered. It is `absent` (with the reason) when none has. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
 
 ## api_audit Tool
 

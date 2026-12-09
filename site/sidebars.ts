@@ -188,6 +188,7 @@ const sidebars: SidebarsConfig = {
         'guides/gpu-compositor-debugging-ai',
         'guides/react-rerender-debugging-ai',
         'guides/form-input-binding-debugging-ai',
+        'guides/api-flow-waste-ai',
         'guides/motion-theme-preferences-ai',
       ],
     },

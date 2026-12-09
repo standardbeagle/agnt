@@ -22,8 +22,11 @@
       };
     }
 
-    // Check for React DevTools
-    if (window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+    // Check for React DevTools. The hook alone is not React: agnt's render
+    // tracker (react-renders.js) installs one on every page, and the
+    // extension installs one everywhere. A renderer registered with it is.
+    var hook = window.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+    if (hook && hook.renderers && typeof hook.renderers.size === 'number' && hook.renderers.size > 0) {
       return {
         name: 'React',
         version: 'unknown',

@@ -1446,3 +1446,30 @@ func (c *Client) StreamEvents(ctx context.Context, filter protocol.StreamEventFi
 		}
 	}
 }
+
+// ProxyFlowStart starts a flow recording named name on a proxy.
+func (c *Client) ProxyFlowStart(id, name string) (map[string]interface{}, error) {
+	return c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStart, id).WithJSON(map[string]string{"name": name}).JSON()
+}
+
+// ProxyFlowStop ends a proxy's flow recording and returns it.
+func (c *Client) ProxyFlowStop(id string) (*proxy.FlowRecording, error) {
+	m, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStop, id).JSON()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var rec proxy.FlowRecording
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// ProxyFlowStatus reports a proxy's running flow recording.
+func (c *Client) ProxyFlowStatus(id string) (map[string]interface{}, error) {
+	return c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStatus, id).JSON()
+}

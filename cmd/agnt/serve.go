@@ -125,6 +125,7 @@ Available tools:
 - browser: Launch and manage a real browser against a URL or proxy
 - automation: Headless browser sessions (screenshot, navigate, evaluate)
 - replaytest: Record and replay deterministic browser replay-tests (Pro)
+- flow: Record a multi-page flow; find duplicate, N+1 and computable API calls and React render storms (Pro)
 - walkthrough: Live in-browser walkthrough step list
 - board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open)
 - publish: Public walkthrough shares (create/status/list/revoke/rotate/feedback)
@@ -178,6 +179,8 @@ Available tools:
 		debug.Log("license", "license load failed, continuing on free tier: %v", err)
 	}
 	tools.RegisterReplaytestTool(server, licMgr, dt.ReplaytestLogClient)
+	// flow (Pro: whole_site) — multi-page flow recording and API-waste report.
+	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
 
 	// Register channel_reply tool when channel mode is enabled and reply-tool is on.
 	if agntCfg.Channel != nil && agntCfg.Channel.IsEnabled() && agntCfg.Channel.ReplyToolEnabled() {

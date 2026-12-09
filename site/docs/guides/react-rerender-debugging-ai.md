@@ -71,6 +71,24 @@ Two seconds of watching an *idle* page should return nearly nothing. When it ret
 
 The severe cases arrive on their own: `Maximum update depth exceeded` is a thrown error, so it lands in the [incident inbox](/api/get_incidents) with a stack trace before anyone asks.
 
+**Render counts per component** come from agnt's React render tracker. It is free and loads with every proxied page. Before the app's bundle runs, it installs React's DevTools global hook, or wraps the hook the React DevTools extension already installed. From then on it counts each component's renders per commit. It notes the renders where nothing changed (props shallow-equal, state the same) and names the props that changed identity but not value:
+
+```js
+proxy {action: "exec", id: "app", target: "inner", code: "__devtool.react.renders()"}
+```
+
+```json
+{
+  "react": "present",
+  "commits": 212,
+  "storms": [{"component": "ResultRow", "renders": 48, "window_ms": 1000,
+              "unchanged_props": 47, "unstable_props": ["onSelect"]}],
+  "components": [{"name": "ResultRow", "renders": 1290, "unchanged": 1271}]
+}
+```
+
+That answers the question the mutation count cannot: *which component*, and *why* it re-rendered. A new `onSelect` function on every parent render defeats `React.memo`. A page without React says `"react": "absent"` with the reason. Recording a whole flow with the Pro [`flow` tool](/guides/api-flow-waste-ai) folds these storms into the same report as the flow's duplicate and N+1 API calls.
+
 ## Walkthrough: The Fifty-Renders-Per-Keystroke Search Box
 
 Reproduce the classic. A search component derives a filter object in render and passes it to an effect:
@@ -117,4 +135,5 @@ Mutation churn on an idle page and the GPU frame pump from the [compositor guide
 - [currentpage API Reference](/api/currentpage) — framework diagnostics categories and the full triage output
 - [Interaction & Mutation Tracking](/api/frontend/interaction-tracking) — the `__devtool.mutations` API used above
 - [api_audit API Reference](/api/api_audit) — duplicate-request and N+1 detection
+- [API Waste Across a Flow](/guides/api-flow-waste-ai) — multi-page flow recording (Pro)
 - [get_incidents API Reference](/api/get_incidents) — where thrown update-depth errors land

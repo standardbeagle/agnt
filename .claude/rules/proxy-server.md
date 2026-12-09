@@ -16,6 +16,7 @@ paths:
 - `Create()` on an existing id returns `ErrProxyExists`.
 - `TrafficLogger` (`logger.go`) is a 1000-entry circular buffer with 16 log types. It caps request and response bodies at 10KB, reports overflow in the stats `dropped` count, and feeds the StreamEvents hub through `onLogEntry`.
   - Its `ErrorsOnly` filter also drops diagnostic warnings; use an explicit `Types` filter instead.
+- A flow recording (`flow_recorder.go`, the Pro `flow` tool) is a separate per-proxy store beside the traffic log. It is off by default, holds one recording at a time, and has its own counted caps: 3000 calls, 512 KB per body, 8 MB of bodies in all. It is never fed from the 10KB-capped log.
 - The StreamEvents hub (`internal/daemon/hub_stream.go`) registers `StreamSink`s with type/proxy/process/severity/grep filters and a 30s keepalive.
 - Browser toasts are not the agent queue. A `LogCustom` warn never reaches the agent (use `LogDiagnostic`), and toasts are never auto-mirrored to the agent, which would loop `channel_reply` and hook echoes.
 - The upstream request is built by `ReverseProxy.Rewrite`, never the deprecated `Director` (a client can strip `Director`-set headers by naming them in `Connection`). Header rewrites (`Origin`, `Referer`, `Host`) apply only to the value the proxy itself introduced; see `publish-security-review-lessons.md` §15.

@@ -179,6 +179,9 @@ type ProxyServer struct {
 	// Chaos engine for failure injection
 	chaosEngine *ChaosEngine
 
+	// flow is the running flow recording (flow_recorder.go), nil when off.
+	flow atomic.Pointer[FlowRecorder]
+
 	// Backend health probe
 	healthCheckInterval time.Duration
 	healthFailThreshold int32
