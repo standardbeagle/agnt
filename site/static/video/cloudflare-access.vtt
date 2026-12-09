@@ -1,20 +1,101 @@
 WEBVTT
 
-00:00:04.750 --> 00:00:11.611
-One block in the project config runs a named Cloudflare tunnel, at a hostname you own, behind Cloudflare Access.
+00:00:02.366 --> 00:00:05.141
+Your AI coding assistant just finished a staging
 
-00:00:18.870 --> 00:00:20.887
-A stranger gets the Access login.
+00:00:05.141 --> 00:00:07.396
+build. Dana, your client at the agency,
 
-00:00:32.870 --> 00:00:37.651
-Go around Cloudflare with a forged token, and agnt's origin check refuses it.
+00:00:07.396 --> 00:00:10.056
+needs to see it today, and nobody else should.
 
-00:00:44.370 --> 00:00:45.978
-An allowed caller gets through.
+00:00:10.602 --> 00:00:12.987
+agnt wraps your AI coding tools, and gives them
 
-00:00:48.310 --> 00:00:51.913
-In a browser, that stranger sees Cloudflare's login page.
+00:00:12.987 --> 00:00:15.169
+a live view of your browser and your build.
 
-00:00:59.710 --> 00:01:05.369
-And the app sees the request the way the browser made it: https, at the public hostname.
+00:00:15.705 --> 00:00:18.231
+agnt shares the build at a web address you own,
+
+00:00:18.231 --> 00:00:19.951
+with Cloudflare Access in front.
+
+00:00:19.951 --> 00:00:22.316
+Access lets in only the people on your list.
+
+00:00:22.866 --> 00:00:24.523
+In the project's agnt config,
+
+00:00:24.523 --> 00:00:26.238
+that's one block: the address,
+
+00:00:26.238 --> 00:00:28.524
+and the Access app that holds your list.
+
+00:00:28.524 --> 00:00:30.696
+A Cloudflare tunnel does the plumbing.
+
+00:00:31.254 --> 00:00:32.757
+Anyone else with the link,
+
+00:00:32.757 --> 00:00:34.318
+from a forwarded email say,
+
+00:00:34.318 --> 00:00:35.821
+is stopped at the sign-in.
+
+00:00:36.362 --> 00:00:37.816
+And someone who goes around
+
+00:00:37.816 --> 00:00:39.432
+Cloudflare with a forged pass,
+
+00:00:39.432 --> 00:00:41.317
+straight to agnt's end of the link,
+
+00:00:41.317 --> 00:00:42.717
+is refused by agnt itself.
+
+00:00:43.632 --> 00:00:45.332
+This is what that stranger sees:
+
+00:00:45.332 --> 00:00:46.713
+Cloudflare's sign-in page.
+
+00:00:47.468 --> 00:00:49.524
+Dana gets straight in. For this recording,
+
+00:00:49.524 --> 00:00:50.846
+a service token on the list
+
+00:00:50.846 --> 00:00:52.315
+stands in for the sign-in code
+
+00:00:52.315 --> 00:00:53.637
+Cloudflare would email her.
+
+00:00:54.199 --> 00:00:56.140
+She sees your build over https,
+
+00:00:56.140 --> 00:00:57.768
+at the address you shared.
+
+00:00:58.303 --> 00:01:00.911
+Every request through the shared link has to pass
+
+00:01:00.911 --> 00:01:03.519
+that check, agnt's live link to your AI included.
+
+00:01:03.519 --> 00:01:05.808
+Nobody outside your list can reach your AI.
+
+00:01:06.365 --> 00:01:07.078
+agnt.
+
+00:01:07.328 --> 00:01:08.853
+Share the build with the people you
+
+00:01:09.448 --> 00:01:10.196
+choose.
 

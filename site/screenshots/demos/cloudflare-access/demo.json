@@ -1,88 +1,59 @@
 {
   "name": "cloudflare-access",
   "viewport": {
-    "width": 1440,
-    "height": 900
+    "width": 1920,
+    "height": 1080
   },
-  "fps": 25,
-  "brand": {
-    "image": "../../assets/sb-logo.png",
-    "position": "top-right",
-    "width": 220,
-    "opacity": 0.85
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
   },
   "setup": {
     "upstream": "./upstream.mjs",
     "waitFor": "http://127.0.0.1:8031/",
-    "agntConfig": true
+    "agntConfig": true,
+    "reconcileMs": 60000,
+    "pageLoadMs": 45000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
   },
   "segments": [
     {
-      "id": "card-intro",
-      "type": "card",
-      "dur": 4.2,
-      "kicker": "agnt demo · named tunnel + Access",
-      "title": "Share the dev build. Not with everyone.",
-      "sub": "A stable hostname you own, Cloudflare Access in front, and the Access token checked again at the origin."
+      "id": "hook",
+      "type": "coldopen",
+      "from": "public",
+      "at": "mark:beat:allowed+1.0",
+      "dur": 2.4,
+      "text": "Only the people you choose get in",
+      "push": 1.07
     },
     {
-      "id": "config",
-      "type": "cli",
-      "settings": {
-        "FontSize": 17
-      },
-      "tape": [
-        "Hide",
-        "Type \"clear\"",
-        "Enter",
-        "Show",
-        "Type \"cat .agnt.kdl\"",
-        "Sleep 500ms",
-        "Enter",
-        "Sleep 7s"
-      ]
+      "id": "local",
+      "type": "browser",
+      "url": "http://127.0.0.1:18211/",
+      "script": "./segments/local.mjs"
     },
     {
-      "id": "curl",
-      "type": "cli",
-      "settings": {
-        "FontSize": 17,
-        "TypingSpeed": "25ms"
-      },
-      "tape": [
-        "Hide",
-        "Type \"INGRESS=$(ps -eo args | grep -o '[c]loudflared.*--url http://127.0.0.1:[0-9]*' | grep -o '[0-9]*$'); HDR=$HOME/.config/cloudflared/agnt-demo-access.headers; clear\"",
-        "Enter",
-        "Show",
-        "Type \"# 1. a stranger hits the public hostname\"",
-        "Enter",
-        "Type \"curl -so /dev/null -w '%{http_code} %{redirect_url}\\n' https://agnt-demo.sbdev.io/ | cut -c1-80\"",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 4.5s",
-        "Type \"# 2. skip Cloudflare, forge the Access header, hit agnt's ingress directly\"",
-        "Enter",
-        "Type \"curl -so /dev/null -w '%{http_code}\\n' -H 'Cf-Access-Jwt-Assertion: forged' http://127.0.0.1:$INGRESS/\"",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 5s",
-        "Type \"# 3. an allowed caller (here, an Access service token)\"",
-        "Enter",
-        "Type \"curl -s -H @$HDR https://agnt-demo.sbdev.io/ | grep -o 'https://agnt-demo[^<]*'\"",
-        "Sleep 400ms",
-        "Enter",
-        "Sleep 5s"
-      ]
-    },
-    {
-      "id": "page",
+      "id": "public",
       "type": "browser",
       "raw": true,
       "url": "https://agnt-demo.sbdev.io/",
-      "script": "./segments/page.mjs",
+      "script": "./segments/public.mjs",
+      "endAt": "mark:tagline+0.35",
       "keep": [
         [
-          "mark:login-0.3",
+          "start",
+          "mark:nav-0.3"
+        ],
+        [
+          "mark:app",
           "end"
         ]
       ]
@@ -90,45 +61,86 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
-      "kicker": "",
-      "title": "One block in .agnt.kdl",
-      "sub": "Fails closed without Access · https-aware · follows the proxy — github.com/standardbeagle/agnt"
+      "dur": 3,
+      "kicker": "agnt \u00b7 open source",
+      "title": "Share the build with the people you choose",
+      "chip": "Cloudflare Access \u00b7 your list",
+      "sub": "Your staging build at a hostname you own. Only the people on your list get in, and agnt checks every request again.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
     }
   ],
   "narration": {
-    "voice": "en-US-AndrewNeural",
-    "rate": "+4%",
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
     "segments": [
       {
+        "id": "n0",
+        "text": "Your AI coding assistant just finished a staging build. Dana, your client at the agency, needs to see it today, and nobody else should."
+      },
+      {
         "id": "n1",
-        "at": "config+0.5",
-        "text": "One block in the project config runs a named Cloudflare tunnel, at a hostname you own, behind Cloudflare Access."
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser and your build."
       },
       {
         "id": "n2",
-        "at": "curl+6.5",
-        "text": "A stranger gets the Access login."
+        "beat": "who",
+        "text": "agnt shares the build at a web address you own, with Cloudflare Access in front. Access lets in only the people on your list."
       },
       {
         "id": "n3",
-        "at": "curl+20.5",
-        "text": "Go around Cloudflare with a forged token, and agnt's origin check refuses it."
+        "beat": "config",
+        "text": "In the project's agnt config, that's one block: the address, and the Access app that holds your list. A Cloudflare tunnel does the plumbing."
       },
       {
         "id": "n4",
-        "at": "curl+32",
-        "text": "An allowed caller gets through."
+        "beat": "stranger",
+        "text": "Anyone else with the link, from a forwarded email say, is stopped at the sign-in."
       },
       {
         "id": "n5",
-        "at": "page+0.5",
-        "text": "In a browser, that stranger sees Cloudflare's login page."
+        "beat": "forged",
+        "text": "And someone who goes around Cloudflare with a forged pass, straight to agnt's end of the link, is refused by agnt itself."
       },
       {
         "id": "n6",
-        "at": "page+11.9",
-        "text": "And the app sees the request the way the browser made it: https, at the public hostname."
+        "beat": "login",
+        "text": "This is what that stranger sees: Cloudflare's sign-in page."
+      },
+      {
+        "id": "n7",
+        "beat": "allowed",
+        "text": "Dana gets straight in. For this recording, a service token on the list stands in for the sign-in code Cloudflare would email her."
+      },
+      {
+        "id": "n8",
+        "beat": "https",
+        "text": "She sees your build over https, at the address you shared."
+      },
+      {
+        "id": "n9",
+        "beat": "guard",
+        "text": "Every request through the shared link has to pass that check, agnt's live link to your AI included. Nobody outside your list can reach your AI."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Share the build with the people you"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "choose.",
+        "minimax": {
+          "vol": 1.4
+        }
       }
     ]
   }

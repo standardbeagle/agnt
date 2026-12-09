@@ -65,7 +65,7 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
 | [Sign in as anyone. No IdP.](./dev-oidc-personas.md) | A real app on a build box, over the tailnet: dev OIDC persona picker, then Standard → Admin from the indicator's persona chip | 0:58 |
-| [Share the dev build. Not with everyone.](./cloudflare-access.md) | A named Cloudflare tunnel behind Access: a stranger gets the login, a forged token sent around Cloudflare gets 403 at the origin, an allowed caller gets through | 1:10 |
+| [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:12 |
 
 Shorter, silent feature clips live inline throughout the docs — see the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.

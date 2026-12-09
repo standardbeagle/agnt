@@ -1,0 +1,31 @@
+{
+  "app": "agnt demo",
+  "domain": "agnt-demo.sbdev.io",
+  "fetched": "2026-12-09T14:30:26Z",
+  "policies": [
+    {
+      "name": "agnt demo service token",
+      "decision": "non_identity",
+      "include": [
+        {
+          "kind": "service token",
+          "name": "agnt-demo"
+        },
+        {
+          "kind": "service token",
+          "name": "agnt-demo-video"
+        }
+      ]
+    },
+    {
+      "name": "owner",
+      "decision": "allow",
+      "include": [
+        {
+          "kind": "email",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
