@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -91,6 +92,7 @@ func (d *Daemon) devIssuerFor(projectPath string, block *config.DevOIDCConfig, s
 		return nil
 	}
 	cfg := devIssuerConfig(block)
+	cfg.HandoffDir = filepath.Join(projectPath, ".agnt", "handoffs")
 	if v, ok := d.devIssuers.Load(key); ok {
 		is := v.(*devoidc.Issuer)
 		is.SetConfig(cfg)

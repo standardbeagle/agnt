@@ -572,6 +572,14 @@ re-checked against the caller's allowed personas on every use.
 Editing the block applies to running proxies on the next config reconcile; no
 restart needed.
 
+**Persona handoffs.** In a multi-user flow, the other people's steps (the
+manager's approval, IT's fulfilment) can run as their personas while you stay
+signed in as yourself: put one JSON file per step in `.agnt/handoffs/` and the
+chip lists them under **Other people**. agnt signs the persona in through the
+app's own `login-path`, so the client's login must go through this proxy's
+issuer. Local developer only. Format and limits: `docs/mcp-tools.md` §
+devauth, Persona handoffs.
+
 ## Alert Push Channels (`internal/config/agnt.go`, `alerts.push` in `.agnt.kdl`)
 
 Controls which incident-pinger channels push alerts to the AI client. The

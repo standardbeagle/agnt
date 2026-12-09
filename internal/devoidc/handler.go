@@ -25,6 +25,9 @@ type Mount struct {
 	// SameOrigin reports whether a state-changing POST came from a page on
 	// the proxy's own origin (or its public URL).
 	SameOrigin func(*http.Request) bool
+	// Report records a handoff run as a proxy diagnostic. warn marks a
+	// failure, which reaches the AI. Nil drops reports (tests).
+	Report func(warn bool, event, message string, data map[string]any)
 }
 
 // Handler serves the issuer under Prefix for one proxy.
@@ -41,6 +44,8 @@ func (is *Issuer) Handler(m Mount) http.Handler {
 	mux.HandleFunc("POST "+Prefix+"/switch", h.switchPersona)
 	mux.HandleFunc("GET "+Prefix+"/state", h.state)
 	mux.HandleFunc("POST "+Prefix+"/mint", h.mint)
+	mux.HandleFunc("GET "+Prefix+"/handoffs", h.listHandoffs)
+	mux.HandleFunc("POST "+Prefix+"/handoff", h.runHandoff)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if len(h.is.Config().AllowedPersonas(h.m.Caller(r))) == 0 {

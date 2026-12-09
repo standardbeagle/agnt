@@ -62,6 +62,9 @@ type Config struct {
 	Personas       map[string]Persona
 	DefaultPersona string
 	Allow          map[string][]string // verified Access email or Tailscale login -> persona names
+	// HandoffDir holds the project's persona handoffs (.agnt/handoffs);
+	// empty means none. See handoff.go.
+	HandoffDir string
 }
 
 // Caller says how a request reached the issuer. The proxy fills it in from
@@ -132,6 +135,11 @@ type Issuer struct {
 	codeCount   atomic.Int64
 	refresh     sync.Map // token -> *refreshGrant
 	refreshSize atomic.Int64
+
+	// sessions holds the app sessions handoffs signed personas into, keyed
+	// by origin|client|persona (*handoffSession). Dropped on SetConfig.
+	sessions sync.Map
+	runSeq   atomic.Int64
 }
 
 type authCode struct {
@@ -176,6 +184,8 @@ func newWithKey(cfg Config, key *rsa.PrivateKey) *Issuer {
 func (is *Issuer) SetConfig(cfg Config) {
 	c := cfg
 	is.cfg.Store(&c)
+	// A persona or client may have changed: sign in afresh next time.
+	is.sessions.Range(func(k, _ any) bool { is.sessions.Delete(k); return true })
 }
 
 // Config returns the current config.

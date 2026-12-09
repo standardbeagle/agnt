@@ -99,10 +99,28 @@ func (ps *ProxyServer) serveDevOIDC(w http.ResponseWriter, r *http.Request) {
 			LocalOrigin: origin,
 			Caller:      ps.devOIDCCaller,
 			SameOrigin:  ps.checkWSOrigin,
+			Report:      ps.reportHandoff,
 		})}
 		ps.devOIDC.mount.Store(m)
 	}
 	m.handler.ServeHTTP(w, r)
+}
+
+// reportHandoff records a persona handoff run. A failure is a warning, so it
+// reaches the AI; a success is info, in the proxy log and session log.
+func (ps *ProxyServer) reportHandoff(warn bool, event, message string, data map[string]any) {
+	level := DiagnosticInfo
+	if warn {
+		level = DiagnosticWarning
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["proxy_id"] = ps.ID
+	ps.Logger().LogDiagnostic(ProxyDiagnostic{
+		Timestamp: time.Now(), Level: level, Category: "dev-oidc",
+		Event: event, Message: message, Data: data,
+	})
 }
 
 // devOIDCCaller classifies a request for the issuer by the listener it

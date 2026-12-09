@@ -88,6 +88,34 @@ user.
 for API calls (`action: "token"`), so an agent can check an endpoint as each
 role without driving the login page.
 
+### Finish the other side of a flow (persona handoffs)
+
+Multi-user flows make you play every part: submit as the requester, sign in as
+the manager to approve, sign back in to see the result. A **persona handoff**
+runs the other person's step for you while you stay signed in as yourself, on
+the page you were on.
+
+Your coding assistant writes each step as a small JSON file in
+`.agnt/handoffs/`:
+
+```json
+{"label": "Approve #{id} as Morgan", "persona": "morgan", "page": "/requests/{id}",
+ "requests": [{"method": "POST", "path": "/api/requests/{id}/approve", "body": {"note": "ok"}}]}
+```
+
+The persona chip then lists it under **Other people**, with the request filled
+in for the page you are on ("Approve #42 as Morgan"). Press it and agnt signs
+Morgan in through your app's own login, sends the request through the dev
+proxy, and shows the result in the chip. Your page is not reloaded, so a
+half-typed form survives; an app with live updates shows the change by itself.
+The AI can run the same step with `devauth {action: "handoff", name: "approve",
+page: "/requests/42"}`.
+
+Handoffs are for the local developer only. Paths stay on your app (no URLs, no
+agnt routes), a step with an unfilled `{id}` sends nothing, a failure says
+which request failed and what was already done, and every run is in the proxy
+log. Full format: [devauth](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#persona-handoffs-finish-the-other-side-of-a-flow).
+
 ### Who gets a persona
 
 The issuer lets whoever reaches it become someone, so agnt decides by the

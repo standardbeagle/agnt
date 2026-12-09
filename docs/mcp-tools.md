@@ -45,7 +45,7 @@ for an explicit audit request, not routine debugging.
 | `automation` | Headless chromedp sessions (start, stop, status, list, screenshot, navigate, evaluate) |
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
-| `devauth` | Dev OIDC personas (personas, as, token) — see [devauth](#devauth-dev-oidc-personas) |
+| `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record/replay browser replay-tests (Pro: `advanced_testing`): record, stop, cancel, refine, replay, explore; list and show are free |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
@@ -1160,7 +1160,7 @@ Auto-reconnects on daemon restart. Clean exit on SIGINT/SIGTERM.
 ## devauth (dev OIDC personas)
 
 Signs the app under development in as a persona from the project's `dev-oidc`
-block (`docs/configuration.md` § Dev OIDC). All three actions talk to the
+block (`docs/configuration.md` § Dev OIDC). Every action talks to the
 proxy's own local `/__agnt/oidc/` endpoints.
 
 ```
@@ -1175,6 +1175,51 @@ that answers local callers, and tailnet callers for the personas `allow` gives
 them. The tool reaches the proxy on its real listen address, so a
 tailnet-bound proxy works too. A proxy without `dev-oidc` returns an error
 saying to declare the block.
+
+### Persona handoffs: finish the other side of a flow
+
+A handoff is another person's step of a multi-user flow (the manager's
+approval, IT's fulfilment), run as that persona while the browser stays signed
+in as the developer. Write one as `.agnt/handoffs/<name>.json`:
+
+```json
+{"label": "Approve #{id} as Morgan", "persona": "morgan", "page": "/requests/{id}",
+ "requests": [{"method": "POST", "path": "/api/requests/{id}/approve", "body": {"note": "ok"}}]}
+```
+
+```
+devauth {action: "handoffs", proxy_id: "dev", page: "/requests/42"}             // list, labels filled for that page
+devauth {action: "handoff", proxy_id: "dev", name: "approve", page: "/requests/42"}  // run it
+```
+
+The persona chip lists the same handoffs under **Other people** and runs one
+when pressed; both go to the issuer's one run endpoint (`POST
+/__agnt/oidc/handoff`, local caller and same origin only).
+
+- **Identity.** By default agnt signs the persona in through the app's own
+  login (`login-path` → the issuer's authorize → the app's callback) and keeps
+  that session in memory per proxy, client and persona, signing in again once
+  if the app answers 401 or redirects to its login. `"auth": "bearer"` sends a
+  minted access token instead, for apps that accept the dev issuer's tokens.
+- **Variables.** `page` is a pattern matched against the developer's current
+  path; `{name}` segments fill `{name}` in paths, bodies and the label.
+  `capture: {"id": "/0/id"}` on a request takes values from its JSON response
+  (JSON pointers) for later requests. A `{name}` with no value refuses the run
+  before anything is sent.
+- **Fields.** `label`, `persona` (required); `client` (required with more than
+  one client); `auth`; `after: "reload"` reloads the developer's page after a
+  run (default: the page is left alone, so a draft survives). Per request:
+  `method` (GET/POST/PUT/PATCH/DELETE), `path`, `body` (JSON) or `form`,
+  `expect` (a status; default any 2xx, or a 3xx that is not the login page),
+  `capture`. Unknown fields, more than 10 requests, absolute URLs, `//`, `..`,
+  and agnt's own `/__agnt`/`/__devtool` routes make a handoff invalid; the chip
+  and the tool say why.
+- **Results.** A run stops at the first failing request and says which one,
+  its status, the first 300 characters of the answer, and what was already
+  done. Every run is a proxy diagnostic, `persona_handoff` (info) or
+  `persona_handoff_failed` (warning, which reaches the AI); its requests are in
+  the traffic log. Handoffs are refused for tailnet and tunnel callers.
+- Design: `docs/design/2026-12-09-persona-handoff.md`.
 
 ## Tunnel Integration
 

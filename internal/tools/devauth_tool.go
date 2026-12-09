@@ -16,20 +16,24 @@ import (
 
 // DevAuthInput is the input for the devauth tool.
 type DevAuthInput struct {
-	Action  string `json:"action" jsonschema:"Action: personas, as, token"`
+	Action  string `json:"action" jsonschema:"Action: personas, as, token, handoffs, handoff"`
 	ProxyID string `json:"proxy_id" jsonschema:"Proxy whose dev-oidc issuer to use"`
 	Persona string `json:"persona,omitempty" jsonschema:"Persona name (required for as and token)"`
 	Client  string `json:"client,omitempty" jsonschema:"Client id: for token, the access token's client (required); for as, whose login-path to land on"`
+	Name    string `json:"name,omitempty" jsonschema:"Handoff name (the file .agnt/handoffs/<name>.json), for handoff"`
+	Page    string `json:"page,omitempty" jsonschema:"The developer's current page path, e.g. /requests/42, for handoffs and handoff when the handoff declares a page pattern"`
 }
 
 // DevAuthOutput is the output of the devauth tool.
 type DevAuthOutput struct {
-	Issuer      string                `json:"issuer,omitempty"`
-	Current     string                `json:"current,omitempty"`
-	Personas    []devoidc.PersonaView `json:"personas,omitempty"`
-	AccessToken string                `json:"access_token,omitempty"`
-	ExpiresIn   int                   `json:"expires_in,omitempty"`
-	Message     string                `json:"message,omitempty"`
+	Issuer      string                 `json:"issuer,omitempty"`
+	Current     string                 `json:"current,omitempty"`
+	Personas    []devoidc.PersonaView  `json:"personas,omitempty"`
+	AccessToken string                 `json:"access_token,omitempty"`
+	ExpiresIn   int                    `json:"expires_in,omitempty"`
+	Message     string                 `json:"message,omitempty"`
+	Handoffs    []devoidc.HandoffView  `json:"handoffs,omitempty"`
+	Handoff     *devoidc.HandoffResult `json:"handoff,omitempty"`
 }
 
 // RegisterDevAuthTool registers the devauth MCP tool.
@@ -47,11 +51,26 @@ Actions:
   as:       switch the browser behind proxy_id to a persona; the app is sent
             to its login-path and signs in again as that persona
   token:    mint an access token for persona + client, for API calls
+  handoffs: list the project's persona handoffs (.agnt/handoffs/*.json):
+            other people's steps of a multi-user flow, each run as its
+            persona while the browser stays signed in as the developer
+  handoff:  run one by name (page: the developer's current path, filling
+            the handoff's page pattern); the persona chip runs the same one
+            from its "Other people" list
+
+A handoff file (write it, then the chip lists it):
+  {"label": "Approve #{id} as Morgan", "persona": "morgan", "page": "/requests/{id}",
+   "requests": [{"method": "POST", "path": "/api/requests/{id}/approve", "body": {"note": "ok"}}]}
+Optional: client, auth ("session" default: agnt signs the persona in through
+the app's own login; "bearer": a minted token), after ("reload"), and per
+request expect (status), form (instead of body), capture ({"id": "/0/id"},
+JSON pointers into the response, for later requests).
 
 Examples:
   devauth {action: "personas", proxy_id: "dev"}
   devauth {action: "as", proxy_id: "dev", persona: "admin"}
-  devauth {action: "token", proxy_id: "dev", persona: "standard", client: "story-web"}`,
+  devauth {action: "token", proxy_id: "dev", persona: "standard", client: "story-web"}
+  devauth {action: "handoff", proxy_id: "dev", name: "approve-request", page: "/requests/42"}`,
 	}, dt.makeDevAuthHandler())
 }
 
@@ -78,8 +97,12 @@ func (dt *DaemonTools) makeDevAuthHandler() func(context.Context, *mcp.CallToolR
 			return devAuthToken(origin, in)
 		case "as":
 			return dt.devAuthAs(origin, in)
+		case "handoffs":
+			return devAuthHandoffs(origin, in)
+		case "handoff":
+			return devAuthHandoff(origin, in)
 		default:
-			return fail[DevAuthOutput](fmt.Sprintf("unknown action %q (use: personas, as, token)", in.Action))
+			return fail[DevAuthOutput](fmt.Sprintf("unknown action %q (use: personas, as, token, handoffs, handoff)", in.Action))
 		}
 	}
 }
@@ -162,4 +185,58 @@ func (dt *DaemonTools) devAuthAs(origin string, in DevAuthInput) (*mcp.CallToolR
 	}
 	return nil, DevAuthOutput{Current: in.Persona,
 		Message: fmt.Sprintf("switched to %s; the page is signing in again", in.Persona)}, nil
+}
+
+func devAuthHandoffs(origin string, in DevAuthInput) (*mcp.CallToolResult, DevAuthOutput, error) {
+	resp, err := devAuthHTTP.Get(origin + devoidc.Prefix + "/handoffs?" + url.Values{"page": {in.Page}}.Encode())
+	if err != nil {
+		return fail[DevAuthOutput](err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return fail[DevAuthOutput](fmt.Sprintf("handoffs refused (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	var body struct {
+		Handoffs []devoidc.HandoffView `json:"handoffs"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return fail[DevAuthOutput]("handoffs: " + err.Error())
+	}
+	msg := fmt.Sprintf("%d handoff(s) in .agnt/handoffs", len(body.Handoffs))
+	if len(body.Handoffs) == 0 {
+		msg = "no handoffs: write .agnt/handoffs/<name>.json (see this tool's description)"
+	}
+	return nil, DevAuthOutput{Handoffs: body.Handoffs, Message: msg}, nil
+}
+
+// devAuthHandoff runs a handoff through the issuer's one run endpoint, the
+// same request the persona chip makes.
+func devAuthHandoff(origin string, in DevAuthInput) (*mcp.CallToolResult, DevAuthOutput, error) {
+	if in.Name == "" {
+		return fail[DevAuthOutput]("handoff needs name")
+	}
+	req, _ := http.NewRequest(http.MethodPost, origin+devoidc.Prefix+"/handoff",
+		strings.NewReader(url.Values{"name": {in.Name}, "page": {in.Page}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", origin)
+	client := &http.Client{Timeout: 2 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fail[DevAuthOutput](err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return fail[DevAuthOutput](fmt.Sprintf("handoff refused (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	var res devoidc.HandoffResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return fail[DevAuthOutput]("handoff: " + err.Error())
+	}
+	out := DevAuthOutput{Handoff: &res, Message: res.Message}
+	if !res.OK {
+		return errorResult(res.Message), out, nil
+	}
+	return nil, out, nil
 }
