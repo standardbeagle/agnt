@@ -1,0 +1,302 @@
+package license
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+// serviceFixture trusts a fresh root key, isolates the state dir, and returns
+// a minting helper.
+func serviceFixture(t *testing.T) func(seat string) string {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	priv, pub := keypair(t)
+	t.Cleanup(SetVerifyKeyForTest(pub))
+	return func(seat string) string {
+		n := time.Now().UTC()
+		blob, err := Mint(priv, &Payload{Email: "dev@example.com", IssuedAt: n, Expiry: n.Add(30 * 24 * time.Hour), SeatID: seat})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return blob
+	}
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func TestRedeem_InstallsLicenseAndDevice(t *testing.T) {
+	mint := serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path != "/v1/redeem" || r.Method != http.MethodPost || body["code"] != "CODE123" {
+			reply(w, 400, map[string]string{"error": "bad request"})
+			return
+		}
+		reply(w, 200, map[string]string{"license": mint("seat_1"), "device_token": "tok1"})
+	}))
+	defer srv.Close()
+
+	p, err := Redeem(context.Background(), srv.Client(), srv.URL, " CODE123 ")
+	if err != nil {
+		t.Fatalf("Redeem: %v", err)
+	}
+	if p.SeatID != "seat_1" {
+		t.Fatalf("seat %q", p.SeatID)
+	}
+	d, err := LoadDevice()
+	if err != nil || d.Token != "tok1" || d.Server != srv.URL || d.SeatID != "seat_1" {
+		t.Fatalf("device %+v err %v", d, err)
+	}
+	if info, err := os.Stat(devicePath()); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("device file mode: %v %v", info, err)
+	}
+	if blob, err := Load(); err != nil || blob == "" {
+		t.Fatalf("license not installed: %v", err)
+	}
+}
+
+func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
+	mint := serviceFixture(t)
+	strangerPriv, _ := keypair(t)
+	n := time.Now().UTC()
+	untrusted, _ := Mint(strangerPriv, &Payload{Email: "x@example.com", IssuedAt: n, Expiry: n.Add(time.Hour), SeatID: "seat_1"})
+
+	for _, tc := range []struct {
+		name, license, want string
+	}{
+		{"untrusted key", untrusted, "does not verify"},
+		{"not for a seat", mint(""), "not for a seat"},
+		{"no license", "", "missing the license"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reply(w, 200, map[string]string{"license": tc.license, "device_token": "tok"})
+			}))
+			defer srv.Close()
+			_, err := Redeem(context.Background(), srv.Client(), srv.URL, "c")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want error naming %q, got %v", tc.want, err)
+			}
+			if _, err := LoadDevice(); err != ErrNoDevice {
+				t.Fatalf("device saved after a refused reply: %v", err)
+			}
+			if _, err := Load(); err != ErrNoLicense {
+				t.Fatalf("license saved after a refused reply: %v", err)
+			}
+		})
+	}
+}
+
+func TestRefresh_SendsTheSavedTokenToTheSavedOrigin(t *testing.T) {
+	mint := serviceFixture(t)
+	var gotAuth atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth.Store(r.Header.Get("Authorization"))
+		if r.URL.Path != "/v1/refresh" {
+			reply(w, 404, map[string]string{"error": "not found"})
+			return
+		}
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The env override is for redeem only: refresh must go to the saved origin.
+	t.Setenv(ServerEnv, "https://elsewhere.invalid")
+	if _, err := Refresh(context.Background(), srv.Client()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if gotAuth.Load() != "Bearer tok1" {
+		t.Fatalf("sent %v, want the saved token", gotAuth.Load())
+	}
+	if d, _ := LoadDevice(); d.Token != "tok1" {
+		t.Fatalf("token changed: %+v", d)
+	}
+	// A lost reply is retried with the same token.
+	if _, err := Refresh(context.Background(), srv.Client()); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+}
+
+func TestRefresh_RefusesAnotherSeat(t *testing.T) {
+	mint := serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": mint("seat_OTHER"), "device_token": "tok2"})
+	}))
+	defer srv.Close()
+	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
+	_, err := Refresh(context.Background(), srv.Client())
+	if err == nil || !strings.Contains(err.Error(), "not this machine's seat seat_1") {
+		t.Fatalf("want a wrong-seat refusal, got %v", err)
+	}
+	if _, err := Load(); err != ErrNoLicense {
+		t.Fatalf("another seat's license was installed: %v", err)
+	}
+}
+
+func TestRefresh_ShowsTheServersReasonCleaned(t *testing.T) {
+	serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 402, map[string]string{"error": "subscription is canceled\x1b[2J"})
+	}))
+	defer srv.Close()
+	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
+	_, err := Refresh(context.Background(), srv.Client())
+	if err == nil || !strings.Contains(err.Error(), "subscription is canceled[2J (402)") {
+		t.Fatalf("got %v", err)
+	}
+	if strings.ContainsRune(err.Error(), 0x1b) {
+		t.Fatal("control character reached the terminal")
+	}
+}
+
+func TestRefresh_RefusesAnOversizedReply(t *testing.T) {
+	serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": strings.Repeat("A", maxServiceReply), "device_token": "t"})
+	}))
+	defer srv.Close()
+	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
+	if _, err := Refresh(context.Background(), srv.Client()); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRefresh_NoDevice(t *testing.T) {
+	serviceFixture(t)
+	if _, err := Refresh(context.Background(), nil); err != ErrNoDevice {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestServerOrigin(t *testing.T) {
+	ok := map[string]string{
+		"https://agnt.standardbeagle.com":  "https://agnt.standardbeagle.com",
+		"https://agnt.standardbeagle.com/": "https://agnt.standardbeagle.com",
+		"http://127.0.0.1:8787":            "http://127.0.0.1:8787",
+		"http://localhost:8787":            "http://localhost:8787",
+		"http://[::1]:8787":                "http://[::1]:8787",
+	}
+	for in, want := range ok {
+		if got, err := ServerOrigin(in); err != nil || got != want {
+			t.Errorf("ServerOrigin(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"http://agnt.standardbeagle.com",          // plain http off loopback
+		"https://user:pw@agnt.standardbeagle.com", // user info
+		"https://agnt.standardbeagle.com/v1",      // path
+		"https://agnt.standardbeagle.com?x=1",     // query
+		"ftp://agnt.standardbeagle.com",           // scheme
+		"agnt.standardbeagle.com",                 // no scheme
+	} {
+		if _, err := ServerOrigin(bad); err == nil {
+			t.Errorf("ServerOrigin(%q): want error", bad)
+		}
+	}
+}
+
+func TestRedeemServerPrecedence(t *testing.T) {
+	t.Setenv(ServerEnv, "")
+	if RedeemServer("") != DefaultServer {
+		t.Fatal("default")
+	}
+	t.Setenv(ServerEnv, "http://127.0.0.1:1")
+	if RedeemServer("") != "http://127.0.0.1:1" || RedeemServer("https://x.example") != "https://x.example" {
+		t.Fatal("env / flag precedence")
+	}
+}
+
+func TestRedeem_RequiresADeviceToken(t *testing.T) {
+	mint := serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "c"); err == nil || !strings.Contains(err.Error(), "device token") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := Load(); err != ErrNoLicense {
+		t.Fatalf("license saved without a device token: %v", err)
+	}
+}
+
+// The bearer token must never follow a redirect to another origin.
+func TestRefresh_DoesNotFollowRedirects(t *testing.T) {
+	serviceFixture(t)
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			leaked.Store(true)
+		}
+		reply(w, 200, map[string]string{})
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/refresh", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
+	if _, err := Refresh(context.Background(), srv.Client()); err == nil {
+		t.Fatal("want an error for a redirect")
+	}
+	if leaked.Load() {
+		t.Fatal("token followed the redirect")
+	}
+}
+
+func TestRefresh_KeepsALongerInstalledLicense(t *testing.T) {
+	serviceFixture(t)
+	priv, pub := keypair(t)
+	t.Cleanup(SetVerifyKeyForTest(pub))
+	n := time.Now().UTC()
+	mintFor := func(days int) string {
+		b, err := Mint(priv, &Payload{Email: "dev@example.com", IssuedAt: n, Expiry: n.Add(time.Duration(days) * 24 * time.Hour), SeatID: "seat_1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	installed := mintFor(300)
+	if err := Save(installed); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": mintFor(30)})
+	}))
+	defer srv.Close()
+	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
+	_, err := Refresh(context.Background(), srv.Client())
+	if err == nil || !strings.Contains(err.Error(), "before the installed one") {
+		t.Fatalf("got %v", err)
+	}
+	if got, _ := Load(); got != installed {
+		t.Fatal("the longer installed license was replaced")
+	}
+}
+
+func TestCleanServerText_StripsBidiAndCutsOnRunes(t *testing.T) {
+	if got := cleanServerText("ok\u202Edenied"); got != "okdenied" {
+		t.Fatalf("bidi override kept: %q", got)
+	}
+	long := strings.Repeat("é", maxServiceErrLen+5)
+	got := cleanServerText(long)
+	if !utf8.ValidString(got) || utf8.RuneCountInString(got) != maxServiceErrLen {
+		t.Fatalf("cut mid-rune or wrong length: %d runes, valid=%v", utf8.RuneCountInString(got), utf8.ValidString(got))
+	}
+}

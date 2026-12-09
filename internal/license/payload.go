@@ -34,6 +34,16 @@ type Payload struct {
 	// Capabilities lists the Pro capability keys this license grants. A Check
 	// for a capability not present here fails even on a fully valid license.
 	Capabilities []string `json:"capabilities,omitempty"`
+
+	// TeamID and SeatID name the license service's team and seat this license
+	// was issued to; `agnt license refresh` asks for that seat again. Empty on
+	// hand-issued licenses. Older binaries ignore both fields.
+	TeamID string `json:"team_id,omitempty"`
+	SeatID string `json:"seat_id,omitempty"`
+
+	// KeyID names the key that signed the license, for support. It is never
+	// trusted: ValidateKey reports which embedded key actually verified it.
+	KeyID string `json:"key_id,omitempty"`
 }
 
 // Grants reports whether the payload authorizes the given capability.

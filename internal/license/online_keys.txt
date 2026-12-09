@@ -1,0 +1,9 @@
+# Online signing keys of the license service (agnt.standardbeagle.com).
+#
+# One key per line: name, not-after (YYYY-MM-DD, end of that day UTC), and the
+# lk base32 public key. A license signed by an online key must expire by its
+# not-after and run at most 400 days (license.MaxOnlineTerm). The root key
+# (pubkey.b32) is separate and uncapped.
+#
+# A key's public half ships here at least three months before the service
+# starts signing with it. See docs/design/2026-12-09-license-service.md §3.

@@ -2,6 +2,7 @@ package license
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -52,27 +53,64 @@ func (s State) serving() bool { return s == StateValid || s == StateGrace }
 // ErrInvalidLicense is returned by Validate when a blob fails verification.
 var ErrInvalidLicense = errors.New("license: signature verification failed")
 
-// Validate verifies a license blob against the embedded public key and decodes
-// its payload. A tampered, wrong-key, or malformed blob yields ErrInvalidLicense
-// (wrapped). The blob is the base32 string handed to the customer.
+// Validate verifies a license blob against the trusted keys and decodes its
+// payload. A tampered, wrong-key, or malformed blob, or one from an online key
+// that breaks that key's cap, yields ErrInvalidLicense (wrapped). The blob is
+// the base32 string handed to the customer.
 func Validate(blob string) (*Payload, error) {
+	p, _, err := ValidateKey(blob)
+	return p, err
+}
+
+// ValidateKey is Validate that also names the trusted key that verified the
+// blob ("root" or an online key's name).
+func ValidateKey(blob string) (*Payload, string, error) {
 	lic, err := lk.LicenseFromB32String(strings.TrimSpace(blob))
 	if err != nil {
-		return nil, errors.Join(ErrInvalidLicense, err)
+		return nil, "", errors.Join(ErrInvalidLicense, err)
 	}
-	ok, err := lic.Verify(verifyKey)
-	if err != nil {
-		return nil, errors.Join(ErrInvalidLicense, err)
+	for _, k := range trustedKeys {
+		ok, err := lic.Verify(k.Pub)
+		if err != nil || !ok {
+			continue
+		}
+		payload, err := unmarshalPayload(lic.Data)
+		if err != nil {
+			return nil, "", errors.Join(ErrInvalidLicense, err)
+		}
+		if k.capped() {
+			if err := checkOnlineCap(k, payload); err != nil {
+				return nil, "", errors.Join(ErrInvalidLicense, err)
+			}
+		}
+		return payload, k.Name, nil
 	}
-	if !ok {
-		return nil, ErrInvalidLicense
-	}
-	payload, err := unmarshalPayload(lic.Data)
-	if err != nil {
-		return nil, errors.Join(ErrInvalidLicense, err)
-	}
-	return payload, nil
+	return nil, "", ErrInvalidLicense
 }
+
+// checkOnlineCap enforces the bounds on a license signed by an online key
+// (docs/design/2026-12-09-license-service.md §3): it must say when it was
+// issued (not more than a day ahead of the clock), expire after that, by the
+// key's NotAfter, and run at most MaxOnlineTerm.
+func checkOnlineCap(k TrustedKey, p *Payload) error {
+	switch {
+	case p.IssuedAt.IsZero():
+		return fmt.Errorf("license from key %s has no issued_at", k.Name)
+	case p.Expiry.IsZero() || !p.Expiry.After(p.IssuedAt):
+		return fmt.Errorf("license from key %s does not expire after it was issued", k.Name)
+	case p.IssuedAt.After(now().Add(maxIssuedAhead)):
+		return fmt.Errorf("license from key %s is issued in the future (%s)", k.Name, p.IssuedAt.UTC().Format(time.RFC3339))
+	case p.Expiry.After(k.NotAfter):
+		return fmt.Errorf("license from key %s expires %s, after the key's limit %s",
+			k.Name, p.Expiry.UTC().Format(time.DateOnly), k.NotAfter.UTC().Format(time.DateOnly))
+	case p.Expiry.Sub(p.IssuedAt) > MaxOnlineTerm:
+		return fmt.Errorf("license from key %s runs longer than %d days", k.Name, int(MaxOnlineTerm.Hours()/24))
+	}
+	return nil
+}
+
+// maxIssuedAhead tolerates clock skew between the service and this machine.
+const maxIssuedAhead = 24 * time.Hour
 
 // Status is the evaluated view of a license at a point in time.
 type Status struct {

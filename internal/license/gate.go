@@ -174,6 +174,9 @@ func (m *Manager) LoadError() error {
 type GateError struct {
 	Capability Capability
 	State      State
+	// Seat marks a team seat license, which renews with `agnt license
+	// refresh` rather than a new key.
+	Seat bool
 }
 
 func (e *GateError) Error() string {
@@ -183,6 +186,9 @@ func (e *GateError) Error() string {
 	case StateInvalid:
 		return fmt.Sprintf("%q is a Pro feature — the installed license is invalid. Re-run `agnt activate <key>` with a valid key.", e.Capability)
 	case StateExpired:
+		if e.Seat {
+			return fmt.Sprintf("%q is a Pro feature — your seat license expired more than %d days ago. If your team renewed, run `agnt license refresh`.", e.Capability, int(GracePeriod.Hours()/24))
+		}
 		return fmt.Sprintf("%q is a Pro feature — your license expired more than %d days ago. Renew and run `agnt activate <key>`.", e.Capability, int(GracePeriod.Hours()/24))
 	default:
 		// Serving state but capability not granted by this license.
@@ -202,14 +208,18 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 		return "", fmt.Errorf("reading license: %w", loadErr)
 	}
 	s := m.Status()
+	seat := s.Payload != nil && s.Payload.SeatID != ""
 	if !s.State.serving() {
-		return "", &GateError{Capability: cap, State: s.State}
+		return "", &GateError{Capability: cap, State: s.State, Seat: seat}
 	}
 	if s.Payload == nil || !s.Payload.Grants(cap) {
-		return "", &GateError{Capability: cap, State: s.State}
+		return "", &GateError{Capability: cap, State: s.State, Seat: seat}
 	}
 	if s.State == StateGrace {
 		warning = fmt.Sprintf("license expired; Pro features keep working for %d more day(s). Renew to avoid interruption.", s.DaysLeft)
+		if seat {
+			warning = fmt.Sprintf("seat license expired; Pro features keep working for %d more day(s). If your team renewed, run `agnt license refresh`.", s.DaysLeft)
+		}
 	}
 	return warning, nil
 }

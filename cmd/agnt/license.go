@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -51,7 +52,54 @@ var licenseDeactivateCmd = &cobra.Command{
 		if err := license.Remove(); err != nil {
 			return err
 		}
+		if err := license.RemoveDevice(); err != nil {
+			return err
+		}
 		fmt.Println("License removed.")
+		return nil
+	},
+}
+
+var redeemServer string
+
+var licenseRedeemCmd = &cobra.Command{
+	Use:   "redeem <code>",
+	Short: "Install your team seat's license with the code from your claim link",
+	Long: `Exchange the one-time code from your claim link for your seat's license.
+
+The license is verified offline before it is installed. A device token is saved
+beside it so ` + "`agnt license refresh`" + ` can fetch the next one; refresh only ever
+talks to the server you redeemed with.
+
+The server is ` + license.DefaultServer + ` unless --server or ` + license.ServerEnv + ` names
+another (HTTPS, or HTTP on loopback).`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		p, err := license.Redeem(context.Background(), nil, license.RedeemServer(redeemServer), args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Seat license installed for %s (%s).\n", p.Email, p.Plan)
+		printStatus(license.Evaluate(p, time.Now()))
+		return nil
+	},
+}
+
+var licenseRefreshCmd = &cobra.Command{
+	Use:   "refresh",
+	Short: "Fetch your seat's current license from the license server",
+	Long: `Ask the server this machine redeemed with for your seat's current license.
+
+Run it after your team's subscription renews. Pro features never contact the
+network on their own; this command is the only time a seat license is renewed.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		p, err := license.Refresh(context.Background(), nil)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("License refreshed for %s (%s).\n", p.Email, p.Plan)
+		printStatus(license.Evaluate(p, time.Now()))
 		return nil
 	},
 }
@@ -110,7 +158,11 @@ func init() {
 		string(license.CapAdvancedTesting),
 	}, "granted capability keys")
 
+	licenseRedeemCmd.Flags().StringVar(&redeemServer, "server", "", "license server origin (default "+license.DefaultServer+")")
+
 	licenseCmd.AddCommand(licenseStatusCmd)
+	licenseCmd.AddCommand(licenseRedeemCmd)
+	licenseCmd.AddCommand(licenseRefreshCmd)
 	licenseCmd.AddCommand(licenseDeactivateCmd)
 	licenseCmd.AddCommand(licenseIssueCmd)
 	licenseCmd.AddCommand(licenseKeygenCmd)
@@ -155,6 +207,9 @@ func printStatus(st license.Status) {
 	if st.Payload != nil {
 		fmt.Printf("  Email:        %s\n", st.Payload.Email)
 		fmt.Printf("  Plan:         %s\n", st.Payload.Plan)
+		if st.Payload.SeatID != "" {
+			fmt.Printf("  Team seat:    %s (team %s)\n", st.Payload.SeatID, st.Payload.TeamID)
+		}
 		fmt.Printf("  Expiry:       %s\n", st.Payload.Expiry.Format("2006-01-02"))
 		fmt.Printf("  Capabilities: %s\n", strings.Join(st.Payload.Capabilities, ", "))
 	}
@@ -166,6 +221,11 @@ func printStatus(st license.Status) {
 		fmt.Printf("  GRACE:        expired; Pro works for %d more day(s). Renew soon.\n", st.DaysLeft)
 	case license.StateExpired:
 		fmt.Println("  EXPIRED:      Pro features are blocked. Renew and re-activate.")
+	}
+	// A seat license ends at the team's paid-through date; after a renewal the
+	// next one is one command away (Pro never fetches it by itself).
+	if st.Payload != nil && st.Payload.SeatID != "" && (st.State == license.StateGrace || st.State == license.StateExpired || st.DaysLeft <= 10) {
+		fmt.Println("  Renewed?      Run `agnt license refresh` to fetch your seat's next license.")
 	}
 }
 

@@ -2,6 +2,7 @@ package license
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -175,4 +176,41 @@ func TestManagerCheck(t *testing.T) {
 			t.Errorf("after the term ran out: want GateError/Expired, got %v", err)
 		}
 	})
+}
+
+// A seat license renews with `agnt license refresh`, so its grace warning and
+// its expiry refusal say that instead of asking for a new key.
+func TestManagerCheck_SeatLicenseSaysRefresh(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name   string
+		expiry time.Time
+		seat   string
+		want   string
+		denied bool
+	}{
+		{"grace, seat", now.Add(-24 * time.Hour), "seat_1", "run `agnt license refresh`", false},
+		{"grace, hand-issued", now.Add(-24 * time.Hour), "", "Renew to avoid interruption", false},
+		{"expired, seat", now.Add(-30 * 24 * time.Hour), "seat_1", "run `agnt license refresh`", true},
+		{"expired, hand-issued", now.Add(-30 * 24 * time.Hour), "", "run `agnt activate <key>`", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &Payload{Email: "a@example.com", IssuedAt: tc.expiry.Add(-24 * time.Hour), Expiry: tc.expiry,
+				SeatID: tc.seat, Capabilities: []string{string(CapAdvancedTesting)}}
+			m := NewManagerForTest(Evaluate(p, now))
+			warning, err := m.Check(CapAdvancedTesting)
+			got := warning
+			if tc.denied {
+				if err == nil {
+					t.Fatal("want denied")
+				}
+				got = err.Error()
+			} else if err != nil {
+				t.Fatalf("want allowed, got %v", err)
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("%q does not say %q", got, tc.want)
+			}
+		})
+	}
 }
