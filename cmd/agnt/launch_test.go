@@ -80,3 +80,23 @@ func TestEmptyProjectNotice(t *testing.T) {
 		t.Fatalf("node project got notice %q, want none", got)
 	}
 }
+
+// Gemini CLI is no longer maintained: a bare `agnt` does not offer it, even
+// when it is installed. `agnt run gemini` keeps its adapter.
+func TestLaunchableAgents_DoNotOfferGemini(t *testing.T) {
+	for _, a := range launchableAgents {
+		if a.Command == "gemini" {
+			t.Fatalf("the launcher offers %q (%s)", a.Command, a.Label)
+		}
+	}
+	look := func(cmd string) (string, error) {
+		if cmd == "gemini" || cmd == "codex" {
+			return "/usr/bin/" + cmd, nil
+		}
+		return "", errors.New("not found")
+	}
+	got := detectInstalledAgents(look)
+	if len(got) != 1 || got[0] != "codex" {
+		t.Fatalf("installed gemini and codex: offered %v, want [codex]", got)
+	}
+}

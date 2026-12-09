@@ -36,7 +36,7 @@ Two injection strategies are supported:
 | Adapter name | Strategy | Notes |
 |--------------|----------|-------|
 | `claude` | flag | `--append-system-prompt <prompt>` |
-| `gemini` | context file + setup stdin fallback | `GEMINI.md`. Gemini CLI is still recognised, but no longer maintained or tested |
+| `gemini` | context file + setup stdin fallback | `GEMINI.md`. Gemini CLI is still recognised by `agnt run gemini`, but no longer maintained or tested, and a bare `agnt` does not offer it |
 | `copilot` | context file + setup stdin fallback | 500ms fallback delay |
 | `aider` | setup stdin only | 500ms setup delay. No context file: aider reads `CONVENTIONS.md` only with `--read`, and agnt does not add that flag, so a coding session gets no agnt guidance and says so in a one-line notice |
 | `cursor` | context file + setup stdin fallback | 500ms fallback delay |

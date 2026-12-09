@@ -15,11 +15,11 @@ import (
 
 // launchableAgents lists the coding agents a bare `agnt` can start, in the
 // order they are offered. The command is the executable looked up on PATH and
-// passed to `agnt run`; every entry has a registered adapter.
+// passed to `agnt run`; every entry has a registered adapter. Gemini CLI is
+// not offered (no longer maintained); `agnt run gemini` still works.
 var launchableAgents = []struct{ Command, Label string }{
 	{"claude", "Claude Code"},
 	{"codex", "Codex"},
-	{"gemini", "Gemini CLI"},
 	{"opencode", "OpenCode"},
 	{"cursor-agent", "Cursor Agent"},
 	{"copilot", "GitHub Copilot CLI"},
