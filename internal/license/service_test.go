@@ -300,3 +300,13 @@ func TestCleanServerText_StripsBidiAndCutsOnRunes(t *testing.T) {
 		t.Fatalf("cut mid-rune or wrong length: %d runes, valid=%v", utf8.RuneCountInString(got), utf8.ValidString(got))
 	}
 }
+
+func TestLoadDevice_RefusesARecordWithoutASeat(t *testing.T) {
+	serviceFixture(t)
+	if err := writeAtomic(devicePath(), []byte(`{"server":"https://x.example","device_token":"t"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDevice(); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("got %v", err)
+	}
+}

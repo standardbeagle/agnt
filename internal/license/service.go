@@ -69,7 +69,7 @@ func LoadDevice() (Device, error) {
 	if err != nil {
 		return d, err
 	}
-	if err := json.Unmarshal(b, &d); err != nil || d.Server == "" || d.Token == "" {
+	if err := json.Unmarshal(b, &d); err != nil || d.Server == "" || d.Token == "" || d.SeatID == "" {
 		return Device{}, fmt.Errorf("license: %s is damaged; redeem again from your claim link", devicePath())
 	}
 	return d, nil

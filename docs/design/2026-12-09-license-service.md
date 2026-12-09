@@ -161,7 +161,7 @@ Refresh never shortens a license a seat already holds. If the result is not in t
 
 A failure gets `400` and nothing is stored. The webhook then does **only** this, in one batch:
 1. `INSERT OR IGNORE INTO webhook_events(event_id, …)`;
-2. upsert `dirty(object_type, object_id, subscription_id NULL, generation = generation + 1)`, unless the event row already existed;
+2. upsert `dirty(object_type, object_id, generation = generation + 1)`, unless the event row already existed;
 3. answer `200`.
 
 Duplicates mark nothing. No Paddle API call happens on the request path, so a replayed request cannot amplify into API traffic.
@@ -172,8 +172,9 @@ Transaction and adjustment events that carry a `subscription_id` mark **the subs
 1. Take a **lease**: `UPDATE dirty SET lease_until = now + 60 s, lease_owner = <this run> WHERE … AND (lease_until IS NULL OR lease_until < now)`. Every write in step 3 is guarded by both the generation and `lease_owner`, so a run whose lease lapsed and was retaken can no longer commit.
 2. Read from Paddle: the subscription, its transactions (`GET /transactions?subscription_id=…`, paged) and their adjustments. A customer row reads the customer.
 3. Commit everything in one batch, **guarded by the generation**: the batch's statements apply only `WHERE generation = <the generation read>`. If a newer event arrived meanwhile, the commit does nothing and the row is processed again. A stale read can therefore never overwrite a newer one.
-4. Recompute `teams` with the pure function `computeTeam(subscription, transactions, adjustments)`. Tests drive it directly.
+4. Recompute `teams` with the pure function `computeTeam(subscription, transactions, adjustments)`; tests drive it directly. The customer is re-read too, so the billing owner follows Paddle's email even if `customer.updated` was missed. Every team write bumps `teams.version`, and each issuance's ledger insert requires the version it read (§8).
 5. Queue outbox mail.
+6. Schedule the next re-read at the team's next **boundary** (settlement completing, manual credit or a trial ending, a period's slack ending), so a team's answer changes on time without waiting for an event or the daily reconcile. A new event cuts that wait short.
 
 **Refunds and chargebacks** count approved adjustments by transaction:
 
@@ -287,7 +288,8 @@ Every route is bounded. The routes that need no session are:
 - **Errors** are short fixed sentences; nothing from Paddle or Postmark is relayed. `cache-control: no-store` on dynamic responses.
 - **HTML:**
   - CSP `default-src 'none'` with nonce'd styles and no scripts;
-  - `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, HSTS;
+  - `frame-ancestors 'none'`, `Referrer-Policy: same-origin` (not `no-referrer`, under which browsers send `Origin: null` on form POSTs and the CSRF check would refuse every form), HSTS;
+- **Health:** `/healthz` answers 200 only when D1 answers and the signing key matches `ONLINE_PUBLIC_KEY`.
   - Checkout (Paddle.js) is served from a **separate origin**, never from `agnt.standardbeagle.com`: third-party script on the admin origin could fetch admin pages with the session cookie. This origin's `/pricing` only says what is on sale and links there; until sales open it says "not on sale yet" and takes no payment.
 - **Secrets at rest:** tokens, codes, pre-cookies and sessions are stored as SHA-256. Log lines carry no emails, and paths are logged with any token-shaped segment replaced by `:token`. Tables that send mail or show it to admins hold plain emails.
 - **No CORS.**
@@ -297,10 +299,11 @@ Every route is bounded. The routes that need no session are:
 1. **Outbox.** `outbox(id, kind, to_email, ref_id, attempts, next_at, locked_until, sent_at, last_error)` is written in the processor's batch.
    - The minute cron leases at most 20 rows at a time and sends them through Postmark with backoff.
    - Links carrying tokens are minted at send time.
-   - An outbox row's `ref_id` is unique per (kind, object, generation), so a re-processed generation does not mail twice.
+   - An outbox row's `ref_id` is unique (`welcome:<subscription>`, `alert:hold:<transaction>`, `claim:assign:<seat>` …), so re-processing does not mail twice.
+   - After 10 failed attempts (about 8 hours) a row is closed as "gave up" and the operator is told, so one hard-bounced address cannot hold the health check down.
 2. **Reconcile, daily.**
    - Re-read every subscription D1 knows whose status is not canceled for more than 60 days, plus their transactions and adjustments, whether or not anything looks different.
-   - Then list subscriptions created since the last run to discover any whose webhooks never came.
+   - Then discover subscriptions whose webhooks never came: daily, newest first until a page holds only known ids; weekly, every page.
 3. **Alerts:**
    - A cron run pings an **external dead-man URL** (`DEADMAN_URL`, e.g. a healthchecks service) only when nothing is stuck: no unsent mail or alert, and no dirty row, older than an hour. A silent Worker, failing Paddle reads or a Postmark outage all stop the ping and are noticed from outside.
    - Alerts also go to `OPERATOR_EMAIL` through Postmark:
@@ -312,7 +315,7 @@ Every route is bounded. The routes that need no session are:
 4. **Key compromise runbook, containment first:**
    1. Set `SIGNING_DISABLED=1`. Redeem and refresh answer `503`.
    2. Rotate the Cloudflare API tokens and review account members and 2FA.
-   3. Roll `PADDLE_API_KEY`, both webhook secrets, `POSTMARK_TOKEN` and `EMAIL_PEPPER`.
+   3. Roll `PADDLE_API_KEY`, both webhook secrets and `POSTMARK_TOKEN`.
    4. Redeploy from reviewed source.
    5. Put `standby-Y` into `ONLINE_SIGNING_KEY` and clear `SIGNING_DISABLED`.
    6. Ship a release that drops the stolen key and adds a new standby.
@@ -390,12 +393,12 @@ The contract is pinned by `vectors.json`, owned here and copied there, plus a cr
 3. **Cloudflare:** hardware-key 2FA; a scoped deploy token; D1 and R2 for staging and production; the Worker; Cron Triggers; rate-limit bindings; the custom domain `agnt.standardbeagle.com`.
 4. **Postmark:** sender domain (DKIM and Return-Path DNS records on the standardbeagle.com zone), a transactional stream, link tracking **off**.
 5. **Dead-man URL** from a monitoring service.
-6. **Secrets:** `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` (and `PADDLE_WEBHOOK_SECRET_NEXT` while rotating), `POSTMARK_TOKEN`, `ONLINE_SIGNING_KEY`, `OPERATOR_EMAIL`, `DEADMAN_URL`. Vars: `ONLINE_KEY_ID` and `ONLINE_KEY_NOT_AFTER`, which must equal the key's line in the shipped `online_keys.txt` (a later date makes binaries refuse every license); `SIGNING_DISABLED`, `SALES_OPEN`, `WEBHOOKS_ENABLED`.
+6. **Secrets:** `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` (and `PADDLE_WEBHOOK_SECRET_NEXT` while rotating), `POSTMARK_TOKEN`, `ONLINE_SIGNING_KEY`, `OPERATOR_EMAIL`, `DEADMAN_URL`. Vars: `ONLINE_KEY_ID`, `ONLINE_KEY_NOT_AFTER` and `ONLINE_PUBLIC_KEY`, which must equal the key's line in the shipped `online_keys.txt` (a later date makes binaries refuse every license; a public key that does not match the private one stops issuing with `503`); `SIGNING_DISABLED`, `SALES_OPEN`, `WEBHOOKS_ENABLED`.
 7. **Plan:** Workers Paid (the minute cron reads up to 25 subscriptions, several Paddle requests each).
 
 ## 17. Implementation status (2026-12-09)
 
-Built in `agnt-license` and covered by its tests (77 tests, 34/34 mutants killed):
+Built in `agnt-license` and covered by its tests (85 tests, 42/42 mutants killed):
 - the lk signer and the contract vectors;
 - webhook verification, dedupe and dirty marking;
 - the leased, generation- and owner-guarded processor;
@@ -404,7 +407,7 @@ Built in `agnt-license` and covered by its tests (77 tests, 34/34 mutants killed
 - two-step admin sign-in, sessions, team authorization, Origin checks;
 - seat assign/remove/revoke/resend, admins add/remove, CSV;
 - the leased outbox with Postmark;
-- reconcile (paged discovery, canceled subscriptions age out by Paddle's `canceled_at`), stuck-work and dead-letter alerts, the dead-man ping, retention pruning;
+- reconcile (paged discovery, weekly full scan, canceled subscriptions age out by Paddle's `canceled_at`), boundary re-reads, stuck-work and dead-letter alerts for Paddle reads and mail, the dead-man ping, `/healthz`, retention pruning;
 - issuance re-checks, in the ledger insert, that the team row is unchanged since it was read; seat capacity and the last-admin rule are checked inside their writes;
 - the not-on-sale pricing page;
 - `scripts/keygen.mjs`, `scripts/admin.mjs` and `scripts/crosscheck.sh`.
@@ -417,4 +420,5 @@ Built in agnt (`internal/license`, `cmd/agnt/license.go`): trusted keys with cap
 - the daily R2 snapshot;
 - the whole-team license zip;
 - the key-window-closing alert;
-- `customer.created`/`customer.updated` handling beyond refreshing the stored email.
+- `customer.created`/`customer.updated` handling beyond refreshing the stored email;
+- known residuals from the code review: an admin's role is checked at the start of a request, not inside each write (a removal lands on their next request); audit lines for same-millisecond repeats can double; seat count and expiry for manual invoices are chosen from the covering invoices separately.
