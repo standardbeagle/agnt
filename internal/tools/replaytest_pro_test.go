@@ -1,0 +1,213 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/replaytest"
+)
+
+func managerWith(t *testing.T, expiry time.Time, caps ...license.Capability) *license.Manager {
+	t.Helper()
+	var cs []string
+	for _, c := range caps {
+		cs = append(cs, string(c))
+	}
+	p := &license.Payload{Email: "test@example.com", IssuedAt: expiry.Add(-365 * 24 * time.Hour), Expiry: expiry, Capabilities: cs}
+	return license.NewManagerForTest(license.Evaluate(p, time.Now()))
+}
+
+// The refusal names the license state and its fix (the GateError text, which
+// the handler used to drop for one fixed line), and says what stays free.
+func TestReplaytestGateMessageNamesStateAndFix(t *testing.T) {
+	cases := []struct {
+		name string
+		mgr  *license.Manager
+		want string
+	}{
+		{"missing", license.NewManagerForTest(license.Status{State: license.StateMissing}), "no license installed"},
+		{"invalid", license.NewManagerForTest(license.Status{State: license.StateInvalid}), "installed license is invalid"},
+		{"expired", managerWith(t, time.Now().Add(-30*24*time.Hour), license.CapAdvancedTesting), "expired more than 14 days ago"},
+		{"not in plan", managerWith(t, time.Now().Add(24*time.Hour), license.CapWholeSite), "not included in your current license plan"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReplaytestHandler(tc.mgr, nil)
+			res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "x", Directory: t.TempDir()})
+			require.NoError(t, err)
+			require.True(t, res.IsError)
+			text := resultText(res)
+			assert.Contains(t, text, "replaytest compare is part of agnt Pro (advanced_testing)")
+			assert.Contains(t, text, tc.want)
+			assert.Contains(t, text, "`list` and `show` stay free")
+			assert.Contains(t, text, "agnt license status")
+		})
+	}
+}
+
+func TestReplaytestGateMessageDoesNotBlameActivationForReadErrors(t *testing.T) {
+	msg := replaytestGateMessage("replay", errors.New("reading license: permission denied"))
+	assert.Contains(t, msg, "could not read the installed license")
+	assert.NotContains(t, msg, "agnt activate")
+}
+
+// During the grace period Pro works and the renewal notice reaches the caller.
+func TestReplaytestGraceWarningReachesCaller(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000"}
+	mgr := managerWith(t, time.Now().Add(-2*24*time.Hour), license.CapAdvancedTesting)
+	h := newReplaytestHandler(mgr, func() (replaytestLogClient, error) { return fake, nil })
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "g", ProxyID: "px", Directory: t.TempDir()})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	assert.Contains(t, out.LicenseWarning, "license expired")
+	assert.Contains(t, resultText(res), "License: license expired")
+}
+
+// record switches the page's cross-origin capture on with an expiry; stop
+// switches it off and reports what was recorded by kind.
+func TestReplaytestRecordStopSwitchCaptureAndCountExternal(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	fake := &fakeLogClient{target: "http://localhost:3000"}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	h.now = func() time.Time { return now }
+	dir := t.TempDir()
+
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "pay", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	require.Len(t, fake.execCodes, 1)
+	assert.Contains(t, fake.execCodes[0], "localStorage.setItem('__agnt_replay_capture'")
+	assert.Contains(t, fake.execCodes[0], "'"+strconv.FormatInt(now.Add(recordingMaxAge).UnixMilli(), 10)+"'")
+	assert.Contains(t, out.Message, "calls to other origins are captured")
+
+	fake.entries = []proxy.LogEntry{
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/cart", StatusCode: 200, ResponseBody: `{"items":[]}`}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/catalog", StatusCode: 200,
+			ResponseBody: `[{"id":1}` + proxy.TruncatedBodySuffix, ResponseBodyIncomplete: true}},
+		{Type: proxy.LogTypeReplayCapture, ReplayCapture: &proxy.ReplayCaptureEntry{Method: "POST", URL: "https://pay.example/v1/charges", Status: 201, Body: `{"id":"ch_1"}`}},
+	}
+	res, out, err = h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "pay"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	require.Len(t, fake.execCodes, 2)
+	assert.Contains(t, fake.execCodes[1], "localStorage.removeItem('__agnt_replay_capture')")
+	require.NotNil(t, out.Recorded)
+	assert.Equal(t, 2, out.Recorded.SameOrigin)
+	assert.Equal(t, 1, out.Recorded.External)
+	assert.Equal(t, []string{"GET /api/catalog"}, out.Recorded.Truncated)
+	assert.Contains(t, out.Message, "2 from the app's own origin, 1 from other origins")
+	assert.Contains(t, out.Message, "1 recording(s) hold only part of the response body")
+	assert.Contains(t, out.Message, "GET /api/catalog")
+}
+
+// With no page connected the recording still opens, and says plainly that
+// calls to other origins are not being captured.
+func TestReplaytestRecordWithoutPageSaysExternalNotCaptured(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000", execErr: errors.New("no browser connected")}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "p", ProxyID: "px", Directory: t.TempDir()})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	assert.True(t, out.Success)
+	assert.Contains(t, out.Message, "Calls to other origins (third-party APIs) are not being captured")
+	assert.Contains(t, out.Message, "no browser connected")
+}
+
+func TestReplaytestCancelClearsCapture(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000"}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	dir := t.TempDir()
+	_, _, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "c", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "cancel", Name: "c"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	require.Len(t, fake.execCodes, 2)
+	assert.Contains(t, fake.execCodes[1], "removeItem")
+}
+
+// scriptedRunner returns one seed result per call from a fixed script.
+type scriptedRunner struct {
+	durations []int64
+	pass      []bool
+	n         int
+}
+
+func (r *scriptedRunner) RunSeed(_ context.Context, sc *replaytest.Scenario, _ string) (*replaytest.Report, error) {
+	i := r.n
+	r.n++
+	rep := replaytest.NewReport(sc.Name)
+	var failures []string
+	if !r.pass[i] {
+		failures = []string{"step 2: click #pay: timeout"}
+	}
+	rep.AddSeedResult("x", r.pass[i], failures)
+	rep.Seeds[0].DurationMs = r.durations[i]
+	return rep, nil
+}
+
+func TestReplaytestCompareReportsMeasuredLanesAndEstimate(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "checkout", Version: 1, BaseURL: "http://localhost:3000", Blobs: map[string]string{}}))
+
+	live := &scriptedRunner{durations: []int64{12000, 30000, 12400}, pass: []bool{true, false, true}}
+	replay := &scriptedRunner{durations: []int64{2000, 2100, 1900}, pass: []bool{true, true, true}}
+	h := newReplaytestHandler(grantingManager(t), nil)
+	h.compareRunners = func() (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+
+	grid := &replaytest.GridInputs{PricePerParallelMonth: 99, PriceSource: "https://www.browserstack.com/pricing (read 2026-12-09)", RunsPerMonth: 1000, MinutesPerParallelMonth: 100}
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "checkout", Runs: 3, Directory: dir, Grid: grid})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	c := out.Comparison
+	require.NotNil(t, c)
+	assert.Equal(t, int64(12400), c.Live.MedianMs)
+	assert.Equal(t, int64(2000), c.Replay.MedianMs)
+	assert.Equal(t, 1, c.Live.Failures)
+	assert.InDelta(t, 6.2, c.Speedup, 1e-9)
+	require.NotNil(t, c.Grid)
+	// 12.4s/60 × 1000 runs × (1 + 1/3) = 275.6 min → ceil(2.756) = 3 parallels × $99.
+	assert.InDelta(t, 275.555, c.Grid.GridMinutesPerMonth, 0.01)
+	assert.Equal(t, 3, c.Grid.ParallelsNeeded)
+	assert.InDelta(t, 297.0, c.Grid.EstimatedMonthlyCostUSD, 1e-9)
+
+	text := resultText(res)
+	assert.Contains(t, text, "live median 12.40s")
+	assert.Contains(t, text, "1/3 failed")
+	assert.Contains(t, text, "replay is 6.2× faster")
+	assert.Contains(t, text, "Estimate (inputs: $99.00 per parallel per month from https://www.browserstack.com/pricing")
+	assert.Contains(t, text, "3 parallel(s), about $297.00/month")
+	assert.Contains(t, text, "does not replace cross-browser or real-device coverage")
+
+	saved, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "checkout.compare.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(saved), `"parallels_needed": 3`)
+	names, err := store.List()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"checkout"}, names, "a compare file is not a scenario")
+}
+
+func TestReplaytestCompareRejectsIncompleteGridBeforeRunning(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
+	ran := false
+	h := newReplaytestHandler(grantingManager(t), nil)
+	h.compareRunners = func() (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir,
+		Grid: &replaytest.GridInputs{PricePerParallelMonth: 99, RunsPerMonth: 10, MinutesPerParallelMonth: 100}})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	assert.Contains(t, resultText(res), "price_source is required")
+	assert.False(t, ran, "no browser starts for invalid inputs")
+}

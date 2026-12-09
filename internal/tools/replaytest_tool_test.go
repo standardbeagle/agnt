@@ -203,6 +203,17 @@ type fakeLogClient struct {
 	target    string
 	pullCalls int
 	lastSince string
+	// execCodes records every ProxyExec; execErr makes it fail (no page).
+	execCodes []string
+	execErr   error
+}
+
+func (f *fakeLogClient) ProxyExec(id, code string, frameID ...string) (map[string]interface{}, error) {
+	f.execCodes = append(f.execCodes, code)
+	if f.execErr != nil {
+		return nil, f.execErr
+	}
+	return map[string]interface{}{"result": true}, nil
 }
 
 func (f *fakeLogClient) ProxyLogQueryFull(proxyID string, filter protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error) {

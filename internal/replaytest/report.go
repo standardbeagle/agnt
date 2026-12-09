@@ -6,6 +6,9 @@ type SeedResult struct {
 	Preset   string   `json:"preset"`
 	Passed   bool     `json:"passed"`
 	Failures []string `json:"failures,omitempty"`
+	// DurationMs is the run's wall-clock time: browser start, steps, settle
+	// and teardown.
+	DurationMs int64 `json:"duration_ms,omitempty"`
 }
 
 type Crash struct {

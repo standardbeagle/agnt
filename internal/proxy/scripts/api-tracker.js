@@ -87,6 +87,107 @@
     }
   }
 
+  // ==========================================================================
+  // Replay capture (replaytest record, Pro)
+  // ==========================================================================
+  // The proxy logs every same-origin request itself, but a call to another
+  // origin (a third-party API, an API on another port) goes straight from the
+  // browser. While a replaytest recording is open, `record` writes an expiry
+  // (ms since epoch) under REPLAY_CAPTURE_KEY in this origin's localStorage,
+  // and each cross-origin response the page can read is reported to the proxy
+  // as a replay_capture frame so the recording can replay it offline. The key
+  // reaches every tab of the origin and survives navigation; the expiry bounds
+  // a recording nobody stopped. Opaque (no-cors) responses are unreadable to
+  // the page as well, so they are counted, never invented.
+  var REPLAY_CAPTURE_KEY = '__agnt_replay_capture';
+  var MAX_REPLAY_CAPTURE_BODY = 32 * 1024;
+  var replayCaptureStats = { sent: 0, opaque: 0, unreadable: 0 };
+
+  function replayCaptureOn() {
+    try {
+      var v = window.localStorage && window.localStorage.getItem(REPLAY_CAPTURE_KEY);
+      return v !== null && v !== undefined && Number(v) > Date.now();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isCrossOrigin(url) {
+    try {
+      return new URL(String(url), window.location.href).origin !== window.location.origin;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // requestBodySig mirrors the replay worker's sigOf: SHA-256 of a string
+  // body, first 8 bytes as hex; '' for no body or a non-string one.
+  function requestBodySig(body) {
+    var c = window.crypto;
+    if (typeof body !== 'string' || body === '' || !c || !c.subtle || typeof TextEncoder !== 'function') {
+      return Promise.resolve('');
+    }
+    return c.subtle.digest('SHA-256', new TextEncoder().encode(body)).then(function(buf) {
+      var a = new Uint8Array(buf), out = '';
+      for (var i = 0; i < 8; i++) { var h = a[i].toString(16); out += h.length < 2 ? '0' + h : h; }
+      return out;
+    }, function() { return ''; });
+  }
+
+  function sendReplayCapture(call, contentType, body, reqBody) {
+    var truncated = false;
+    if (typeof body !== 'string') { body = ''; }
+    if (body.length > MAX_REPLAY_CAPTURE_BODY) {
+      body = body.slice(0, MAX_REPLAY_CAPTURE_BODY);
+      truncated = true;
+    }
+    return requestBodySig(reqBody).then(function(sig) {
+      var core = window.__devtool_core;
+      if (!core || typeof core.send !== 'function') { return; }
+      core.send('replay_capture', {
+        method: call.method,
+        url: call.url,
+        status: call.status,
+        content_type: contentType || '',
+        body: body,
+        truncated: truncated,
+        request_body_sig: sig
+      });
+      replayCaptureStats.sent++;
+    });
+  }
+
+  function captureFetchResponse(call, response, reqBody) {
+    try {
+      if (frameContext.isChrome() || !replayCaptureOn() || !isCrossOrigin(call.url)) { return; }
+      if (!response || response.type === 'opaque' || response.type === 'opaqueredirect') {
+        replayCaptureStats.opaque++;
+        return;
+      }
+      // clone() runs before the page's own handlers read the body: this
+      // observer was attached to the promise before fetch returned it.
+      var contentType = response.headers && response.headers.get ? response.headers.get('content-type') : '';
+      response.clone().text().then(function(body) {
+        return sendReplayCapture(call, contentType, body, reqBody);
+      }).catch(function() { replayCaptureStats.unreadable++; });
+    } catch (e) {
+      replayCaptureStats.unreadable++;
+    }
+  }
+
+  function captureXHRResponse(xhr, call, reqBody) {
+    try {
+      if (frameContext.isChrome() || !replayCaptureOn() || !isCrossOrigin(call.url)) { return; }
+      // A status of 0 is a refused CORS read or a network failure: nothing
+      // the page received, so nothing to replay.
+      if (!xhr.status) { replayCaptureStats.opaque++; return; }
+      if (xhr.responseType !== '' && xhr.responseType !== 'text') { replayCaptureStats.unreadable++; return; }
+      sendReplayCapture(call, xhr.getResponseHeader('content-type'), xhr.responseText, reqBody);
+    } catch (e) {
+      replayCaptureStats.unreadable++;
+    }
+  }
+
   // The interceptors below observe; they must never change what the page's
   // own call does. Every piece of bookkeeping is wrapped so a surprise input
   // (a URL object, a Request, a non-string method, no argument at all) costs
@@ -146,6 +247,7 @@
           call.ok = response.ok;
           call.duration = Date.now() - startTime;
           call.statusText = response.statusText;
+          captureFetchResponse(call, response, options && options.body);
           // Capture error response body (first 1KB) for 4xx/5xx
           if (!response.ok && response.status >= 400) {
             response.clone().text().then(function(body) {
@@ -195,6 +297,7 @@
     try {
       if (xhr.__devtool_api) {
         xhr.__devtool_api.startTime = Date.now();
+        xhr.__devtool_api.reqBody = arguments[0];
 
         // One loadend listener per XHR object, installed on its first send.
         // A page may reuse an XHR (open() + send() again); a listener added
@@ -219,6 +322,7 @@
                 error: xhr.status === 0 ? 'Network error' : null
               };
               meta.startTime = null;
+              captureXHRResponse(xhr, call, meta.reqBody);
               // Capture error response body (first 1KB) for 4xx/5xx
               if (xhr.status >= 400) {
                 try {
@@ -464,6 +568,9 @@
     getErrorSummary: getErrorSummary,
     getSparklineData: getSparklineData,
     pageLoad: pageLoad,
+    replayCaptureStats: function() {
+      return { on: replayCaptureOn(), sent: replayCaptureStats.sent, opaque: replayCaptureStats.opaque, unreadable: replayCaptureStats.unreadable };
+    },
     clear: clear
   };
 })();

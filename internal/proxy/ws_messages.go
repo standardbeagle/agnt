@@ -223,6 +223,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"error":              (*wsConnState).handleError,
 	"performance":        (*wsConnState).handlePerformance,
 	"custom_log":         (*wsConnState).handleCustomLog,
+	"replay_capture":     (*wsConnState).handleReplayCapture,
 	"screenshot":         (*wsConnState).handleScreenshot,
 	"execution":          (*wsConnState).handleExecution,
 	"interactions":       (*wsConnState).handleInteractions,
@@ -512,6 +513,41 @@ func (c *wsConnState) handleCustomLog(msg *wsMessage) {
 		Message:   truncateUTF8(getStringField(msg.Data, "message"), maxFrontendErrorStackBytes),
 		Data:      capData(msg.Data),
 		URL:       truncateUTF8(msg.URL, maxFrontendErrorFieldBytes),
+	}})
+}
+
+// handleReplayCapture logs a cross-origin response the page read while a
+// replaytest recording had capture on. Only a trusted connection's frame is
+// kept: a recording becomes a fixture the developer's CI replays, so a public
+// tunnel visitor must not be able to plant one, and its 32KB bodies would only
+// crowd the log. The page sends these unprompted (no reply id), so the drop is
+// recorded in the debug log rather than toasted per frame.
+func (c *wsConnState) handleReplayCapture(msg *wsMessage) {
+	if !c.trusted {
+		debug.Log("proxy", "replay_capture from untrusted connection %s dropped", c.id)
+		return
+	}
+	body := getStringField(msg.Data, "body")
+	truncated := getBoolField(msg.Data, "truncated")
+	if len(body) > MaxReplayCaptureBody {
+		cut := MaxReplayCaptureBody
+		for cut > 0 && !utf8.RuneStart(body[cut]) {
+			cut-- // never split a UTF-8 sequence
+		}
+		body = body[:cut]
+		truncated = true
+	}
+	c.record(LogEntry{Type: LogTypeReplayCapture, FrameID: msg.FrameID, ReplayCapture: &ReplayCaptureEntry{
+		ID:             c.id,
+		Timestamp:      c.timestamp,
+		Method:         truncateUTF8(getStringField(msg.Data, "method"), 16),
+		URL:            truncateUTF8(getStringField(msg.Data, "url"), maxFrontendErrorFieldBytes),
+		Status:         getIntField(msg.Data, "status"),
+		ContentType:    truncateUTF8(getStringField(msg.Data, "content_type"), 256),
+		Body:           body,
+		Truncated:      truncated,
+		RequestBodySig: truncateUTF8(getStringField(msg.Data, "request_body_sig"), 64),
+		PageURL:        truncateUTF8(msg.URL, maxFrontendErrorFieldBytes),
 	}})
 }
 

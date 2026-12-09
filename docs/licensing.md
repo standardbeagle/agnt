@@ -34,9 +34,15 @@ The line is **breadth of operation**, not a fixed tool list:
 - **Pro** — whole-site / multi-page / application-wide: advanced testing,
   component-library / CSS extraction, multi-page audits, analysis reports.
 
-All Pro features are **future work**. The current code ships the enforcement
-infrastructure (`license.Manager.Check`) those features hook into; no feature
-that exists today is gated.
+Gated today:
+
+| Capability | Feature | Free part |
+|---|---|---|
+| `advanced_testing` | `replaytest`: record every API and third-party call, replay offline from an in-page web worker, `compare` live vs replay with a cloud-grid estimate (`docs/mcp-tools.md` § replaytest Tool) | `list`, `show` |
+
+A refused action returns the `GateError` text for the license state (below),
+says what stays free, and points at `agnt license status`. During grace the
+action runs and the tool's output carries the renewal warning.
 
 Capability constants (`internal/license/gate.go`): `whole_site`,
 `analysis_report`, `component_extract`, `advanced_testing`.

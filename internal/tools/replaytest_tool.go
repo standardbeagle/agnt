@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ import (
 type replaytestLogClient interface {
 	ProxyLogQueryFull(proxyID string, filter protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error)
 	ProxyStatus(id string) (map[string]interface{}, error)
+	// ProxyExec runs JavaScript in the proxied page; record and stop use it
+	// to switch the page's cross-origin capture on and off.
+	ProxyExec(id, code string, frameID ...string) (map[string]interface{}, error)
 }
 
 // recordingSession is the in-process state of an active replaytest recording.
@@ -40,12 +44,14 @@ type recordingSession struct {
 // ReplaytestInput drives the replaytest MCP tool. Action selects the operation;
 // the remaining fields supply per-action parameters.
 type ReplaytestInput struct {
-	Action        string `json:"action" jsonschema:"Operation to perform: record, stop, cancel, refine, replay, explore, list, or show."`
-	Name          string `json:"name,omitempty" jsonschema:"Scenario name to record, show, refine, or replay."`
-	ProxyID       string `json:"proxy_id,omitempty" jsonschema:"Proxy id the scenario records or replays against."`
-	Preset        string `json:"preset,omitempty" jsonschema:"Optional fuzz preset to run alongside the baseline on replay: empty_array, http_error, truncated_json, null_fields, reordered, or type_flip. When empty, replay runs the baseline only."`
-	ExploreAgents int    `json:"explore_agents,omitempty" jsonschema:"Number of exploration seeds to partition the scenario into for the explore action."`
-	Directory     string `json:"directory,omitempty" jsonschema:"Project directory whose scenario store to use. Defaults to the caller's session project."`
+	Action        string                 `json:"action" jsonschema:"Operation to perform: record, stop, cancel, refine, replay, compare, explore, list, or show."`
+	Name          string                 `json:"name,omitempty" jsonschema:"Scenario name to record, show, refine, or replay."`
+	ProxyID       string                 `json:"proxy_id,omitempty" jsonschema:"Proxy id the scenario records or replays against."`
+	Preset        string                 `json:"preset,omitempty" jsonschema:"Optional fuzz preset to run alongside the baseline on replay: empty_array, http_error, truncated_json, null_fields, reordered, or type_flip. When empty, replay runs the baseline only."`
+	ExploreAgents int                    `json:"explore_agents,omitempty" jsonschema:"Number of exploration seeds to partition the scenario into for the explore action."`
+	Directory     string                 `json:"directory,omitempty" jsonschema:"Project directory whose scenario store to use. Defaults to the caller's session project."`
+	Runs          int                    `json:"runs,omitempty" jsonschema:"compare: runs per lane (live and replay), interleaved. Default 3, at most 20; flake rate needs at least 2."`
+	Grid          *replaytest.GridInputs `json:"grid,omitempty" jsonschema:"compare: optional cloud-grid estimate inputs, all required when given: price_per_parallel_month (USD, from the vendor's public page), price_source (URL and date read), runs_per_month, minutes_per_parallel_month (usable minutes one parallel gives in your CI window)."`
 }
 
 // ReplaytestSeed is one exploration seed in the computed breadth partition. The
@@ -63,6 +69,14 @@ type ReplaytestOutput struct {
 	Report    string           `json:"report,omitempty"`
 	Message   string           `json:"message,omitempty"`
 	Success   bool             `json:"success"`
+	// Recorded summarises what stop saved: the app's own calls, calls to
+	// other origins, and the keys whose body is not the whole response.
+	Recorded *replaytest.RecordingStats `json:"recorded,omitempty"`
+	// Comparison is compare's result (also saved as <name>.compare.json).
+	Comparison *replaytest.Comparison `json:"comparison,omitempty"`
+	// LicenseWarning is the grace-period renewal notice, when the license
+	// has expired but Pro still works.
+	LicenseWarning string `json:"license_warning,omitempty"`
 }
 
 // replaytestHandler holds the dependencies for the replaytest MCP tool. Gated
@@ -78,6 +92,19 @@ type replaytestHandler struct {
 	sessions map[string]recordingSession
 	// now is the clock seam for recording expiry.
 	now func() time.Time
+	// compareRunners builds compare's live and replay lanes; tests script them.
+	compareRunners func() (live, replay replaytest.SeedRunner)
+}
+
+// headlessCompareRunners is compare's production pair: headless Chrome against
+// the real backend, and headless Chrome with the replay bundle. A step that
+// cannot run fails that run instead of ending the measurement.
+func headlessCompareRunners() (live, replay replaytest.SeedRunner) {
+	l := replaytest.NewDriver("")
+	l.Live, l.StepErrorsFail = true, true
+	r := replaytest.NewDriver("")
+	r.StepErrorsFail = true
+	return l, r
 }
 
 // recordingMaxAge is how long an unstopped recording keeps its name reserved.
@@ -89,10 +116,11 @@ const recordingMaxAge = 2 * time.Hour
 
 func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogClient, error)) *replaytestHandler {
 	return &replaytestHandler{
-		lic:      lic,
-		clientFn: clientFn,
-		sessions: make(map[string]recordingSession),
-		now:      time.Now,
+		lic:            lic,
+		clientFn:       clientFn,
+		sessions:       make(map[string]recordingSession),
+		now:            time.Now,
+		compareRunners: headlessCompareRunners,
 	}
 }
 
@@ -103,6 +131,7 @@ var replaytestGatedActions = map[string]bool{
 	"refine":  true,
 	"replay":  true,
 	"explore": true,
+	"compare": true,
 }
 
 var replaytestFreeActions = map[string]bool{
@@ -115,9 +144,10 @@ var replaytestFreeActions = map[string]bool{
 // the process working directory. (stop also writes, but to the directory
 // captured at record time, so it is validated at record, not on the stop call.)
 var replaytestWriteActions = map[string]bool{
-	"record": true,
-	"replay": true,
-	"refine": true,
+	"record":  true,
+	"replay":  true,
+	"refine":  true,
+	"compare": true,
 }
 
 // replaytestDir resolves the directory whose .agnt/replaytests store this tool
@@ -172,10 +202,13 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	// fallback is the defect that dirtied the working tree with scenario files.
 	in.Directory = replaytestDir(in.Directory)
 
+	licenseWarning := ""
 	if replaytestGatedActions[in.Action] {
-		if _, err := h.lic.Check(license.CapAdvancedTesting); err != nil {
-			return fail[ReplaytestOutput]("advanced_testing requires a Pro license — run `agnt activate <key>` to enable replaytest")
+		warning, err := h.lic.Check(license.CapAdvancedTesting)
+		if err != nil {
+			return fail[ReplaytestOutput](replaytestGateMessage(in.Action, err))
 		}
+		licenseWarning = warning
 	}
 
 	// Write actions must have a caller-supplied destination — refuse rather
@@ -186,20 +219,32 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	}
 
 	if replaytestGatedActions[in.Action] {
+		var (
+			res *mcp.CallToolResult
+			out ReplaytestOutput
+			err error
+		)
 		switch in.Action {
 		case "replay":
-			return h.handleReplay(ctx, in)
+			res, out, err = h.handleReplay(ctx, in)
 		case "explore":
-			return h.handleExplore(in)
+			res, out, err = h.handleExplore(in)
 		case "refine":
-			return h.handleRefine(ctx, in)
+			res, out, err = h.handleRefine(ctx, in)
 		case "record":
-			return h.handleRecord(in)
+			res, out, err = h.handleRecord(in)
 		case "stop":
-			return h.handleStop(in)
+			res, out, err = h.handleStop(in)
 		case "cancel":
-			return h.handleCancel(in)
+			res, out, err = h.handleCancel(in)
+		case "compare":
+			res, out, err = h.handleCompare(ctx, in)
 		}
+		if licenseWarning != "" && res != nil && !res.IsError {
+			out.LicenseWarning = licenseWarning
+			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + licenseWarning})
+		}
+		return res, out, err
 	}
 
 	switch in.Action {
@@ -231,6 +276,20 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	}
 
 	return fail[ReplaytestOutput]("unknown action: " + in.Action)
+}
+
+// replaytestGateMessage explains a refused Pro action: the license state and
+// the command that fixes it (from license.GateError), what stays free, and how
+// to see what is installed. A license file that cannot be read is reported as
+// that, since activating again would not fix a disk error.
+func replaytestGateMessage(action string, err error) string {
+	var gate *license.GateError
+	if !errors.As(err, &gate) {
+		return "replaytest " + action + ": could not read the installed license: " + err.Error() +
+			" — `agnt license status` shows what is installed."
+	}
+	return "replaytest " + action + " is part of agnt Pro (advanced_testing). " + gate.Error() +
+		" `list` and `show` stay free; `agnt license status` shows what is installed."
 }
 
 // handleReplay runs the baseline (and an optional preset) seed lane against a
@@ -310,6 +369,75 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		out.Message = msg
 	}
 	return replaytestOK(msg), out, nil
+}
+
+// handleCompare measures the scenario against the live backend and from the
+// recording, interleaved, and returns the timings, flake rates and (with grid
+// inputs) the cloud-grid estimate. The live lane needs the app's backend up;
+// the replay lane needs only the front end served. Like replay, it drives
+// headless Chrome in this process.
+func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
+	if in.Name == "" {
+		return fail[ReplaytestOutput]("provide a scenario name to compare")
+	}
+	if in.Runs < 0 || in.Runs > replaytest.MaxCompareRuns {
+		return fail[ReplaytestOutput](fmt.Sprintf("runs must be between 1 and %d (each run starts a browser)", replaytest.MaxCompareRuns))
+	}
+	if in.Grid != nil {
+		if err := in.Grid.Validate(); err != nil {
+			return fail[ReplaytestOutput](err.Error())
+		}
+	}
+	store := replaytest.NewStore(in.Directory)
+	sc, err := store.LoadScenario(in.Name)
+	if err != nil {
+		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
+	}
+	live, replay := h.compareRunners()
+	cmp, err := replaytest.Compare(ctx, sc, in.Runs, live, replay, in.Grid)
+	if err != nil {
+		return fail[ReplaytestOutput]("compare failed: " + err.Error())
+	}
+	if cmp.BaselineCaptured > 0 {
+		if err := store.SaveScenario(sc); err != nil {
+			return fail[ReplaytestOutput]("failed to save captured DOM baseline: " + err.Error())
+		}
+	}
+	data, err := json.MarshalIndent(cmp, "", "  ")
+	if err != nil {
+		return fail[ReplaytestOutput]("failed to encode comparison: " + err.Error())
+	}
+	if err := store.SaveComparison(sc.Name, data); err != nil {
+		return fail[ReplaytestOutput]("failed to save comparison: " + err.Error())
+	}
+	msg := compareSummary(cmp)
+	out := ReplaytestOutput{Message: msg, Success: true, Comparison: cmp}
+	return replaytestOK(msg), out, nil
+}
+
+// compareSummary is the one-paragraph text of a comparison: every number in
+// it comes from cmp.
+func compareSummary(c *replaytest.Comparison) string {
+	lane := func(name string, s replaytest.LaneSummary) string {
+		flake := fmt.Sprintf("%d/%d failed", s.Failures, s.Runs)
+		if !s.FlakeMeasured {
+			flake += " (one run: no flake rate)"
+		}
+		return fmt.Sprintf("%s median %.2fs (min %.2fs, max %.2fs), %s", name,
+			float64(s.MedianMs)/1000, float64(s.MinMs)/1000, float64(s.MaxMs)/1000, flake)
+	}
+	msg := fmt.Sprintf("compared %s over %d run(s) per lane: %s; %s", c.Scenario, c.RunsPerLane,
+		lane("live", c.Live), lane("replay", c.Replay))
+	if c.Speedup > 0 {
+		msg += fmt.Sprintf("; replay is %.1f× faster, %.2fs saved per run", c.Speedup, float64(c.SavedMsPerRun)/1000)
+	}
+	if g := c.Grid; g != nil {
+		msg += fmt.Sprintf(". Estimate (inputs: $%.2f per parallel per month from %s, %d runs/month, %.0f usable minutes per parallel per month): "+
+			"%.1f grid minutes/month live → %d parallel(s), about $%.2f/month; %.1f CI minutes saved per month. %s",
+			g.Inputs.PricePerParallelMonth, g.Inputs.PriceSource, g.Inputs.RunsPerMonth, g.Inputs.MinutesPerParallelMonth,
+			g.GridMinutesPerMonth, g.ParallelsNeeded, g.EstimatedMonthlyCostUSD, g.CIMinutesSavedPerMonth, g.Caveat)
+	}
+	return msg
 }
 
 // handleExplore computes the breadth-exploration seed partition from a scenario
@@ -515,11 +643,36 @@ func (h *replaytestHandler) handleRecord(in ReplaytestInput) (*mcp.CallToolResul
 	}
 	h.mu.Unlock()
 
-	out := ReplaytestOutput{
-		Message: fmt.Sprintf("recording %s against proxy %s", in.Name, in.ProxyID),
-		Success: true,
+	msg := fmt.Sprintf("recording %s against proxy %s", in.Name, in.ProxyID)
+	if err := setReplayCapture(client, in.ProxyID, now.Add(recordingMaxAge)); err != nil {
+		msg += ". Calls to other origins (third-party APIs) are not being captured: no page is connected to the proxy (" + err.Error() +
+			"). Open the app through the proxy and run record again to capture them; the app's own calls are captured either way"
+	} else {
+		msg += "; calls to other origins are captured from every open tab of the app"
 	}
+	out := ReplaytestOutput{Message: msg, Success: true}
 	return replaytestOK(out.Message), out, nil
+}
+
+// replayCaptureKey is the localStorage key api-tracker.js reads; its value is
+// the capture's expiry in ms since the epoch.
+const replayCaptureKey = "__agnt_replay_capture"
+
+// setReplayCapture switches the page's cross-origin capture on until expiry,
+// or off when expiry is zero.
+func setReplayCapture(client replaytestLogClient, proxyID string, expiry time.Time) error {
+	code := "localStorage.removeItem('" + replayCaptureKey + "'); true"
+	if !expiry.IsZero() {
+		code = fmt.Sprintf("localStorage.setItem('%s', '%d'); true", replayCaptureKey, expiry.UnixMilli())
+	}
+	res, err := client.ProxyExec(proxyID, code)
+	if err != nil {
+		return err
+	}
+	if e, ok := res["error"].(string); ok && e != "" {
+		return errors.New(e)
+	}
+	return nil
 }
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
@@ -561,10 +714,24 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	delete(h.sessions, in.Name)
 	h.mu.Unlock()
 
-	out := ReplaytestOutput{
-		Message: fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s)", sc.Name, len(sc.Steps), len(sc.Recordings)),
-		Success: true,
+	st := sc.Stats()
+	msg := fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s) — %d from the app's own origin, %d from other origins",
+		sc.Name, len(sc.Steps), len(sc.Recordings), st.SameOrigin, st.External)
+	if n := len(st.Truncated); n > 0 {
+		shown := st.Truncated
+		if len(shown) > 3 {
+			shown = shown[:3]
+		}
+		msg += fmt.Sprintf(". %d recording(s) hold only part of the response body (the proxy keeps 10KB of a same-origin body, the page 32KB of a cross-origin one), so replay serves a cut body there: %s",
+			n, strings.Join(shown, "; "))
+		if n > len(shown) {
+			msg += fmt.Sprintf("; and %d more", n-len(shown))
+		}
 	}
+	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
+		msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
+	}
+	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st}
 	return replaytestOK(out.Message), out, nil
 }
 
@@ -575,13 +742,21 @@ func (h *replaytestHandler) handleCancel(in ReplaytestInput) (*mcp.CallToolResul
 		return fail[ReplaytestOutput]("provide a scenario name to cancel")
 	}
 	h.mu.Lock()
-	_, ok := h.sessions[in.Name]
+	sess, ok := h.sessions[in.Name]
 	delete(h.sessions, in.Name)
 	h.mu.Unlock()
 	if !ok {
 		return fail[ReplaytestOutput]("no active recording for " + in.Name)
 	}
-	out := ReplaytestOutput{Message: "cancelled recording " + in.Name + "; nothing was saved", Success: true}
+	msg := "cancelled recording " + in.Name + "; nothing was saved"
+	if h.clientFn != nil {
+		if client, err := h.clientFn(); err == nil {
+			if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
+				msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
+			}
+		}
+	}
+	out := ReplaytestOutput{Message: msg, Success: true}
 	return replaytestOK(out.Message), out, nil
 }
 
@@ -618,6 +793,14 @@ Actions:
            bodies preserved, and saves it. Requires daemon mode.
   cancel:  Discard an open recording window (cancel + name) without saving. An
            unstopped recording also stops reserving its name after 2h.
+  compare: Measure the scenario live (real backend) and from the recording,
+           runs times each, interleaved: wall-clock per run, median/min/max,
+           flake rate, speedup. With grid inputs, adds a labelled cloud-grid
+           cost estimate from the measured minutes. Saves <name>.compare.json.
+
+Recording captures the app's own calls at the proxy and calls to other origins
+(third-party APIs) from the page. Replay answers both from an in-page web worker,
+so the backend and third parties can be down.
 
 Examples:
   replaytest {action: "list"}
@@ -628,7 +811,11 @@ Examples:
   replaytest {action: "refine", name: "checkout"}
   replaytest {action: "record", name: "checkout", proxy_id: "dev"}
   replaytest {action: "stop", name: "checkout"}
-  replaytest {action: "cancel", name: "checkout"}`,
+  replaytest {action: "cancel", name: "checkout"}
+  replaytest {action: "compare", name: "checkout", runs: 5}
+  replaytest {action: "compare", name: "checkout", runs: 5, grid: {price_per_parallel_month: 99,
+    price_source: "https://www.browserstack.com/pricing (Automate Desktop, read 2026-12-09)",
+    runs_per_month: 2000, minutes_per_parallel_month: 4800}}`,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
 		return h.handle(ctx, in)
 	})

@@ -109,6 +109,18 @@ func (s *Store) SaveReport(name string, data []byte) error {
 	return writeAtomic(path, data, 0o644)
 }
 
+// SaveComparison writes a compare result to <name>.compare.json.
+func (s *Store) SaveComparison(name string, data []byte) error {
+	path, err := s.file(name, ".compare.json")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	return writeAtomic(path, data, 0o644)
+}
+
 func (s *Store) List() ([]string, error) {
 	entries, err := os.ReadDir(s.dir)
 	if os.IsNotExist(err) {
@@ -120,7 +132,7 @@ func (s *Store) List() ([]string, error) {
 	var names []string
 	for _, e := range entries {
 		n := e.Name()
-		if strings.HasSuffix(n, ".json") && !strings.HasSuffix(n, ".report.json") {
+		if strings.HasSuffix(n, ".json") && !strings.HasSuffix(n, ".report.json") && !strings.HasSuffix(n, ".compare.json") {
 			names = append(names, strings.TrimSuffix(n, ".json"))
 		}
 	}

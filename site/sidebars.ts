@@ -179,6 +179,7 @@ const sidebars: SidebarsConfig = {
         'guides/debug-browser-errors-ai',
         'guides/frontend-error-tracking-realtime',
         'guides/chaos-engineering-frontend',
+        'guides/offline-replay-ci-savings-ai',
         'guides/accessibility-auditing-ai',
         'guides/css-layout-debugging-ai',
         'guides/visual-regression-testing-ai',

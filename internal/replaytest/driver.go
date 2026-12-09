@@ -25,6 +25,16 @@ const errCollectorJS = `window.__rt_errors=[];` +
 // all request matching and response mutation lives in the worker bundle.
 type Driver struct {
 	proxyURL string
+	// Live drives the scenario against the real backend: no bundle is
+	// injected, so every request goes to the network. It compares DOM
+	// signatures the scenario already has and never captures one, so a flaky
+	// live run cannot become the baseline. Used by Compare's live lane.
+	Live bool
+	// StepErrorsFail turns a step that cannot run (its element never
+	// appeared, a navigation failed) into a failed run instead of an error,
+	// so a flaky backend is measured rather than aborting the measurement.
+	// Starting the browser or injecting the bundle still fails with an error.
+	StepErrorsFail bool
 }
 
 // NewDriver returns a seed-lane driver. proxyURL may be "" when the bundle fully
@@ -45,15 +55,24 @@ func NewDriver(proxyURL string) *Driver {
 // caller persists sc). Fuzz presets mutate responses, so their DOM is expected
 // to differ and is not compared.
 func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Report, error) {
-	js, err := GenerateBundle(sc, preset)
-	if err != nil {
-		return nil, fmt.Errorf("generate bundle: %w", err)
+	// The clock covers what a CI job pays for: browser start, every step and
+	// its settle, and teardown.
+	started := time.Now()
+	js := ""
+	if !d.Live {
+		var err error
+		if js, err = GenerateBundle(sc, preset); err != nil {
+			return nil, fmt.Errorf("generate bundle: %w", err)
+		}
 	}
 
 	rep := NewReport(sc.Name)
 
 	label := preset
-	if label == "" {
+	switch {
+	case d.Live:
+		label = "live"
+	case label == "":
 		label = "baseline"
 	}
 
@@ -66,17 +85,25 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	if err := sess.Start(ctx); err != nil {
 		return nil, fmt.Errorf("start chromedp session: %w", err)
 	}
-	defer func() {
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
 		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = sess.Stop(stopCtx)
-	}()
+	}
+	defer stop()
 
 	// Install the bundle + error collector BEFORE navigation so the fetch/XHR
 	// shim is in place before the SPA's own scripts run.
 	if err := sess.Run(chromedp.ActionFunc(func(ctx context.Context) error {
-		if _, err := page.AddScriptToEvaluateOnNewDocument(js).Do(ctx); err != nil {
-			return err
+		if js != "" {
+			if _, err := page.AddScriptToEvaluateOnNewDocument(js).Do(ctx); err != nil {
+				return err
+			}
 		}
 		if _, err := page.AddScriptToEvaluateOnNewDocument(errCollectorJS).Do(ctx); err != nil {
 			return err
@@ -93,16 +120,27 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// before the recorder emitted one) would act on a blank page.
 	if len(sc.Steps) > 0 && sc.Steps[0].Kind != StepNavigate {
 		if err := sess.Run(chromedp.Navigate(sc.BaseURL)); err != nil {
-			return nil, fmt.Errorf("navigate %s: %w", sc.BaseURL, err)
+			if !d.StepErrorsFail {
+				return nil, fmt.Errorf("navigate %s: %w", sc.BaseURL, err)
+			}
+			failures = append(failures, fmt.Sprintf("navigate %s: %v", sc.BaseURL, err))
 		}
 	}
 
+	// The baseline lane compares DOM signatures and records missing ones; the
+	// live lane only compares; fuzz lanes do neither (their DOM should differ).
+	compareSig := preset == "" || d.Live
+	captureSig := preset == "" && !d.Live
 	for i := range sc.Steps {
 		step := &sc.Steps[i]
 		hadSignature := step.DOMSignature != ""
-		route, stepFailures, err := d.runStep(sess, sc, step, preset == "")
+		route, stepFailures, err := d.runStep(sess, sc, step, compareSig, captureSig)
 		if err != nil {
-			return nil, err
+			if !d.StepErrorsFail {
+				return nil, err
+			}
+			failures = append(failures, fmt.Sprintf("step %d: %v", step.Index, err))
+			break
 		}
 		if !hadSignature && step.DOMSignature != "" {
 			rep.BaselineCaptured++
@@ -122,16 +160,18 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		rep.AddCrash(currentRoute, "", e)
 	}
 
+	stop()
 	rep.AddSeedResult(label, len(failures) == 0 && len(jsErrors) == 0, failures)
+	rep.Seeds[len(rep.Seeds)-1].DurationMs = time.Since(started).Milliseconds()
 	return rep, nil
 }
 
 // runStep performs a single step's action, settles the DOM, recomputes the
 // DOMSignature, and evaluates the step's assertions. It returns the route after
 // the action (non-empty only for navigate), and any assertion failure strings.
-// With baseline set it checks the step's DOM signature, or records one into
-// step when it has none.
-func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, baseline bool) (route string, failures []string, err error) {
+// With compareSig set it checks the step's DOM signature; with captureSig set
+// it records one into step when it has none.
+func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, err error) {
 	switch step.Kind {
 	case StepNavigate:
 		route = joinURL(sc.BaseURL, step.Selector)
@@ -167,7 +207,7 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 
 	// DOM signature regression check (volatile attrs stripped so cosmetic noise
 	// does not register), baseline lane only.
-	if baseline {
+	if compareSig && (step.DOMSignature != "" || captureSig) {
 		var html string
 		if e := sess.Run(chromedp.OuterHTML("body", &html, chromedp.ByQuery)); e != nil {
 			failures = append(failures, fmt.Sprintf("dom signature: read body: %v", e))

@@ -46,7 +46,7 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record/replay browser replay-tests (Pro: `advanced_testing`): record, stop, cancel, refine, replay, explore; list and show are free |
+| `replaytest` | Record every API and third-party call, replay offline from an in-page web worker, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
@@ -172,6 +172,54 @@ replay_cursor: 2026-07-06T01:20:00Z
 ```
 
 **Key Files**: `internal/tools/get_incidents.go`, `internal/incident/remediation.go`
+
+## replaytest Tool
+
+Records a run through the app, then replays it with every API answered from an in-page web worker, so the backend and third-party services can be down. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+
+| Action | Does |
+|---|---|
+| `record` | Opens a recording window on `proxy_id`, then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says that calls to other origins are not being captured. |
+| `stop` | Pulls the proxy log for the window and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix). |
+| `cancel` | Discards the window and switches capture off. |
+| `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. |
+| `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
+| `refine`, `explore` | Unchanged: LLM assertion masking; the seed partition for fan-out. |
+| `list`, `show` | Free. |
+
+**What is recorded**
+
+- **The app's own calls** go through the proxy and come from its log. A body over 10KB is kept as its first 10KB and flagged `truncated`. A binary body is flagged the same way.
+- **Calls to other origins** (a third-party API, or the app's API on another port) never reach the proxy. While capture is on, `api-tracker.js` clones each cross-origin response the page can read and sends a `replay_capture` frame: method, URL, status, content type, the body up to 32KB, and the request body's SHA-256 signature.
+  - The proxy logs it as its own type, `replay_capture`. It never goes to the channel or the incident inbox.
+  - Frames from an untrusted connection are dropped.
+  - Opaque (`no-cors`) responses are counted in `__devtool_api.replayCaptureStats()` and not recorded.
+- A cross-origin recording keys on its origin (`MatchKey.origin`). At replay it answers only requests to that origin. A capture whose origin is the proxy's target is stored as a same-origin call.
+- **Not recorded:** WebSocket, EventSource and `sendBeacon` traffic. Documents and static assets are not recorded either, so replay needs the front end served.
+
+**`compare` output**
+
+- `runs[]`: lane, index, `duration_ms` (browser start to teardown), passed, failures. A step that cannot run (its element never appeared) fails that run; it does not end the measurement.
+- `live` and `replay` summaries: median, mean, min and max ms, passes, failures, `flake_rate`, and `flake_measured` (false below 2 runs).
+- `speedup` (live median ÷ replay median) and `saved_ms_per_run`.
+- `grid`, only when the `grid` input is given. All four inputs are required, none has a default, and all are echoed back:
+  - `price_per_parallel_month` (USD);
+  - `price_source` (URL and date read);
+  - `runs_per_month`;
+  - `minutes_per_parallel_month` (the usable minutes one parallel gives in your CI window).
+- The estimate is labelled `estimate: true` and carries its `formula` and `caveat`. It returns `grid_minutes_per_month`, `parallels_needed`, `estimated_monthly_cost_usd` and `ci_minutes_saved_per_month`. Replay is local headless Chrome; it does not replace cross-browser or device coverage.
+
+```javascript
+replaytest {action: "record", name: "checkout", proxy_id: "dev"}
+// …click through the app…
+replaytest {action: "stop", name: "checkout"}
+replaytest {action: "compare", name: "checkout", runs: 5, grid: {
+  price_per_parallel_month: 99,
+  price_source: "https://www.browserstack.com/pricing (Automate Desktop, 1 parallel, annual; read 2026-12-09)",
+  runs_per_month: 2000, minutes_per_parallel_month: 4800}}
+```
+
+**License refusals** name the state (`no license installed`, `invalid`, `expired more than 14 days ago`, `not included in your current license plan`) and the command that fixes it. During the 14-day grace period the action runs and `license_warning` carries the renewal notice.
 
 ## publish Tool
 

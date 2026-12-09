@@ -70,7 +70,7 @@ const bundleTemplate = `(function(){
       return new Promise(function(resolve){
         var id = ++seq;
         pending[id] = resolve;
-        worker.postMessage({type:'match', id:id, method:method, url:url, bodySig:sig});
+        worker.postMessage({type:'match', id:id, method:method, url:url, bodySig:sig, pageOrigin:(typeof location !== 'undefined' ? location.origin : '')});
       });
     });
   }
@@ -141,7 +141,10 @@ const bundleTemplate = `(function(){
 // mirrors match.go's recKey/buildKey and the six fuzz presets from fuzz.go.
 // buildKey drops scheme, host and fragment first, as the recorder's
 // splitPathQuery does: recordings are keyed by path, while Request.url and many
-// app fetches are absolute.
+// app fetches are absolute. A request to an origin other than the page's keeps
+// that origin in its key (originOf, mirroring recorder.go), so it matches only
+// a recording of the same origin. A match message without pageOrigin (an older
+// shim) keys every request by path.
 const workerJS = `
 var QUEUES = {}, BLOBS = {}, PRESET = '';
 function templatePath(p){ return p.split('/').map(function(s){
@@ -152,7 +155,15 @@ function stripOrigin(u){
   if(m){ u=u.slice(m[0].length); if(u.charAt(0)!=='/') u='/'+u; }
   return u;
 }
-function buildKey(method, rawURL, bodySig){
+function originOf(u, pageOrigin){
+  var m=/^([a-zA-Z][a-zA-Z0-9+.-]*:)?\/\/([^\/?#]*)/.exec(u);
+  if(!m) return '';
+  var scheme=m[1]||((pageOrigin||'').split('//')[0])||'';
+  return (scheme.toLowerCase())+'//'+m[2].toLowerCase();
+}
+function buildKey(method, rawURL, bodySig, pageOrigin){
+  var origin=originOf(rawURL, pageOrigin);
+  if(!pageOrigin || origin===pageOrigin) origin='';
   rawURL=stripOrigin(rawURL);
   var path=rawURL, query='';
   var i=rawURL.indexOf('?'); if(i>=0){ path=rawURL.slice(0,i); query=rawURL.slice(i+1); }
@@ -160,14 +171,14 @@ function buildKey(method, rawURL, bodySig){
   var keys=[];
   if(query){ query.split('&').forEach(function(kv){ var k=kv.split('=')[0]; if(k && k!=='_') keys.push(k); }); }
   keys.sort();
-  var key=method.toUpperCase()+' '+path;
+  var key=method.toUpperCase()+' '+origin+path;
   if(keys.length) key+=' ?'+keys.join(',');
   if(bodySig) key+=' #'+bodySig;
   return key;
 }
 function recKey(r){
   var keys=(r.match.query_keys||[]).slice().sort();
-  var key=r.match.method.toUpperCase()+' '+templatePath(r.match.path);
+  var key=r.match.method.toUpperCase()+' '+(r.match.origin||'')+templatePath(r.match.path);
   if(keys.length) key+=' ?'+keys.join(',');
   if(r.request_body_sig) key+=' #'+r.request_body_sig;
   return key;
@@ -196,7 +207,7 @@ self.onmessage=function(e){
     return;
   }
   if(m.type==='match'){
-    var k=buildKey(m.method, m.url, m.bodySig||'');
+    var k=buildKey(m.method, m.url, m.bodySig||'', m.pageOrigin||'');
     var q=QUEUES[k];
     if(!q||!q.length){ self.postMessage({type:'reply', id:m.id, miss:true}); return; }
     var r=q.shift();

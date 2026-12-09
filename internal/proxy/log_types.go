@@ -77,6 +77,11 @@ const (
 	// LogTypeStyleEditCapture represents an indicator-panel style-edit
 	// attachment (`addAttachment('style-edit', ...)` in style-editor.js).
 	LogTypeStyleEditCapture LogEntryType = "style-edit_capture"
+	// LogTypeReplayCapture represents a cross-origin response the page read
+	// while a replaytest recording had capture switched on (api-tracker.js).
+	// The proxy never sees those requests, so the page reports them. Its own
+	// type keeps response bodies out of the channel and the incident pipeline.
+	LogTypeReplayCapture LogEntryType = "replay_capture"
 )
 
 // AllLogTypes lists every LogEntryType the traffic logger can emit. It is the
@@ -92,7 +97,7 @@ func AllLogTypes() []LogEntryType {
 		LogTypeDesignRequest, LogTypeDesignChat, LogTypeDesignEdit, LogTypeWalkthrough,
 		LogTypeResponsiveRequest, LogTypeResponsiveState, LogTypeDiagnostic,
 		LogTypeProcessOutput, LogTypeHook, LogTypeIncidentDigest,
-		LogTypeAuditCapture, LogTypeStyleEditCapture,
+		LogTypeAuditCapture, LogTypeStyleEditCapture, LogTypeReplayCapture,
 	}
 }
 
@@ -147,7 +152,36 @@ type HTTPLogEntry struct {
 	// its method and path. Mirrors LogEntry.Untrusted. Not computed for
 	// successful responses, which never become incidents.
 	Untrusted bool `json:"untrusted,omitempty"`
+	// ResponseBodyIncomplete is set when ResponseBody is not the whole body:
+	// the recorder kept only the first maxRecordedBody bytes (ResponseBody
+	// then ends in TruncatedBodySuffix) or skipped a binary body (ResponseBody
+	// is a placeholder). Replay fixtures built from it are not faithful.
+	ResponseBodyIncomplete bool `json:"response_body_incomplete,omitempty"`
 }
+
+// TruncatedBodySuffix ends a ResponseBody the recorder cut at maxRecordedBody.
+const TruncatedBodySuffix = "... [truncated]"
+
+// ReplayCaptureEntry is one cross-origin response reported by the page during
+// a replaytest recording. Body holds at most MaxReplayCaptureBody bytes;
+// Truncated says the page or the proxy cut it.
+type ReplayCaptureEntry struct {
+	ID          string    `json:"id"`
+	Timestamp   time.Time `json:"timestamp"`
+	Method      string    `json:"method"`
+	URL         string    `json:"url"`
+	Status      int       `json:"status"`
+	ContentType string    `json:"content_type,omitempty"`
+	Body        string    `json:"body,omitempty"`
+	Truncated   bool      `json:"truncated,omitempty"`
+	// RequestBodySig is the page's SHA-256[:8] hex of a string request body,
+	// the same signature the replay worker computes.
+	RequestBodySig string `json:"request_body_sig,omitempty"`
+	PageURL        string `json:"page_url,omitempty"`
+}
+
+// MaxReplayCaptureBody caps the response body one replay_capture frame keeps.
+const MaxReplayCaptureBody = 32 * 1024
 
 // FrontendError represents a JavaScript error from the frontend.
 type FrontendError struct {
@@ -741,6 +775,7 @@ type LogEntry struct {
 	Hook              *HookLogEntry       `json:"hook,omitempty"`
 	AuditCapture      *GenericCapture     `json:"audit_capture,omitempty"`
 	StyleEditCapture  *GenericCapture     `json:"style-edit_capture,omitempty"`
+	ReplayCapture     *ReplayCaptureEntry `json:"replay_capture,omitempty"`
 }
 
 // Timestamp returns the entry's event time regardless of payload type —
@@ -856,6 +891,10 @@ func (e LogEntry) Timestamp() time.Time {
 	case LogTypeStyleEditCapture:
 		if e.StyleEditCapture != nil {
 			return e.StyleEditCapture.Timestamp
+		}
+	case LogTypeReplayCapture:
+		if e.ReplayCapture != nil {
+			return e.ReplayCapture.Timestamp
 		}
 	}
 	return time.Time{}

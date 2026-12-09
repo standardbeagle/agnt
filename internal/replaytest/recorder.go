@@ -64,7 +64,11 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 			path, keys := splitPathQuery(h.URL)
 			ref := fmt.Sprintf("blob:%d", blobN)
 			blobN++
-			sc.Blobs[ref] = h.ResponseBody
+			body := h.ResponseBody
+			if h.ResponseBodyIncomplete {
+				body = strings.TrimSuffix(body, proxy.TruncatedBodySuffix)
+			}
+			sc.Blobs[ref] = body
 			sc.Recordings = append(sc.Recordings, Recording{
 				Match:          MatchKey{Method: h.Method, Path: TemplatePath(path), QueryKeys: keys},
 				RequestBodySig: bodySig(h.RequestBody),
@@ -72,6 +76,39 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 				Headers:        h.ResponseHeaders,
 				BodyRef:        ref,
 				Hits:           1,
+				Truncated:      h.ResponseBodyIncomplete,
+			})
+		case proxy.LogTypeReplayCapture:
+			// A cross-origin response the page reported. One from an untrusted
+			// connection never becomes a fixture (the proxy drops those frames;
+			// this is the second fence).
+			rc := e.ReplayCapture
+			if rc == nil || e.Untrusted || rc.Method == "" || rc.URL == "" {
+				continue
+			}
+			path, keys := splitPathQuery(rc.URL)
+			origin := originOf(rc.URL)
+			// The app's own backend reached by an absolute URL while the page
+			// was viewed through the proxy: at replay the page is served from
+			// that origin, so it is a same-origin call there.
+			if origin == originOf(baseURL) {
+				origin = ""
+			}
+			ref := fmt.Sprintf("blob:%d", blobN)
+			blobN++
+			sc.Blobs[ref] = rc.Body
+			var headers map[string]string
+			if rc.ContentType != "" {
+				headers = map[string]string{"Content-Type": rc.ContentType}
+			}
+			sc.Recordings = append(sc.Recordings, Recording{
+				Match:          MatchKey{Method: strings.ToUpper(rc.Method), Path: TemplatePath(path), QueryKeys: keys, Origin: origin},
+				RequestBodySig: rc.RequestBodySig,
+				Status:         rc.Status,
+				Headers:        headers,
+				BodyRef:        ref,
+				Hits:           1,
+				Truncated:      rc.Truncated,
 			})
 		}
 	}
@@ -158,6 +195,41 @@ func splitPathQuery(rawURL string) (string, []string) {
 		}
 	}
 	return path, keys
+}
+
+// originOf returns "scheme://host[:port]" of an absolute URL, lowercased, or
+// "" for a relative one. The replay worker's originOf mirrors it.
+func originOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
+// RecordingStats summarises a scenario's recordings for the `stop` report:
+// how many are the app's own calls, how many went to another origin, and which
+// keys hold a body that is not the whole response.
+type RecordingStats struct {
+	SameOrigin int      `json:"same_origin"`
+	External   int      `json:"external"`
+	Truncated  []string `json:"truncated,omitempty"`
+}
+
+// Stats counts sc's recordings by kind and lists the truncated ones by key.
+func (sc *Scenario) Stats() RecordingStats {
+	var st RecordingStats
+	for _, r := range sc.Recordings {
+		if r.Match.Origin != "" {
+			st.External++
+		} else {
+			st.SameOrigin++
+		}
+		if r.Truncated {
+			st.Truncated = append(st.Truncated, recKey(r))
+		}
+	}
+	return st
 }
 
 func bodySig(body string) string {

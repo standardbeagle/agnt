@@ -23,4 +23,4 @@ Per-tool parameters and output formats: `docs/mcp-tools.md`. Session scoping of 
 
 Registration lives in `cmd/agnt/serve.go` (`runDaemonClient`) and `RegisterDaemonTools`. Adding a tool means updating this list, the catalog in `docs/mcp-tools.md`, and the `Instructions` string in `serve.go` by hand.
 
-`replaytest replay` is the one handler that does work in-process (it drives headless Chrome from the MCP server) rather than over daemon IPC.
+`replaytest replay` and `replaytest compare` are the handlers that do work in-process (they drive headless Chrome from the MCP server) rather than over daemon IPC.

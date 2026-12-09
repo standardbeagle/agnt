@@ -788,7 +788,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 	if recorder.binaryType != "" {
 		respBody = fmt.Sprintf("[%s body not captured: %d bytes]", recorder.binaryType, recorder.skippedBytes)
 	} else if recorder.truncated {
-		respBody += "... [truncated]"
+		respBody += TruncatedBodySuffix
 	}
 
 	// Log the HTTP transaction. A public walkthrough share path carries the
@@ -807,6 +807,9 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 		ResponseBody:    respBody,
 		Duration:        duration,
 		Error:           recorder.proxyErr,
+		// A skipped binary body counts only when bytes were skipped: an empty
+		// image response is complete.
+		ResponseBodyIncomplete: recorder.truncated || (recorder.binaryType != "" && recorder.skippedBytes > 0),
 	}
 	if recorder.clientCanceled {
 		httpEntry.StatusCode = StatusClientClosedRequest
