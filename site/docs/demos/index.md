@@ -57,6 +57,7 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:55 |
 | [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:56 |
+| [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:33 |
 
 ## Sign-in and sharing
 

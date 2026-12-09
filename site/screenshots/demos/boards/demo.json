@@ -1,0 +1,150 @@
+{
+  "name": "boards",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-boards",
+    "PROXY_PORT": 18215,
+    "UPSTREAM_PORT": 8065
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8065/",
+    "proxy": {
+      "id": "demo-boards",
+      "target": "http://127.0.0.1:8065",
+      "port": 18215
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "build",
+      "at": "mark:built-0.3",
+      "dur": 2.4,
+      "text": "Sketched on the app. Built.",
+      "push": 1.06
+    },
+    {
+      "id": "build",
+      "type": "browser",
+      "script": "./segments/build.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · sketch",
+      "title": "Sketch it on your app. Get it built.",
+      "footer": "New pages in your layout. Room made on the live page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Your coding assistant gets a picture and a plain description of every change."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Your AI coding assistant built all of this from sketches drawn right on the running app."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser."
+      },
+      {
+        "id": "n3",
+        "text": "Pre-order has no checkout yet. In sketch mode, New page in this layout keeps the app's header, menu and footer, and empties the content area."
+      },
+      {
+        "id": "n4",
+        "text": "Draw the checkout in it: payment on the left,"
+      },
+      {
+        "id": "n4b",
+        "text": "then the order summary, and its button on the right."
+      },
+      {
+        "id": "n5",
+        "text": "On the launch page, reviews belong above the features. Make room drags the features panel down, and the live page opens real space."
+      },
+      {
+        "id": "n6",
+        "text": "Draw what goes there: a heading, and three quote cards."
+      },
+      {
+        "id": "n6b",
+        "text": "Each card gets its label: a quote, and who said it. Then attach the sketch."
+      },
+      {
+        "id": "n7",
+        "text": "Then open the shop menu."
+      },
+      {
+        "id": "n7b",
+        "text": "Sketch the button it's missing: Compare lamps."
+      },
+      {
+        "id": "n8",
+        "text": "Send. Claude gets each sketch as a picture and a plain description: a new page in this layout, the section to move, and what fills the gap."
+      },
+      {
+        "id": "n9",
+        "text": "It builds the checkout in the app's own layout, adds the reviews above the features, and puts the new button in the menu."
+      },
+      {
+        "id": "n10",
+        "beat": "built",
+        "text": "The reviews sit where you made room."
+      },
+      {
+        "id": "n10b",
+        "text": "Pre-order opens the checkout, in the app's own layout."
+      },
+      {
+        "id": "n10c",
+        "text": "And the Shop menu has its new button, on every page."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.15#> Sketch it on your app. Get it"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "built.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}
