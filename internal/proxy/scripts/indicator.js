@@ -1431,6 +1431,17 @@
       '.__devtool-compose-spacer { flex: 1 1 auto; }',
       '.__devtool-send-hint { font-size: 12px; color: ' + c.textMuted + '; margin-right: 4px; white-space: nowrap; }',
       '@container devtool-panel (max-width: 470px) { .__devtool-send-hint { display: none; } }',
+      // A narrow panel (the 440px pop, or a persona chip in the header) cannot
+      // fit the title word and three padded tabs: the tabs shrank below their
+      // labels and the words ran into each other. Keep the mark, tighten the
+      // strip, never shrink a tab below its label, and let the persona chip
+      // give way instead (its label ellipsizes; its tooltip keeps the email).
+      '@container devtool-panel (max-width: 520px) { .__devtool-panel-title > span:last-child { display: none; }',
+      '  .__devtool-panel-title { margin-right: 0; padding-right: 8px; } .__devtool-panel-header { gap: 4px; }',
+      '  .__devtool-tab { padding: 6px 5px; font-size: 12px; } }',
+      '.__devtool-tab-bar > .__devtool-tab, .__devtool-tab-more > .__devtool-tab { flex-shrink: 0; }',
+      '.__devtool-panel-header > .__devtool-persona { min-width: 0; flex: 0 1 auto; }',
+      '.__devtool-persona-button { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }',
       // Tools is icon-only in the bar (its name is its tooltip and label) so
       // the three capture pills and Send share one row.
       '.__devtool-tools-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }',
