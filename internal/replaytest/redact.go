@@ -44,7 +44,10 @@ const (
 	RedactBearer      = "bearer_token"
 	RedactField       = "secret_field"
 	RedactCustomField = "custom_field"
-	redactPatternPfx  = "pattern:"
+	// RedactRepeat counts other occurrences of a value a field or query
+	// rule redacted (repeatedValues).
+	RedactRepeat     = "repeated_value"
+	redactPatternPfx = "pattern:"
 )
 
 // RedactionStats counts redacted values by kind. It never holds a value.
@@ -180,12 +183,26 @@ type redactor struct {
 	rules  RedactRules
 	fields map[string]bool
 	stats  RedactionStats
+	// redacted maps each value a field or query rule replaced (at least
+	// minRepeatLen long) to its placeholder, for repeatedValues.
+	redacted map[string]string
+}
+
+// minRepeatLen is the shortest redacted value whose other occurrences are
+// replaced too: a shorter one ("1", "yes") would hit unrelated text.
+const minRepeatLen = 8
+
+// remember notes that v was replaced by placeholder ph.
+func (r *redactor) remember(v, ph string) {
+	if len(v) >= minRepeatLen && !isRedactedValue(v) {
+		r.redacted[v] = ph
+	}
 }
 
 // Redact applies rules to sc in place and returns what it redacted, by kind.
 // Running it again on its own output redacts nothing more.
 func Redact(sc *Scenario, rules RedactRules) RedactionStats {
-	r := &redactor{rules: rules, fields: map[string]bool{}, stats: RedactionStats{}}
+	r := &redactor{rules: rules, fields: map[string]bool{}, stats: RedactionStats{}, redacted: map[string]string{}}
 	for _, f := range rules.Fields {
 		r.fields[normField(f)] = true
 	}
@@ -248,7 +265,84 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 			st.Assertions[j].Expect = r.text(st.Assertions[j].Expect)
 		}
 	}
+	r.repeatedValues(sc, binary)
 	return r.stats
+}
+
+// repeatedValues replaces every other occurrence of a value a field or query
+// rule redacted: a token in a JSON field is often also in a URL in the same
+// body (?t=<token>), a header, or the query of a later request. Plain,
+// query-escaped and JSON-escaped ("\/") spellings are replaced, in every
+// text body, request body, response header, query value, navigation URL,
+// typed value and assertion of the scenario, so a value redacted once is
+// nowhere in clear. Replay still matches: a recorded value that carries a
+// placeholder matches any value (isRedactedValue).
+func (r *redactor) repeatedValues(sc *Scenario, binary map[string]bool) {
+	if len(r.redacted) == 0 {
+		return
+	}
+	vals := make([]string, 0, len(r.redacted))
+	for v := range r.redacted {
+		vals = append(vals, v)
+	}
+	// Longest first, so a value that contains another is replaced whole.
+	sort.Slice(vals, func(i, j int) bool {
+		if len(vals[i]) != len(vals[j]) {
+			return len(vals[i]) > len(vals[j])
+		}
+		return vals[i] < vals[j]
+	})
+	type pair struct{ from, to string }
+	var pairs []pair
+	for _, v := range vals {
+		ph := r.redacted[v]
+		pairs = append(pairs, pair{v, ph})
+		if q := url.QueryEscape(v); q != v {
+			pairs = append(pairs, pair{q, url.QueryEscape(ph)})
+		}
+		if e := strings.ReplaceAll(v, "/", `\/`); e != v {
+			pairs = append(pairs, pair{e, ph})
+		}
+	}
+	replace := func(s string) string {
+		if s == "" {
+			return s
+		}
+		for _, p := range pairs {
+			if n := strings.Count(s, p.from); n > 0 {
+				s = strings.ReplaceAll(s, p.from, p.to)
+				r.stats[RedactRepeat] += n
+			}
+		}
+		return s
+	}
+	for i := range sc.Recordings {
+		rec := &sc.Recordings[i]
+		for k, v := range rec.Headers {
+			rec.Headers[k] = replace(v)
+		}
+		rec.RequestBody = replace(rec.RequestBody)
+		for _, vs := range rec.Match.Query {
+			for j := range vs {
+				vs[j] = replace(vs[j])
+			}
+		}
+	}
+	for ref, body := range sc.Blobs {
+		if !binary[ref] {
+			sc.Blobs[ref] = replace(body)
+		}
+	}
+	for i := range sc.Steps {
+		st := &sc.Steps[i]
+		if st.Kind == StepNavigate {
+			st.Selector = replace(st.Selector)
+		}
+		st.Value = replace(st.Value)
+		for j := range st.Assertions {
+			st.Assertions[j].Expect = replace(st.Assertions[j].Expect)
+		}
+	}
 }
 
 func (r *redactor) count(kind string) { r.stats[kind]++ }
@@ -408,9 +502,11 @@ func (r *redactor) fieldValue(name, v string) string {
 	if !r.rules.DefaultsOff && jwtRe.MatchString(v) && jwtRe.FindString(v) == v {
 		// Keep a token token-shaped.
 		r.count(RedactJWT)
+		r.remember(v, RedactedJWT)
 		return RedactedJWT
 	}
 	r.count(kind)
+	r.remember(v, ph)
 	return ph
 }
 
@@ -424,6 +520,7 @@ func (r *redactor) query(q map[string][]string) {
 				if v != redactedQuery {
 					vs[i] = redactedQuery
 					r.count(RedactQuery)
+					r.remember(v, redactedQuery)
 				}
 			default:
 				vs[i] = r.fieldValue(k, v)
@@ -450,10 +547,12 @@ func (r *redactor) url(raw string) string {
 					if v != redactedQuery && v != "" {
 						nv = redactedQuery
 						r.count(RedactQuery)
+						r.remember(v, redactedQuery)
 					}
 				} else if ph, kind := r.field(k); ph != "" && v != ph && v != "" {
 					nv = ph
 					r.count(kind)
+					r.remember(v, ph)
 				} else {
 					nv = r.text(v)
 				}
@@ -504,6 +603,7 @@ func (r *redactor) body(b string) string {
 					if !r.rules.DefaultsOff && secretQueryKeys[strings.ToLower(k)] && s != redactedQuery && s != "" {
 						vs[i] = redactedQuery
 						r.count(RedactQuery)
+						r.remember(s, redactedQuery)
 						continue
 					}
 					vs[i] = r.fieldValue(k, s)

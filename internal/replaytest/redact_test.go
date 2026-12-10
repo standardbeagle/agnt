@@ -234,3 +234,35 @@ func TestRedactCredentialsOnlyWhenShapedOrInAHeader(t *testing.T) {
 		assert.Equal(t, want, r.text(in), in)
 	}
 }
+
+// A value a field rule redacts is redacted wherever else it appears: a token
+// in a JSON field and again in a URL in the same body (plain, escaped
+// slashes, query-escaped), a response header, a later request's query and
+// a navigation. Replay still matches the later request, whatever value the
+// page sends for it; a short value is left elsewhere.
+func TestRedactRepeatedValueEverywhere(t *testing.T) {
+	const tok = "Zq8/Kw+abcdEF12xy"
+	esc := strings.ReplaceAll(tok, "/", `\/`)
+	qesc := "Zq8%2FKw%2BabcdEF12xy"
+	body := `{"token":"` + esc + `","pin":"1234","download":"http://app.test/files/report?t=` + qesc + `&n=1",` +
+		`"raw":"see ` + tok + `","escaped":"http:\/\/app.test\/x?t=` + esc + `","code":"1234"}`
+	sc := &Scenario{Name: "repeat", BaseURL: "http://app.test",
+		Steps: []Step{{Kind: StepNavigate, Selector: "/files/report?t=" + qesc + "&n=1"}},
+		Blobs: map[string]string{"blob:0": body, "blob:1": "ok"},
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/api/session"}, Status: 200, BodyRef: "blob:0", Hits: 1,
+				Headers: map[string]string{"Content-Type": "application/json", "Link": "</files/report?t=" + qesc + ">; rel=next"}},
+			{Match: MatchKey{Method: "GET", Path: "/files/report", QueryKeys: []string{"t", "n"}, Query: map[string][]string{"t": {tok}, "n": {"1"}}}, Status: 200, BodyRef: "blob:1", Hits: 1},
+		}}
+	stats := Redact(sc, RedactRules{})
+	assert.NotZero(t, stats[RedactRepeat], "%v", stats)
+	out, err := sc.MarshalJSON()
+	require.NoError(t, err)
+	for _, v := range []string{tok, esc, qesc, "Zq8"} {
+		assert.NotContains(t, string(out), v, "the redacted value survived as %q", v)
+	}
+	assert.Contains(t, sc.Blobs["blob:0"], `"code":"1234"`, "a value shorter than minRepeatLen is not chased")
+	assert.Empty(t, queryDiff(&sc.Recordings[1], map[string][]string{"t": {"anything-the-page-sends"}, "n": {"1"}}, nil),
+		"the later request still matches")
+	assert.Zero(t, Redact(sc, RedactRules{}).Total(), "idempotent")
+}
