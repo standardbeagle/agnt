@@ -3,7 +3,6 @@ package replaytest
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -126,6 +125,8 @@ func TestReplayServer_VolatileMatchKeepsRecordedOrder(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, rec.BodyRef)
 	}
-	_, err := rs.take(reqData, "POST", "http://h/api/save", `{"text":"x","at":"2027-01-01T00:00:00.000Z"}`)
-	assert.True(t, err != nil && strings.Contains(err.Error(), "no recording"), "%v", err)
+	// Once both are used, the last keeps answering.
+	rec, err := rs.take(reqData, "POST", "http://h/api/save", `{"text":"x","at":"2027-01-01T00:00:00.000Z"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "b", rec.BodyRef)
 }

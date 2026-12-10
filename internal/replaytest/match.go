@@ -28,11 +28,14 @@ func recKeyFor(r Recording, v int) string {
 }
 
 // RecordingKeys lists a scenario's recording keys in order: the names the
-// replaytest edit action takes.
+// replaytest edit action takes. A GraphQL recording carries its operation
+// ("POST /graphql op=ClientList #ab12…"); edit also takes it without the
+// signature ("POST /graphql op=ClientList", with occurrence among that
+// operation's recordings) or without the operation (the key before labels).
 func RecordingKeys(sc *Scenario) []string {
 	keys := make([]string, 0, len(sc.Recordings))
 	for _, r := range sc.Recordings {
-		keys = append(keys, recKey(r))
+		keys = append(keys, labelledKey(r))
 	}
 	return keys
 }

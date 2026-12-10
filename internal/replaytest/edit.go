@@ -218,16 +218,13 @@ func findRecording(sc *Scenario, key string, occurrence int) (int, error) {
 	}
 	var hits []int
 	for i, r := range sc.Recordings {
-		if recKey(r) == key {
+		if keyNames(r, key) {
 			hits = append(hits, i)
 		}
 	}
 	switch {
 	case len(hits) == 0:
-		var keys []string
-		for _, r := range sc.Recordings {
-			keys = append(keys, recKey(r))
-		}
+		keys := RecordingKeys(sc)
 		return 0, fmt.Errorf("no recording %q; the scenario has: %s", key, strings.Join(keys, "; "))
 	case occurrence == 0 && len(hits) > 1:
 		return 0, fmt.Errorf("%d recordings have key %q; pick one with occurrence 1..%d", len(hits), key, len(hits))

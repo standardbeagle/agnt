@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cdpproto "github.com/chromedp/cdproto/cdp"
@@ -64,11 +65,31 @@ type replayServer struct {
 	// ignoreFields is the scenario's IgnoreBodyFields.
 	ignoreFields []string
 
+	// hold is how long an unmatched request is held before it fails the
+	// run (UnmatchedHold; tests shorten it).
+	hold time.Duration
+
 	mu       sync.Mutex
 	queues   map[string][]*replayQueued
 	failures []string
 	notes    []string
+	// held are unmatched requests waiting out the hold, by Network request
+	// id; canceled are the ids the page canceled (Network.loadingFailed
+	// with canceled), kept so a cancel that arrives before its request is
+	// held still counts.
+	held     map[network.RequestID]chan struct{}
+	canceled map[network.RequestID]bool
+	// inflight counts paused requests being handled.
+	inflight atomic.Int64
 }
+
+// UnmatchedHold is how long replay holds a request it has no recording for
+// before answering it with the miss and failing the run. A page that cancels
+// such a request in that time (an aborted fetch it resends with other
+// variables, a superseded query) did not need its answer: the run lists it in
+// its notes instead. The page sees the cancel when it makes it; only a
+// request it keeps waiting on is delayed by the hold.
+const UnmatchedHold = 1500 * time.Millisecond
 
 type replayQueued struct {
 	rec  *Recording
@@ -86,6 +107,9 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		blobs:        sc.Blobs,
 		queues:       map[string][]*replayQueued{},
 		ignoreFields: sc.IgnoreBodyFields,
+		hold:         UnmatchedHold,
+		held:         map[network.RequestID]chan struct{}{},
+		canceled:     map[network.RequestID]bool{},
 	}
 	if p, ok := Preset(preset); ok {
 		rs.preset = &p
@@ -157,7 +181,13 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	q := rs.queues[k]
-	for i, c := range q {
+	// Recordings that match are used in recorded order, each for as many
+	// requests as it was recorded for (Hits); once all are used up, the last
+	// one keeps answering. A page that asks once more than it did while
+	// recording (a refetch on focus, a retry) gets the latest answer, not a
+	// miss.
+	var last *replayQueued
+	for _, c := range q {
 		isDoc := c.rec.Kind == KindDocument
 		if isDoc != (kind == reqDocument) {
 			continue
@@ -165,16 +195,66 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		if !requestBodyMatches(c.rec, body, rs.ignoreFields) {
 			continue
 		}
-		c.left--
-		if c.left <= 0 {
-			rs.queues[k] = append(q[:i:i], q[i+1:]...)
+		if c.left > 0 {
+			c.left--
+			return c.rec, nil
 		}
-		return c.rec, nil
+		last = c
 	}
-	if len(q) > 0 {
-		return nil, fmt.Errorf("no recording of %s matches this request body (%d recorded with other bodies)", k, len(q))
+	if last != nil {
+		return last.rec, nil
 	}
-	return nil, fmt.Errorf("no recording of %s", k)
+	return nil, rs.missError(k, q, kind, body)
+}
+
+// holdUnmatched holds an unmatched request for rs.hold and reports whether
+// the page canceled it meanwhile: such a request is never answered (Chrome
+// has dropped it) and is not a failure. A request with no Network id cannot
+// be matched to a cancel and is not held.
+func (rs *replayServer) holdUnmatched(ctx context.Context, id network.RequestID) bool {
+	if id == "" || rs.hold <= 0 {
+		return false
+	}
+	rs.mu.Lock()
+	if rs.canceled[id] {
+		rs.mu.Unlock()
+		return true
+	}
+	ch := make(chan struct{})
+	rs.held[id] = ch
+	rs.mu.Unlock()
+	t := time.NewTimer(rs.hold)
+	defer t.Stop()
+	select {
+	case <-ch:
+		return true
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	delete(rs.held, id)
+	return rs.canceled[id]
+}
+
+// cancel records that the page canceled request id, releasing its hold.
+func (rs *replayServer) cancel(id network.RequestID) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.canceled[id] = true
+	if ch, ok := rs.held[id]; ok {
+		delete(rs.held, id)
+		close(ch)
+	}
+}
+
+// settle waits, up to limit, for every paused request to be answered or
+// canceled, so a request still held when the steps end is counted.
+func (rs *replayServer) settle(limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for rs.inflight.Load() > 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (rs *replayServer) fail(msg string) {
@@ -240,8 +320,19 @@ func (rs *replayServer) enable(taskCtx context.Context) error {
 	}
 	execCtx := cdpproto.WithExecutor(taskCtx, c.Target)
 	chromedp.ListenTarget(taskCtx, func(ev interface{}) {
-		if e, ok := ev.(*fetch.EventRequestPaused); ok {
-			go rs.handle(execCtx, e)
+		switch e := ev.(type) {
+		case *fetch.EventRequestPaused:
+			rs.inflight.Add(1)
+			go func() {
+				defer rs.inflight.Add(-1)
+				rs.handle(execCtx, e)
+			}()
+		case *network.EventLoadingFailed:
+			// chromedp enables the Network domain on every target; a
+			// request the page aborts ends here with Canceled set.
+			if e.Canceled {
+				rs.cancel(e.RequestID)
+			}
 		}
 	})
 	return fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(execCtx)
@@ -294,6 +385,10 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 			// request that fails the run if it has no recording.
 			rs.note(fmt.Sprintf("prefetch %s %s (%s) has no recording; answered 204, not counted as a failure", ev.Request.Method, rawURL, why))
 			_ = fetch.FulfillRequest(ev.RequestID, 204).Do(ctx)
+			return
+		}
+		if rs.holdUnmatched(ctx, ev.NetworkID) {
+			rs.note(fmt.Sprintf("unmatched %s request %s %s was canceled by the page within %s; not counted as a failure (%v)", what, ev.Request.Method, rawURL, rs.hold, err))
 			return
 		}
 		rs.fail(fmt.Sprintf("unmatched %s request %s %s: %v", what, ev.Request.Method, rawURL, err))

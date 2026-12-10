@@ -95,8 +95,13 @@ type ReplayRecording struct {
 	BodiesDropped int      `json:"bodies_dropped,omitempty"`
 	BodiesCut     int      `json:"bodies_truncated,omitempty"`
 	// StaticSkipped counts static assets seen and deliberately not kept.
-	StaticSkipped int   `json:"static_skipped,omitempty"`
-	BodyBytes     int64 `json:"body_bytes"`
+	StaticSkipped int `json:"static_skipped,omitempty"`
+	// Canceled counts in-scope requests the page canceled before their
+	// response was complete (an aborted fetch, a navigation away). They
+	// are not recorded: the page did not use their answer. At replay an
+	// unmatched request the page cancels is a note, not a failure.
+	Canceled  int   `json:"canceled,omitempty"`
+	BodyBytes int64 `json:"body_bytes"`
 }
 
 // ReplayRecorder accumulates one recording. Safe for concurrent use.
@@ -361,9 +366,20 @@ func (t *replayTee) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// finishReplayCapture turns a completed capture into a ReplayCall.
-func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, reqHeaders map[string]string, reqBody string, failed bool) {
-	if c == nil || !c.started || c.wrapped || failed {
+// finishReplayCapture turns a completed capture into a ReplayCall. A call
+// that failed (proxyErr) or that the client canceled is not recorded; a
+// canceled one is counted.
+func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, reqHeaders map[string]string, reqBody string, proxyErr, canceled bool) {
+	if c == nil || c.wrapped {
+		return
+	}
+	if canceled {
+		c.rr.mu.Lock()
+		c.rr.rec.Canceled++
+		c.rr.mu.Unlock()
+		return
+	}
+	if !c.started || proxyErr {
 		return
 	}
 	kind := ClassifyReplayCall(r.URL.RequestURI(), reqHeaders, c.headers.Get("Content-Type"))

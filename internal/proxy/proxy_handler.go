@@ -779,7 +779,7 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	ps.proxy.ServeHTTP(recorder, r)
 	completed = true
 	ps.logProxiedRequest(r, reqID, startTime, reqHeaders, reqBody, recorder)
-	ps.finishReplayCapture(r, replayCap, reqHeaders, reqBody, recorder.proxyErr != "" || recorder.clientCanceled)
+	ps.finishReplayCapture(r, replayCap, reqHeaders, reqBody, recorder.proxyErr != "", recorder.clientCanceled)
 }
 
 // logProxiedRequest records one forwarded request: its traffic-log entry, its

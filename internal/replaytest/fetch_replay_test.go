@@ -1,9 +1,11 @@
 package replaytest
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/stretchr/testify/assert"
@@ -146,8 +148,9 @@ func TestReplayServerMatchesByKindHitsAndBody(t *testing.T) {
 	doc, err := rs.take(reqDocument, "GET", "http://localhost:3000/auth/signin?test=true", "")
 	require.NoError(t, err)
 	assert.Equal(t, KindDocument, doc.Kind)
-	_, err = rs.take(reqDocument, "GET", "http://localhost:3000/auth/signin?test=true", "")
-	assert.Error(t, err, "hits are consumed")
+	again, err := rs.take(reqDocument, "GET", "http://localhost:3000/auth/signin?test=true", "")
+	require.NoError(t, err, "once its hits are used, the last recording keeps answering")
+	assert.Same(t, doc, again)
 	_, err = rs.take(reqData, "GET", "http://localhost:3000/api/auth/csrf", "")
 	require.NoError(t, err)
 	_, err = rs.take(reqDocument, "GET", "http://localhost:3000/api/conversations?limit=1", "")
@@ -227,4 +230,32 @@ func TestPrefetchSignal(t *testing.T) {
 	for _, c := range cases {
 		assert.Equal(t, c.want, prefetchSignal(c.rt, c.h), "%s %v", c.rt, c.h)
 	}
+}
+
+// An unmatched request is held for the hold window: one the page cancels
+// meanwhile (or had canceled before it was held) is not a failure; one it
+// keeps waiting on is.
+func TestHoldUnmatched_CanceledRequestsAreNotFailures(t *testing.T) {
+	rs := newReplayServer(&Scenario{Version: ScenarioVersion, BaseURL: "http://h"}, "", nil)
+	rs.hold = 2 * time.Second
+	ctx := context.Background()
+
+	done := make(chan bool, 1)
+	start := time.Now()
+	go func() { done <- rs.holdUnmatched(ctx, "req-1") }()
+	require.Eventually(t, func() bool {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		return rs.held["req-1"] != nil
+	}, time.Second, 5*time.Millisecond)
+	rs.cancel("req-1")
+	assert.True(t, <-done, "a request the page cancels while held is canceled")
+	assert.Less(t, time.Since(start), rs.hold, "the cancel releases the hold at once")
+
+	rs.cancel("req-2")
+	assert.True(t, rs.holdUnmatched(ctx, "req-2"), "a cancel seen before the hold counts")
+
+	rs.hold = 50 * time.Millisecond
+	assert.False(t, rs.holdUnmatched(ctx, "req-3"), "a request the page keeps waiting on fails after the hold")
+	assert.False(t, rs.holdUnmatched(ctx, ""), "a request with no Network id is not held")
 }
