@@ -75,6 +75,9 @@ var landmarkRoles = map[string]bool{
 	"alertdialog": true, "region": true, "table": true, "grid": true,
 }
 
+// formField are elements never collapsed as list items.
+var formField = map[string]bool{"input": true, "textarea": true, "select": true}
+
 // skippedTags are subtrees that are not part of the visible structure.
 var skippedTags = map[string]bool{
 	"script": true, "style": true, "noscript": true, "template": true,
@@ -165,7 +168,9 @@ func shapeKey(n *html.Node) string {
 func repeatedShapes(n *html.Node) map[string]bool {
 	seen := map[string]int{}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
+		// Sibling form fields are a form, not a list: each keeps its name
+		// and stays required.
+		if c.Type == html.ElementNode && !formField[c.Data] {
 			seen[shapeKey(c)]++
 		}
 	}

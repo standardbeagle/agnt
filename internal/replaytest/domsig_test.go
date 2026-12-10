@@ -154,6 +154,12 @@ func TestDOMSkeleton_FixtureDocuments(t *testing.T) {
 	require.NotEqual(t, home, reloaded)
 	d = CompareSkeleton(hb, DOMSkeleton(reloaded))
 	assert.Equal(t, 1.0, d.Similarity, d.String(DefaultDOMSimilarity))
+	// Sibling fields with no classes are a form, not a list: a field gone
+	// fails on its own.
+	assert.Contains(t, base, `C main>form input[text][name]`)
+	noName := strings.Replace(signin, `<input type="text" name="name" value="Test User">`, "", 1)
+	assert.Equal(t, []string{"C main>form input[text][name]"}, CompareSkeleton(base, DOMSkeleton(noName)).Required)
+
 	gone := strings.Replace(home, `<form data-testid="quick-note"><textarea name="content"></textarea><button type="submit">Save note</button></form>`, "", 1)
 	assert.False(t, CompareSkeleton(hb, DOMSkeleton(gone)).OK(DefaultDOMSimilarity), "the form gone fails")
 }
