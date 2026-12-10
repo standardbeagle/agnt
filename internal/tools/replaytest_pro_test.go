@@ -187,7 +187,7 @@ func TestReplaytestCompareReportsMeasuredLanesAndEstimate(t *testing.T) {
 	live := &scriptedRunner{durations: []int64{12000, 30000, 12400}, pass: []bool{true, false, true}}
 	replay := &scriptedRunner{durations: []int64{2000, 2100, 1900}, pass: []bool{true, true, true}}
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	h.compareRunners = func(laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
 
 	grid := &replaytest.GridInputs{PricePerParallelMonth: 99, PriceSource: "https://www.browserstack.com/pricing (read 2026-12-09)", RunsPerMonth: 1000, MinutesPerParallelMonth: 100}
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "checkout", Runs: 3, Directory: dir, Grid: grid})
@@ -234,7 +234,7 @@ func TestReplaytestCompareRejectsIncompleteGridBeforeRunning(t *testing.T) {
 	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
 	ran := false
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+	h.compareRunners = func(laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
 	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir,
 		Grid: &replaytest.GridInputs{PricePerParallelMonth: 99, RunsPerMonth: 10, MinutesPerParallelMonth: 100}})
 	require.NoError(t, err)
@@ -250,7 +250,7 @@ func TestReplaytestCompareRejectsFewerThanThreeRuns(t *testing.T) {
 	for _, runs := range []int{-1, 1, 2, replaytest.MaxCompareRuns + 1} {
 		ran := false
 		h := newReplaytestHandler(grantingManager(t), nil)
-		h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+		h.compareRunners = func(laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
 		res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir, Runs: runs})
 		require.NoError(t, err)
 		require.True(t, res.IsError, "runs=%d", runs)
@@ -284,7 +284,8 @@ func TestReplaytestCompareSandboxOptIn(t *testing.T) {
 			t.Setenv(replaytest.ChromeNoSandboxEnv, tc.env)
 			var got *bool
 			h := newReplaytestHandler(grantingManager(t), nil)
-			h.compareRunners = func(ns bool, _ string) (replaytest.SeedRunner, replaytest.SeedRunner) {
+			h.compareRunners = func(o laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) {
+				ns := o.NoSandbox
 				got = &ns
 				r := func() *scriptedRunner {
 					return &scriptedRunner{durations: []int64{1, 1, 1}, pass: []bool{true, true, true}}
@@ -358,7 +359,7 @@ func TestReplaytestCompareNoValidComparisonText(t *testing.T) {
 	live := &scriptedRunner{durations: []int64{9000, 9000, 9000}, pass: []bool{true, true, true}}
 	replay := &scriptedRunner{durations: []int64{300, 300, 300}, pass: []bool{false, false, false}}
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	h.compareRunners = func(laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "c", Runs: 3, Directory: dir})
 	require.NoError(t, err)
 	require.False(t, res.IsError, resultText(res))
@@ -367,4 +368,47 @@ func TestReplaytestCompareNoValidComparisonText(t *testing.T) {
 	assert.Contains(t, text, "replay 3/3 failed")
 	assert.NotContains(t, text, "faster")
 	assert.Zero(t, out.Comparison.Speedup)
+}
+
+// compare hands both lanes the call's credentials, read from the MCP
+// server's environment; nothing of them is saved in the scenario or the
+// comparison, and a missing variable is named without running anything.
+func TestReplaytestCompareAuthFromEnvIsNeverSaved(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "widgets", Version: replaytest.ScenarioVersion, BaseURL: "http://127.0.0.1:3000", Blobs: map[string]string{}}))
+	t.Setenv("WIDGETS_TEST_TOKEN", "Bearer widgets-secret-token")
+
+	var got laneOptions
+	h := newReplaytestHandler(grantingManager(t), nil)
+	h.compareRunners = func(o laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) {
+		got = o
+		r := func() *scriptedRunner {
+			return &scriptedRunner{durations: []int64{1, 1, 1}, pass: []bool{true, true, true}}
+		}
+		return r(), r()
+	}
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "widgets", Directory: dir,
+		HeaderEnv: map[string]string{"Authorization": "WIDGETS_TEST_TOKEN"}, ChromePath: "/opt/chromium/chrome"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	require.NotNil(t, got.Auth)
+	assert.True(t, got.Auth.HasHeaders())
+	assert.Equal(t, "/opt/chromium/chrome", got.ChromePath)
+	assert.Equal(t, "x [redacted:auth] y", got.Auth.Redact("x Bearer widgets-secret-token y"))
+	assert.NotContains(t, resultText(res), "widgets-secret-token")
+	for _, f := range []string{"widgets.json", "widgets.compare.json"} {
+		data, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", f))
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "widgets-secret-token", f)
+	}
+
+	ran := false
+	h.compareRunners = func(laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "widgets", Directory: dir,
+		HeaderEnv: map[string]string{"Authorization": "WIDGETS_TEST_UNSET"}})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	assert.Contains(t, resultText(res), "WIDGETS_TEST_UNSET is not set")
+	assert.False(t, ran)
 }

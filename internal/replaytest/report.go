@@ -28,6 +28,9 @@ type Report struct {
 	// BaselineCaptured counts steps whose DOM signature this run recorded as
 	// the baseline (they had none), rather than compared.
 	BaselineCaptured int `json:"baseline_captured,omitempty"`
+	// BaselineWithheld counts skeletons a failed run observed and did not
+	// keep: only a run that passes becomes the baseline.
+	BaselineWithheld int `json:"baseline_withheld,omitempty"`
 	// Error is set when the replay could not run to the end (the browser
 	// would not start, the scenario could not be driven). The report is
 	// still written, so the saved file is never an older run's.

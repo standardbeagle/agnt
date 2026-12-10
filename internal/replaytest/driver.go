@@ -3,11 +3,14 @@ package replaytest
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
@@ -54,6 +57,45 @@ type Driver struct {
 	// needs no app server at all. For a scenario recorded without documents
 	// it serves documents too.
 	StaticBaseURL string
+	// Auth is the run's credentials (auth.go): cookies and localStorage in
+	// both lanes, request headers to the app's origin in the live lane.
+	// Every value is redacted from the run's failures, notes and errors.
+	Auth *Auth
+	// ChromePath is the Chrome or Chromium binary to run; empty uses
+	// AGNT_CHROME (ChromePathEnv), else the first Chrome on PATH.
+	ChromePath string
+}
+
+// ChromePathEnv names the environment variable that points replaytest at a
+// Chrome or Chromium binary (a Playwright-installed Chromium, Chrome for
+// Testing) when none is on PATH.
+const ChromePathEnv = "AGNT_CHROME"
+
+// chromePath resolves the binary: the driver's ChromePath, else
+// AGNT_CHROME, else "" (chromedp's search of PATH).
+func (d *Driver) chromePath() (string, error) {
+	p := d.ChromePath
+	from := "chrome_path"
+	if p == "" {
+		p, from = os.Getenv(ChromePathEnv), ChromePathEnv
+	}
+	if p == "" {
+		return "", nil
+	}
+	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
+		return "", fmt.Errorf("%s %q is not a Chrome binary: %v", from, p, statErr(err, fi))
+	}
+	return p, nil
+}
+
+func statErr(err error, fi os.FileInfo) string {
+	if err != nil {
+		return err.Error()
+	}
+	if fi != nil && fi.IsDir() {
+		return "it is a directory"
+	}
+	return "not found"
 }
 
 // ChromeNoSandboxEnv is the environment variable that opts replaytest's
@@ -125,12 +167,17 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		label = "baseline"
 	}
 
+	execPath, err := d.chromePath()
+	if err != nil {
+		return nil, err
+	}
 	sess := cdp.NewSession(cdp.SessionConfig{
 		ID:        "replay-seed-" + label,
 		Headless:  true,
 		ProxyURL:  d.proxyURL,
 		Timeout:   30 * time.Second,
 		NoSandbox: d.NoSandbox,
+		ExecPath:  execPath,
 	})
 	if err := sess.Start(ctx); err != nil {
 		return nil, withSandboxHint(fmt.Errorf("start chromedp session: %w", err))
@@ -160,6 +207,17 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	})); err != nil {
 		return nil, fmt.Errorf("install error collector: %w", err)
 	}
+	if d.Auth != nil {
+		if err := sess.Run(chromedp.ActionFunc(d.Auth.apply)); err != nil {
+			return nil, fmt.Errorf("apply credentials: %v", d.Auth.Redact(err.Error()))
+		}
+		if d.Live && d.Auth.HasHeaders() {
+			if err := d.Auth.enableHeaders(sess.Context()); err != nil {
+				return nil, fmt.Errorf("add request headers: %v", d.Auth.Redact(err.Error()))
+			}
+		}
+	}
+	docs := watchDocuments(sess.Context())
 
 	var failures []string
 	currentRoute := sc.BaseURL
@@ -167,11 +225,11 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// A scenario that does not open with a navigate (hand-written, or recorded
 	// before the recorder emitted one) would act on a blank page.
 	if len(sc.Steps) > 0 && sc.Steps[0].Kind != StepNavigate {
-		if err := sess.Run(chromedp.Navigate(sc.BaseURL)); err != nil {
+		if err := d.navigate(sess, docs, sc.BaseURL); err != nil {
 			if !d.StepErrorsFail {
-				return nil, fmt.Errorf("navigate %s: %w", sc.BaseURL, err)
+				return nil, err
 			}
-			failures = append(failures, fmt.Sprintf("navigate %s: %v", sc.BaseURL, err))
+			failures = append(failures, err.Error())
 		}
 	}
 
@@ -179,10 +237,12 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// live lane only compares; fuzz lanes do neither (their DOM should differ).
 	compareSig := preset == "" || d.Live
 	captureSig := preset == "" && !d.Live
+	// Skeletons this run observed for steps that had none. They become the
+	// baseline only if the whole run passes (keepBaselines).
+	captured := map[int][]string{}
 	for i := range sc.Steps {
 		step := &sc.Steps[i]
-		hadSkeleton := len(step.DOMSkeleton) > 0
-		route, stepFailures, err := d.runStep(sess, sc, step, compareSig, captureSig)
+		route, stepFailures, skel, err := d.runStep(sess, docs, sc, step, compareSig, captureSig)
 		if err != nil {
 			// A fuzz preset mutates the responses on purpose, so a page that
 			// can no longer be driven is what the preset found: a failed
@@ -193,8 +253,8 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 			failures = append(failures, fmt.Sprintf("step %d: %v", step.Index, err))
 			break
 		}
-		if !hadSkeleton && len(step.DOMSkeleton) > 0 {
-			rep.BaselineCaptured++
+		if len(skel) > 0 {
+			captured[i] = skel
 		}
 		if route != "" {
 			currentRoute = route
@@ -216,6 +276,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// speculative prefetch it could not answer is only a note.
 	var notes []string
 	if rs != nil {
+		// A request still held (UnmatchedHold) is answered or canceled
+		// before the run is judged.
+		rs.settle(rs.hold + 2*time.Second)
 		failures = append(failures, rs.Failures()...)
 		notes = rs.Notes()
 	}
@@ -230,7 +293,15 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	}
 
 	stop()
-	rep.AddSeedResult(label, len(failures) == 0 && len(jsErrors) == 0, failures)
+	// No credential value leaves the run.
+	failures = d.Auth.RedactAll(failures)
+	notes = d.Auth.RedactAll(notes)
+	for i := range rep.Crashes {
+		rep.Crashes[i].Error = d.Auth.Redact(rep.Crashes[i].Error)
+	}
+	passed := len(failures) == 0 && len(jsErrors) == 0
+	rep.BaselineCaptured, rep.BaselineWithheld = keepBaselines(sc, captured, passed)
+	rep.AddSeedResult(label, passed, failures)
 	rep.Seeds[len(rep.Seeds)-1].DurationMs = time.Since(started).Milliseconds()
 	rep.Seeds[len(rep.Seeds)-1].Notes = notes
 	return rep, nil
@@ -240,8 +311,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 // DOM skeleton, and evaluates the step's assertions. It returns the route after
 // the action (non-empty only for navigate), and any assertion failure strings.
 // With compareSig set it checks the step's DOM skeleton; with captureSig set
-// it records one into step when it has none.
-func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, err error) {
+// it returns the settled skeleton of a step that has none (captured), which
+// the caller keeps only if the whole run passes.
+func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, captured []string, err error) {
 	// An element action waits for its element to appear. It gets the same
 	// bound as a check (AssertWait), not the browser's 30s action timeout:
 	// an element that has not appeared by then is a failed step.
@@ -252,13 +324,13 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 	switch step.Kind {
 	case StepNavigate:
 		route = joinURL(sc.BaseURL, step.Selector)
-		if err = sess.Run(chromedp.Navigate(route)); err != nil {
-			return "", nil, fmt.Errorf("navigate %s: %w", route, err)
+		if err = d.navigate(sess, docs, route); err != nil {
+			return "", nil, nil, err
 		}
 	case StepClick:
 		q, by := query(step.Selector)
 		if err = sess.RunWithTimeout(wait, chromedp.Click(q, by)); err != nil {
-			return "", nil, fmt.Errorf("click %s: %w", step.Selector, err)
+			return "", nil, nil, fmt.Errorf("click %s: %w", step.Selector, err)
 		}
 	case StepInput:
 		// Value is the field's whole recorded content, so replace, not append.
@@ -268,22 +340,22 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		// inputs see the change.
 		q, by := query(step.Selector)
 		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(q, by), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(q, step.Value, by)); err != nil {
-			return "", nil, fmt.Errorf("input %s: %w", step.Selector, err)
+			return "", nil, nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:
 		if err = d.submit(sess, sc, step, wait); err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 	default:
-		return "", nil, fmt.Errorf("unknown step kind %q", step.Kind)
+		return "", nil, nil, fmt.Errorf("unknown step kind %q", step.Kind)
 	}
 
 	// Wait for the DOM to settle: body ready, then a short async-network drain.
 	if err = sess.Run(chromedp.WaitReady("body", chromedp.ByQuery)); err != nil {
-		return "", nil, fmt.Errorf("wait body: %w", err)
+		return "", nil, nil, fmt.Errorf("wait body: %w", err)
 	}
 	if err = sess.Run(chromedp.Sleep(300 * time.Millisecond)); err != nil {
-		return "", nil, fmt.Errorf("settle: %w", err)
+		return "", nil, nil, fmt.Errorf("settle: %w", err)
 	}
 
 	// The page reaches the asserted state when its data arrives: instantly
@@ -311,7 +383,7 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			break
 		}
 		if err = sess.Run(chromedp.Sleep(assertPollInterval)); err != nil {
-			return "", nil, fmt.Errorf("settle: %w", err)
+			return "", nil, nil, fmt.Errorf("settle: %w", err)
 		}
 	}
 	if captureSig && len(step.DOMSkeleton) == 0 && len(failures) == 0 {
@@ -319,12 +391,88 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		if e != nil {
 			failures = append(failures, fmt.Sprintf("dom skeleton: read body: %v", e))
 		} else {
-			step.DOMSkeleton = got
-			// A scenario saved with an exact hash moves to a skeleton.
-			step.DOMSignature = ""
+			captured = got
 		}
 	}
-	return route, failures, nil
+	return route, failures, captured, nil
+}
+
+// navigate loads url and fails, saying why, when the document is answered
+// 401 or 403: the page is a sign-in wall, not the app. Chrome reports an
+// error status with an empty body only as net::ERR_HTTP_RESPONSE_CODE_FAILURE,
+// and one with a body as a success.
+func (d *Driver) navigate(sess *cdp.AutomationSession, docs *documentWatch, url string) error {
+	docs.reset()
+	err := sess.Run(chromedp.Navigate(url))
+	if status, at := docs.last(); status == 401 || status == 403 {
+		hint := "the live backend wants credentials: pass headers or header_env (an Authorization header), cookies, or storage_state"
+		if !d.Live {
+			hint = "the recording holds that answer: record again signed in, or edit the recording"
+		}
+		if d.Live && d.Auth != nil {
+			hint = "the credentials given were refused: check they are current and for this app"
+		}
+		return fmt.Errorf("navigate %s: the server answered %d %s for %s; %s", url, status, http.StatusText(int(status)), at, hint)
+	}
+	if err != nil {
+		return fmt.Errorf("navigate %s: %w", url, err)
+	}
+	return nil
+}
+
+// documentWatch keeps the status of the last document response the page
+// got, from the Network domain chromedp enables on every target.
+type documentWatch struct {
+	mu     sync.Mutex
+	status int64
+	url    string
+}
+
+func watchDocuments(ctx context.Context) *documentWatch {
+	w := &documentWatch{}
+	chromedp.ListenTarget(ctx, func(ev interface{}) {
+		if e, ok := ev.(*network.EventResponseReceived); ok && e.Type == network.ResourceTypeDocument && e.Response != nil {
+			// The first document answered after a reset is the
+			// navigation's own (a redirect is not a response); iframes
+			// load after it.
+			w.mu.Lock()
+			if w.status == 0 {
+				w.status, w.url = e.Response.Status, e.Response.URL
+			}
+			w.mu.Unlock()
+		}
+	})
+	return w
+}
+
+func (w *documentWatch) reset() {
+	w.mu.Lock()
+	w.status, w.url = 0, ""
+	w.mu.Unlock()
+}
+
+func (w *documentWatch) last() (int64, string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.status, w.url
+}
+
+// keepBaselines writes the skeletons a run captured into sc as the steps'
+// baselines, only when the run passed: a run with any failure (an unmatched
+// request, a failed check, a JS error) shows a page the app was not meant
+// to show, and every healthy run would then be compared against it. It
+// returns how many baselines were kept and how many were withheld.
+func keepBaselines(sc *Scenario, captured map[int][]string, passed bool) (kept, withheld int) {
+	if !passed {
+		return 0, len(captured)
+	}
+	for i, skel := range captured {
+		sc.Steps[i].DOMSkeleton = skel
+		// A scenario saved with an exact hash moves to a skeleton.
+		sc.Steps[i].DOMSignature = ""
+		kept++
+	}
+	return kept, 0
 }
 
 // submit replays one user submit so the page's own handlers run: a click on

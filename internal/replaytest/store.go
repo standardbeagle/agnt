@@ -10,7 +10,13 @@ import (
 )
 
 // Store persists Scenarios and reports under <projectDir>/.agnt/replaytests/.
+// A scenario holds the app's responses and request bodies (redacted, but
+// still the app's data), so files are written owner-only (0600) in an
+// owner-only directory (0700, when the store creates it).
 type Store struct{ dir string }
+
+// scenarioFileMode is the mode of every file the store writes.
+const scenarioFileMode = 0o600
 
 func NewStore(projectDir string) *Store {
 	return &Store{dir: filepath.Join(projectDir, ".agnt", "replaytests")}
@@ -34,6 +40,18 @@ func ValidateName(name string) error {
 	return nil
 }
 
+// mkdir creates the store directory owner-only. The project's .agnt above
+// it, shared with other features, is created as an ordinary directory.
+func (s *Store) mkdir() error {
+	if err := os.MkdirAll(filepath.Dir(s.dir), 0o755); err != nil {
+		return err
+	}
+	if err := os.Mkdir(s.dir, 0o700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return nil
+}
+
 // file returns the store path for name with the given extension, refusing any
 // name ValidateName rejects.
 func (s *Store) file(name, ext string) (string, error) {
@@ -48,14 +66,14 @@ func (s *Store) SaveScenario(sc *Scenario) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.mkdir(); err != nil {
 		return err
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, data, 0o644)
+	return writeAtomic(path, data, scenarioFileMode)
 }
 
 // writeAtomic writes data to a temp file in the target's directory, then renames
@@ -105,10 +123,10 @@ func (s *Store) SaveReport(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.mkdir(); err != nil {
 		return err
 	}
-	return writeAtomic(path, data, 0o644)
+	return writeAtomic(path, data, scenarioFileMode)
 }
 
 // ClearReport removes <name>.report.json, so a replay that could not even
@@ -130,10 +148,10 @@ func (s *Store) SaveComparison(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.mkdir(); err != nil {
 		return err
 	}
-	return writeAtomic(path, data, 0o644)
+	return writeAtomic(path, data, scenarioFileMode)
 }
 
 func (s *Store) List() ([]string, error) {
@@ -161,14 +179,14 @@ func (s *Store) SavePrevious(sc *Scenario) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.mkdir(); err != nil {
 		return err
 	}
 	data, err := sc.MarshalJSON()
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, data, 0o644)
+	return writeAtomic(path, data, scenarioFileMode)
 }
 
 // LoadPrevious reads <name>.prev.json, the version the last edit replaced.

@@ -61,16 +61,22 @@ type ReplaytestInput struct {
 	ProxyID       string                 `json:"proxy_id,omitempty" jsonschema:"Proxy id the scenario records or replays against."`
 	Preset        string                 `json:"preset,omitempty" jsonschema:"Optional fuzz preset to run alongside the baseline on replay: empty_array, http_error, truncated_json, null_fields, reordered, or type_flip. When empty, replay runs the baseline only."`
 	ExploreAgents int                    `json:"explore_agents,omitempty" jsonschema:"Number of exploration seeds to partition the scenario into for the explore action."`
-	Directory     string                 `json:"directory,omitempty" jsonschema:"Project directory whose scenario store to use. Defaults to the caller's session project."`
+	Directory     string                 `json:"directory,omitempty" jsonschema:"Project directory whose .agnt/replaytests store to use. Required by record, replay, compare, refine, edit and undo unless AGNT_PROJECT_PATH is set (agnt run sets it); never the process working directory. list and show default to the session project."`
 	Runs          int                    `json:"runs,omitempty" jsonschema:"compare: runs per lane (live and replay), interleaved. Default 3; at least 3 and at most 20."`
 	Grid          *replaytest.GridInputs `json:"grid,omitempty" jsonschema:"compare: optional cloud-grid estimate inputs, all required when given: price_per_parallel_month (USD, from the vendor's public page), price_source (URL and date read), runs_per_month, minutes_per_parallel_month (usable minutes one parallel gives in your CI window)."`
 	// ChromeNoSandbox is a pointer so an explicit false overrides the
 	// environment opt-in.
 	// Operations and Variant drive edit.
-	Operations      []replaytest.EditOp `json:"operations,omitempty" jsonschema:"edit: targeted changes, applied in order. Each is {op, ...}: set {recording, path, value}; remove {recording, path}; repeat {recording, path, count}; set_status {recording, value}; drop_recording {recording}; set_step {step, selector?, input?}; set_ignore_body_fields {fields} (request-body fields whose values replay does not compare: a name at any depth, or a dot path from the root; [] clears); set_dom_similarity {value} (the page-skeleton similarity a step needs, above 0 and at most 1; default 0.9). recording is the key show lists (METHOD [origin]/path [?query-keys] [#body-sig]); occurrence (1-based) picks among recordings with the same key. path is a dot path into the JSON body (items.0.email), * matches every element or field, empty is the whole body."`
-	Variant         string              `json:"variant,omitempty" jsonschema:"edit: save the result as this new scenario name and leave the original as it is (for an edge-case copy such as checkout-empty-cart)."`
-	BaseURL         string              `json:"base_url,omitempty" jsonschema:"replay/compare: where the replay lane fetches static assets (scripts, styles, images, fonts), in place of the recorded app URL: a static server for the built front end, so replay needs no app server. Documents and API calls still come from the recording."`
-	ChromeNoSandbox *bool               `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
+	Operations      []replaytest.EditOp      `json:"operations,omitempty" jsonschema:"edit: targeted changes, applied in order. Each is {op, ...}: set {recording, path, value}; remove {recording, path}; repeat {recording, path, count}; set_status {recording, value}; drop_recording {recording}; set_step {step, selector?, input?}; set_ignore_body_fields {fields} (request-body fields whose values replay does not compare: a name at any depth, or a dot path from the root; [] clears); set_dom_similarity {value} (the page-skeleton similarity a step needs, above 0 and at most 1; default 0.9). recording is the key show lists (METHOD [origin]/path [?query-keys] [#body-sig]); occurrence (1-based) picks among recordings with the same key. path is a dot path into the JSON body (items.0.email), * matches every element or field, empty is the whole body."`
+	Variant         string                   `json:"variant,omitempty" jsonschema:"edit: save the result as this new scenario name and leave the original as it is (for an edge-case copy such as checkout-empty-cart)."`
+	BaseURL         string                   `json:"base_url,omitempty" jsonschema:"replay/compare: where the replay lane fetches static assets (scripts, styles, images, fonts), in place of the recorded app URL: a static server for the built front end, so replay needs no app server. Documents and API calls still come from the recording."`
+	ChromePath      string                   `json:"chrome_path,omitempty" jsonschema:"replay/compare: the Chrome or Chromium binary to run (a Playwright-installed Chromium, Chrome for Testing). Default: AGNT_CHROME in the MCP server's environment, else the first Chrome on PATH."`
+	Headers         map[string]string        `json:"headers,omitempty" jsonschema:"replay/compare: request headers for the live lane, sent only to the app's origin (the scenario's base_url) and header_origins, e.g. {\"Authorization\": \"Bearer ...\"}. Never saved; redacted from every result. Prefer header_env so the value stays out of the conversation."`
+	HeaderEnv       map[string]string        `json:"header_env,omitempty" jsonschema:"replay/compare: request headers whose values are read from environment variables of the MCP server, by name: {\"Authorization\": \"APP_TOKEN\"} sends the value of APP_TOKEN. Same scope as headers."`
+	HeaderOrigins   []string                 `json:"header_origins,omitempty" jsonschema:"replay/compare: more origins (scheme://host:port) that get headers and header_env, such as an API on another port. Default: the app's origin only."`
+	Cookies         []replaytest.CookieInput `json:"cookies,omitempty" jsonschema:"replay/compare: cookies set in the browser before the first navigation, in both lanes: [{name, value or value_env (an environment variable name), domain?, path?, secure?, http_only?}]. Domain defaults to the app's host. Never saved; redacted from every result."`
+	StorageState    string                   `json:"storage_state,omitempty" jsonschema:"replay/compare: path to a Playwright storage state file (cookies and localStorage by origin, as storageState() writes it), relative to directory. Applied before the first navigation in both lanes. Never copied into the scenario."`
+	ChromeNoSandbox *bool                    `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
 // ReplaytestSeed is one exploration seed in the computed breadth partition. The
@@ -117,7 +123,7 @@ type replaytestHandler struct {
 	// now is the clock seam for recording expiry.
 	now func() time.Time
 	// compareRunners builds compare's live and replay lanes; tests script them.
-	compareRunners func(noSandbox bool, staticBase string) (live, replay replaytest.SeedRunner)
+	compareRunners func(o laneOptions) (live, replay replaytest.SeedRunner)
 	// replayRunner turns replay's configured driver into the runner it uses;
 	// production runs the driver itself, tests substitute a failing one.
 	replayRunner func(d *replaytest.Driver) replaytest.SeedRunner
@@ -126,12 +132,29 @@ type replaytestHandler struct {
 // headlessCompareRunners is compare's production pair: headless Chrome against
 // the real backend, and headless Chrome with the replay bundle. A step that
 // cannot run fails that run instead of ending the measurement.
-func headlessCompareRunners(noSandbox bool, staticBase string) (live, replay replaytest.SeedRunner) {
+func headlessCompareRunners(o laneOptions) (live, replay replaytest.SeedRunner) {
 	l := replaytest.NewDriver("")
-	l.Live, l.StepErrorsFail, l.NoSandbox = true, true, noSandbox
+	l.Live, l.StepErrorsFail, l.NoSandbox, l.Auth, l.ChromePath = true, true, o.NoSandbox, o.Auth, o.ChromePath
 	r := replaytest.NewDriver("")
-	r.StepErrorsFail, r.NoSandbox, r.StaticBaseURL = true, noSandbox, staticBase
+	r.StepErrorsFail, r.NoSandbox, r.StaticBaseURL, r.Auth, r.ChromePath = true, o.NoSandbox, o.StaticBase, o.Auth, o.ChromePath
 	return l, r
+}
+
+// laneOptions configures compare's two lanes.
+type laneOptions struct {
+	NoSandbox  bool
+	StaticBase string
+	Auth       *replaytest.Auth
+	ChromePath string
+}
+
+// replayAuth resolves the call's credentials for sc (nil when none were
+// given). Environment references are read from the MCP server's environment.
+func replayAuth(in ReplaytestInput, sc *replaytest.Scenario) (*replaytest.Auth, error) {
+	return replaytest.ResolveAuth(replaytest.AuthInput{
+		Headers: in.Headers, HeaderEnv: in.HeaderEnv, HeaderOrigins: in.HeaderOrigins,
+		Cookies: in.Cookies, StorageState: in.StorageState,
+	}, sc.BaseURL, in.Directory, os.Getenv)
 }
 
 // chromeNoSandbox resolves the --no-sandbox opt-in: the explicit argument
@@ -407,19 +430,26 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		}
 	}
 
+	auth, err := replayAuth(in, sc)
+	if err != nil {
+		return failRun(err.Error())
+	}
 	driver := replaytest.NewDriver(proxyURL)
 	noSandbox := chromeNoSandbox(in)
 	driver.NoSandbox = noSandbox
 	driver.StaticBaseURL = in.BaseURL
+	driver.Auth = auth
+	driver.ChromePath = in.ChromePath
 	runner := h.replayRunner(driver)
 	for _, p := range presets {
 		rep, err := runner.RunSeed(ctx, sc, p)
 		if err != nil {
-			return failRun("replay failed: " + err.Error())
+			return failRun("replay failed: " + auth.Redact(err.Error()))
 		}
 		agg.Seeds = append(agg.Seeds, rep.Seeds...)
 		agg.Crashes = append(agg.Crashes, rep.Crashes...)
 		agg.BaselineCaptured += rep.BaselineCaptured
+		agg.BaselineWithheld += rep.BaselineWithheld
 	}
 	// The baseline run filled in DOM skeletons the scenario did not have yet;
 	// persist them so later replays compare against this run.
@@ -454,6 +484,9 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
 	}
+	if agg.BaselineWithheld > 0 {
+		msg += fmt.Sprintf(" — no DOM baseline saved for %d step(s): a run with any failure never becomes the baseline; fix the failure and replay again", agg.BaselineWithheld)
+	}
 	if noSandbox {
 		msg += "." + noSandboxNote(in)
 	}
@@ -485,11 +518,15 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
+	auth, err := replayAuth(in, sc)
+	if err != nil {
+		return fail[ReplaytestOutput](err.Error())
+	}
 	noSandbox := chromeNoSandbox(in)
-	live, replay := h.compareRunners(noSandbox, in.BaseURL)
+	live, replay := h.compareRunners(laneOptions{NoSandbox: noSandbox, StaticBase: in.BaseURL, Auth: auth, ChromePath: in.ChromePath})
 	cmp, err := replaytest.Compare(ctx, sc, in.Runs, live, replay, in.Grid)
 	if err != nil {
-		return fail[ReplaytestOutput]("compare failed: " + err.Error())
+		return fail[ReplaytestOutput]("compare failed: " + auth.Redact(err.Error()))
 	}
 	if cmp.BaselineCaptured > 0 {
 		if err := store.SaveScenario(sc); err != nil {
@@ -879,6 +916,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	st := sc.Stats()
 	if capture != nil {
 		st.StaticSkipped = capture.StaticSkipped
+		st.Canceled = capture.Canceled
 	}
 	msg := stopSummary(sc, st, capture) + captureNote
 	msg += ". " + redactionSummary(redacted, rules) + ruleNote
@@ -900,6 +938,9 @@ func stopSummary(sc *replaytest.Scenario, st replaytest.RecordingStats, capture 
 		sc.Name, len(sc.Steps), len(sc.Recordings), own, st.External)
 	if st.StaticSkipped > 0 {
 		msg += fmt.Sprintf("; %d static asset request(s) not recorded (replay fetches scripts, styles, images and fonts live from the front end, or from base_url)", st.StaticSkipped)
+	}
+	if st.Canceled > 0 {
+		msg += fmt.Sprintf("; %d request(s) the page canceled before their answer arrived were not recorded (at replay, an unmatched request the page cancels within %s is a note, not a failure)", st.Canceled, replaytest.UnmatchedHold)
 	}
 	if n := len(st.Unreplayable); n > 0 {
 		shown := st.Unreplayable

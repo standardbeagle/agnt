@@ -3,6 +3,7 @@ package replaytest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -50,4 +51,27 @@ func TestStoreRejectsTraversalNames(t *testing.T) {
 	got, err := os.ReadFile(victim)
 	require.NoError(t, err)
 	assert.Equal(t, "original", string(got), "a file outside the store was overwritten")
+}
+
+// Scenarios, reports, comparisons and pre-edit copies are owner-only.
+func TestStoreWritesOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file modes")
+	}
+	dir := t.TempDir()
+	st := NewStore(dir)
+	sc := &Scenario{Name: "widgets", Version: ScenarioVersion}
+	require.NoError(t, st.SaveScenario(sc))
+	require.NoError(t, st.SaveReport("widgets", []byte("{}")))
+	require.NoError(t, st.SaveComparison("widgets", []byte("{}")))
+	require.NoError(t, st.SavePrevious(sc))
+	store := filepath.Join(dir, ".agnt", "replaytests")
+	fi, err := os.Stat(store)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), fi.Mode().Perm(), "the store directory")
+	for _, f := range []string{"widgets.json", "widgets.report.json", "widgets.compare.json", "widgets.prev.json"} {
+		fi, err := os.Stat(filepath.Join(store, f))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), f)
+	}
 }

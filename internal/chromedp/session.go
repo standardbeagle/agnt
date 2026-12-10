@@ -56,6 +56,9 @@ type SessionConfig struct {
 	// cannot start at all (Ubuntu 23.10+ with AppArmor restricting
 	// unprivileged user namespaces, Chrome as root in a CI container).
 	NoSandbox bool
+	// ExecPath is the Chrome or Chromium binary to launch; empty lets
+	// chromedp find one on PATH.
+	ExecPath string
 }
 
 // SessionInfo contains information about an automation session.
@@ -400,6 +403,10 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 
 	if s.config.NoSandbox {
 		opts = append(opts, chromedp.NoSandbox)
+	}
+
+	if s.config.ExecPath != "" {
+		opts = append(opts, chromedp.ExecPath(s.config.ExecPath))
 	}
 
 	// ProxyURL is not a Chrome --proxy-server: agnt's proxy is a reverse proxy,
