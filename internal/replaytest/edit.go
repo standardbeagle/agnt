@@ -87,6 +87,7 @@ func ApplyEdits(sc *Scenario, ops []EditOp) (*Scenario, []string, error) {
 	for i := range out.Steps {
 		out.Steps[i].Index = i
 		out.Steps[i].DOMSignature = ""
+		out.Steps[i].DOMSkeleton = nil
 	}
 	if err := ValidateScenario(&out); err != nil {
 		return nil, nil, fmt.Errorf("the edited scenario is not valid: %w", err)

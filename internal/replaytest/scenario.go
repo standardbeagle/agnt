@@ -38,8 +38,15 @@ type Step struct {
 	// the form: replay clicks it, so the page's click and submit handlers run
 	// as they did. Empty for a form submitted with Enter: replay calls the
 	// form's requestSubmit().
-	Submitter    string      `json:"submitter,omitempty"`
-	DOMSignature string      `json:"dom_signature"`
+	Submitter string `json:"submitter,omitempty"`
+	// DOMSkeleton is the page's structural skeleton once the step has run
+	// (DOMSkeleton in domsig.go), captured by the first baseline replay and
+	// compared by similarity on later runs.
+	DOMSkeleton []string `json:"dom_skeleton,omitempty"`
+	// DOMSignature is the exact markup hash of a scenario saved before
+	// skeletons. It is no longer compared: the baseline lane replaces it
+	// with a skeleton.
+	DOMSignature string      `json:"dom_signature,omitempty"`
 	Assertions   []Assertion `json:"assertions"`
 }
 
@@ -103,6 +110,22 @@ type Scenario struct {
 	Steps      []Step            `json:"steps"`
 	Recordings []Recording       `json:"recordings"`
 	Blobs      map[string]string `json:"blobs"`
+	// DOMSimilarity is the skeleton similarity (0-1) a step needs; zero
+	// means DefaultDOMSimilarity.
+	DOMSimilarity float64 `json:"dom_similarity,omitempty"`
+	// IgnoreBodyFields names request-body fields whose values replay does
+	// not compare (the field must still be there): a bare name ("nonce")
+	// at any depth, or a dot path from the body's root ("meta.sentAt").
+	// Clearly volatile values are ignored without it (volatileBodyValue).
+	IgnoreBodyFields []string `json:"ignore_body_fields,omitempty"`
+}
+
+// domThreshold is the similarity a step's skeleton needs.
+func (s *Scenario) domThreshold() float64 {
+	if s.DOMSimilarity > 0 && s.DOMSimilarity <= 1 {
+		return s.DOMSimilarity
+	}
+	return DefaultDOMSimilarity
 }
 
 // ScenarioVersion is the version a new recording is written with. Version 2

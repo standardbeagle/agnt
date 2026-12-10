@@ -176,13 +176,13 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		}
 	}
 
-	// The baseline lane compares DOM signatures and records missing ones; the
+	// The baseline lane compares DOM skeletons and records missing ones; the
 	// live lane only compares; fuzz lanes do neither (their DOM should differ).
 	compareSig := preset == "" || d.Live
 	captureSig := preset == "" && !d.Live
 	for i := range sc.Steps {
 		step := &sc.Steps[i]
-		hadSignature := step.DOMSignature != ""
+		hadSkeleton := len(step.DOMSkeleton) > 0
 		route, stepFailures, err := d.runStep(sess, sc, step, compareSig, captureSig)
 		if err != nil {
 			// A fuzz preset mutates the responses on purpose, so a page that
@@ -194,7 +194,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 			failures = append(failures, fmt.Sprintf("step %d: %v", step.Index, err))
 			break
 		}
-		if !hadSignature && step.DOMSignature != "" {
+		if !hadSkeleton && len(step.DOMSkeleton) > 0 {
 			rep.BaselineCaptured++
 		}
 		if route != "" {
@@ -234,9 +234,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 }
 
 // runStep performs a single step's action, settles the DOM, recomputes the
-// DOMSignature, and evaluates the step's assertions. It returns the route after
+// DOM skeleton, and evaluates the step's assertions. It returns the route after
 // the action (non-empty only for navigate), and any assertion failure strings.
-// With compareSig set it checks the step's DOM signature; with captureSig set
+// With compareSig set it checks the step's DOM skeleton; with captureSig set
 // it records one into step when it has none.
 func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, err error) {
 	// An element action waits for its element to appear. It gets the same
@@ -285,15 +285,16 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 	// from the replay worker, after real round trips live. Checking once after
 	// a fixed settle failed every live run whose API took longer than the
 	// settle, so the check is retried until it holds or AssertWait runs out.
-	// A signature the scenario already has is part of the check; a missing one
-	// is captured once the assertions hold.
+	// A skeleton the scenario already has is part of the check; a missing one
+	// is captured once the assertions hold and the page has stopped changing.
+	threshold := sc.domThreshold()
 	check := func() []string {
 		fs := d.evalAssertions(sess, *step)
-		if compareSig && step.DOMSignature != "" {
-			if got, e := d.domSignature(sess); e != nil {
-				fs = append(fs, fmt.Sprintf("dom signature: read body: %v", e))
-			} else if got != step.DOMSignature {
-				fs = append(fs, fmt.Sprintf("dom signature changed: want %s got %s", step.DOMSignature, got))
+		if compareSig && len(step.DOMSkeleton) > 0 {
+			if got, e := d.domSkeleton(sess); e != nil {
+				fs = append(fs, fmt.Sprintf("dom skeleton: read body: %v", e))
+			} else if diff := CompareSkeleton(step.DOMSkeleton, got); !diff.OK(threshold) {
+				fs = append(fs, "dom skeleton changed: "+diff.String(threshold))
 			}
 		}
 		return fs
@@ -308,11 +309,14 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			return "", nil, fmt.Errorf("settle: %w", err)
 		}
 	}
-	if captureSig && step.DOMSignature == "" && len(failures) == 0 {
-		if got, e := d.domSignature(sess); e != nil {
-			failures = append(failures, fmt.Sprintf("dom signature: read body: %v", e))
+	if captureSig && len(step.DOMSkeleton) == 0 && len(failures) == 0 {
+		got, e := d.settledSkeleton(sess, deadline)
+		if e != nil {
+			failures = append(failures, fmt.Sprintf("dom skeleton: read body: %v", e))
 		} else {
-			step.DOMSignature = got
+			step.DOMSkeleton = got
+			// A scenario saved with an exact hash moves to a skeleton.
+			step.DOMSignature = ""
 		}
 	}
 	return route, failures, nil
@@ -375,18 +379,51 @@ const DefaultAssertWait = 5 * time.Second
 // assertPollInterval is the gap between assertion checks while waiting.
 const assertPollInterval = 100 * time.Millisecond
 
-// domSignature signs the current body with volatile attributes stripped.
-func (d *Driver) domSignature(sess *cdp.AutomationSession) (string, error) {
+// domSkeleton reads the current body's structural skeleton.
+func (d *Driver) domSkeleton(sess *cdp.AutomationSession) ([]string, error) {
 	var html string
 	if err := sess.Run(chromedp.OuterHTML("body", &html, chromedp.ByQuery)); err != nil {
-		return "", err
+		return nil, err
 	}
-	return DOMSignature(html, defaultVolatileAttrs), nil
+	return DOMSkeleton(html), nil
 }
 
-// defaultVolatileAttrs are attributes whose values commonly churn between runs
-// (nonces, generated ids) and are stripped before signing the DOM.
-var defaultVolatileAttrs = []string{"nonce", "data-reactid", "data-react-checksum"}
+// skeletonSettleReads bounds the reads settledSkeleton takes.
+const skeletonSettleReads = 8
+
+// settledSkeleton captures a baseline skeleton from a page that has stopped
+// changing: it reads until two consecutive reads agree. A page still changing
+// when the reads (or the step's deadline, with at least two reads) run out
+// keeps only what its last two reads share, so a widget that comes and goes
+// is not part of the baseline.
+func (d *Driver) settledSkeleton(sess *cdp.AutomationSession, deadline time.Time) ([]string, error) {
+	last, err := d.domSkeleton(sess)
+	if err != nil {
+		return nil, err
+	}
+	stable := last
+	for i := 1; i < skeletonSettleReads; i++ {
+		if err := sess.Run(chromedp.Sleep(skeletonSettleGap)); err != nil {
+			return nil, err
+		}
+		cur, err := d.domSkeleton(sess)
+		if err != nil {
+			return nil, err
+		}
+		if equalSkeleton(last, cur) {
+			return cur, nil
+		}
+		stable = stableSkeleton(last, cur)
+		last = cur
+		if !time.Now().Before(deadline) {
+			break
+		}
+	}
+	return stable, nil
+}
+
+// skeletonSettleGap is the pause between baseline reads.
+const skeletonSettleGap = 250 * time.Millisecond
 
 // evalAssertions evaluates a step's assertions against the live DOM and returns
 // a failure string per failed assertion. Masked assertions are skipped.

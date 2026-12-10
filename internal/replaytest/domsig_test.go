@@ -1,19 +1,133 @@
 package replaytest
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestDOMSignatureNormalizesNoise(t *testing.T) {
-	a := `<div>  Today   <span data-ts="123">x</span></div>`
-	b := `<div>Today <span data-ts="999">x</span></div>`
-	sigA := DOMSignature(a, []string{"data-ts"})
-	sigB := DOMSignature(b, []string{"data-ts"})
-	assert.Equal(t, sigA, sigB)
+// homePage renders a signed-in home page: a header with nav buttons, a main
+// with a heading, a "recent" list of cards and a create form. cards are the
+// list's items, in the order given.
+func homePage(nav, cards, form string) string {
+	return `<body><div><header><div><nav aria-label="Primary"><ul>` + nav + `</ul></nav></div></header>
+<main data-testid="home-page"><h1>Welcome back</h1><p>Last visit 3 minutes ago</p>
+<section><h2>Your worlds</h2><div class="grid">` + cards + `</div></section>` + form + `</main>
+<script>self.__next_f.push([1,"` + cards + `"])</script>
+<div hidden><h2>prefetched</h2></div>
+<footer><a href="/about">About</a></footer></div></body>`
+}
 
-	c := `<div>Yesterday <span data-ts="1">x</span></div>`
-	assert.NotEqual(t, sigA, DOMSignature(c, []string{"data-ts"}))
-	assert.Contains(t, sigA, "blake3:")
+const (
+	navButtons = `<li class="i"><button>Play</button></li><li class="i"><button>Build</button></li><li class="i"><a href="/worlds">Worlds</a></li>`
+	createForm = `<form><input name="title"><textarea name="description"></textarea><button type="submit">Create</button></form>`
+)
+
+func card(title, when string) string {
+	return `<div class="card" data-testid="world-card"><h3>` + title + `</h3><p>` + when + `</p><button>Open</button></div>`
+}
+
+func TestDOMSkeleton_ToleratesListsOrderTimestampsAndHidden(t *testing.T) {
+	base := DOMSkeleton(homePage(navButtons, card("Noir", "2m ago")+card("Space", "1h ago")+card("Sea", "3d ago"), createForm))
+	require.NotEmpty(t, base)
+	t.Logf("skeleton: %q", base)
+	assert.Contains(t, base, `L header>nav[primary]`)
+	assert.Contains(t, base, `H1 main "welcome back"`)
+	assert.Contains(t, base, `C main>form textarea[description]`)
+	assert.Contains(t, base, `T main home-page`)
+	for _, tok := range base {
+		assert.NotContains(t, tok, "noir", "a list item's text is data, not structure")
+		assert.NotContains(t, tok, "prefetched", "a hidden subtree is not structure")
+	}
+
+	variants := map[string]string{
+		"reordered and longer, new timestamps": homePage(navButtons, card("Sea", "5m ago")+card("Noir", "4m ago")+card("Space", "2h ago")+card("New", "just now")+card("Newer", "just now"), createForm),
+		"two items":                            homePage(navButtons, card("Space", "1h ago")+card("Sea", "3d ago"), createForm),
+	}
+	for name, v := range variants {
+		d := CompareSkeleton(base, DOMSkeleton(v))
+		assert.True(t, d.OK(DefaultDOMSimilarity), "%s: %s", name, d.String(DefaultDOMSimilarity))
+		assert.Equal(t, 1.0, d.Similarity, name)
+	}
+
+	// Digits fold: "Step 3 of 5" and "Step 4 of 5" are one heading.
+	a := DOMSkeleton(`<main><h2>Step 3 of 5</h2></main>`)
+	b := DOMSkeleton(`<main><h2>Step 4 of 5</h2></main>`)
+	assert.Equal(t, a, b)
+}
+
+func TestDOMSkeleton_LayoutRegressionsFail(t *testing.T) {
+	cards := card("Noir", "2m ago") + card("Space", "1h ago")
+	base := DOMSkeleton(homePage(navButtons, cards, createForm))
+	th := DefaultDOMSimilarity
+	cases := map[string]string{
+		"nav gone":            strings.Replace(homePage(navButtons, cards, createForm), `<nav aria-label="Primary"><ul>`+navButtons+`</ul></nav>`, "", 1),
+		"form gone":           homePage(navButtons, cards, ""),
+		"field gone":          homePage(navButtons, cards, `<form><input name="title"><button type="submit">Create</button></form>`),
+		"main became a div":   strings.NewReplacer("<main ", "<div ", "</main>", "</div>").Replace(homePage(navButtons, cards, createForm)),
+		"headings rewritten":  strings.NewReplacer("Welcome back", "Error", "Your worlds", "Something went wrong").Replace(homePage(navButtons, cards, createForm)),
+		"error page":          `<body><main><h1>500</h1><p>Internal error</p></main></body>`,
+		"list became a table": homePage(navButtons, `<table><tr><td>Noir</td></tr></table>`, createForm),
+	}
+	for name, page := range cases {
+		d := CompareSkeleton(base, DOMSkeleton(page))
+		assert.False(t, d.OK(th), "%s must fail: %s", name, d.String(th))
+		t.Logf("%s: %s", name, d.String(th))
+	}
+	d := CompareSkeleton(base, DOMSkeleton(homePage(navButtons, cards, "")))
+	assert.Contains(t, d.Required, "L main>form", "a vanished landmark is named")
+}
+
+func TestCompareSkeleton_Threshold(t *testing.T) {
+	want := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
+	got := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "X"}
+	d := CompareSkeleton(want, got)
+	assert.InDelta(t, 0.9, d.Similarity, 1e-9)
+	assert.True(t, d.OK(0.9))
+	assert.False(t, d.OK(0.95))
+	assert.Equal(t, []string{"J"}, d.Missing)
+	assert.Equal(t, []string{"X"}, d.Added)
+	assert.Contains(t, d.String(0.95), "similarity 0.90 (needs 0.95)")
+	assert.Equal(t, 1.0, CompareSkeleton(nil, nil).Similarity)
+}
+
+func TestStableSkeleton_KeepsWhatBothReadsShare(t *testing.T) {
+	a := []string{"A", "B", "B", "toast"}
+	b := []string{"A", "B", "B", "spinner"}
+	assert.Equal(t, []string{"A", "B", "B"}, stableSkeleton(a, b))
+	assert.True(t, equalSkeleton([]string{"A"}, []string{"A"}))
+	assert.False(t, equalSkeleton([]string{"A"}, []string{"B"}))
+}
+
+func TestScenario_DOMThreshold(t *testing.T) {
+	assert.Equal(t, DefaultDOMSimilarity, (&Scenario{}).domThreshold())
+	assert.Equal(t, 0.7, (&Scenario{DOMSimilarity: 0.7}).domThreshold())
+	assert.Equal(t, DefaultDOMSimilarity, (&Scenario{DOMSimilarity: 3}).domThreshold())
+}
+
+// The sign-in document recorded from the Next.js app: its skeleton names the
+// page's structure, and the client-side noise React and Next add around it
+// (dev overlay, script payloads, a hidden suspense boundary) changes nothing.
+func TestDOMSkeleton_StoryAppSignInDocument(t *testing.T) {
+	data, err := os.ReadFile("testdata/story/editor-start.json")
+	require.NoError(t, err)
+	sc, err := UnmarshalScenario(data)
+	require.NoError(t, err)
+	doc := sc.Blobs[sc.Recordings[0].BodyRef]
+	require.Contains(t, doc, "signin-page")
+	base := DOMSkeleton(doc)
+	t.Logf("sign-in skeleton: %q", base)
+	assert.Contains(t, base, `L main`)
+	assert.Contains(t, base, `T main signin-page`)
+	assert.Contains(t, base, `H1 main "welcome to ai storyteller"`)
+	for _, tok := range base {
+		assert.False(t, strings.HasPrefix(tok, "L ") && strings.Contains(tok, "nextjs"), tok)
+	}
+
+	noisy := strings.Replace(doc, "</body>", `<nextjs-portal><h1>1 issue</h1></nextjs-portal><script>self.__next_f.push([1,"x"])</script><div aria-hidden="true"><button>Toast</button></div></body>`, 1)
+	d := CompareSkeleton(base, DOMSkeleton(noisy))
+	assert.Equal(t, 1.0, d.Similarity, d.String(DefaultDOMSimilarity))
 }

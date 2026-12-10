@@ -12,7 +12,7 @@ func editFixture() *Scenario {
 	return &Scenario{
 		Name: "shop", Version: 1, BaseURL: "http://app.test",
 		Steps: []Step{
-			{Index: 0, Kind: StepNavigate, Selector: "/cart", DOMSignature: "sig0"},
+			{Index: 0, Kind: StepNavigate, Selector: "/cart", DOMSignature: "sig0", DOMSkeleton: []string{"L main"}},
 			{Index: 1, Kind: StepInput, Selector: "#coupon", Value: "SAVE10", DOMSignature: "sig1"},
 			{Index: 2, Kind: StepClick, Selector: "#pay"},
 		},
@@ -54,6 +54,7 @@ func TestApplyEditsOperations(t *testing.T) {
 	assert.Equal(t, "EXPIRED", out.Steps[1].Value)
 	for _, st := range out.Steps {
 		assert.Empty(t, st.DOMSignature, "edited data renders differently; baselines are recaptured")
+		assert.Empty(t, st.DOMSkeleton, "edited data renders differently; baselines are recaptured")
 	}
 
 	after, _ := orig.MarshalJSON()
