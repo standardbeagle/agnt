@@ -18,6 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -54,6 +55,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -107,6 +109,7 @@ jobs:
   wait-pypi:
     name: Wait for PyPI propagation
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: inputs.version != ''
     steps:
       - name: Poll PyPI JSON API for version
@@ -136,6 +139,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -185,6 +189,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Setup uv
         uses: astral-sh/setup-uv@v7
@@ -230,6 +235,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -279,6 +285,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Setup uv
         uses: astral-sh/setup-uv@v7
@@ -306,6 +313,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - name: Install via curl
         run: |
@@ -330,6 +338,7 @@ jobs:
   test-powershell-install:
     name: PowerShell install
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - name: Install via PowerShell
         shell: pwsh
@@ -368,6 +377,7 @@ jobs:
           - image: python:3.12-slim
             install: pip install agnt
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: ${{ matrix.image }}
     steps:
       - name: Install agnt

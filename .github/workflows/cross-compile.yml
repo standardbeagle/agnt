@@ -20,6 +20,7 @@ jobs:
   cross-compile:
     name: Cross-compile windows/amd64 + darwin/arm64
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v6

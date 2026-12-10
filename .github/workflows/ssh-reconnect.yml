@@ -55,6 +55,7 @@ jobs:
   reconnect:
     name: Reconnect chaos + coverage (linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -80,6 +81,7 @@ jobs:
       # pre-commit contract and avoids cross-package port contention
       # (.claude/rules/testing-parallel-package-flakes.md).
       - name: Race test — sshclient (incl. reconnect chaos suite)
+        timeout-minutes: 10
         run: go test -p 1 -race -count=1 ./internal/sshclient/...
 
       # Coverage floor: internal/sshclient AND internal/sessionhost must each
@@ -87,4 +89,5 @@ jobs:
       # (no ./..., so the internal/sshclient/testenv harness package is excluded)
       # via the reusable Makefile target.
       - name: Coverage gate (>= 70% sshclient + sessionhost)
+        timeout-minutes: 5
         run: make test-ssh-coverage

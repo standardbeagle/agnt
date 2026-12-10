@@ -16,6 +16,7 @@ jobs:
   build-agnt:
     if: inputs.package == 'agnt' || inputs.package == 'both'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
 
@@ -39,6 +40,7 @@ jobs:
   build-devtool-mcp:
     if: inputs.package == 'devtool-mcp' || inputs.package == 'both'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
 
@@ -63,6 +65,7 @@ jobs:
     if: inputs.package == 'agnt' || inputs.package == 'both'
     needs: build-agnt
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
     permissions:
       id-token: write
@@ -80,6 +83,7 @@ jobs:
     if: inputs.package == 'devtool-mcp' || inputs.package == 'both'
     needs: build-devtool-mcp
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
     permissions:
       id-token: write
