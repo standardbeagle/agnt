@@ -289,12 +289,13 @@ func TestE2E_ReplayGraphQL_AbortsAuthLabelsAndBaselines(t *testing.T) {
 		envOf(map[string]string{"WIDGETS_TOKEN": "Bearer " + app.token}))
 	require.NoError(t, err)
 
-	// A replay that fails (a recording dropped) saves no DOM baseline, and
-	// the miss names the operation.
+	// A replay that fails at its last step (the mutation's recording
+	// dropped) saves no DOM baseline, not even for the steps that passed
+	// and captured one, and the miss names the operation.
 	broken := load()
 	var keptRecs []Recording
 	for _, r := range broken.Recordings {
-		if op, _ := GraphQLOperation(r.RequestBody); op != "WidgetCount" {
+		if op, _ := GraphQLOperation(r.RequestBody); op != "AddWidget" {
 			keptRecs = append(keptRecs, r)
 		}
 	}
@@ -305,9 +306,9 @@ func TestE2E_ReplayGraphQL_AbortsAuthLabelsAndBaselines(t *testing.T) {
 	require.NoError(t, err)
 	t.Logf("broken replay: %+v", rep.Seeds[0])
 	assert.False(t, rep.Seeds[0].Passed)
-	assert.Contains(t, strings.Join(rep.Seeds[0].Failures, "\n"), "(GraphQL WidgetCount)")
+	assert.Contains(t, strings.Join(rep.Seeds[0].Failures, "\n"), "(GraphQL AddWidget)")
 	assert.Zero(t, rep.BaselineCaptured, "a failed run captures no baseline")
-	assert.Positive(t, rep.BaselineWithheld)
+	assert.Positive(t, rep.BaselineWithheld, "the steps before the failure captured skeletons, withheld")
 	for _, st := range broken.Steps {
 		assert.Empty(t, st.DOMSkeleton, "step %d: a failed run leaves no baseline", st.Index)
 	}
