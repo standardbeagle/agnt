@@ -782,7 +782,7 @@ var (
 	isoTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$`)
 	uuidValue    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	// randomToken is the shape client id generators write (nanoid, the AI
-	// SDK's generateId: "Rg3zugeqJF3rqeV6"): 10-64 URL-safe characters.
+	// SDK's generateId: "Hq7vTnW2pLs9KdXe"): 10-64 URL-safe characters.
 	// randomIDToken also requires both upper and lower case letters: a
 	// server id (cuid "cmxhn5oh7001xh9c7h5c2xz4b", a slug, a number) is
 	// single-case and still compares exactly, since replay serves it back

@@ -82,10 +82,10 @@ func TestVolatileBodyValue(t *testing.T) {
 		{"requestId", "8ebc7d26-39d3-4916-b09c-f75b37d0e0de", "0b1c2d3e-4f50-4617-8899-aabbccddeeff", true},
 		{"title", "8ebc7d26-39d3-4916-b09c-f75b37d0e0de", "0b1c2d3e-4f50-4617-8899-aabbccddeeff", false}, // not id-named
 		{"scenarioId", "cmxhn5oh7001xh9c7h5c2xz4b", "cmxhn5oh7001xh9c7h5c2xz4c", false},                  // a server id is compared
-		{"id", "Rg3zugeqJF3rqeV6", "ujzOHVGKtQFatT12", true},                                             // AI SDK generateId, chat request id
+		{"id", "Hq7vTnW2pLs9KdXe", "ujzOHVGKtQFatT12", true},                                             // AI SDK generateId, chat request id
 		{"messageId", "V1StGXR8_Z5jdHi6B-myT", "Uakgb_J5m9g-0JDMbcJqLJ", true},                           // nanoid
-		{"id", "Rg3zugeqJF3rqeV6", "conversation", false},                                                // a word is not a token
-		{"title", "Rg3zugeqJF3rqeV6", "ujzOHVGKtQFatT12", false},                                         // not id-named
+		{"id", "Hq7vTnW2pLs9KdXe", "conversation", false},                                                // a word is not a token
+		{"title", "Hq7vTnW2pLs9KdXe", "ujzOHVGKtQFatT12", false},                                         // not id-named
 		{"orderId", "1234567890123", "1234567890124", false},                                             // a number is compared
 		{"nonce", "a1", "b2", true},
 		{"clientNonce", "x", "", false},
