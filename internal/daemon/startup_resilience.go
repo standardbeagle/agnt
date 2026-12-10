@@ -13,6 +13,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/project"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/go-cli-server/process"
@@ -212,7 +213,69 @@ type StartupError struct {
 	ErrorType string // "EADDRINUSE", "generic"
 	Message   string
 	Output    string // Last lines of process output (for user-facing diagnostics)
-	Retried   bool
+	// ExitCode is the process's exit code when it died inside the startup
+	// window (ErrorType "startup_failed"); 0 otherwise.
+	ExitCode int
+	Retried  bool
+}
+
+// loaderInitRetryBackoff is the pause before relaunching a process that died
+// in Windows loader initialisation, long enough for the burst of process
+// starts that exhausted the desktop heap to pass.
+const loaderInitRetryBackoff = 500 * time.Millisecond
+
+// isTransientLaunchFailure reports whether a startup failure is a process that
+// died in Windows loader initialisation (STATUS_DLL_INIT_FAILED) before any of
+// its own code ran, so launching it again cannot repeat a side effect.
+func isTransientLaunchFailure(e *StartupError) bool {
+	return e != nil && e.ErrorType == "startup_failed" && platform.IsTransientLaunchFailure(e.ExitCode)
+}
+
+// startupExitMessage is the message for a process that exited inside the
+// startup window. A Windows loader status is spelled out ("Windows could not
+// initialise the process (STATUS_DLL_INIT_FAILED, 0xC0000142) ..."), never a
+// bare negative exit code.
+func startupExitMessage(exitCode int) string {
+	if explanation := platform.ExitCodeExplanation(exitCode); explanation != "" {
+		return fmt.Sprintf("process exited during startup: %s (exit code %d)", explanation, exitCode)
+	}
+	return fmt.Sprintf("process exited with code %s during startup", platform.FormatExitCode(exitCode))
+}
+
+// launchRetryingLoaderInit runs launch (spawn plus startup watch) and, when
+// that attempt died in Windows loader initialisation, waits backoff, calls
+// discard on the dead lifetime and runs launch exactly once more. Any other
+// outcome, and a cancelled ctx during the wait, returns the first attempt as
+// it stands. A second loader failure comes back Retried with a message that
+// says so.
+func launchRetryingLoaderInit(
+	ctx context.Context,
+	backoff time.Duration,
+	launch func() (*process.ManagedProcess, *StartupError),
+	discard func(failed *process.ManagedProcess, err *StartupError),
+) (*process.ManagedProcess, *StartupError) {
+	proc, startupErr := launch()
+	if !isTransientLaunchFailure(startupErr) {
+		return proc, startupErr
+	}
+
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return proc, startupErr
+	case <-timer.C:
+	}
+
+	discard(proc, startupErr)
+	proc, retryErr := launch()
+	if retryErr != nil {
+		retryErr.Retried = true
+		if isTransientLaunchFailure(retryErr) {
+			retryErr.Message += "; it failed the same way when launched a second time"
+		}
+	}
+	return proc, retryErr
 }
 
 func (e *StartupError) Error() string {
@@ -457,29 +520,6 @@ func (d *Daemon) startScriptWithRetry(
 	// (its own URL never detected). Start each lifetime from a clean slate.
 	d.clearURLStateForLaunch(processID, projectPath)
 
-	// Start the process
-	result, err := d.hub.ProcessManager().StartOrReuse(ctx, process.ProcessConfig{
-		ID:             processID,
-		ProjectPath:    projectPath,
-		WorkingDir:     workingDir,
-		Command:        command,
-		Args:           args,
-		Env:            env,
-		OutputCallback: outputCB,
-		// Only a RUN caller can ask for a stdin pipe; the mark makes every
-		// launch of that process — retry, restart — keep it.
-		EnableStdin: d.runStdinEnabled(processID),
-	})
-	if err != nil {
-		return nil, &StartupError{
-			ProcessID: processID,
-			ErrorType: "start_failed",
-			Message:   fmt.Sprintf("failed to start process: %v", err),
-		}
-	}
-
-	proc := result.Process
-
 	// Monitor for early failure (first N seconds, configurable via DaemonConfig).
 	// Use first expected port for EADDRINUSE detection.
 	expectedPort := 0
@@ -490,7 +530,55 @@ func (d *Daemon) startScriptWithRetry(
 	if monitorTimeout <= 0 {
 		monitorTimeout = 3 * time.Second
 	}
-	startupErr := d.monitorStartupFailure(ctx, proc, expectedPort, monitorTimeout)
+
+	// Start the process and watch its startup window.
+	launch := func() (*process.ManagedProcess, *StartupError) {
+		result, err := d.hub.ProcessManager().StartOrReuse(ctx, process.ProcessConfig{
+			ID:             processID,
+			ProjectPath:    projectPath,
+			WorkingDir:     workingDir,
+			Command:        command,
+			Args:           args,
+			Env:            env,
+			OutputCallback: outputCB,
+			// Only a RUN caller can ask for a stdin pipe; the mark makes every
+			// launch of that process — retry, restart — keep it.
+			EnableStdin: d.runStdinEnabled(processID),
+		})
+		if err != nil {
+			return nil, &StartupError{
+				ProcessID: processID,
+				ErrorType: "start_failed",
+				Message:   fmt.Sprintf("failed to start process: %v", err),
+			}
+		}
+		return result.Process, d.monitorStartupFailure(ctx, result.Process, expectedPort, monitorTimeout)
+	}
+
+	// A process that died in Windows loader initialisation never ran its own
+	// code: launch it once more before calling it a failure. The dead lifetime
+	// is dropped the way the EADDRINUSE recovery drops its failed attempt, so
+	// its exit is not stamped as the relaunch's.
+	discard := func(failed *process.ManagedProcess, failure *StartupError) {
+		debug.Warn("daemon", "%s died in Windows loader initialisation, relaunching once: %s", processID, failure.Message)
+		d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "loader_init_retry",
+			failure.Message+"; launching it once more", failure.Port)
+		if scriptEntry, ok := d.scriptRegistry.GetByProcessID(processID); ok {
+			scriptEntry.AddRestartMarker()
+		}
+		owner, hadOwner := d.incidentProcessOwner.Load(failed.ID)
+		d.retireIncidentProcessOwner(failed.ID)
+		d.hub.ProcessManager().RemoveByPath(processID, projectPath)
+		d.clearURLStateForLaunch(processID, projectPath)
+		if hadOwner {
+			d.incidentProcessOwner.Store(processID, owner)
+		}
+	}
+
+	proc, startupErr := launchRetryingLoaderInit(ctx, loaderInitRetryBackoff, launch, discard)
+	if proc == nil {
+		return nil, startupErr
+	}
 	if startupErr == nil {
 		d.watchProcessExit(proc)
 		return proc, nil
@@ -581,7 +669,7 @@ func (d *Daemon) startScriptWithRetry(
 	if hadOwner {
 		d.incidentProcessOwner.Store(processID, owner)
 	}
-	result, err = d.hub.ProcessManager().StartOrReuse(ctx, process.ProcessConfig{
+	result, err := d.hub.ProcessManager().StartOrReuse(ctx, process.ProcessConfig{
 		ID:             processID,
 		ProjectPath:    projectPath,
 		WorkingDir:     workingDir,
@@ -723,8 +811,9 @@ func (d *Daemon) monitorStartupFailure(
 					ProcessID: proc.ID,
 					Port:      expectedPort,
 					ErrorType: "startup_failed",
-					Message:   fmt.Sprintf("process exited with code %d during startup", exitCode),
+					Message:   startupExitMessage(exitCode),
 					Output:    lastLines(combined, 15),
+					ExitCode:  exitCode,
 				}
 			}
 

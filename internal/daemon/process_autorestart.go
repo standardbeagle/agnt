@@ -10,6 +10,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/go-cli-server/script"
 	"golang.org/x/sync/semaphore"
 )
@@ -446,14 +447,14 @@ func (r *ProcessAutoRestarter) monitorProcess(processID string, myState *process
 
 		// Log process death to session log
 		r.daemon.recordStartupEntry(processID, scriptName, "info", "exited",
-			fmt.Sprintf("process exited with code %d (runtime: %s)", exitCode, formatRestartRuntime(proc.Runtime())), 0)
+			fmt.Sprintf("process exited with code %s (runtime: %s)", platform.FormatExitCode(exitCode), formatRestartRuntime(proc.Runtime())), 0)
 
 		// ScriptEntry state on process exit is now handled by ProcessManager lifecycle
 
 		if !myState.shouldRestart(exitCode) {
-			debug.Log("daemon", "Process %s exited (code %d), max restarts reached or disabled", processID, exitCode)
+			debug.Log("daemon", "Process %s exited (code %s), max restarts reached or disabled", processID, platform.FormatExitCode(exitCode))
 			r.daemon.recordStartupEntry(processID, scriptName, "warning", "restart_gave_up",
-				fmt.Sprintf("auto-restart exhausted or disabled (exit code %d)", exitCode), 0)
+				fmt.Sprintf("auto-restart exhausted or disabled (exit code %s)", platform.FormatExitCode(exitCode)), 0)
 			// The monitor exits here; drop the registration so IsRegistered
 			// never reports true with nothing watching.
 			r.removeIfCurrent(processID, myState)

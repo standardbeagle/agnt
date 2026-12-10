@@ -11,6 +11,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/shims"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
@@ -264,7 +265,7 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 	out := shimOutputTail(proc)
 	d.hub.ProcessManager().RemoveByPath(id, req.ProjectPath)
 
-	msg := fmt.Sprintf("agnt: %q ran managed by agnt (exit %d)", cmdline, exitCode)
+	msg := fmt.Sprintf("agnt: %q ran managed by agnt (exit %s)", cmdline, platform.FormatExitCode(exitCode))
 	if rerouteDir != "" {
 		msg += fmt.Sprintf(" in %s", workingDir)
 	}

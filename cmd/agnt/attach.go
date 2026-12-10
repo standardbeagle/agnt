@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
 )
@@ -219,7 +220,7 @@ func renderAttachFrame(f sessionhost.Frame) error {
 	case "exit":
 		var exitData sessionhost.ExitData
 		_ = json.Unmarshal(f.Data, &exitData)
-		fmt.Fprintf(os.Stderr, "\r\n\x1b[33m[agnt attach] session exited (code %d)\x1b[0m\r\n", exitData.Code)
+		fmt.Fprintf(os.Stderr, "\r\n\x1b[33m[agnt attach] session exited (code %s)\x1b[0m\r\n", platform.FormatExitCode(exitData.Code))
 		return nil
 	default:
 		return nil

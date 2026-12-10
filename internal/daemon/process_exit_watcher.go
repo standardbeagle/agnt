@@ -39,6 +39,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/incident"
+	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // CategoryProcessLifecycle is the AlertEntry category used for
@@ -169,8 +170,8 @@ func buildLifecycleAlert(info *ProcessExitInfo) *AlertEntry {
 	}
 
 	description := fmt.Sprintf(
-		"process %s exited (code %d, reason %s, uptime %s)",
-		info.ProcessID, info.ExitCode, info.Reason, formatExitUptime(info.Uptime),
+		"process %s exited (code %s, reason %s, uptime %s)",
+		info.ProcessID, platform.FormatExitCode(info.ExitCode), info.Reason, formatExitUptime(info.Uptime),
 	)
 
 	// The "line" field is rendered as the error message in get_incidents —

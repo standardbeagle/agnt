@@ -10,6 +10,19 @@
   time for any daemon (`45m`, or `off`). The shared daemon on the default
   socket never exits on its own.
 
+### Fixed
+- **A Windows process that dies before it runs is launched once more.** A
+  managed process that exits with `STATUS_DLL_INIT_FAILED` (0xC0000142)
+  during the startup window never ran its own code; Windows could not
+  initialise it, usually because the desktop heap was exhausted by many
+  processes starting at once. agnt waits half a second and launches it once
+  more. If it fails again, the error says so in words ("Windows could not
+  initialise the process (STATUS_DLL_INIT_FAILED, 0xC0000142); this is
+  usually desktop-heap or resource exhaustion") instead of
+  `exited with code -1073741502`. A missing DLL (0xC0000135) is not retried
+  and is named too. Exit codes in crash incidents, auto-restart logs, shim
+  results and `agnt attach` show the status name and hex beside the number.
+
 ## [0.16.0] - 2026-09-28
 
 Headline: **dev sign-in and protected sharing.** Sign the app you are building

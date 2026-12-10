@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/selflog"
 )
 
@@ -171,7 +172,7 @@ func classifyChildExit(waitErr error, userInterrupted bool) (unexpected bool, ki
 	if userInterrupted && (code == 130 || code == 143) {
 		return false, exitStatus, ""
 	}
-	return true, exitStatus, fmt.Sprintf("agent process exited with status %d", code)
+	return true, exitStatus, fmt.Sprintf("agent process exited with status %s", platform.FormatExitCode(code))
 }
 
 // childWaitError normalizes a PTY backend's Wait result into the shape
