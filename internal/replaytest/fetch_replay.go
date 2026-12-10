@@ -219,6 +219,13 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 		_ = cont.Do(ctx)
 		return
 	}
+	origin := headerValue(ev.Request.Headers, "Origin")
+	if kind == reqData && ev.Request.Method == "OPTIONS" && headerValue(ev.Request.Headers, "Access-Control-Request-Method") != "" {
+		// A CORS preflight. The live server allowed the call (the page got
+		// its response while recording); the recording is the actual call.
+		_ = fetch.FulfillRequest(ev.RequestID, 204).WithResponseHeaders(preflightHeaders(origin, ev.Request.Headers)).Do(ctx)
+		return
+	}
 	body := postData(ev.Request)
 	rec, err := rs.take(kind, ev.Request.Method, rawURL, body)
 	what := "data"
@@ -253,7 +260,11 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 	if status == 204 || status == 205 || status == 304 || status < 200 {
 		bodyBytes = nil
 	}
-	f := fetch.FulfillRequest(ev.RequestID, int64(status)).WithResponseHeaders(fulfillHeaders(rec.Headers))
+	hdrs := fulfillHeaders(rec.Headers)
+	if origin != "" && originOf(rawURL) != strings.ToLower(origin) {
+		hdrs = withCORS(hdrs, origin)
+	}
+	f := fetch.FulfillRequest(ev.RequestID, int64(status)).WithResponseHeaders(hdrs)
 	if len(bodyBytes) > 0 {
 		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
 	}
@@ -315,6 +326,52 @@ func fulfillHeaders(h map[string]string) []*fetch.HeaderEntry {
 		out = append(out, &fetch.HeaderEntry{Name: k, Value: v})
 	}
 	return out
+}
+
+// headerValue reads a request header case-insensitively.
+func headerValue(h network.Headers, name string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			if s, ok := v.(string); ok {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// withCORS lets a page read a cross-origin response replay serves. The
+// recording of a cross-origin call is the body the page read while recording,
+// so the live server allowed it; the page's own capture keeps no
+// Access-Control headers, and Chrome checks a fulfilled response like a
+// network one.
+func withCORS(hs []*fetch.HeaderEntry, origin string) []*fetch.HeaderEntry {
+	out := hs[:0:0]
+	for _, h := range hs {
+		if !strings.HasPrefix(strings.ToLower(h.Name), "access-control-allow-") {
+			out = append(out, h)
+		}
+	}
+	return append(out,
+		&fetch.HeaderEntry{Name: "Access-Control-Allow-Origin", Value: origin},
+		&fetch.HeaderEntry{Name: "Access-Control-Allow-Credentials", Value: "true"},
+		&fetch.HeaderEntry{Name: "Access-Control-Expose-Headers", Value: "*"},
+		&fetch.HeaderEntry{Name: "Vary", Value: "Origin"})
+}
+
+// preflightHeaders answers a CORS preflight with what it asks for.
+func preflightHeaders(origin string, req network.Headers) []*fetch.HeaderEntry {
+	hs := []*fetch.HeaderEntry{
+		{Name: "Access-Control-Allow-Origin", Value: origin},
+		{Name: "Access-Control-Allow-Credentials", Value: "true"},
+		{Name: "Access-Control-Allow-Methods", Value: headerValue(req, "Access-Control-Request-Method")},
+		{Name: "Access-Control-Max-Age", Value: "600"},
+		{Name: "Vary", Value: "Origin"},
+	}
+	if h := headerValue(req, "Access-Control-Request-Headers"); h != "" {
+		hs = append(hs, &fetch.HeaderEntry{Name: "Access-Control-Allow-Headers", Value: h})
+	}
+	return hs
 }
 
 // postData returns a paused request's body as text.

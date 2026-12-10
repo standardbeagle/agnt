@@ -233,14 +233,15 @@ func headerOf(h map[string]string, name string) string {
 // frameMarkerRe finds the proxy's content-frame marker in a URL, plain or
 // URL-encoded (as in a form field that carries a callback URL).
 var (
-	frameMarkerRe        = regexp.MustCompile(`([?&]|&amp;)__devtool_frame=[A-Za-z0-9_-]*`)
-	frameMarkerEncodedRe = regexp.MustCompile(`(?i)(%3F|%26)__devtool_frame%3D[A-Za-z0-9_-]*`)
+	frameMarkerRe        = regexp.MustCompile(`(\?|&amp;|&)__devtool_frame=[A-Za-z0-9_-]*(&amp;|&)?`)
+	frameMarkerEncodedRe = regexp.MustCompile(`(?i)(%3F|%26)__devtool_frame%3D[A-Za-z0-9_-]*(%26)?`)
 )
 
 // scrubProxyRefs rewrites what recording through the proxy left in a body or
 // header: the proxy's origin becomes the app's (target), and the
-// content-frame marker is removed. A query that began with the marker keeps
-// its "?" for the parameter after it.
+// content-frame marker is removed with its separator. A query that began with
+// the marker keeps its "?" for the parameter after it, and loses it when the
+// marker was its only parameter.
 func scrubProxyRefs(s string, proxyOrigins []string, target string) string {
 	if s == "" {
 		return s
@@ -255,23 +256,29 @@ func scrubProxyRefs(s string, proxyOrigins []string, target string) string {
 		}
 	}
 	if strings.Contains(s, "__devtool_frame") {
-		s = frameMarkerRe.ReplaceAllStringFunc(s, func(m string) string {
-			if strings.HasPrefix(m, "?") {
-				return "?"
-			}
-			return ""
-		})
-		s = strings.ReplaceAll(s, "?&", "?")
-		s = frameMarkerEncodedRe.ReplaceAllStringFunc(s, func(m string) string {
-			if strings.EqualFold(m[:3], "%3F") {
-				return m[:3]
-			}
-			return ""
-		})
-		s = strings.ReplaceAll(s, "%3F%26", "%3F")
-		s = strings.ReplaceAll(s, "%3f%26", "%3f")
+		s = dropMarker(frameMarkerRe, s, "?")
+		s = dropMarker(frameMarkerEncodedRe, s, "%3f")
 	}
 	return s
+}
+
+// dropMarker removes each match of re (groups: the separator before the
+// marker, the one after it, if any). The marker leaves the separator that
+// joins what was around it: "?" before a following parameter, the following
+// "&" after an earlier one, nothing at the end of the query.
+func dropMarker(re *regexp.Regexp, s, query string) string {
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		g := re.FindStringSubmatch(m)
+		before, after := g[1], g[2]
+		switch {
+		case after == "":
+			return ""
+		case strings.EqualFold(before, query):
+			return before
+		default:
+			return after
+		}
+	})
 }
 
 // orderedInteractions returns the log's interaction events in the order the

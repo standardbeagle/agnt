@@ -107,7 +107,8 @@ func TestScrubProxyRefs(t *testing.T) {
 		"/a?x=1&__devtool_frame=ab12":                                 "/a?x=1",
 		"/a?__devtool_frame=ab12&x=1":                                 "/a?x=1",
 		`src="/a?x=1&amp;__devtool_frame=ab12"`:                       `src="/a?x=1"`,
-		"cb=http%3A%2F%2Flocalhost%3A3858%2Fa%3F__devtool_frame%3Dab": "cb=http%3A%2F%2Flocalhost%3A3000%2Fa%3F",
+		"cb=http%3A%2F%2Flocalhost%3A3858%2Fa%3F__devtool_frame%3Dab": "cb=http%3A%2F%2Flocalhost%3A3000%2Fa",
+		"cb=%2Fa%3F__devtool_frame%3Dab%26x%3D1":                      "cb=%2Fa%3Fx%3D1",
 		"cb=%2Fa%3Fx%3D1%26__devtool_frame%3Dab12":                    "cb=%2Fa%3Fx%3D1",
 	}
 	for in, want := range cases {
