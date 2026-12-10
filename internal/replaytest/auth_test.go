@@ -93,3 +93,39 @@ func TestEscapeFetchPattern(t *testing.T) {
 	assert.Equal(t, `http://h:1`, escapeFetchPattern("http://h:1"))
 	assert.Equal(t, `a\*b\?c\\d`, escapeFetchPattern(`a*b?c\d`))
 }
+
+// A flow that logs in through its own steps: the password the page never
+// recorded comes from fields / field_env, is typed into that input step, and
+// is redacted from text. A selector no input step has is an error.
+func TestResolveAuth_FieldsForInputSteps(t *testing.T) {
+	a, err := ResolveAuth(AuthInput{
+		FieldEnv: map[string]string{"#user_pass": "WP_PASS"},
+		Fields:   map[string]string{"#user_login": "editor-one"},
+	}, "http://127.0.0.1:8080", "", envOf(map[string]string{"WP_PASS": "s3cret-pass"}))
+	require.NoError(t, err)
+	v, ok := a.fieldValue("#user_pass")
+	assert.True(t, ok)
+	assert.Equal(t, "s3cret-pass", v)
+	_, ok = a.fieldValue("#other")
+	assert.False(t, ok)
+	assert.Equal(t, "login with [redacted:auth] failed", a.Redact("login with s3cret-pass failed"))
+
+	sc := &Scenario{Name: "login", Steps: []Step{
+		{Kind: StepNavigate, Selector: "/wp-login.php"},
+		{Kind: StepInput, Selector: "#user_login", Value: "editor-one"},
+		{Kind: StepInput, Selector: "#user_pass"},
+		{Kind: StepClick, Selector: "#wp-submit"},
+	}}
+	assert.NoError(t, a.checkFields(sc))
+	sc.Steps[2].Selector = "#pass"
+	err = a.checkFields(sc)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "#user_pass")
+	assert.Contains(t, err.Error(), "#pass")
+	assert.NotContains(t, err.Error(), "s3cret-pass")
+
+	_, err = ResolveAuth(AuthInput{FieldEnv: map[string]string{"#user_pass": "UNSET"}}, "http://h", "", envOf(nil))
+	assert.ErrorContains(t, err, "UNSET is not set")
+	var none *Auth
+	assert.NoError(t, none.checkFields(sc))
+}

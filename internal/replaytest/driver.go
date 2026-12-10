@@ -172,6 +172,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	if err != nil {
 		return nil, err
 	}
+	if err := d.Auth.checkFields(sc); err != nil {
+		return nil, err
+	}
 	sess := cdp.NewSession(cdp.SessionConfig{
 		ID:        "replay-seed-" + label,
 		Headless:  true,
@@ -364,8 +367,14 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *S
 		// child #text node"), so the field is emptied in the page instead,
 		// through the prototype's value setter so React-style controlled
 		// inputs see the change.
+		// A value the call supplied for this field (a password, which is
+		// never recorded) replaces the recorded one.
+		value := step.Value
+		if v, ok := d.Auth.fieldValue(step.Selector); ok {
+			value = v
+		}
 		q, by := query(step.Selector)
-		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(q, by), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(q, step.Value, by)); err != nil {
+		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(q, by), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(q, value, by)); err != nil {
 			return "", nil, nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:

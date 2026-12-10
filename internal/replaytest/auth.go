@@ -33,6 +33,14 @@ import (
 //   - Cookies and localStorage are set in the browser in both lanes: an app
 //     that reads its token from localStorage or document.cookie at start
 //     needs them even when replay answers every request.
+//   - Fields are values typed into a scenario's input steps, by the step's
+//     selector, in both lanes. A password is never recorded (the page
+//     script does not send it), so a flow that logs in by its own steps
+//     replays with an empty password: the replay lane still matches the
+//     login request (its redacted password field matches any value), but
+//     the live lane posts the empty password to the real server, which
+//     refuses it. fields / field_env supply it. A selector no input step
+//     has is an error, not ignored.
 
 // AuthInput is the tool's authentication input. Secret values are given
 // literally (headers, a cookie's value) or by the name of an environment
@@ -44,6 +52,8 @@ type AuthInput struct {
 	HeaderOrigins []string          `json:"header_origins,omitempty"`
 	Cookies       []CookieInput     `json:"cookies,omitempty"`
 	StorageState  string            `json:"storage_state,omitempty"`
+	Fields        map[string]string `json:"fields,omitempty"`
+	FieldEnv      map[string]string `json:"field_env,omitempty"`
 }
 
 // CookieInput is one cookie to set before the first navigation. Domain
@@ -60,7 +70,8 @@ type CookieInput struct {
 
 // Empty reports whether in asks for no credentials.
 func (in AuthInput) Empty() bool {
-	return len(in.Headers) == 0 && len(in.HeaderEnv) == 0 && len(in.Cookies) == 0 && in.StorageState == ""
+	return len(in.Headers) == 0 && len(in.HeaderEnv) == 0 && len(in.Cookies) == 0 && in.StorageState == "" &&
+		len(in.Fields) == 0 && len(in.FieldEnv) == 0
 }
 
 // Auth is resolved credentials, ready to apply to a browser.
@@ -69,6 +80,7 @@ type Auth struct {
 	origins      map[string]bool
 	cookies      []*network.CookieParam
 	localStorage map[string][][2]string // origin -> name/value pairs, in order
+	fields       map[string]string      // input step selector -> value
 	secrets      []string
 }
 
@@ -105,7 +117,7 @@ func ResolveAuth(in AuthInput, baseURL, dir string, getenv func(string) string) 
 	if err != nil || base.Host == "" {
 		return nil, fmt.Errorf("auth: the scenario's base_url %q is not an absolute URL", baseURL)
 	}
-	a := &Auth{headers: map[string]string{}, origins: map[string]bool{originOf(baseURL): true}, localStorage: map[string][][2]string{}}
+	a := &Auth{headers: map[string]string{}, origins: map[string]bool{originOf(baseURL): true}, localStorage: map[string][][2]string{}, fields: map[string]string{}}
 	for _, o := range in.HeaderOrigins {
 		if oo := originOf(o); oo != "" {
 			a.origins[oo] = true
@@ -137,6 +149,24 @@ func ResolveAuth(in AuthInput, baseURL, dir string, getenv func(string) string) 
 		if err := addHeader(name, v, "header_env"); err != nil {
 			return nil, err
 		}
+	}
+	for sel, v := range in.Fields {
+		if sel == "" || v == "" {
+			return nil, fmt.Errorf("auth: fields needs an input step's selector and a value")
+		}
+		a.fields[sel] = v
+		a.secret(v)
+	}
+	for sel, env := range in.FieldEnv {
+		v := getenv(env)
+		if v == "" {
+			return nil, fmt.Errorf("auth: field_env %s: environment variable %s is not set in the MCP server's environment", sel, env)
+		}
+		if sel == "" {
+			return nil, fmt.Errorf("auth: field_env needs an input step's selector")
+		}
+		a.fields[sel] = v
+		a.secret(v)
 	}
 	for _, c := range in.Cookies {
 		v := c.Value
@@ -255,6 +285,44 @@ func (a *Auth) RedactAll(xs []string) []string {
 		xs[i] = a.Redact(xs[i])
 	}
 	return xs
+}
+
+// fieldValue is the value to type into the input step with selector sel,
+// when the call supplied one.
+func (a *Auth) fieldValue(sel string) (string, bool) {
+	if a == nil {
+		return "", false
+	}
+	v, ok := a.fields[sel]
+	return v, ok
+}
+
+// checkFields returns an error naming each fields selector no input step of
+// sc has: a value the run would never type is a mistake, not a no-op.
+func (a *Auth) checkFields(sc *Scenario) error {
+	if a == nil || len(a.fields) == 0 {
+		return nil
+	}
+	inputs := map[string]bool{}
+	var have []string
+	for _, st := range sc.Steps {
+		if st.Kind == StepInput && !inputs[st.Selector] {
+			inputs[st.Selector] = true
+			have = append(have, st.Selector)
+		}
+	}
+	var missing []string
+	for sel := range a.fields {
+		if !inputs[sel] {
+			missing = append(missing, sel)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	sort.Strings(missing)
+	return fmt.Errorf("auth: fields names %s, which no input step of scenario %s has (its input steps: %s)",
+		strings.Join(missing, ", "), sc.Name, joinFew(have, 10))
 }
 
 // HasHeaders reports whether there are headers to add.
