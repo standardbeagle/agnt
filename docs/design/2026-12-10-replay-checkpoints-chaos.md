@@ -1,7 +1,7 @@
 # Replay at CI scale: cheaper runs, suite export, chaos search, and checkpoints where they pay
 
 **Date:** 2026-12-10
-**Status:** Design, round 3 (review panel median 7.0; target 8.5 not met; open issues in §12a). Nothing here is built. Phase 0 (§11) can cancel any later phase.
+**Status:** Design, round 3 (review panel median 7.0; target 8.5 not met; open issues in §12a). Reference flows added after review (§1a). Nothing here is built. Phase 0 (§11) can cancel any later phase.
 
 **Builds on:**
 - [Replay Pro](2026-12-09-replay-pro.md): record, replay, `compare`.
@@ -32,6 +32,46 @@ Each feature must lower one of these, measured, in a way more code cannot. The o
 | B | **Checkpoints and speed-run**, only where a prefix is slow (live, grid, long flows), gated on measured break-even | 1, 2 | high |
 
 **Fast undo in replay is a rerun.** After lever C, a replay run of a small app is expected to cost about 0.7s. Rerunning from step 1 is then the undo: cheap, and correct by construction. Checkpoints (B) are kept for the lanes where a rerun is expensive.
+
+## 1a. Reference flows
+
+Decision (user, 2026-12-10): the flows this must serve are like these. Every phase gate on a "real app" uses one of them.
+
+**1. A delivery order system** (for example, a cookie-delivery shop):
+- **The flow:** pick a store or delivery address, pick a time slot, build a box, customise, check out, pay.
+- **What it stresses:**
+  - a long prefix before the step under test: the speed-run case;
+  - inventory, slot, delivery-quote and payment calls to separate services, some of them third parties: the chaos case;
+  - writes, because placing an order cannot be undone, so live chaos needs a reset hook and recorded third parties;
+  - **time:** slots and opening hours depend on the clock, so a recording made at 2 pm replays wrongly at 9 pm.
+- **Chaos cases worth finding:**
+  - the slot is gone at checkout;
+  - inventory returns 503 mid-cart;
+  - the payment is declined, or hangs;
+  - the delivery quote is malformed.
+
+**2. An in-browser editor** (for example, a design tool like Canva):
+- **What it stresses:**
+  - large documents, so whole bodies matter (§3.4);
+  - state held in client stores, so the store adapters matter (§7.3);
+  - pointer-heavy steps: drag, resize, multi-select, keyboard shortcuts;
+  - autosave writes that the UI shows as saved before the server answers.
+
+**3. A board app** (for example, a kanban tool like Trello):
+- **What it stresses:**
+  - drag-and-drop between lists;
+  - **optimistic updates:** the card moves at once, and the server may reject it later;
+  - live updates from other users, which these apps typically deliver over WebSocket.
+
+**Gaps these flows expose, each now a requirement:**
+
+| Gap | Today | Needed by | Phase |
+|---|---|---|---|
+| Pointer steps (drag, resize), keyboard shortcuts | 4 step kinds: navigate, click, input, submit | editor, board | 1 |
+| Clock control: replay at the recorded time (CDP `Emulation.setVirtualTimePolicy`, or a fixed `Date` from the bundle) | none | order system | 1 |
+| Optimistic-update oracle: a faulted write whose UI still shows success, or never rolls back, fails the trial (§12a item 3) | missing | board, editor autosave | 3 |
+| WebSocket and SSE record and replay | HTTP only (§8) | board live updates, editor collaboration | new phase after 3, sized in Phase 0 |
+| Speed-run from "box built" or "board loaded" | design only | all three | 7 |
 
 ## 2. Evidence, and what it does not show
 
@@ -374,7 +414,7 @@ All of this is Pro (`advanced_testing`). `list` and `show` stay free.
 2. Is the default chaos budget of 200 runs or 15 minutes right?
 3. ~~Playwright export before speed-run.~~ Decided 2026-12-10: yes (Phase 2, ahead of checkpoints in Phase 7).
 4. ~~Security strictness.~~ Decided 2026-12-10: proportionate by environment (§9.0); test environments with test users take the light path.
-5. Do you accept checkpoints moving to Phase 7, behind a measured break-even, now that replay chaos uses reruns as its undo?
+5. ~~Checkpoints to Phase 7.~~ Decided 2026-12-10: yes, behind the measured break-even. Reference flows in §1a.
 
 ## 12a. Open issues from review round 3 (panel median 7.0 of a 8.5 target)
 
