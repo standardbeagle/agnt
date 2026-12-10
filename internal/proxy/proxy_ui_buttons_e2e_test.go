@@ -192,12 +192,14 @@ func TestE2E_ShellToolbar_EveryButtonReachesTheContentFrame(t *testing.T) {
 		v := look()
 		assert.Equal(t, 1, v.Count, "one option in the page at a time")
 		assert.Equal(t, "<h3>Agent two</h3>", v.Inner, "the newest agent option is swapped in")
-		assert.Contains(t, v.Panel, "second-note", "the panel names the option on screen")
+		// The panel's header names the option (altName in design.js): a note
+		// with no " — " detail is the whole name, capitalised.
+		assert.Contains(t, v.Panel, "Second-note", "the panel names the option on screen")
 
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__t.content().__devtool_design.previous()`, &ignored)))
 		v = look()
 		assert.Equal(t, "<h3>Agent one</h3>", v.Inner, "previous swaps the page to the other option")
-		assert.Contains(t, v.Panel, "first-note")
+		assert.Contains(t, v.Panel, "First-note")
 
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__t.content().__devtool_design.next()`, &ignored)))
 		v = look()
