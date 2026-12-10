@@ -46,7 +46,7 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record every API and third-party call, replay offline from an in-page web worker, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
+| `replaytest` | Record every API and third-party call, replay offline from an in-page web worker, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
@@ -180,12 +180,14 @@ Records a run through the app, then replays it with every API answered from an i
 | Action | Does |
 |---|---|
 | `record` | Opens a recording window on `proxy_id`, then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says that calls to other origins are not being captured. |
-| `stop` | Pulls the proxy log for the window and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix). |
+| `stop` | Pulls the proxy log for the window, redacts it (see **Redaction**) and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix), and `redacted`: counts by kind, never values. |
+| `edit` | Applies `operations` to a saved scenario (see **Editing a recording**). Nothing is written if any operation or the validation fails. |
+| `undo` | Swaps the scenario with the version its last `edit` replaced (`<name>.prev.json`); a second `undo` redoes the edit. |
 | `cancel` | Discards the window and switches capture off. |
 | `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. |
 | `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
 | `refine`, `explore` | Unchanged: LLM assertion masking; the seed partition for fan-out. |
-| `list`, `show` | Free. |
+| `list`, `show` | Free. `show` returns the scenario and `keys`, the recording keys `edit` takes. |
 
 **What is recorded**
 
@@ -196,6 +198,16 @@ Records a run through the app, then replays it with every API answered from an i
   - Opaque (`no-cors`) responses are counted in `__devtool_api.replayCaptureStats()` and not recorded.
 - A cross-origin recording keys on its origin (`MatchKey.origin`). At replay it answers only requests to that origin. A capture whose origin is the proxy's target is stored as a same-origin call.
 - **Not recorded:** WebSocket, EventSource and `sendBeacon` traffic. Documents and static assets are not recorded either, so replay needs the front end served.
+
+**Redaction.** `stop` and `edit` redact before anything is written: secret response headers (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`-style), credential query values in the navigation URL, JWTs anywhere, `Bearer`/`Basic` credentials in text, JSON and form fields with secret names (`password`, `token`, `access_token`, `refresh_token`, `api_key`, `client_secret`, `authorization`, `session`, ...), and values typed into password- or token-like inputs. A JWT is replaced by a placeholder JWT of the same shape; other values by `[redacted:<kind>]`. Matching is unchanged: request headers and query values were never stored, the request body is stored only as an 8-byte hash, and a JWT path segment is templated to `:jwt` in both Go and the worker. Projects add field names and regexes in `.agnt.kdl` `replaytest.redact` (`docs/configuration.md` § Replay Test Redaction); `defaults "off"` turns the built-in rules off and every write then carries a WARNING. A JSON field holding a number (a numeric PIN) is not redacted by name; add a pattern for it.
+
+**Editing a recording.** `edit` takes `name`, `operations` (applied in order) and optional `variant` (save the result as a new scenario and leave `name` alone). Operations:
+
+- `set {recording, path, value}`: set a value in the recorded JSON body. `path` is a dot path (`items.0.email`), `*` matches every element or field at its level, `""` replaces the whole body (a string value sets a text body as is).
+- `remove {recording, path}`, `repeat {recording, path, count}` (grow or shrink an array to `count`, at most 100000, cycling its elements), `set_status {recording, value}`, `drop_recording {recording}`.
+- `set_step {step, selector?, input?}`: change a step's selector or an input step's typed value.
+
+`recording` is a key as `show` lists it (`GET /api/cart ?user`, `GET https://pay.test/charge #ab12…`); `occurrence` (1-based) picks among recordings with the same key. A body shared by coalesced recordings is split before it is edited. The result is validated (step kinds and selectors, methods, paths, origins, statuses, bodies present), DOM baselines are cleared so the next replay captures new ones, redaction runs again, and the version replaced is kept for `undo`. Fuzz presets mutate every response at replay time and save nothing; `edit` changes named recordings on disk, reviewable as a diff.
 
 **Chrome sandbox.** `replay` and `compare` launch headless Chrome with its sandbox. Where the sandbox cannot start (Ubuntu 23.10+ with AppArmor restricting unprivileged user namespaces, Chrome as root in a container), Chrome aborts with "No usable sandbox" and the error names the opt-in: `chrome_no_sandbox: true`, or `AGNT_CHROME_NO_SANDBOX=1` (exactly `1`) in the MCP server's environment. An explicit `chrome_no_sandbox: false` wins over the variable. It is never on by default, and a run without the sandbox says so in its reply.
 
@@ -217,6 +229,8 @@ Records a run through the app, then replays it with every API answered from an i
 replaytest {action: "record", name: "checkout", proxy_id: "dev"}
 // …click through the app…
 replaytest {action: "stop", name: "checkout"}
+replaytest {action: "edit", name: "checkout", variant: "checkout-empty-cart",
+  operations: [{op: "set", recording: "GET /api/cart", path: "items", value: []}]}
 replaytest {action: "compare", name: "checkout", runs: 5, grid: {
   price_per_parallel_month: 99,
   price_source: "https://www.browserstack.com/pricing (Automate Desktop, 1 parallel, annual; read 2026-12-09)",

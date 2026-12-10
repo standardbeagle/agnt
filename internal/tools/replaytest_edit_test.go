@@ -1,0 +1,160 @@
+package tools
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/replaytest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const toolPlantedJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJQTEFOVEVEIn0.c2lnUExBTlRFRA"
+
+// recordPlanted records and stops a scenario whose traffic carries secrets,
+// through the tool, and returns the stop output.
+func recordPlanted(t *testing.T, h *replaytestHandler, dir string) ReplaytestOutput {
+	t.Helper()
+	_, _, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "login", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "login", Directory: dir})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	return out
+}
+
+func plantedClient() *fakeLogClient {
+	return &fakeLogClient{
+		target: "http://localhost:3000",
+		entries: []proxy.LogEntry{
+			{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{
+				Method: "GET", URL: "http://localhost:3000/api/me", StatusCode: 200,
+				ResponseHeaders: map[string]string{"Content-Type": "application/json", "Set-Cookie": "sid=PLANTED-sid"},
+				ResponseBody:    `{"name":"alice","email":"alice@corp.test","session_token":"PLANTED-session","jwt":"` + toolPlantedJWT + `"}`,
+			}},
+		},
+	}
+}
+
+// TestReplaytestStopRedactsBeforeSaving: stop's file holds no secret, and
+// stop reports counts by kind, never a value. With a project email pattern
+// in .agnt.kdl, the email goes too.
+func TestReplaytestStopRedactsBeforeSaving(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(`replaytest {
+    redact {
+        patterns {
+            email "[a-z]+@corp\\.test"
+        }
+    }
+}
+`), 0o644))
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return plantedClient(), nil })
+	out := recordPlanted(t, h, dir)
+
+	data, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "login.json"))
+	require.NoError(t, err)
+	for _, secret := range []string{"PLANTED", toolPlantedJWT, "alice@corp.test"} {
+		assert.NotContains(t, string(data), secret)
+		assert.NotContains(t, out.Message, secret)
+	}
+	assert.Equal(t, replaytest.RedactionStats{"header": 1, "secret_field": 1, "jwt": 1, "pattern:email": 1}, out.Redacted)
+	assert.Contains(t, out.Message, "Redacted before saving: 4 value(s) (header 1, jwt 1, pattern:email 1, secret_field 1)")
+	assert.NotContains(t, out.Message, "OFF")
+}
+
+// TestReplaytestStopDefaultsOffIsLoud: turning the built-in rules off is
+// honoured and said on the call that saves.
+func TestReplaytestStopDefaultsOffIsLoud(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte("replaytest {\n redact {\n  defaults \"off\"\n }\n}\n"), 0o644))
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return plantedClient(), nil })
+	out := recordPlanted(t, h, dir)
+	assert.Contains(t, out.Message, "WARNING: built-in redaction is OFF")
+	data, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "login.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "PLANTED-session")
+}
+
+// TestReplaytestEditUndoAndReRedaction covers the edit path end to end: an
+// edit that would write a token is redacted again, the replaced version is
+// kept, undo swaps back (and again), a variant leaves the original alone,
+// and a refused edit writes nothing.
+func TestReplaytestEditUndoAndReRedaction(t *testing.T) {
+	dir := t.TempDir()
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return plantedClient(), nil })
+	recordPlanted(t, h, dir)
+	store := replaytest.NewStore(dir)
+	file := filepath.Join(dir, ".agnt", "replaytests", "login.json")
+	original, err := os.ReadFile(file)
+	require.NoError(t, err)
+
+	// show lists the keys edit takes.
+	_, shown, err := h.handle(context.Background(), ReplaytestInput{Action: "show", Name: "login", Directory: dir})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"GET /api/me"}, shown.Keys)
+
+	// An edit that pastes a token is redacted on the way in.
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "edit", Name: "login", Directory: dir, Operations: []replaytest.EditOp{
+		{Op: "set", Recording: "GET /api/me", Path: "name", Value: "bob"},
+		{Op: "set", Recording: "GET /api/me", Path: "refresh_token", Value: "PLANTED-new-refresh"},
+		{Op: "set", Recording: "GET /api/me", Path: "note", Value: "Bearer " + toolPlantedJWT},
+	}})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	assert.Equal(t, 2, out.Redacted.Total(), "the pasted refresh token and the bearer JWT")
+	edited, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.NotContains(t, string(edited), "PLANTED")
+	assert.NotContains(t, string(edited), toolPlantedJWT)
+	sc, err := store.LoadScenario("login")
+	require.NoError(t, err)
+	assert.Contains(t, sc.Blobs[sc.Recordings[0].BodyRef], `"name":"bob"`)
+
+	// undo restores the recorded version byte for byte; undo again redoes.
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "undo", Name: "login", Directory: dir})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	now, _ := os.ReadFile(file)
+	assert.Equal(t, string(original), string(now))
+	_, _, err = h.handle(context.Background(), ReplaytestInput{Action: "undo", Name: "login", Directory: dir})
+	require.NoError(t, err)
+	now, _ = os.ReadFile(file)
+	assert.Equal(t, string(edited), string(now))
+
+	// A variant is a new scenario; the original is untouched.
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "edit", Name: "login", Variant: "login-down", Directory: dir, Operations: []replaytest.EditOp{
+		{Op: "set_status", Recording: "GET /api/me", Value: 503},
+	}})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	names, _ := store.List()
+	assert.Equal(t, []string{"login", "login-down"}, names)
+	down, err := store.LoadScenario("login-down")
+	require.NoError(t, err)
+	assert.Equal(t, 503, down.Recordings[0].Status)
+	now, _ = os.ReadFile(file)
+	assert.Equal(t, string(edited), string(now))
+
+	// A refused edit writes nothing, and says so.
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "edit", Name: "login", Directory: dir, Operations: []replaytest.EditOp{
+		{Op: "set", Recording: "GET /api/me", Path: "name", Value: "carol"},
+		{Op: "drop_recording", Recording: "GET /api/missing"},
+	}})
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+	assert.True(t, strings.Contains(resultText(res), "nothing was written"), resultText(res))
+	now, _ = os.ReadFile(file)
+	assert.Equal(t, string(edited), string(now))
+}
+
+// TestReplaytestEditIsGated: edit and undo are Pro, like record.
+func TestReplaytestEditIsGated(t *testing.T) {
+	assert.True(t, replaytestGatedActions["edit"])
+	assert.True(t, replaytestGatedActions["undo"])
+	assert.True(t, replaytestWriteActions["edit"])
+}

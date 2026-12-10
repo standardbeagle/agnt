@@ -1,0 +1,498 @@
+package replaytest
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Redaction runs on a scenario before it is written (stop, edit). It is
+// deterministic code, never a model. The built-in rules cover credentials;
+// a project adds its own field names and patterns in .agnt.kdl
+// (replaytest.redact), for personal data such as emails.
+//
+// What replay matches on is never changed: method, origin, templated path,
+// query-key names and request-body signature (see recKey). Query values and
+// request headers are not stored in a scenario at all; response headers,
+// response bodies, navigation URLs, typed input values and assertion text are,
+// and those are what the rules rewrite.
+
+// Placeholders. A JWT keeps its three-part shape, and decodes to
+// {"alg":"none","typ":"JWT"} / {"redacted":"agnt"}, so a page that splits or
+// decodes a token does not throw on it.
+const (
+	RedactedJWT    = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJyZWRhY3RlZCI6ImFnbnQifQ.redacted"
+	redactedField  = "[redacted:field]"
+	redactedHeader = "[redacted:header]"
+	redactedQuery  = "[redacted:query]"
+	redactedToken  = "[redacted:token]"
+)
+
+// Redaction kinds, the keys of RedactionStats.
+const (
+	RedactHeader      = "header"
+	RedactQuery       = "url_query"
+	RedactJWT         = "jwt"
+	RedactBearer      = "bearer_token"
+	RedactField       = "secret_field"
+	RedactCustomField = "custom_field"
+	redactPatternPfx  = "pattern:"
+)
+
+// RedactionStats counts redacted values by kind. It never holds a value.
+type RedactionStats map[string]int
+
+// Total is the number of values redacted.
+func (s RedactionStats) Total() int {
+	n := 0
+	for _, v := range s {
+		n += v
+	}
+	return n
+}
+
+// String lists the counts by kind, sorted: "jwt 2, secret_field 1".
+func (s RedactionStats) String() string {
+	keys := make([]string, 0, len(s))
+	for k := range s {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+" "+itoa(s[k]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+// RedactPattern is a project pattern: every match becomes [redacted:<Name>].
+type RedactPattern struct {
+	Name string
+	Re   *regexp.Regexp
+}
+
+// RedactRules are the rules one redaction pass applies.
+type RedactRules struct {
+	// DefaultsOff disables the built-in credential rules. Only an explicit
+	// project setting sets it, and callers report it on every write.
+	DefaultsOff bool
+	// Fields are extra field names (case-insensitive) to redact in bodies.
+	Fields []string
+	// Patterns are extra regular expressions applied to every stored string.
+	Patterns []RedactPattern
+}
+
+// secretHeaders are response headers whose values are credentials.
+var secretHeaders = map[string]bool{
+	"authorization": true, "proxy-authorization": true, "cookie": true, "set-cookie": true,
+	"x-api-key": true, "api-key": true, "apikey": true, "x-auth-token": true, "x-access-token": true,
+	"x-csrf-token": true, "x-xsrf-token": true, "x-amz-security-token": true,
+}
+
+func isSecretHeader(name string) bool {
+	n := strings.ToLower(name)
+	if secretHeaders[n] {
+		return true
+	}
+	return strings.Contains(n, "api-key") || strings.Contains(n, "apikey") || strings.HasSuffix(n, "-token") || strings.Contains(n, "secret")
+}
+
+// secretQueryKeys are URL query parameters whose values are credentials.
+var secretQueryKeys = map[string]bool{
+	"access_token": true, "id_token": true, "refresh_token": true, "code": true, "client_secret": true,
+	"api_key": true, "apikey": true, "token": true, "sig": true, "signature": true,
+	"password": true, "secret": true, "session": true, "sessionid": true, "session_id": true, "auth": true,
+	"x-amz-signature": true, "x-amz-credential": true, "x-amz-security-token": true, "jwt": true, "assertion": true,
+	"samlresponse": true, "samlrequest": true, "ticket": true,
+}
+
+// secretFieldNames are body field names (normalized: lower case, no '_' or
+// '-') whose values are credentials.
+var secretFieldNames = map[string]bool{
+	"password": true, "passwd": true, "pwd": true, "secret": true, "clientsecret": true, "token": true,
+	"accesstoken": true, "refreshtoken": true, "idtoken": true, "apikey": true, "apisecret": true,
+	"authorization": true, "auth": true, "session": true, "sessionid": true, "sessiontoken": true,
+	"sessionkey": true, "cookie": true, "privatekey": true, "secretkey": true, "csrftoken": true, "xsrftoken": true,
+	"otp": true, "pin": true, "ssn": true, "cardnumber": true, "cvv": true, "cvc": true,
+}
+
+func normField(name string) string {
+	return strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(name))
+}
+
+func isSecretField(name string) bool {
+	n := normField(name)
+	if secretFieldNames[n] {
+		return true
+	}
+	for _, suf := range []string{"password", "secret", "token", "apikey", "privatekey"} {
+		if strings.HasSuffix(n, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	jwtRe    = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`)
+	bearerRe = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
+	// jsonPairRe finds "key": "value" pairs in a body that is not valid JSON
+	// (a truncated one), so its secret fields are still caught.
+	jsonPairRe = regexp.MustCompile(`"([^"\\]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+)
+
+type redactor struct {
+	rules  RedactRules
+	fields map[string]bool
+	stats  RedactionStats
+}
+
+// Redact applies rules to sc in place and returns what it redacted, by kind.
+// Running it again on its own output redacts nothing more.
+func Redact(sc *Scenario, rules RedactRules) RedactionStats {
+	r := &redactor{rules: rules, fields: map[string]bool{}, stats: RedactionStats{}}
+	for _, f := range rules.Fields {
+		r.fields[normField(f)] = true
+	}
+	for i := range sc.Recordings {
+		rec := &sc.Recordings[i]
+		for k, v := range rec.Headers {
+			if !rules.DefaultsOff && isSecretHeader(k) {
+				if v != redactedHeader {
+					rec.Headers[k] = redactedHeader
+					r.count(RedactHeader)
+				}
+				continue
+			}
+			rec.Headers[k] = r.text(v)
+		}
+		if !rules.DefaultsOff {
+			// A token in a path segment: the worker templates the same
+			// segment the same way, so matching is unchanged.
+			if p := TemplatePath(rec.Match.Path); p != rec.Match.Path && strings.Contains(p, ":jwt") && !strings.Contains(rec.Match.Path, ":jwt") {
+				r.count(RedactJWT)
+				rec.Match.Path = p
+			}
+		}
+	}
+	for ref, body := range sc.Blobs {
+		sc.Blobs[ref] = r.body(body)
+	}
+	for i := range sc.Steps {
+		st := &sc.Steps[i]
+		if st.Kind == StepNavigate {
+			st.Selector = r.url(st.Selector)
+		} else if st.Value != "" {
+			if !rules.DefaultsOff && looksLikeSecretInput(st.Selector) {
+				if st.Value != redactedField {
+					st.Value = redactedField
+					r.count(RedactField)
+				}
+			} else {
+				st.Value = r.text(st.Value)
+			}
+		}
+		for j := range st.Assertions {
+			st.Assertions[j].Expect = r.text(st.Assertions[j].Expect)
+		}
+	}
+	return r.stats
+}
+
+func (r *redactor) count(kind string) { r.stats[kind]++ }
+
+// looksLikeSecretInput reports whether a typed-into element is a password,
+// token or similar field, from its selector.
+func looksLikeSecretInput(selector string) bool {
+	s := strings.ToLower(selector)
+	for _, w := range []string{"password", "passwd", "secret", "token", "otp", "pin", "cvv", "cvc", "card"} {
+		if strings.Contains(s, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// text redacts free text: JWTs, bearer credentials, project patterns.
+func (r *redactor) text(s string) string {
+	if s == "" {
+		return s
+	}
+	if !r.rules.DefaultsOff {
+		s = jwtRe.ReplaceAllStringFunc(s, func(m string) string {
+			if m == RedactedJWT {
+				return m
+			}
+			r.count(RedactJWT)
+			return RedactedJWT
+		})
+		s = bearerRe.ReplaceAllStringFunc(s, func(m string) string {
+			scheme := strings.Fields(m)[0]
+			if strings.HasSuffix(m, redactedToken) || strings.HasSuffix(m, RedactedJWT) {
+				return m
+			}
+			r.count(RedactBearer)
+			return scheme + " " + redactedToken
+		})
+	}
+	for _, p := range r.rules.Patterns {
+		ph := "[redacted:" + p.Name + "]"
+		s = p.Re.ReplaceAllStringFunc(s, func(m string) string {
+			if m == ph {
+				return m
+			}
+			r.count(redactPatternPfx + p.Name)
+			return ph
+		})
+	}
+	return s
+}
+
+// field reports the placeholder for a named field's value, or "" to leave it.
+func (r *redactor) field(name string) (placeholder, kind string) {
+	if !r.rules.DefaultsOff && isSecretField(name) {
+		return redactedField, RedactField
+	}
+	if r.fields[normField(name)] {
+		return redactedField, RedactCustomField
+	}
+	return "", ""
+}
+
+func (r *redactor) fieldValue(name, v string) string {
+	ph, kind := r.field(name)
+	if ph == "" {
+		return r.text(v)
+	}
+	if v == ph || v == RedactedJWT || v == "" {
+		return v
+	}
+	if !r.rules.DefaultsOff && jwtRe.MatchString(v) && jwtRe.FindString(v) == v {
+		// Keep a token token-shaped.
+		r.count(RedactJWT)
+		return RedactedJWT
+	}
+	r.count(kind)
+	return ph
+}
+
+// url redacts a navigation URL or path: credential query values, tokens in
+// the path, project patterns.
+func (r *redactor) url(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return r.text(raw)
+	}
+	changed := false
+	if u.RawQuery != "" {
+		q := u.Query()
+		qChanged := false
+		for k, vs := range q {
+			for i, v := range vs {
+				nv := v
+				if !r.rules.DefaultsOff && secretQueryKeys[strings.ToLower(k)] {
+					if v != redactedQuery && v != "" {
+						nv = redactedQuery
+						r.count(RedactQuery)
+					}
+				} else if ph, kind := r.field(k); ph != "" && v != ph && v != "" {
+					nv = ph
+					r.count(kind)
+				} else {
+					nv = r.text(v)
+				}
+				if nv != v {
+					vs[i], qChanged = nv, true
+				}
+			}
+		}
+		if qChanged {
+			u.RawQuery = q.Encode()
+			changed = true
+		}
+	}
+	if p := r.text(u.Path); p != u.Path {
+		u.Path, u.RawPath, changed = p, "", true
+	}
+	if f := r.text(u.Fragment); f != u.Fragment {
+		u.Fragment, u.RawFragment, changed = f, "", true
+	}
+	if !changed {
+		return raw // keep the bytes as recorded
+	}
+	return u.String()
+}
+
+// body redacts a recorded response body: a JSON document field by field
+// (key order kept), a form-encoded body by key, anything else as text.
+func (r *redactor) body(b string) string {
+	trimmed := strings.TrimSpace(b)
+	if trimmed == "" {
+		return b
+	}
+	if (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+		before := r.stats.Total()
+		out, err := r.json(trimmed)
+		if err == nil {
+			if r.stats.Total() == before {
+				return b // nothing redacted: keep the bytes exactly
+			}
+			return out
+		}
+	}
+	if isFormBody(trimmed) {
+		if v, err := url.ParseQuery(trimmed); err == nil {
+			before := r.stats.Total()
+			for k, vs := range v {
+				for i, s := range vs {
+					if !r.rules.DefaultsOff && secretQueryKeys[strings.ToLower(k)] && s != redactedQuery && s != "" {
+						vs[i] = redactedQuery
+						r.count(RedactQuery)
+						continue
+					}
+					vs[i] = r.fieldValue(k, s)
+				}
+			}
+			if r.stats.Total() == before {
+				return b
+			}
+			return v.Encode()
+		}
+	}
+	// Not parseable (a truncated JSON body, text): redact "key": "value"
+	// pairs by name, then free text.
+	b = jsonPairRe.ReplaceAllStringFunc(b, func(m string) string {
+		sub := jsonPairRe.FindStringSubmatch(m)
+		nv := r.fieldValue(sub[1], sub[2])
+		if nv == sub[2] {
+			return m
+		}
+		return `"` + sub[1] + `": "` + nv + `"`
+	})
+	return r.text(b)
+}
+
+var formBodyRe = regexp.MustCompile(`^[A-Za-z0-9_.~%+-]+=[^\s&]*(&[A-Za-z0-9_.~%+-]+=[^\s&]*)*$`)
+
+func isFormBody(s string) bool { return formBodyRe.MatchString(s) }
+
+// json rewrites a JSON document token by token, so object key order (which
+// the page's rendering may depend on) is kept.
+func (r *redactor) json(doc string) (string, error) {
+	dec := json.NewDecoder(strings.NewReader(doc))
+	dec.UseNumber()
+	var out bytes.Buffer
+	type frame struct {
+		obj    bool
+		n      int
+		key    string
+		wanted bool // next token is a key
+	}
+	var stack []*frame
+	write := func(raw []byte) {
+		if len(stack) > 0 {
+			f := stack[len(stack)-1]
+			if f.obj {
+				if f.wanted {
+					if f.n > 0 {
+						out.WriteByte(',')
+					}
+				} else {
+					out.WriteByte(':')
+				}
+			} else if f.n > 0 {
+				out.WriteByte(',')
+			}
+		}
+		out.Write(raw)
+	}
+	after := func() {
+		if len(stack) == 0 {
+			return
+		}
+		f := stack[len(stack)-1]
+		if f.obj {
+			if f.wanted {
+				f.wanted = false
+			} else {
+				f.wanted = true
+				f.n++
+				f.key = ""
+			}
+		} else {
+			f.n++
+		}
+	}
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		switch v := tok.(type) {
+		case json.Delim:
+			switch v {
+			case '{', '[':
+				var parentKey string
+				if len(stack) > 0 {
+					parentKey = stack[len(stack)-1].key
+				}
+				write([]byte{byte(v)})
+				stack = append(stack, &frame{obj: v == '{', wanted: v == '{', key: parentKey})
+			case '}', ']':
+				stack = stack[:len(stack)-1]
+				out.WriteByte(byte(v))
+				after()
+			}
+		case string:
+			f := (*frame)(nil)
+			if len(stack) > 0 {
+				f = stack[len(stack)-1]
+			}
+			if f != nil && f.obj && f.wanted {
+				write(jsonString(v))
+				f.key = v
+				after()
+				continue
+			}
+			name := ""
+			if f != nil {
+				name = f.key // an array inherits the field it is the value of
+			}
+			nv := v
+			if name != "" {
+				nv = r.fieldValue(name, v)
+			} else {
+				nv = r.text(v)
+			}
+			write(jsonString(nv))
+			after()
+		default:
+			raw, _ := json.Marshal(v)
+			write(raw)
+			after()
+		}
+	}
+	return out.String(), nil
+}
+
+// jsonString encodes s as a JSON string without escaping <, > and &, so an
+// untouched string keeps its bytes.
+func jsonString(s string) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return bytes.TrimRight(b.Bytes(), "\n")
+}

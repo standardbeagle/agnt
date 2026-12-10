@@ -78,12 +78,20 @@ type Scenario struct {
 // pure digits, or a long (>=12 char) opaque token (hex/uuid-like).
 var idSegment = regexp.MustCompile(`^([0-9]+|[0-9a-zA-Z-]{12,})$`)
 
-// TemplatePath replaces identifier-looking path segments with ":id" so that
-// recordings match across differing ids at replay time.
+// jwtSegment matches a path segment that is a JWT. It is templated to ":jwt"
+// so a token in a path is neither stored nor needed to match.
+var jwtSegment = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$`)
+
+// TemplatePath replaces identifier-looking path segments with ":id", and JWT
+// segments with ":jwt", so that recordings match across differing ids and
+// tokens at replay time. The worker's templatePath mirrors it.
 func TemplatePath(path string) string {
 	segs := strings.Split(path, "/")
 	for i, seg := range segs {
-		if idSegment.MatchString(seg) {
+		switch {
+		case jwtSegment.MatchString(seg):
+			segs[i] = ":jwt"
+		case idSegment.MatchString(seg):
 			segs[i] = ":id"
 		}
 	}

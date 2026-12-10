@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/aichannel"
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -44,7 +47,7 @@ type recordingSession struct {
 // ReplaytestInput drives the replaytest MCP tool. Action selects the operation;
 // the remaining fields supply per-action parameters.
 type ReplaytestInput struct {
-	Action        string                 `json:"action" jsonschema:"Operation to perform: record, stop, cancel, refine, replay, compare, explore, list, or show."`
+	Action        string                 `json:"action" jsonschema:"Operation to perform: record, stop, cancel, refine, replay, compare, explore, edit, undo, list, or show."`
 	Name          string                 `json:"name,omitempty" jsonschema:"Scenario name to record, show, refine, or replay."`
 	ProxyID       string                 `json:"proxy_id,omitempty" jsonschema:"Proxy id the scenario records or replays against."`
 	Preset        string                 `json:"preset,omitempty" jsonschema:"Optional fuzz preset to run alongside the baseline on replay: empty_array, http_error, truncated_json, null_fields, reordered, or type_flip. When empty, replay runs the baseline only."`
@@ -54,7 +57,10 @@ type ReplaytestInput struct {
 	Grid          *replaytest.GridInputs `json:"grid,omitempty" jsonschema:"compare: optional cloud-grid estimate inputs, all required when given: price_per_parallel_month (USD, from the vendor's public page), price_source (URL and date read), runs_per_month, minutes_per_parallel_month (usable minutes one parallel gives in your CI window)."`
 	// ChromeNoSandbox is a pointer so an explicit false overrides the
 	// environment opt-in.
-	ChromeNoSandbox *bool `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
+	// Operations and Variant drive edit.
+	Operations      []replaytest.EditOp `json:"operations,omitempty" jsonschema:"edit: targeted changes, applied in order. Each is {op, ...}: set {recording, path, value}; remove {recording, path}; repeat {recording, path, count}; set_status {recording, value}; drop_recording {recording}; set_step {step, selector?, input?}. recording is the key show lists (METHOD [origin]/path [?query-keys] [#body-sig]); occurrence (1-based) picks among recordings with the same key. path is a dot path into the JSON body (items.0.email), * matches every element or field, empty is the whole body."`
+	Variant         string              `json:"variant,omitempty" jsonschema:"edit: save the result as this new scenario name and leave the original as it is (for an edge-case copy such as checkout-empty-cart)."`
+	ChromeNoSandbox *bool               `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
 // ReplaytestSeed is one exploration seed in the computed breadth partition. The
@@ -75,6 +81,11 @@ type ReplaytestOutput struct {
 	// Recorded summarises what stop saved: the app's own calls, calls to
 	// other origins, and the keys whose body is not the whole response.
 	Recorded *replaytest.RecordingStats `json:"recorded,omitempty"`
+	// Redacted counts the values stop or edit redacted before writing, by
+	// kind. It never carries a value.
+	Redacted replaytest.RedactionStats `json:"redacted,omitempty"`
+	// Keys lists a scenario's recording keys (show), the names edit takes.
+	Keys []string `json:"keys,omitempty"`
 	// Comparison is compare's result (also saved as <name>.compare.json).
 	Comparison *replaytest.Comparison `json:"comparison,omitempty"`
 	// LicenseWarning is the grace-period renewal notice, when the license
@@ -146,6 +157,8 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 }
 
 var replaytestGatedActions = map[string]bool{
+	"edit":    true,
+	"undo":    true,
 	"record":  true,
 	"stop":    true,
 	"cancel":  true,
@@ -165,6 +178,8 @@ var replaytestFreeActions = map[string]bool{
 // the process working directory. (stop also writes, but to the directory
 // captured at record time, so it is validated at record, not on the stop call.)
 var replaytestWriteActions = map[string]bool{
+	"edit":    true,
+	"undo":    true,
 	"record":  true,
 	"replay":  true,
 	"refine":  true,
@@ -260,6 +275,10 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 			res, out, err = h.handleCancel(in)
 		case "compare":
 			res, out, err = h.handleCompare(ctx, in)
+		case "edit":
+			res, out, err = h.handleEdit(in)
+		case "undo":
+			res, out, err = h.handleUndo(in)
 		}
 		if licenseWarning != "" && res != nil && !res.IsError {
 			out.LicenseWarning = licenseWarning
@@ -292,7 +311,7 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		if err != nil {
 			return fail[ReplaytestOutput]("failed to encode scenario: " + err.Error())
 		}
-		out := ReplaytestOutput{Report: string(data), Success: true}
+		out := ReplaytestOutput{Report: string(data), Success: true, Keys: replaytest.RecordingKeys(sc)}
 		return replaytestOK("loaded scenario " + in.Name), out, nil
 	}
 
@@ -740,6 +759,9 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	}
 
 	sc := replaytest.AssembleScenario(in.Name, sess.BaseURL, entries)
+	// Redact before anything reaches the store.
+	rules, ruleNote := replaytestRedactRules(sess.Directory)
+	redacted := replaytest.Redact(sc, rules)
 	store := replaytest.NewStore(sess.Directory)
 	if err := store.SaveScenario(sc); err != nil {
 		return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
@@ -763,10 +785,11 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 			msg += fmt.Sprintf("; and %d more", n-len(shown))
 		}
 	}
+	msg += ". " + redactionSummary(redacted, rules) + ruleNote
 	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
 		msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
 	}
-	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st}
+	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
 	return replaytestOK(out.Message), out, nil
 }
 
@@ -825,9 +848,20 @@ Actions:
            traffic from this moment until stop.
   stop:    Close the recording window (stop + name): pulls the full-fidelity
            proxy log captured since record, assembles a scenario with response
-           bodies preserved, and saves it. Requires daemon mode.
+           bodies preserved, redacts credentials (auth and cookie headers,
+           URL query credentials, JWTs, secret-named fields, plus the
+           project's replaytest.redact rules), and saves it. Reports counts
+           by kind, never values. Requires daemon mode.
   cancel:  Discard an open recording window (cancel + name) without saving. An
            unstopped recording also stops reserving its name after 2h.
+  edit:    Change a recording on purpose (edit + name + operations): set or
+           remove a value at a path in a recorded response, grow an array
+           (repeat), set a status, drop a recording, or change a step's
+           selector or typed value. The result is validated (nothing is
+           written if any operation fails), redacted again, and saved; the
+           version it replaced is kept for undo. variant saves the result as
+           a new scenario and leaves the original alone.
+  undo:    Swap a scenario with the version its last edit replaced.
   compare: Measure the scenario live (real backend) and from the recording,
            runs times each (3-20), interleaved: wall-clock per run, median,
            mean, total, failures, flake rate, speedup. It times agnt's own
@@ -853,6 +887,9 @@ Examples:
   replaytest {action: "record", name: "checkout", proxy_id: "dev"}
   replaytest {action: "stop", name: "checkout"}
   replaytest {action: "cancel", name: "checkout"}
+  replaytest {action: "edit", name: "checkout", variant: "checkout-empty-cart",
+    operations: [{op: "set", recording: "GET /api/cart", path: "items", value: []}]}
+  replaytest {action: "undo", name: "checkout"}
   replaytest {action: "compare", name: "checkout", runs: 5}
   replaytest {action: "compare", name: "checkout", runs: 5, grid: {price_per_parallel_month: 99,
     price_source: "https://www.browserstack.com/pricing (Automate Desktop, read 2026-12-09)",
@@ -860,4 +897,124 @@ Examples:
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
 		return h.handle(ctx, in)
 	})
+}
+
+// replaytestRedactRules reads the project's extra redaction rules from
+// .agnt.kdl (replaytest.redact). The built-in rules always apply unless the
+// file turns them off; a file that cannot be read keeps them on and the note
+// says so.
+func replaytestRedactRules(dir string) (replaytest.RedactRules, string) {
+	cfg, err := config.LoadAgntConfig(dir)
+	if err != nil {
+		return replaytest.RedactRules{}, " Project redaction rules could not be read (" + err.Error() + "); only the built-in rules were applied."
+	}
+	var rules replaytest.RedactRules
+	if cfg.Replaytest == nil || cfg.Replaytest.Redact == nil {
+		return rules, ""
+	}
+	r := cfg.Replaytest.Redact
+	rules.DefaultsOff = cfg.Replaytest.DefaultsOff()
+	rules.Fields = append(rules.Fields, r.Fields...)
+	names := make([]string, 0, len(r.Patterns))
+	for n := range r.Patterns {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		// Validated at parse time, so this compiles.
+		rules.Patterns = append(rules.Patterns, replaytest.RedactPattern{Name: n, Re: regexp.MustCompile(r.Patterns[n])})
+	}
+	return rules, ""
+}
+
+// redactionSummary says what redaction did, by kind and never by value, and
+// says loudly when the built-in rules are off.
+func redactionSummary(st replaytest.RedactionStats, rules replaytest.RedactRules) string {
+	msg := "Redacted before saving: nothing matched the rules"
+	if st.Total() > 0 {
+		msg = fmt.Sprintf("Redacted before saving: %d value(s) (%s)", st.Total(), st.String())
+	}
+	if rules.DefaultsOff {
+		msg += ". WARNING: built-in redaction is OFF (.agnt.kdl replaytest.redact defaults \"off\"): tokens, cookies and secret fields were saved as recorded"
+	}
+	return msg
+}
+
+// handleEdit applies targeted operations to a scenario, validates the result,
+// re-runs redaction, keeps the version it replaces as <name>.prev.json, and
+// saves. With variant set, the result is a new scenario and the original is
+// left alone. Nothing is written when any operation or the validation fails.
+func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
+	if in.Name == "" {
+		return fail[ReplaytestOutput]("provide the scenario name to edit")
+	}
+	if len(in.Operations) == 0 {
+		return fail[ReplaytestOutput]("provide operations: [{op: \"set\", recording, path, value}, ...]")
+	}
+	target := in.Name
+	if in.Variant != "" {
+		if err := replaytest.ValidateName(in.Variant); err != nil {
+			return fail[ReplaytestOutput](err.Error())
+		}
+		target = in.Variant
+	}
+	store := replaytest.NewStore(in.Directory)
+	sc, err := store.LoadScenario(in.Name)
+	if err != nil {
+		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
+	}
+	edited, notes, err := replaytest.ApplyEdits(sc, in.Operations)
+	if err != nil {
+		return fail[ReplaytestOutput]("edit refused, nothing was written: " + err.Error())
+	}
+	edited.Name = target
+	rules, ruleNote := replaytestRedactRules(in.Directory)
+	redacted := replaytest.Redact(edited, rules)
+	if err := replaytest.ValidateScenario(edited); err != nil {
+		return fail[ReplaytestOutput]("edit refused, nothing was written: " + err.Error())
+	}
+	if prev, err := store.LoadScenario(target); err == nil {
+		if err := store.SavePrevious(prev); err != nil {
+			return fail[ReplaytestOutput]("failed to keep the previous version, nothing was written: " + err.Error())
+		}
+	}
+	if err := store.SaveScenario(edited); err != nil {
+		return fail[ReplaytestOutput]("failed to save the edited scenario: " + err.Error())
+	}
+	msg := "edited " + in.Name
+	if target != in.Name {
+		msg += " into the new scenario " + target + " (" + in.Name + " is unchanged)"
+	}
+	msg += ": " + strings.Join(notes, "; ") + ". DOM baselines were cleared; the next replay captures new ones. " +
+		redactionSummary(redacted, rules) + ruleNote
+	if target == in.Name {
+		msg += ". The version it replaced is kept: `undo` restores it."
+	}
+	out := ReplaytestOutput{Message: msg, Success: true, Redacted: redacted, Keys: replaytest.RecordingKeys(edited)}
+	return replaytestOK(msg), out, nil
+}
+
+// handleUndo swaps a scenario with the version its last edit replaced, so a
+// second undo redoes the edit.
+func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
+	if in.Name == "" {
+		return fail[ReplaytestOutput]("provide the scenario name to undo")
+	}
+	store := replaytest.NewStore(in.Directory)
+	prev, err := store.LoadPrevious(in.Name)
+	if err != nil {
+		return fail[ReplaytestOutput]("no previous version of " + in.Name + " to restore: " + err.Error())
+	}
+	cur, err := store.LoadScenario(in.Name)
+	if err != nil {
+		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
+	}
+	if err := store.SavePrevious(cur); err != nil {
+		return fail[ReplaytestOutput]("failed to keep the current version, nothing was restored: " + err.Error())
+	}
+	if err := store.SaveScenario(prev); err != nil {
+		return fail[ReplaytestOutput]("failed to restore the previous version: " + err.Error())
+	}
+	msg := "restored the previous version of " + in.Name + "; undo again to go back to the edited one"
+	return replaytestOK(msg), ReplaytestOutput{Message: msg, Success: true}, nil
 }

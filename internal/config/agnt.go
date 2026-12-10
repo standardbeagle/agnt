@@ -78,6 +78,12 @@ type AgntConfig struct {
 	// project, with personas switchable from the proxy UI.
 	DevOIDC *DevOIDCConfig `kdl:"dev-oidc"`
 
+	// Replaytest configures the Pro replaytest tool: extra redaction rules
+	// for recordings. Consumer: internal/tools/replaytest_tool.go
+	// (replaytestRedactor), applied by stop and edit before a scenario is
+	// written.
+	Replaytest *ReplaytestConfig `kdl:"replaytest"`
+
 	// Warnings holds non-fatal configuration warnings collected at parse
 	// time (e.g. a script that depends-on a non-autostart script, which with
 	// the default dep timeout of 0 would hang autostart forever with no
@@ -1371,6 +1377,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 	}
 
 	if err := cfg.DevOIDC.Validate(); err != nil {
+		return nil, err
+	}
+
+	if err := cfg.Replaytest.Validate(); err != nil {
 		return nil, err
 	}
 

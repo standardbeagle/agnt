@@ -1,0 +1,166 @@
+package replaytest
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A real-shaped (unsigned) JWT; every planted secret carries "PLANTED" or is
+// this token, so the byte scan below can look for them in the saved file.
+const plantedJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJQTEFOVEVEIiwibmFtZSI6ImFsaWNlIn0.c2lnbmF0dXJlUExBTlRFRA"
+
+// plantedSecrets is every secret value plantedEntries carries.
+var plantedSecrets = []string{
+	plantedJWT,
+	"PLANTED-cookie-value",
+	"PLANTED-api-key",
+	"PLANTED-query-token",
+	"PLANTED-password",
+	"PLANTED-refresh",
+	"PLANTED-cross-origin-secret",
+	"PLANTED-bearer-in-text",
+	"alice.PLANTED@example.com",
+}
+
+// plantedEntries is a recording window with secrets in every place a
+// scenario stores data: response headers, the navigation URL's query, a
+// same-origin JSON body, a cross-origin body, free text, and an email for a
+// project pattern.
+func plantedEntries() []proxy.LogEntry {
+	return []proxy.LogEntry{
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{
+			Method: "GET", URL: "http://app.test/dashboard?tab=orders&access_token=PLANTED-query-token",
+			StatusCode: 200, ResponseHeaders: map[string]string{"Content-Type": "text/html"},
+			ResponseBody: "<html></html>",
+		}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{
+			Method: "POST", URL: "http://app.test/api/session", RequestBody: `{"user":"alice","password":"PLANTED-password"}`,
+			StatusCode: 200,
+			ResponseHeaders: map[string]string{
+				"Content-Type": "application/json",
+				"Set-Cookie":   "sid=PLANTED-cookie-value; HttpOnly",
+				"X-Api-Key":    "PLANTED-api-key",
+			},
+			ResponseBody: `{"user":{"name":"alice","email":"alice.PLANTED@example.com"},"access_token":"` + plantedJWT + `","refresh_token":"PLANTED-refresh","password":"PLANTED-password","items":[{"id":1,"label":"first"}]}`,
+		}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{
+			Method: "GET", URL: "http://app.test/api/notes", StatusCode: 200,
+			ResponseHeaders: map[string]string{"Content-Type": "text/plain"},
+			ResponseBody:    "call the api with Authorization: Bearer PLANTED-bearer-in-text please",
+		}},
+		{Type: proxy.LogTypeReplayCapture, ReplayCapture: &proxy.ReplayCaptureEntry{
+			Method: "GET", URL: "https://auth.other-team.test/userinfo", Status: 200, ContentType: "application/json",
+			Body: `{"sub":"alice","client_secret":"PLANTED-cross-origin-secret","id_token":"` + plantedJWT + `"}`,
+		}},
+	}
+}
+
+func emailRule() RedactPattern {
+	return RedactPattern{Name: "email", Re: regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)}
+}
+
+// TestRedactPlantedSecretsNeverReachTheFile is the byte scan: no planted
+// secret appears anywhere in the saved scenario file. Mutation check: make
+// Redact return before touching sc and this test fails on every secret.
+func TestRedactPlantedSecretsNeverReachTheFile(t *testing.T) {
+	sc := AssembleScenario("planted", "http://app.test", plantedEntries())
+	stats := Redact(sc, RedactRules{Patterns: []RedactPattern{emailRule()}})
+
+	dir := t.TempDir()
+	require.NoError(t, NewStore(dir).SaveScenario(sc))
+	data, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "planted.json"))
+	require.NoError(t, err)
+	for _, secret := range plantedSecrets {
+		assert.NotContains(t, string(data), secret, "a planted secret reached the scenario file")
+	}
+	assert.NotContains(t, string(data), "PLANTED", "no planted marker survives")
+
+	// Counts by kind, and never a value.
+	assert.Equal(t, 2, stats[RedactHeader], "Set-Cookie and X-Api-Key")
+	assert.Equal(t, 1, stats[RedactQuery])
+	assert.Equal(t, 2, stats[RedactJWT], "access_token and the cross-origin id_token")
+	assert.Equal(t, 3, stats[RedactField], "refresh_token, password, client_secret")
+	assert.Equal(t, 1, stats[RedactBearer])
+	assert.Equal(t, 1, stats["pattern:email"])
+	for _, secret := range plantedSecrets {
+		assert.NotContains(t, stats.String(), secret)
+	}
+
+	// What replay matches on is untouched, and the page still gets data it
+	// can parse: the shape of the JSON and the JWT are kept.
+	assert.Equal(t, []string{"GET /dashboard ?access_token,tab", "POST /api/session #" + bodySig(`{"user":"alice","password":"PLANTED-password"}`), "GET /api/notes", "GET https://auth.other-team.test/userinfo"}, RecordingKeys(sc))
+	assert.Equal(t, "/dashboard?access_token=%5Bredacted%3Aquery%5D&tab=orders", sc.Steps[0].Selector)
+	session := sc.Blobs[sc.Recordings[1].BodyRef]
+	assert.True(t, strings.HasPrefix(session, `{"user":{"name":"alice","email":"[redacted:email]"},"access_token":"`+RedactedJWT+`"`), session)
+	assert.Contains(t, session, `"items":[{"id":1,"label":"first"}]`)
+	assert.Equal(t, "application/json", sc.Recordings[1].Headers["Content-Type"])
+}
+
+// TestRedactIsIdempotent: a second pass over redacted output finds nothing,
+// so edit can re-run redaction without double counting.
+func TestRedactIsIdempotent(t *testing.T) {
+	sc := AssembleScenario("planted", "http://app.test", plantedEntries())
+	rules := RedactRules{Patterns: []RedactPattern{emailRule()}}
+	require.NotZero(t, Redact(sc, rules).Total())
+	before, _ := sc.MarshalJSON()
+	assert.Zero(t, Redact(sc, rules).Total())
+	after, _ := sc.MarshalJSON()
+	assert.Equal(t, string(before), string(after))
+}
+
+// TestRedactLeavesCleanBodiesByteForByte: a body with nothing to redact is
+// stored exactly as recorded (no reordering, no re-escaping).
+func TestRedactLeavesCleanBodiesByteForByte(t *testing.T) {
+	body := "{\"b\": 1, \"a\": \"<x>&amp;\",\n \"n\": 1.50}"
+	sc := &Scenario{Name: "clean", Steps: []Step{{Kind: StepNavigate, Selector: "/p?x=%2F"}}, Blobs: map[string]string{"blob:0": body},
+		Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/api"}, Status: 200, BodyRef: "blob:0", Hits: 1}}}
+	assert.Zero(t, Redact(sc, RedactRules{}).Total())
+	assert.Equal(t, body, sc.Blobs["blob:0"])
+	assert.Equal(t, "/p?x=%2F", sc.Steps[0].Selector)
+}
+
+// TestRedactJWTPathSegmentKeepsMatching: a token in a URL path is templated
+// the same way by Go and by the worker, so the recording still matches.
+func TestRedactJWTPathSegmentKeepsMatching(t *testing.T) {
+	assert.Equal(t, "/api/invite/:jwt/accept", TemplatePath("/api/invite/"+plantedJWT+"/accept"))
+	assert.Equal(t, "/api/orders/:id", TemplatePath("/api/orders/42"))
+	assert.Contains(t, workerJS, `return ':jwt'`, "the worker templates JWT segments too")
+}
+
+// TestRedactCustomFieldsAndDefaultsOff: project fields are redacted; with the
+// defaults off only the project's rules run.
+func TestRedactCustomFieldsAndDefaultsOff(t *testing.T) {
+	mk := func() *Scenario {
+		return &Scenario{Name: "c", Steps: []Step{{Kind: StepNavigate, Selector: "/"}}, Blobs: map[string]string{
+			"blob:0": `{"full_name":"Alice Example","token":"PLANTED-tok"}`,
+		}, Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/me"}, Status: 200, BodyRef: "blob:0", Hits: 1,
+			Headers: map[string]string{"Set-Cookie": "sid=PLANTED"}}}}
+	}
+	sc := mk()
+	st := Redact(sc, RedactRules{Fields: []string{"fullName"}})
+	assert.Equal(t, `{"full_name":"[redacted:field]","token":"[redacted:field]"}`, sc.Blobs["blob:0"])
+	assert.Equal(t, 1, st[RedactCustomField])
+
+	off := mk()
+	st = Redact(off, RedactRules{DefaultsOff: true, Fields: []string{"full_name"}})
+	assert.Equal(t, `{"full_name":"[redacted:field]","token":"PLANTED-tok"}`, off.Blobs["blob:0"])
+	assert.Equal(t, "sid=PLANTED", off.Recordings[0].Headers["Set-Cookie"])
+	assert.Equal(t, 1, st.Total())
+}
+
+// TestRedactTruncatedJSONBody: a body cut at the capture limit is not valid
+// JSON; its secret "key": "value" pairs are still caught.
+func TestRedactTruncatedJSONBody(t *testing.T) {
+	sc := &Scenario{Name: "t", Steps: []Step{{Kind: StepNavigate, Selector: "/"}}, Blobs: map[string]string{
+		"blob:0": `{"rows":[{"api_key": "PLANTED-k1"},{"note":"x"`,
+	}, Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/rows"}, Status: 200, BodyRef: "blob:0", Hits: 1, Truncated: true}}}
+	Redact(sc, RedactRules{})
+	assert.NotContains(t, sc.Blobs["blob:0"], "PLANTED")
+}

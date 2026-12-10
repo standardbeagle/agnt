@@ -21,3 +21,13 @@ func recKey(r Recording) string {
 	}
 	return key
 }
+
+// RecordingKeys lists a scenario's recording keys in order: the names the
+// replaytest edit action takes.
+func RecordingKeys(sc *Scenario) []string {
+	keys := make([]string, 0, len(sc.Recordings))
+	for _, r := range sc.Recordings {
+		keys = append(keys, recKey(r))
+	}
+	return keys
+}

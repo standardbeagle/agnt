@@ -78,6 +78,9 @@ Promise.all([fetch('/api/profile').then(j), fetch(API + '/api/orders').then(j), 
 </script>
 </body></html>`
 
+// e2ePlantedJWT is an unsigned JWT-shaped token the app hands out.
+const e2ePlantedJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJQTEFOVEVEIn0.c2lnUExBTlRFRA"
+
 type replayApp struct {
 	front, api, rates *httptest.Server
 	apiFlaky          atomic.Bool
@@ -108,7 +111,7 @@ func startReplayApp(t *testing.T) *replayApp {
 				fmt.Fprint(w, `{"error":"upstream timeout"}`)
 				return
 			}
-			fmt.Fprint(w, `[{"id":1,"item":"lamp"},{"id":2,"item":"desk"}]`)
+			fmt.Fprint(w, `[{"id":1,"item":"lamp","api_key":"PLANTED-orders-key"},{"id":2,"item":"desk"}]`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/ship"):
 			time.Sleep(300 * time.Millisecond)
 			fmt.Fprint(w, `{"status":"shipped"}`)
@@ -120,7 +123,10 @@ func startReplayApp(t *testing.T) *replayApp {
 		if r.URL.Path == "/api/profile" {
 			time.Sleep(150 * time.Millisecond)
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"name":"Dana"}`)
+			// Credentials a real profile call carries; the page never shows
+			// them, and redaction must remove them without breaking replay.
+			w.Header().Set("Set-Cookie", "sid=PLANTED-profile-cookie; HttpOnly")
+			fmt.Fprint(w, `{"name":"Dana","session_token":"PLANTED-profile-session","access_token":"`+e2ePlantedJWT+`"}`)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -270,4 +276,43 @@ func TestE2E_ReplayPro_RecordReplayOfflineAndCompare(t *testing.T) {
 	lrep, err := live.RunSeed(context.Background(), sc, "")
 	require.NoError(t, err)
 	assert.False(t, lrep.Seeds[0].Passed && len(lrep.Crashes) == 0, "live with the backend stopped must fail")
+}
+
+// TestE2E_ReplayPro_RedactedRecordingStillReplays records the same app, whose
+// profile call sets a cookie and returns a session token and a JWT and whose
+// cross-origin orders carry an api_key. After redaction no planted value is
+// in the saved file, and the redacted scenario replays green with the API and
+// the third party stopped.
+func TestE2E_ReplayPro_RedactedRecordingStillReplays(t *testing.T) {
+	skipWithoutChrome(t)
+	app := startReplayApp(t)
+	ps := startRecordingProxy(t, app.front.URL)
+	sc := AssembleScenario("orders-redacted", app.front.URL, recordThroughProxy(t, ps))
+
+	stats := Redact(sc, RedactRules{})
+	t.Logf("redacted: %s", stats)
+	assert.Positive(t, stats[RedactHeader], "the Set-Cookie header")
+	assert.Positive(t, stats[RedactJWT], "the access token")
+	assert.GreaterOrEqual(t, stats[RedactField], 2, "session_token and the cross-origin api_key")
+
+	dir := t.TempDir()
+	store := NewStore(dir)
+	require.NoError(t, store.SaveScenario(sc))
+	data, err := os.ReadFile(dir + "/.agnt/replaytests/orders-redacted.json")
+	require.NoError(t, err)
+	for _, secret := range []string{"PLANTED", e2ePlantedJWT} {
+		assert.NotContains(t, string(data), secret, "a planted secret reached the scenario file")
+	}
+	saved, err := store.LoadScenario("orders-redacted")
+	require.NoError(t, err)
+
+	app.api.Close()
+	app.rates.Close()
+	replay := NewDriver("")
+	replay.StepErrorsFail = true
+	replay.NoSandbox = NoSandboxFromEnv()
+	rep, err := replay.RunSeed(context.Background(), saved, "")
+	require.NoError(t, err)
+	require.Len(t, rep.Seeds, 1)
+	assert.True(t, rep.Seeds[0].Passed && len(rep.Crashes) == 0, "the redacted recording replays with the backend stopped: %+v %+v", rep.Seeds, rep.Crashes)
 }

@@ -886,6 +886,45 @@ classes route by default; unknown commands (e.g. `npm install`, `go mod tidy`)
 pass through unless a rule says otherwise — an explicit `route` rule on such a
 command runs it as a managed one-shot.
 
+## Replay Test Redaction (`replaytest.redact` in `.agnt.kdl`; runtime: `internal/replaytest/redact.go`)
+
+`replaytest stop` and `replaytest edit` redact a scenario before writing it to
+`.agnt/replaytests/`. Built-in rules, on by default: secret response headers
+(`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`
+and other `*-api-key`, `*-token`, `*secret*` names), credential query values
+in the navigation URL (`access_token`, `code`, `client_secret`, `sig`, ...),
+JWTs anywhere, `Bearer`/`Basic` credentials in text, JSON and form fields with
+secret names (`password`, `secret`, `token`, `access_token`, `refresh_token`,
+`api_key`, `client_secret`, `authorization`, `session`, and any name ending in
+`password`, `secret`, `token` or `apikey`), and typed values in password-,
+token- or card-like inputs. A JWT becomes a placeholder JWT with the same
+three-part shape; other values become `[redacted:<kind>]`. What replay
+matches on (method, origin, templated path, query-key names, request-body
+hash) is unchanged, and a JWT path segment is templated to `:jwt` on both
+sides. `stop` and `edit` report counts by kind, never values.
+
+The block adds rules; it cannot narrow the built-in ones short of turning them
+all off:
+
+```kdl
+replaytest {
+    redact {
+        fields "email" "full_name"      // extra field names, case-insensitive, _ and - ignored
+        patterns {
+            email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"   // each match -> [redacted:email]
+        }
+        defaults "off"                  // "on" (default) or "off"
+    }
+}
+```
+
+`defaults "off"` disables the built-in rules; every `stop` and `edit` then
+says so in a WARNING line. A pattern that does not compile or matches the
+empty string, an empty field name, or any other `defaults` value fails the
+config load. The block is read on each `stop` and `edit`, so a change needs no
+restart. If `.agnt.kdl` cannot be read at that moment, the built-in rules
+still run and the message says the project rules were skipped.
+
 ## Remaining `.agnt.kdl` keys
 
 Keys documented in `internal/config/agnt.go`'s struct tags but not called out

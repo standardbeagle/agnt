@@ -148,6 +148,7 @@ const bundleTemplate = `(function(){
 const workerJS = `
 var QUEUES = {}, BLOBS = {}, PRESET = '';
 function templatePath(p){ return p.split('/').map(function(s){
+  if (/^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$/.test(s)) return ':jwt';
   return (/^([0-9]+|[0-9a-zA-Z-]{12,})$/.test(s)) ? ':id' : s; }).join('/'); }
 function stripOrigin(u){
   var h=u.indexOf('#'); if(h>=0) u=u.slice(0,h);
