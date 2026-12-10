@@ -152,8 +152,8 @@ func TestBuildFail_UnlocatedIsNotRetiredByLoad(t *testing.T) {
 	require.NoError(t, err)
 	d.addIncidentSession("sess-u")
 	publishBuildFail(t, d, "sess-u", "dev", dir, `[vite] Expected ")" but found ";" (`+dir+`/src/price.ts:2:34)`)
-	publishBuildFail(t, d, "sess-u", "dev", dir, `[vite] Out of memory in the transform worker`)
-	d.noteDevServerResponse("px-u", &proxy.HTTPLogEntry{Timestamp: time.Now(), Method: "GET", URL: "/src/price.ts", StatusCode: 200})
+	oom := publishBuildFail(t, d, "sess-u", "dev", dir, `[vite] Out of memory in the transform worker`)
+	d.noteDevServerResponse("px-u", &proxy.HTTPLogEntry{Timestamp: nowAfter(oom.ReceivedAt), Method: "GET", URL: "/src/price.ts", StatusCode: 200})
 	time.Sleep(300 * time.Millisecond)
 	assert.Len(t, buildFailsInInbox(t, d, "sess-u"), 2)
 }
@@ -309,6 +309,20 @@ func newCleanLoadFixture(t *testing.T, session string) (*Daemon, string, inciden
 	return d, dir, ev
 }
 
+// nowAfter returns a clock reading strictly after t. Windows' clock can return
+// the same instant for readings taken microseconds apart, and a clean load
+// stamped the same instant as the failure does not retire it (by design: it
+// cannot prove it saw the broken source), so a test that means "a response
+// that started after the failure" must wait for the clock to move.
+func nowAfter(t time.Time) time.Time {
+	for {
+		if now := time.Now(); now.After(t) {
+			return now
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func cleanGET(path string, started time.Time) *proxy.HTTPLogEntry {
 	return &proxy.HTTPLogEntry{Timestamp: started, Method: "GET", URL: "http://127.0.0.1:1" + path, StatusCode: 200}
 }
@@ -351,13 +365,13 @@ func TestBuildFail_CleanLoad_RetentionOffMutatesNothing(t *testing.T) {
 // before the old failure is retired, must survive: in the inbox and in the
 // daemon's record of open failures.
 func TestBuildFail_CleanLoad_NewFailureInTheWindowSurvives(t *testing.T) {
-	d, dir, _ := newCleanLoadFixture(t, "sess-cl-race")
+	d, dir, old := newCleanLoadFixture(t, "sess-cl-race")
 	var fresh incident.IncidentEvent
 	d.buildFailRetiring = func(string) {
 		d.buildFailRetiring = nil
 		fresh = publishBuildFail(t, d, "sess-cl-race", "dev", dir, `[vite] Unexpected token (`+dir+`/src/cart.ts:9:1)`)
 	}
-	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", time.Now()))
+	d.noteDevServerResponse("px-cl", cleanGET("/src/price.ts", nowAfter(old.ReceivedAt)))
 	require.Eventually(t, func() bool {
 		for _, e := range buildFailsInInbox(t, d, "sess-cl-race") {
 			if e.Fingerprint != fresh.Fingerprint {
