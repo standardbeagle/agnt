@@ -190,10 +190,20 @@ func recordCSRFApp(t *testing.T, ps *proxy.ProxyServer) ([]proxy.LogEntry, *prox
 		chromedp.Click(`#create`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#world-created`, chromedp.ByQuery),
 		chromedp.Text(`#world-created`, &created, chromedp.ByQuery),
-		chromedp.Sleep(2*time.Second), // interaction batches flush
 	))
 	require.Equal(t, "Signed in as test@example.com", who)
 	require.Equal(t, "RT world", created)
+	// The page sends interactions 10 to a batch, a batch a second, and every
+	// keystroke is one: wait until the last action has reached the proxy.
+	require.Eventually(t, func() bool {
+		for _, e := range ps.Logger().Query(proxy.LogFilter{}) {
+			if e.Type == proxy.LogTypeInteraction && e.Interaction != nil && e.Interaction.EventType == "submit" &&
+				strings.Contains(e.Interaction.Target.Selector, "create") {
+				return true
+			}
+		}
+		return false
+	}, 20*time.Second, 200*time.Millisecond, "the create submit reaches the proxy")
 	capture, err := ps.StopReplayRecording()
 	require.NoError(t, err)
 
