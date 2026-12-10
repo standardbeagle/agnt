@@ -1,16 +1,20 @@
 ---
 sidebar_position: 8
 title: Replay Testing
-description: Record every API and third-party call into a scenario, replay it offline from an in-page web worker, and measure live vs replay time, flake rate and cloud-grid cost.
+description: Record a run's pages, API and third-party calls into a scenario, replay it offline in headless Chrome, and measure live vs replay time, flake rate and cloud-grid cost.
 ---
 
 # Replay Testing
 
 **End-to-end tests stop failing when a backend is slow, flaky or down.**
-`replaytest` records one real run through your app, then replays it with every
-`fetch` and `XHR` call answered from the recording by an **in-page web
-worker**. The app's API, the services behind it and third-party APIs can all
-be stopped. Only the front end is still served live.
+`replaytest` records one real run through your app, then replays it in headless
+Chrome with every page load and every `fetch` and `XHR` call answered from the
+recording. Replay answers requests through the Chrome DevTools Protocol, before
+they reach the network, and adds nothing to the page, so a strict
+Content-Security-Policy does not get in its way. The app server, the services
+behind it and third-party APIs can all be stopped. Only scripts, styles and
+images are still fetched, from the front end or from a static server you name
+with `base_url`.
 
 The capture covers the app's own API calls and its calls to other origins: a
 payments API, a rates service, another team's service, or your API on another
@@ -49,11 +53,14 @@ replaytest {action: "replay", name: "checkout", preset: "empty_array"}
 replaytest {action: "compare", name: "checkout", runs: 5}
 ```
 
-`stop` reports what it saved: how many calls came from the app's own origin, how
-many from other origins, and which recordings hold only part of a body. The proxy
-keeps 10KB of a same-origin body, and the page sends 32KB of a cross-origin one.
-Replay serves a cut body as it is, so it is listed when it is made rather than
-found later as a parse error.
+`stop` reports what it saved: how many calls came from the app's own origin
+(and how many of those are pages), how many from other origins, how many static
+assets it left out, and which recordings hold only part of a body. The proxy
+keeps up to 2MB of each of the app's responses, decompressed, and the page sends
+32KB of a cross-origin one. Replay serves a cut body as it is, so it is listed
+when it is made rather than found later as a parse error. A response that could
+not be decompressed is listed as **unreplayable**: replay fails, naming it, if
+the page asks for it.
 
 ## Actions
 
@@ -66,7 +73,7 @@ found later as a parse error.
 | `edit` | Pro | Change a saved recording on purpose: a value, a status, a dropped call, a step; optionally as a new variant |
 | `undo` | Pro | Swap a scenario with the version its last `edit` replaced |
 | `refine` | Pro | LLM-assisted scenario cleanup (needs `ANTHROPIC_API_KEY` or `CLAUDE_KEY`) |
-| `replay` | Pro | Drive headless Chrome, mock the network in-page, assert via DOM signature; each run reports `duration_ms` |
+| `replay` | Pro | Drive headless Chrome, answer pages and API calls from the recording, assert via DOM signature; each run reports `duration_ms`; `base_url` serves static assets from another server |
 | `compare` | Pro | Live vs replay, interleaved: per-run time, median, mean, total, failures, speedup; optional cloud-grid estimate |
 | `explore` | Pro | Return a seed partition for fanning out browser-debugger subagents |
 
@@ -102,9 +109,11 @@ cover:
 
 A JWT is replaced by a placeholder JWT of the same three-part shape, so a page
 that splits or decodes a token keeps working; other values become
-`[redacted:<kind>]`. Matching does not change: request headers and query values
-were never stored, a request body is stored only as an 8-byte hash, and a token
-in a URL path is templated to `:jwt` on both the recording and the replay side.
+`[redacted:<kind>]`. Request headers and query values are never stored. A
+request body is stored redacted, and at replay a redacted value matches whatever
+the page sends there, so a sign-in form that posts back a CSRF token it was
+served still matches. A token in a URL path is templated to `:jwt` on both the
+recording and the replay side.
 `stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
 
 Personal data (emails, names, addresses) is yours to name. Add field names and
@@ -171,11 +180,23 @@ cheapest way to find the error paths nobody wrote a fixture for:
 
 | Traffic | How | Replayed |
 |---|---|---|
-| The app's own `fetch`/`XHR` | Proxy traffic log | Yes, matched by method, path template, query keys and body signature |
+| The app's pages (documents) | The proxy's replay recording, as the app sent them | Yes |
+| The app's own `fetch`/`XHR`, including React Server Components requests | The proxy's replay recording, whole and decompressed | Yes, matched by method, path template, query keys and body (JSON by value, forms field by field) |
 | `fetch`/`XHR` to another origin | The page reports each response it can read (`replay_capture`) while `record` is open | Yes, and only to requests for the same origin |
 | Opaque (`no-cors`) responses | Counted, not recorded: the page cannot read them either | No |
 | WebSocket, EventSource, `sendBeacon` | Not recorded | No |
-| HTML, JS, CSS, images | Not replayed | Serve the front end (a static server or `vite preview`) |
+| Scripts, styles, images, fonts | Not recorded (counted) | Fetched from the front end, or from `base_url` (a static server or `vite preview`) |
+
+A path segment is treated as an id, and matches any value, only when it looks
+like one: a number, a UUID, a JWT, or a long token mixing digits and letters.
+`/api/conversations` matches only itself.
+
+Each step follows the order you acted in: the page stamps every click, keystroke
+and submit as it happens. Clicking a form's submit button is one step, and
+replay clicks the same button, so the page's own submit handler runs once.
+
+A request with no recording gets status 599 and fails the run, naming the
+request; it never waits.
 
 ## Measuring CI time and grid cost
 
@@ -321,8 +342,8 @@ called with `fetch`) replays like any other call.
 **What does not.**
 
 - **Redirect-based sign-in is not replayed.** OIDC and SAML log-ins navigate
-  the whole page to the identity provider and back. Replay serves only
-  `fetch`/`XHR`; it does not serve documents. Each replay starts a fresh
+  the whole page to the identity provider and back. Replay serves only the
+  app's own pages, not the identity provider's. Each replay starts a fresh
   browser with no cookies or storage, and navigates to the app's own URL, so a
   page that redirects an anonymous visitor to sign in will redirect at replay
   too. For local sign-in, use agnt's dev OIDC issuer

@@ -46,7 +46,7 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record every API and third-party call, replay offline from an in-page web worker, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
+| `replaytest` | Record documents, every API and third-party call, replay offline over the Chrome DevTools Protocol, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
@@ -175,31 +175,46 @@ replay_cursor: 2026-07-06T01:20:00Z
 
 ## replaytest Tool
 
-Records a run through the app, then replays it with every API answered from an in-page web worker, so the backend and third-party services can be down. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+Records a run through the app, then replays it in headless Chrome with every document and API call answered from the recording (CDP `Fetch.fulfillRequest`), so the app server, the backend and third-party services can all be down. Nothing is injected into the page, so the app's Content-Security-Policy does not get in the way. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
 
 | Action | Does |
 |---|---|
-| `record` | Opens a recording window on `proxy_id`, then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says that calls to other origins are not being captured. |
-| `stop` | Pulls the proxy log for the window, redacts it (see **Redaction**) and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix), and `redacted`: counts by kind, never values. |
+| `record` | Opens a recording window on `proxy_id` and starts the proxy's replay recording (whole, decoded documents and API responses; if it cannot start, the reply warns and `stop` falls back to the traffic log). It then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says that calls to other origins are not being captured. |
+| `stop` | Stops the proxy's replay recording, takes the steps and cross-origin captures from the log, redacts (see **Redaction**) and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin` (of which `documents`), `external`, `static_skipped`, `truncated` (keys whose body is only a prefix) and `unreplayable` (keys with no usable body; the message names them, and a replay that requests one fails), and `redacted`: counts by kind, never values. |
 | `edit` | Applies `operations` to a saved scenario (see **Editing a recording**). Nothing is written if any operation or the validation fails. |
 | `undo` | Swaps the scenario with the version its last `edit` replaced (`<name>.prev.json`); a second `undo` redoes the edit. |
-| `cancel` | Discards the window and switches capture off. |
-| `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. |
-| `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
+| `cancel` | Discards the window, stops the proxy's replay recording and switches capture off. |
+| `replay` | Headless Chrome answered from the recording, `preset` optional, `base_url` optional (see **Replay**). Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. A replay that cannot run saves a report with its `error`, so a stale passing report never stands. |
+| `compare` | Interleaves `runs` live runs (the real backend, nothing intercepted) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
 | `refine`, `explore` | Unchanged: LLM assertion masking; the seed partition for fan-out. |
 | `list`, `show` | Free. `show` returns the scenario and `keys`, the recording keys `edit` takes. |
 
 **What is recorded**
 
-- **The app's own calls** go through the proxy and come from its log. A body over 10KB is kept as its first 10KB and flagged `truncated`. A binary body is flagged the same way.
+- **The app's own documents and API calls** come from the proxy's replay recording (`proxy/replay_recorder.go`), kept apart from the traffic log. It stores the response the app sent, before agnt's page runtime is added, decoded from gzip, br, deflate or zstd (the `Content-Encoding` and `Content-Length` go with it), up to 2MB a body, 8MB in all and 3000 calls. A body over 2MB is kept as its first 2MB and flagged `truncated`. A body that cannot be decoded is stored empty and flagged `unreplayable`; its placeholder is never stored as a response.
+  - Documents are the page the app sent (the content frame, never agnt's wrapper page). The proxy's origin and its frame marker are rewritten to the app's in bodies, headers and request bodies.
+  - API and data calls: `fetch`/XHR, and React Server Components requests (`RSC: 1` or `text/x-component`).
+  - The request body is stored (after redaction) so replay can match it by content.
+  - Conditional request headers (`If-None-Match`, `If-Modified-Since`) are dropped while recording, so the app answers with a body rather than a 304.
+- **Static assets** (scripts, styles, images, fonts, `/_next/static/`) are not recorded; `stop` counts them. Replay fetches them from the front end, or from `base_url`.
 - **Calls to other origins** (a third-party API, or the app's API on another port) never reach the proxy. While capture is on, `api-tracker.js` clones each cross-origin response the page can read and sends a `replay_capture` frame: method, URL, status, content type, the body up to 32KB, and the request body's SHA-256 signature.
   - The proxy logs it as its own type, `replay_capture`. It never goes to the channel or the incident inbox.
   - Frames from an untrusted connection are dropped.
   - Opaque (`no-cors`) responses are counted in `__devtool_api.replayCaptureStats()` and not recorded.
-- A cross-origin recording keys on its origin (`MatchKey.origin`). At replay it answers only requests to that origin. A capture whose origin is the proxy's target is stored as a same-origin call.
-- **Not recorded:** WebSocket, EventSource and `sendBeacon` traffic. Documents and static assets are not recorded either, so replay needs the front end served.
+- A cross-origin recording keys on its origin (`MatchKey.origin`). At replay it answers only requests to that origin, with the CORS headers the page needs. A capture whose origin is the proxy's target is stored as a same-origin call.
+- **Steps.** The page stamps each interaction when it happens, and a click or submit records any pending typed value first, so steps follow the order of the user's actions. Clicking a submit button is one `submit` step that names the button: replay clicks it, so the page's own handlers run once. A form submitted with Enter replays with `requestSubmit()`.
+- **Not recorded:** WebSocket, EventSource and `sendBeacon` traffic.
+- With a daemon too old for the replay recording, `stop` uses the traffic log: API calls only, 10KB of each body, and compressed bodies unreplayable. Documents then load live at replay.
 
-**Redaction.** `stop` and `edit` redact before anything is written: secret response headers (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`-style), credential query values in the navigation URL, JWTs anywhere, `Bearer`/`Basic` credentials in text, JSON and form fields with secret names (`password`, `token`, `access_token`, `refresh_token`, `api_key`, `client_secret`, `authorization`, `session`, ...), and values typed into password- or token-like inputs. A JWT is replaced by a placeholder JWT of the same shape; other values by `[redacted:<kind>]`. Matching is unchanged: request headers and query values were never stored, the request body is stored only as an 8-byte hash, and a JWT path segment is templated to `:jwt` in both Go and the worker. Projects add field names and regexes in `.agnt.kdl` `replaytest.redact` (`docs/configuration.md` § Replay Test Redaction); `defaults "off"` turns the built-in rules off and every write then carries a WARNING. A JSON field holding a number (a numeric PIN) is not redacted by name; add a pattern for it.
+**Replay**
+
+- Every request the page makes is paused over CDP. Documents and API calls are answered from the recording; a scenario recorded without documents loads them live.
+- A request with no matching recording, or whose recording is unreplayable, gets status 599 with `{"__replay_miss":true}` and fails the run, named in its failures. It never hangs.
+- A request matches on method, origin, templated path and query key names, then on its body: a JSON body by value, a form body field by field, in any order. A recorded value that redaction replaced matches any value, so a sign-in that posts back a redacted CSRF token still matches. Older scenarios match on the body hash.
+- Paths are templated only where a segment looks like an id: digits, a UUID, a JWT, or a long opaque token with digits and letters. `/api/conversations` stays as it is. Scenarios saved before this rule keep their own.
+- `base_url` points static assets at another server, such as a static server for the built front end, so CI needs no app server.
+
+**Redaction.** `stop` and `edit` redact before anything is written: secret response headers (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key`-style), credential query values in the navigation URL, JWTs anywhere, `Bearer`/`Basic` credentials in text, JSON and form fields with secret names (`password`, `token`, `access_token`, `refresh_token`, `api_key`, `client_secret`, `authorization`, `session`, ...), and values typed into password- or token-like inputs. A JWT is replaced by a placeholder JWT of the same shape; other values by `[redacted:<kind>]`. Request headers and query values are never stored. The request body is stored redacted, and replay treats each placeholder as matching any value. A JWT path segment is templated to `:jwt`. Projects add field names and regexes in `.agnt.kdl` `replaytest.redact` (`docs/configuration.md` § Replay Test Redaction); `defaults "off"` turns the built-in rules off and every write then carries a WARNING. A JSON field holding a number (a numeric PIN) is not redacted by name; add a pattern for it.
 
 **Editing a recording.** `edit` takes `name`, `operations` (applied in order) and optional `variant` (save the result as a new scenario and leave `name` alone). Operations:
 
@@ -218,6 +233,7 @@ Records a run through the app, then replays it with every API answered from an i
 - After each step, its assertions and its DOM signature are rechecked every 100ms until they hold, for at most 5s (`Driver.AssertWait`). A live page gets the time its real API calls take. A replayed one usually holds at the first check. A step whose checks still fail ends the run, failed, with the remaining steps listed as not run; a click, input or submit waits at most the same 5s for its element.
 - `live` and `replay` summaries: median, mean, `total_ms`, min and max ms, passes, failures, `flake_rate`.
 - `speedup` (live median ÷ replay median) and `saved_ms_per_run`; `mean_speedup` (live mean ÷ replay mean) and `saved_ms_total`. On a flaky backend the median hides the failed runs; the mean and total carry them.
+- When either lane fails every run, there is no speedup, saving or grid estimate: `no_valid_comparison` says which lane failed and its counts.
 - `grid`, only when the `grid` input is given. All four inputs are required, none has a default, and all are echoed back:
   - `price_per_parallel_month` (USD);
   - `price_source` (URL and date read);

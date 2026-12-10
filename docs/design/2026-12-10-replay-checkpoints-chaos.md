@@ -428,14 +428,29 @@ These must be resolved before the phase they block starts:
    - A faulted write (POST, PUT, DELETE) whose UI still shows success passes every rule. Add: a faulted write must show error UI or the trial fails.
    - An alert already on screen must not mark a crash as Handled; check uncaught errors first.
    - `__rt_errors` resets per document, so errors must be drained before every document change, including clicks that navigate.
-4. **Whole bodies (Phase 1).** 50 MB in `Scenario.Blobs` inside the scenario JSON would bloat git and be re-injected per document. Store large bodies as separate content-addressed files and serve them from the worker on demand.
+4. **Whole bodies (Phase 1).** *Partly resolved (dogfood item 4): the proxy's replay recording keeps decoded bodies up to 2 MB each, 8 MB in all; they still live in `Scenario.Blobs`.* 50 MB in `Scenario.Blobs` inside the scenario JSON would bloat git and be re-injected per document. Store large bodies as separate content-addressed files and serve them from the worker on demand.
 5. **Settle (Phase 1).** Dropping the 300 ms sleep is unsafe when a `present` assertion already holds before the action, and for baseline capture. Keep the sleep for those steps, and bound the implicit first navigation and `WaitReady` too.
 6. **Confirmation cost in CI (Phase 7).** With in-memory checkpoints per suite run, confirming every consumer every run costs M full runs, so speed-run cannot pay in CI as written. Confirm once per invalidation key and cache that verdict, not the checkpoint.
 7. **Test-environment trust (§9.0).** `.agnt.kdl` is a repo file a cloned repo or assistant can edit. Declaring a production host `kind="test"` must need the same out-of-repo user approval as command hooks; the relaxed rules then apply. CI `--allow-hooks` likewise needs a pinned hash, not a bare flag.
-8. **Live third parties (§7.6).** An in-page shim cannot stop form posts, redirects or worker traffic to third parties. Live mode needs the proxy to block undeclared third-party origins, and it must say what it cannot block.
-9. **CI front end (Phase 1).** Replay still loads HTML and scripts from `Scenario.BaseURL`. CI needs a `--base-url` and a documented way to serve the built front end.
+8. **Live third parties (§7.6).** *Changed by dogfood item 1: in a browser agnt drives, replay now intercepts every request over CDP Fetch, form posts and navigations included; the in-page shim remains only for browsers agnt does not drive.* An in-page shim cannot stop form posts, redirects or worker traffic to third parties. Live mode needs the proxy to block undeclared third-party origins, and it must say what it cannot block.
+9. **CI front end (Phase 1).** *Resolved (dogfood item 1): documents are recorded and served, and `base_url` points static assets at a static server.* Replay still loads HTML and scripts from `Scenario.BaseURL`. CI needs a `--base-url` and a documented way to serve the built front end.
 10. **Grid thresholds (Phase 0 and 6).** A wait share ≥ 20% cannot meet a ≥ 25% session-seconds gate. Measure removable wait on the critical path, and align the two thresholds.
 11. **Re-recording.** This is the cost the assistant raises, and no lever lowers it. A scheduled live re-record into a branch, with a diff for review, is the candidate.
+
+### 12a.1 Defects from dogfooding on a Next.js 15 app (2026-12-10), all resolved
+
+Recording and replaying a sign-in and a create form on a real Next.js 15 app (strict CSP, gzip everywhere, next-auth dev credentials) found ten defects. Each is fixed and tested; items 1-4 and 8 also by `TestE2E_ReplayFetch_StrictCSPGzipFormsAndCSRF` (real Chrome).
+
+1. **Transport.** The CSP `worker-src 'self'` blocked the blob worker and every replayed fetch hung. Replay now answers over CDP `Fetch.fulfillRequest`, documents included; static assets continue live or to `base_url`; an unmatched request gets 599 and fails the run by name. `Page.setBypassCSP` was not needed. The in-page bundle's `ask()` fails within 10s, or at once when the worker cannot start.
+2. **Submit.** A click on a submit button recorded a click and a submit, replayed as `form.submit()` (no submit event, React's handler never ran). It is one step naming the button; replay clicks it, or calls `requestSubmit()`.
+3. **Order.** The 300ms input debounce recorded a typed value after the click that followed it, and the proxy stamped events by batch arrival. The page stamps events (`timeOrigin + now()`, a sequence) and flushes pending inputs on click and submit; steps sort by the stamp.
+4. **Bodies.** The traffic log's `[content-encoded gzip body not captured]` placeholder was stored as the response. The proxy's replay recording decodes gzip/br/deflate/zstd; an undecodable body is unreplayable and `stop` lists it.
+5. **Scope.** Static chunks were recorded and filled the truncated list; documents were not recorded. Documents and API/RSC calls are recorded, statics counted only.
+6. **Selectors.** Test ids, then role and accessible name, then a stable id; generated ids (`_r_1_`, `radix-…`, `:r0:`) are skipped.
+7. **Templating.** `/api/conversations` became `/api/:id`. Only id-like segments are templated; scenarios saved at version 1 keep the old rule.
+8. **Form bodies.** Requests matched on a body hash, so the redacted CSRF token never matched. Bodies are stored redacted and matched by content, placeholders as wildcards.
+9. **compare** reported a speedup against a lane that failed every run. It now reports `no_valid_comparison` with the counts.
+10. **Report.** A replay that errored left the previous passing report. It saves a report with the error, or clears it when the scenario cannot load.
 
 ## 12b. Phase 0 results (2026-12-10)
 
