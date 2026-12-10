@@ -62,6 +62,12 @@ when it is made rather than found later as a parse error. A response that could
 not be decompressed is listed as **unreplayable**: replay fails, naming it, if
 the page asks for it.
 
+Start `record` after the app has loaded through the proxy. `record` switches on
+the capture of other-origin calls inside the page, so with no page connected it
+cannot, and says so: the app's own calls are still recorded, and to capture a
+third-party API, `cancel`, load (or reload) the app through the proxy, and
+`record` again.
+
 ## Actions
 
 | Action | License | Description |
@@ -73,7 +79,7 @@ the page asks for it.
 | `edit` | Pro | Change a saved recording on purpose: a value, a status, a dropped call, a step; optionally as a new variant |
 | `undo` | Pro | Swap a scenario with the version its last `edit` replaced |
 | `refine` | Pro | LLM-assisted scenario cleanup (needs `ANTHROPIC_API_KEY` or `CLAUDE_KEY`) |
-| `replay` | Pro | Drive headless Chrome, answer pages and API calls from the recording, assert via DOM signature; each run reports `duration_ms`; `base_url` serves static assets from another server |
+| `replay` | Pro | Drive headless Chrome, answer pages and API calls from the recording, check each step's assertions and page skeleton; each run reports `duration_ms`; `base_url` serves static assets from another server |
 | `compare` | Pro | Live vs replay, interleaved: per-run time, median, mean, total, failures, speedup; optional cloud-grid estimate |
 | `explore` | Pro | Return a seed partition for fanning out browser-debugger subagents |
 
@@ -155,11 +161,13 @@ replaytest {action: "undo", name: "checkout"}
 Operations: `set` and `remove` a value at a dot path in a recorded JSON body
 (`items.0.email`, `*` for every element), `repeat` an array to a count (a huge
 payload), `set_status` (an error response), `drop_recording`, and `set_step`
-(a step's selector or typed value). `show` lists the recording keys `edit`
-takes. Every edit is validated before anything is written; if any operation
+(a step's selector or typed value), `set_ignore_body_fields` (request-body
+fields whose values replay does not compare) and `set_dom_similarity` (how
+close a step's page skeleton must be, default 0.9). `show` lists the recording
+keys `edit` takes. Every edit is validated before anything is written; if any operation
 fails, nothing is. Redaction runs again on the result, the replaced version is
 kept for `undo`, and DOM baselines are cleared so the next replay records new
-ones. Fuzz presets mutate every response at replay time and save nothing;
+ones (the two matching options above keep them). Fuzz presets mutate every response at replay time and save nothing;
 `edit` changes named recordings on disk, so the change shows up in a diff.
 
 ## Fuzz presets
@@ -195,8 +203,62 @@ Each step follows the order you acted in: the page stamps every click, keystroke
 and submit as it happens. Clicking a form's submit button is one step, and
 replay clicks the same button, so the page's own submit handler runs once.
 
+A click is named by what you saw when CSS could only name it by position. A
+header button labelled Build is `nav >> role=button[name="Build"]`, and a
+card's title is `main >> text="Noir"`. A click on a link's label or a button's
+icon counts as a click on the link or button. Test ids, `aria-label`s, form
+field names and stable ids are still used first. The `>>` part is the nearest
+landmark that makes the name unique. These names survive a reordered list or a
+new wrapper `div`; an `nth-of-type` path does not.
+
+A request body is matched by content, and values the page makes afresh on every
+run are matched by shape: an ISO timestamp such as a client's `lastEditedAt`,
+an epoch number in a field named for time, and a UUID or nonce in a field named
+for an id. Every other field must match. Name more fields with
+`set_ignore_body_fields`.
+
 A request with no recording gets status 599 and fails the run, naming the
-request; it never waits.
+request; it never waits. The exception is a speculative prefetch: a
+`<link rel=prefetch>`, a request sent with `Sec-Purpose: prefetch`, or Next.js's
+`Next-Router-Prefetch`. Replay answers it with an empty 204 and lists it in the
+run's `notes`. Next.js 15 marks only a `<Link>`'s default prefetch that way. A
+`prefetch={true}` link or `router.prefetch()` sends no marker, so replay
+cannot tell it from a navigation and it still fails when it was not recorded.
+
+### Checking the page, not its markup
+
+After each step, replay checks the step's assertions exactly, and checks the
+page's skeleton loosely. The skeleton is its landmarks, headings, form fields,
+buttons, links and test ids, each placed by the landmarks around it.
+
+- List items count once, without their text. A list in another order, or with
+  more items, has the same skeleton.
+- Digits are folded, so "3 minutes ago" and "5 minutes ago" match.
+- A step fails when a landmark or form field is gone, or when the page's
+  skeleton is less than 90% similar to the baseline and more than one element
+  changed.
+- It still catches a missing nav, form or field, an error page in place of the
+  real one, rewritten headings, or a list that became a table.
+- It no longer catches the text of list items, one changed button or heading,
+  or wrapper markup that changes nothing the skeleton lists. Put what must stay
+  exactly the same in an assertion.
+
+The first replay records the baseline once the page stops changing, and
+`compare` runs a replay first, so live runs compare against it. A scenario
+saved with the older exact page hash gets a skeleton on its next replay.
+
+## Chrome's sandbox on locked-down hosts
+
+`replay` and `compare` start headless Chrome with its sandbox on. Some hosts
+restrict unprivileged user namespaces, which the sandbox needs: Ubuntu 24.04
+and CI runners built from that image, among others
+(`sysctl kernel.apparmor_restrict_unprivileged_userns` prints `1`). There
+Chrome stops with "No usable sandbox", and agnt's error names the fix. On a
+disposable CI runner, pass `chrome_no_sandbox: true`, or set
+`AGNT_CHROME_NO_SANDBOX=1` (exactly `1`) where the MCP server runs. On a
+machine you keep, give Chrome an AppArmor profile that allows user namespaces
+instead. The opt-in is never on by default, and a run without the sandbox says
+so.
 
 ## Measuring CI time and grid cost
 
@@ -354,7 +416,7 @@ called with `fetch`) replays like any other call.
   recording still answers with the old shape, and replay stays green. Re-record
   the flow, or update the recording with `edit` when you know what changed.
   `compare` runs the scenario live too, and a live run fails when an element a
-  step needs no longer appears or the page's DOM signature changes. It cannot
+  step needs no longer appears or the page's skeleton changes. It cannot
   tell a contract change from a flaky backend, and it does not see a change
   that leaves the page looking the same. It is not a contract test.
 
