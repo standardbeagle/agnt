@@ -1,0 +1,65 @@
+{
+  "name": "editorsave",
+  "version": 2,
+  "recorded_at": "2026-12-10T14:17:00Z",
+  "base_url": "http://localhost:3000",
+  "steps": [
+    {
+      "index": 0,
+      "kind": "navigate",
+      "selector": "/signin",
+      "assertions": []
+    }
+  ],
+  "recordings": [
+    {
+      "match": {
+        "method": "GET",
+        "path": "/signin",
+        "query_keys": null
+      },
+      "kind": "document",
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_ref": "blob:0",
+      "hits": 1
+    },
+    {
+      "match": {
+        "method": "GET",
+        "path": "/",
+        "query_keys": null
+      },
+      "kind": "document",
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "body_ref": "blob:1",
+      "hits": 1
+    },
+    {
+      "match": {
+        "method": "POST",
+        "path": "/api/notes/save",
+        "query_keys": null
+      },
+      "kind": "data",
+      "request_body": "{\"noteId\":\"note_4k2p9x\",\"version\":3,\"content\":\"Buy milk and eggs.\",\"lastEditedAt\":\"2026-12-10T14:17:37.284Z\",\"clientId\":\"3f2c9a1e-7b4d-4c8e-9f10-2a6b5c7d8e9f\"}",
+      "request_content_type": "application/json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body_ref": "blob:2",
+      "hits": 1
+    }
+  ],
+  "blobs": {
+    "blob:0": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Notes Demo</title><script src=\"/static/app.js\" defer></script></head>\n<body class=\"app\"><div hidden=\"\"><!-- boundary --></div><div class=\"shell\"><main class=\"center\" data-testid=\"login-page\"><div class=\"card\" data-testid=\"login-card\">\n<div class=\"card-head\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\"></path></svg><h1 data-testid=\"login-title\">Sign in to Notes Demo</h1>\n<p data-testid=\"login-description\">Use a test account to continue</p></div>\n<div class=\"card-body\"><button class=\"btn\" data-testid=\"provider-a-button\">Continue with Provider A</button><button class=\"btn\" data-testid=\"provider-b-button\">Continue with Provider B</button>\n<form data-testid=\"test-login-form\"><input type=\"email\" name=\"email\" value=\"user@example.com\"><input type=\"text\" name=\"name\" value=\"Test User\"><button type=\"submit\" data-testid=\"test-login-button\">Sign in</button></form>\n</div></div></main></div><script>self.__app_state=[1,\"payload\"]</script></body></html>",
+    "blob:1": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Notes Demo</title></head>\n<body class=\"app\"><header class=\"top\"><nav aria-label=\"Main\"><ul><li class=\"nav-item\"><a href=\"/\">Home</a></li><li class=\"nav-item\"><button>New</button></li><li class=\"nav-item\"><a href=\"/settings\">Settings</a></li></ul></nav></header>\n<main data-testid=\"home-page\"><h1>Your notes</h1><section><h2>Recent</h2><div class=\"grid\"><div class=\"note-card\"><h3>Groceries</h3><p>edited 2 minutes ago</p><button>Open</button></div><div class=\"note-card\"><h3>Reading list</h3><p>edited 1 hour ago</p><button>Open</button></div><div class=\"note-card\"><h3>Trip ideas</h3><p>edited 3 days ago</p><button>Open</button></div></div></section>\n<form data-testid=\"quick-note\"><textarea name=\"content\"></textarea><button type=\"submit\">Save note</button></form></main>\n<footer><a href=\"/about\">About</a></footer></body></html>",
+    "blob:2": "{\"ok\":true,\"version\":4}"
+  }
+}

@@ -10,17 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The story app's editor save, recorded: its body carries the client's
-// lastEditedAt, new on every save.
-func storyEditorSave(t *testing.T) (*Scenario, *Recording) {
+// A synthetic note editor's save (testdata/editorsave): its body carries the
+// client's lastEditedAt and a client-generated clientId, new on every save.
+func editorSave(t *testing.T) (*Scenario, *Recording) {
 	t.Helper()
-	data, err := os.ReadFile("testdata/story/editor-start.json")
+	data, err := os.ReadFile("testdata/editorsave/notes.json")
 	require.NoError(t, err)
 	sc, err := UnmarshalScenario(data)
 	require.NoError(t, err)
 	for i := range sc.Recordings {
 		r := &sc.Recordings[i]
-		if r.Match.Method == "POST" && r.Match.Path == "/api/editor/save" {
+		if r.Match.Method == "POST" && r.Match.Path == "/api/notes/save" {
 			require.Contains(t, r.RequestBody, `"lastEditedAt":"2026-12-10T14:17:37.284Z"`)
 			return sc, r
 		}
@@ -46,19 +46,21 @@ func rewrite(t *testing.T, body string, set map[string]any) string {
 	return string(out)
 }
 
-func TestReplayServer_StoryEditorSaveMatchesWithANewClientTimestamp(t *testing.T) {
-	sc, save := storyEditorSave(t)
-	live := rewrite(t, save.RequestBody, map[string]any{"lastEditedAt": "2026-12-11T09:02:11.007Z"})
+func TestReplayServer_EditorSaveMatchesWithANewClientTimestampAndID(t *testing.T) {
+	sc, save := editorSave(t)
+	live := rewrite(t, save.RequestBody, map[string]any{"lastEditedAt": "2026-12-11T09:02:11.007Z", "clientId": "0b1c2d3e-4f50-4617-8899-aabbccddeeff"})
 	assert.True(t, requestBodyMatches(save, live, nil), "a new client timestamp matches")
 
 	rs := newReplayServer(sc, "", nil)
-	rec, err := rs.take(reqData, "POST", sc.BaseURL+"/api/editor/save", live)
+	rec, err := rs.take(reqData, "POST", sc.BaseURL+"/api/notes/save", live)
 	require.NoError(t, err, "the save replays")
 	assert.Same(t, save, rec)
 
 	// Everything else is still compared.
 	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"content": "Other text."}), nil), "content is compared")
 	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"version": 1}), nil), "version is compared")
+	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"noteId": "note_9z8y7x"}), nil), "a server id is compared")
+	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"clientId": "not-a-uuid"}), nil), "an id that is no UUID fails")
 	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"lastEditedAt": nil}), nil), "the field must be there")
 	assert.False(t, requestBodyMatches(save, rewrite(t, live, map[string]any{"lastEditedAt": "yesterday"}), nil), "a timestamp that is no timestamp fails")
 }

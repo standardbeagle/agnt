@@ -121,26 +121,39 @@ func TestScenario_DOMThreshold(t *testing.T) {
 	assert.Equal(t, DefaultDOMSimilarity, (&Scenario{DOMSimilarity: 3}).domThreshold())
 }
 
-// The sign-in document recorded from the Next.js app: its skeleton names the
-// page's structure, and the client-side noise React and Next add around it
-// (dev overlay, script payloads, a hidden suspense boundary) changes nothing.
-func TestDOMSkeleton_StoryAppSignInDocument(t *testing.T) {
-	data, err := os.ReadFile("testdata/story/editor-start.json")
+// Synthetic documents (testdata/editorsave): a sign-in page and a home page
+// with a list of notes. Framework noise around the sign-in page (a dev
+// overlay, script payloads, hidden boundaries) changes nothing, and the home
+// page reordered, regrown and re-timestamped has the same skeleton.
+func TestDOMSkeleton_FixtureDocuments(t *testing.T) {
+	data, err := os.ReadFile("testdata/editorsave/notes.json")
 	require.NoError(t, err)
 	sc, err := UnmarshalScenario(data)
 	require.NoError(t, err)
-	doc := sc.Blobs[sc.Recordings[0].BodyRef]
-	require.Contains(t, doc, "signin-page")
-	base := DOMSkeleton(doc)
+	signin := sc.Blobs[sc.Recordings[0].BodyRef]
+	require.Contains(t, signin, "login-page")
+	base := DOMSkeleton(signin)
 	t.Logf("sign-in skeleton: %q", base)
 	assert.Contains(t, base, `L main`)
-	assert.Contains(t, base, `T main signin-page`)
-	assert.Contains(t, base, `H1 main "welcome to ai storyteller"`)
-	for _, tok := range base {
-		assert.False(t, strings.HasPrefix(tok, "L ") && strings.Contains(tok, "nextjs"), tok)
-	}
-
-	noisy := strings.Replace(doc, "</body>", `<nextjs-portal><h1>1 issue</h1></nextjs-portal><script>self.__next_f.push([1,"x"])</script><div aria-hidden="true"><button>Toast</button></div></body>`, 1)
+	assert.Contains(t, base, `T main login-page`)
+	assert.Contains(t, base, `H1 main "sign in to notes demo"`)
+	assert.Contains(t, base, `C main>form input[email][email]`)
+	noisy := strings.Replace(signin, "</body>", `<nextjs-portal><h1>1 issue</h1></nextjs-portal><script>self.__next_f.push([1,"x"])</script><div aria-hidden="true"><button>Toast</button></div></body>`, 1)
 	d := CompareSkeleton(base, DOMSkeleton(noisy))
 	assert.Equal(t, 1.0, d.Similarity, d.String(DefaultDOMSimilarity))
+
+	home := sc.Blobs[sc.Recordings[1].BodyRef]
+	hb := DOMSkeleton(home)
+	assert.Contains(t, hb, `L header>nav[main]`)
+	assert.Contains(t, hb, `H3 main* *`)
+	reloaded := strings.NewReplacer(
+		`<h3>Groceries</h3><p>edited 2 minutes ago</p>`, `<h3>Trip ideas</h3><p>edited 5 minutes ago</p>`,
+		`<h3>Trip ideas</h3><p>edited 3 days ago</p>`, `<h3>Groceries</h3><p>edited 9 seconds ago</p>`,
+		`</div></section>`, `<div class="note-card"><h3>New note</h3><p>edited just now</p><button>Open</button></div></div></section>`,
+	).Replace(home)
+	require.NotEqual(t, home, reloaded)
+	d = CompareSkeleton(hb, DOMSkeleton(reloaded))
+	assert.Equal(t, 1.0, d.Similarity, d.String(DefaultDOMSimilarity))
+	gone := strings.Replace(home, `<form data-testid="quick-note"><textarea name="content"></textarea><button type="submit">Save note</button></form>`, "", 1)
+	assert.False(t, CompareSkeleton(hb, DOMSkeleton(gone)).OK(DefaultDOMSimilarity), "the form gone fails")
 }
