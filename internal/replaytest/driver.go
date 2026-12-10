@@ -2,6 +2,7 @@ package replaytest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -257,7 +258,11 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		}
 	case StepInput:
 		// Value is the field's whole recorded content, so replace, not append.
-		if err = sess.RunWithTimeout(wait, chromedp.Clear(step.Selector, chromedp.ByQuery), chromedp.SendKeys(step.Selector, step.Value, chromedp.ByQuery)); err != nil {
+		// chromedp.Clear fails on an empty <textarea> ("node does not have
+		// child #text node"), so the field is emptied in the page instead,
+		// through the prototype's value setter so React-style controlled
+		// inputs see the change.
+		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(step.Selector, chromedp.ByQuery), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(step.Selector, step.Value, chromedp.ByQuery)); err != nil {
 			return "", nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:
@@ -454,4 +459,21 @@ func jsString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// clearFieldJS empties an input or textarea the way a user would: through the
+// element prototype's value setter, then an input event, so framework state
+// (React's value tracker) follows.
+func clearFieldJS(selector string) string {
+	sel, _ := json.Marshal(selector)
+	return `(() => {
+  const el = document.querySelector(` + string(sel) + `);
+  if (!el || !("value" in el) || el.value === "") return true;
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+    : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  const set = Object.getOwnPropertyDescriptor(proto, "value").set;
+  set.call(el, "");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+})()`
 }
