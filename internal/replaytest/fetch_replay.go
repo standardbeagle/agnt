@@ -44,6 +44,8 @@ import (
 //     599 and the body {"__replay_miss":true} (the unmatched policy the
 //     in-page worker always had), and the run fails naming it. So does a
 //     request whose recording is Unreplayable.
+//   - A speculative prefetch with no recording (prefetchSignal) is answered
+//     204 and listed in the run's notes, not its failures.
 //
 // The in-page worker bundle (worker_bundle.go) remains for browsers agnt does
 // not drive.
@@ -65,6 +67,7 @@ type replayServer struct {
 	mu       sync.Mutex
 	queues   map[string][]*replayQueued
 	failures []string
+	notes    []string
 }
 
 type replayQueued struct {
@@ -180,6 +183,46 @@ func (rs *replayServer) fail(msg string) {
 	rs.mu.Unlock()
 }
 
+func (rs *replayServer) note(msg string) {
+	rs.mu.Lock()
+	rs.notes = append(rs.notes, msg)
+	rs.mu.Unlock()
+}
+
+// Notes returns what the run asked for, could not be served, and did not
+// need: speculative prefetches.
+func (rs *replayServer) Notes() []string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return append([]string(nil), rs.notes...)
+}
+
+// prefetchSignal names the documented signal that marks a request as a
+// speculative prefetch, or "" for a request the page needs:
+//
+//   - Chrome's resource type Prefetch: <link rel=prefetch>;
+//   - Sec-Purpose: prefetch (also "prefetch;prerender", speculation rules)
+//     or the older Purpose: prefetch;
+//   - Next-Router-Prefetch: Next.js's App Router on a prefetch it starts
+//     itself. Next 15 sends it ("1") for a <Link>'s default (auto)
+//     prefetch, and with Next-Router-Segment-Prefetch under the segment
+//     cache; a full prefetch (prefetch={true}, router.prefetch()) carries
+//     no such header and cannot be told from a navigation's fetch.
+func prefetchSignal(rt network.ResourceType, h network.Headers) string {
+	if rt == network.ResourceTypePrefetch {
+		return "resource type Prefetch"
+	}
+	for _, name := range []string{"Sec-Purpose", "Purpose"} {
+		if v := strings.ToLower(headerValue(h, name)); v == "prefetch" || strings.HasPrefix(v, "prefetch;") {
+			return name + ": " + v
+		}
+	}
+	if v := headerValue(h, "Next-Router-Prefetch"); v != "" && v != "0" {
+		return "Next-Router-Prefetch: " + v
+	}
+	return ""
+}
+
 // Failures returns what the run asked for and could not be served.
 func (rs *replayServer) Failures() []string {
 	rs.mu.Lock()
@@ -243,6 +286,16 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 		what = "document"
 	}
 	if err != nil {
+		if why := prefetchSignal(ev.ResourceType, ev.Request.Headers); why != "" {
+			// A speculative prefetch the flow never needed: the recording
+			// has none because the page did not ask for it then. Answered
+			// with an empty 204, which a router treats as nothing to cache;
+			// a navigation that does need the page asks again, as a
+			// request that fails the run if it has no recording.
+			rs.note(fmt.Sprintf("prefetch %s %s (%s) has no recording; answered 204, not counted as a failure", ev.Request.Method, rawURL, why))
+			_ = fetch.FulfillRequest(ev.RequestID, 204).Do(ctx)
+			return
+		}
 		rs.fail(fmt.Sprintf("unmatched %s request %s %s: %v", what, ev.Request.Method, rawURL, err))
 		rs.fulfillMiss(ctx, ev.RequestID, kind)
 		return

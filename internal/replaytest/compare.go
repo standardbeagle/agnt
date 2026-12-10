@@ -39,6 +39,8 @@ type RunTiming struct {
 	DurationMs int64    `json:"duration_ms"`
 	Passed     bool     `json:"passed"`
 	Failures   []string `json:"failures,omitempty"`
+	// Notes are the run's non-failures (an unrecorded prefetch).
+	Notes []string `json:"notes,omitempty"`
 }
 
 // LaneSummary aggregates one lane's runs.
@@ -274,7 +276,7 @@ func Compare(ctx context.Context, sc *Scenario, runs int, live, replay SeedRunne
 			for _, cr := range rep.Crashes {
 				failures = append(failures, "js error: "+cr.Error)
 			}
-			t := RunTiming{Lane: lane.name, Index: i + 1, DurationMs: seed.DurationMs, Passed: seed.Passed && len(rep.Crashes) == 0, Failures: failures}
+			t := RunTiming{Lane: lane.name, Index: i + 1, DurationMs: seed.DurationMs, Passed: seed.Passed && len(rep.Crashes) == 0, Failures: failures, Notes: seed.Notes}
 			*lane.out = append(*lane.out, t)
 			c.Runs = append(c.Runs, t)
 			c.BaselineCaptured += rep.BaselineCaptured

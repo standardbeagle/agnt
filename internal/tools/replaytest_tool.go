@@ -421,7 +421,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		agg.Crashes = append(agg.Crashes, rep.Crashes...)
 		agg.BaselineCaptured += rep.BaselineCaptured
 	}
-	// The baseline run filled in DOM signatures the scenario did not have yet;
+	// The baseline run filled in DOM skeletons the scenario did not have yet;
 	// persist them so later replays compare against this run.
 	if agg.BaselineCaptured > 0 {
 		if err := store.SaveScenario(sc); err != nil {

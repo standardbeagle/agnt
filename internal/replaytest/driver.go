@@ -213,9 +213,12 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		}
 	}
 
-	// A request replay could not answer is the run's failure, named.
+	// A request replay could not answer is the run's failure, named; a
+	// speculative prefetch it could not answer is only a note.
+	var notes []string
 	if rs != nil {
 		failures = append(failures, rs.Failures()...)
+		notes = rs.Notes()
 	}
 
 	// Collect JS errors accumulated across the run.
@@ -230,6 +233,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	stop()
 	rep.AddSeedResult(label, len(failures) == 0 && len(jsErrors) == 0, failures)
 	rep.Seeds[len(rep.Seeds)-1].DurationMs = time.Since(started).Milliseconds()
+	rep.Seeds[len(rep.Seeds)-1].Notes = notes
 	return rep, nil
 }
 

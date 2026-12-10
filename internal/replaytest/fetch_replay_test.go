@@ -206,3 +206,25 @@ func TestServeStaticNeverUsesTheAppOrigin(t *testing.T) {
 	none := newReplayServer(&Scenario{BaseURL: "http://localhost:3000"}, "", nil)
 	assert.Equal(t, "", none.staticURL("http://localhost:3000/app.js"), "without a static base, assets continue to the app")
 }
+
+func TestPrefetchSignal(t *testing.T) {
+	cases := []struct {
+		rt   network.ResourceType
+		h    network.Headers
+		want string
+	}{
+		{network.ResourceTypePrefetch, nil, "resource type Prefetch"},
+		{network.ResourceTypeFetch, network.Headers{"Next-Router-Prefetch": "1", "RSC": "1"}, "Next-Router-Prefetch: 1"},
+		{network.ResourceTypeFetch, network.Headers{"next-router-prefetch": "2"}, "Next-Router-Prefetch: 2"},
+		{network.ResourceTypeOther, network.Headers{"Sec-Purpose": "prefetch;prerender"}, "Sec-Purpose: prefetch;prerender"},
+		{network.ResourceTypeOther, network.Headers{"Purpose": "prefetch"}, "Purpose: prefetch"},
+		// What a navigation's own RSC fetch, and a plain API call, send.
+		{network.ResourceTypeFetch, network.Headers{"RSC": "1", "Next-Router-State-Tree": "%5B%5D"}, ""},
+		{network.ResourceTypeFetch, network.Headers{"Next-Router-Prefetch": "0"}, ""},
+		{network.ResourceTypeXHR, nil, ""},
+		{network.ResourceTypeFetch, network.Headers{"Sec-Purpose": "prerender"}, ""},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, prefetchSignal(c.rt, c.h), "%s %v", c.rt, c.h)
+	}
+}

@@ -9,6 +9,9 @@ type SeedResult struct {
 	// DurationMs is the run's wall-clock time: browser start, steps, settle
 	// and teardown.
 	DurationMs int64 `json:"duration_ms,omitempty"`
+	// Notes are what the run saw that is not a failure: a speculative
+	// prefetch replay had no recording for, answered 204.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type Crash struct {
