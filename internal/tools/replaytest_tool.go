@@ -851,8 +851,12 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 // stopSummary is stop's report on what was saved: counts by kind, and, loudly,
 // what replay cannot serve faithfully.
 func stopSummary(sc *replaytest.Scenario, st replaytest.RecordingStats, capture *proxy.ReplayRecording) string {
-	msg := fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s) — %d from the app's own origin (%d of them documents), %d from other origins",
-		sc.Name, len(sc.Steps), len(sc.Recordings), st.SameOrigin, st.Documents, st.External)
+	own := fmt.Sprintf("%d from the app's own origin", st.SameOrigin)
+	if st.Documents > 0 {
+		own += fmt.Sprintf(" (%d of them documents)", st.Documents)
+	}
+	msg := fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s) — %s, %d from other origins",
+		sc.Name, len(sc.Steps), len(sc.Recordings), own, st.External)
 	if st.StaticSkipped > 0 {
 		msg += fmt.Sprintf("; %d static asset request(s) not recorded (replay fetches scripts, styles, images and fonts live from the front end, or from base_url)", st.StaticSkipped)
 	}

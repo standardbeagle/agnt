@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -222,7 +223,8 @@ func (f *fakeLogClient) ProxyReplayStart(id, name string) error {
 func (f *fakeLogClient) ProxyReplayStop(id string) (*proxy.ReplayRecording, error) {
 	f.replayStops++
 	if f.capture == nil {
-		return &proxy.ReplayRecording{ProxyID: id}, nil
+		// No proxy recording to return: stop falls back to the log.
+		return nil, errors.New("no replay recording is running")
 	}
 	return f.capture, nil
 }
@@ -343,4 +345,46 @@ func TestReplaytestRecordThenStop(t *testing.T) {
 func TestReplaytestReadDir(t *testing.T) {
 	assert.Equal(t, "/tmp/explicit-project", replaytestReadDir("/tmp/explicit-project"))
 	assert.Equal(t, getProjectPath(), replaytestReadDir(""))
+}
+
+// With the proxy's replay recording running, stop assembles from it: the
+// document is recorded, statics are counted, and an undecodable body is
+// named loudly as unreplayable. cancel stops the proxy's recording too.
+func TestReplaytestStopUsesProxyCaptureAndNamesUnreplayable(t *testing.T) {
+	dir := t.TempDir()
+	fake := &fakeLogClient{
+		target: "http://localhost:3000",
+		capture: &proxy.ReplayRecording{
+			TargetURL:     "http://localhost:3000",
+			StaticSkipped: 7,
+			Calls: []proxy.ReplayCall{
+				{Kind: proxy.ReplayKindDocument, Method: "GET", URL: "/", Status: 200, Headers: map[string]string{"Content-Type": "text/html"}, Body: "<!DOCTYPE html><p>hi"},
+				{Kind: proxy.ReplayKindData, Method: "GET", URL: "/api/items", Status: 200, Body: `{"items":[]}`},
+				{Kind: proxy.ReplayKindData, Method: "GET", URL: "/api/blob", Status: 200, Undecodable: `content coding "compress" has no decoder`},
+			},
+		},
+	}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	_, recOut, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "home", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	assert.Contains(t, recOut.Message, "documents and API responses whole")
+	assert.Equal(t, []string{"px/home"}, fake.replayStarts)
+
+	stop, out, err := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "home", Directory: dir})
+	require.NoError(t, err)
+	require.False(t, stop.IsError, resultText(stop))
+	assert.Equal(t, 1, fake.replayStops)
+	assert.Contains(t, out.Message, "3 from the app's own origin (1 of them documents)")
+	assert.Contains(t, out.Message, "7 static asset request(s) not recorded")
+	assert.Contains(t, out.Message, "UNREPLAYABLE: 1 recording(s)")
+	assert.Contains(t, out.Message, "GET /api/blob")
+	assert.NotContains(t, out.Message, "WARNING")
+	require.NotNil(t, out.Recorded)
+	assert.Equal(t, 1, out.Recorded.Documents)
+
+	_, _, err = h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "again", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	_, _, err = h.handle(context.Background(), ReplaytestInput{Action: "cancel", Name: "again", Directory: dir})
+	require.NoError(t, err)
+	assert.Equal(t, 2, fake.replayStops, "cancel stops the proxy's recording")
 }
