@@ -27,3 +27,6 @@ func lockOwnerAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
 }
+
+// openNoFollow makes opening the hub's output file fail on a symlink.
+const openNoFollow = syscall.O_NOFOLLOW

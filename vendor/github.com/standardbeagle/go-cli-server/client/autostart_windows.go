@@ -28,3 +28,7 @@ func lockOwnerAlive(pid int) bool {
 	syscall.CloseHandle(handle)
 	return true
 }
+
+// openNoFollow is zero on Windows; openHubOutput's Lstat check refuses a
+// symlink there.
+const openNoFollow = 0

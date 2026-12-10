@@ -8,14 +8,15 @@ import (
 
 // Why a daemon did not start.
 //
-// The auto-starter (go-cli-server) launches the daemon with its output
-// discarded and then waits for the socket; when the daemon exits at once
-// the only error it can give is "max retries exceeded waiting for hub". The
-// commonest such exit is the socket directory: the daemon refuses one it
-// does not own (AGNT_SOCKET=/tmp/x.sock puts the socket in root's /tmp), a
-// symlink, or one it cannot create. explainStartError checks the directory
-// the same way the daemon will and, when it finds the cause, puts it in the
-// error.
+// The auto-starter (go-cli-server) launches the daemon and waits for the
+// socket. Since go-cli-server v0.5.10 it writes the daemon's output to
+// <socket>.output.log and, when the hub never comes up, adds how the daemon
+// exited and the end of that output to its "max retries exceeded waiting
+// for hub" error. The commonest such exit is the socket directory: the
+// daemon refuses one it does not own (AGNT_SOCKET=/tmp/x.sock puts the
+// socket in root's /tmp), a symlink, or one it cannot create.
+// explainStartError checks the directory the same way the daemon will and,
+// when it finds the cause, names it in plain words ahead of that detail.
 
 // explainStartError returns err with the cause named when a check of the
 // socket's directory finds why the daemon could not start; otherwise err,

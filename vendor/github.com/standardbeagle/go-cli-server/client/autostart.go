@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/standardbeagle/go-cli-server/socket"
 )
@@ -34,7 +35,20 @@ type AutoStartConfig struct {
 	// ProcessMatcher is an optional function to detect if a PID belongs to this hub.
 	// Used for zombie process cleanup.
 	ProcessMatcher func(pid int) bool
+	// OutputPath is the file the started hub's stdout and stderr are written
+	// to, truncated at each start. When the hub never comes up, the last
+	// StartupOutputTail bytes of it are quoted in the error, so a hub that
+	// exits at once says why. Empty means SocketPath + ".output.log";
+	// DiscardHubOutput ("-") sends the output nowhere, as before.
+	OutputPath string
 }
+
+// DiscardHubOutput as AutoStartConfig.OutputPath discards the hub's output.
+const DiscardHubOutput = "-"
+
+// StartupOutputTail is how much of the hub's output, from the end, an
+// auto-start error quotes.
+const StartupOutputTail = 4096
 
 // DefaultAutoStartConfig returns sensible defaults.
 func DefaultAutoStartConfig(socketName string) AutoStartConfig {
@@ -50,6 +64,15 @@ func DefaultAutoStartConfig(socketName string) AutoStartConfig {
 type AutoStartConn struct {
 	*Conn
 	config AutoStartConfig
+
+	// Set by startHub for the error waitForHub returns when the hub never
+	// comes up. waitStart marks when this attempt began, so output a previous
+	// hub left in the file is not quoted as this one's.
+	waitStart  time.Time
+	outputErr  error         // why the output file could not be opened
+	hubExited  chan struct{} // closed when the hub this conn started exits
+	hubExitErr error         // valid once hubExited is closed
+	startedHub bool
 }
 
 // NewAutoStartConn creates a new auto-start connection.
@@ -90,6 +113,7 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	}
 
 	// Start the hub
+	c.waitStart = time.Now()
 	if err := c.startHub(); err != nil {
 		return fmt.Errorf("failed to start hub: %w", err)
 	}
@@ -161,22 +185,143 @@ func (c *AutoStartConn) startHub() error {
 
 	cmd := exec.Command(execPath, args...)
 
-	// Detach from parent process
+	// Detach from parent process. The hub's output goes to a file rather
+	// than a pipe: the hub outlives this process, and a write to a pipe
+	// nobody reads any more would kill it with SIGPIPE.
 	cmd.Stdin = nil
-	cmd.Stdout = nil
-	cmd.Stderr = nil
+	var out *os.File
+	if path := c.outputPath(); path != "" {
+		out, err = openHubOutput(path)
+		if err != nil {
+			c.outputErr = err
+			out = nil
+		}
+	}
+	if out != nil {
+		cmd.Stdout = out
+		cmd.Stderr = out
+	}
 
 	// Set process group to prevent hub from receiving signals sent to parent
 	setSysProcAttr(cmd)
 
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	if out != nil {
+		out.Close() // the hub has its own descriptor now
+	}
+	if err != nil {
 		return fmt.Errorf("failed to start hub process: %w", err)
 	}
 
-	// Don't wait for hub (it runs in background)
-	go cmd.Wait() //nolint:errcheck
+	// Don't wait for hub (it runs in background), but note if it exits so
+	// a startup failure can report how.
+	exited := make(chan struct{})
+	c.hubExited = exited
+	c.startedHub = true
+	go func() {
+		c.hubExitErr = cmd.Wait()
+		close(exited)
+	}()
 
 	return nil
+}
+
+// outputPath is where the hub's output goes, or "" to discard it.
+func (c *AutoStartConn) outputPath() string {
+	switch c.config.OutputPath {
+	case DiscardHubOutput:
+		return ""
+	case "":
+		return c.config.SocketPath + ".output.log"
+	default:
+		return c.config.OutputPath
+	}
+}
+
+// openHubOutput opens (truncating) the file the hub's output goes to. It
+// refuses anything but a regular file, and does not follow a symlink, since
+// the default path may sit in a shared directory.
+func openHubOutput(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|openNoFollow, 0o600)
+}
+
+// startupFailure builds the error for a hub that never came up: the reason,
+// how the hub exited if it has, and the end of what it wrote.
+func (c *AutoStartConn) startupFailure(reason string) error {
+	var b strings.Builder
+	b.WriteString(reason)
+	if c.hubExited != nil {
+		select {
+		case <-c.hubExited:
+			if c.hubExitErr != nil {
+				fmt.Fprintf(&b, "; the hub exited: %v", c.hubExitErr)
+			} else {
+				b.WriteString("; the hub exited with status 0")
+			}
+		default:
+		}
+	}
+	path := c.outputPath()
+	switch {
+	case path == "":
+		// Output discarded by request.
+	case c.outputErr != nil:
+		fmt.Fprintf(&b, "; the hub's output was not captured: %v", c.outputErr)
+	default:
+		tail, ok := readOutputTail(path, c.waitStart)
+		switch {
+		case !ok:
+		case tail == "":
+			fmt.Fprintf(&b, "; the hub wrote nothing to %s", path)
+		default:
+			fmt.Fprintf(&b, "; the hub's output (%s):\n%s", path, tail)
+		}
+	}
+	return errors.New(b.String())
+}
+
+// readOutputTail returns the last StartupOutputTail bytes of the output file,
+// trimmed. ok is false when there is no file written since this attempt began
+// (another client started the hub and no output of this start exists, or the
+// file is left from an earlier hub).
+func readOutputTail(path string, since time.Time) (string, bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	// Two seconds of slack for coarse filesystem timestamps.
+	if !since.IsZero() && info.ModTime().Before(since.Add(-2*time.Second)) {
+		return "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	offset := info.Size() - StartupOutputTail
+	if offset < 0 {
+		offset = 0
+	}
+	buf := make([]byte, info.Size()-offset)
+	n, err := f.ReadAt(buf, offset)
+	if err != nil && n == 0 && len(buf) > 0 {
+		return "", false
+	}
+	buf = buf[:n]
+	if offset > 0 {
+		// Drop a rune cut in half at the start and mark the cut.
+		for len(buf) > 0 && !utf8.RuneStart(buf[0]) {
+			buf = buf[1:]
+		}
+		return "..." + strings.TrimSpace(string(buf)), true
+	}
+	return strings.TrimSpace(string(buf)), true
 }
 
 func defaultHubArgs(socketPath string) []string {
@@ -269,7 +414,7 @@ func (c *AutoStartConn) waitForHub(parent context.Context) error {
 			if parent.Err() != nil {
 				return parent.Err()
 			}
-			return fmt.Errorf("timeout waiting for hub to start")
+			return c.startupFailure("timeout waiting for hub to start")
 		case <-ticker.C:
 			err := c.Conn.EnsureConnected()
 			if err == nil {
@@ -281,7 +426,7 @@ func (c *AutoStartConn) waitForHub(parent context.Context) error {
 			retries++
 			// MaxRetries <= 0 means rely solely on the context timeout.
 			if c.config.MaxRetries > 0 && retries >= c.config.MaxRetries {
-				return fmt.Errorf("max retries exceeded waiting for hub")
+				return c.startupFailure("max retries exceeded waiting for hub")
 			}
 		}
 	}
