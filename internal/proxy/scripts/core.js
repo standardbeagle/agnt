@@ -486,6 +486,59 @@
       }
     }
 
+    // BEACON_PATH is the proxy's endpoint for telemetry a page sends while it
+    // is going away (beacon.go). Only interaction batches are accepted there.
+    var BEACON_PATH = '/__devtool_beacon';
+
+    /**
+     * Send a message that must survive the page unloading: a click that
+     * follows a link, a form post, pagehide. The socket's frames are lost when
+     * the document goes and the next one has not connected yet, so the
+     * message goes as a beacon (navigator.sendBeacon), or a keepalive fetch
+     * where there is no beacon. The envelope is the socket's. Returns false
+     * when neither transport took it; the caller keeps the data.
+     */
+    function sendBeacon(type, data) {
+      if (typeof type !== 'string') return false;
+      if (!data || typeof data !== 'object') return false;
+      var body;
+      try {
+        body = JSON.stringify({
+          type: type,
+          data: data,
+          url: safeGetUrl(),
+          session_id: getOrCreateSessionId(),
+          frame_id: frameContext.frameId()
+        });
+      } catch (e) {
+        reportInternalError('beacon_encode_failed', e);
+        return false;
+      }
+      try {
+        if (typeof navigator !== 'undefined' && navigator && typeof navigator.sendBeacon === 'function') {
+          // A string body is sent as text/plain: no CORS preflight.
+          if (navigator.sendBeacon(BEACON_PATH, body)) return true;
+        }
+      } catch (e) {
+        // sendBeacon threw (a quota or a bad URL): try the keepalive fetch.
+      }
+      try {
+        if (typeof fetch === 'function') {
+          fetch(BEACON_PATH, {
+            method: 'POST',
+            body: body,
+            keepalive: true,
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
+          }).catch(function() { /* the page is gone; nothing to report to */ });
+          return true;
+        }
+      } catch (e) {
+        reportInternalError('beacon_send_failed', e);
+      }
+      return false;
+    }
+
     // Send binary data to server (for audio streaming)
     function sendBinary(data) {
       if (!hasWebSocket) return false;
@@ -1390,6 +1443,7 @@
           beginDragShield: beginDragShield,
           endDragShield: endDragShield,
           send: send,
+          sendBeacon: sendBeacon,
           sendBinary: sendBinary,
           onMessage: onMessage,
           onConnected: onConnected,

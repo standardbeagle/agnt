@@ -428,9 +428,50 @@
         var stamp = stampNow();
         flushPendingInputs();
         resetInteractionTime();
-        recordInteraction('click', e, null, { stamp: stamp, replay: true });
+        // A click on a <label> makes the browser click its control too
+        // (a second click event, on the checkbox or radio). Recording both
+        // replays two clicks, which toggle a checkbox back; the control's
+        // own click is the one recorded.
+        if (!forwardedLabelClick(e && e.target)) {
+          recordInteraction('click', e, null, { stamp: stamp, replay: true });
+        }
+        if (navigatesAway(e && e.target)) flushNow();
       } catch (err) {
         reportError('handleClick_failed', err);
+      }
+    }
+
+    // forwardedLabelClick reports whether a click landed on a label (or text
+    // inside one) whose control the browser is about to click as well.
+    function forwardedLabelClick(el) {
+      try {
+        var cur = el;
+        for (var hops = 0; cur && hops < 20; hops++, cur = cur.parentNode) {
+          if (cur.nodeType !== 1) continue;
+          var tag = String(cur.tagName || '').toLowerCase();
+          if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') return false;
+          if (tag === 'label') {
+            var ctl = cur.control;
+            if (!ctl) return false;
+            var ct = String(ctl.type || '').toLowerCase();
+            return ct === 'checkbox' || ct === 'radio';
+          }
+        }
+      } catch (err) {
+        // unknown: record the click
+      }
+      return false;
+    }
+
+    // isToggle reports whether el is a checkbox or radio: its click is the
+    // step, and the input event the browser fires after it is not another.
+    function isToggle(el) {
+      try {
+        if (!el || String(el.tagName || '').toLowerCase() !== 'input') return false;
+        var t = String(el.type || '').toLowerCase();
+        return t === 'checkbox' || t === 'radio';
+      } catch (err) {
+        return false;
       }
     }
 
@@ -461,6 +502,9 @@
 
         var target = e.target;
         var key = null;
+        // A checkbox or radio fires input after its click; the click is the
+        // step (replay clicks it), so the input is not recorded as another.
+        if (isToggle(target)) return;
 
         try {
           if (utils && typeof utils.generateSelector === 'function') {
@@ -607,6 +651,9 @@
           // submitter selector failed - record the submit without it
         }
         recordInteraction('submit', e, extra, { stamp: stamp });
+        // A native submit unloads the page; a framework's handler that
+        // prevents it costs one early beacon.
+        flushNow();
       } catch (err) {
         reportError('handleSubmit_failed', err);
       }
@@ -709,25 +756,106 @@
             reportError('addEventListener_' + listeners[i][0] + '_failed', e);
           }
         }
+        // The last chance to send what is queued before the document goes
+        // (a navigation the click and submit checks did not foresee: a
+        // script setting location, a redirect, the user's back button).
+        try {
+          window.addEventListener('pagehide', function() { flushNow(); }, true);
+        } catch (e) {
+          reportError('addEventListener_pagehide_failed', e);
+        }
 
       } catch (e) {
         reportError('attachListeners_failed', e);
       }
     }
 
-    // Safe batch send
+    // Safe batch send. A batch the socket did not take (not open yet: a
+    // document that has just loaded) goes back to the front of the queue
+    // instead of being dropped.
     function sendBatch() {
       try {
         if (pendingBatch.length === 0) return;
 
         var batch = pendingBatch.splice(0, config.sendBatchSize);
 
+        var sent = false;
         if (core && typeof core.send === 'function') {
-          core.send('interactions', { events: batch });
+          sent = core.send('interactions', { events: batch }) !== false;
+        }
+        if (!sent) {
+          pendingBatch = batch.concat(pendingBatch);
+          if (pendingBatch.length > MAX_PENDING_BATCH) {
+            var overflow = pendingBatch.length - MAX_PENDING_BATCH;
+            pendingBatch.splice(0, overflow);
+            batchDropped += overflow;
+          }
         }
       } catch (e) {
         reportError('sendBatch_failed', e);
       }
+    }
+
+    // Most events in one beacon: a beacon's body is capped (64 KB in flight
+    // per page in Chrome), so a long queue goes as several.
+    var BEACON_BATCH = 40;
+
+    // flushNow sends every queued event at once, typed values included, as
+    // beacons (core.sendBeacon), which survive the document unloading. It
+    // runs when the page is likely to go away: a form submit, a click on a
+    // link or a submit button, pagehide. Waiting for the 1s batch timer lost
+    // the click that loaded the next page, and everything queued with it.
+    // Events keep their page stamp (page_time, seq), so the proxy orders them
+    // with the socket's, across documents. Without a beacon transport the
+    // socket is tried; what neither takes stays queued.
+    function flushNow() {
+      try {
+        flushPendingInputs();
+        while (pendingBatch.length > 0) {
+          var chunk = pendingBatch.slice(0, BEACON_BATCH);
+          var ok = false;
+          if (core && typeof core.sendBeacon === 'function') {
+            ok = core.sendBeacon('interactions', { events: chunk }) === true;
+          }
+          if (!ok && core && typeof core.send === 'function') {
+            ok = core.send('interactions', { events: chunk }) !== false;
+          }
+          if (!ok) return;
+          pendingBatch.splice(0, chunk.length);
+        }
+      } catch (e) {
+        reportError('flushNow_failed', e);
+      }
+    }
+
+    // navigatesAway reports whether a click on el is likely to unload the
+    // page: it is in a link with an href that is not a fragment or script,
+    // or it is a submit button of a form.
+    function navigatesAway(el) {
+      try {
+        var cur = el;
+        for (var hops = 0; cur && hops < 20; hops++, cur = cur.parentNode) {
+          if (cur.nodeType !== 1) continue;
+          var tag = String(cur.tagName || '').toLowerCase();
+          if (tag === 'a' || tag === 'area') {
+            var href = cur.getAttribute('href');
+            if (!href) return false;
+            href = String(href).replace(/^\s+/, '');
+            return href.charAt(0) !== '#' && href.toLowerCase().indexOf('javascript:') !== 0;
+          }
+          if (tag === 'button') {
+            var bt = String(cur.getAttribute('type') || 'submit').toLowerCase();
+            return bt === 'submit' && !!cur.form;
+          }
+          if (tag === 'input') {
+            var it = String(cur.type || '').toLowerCase();
+            return (it === 'submit' || it === 'image') && !!cur.form;
+          }
+        }
+      } catch (e) {
+        // unknown: not flushed early; pagehide still flushes
+      }
+      return false;
     }
 
     // Start batch sender
@@ -888,6 +1016,9 @@
           getQueueStats: function() {
             return { pending: pendingBatch.length, dropped: batchDropped, max: MAX_PENDING_BATCH };
           },
+
+          // flush sends everything queued now, as beacons (see flushNow).
+          flush: function() { flushNow(); },
 
           config: config
         };

@@ -217,3 +217,23 @@ func TestStartPath_PrefersFirstRecordedDocument(t *testing.T) {
 	// Without a captured document the interaction URL is still used.
 	assert.Equal(t, "/", startPath(entries, &proxy.ReplayRecording{}))
 }
+
+// A checkbox tick from an older page script arrives as a click and an input
+// carrying the checkbox's value attribute: one step, the click.
+func TestRecorderCheckboxTickIsOneStep(t *testing.T) {
+	click := ia("click", `input[name="enabled"]`, 10, 1)
+	click.Interaction.Target.Tag = "input"
+	click.Interaction.Target.Attributes = map[string]string{"type": "checkbox", "name": "enabled"}
+	in := ia("input", `input[name="enabled"]`, 11, 2)
+	in.Interaction.Target = click.Interaction.Target
+	in.Interaction.Value = "1"
+	typed := ia("input", `input[name="title"]`, 12, 3)
+	typed.Interaction.Target.Tag = "input"
+	typed.Interaction.Target.Attributes = map[string]string{"type": "text"}
+	typed.Interaction.Value = "Hello"
+	sc := AssembleScenario("cb", "http://h", []proxy.LogEntry{click, in, typed})
+	require.Len(t, sc.Steps, 3, "%+v", sc.Steps)
+	assert.Equal(t, StepClick, sc.Steps[1].Kind)
+	assert.Equal(t, StepInput, sc.Steps[2].Kind)
+	assert.Equal(t, "Hello", sc.Steps[2].Value)
+}

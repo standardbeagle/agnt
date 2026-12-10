@@ -324,6 +324,12 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 	if !ok || sel == "" {
 		return
 	}
+	// A checkbox or radio fires input after its click; replay clicks it, and
+	// typing its value attribute into it would be a second, wrong step. A
+	// current page script does not send the input; an older one does.
+	if kind == StepInput && isToggleTarget(ev.Target) {
+		return
+	}
 	last := &sc.Steps[len(sc.Steps)-1]
 	// The page reports the field's whole value on every keystroke;
 	// keep only the last one so replay types it once.
@@ -348,6 +354,15 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 		Value:     ev.Value,
 		Submitter: ev.Submitter,
 	})
+}
+
+// isToggleTarget reports whether t is a checkbox or radio input.
+func isToggleTarget(t proxy.InteractionTarget) bool {
+	if !strings.EqualFold(t.Tag, "input") {
+		return false
+	}
+	typ := strings.ToLower(t.Attributes["type"])
+	return typ == "checkbox" || typ == "radio"
 }
 
 // clickSubmitted reports whether a click on clickSel is what submitted the

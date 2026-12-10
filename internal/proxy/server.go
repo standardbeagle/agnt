@@ -795,6 +795,7 @@ func (ps *ProxyServer) Start(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/__devtool_metrics", ps.handleWebSocket)
+	mux.HandleFunc(beaconPath, ps.handleBeacon)
 	mux.HandleFunc("/__devtool_axe", handleAxeCore)
 	mux.HandleFunc("/__devtool_html2canvas", handleHtml2Canvas)
 	mux.HandleFunc("/__devtool_impeccable", handleImpeccableDetect)

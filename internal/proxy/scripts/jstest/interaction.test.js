@@ -252,3 +252,93 @@ describe('event order and submits', () => {
     expect(typed.target.replay_selector).toBe('main >> role=textbox[name="Widget name"]');
   });
 });
+
+// Navigation: what is queued must leave before the document does.
+describe('flush before the page goes away', () => {
+  function boot(html, opts = {}) {
+    const beacons = [];
+    rt = loadModules(MODULES, {
+      html: `<!doctype html><html><body>${html}</body></html>`,
+      before: (win) => {
+        for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+        if (!opts.noBeacon) {
+          win.navigator.sendBeacon = (url, body) => { beacons.push({ url, msg: JSON.parse(body) }); return true; };
+        }
+      },
+    });
+    expect(rt.errors).toEqual({});
+    return { win: rt.window, beacons, sockets: rt.sockets };
+  }
+  const beaconEvents = (beacons) => beacons.flatMap((b) => b.msg.data.events);
+
+  it('beacons a submit, and the typed value before it, at once', () => {
+    const { win, beacons } = boot('<form id="f" action="/login" method="post" onsubmit="return false"><input name="log" id="u"><button id="go">Log In</button></form>');
+    const u = win.document.getElementById('u');
+    u.value = 'admin';
+    u.dispatchEvent(new win.Event('input', { bubbles: true }));
+    win.document.getElementById('go').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    // No timer has run: the debounce and the 1s batch are both pending.
+    const evs = beaconEvents(beacons);
+    expect(beacons[0].url).toBe('/__devtool_beacon');
+    expect(beacons[0].msg.type).toBe('interactions');
+    // The button's click submits the form (its activation behaviour).
+    expect(evs.map((e) => e.event_type)).toEqual(['input', 'click', 'submit']);
+    expect(evs[0].value).toBe('admin');
+    // The stamps order the typing before the click, the click before the submit.
+    expect(evs[0].page_time <= evs[1].page_time && evs[1].page_time <= evs[2].page_time).toBe(true);
+    expect(evs[2].submitter).toBeTruthy();
+    expect(win.__devtool_interactions.getQueueStats().pending).toBe(0);
+  });
+
+  it('beacons a click on a link, not on a fragment link or a plain button', () => {
+    const { win, beacons } = boot('<a id="out" href="/next">Next</a><a id="frag" href="#x">x</a><button id="b" type="button">b</button>');
+    win.document.getElementById('frag').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    win.document.getElementById('b').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    expect(beacons).toHaveLength(0);
+    win.document.getElementById('out').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    expect(beaconEvents(beacons).map((e) => e.target.id)).toEqual(['frag', 'b', 'out']);
+  });
+
+  it('beacons what is queued on pagehide', () => {
+    const { win, beacons } = boot('<button id="b" type="button">b</button>');
+    win.document.getElementById('b').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    expect(beacons).toHaveLength(0);
+    win.dispatchEvent(new win.Event('pagehide'));
+    expect(beaconEvents(beacons).map((e) => e.event_type)).toEqual(['click']);
+  });
+
+  it('falls back to the socket without a beacon, and keeps what neither takes', () => {
+    const { win, sockets } = boot('<a id="out" href="/next">Next</a>', { noBeacon: true });
+    win.fetch = undefined;
+    win.document.getElementById('out').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    expect(win.__devtool_interactions.getQueueStats().pending).toBe(1);
+    sockets[0].open();
+    win.__devtool_interactions.flush();
+    const sent = sockets[0].sent.filter((m) => m.type === 'interactions');
+    expect(sent.flatMap((m) => m.data.events).map((e) => e.target.id)).toEqual(['out']);
+    expect(win.__devtool_interactions.getQueueStats().pending).toBe(0);
+  });
+});
+
+describe('checkbox and label clicks', () => {
+  it('records a checkbox tick as one click, with no input after it', async () => {
+    const win = page('<input type="checkbox" id="cb" name="enabled" value="1">');
+    const cb = win.document.getElementById('cb');
+    cb.click(); // jsdom fires click, then input and change
+    await new Promise((r) => setTimeout(r, 400)); // past the input debounce
+    const evs = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'click' || i.event_type === 'input');
+    expect(evs.map((e) => e.event_type)).toEqual(['click']);
+  });
+
+  it('records a click on a checkbox label once, as the checkbox', () => {
+    const win = page('<label id="lab"><input type="checkbox" id="cb"> Enable</label><label for="t" id="tl">Title</label><input id="t">');
+    win.document.getElementById('lab').click();
+    const clicks = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'click');
+    expect(clicks.map((c) => c.target.id)).toEqual(['cb']);
+    expect(win.document.getElementById('cb').checked).toBe(true);
+    // A label for a text field is not a toggle: its click is kept.
+    win.document.getElementById('tl').click();
+    const after = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'click');
+    expect(after.map((c) => c.target.id).slice(0, 2)).toEqual(['cb', 'tl']);
+  });
+});
