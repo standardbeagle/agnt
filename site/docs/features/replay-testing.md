@@ -390,6 +390,9 @@ The license blob is stored per-user at `~/.local/state/agnt/license.lk`
 - Cross-origin capture needs the app open through the agnt proxy when `record`
   starts. With no page connected, `record` says that calls to other origins are not
   being captured.
+- The page sends clicks and keystrokes to agnt ten at a time, one batch a
+  second, and every keystroke counts. After typing a lot, wait a few seconds
+  before `stop`, or the last steps are missing from the scenario.
 - A request made before agnt's script runs, such as an inline `<head>` script, is
   not seen.
 - `refine` needs `ANTHROPIC_API_KEY` or `CLAUDE_KEY` at runtime.
