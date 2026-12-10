@@ -111,16 +111,39 @@ func TestReplaytestRecordStopSwitchCaptureAndCountExternal(t *testing.T) {
 }
 
 // With no page connected the recording still opens, and says plainly that
-// calls to other origins are not being captured.
+// calls to other origins are not being captured, why, and what to do.
 func TestReplaytestRecordWithoutPageSaysExternalNotCaptured(t *testing.T) {
-	fake := &fakeLogClient{target: "http://localhost:3000", execErr: errors.New("no browser connected")}
+	fake := &fakeLogClient{target: "http://localhost:3000", execErr: errors.New("no connected clients")}
 	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "p", ProxyID: "px", Directory: t.TempDir()})
 	require.NoError(t, err)
 	require.False(t, res.IsError, resultText(res))
 	assert.True(t, out.Success)
-	assert.Contains(t, out.Message, "Calls to other origins (third-party APIs) are not being captured")
-	assert.Contains(t, out.Message, "no browser connected")
+	assert.Contains(t, out.Message, "Calls to other origins (third-party APIs) are NOT being captured")
+	assert.Contains(t, out.Message, "no page of the app was connected to the proxy when record ran")
+	assert.Contains(t, out.Message, "The app's own documents and API calls are recorded by the proxy either way")
+	assert.Contains(t, out.Message, "cancel p, open the app through the proxy (or reload its tab so it reconnects), wait for the page to finish loading, then run record again")
+
+	// stop with the page still gone: the switch stays set; say why and
+	// whether it matters.
+	res, out, err = h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "p"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	assert.Contains(t, out.Message, "The page's cross-origin capture switch is still set")
+	assert.Contains(t, out.Message, "no page of the app is connected to the proxy (the tab was closed or navigated away)")
+	assert.Contains(t, out.Message, "The recording itself is unaffected")
+	assert.Contains(t, out.Message, "nothing leaves this machine")
+	assert.NotContains(t, out.Message, "could not be cleared")
+}
+
+// A page that is connected but refuses the switch is named as such.
+func TestReplaytestRecordCaptureRefusedNamesTheError(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000", execErr: errors.New("SecurityError: localStorage is disabled")}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	_, out, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "q", ProxyID: "px", Directory: t.TempDir()})
+	require.NoError(t, err)
+	assert.Contains(t, out.Message, "the page did not accept the switch (SecurityError: localStorage is disabled)")
+	assert.NotContains(t, out.Message, "no page of the app was connected")
 }
 
 func TestReplaytestCancelClearsCapture(t *testing.T) {

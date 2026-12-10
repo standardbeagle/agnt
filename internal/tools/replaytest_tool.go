@@ -753,8 +753,7 @@ func (h *replaytestHandler) handleRecord(in ReplaytestInput) (*mcp.CallToolResul
 		msg += "; the proxy keeps the app's documents and API responses whole (static assets are served live at replay)"
 	}
 	if err := setReplayCapture(client, in.ProxyID, now.Add(recordingMaxAge)); err != nil {
-		msg += ". Calls to other origins (third-party APIs) are not being captured: no page is connected to the proxy (" + err.Error() +
-			"). Open the app through the proxy and run record again to capture them; the app's own calls are captured either way"
+		msg += ". " + captureOffNote(in.Name, err)
 	} else {
 		msg += "; calls to other origins are captured from every open tab of the app"
 	}
@@ -781,6 +780,38 @@ func setReplayCapture(client replaytestLogClient, proxyID string, expiry time.Ti
 		return errors.New(e)
 	}
 	return nil
+}
+
+// noPageConnected reports whether a proxy exec failed because no page of the
+// app was connected to the proxy (proxy.ExecuteJavaScript's error).
+func noPageConnected(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no connected clients")
+}
+
+// captureOffNote explains, at record, why calls to other origins are not
+// being captured and what to do about it.
+func captureOffNote(name string, err error) string {
+	why := "no page of the app was connected to the proxy when record ran, and record switches capture on inside the page"
+	if !noPageConnected(err) {
+		why = "the page did not accept the switch (" + err.Error() + ")"
+	}
+	return "Calls to other origins (third-party APIs) are NOT being captured: " + why +
+		". The app's own documents and API calls are recorded by the proxy either way. " +
+		"If this flow calls another origin: cancel " + name + ", open the app through the proxy (or reload its tab so it reconnects), " +
+		"wait for the page to finish loading, then run record again"
+}
+
+// captureLeftOnNote explains, at stop or cancel, that the page's capture
+// switch is still on, why, and what that means.
+func captureLeftOnNote(err error, started time.Time) string {
+	why := "no page of the app is connected to the proxy (the tab was closed or navigated away)"
+	if !noPageConnected(err) {
+		why = "the page did not answer (" + err.Error() + ")"
+	}
+	return "The page's cross-origin capture switch is still set in the browser's storage for this app: stop clears it inside the page, and " + why +
+		". The recording itself is unaffected. Until the switch expires (" + started.Add(recordingMaxAge).Local().Format("15:04") +
+		", 2h after record), a tab of this app opened through the proxy keeps reporting the responses it reads from other origins " +
+		"(up to 32 KB each) to the proxy's local traffic log; nothing leaves this machine, and no scenario uses them unless you record again"
 }
 
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
@@ -842,7 +873,7 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	msg := stopSummary(sc, st, capture) + captureNote
 	msg += ". " + redactionSummary(redacted, rules) + ruleNote
 	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
-		msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
+		msg += ". " + captureLeftOnNote(err, sess.Start)
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
 	return replaytestOK(out.Message), out, nil
@@ -907,7 +938,7 @@ func (h *replaytestHandler) handleCancel(in ReplaytestInput) (*mcp.CallToolResul
 	if h.clientFn != nil {
 		if client, err := h.clientFn(); err == nil {
 			if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
-				msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
+				msg += ". " + captureLeftOnNote(err, sess.Start)
 			}
 			if sess.ProxyCapture {
 				_, _ = client.ProxyReplayStop(sess.ProxyID)
