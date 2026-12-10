@@ -38,7 +38,8 @@ func canonicalMediaType(contentType string) string {
 }
 
 // isHTMLDocumentMediaType reports whether a content type names an HTML document
-// — the only thing this codebase will splice bytes into. Exact match: a value
+// — the only thing this codebase injects script into (JSON gets its upstream
+// origin rewritten, rewrite_json.go). Exact match: a value
 // that merely contains "text/html" is not an HTML document.
 func isHTMLDocumentMediaType(contentType string) bool {
 	return canonicalMediaType(contentType) == "text/html"

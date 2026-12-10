@@ -82,8 +82,17 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
-	if !ShouldInject(contentType) {
+	// A JSON response gets the upstream origin rewritten (rewriteJSONOrigins)
+	// and nothing injected; an HTML document gets both.
+	jsonBody := isJSONMediaType(contentType)
+	if !ShouldInject(contentType) && !jsonBody {
 		return nil
+	}
+	// The most of the body this response may buffer: JSON is rewritten only
+	// up to maxJSONRewriteBytes and passed through untouched past it.
+	bodyCap := int64(maxInjectBodyBytes)
+	if jsonBody {
+		bodyCap = maxJSONRewriteBytes
 	}
 
 	// Check if response is compressed
@@ -104,7 +113,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	// A known-oversized identity body is passed through untouched: injection
 	// requires buffering the whole document and an unbounded buffer is an OOM
 	// vector on HTML-typed downloads/streams.
-	if sizeHint > maxInjectBodyBytes {
+	if sizeHint > bodyCap {
 		debug.Log("proxy", "Skipping injection: body too large (%d bytes)", sizeHint)
 		return nil
 	}
@@ -115,7 +124,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	// uninjected, and that is reported (see noteInjectShed).
 	reserve := sizeHint
 	if reserve < 0 {
-		reserve = maxInjectBodyBytes
+		reserve = bodyCap
 	}
 	if !injectBudget.tryReserve(reserve) {
 		ps.noteInjectShed(resp, reserve)
@@ -176,7 +185,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		closeDecoder = closer
 	}
 
-	bodyBytes, truncated, err := readAllCapped(bodyReader, sizeHint, maxInjectBodyBytes)
+	bodyBytes, truncated, err := readAllCapped(bodyReader, sizeHint, bodyCap)
 	if err != nil {
 		return err
 	}
@@ -203,10 +212,15 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		resp.Header.Del("ETag")
 		resp.Header.Del("Last-Modified")
 		resp.Header.Del("Content-MD5")
-		debug.Log("proxy", "Skipping injection: body exceeded %d bytes", maxInjectBodyBytes)
+		debug.Log("proxy", "Skipping injection: body exceeded %d bytes", bodyCap)
 		return nil
 	}
 	resp.Body.Close()
+
+	if jsonBody {
+		ps.finishJSONRewrite(resp, bodyBytes, compressed, holdUntilClosed)
+		return nil
+	}
 
 	// Rewrite absolute URLs in HTML content pointing to target back to proxy
 	modifiedBody := ps.rewriteURLsInDocumentFor(resp.Request, bodyBytes, cspPinsInlineScripts(cspPolicies(resp.Header), bodyBytes))
