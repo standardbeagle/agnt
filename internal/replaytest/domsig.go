@@ -296,7 +296,7 @@ var testIDUUID = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 var testIDSep = regexp.MustCompile(`[-_:./]`)
 
 // normalizeTestID replaces the ids a test id embeds ("row-3f2a…-…",
-// "client_cmxhn5oh7001xh9c7h5c2xz4b", "item-42") with ":id", so a row's test
+// "widget_cmxhn5oh7001xh9c7h5c2xz4b", "item-42") with ":id", so a row's test
 // id is one token whichever row it is: a UUID anywhere, and any segment that
 // is all digits or an opaque id (isOpaqueID: a cuid, nanoid, ObjectId or
 // ULID).

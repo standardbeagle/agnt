@@ -435,7 +435,7 @@
         if (stable) return stable;
       } catch (e) { /* fall through */ }
       try {
-        // A form field by its role and label ("Client name"), where it has
+        // A form field by its role and label ("Widget name"), where it has
         // no test id, aria-label, name or stable id: a <label for> pointing
         // at a generated id names it, the id does not.
         var fRole = replayFieldRoleOf(target);

@@ -25,9 +25,9 @@ var graphQLOpRe = regexp.MustCompile(`^(query|mutation|subscription)\s+([_A-Za-z
 var graphQLFieldRe = regexp.MustCompile(`^(?:[_A-Za-z][_0-9A-Za-z]*\s*:\s*)?([_A-Za-z][_0-9A-Za-z]*)`)
 
 // GraphQLOperation labels a request body as a GraphQL operation: its
-// operationName, else the name in its query ("query ClientList"), else, for
+// operationName, else the name in its query ("query ListWidgets"), else, for
 // an anonymous operation, its type and first root field
-// ("query{time_entries}"). ok is false for a body that is not a GraphQL JSON
+// ("query{widgets}"). ok is false for a body that is not a GraphQL JSON
 // request.
 func GraphQLOperation(body string) (label string, ok bool) {
 	b := strings.TrimSpace(body)
@@ -104,7 +104,7 @@ func recordingOp(r Recording) string {
 }
 
 // labelledKey is the key `show` lists: recKey with the GraphQL operation
-// before the body signature ("POST /graphql op=ClientList #ab12…").
+// before the body signature ("POST /graphql op=ListWidgets #ab12…").
 func labelledKey(r Recording) string {
 	key := recKey(r)
 	op := recordingOp(r)
@@ -118,7 +118,7 @@ func labelledKey(r Recording) string {
 }
 
 // opKey is a GraphQL recording's key by operation alone, without the body
-// signature ("POST /graphql op=ClientList"): every recording of that
+// signature ("POST /graphql op=ListWidgets"): every recording of that
 // operation, told apart by occurrence. "" for a recording that is not
 // GraphQL.
 func opKey(r Recording) string {
