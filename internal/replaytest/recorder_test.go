@@ -197,3 +197,23 @@ func TestSubmittedByPreviousClick(t *testing.T) {
 	assert.True(t, submittedByPreviousClick(sc, &sc.Steps[2]))
 	assert.False(t, submittedByPreviousClick(sc, &sc.Steps[3]))
 }
+
+// A sign-in flow whose interaction batch was flushed after router.push('/')
+// stamps every interaction with "/". The flow began on the recorded sign-in
+// document, so that is where replay must start.
+func TestStartPath_PrefersFirstRecordedDocument(t *testing.T) {
+	entries := []proxy.LogEntry{
+		{Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{
+			EventType: "input", URL: "http://localhost:3848/",
+			Target: proxy.InteractionTarget{Selector: "input[name=email]"},
+		}},
+	}
+	capture := &proxy.ReplayRecording{Calls: []proxy.ReplayCall{
+		{Kind: "api", Method: "GET", URL: "/api/auth/csrf"},
+		{Kind: proxy.ReplayKindDocument, Method: "GET", URL: "/auth/signin?callbackUrl=%2F"},
+		{Kind: proxy.ReplayKindDocument, Method: "GET", URL: "/"},
+	}}
+	assert.Equal(t, "/auth/signin?callbackUrl=%2F", startPath(entries, capture))
+	// Without a captured document the interaction URL is still used.
+	assert.Equal(t, "/", startPath(entries, &proxy.ReplayRecording{}))
+}

@@ -357,6 +357,17 @@ func clickSubmitted(clickSel, formSel, submitter string) bool {
 // the page of the first interaction, else the first document recorded, else
 // the site root. The proxy's frame marker is removed.
 func startPath(entries []proxy.LogEntry, capture *proxy.ReplayRecording) string {
+	// The first recorded document is where the flow began. Interaction URLs
+	// come second: they are read when a batch is flushed, so a batch sent after
+	// a client-side navigation (router.push) carries the page the flow moved
+	// to, not the one its first steps ran on.
+	if capture != nil {
+		for _, c := range capture.Calls {
+			if c.Kind == proxy.ReplayKindDocument && c.Method == "GET" {
+				return scrubProxyRefs(c.URL, nil, "")
+			}
+		}
+	}
 	for _, e := range entries {
 		raw := ""
 		switch {
@@ -370,13 +381,6 @@ func startPath(entries []proxy.LogEntry, capture *proxy.ReplayRecording) string 
 		}
 		if u, err := url.Parse(raw); err == nil && u.Path != "" {
 			return scrubProxyRefs(u.RequestURI(), nil, "")
-		}
-	}
-	if capture != nil {
-		for _, c := range capture.Calls {
-			if c.Kind == proxy.ReplayKindDocument && c.Method == "GET" {
-				return scrubProxyRefs(c.URL, nil, "")
-			}
 		}
 	}
 	return "/"
