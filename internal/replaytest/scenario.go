@@ -126,6 +126,9 @@ type Scenario struct {
 	// compare (the key must still be there). Cache-busters, asset versions
 	// and nonces are ignored without it (queryIgnored).
 	IgnoreQuery []string `json:"ignore_query,omitempty"`
+	// IgnoreErrors are substrings of page errors that do not fail a run,
+	// in addition to DefaultIgnoredErrors (page_errors.go).
+	IgnoreErrors []string `json:"ignore_errors,omitempty"`
 }
 
 // domThreshold is the similarity a step's skeleton needs.

@@ -17,12 +17,10 @@ import (
 	cdp "github.com/standardbeagle/agnt/internal/chromedp"
 )
 
-// errCollectorJS installs a tiny window.__rt_errors collector. It runs as a
-// second addScriptToEvaluateOnNewDocument so uncaught errors and rejected
-// promises are captured before any app code runs.
-const errCollectorJS = `window.__rt_errors=[];` +
-	`window.addEventListener('error',function(e){window.__rt_errors.push(String(e.message));});` +
-	`window.addEventListener('unhandledrejection',function(e){window.__rt_errors.push(String(e.reason));});`
+// errCollectorJS gives each document a window.__rt_errors list for errors
+// that are not exceptions (the worker bundle reports a broken service worker
+// there). Exceptions and rejections come from the browser (page_errors.go).
+const errCollectorJS = `window.__rt_errors=window.__rt_errors||[];`
 
 // Driver runs the chromedp seed lane: it intercepts the page's requests over
 // CDP and answers them from the scenario (fetch_replay.go), drives a
@@ -221,6 +219,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		}
 	}
 	docs := watchDocuments(sess.Context())
+	pageErrs := watchErrors(sess.Context())
 
 	var failures []string
 	currentRoute := sc.BaseURL
@@ -294,13 +293,25 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		}
 	}
 
-	// Collect JS errors accumulated across the run.
-	var jsErrors []string
-	if err := sess.Run(chromedp.Evaluate(`window.__rt_errors || []`, &jsErrors)); err != nil {
+	// Page errors from every document of the run; a benign or ignored one
+	// is a note. errCollectorJS's list holds the last document's reports.
+	var reported []string
+	if err := sess.Run(chromedp.Evaluate(`window.__rt_errors || []`, &reported)); err != nil {
 		return nil, fmt.Errorf("read js errors: %w", err)
 	}
-	for _, e := range jsErrors {
-		rep.AddCrash(currentRoute, "", e)
+	failing, ignoredNotes := pageErrs.split(sc.IgnoreErrors, currentRoute)
+	notes = append(notes, ignoredNotes...)
+	jsErrors := 0
+	for _, e := range failing {
+		rep.AddCrash(e.url, "", e.msg)
+		jsErrors++
+	}
+	for _, msg := range reported {
+		if errorIgnored(msg, sc.IgnoreErrors) {
+			continue
+		}
+		rep.AddCrash(currentRoute, "", msg)
+		jsErrors++
 	}
 
 	stop()
@@ -310,7 +321,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	for i := range rep.Crashes {
 		rep.Crashes[i].Error = d.Auth.Redact(rep.Crashes[i].Error)
 	}
-	passed := len(failures) == 0 && len(jsErrors) == 0
+	passed := len(failures) == 0 && jsErrors == 0
 	rep.BaselineCaptured, rep.BaselineWithheld = keepBaselines(sc, captured, passed)
 	rep.AddSeedResult(label, passed, failures)
 	rep.Seeds[len(rep.Seeds)-1].DurationMs = time.Since(started).Milliseconds()
