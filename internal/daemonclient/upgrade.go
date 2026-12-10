@@ -286,7 +286,10 @@ func (u *DaemonUpgrader) autoStartConfig() AutoStartConfig {
 		DaemonPath:    u.config.NewBinaryPath,
 		StartTimeout:  u.config.Timeout,
 		RetryInterval: 100 * time.Millisecond,
-		MaxRetries:    50,
+		// No retry cap: Timeout alone bounds the wait. 50 retries at 100 ms
+		// ended it after 5 s whatever Timeout said, which failed upgrades on
+		// slow Windows runners whose daemon took longer than that to listen.
+		MaxRetries: -1,
 	}
 }
 

@@ -16,7 +16,9 @@ type AutoStartConfig struct {
 	StartTimeout time.Duration
 	// RetryInterval is how long to wait between connection attempts.
 	RetryInterval time.Duration
-	// MaxRetries is the maximum number of connection attempts.
+	// MaxRetries is the maximum number of connection attempts. Zero takes the
+	// default (50); a negative value means no cap, so StartTimeout alone
+	// bounds the wait.
 	MaxRetries int
 }
 

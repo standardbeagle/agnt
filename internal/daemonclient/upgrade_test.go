@@ -39,6 +39,27 @@ func TestUpgraderSpawnsExplicitNewBinary(t *testing.T) {
 	}
 }
 
+// The upgrader waits up to its Timeout for the replacement daemon to listen.
+// A retry cap of 50 x 100 ms ended that wait at 5 s whatever Timeout said
+// (TestUpgradeStaleSocket failed on windows-2022 with "max retries exceeded
+// waiting for hub" after 5.2 s of a 10 s budget).
+func TestUpgraderWaitIsBoundedByTimeoutNotRetryCount(t *testing.T) {
+	for _, timeout := range []time.Duration{10 * time.Second, 30 * time.Second} {
+		u := NewDaemonUpgrader(UpgradeConfig{
+			SocketPath:    filepath.Join(t.TempDir(), "d.sock"),
+			NewBinaryPath: filepath.Join(t.TempDir(), "new-agnt"),
+			Timeout:       timeout,
+		})
+		lc := u.autoStartConfig().toLibraryConfig()
+		if lc.StartTimeout != timeout {
+			t.Fatalf("StartTimeout = %v, want the upgrade Timeout %v", lc.StartTimeout, timeout)
+		}
+		if lc.MaxRetries > 0 && time.Duration(lc.MaxRetries)*lc.RetryInterval < timeout {
+			t.Fatalf("retry cap %d x %v ends the wait before Timeout %v", lc.MaxRetries, lc.RetryInterval, timeout)
+		}
+	}
+}
+
 // go-cli-server's socket.Manager writes its PID file at <socket>.pid on every
 // platform. The upgrader's Windows branch derived <dir>/<name-without-.sock>.pid
 // instead, so it removed a file that never exists and left the real one behind.
