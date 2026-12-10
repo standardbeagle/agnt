@@ -249,7 +249,7 @@ func TestE2E_ReplayFetch_StrictCSPGzipFormsAndCSRF(t *testing.T) {
 		}
 		assert.False(t, s.Kind == StepClick && strings.Contains(s.Selector, "create"), "the create click is part of its submit step: %v", kinds)
 	}
-	require.True(t, titleAt >= 0 && createAt > titleAt, "the title is typed before the submit: %v", kinds)
+	assert.True(t, titleAt >= 0 && createAt > titleAt, "the title is typed before the submit: %v", kinds)
 
 	// Save and load, as replay does.
 	store := NewStore(t.TempDir())
