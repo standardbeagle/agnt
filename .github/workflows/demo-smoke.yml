@@ -39,6 +39,11 @@ jobs:
   demo-smoke:
     name: Schema check + assembly smoke (no Chrome/VHS/daemon)
     runs-on: ubuntu-latest
+    # The whole job runs in ~5 min. Without a limit a hung step runs to
+    # GitHub's 6 h cap (Dec 2026: `node --test engine/test/` ran a fixture
+    # server that never exits); each step also carries its own limit so the
+    # one that hangs is the one that fails, by name.
+    timeout-minutes: 20
     env:
       # Install the playwright JS package but skip the browser binary download.
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
@@ -55,19 +60,25 @@ jobs:
 
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        timeout-minutes: 10
 
       - name: Install site deps (playwright JS only, no Chrome)
         working-directory: site
         run: npm ci
+        timeout-minutes: 10
 
       - name: Validate every demo.json against the schema
         run: make demo-check
+        timeout-minutes: 5
 
       - name: Demo engine unit tests
         run: make demo-engine-test
+        timeout-minutes: 10
 
       - name: Assembly smoke over the committed fixture (--assemble-only)
         run: make demo-assemble-check
+        timeout-minutes: 10
 
       - name: Publish check (--publish poster + animated webp, into a temp site)
         run: make demo-publish-check
+        timeout-minutes: 10

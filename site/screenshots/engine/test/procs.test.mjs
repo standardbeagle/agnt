@@ -78,8 +78,10 @@ const waitGone = async (tree, key, tag, ms) => {
 const waitNone = (key, tag, ms) => waitGone(new Map(), key, tag, ms);
 const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 
-let havePlaywright = true;
-try { await import('playwright'); } catch { havePlaywright = false; }
+// The package alone is not enough: CI installs it with
+// PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1, so the Chromium binary must exist too.
+let havePlaywright = false;
+try { const {chromium} = await import('playwright'); havePlaywright = fs.existsSync(chromium.executablePath()); } catch { /* skipped below */ }
 
 test('the old teardown (SIGTERM to the upstream pid) orphans its child', {skip: !linux && 'Linux only'}, async () => {
   const tag = crypto.randomUUID();
@@ -118,7 +120,7 @@ test('stopGroup escalates to SIGKILL when the leader ignores SIGTERM', {skip: !l
 // Exit paths through the real engine code (setupLiveStack + recordBrowser,
 // as demo.mjs runs them), with a real Chromium.
 const exitPath = (name, {mode, signal, code, stubborn = false}) =>
-  test(`exit path: ${name} leaves no process behind`, {skip: (!linux && 'Linux only') || (!havePlaywright && 'playwright is not installed'), timeout: 90000}, async (t) => {
+  test(`exit path: ${name} leaves no process behind`, {skip: (!linux && 'Linux only') || (!havePlaywright && 'playwright\'s Chromium is not installed'), timeout: 90000}, async (t) => {
     const tag = crypto.randomUUID();
     const work = tempDir(t, 'agnt-procs-');
     const port = await freePort();

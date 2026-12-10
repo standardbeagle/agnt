@@ -11,14 +11,18 @@
 import './tmp.mjs';
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
 import {BrowserDriver, contentFrameFinder, waitInFrame, FRAME_POLL_MS} from '../lib/browser.mjs';
 import {installZoom, applyZoom} from '../lib/stage.mjs';
 import {CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 
+// The playwright package alone is not enough: CI installs it with
+// PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1, so the browser binary must exist too.
 let chromium = null;
 try { ({chromium} = await import('playwright')); } catch { /* skipped below */ }
-const skip = !chromium && 'playwright is not installed';
+const haveBrowser = !!chromium && fs.existsSync(chromium.executablePath());
+const skip = (!chromium && 'playwright is not installed') || (!haveBrowser && 'playwright\'s Chromium is not downloaded');
 const Z = 1.5;
 const VIEW = {width: 1920, height: 980};
 
@@ -32,7 +36,7 @@ const COUNTER = `<script>addEventListener('click', (e) => { e.target.dataset.hit
 addEventListener('mousedown', (e) => { window.down = e.target.id; }, true); addEventListener('mouseup', (e) => { window.up = e.target.id; }, true);</script>`;
 const BTN = (id, l, t) => `<button id="${id}" style="position:absolute;left:${l}px;top:${t}px;width:160px;height:48px">${id}</button>`;
 
-before(async () => { if (chromium) browser = await chromium.launch(CHROMIUM_LAUNCH_OPTIONS); });
+before(async () => { if (haveBrowser) browser = await chromium.launch(CHROMIUM_LAUNCH_OPTIONS); });
 after(async () => { await browser?.close(); for (const s of servers) s.close(); });
 
 // A page at uiZoom (as recordBrowser sets it up) and a driver on it.

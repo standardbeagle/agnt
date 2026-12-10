@@ -430,8 +430,12 @@ demo-check:
 	cd site/screenshots && node engine/check-demos.mjs
 
 # Unit tests for the demo engine's pure helpers (final-mux graph, narration gating).
+# Name the *.test.mjs files, never the directory: Node 20 (CI's version) runs
+# every .mjs under a test/ directory as a test file, fixtures included, and
+# fixtures/procs/upstream.mjs is a server that never exits (the job hung for 6 h).
+# Node 22+ instead resolves the directory to index.mjs, whose list can drift.
 demo-engine-test:
-	cd site/screenshots && node --test engine/test/
+	cd site/screenshots && node --test engine/test/*.test.mjs
 
 # Integration check for the final-mux upgrades: runs the REAL ffmpeg invocation
 # on a synthetic fixture and asserts the brand-logo pixels land in the output and

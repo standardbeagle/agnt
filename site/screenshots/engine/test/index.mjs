@@ -20,6 +20,7 @@ import './pacing.test.mjs';
 import './ff-threads.test.mjs';
 import './tts-minimax.test.mjs';
 import './tts-retry.test.mjs';
+import './edge-tts-run.test.mjs';
 import './keep-narration.test.mjs';
 import './driver-frames.test.mjs';
 import './procs.test.mjs';
