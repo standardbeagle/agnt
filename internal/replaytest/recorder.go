@@ -27,7 +27,7 @@ import (
 func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario {
 	sc := &Scenario{
 		Name:       name,
-		Version:    1,
+		Version:    ScenarioVersion,
 		BaseURL:    baseURL,
 		RecordedAt: time.Now().UTC().Format(time.RFC3339),
 		Blobs:      map[string]string{},

@@ -74,9 +74,46 @@ type Scenario struct {
 	Blobs      map[string]string `json:"blobs"`
 }
 
-// idSegment matches a path segment that looks like a volatile identifier:
-// pure digits, or a long (>=12 char) opaque token (hex/uuid-like).
-var idSegment = regexp.MustCompile(`^([0-9]+|[0-9a-zA-Z-]{12,})$`)
+// ScenarioVersion is the version a new recording is written with. Version 2
+// changed which path segments are templated (see TemplatePath); a scenario
+// saved at version 1 or earlier keeps the rule it was recorded with, so its
+// stored keys are never re-templated (TemplatePathFor).
+const ScenarioVersion = 2
+
+// legacyIDSegment is the version-1 rule: pure digits, or any segment of 12 or
+// more letters, digits and dashes. It also templated plain words, so
+// /api/conversations became /api/:id. Kept only to replay scenarios saved
+// with it.
+var legacyIDSegment = regexp.MustCompile(`^([0-9]+|[0-9a-zA-Z-]{12,})$`)
+
+var (
+	digitsSegment = regexp.MustCompile(`^[0-9]+$`)
+	uuidSegment   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	// tokenSegment is the alphabet of an opaque id: hex, base62, ULID, cuid,
+	// nanoid. A segment in it is an id only when it also mixes in digits
+	// (isOpaqueID), so a plain word never is.
+	tokenSegment = regexp.MustCompile(`^[0-9A-Za-z_-]{8,}$`)
+)
+
+// isOpaqueID reports whether seg looks like a generated identifier: 8 or more
+// id characters with at least two digits and one letter
+// ("cmxhexhxv001toth0dwgijga1", "64b7f0c2e1a9d3f4b5c6d7e8",
+// "01HZX3K5Q8M9N2P4R6T8V0W2YA"). "conversations", "v2" and "oauth2" stay.
+func isOpaqueID(seg string) bool {
+	if !tokenSegment.MatchString(seg) {
+		return false
+	}
+	digits, letters := 0, 0
+	for _, r := range seg {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			letters++
+		}
+	}
+	return digits >= 2 && letters >= 1
+}
 
 // jwtSegment matches a path segment that is a JWT. It is templated to ":jwt"
 // so a token in a path is neither stored nor needed to match.
@@ -84,14 +121,23 @@ var jwtSegment = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}
 
 // TemplatePath replaces identifier-looking path segments with ":id", and JWT
 // segments with ":jwt", so that recordings match across differing ids and
-// tokens at replay time. The worker's templatePath mirrors it.
-func TemplatePath(path string) string {
+// tokens at replay time. An id is all digits, a UUID, or an opaque token that
+// mixes digits into letters (isOpaqueID); a plain word stays literal. The
+// worker's templatePath and the CDP replay matcher mirror it.
+func TemplatePath(path string) string { return TemplatePathFor(path, ScenarioVersion) }
+
+// TemplatePathFor templates path with the rule of scenario version v: the
+// version-1 rule for scenarios saved at version 1 or earlier.
+func TemplatePathFor(path string, v int) string {
 	segs := strings.Split(path, "/")
 	for i, seg := range segs {
 		switch {
+		case seg == "":
 		case jwtSegment.MatchString(seg):
 			segs[i] = ":jwt"
-		case idSegment.MatchString(seg):
+		case v < 2 && legacyIDSegment.MatchString(seg):
+			segs[i] = ":id"
+		case v >= 2 && (digitsSegment.MatchString(seg) || uuidSegment.MatchString(seg) || isOpaqueID(seg)):
 			segs[i] = ":id"
 		}
 	}

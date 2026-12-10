@@ -42,8 +42,42 @@ func TestTemplatePath(t *testing.T) {
 		{"/api/users/abc123def456ghi", "/api/users/:id"},
 		{"/api/items", "/api/items"},
 		{"/api/v2/items", "/api/v2/items"},
+		// Plain words stay literal, however long (the version-1 rule made
+		// this /api/:id, so every list endpoint collided).
+		{"/api/conversations", "/api/conversations"},
+		{"/api/notifications/unread-messages", "/api/notifications/unread-messages"},
+		{"/oauth2/callback", "/oauth2/callback"},
+		// Generated ids: UUID, cuid, Mongo ObjectId, ULID, hex.
+		{"/api/c/277e1ee5-ba47-40cd-af22-166ed7c4cb2f", "/api/c/:id"},
+		{"/api/worlds/cmxhexhxv001toth0dwgijga1", "/api/worlds/:id"},
+		{"/api/o/64b7f0c2e1a9d3f4b5c6d7e8", "/api/o/:id"},
+		{"/api/u/01HZX3K5Q8M9N2P4R6T8V0W2YA", "/api/u/:id"},
+		{"/blob/ae83e9ce8654e49d", "/blob/:id"},
 	}
 	for _, c := range cases {
 		assert.Equal(t, c.want, TemplatePath(c.in), "input %q", c.in)
 	}
+}
+
+// TestTemplatePathFor_LegacyScenarioKeepsItsRule: a scenario saved at version
+// 1 stored /api/conversations as /api/:id. Replay must keep templating
+// requests with that rule, so the saved key still matches and nothing in the
+// file is re-templated.
+func TestTemplatePathFor_LegacyScenarioKeepsItsRule(t *testing.T) {
+	assert.Equal(t, "/api/:id", TemplatePathFor("/api/conversations", 1))
+	assert.Equal(t, "/api/:id", TemplatePathFor("/api/conversations", 0))
+	assert.Equal(t, "/api/conversations", TemplatePathFor("/api/conversations", 2))
+
+	legacy := Recording{Match: MatchKey{Method: "GET", Path: "/api/:id"}}
+	assert.Equal(t, "GET /api/:id", recKeyFor(legacy, 1))
+	data := []byte(`{"name":"old","version":1,"recordings":[{"match":{"method":"GET","path":"/api/:id"},"status":200,"body_ref":"blob:0","hits":1}],"blobs":{"blob:0":"{}"}}`)
+	sc, err := UnmarshalScenario(data)
+	require.NoError(t, err)
+	assert.Equal(t, 1, sc.Version)
+	assert.Equal(t, "/api/:id", sc.Recordings[0].Match.Path, "loading never re-templates saved data")
+}
+
+func TestAssembleScenario_WritesCurrentVersion(t *testing.T) {
+	sc := AssembleScenario("v", "http://x", nil)
+	assert.Equal(t, ScenarioVersion, sc.Version)
 }

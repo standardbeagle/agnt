@@ -10,6 +10,9 @@ type bundlePayload struct {
 	Recordings   []Recording       `json:"recordings"`
 	Blobs        map[string]string `json:"blobs"`
 	ActivePreset string            `json:"activePreset"`
+	// Version is the scenario's version: it selects the path-templating
+	// rule (TemplatePathFor).
+	Version int `json:"version"`
 }
 
 // GenerateBundle returns the full JavaScript (shim + worker) to inject for a
@@ -21,7 +24,7 @@ type bundlePayload struct {
 // embedded as a JSON-quoted JS string literal so it can be carried inside a Go
 // raw-string template without backtick/escape collisions.
 func GenerateBundle(s *Scenario, preset string) (string, error) {
-	payload := bundlePayload{Recordings: s.Recordings, Blobs: s.Blobs, ActivePreset: preset}
+	payload := bundlePayload{Recordings: s.Recordings, Blobs: s.Blobs, ActivePreset: preset, Version: s.Version}
 	if payload.Blobs == nil {
 		payload.Blobs = map[string]string{}
 	}
@@ -146,10 +149,18 @@ const bundleTemplate = `(function(){
 // a recording of the same origin. A match message without pageOrigin (an older
 // shim) keys every request by path.
 const workerJS = `
-var QUEUES = {}, BLOBS = {}, PRESET = '';
+var QUEUES = {}, BLOBS = {}, PRESET = '', VERSION = 0;
+function isOpaqueID(s){
+  if (!/^[0-9A-Za-z_-]{8,}$/.test(s)) return false;
+  var d = (s.match(/[0-9]/g)||[]).length, l = (s.match(/[A-Za-z]/g)||[]).length;
+  return d >= 2 && l >= 1;
+}
 function templatePath(p){ return p.split('/').map(function(s){
+  if (s === '') return s;
   if (/^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$/.test(s)) return ':jwt';
-  return (/^([0-9]+|[0-9a-zA-Z-]{12,})$/.test(s)) ? ':id' : s; }).join('/'); }
+  if (VERSION < 2) return (/^([0-9]+|[0-9a-zA-Z-]{12,})$/.test(s)) ? ':id' : s;
+  if (/^[0-9]+$/.test(s) || /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s) || isOpaqueID(s)) return ':id';
+  return s; }).join('/'); }
 function stripOrigin(u){
   var h=u.indexOf('#'); if(h>=0) u=u.slice(0,h);
   var m=/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?\/\/[^\/?]*/.exec(u);
@@ -200,7 +211,7 @@ function mutate(status, body){
 self.onmessage=function(e){
   var m=e.data;
   if(m.type==='init'){
-    PRESET=m.payload.activePreset||''; BLOBS=m.payload.blobs||{};
+    PRESET=m.payload.activePreset||''; BLOBS=m.payload.blobs||{}; VERSION=m.payload.version||0;
     (m.payload.recordings||[]).forEach(function(r){
       var k=recKey(r); var n=r.hits||1; QUEUES[k]=QUEUES[k]||[];
       for(var i=0;i<n;i++) QUEUES[k].push(r);

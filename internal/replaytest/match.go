@@ -9,10 +9,15 @@ import (
 // origin (cross-origin recordings only) and templated path, sorted query-key
 // names (values ignored), and body signature when present. The JS worker bundle (worker_bundle.go) mirrors this exact
 // key format for live-request matching — keep the two in sync.
-func recKey(r Recording) string {
+func recKey(r Recording) string { return recKeyFor(r, ScenarioVersion) }
+
+// recKeyFor is recKey with the path templated by scenario version v's rule:
+// replay matches a request against the recordings with the rule the scenario
+// was saved with, so an old scenario is never re-templated.
+func recKeyFor(r Recording, v int) string {
 	keys := append([]string(nil), r.Match.QueryKeys...)
 	sort.Strings(keys)
-	key := strings.ToUpper(r.Match.Method) + " " + r.Match.Origin + TemplatePath(r.Match.Path)
+	key := strings.ToUpper(r.Match.Method) + " " + r.Match.Origin + TemplatePathFor(r.Match.Path, v)
 	if len(keys) > 0 {
 		key += " ?" + strings.Join(keys, ",")
 	}
