@@ -111,6 +111,19 @@ func (s *Store) SaveReport(name string, data []byte) error {
 	return writeAtomic(path, data, 0o644)
 }
 
+// ClearReport removes <name>.report.json, so a replay that could not even
+// start never leaves an older run's report behind. A missing file is fine.
+func (s *Store) ClearReport(name string) error {
+	path, err := s.file(name, ".report.json")
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // SaveComparison writes a compare result to <name>.compare.json.
 func (s *Store) SaveComparison(name string, data []byte) error {
 	path, err := s.file(name, ".compare.json")

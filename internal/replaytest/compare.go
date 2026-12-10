@@ -209,6 +209,20 @@ type Comparison struct {
 	// caller persists the scenario when it is non-zero.
 	BaselineCaptured int           `json:"baseline_captured,omitempty"`
 	Grid             *GridEstimate `json:"grid,omitempty"`
+	// NoValidComparison is set when a lane failed every run: a run that
+	// fails early is fast for the wrong reason, so no speedup, saving or grid
+	// estimate is reported. It names each lane's failure count.
+	NoValidComparison string `json:"no_valid_comparison,omitempty"`
+}
+
+// noValidComparison returns why live and replay cannot be compared, or "":
+// a lane that failed every run measured nothing comparable.
+func noValidComparison(live, replay LaneSummary) string {
+	if live.Passes > 0 && replay.Passes > 0 {
+		return ""
+	}
+	return fmt.Sprintf("no valid comparison: a lane failed every run (live %d/%d failed, replay %d/%d failed); fix the failing lane and compare again",
+		live.Failures, live.Runs, replay.Failures, replay.Runs)
 }
 
 // ValidateCompareRuns rejects a run count compare cannot report on: fewer
@@ -267,6 +281,10 @@ func Compare(ctx context.Context, sc *Scenario, runs int, live, replay SeedRunne
 		}
 	}
 	c.Live, c.Replay = Summarize(liveRuns), Summarize(replayRuns)
+	if why := noValidComparison(c.Live, c.Replay); why != "" {
+		c.NoValidComparison = why
+		return c, nil
+	}
 	if c.Replay.MedianMs > 0 {
 		c.Speedup = float64(c.Live.MedianMs) / float64(c.Replay.MedianMs)
 	}

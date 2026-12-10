@@ -281,3 +281,67 @@ func TestReplaytestCompareSandboxOptIn(t *testing.T) {
 		})
 	}
 }
+
+type erroringRunner struct{ err error }
+
+func (r erroringRunner) RunSeed(context.Context, *replaytest.Scenario, string) (*replaytest.Report, error) {
+	return nil, r.err
+}
+
+// A replay that errors writes its own report with the error, so the saved
+// .report.json is never an older, passing run's.
+func TestReplaytestReplayErrorReplacesStaleReport(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "s", Version: 2, BaseURL: "http://localhost:3000", Blobs: map[string]string{}}))
+	stale := `{"scenario":"s","seeds":[{"preset":"baseline","passed":true}],"crashes":null}`
+	require.NoError(t, store.SaveReport("s", []byte(stale)))
+
+	h := newReplaytestHandler(grantingManager(t), nil)
+	h.replayRunner = func(*replaytest.Driver) replaytest.SeedRunner {
+		return erroringRunner{err: errors.New("start chromedp session: chrome not found")}
+	}
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "replay", Name: "s", Directory: dir})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	assert.Contains(t, resultText(res), "chrome not found")
+
+	data, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "s.report.json"))
+	require.NoError(t, err)
+	assert.NotEqual(t, stale, string(data))
+	assert.Contains(t, string(data), `"error": "replay failed: start chromedp session: chrome not found"`)
+	assert.NotContains(t, string(data), `"passed": true`)
+}
+
+// A replay whose scenario cannot load runs nothing; the report it would have
+// replaced is removed rather than left to read as this run's.
+func TestReplaytestReplayLoadFailureClearsStaleReport(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	require.NoError(t, store.SaveReport("gone", []byte(`{"scenario":"gone","seeds":[{"passed":true}]}`)))
+	h := newReplaytestHandler(grantingManager(t), nil)
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "replay", Name: "gone", Directory: dir})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	_, statErr := os.Stat(filepath.Join(dir, ".agnt", "replaytests", "gone.report.json"))
+	assert.True(t, os.IsNotExist(statErr), "stale report removed: %v", statErr)
+}
+
+// compare with a lane that failed every run reports no speedup, only the
+// failure counts.
+func TestReplaytestCompareNoValidComparisonText(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "c", Version: 2, BaseURL: "http://localhost:3000", Blobs: map[string]string{}}))
+	live := &scriptedRunner{durations: []int64{9000, 9000, 9000}, pass: []bool{true, true, true}}
+	replay := &scriptedRunner{durations: []int64{300, 300, 300}, pass: []bool{false, false, false}}
+	h := newReplaytestHandler(grantingManager(t), nil)
+	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "c", Runs: 3, Directory: dir})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	text := resultText(res)
+	assert.Contains(t, text, "no valid comparison")
+	assert.Contains(t, text, "replay 3/3 failed")
+	assert.NotContains(t, text, "faster")
+	assert.Zero(t, out.Comparison.Speedup)
+}

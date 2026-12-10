@@ -108,6 +108,9 @@ type replaytestHandler struct {
 	now func() time.Time
 	// compareRunners builds compare's live and replay lanes; tests script them.
 	compareRunners func(noSandbox bool) (live, replay replaytest.SeedRunner)
+	// replayRunner turns replay's configured driver into the runner it uses;
+	// production runs the driver itself, tests substitute a failing one.
+	replayRunner func(d *replaytest.Driver) replaytest.SeedRunner
 }
 
 // headlessCompareRunners is compare's production pair: headless Chrome against
@@ -153,6 +156,7 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 		sessions:       make(map[string]recordingSession),
 		now:            time.Now,
 		compareRunners: headlessCompareRunners,
+		replayRunner:   func(d *replaytest.Driver) replaytest.SeedRunner { return d },
 	}
 }
 
@@ -343,7 +347,25 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	store := replaytest.NewStore(in.Directory)
 	sc, err := store.LoadScenario(in.Name)
 	if err != nil {
-		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
+		// No run happened: an older report must not read as this one's.
+		msg := "failed to load scenario: " + err.Error()
+		if cerr := store.ClearReport(in.Name); cerr != nil {
+			msg += "; the previous report could not be removed: " + cerr.Error()
+		}
+		return fail[ReplaytestOutput](msg)
+	}
+	agg := replaytest.NewReport(sc.Name)
+	// failRun ends a replay that could not run to the end. It still writes
+	// the report (with what ran and the error), so <name>.report.json is
+	// always this run's.
+	failRun := func(msg string) (*mcp.CallToolResult, ReplaytestOutput, error) {
+		agg.Error = msg
+		if data, jerr := agg.JSON(); jerr == nil {
+			if serr := store.SaveReport(sc.Name, data); serr != nil {
+				msg += "; the report could not be saved: " + serr.Error()
+			}
+		}
+		return fail[ReplaytestOutput](msg)
 	}
 
 	// Always run the baseline; add the requested preset when set. Running all
@@ -351,7 +373,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	presets := []string{""}
 	if in.Preset != "" {
 		if _, ok := replaytest.Preset(in.Preset); !ok {
-			return fail[ReplaytestOutput](fmt.Sprintf("unknown preset %q; available: %s", in.Preset, strings.Join(replaytest.PresetNames(), ", ")))
+			return failRun(fmt.Sprintf("unknown preset %q; available: %s", in.Preset, strings.Join(replaytest.PresetNames(), ", ")))
 		}
 		presets = append(presets, in.Preset)
 	}
@@ -360,29 +382,29 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	proxyURL := ""
 	if in.ProxyID != "" {
 		if h.clientFn == nil {
-			return fail[ReplaytestOutput]("replay with proxy_id requires daemon mode — no daemon client is available to resolve proxy " + in.ProxyID)
+			return failRun("replay with proxy_id requires daemon mode — no daemon client is available to resolve proxy " + in.ProxyID)
 		}
 		client, err := h.clientFn()
 		if err != nil {
-			return fail[ReplaytestOutput]("failed to reach daemon: " + err.Error())
+			return failRun("failed to reach daemon: " + err.Error())
 		}
 		status, err := client.ProxyStatus(in.ProxyID)
 		if err != nil {
-			return fail[ReplaytestOutput]("failed to inspect proxy " + in.ProxyID + ": " + err.Error())
+			return failRun("failed to inspect proxy " + in.ProxyID + ": " + err.Error())
 		}
 		if proxyURL, _ = status["url"].(string); proxyURL == "" {
-			return fail[ReplaytestOutput]("proxy " + in.ProxyID + " has no listen url")
+			return failRun("proxy " + in.ProxyID + " has no listen url")
 		}
 	}
 
 	driver := replaytest.NewDriver(proxyURL)
 	noSandbox := chromeNoSandbox(in)
 	driver.NoSandbox = noSandbox
-	agg := replaytest.NewReport(sc.Name)
+	runner := h.replayRunner(driver)
 	for _, p := range presets {
-		rep, err := driver.RunSeed(ctx, sc, p)
+		rep, err := runner.RunSeed(ctx, sc, p)
 		if err != nil {
-			return fail[ReplaytestOutput]("replay failed: " + err.Error())
+			return failRun("replay failed: " + err.Error())
 		}
 		agg.Seeds = append(agg.Seeds, rep.Seeds...)
 		agg.Crashes = append(agg.Crashes, rep.Crashes...)
@@ -478,7 +500,9 @@ func compareSummary(c *replaytest.Comparison) string {
 	}
 	msg := fmt.Sprintf("compared %s over %d runs per lane: %s; %s", c.Scenario, c.RunsPerLane,
 		lane("live", c.Live), lane("replay", c.Replay))
-	if c.Speedup > 0 {
+	if c.NoValidComparison != "" {
+		msg += "; " + c.NoValidComparison
+	} else if c.Speedup > 0 {
 		msg += fmt.Sprintf("; by median replay is %.1f× faster (%.2fs saved per run), by mean %.1f× (%.1fs saved over the %d runs)",
 			c.Speedup, sec(c.SavedMsPerRun), c.MeanSpeedup, sec(c.SavedMsTotal), c.RunsPerLane)
 	}

@@ -3,6 +3,7 @@ package replaytest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,12 +92,13 @@ func (r *laneRunner) RunSeed(_ context.Context, sc *Scenario, _ string) (*Report
 
 func TestCompareInterleavesReplayFirstAndCountsFailuresAsData(t *testing.T) {
 	var order []string
-	live := &laneRunner{name: "live", order: &order, dur: 8000, pass: false}
+	live := &scriptedLane{order: &order, name: "live", durs: []int64{8000, 8000, 8000}, pass: []bool{false, true, false}}
 	replay := &laneRunner{name: "replay", order: &order, dur: 2000, pass: true}
 	c, err := Compare(context.Background(), &Scenario{Name: "s"}, 3, live, replay, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"replay", "live", "replay", "live", "replay", "live"}, order)
-	assert.Equal(t, 3, c.Live.Failures, "a failed live run is a measurement")
+	assert.Equal(t, 2, c.Live.Failures, "a failed live run is a measurement")
+	assert.Empty(t, c.NoValidComparison)
 	assert.InDelta(t, 4.0, c.Speedup, 1e-9)
 	assert.InDelta(t, 4.0, c.MeanSpeedup, 1e-9)
 	assert.Equal(t, int64(6000), c.SavedMsPerRun)
@@ -104,6 +106,27 @@ func TestCompareInterleavesReplayFirstAndCountsFailuresAsData(t *testing.T) {
 	assert.Equal(t, int64(24000), c.Live.TotalMs)
 	assert.Equal(t, CompareMethod, c.Method, "the comparison says what it timed")
 	assert.Nil(t, c.Grid)
+}
+
+// A lane that failed every run measured nothing comparable: a replay that
+// fails at its first step is fast for the wrong reason. No speedup, saving or
+// grid estimate is reported; the failure counts are.
+func TestCompareReportsNoValidComparisonWhenALaneAlwaysFails(t *testing.T) {
+	grid := &GridInputs{PricePerParallelMonth: 99, PriceSource: "x", RunsPerMonth: 100, MinutesPerParallelMonth: 4800}
+	for name, lanes := range map[string][2]bool{"replay always fails": {true, false}, "live always fails": {false, true}, "both": {false, false}} {
+		var order []string
+		live := &laneRunner{name: "live", order: &order, dur: 8000, pass: lanes[0]}
+		replay := &laneRunner{name: "replay", order: &order, dur: 200, pass: lanes[1]}
+		c, err := Compare(context.Background(), &Scenario{Name: "s"}, 3, live, replay, grid)
+		require.NoError(t, err, name)
+		assert.Contains(t, c.NoValidComparison, "no valid comparison", name)
+		assert.Contains(t, c.NoValidComparison, fmt.Sprintf("live %d/3 failed, replay %d/3 failed", c.Live.Failures, c.Replay.Failures), name)
+		assert.Zero(t, c.Speedup, name)
+		assert.Zero(t, c.MeanSpeedup, name)
+		assert.Zero(t, c.SavedMsPerRun, name)
+		assert.Zero(t, c.SavedMsTotal, name)
+		assert.Nil(t, c.Grid, name)
+	}
 }
 
 func TestCompareAbortsWhenARunnerErrors(t *testing.T) {
