@@ -53,6 +53,10 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	// was counting is over.
 	ps.noteUpstreamSuccess()
 
+	// A replaytest recording keeps the upstream's response as it came,
+	// before anything below rewrites it.
+	beginReplayCapture(resp)
+
 	// Auth breakout: a content-frame request answered with a redirect to a
 	// matching identity provider must NOT be followed inside the iframe —
 	// the IdP (a foreign origin the proxy never touches) refuses framing.
@@ -220,6 +224,9 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		isFullHTMLDocument(modifiedBody)
 	authCfgJS := ps.AuthBreakoutRules().clientConfigJS()
 	if topLevel {
+		if c := replayCaptureFrom(resp.Request.Context()); c != nil {
+			c.wrapped = true
+		}
 		reqURI := resp.Request.URL.RequestURI()
 		fid := frameIDForPath(resp.Request.URL.Path)
 		// Shell id is distinct from the content frame id (shellFrameID) so the two

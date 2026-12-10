@@ -96,6 +96,8 @@ const (
 	SubVerbFlowStart      = "FLOW-START"
 	SubVerbFlowStop       = "FLOW-STOP"
 	SubVerbFlowStatus     = "FLOW-STATUS"
+	SubVerbReplayStart    = "REPLAY-START"
+	SubVerbReplayStop     = "REPLAY-STOP"
 	SubVerbQuery          = "QUERY"
 	SubVerbSetForwards    = "SET-FORWARDS"
 	SubVerbDeveloperEvent = "DEVELOPER-EVENT"

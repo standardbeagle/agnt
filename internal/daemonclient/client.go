@@ -1469,6 +1469,26 @@ func (c *Client) ProxyFlowStop(id string) (*proxy.FlowRecording, error) {
 	return &rec, nil
 }
 
+// ProxyReplayStart starts a replaytest recording named name on a proxy: from
+// now the proxy keeps whole, decoded documents and API/data responses.
+func (c *Client) ProxyReplayStart(id, name string) error {
+	_, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbReplayStart, id).WithJSON(map[string]string{"name": name}).JSON()
+	return err
+}
+
+// ProxyReplayStop ends a proxy's replaytest recording and returns it.
+func (c *Client) ProxyReplayStop(id string) (*proxy.ReplayRecording, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbReplayStop, id).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var rec proxy.ReplayRecording
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
 // ProxyFlowStatus reports a proxy's running flow recording.
 func (c *Client) ProxyFlowStatus(id string) (map[string]interface{}, error) {
 	return c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStatus, id).JSON()

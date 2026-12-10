@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,21 @@ import (
 // log supports without a DOM snapshot. DOM signatures are captured by the first
 // baseline replay (see Driver.RunSeed).
 func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario {
+	return Assemble(name, baseURL, entries, nil)
+}
+
+// Assemble is AssembleScenario with the proxy's replay recording (see
+// proxy.ReplayRecording): when capture is non-nil, the app's own documents
+// and data calls come from it (whole bodies, decoded, as the upstream sent
+// them) and the traffic log's 10KB-capped HTTP entries are not used. Without
+// one (a daemon that predates it), the log's entries are used: data calls
+// only, since the log holds each document as the proxy rewrote it.
+//
+// Either way static assets are not recorded (proxy.ClassifyReplayCall):
+// replay serves them live from the front end. A body that could not be
+// decoded is recorded as Unreplayable with no body, never as a placeholder
+// standing in for one.
+func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.ReplayRecording) *Scenario {
 	sc := &Scenario{
 		Name:       name,
 		Version:    ScenarioVersion,
@@ -33,35 +49,30 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 		RecordedAt: time.Now().UTC().Format(time.RFC3339),
 		Blobs:      map[string]string{},
 	}
-	sc.Steps = []Step{{Kind: StepNavigate, Selector: startPath(entries)}}
+	sc.Steps = []Step{{Kind: StepNavigate, Selector: startPath(entries, capture)}}
 	for _, ev := range orderedInteractions(entries) {
 		addInteractionStep(sc, ev)
 	}
 	blobN := 0
+	addBlob := func(body string) string {
+		ref := fmt.Sprintf("blob:%d", blobN)
+		blobN++
+		sc.Blobs[ref] = body
+		return ref
+	}
+	if capture != nil {
+		sc.Recordings = append(sc.Recordings, captureRecordings(capture, baseURL, addBlob)...)
+	}
 	for _, e := range entries {
 		switch e.Type {
 		case proxy.LogTypeHTTP:
 			h := e.HTTP
-			if h == nil {
+			if h == nil || capture != nil {
 				continue
 			}
-			path, keys := splitPathQuery(h.URL)
-			ref := fmt.Sprintf("blob:%d", blobN)
-			blobN++
-			body := h.ResponseBody
-			if h.ResponseBodyIncomplete {
-				body = strings.TrimSuffix(body, proxy.TruncatedBodySuffix)
+			if rec, ok := logRecording(h, addBlob); ok {
+				sc.Recordings = append(sc.Recordings, rec)
 			}
-			sc.Blobs[ref] = body
-			sc.Recordings = append(sc.Recordings, Recording{
-				Match:          MatchKey{Method: h.Method, Path: TemplatePath(path), QueryKeys: keys},
-				RequestBodySig: bodySig(h.RequestBody),
-				Status:         h.StatusCode,
-				Headers:        h.ResponseHeaders,
-				BodyRef:        ref,
-				Hits:           1,
-				Truncated:      h.ResponseBodyIncomplete,
-			})
 		case proxy.LogTypeReplayCapture:
 			// A cross-origin response the page reported. One from an untrusted
 			// connection never becomes a fixture (the proxy drops those frames;
@@ -78,15 +89,18 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 			if origin == originOf(baseURL) {
 				origin = ""
 			}
-			ref := fmt.Sprintf("blob:%d", blobN)
-			blobN++
-			sc.Blobs[ref] = rc.Body
+			// With a proxy capture, the app's own calls are already there.
+			if origin == "" && capture != nil {
+				continue
+			}
+			ref := addBlob(rc.Body)
 			var headers map[string]string
 			if rc.ContentType != "" {
 				headers = map[string]string{"Content-Type": rc.ContentType}
 			}
 			sc.Recordings = append(sc.Recordings, Recording{
 				Match:          MatchKey{Method: strings.ToUpper(rc.Method), Path: TemplatePath(path), QueryKeys: keys, Origin: origin},
+				Kind:           KindData,
 				RequestBodySig: rc.RequestBodySig,
 				Status:         rc.Status,
 				Headers:        headers,
@@ -97,10 +111,167 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 		}
 	}
 	for i := 0; i+1 < len(sc.Steps); i++ {
-		sc.Steps[i].Assertions = []Assertion{{Selector: sc.Steps[i+1].Selector, Type: AssertPresent}}
+		next := sc.Steps[i+1]
+		target := next.Selector
+		if next.Submitter != "" {
+			target = next.Submitter
+		}
+		sc.Steps[i].Assertions = []Assertion{{Selector: target, Type: AssertPresent}}
 	}
 	coalesceHits(sc)
 	return sc
+}
+
+// requestBodyNotCaptured starts the proxy's marker for a request body it did
+// not read (chunked, or over its cap): there is no body to match on.
+const requestBodyNotCaptured = "[request body not captured"
+
+// captureRecordings turns the proxy's replay recording into recordings. The
+// browser reached the app through the proxy, so a URL in a body or header
+// may name the proxy's origin or carry its frame marker; both are rewritten
+// to what the page sees at replay (scrubProxyRefs).
+func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob func(string) string) []Recording {
+	target := originOf(baseURL)
+	if target == "" {
+		target = originOf(capture.TargetURL)
+	}
+	scrub := func(s string) string { return scrubProxyRefs(s, capture.ProxyOrigins, target) }
+	var out []Recording
+	for _, c := range capture.Calls {
+		kind := KindData
+		if c.Kind == proxy.ReplayKindDocument {
+			kind = KindDocument
+		}
+		path, keys := splitPathQuery(c.URL)
+		headers := map[string]string{}
+		for k, v := range c.Headers {
+			if strings.EqualFold(k, "Content-Encoding") || strings.EqualFold(k, "Content-Length") || strings.EqualFold(k, "Transfer-Encoding") {
+				continue
+			}
+			headers[k] = scrub(v)
+		}
+		rec := Recording{
+			Match:        MatchKey{Method: strings.ToUpper(c.Method), Path: TemplatePath(path), QueryKeys: keys},
+			Kind:         kind,
+			Status:       c.Status,
+			Headers:      headers,
+			Hits:         1,
+			Truncated:    c.BodyTruncated,
+			Unreplayable: c.Undecodable,
+		}
+		if c.RequestBody != "" && !strings.HasPrefix(c.RequestBody, requestBodyNotCaptured) {
+			body := scrub(c.RequestBody)
+			rec.RequestBody = body
+			rec.RequestContentType = c.RequestContentType
+			rec.RequestBodySig = bodySig(body)
+		}
+		body := c.Body
+		if c.BodyBase64 {
+			rec.BodyEncoding = "base64"
+		} else {
+			body = scrub(body)
+		}
+		if c.Undecodable != "" {
+			body = ""
+		}
+		rec.BodyRef = addBlob(body)
+		out = append(out, rec)
+	}
+	return out
+}
+
+// logRecording turns a traffic-log HTTP entry into a data recording, for a
+// recording made without the proxy's replay capture. Documents and static
+// assets are not recorded from the log (ok false): the log holds a document
+// as the proxy rewrote it, so replay loads documents live for such a
+// scenario. A body the log did not capture (a content-encoded or binary one,
+// logged as a placeholder) is Unreplayable.
+func logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording, bool) {
+	path, keys := splitPathQuery(h.URL)
+	if proxy.ClassifyReplayCall(h.URL, h.RequestHeaders, headerOf(h.ResponseHeaders, "Content-Type")) != proxy.ReplayKindData {
+		return Recording{}, false
+	}
+	rec := Recording{
+		Match:     MatchKey{Method: h.Method, Path: TemplatePath(path), QueryKeys: keys},
+		Kind:      KindData,
+		Status:    h.StatusCode,
+		Headers:   h.ResponseHeaders,
+		Hits:      1,
+		Truncated: h.ResponseBodyIncomplete,
+	}
+	if h.RequestBody != "" && !strings.HasPrefix(h.RequestBody, requestBodyNotCaptured) {
+		rec.RequestBody = h.RequestBody
+		rec.RequestContentType = headerOf(h.RequestHeaders, "Content-Type")
+		rec.RequestBodySig = bodySig(h.RequestBody)
+	}
+	body := h.ResponseBody
+	switch {
+	case logBodyPlaceholder.MatchString(body):
+		rec.Unreplayable = "the traffic log did not capture this body (" + strings.Trim(body, "[]") + ")"
+		rec.Truncated = false
+		body = ""
+	case h.ResponseBodyIncomplete:
+		body = strings.TrimSuffix(body, proxy.TruncatedBodySuffix)
+	}
+	rec.BodyRef = addBlob(body)
+	return rec, true
+}
+
+// logBodyPlaceholder matches the traffic log's stand-in for a body it did not
+// keep ("[content-encoded gzip body not captured: 796 bytes]").
+var logBodyPlaceholder = regexp.MustCompile(`^\[[^\]]* body not captured: [0-9]+ bytes\]$`)
+
+func headerOf(h map[string]string, name string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+// frameMarkerRe finds the proxy's content-frame marker in a URL, plain or
+// URL-encoded (as in a form field that carries a callback URL).
+var (
+	frameMarkerRe        = regexp.MustCompile(`([?&]|&amp;)__devtool_frame=[A-Za-z0-9_-]*`)
+	frameMarkerEncodedRe = regexp.MustCompile(`(?i)(%3F|%26)__devtool_frame%3D[A-Za-z0-9_-]*`)
+)
+
+// scrubProxyRefs rewrites what recording through the proxy left in a body or
+// header: the proxy's origin becomes the app's (target), and the
+// content-frame marker is removed. A query that began with the marker keeps
+// its "?" for the parameter after it.
+func scrubProxyRefs(s string, proxyOrigins []string, target string) string {
+	if s == "" {
+		return s
+	}
+	if target != "" {
+		for _, o := range proxyOrigins {
+			if o == "" || o == target {
+				continue
+			}
+			s = strings.ReplaceAll(s, o, target)
+			s = strings.ReplaceAll(s, url.QueryEscape(o), url.QueryEscape(target))
+		}
+	}
+	if strings.Contains(s, "__devtool_frame") {
+		s = frameMarkerRe.ReplaceAllStringFunc(s, func(m string) string {
+			if strings.HasPrefix(m, "?") {
+				return "?"
+			}
+			return ""
+		})
+		s = strings.ReplaceAll(s, "?&", "?")
+		s = frameMarkerEncodedRe.ReplaceAllStringFunc(s, func(m string) string {
+			if strings.EqualFold(m[:3], "%3F") {
+				return m[:3]
+			}
+			return ""
+		})
+		s = strings.ReplaceAll(s, "%3F%26", "%3F")
+		s = strings.ReplaceAll(s, "%3f%26", "%3f")
+	}
+	return s
 }
 
 // orderedInteractions returns the log's interaction events in the order the
@@ -176,22 +347,29 @@ func clickSubmitted(clickSel, formSel, submitter string) bool {
 }
 
 // startPath returns the path (with query) of the page the recording began on:
-// the page of the first interaction, else the first HTML document fetched, else
-// the site root.
-func startPath(entries []proxy.LogEntry) string {
+// the page of the first interaction, else the first document recorded, else
+// the site root. The proxy's frame marker is removed.
+func startPath(entries []proxy.LogEntry, capture *proxy.ReplayRecording) string {
 	for _, e := range entries {
 		raw := ""
 		switch {
 		case e.Type == proxy.LogTypeInteraction && e.Interaction != nil:
 			raw = e.Interaction.URL
-		case e.Type == proxy.LogTypeHTTP && e.HTTP != nil && e.HTTP.Method == "GET" && isHTML(e.HTTP.ResponseHeaders):
+		case capture == nil && e.Type == proxy.LogTypeHTTP && e.HTTP != nil && e.HTTP.Method == "GET" && isHTML(e.HTTP.ResponseHeaders):
 			raw = e.HTTP.URL
 		}
 		if raw == "" {
 			continue
 		}
 		if u, err := url.Parse(raw); err == nil && u.Path != "" {
-			return u.RequestURI()
+			return scrubProxyRefs(u.RequestURI(), nil, "")
+		}
+	}
+	if capture != nil {
+		for _, c := range capture.Calls {
+			if c.Kind == proxy.ReplayKindDocument && c.Method == "GET" {
+				return scrubProxyRefs(c.URL, nil, "")
+			}
 		}
 	}
 	return "/"
@@ -264,15 +442,22 @@ func originOf(rawURL string) string {
 }
 
 // RecordingStats summarises a scenario's recordings for the `stop` report:
-// how many are the app's own calls, how many went to another origin, and which
-// keys hold a body that is not the whole response.
+// how many are the app's own calls (and of those, documents), how many went to
+// another origin, which keys hold a body that is not the whole response, and
+// which cannot be replayed at all.
 type RecordingStats struct {
-	SameOrigin int      `json:"same_origin"`
-	External   int      `json:"external"`
-	Truncated  []string `json:"truncated,omitempty"`
+	SameOrigin   int      `json:"same_origin"`
+	Documents    int      `json:"documents"`
+	External     int      `json:"external"`
+	Truncated    []string `json:"truncated,omitempty"`
+	Unreplayable []string `json:"unreplayable,omitempty"`
+	// StaticSkipped counts static assets the recording saw and did not keep
+	// (replay serves them live); set by the caller from the proxy capture.
+	StaticSkipped int `json:"static_skipped,omitempty"`
 }
 
-// Stats counts sc's recordings by kind and lists the truncated ones by key.
+// Stats counts sc's recordings by kind and lists the truncated and
+// unreplayable ones by key.
 func (sc *Scenario) Stats() RecordingStats {
 	var st RecordingStats
 	for _, r := range sc.Recordings {
@@ -281,8 +466,14 @@ func (sc *Scenario) Stats() RecordingStats {
 		} else {
 			st.SameOrigin++
 		}
+		if r.Kind == KindDocument {
+			st.Documents++
+		}
 		if r.Truncated {
 			st.Truncated = append(st.Truncated, recKey(r))
+		}
+		if r.Unreplayable != "" {
+			st.Unreplayable = append(st.Unreplayable, recKey(r)+": "+r.Unreplayable)
 		}
 	}
 	return st
@@ -301,7 +492,7 @@ func coalesceHits(sc *Scenario) {
 		out := sc.Recordings[:1]
 		for _, r := range sc.Recordings[1:] {
 			last := &out[len(out)-1]
-			if recKey(*last) == recKey(r) && sc.Blobs[last.BodyRef] == sc.Blobs[r.BodyRef] {
+			if recKey(*last) == recKey(r) && last.Kind == r.Kind && last.Unreplayable == r.Unreplayable && sc.Blobs[last.BodyRef] == sc.Blobs[r.BodyRef] {
 				last.Hits++
 				continue
 			}

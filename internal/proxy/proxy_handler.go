@@ -745,6 +745,15 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if ps.flowCaptureWanted(r) {
 		recorder.flowBody = &bytes.Buffer{}
 	}
+	// A replaytest recording keeps the upstream's own response (see
+	// replay_recorder.go); modifyResponse fills the capture.
+	replayCap := ps.replayCaptureFor(r, reqHeaders)
+	if replayCap != nil {
+		for _, h := range conditionalRequestHeaders {
+			r.Header.Del(h)
+		}
+		r = r.WithContext(withReplayCapture(r.Context(), replayCap))
+	}
 
 	// Under a real server, ReverseProxy aborts a response whose body copy
 	// fails — a client that went away mid-body, a chaos disconnect — by
@@ -770,6 +779,7 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	ps.proxy.ServeHTTP(recorder, r)
 	completed = true
 	ps.logProxiedRequest(r, reqID, startTime, reqHeaders, reqBody, recorder)
+	ps.finishReplayCapture(r, replayCap, reqHeaders, reqBody, recorder.proxyErr != "" || recorder.clientCanceled)
 }
 
 // logProxiedRequest records one forwarded request: its traffic-log entry, its

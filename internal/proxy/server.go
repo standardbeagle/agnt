@@ -182,6 +182,10 @@ type ProxyServer struct {
 	// flow is the running flow recording (flow_recorder.go), nil when off.
 	flow atomic.Pointer[FlowRecorder]
 
+	// replay is the running replaytest recording (replay_recorder.go), nil
+	// when off.
+	replay atomic.Pointer[ReplayRecorder]
+
 	// Backend health probe
 	healthCheckInterval time.Duration
 	healthFailThreshold int32

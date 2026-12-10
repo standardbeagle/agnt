@@ -16,7 +16,10 @@ import (
 // (replaytest.redact), for personal data such as emails.
 //
 // What replay matches on is never changed: method, origin, templated path,
-// query-key names and request-body signature (see recKey). Query values and
+// query-key names and request-body signature (see recKey). A stored request
+// body is redacted like a response body; replay matches a redacted field
+// against any value (requestBodyMatches), because the page posts back what it
+// was served, and that was redacted the same way. Query values and
 // request headers are not stored in a scenario at all; response headers,
 // response bodies, navigation URLs, typed input values and assertion text are,
 // and those are what the rules rewrite.
@@ -184,7 +187,22 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 			}
 		}
 	}
+	// A base64 body is binary: rewriting its text would corrupt it, and
+	// redaction rules are about text.
+	binary := map[string]bool{}
+	for i := range sc.Recordings {
+		rec := &sc.Recordings[i]
+		if rec.BodyEncoding == "base64" {
+			binary[rec.BodyRef] = true
+		}
+		// The request body is stored for matching; the same rules apply,
+		// and a field they rewrite matches any value at replay.
+		rec.RequestBody = r.body(rec.RequestBody)
+	}
 	for ref, body := range sc.Blobs {
+		if binary[ref] {
+			continue
+		}
 		sc.Blobs[ref] = r.body(body)
 	}
 	for i := range sc.Steps {

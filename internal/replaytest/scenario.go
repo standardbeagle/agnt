@@ -55,17 +55,43 @@ type MatchKey struct {
 	Origin string `json:"origin,omitempty"`
 }
 
+// Recording kinds. A scenario recorded before kinds existed has none: its
+// recordings are data calls, and its documents are loaded live.
+const (
+	KindDocument = "document"
+	KindData     = "data"
+)
+
 type Recording struct {
-	Match          MatchKey          `json:"match"`
-	RequestBodySig string            `json:"request_body_sig,omitempty"`
-	Status         int               `json:"status"`
-	Headers        map[string]string `json:"headers"`
-	BodyRef        string            `json:"body_ref"`
-	Hits           int               `json:"hits"`
-	// Truncated marks a body that is not the whole response: the proxy keeps
-	// the first 10KB of a same-origin body (and skips binary ones), the page
-	// reports the first 32KB of a cross-origin one. Replay serves what was
-	// kept, which an app parsing JSON will usually reject.
+	Match MatchKey `json:"match"`
+	// Kind is "document" (a navigation: replay serves the page itself) or
+	// "data" (an API or data call, React Server Components included).
+	// Empty in a scenario recorded before kinds existed.
+	Kind           string `json:"kind,omitempty"`
+	RequestBodySig string `json:"request_body_sig,omitempty"`
+	// RequestBody is the request body as sent (after redaction), for a
+	// method that sends one. Replay matches a form or JSON body by its
+	// content, field by field, and a field redaction rewrote matches any
+	// value: the page posts back what it was served, and what it was served
+	// was redacted too (a CSRF token). Empty: the body is matched by
+	// RequestBodySig, or not at all.
+	RequestBody        string            `json:"request_body,omitempty"`
+	RequestContentType string            `json:"request_content_type,omitempty"`
+	Status             int               `json:"status"`
+	Headers            map[string]string `json:"headers"`
+	BodyRef            string            `json:"body_ref"`
+	// BodyEncoding is "base64" when the body's bytes are not text.
+	BodyEncoding string `json:"body_encoding,omitempty"`
+	Hits         int    `json:"hits"`
+	// Unreplayable says why this response cannot be served (its body could
+	// not be decoded or kept). Replay fails the run, naming it, when the
+	// page asks for it.
+	Unreplayable string `json:"unreplayable,omitempty"`
+	// Truncated marks a body that is not the whole response: over the
+	// proxy's replay recording cap (2 MB decoded), or over the page's 32KB
+	// for a cross-origin one, or over the traffic log's 10KB in a scenario
+	// recorded from the log. Replay serves what was kept, which an app
+	// parsing JSON will usually reject.
 	Truncated bool `json:"truncated,omitempty"`
 }
 
