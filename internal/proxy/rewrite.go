@@ -209,7 +209,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	resp.Body.Close()
 
 	// Rewrite absolute URLs in HTML content pointing to target back to proxy
-	modifiedBody := ps.rewriteURLsInBodyFor(resp.Request, bodyBytes)
+	modifiedBody := ps.rewriteURLsInDocumentFor(resp.Request, bodyBytes, cspPinsInlineScripts(cspPolicies(resp.Header), bodyBytes))
 
 	// Always-wrap model: a genuine top-level navigation (a real request, no
 	// frame marker, a full HTML document) is replaced by an outer chrome shell
@@ -754,11 +754,12 @@ var urlBearingAttrPatterns = []*regexp.Regexp{
 }
 
 // rewriteURLsInBody rewrites absolute URLs in URL-bearing HTML attributes
-// (href, src, action, etc.) from target to proxy. It intentionally does not
-// touch the rest of the body — inline <script> content, JSON payloads, and
-// plain text may legitimately contain the target host as a string, and a
-// blind whole-body replace would corrupt that data (see
-// 01KXM3MH9C3CXM12W7VEGSD1V4). It also never downgrades an https:// target
+// (href, src, action, etc.) from target to proxy, and the target's full
+// origin inside inline <script> text (rewriteInlineScripts), where a
+// server-rendered page hands its scripts the URLs to call. It does not touch
+// the rest of the body — a bare host, JSON payloads, and plain text may
+// legitimately contain the target host as a string, and a blind whole-body
+// replace would corrupt that data (see 01KXM3MH9C3CXM12W7VEGSD1V4). It also never downgrades an https:// target
 // reference to plaintext http:// — only the http:// variant respects the
 // configured proxy scheme (e.g. upgraded to https behind a tunnel).
 func (ps *ProxyServer) rewriteURLsInBody(body []byte) []byte {
@@ -768,6 +769,14 @@ func (ps *ProxyServer) rewriteURLsInBody(body []byte) []byte {
 // rewriteURLsInBodyFor is rewriteURLsInBody for the client behind req, the
 // upstream request of the response being rewritten (see proxyOriginFor).
 func (ps *ProxyServer) rewriteURLsInBodyFor(req *http.Request, body []byte) []byte {
+	return ps.rewriteURLsInDocumentFor(req, body, cspPinsInlineScripts(nil, body))
+}
+
+// rewriteURLsInDocumentFor is rewriteURLsInBodyFor for a document whose
+// Content-Security-Policy is known: cspPinned (cspPinsInlineScripts) leaves
+// inline scripts unchanged, since a hash source allows only their exact
+// text (rewrite_scripts.go).
+func (ps *ProxyServer) rewriteURLsInDocumentFor(req *http.Request, body []byte, cspPinned bool) []byte {
 	// Guard against nil TargetURL (can happen in tests with partial setup)
 	if ps.TargetURL == nil {
 		return body
@@ -816,7 +825,9 @@ func (ps *ProxyServer) rewriteURLsInBodyFor(req *http.Request, body []byte) []by
 		return rewritten
 	}
 
-	result := body
+	result := ps.rewriteInlineScripts(body, targetHost, rewriteOrigin{
+		targetHTTP: targetHTTP, targetHTTPS: targetHTTPS, httpProxy: httpProxyURL, httpsProxy: httpsProxyURL,
+	}, cspPinned)
 	for _, pattern := range urlBearingAttrPatterns {
 		result = pattern.ReplaceAllFunc(result, func(match []byte) []byte {
 			sub := pattern.FindSubmatch(match)

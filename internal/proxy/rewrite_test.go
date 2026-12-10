@@ -234,13 +234,12 @@ func TestRewriteURLsInBody(t *testing.T) {
 			expected: `{"apiUrl":"https://localhost:3000/api","note":"see http:\/\/localhost:3000\/docs"}`,
 		},
 		{
-			// Regression: inline <script> content (JS source, not a src
-			// attribute) mentioning the target host as a string literal must
-			// not be rewritten — it is executable/text content, not a URL
-			// attribute.
-			name:     "inline script body containing target host is not corrupted",
-			input:    `<script>var apiBase = "https://localhost:3000/api"; console.log("http://localhost:3000/x");</script>`,
-			expected: `<script>var apiBase = "https://localhost:3000/api"; console.log("http://localhost:3000/x");</script>`,
+			// An inline script's URL to the target is a URL the page calls:
+			// it is rewritten like an attribute (https stays https). A bare
+			// host without a scheme is data and stays.
+			name:     "inline script origin rewritten, bare host kept",
+			input:    `<script>var apiBase = "https://localhost:3000/api"; console.log("http://localhost:3000/x", "localhost:3000");</script>`,
+			expected: `<script>var apiBase = "https://localhost:8080/api"; console.log("http://localhost:8080/x", "localhost:3000");</script>`,
 		},
 		{
 			// Regression: plain visible text mentioning the target host (no

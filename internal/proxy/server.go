@@ -215,6 +215,10 @@ type ProxyServer struct {
 	// New WebSocket clients receive a warning toast when this flag is set.
 	tlsCertSkipped atomic.Bool
 
+	// inlineCSPNoted keeps the inline_script_urls_not_rewritten diagnostic
+	// to one per proxy (rewrite_scripts.go).
+	inlineCSPNoted atomic.Bool
+
 	// authBreakout holds the OAuth-breakout rules for this proxy (nil = off).
 	// Atomic pointer: the daemon sets it post-create from the project's
 	// .agnt.kdl (wireProxyLogger path) while requests are already flowing.
