@@ -61,7 +61,13 @@ kind() {
 	esac
 }
 
-dev_build() { on "$1" 'agnt license status' 2>/dev/null | grep -q '^Dev build:'; }
+# dev_build HOST: captures first, then matches. Piping into grep -q under
+# pipefail fails at random when grep exits before agnt finishes writing.
+dev_build() {
+	local out
+	out=$(on "$1" 'agnt license status' 2>/dev/null) || return 1
+	[[ "$out" == "Dev build:"* ]]
+}
 
 targets=()
 [ "$include_local" = 1 ] && targets+=(local)
