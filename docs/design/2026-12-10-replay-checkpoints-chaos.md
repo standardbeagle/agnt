@@ -437,6 +437,36 @@ These must be resolved before the phase they block starts:
 10. **Grid thresholds (Phase 0 and 6).** A wait share ≥ 20% cannot meet a ≥ 25% session-seconds gate. Measure removable wait on the critical path, and align the two thresholds.
 11. **Re-recording.** This is the cost the assistant raises, and no lever lowers it. A scheduled live re-record into a branch, with a diff for review, is the candidate.
 
+## 12b. Phase 0 results (2026-12-10)
+
+Measured on beagle-ab, 20 runs each.
+
+| Step | Median |
+|---|---|
+| Chrome for Testing 143: new browser to page loaded | 801 ms |
+| Chrome 143: new browser context to page loaded | 232 ms |
+| chrome-headless-shell 159: new browser to page loaded | 200 ms |
+| chrome-headless-shell 159: new browser context | 104 ms |
+| Playwright Firefox 157 (BiDi): new browser to page complete | 3.52 s |
+| Firefox: new user context + window to page complete | 0.58 s |
+
+- **Chrome contexts: go (Phase 1).**
+  - chromedp's `WithNewBrowserContext()` fails on full Chrome 143 ("no browser is open", -32000).
+  - The working path is `Target.createBrowserContext`, then `Target.createTarget{newWindow:true}`, then attaching with `WithTargetID`. Headless-shell works as is.
+  - Prefer headless-shell in CI: a new browser costs 200 ms against 801 ms.
+- **BiDi on Firefox: go (Phase 6).**
+  - A `script.addPreloadScript` fetch stub works, including one scoped to a user context.
+  - Quirk: `browsingContext.create{type:"tab"}` times out in headless Firefox; `type:"window"` works.
+- **Grid tunnel: go.** BrowserStack Local, Sauce Connect and LambdaTest Tunnel all document testing a local site, and no terms restriction was found. Sauce reportedly cannot reach localhost from real devices.
+- **Grid session start: undecided.**
+  - No vendor publishes a figure. A competitor's benchmark (Pcloudy, not independent) gives about 9–23 s.
+  - At ~10 s, the §6.2 gate (start ≤ 30% of a median test) needs tests of ≥ 33 s. A short paid trial is needed to measure it; that is the user's call.
+- **Safari injection: partial.** The only documented preload path is BrowserStack real iOS Safari through Playwright `page.addInitScript`, with one context per session. Elsewhere, Safari needs the replay-only server's HTML injection (§6.1).
+- **Grid pricing:** per parallel session (BrowserStack from $99/mo, LambdaTest from $79/mo); Sauce automation is quote only.
+- **Not measured:** backend wait share (§12a item 10).
+
+Vendor facts came through a summarising fetch tool; check quotes against the pages before citing them publicly.
+
 ## 13. Sources
 
 - Seemakhupt et al., "A Cloud-Scale Characterization of Remote Procedure Calls", SOSP 2023. <https://foci.uw.edu/papers/sosp23-rpc.pdf>
