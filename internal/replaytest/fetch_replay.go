@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -271,6 +272,9 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 		hdrs = withCORS(hdrs, origin)
 	}
 	f := fetch.FulfillRequest(ev.RequestID, int64(status)).WithResponseHeaders(hdrs)
+	if http.StatusText(status) == "" {
+		f = f.WithResponsePhrase("Status " + strconv.Itoa(status))
+	}
 	if len(bodyBytes) > 0 {
 		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
 	}
@@ -285,7 +289,9 @@ func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kin
 	if kind == reqDocument {
 		ct, body = "text/html; charset=utf-8", "<!DOCTYPE html><title>agnt replay: no recording</title><p>agnt replay has no recording for this document."
 	}
-	err := fetch.FulfillRequest(id, 599).
+	// Chrome refuses a status it has no reason phrase for unless one is
+	// given ("Invalid http status code or phrase").
+	err := fetch.FulfillRequest(id, 599).WithResponsePhrase("agnt replay: no recording").
 		WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: ct}}).
 		WithBody(base64.StdEncoding.EncodeToString([]byte(body))).Do(ctx)
 	if err != nil && ctx.Err() == nil {
@@ -330,6 +336,9 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 		h[k] = strings.Join(vs, ", ")
 	}
 	f := fetch.FulfillRequest(ev.RequestID, int64(resp.StatusCode)).WithResponseHeaders(fulfillHeaders(h))
+	if http.StatusText(resp.StatusCode) == "" {
+		f = f.WithResponsePhrase("Status " + strconv.Itoa(resp.StatusCode))
+	}
 	if len(body) > 0 {
 		f = f.WithBody(base64.StdEncoding.EncodeToString(body))
 	}
