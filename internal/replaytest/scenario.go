@@ -54,6 +54,10 @@ type MatchKey struct {
 	Method    string   `json:"method"`
 	Path      string   `json:"path"`
 	QueryKeys []string `json:"query_keys"`
+	// Query is the request's query values (redacted like a body), kept
+	// since replay compares them (query.go). Empty in a recording made
+	// before: it matches on QueryKeys alone.
+	Query map[string][]string `json:"query,omitempty"`
 	// Origin ("https://api.example.com") is set for a call to another origin
 	// than the app's: a third-party API, or an API on another port. Such a
 	// call matches only a recording of the same origin, so a third party's
@@ -118,6 +122,10 @@ type Scenario struct {
 	// at any depth, or a dot path from the body's root ("meta.sentAt").
 	// Clearly volatile values are ignored without it (volatileBodyValue).
 	IgnoreBodyFields []string `json:"ignore_body_fields,omitempty"`
+	// IgnoreQuery names query parameters whose values replay does not
+	// compare (the key must still be there). Cache-busters, asset versions
+	// and nonces are ignored without it (queryIgnored).
+	IgnoreQuery []string `json:"ignore_query,omitempty"`
 }
 
 // domThreshold is the similarity a step's skeleton needs.

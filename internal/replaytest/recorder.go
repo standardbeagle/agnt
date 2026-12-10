@@ -99,7 +99,7 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 				headers = map[string]string{"Content-Type": rc.ContentType}
 			}
 			sc.Recordings = append(sc.Recordings, Recording{
-				Match:          MatchKey{Method: strings.ToUpper(rc.Method), Path: TemplatePath(path), QueryKeys: keys, Origin: origin},
+				Match:          MatchKey{Method: strings.ToUpper(rc.Method), Path: TemplatePath(path), QueryKeys: keys, Origin: origin, Query: queryValuesOf(rc.URL)},
 				Kind:           KindData,
 				RequestBodySig: rc.RequestBodySig,
 				Status:         rc.Status,
@@ -151,7 +151,7 @@ func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob f
 			headers[k] = scrub(v)
 		}
 		rec := Recording{
-			Match:        MatchKey{Method: strings.ToUpper(c.Method), Path: TemplatePath(path), QueryKeys: keys},
+			Match:        MatchKey{Method: strings.ToUpper(c.Method), Path: TemplatePath(path), QueryKeys: keys, Query: queryValuesOf(scrub(c.URL))},
 			Kind:         kind,
 			Status:       c.Status,
 			Headers:      headers,
@@ -192,7 +192,7 @@ func logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording
 		return Recording{}, false
 	}
 	rec := Recording{
-		Match:     MatchKey{Method: h.Method, Path: TemplatePath(path), QueryKeys: keys},
+		Match:     MatchKey{Method: h.Method, Path: TemplatePath(path), QueryKeys: keys, Query: queryValuesOf(h.URL)},
 		Kind:      KindData,
 		Status:    h.StatusCode,
 		Headers:   h.ResponseHeaders,
@@ -528,7 +528,7 @@ func coalesceHits(sc *Scenario) {
 		out := sc.Recordings[:1]
 		for _, r := range sc.Recordings[1:] {
 			last := &out[len(out)-1]
-			if recKey(*last) == recKey(r) && last.Kind == r.Kind && last.Unreplayable == r.Unreplayable && sc.Blobs[last.BodyRef] == sc.Blobs[r.BodyRef] {
+			if recKey(*last) == recKey(r) && sameQuery(last.Match.Query, r.Match.Query) && last.Kind == r.Kind && last.Unreplayable == r.Unreplayable && sc.Blobs[last.BodyRef] == sc.Blobs[r.BodyRef] {
 				last.Hits++
 				continue
 			}

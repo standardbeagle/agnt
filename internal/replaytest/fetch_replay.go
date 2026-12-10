@@ -62,8 +62,10 @@ type replayServer struct {
 	blobs      map[string]string
 	preset     *FuzzPreset
 	serveDocs  bool
-	// ignoreFields is the scenario's IgnoreBodyFields.
+	// ignoreFields is the scenario's IgnoreBodyFields; ignoreQuery its
+	// IgnoreQuery.
 	ignoreFields []string
+	ignoreQuery  []string
 
 	// hold is how long an unmatched request is held before it fails the
 	// run (UnmatchedHold; tests shorten it).
@@ -107,6 +109,7 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		blobs:        sc.Blobs,
 		queues:       map[string][]*replayQueued{},
 		ignoreFields: sc.IgnoreBodyFields,
+		ignoreQuery:  sc.IgnoreQuery,
 		hold:         UnmatchedHold,
 		held:         map[network.RequestID]chan struct{}{},
 		canceled:     map[network.RequestID]bool{},
@@ -177,10 +180,14 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		origin = ""
 	}
 	path, keys := splitPathQuery(rawURL)
+	query := queryValuesOf(rawURL)
 	k := matchKey(method, origin, TemplatePathFor(path, rs.version), keys)
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	q := rs.queues[k]
+	// queryMiss is the query keys whose values differ, for the closest
+	// candidate that matched on everything else.
+	var queryMiss []string
 	// Recordings that match are used in recorded order, each for as many
 	// requests as it was recorded for (Hits); once all are used up, the last
 	// one keeps answering. A page that asks once more than it did while
@@ -195,6 +202,12 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		if !requestBodyMatches(c.rec, body, rs.ignoreFields) {
 			continue
 		}
+		if d := queryDiff(c.rec, query, rs.ignoreQuery); len(d) > 0 {
+			if queryMiss == nil || len(d) < len(queryMiss) {
+				queryMiss = d
+			}
+			continue
+		}
 		if c.left > 0 {
 			c.left--
 			return c.rec, nil
@@ -203,6 +216,9 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 	}
 	if last != nil {
 		return last.rec, nil
+	}
+	if queryMiss != nil {
+		return nil, fmt.Errorf("no recording of %s has these query values; the closest differs in %s (edit set_ignore_query names parameters not to compare)", k, joinFew(queryMiss, maxMissFields))
 	}
 	return nil, rs.missError(k, q, kind, body)
 }

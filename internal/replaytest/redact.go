@@ -17,10 +17,11 @@ import (
 //
 // What replay matches on is never changed: method, origin, templated path,
 // query-key names and request-body signature (see recKey). A stored request
-// body is redacted like a response body; replay matches a redacted field
-// against any value (requestBodyMatches), because the page posts back what it
-// was served, and that was redacted the same way. Query values and
-// request headers are not stored in a scenario at all; response headers,
+// body and the stored query values are redacted like a response body; replay
+// matches a redacted field or query value against any value
+// (requestBodyMatches, queryDiff), because the page posts back what it was
+// served, and that was redacted the same way. Request headers are not
+// stored in a scenario at all; response headers,
 // response bodies, navigation URLs, typed input values and assertion text are,
 // and those are what the rules rewrite.
 
@@ -220,6 +221,8 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 		// The request body is stored for matching; the same rules apply,
 		// and a field they rewrite matches any value at replay.
 		rec.RequestBody = r.body(rec.RequestBody)
+		// So are the query values: a redacted one matches any value.
+		r.query(rec.Match.Query)
 	}
 	for ref, body := range sc.Blobs {
 		if binary[ref] {
@@ -409,6 +412,24 @@ func (r *redactor) fieldValue(name, v string) string {
 	}
 	r.count(kind)
 	return ph
+}
+
+// query redacts stored query values in place, as url does a URL's.
+func (r *redactor) query(q map[string][]string) {
+	for k, vs := range q {
+		for i, v := range vs {
+			switch {
+			case v == "":
+			case !r.rules.DefaultsOff && secretQueryKeys[strings.ToLower(k)]:
+				if v != redactedQuery {
+					vs[i] = redactedQuery
+					r.count(RedactQuery)
+				}
+			default:
+				vs[i] = r.fieldValue(k, v)
+			}
+		}
+	}
 }
 
 // url redacts a navigation URL or path: credential query values, tokens in

@@ -33,6 +33,10 @@ const (
 	// EditSetDOMSimilarity sets the skeleton similarity a step needs
 	// (Value, above 0 and at most 1).
 	EditSetDOMSimilarity = "set_dom_similarity"
+	// EditSetIgnoreQuery replaces the scenario's IgnoreQuery with Fields:
+	// query parameters whose values replay does not compare (an empty list
+	// clears it).
+	EditSetIgnoreQuery = "set_ignore_query"
 )
 
 // MaxRepeat bounds repeat, so an edit cannot write an unbounded fixture.
@@ -61,21 +65,23 @@ type EditOp struct {
 	Selector *string `json:"selector,omitempty"`
 	Input    *string `json:"input,omitempty"`
 	// Fields is set_ignore_body_fields' list: request-body field names, or
-	// dot paths from the body's root ("*" for any key or index).
+	// dot paths from the body's root ("*" for any key or index); and
+	// set_ignore_query's: query parameter names.
 	Fields []string `json:"fields,omitempty"`
 }
 
 // keepsBaselines reports whether op leaves rendered data alone, so the
 // steps' DOM baselines stay valid.
 func (op EditOp) keepsBaselines() bool {
-	return op.Op == EditSetIgnoreBodyFields || op.Op == EditSetDOMSimilarity
+	return op.Op == EditSetIgnoreBodyFields || op.Op == EditSetDOMSimilarity || op.Op == EditSetIgnoreQuery
 }
 
 // ApplyEdits returns a copy of sc with ops applied, a line per op saying what
 // it changed, or an error naming the first op that cannot apply. sc is not
 // modified. DOM baselines are cleared, since edited data renders
 // differently, and the next replay captures new ones; an edit that only
-// changes how replay matches (ignore_body_fields, dom_similarity) keeps them.
+// changes how replay matches (ignore_body_fields, ignore_query, dom_similarity)
+// keeps them.
 func ApplyEdits(sc *Scenario, ops []EditOp) (*Scenario, []string, error) {
 	if len(ops) == 0 {
 		return nil, nil, fmt.Errorf("no operations given")
@@ -152,6 +158,20 @@ func applyEdit(sc *Scenario, op EditOp) (string, error) {
 			return "ignore_body_fields cleared", nil
 		}
 		return "ignore_body_fields: " + strings.Join(fields, ", "), nil
+	case EditSetIgnoreQuery:
+		var keys []string
+		for _, f := range op.Fields {
+			f = strings.TrimSpace(f)
+			if f == "" || strings.ContainsAny(f, "&=?# ") {
+				return "", fmt.Errorf("query parameter %q is not a parameter name", f)
+			}
+			keys = append(keys, f)
+		}
+		sc.IgnoreQuery = keys
+		if len(keys) == 0 {
+			return "ignore_query cleared", nil
+		}
+		return "ignore_query: " + strings.Join(keys, ", "), nil
 	case EditSetDOMSimilarity:
 		v, ok := op.Value.(float64)
 		if !ok {
@@ -208,7 +228,7 @@ func applyEdit(sc *Scenario, op EditOp) (string, error) {
 		}
 		return fmt.Sprintf("%s: %s %s (%d value(s))", key, op.Op, where, n), nil
 	default:
-		return "", fmt.Errorf("unknown op %q (set, remove, repeat, set_status, drop_recording, set_step, set_ignore_body_fields, set_dom_similarity)", op.Op)
+		return "", fmt.Errorf("unknown op %q (set, remove, repeat, set_status, drop_recording, set_step, set_ignore_body_fields, set_ignore_query, set_dom_similarity)", op.Op)
 	}
 }
 
