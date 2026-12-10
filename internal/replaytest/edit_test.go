@@ -136,3 +136,30 @@ func TestStorePreviousIsNotAScenario(t *testing.T) {
 	assert.Equal(t, "shop", prev.Name)
 	assert.True(t, strings.HasSuffix(st.dir, "replaytests"))
 }
+
+func TestApplyEditsMatchingOptionsKeepBaselines(t *testing.T) {
+	out, notes, err := ApplyEdits(editFixture(), []EditOp{
+		{Op: EditSetIgnoreBodyFields, Fields: []string{"lastEditedAt", "meta.sentAt"}},
+		{Op: EditSetDOMSimilarity, Value: 0.8},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ignore_body_fields: lastEditedAt, meta.sentAt", "dom_similarity 0.80"}, notes)
+	assert.Equal(t, []string{"lastEditedAt", "meta.sentAt"}, out.IgnoreBodyFields)
+	assert.Equal(t, 0.8, out.DOMSimilarity)
+	assert.Equal(t, []string{"L main"}, out.Steps[0].DOMSkeleton, "matching options do not change what the page renders")
+
+	cleared, _, err := ApplyEdits(out, []EditOp{{Op: EditSetIgnoreBodyFields, Fields: []string{}}})
+	require.NoError(t, err)
+	assert.Empty(t, cleared.IgnoreBodyFields)
+
+	for _, bad := range []EditOp{
+		{Op: EditSetIgnoreBodyFields, Fields: []string{"a..b"}},
+		{Op: EditSetIgnoreBodyFields, Fields: []string{" "}},
+		{Op: EditSetDOMSimilarity, Value: 0},
+		{Op: EditSetDOMSimilarity, Value: 1.5},
+		{Op: EditSetDOMSimilarity, Value: "high"},
+	} {
+		_, _, err := ApplyEdits(editFixture(), []EditOp{bad})
+		assert.Error(t, err, "%+v", bad)
+	}
+}

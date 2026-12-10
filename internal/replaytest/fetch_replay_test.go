@@ -120,22 +120,22 @@ func TestRequestBodyMatching(t *testing.T) {
 	// A form whose CSRF token was redacted matches whatever token the page
 	// posts back (it was served the redacted one).
 	rec := &Recording{RequestBody: "email=test%40example.com&csrfToken=%5Bredacted%3Afield%5D&json=true"}
-	assert.True(t, requestBodyMatches(rec, "json=true&csrfToken=%5Bredacted%3Afield%5D&email=test%40example.com"), "field order does not matter")
-	assert.True(t, requestBodyMatches(rec, "email=test%40example.com&csrfToken=anything&json=true"))
-	assert.False(t, requestBodyMatches(rec, "email=other%40example.com&csrfToken=x&json=true"), "an unredacted field must match")
-	assert.False(t, requestBodyMatches(rec, "email=test%40example.com&json=true"), "a missing field does not match")
+	assert.True(t, requestBodyMatches(rec, "json=true&csrfToken=%5Bredacted%3Afield%5D&email=test%40example.com", nil), "field order does not matter")
+	assert.True(t, requestBodyMatches(rec, "email=test%40example.com&csrfToken=anything&json=true", nil))
+	assert.False(t, requestBodyMatches(rec, "email=other%40example.com&csrfToken=x&json=true", nil), "an unredacted field must match")
+	assert.False(t, requestBodyMatches(rec, "email=test%40example.com&json=true", nil), "a missing field does not match")
 
 	j := &Recording{RequestBody: `{"title":"RT world","token":"[redacted:field]","tags":["a"]}`}
-	assert.True(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"RT world"}`))
-	assert.False(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"other"}`))
+	assert.True(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"RT world"}`, nil))
+	assert.False(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"other"}`, nil))
 
 	sig := &Recording{RequestBodySig: bodySig(`{"carrier":"ups"}`)}
-	assert.True(t, requestBodyMatches(sig, `{"carrier":"ups"}`))
-	assert.False(t, requestBodyMatches(sig, `{"carrier":"dhl"}`))
-	assert.True(t, requestBodyMatches(&Recording{}, "anything"))
+	assert.True(t, requestBodyMatches(sig, `{"carrier":"ups"}`, nil))
+	assert.False(t, requestBodyMatches(sig, `{"carrier":"dhl"}`, nil))
+	assert.True(t, requestBodyMatches(&Recording{}, "anything", nil))
 
 	text := &Recording{RequestBody: "Bearer [redacted:token] go"}
-	assert.True(t, requestBodyMatches(text, "Bearer abc.def go"))
+	assert.True(t, requestBodyMatches(text, "Bearer abc.def go", nil))
 }
 
 func TestReplayServerMatchesByKindHitsAndBody(t *testing.T) {

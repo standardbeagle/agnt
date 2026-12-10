@@ -59,6 +59,8 @@ type replayServer struct {
 	blobs      map[string]string
 	preset     *FuzzPreset
 	serveDocs  bool
+	// ignoreFields is the scenario's IgnoreBodyFields.
+	ignoreFields []string
 
 	mu       sync.Mutex
 	queues   map[string][]*replayQueued
@@ -75,11 +77,12 @@ type replayQueued struct {
 // scenario without recorded documents, documents) in place of sc.BaseURL.
 func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replayServer {
 	rs := &replayServer{
-		version:    sc.Version,
-		baseOrigin: originOf(sc.BaseURL),
-		staticBase: staticBase,
-		blobs:      sc.Blobs,
-		queues:     map[string][]*replayQueued{},
+		version:      sc.Version,
+		baseOrigin:   originOf(sc.BaseURL),
+		staticBase:   staticBase,
+		blobs:        sc.Blobs,
+		queues:       map[string][]*replayQueued{},
+		ignoreFields: sc.IgnoreBodyFields,
 	}
 	if p, ok := Preset(preset); ok {
 		rs.preset = &p
@@ -156,7 +159,7 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		if isDoc != (kind == reqDocument) {
 			continue
 		}
-		if !requestBodyMatches(c.rec, body) {
+		if !requestBodyMatches(c.rec, body, rs.ignoreFields) {
 			continue
 		}
 		c.left--
@@ -458,11 +461,11 @@ func postData(r *network.Request) string {
 // requestBodyMatches reports whether body is the request rec recorded. A
 // recording with a stored body matches by content (bodyContentMatches); one
 // with only a signature matches the same bytes; one with neither matches any
-// body.
-func requestBodyMatches(rec *Recording, body string) bool {
+// body. ignore is the scenario's IgnoreBodyFields.
+func requestBodyMatches(rec *Recording, body string, ignore []string) bool {
 	switch {
 	case rec.RequestBody != "":
-		return bodyContentMatches(rec.RequestBody, body)
+		return bodyContentMatches(rec.RequestBody, body, ignore)
 	case rec.RequestBodySig != "":
 		return bodySig(body) == rec.RequestBodySig
 	}
@@ -477,8 +480,10 @@ func isRedactedValue(v string) bool {
 
 // bodyContentMatches compares a recorded request body with a live one: a
 // JSON body by value, a form body field by field, other text exactly. A
-// recorded value redaction rewrote matches any value.
-func bodyContentMatches(recorded, actual string) bool {
+// recorded value redaction rewrote matches any value; so does a field the
+// scenario ignores (ignore) or whose value is volatile on both sides
+// (volatileBodyValue). Every field name must still be there.
+func bodyContentMatches(recorded, actual string, ignore []string) bool {
 	if recorded == actual {
 		return true
 	}
@@ -486,7 +491,7 @@ func bodyContentMatches(recorded, actual string) bool {
 	if rt != "" && at != "" && (rt[0] == '{' || rt[0] == '[') && json.Valid([]byte(rt)) && json.Valid([]byte(at)) {
 		var rv, av any
 		if json.Unmarshal([]byte(rt), &rv) == nil && json.Unmarshal([]byte(at), &av) == nil {
-			return jsonValueMatches(rv, av)
+			return jsonValueMatches(rv, av, nil, ignore)
 		}
 	}
 	if isFormBody(rt) && isFormBody(at) {
@@ -501,8 +506,11 @@ func bodyContentMatches(recorded, actual string) bool {
 				if !ok || len(avs) != len(rvs) {
 					return false
 				}
+				if bodyFieldIgnored([]string{k}, ignore) {
+					continue
+				}
 				for i := range rvs {
-					if rvs[i] != avs[i] && !isRedactedValue(rvs[i]) {
+					if rvs[i] != avs[i] && !isRedactedValue(rvs[i]) && !volatileBodyValue(k, rvs[i], avs[i]) {
 						return false
 					}
 				}
@@ -516,7 +524,12 @@ func bodyContentMatches(recorded, actual string) bool {
 	return false
 }
 
-func jsonValueMatches(rec, act any) bool {
+// jsonValueMatches compares a recorded JSON value with a live one at path
+// (the keys and indices from the body's root).
+func jsonValueMatches(rec, act any, path []string, ignore []string) bool {
+	if len(path) > 0 && bodyFieldIgnored(path, ignore) {
+		return true
+	}
 	switch r := rec.(type) {
 	case string:
 		if isRedactedValue(r) {
@@ -529,7 +542,7 @@ func jsonValueMatches(rec, act any) bool {
 		}
 		for k, rv := range r {
 			av, ok := a[k]
-			if !ok || !jsonValueMatches(rv, av) {
+			if !ok || !jsonValueMatches(rv, av, append(path[:len(path):len(path)], k), ignore) {
 				return false
 			}
 		}
@@ -540,13 +553,112 @@ func jsonValueMatches(rec, act any) bool {
 			return false
 		}
 		for i := range r {
-			if !jsonValueMatches(r[i], a[i]) {
+			if !jsonValueMatches(r[i], a[i], append(path[:len(path):len(path)], strconv.Itoa(i)), ignore) {
 				return false
 			}
 		}
 		return true
 	}
-	return reflect.DeepEqual(rec, act)
+	if reflect.DeepEqual(rec, act) {
+		return true
+	}
+	key := ""
+	if len(path) > 0 {
+		key = path[len(path)-1]
+	}
+	return volatileBodyValue(key, rec, act)
+}
+
+// bodyFieldIgnored reports whether the field at path is in the scenario's
+// IgnoreBodyFields: a bare name matches the field at any depth, a dot path
+// matches from the root ("*" for any one key or index).
+func bodyFieldIgnored(path []string, ignore []string) bool {
+	for _, f := range ignore {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if !strings.Contains(f, ".") {
+			if path[len(path)-1] == f {
+				return true
+			}
+			continue
+		}
+		segs := strings.Split(f, ".")
+		if len(segs) != len(path) {
+			continue
+		}
+		match := true
+		for i, s := range segs {
+			if s != "*" && s != path[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// isoTimestamp is a full ISO 8601 date-time with seconds and a zone, as
+	// Date.prototype.toISOString writes it ("2026-12-10T14:17:37.284Z"). A
+	// date alone, or a datetime-local value with no zone, is something a
+	// user typed and stays exact.
+	isoTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$`)
+	uuidValue    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	// timeFieldName: "lastEditedAt", "created_at", "timestamp", "sentTime",
+	// "ts", "epochMs".
+	timeFieldName = regexp.MustCompile(`(?i:time|stamp|date|epoch|millis|^ts$|_ts$|_at$)|[a-z]At$`)
+	// idFieldName: "requestId", "clientId", "uuid", "idempotencyKey",
+	// "nonce", "cid".
+	idFieldName = regexp.MustCompile(`(?i)(id|uuid|guid|nonce|key)$`)
+)
+
+// volatileBodyValue reports whether a recorded and a live value of the
+// request-body field key are both values a page generates afresh on each
+// run, so they are not compared:
+//
+//   - ISO 8601 timestamps with a zone, in any field;
+//   - epoch numbers (seconds or milliseconds, 2001-2286) in a field whose
+//     name says time (lastEditedAt, created_at, timestamp, ts);
+//   - UUIDs, or any non-empty string in a field named for a nonce, in a field
+//     whose name says id (requestId, clientId, nonce, idempotencyKey).
+//
+// Both sides must have the volatile shape: a timestamp that became null, or
+// an id that became a name, still fails the match.
+func volatileBodyValue(key string, rec, act any) bool {
+	rs, rok := rec.(string)
+	as, aok := act.(string)
+	if rok && aok {
+		if isoTimestamp.MatchString(rs) && isoTimestamp.MatchString(as) {
+			return true
+		}
+		if idFieldName.MatchString(key) {
+			if uuidValue.MatchString(rs) && uuidValue.MatchString(as) {
+				return true
+			}
+			if strings.Contains(strings.ToLower(key), "nonce") && rs != "" && as != "" {
+				return true
+			}
+		}
+		if timeFieldName.MatchString(key) {
+			rn, e1 := strconv.ParseFloat(rs, 64)
+			an, e2 := strconv.ParseFloat(as, 64)
+			return e1 == nil && e2 == nil && isEpoch(rn) && isEpoch(an)
+		}
+		return false
+	}
+	rn, rok := rec.(float64)
+	an, aok := act.(float64)
+	return rok && aok && timeFieldName.MatchString(key) && isEpoch(rn) && isEpoch(an)
+}
+
+// isEpoch: seconds or milliseconds since 1970, between 2001 and 2286.
+func isEpoch(v float64) bool {
+	return (v >= 1e9 && v < 1e10) || (v >= 1e12 && v < 1e13)
 }
 
 var placeholderRe = regexp.MustCompile(`\[redacted:[^\]]*\]|` + regexp.QuoteMeta(RedactedJWT))

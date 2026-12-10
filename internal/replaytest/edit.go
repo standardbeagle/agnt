@@ -27,6 +27,12 @@ const (
 	EditSetStatus     = "set_status"     // set the recording's HTTP status
 	EditDropRecording = "drop_recording" // remove the recording
 	EditSetStep       = "set_step"       // change a step's selector and/or typed value
+	// EditSetIgnoreBodyFields replaces the scenario's IgnoreBodyFields with
+	// Fields (an empty list clears it).
+	EditSetIgnoreBodyFields = "set_ignore_body_fields"
+	// EditSetDOMSimilarity sets the skeleton similarity a step needs
+	// (Value, above 0 and at most 1).
+	EditSetDOMSimilarity = "set_dom_similarity"
 )
 
 // MaxRepeat bounds repeat, so an edit cannot write an unbounded fixture.
@@ -54,12 +60,22 @@ type EditOp struct {
 	// Selector and Input are set_step's new selector and typed value.
 	Selector *string `json:"selector,omitempty"`
 	Input    *string `json:"input,omitempty"`
+	// Fields is set_ignore_body_fields' list: request-body field names, or
+	// dot paths from the body's root ("*" for any key or index).
+	Fields []string `json:"fields,omitempty"`
+}
+
+// keepsBaselines reports whether op leaves rendered data alone, so the
+// steps' DOM baselines stay valid.
+func (op EditOp) keepsBaselines() bool {
+	return op.Op == EditSetIgnoreBodyFields || op.Op == EditSetDOMSimilarity
 }
 
 // ApplyEdits returns a copy of sc with ops applied, a line per op saying what
 // it changed, or an error naming the first op that cannot apply. sc is not
-// modified. DOM signatures are cleared, since edited data renders
-// differently; the next replay captures new ones.
+// modified. DOM baselines are cleared, since edited data renders
+// differently, and the next replay captures new ones; an edit that only
+// changes how replay matches (ignore_body_fields, dom_similarity) keeps them.
 func ApplyEdits(sc *Scenario, ops []EditOp) (*Scenario, []string, error) {
 	if len(ops) == 0 {
 		return nil, nil, fmt.Errorf("no operations given")
@@ -76,7 +92,9 @@ func ApplyEdits(sc *Scenario, ops []EditOp) (*Scenario, []string, error) {
 		out.Blobs = map[string]string{}
 	}
 	var notes []string
+	clearBaselines := false
 	for i, op := range ops {
+		clearBaselines = clearBaselines || !op.keepsBaselines()
 		note, err := applyEdit(&out, op)
 		if err != nil {
 			return nil, nil, fmt.Errorf("operation %d (%s): %w", i+1, op.Op, err)
@@ -86,8 +104,10 @@ func ApplyEdits(sc *Scenario, ops []EditOp) (*Scenario, []string, error) {
 	gcOrphanBlobs(&out)
 	for i := range out.Steps {
 		out.Steps[i].Index = i
-		out.Steps[i].DOMSignature = ""
-		out.Steps[i].DOMSkeleton = nil
+		if clearBaselines {
+			out.Steps[i].DOMSignature = ""
+			out.Steps[i].DOMSkeleton = nil
+		}
 	}
 	if err := ValidateScenario(&out); err != nil {
 		return nil, nil, fmt.Errorf("the edited scenario is not valid: %w", err)
@@ -118,6 +138,33 @@ func applyEdit(sc *Scenario, op EditOp) (string, error) {
 			st.Value = *op.Input
 		}
 		return fmt.Sprintf("step %d updated", *op.Step), nil
+	case EditSetIgnoreBodyFields:
+		var fields []string
+		for _, f := range op.Fields {
+			f = strings.TrimSpace(f)
+			if f == "" || strings.HasPrefix(f, ".") || strings.HasSuffix(f, ".") || strings.Contains(f, "..") {
+				return "", fmt.Errorf("field %q is not a name or a dot path", f)
+			}
+			fields = append(fields, f)
+		}
+		sc.IgnoreBodyFields = fields
+		if len(fields) == 0 {
+			return "ignore_body_fields cleared", nil
+		}
+		return "ignore_body_fields: " + strings.Join(fields, ", "), nil
+	case EditSetDOMSimilarity:
+		v, ok := op.Value.(float64)
+		if !ok {
+			raw, _ := json.Marshal(op.Value)
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return "", fmt.Errorf("value must be a number above 0 and at most 1")
+			}
+		}
+		if !(v > 0 && v <= 1) {
+			return "", fmt.Errorf("value must be a number above 0 and at most 1")
+		}
+		sc.DOMSimilarity = v
+		return fmt.Sprintf("dom_similarity %.2f", v), nil
 	}
 
 	idx, err := findRecording(sc, op.Recording, op.Occurrence)
@@ -161,7 +208,7 @@ func applyEdit(sc *Scenario, op EditOp) (string, error) {
 		}
 		return fmt.Sprintf("%s: %s %s (%d value(s))", key, op.Op, where, n), nil
 	default:
-		return "", fmt.Errorf("unknown op %q (set, remove, repeat, set_status, drop_recording, set_step)", op.Op)
+		return "", fmt.Errorf("unknown op %q (set, remove, repeat, set_status, drop_recording, set_step, set_ignore_body_fields, set_dom_similarity)", op.Op)
 	}
 }
 
