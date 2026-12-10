@@ -5,12 +5,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	cdpproto "github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
@@ -210,13 +213,16 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 	}
 	kind := classifyResource(ev.ResourceType, rawURL)
 	if kind == reqPassThrough || kind == reqStatic || (kind == reqDocument && !rs.serveDocs) {
-		cont := fetch.ContinueRequest(ev.RequestID)
 		if kind != reqPassThrough {
 			if to := rs.staticURL(rawURL); to != "" {
-				cont = cont.WithURL(to)
+				rs.serveStatic(ctx, ev, to)
+				return
 			}
 		}
-		_ = cont.Do(ctx)
+		if err := fetch.ContinueRequest(ev.RequestID).Do(ctx); err != nil && ctx.Err() == nil {
+			rs.fail(fmt.Sprintf("continue %s %s: %v", ev.Request.Method, rawURL, err))
+			_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+		}
 		return
 	}
 	origin := headerValue(ev.Request.Headers, "Origin")
@@ -268,8 +274,9 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 	if len(bodyBytes) > 0 {
 		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
 	}
-	if err := f.Do(ctx); err != nil {
+	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
 		rs.fail(fmt.Sprintf("serve %s %s: %v", ev.Request.Method, rawURL, err))
+		_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
 	}
 }
 
@@ -281,6 +288,51 @@ func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kin
 	_ = fetch.FulfillRequest(id, 599).
 		WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: ct}}).
 		WithBody(base64.StdEncoding.EncodeToString([]byte(body))).Do(ctx)
+}
+
+// staticClient fetches static assets from the static base. Its transport
+// asks for and decodes gzip itself, so a body arrives decoded.
+var staticClient = &http.Client{Timeout: 15 * time.Second}
+
+// serveStatic answers a static asset from the static base. The driver fetches
+// it and fulfills the request, rather than continuing the request with a new
+// URL on another origin, which left the page waiting on Chrome for Testing
+// 159 (the replay e2e hung there and passed on Chrome stable).
+func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestPaused, to string) {
+	fail := func(why string) {
+		rs.fail(fmt.Sprintf("static asset %s from %s: %s", ev.Request.URL, to, why))
+		_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+	}
+	req, err := http.NewRequestWithContext(ctx, ev.Request.Method, to, nil)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	resp, err := staticClient.Do(req)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	if resp.StatusCode >= 400 {
+		rs.fail(fmt.Sprintf("static asset %s from %s: HTTP %d", ev.Request.URL, to, resp.StatusCode))
+	}
+	h := map[string]string{}
+	for k, vs := range resp.Header {
+		h[k] = strings.Join(vs, ", ")
+	}
+	f := fetch.FulfillRequest(ev.RequestID, int64(resp.StatusCode)).WithResponseHeaders(fulfillHeaders(h))
+	if len(body) > 0 {
+		f = f.WithBody(base64.StdEncoding.EncodeToString(body))
+	}
+	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
+		rs.fail(fmt.Sprintf("serve static asset %s: %v", ev.Request.URL, err))
+	}
 }
 
 // staticURL is rawURL redirected to the static base, or "" to leave it: only

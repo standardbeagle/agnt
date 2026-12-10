@@ -198,3 +198,11 @@ func TestStaticURLMovesOnlyTheAppOrigin(t *testing.T) {
 	assert.Equal(t, "http://127.0.0.1:9000/front/_next/static/a.js?v=1", rs.staticURL("http://localhost:3000/_next/static/a.js?v=1"))
 	assert.Equal(t, "", rs.staticURL("https://cdn.example.com/a.js"))
 }
+
+func TestServeStaticNeverUsesTheAppOrigin(t *testing.T) {
+	base, _ := url.Parse("http://127.0.0.1:9000")
+	rs := newReplayServer(&Scenario{BaseURL: "http://localhost:3000"}, "", base)
+	assert.Equal(t, "http://127.0.0.1:9000/app.js", rs.staticURL("http://localhost:3000/app.js"))
+	none := newReplayServer(&Scenario{BaseURL: "http://localhost:3000"}, "", nil)
+	assert.Equal(t, "", none.staticURL("http://localhost:3000/app.js"), "without a static base, assets continue to the app")
+}
