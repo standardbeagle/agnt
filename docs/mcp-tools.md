@@ -197,6 +197,8 @@ Records a run through the app, then replays it with every API answered from an i
 - A cross-origin recording keys on its origin (`MatchKey.origin`). At replay it answers only requests to that origin. A capture whose origin is the proxy's target is stored as a same-origin call.
 - **Not recorded:** WebSocket, EventSource and `sendBeacon` traffic. Documents and static assets are not recorded either, so replay needs the front end served.
 
+**Chrome sandbox.** `replay` and `compare` launch headless Chrome with its sandbox. Where the sandbox cannot start (Ubuntu 23.10+ with AppArmor restricting unprivileged user namespaces, Chrome as root in a container), Chrome aborts with "No usable sandbox" and the error names the opt-in: `chrome_no_sandbox: true`, or `AGNT_CHROME_NO_SANDBOX=1` (exactly `1`) in the MCP server's environment. An explicit `chrome_no_sandbox: false` wins over the variable. It is never on by default, and a run without the sandbox says so in its reply.
+
 **`compare` output**
 
 - `runs[]`: lane, index, `duration_ms` (browser start to teardown), passed, failures. A step that cannot run (its element never appeared) fails that run; it does not end the measurement.

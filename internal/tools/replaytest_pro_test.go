@@ -164,7 +164,7 @@ func TestReplaytestCompareReportsMeasuredLanesAndEstimate(t *testing.T) {
 	live := &scriptedRunner{durations: []int64{12000, 30000, 12400}, pass: []bool{true, false, true}}
 	replay := &scriptedRunner{durations: []int64{2000, 2100, 1900}, pass: []bool{true, true, true}}
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func() (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
 
 	grid := &replaytest.GridInputs{PricePerParallelMonth: 99, PriceSource: "https://www.browserstack.com/pricing (read 2026-12-09)", RunsPerMonth: 1000, MinutesPerParallelMonth: 100}
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "checkout", Runs: 3, Directory: dir, Grid: grid})
@@ -203,11 +203,57 @@ func TestReplaytestCompareRejectsIncompleteGridBeforeRunning(t *testing.T) {
 	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
 	ran := false
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func() (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
 	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir,
 		Grid: &replaytest.GridInputs{PricePerParallelMonth: 99, RunsPerMonth: 10, MinutesPerParallelMonth: 100}})
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	assert.Contains(t, resultText(res), "price_source is required")
 	assert.False(t, ran, "no browser starts for invalid inputs")
+}
+
+// --no-sandbox is off unless asked for, by argument or by
+// AGNT_CHROME_NO_SANDBOX=1; an explicit false beats the environment, and a
+// run without the sandbox says so.
+func TestReplaytestCompareSandboxOptIn(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
+	yes, no := true, false
+	cases := []struct {
+		name   string
+		env    string
+		arg    *bool
+		want   bool
+		inText string
+	}{
+		{"default", "", nil, false, ""},
+		{"env", "1", nil, true, "--no-sandbox (AGNT_CHROME_NO_SANDBOX=1)"},
+		{"env other value", "true", nil, false, ""},
+		{"arg", "", &yes, true, "--no-sandbox (chrome_no_sandbox: true)"},
+		{"arg false beats env", "1", &no, false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(replaytest.ChromeNoSandboxEnv, tc.env)
+			var got *bool
+			h := newReplaytestHandler(grantingManager(t), nil)
+			h.compareRunners = func(ns bool) (replaytest.SeedRunner, replaytest.SeedRunner) {
+				got = &ns
+				r := func() *scriptedRunner {
+					return &scriptedRunner{durations: []int64{1, 1, 1}, pass: []bool{true, true, true}}
+				}
+				return r(), r()
+			}
+			res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir, ChromeNoSandbox: tc.arg})
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(res))
+			require.NotNil(t, got)
+			assert.Equal(t, tc.want, *got)
+			if tc.inText != "" {
+				assert.Contains(t, resultText(res), tc.inText)
+			} else {
+				assert.NotContains(t, resultText(res), "no-sandbox")
+			}
+		})
+	}
 }

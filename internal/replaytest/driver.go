@@ -3,6 +3,7 @@ package replaytest
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -42,6 +43,29 @@ type Driver struct {
 	// element; zero means DefaultAssertWait. A step whose checks still fail
 	// then ends the run.
 	AssertWait time.Duration
+	// NoSandbox launches Chrome with --no-sandbox. Set only from an explicit
+	// opt-in (the replaytest tool's chrome_no_sandbox, or
+	// AGNT_CHROME_NO_SANDBOX=1; see ChromeNoSandboxEnv).
+	NoSandbox bool
+}
+
+// ChromeNoSandboxEnv is the environment variable that opts replaytest's
+// headless Chrome into --no-sandbox, for CI hosts where the sandbox cannot
+// start. Only the exact value "1" turns it on.
+const ChromeNoSandboxEnv = "AGNT_CHROME_NO_SANDBOX"
+
+// NoSandboxFromEnv reports whether ChromeNoSandboxEnv is set to "1".
+func NoSandboxFromEnv() bool { return os.Getenv(ChromeNoSandboxEnv) == "1" }
+
+// withSandboxHint adds the opt-in to a Chrome start failure caused by a
+// sandbox the host cannot provide, so the caller learns the fix from the
+// error instead of from Chrome's stack trace.
+func withSandboxHint(err error) error {
+	if err == nil || !strings.Contains(err.Error(), "No usable sandbox") {
+		return err
+	}
+	return fmt.Errorf("%w — Chrome's sandbox cannot start on this host (AppArmor restricting unprivileged user namespaces, or Chrome running as root in a container). "+
+		"If the host is a disposable CI runner, opt in with chrome_no_sandbox: true or %s=1", err, ChromeNoSandboxEnv)
 }
 
 // NewDriver returns a seed-lane driver. proxyURL may be "" when the bundle fully
@@ -84,13 +108,14 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	}
 
 	sess := cdp.NewSession(cdp.SessionConfig{
-		ID:       "replay-seed-" + label,
-		Headless: true,
-		ProxyURL: d.proxyURL,
-		Timeout:  30 * time.Second,
+		ID:        "replay-seed-" + label,
+		Headless:  true,
+		ProxyURL:  d.proxyURL,
+		Timeout:   30 * time.Second,
+		NoSandbox: d.NoSandbox,
 	})
 	if err := sess.Start(ctx); err != nil {
-		return nil, fmt.Errorf("start chromedp session: %w", err)
+		return nil, withSandboxHint(fmt.Errorf("start chromedp session: %w", err))
 	}
 	stopped := false
 	stop := func() {

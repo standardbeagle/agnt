@@ -52,6 +52,9 @@ type ReplaytestInput struct {
 	Directory     string                 `json:"directory,omitempty" jsonschema:"Project directory whose scenario store to use. Defaults to the caller's session project."`
 	Runs          int                    `json:"runs,omitempty" jsonschema:"compare: runs per lane (live and replay), interleaved. Default 3, at most 20; flake rate needs at least 2."`
 	Grid          *replaytest.GridInputs `json:"grid,omitempty" jsonschema:"compare: optional cloud-grid estimate inputs, all required when given: price_per_parallel_month (USD, from the vendor's public page), price_source (URL and date read), runs_per_month, minutes_per_parallel_month (usable minutes one parallel gives in your CI window)."`
+	// ChromeNoSandbox is a pointer so an explicit false overrides the
+	// environment opt-in.
+	ChromeNoSandbox *bool `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
 // ReplaytestSeed is one exploration seed in the computed breadth partition. The
@@ -93,18 +96,36 @@ type replaytestHandler struct {
 	// now is the clock seam for recording expiry.
 	now func() time.Time
 	// compareRunners builds compare's live and replay lanes; tests script them.
-	compareRunners func() (live, replay replaytest.SeedRunner)
+	compareRunners func(noSandbox bool) (live, replay replaytest.SeedRunner)
 }
 
 // headlessCompareRunners is compare's production pair: headless Chrome against
 // the real backend, and headless Chrome with the replay bundle. A step that
 // cannot run fails that run instead of ending the measurement.
-func headlessCompareRunners() (live, replay replaytest.SeedRunner) {
+func headlessCompareRunners(noSandbox bool) (live, replay replaytest.SeedRunner) {
 	l := replaytest.NewDriver("")
-	l.Live, l.StepErrorsFail = true, true
+	l.Live, l.StepErrorsFail, l.NoSandbox = true, true, noSandbox
 	r := replaytest.NewDriver("")
-	r.StepErrorsFail = true
+	r.StepErrorsFail, r.NoSandbox = true, noSandbox
 	return l, r
+}
+
+// chromeNoSandbox resolves the --no-sandbox opt-in: the explicit argument
+// when given, else AGNT_CHROME_NO_SANDBOX=1. Never on by default.
+func chromeNoSandbox(in ReplaytestInput) bool {
+	if in.ChromeNoSandbox != nil {
+		return *in.ChromeNoSandbox
+	}
+	return replaytest.NoSandboxFromEnv()
+}
+
+// noSandboxNote is appended to a replay/compare result that ran Chrome
+// without its sandbox, so the choice is never silent.
+func noSandboxNote(in ReplaytestInput) string {
+	if in.ChromeNoSandbox != nil {
+		return " Chrome ran with --no-sandbox (chrome_no_sandbox: true)."
+	}
+	return " Chrome ran with --no-sandbox (" + replaytest.ChromeNoSandboxEnv + "=1)."
 }
 
 // recordingMaxAge is how long an unstopped recording keeps its name reserved.
@@ -336,6 +357,8 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 
 	driver := replaytest.NewDriver(proxyURL)
+	noSandbox := chromeNoSandbox(in)
+	driver.NoSandbox = noSandbox
 	agg := replaytest.NewReport(sc.Name)
 	for _, p := range presets {
 		rep, err := driver.RunSeed(ctx, sc, p)
@@ -366,6 +389,11 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	msg := "replayed scenario " + sc.Name
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
+	}
+	if noSandbox {
+		msg += "." + noSandboxNote(in)
+	}
+	if msg != "replayed scenario "+sc.Name {
 		out.Message = msg
 	}
 	return replaytestOK(msg), out, nil
@@ -393,7 +421,8 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
-	live, replay := h.compareRunners()
+	noSandbox := chromeNoSandbox(in)
+	live, replay := h.compareRunners(noSandbox)
 	cmp, err := replaytest.Compare(ctx, sc, in.Runs, live, replay, in.Grid)
 	if err != nil {
 		return fail[ReplaytestOutput]("compare failed: " + err.Error())
@@ -411,6 +440,9 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		return fail[ReplaytestOutput]("failed to save comparison: " + err.Error())
 	}
 	msg := compareSummary(cmp)
+	if noSandbox {
+		msg += noSandboxNote(in)
+	}
 	out := ReplaytestOutput{Message: msg, Success: true, Comparison: cmp}
 	return replaytestOK(msg), out, nil
 }
@@ -797,6 +829,10 @@ Actions:
            runs times each, interleaved: wall-clock per run, median/min/max,
            flake rate, speedup. With grid inputs, adds a labelled cloud-grid
            cost estimate from the measured minutes. Saves <name>.compare.json.
+
+replay and compare launch headless Chrome with its sandbox. On a host where the
+sandbox cannot start (AppArmor userns restriction, root in a CI container),
+opt in with chrome_no_sandbox: true or AGNT_CHROME_NO_SANDBOX=1.
 
 Recording captures the app's own calls at the proxy and calls to other origins
 (third-party APIs) from the page. Replay answers both from an in-page web worker,

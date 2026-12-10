@@ -51,6 +51,11 @@ type SessionConfig struct {
 	Path       string        // Project path for session scoping
 	WindowSize string        // Window size as "width,height" (default: "1920,1080")
 	Timeout    time.Duration // Default action timeout (default: 30s)
+	// NoSandbox launches Chrome with --no-sandbox. Off unless a caller sets
+	// it from an explicit opt-in: it exists for hosts where Chrome's sandbox
+	// cannot start at all (Ubuntu 23.10+ with AppArmor restricting
+	// unprivileged user namespaces, Chrome as root in a CI container).
+	NoSandbox bool
 }
 
 // SessionInfo contains information about an automation session.
@@ -391,6 +396,10 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 
 	if s.config.Headless {
 		opts = append(opts, chromedp.Headless)
+	}
+
+	if s.config.NoSandbox {
+		opts = append(opts, chromedp.NoSandbox)
 	}
 
 	// ProxyURL is not a Chrome --proxy-server: agnt's proxy is a reverse proxy,
