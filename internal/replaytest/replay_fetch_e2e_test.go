@@ -30,10 +30,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	mrand "math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -337,4 +339,268 @@ func TestE2E_ReplayFetch_UnmatchedRequestsFailFast(t *testing.T) {
 	assert.Contains(t, joined, "unmatched data request GET http://127.0.0.1:9/api/missing")
 	assert.Contains(t, joined, "unmatched document request POST http://127.0.0.1:9/submit")
 	assert.Less(t, elapsed, 20*time.Second, "an unmatched request never makes the run wait out a timeout")
+}
+
+// The second dogfood round on the Next.js app, in a real browser under the
+// same strict CSP:
+//
+//   - the page's DOM varies on every load: the list comes back in another
+//     order with new timestamps, grows with every live create, is shuffled
+//     again by the client, and a client-only tip changes at random;
+//   - the create posts a client timestamp and a client-generated UUID;
+//   - the page prefetches like Next (Next-Router-Prefetch: 1) and with
+//     <link rel=prefetch>, and the recording does not have those prefetches;
+//   - the header nav buttons and the card titles have no ids.
+//
+// The recorded flow replays with the backend down, and compare's live and
+// replay lanes both pass every run.
+const dynAppPage = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Worlds</title></head>
+<body>
+<header><nav><ul><li><button type="button">Play</button></li><li><button type="button">Build</button></li></ul></nav></header>
+<main>
+<h1>Your worlds</h1>
+<h4 class="tip"></h4>
+<div class="list"></div>
+<p id="detail"></p>
+<form id="create-form" hidden><input name="title"><button type="submit">Create world</button></form>
+<ul id="created"></ul>
+</main>
+<script src="/app.js"></script>
+</body></html>`
+
+const dynAppJS = `(function(){
+var tips = ['Tip: worlds can be shared', 'Tip: try a mystery', 'Tip: characters remember'];
+document.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+fetch('/api/worlds').then(function(r){ return r.json(); }).then(function(ws){
+  ws.sort(function(){ return Math.random() - 0.5; });
+  var list = document.querySelector('.list');
+  ws.forEach(function(w){
+    var card = document.createElement('div'); card.className = 'card';
+    var h = document.createElement('h3'); h.textContent = w.title;
+    var s = document.createElement('span'); s.textContent = 'updated ' + Math.round((Date.now() - w.updated) / 1000) + 's ago';
+    card.appendChild(h); card.appendChild(s);
+    card.addEventListener('click', function(){ document.getElementById('detail').textContent = 'Selected ' + w.title; });
+    list.appendChild(card);
+  });
+  list.setAttribute('data-loaded', '1');
+});
+// Speculative prefetches, as Next's <Link> and a <link rel=prefetch> make.
+fetch('/admin?_rsc=k3j2', {headers: {'RSC': '1', 'Next-Router-Prefetch': '1'}}).catch(function(){});
+var l = document.createElement('link'); l.rel = 'prefetch'; l.href = '/api/next-page'; document.head.appendChild(l);
+document.querySelectorAll('nav button')[1].addEventListener('click', function(){ document.getElementById('create-form').hidden = false; });
+document.getElementById('create-form').addEventListener('submit', function(e){
+  e.preventDefault();
+  var body = {title: document.querySelector('[name=title]').value, savedAt: new Date().toISOString(), clientId: crypto.randomUUID()};
+  fetch('/api/worlds', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+    .then(function(r){ if (!r.ok) throw new Error('create HTTP ' + r.status); return r.json(); })
+    .then(function(w){ var li = document.createElement('li'); li.id = 'world-created'; li.textContent = w.title; document.getElementById('created').appendChild(li); })
+    .catch(function(err){ document.getElementById('detail').textContent = 'Failed: ' + err.message; });
+});
+})();`
+
+type dynApp struct {
+	srv      *httptest.Server
+	creates  atomic.Int64
+	lists    atomic.Int64
+	titles   []string
+	titlesMu sync.Mutex
+}
+
+func startDynApp(t *testing.T) *dynApp {
+	t.Helper()
+	app := &dynApp{titles: []string{"Noir", "Space", "Sea"}}
+	app.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/":
+			w.Header().Set("Content-Security-Policy", strictCSP)
+			writeGzip(w, r, "text/html; charset=utf-8", dynAppPage)
+		case r.URL.Path == "/app.js":
+			writeGzip(w, r, "application/javascript", dynAppJS)
+		case r.URL.Path == "/api/worlds" && r.Method == http.MethodGet:
+			app.lists.Add(1)
+			app.titlesMu.Lock()
+			titles := append([]string(nil), app.titles...)
+			app.titlesMu.Unlock()
+			// Another order and new timestamps on every load.
+			mrand.Shuffle(len(titles), func(i, j int) { titles[i], titles[j] = titles[j], titles[i] })
+			var items []string
+			for _, ti := range titles {
+				items = append(items, fmt.Sprintf(`{"title":%q,"updated":%d}`, ti, time.Now().Add(-time.Duration(mrand.Intn(3600))*time.Second).UnixMilli()))
+			}
+			writeGzip(w, r, "application/json", "["+strings.Join(items, ",")+"]")
+		case r.URL.Path == "/api/worlds" && r.Method == http.MethodPost:
+			var in struct {
+				Title, SavedAt, ClientID string
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in.SavedAt == "" || in.ClientID == "" {
+				http.Error(w, `{"error":"missing client fields"}`, http.StatusBadRequest)
+				return
+			}
+			app.creates.Add(1)
+			app.titlesMu.Lock()
+			app.titles = append(app.titles, in.Title)
+			app.titlesMu.Unlock()
+			writeGzip(w, r, "application/json", fmt.Sprintf(`{"title":%q}`, in.Title))
+		case r.URL.Path == "/admin":
+			writeGzip(w, r, "text/x-component", `0:{"prefetched":true}`)
+		case r.URL.Path == "/api/next-page":
+			writeGzip(w, r, "application/json", `{"next":true}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(app.srv.Close)
+	return app
+}
+
+// recordDynApp opens a card, opens the create form from the nav, and creates
+// a world, through the proxy.
+func recordDynApp(t *testing.T, ps *proxy.ProxyServer) ([]proxy.LogEntry, *proxy.ReplayRecording) {
+	t.Helper()
+	contentURL := "http://" + ps.ListenAddr + "/?__devtool_frame=f1"
+	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.Flag("headless", true), chromedp.Flag("no-sandbox", true), chromedp.Flag("disable-gpu", true))...)
+	t.Cleanup(cancelAlloc)
+	ctx, cancel := chromedp.NewContext(alloc)
+	t.Cleanup(cancel)
+	ctx, tcancel := context.WithTimeout(ctx, 60*time.Second)
+	t.Cleanup(tcancel)
+	require.NoError(t, chromedp.Run(ctx, page.SetBypassCSP(true)))
+	require.NoError(t, ps.StartReplayRecording("dyn"))
+	windowStart := time.Now()
+	var detail, created string
+	require.NoError(t, chromedp.Run(ctx,
+		chromedp.Navigate(contentURL),
+		chromedp.WaitVisible(`.list[data-loaded]`, chromedp.ByQuery),
+		chromedp.Sleep(500*time.Millisecond), // the interaction socket connects
+		chromedp.Click(`//h3[text()="Noir"]`, chromedp.BySearch),
+		chromedp.Text(`#detail`, &detail, chromedp.ByQuery),
+		chromedp.Click(`//nav//button[text()="Build"]`, chromedp.BySearch),
+		chromedp.WaitVisible(`#create-form [name=title]`, chromedp.ByQuery),
+		chromedp.SendKeys(`#create-form [name=title]`, "RT world", chromedp.ByQuery),
+		chromedp.Click(`#create-form button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#world-created`, chromedp.ByQuery),
+		chromedp.Text(`#world-created`, &created, chromedp.ByQuery),
+	))
+	require.Equal(t, "Selected Noir", detail)
+	require.Equal(t, "RT world", created)
+	require.Eventually(t, func() bool {
+		for _, e := range ps.Logger().Query(proxy.LogFilter{}) {
+			if e.Type == proxy.LogTypeInteraction && e.Interaction != nil && e.Interaction.EventType == "submit" {
+				return true
+			}
+		}
+		return false
+	}, 20*time.Second, 200*time.Millisecond, "the create submit reaches the proxy")
+	capture, err := ps.StopReplayRecording()
+	require.NoError(t, err)
+	var window []proxy.LogEntry
+	for _, e := range ps.Logger().Query(proxy.LogFilter{}) {
+		if !e.Timestamp().Before(windowStart) {
+			window = append(window, e)
+		}
+	}
+	return window, capture
+}
+
+func TestE2E_ReplayFetch_DynamicListsVolatileBodiesPrefetchAndNav(t *testing.T) {
+	skipWithoutChrome(t)
+	app := startDynApp(t)
+	ps := startRecordingProxy(t, app.srv.URL)
+	entries, capture := recordDynApp(t, ps)
+
+	sc := Assemble("dyn", app.srv.URL, entries, capture)
+	Redact(sc, RedactRules{})
+
+	// The prefetches happened while recording; this scenario models a
+	// recording that did not see them (Next prefetches a link when it
+	// scrolls into view, which differs between runs).
+	var kept []Recording
+	for _, r := range sc.Recordings {
+		if r.Match.Path == "/admin" || r.Match.Path == "/api/next-page" {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	sc.Recordings = kept
+
+	// Nav buttons and card titles without ids are named by role and text.
+	var clicks []string
+	for _, s := range sc.Steps {
+		if s.Kind == StepClick {
+			clicks = append(clicks, s.Selector)
+		}
+		if s.Kind == StepSubmit {
+			assert.Equal(t, `main >> role=button[name="Create world"]`, s.Submitter)
+		}
+	}
+	assert.Equal(t, []string{`main >> text="Noir"`, `nav >> role=button[name="Build"]`}, clicks)
+	var save *Recording
+	for i := range sc.Recordings {
+		if sc.Recordings[i].Match.Method == "POST" {
+			save = &sc.Recordings[i]
+		}
+	}
+	require.NotNil(t, save)
+	assert.Contains(t, save.RequestBody, `"savedAt":"`)
+	assert.Contains(t, save.RequestBody, `"clientId":"`)
+
+	last := &sc.Steps[len(sc.Steps)-1]
+	last.Assertions = append(last.Assertions, Assertion{Selector: "#world-created", Type: AssertText, Expect: "RT world"})
+	for i := range sc.Steps {
+		if sc.Steps[i].Kind == StepClick && strings.Contains(sc.Steps[i].Selector, "Noir") {
+			sc.Steps[i].Assertions = append(sc.Steps[i].Assertions, Assertion{Selector: "#detail", Type: AssertText, Expect: "Selected Noir"})
+		}
+	}
+	store := NewStore(t.TempDir())
+	require.NoError(t, store.SaveScenario(sc))
+	saved, err := store.LoadScenario("dyn")
+	require.NoError(t, err)
+
+	// compare, backend up: replay first captures the skeletons, then both
+	// lanes pass every run although the live list grows by one world per
+	// run and every load reorders it.
+	live := NewDriver("")
+	live.Live, live.StepErrorsFail, live.NoSandbox = true, true, NoSandboxFromEnv()
+	rp := NewDriver("")
+	rp.StepErrorsFail, rp.NoSandbox = true, NoSandboxFromEnv()
+	c, err := Compare(context.Background(), saved, 3, live, rp, nil)
+	require.NoError(t, err)
+	for _, r := range c.Runs {
+		t.Logf("%s %d: passed=%v %dms failures=%v notes=%v", r.Lane, r.Index, r.Passed, r.DurationMs, r.Failures, r.Notes)
+	}
+	assert.Empty(t, c.NoValidComparison)
+	assert.Equal(t, 3, c.Live.Passes, "live passes every run")
+	assert.Equal(t, 3, c.Replay.Passes, "replay passes every run")
+	assert.Positive(t, c.BaselineCaptured)
+	for _, st := range saved.Steps {
+		assert.NotEmpty(t, st.DOMSkeleton, "step %d has a baseline", st.Index)
+	}
+	assert.GreaterOrEqual(t, app.creates.Load(), int64(4), "the live lane created worlds: the list grew")
+
+	// The backend goes down; a static server keeps the front end.
+	static := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/app.js" {
+			writeGzip(w, r, "application/javascript", dynAppJS)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(static.Close)
+	app.srv.Close()
+	creates, lists := app.creates.Load(), app.lists.Load()
+
+	rp.StaticBaseURL = static.URL
+	rep, err := rp.RunSeed(context.Background(), saved, "")
+	require.NoError(t, err)
+	require.Len(t, rep.Seeds, 1)
+	seed := rep.Seeds[0]
+	t.Logf("replay, backend down: passed=%v failures=%v notes=%v crashes=%v", seed.Passed, seed.Failures, seed.Notes, rep.Crashes)
+	assert.True(t, seed.Passed && len(rep.Crashes) == 0, "replay with the backend down")
+	notes := strings.Join(seed.Notes, "\n")
+	assert.Contains(t, notes, "/admin?_rsc=k3j2 (Next-Router-Prefetch: 1) has no recording; answered 204")
+	assert.Equal(t, creates, app.creates.Load())
+	assert.Equal(t, lists, app.lists.Load())
 }
