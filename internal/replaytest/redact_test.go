@@ -86,7 +86,7 @@ func TestRedactPlantedSecretsNeverReachTheFile(t *testing.T) {
 	assert.Equal(t, 2, stats[RedactHeader], "Set-Cookie and X-Api-Key")
 	assert.Equal(t, 1, stats[RedactQuery])
 	assert.Equal(t, 2, stats[RedactJWT], "access_token and the cross-origin id_token")
-	assert.Equal(t, 3, stats[RedactField], "refresh_token, password, client_secret")
+	assert.Equal(t, 4, stats[RedactField], "refresh_token, password in the response and in the stored request body, client_secret")
 	assert.Equal(t, 1, stats[RedactBearer])
 	assert.Equal(t, 1, stats["pattern:email"])
 	for _, secret := range plantedSecrets {
@@ -95,12 +95,15 @@ func TestRedactPlantedSecretsNeverReachTheFile(t *testing.T) {
 
 	// What replay matches on is untouched, and the page still gets data it
 	// can parse: the shape of the JSON and the JWT are kept.
-	assert.Equal(t, []string{"GET /dashboard ?access_token,tab", "POST /api/session #" + bodySig(`{"user":"alice","password":"PLANTED-password"}`), "GET /api/notes", "GET https://auth.other-team.test/userinfo"}, RecordingKeys(sc))
+	// The document is not a recording from the traffic log (only the
+	// proxy's replay recording keeps documents); its URL is the first step.
+	assert.Equal(t, []string{"POST /api/session #" + bodySig(`{"user":"alice","password":"PLANTED-password"}`), "GET /api/notes", "GET https://auth.other-team.test/userinfo"}, RecordingKeys(sc))
 	assert.Equal(t, "/dashboard?access_token=%5Bredacted%3Aquery%5D&tab=orders", sc.Steps[0].Selector)
-	session := sc.Blobs[sc.Recordings[1].BodyRef]
+	assert.Equal(t, `{"user":"alice","password":"[redacted:field]"}`, sc.Recordings[0].RequestBody)
+	session := sc.Blobs[sc.Recordings[0].BodyRef]
 	assert.True(t, strings.HasPrefix(session, `{"user":{"name":"alice","email":"[redacted:email]"},"access_token":"`+RedactedJWT+`"`), session)
 	assert.Contains(t, session, `"items":[{"id":1,"label":"first"}]`)
-	assert.Equal(t, "application/json", sc.Recordings[1].Headers["Content-Type"])
+	assert.Equal(t, "application/json", sc.Recordings[0].Headers["Content-Type"])
 }
 
 // TestRedactIsIdempotent: a second pass over redacted output finds nothing,
