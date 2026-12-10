@@ -137,7 +137,10 @@ that splits or decodes a token keeps working; other values become
 its query values are stored redacted, and at replay a redacted value matches whatever
 the page sends there, so a sign-in form that posts back a CSRF token it was
 served still matches. A token in a URL path is templated to `:jwt` on both the
-recording and the replay side.
+recording and the replay side. A value a rule redacted (8 characters or more)
+is then redacted wherever else it appears in the scenario: a token in a JSON
+`token` field is also gone from a `?t=<token>` link in the same body, a
+header, and the query of a later request, which still matches at replay.
 `stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
 
 Personal data (emails, names, addresses) is yours to name. Add field names and
@@ -210,6 +213,7 @@ cheapest way to find the error paths nobody wrote a fixture for:
 |---|---|---|
 | The app's pages (documents) | The proxy's replay recording, as the app sent them | Yes |
 | The app's own `fetch`/`XHR`, including React Server Components requests | The proxy's replay recording, whole and decompressed | Yes, matched by method, path template, query keys and body (JSON by value, forms field by field) |
+| JSON answers that name the app by its absolute URL (`http://127.0.0.1:8080/api/…`, also `\/`-escaped) | The proxy rewrites the app's origin to its own in `application/json` and `+json` bodies up to 2 MB, so the calls they lead to go through it and are recorded | Yes |
 | `fetch`/`XHR` to another origin | The page reports each response it can read (`replay_capture`) while `record` is open | Yes, and only to requests for the same origin |
 | Opaque (`no-cors`) responses | Counted, not recorded: the page cannot read them either | No |
 | WebSocket, EventSource, `sendBeacon` | Not recorded | No |
@@ -223,13 +227,25 @@ Each step follows the order you acted in: the page stamps every click, keystroke
 and submit as it happens. Clicking a form's submit button is one step, and
 replay clicks the same button, so the page's own submit handler runs once.
 
+When a click or submit loads a new page (a link, a form post and its
+redirect), or changes the route in place (`history.pushState`), the recording
+notes it, and replay waits for the new page before the next step: a new
+document that has finished parsing, or the recorded path. A slow form post
+never leaves the next click acting on the old page. If the page does not
+change, the step fails saying where it expected to go and where it stayed. A
+click that stayed on its page does not wait. Scenarios recorded before this
+do not wait either; record them again to get it.
+
 A click is named by what you saw when CSS could only name it by position. A
 header button labelled Build is `nav >> role=button[name="Build"]`, and a
 card's title is `main >> text="Noir"`. A click on a link's label or a button's
 icon counts as a click on the link or button. Test ids, `aria-label`s, form
 field names and stable ids are still used first. The `>>` part is the nearest
-landmark that makes the name unique. These names survive a reordered list or a
-new wrapper `div`; an `nth-of-type` path does not.
+landmark that makes the name unique, else the form: two forms in one landmark
+that each have a Save button get
+`form[action="/account"] >> role=button[name="Save"]`. An icon button is named
+by its `<svg><title>`, or its `title` attribute. These names survive a
+reordered list or a new wrapper `div`; an `nth-of-type` path does not.
 
 A field you typed into is named the same way, by its role and label, when it
 has no test id or `name` attribute: a field whose `<label for>` points at a
@@ -245,7 +261,7 @@ for an id. Every other field must match. Name more fields with
 A request with no recording gets status 599 and fails the run, naming the
 request. For GraphQL the failure names the operation and the variables that
 differ from the closest recording of it; for other JSON, the fields that
-differ. Values are never shown.
+differ; for a form post, the form fields that differ. Values are never shown.
 
 A request the page cancels is not a failure. A page that aborts a query and
 sends it again with other variables leaves only the second in the recording.
@@ -309,6 +325,11 @@ replaytest {action: "compare", name: "checkout",
   never recorded, so a flow that logs in through its own steps needs this for
   the live lane.
 - A page answered 401 or 403 fails saying so, and what to pass.
+- Replay fetches scripts, styles and images live, and sends them the same
+  headers, on the app's origin and `header_origins` only, so a front end
+  behind a sign-in loads. A failed replay says whether its static files were
+  refused (pass `base_url` or credentials) or no server answered (the server is
+  down; pass `base_url`).
 
 ### WordPress admin pages
 
@@ -328,7 +349,8 @@ things to know:
   nonce has expired, and the live lane uses the fresh one the server issues.
 - The REST root and `ajaxurl` that `wp_localize_script` writes into inline
   scripts are rewritten to the proxy, so the admin's REST and admin-ajax calls
-  are recorded. A plugin that pins its inline scripts with a CSP hash keeps
+  are recorded. So are absolute URLs in the site's JSON answers (a REST
+  index's links, a plugin's settings payload). A plugin that pins its inline scripts with a CSP hash keeps
   calling the site directly; the proxy logs an
   `inline_script_urls_not_rewritten` diagnostic when that happens.
 - `admin-ajax.php` calls are told apart by their `action` (and other query
