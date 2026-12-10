@@ -319,9 +319,8 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 		fail(err.Error())
 		return
 	}
-	if resp.StatusCode >= 400 {
-		rs.fail(fmt.Sprintf("static asset %s from %s: HTTP %d", ev.Request.URL, to, resp.StatusCode))
-	}
+	// An error status is passed on as it is: a missing favicon is the
+	// static server's answer, as it would be the app's.
 	h := map[string]string{}
 	for k, vs := range resp.Header {
 		h[k] = strings.Join(vs, ", ")
