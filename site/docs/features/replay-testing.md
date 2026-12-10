@@ -211,6 +211,11 @@ field names and stable ids are still used first. The `>>` part is the nearest
 landmark that makes the name unique. These names survive a reordered list or a
 new wrapper `div`; an `nth-of-type` path does not.
 
+A field you typed into is named the same way, by its role and label, when it
+has no test id or `name` attribute: a field whose `<label for>` points at a
+React-generated id is `main >> role=textbox[name="Widget name"]`, never the
+generated id.
+
 A request body is matched by content, and values the page makes afresh on every
 run are matched by shape: an ISO timestamp such as a client's `lastEditedAt`,
 an epoch number in a field named for time, and a UUID or nonce in a field named
@@ -218,7 +223,18 @@ for an id. Every other field must match. Name more fields with
 `set_ignore_body_fields`.
 
 A request with no recording gets status 599 and fails the run, naming the
-request; it never waits. The exception is a speculative prefetch: a
+request. For GraphQL the failure names the operation and the variables that
+differ from the closest recording of it; for other JSON, the fields that
+differ. Values are never shown.
+
+A request the page cancels is not a failure. A page that aborts a query and
+sends it again with other variables leaves only the second in the recording.
+Replay holds a request it has no recording for for 1.5 seconds, and if the page
+cancels it in that time, lists it in the run's `notes`. When the recording has
+several answers to one request, they are used in order, and the last keeps
+answering after that.
+
+Another exception is a speculative prefetch: a
 `<link rel=prefetch>`, a request sent with `Sec-Purpose: prefetch`, or Next.js's
 `Next-Router-Prefetch`. Replay answers it with an empty 204 and lists it in the
 run's `notes`. Next.js 15 marks only a `<Link>`'s default prefetch that way. A
@@ -243,9 +259,35 @@ buttons, links and test ids, each placed by the landmarks around it.
   or wrapper markup that changes nothing the skeleton lists. Put what must stay
   exactly the same in an assertion.
 
-The first replay records the baseline once the page stops changing, and
-`compare` runs a replay first, so live runs compare against it. A scenario
-saved with the older exact page hash gets a skeleton on its next replay.
+Test ids that embed a row's id (`widget-row-3f2a…`, `item-42`) count as one,
+so adding a row leaves the skeleton as it was.
+
+The first replay that passes records the baseline once the page stops
+changing, and `compare` runs a replay first, so live runs compare against it.
+A run with any failure never becomes the baseline. A scenario saved with the
+older exact page hash gets a skeleton on its next replay.
+
+## Apps behind a sign-in
+
+`compare`'s live lane talks to the real backend, so it needs credentials when
+the app does. Pass them on the call; they are used for the run and never saved,
+and any value that would appear in a result is replaced by `[redacted:auth]`:
+
+```
+replaytest {action: "compare", name: "checkout",
+  header_env: {"Authorization": "APP_TOKEN"}}
+```
+
+- `header_env` reads each header's value from an environment variable where
+  the MCP server runs; `headers` takes the value itself. Headers are sent only
+  to the app's origin, and to `header_origins` if you list them.
+- `cookies` and `storage_state` (a Playwright storage state file: cookies and
+  localStorage) are set before the first page loads, in both lanes, for apps
+  that read a token at start.
+- A page answered 401 or 403 fails saying so, and what to pass.
+
+`chrome_path`, or `AGNT_CHROME`, picks the Chrome or Chromium binary when none
+is on `PATH`. Scenario and report files are written readable by you only.
 
 ## Chrome's sandbox on locked-down hosts
 

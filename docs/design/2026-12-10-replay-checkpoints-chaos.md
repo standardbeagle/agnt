@@ -436,6 +436,10 @@ These must be resolved before the phase they block starts:
 9. **CI front end (Phase 1).** *Resolved (dogfood item 1): documents are recorded and served, and `base_url` points static assets at a static server.* Replay still loads HTML and scripts from `Scenario.BaseURL`. CI needs a `--base-url` and a documented way to serve the built front end.
 10. **Grid thresholds (Phase 0 and 6).** A wait share ≥ 20% cannot meet a ≥ 25% session-seconds gate. Measure removable wait on the critical path, and align the two thresholds.
 11. **Re-recording.** This is the cost the assistant raises, and no lever lowers it. A scheduled live re-record into a branch, with a diff for review, is the candidate.
+12. **Dates computed from the clock (Phase 1).** A page that derives a plain date from today (a start-of-week variable, a "this month" filter) sends another value on every day it is replayed, and the request no longer matches. Plain dates are not made volatile: a date a user typed must stay exact, and the two cannot be told apart by shape. This needs clock control in the replay lane:
+    - Cheapest: install, with `Page.addScriptToEvaluateOnNewDocument` before any app script, a `Date` that runs from the recording's start time (now − real start + recorded start), and set `Emulation.setTimezoneOverride` to the recording's zone. It needs the recording to keep the page's start time and zone (the page's `timeOrigin` and `Intl.DateTimeFormat().resolvedOptions().timeZone` at the first document; `recorded_at` has only seconds and no zone), and `performance.now()` left alone. It covers `Date.now()`, `new Date()` and `Intl` formatting; not workers (each needs the same script via `Target.setAutoAttach`) or a date from the server.
+    - `Emulation.setVirtualTimePolicy` pins time harder but pauses timers until the page is idle, which changes how the page runs and cannot be used in the live lane; not worth it for this.
+    - The live lane keeps the real clock: the backend's is real.
 
 ### 12a.1 Defects from dogfooding on a Next.js 15 app (2026-12-10), all resolved
 
@@ -460,6 +464,20 @@ Recording and replaying a sign-in and a create form on a real Next.js 15 app (st
 14. **Selectors.** Nav buttons and card titles were recorded as `nth-of-type` paths. A click now carries a replay selector, `nav >> role=button[name="Build"]` or `main >> text="Noir"`, which the driver resolves with the same `resolveReplaySelector` from `utils.js`. A card clicked on its padding, with no short text, still gets a path.
 15. **Messages.** `record` with no page connected now says that cross-origin capture is off and why, and gives the steps: cancel, load or reload, record again. `stop` and `cancel` say that the switch is still set, why, and what it does until it expires.
 16. **Sandbox.** Hosts that restrict unprivileged user namespaces (Ubuntu 24.04 and runners built from it) cannot start sandboxed Chrome. This is documented with the `chrome_no_sandbox` opt-in.
+
+### 12a.2 Defects from dogfooding on a GraphQL app (2026-12-10)
+
+Recording three flows on a GraphQL app behind a Bearer token found nine more. Items 1-6 are fixed and tested, also by `TestE2E_ReplayGraphQL_AbortsAuthLabelsAndBaselines` (real Chrome, a synthetic GraphQL app, backend down for the last replay). Item 9 is open (§12a item 12).
+
+1. **Canceled requests.** The page aborted a query and resent it with other variables. The proxy drops a call the client canceled (now counted, `recorded.canceled`), and replay answered the first one at once with a 599, failing the run. An unmatched request is now held for 1.5s; if the page cancels it (CDP `Network.loadingFailed` with `canceled`, from the Network domain chromedp enables), it is a note. Holding is what makes the cancel observable: answered at once, the page's later abort has nothing to cancel. Recording aborted calls as such was not needed.
+2. **Baselines from failed runs.** `RunSeed` saved the skeletons of a run that had already failed, and healthy runs then scored 0.00 against a broken page. Only a run that passes keeps them (`keepBaselines`); a failed one reports `baseline_withheld`.
+3. **Live lane sign-in.** compare's live lane could not authenticate. `headers`/`header_env` (sent only to the app's origin and `header_origins`), `cookies` and a Playwright `storage_state`, applied before the first navigation; never saved, redacted from results. A navigation answered 401/403 says so.
+4. **Miss messages.** "No recording matches" named only `POST /graphql`. It now names the GraphQL operation and the variables that differ from the closest recording of it (field paths, never values), or the top differing JSON fields; `show` labels GraphQL recordings `op=<operation>`, which `edit` takes.
+5. **Input selectors.** Fields with a `<label for>` and a React-generated id were typed by `nth-of-type` path. A typed field now gets `role=textbox[name="<label>"]` (also `combobox`, `checkbox`, `radio`) after a test id and a `name` attribute.
+6. **Test ids with ids.** Rows' test ids embedded UUIDs, so adding a row changed the skeleton. UUIDs and digit or opaque-id segments in a test id fold to `:id`.
+7. **Hit counts.** Replay consumed a recording after its recorded hits and then missed, while the docs said the first match answers. Hits are used in order, and the last keeps answering.
+8. **Small items.** `chrome_path` / `AGNT_CHROME`; `record`'s required `directory` documented; store files `0600`, directory `0700`.
+9. **Dates from the clock.** A start-of-week date computed from today changes every week. Not fixed: plain dates stay exact (a typed date must not match any date); this needs clock control (§12a item 12).
 
 ## 12b. Phase 0 results (2026-12-10)
 
