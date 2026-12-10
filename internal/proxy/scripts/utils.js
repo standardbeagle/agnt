@@ -249,12 +249,14 @@
         }
         return norm(el.getAttribute('placeholder') || el.getAttribute('title') || '');
       };
+      // A control's name: aria-label, an input button's value, its text
+      // (an icon's <svg><title> included), else its title attribute.
       var accName = function(el) {
         if (fieldRole(el)) return fieldName(el);
         var label = el.getAttribute('aria-label');
         if (label) return norm(label);
-        if (el.tagName === 'INPUT') return norm(el.value);
-        return norm(el.textContent);
+        var own = norm(el.tagName === 'INPUT' ? el.value : el.textContent);
+        return own || norm(el.getAttribute('title'));
       };
       var found = [];
       var seen = [];
@@ -309,17 +311,21 @@
       return String(v || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
     }
 
-    // replayScopes lists CSS scopes for element, nearest landmark first, each
-    // naming its landmark alone: the landmark's test id or stable id, its tag
-    // or role with its aria-label, or its bare tag.
+    // replayScopes lists CSS scopes for element: its landmarks, nearest
+    // first, then its form (for two forms in one landmark that each have a
+    // Save button). Each names that ancestor alone: its test id or stable
+    // id, its tag or role with its aria-label (a form also by its name or
+    // action), or its bare tag.
     function replayScopes(element) {
       var out = [];
+      var forms = [];
       var doc = element.ownerDocument || document;
       var cur = element.parentElement;
       var hops = 0;
       while (cur && hops++ < MAX_ANCESTOR_WALK) {
         var isLandmark = false;
-        try { isLandmark = cur.matches(LANDMARK_SEL); } catch (e) { isLandmark = false; }
+        var isForm = tagOf(cur) === 'form';
+        try { isLandmark = isForm || cur.matches(LANDMARK_SEL); } catch (e) { isLandmark = false; }
         if (isLandmark) {
           var cands = [];
           var anchor = '';
@@ -330,17 +336,23 @@
           var label = cssString(cur.getAttribute('aria-label'));
           var base = tag + (role ? '[role=' + role + ']' : '');
           if (label) cands.push(base + '[aria-label=' + label + ']');
+          if (tag === 'form') {
+            var fname = cssString(cur.getAttribute('name'));
+            var faction = cssString(cur.getAttribute('action'));
+            if (fname) cands.push('form[name=' + fname + ']');
+            if (faction) cands.push('form[action=' + faction + ']');
+          }
           cands.push(base);
           for (var i = 0; i < cands.length; i++) {
             try {
               var hits = doc.querySelectorAll(cands[i]);
-              if (hits.length === 1 && hits[0] === cur) { out.push(cands[i]); break; }
+              if (hits.length === 1 && hits[0] === cur) { (isForm ? forms : out).push(cands[i]); break; }
             } catch (e) { /* not a selector here */ }
           }
         }
         cur = cur.parentElement;
       }
-      return out;
+      return out.concat(forms);
     }
 
     // replayUnique returns sel when it names element alone, else ''.
@@ -449,8 +461,11 @@
         }
         var role = replayRoleOf(target);
         if (role) {
+          // The resolver's accName: aria-label, an input button's value,
+          // its text (an icon's <svg><title> included), else its title.
           var label = target.getAttribute('aria-label');
           var name = replayText(label ? label : (tagOf(target) === 'input' ? target.value : target.textContent));
+          if (!label && !name) name = replayText(target.getAttribute('title'));
           if (name && name.length <= REPLAY_NAME_MAX) {
             var byRole = replayNamed(target, 'role=' + role + '[name=' + replayQuote(name) + ']');
             if (byRole) return byRole;

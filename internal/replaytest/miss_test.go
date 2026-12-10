@@ -122,3 +122,26 @@ func TestShowLabelsGraphQLAndEditAddressesThem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, i)
 }
+
+// A form post that matches no recording names the form fields that differ,
+// never their values; a redacted field matches any value.
+func TestMissListsDifferingFormFields(t *testing.T) {
+	rec := Recording{Match: MatchKey{Method: "POST", Path: "/settings"}, Kind: KindDocument, Status: 302, BodyRef: "b", Hits: 1,
+		RequestBody: "title=Gearbox&mode=fast&tag=a&_token=%5Bredacted%3Afield%5D&gone=1", RequestContentType: "application/x-www-form-urlencoded"}
+	sc := &Scenario{Version: ScenarioVersion, BaseURL: "http://h", Blobs: map[string]string{"b": ""}, Recordings: []Recording{rec}}
+	rs := newReplayServer(sc, "", nil)
+	_, err := rs.take(reqDocument, "POST", "http://h/settings", "title=Cogwheel&mode=fast&tag=a&tag=b&_token=xyz12345&extra=on")
+	require.Error(t, err)
+	msg := err.Error()
+	for _, want := range []string{
+		"title (value differs)",
+		"tag (1 values recorded, 2 in the request)",
+		"gone (only in the recording)",
+		"extra (only in the request)",
+	} {
+		assert.Contains(t, msg, want)
+	}
+	for _, leak := range []string{"Gearbox", "Cogwheel", "xyz12345", "mode", "_token"} {
+		assert.NotContains(t, msg, leak)
+	}
+}

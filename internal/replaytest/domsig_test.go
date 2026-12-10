@@ -185,3 +185,12 @@ func TestDOMSkeleton_TestIDsWithEmbeddedIDs(t *testing.T) {
 	assert.Equal(t, "step-v2", normalizeTestID("step-v2"))
 	assert.Equal(t, "row-:id", normalizeTestID("row-123"))
 }
+
+// A similarity just under the threshold never prints as equal to it.
+func TestSkeletonDiffStringPrecision(t *testing.T) {
+	d := SkeletonDiff{Similarity: 0.8996, MissingCount: 3, AddedCount: 3}
+	require.False(t, d.OK(0.9))
+	assert.Contains(t, d.String(0.9), "similarity 0.8996 (needs 0.9000)")
+	assert.Contains(t, SkeletonDiff{Similarity: 0.5}.String(0.9), "similarity 0.50 (needs 0.90)")
+	assert.Contains(t, SkeletonDiff{Similarity: 0.95, Required: []string{"L main"}}.String(0.9), "similarity 0.95 (needs 0.90)")
+}

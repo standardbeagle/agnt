@@ -3,6 +3,7 @@ package replaytest
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -192,23 +193,44 @@ func (rs *replayServer) missError(k string, q []*replayQueued, kind requestKind,
 	return fmt.Errorf("%s", msg)
 }
 
-// closestRecording picks the candidate whose JSON request body differs from
-// body at the fewest fields, and returns those fields. For a body that is not
-// JSON it returns nil.
+// closestRecording picks the candidate whose JSON or form request body
+// differs from body at the fewest fields, and returns those fields (names
+// and how they differ, never values). For another body it returns nil.
 func closestRecording(cands []*Recording, body string, ignore []string) (*Recording, []string) {
 	var act any
-	if json.Unmarshal([]byte(strings.TrimSpace(body)), &act) != nil {
-		return nil, nil
+	isJSON := json.Unmarshal([]byte(strings.TrimSpace(body)), &act) == nil
+	var actForm url.Values
+	if !isJSON {
+		trimmed := strings.TrimSpace(body)
+		if !isFormBody(trimmed) {
+			return nil, nil
+		}
+		var err error
+		if actForm, err = url.ParseQuery(trimmed); err != nil {
+			return nil, nil
+		}
 	}
 	var best *Recording
 	var bestDiff []string
 	for _, r := range cands {
-		var rec any
-		if r.RequestBody == "" || json.Unmarshal([]byte(strings.TrimSpace(r.RequestBody)), &rec) != nil {
-			continue
-		}
 		var d []string
-		jsonDiff(rec, act, nil, ignore, &d)
+		if isJSON {
+			var rec any
+			if r.RequestBody == "" || json.Unmarshal([]byte(strings.TrimSpace(r.RequestBody)), &rec) != nil {
+				continue
+			}
+			jsonDiff(rec, act, nil, ignore, &d)
+		} else {
+			rt := strings.TrimSpace(r.RequestBody)
+			if !isFormBody(rt) {
+				continue
+			}
+			recForm, err := url.ParseQuery(rt)
+			if err != nil {
+				continue
+			}
+			d = formDiff(recForm, actForm, ignore)
+		}
 		if best == nil || len(d) < len(bestDiff) {
 			best, bestDiff = r, d
 		}
@@ -218,6 +240,37 @@ func closestRecording(cands []*Recording, body string, ignore []string) (*Record
 	}
 	sort.Strings(bestDiff)
 	return best, bestDiff
+}
+
+// formDiff lists the form fields where a live form body differs from a
+// recorded one, by the rules replay matches with (bodyContentMatches):
+// redacted, ignored and volatile values match. Each field is named with how
+// it differs, never with a value.
+func formDiff(rec, act url.Values, ignore []string) []string {
+	var out []string
+	for k, rvs := range rec {
+		avs, ok := act[k]
+		switch {
+		case !ok:
+			out = append(out, k+" (only in the recording)")
+		case len(avs) != len(rvs):
+			out = append(out, fmt.Sprintf("%s (%d values recorded, %d in the request)", k, len(rvs), len(avs)))
+		case bodyFieldIgnored([]string{k}, ignore):
+		default:
+			for i := range rvs {
+				if rvs[i] != avs[i] && !isRedactedValue(rvs[i]) && !volatileBodyValue(k, rvs[i], avs[i]) {
+					out = append(out, k+" (value differs)")
+					break
+				}
+			}
+		}
+	}
+	for k := range act {
+		if _, ok := rec[k]; !ok {
+			out = append(out, k+" (only in the request)")
+		}
+	}
+	return out
 }
 
 // jsonDiff lists the paths where a live JSON value differs from a recorded

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -343,7 +344,8 @@ func (d SkeletonDiff) OK(threshold float64) bool {
 
 // String explains a failed comparison.
 func (d SkeletonDiff) String(threshold float64) string {
-	msg := fmt.Sprintf("similarity %.2f (needs %.2f)", d.Similarity, threshold)
+	got, need := similarityPair(d.Similarity, threshold)
+	msg := fmt.Sprintf("similarity %s (needs %s)", got, need)
 	if len(d.Required) > 0 {
 		msg += "; gone: " + joinFew(d.Required, 5)
 	}
@@ -354,6 +356,18 @@ func (d SkeletonDiff) String(threshold float64) string {
 		msg += "; added: " + joinFew(d.Added, 5)
 	}
 	return msg
+}
+
+// similarityPair formats a similarity and its threshold with two decimals,
+// or as many more (up to six) as it takes for a similarity below the
+// threshold not to print as equal to it: 0.8996 against 0.90 is "0.8996
+// (needs 0.9000)", never "0.90 (needs 0.90)".
+func similarityPair(sim, threshold float64) (string, string) {
+	prec := 2
+	for sim < threshold && prec < 6 && strconv.FormatFloat(sim, 'f', prec, 64) == strconv.FormatFloat(threshold, 'f', prec, 64) {
+		prec++
+	}
+	return strconv.FormatFloat(sim, 'f', prec, 64), strconv.FormatFloat(threshold, 'f', prec, 64)
 }
 
 func joinFew(xs []string, n int) string {

@@ -91,6 +91,27 @@ describe('replaySelector', () => {
     expect(named(help)).toBe('role=button[name="Help"]');
   });
 
+  it('names a submit button by its name within its form, not by position', () => {
+    document.body.innerHTML = '<div><div><form action="/account" method="post"><input type="submit" value="Save"></form></div>' +
+      '<div><form name="prefs" method="post"><button>Save</button></form></div>' +
+      '<div><form method="post" action="/billing"><button type="submit" aria-label="Save card"><svg><path d="M0 0"></path></svg></button></form></div></div>';
+    const [a, b, c] = document.querySelectorAll('input[type="submit"], button');
+    expect(named(a)).toBe('form[action="/account"] >> role=button[name="Save"]');
+    expect(named(b)).toBe('form[name="prefs"] >> role=button[name="Save"]');
+    expect(named(c)).toBe('button[aria-label="Save card"]');
+  });
+
+  it('names an icon button by its <svg><title>, else by its title attribute', () => {
+    document.body.innerHTML = '<main><div><button><svg><title>Delete</title><path d="M0 0"></path></svg></button></div>' +
+      '<div><button title="Archive"><svg><path d="M1 1"></path></svg></button></div>' +
+      '<div><button title="Archive"><svg><path d="M2 2"></path></svg></button></div></main>' +
+      '<aside><button title="Archive"><svg><path d="M3 3"></path></svg></button></aside>';
+    const [del, , , asideArchive] = document.querySelectorAll('button');
+    expect(named(del)).toBe('main >> role=button[name="Delete"]');
+    expect(named(asideArchive)).toBe('aside >> role=button[name="Archive"]');
+    expect(utils.replaySelector(document.querySelectorAll('button')[1])).not.toMatch(/name="Archive"/);
+  });
+
   it('falls back to a path when no name is unique', () => {
     document.body.innerHTML = '<main><div><button>Open</button></div><div><button>Open</button></div></main>';
     const second = document.querySelectorAll('button')[1];
