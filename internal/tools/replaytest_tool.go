@@ -76,6 +76,7 @@ type ReplaytestInput struct {
 	HeaderOrigins   []string                 `json:"header_origins,omitempty" jsonschema:"replay/compare: more origins (scheme://host:port) that get headers and header_env, such as an API on another port. Default: the app's origin only."`
 	Cookies         []replaytest.CookieInput `json:"cookies,omitempty" jsonschema:"replay/compare: cookies set in the browser before the first navigation, in both lanes: [{name, value or value_env (an environment variable name), domain?, path?, secure?, http_only?}]. Domain defaults to the app's host. Never saved; redacted from every result."`
 	StorageState    string                   `json:"storage_state,omitempty" jsonschema:"replay/compare: path to a Playwright storage state file (cookies and localStorage by origin, as storageState() writes it), relative to directory. Applied before the first navigation in both lanes. Never copied into the scenario."`
+	FailOnUnused    bool                     `json:"fail_on_unused,omitempty" jsonschema:"replay/compare: fail a replay run that never asked for one of the scenario's recordings (a document it never loaded, a call it never made). Off by default: the run lists them under unused_recordings and says so in its notes."`
 	ChromeNoSandbox *bool                    `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
@@ -137,15 +138,17 @@ func headlessCompareRunners(o laneOptions) (live, replay replaytest.SeedRunner) 
 	l.Live, l.StepErrorsFail, l.NoSandbox, l.Auth, l.ChromePath = true, true, o.NoSandbox, o.Auth, o.ChromePath
 	r := replaytest.NewDriver("")
 	r.StepErrorsFail, r.NoSandbox, r.StaticBaseURL, r.Auth, r.ChromePath = true, o.NoSandbox, o.StaticBase, o.Auth, o.ChromePath
+	r.FailOnUnused = o.FailOnUnused
 	return l, r
 }
 
 // laneOptions configures compare's two lanes.
 type laneOptions struct {
-	NoSandbox  bool
-	StaticBase string
-	Auth       *replaytest.Auth
-	ChromePath string
+	NoSandbox    bool
+	StaticBase   string
+	Auth         *replaytest.Auth
+	ChromePath   string
+	FailOnUnused bool
 }
 
 // replayAuth resolves the call's credentials for sc (nil when none were
@@ -440,6 +443,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	driver.StaticBaseURL = in.BaseURL
 	driver.Auth = auth
 	driver.ChromePath = in.ChromePath
+	driver.FailOnUnused = in.FailOnUnused
 	runner := h.replayRunner(driver)
 	for _, p := range presets {
 		rep, err := runner.RunSeed(ctx, sc, p)
@@ -450,6 +454,9 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		agg.Crashes = append(agg.Crashes, rep.Crashes...)
 		agg.BaselineCaptured += rep.BaselineCaptured
 		agg.BaselineWithheld += rep.BaselineWithheld
+		if p == "" {
+			agg.UnusedRecordings = rep.UnusedRecordings
+		}
 	}
 	// The baseline run filled in DOM skeletons the scenario did not have yet;
 	// persist them so later replays compare against this run.
@@ -483,6 +490,12 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
+	}
+	if n := len(agg.UnusedRecordings); n > 0 && agg.Passed() {
+		msg += fmt.Sprintf(" — but %d of %d recording(s) were never requested (unused_recordings in the report): this run did not test everything that was recorded", n, len(sc.Recordings))
+		if docs := countUnusedDocuments(agg.UnusedRecordings); docs > 0 {
+			msg += fmt.Sprintf(", including %d page(s) it never loaded; the steps that reach them are missing from the scenario", docs)
+		}
 	}
 	if agg.BaselineWithheld > 0 {
 		msg += fmt.Sprintf(" — no DOM baseline saved for %d step(s): a run with any failure never becomes the baseline; fix the failure and replay again", agg.BaselineWithheld)
@@ -523,7 +536,7 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		return fail[ReplaytestOutput](err.Error())
 	}
 	noSandbox := chromeNoSandbox(in)
-	live, replay := h.compareRunners(laneOptions{NoSandbox: noSandbox, StaticBase: in.BaseURL, Auth: auth, ChromePath: in.ChromePath})
+	live, replay := h.compareRunners(laneOptions{NoSandbox: noSandbox, StaticBase: in.BaseURL, Auth: auth, ChromePath: in.ChromePath, FailOnUnused: in.FailOnUnused})
 	cmp, err := replaytest.Compare(ctx, sc, in.Runs, live, replay, in.Grid)
 	if err != nil {
 		return fail[ReplaytestOutput]("compare failed: " + auth.Redact(err.Error()))
@@ -563,6 +576,12 @@ func compareSummary(c *replaytest.Comparison) string {
 	} else if c.Speedup > 0 {
 		msg += fmt.Sprintf("; by median replay is %.1f× faster (%.2fs saved per run), by mean %.1f× (%.1fs saved over the %d runs)",
 			c.Speedup, sec(c.SavedMsPerRun), c.MeanSpeedup, sec(c.SavedMsTotal), c.RunsPerLane)
+	}
+	if n := len(c.UnusedRecordings); n > 0 {
+		msg += fmt.Sprintf("; %d recording(s) no replay run requested (unused_recordings), so neither lane timed the flow they belong to", n)
+		if docs := countUnusedDocuments(c.UnusedRecordings); docs > 0 {
+			msg += fmt.Sprintf(", including %d page(s) never loaded", docs)
+		}
 	}
 	msg += ". " + c.Method
 	if g := c.Grid; g != nil {
@@ -1216,4 +1235,16 @@ func firstReplayFailure(r *replaytest.Report) string {
 		}
 	}
 	return ""
+}
+
+// countUnusedDocuments counts the documents in an unused-recordings list
+// (replaytest.UnusedLabel names a document "document ...").
+func countUnusedDocuments(unused []string) int {
+	n := 0
+	for _, u := range unused {
+		if strings.HasPrefix(u, replaytest.KindDocument+" ") {
+			n++
+		}
+	}
+	return n
 }

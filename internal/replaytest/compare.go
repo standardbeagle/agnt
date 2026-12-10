@@ -41,6 +41,8 @@ type RunTiming struct {
 	Failures   []string `json:"failures,omitempty"`
 	// Notes are the run's non-failures (an unrecorded prefetch).
 	Notes []string `json:"notes,omitempty"`
+	// Unused are the recordings a replay run never served.
+	Unused []string `json:"unused_recordings,omitempty"`
 }
 
 // LaneSummary aggregates one lane's runs.
@@ -215,6 +217,9 @@ type Comparison struct {
 	// fails early is fast for the wrong reason, so no speedup, saving or grid
 	// estimate is reported. It names each lane's failure count.
 	NoValidComparison string `json:"no_valid_comparison,omitempty"`
+	// UnusedRecordings are the recordings no replay run served: the flow
+	// the lanes timed did not reach them (unused.go).
+	UnusedRecordings []string `json:"unused_recordings,omitempty"`
 }
 
 // noValidComparison returns why live and replay cannot be compared, or "":
@@ -258,6 +263,7 @@ func Compare(ctx context.Context, sc *Scenario, runs int, live, replay SeedRunne
 	}
 	c := &Comparison{Scenario: sc.Name, RunsPerLane: runs, MeasuredAt: time.Now().UTC().Format(time.RFC3339), Method: CompareMethod}
 	var liveRuns, replayRuns []RunTiming
+	var unusedRuns [][]string
 	for i := 0; i < runs; i++ {
 		for _, lane := range []struct {
 			name string
@@ -276,13 +282,17 @@ func Compare(ctx context.Context, sc *Scenario, runs int, live, replay SeedRunne
 			for _, cr := range rep.Crashes {
 				failures = append(failures, "js error: "+cr.Error)
 			}
-			t := RunTiming{Lane: lane.name, Index: i + 1, DurationMs: seed.DurationMs, Passed: seed.Passed && len(rep.Crashes) == 0, Failures: failures, Notes: seed.Notes}
+			t := RunTiming{Lane: lane.name, Index: i + 1, DurationMs: seed.DurationMs, Passed: seed.Passed && len(rep.Crashes) == 0, Failures: failures, Notes: seed.Notes, Unused: seed.Unused}
+			if lane.name == "replay" {
+				unusedRuns = append(unusedRuns, seed.Unused)
+			}
 			*lane.out = append(*lane.out, t)
 			c.Runs = append(c.Runs, t)
 			c.BaselineCaptured += rep.BaselineCaptured
 		}
 	}
 	c.Live, c.Replay = Summarize(liveRuns), Summarize(replayRuns)
+	c.UnusedRecordings = commonUnused(unusedRuns)
 	if why := noValidComparison(c.Live, c.Replay); why != "" {
 		c.NoValidComparison = why
 		return c, nil

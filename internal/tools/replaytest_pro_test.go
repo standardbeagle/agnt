@@ -412,3 +412,47 @@ func TestReplaytestCompareAuthFromEnvIsNeverSaved(t *testing.T) {
 	assert.Contains(t, resultText(res), "WIDGETS_TEST_UNSET is not set")
 	assert.False(t, ran)
 }
+
+type unusedRunner struct{ unused []string }
+
+func (u unusedRunner) RunSeed(_ context.Context, sc *replaytest.Scenario, preset string) (*replaytest.Report, error) {
+	rep := replaytest.NewReport(sc.Name)
+	rep.AddSeedResult("baseline", true, nil)
+	rep.Seeds[0].DurationMs = 10
+	rep.Seeds[0].Unused = u.unused
+	if preset == "" {
+		rep.UnusedRecordings = u.unused
+	}
+	return rep, nil
+}
+
+// A passing replay and a compare that left recordings unused say so in
+// their text; fail_on_unused reaches both drivers.
+func TestReplaytestUnusedRecordingsAreInTheText(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "u", Version: 2, BaseURL: "http://localhost:3000", Blobs: map[string]string{},
+		Recordings: []replaytest.Recording{{}, {}, {}}}))
+	unused := []string{"document GET /settings", "data GET /api/items"}
+	h := newReplaytestHandler(grantingManager(t), nil)
+	var failOnUnused bool
+	h.replayRunner = func(d *replaytest.Driver) replaytest.SeedRunner {
+		failOnUnused = d.FailOnUnused
+		return unusedRunner{unused: unused}
+	}
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "replay", Name: "u", Directory: dir, FailOnUnused: true})
+	require.NoError(t, err)
+	assert.True(t, failOnUnused)
+	assert.Contains(t, resultText(res), "2 of 3 recording(s) were never requested")
+	assert.Contains(t, resultText(res), "1 page(s) it never loaded")
+
+	var lanes laneOptions
+	h.compareRunners = func(o laneOptions) (replaytest.SeedRunner, replaytest.SeedRunner) {
+		lanes = o
+		return unusedRunner{}, unusedRunner{unused: unused}
+	}
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "u", Directory: dir, FailOnUnused: true})
+	require.NoError(t, err)
+	assert.True(t, lanes.FailOnUnused)
+	assert.Contains(t, resultText(res), "2 recording(s) no replay run requested")
+	assert.Contains(t, resultText(res), "1 page(s) never loaded")
+}

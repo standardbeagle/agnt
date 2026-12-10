@@ -64,6 +64,9 @@ type Driver struct {
 	// ChromePath is the Chrome or Chromium binary to run; empty uses
 	// AGNT_CHROME (ChromePathEnv), else the first Chrome on PATH.
 	ChromePath string
+	// FailOnUnused fails a replay run that left a recording unused
+	// (unused.go). Off, the run lists them and says so in a note.
+	FailOnUnused bool
 }
 
 // ChromePathEnv names the environment variable that points replaytest at a
@@ -274,13 +277,21 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 
 	// A request replay could not answer is the run's failure, named; a
 	// speculative prefetch it could not answer is only a note.
-	var notes []string
+	var notes, unused []string
 	if rs != nil {
 		// A request still held (UnmatchedHold) is answered or canceled
 		// before the run is judged.
 		rs.settle(rs.hold + 2*time.Second)
 		failures = append(failures, rs.Failures()...)
 		notes = rs.Notes()
+		unused = rs.Unused()
+		if note := unusedNote(unused, len(sc.Recordings)); note != "" {
+			if d.FailOnUnused {
+				failures = append(failures, note)
+			} else {
+				notes = append(notes, note)
+			}
+		}
 	}
 
 	// Collect JS errors accumulated across the run.
@@ -304,6 +315,10 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	rep.AddSeedResult(label, passed, failures)
 	rep.Seeds[len(rep.Seeds)-1].DurationMs = time.Since(started).Milliseconds()
 	rep.Seeds[len(rep.Seeds)-1].Notes = notes
+	rep.Seeds[len(rep.Seeds)-1].Unused = unused
+	if preset == "" {
+		rep.UnusedRecordings = unused
+	}
 	return rep, nil
 }
 

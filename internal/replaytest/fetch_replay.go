@@ -71,8 +71,10 @@ type replayServer struct {
 	// run (UnmatchedHold; tests shorten it).
 	hold time.Duration
 
-	mu       sync.Mutex
-	queues   map[string][]*replayQueued
+	mu     sync.Mutex
+	queues map[string][]*replayQueued
+	// order is every recording's queue entry in recorded order (Unused).
+	order    []*replayQueued
 	failures []string
 	notes    []string
 	// held are unmatched requests waiting out the hold, by Network request
@@ -96,6 +98,8 @@ const UnmatchedHold = 1500 * time.Millisecond
 type replayQueued struct {
 	rec  *Recording
 	left int
+	// used counts the requests this recording answered.
+	used int
 }
 
 // newReplayServer builds the matcher for sc. preset ("" for none) mutates
@@ -127,7 +131,9 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 			n = 1
 		}
 		k := matchKey(r.Match.Method, r.Match.Origin, TemplatePathFor(r.Match.Path, sc.Version), r.Match.QueryKeys)
-		rs.queues[k] = append(rs.queues[k], &replayQueued{rec: r, left: n})
+		qe := &replayQueued{rec: r, left: n}
+		rs.queues[k] = append(rs.queues[k], qe)
+		rs.order = append(rs.order, qe)
 	}
 	return rs
 }
@@ -210,11 +216,13 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		}
 		if c.left > 0 {
 			c.left--
+			c.used++
 			return c.rec, nil
 		}
 		last = c
 	}
 	if last != nil {
+		last.used++
 		return last.rec, nil
 	}
 	if queryMiss != nil {

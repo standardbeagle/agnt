@@ -12,6 +12,9 @@ type SeedResult struct {
 	// Notes are what the run saw that is not a failure: a speculative
 	// prefetch replay had no recording for, answered 204.
 	Notes []string `json:"notes,omitempty"`
+	// Unused lists the recordings the run never served (unused.go), by
+	// UnusedLabel. Empty in the live lane, which serves none.
+	Unused []string `json:"unused_recordings,omitempty"`
 }
 
 type Crash struct {
@@ -31,6 +34,8 @@ type Report struct {
 	// BaselineWithheld counts skeletons a failed run observed and did not
 	// keep: only a run that passes becomes the baseline.
 	BaselineWithheld int `json:"baseline_withheld,omitempty"`
+	// UnusedRecordings are the recordings the baseline run never served.
+	UnusedRecordings []string `json:"unused_recordings,omitempty"`
 	// Error is set when the replay could not run to the end (the browser
 	// would not start, the scenario could not be driven). The report is
 	// still written, so the saved file is never an older run's.
