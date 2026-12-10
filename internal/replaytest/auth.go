@@ -354,8 +354,9 @@ func (a *Auth) apply(ctx context.Context) error {
 }
 
 // enableHeaders pauses requests to the header origins and continues each
-// with the headers added. Only the live lane calls it: the replay lane's
-// requests never reach those origins.
+// with the headers added. Only the live lane calls it: the replay lane
+// answers from the recording, and adds the headers itself to a static asset
+// it fetches live from one of those origins (replayServer.handle).
 func (a *Auth) enableHeaders(taskCtx context.Context) error {
 	c := chromedp.FromContext(taskCtx)
 	if c == nil || c.Target == nil {
@@ -391,6 +392,57 @@ func (a *Auth) continueWithHeaders(ctx context.Context, ev *fetch.EventRequestPa
 		return
 	}
 	_ = fetch.ContinueRequest(ev.RequestID).WithHeaders(a.mergeHeaders(ev.Request.Headers)).Do(ctx)
+}
+
+// namesOrigin reports whether rawURL's origin is one the credentials are for
+// (the app's origin and header_origins).
+func (a *Auth) namesOrigin(rawURL string) bool {
+	return a != nil && a.origins[originOf(rawURL)]
+}
+
+// staticRequestHeaders are the credentials for a static asset replay fetches
+// itself (from base_url) at rawURL: the headers and the cookies that apply to
+// its host and path, only when its origin is one the credentials are for.
+// Nil otherwise: an origin the caller did not name never gets them.
+func (a *Auth) staticRequestHeaders(rawURL string) http.Header {
+	if !a.namesOrigin(rawURL) {
+		return nil
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil
+	}
+	h := http.Header{}
+	for k, v := range a.headers {
+		h.Set(k, v)
+	}
+	host := strings.ToLower(u.Hostname())
+	var pairs []string
+	for _, c := range a.cookies {
+		dom := strings.ToLower(strings.TrimPrefix(c.Domain, "."))
+		if dom == "" && c.URL != "" {
+			if cu, err := url.Parse(c.URL); err == nil {
+				dom = strings.ToLower(cu.Hostname())
+			}
+		}
+		if dom == "" || (host != dom && !strings.HasSuffix(host, "."+dom)) {
+			continue
+		}
+		if c.Path != "" && !strings.HasPrefix(u.Path, c.Path) {
+			continue
+		}
+		if c.Secure && u.Scheme != "https" {
+			continue
+		}
+		pairs = append(pairs, c.Name+"="+c.Value)
+	}
+	if len(pairs) > 0 {
+		h.Set("Cookie", strings.Join(pairs, "; "))
+	}
+	if len(h) == 0 {
+		return nil
+	}
+	return h
 }
 
 // mergeHeaders is the request's headers with the credentials set in place

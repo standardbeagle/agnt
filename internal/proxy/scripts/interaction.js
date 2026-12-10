@@ -84,6 +84,20 @@
     // later. page_time is the page's monotonic clock on the epoch scale
     // (performance.timeOrigin + performance.now()), so stamps from successive
     // documents still order.
+    // DOC_ID names this document: a new page load runs this script again and
+    // gets another. The recorder tells a click that loaded a new page (the
+    // next event has another doc) from one that did not.
+    var DOC_ID = (function() {
+      var t = 0;
+      try { t = Math.round(performance.timeOrigin || 0); } catch (e) { t = 0; }
+      return String(t || Date.now()) + '-' + Math.random().toString(36).slice(2, 10);
+    })();
+
+    // currentHref is the page's path and query when an event happens.
+    function currentHref() {
+      try { return String(location.pathname || '') + String(location.search || ''); } catch (e) { return ''; }
+    }
+
     function stampNow() {
       var t = 0;
       try {
@@ -93,7 +107,7 @@
       } catch (e) { t = 0; }
       if (!t) t = Date.now();
       eventSeq++;
-      return { page_time: t, seq: eventSeq };
+      return { page_time: t, seq: eventSeq, href: currentHref() };
     }
 
     // Safe array conversion for classList
@@ -347,7 +361,9 @@
           target: targetInfo,
           timestamp: Date.now(),
           page_time: stamp.page_time,
-          seq: stamp.seq
+          seq: stamp.seq,
+          doc: DOC_ID,
+          href: stamp.href || currentHref()
         };
 
         // Add position for mouse events

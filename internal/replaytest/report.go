@@ -34,6 +34,9 @@ type Report struct {
 	// BaselineWithheld counts skeletons a failed run observed and did not
 	// keep: only a run that passes becomes the baseline.
 	BaselineWithheld int `json:"baseline_withheld,omitempty"`
+	// StaticAssets counts static assets fetched live that did not arrive
+	// (refused 401/403, or no server answered); nil when every one did.
+	StaticAssets *StaticAssetOutcome `json:"static_assets,omitempty"`
 	// UnusedRecordings are the recordings the baseline run never served.
 	UnusedRecordings []string `json:"unused_recordings,omitempty"`
 	// Error is set when the replay could not run to the end (the browser

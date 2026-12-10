@@ -303,6 +303,14 @@ type InteractionEvent struct {
 	// Submitter is the selector of the button that submitted a form, for a
 	// submit event; empty for Enter in a field.
 	Submitter string `json:"submitter,omitempty"`
+	// Doc identifies the document the event happened in (one value per page
+	// load), and Href is the page's path and query when it happened (URL is
+	// read when the batch is sent). Two events with different Docs are on
+	// either side of a document navigation; the same Doc with another Href
+	// is a same-document route change (pushState). Empty from an older page
+	// script.
+	Doc  string `json:"doc,omitempty"`
+	Href string `json:"href,omitempty"`
 }
 
 // InteractionTarget describes the DOM element that was interacted with.

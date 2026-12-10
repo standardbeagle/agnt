@@ -206,6 +206,26 @@ describe('event order and submits', () => {
     expect(order(click, submit)).toBeLessThan(0);
   });
 
+  it('stamps each event with its document and the path it happened on', () => {
+    const win = page('<button id="a">A</button><button id="b">B</button>');
+    win.document.getElementById('a').click();
+    win.history.pushState({}, '', '/next?tab=2');
+    win.document.getElementById('b').click();
+    const clicks = win.__devtool_interactions.getHistory(500).filter((i) => i.event_type === 'click');
+    expect(clicks).toHaveLength(2);
+    expect(clicks[0].doc).toMatch(/^\d+-[a-z0-9]+$/);
+    expect(clicks[1].doc, 'one id per document: a route change keeps it').toBe(clicks[0].doc);
+    expect(clicks[1].href).toBe('/next?tab=2');
+    expect(clicks[0].href).not.toBe('/next?tab=2');
+
+    // Another page load is another document.
+    const first = clicks[0].doc;
+    rt.close();
+    const win2 = page('<button id="c">C</button>');
+    win2.document.getElementById('c').click();
+    expect(lastOf(win2, 'click').doc).not.toBe(first);
+  });
+
   it('records the submitter of a submit', () => {
     const win = page('<form id="f"><input id="q"><button id="go" type="submit">Go</button></form>');
     win.document.getElementById('f').addEventListener('submit', (e) => e.preventDefault());

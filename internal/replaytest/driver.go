@@ -56,7 +56,8 @@ type Driver struct {
 	// it serves documents too.
 	StaticBaseURL string
 	// Auth is the run's credentials (auth.go): cookies and localStorage in
-	// both lanes, request headers to the app's origin in the live lane.
+	// both lanes, request headers to the app's origin in the live lane and,
+	// in replay, on static assets fetched live from that origin.
 	// Every value is redacted from the run's failures, notes and errors.
 	Auth *Auth
 	// ChromePath is the Chrome or Chromium binary to run; empty uses
@@ -156,6 +157,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 			staticBase = u
 		}
 		rs = newReplayServer(sc, preset, staticBase)
+		rs.auth = d.Auth
 	}
 
 	rep := NewReport(sc.Name)
@@ -286,6 +288,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		rs.settle(rs.hold + 2*time.Second)
 		failures = append(failures, rs.Failures()...)
 		notes = rs.Notes()
+		if st := rs.StaticAssets(); !st.Empty() {
+			rep.StaticAssets = &st
+		}
 		unused = rs.Unused()
 		if note := unusedNote(unused, len(sc.Recordings)); note != "" {
 			if d.FailOnUnused {
@@ -350,6 +355,15 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *S
 	if wait <= 0 {
 		wait = DefaultAssertWait
 	}
+	// A click or submit the recording saw load a new document: note the
+	// document it starts on, so the wait after it can tell the new one.
+	var navFrom string
+	nav := step.Navigation
+	if nav != nil && (step.Kind == StepClick || step.Kind == StepSubmit) && nav.Kind == NavDocument {
+		if navFrom, err = mainLoaderID(sess); err != nil {
+			return "", nil, nil, fmt.Errorf("read the page's document before step %d: %w", step.Index, err)
+		}
+	}
 	switch step.Kind {
 	case StepNavigate:
 		route = joinURL(sc.BaseURL, step.Selector)
@@ -383,6 +397,17 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *S
 		}
 	default:
 		return "", nil, nil, fmt.Errorf("unknown step kind %q", step.Kind)
+	}
+
+	// The navigation the step started, when the recording saw one: the next
+	// step must act on the new page, not on the old one still showing while
+	// the request is in flight. Affirmative: a new main-frame document
+	// (another loader id) that has parsed, or the route the recording moved
+	// to. A click the recording saw stay on its page does not wait.
+	if nav != nil && (step.Kind == StepClick || step.Kind == StepSubmit) {
+		if msg := d.waitNavigation(sess, step, navFrom, navigationWait(wait)); msg != "" {
+			return "", []string{msg}, nil, nil
+		}
 	}
 
 	// Wait for the DOM to settle: body ready, then a short async-network drain.
@@ -571,11 +596,136 @@ const assertPollInterval = 100 * time.Millisecond
 
 // domSkeleton reads the current body's structural skeleton.
 func (d *Driver) domSkeleton(sess *cdp.AutomationSession) ([]string, error) {
-	var html string
-	if err := sess.Run(chromedp.OuterHTML("body", &html, chromedp.ByQuery)); err != nil {
+	html, err := readFresh(func() (string, error) {
+		var h string
+		err := sess.Run(chromedp.OuterHTML("body", &h, chromedp.ByQuery))
+		return h, err
+	}, domReadAttempts, domReadGap)
+	if err != nil {
 		return nil, err
 	}
 	return DOMSkeleton(html), nil
+}
+
+// domReadAttempts and domReadGap bound readFresh.
+const (
+	domReadAttempts = 5
+	domReadGap      = 100 * time.Millisecond
+)
+
+// readFresh runs read, and again (up to attempts times in all, gap apart)
+// while it fails because the document changed under it: the node it found
+// was replaced before its markup was read ("No node with given id found"),
+// or the page's context went with a navigation. Each retry finds the body
+// afresh. Any other error, or the last one, is returned.
+func readFresh(read func() (string, error), attempts int, gap time.Duration) (string, error) {
+	var err error
+	for i := 0; i < attempts; i++ {
+		var out string
+		if out, err = read(); err == nil {
+			return out, nil
+		}
+		if !documentReplaced(err) {
+			return "", err
+		}
+		if i+1 < attempts {
+			time.Sleep(gap)
+		}
+	}
+	return "", err
+}
+
+// documentReplaced reports whether a CDP error means the node or context
+// read from is gone because the document changed.
+func documentReplaced(err error) bool {
+	msg := err.Error()
+	for _, s := range []string{"No node with given id", "Could not find node with given id", "does not belong to the document",
+		"Cannot find context with specified id", "Execution context was destroyed", "Inspected target navigated or closed"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// navigationWait bounds the wait for a step's navigation: twice the step's
+// wait, so a slow form post and its redirect have room.
+func navigationWait(wait time.Duration) time.Duration { return 2 * wait }
+
+// navPollInterval is the gap between checks while a navigation is awaited.
+const navPollInterval = 50 * time.Millisecond
+
+// mainLoaderID is the loader id of the main frame's current document: a new
+// document (a navigation, a form post and its redirect) has another.
+func mainLoaderID(sess *cdp.AutomationSession) (string, error) {
+	var id string
+	err := sess.Run(chromedp.ActionFunc(func(ctx context.Context) error {
+		tree, err := page.GetFrameTree().Do(ctx)
+		if err != nil {
+			return err
+		}
+		if tree == nil || tree.Frame == nil {
+			return fmt.Errorf("no main frame")
+		}
+		id = string(tree.Frame.LoaderID)
+		return nil
+	}))
+	return id, err
+}
+
+// currentPath is the page's path and query, or "" when it cannot be read
+// (mid-navigation).
+func currentPath(sess *cdp.AutomationSession) string {
+	var p string
+	if err := sess.Run(chromedp.Evaluate(`location.pathname + location.search`, &p)); err != nil {
+		return ""
+	}
+	return p
+}
+
+// waitNavigation waits, up to limit, for the navigation step started: for a
+// document navigation, a main-frame document other than from (its loader
+// id) whose parsing has finished (readyState not "loading"); for a
+// same-document one, the page's path matching the recorded path (templated,
+// so another id in it still matches). It returns "" once it has, else the
+// failure: "step N expected navigation to <path>; stayed on <path>".
+func (d *Driver) waitNavigation(sess *cdp.AutomationSession, step *Step, from string, limit time.Duration) string {
+	nav := step.Navigation
+	want := TemplatePath(pathOnly(nav.Path))
+	deadline := time.Now().Add(limit)
+	for {
+		if nav.Kind == NavDocument {
+			if id, err := mainLoaderID(sess); err == nil && id != "" && id != from {
+				var state string
+				if sess.Run(chromedp.Evaluate(`document.readyState`, &state)) == nil && state != "" && state != "loading" {
+					return ""
+				}
+			}
+		} else if cur := currentPath(sess); cur != "" && TemplatePath(pathOnly(cur)) == want {
+			return ""
+		}
+		if !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(navPollInterval)
+	}
+	stayed := currentPath(sess)
+	if stayed == "" {
+		stayed = "(unreadable)"
+	}
+	what := "navigation"
+	if nav.Kind != NavDocument {
+		what = "a route change"
+	}
+	return fmt.Sprintf("step %d expected %s to %s; stayed on %s after %s", step.Index, what, nav.Path, stayed, limit)
+}
+
+// pathOnly drops a path's query and fragment.
+func pathOnly(p string) string {
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		return p[:i]
+	}
+	return p
 }
 
 // skeletonSettleReads bounds the reads settledSkeleton takes.

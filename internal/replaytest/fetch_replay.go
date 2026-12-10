@@ -85,6 +85,101 @@ type replayServer struct {
 	canceled map[network.RequestID]bool
 	// inflight counts paused requests being handled.
 	inflight atomic.Int64
+
+	// auth is the run's credentials: their headers go on a static asset
+	// fetched live from an origin they are for (and the cookies too, on one
+	// fetched from base_url), never on another origin's.
+	auth *Auth
+	// staticLive are the Network ids of static assets continued to the live
+	// front end, whose outcome (staticOutcome) the network events report.
+	staticLive map[network.RequestID]bool
+	static     StaticAssetOutcome
+}
+
+// StaticAssetOutcome counts static assets fetched live (from the recorded
+// app URL, or base_url) that did not arrive: refused with 401/403 (the
+// server wants credentials), or never answered (nothing listening). The
+// replay tool's hint says which happened.
+type StaticAssetOutcome struct {
+	Refused       int    `json:"refused,omitempty"`
+	RefusedStatus int    `json:"refused_status,omitempty"`
+	Unreachable   int    `json:"unreachable,omitempty"`
+	UnreachableBy string `json:"unreachable_error,omitempty"`
+}
+
+// Empty reports whether every static asset arrived.
+func (o StaticAssetOutcome) Empty() bool { return o.Refused == 0 && o.Unreachable == 0 }
+
+// Add folds another run's outcome into o.
+func (o *StaticAssetOutcome) Add(p StaticAssetOutcome) {
+	o.Refused += p.Refused
+	o.Unreachable += p.Unreachable
+	if o.RefusedStatus == 0 {
+		o.RefusedStatus = p.RefusedStatus
+	}
+	if o.UnreachableBy == "" {
+		o.UnreachableBy = p.UnreachableBy
+	}
+}
+
+// staticRefused and staticUnreachable record a static asset that did not
+// arrive.
+func (rs *replayServer) staticRefused(status int) {
+	rs.mu.Lock()
+	rs.static.Refused++
+	if rs.static.RefusedStatus == 0 {
+		rs.static.RefusedStatus = status
+	}
+	rs.mu.Unlock()
+}
+
+func (rs *replayServer) staticUnreachable(why string) {
+	rs.mu.Lock()
+	rs.static.Unreachable++
+	if rs.static.UnreachableBy == "" {
+		rs.static.UnreachableBy = why
+	}
+	rs.mu.Unlock()
+}
+
+// StaticAssets reports the static assets that did not arrive.
+func (rs *replayServer) StaticAssets() StaticAssetOutcome {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.static
+}
+
+// connectionFailure reports whether a Network errorText says the server was
+// not reached (nothing listening, no route, no answer), as opposed to a
+// request the page canceled or the browser blocked.
+func connectionFailure(errorText string) bool {
+	for _, s := range []string{"ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_TIMED_OUT",
+		"ERR_ADDRESS_UNREACHABLE", "ERR_NAME_NOT_RESOLVED", "ERR_EMPTY_RESPONSE", "ERR_TIMED_OUT", "ERR_PROXY_CONNECTION_FAILED", "ERR_TUNNEL_CONNECTION_FAILED"} {
+		if strings.Contains(errorText, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// requestGone reports whether Chrome refused to answer a paused request
+// because it is no longer paused: the page abandoned it (it navigated, or
+// removed the element that asked) while replay was answering. Nothing is
+// waiting for the answer, so it is a note, not a failure.
+func requestGone(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Invalid InterceptionId")
+}
+
+// chromeRefused records an error Chrome returned for answering a paused
+// request: a note when the page had abandoned the request (requestGone),
+// else a failure. It reports whether it was a failure.
+func (rs *replayServer) chromeRefused(what string, err error) bool {
+	if requestGone(err) {
+		rs.note(fmt.Sprintf("%s: the page abandoned the request before its answer (%v); not counted as a failure", what, err))
+		return false
+	}
+	rs.fail(fmt.Sprintf("%s: %v", what, err))
+	return true
 }
 
 // UnmatchedHold is how long replay holds a request it has no recording for
@@ -115,6 +210,7 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		ignoreFields: sc.IgnoreBodyFields,
 		ignoreQuery:  sc.IgnoreQuery,
 		hold:         UnmatchedHold,
+		staticLive:   map[network.RequestID]bool{},
 		held:         map[network.RequestID]chan struct{}{},
 		canceled:     map[network.RequestID]bool{},
 	}
@@ -356,10 +452,31 @@ func (rs *replayServer) enable(taskCtx context.Context) error {
 			// request the page aborts ends here with Canceled set.
 			if e.Canceled {
 				rs.cancel(e.RequestID)
+			} else if rs.isStaticLive(e.RequestID) && connectionFailure(e.ErrorText) {
+				rs.staticUnreachable(e.ErrorText)
+			}
+		case *network.EventResponseReceived:
+			if e.Response != nil && (e.Response.Status == 401 || e.Response.Status == 403) && rs.isStaticLive(e.RequestID) {
+				rs.staticRefused(int(e.Response.Status))
 			}
 		}
 	})
 	return fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(execCtx)
+}
+
+func (rs *replayServer) markStaticLive(id network.RequestID) {
+	if id == "" {
+		return
+	}
+	rs.mu.Lock()
+	rs.staticLive[id] = true
+	rs.mu.Unlock()
+}
+
+func (rs *replayServer) isStaticLive(id network.RequestID) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.staticLive[id]
 }
 
 // handle answers one paused request. Errors talking to Chrome (the page went
@@ -381,9 +498,20 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 				return
 			}
 		}
-		if err := fetch.ContinueRequest(ev.RequestID).Do(ctx); err != nil && ctx.Err() == nil {
-			rs.fail(fmt.Sprintf("continue %s %s: %v", ev.Request.Method, rawURL, err))
-			_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+		cont := fetch.ContinueRequest(ev.RequestID)
+		if kind != reqPassThrough {
+			rs.markStaticLive(ev.NetworkID)
+			// A front end behind a sign-in refuses its own scripts without
+			// the credentials the call gave; they go only to the origins
+			// they are for.
+			if rs.auth.HasHeaders() && rs.auth.namesOrigin(rawURL) {
+				cont = cont.WithHeaders(rs.auth.mergeHeaders(ev.Request.Headers))
+			}
+		}
+		if err := cont.Do(ctx); err != nil && ctx.Err() == nil {
+			if rs.chromeRefused(fmt.Sprintf("continue %s %s", ev.Request.Method, rawURL), err) {
+				_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+			}
 		}
 		return
 	}
@@ -454,8 +582,9 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
 	}
 	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
-		rs.fail(fmt.Sprintf("serve %s %s: %v", ev.Request.Method, rawURL, err))
-		_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+		if rs.chromeRefused(fmt.Sprintf("serve %s %s", ev.Request.Method, rawURL), err) {
+			_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
+		}
 	}
 }
 
@@ -493,10 +622,17 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 		fail(err.Error())
 		return
 	}
+	for k, vs := range rs.auth.staticRequestHeaders(to) {
+		req.Header[k] = vs
+	}
 	resp, err := staticClient.Do(req)
 	if err != nil {
+		rs.staticUnreachable(err.Error())
 		fail(err.Error())
 		return
+	}
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		rs.staticRefused(resp.StatusCode)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
@@ -518,7 +654,7 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 		f = f.WithBody(base64.StdEncoding.EncodeToString(body))
 	}
 	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
-		rs.fail(fmt.Sprintf("serve static asset %s: %v", ev.Request.URL, err))
+		rs.chromeRefused("serve static asset "+ev.Request.URL, err)
 	}
 }
 

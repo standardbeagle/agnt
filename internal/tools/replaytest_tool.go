@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -457,6 +458,12 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		agg.Crashes = append(agg.Crashes, rep.Crashes...)
 		agg.BaselineCaptured += rep.BaselineCaptured
 		agg.BaselineWithheld += rep.BaselineWithheld
+		if rep.StaticAssets != nil {
+			if agg.StaticAssets == nil {
+				agg.StaticAssets = &replaytest.StaticAssetOutcome{}
+			}
+			agg.StaticAssets.Add(*rep.StaticAssets)
+		}
 		if p == "" {
 			agg.UnusedRecordings = rep.UnusedRecordings
 		}
@@ -486,9 +493,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 		if first := firstReplayFailure(agg); first != "" {
 			msg += " — " + first
 		}
-		if in.BaseURL == "" {
-			msg += fmt.Sprintf(". Static assets were fetched from the recorded app URL (%s); if that server is down, set base_url to a static server for the built front end", sc.BaseURL)
-		}
+		msg += staticAssetHint(agg.StaticAssets, in.BaseURL, sc.BaseURL)
 		msg += ". See the report for every failure"
 	}
 	if agg.BaselineCaptured > 0 {
@@ -508,6 +513,35 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 	out.Message = msg
 	return replaytestOK(msg), out, nil
+}
+
+// staticAssetHint says what happened to the static assets replay fetched
+// live, when some did not arrive: refused with 401/403 (the front end wants
+// credentials) or not answered (no server there). "" when they all arrived.
+func staticAssetHint(st *replaytest.StaticAssetOutcome, staticBase, appURL string) string {
+	if st == nil || st.Empty() {
+		return ""
+	}
+	from := "the recorded app URL (" + appURL + ")"
+	if staticBase != "" {
+		from = "base_url (" + staticBase + ")"
+	}
+	var parts []string
+	if st.Refused > 0 {
+		fix := "pass credentials (headers or header_env, cookies, or storage_state) for it"
+		if staticBase == "" {
+			fix = "pass base_url (a static server for the built front end), or credentials (headers or header_env, cookies, or storage_state) for it"
+		}
+		parts = append(parts, fmt.Sprintf("the server at %s refused %d static file(s) with %d %s; %s", from, st.Refused, st.RefusedStatus, http.StatusText(st.RefusedStatus), fix))
+	}
+	if st.Unreachable > 0 {
+		fix := "start that static server"
+		if staticBase == "" {
+			fix = "pass base_url (a static server for the built front end)"
+		}
+		parts = append(parts, fmt.Sprintf("no server answered at %s for %d static file(s) (%s): it is down; %s", from, st.Unreachable, st.UnreachableBy, fix))
+	}
+	return ". " + strings.ToUpper(parts[0][:1]) + parts[0][1:] + strings.Join(append([]string{""}, parts[1:]...), "; also ")
 }
 
 // handleCompare measures the scenario against the live backend and from the

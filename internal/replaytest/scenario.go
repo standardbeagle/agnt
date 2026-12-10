@@ -48,6 +48,27 @@ type Step struct {
 	// with a skeleton.
 	DOMSignature string      `json:"dom_signature,omitempty"`
 	Assertions   []Assertion `json:"assertions"`
+	// Navigation is, on a click or submit, the navigation the recording saw
+	// it start: replay waits for it before the next step
+	// (Driver.waitNavigation), so that step acts on the new page and not on
+	// the old one still showing. Nil when the step stayed on its page, or in
+	// a scenario recorded before steps carried it: replay does not wait.
+	Navigation *StepNavigation `json:"navigation,omitempty"`
+}
+
+// Navigation kinds.
+const (
+	// NavDocument is a new document: a link, a form post and its redirect.
+	NavDocument = "document"
+	// NavSameDocument is a client-side route change (history.pushState).
+	NavSameDocument = "same_document"
+)
+
+// StepNavigation is the navigation a step started.
+type StepNavigation struct {
+	Kind string `json:"kind"`
+	// Path is the path (and query) the page was on afterwards.
+	Path string `json:"path"`
 }
 
 type MatchKey struct {

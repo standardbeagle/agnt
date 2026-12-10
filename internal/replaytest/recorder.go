@@ -50,8 +50,12 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 		Blobs:      map[string]string{},
 	}
 	sc.Steps = []Step{{Kind: StepNavigate, Selector: startPath(entries, capture)}}
+	// origins[i] is the event step i was made from (none for the navigate).
+	origins := []*proxy.InteractionEvent{nil}
 	for _, ev := range orderedInteractions(entries) {
-		addInteractionStep(sc, ev)
+		if addInteractionStep(sc, ev) {
+			origins = append(origins, ev)
+		}
 	}
 	blobN := 0
 	addBlob := func(body string) string {
@@ -118,6 +122,7 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 		}
 		sc.Steps[i].Assertions = []Assertion{{Selector: target, Type: AssertPresent}}
 	}
+	markNavigations(sc, origins, capture)
 	coalesceHits(sc)
 	return sc
 }
@@ -312,7 +317,9 @@ func orderedInteractions(entries []proxy.LogEntry) []*proxy.InteractionEvent {
 // then the form's submit: the pair becomes a single submit step that names
 // the button as its Submitter, and replay clicks it. A submit with no click
 // before it (Enter in a field) is a submit step without one.
-func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
+//
+// It reports whether ev started a new step (rather than updating the last).
+func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) bool {
 	kind, ok := mapInteractionKind(ev.EventType)
 	sel := ev.Target.Selector
 	if (kind == StepClick || kind == StepInput) && ev.Target.ReplaySelector != "" {
@@ -322,20 +329,20 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 		sel = ev.Target.ReplaySelector
 	}
 	if !ok || sel == "" {
-		return
+		return false
 	}
 	// A checkbox or radio fires input after its click; replay clicks it, and
 	// typing its value attribute into it would be a second, wrong step. A
 	// current page script does not send the input; an older one does.
 	if kind == StepInput && isToggleTarget(ev.Target) {
-		return
+		return false
 	}
 	last := &sc.Steps[len(sc.Steps)-1]
 	// The page reports the field's whole value on every keystroke;
 	// keep only the last one so replay types it once.
 	if kind == StepInput && last.Kind == StepInput && last.Selector == sel {
 		last.Value = ev.Value
-		return
+		return false
 	}
 	if kind == StepSubmit && last.Kind == StepClick && clickSubmitted(last.Selector, sel, ev.Submitter) {
 		last.Kind = StepSubmit
@@ -345,7 +352,7 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 		}
 		last.Selector = sel
 		last.Value = ""
-		return
+		return false
 	}
 	sc.Steps = append(sc.Steps, Step{
 		Index:     len(sc.Steps),
@@ -354,6 +361,58 @@ func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 		Value:     ev.Value,
 		Submitter: ev.Submitter,
 	})
+	return true
+}
+
+// markNavigations sets Navigation on each click or submit step the
+// recording saw start one, from the page's own stamps (origins[i] is the
+// event step i was made from):
+//
+//   - The next step's event happened in another document (InteractionEvent.
+//     Doc): the step loaded a new page. Its path is where the next step's
+//     event happened.
+//   - The same document, on another path (InteractionEvent.Href): a
+//     client-side route change.
+//
+// The last step has no next event. It loaded a page when the proxy recorded
+// a GET document after it happened (ReplayCall.Time against the page's
+// PageTime: the browser's and the proxy's clocks, one machine when the proxy
+// is local); the path is the last such document's. Events from an older
+// page script carry no Doc and mark nothing: replay then does not wait.
+func markNavigations(sc *Scenario, origins []*proxy.InteractionEvent, capture *proxy.ReplayRecording) {
+	if len(origins) != len(sc.Steps) {
+		return
+	}
+	for i := 1; i < len(sc.Steps); i++ {
+		st := &sc.Steps[i]
+		cur := origins[i]
+		if cur == nil || cur.Doc == "" || (st.Kind != StepClick && st.Kind != StepSubmit) {
+			continue
+		}
+		if i+1 < len(sc.Steps) {
+			next := origins[i+1]
+			if next == nil || next.Doc == "" {
+				continue
+			}
+			nextPath := scrubProxyRefs(next.Href, nil, "")
+			switch {
+			case next.Doc != cur.Doc:
+				st.Navigation = &StepNavigation{Kind: NavDocument, Path: nextPath}
+			case nextPath != "" && pathOnly(nextPath) != pathOnly(scrubProxyRefs(cur.Href, nil, "")):
+				st.Navigation = &StepNavigation{Kind: NavSameDocument, Path: nextPath}
+			}
+			continue
+		}
+		if capture == nil || cur.PageTime <= 0 {
+			continue
+		}
+		at := time.UnixMilli(int64(cur.PageTime))
+		for _, c := range capture.Calls {
+			if c.Kind == proxy.ReplayKindDocument && c.Method == "GET" && c.Time.After(at) {
+				st.Navigation = &StepNavigation{Kind: NavDocument, Path: scrubProxyRefs(c.URL, nil, "")}
+			}
+		}
+	}
 }
 
 // isToggleTarget reports whether t is a checkbox or radio input.
