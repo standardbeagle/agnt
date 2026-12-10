@@ -236,6 +236,9 @@ func runActivate(key string) error {
 }
 
 func runLicenseStatus() error {
+	if license.DevTrust {
+		fmt.Println("Dev build: also accepts dev licenses (scripts/dev-license.sh). Release builds do not.")
+	}
 	blob, err := license.Load()
 	if err == license.ErrNoLicense {
 		fmt.Println("No license installed. Run `agnt activate <key>` to enable Pro features.")
@@ -244,12 +247,15 @@ func runLicenseStatus() error {
 	if err != nil {
 		return err
 	}
-	payload, err := license.Validate(blob)
+	payload, key, err := license.ValidateKey(blob)
 	if err != nil {
 		fmt.Println("Installed license is INVALID — re-run `agnt activate <key>` with a valid key.")
 		return nil
 	}
 	printStatus(license.Evaluate(payload, time.Now()))
+	if key == license.DevKeyName {
+		fmt.Println("  Signed by:    the dev key (works only in dev builds)")
+	}
 	return nil
 }
 

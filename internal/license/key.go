@@ -40,7 +40,8 @@ func (k TrustedKey) capped() bool { return !k.NotAfter.IsZero() }
 //go:embed online_keys.txt
 var embeddedOnlineKeys string
 
-// trustedKeys are tried in order. Defaults to root + online keys; tests swap
+// trustedKeys are tried in order. Defaults to root + online keys, plus the
+// dev key in dev builds (devkey_on.go); tests swap
 // them via SetVerifyKeyForTest / SetTrustedKeysForTest.
 var trustedKeys []TrustedKey
 
@@ -55,7 +56,7 @@ func init() {
 	if err != nil {
 		panic(fmt.Sprintf("license: online_keys.txt is invalid: %v", err))
 	}
-	trustedKeys = append([]TrustedKey{{Name: "root", Pub: k}}, online...)
+	trustedKeys = append(append([]TrustedKey{{Name: "root", Pub: k}}, online...), devTrustedKeys()...)
 }
 
 // parseOnlineKeys reads online_keys.txt: one "name not-after base32-pubkey"
@@ -63,7 +64,7 @@ func init() {
 // lines starting with # are ignored.
 func parseOnlineKeys(text string) ([]TrustedKey, error) {
 	var keys []TrustedKey
-	seen := map[string]bool{"root": true}
+	seen := map[string]bool{"root": true, DevKeyName: true}
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {

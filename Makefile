@@ -62,8 +62,14 @@ vendor-check:
 
 # Build both binaries (agnt is the source, devtool-mcp is a copy for MCP compatibility)
 # Version is defined in cmd/agnt/main.go and managed by scripts/release.sh
+# Dev builds trust the dev license key (internal/license/devkey_on.go), so
+# scripts/dev-license.sh can mint disposable Pro licenses on any dev machine.
+# `make release`, .github/workflows/release.yml and `go install` from the
+# module path build without the tag and never trust it.
+DEV_TAGS ?= agntdev
+
 build:
-	go build -o $(AGENT_BINARY) ./cmd/agnt/
+	go build -tags '$(DEV_TAGS)' -o $(AGENT_BINARY) ./cmd/agnt/
 	@cp $(AGENT_BINARY) $(BINARY)
 
 # Production release build with optimized flags
@@ -301,7 +307,7 @@ install-hooks:
 install: build
 	@# Stop running daemon before installing new binaries
 	@"$$(go env GOPATH)/bin/$(AGENT_BINARY)" daemon stop 2>/dev/null || true
-	go install ./cmd/agnt/
+	go install -tags '$(DEV_TAGS)' ./cmd/agnt/
 	@cp "$$(go env GOPATH)/bin/$(AGENT_BINARY)" "$$(go env GOPATH)/bin/$(BINARY)"
 	@cp "$$(go env GOPATH)/bin/$(AGENT_BINARY)" "$$(go env GOPATH)/bin/$(DAEMON_BINARY)"
 	@cp "$$(go env GOPATH)/bin/$(AGENT_BINARY)" "$$(go env GOPATH)/bin/$(AGENT_DAEMON_BINARY)"
@@ -341,7 +347,7 @@ install-windows:
 		echo "Set it explicitly: make install-windows WINDOWS_BIN=/mnt/c/Users/<you>/.local/bin"; \
 		exit 1; \
 	fi
-	GOOS=windows GOARCH=amd64 go build -o $(AGENT_BINARY).exe ./cmd/agnt/
+	GOOS=windows GOARCH=amd64 go build -tags '$(DEV_TAGS)' -o $(AGENT_BINARY).exe ./cmd/agnt/
 	@# Stop running Windows daemon before installing
 	@$(WINDOWS_BIN)/$(AGENT_BINARY).exe daemon stop 2>/dev/null || true
 	@mkdir -p $(WINDOWS_BIN)
