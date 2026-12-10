@@ -166,7 +166,7 @@ func NewResilientClient(config ResilientClientConfig) *ResilientClient {
 func (rc *ResilientClient) Connect() error {
 	rc.mismatchAccepted.Store(false)
 	if err := rc.rc.Connect(); err != nil {
-		return err
+		return explainStartError(rc.config.AutoStartConfig.SocketPath, err)
 	}
 	if rc.mismatchAccepted.Swap(false) {
 		// The accepted connection points at the daemon OnVersionMismatch just

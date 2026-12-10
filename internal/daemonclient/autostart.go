@@ -107,7 +107,7 @@ func (c *AutoStartClient) Connect() error {
 	// Use the library's auto-start mechanism
 	conn, err := goclient.EnsureHubRunning(c.config.toLibraryConfig())
 	if err != nil {
-		return err
+		return explainStartError(c.config.SocketPath, err)
 	}
 	// Replace our Client's connection with the connected one
 	c.Client.conn = conn
@@ -119,7 +119,7 @@ func (c *AutoStartClient) Connect() error {
 func EnsureDaemonRunning(config AutoStartConfig) (*Client, error) {
 	conn, err := goclient.EnsureHubRunning(config.toLibraryConfig())
 	if err != nil {
-		return nil, err
+		return nil, explainStartError(config.withDefaults().SocketPath, err)
 	}
 	return &Client{conn: conn}, nil
 }
