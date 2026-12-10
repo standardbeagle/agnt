@@ -167,3 +167,70 @@ func TestRedactTruncatedJSONBody(t *testing.T) {
 	Redact(sc, RedactRules{})
 	assert.NotContains(t, sc.Blobs["blob:0"], "PLANTED")
 }
+
+// WordPress hands the page nonces in hidden inputs, inline JSON
+// (wpApiSettings), an API-client call, action links and heartbeat bodies;
+// the REST API answers with an X-WP-Nonce header. All are redacted, and
+// a redacted nonce still matches what the page posts back.
+func TestRedactWordPressNonces(t *testing.T) {
+	page := `<!DOCTYPE html><html><body>
+<form method="post"><input type="hidden" id="_wpnonce" name="_wpnonce" value="5e5d14a8e9" /><input type="hidden" name="_wp_http_referer" value="/wp-admin/admin.php?page=demo" />
+<input name="title" value="Keep me"></form>
+<a href="post.php?post=5&amp;action=trash&amp;_wpnonce=dd7ec07410">Trash</a>
+<script>var wpApiSettings = {"root":"http:\/\/127.0.0.1:8080\/wp-json\/","nonce":"0f3a9c2b1d","versionString":"wp\/v2\/"};
+wp.apiFetch.use( wp.apiFetch.createNonceMiddleware( "a1b2c3d4e5" ) );</script>
+<p>These are the basic security requirements for a bearer authentication flow.</p></body></html>`
+	sc := &Scenario{Version: ScenarioVersion, BaseURL: "http://127.0.0.1:8080",
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/wp-admin/admin.php"}, Kind: KindDocument, BodyRef: "blob:0", Hits: 1,
+				Headers: map[string]string{"Content-Type": "text/html"}},
+			{Match: MatchKey{Method: "POST", Path: "/wp-admin/admin.php"}, Kind: KindDocument, BodyRef: "blob:1", Hits: 1,
+				RequestBody: "_wpnonce=5e5d14a8e9&_wp_http_referer=%2Fwp-admin%2Fadmin.php%3Fpage%3Ddemo&title=Keep+me"},
+			{Match: MatchKey{Method: "POST", Path: "/wp-admin/admin-ajax.php"}, Kind: KindData, BodyRef: "blob:2", Hits: 1,
+				RequestBody: "interval=60&_nonce=5f298abb9a&action=heartbeat&screen_id=dashboard&has_focus=true"},
+			{Match: MatchKey{Method: "GET", Path: "/wp-json/demo/v1/status"}, Kind: KindData, BodyRef: "blob:3", Hits: 1,
+				Headers: map[string]string{"X-WP-Nonce": "77aa11bb22", "Content-Type": "application/json"}},
+		},
+		Blobs: map[string]string{
+			"blob:0": page, "blob:1": "",
+			"blob:2": `{"wp-auth-check":true,"rest_nonce":"9c8b7a6f5e","heartbeat_nonce":"1a2b3c4d5e","wp-refresh-post-nonces":{"replace":{"_wpnonce":"6f6f6f6f6f"}},"server_time":1765400000}`,
+			"blob:3": `{"ok":true}`,
+		}}
+	Redact(sc, RedactRules{})
+	doc := sc.Blobs["blob:0"]
+	for _, v := range []string{"5e5d14a8e9", "dd7ec07410", "0f3a9c2b1d", "a1b2c3d4e5"} {
+		assert.NotContains(t, doc, v)
+	}
+	assert.Contains(t, doc, `name="_wpnonce" value="[redacted:field]"`)
+	assert.Contains(t, doc, `value="Keep me"`)
+	assert.Contains(t, doc, `"root":"http:\/\/127.0.0.1:8080\/wp-json\/"`, "the REST root is not a secret")
+	assert.Contains(t, doc, "basic security requirements for a bearer authentication flow", "prose is not a credential")
+	assert.NotContains(t, sc.Recordings[1].RequestBody, "5e5d14a8e9")
+	assert.NotContains(t, sc.Recordings[2].RequestBody, "5f298abb9a")
+	for _, v := range []string{"9c8b7a6f5e", "1a2b3c4d5e", "6f6f6f6f6f"} {
+		assert.NotContains(t, sc.Blobs["blob:2"], v)
+	}
+	assert.Equal(t, redactedHeader, sc.Recordings[3].Headers["X-WP-Nonce"])
+
+	// The page posts back the redacted nonce it was served, or the live one:
+	// both match.
+	assert.True(t, requestBodyMatches(&sc.Recordings[1], "_wpnonce=%5Bredacted%3Afield%5D&_wp_http_referer=%2Fwp-admin%2Fadmin.php%3Fpage%3Ddemo&title=Keep+me", nil))
+	assert.True(t, requestBodyMatches(&sc.Recordings[1], "_wpnonce=0000aaaa11&_wp_http_referer=%2Fwp-admin%2Fadmin.php%3Fpage%3Ddemo&title=Keep+me", nil))
+	assert.False(t, requestBodyMatches(&sc.Recordings[1], "_wpnonce=x&_wp_http_referer=%2Fwp-admin%2Fadmin.php%3Fpage%3Ddemo&title=Changed", nil))
+}
+
+func TestRedactCredentialsOnlyWhenShapedOrInAHeader(t *testing.T) {
+	r := &redactor{stats: RedactionStats{}}
+	for in, want := range map[string]string{
+		"Authorization: Basic dXNlcjpwYXNz":                "Authorization: Basic [redacted:token]",
+		`{"authorization": "Bearer abcdefghij"}`:           `{"authorization": "Bearer [redacted:token]"}`,
+		"curl -H 'Authorization: bearer plainwords'":       "curl -H 'Authorization: bearer [redacted:token]'",
+		"use Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ== to log in": "use Basic [redacted:token] to log in",
+		"token Bearer eyJ0eXAi.abc123-def":                 "token Bearer [redacted:token]",
+		"Basic security requirements apply":                "Basic security requirements apply",
+		"basic Requirements":                               "basic Requirements",
+		"a bearer authentication flow":                     "a bearer authentication flow",
+	} {
+		assert.Equal(t, want, r.text(in), in)
+	}
+}

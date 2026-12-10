@@ -106,7 +106,8 @@ func isSecretHeader(name string) bool {
 	if secretHeaders[n] {
 		return true
 	}
-	return strings.Contains(n, "api-key") || strings.Contains(n, "apikey") || strings.HasSuffix(n, "-token") || strings.Contains(n, "secret")
+	return strings.Contains(n, "api-key") || strings.Contains(n, "apikey") || strings.HasSuffix(n, "-token") || strings.Contains(n, "secret") ||
+		strings.Contains(n, "nonce") // X-WP-Nonce
 }
 
 // secretQueryKeys are URL query parameters whose values are credentials.
@@ -137,7 +138,10 @@ func isSecretField(name string) bool {
 	if secretFieldNames[n] {
 		return true
 	}
-	for _, suf := range []string{"password", "secret", "token", "apikey", "privatekey"} {
+	// "nonce": WordPress's _wpnonce, _ajax_nonce, the heartbeat's _nonce,
+	// rest_nonce and heartbeat_nonce, wpApiSettings' nonce. A nonce is a
+	// per-session credential, and the page sends back what it was served.
+	for _, suf := range []string{"password", "secret", "token", "apikey", "privatekey", "nonce"} {
 		if strings.HasSuffix(n, suf) {
 			return true
 		}
@@ -146,8 +150,26 @@ func isSecretField(name string) bool {
 }
 
 var (
-	jwtRe    = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`)
-	bearerRe = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
+	jwtRe = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`)
+	// bearerRe finds a scheme and a credential. The match is redacted only
+	// when it is a credential (credentials): after an Authorization
+	// header name, or shaped like one. "basic security requirements" and
+	// "bearer authentication" are prose.
+	bearerRe = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]{8,})`)
+	// authContextRe ends where an Authorization header's value begins:
+	// "Authorization: ", "\"authorization\": \"", "authorization=".
+	authContextRe = regexp.MustCompile(`(?i)(proxy-)?authorization["']?\s*[:=]\s*["']?$`)
+	base64Cred    = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+	digitRe       = regexp.MustCompile(`[0-9]`)
+	// htmlInputRe finds an <input> tag; htmlAttrRe its name and value.
+	htmlInputRe = regexp.MustCompile(`(?is)<input\b[^>]*>`)
+	htmlAttrRe  = regexp.MustCompile(`(?is)\b(name|value)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	// urlNonceRe finds a nonce in a URL inside text (an action link,
+	// ?_wpnonce=…, &amp;_ajax_nonce=…).
+	urlNonceRe = regexp.MustCompile(`(?i)([?&;][A-Za-z0-9_-]*nonce=)([^&"'\s<>#\\]+)`)
+	// nonceCallRe finds the nonce WordPress hands its API client in an
+	// inline script: createNonceMiddleware( "…" ).
+	nonceCallRe = regexp.MustCompile(`(createNonceMiddleware\(\s*["'])([^"']+)(["'])`)
 	// jsonPairRe finds "key": "value" pairs in a body that is not valid JSON
 	// (a truncated one), so its secret fields are still caught.
 	jsonPairRe = regexp.MustCompile(`"([^"\\]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)"`)
@@ -253,13 +275,22 @@ func (r *redactor) text(s string) string {
 			r.count(RedactJWT)
 			return RedactedJWT
 		})
-		s = bearerRe.ReplaceAllStringFunc(s, func(m string) string {
-			scheme := strings.Fields(m)[0]
-			if strings.HasSuffix(m, redactedToken) || strings.HasSuffix(m, RedactedJWT) {
+		s = r.credentials(s)
+		s = urlNonceRe.ReplaceAllStringFunc(s, func(m string) string {
+			g := urlNonceRe.FindStringSubmatch(m)
+			if isRedactedValue(g[2]) || strings.HasPrefix(g[2], "%5Bredacted") {
 				return m
 			}
-			r.count(RedactBearer)
-			return scheme + " " + redactedToken
+			r.count(RedactField)
+			return g[1] + url.QueryEscape(redactedField)
+		})
+		s = nonceCallRe.ReplaceAllStringFunc(s, func(m string) string {
+			g := nonceCallRe.FindStringSubmatch(m)
+			if g[2] == redactedField {
+				return m
+			}
+			r.count(RedactField)
+			return g[1] + redactedField + g[3]
 		})
 	}
 	for _, p := range r.rules.Patterns {
@@ -273,6 +304,83 @@ func (r *redactor) text(s string) string {
 		})
 	}
 	return s
+}
+
+// credentials redacts "Bearer …"/"Basic …" credentials in s: after an
+// Authorization header name, any; elsewhere, only a value shaped like one
+// (credentialShaped), so prose that says "basic security requirements" is
+// left alone.
+func (r *redactor) credentials(s string) string {
+	locs := bearerRe.FindAllStringSubmatchIndex(s, -1)
+	if locs == nil {
+		return s
+	}
+	var b strings.Builder
+	prev := 0
+	for _, l := range locs {
+		start, end := l[0], l[1]
+		scheme, cred := s[l[2]:l[3]], s[l[4]:l[5]]
+		b.WriteString(s[prev:start])
+		prev = end
+		ctx := s[max(0, start-40):start]
+		if strings.HasSuffix(s[start:end], RedactedJWT) || !(authContextRe.MatchString(ctx) || credentialShaped(scheme, cred)) {
+			b.WriteString(s[start:end])
+			continue
+		}
+		r.count(RedactBearer)
+		b.WriteString(scheme + " " + redactedToken)
+	}
+	b.WriteString(s[prev:])
+	return b.String()
+}
+
+// credentialShaped reports whether cred, outside a header, looks like a
+// credential rather than a word: a Basic credential is base64 (a length
+// that is a multiple of 4, and a digit, '+', '/', '=', or a capital after
+// the first letter: "dXNlcjpwYXNz"); a Bearer token has a digit or token
+// punctuation, or is 24 characters or more.
+func credentialShaped(scheme, cred string) bool {
+	if strings.EqualFold(scheme, "basic") {
+		if len(cred)%4 != 0 || !base64Cred.MatchString(cred) {
+			return false
+		}
+		return digitRe.MatchString(cred) || strings.ContainsAny(cred, "+/=") || strings.ToLower(cred[1:]) != cred[1:]
+	}
+	return digitRe.MatchString(cred) || strings.ContainsAny(cred, "._~+/=") || len(cred) >= 24
+}
+
+// htmlInputs redacts the value of an <input> whose name is a secret field
+// (a hidden _wpnonce, a CSRF token): the page posts it back, and the
+// placeholder matches any value at replay.
+func (r *redactor) htmlInputs(s string) string {
+	if !strings.Contains(strings.ToLower(s), "<input") {
+		return s
+	}
+	return htmlInputRe.ReplaceAllStringFunc(s, func(tag string) string {
+		var name string
+		var vLoc []int
+		for _, m := range htmlAttrRe.FindAllStringSubmatchIndex(tag, -1) {
+			val, lo, hi := "", m[4], m[5]
+			if lo < 0 {
+				lo, hi = m[6], m[7]
+			}
+			val = tag[lo:hi]
+			if strings.EqualFold(tag[m[2]:m[3]], "name") {
+				name = val
+			} else {
+				vLoc = []int{lo, hi}
+			}
+		}
+		if name == "" || vLoc == nil {
+			return tag
+		}
+		v := tag[vLoc[0]:vLoc[1]]
+		nv := r.fieldValue(name, v)
+		if nv == v {
+			return tag
+		}
+		return tag[:vLoc[0]] + nv + tag[vLoc[1]:]
+	})
 }
 
 // field reports the placeholder for a named field's value, or "" to leave it.
@@ -386,8 +494,9 @@ func (r *redactor) body(b string) string {
 			return v.Encode()
 		}
 	}
-	// Not parseable (a truncated JSON body, text): redact "key": "value"
-	// pairs by name, then free text.
+	// Not parseable (a truncated JSON body, text, an HTML document): redact
+	// secret <input> values, "key": "value" pairs by name, then free text.
+	b = r.htmlInputs(b)
 	b = jsonPairRe.ReplaceAllStringFunc(b, func(m string) string {
 		sub := jsonPairRe.FindStringSubmatch(m)
 		nv := r.fieldValue(sub[1], sub[2])
