@@ -1,6 +1,7 @@
 package replaytest
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 )
@@ -13,6 +14,9 @@ type bundlePayload struct {
 	// Version is the scenario's version: it selects the path-templating
 	// rule (TemplatePathFor).
 	Version int `json:"version"`
+	// IgnoreQuery is the scenario's IgnoreQuery: query parameters whose
+	// values are not compared.
+	IgnoreQuery []string `json:"ignoreQuery"`
 }
 
 // GenerateBundle returns the full JavaScript (shim + worker) to inject for a
@@ -23,7 +27,8 @@ type bundlePayload struct {
 //
 // Limits of the in-page path: it replaces fetch and XMLHttpRequest only (no
 // documents, form posts, or worker traffic), matches a request body by its
-// signature only, and a page whose CSP forbids blob: workers stops it; each
+// signature only (query values it compares as the CDP matcher does), and a
+// page whose CSP forbids blob: workers stops it; each
 // request then fails within ASK_TIMEOUT_MS with an error recorded in
 // window.__rt_errors, instead of hanging.
 //
@@ -33,7 +38,7 @@ type bundlePayload struct {
 // embedded as a JSON-quoted JS string literal so it can be carried inside a Go
 // raw-string template without backtick/escape collisions.
 func GenerateBundle(s *Scenario, preset string) (string, error) {
-	payload := bundlePayload{Recordings: s.Recordings, Blobs: s.Blobs, ActivePreset: preset, Version: s.Version}
+	payload := bundlePayload{Recordings: s.Recordings, Blobs: s.Blobs, ActivePreset: preset, Version: s.Version, IgnoreQuery: s.IgnoreQuery}
 	if payload.Blobs == nil {
 		payload.Blobs = map[string]string{}
 	}
@@ -184,92 +189,16 @@ const bundleTemplate = `(function(){
   window.__replay_active = true;
 })();`
 
-// workerJS is the Web Worker source. It MUST contain no backtick and no literal
-// percent character (so the JSON-quoted form is safe inside fmt.Sprintf). It
-// mirrors match.go's recKey/buildKey and the six fuzz presets from fuzz.go.
+// workerJS is the Web Worker source (worker.js). It MUST contain no backtick
+// and no literal percent character. It mirrors match.go's recKey, the CDP
+// matcher's query-value comparison (query.go) and the six fuzz presets from
+// fuzz.go.
 // buildKey drops scheme, host and fragment first, as the recorder's
 // splitPathQuery does: recordings are keyed by path, while Request.url and many
 // app fetches are absolute. A request to an origin other than the page's keeps
 // that origin in its key (originOf, mirroring recorder.go), so it matches only
 // a recording of the same origin. A match message without pageOrigin (an older
 // shim) keys every request by path.
-const workerJS = `
-var QUEUES = {}, BLOBS = {}, PRESET = '', VERSION = 0;
-function isOpaqueID(s){
-  if (!/^[0-9A-Za-z_-]{8,}$/.test(s)) return false;
-  var d = (s.match(/[0-9]/g)||[]).length, l = (s.match(/[A-Za-z]/g)||[]).length;
-  return d >= 2 && l >= 1;
-}
-function templatePath(p){ return p.split('/').map(function(s){
-  if (s === '') return s;
-  if (/^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$/.test(s)) return ':jwt';
-  if (VERSION < 2) return (/^([0-9]+|[0-9a-zA-Z-]{12,})$/.test(s)) ? ':id' : s;
-  if (/^[0-9]+$/.test(s) || /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s) || isOpaqueID(s)) return ':id';
-  return s; }).join('/'); }
-function stripOrigin(u){
-  var h=u.indexOf('#'); if(h>=0) u=u.slice(0,h);
-  var m=/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?\/\/[^\/?]*/.exec(u);
-  if(m){ u=u.slice(m[0].length); if(u.charAt(0)!=='/') u='/'+u; }
-  return u;
-}
-function originOf(u, pageOrigin){
-  var m=/^([a-zA-Z][a-zA-Z0-9+.-]*:)?\/\/([^\/?#]*)/.exec(u);
-  if(!m) return '';
-  var scheme=m[1]||((pageOrigin||'').split('//')[0])||'';
-  return (scheme.toLowerCase())+'//'+m[2].toLowerCase();
-}
-function buildKey(method, rawURL, bodySig, pageOrigin){
-  var origin=originOf(rawURL, pageOrigin);
-  if(!pageOrigin || origin===pageOrigin) origin='';
-  rawURL=stripOrigin(rawURL);
-  var path=rawURL, query='';
-  var i=rawURL.indexOf('?'); if(i>=0){ path=rawURL.slice(0,i); query=rawURL.slice(i+1); }
-  path=templatePath(path);
-  var keys=[];
-  if(query){ query.split('&').forEach(function(kv){ var k=kv.split('=')[0]; if(k && k!=='_') keys.push(k); }); }
-  keys.sort();
-  var key=method.toUpperCase()+' '+origin+path;
-  if(keys.length) key+=' ?'+keys.join(',');
-  if(bodySig) key+=' #'+bodySig;
-  return key;
-}
-function recKey(r){
-  var keys=(r.match.query_keys||[]).slice().sort();
-  var key=r.match.method.toUpperCase()+' '+(r.match.origin||'')+templatePath(r.match.path);
-  if(keys.length) key+=' ?'+keys.join(',');
-  if(r.request_body_sig) key+=' #'+r.request_body_sig;
-  return key;
-}
-function mutate(status, body){
-  if(!PRESET) return {status:status, body:body};
-  try {
-    if(PRESET==='http_error') return {status:500, body:'{"error":"injected"}'};
-    if(PRESET==='truncated_json') return {status:status, body: body.slice(0, Math.max(1, body.length/2|0))};
-    var v=JSON.parse(body);
-    if(PRESET==='empty_array'){ v=(function e(x){ if(Array.isArray(x)) return []; if(x&&typeof x==='object'){ for(var k in x) x[k]=e(x[k]); } return x; })(v); }
-    if(PRESET==='null_fields'){ if(v&&typeof v==='object'){ for(var k in v) v[k]=null; } }
-    if(PRESET==='reordered'&&Array.isArray(v)) v.reverse();
-    if(PRESET==='type_flip'&&v&&typeof v==='object'){ for(var k in v){ if(typeof v[k]==='number') v[k]='flipped'; else if(typeof v[k]==='string') v[k]=v[k].length; } }
-    return {status:status, body:JSON.stringify(v)};
-  } catch(e){ return {status:status, body:body}; }
-}
-self.onmessage=function(e){
-  var m=e.data;
-  if(m.type==='init'){
-    PRESET=m.payload.activePreset||''; BLOBS=m.payload.blobs||{}; VERSION=m.payload.version||0;
-    (m.payload.recordings||[]).forEach(function(r){
-      var k=recKey(r); var n=r.hits||1; QUEUES[k]=QUEUES[k]||[];
-      for(var i=0;i<n;i++) QUEUES[k].push(r);
-    });
-    return;
-  }
-  if(m.type==='match'){
-    var k=buildKey(m.method, m.url, m.bodySig||'', m.pageOrigin||'');
-    var q=QUEUES[k];
-    if(!q||!q.length){ self.postMessage({type:'reply', id:m.id, miss:true}); return; }
-    var r=q.shift();
-    var body=BLOBS[r.body_ref]||'';
-    var mut=mutate(r.status, body);
-    self.postMessage({type:'reply', id:m.id, status:mut.status, body:mut.body, headers:r.headers||{}});
-  }
-};`
+//
+//go:embed worker.js
+var workerJS string
