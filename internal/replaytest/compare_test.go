@@ -17,7 +17,7 @@ import (
 
 func TestSummarizeOddEvenAndFlake(t *testing.T) {
 	odd := Summarize([]RunTiming{{DurationMs: 30, Passed: true}, {DurationMs: 10, Passed: false}, {DurationMs: 20, Passed: true}})
-	assert.Equal(t, LaneSummary{Runs: 3, Passes: 2, Failures: 1, MedianMs: 20, MeanMs: 20, MinMs: 10, MaxMs: 30, FlakeRate: 1.0 / 3, FlakeMeasured: true}, odd)
+	assert.Equal(t, LaneSummary{Runs: 3, Passes: 2, Failures: 1, MedianMs: 20, MeanMs: 20, TotalMs: 60, MinMs: 10, MaxMs: 30, FlakeRate: 1.0 / 3, FlakeMeasured: true}, odd)
 
 	even := Summarize([]RunTiming{{DurationMs: 40, Passed: true}, {DurationMs: 10, Passed: true}, {DurationMs: 20, Passed: true}, {DurationMs: 30, Passed: true}})
 	assert.Equal(t, int64(25), even.MedianMs)
@@ -29,10 +29,15 @@ func TestSummarizeOddEvenAndFlake(t *testing.T) {
 }
 
 func TestEstimateGridArithmetic(t *testing.T) {
-	live := LaneSummary{Runs: 4, Failures: 1, MedianMs: 90_000, FlakeRate: 0.25}
-	replay := LaneSummary{Runs: 4, MedianMs: 15_000}
+	// Three 60s runs and one that hit a 180s timeout: 6 min over 4 runs is
+	// 1.5 min a run. The median (60s) would have priced the lane at 1 min.
+	live := LaneSummary{Runs: 4, Failures: 1, MedianMs: 60_000, TotalMs: 360_000, FlakeRate: 0.25}
+	replay := LaneSummary{Runs: 4, MedianMs: 15_000, TotalMs: 60_000}
 	in := GridInputs{PricePerParallelMonth: 99, PriceSource: "src", RunsPerMonth: 400, MinutesPerParallelMonth: 250}
 	g := EstimateGrid(live, replay, in)
+	assert.InDelta(t, 1.5, g.LiveMinutesPerRun, 1e-9, "per-run minutes come from the total, failures included")
+	assert.Equal(t, int64(360_000), g.LiveTotalMs)
+	assert.Equal(t, 4, g.LiveRuns)
 	// 1.5 min × 400 × 1.25 = 750 grid minutes → ceil(750/250) = 3 parallels.
 	assert.True(t, g.Estimate)
 	assert.InDelta(t, 750, g.GridMinutesPerMonth, 1e-9)
@@ -88,12 +93,16 @@ func TestCompareInterleavesReplayFirstAndCountsFailuresAsData(t *testing.T) {
 	var order []string
 	live := &laneRunner{name: "live", order: &order, dur: 8000, pass: false}
 	replay := &laneRunner{name: "replay", order: &order, dur: 2000, pass: true}
-	c, err := Compare(context.Background(), &Scenario{Name: "s"}, 2, live, replay, nil)
+	c, err := Compare(context.Background(), &Scenario{Name: "s"}, 3, live, replay, nil)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"replay", "live", "replay", "live"}, order)
-	assert.Equal(t, 2, c.Live.Failures, "a failed live run is a measurement")
+	assert.Equal(t, []string{"replay", "live", "replay", "live", "replay", "live"}, order)
+	assert.Equal(t, 3, c.Live.Failures, "a failed live run is a measurement")
 	assert.InDelta(t, 4.0, c.Speedup, 1e-9)
+	assert.InDelta(t, 4.0, c.MeanSpeedup, 1e-9)
 	assert.Equal(t, int64(6000), c.SavedMsPerRun)
+	assert.Equal(t, int64(18000), c.SavedMsTotal)
+	assert.Equal(t, int64(24000), c.Live.TotalMs)
+	assert.Equal(t, CompareMethod, c.Method, "the comparison says what it timed")
 	assert.Nil(t, c.Grid)
 }
 
@@ -107,8 +116,43 @@ func TestCompareAbortsWhenARunnerErrors(t *testing.T) {
 }
 
 func TestCompareBoundsRuns(t *testing.T) {
-	_, err := Compare(context.Background(), &Scenario{Name: "s"}, MaxCompareRuns+1, nil, nil, nil)
-	require.Error(t, err)
+	for _, runs := range []int{-1, 1, 2, MaxCompareRuns + 1} {
+		_, err := Compare(context.Background(), &Scenario{Name: "s"}, runs, nil, nil, nil)
+		require.Error(t, err, "runs=%d", runs)
+		assert.Contains(t, err.Error(), "runs must be between 3 and 20 per lane")
+	}
+}
+
+// A median hides a lane whose failures are long; the mean and total do not.
+func TestCompareMeanCarriesLongFailures(t *testing.T) {
+	var order []string
+	live := &scriptedLane{order: &order, name: "live", durs: []int64{2000, 36000, 2100}, pass: []bool{true, false, true}}
+	replay := &scriptedLane{order: &order, name: "replay", durs: []int64{1900, 2000, 2000}, pass: []bool{true, true, true}}
+	c, err := Compare(context.Background(), &Scenario{Name: "s"}, 3, live, replay, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2100), c.Live.MedianMs)
+	assert.Equal(t, int64(40100), c.Live.TotalMs)
+	assert.Equal(t, int64(13366), c.Live.MeanMs)
+	assert.InDelta(t, 1.05, c.Speedup, 0.01, "by median the lanes look alike")
+	assert.InDelta(t, 6.79, c.MeanSpeedup, 0.01, "by mean the failure shows")
+}
+
+type scriptedLane struct {
+	order *[]string
+	name  string
+	durs  []int64
+	pass  []bool
+	n     int
+}
+
+func (r *scriptedLane) RunSeed(_ context.Context, sc *Scenario, _ string) (*Report, error) {
+	*r.order = append(*r.order, r.name)
+	i := r.n
+	r.n++
+	rep := NewReport(sc.Name)
+	rep.AddSeedResult(r.name, r.pass[i], nil)
+	rep.Seeds[0].DurationMs = r.durs[i]
+	return rep, nil
 }
 
 func TestAssembleScenarioRecordsCrossOriginCaptures(t *testing.T) {

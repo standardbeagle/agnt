@@ -50,7 +50,7 @@ type ReplaytestInput struct {
 	Preset        string                 `json:"preset,omitempty" jsonschema:"Optional fuzz preset to run alongside the baseline on replay: empty_array, http_error, truncated_json, null_fields, reordered, or type_flip. When empty, replay runs the baseline only."`
 	ExploreAgents int                    `json:"explore_agents,omitempty" jsonschema:"Number of exploration seeds to partition the scenario into for the explore action."`
 	Directory     string                 `json:"directory,omitempty" jsonschema:"Project directory whose scenario store to use. Defaults to the caller's session project."`
-	Runs          int                    `json:"runs,omitempty" jsonschema:"compare: runs per lane (live and replay), interleaved. Default 3, at most 20; flake rate needs at least 2."`
+	Runs          int                    `json:"runs,omitempty" jsonschema:"compare: runs per lane (live and replay), interleaved. Default 3; at least 3 and at most 20."`
 	Grid          *replaytest.GridInputs `json:"grid,omitempty" jsonschema:"compare: optional cloud-grid estimate inputs, all required when given: price_per_parallel_month (USD, from the vendor's public page), price_source (URL and date read), runs_per_month, minutes_per_parallel_month (usable minutes one parallel gives in your CI window)."`
 	// ChromeNoSandbox is a pointer so an explicit false overrides the
 	// environment opt-in.
@@ -408,8 +408,10 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 	if in.Name == "" {
 		return fail[ReplaytestOutput]("provide a scenario name to compare")
 	}
-	if in.Runs < 0 || in.Runs > replaytest.MaxCompareRuns {
-		return fail[ReplaytestOutput](fmt.Sprintf("runs must be between 1 and %d (each run starts a browser)", replaytest.MaxCompareRuns))
+	if in.Runs != 0 {
+		if err := replaytest.ValidateCompareRuns(in.Runs); err != nil {
+			return fail[ReplaytestOutput](err.Error())
+		}
 	}
 	if in.Grid != nil {
 		if err := in.Grid.Validate(); err != nil {
@@ -450,23 +452,24 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 // compareSummary is the one-paragraph text of a comparison: every number in
 // it comes from cmp.
 func compareSummary(c *replaytest.Comparison) string {
+	sec := func(ms int64) float64 { return float64(ms) / 1000 }
 	lane := func(name string, s replaytest.LaneSummary) string {
-		flake := fmt.Sprintf("%d/%d failed", s.Failures, s.Runs)
-		if !s.FlakeMeasured {
-			flake += " (one run: no flake rate)"
-		}
-		return fmt.Sprintf("%s median %.2fs (min %.2fs, max %.2fs), %s", name,
-			float64(s.MedianMs)/1000, float64(s.MinMs)/1000, float64(s.MaxMs)/1000, flake)
+		return fmt.Sprintf("%s median %.2fs, mean %.2fs, total %.1fs (min %.2fs, max %.2fs), %d/%d failed", name,
+			sec(s.MedianMs), sec(s.MeanMs), sec(s.TotalMs), sec(s.MinMs), sec(s.MaxMs), s.Failures, s.Runs)
 	}
-	msg := fmt.Sprintf("compared %s over %d run(s) per lane: %s; %s", c.Scenario, c.RunsPerLane,
+	msg := fmt.Sprintf("compared %s over %d runs per lane: %s; %s", c.Scenario, c.RunsPerLane,
 		lane("live", c.Live), lane("replay", c.Replay))
 	if c.Speedup > 0 {
-		msg += fmt.Sprintf("; replay is %.1f× faster, %.2fs saved per run", c.Speedup, float64(c.SavedMsPerRun)/1000)
+		msg += fmt.Sprintf("; by median replay is %.1f× faster (%.2fs saved per run), by mean %.1f× (%.1fs saved over the %d runs)",
+			c.Speedup, sec(c.SavedMsPerRun), c.MeanSpeedup, sec(c.SavedMsTotal), c.RunsPerLane)
 	}
+	msg += ". " + c.Method
 	if g := c.Grid; g != nil {
-		msg += fmt.Sprintf(". Estimate (inputs: $%.2f per parallel per month from %s, %d runs/month, %.0f usable minutes per parallel per month): "+
+		msg += fmt.Sprintf(" Estimate (inputs: $%.2f per parallel per month from %s, %d runs/month, %.0f usable minutes per parallel per month; "+
+			"live minutes per run from the measured total, %.1fs over %d runs, failures included): "+
 			"%.1f grid minutes/month live → %d parallel(s), about $%.2f/month; %.1f CI minutes saved per month. %s",
 			g.Inputs.PricePerParallelMonth, g.Inputs.PriceSource, g.Inputs.RunsPerMonth, g.Inputs.MinutesPerParallelMonth,
+			sec(g.LiveTotalMs), g.LiveRuns,
 			g.GridMinutesPerMonth, g.ParallelsNeeded, g.EstimatedMonthlyCostUSD, g.CIMinutesSavedPerMonth, g.Caveat)
 	}
 	return msg
@@ -826,9 +829,11 @@ Actions:
   cancel:  Discard an open recording window (cancel + name) without saving. An
            unstopped recording also stops reserving its name after 2h.
   compare: Measure the scenario live (real backend) and from the recording,
-           runs times each, interleaved: wall-clock per run, median/min/max,
-           flake rate, speedup. With grid inputs, adds a labelled cloud-grid
-           cost estimate from the measured minutes. Saves <name>.compare.json.
+           runs times each (3-20), interleaved: wall-clock per run, median,
+           mean, total, failures, flake rate, speedup. It times agnt's own
+           driver (a fresh headless Chrome per run). With grid inputs, adds a
+           labelled cloud-grid cost estimate from the measured total time,
+           failed runs included. Saves <name>.compare.json.
 
 replay and compare launch headless Chrome with its sandbox. On a host where the
 sandbox cannot start (AppArmor userns restriction, root in a CI container),

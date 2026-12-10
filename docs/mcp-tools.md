@@ -183,7 +183,7 @@ Records a run through the app, then replays it with every API answered from an i
 | `stop` | Pulls the proxy log for the window and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix). |
 | `cancel` | Discards the window and switches capture off. |
 | `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. |
-| `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
+| `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
 | `refine`, `explore` | Unchanged: LLM assertion masking; the seed partition for fan-out. |
 | `list`, `show` | Free. |
 
@@ -201,16 +201,17 @@ Records a run through the app, then replays it with every API answered from an i
 
 **`compare` output**
 
+- `method`: what the clock measures. It times agnt's own driver: a fresh headless Chrome per run, the steps, a fixed 300ms settle after each step, and teardown. A suite runner that keeps one browser open pays the browser start once.
 - `runs[]`: lane, index, `duration_ms` (browser start to teardown), passed, failures. A step that cannot run (its element never appeared) fails that run; it does not end the measurement.
 - After each step, its assertions and its DOM signature are rechecked every 100ms until they hold, for at most 5s (`Driver.AssertWait`). A live page gets the time its real API calls take. A replayed one usually holds at the first check. A step whose checks still fail ends the run, failed, with the remaining steps listed as not run; a click, input or submit waits at most the same 5s for its element.
-- `live` and `replay` summaries: median, mean, min and max ms, passes, failures, `flake_rate`, and `flake_measured` (false below 2 runs).
-- `speedup` (live median ÷ replay median) and `saved_ms_per_run`.
+- `live` and `replay` summaries: median, mean, `total_ms`, min and max ms, passes, failures, `flake_rate`.
+- `speedup` (live median ÷ replay median) and `saved_ms_per_run`; `mean_speedup` (live mean ÷ replay mean) and `saved_ms_total`. On a flaky backend the median hides the failed runs; the mean and total carry them.
 - `grid`, only when the `grid` input is given. All four inputs are required, none has a default, and all are echoed back:
   - `price_per_parallel_month` (USD);
   - `price_source` (URL and date read);
   - `runs_per_month`;
   - `minutes_per_parallel_month` (the usable minutes one parallel gives in your CI window).
-- The estimate is labelled `estimate: true` and carries its `formula` and `caveat`. It returns `grid_minutes_per_month`, `parallels_needed`, `estimated_monthly_cost_usd` and `ci_minutes_saved_per_month`. Replay is local headless Chrome; it does not replace cross-browser or device coverage.
+- The estimate is labelled `estimate: true` and carries its `formula` and `caveat`. Live minutes per run are the lane's measured total over its runs (`live_total_ms`, `live_runs`), failed runs at their real length, and each failure is rerun once. It returns `grid_minutes_per_month`, `parallels_needed`, `estimated_monthly_cost_usd` and `ci_minutes_saved_per_month`. The minutes are local headless Chrome; a grid session also pays remote session start. Replay does not replace cross-browser or device coverage.
 
 ```javascript
 replaytest {action: "record", name: "checkout", proxy_id: "dev"}

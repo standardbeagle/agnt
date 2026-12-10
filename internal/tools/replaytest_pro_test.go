@@ -176,23 +176,31 @@ func TestReplaytestCompareReportsMeasuredLanesAndEstimate(t *testing.T) {
 	assert.Equal(t, int64(2000), c.Replay.MedianMs)
 	assert.Equal(t, 1, c.Live.Failures)
 	assert.InDelta(t, 6.2, c.Speedup, 1e-9)
+	assert.Equal(t, int64(54400), c.Live.TotalMs)
+	assert.Equal(t, int64(18133), c.Live.MeanMs)
 	require.NotNil(t, c.Grid)
-	// 12.4s/60 × 1000 runs × (1 + 1/3) = 275.6 min → ceil(2.756) = 3 parallels × $99.
-	assert.InDelta(t, 275.555, c.Grid.GridMinutesPerMonth, 0.01)
-	assert.Equal(t, 3, c.Grid.ParallelsNeeded)
-	assert.InDelta(t, 297.0, c.Grid.EstimatedMonthlyCostUSD, 1e-9)
+	// The failed 30s run counts at its length: 54.4s/3 runs/60 × 1000 runs ×
+	// (1 + 1/3) = 402.96 min → ceil(4.03) = 5 parallels × $99. The median
+	// (12.4s) would have priced it at 3.
+	assert.InDelta(t, 402.963, c.Grid.GridMinutesPerMonth, 0.01)
+	assert.Equal(t, 5, c.Grid.ParallelsNeeded)
+	assert.InDelta(t, 495.0, c.Grid.EstimatedMonthlyCostUSD, 1e-9)
+	assert.Equal(t, int64(54400), c.Grid.LiveTotalMs)
 
 	text := resultText(res)
-	assert.Contains(t, text, "live median 12.40s")
+	assert.Contains(t, text, "live median 12.40s, mean 18.13s, total 54.4s")
 	assert.Contains(t, text, "1/3 failed")
-	assert.Contains(t, text, "replay is 6.2× faster")
+	assert.Contains(t, text, "by median replay is 6.2× faster")
+	assert.Contains(t, text, "by mean 9.1×")
+	assert.Contains(t, text, "fresh headless Chrome")
 	assert.Contains(t, text, "Estimate (inputs: $99.00 per parallel per month from https://www.browserstack.com/pricing")
-	assert.Contains(t, text, "3 parallel(s), about $297.00/month")
+	assert.Contains(t, text, "54.4s over 3 runs, failures included")
+	assert.Contains(t, text, "5 parallel(s), about $495.00/month")
 	assert.Contains(t, text, "does not replace cross-browser or real-device coverage")
 
 	saved, err := os.ReadFile(filepath.Join(dir, ".agnt", "replaytests", "checkout.compare.json"))
 	require.NoError(t, err)
-	assert.Contains(t, string(saved), `"parallels_needed": 3`)
+	assert.Contains(t, string(saved), `"parallels_needed": 5`)
 	names, err := store.List()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"checkout"}, names, "a compare file is not a scenario")
@@ -210,6 +218,22 @@ func TestReplaytestCompareRejectsIncompleteGridBeforeRunning(t *testing.T) {
 	require.True(t, res.IsError)
 	assert.Contains(t, resultText(res), "price_source is required")
 	assert.False(t, ran, "no browser starts for invalid inputs")
+}
+
+// compare needs three runs per lane to report a median or a flake rate.
+func TestReplaytestCompareRejectsFewerThanThreeRuns(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
+	for _, runs := range []int{-1, 1, 2, replaytest.MaxCompareRuns + 1} {
+		ran := false
+		h := newReplaytestHandler(grantingManager(t), nil)
+		h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+		res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir, Runs: runs})
+		require.NoError(t, err)
+		require.True(t, res.IsError, "runs=%d", runs)
+		assert.Contains(t, resultText(res), "runs must be between 3 and 20 per lane")
+		assert.False(t, ran, "runs=%d: no browser starts", runs)
+	}
 }
 
 // --no-sandbox is off unless asked for, by argument or by
