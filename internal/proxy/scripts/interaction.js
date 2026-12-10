@@ -513,7 +513,9 @@
         } catch (err) {
           // Value extraction failed
         }
-        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp });
+        // replay: a field is named by its label where CSS could only name
+        // it by position (utils.replaySelector).
+        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp, replay: true });
       } catch (err) {
         reportError('input_debounce_callback_failed', err);
       }

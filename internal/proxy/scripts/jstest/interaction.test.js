@@ -240,4 +240,15 @@ describe('event order and submits', () => {
     expect(submit.target.replay_selector).toBeUndefined();
     expect(lastOf(win, 'click').target.replay_selector).toBe(submit.submitter);
   });
+  it('records a typed field with a generated id by its label for replay', () => {
+    const win = page('<main><form id="f"><div><div><label for=":r5:">Widget name</label><span><input id=":r5:"></span></div></div>' +
+      '<button id="go" type="submit">Save</button></form></main>');
+    win.document.getElementById('f').addEventListener('submit', (e) => e.preventDefault());
+    input(win, win.document.querySelector('input'), 'Gear');
+    win.document.getElementById('go').click();
+    const typed = lastOf(win, 'input');
+    expect(typed.value).toBe('Gear');
+    expect(typed.target.selector).toMatch(/nth-of-type|> input/);
+    expect(typed.target.replay_selector).toBe('main >> role=textbox[name="Widget name"]');
+  });
 });

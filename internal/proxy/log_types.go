@@ -308,7 +308,7 @@ type InteractionEvent struct {
 // InteractionTarget describes the DOM element that was interacted with.
 type InteractionTarget struct {
 	Selector string `json:"selector"`
-	// ReplaySelector is, for a click, the name replaytest replays it by when
+	// ReplaySelector is, for a click or a typed field, the name replaytest replays it by when
 	// it differs from Selector: a role and visible name or a short text
 	// ("nav >> role=button[name=\"Build\"]"), resolved by the replay
 	// driver, not by querySelector. See utils.js replaySelector.

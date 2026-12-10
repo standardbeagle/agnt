@@ -145,3 +145,92 @@ describe('resolveReplaySelector', () => {
     expect(r.map((e) => e.tagName)).toEqual(['H3']);
   });
 });
+
+// A typed field is named, most stable first, by its test id, its name
+// attribute, then its label (role and accessible name, resolved by the same
+// function replay uses); a React-generated id is never used, and neither is
+// an nth-of-type path when a label names the field.
+describe('replaySelector for form fields', () => {
+  let utils;
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    utils = loadUtils();
+  });
+
+  function resolvesTo(sel, el) {
+    const r = utils.resolveReplaySelector(sel, document);
+    if (r === null) {
+      expect(document.querySelector(sel)).toBe(el);
+    } else {
+      expect(r).toEqual([el]);
+    }
+  }
+
+  const FORM = '<main><form>' +
+    '<div><div><label for=":r1:">Widget name</label><span><input id=":r1:" type="text"></span></div></div>' +
+    '<div><div><label for="«r2»">Description</label><textarea id="«r2»"></textarea></div></div>' +
+    '<div><label>Color <select id="_r_3_"><option>red</option></select></label></div>' +
+    '<div><label for="r4">In stock</label><input id="r4" type="checkbox"></div>' +
+    '</form></main>';
+
+  it('names a field with a generated id by its <label for>, not by position', () => {
+    document.body.innerHTML = FORM;
+    const input = document.querySelector('input[type="text"]');
+    const sel = utils.replaySelector(input);
+    expect(sel).toBe('main >> role=textbox[name="Widget name"]');
+    expect(sel).not.toContain('nth-of-type');
+    expect(sel).not.toContain('r1');
+    resolvesTo(sel, input);
+  });
+
+  it('names a textarea, a wrapped select and a checkbox by their labels', () => {
+    document.body.innerHTML = FORM;
+    const ta = document.querySelector('textarea');
+    const select = document.querySelector('select');
+    const box = document.querySelector('input[type="checkbox"]');
+    expect(utils.replaySelector(ta)).toBe('main >> role=textbox[name="Description"]');
+    expect(utils.replaySelector(select)).toBe('main >> role=combobox[name="Color"]');
+    expect(utils.replaySelector(box)).toBe('main >> role=checkbox[name="In stock"]');
+    for (const el of [ta, select, box]) resolvesTo(utils.replaySelector(el), el);
+  });
+
+  it('prefers a test id, then the name attribute, over the label', () => {
+    document.body.innerHTML = '<form><label for=":r9:">Widget name</label><input id=":r9:" name="widgetName" data-testid="widget-name">' +
+      '<label for=":ra:">Size</label><input id=":ra:" name="size"></form>';
+    const [named, size] = document.querySelectorAll('input');
+    expect(utils.replaySelector(named)).toBe('[data-testid="widget-name"]');
+    expect(utils.replaySelector(size)).toBe('input[name="size"]');
+    resolvesTo(utils.replaySelector(size), size);
+  });
+
+  it('scopes a label that repeats to the landmark that makes it unique', () => {
+    document.body.innerHTML = '<header><label for=":rb:">Search</label><input id=":rb:" type="search"></header>' +
+      '<main><label for=":rc:">Search</label><input id=":rc:"></main>';
+    const main = document.querySelector('main input');
+    const sel = utils.replaySelector(main);
+    expect(sel).toBe('main >> role=textbox[name="Search"]');
+    resolvesTo(sel, main);
+  });
+
+  it('names a field by aria-labelledby or placeholder when it has no label', () => {
+    document.body.innerHTML = '<main><p id="lbl">Quantity</p><input aria-labelledby="lbl" id=":rd:"><input placeholder="Notes" id=":re:"></main>';
+    const [qty, notes] = document.querySelectorAll('input');
+    expect(utils.replaySelector(qty)).toBe('main >> role=textbox[name="Quantity"]');
+    expect(utils.replaySelector(notes)).toBe('main >> role=textbox[name="Notes"]');
+    resolvesTo(utils.replaySelector(qty), qty);
+  });
+
+  it('falls back to a path for an unlabelled field, never to a generated id', () => {
+    document.body.innerHTML = '<main><div><input id=":rf:"></div><div><input id=":rg:"></div></main>';
+    const second = document.querySelectorAll('input')[1];
+    const sel = utils.replaySelector(second);
+    expect(sel).not.toContain(':rg:');
+    expect(document.querySelector(sel)).toBe(second);
+  });
+
+  it('the resolver tells a field role from a button with the same name', () => {
+    document.body.innerHTML = '<form><label for=":rh:">Save</label><input id=":rh:"><button>Save</button></form>';
+    expect(utils.resolveReplaySelector('role=textbox[name="Save"]', document)).toEqual([document.querySelector('input')]);
+    expect(utils.resolveReplaySelector('role=button[name="Save"]', document)).toEqual([document.querySelector('button')]);
+  });
+});

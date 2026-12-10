@@ -18,12 +18,16 @@ func TestIsReplaySelector(t *testing.T) {
 		`main >> text="Noir"`,
 		`text="Say \"hi\""`,
 		`main >> role=button[name="a >> b"]`,
+		`role=textbox[name="Widget name"]`,
+		`main >> role=combobox[name="Color"]`,
+		`role=checkbox[name="In stock"]`,
+		`role=radio[name="Small"]`,
 	} {
 		assert.True(t, IsReplaySelector(s), s)
 	}
 	for _, s := range []string{
 		`#create`, `button[name="Build"]`, `html > body > div:nth-of-type(2) > button`,
-		`[data-testid="role=button"]`, `role=checkbox[name="x"]`, `text=Noir`,
+		`[data-testid="role=button"]`, `role=slider[name="x"]`, `text=Noir`,
 	} {
 		assert.False(t, IsReplaySelector(s), s)
 	}
@@ -45,13 +49,14 @@ func TestElementJSAndQuery(t *testing.T) {
 	assert.True(t, strings.HasPrefix(clearFieldJS(sel), "(() => {\n  const el = (function(){"), "clearing a field resolves a replay selector too")
 }
 
-// A click carries the page's replay name; the step uses it, and a submit
+// A click or a typed field carries the page's replay name; the step uses
+// it, and a submit
 // through that button is still one step naming it.
 func TestRecorderUsesReplaySelectorForClicks(t *testing.T) {
 	click := ia("click", "html > body > div:nth-of-type(2) > header > nav > ul > li:nth-of-type(2) > button", 10, 1)
 	click.Interaction.Target.ReplaySelector = `nav >> role=button[name="Build"]`
 	typed := ia("input", "#title", 20, 2)
-	typed.Interaction.Target.ReplaySelector = "ignored for an input"
+	typed.Interaction.Target.ReplaySelector = `main >> role=textbox[name="Title"]`
 	typed.Interaction.Value = "Noir"
 	subClick := ia("click", "html > body > main > form > button", 30, 3)
 	subClick.Interaction.Target.ReplaySelector = `main >> role=button[name="Create"]`
@@ -61,7 +66,7 @@ func TestRecorderUsesReplaySelectorForClicks(t *testing.T) {
 	sc := AssembleScenario("nav", "http://h", []proxy.LogEntry{click, typed, subClick, sub})
 	require.Len(t, sc.Steps, 4, "%+v", sc.Steps)
 	assert.Equal(t, `nav >> role=button[name="Build"]`, sc.Steps[1].Selector)
-	assert.Equal(t, "#title", sc.Steps[2].Selector)
+	assert.Equal(t, `main >> role=textbox[name="Title"]`, sc.Steps[2].Selector, "a typed field uses its label name too")
 	assert.Equal(t, StepSubmit, sc.Steps[3].Kind)
 	assert.Equal(t, "html > body > main > form", sc.Steps[3].Selector)
 	assert.Equal(t, `main >> role=button[name="Create"]`, sc.Steps[3].Submitter)

@@ -193,7 +193,7 @@
     // replay-selector:begin
     function resolveReplaySelector(sel, root) {
       var doc = root || document;
-      var m = /^(?:([\s\S]*?) >> )?(?:role=(button|link|tab|menuitem)\[name="((?:[^"\\]|\\[\s\S])*)"\]|text="((?:[^"\\]|\\[\s\S])*)")$/.exec(String(sel));
+      var m = /^(?:([\s\S]*?) >> )?(?:role=(button|link|tab|menuitem|textbox|combobox|checkbox|radio)\[name="((?:[^"\\]|\\[\s\S])*)"\]|text="((?:[^"\\]|\\[\s\S])*)")$/.exec(String(sel));
       if (!m) return null;
       var unescape = function(v) { return v.replace(/\\([\s\S])/g, '$1'); };
       var norm = function(v) { return String(v || '').replace(/\s+/g, ' ').replace(/^ | $/g, ''); };
@@ -204,7 +204,53 @@
         tab: '[role="tab"]',
         menuitem: '[role="menuitem"]'
       };
+      // A form field's role: textbox (a textarea, or an input that takes
+      // typed text, whatever its type), combobox (a select), checkbox or
+      // radio. '' for anything else.
+      var fieldRole = function(el) {
+        var tag = el.tagName;
+        if (tag === 'TEXTAREA') return 'textbox';
+        if (tag === 'SELECT') return 'combobox';
+        if (tag !== 'INPUT') return '';
+        var type = (el.getAttribute('type') || 'text').toLowerCase();
+        if (type === 'checkbox' || type === 'radio') return type;
+        if (/^(hidden|submit|button|reset|image|file|range|color)$/.test(type)) return '';
+        return 'textbox';
+      };
+      // A label's text without the text of the fields inside it (a
+      // wrapped select's options).
+      var labelText = function(node) {
+        var out = '';
+        for (var c = node.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType === 3) out += c.nodeValue;
+          else if (c.nodeType === 1 && !/^(SELECT|TEXTAREA|INPUT|BUTTON)$/.test(c.tagName)) out += ' ' + labelText(c) + ' ';
+        }
+        return out;
+      };
+      // A form field's name: aria-labelledby, aria-label, its <label>s
+      // (label[for] or a wrapping label), its placeholder, its title.
+      var fieldName = function(el) {
+        var ids = el.getAttribute('aria-labelledby');
+        if (ids) {
+          var parts = [];
+          ids.split(/\s+/).forEach(function(id) {
+            var ref = id && (el.ownerDocument || document).getElementById(id);
+            if (ref) parts.push(ref.textContent);
+          });
+          if (parts.length) return norm(parts.join(' '));
+        }
+        var label = el.getAttribute('aria-label');
+        if (label) return norm(label);
+        if (el.labels && el.labels.length) {
+          var texts = [];
+          for (var li = 0; li < el.labels.length; li++) texts.push(labelText(el.labels[li]));
+          var t = norm(texts.join(' '));
+          if (t) return t;
+        }
+        return norm(el.getAttribute('placeholder') || el.getAttribute('title') || '');
+      };
       var accName = function(el) {
+        if (fieldRole(el)) return fieldName(el);
         var label = el.getAttribute('aria-label');
         if (label) return norm(label);
         if (el.tagName === 'INPUT') return norm(el.value);
@@ -214,7 +260,11 @@
       var seen = [];
       for (var i = 0; i < scopes.length; i++) {
         var cands;
-        if (m[2]) {
+        if (m[2] && !roleSets[m[2]]) {
+          cands = Array.prototype.filter.call(scopes[i].querySelectorAll('input, textarea, select'), function(el) {
+            return fieldRole(el) === m[2];
+          });
+        } else if (m[2]) {
           cands = scopes[i].querySelectorAll(roleSets[m[2]]);
         } else {
           cands = scopes[i].querySelectorAll('*');
@@ -313,6 +363,50 @@
       return '';
     }
 
+    // replayFieldRoleOf and replayFieldName mirror resolveReplaySelector's
+    // fieldRole and fieldName (inside the replay-selector markers, which the
+    // driver evaluates on its own).
+    function replayFieldRoleOf(el) {
+      var tag = tagOf(el);
+      if (tag === 'textarea') return 'textbox';
+      if (tag === 'select') return 'combobox';
+      if (tag !== 'input') return '';
+      var type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'checkbox' || type === 'radio') return type;
+      if (/^(hidden|submit|button|reset|image|file|range|color)$/.test(type)) return '';
+      return 'textbox';
+    }
+
+    function replayLabelText(node) {
+      var out = '';
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) out += c.nodeValue;
+        else if (c.nodeType === 1 && !/^(SELECT|TEXTAREA|INPUT|BUTTON)$/.test(c.tagName)) out += ' ' + replayLabelText(c) + ' ';
+      }
+      return out;
+    }
+
+    function replayFieldName(el) {
+      var ids = el.getAttribute('aria-labelledby');
+      if (ids) {
+        var parts = [];
+        ids.split(/\s+/).forEach(function(id) {
+          var ref = id && (el.ownerDocument || document).getElementById(id);
+          if (ref) parts.push(ref.textContent);
+        });
+        if (parts.length) return replayText(parts.join(' '));
+      }
+      var label = el.getAttribute('aria-label');
+      if (label) return replayText(label);
+      if (el.labels && el.labels.length) {
+        var texts = [];
+        for (var i = 0; i < el.labels.length; i++) texts.push(replayLabelText(el.labels[i]));
+        var t = replayText(texts.join(' '));
+        if (t) return t;
+      }
+      return replayText(el.getAttribute('placeholder') || el.getAttribute('title') || '');
+    }
+
     // replayNamed tries "<scope> >> <what>" for each scope, nearest first,
     // then <what> alone.
     function replayNamed(element, what) {
@@ -341,6 +435,18 @@
         if (stable) return stable;
       } catch (e) { /* fall through */ }
       try {
+        // A form field by its role and label ("Client name"), where it has
+        // no test id, aria-label, name or stable id: a <label for> pointing
+        // at a generated id names it, the id does not.
+        var fRole = replayFieldRoleOf(target);
+        if (fRole) {
+          var fName = replayFieldName(target);
+          if (fName && fName.length <= REPLAY_NAME_MAX) {
+            var byLabel = replayNamed(target, 'role=' + fRole + '[name=' + replayQuote(fName) + ']');
+            if (byLabel) return byLabel;
+          }
+          return generateSelector(target);
+        }
         var role = replayRoleOf(target);
         if (role) {
           var label = target.getAttribute('aria-label');

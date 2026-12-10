@@ -315,9 +315,10 @@ func orderedInteractions(entries []proxy.LogEntry) []*proxy.InteractionEvent {
 func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 	kind, ok := mapInteractionKind(ev.EventType)
 	sel := ev.Target.Selector
-	if kind == StepClick && ev.Target.ReplaySelector != "" {
+	if (kind == StepClick || kind == StepInput) && ev.Target.ReplaySelector != "" {
 		// The page's replay name for a click (a role and visible name, or a
-		// short text), where the CSS selector is a position.
+		// short text) or a typed field (its role and label), where the CSS
+		// selector is a position.
 		sel = ev.Target.ReplaySelector
 	}
 	if !ok || sel == "" {
@@ -471,6 +472,9 @@ type RecordingStats struct {
 	// StaticSkipped counts static assets the recording saw and did not keep
 	// (replay serves them live); set by the caller from the proxy capture.
 	StaticSkipped int `json:"static_skipped,omitempty"`
+	// Canceled counts requests the page canceled while recording (an
+	// aborted fetch); not recorded. Set by the caller from the proxy capture.
+	Canceled int `json:"canceled,omitempty"`
 }
 
 // Stats counts sc's recordings by kind and lists the truncated and
