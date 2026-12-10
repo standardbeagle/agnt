@@ -171,6 +171,199 @@
       return '';
     }
 
+    // Replay selectors. A recorded click on a button or link with a short
+    // visible text, or on a short text with no role (a card's title), is
+    // named by what the user saw rather than by an nth-of-type path that a
+    // list reordering or a new wrapper breaks:
+    //
+    //   [<css scope> >> ]role=<role>[name="<name>"]
+    //   [<css scope> >> ]text="<text>"
+    //
+    // role is button, link, tab or menuitem; name is the element's
+    // aria-label, else (an input button) its value, else its text. text= names
+    // the innermost element whose whole text is <text>. Text is compared
+    // whitespace-collapsed and trimmed, exactly, case included; " and \ in it
+    // are escaped with \. The optional scope is a CSS selector for a landmark
+    // (nav, header, main, a dialog, ...); matches are searched inside every
+    // element it names. When some matches are rendered and some are not (a
+    // hidden mobile menu), only the rendered ones count.
+    //
+    // The replay driver resolves these with this same function: it reads the
+    // text between the replay-selector markers from this file.
+    // replay-selector:begin
+    function resolveReplaySelector(sel, root) {
+      var doc = root || document;
+      var m = /^(?:([\s\S]*?) >> )?(?:role=(button|link|tab|menuitem)\[name="((?:[^"\\]|\\[\s\S])*)"\]|text="((?:[^"\\]|\\[\s\S])*)")$/.exec(String(sel));
+      if (!m) return null;
+      var unescape = function(v) { return v.replace(/\\([\s\S])/g, '$1'); };
+      var norm = function(v) { return String(v || '').replace(/\s+/g, ' ').replace(/^ | $/g, ''); };
+      var scopes = m[1] ? Array.prototype.slice.call(doc.querySelectorAll(m[1])) : [doc];
+      var roleSets = {
+        button: 'button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"]',
+        link: 'a[href], [role="link"]',
+        tab: '[role="tab"]',
+        menuitem: '[role="menuitem"]'
+      };
+      var accName = function(el) {
+        var label = el.getAttribute('aria-label');
+        if (label) return norm(label);
+        if (el.tagName === 'INPUT') return norm(el.value);
+        return norm(el.textContent);
+      };
+      var found = [];
+      var seen = [];
+      for (var i = 0; i < scopes.length; i++) {
+        var cands;
+        if (m[2]) {
+          cands = scopes[i].querySelectorAll(roleSets[m[2]]);
+        } else {
+          cands = scopes[i].querySelectorAll('*');
+        }
+        for (var j = 0; j < cands.length; j++) {
+          var el = cands[j];
+          if (seen.indexOf(el) >= 0) continue;
+          seen.push(el);
+          if (m[2]) {
+            if (accName(el) === unescape(m[3])) found.push(el);
+          } else if (!/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|HTML|HEAD|BODY)$/.test(el.tagName) && norm(el.textContent) === unescape(m[4])) {
+            found.push(el);
+          }
+        }
+      }
+      if (!m[2]) {
+        // Innermost only: a wrapper whose whole text is the same is not
+        // what was clicked.
+        found = found.filter(function(el) {
+          for (var k = 0; k < found.length; k++) {
+            if (found[k] !== el && el.contains(found[k])) return false;
+          }
+          return true;
+        });
+      }
+      var shown = found.filter(function(el) {
+        return typeof el.getClientRects === 'function' && el.getClientRects().length > 0;
+      });
+      return shown.length > 0 ? shown : found;
+    }
+    // replay-selector:end
+
+    var REPLAY_NAME_MAX = 40;
+    var LANDMARK_SEL = 'nav, header, main, footer, aside, dialog, [role="navigation"], [role="banner"], [role="main"], [role="contentinfo"], [role="complementary"], [role="dialog"], [role="search"]';
+    var ACTION_SEL = 'a[href], button, [role="button"], [role="link"], [role="tab"], [role="menuitem"], input[type="submit"], input[type="button"], input[type="reset"]';
+
+    function replayQuote(v) {
+      return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    }
+
+    function replayText(v) {
+      return String(v || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    }
+
+    // replayScopes lists CSS scopes for element, nearest landmark first, each
+    // naming its landmark alone: the landmark's test id or stable id, its tag
+    // or role with its aria-label, or its bare tag.
+    function replayScopes(element) {
+      var out = [];
+      var doc = element.ownerDocument || document;
+      var cur = element.parentElement;
+      var hops = 0;
+      while (cur && hops++ < MAX_ANCESTOR_WALK) {
+        var isLandmark = false;
+        try { isLandmark = cur.matches(LANDMARK_SEL); } catch (e) { isLandmark = false; }
+        if (isLandmark) {
+          var cands = [];
+          var anchor = '';
+          try { anchor = anchorSelector(cur); } catch (e) { anchor = ''; }
+          if (anchor) cands.push(anchor);
+          var tag = tagOf(cur);
+          var role = cssString(cur.getAttribute('role'));
+          var label = cssString(cur.getAttribute('aria-label'));
+          var base = tag + (role ? '[role=' + role + ']' : '');
+          if (label) cands.push(base + '[aria-label=' + label + ']');
+          cands.push(base);
+          for (var i = 0; i < cands.length; i++) {
+            try {
+              var hits = doc.querySelectorAll(cands[i]);
+              if (hits.length === 1 && hits[0] === cur) { out.push(cands[i]); break; }
+            } catch (e) { /* not a selector here */ }
+          }
+        }
+        cur = cur.parentElement;
+      }
+      return out;
+    }
+
+    // replayUnique returns sel when it names element alone, else ''.
+    function replayUnique(element, sel) {
+      try {
+        var r = resolveReplaySelector(sel, element.ownerDocument || document);
+        return r && r.length === 1 && r[0] === element ? sel : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function replayRoleOf(el) {
+      var role = (el.getAttribute('role') || '').toLowerCase();
+      if (role === 'button' || role === 'link' || role === 'tab' || role === 'menuitem') return role;
+      var tag = tagOf(el);
+      if (tag === 'button') return 'button';
+      if (tag === 'input' && /^(submit|button|reset)$/i.test(el.getAttribute('type') || '')) return 'button';
+      if (tag === 'a' && el.hasAttribute('href')) return 'link';
+      return '';
+    }
+
+    // replayNamed tries "<scope> >> <what>" for each scope, nearest first,
+    // then <what> alone.
+    function replayNamed(element, what) {
+      var scopes = replayScopes(element);
+      for (var i = 0; i < scopes.length; i++) {
+        var s = replayUnique(element, scopes[i] + ' >> ' + what);
+        if (s) return s;
+      }
+      return replayUnique(element, what);
+    }
+
+    // replaySelector names the element a recorded click hit, for replay.
+    // A click inside a button or link (its icon, its label's <p>) is a click
+    // on that control. Preference: a CSS name that survives a reload (test
+    // id, aria-label, form name, stable id); then the control's role and its
+    // short visible name, scoped to the nearest landmark that makes it
+    // unique; then the clicked element's own short text (a card title);
+    // last, generateSelector's path. Never ''.
+    function replaySelector(element) {
+      if (!element || element.nodeType !== ELEMENT_NODE) return '';
+      var control = null;
+      try { control = element.closest ? element.closest(ACTION_SEL) : null; } catch (e) { control = null; }
+      var target = control || element;
+      try {
+        var stable = stableSelfSelector(target);
+        if (stable) return stable;
+      } catch (e) { /* fall through */ }
+      try {
+        var role = replayRoleOf(target);
+        if (role) {
+          var label = target.getAttribute('aria-label');
+          var name = replayText(label ? label : (tagOf(target) === 'input' ? target.value : target.textContent));
+          if (name && name.length <= REPLAY_NAME_MAX) {
+            var byRole = replayNamed(target, 'role=' + role + '[name=' + replayQuote(name) + ']');
+            if (byRole) return byRole;
+          }
+        }
+        var tag = tagOf(element);
+        if (!/^(input|textarea|select|form|option|body|html)$/.test(tag)) {
+          var text = replayText(element.textContent);
+          if (text && text.length <= REPLAY_NAME_MAX) {
+            var byText = replayNamed(element, 'text=' + replayQuote(text));
+            if (byText) return byText;
+          }
+        }
+      } catch (e) {
+        logError('replaySelector_failed', e);
+      }
+      return generateSelector(target);
+    }
+
     // generateSelector names any element, SVG included: an SVG <path> is an
     // Element, not an HTMLElement, and once answered '' (an empty selector on
     // every finding about SVG content).
@@ -651,6 +844,8 @@
         window.__devtool_utils = {
           resolveElement: resolveElement,
           generateSelector: generateSelector,
+          replaySelector: replaySelector,
+          resolveReplaySelector: resolveReplaySelector,
           isGeneratedId: isGeneratedId,
           safeGetComputed: safeGetComputed,
           parseValue: parseValue,

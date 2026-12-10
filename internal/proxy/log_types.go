@@ -307,12 +307,17 @@ type InteractionEvent struct {
 
 // InteractionTarget describes the DOM element that was interacted with.
 type InteractionTarget struct {
-	Selector   string            `json:"selector"`
-	Tag        string            `json:"tag"`
-	ID         string            `json:"id,omitempty"`
-	Classes    []string          `json:"classes,omitempty"`
-	Text       string            `json:"text,omitempty"`       // Truncated innerText
-	Attributes map[string]string `json:"attributes,omitempty"` // Relevant attrs only (href, src, type, etc.)
+	Selector string `json:"selector"`
+	// ReplaySelector is, for a click, the name replaytest replays it by when
+	// it differs from Selector: a role and visible name or a short text
+	// ("nav >> role=button[name=\"Build\"]"), resolved by the replay
+	// driver, not by querySelector. See utils.js replaySelector.
+	ReplaySelector string            `json:"replay_selector,omitempty"`
+	Tag            string            `json:"tag"`
+	ID             string            `json:"id,omitempty"`
+	Classes        []string          `json:"classes,omitempty"`
+	Text           string            `json:"text,omitempty"`       // Truncated innerText
+	Attributes     map[string]string `json:"attributes,omitempty"` // Relevant attrs only (href, src, type, etc.)
 	// ResolvedFrom is set when the event target was not an HTML element (an
 	// SVG shape inside an icon button) and the browser recorded the nearest
 	// HTML ancestor instead.

@@ -2,7 +2,6 @@ package replaytest
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -257,7 +256,8 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			return "", nil, fmt.Errorf("navigate %s: %w", route, err)
 		}
 	case StepClick:
-		if err = sess.RunWithTimeout(wait, chromedp.Click(step.Selector, chromedp.ByQuery)); err != nil {
+		q, by := query(step.Selector)
+		if err = sess.RunWithTimeout(wait, chromedp.Click(q, by)); err != nil {
 			return "", nil, fmt.Errorf("click %s: %w", step.Selector, err)
 		}
 	case StepInput:
@@ -266,7 +266,8 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		// child #text node"), so the field is emptied in the page instead,
 		// through the prototype's value setter so React-style controlled
 		// inputs see the change.
-		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(step.Selector, chromedp.ByQuery), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(step.Selector, step.Value, chromedp.ByQuery)); err != nil {
+		q, by := query(step.Selector)
+		if err = sess.RunWithTimeout(wait, chromedp.WaitVisible(q, by), chromedp.Evaluate(clearFieldJS(step.Selector), nil), chromedp.SendKeys(q, step.Value, by)); err != nil {
 			return "", nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:
@@ -338,7 +339,8 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 // settles and checks (submittedByPreviousClick).
 func (d *Driver) submit(sess *cdp.AutomationSession, sc *Scenario, step *Step, wait time.Duration) error {
 	if step.Submitter != "" {
-		if err := sess.RunWithTimeout(wait, chromedp.Click(step.Submitter, chromedp.ByQuery)); err != nil {
+		q, by := query(step.Submitter)
+		if err := sess.RunWithTimeout(wait, chromedp.Click(q, by)); err != nil {
 			return fmt.Errorf("submit %s (click %s): %w", step.Selector, step.Submitter, err)
 		}
 		return nil
@@ -347,11 +349,12 @@ func (d *Driver) submit(sess *cdp.AutomationSession, sc *Scenario, step *Step, w
 		return nil
 	}
 	var res string
-	expr := fmt.Sprintf(`(function(){var f=document.querySelector(%s);`+
+	expr := fmt.Sprintf(`(function(){var f=%s;`+
 		`if(!f)return 'missing';if(f.tagName!=='FORM'&&f.form)f=f.form;if(!f||f.tagName!=='FORM')return 'not a form';`+
 		`if(typeof f.requestSubmit==='function'){f.requestSubmit();}else{f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}return 'ok';})()`,
-		jsString(step.Selector))
-	if err := sess.RunWithTimeout(wait, chromedp.WaitReady(step.Selector, chromedp.ByQuery), chromedp.Evaluate(expr, &res)); err != nil {
+		elementJS(step.Selector))
+	q, by := query(step.Selector)
+	if err := sess.RunWithTimeout(wait, chromedp.WaitReady(q, by), chromedp.Evaluate(expr, &res)); err != nil {
 		return fmt.Errorf("submit %s: %w", step.Selector, err)
 	}
 	if res != "ok" {
@@ -441,8 +444,8 @@ func (d *Driver) evalAssertions(sess *cdp.AutomationSession, step Step) []string
 			}
 			var got string
 			expr := fmt.Sprintf(
-				`(function(){var el=document.querySelector(%s);return el?(el.textContent||''):null;})()`,
-				jsString(a.Selector))
+				`(function(){var el=%s;return el?(el.textContent||''):null;})()`,
+				elementJS(a.Selector))
 			if err := sess.Run(chromedp.Evaluate(expr, &got)); err != nil {
 				failures = append(failures, fmt.Sprintf("assert text %s: eval error: %v", a.Selector, err))
 				continue
@@ -452,7 +455,7 @@ func (d *Driver) evalAssertions(sess *cdp.AutomationSession, step Step) []string
 			}
 		case AssertPresent:
 			var present bool
-			expr := fmt.Sprintf(`(document.querySelector(%s) !== null)`, jsString(a.Selector))
+			expr := fmt.Sprintf(`(%s !== null)`, elementJS(a.Selector))
 			if err := sess.Run(chromedp.Evaluate(expr, &present)); err != nil {
 				failures = append(failures, fmt.Sprintf("assert present %s: eval error: %v", a.Selector, err))
 				continue
@@ -479,36 +482,12 @@ func joinURL(base, sel string) string {
 	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(sel, "/")
 }
 
-// jsString returns a JSON-quoted JS string literal safe for embedding in an
-// evaluated expression.
-func jsString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
 // clearFieldJS empties an input or textarea the way a user would: through the
 // element prototype's value setter, then an input event, so framework state
 // (React's value tracker) follows.
 func clearFieldJS(selector string) string {
-	sel, _ := json.Marshal(selector)
 	return `(() => {
-  const el = document.querySelector(` + string(sel) + `);
+  const el = ` + elementJS(selector) + `;
   if (!el || !("value" in el) || el.value === "") return true;
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
     : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;

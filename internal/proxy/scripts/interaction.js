@@ -231,8 +231,24 @@
           reportError('selector_generation_failed', e);
         }
 
+        // A click's replay name (utils.replaySelector): a control's role and
+        // visible name, or a short text, where the CSS selector would be an
+        // nth-of-type path. Only clicks need it, and it reads text, so it is
+        // not computed for scrolls and mouse moves. It names the control a
+        // click landed inside, so it is computed from the raw target.
+        var replaySel;
+        if (opts && opts.replay && utils && typeof utils.replaySelector === 'function') {
+          try {
+            var rs = utils.replaySelector(el);
+            if (rs && rs !== selector) replaySel = rs;
+          } catch (e) {
+            reportError('replay_selector_failed', e);
+          }
+        }
+
         return {
           selector: selector,
+          replay_selector: replaySel,
           tag: el.tagName ? el.tagName.toLowerCase() : 'unknown',
           id: el.id || undefined,
           classes: classListToArray(el.classList),
@@ -412,7 +428,7 @@
         var stamp = stampNow();
         flushPendingInputs();
         resetInteractionTime();
-        recordInteraction('click', e, null, { stamp: stamp });
+        recordInteraction('click', e, null, { stamp: stamp, replay: true });
       } catch (err) {
         reportError('handleClick_failed', err);
       }
@@ -420,7 +436,7 @@
 
     function handleDblClick(e) {
       try {
-        recordInteraction('dblclick', e);
+        recordInteraction('dblclick', e, null, { replay: true });
       } catch (err) {
         reportError('handleDblClick_failed', err);
       }
@@ -582,7 +598,7 @@
         var extra = null;
         try {
           if (e && e.submitter && utils && typeof utils.generateSelector === 'function') {
-            var sub = utils.generateSelector(e.submitter);
+            var sub = typeof utils.replaySelector === 'function' ? utils.replaySelector(e.submitter) : utils.generateSelector(e.submitter);
             if (sub) extra = { submitter: sub };
           }
         } catch (err) {

@@ -212,4 +212,32 @@ describe('event order and submits', () => {
     win.document.getElementById('go').click();
     expect(lastOf(win, 'submit').submitter).toBe('#go');
   });
+
+  it('records a nav button and a link label by role and name for replay', () => {
+    const win = page('<header><nav><ul><li><button>Play</button></li><li><button>Build</button></li></ul>' +
+      '<div><a href="/worlds/new"><p>World builder</p><p>Create and edit the worlds your stories happen in</p></a></div></nav></header>' +
+      '<main><div><div><span>x</span></div></div></main>');
+    const build = win.document.querySelectorAll('button')[1];
+    build.click();
+    const click = lastOf(win, 'click');
+    expect(click.target.selector).toMatch(/nth-of-type/);
+    expect(click.target.replay_selector).toBe('nav >> role=button[name="Build"]');
+
+    win.document.querySelector('a p').click();
+    expect(lastOf(win, 'click').target.replay_selector).toBe('nav >> text="World builder"');
+
+    // A short text with no role is named by that text.
+    win.document.querySelector('span').click();
+    expect(lastOf(win, 'click').target.replay_selector).toBe('main >> text="x"');
+  });
+
+  it('names the submitter for replay, and nothing else on a submit', () => {
+    const win = page('<main><form id="f"><input name="q"><button type="submit">Create world</button></form></main>');
+    win.document.getElementById('f').addEventListener('submit', (e) => e.preventDefault());
+    win.document.querySelector('button').click();
+    const submit = lastOf(win, 'submit');
+    expect(submit.submitter).toBe('main >> role=button[name="Create world"]');
+    expect(submit.target.replay_selector).toBeUndefined();
+    expect(lastOf(win, 'click').target.replay_selector).toBe(submit.submitter);
+  });
 });

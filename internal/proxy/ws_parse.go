@@ -117,10 +117,11 @@ func parseInteractionEvent(data map[string]interface{}, id string, timestamp tim
 	// Parse target info
 	if targetData, ok := data["target"].(map[string]interface{}); ok {
 		event.Target = InteractionTarget{
-			Selector: cappedString(targetData, "selector", maxEventTextBytes),
-			Tag:      cappedString(targetData, "tag", maxEventFieldBytes),
-			ID:       cappedString(targetData, "id", maxEventFieldBytes),
-			Text:     cappedString(targetData, "text", maxEventTextBytes),
+			Selector:       cappedString(targetData, "selector", maxEventTextBytes),
+			ReplaySelector: cappedString(targetData, "replay_selector", maxEventTextBytes),
+			Tag:            cappedString(targetData, "tag", maxEventFieldBytes),
+			ID:             cappedString(targetData, "id", maxEventFieldBytes),
+			Text:           cappedString(targetData, "text", maxEventTextBytes),
 		}
 
 		// Parse classes

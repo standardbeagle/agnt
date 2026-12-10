@@ -314,30 +314,36 @@ func orderedInteractions(entries []proxy.LogEntry) []*proxy.InteractionEvent {
 // before it (Enter in a field) is a submit step without one.
 func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
 	kind, ok := mapInteractionKind(ev.EventType)
-	if !ok || ev.Target.Selector == "" {
+	sel := ev.Target.Selector
+	if kind == StepClick && ev.Target.ReplaySelector != "" {
+		// The page's replay name for a click (a role and visible name, or a
+		// short text), where the CSS selector is a position.
+		sel = ev.Target.ReplaySelector
+	}
+	if !ok || sel == "" {
 		return
 	}
 	last := &sc.Steps[len(sc.Steps)-1]
 	// The page reports the field's whole value on every keystroke;
 	// keep only the last one so replay types it once.
-	if kind == StepInput && last.Kind == StepInput && last.Selector == ev.Target.Selector {
+	if kind == StepInput && last.Kind == StepInput && last.Selector == sel {
 		last.Value = ev.Value
 		return
 	}
-	if kind == StepSubmit && last.Kind == StepClick && clickSubmitted(last.Selector, ev.Target.Selector, ev.Submitter) {
+	if kind == StepSubmit && last.Kind == StepClick && clickSubmitted(last.Selector, sel, ev.Submitter) {
 		last.Kind = StepSubmit
 		last.Submitter = last.Selector
 		if ev.Submitter != "" {
 			last.Submitter = ev.Submitter
 		}
-		last.Selector = ev.Target.Selector
+		last.Selector = sel
 		last.Value = ""
 		return
 	}
 	sc.Steps = append(sc.Steps, Step{
 		Index:     len(sc.Steps),
 		Kind:      kind,
-		Selector:  ev.Target.Selector,
+		Selector:  sel,
 		Value:     ev.Value,
 		Submitter: ev.Submitter,
 	})
