@@ -1,0 +1,409 @@
+# Replay at CI scale: cheaper runs, suite export, chaos search, and checkpoints where they pay
+
+**Date:** 2026-12-10
+**Status:** Design, round 3 (review panel median 7.0; target 8.5 not met; open issues in §12a). Nothing here is built. Phase 0 (§11) can cancel any later phase.
+
+**Builds on:**
+- [Replay Pro](2026-12-09-replay-pro.md): record, replay, `compare`.
+- The in-progress replay fixes: a failed check ends the run, redaction at record time, and the `edit` action.
+- Items 5 and 7 of [Top 10 new features](2026-12-07-top10-features.md).
+
+**Code it touches:** `internal/replaytest/` (driver, scenario, match, store, worker bundle), `internal/chromedp/`, `internal/proxy/` (body capture), `internal/proxy/scripts/`, `internal/tools/replaytest_tool.go`, `cmd/agnt/`.
+
+## 1. Why this, when AI writes the code
+
+A coding assistant makes code and tests cheap to write. Three costs do not fall with it:
+
+1. **CI wall-clock.** A merge waits for the slowest e2e job, and more AI-written changes means more runs.
+2. **Browser-grid parallels.** A grid session is occupied for the whole test, including backend waits, and more browsers multiply that.
+3. **Backends a test depends on.** Many services, or another team's shared environment, must be up. When one is slow, flaky or down, the test fails, and nobody can fix that from their branch.
+
+The assistant also **raises** one cost: it changes API calls daily, so recordings go stale faster (drift, §4.3).
+
+Each feature must lower one of these, measured, in a way more code cannot. The order of this design follows value per unit of risk:
+
+| # | Lever | Lowers | Risk |
+|---|---|---|---|
+| A | Replay (built): every backend call answered from the recording | 1, 3 | done |
+| C | **Cheaper, CI-shaped runs:** a suite runner with exit code and JUnit, browser reuse, parallel contexts, no fixed sleeps, whole bodies | 1, 2 | low |
+| E | **Existing suites:** Playwright gets agnt's recordings, drift report and redaction | 1, 2, 3 | low |
+| D | **Chaos search** in replay: fault each browser-visible dependency, split and narrow on failure, confirm from the start | 3 | medium |
+| G | **Multi-browser and grid lanes** | 2 | medium |
+| B | **Checkpoints and speed-run**, only where a prefix is slow (live, grid, long flows), gated on measured break-even | 1, 2 | high |
+
+**Fast undo in replay is a rerun.** After lever C, a replay run of a small app is expected to cost about 0.7s. Rerunning from step 1 is then the undo: cheap, and correct by construction. Checkpoints (B) are kept for the lanes where a rerun is expensive.
+
+## 2. Evidence, and what it does not show
+
+### 2.1 Replay on a small app (2026-12-09, real Chrome, beagle-ab, 5 runs per lane)
+
+| Backend | Live median | Replay median | Live failures |
+|---|---|---|---|
+| No delay | 2.04s | 2.05s | 0/5 |
+| 100–400 ms per call | 2.45s | 2.08s | 0/5 |
+| Every 3rd call fails | 2.15s | 1.97s | 2/5 |
+| Backend stopped | fails | passes, 1.83s | n/a |
+
+- The failed live runs each waited about 36s: a driver bug. A failed check now ends a click or input step within `AssertWait`.
+- A **navigate** step still runs under the 30s session timeout (`driver.go`). That is fixed in Phase 1.
+- No figure from the flaky row is used, and 5 runs is too few for a rate. Phase 0 re-measures with 30.
+- Where a ~2.1s replay run goes:
+  - about 0.96s starting and stopping Chrome;
+  - about 0.9s of fixed post-step sleeps;
+  - about 0.2s of work.
+
+  **On passing small-app runs, startup and fixed waits dominate, not the network.**
+
+### 2.2 Production backends (published, measured): what they do and do not say
+
+| Shape | Value | Source |
+|---|---|---|
+| Distinct services per request | median 2–13, P99 14–39 | Huye et al., Meta, USENIX ATC 2023 |
+| Descendant calls per RPC | ≤ 13 for half of methods | Seemakhupt et al., Google, SOSP 2023 |
+| Per-call latency | p50 ≈ 10 ms; median method's p99 ≈ 225 ms | Google, SOSP 2023 |
+| Per-call errors | 1.9% of RPCs; ≈ 1% excluding cancellations | Google, SOSP 2023 |
+| Large-test flakiness | 14% of large tests vs 0.5% of small | Listfield, Google Testing Blog, 2017 |
+
+What these figures are:
+- **They are backend-internal:** fan-out behind a gateway, and RPC errors before retries. A browser usually sees a few origins and fewer errors. Browser-visible counts and rates are not measured here.
+- Classified flaky-test studies put network and external causes at about 5–13% of flakes (Luo FSE 2014; Romano ICSE 2021; Gruber ICST 2021). They cluster (Parry et al. 2025).
+- **The claim is narrow:** backend failures are the class replay removes, and the class a team cannot fix from its branch. Not most flakes.
+- **Not yet measured, and measured in Phase 0:** the share of a real suite's grid session time spent waiting on browser-visible backend calls. Lever G's value rests on it.
+
+## 3. Cheaper, CI-shaped runs (lever C)
+
+### 3.1 A suite runner for CI
+
+- **Command:** `agnt replaytest run [--suite <glob>] [--parallel N] [--junit out.xml]`. It runs scenarios from `.agnt/replaytests/` and exits 0 only if all pass.
+- **Output:** per-scenario results and timings in JUnit, plus the drift report (§4.3).
+- **The MCP tool stays** for interactive use. CI uses the CLI and needs no MCP client.
+- **Licensing:** Pro, like the rest of replay, checked once per suite run.
+
+### 3.2 One browser per suite, parallel contexts
+
+- Chrome launches once per suite run. Each scenario gets a fresh **browser context** (CDP `Target.createBrowserContext`): isolated cookies, storage, cache and service workers.
+- Up to N contexts run in parallel. N defaults to booked cores minus one.
+- **Per-context timeout:** a hung context is closed at its scenario's cap. A browser crash fails the scenarios in flight, marks them `browser-crash` (not failures of the app), restarts the browser and continues.
+- **Baselines:** `RunSeed` today fills missing DOM signatures into the scenario it is given. In parallel runs each context works on its own copy. Baselines are written once, at the end, by the runner, and only from a passing serial run (`--baseline`).
+- **Isolation tests:** a run writes localStorage, IndexedDB, a cookie, a cache entry and a service worker; the next context sees none of them.
+
+### 3.3 No fixed sleeps in replay
+
+- `runStep` already polls assertions and the DOM signature (`AssertWait`). In replay, the fixed 300 ms sleep is dropped for every step that has a signature or assertions. The polling is the settle.
+- Steps with neither keep the sleep and are listed.
+- Live runs keep the sleep.
+- No step-to-call attribution is needed for this.
+- Navigate gets the same `AssertWait` bound as click and input.
+
+### 3.4 Whole bodies
+
+- **Today:** the proxy keeps 10 KB of a same-origin body (`maxRecordedBody`) and the page 32 KB of a cross-origin one (`MaxReplayCaptureBody`). An app parsing cut JSON usually rejects it, and most real list responses exceed 10 KB.
+- **New:** during a replay recording only, bodies are captured whole up to a cap of 5 MB per body and 50 MB per scenario. They are stored as scenario blobs, and redaction runs on them before writing.
+- A body over the cap is still marked `Truncated` and listed by `stop`. The live traffic log keeps its 10 KB cap.
+
+### 3.5 Done-when (Phase 1)
+
+On the small app, over 30 runs: replay median ≤ 0.7s per run, browser setup ≤ 0.2s per run, pass rate unchanged, isolation tests green.
+
+A 20-scenario suite with 4 contexts finishes in ≤ 35% of serial wall-clock.
+
+On a recorded app with list responses over 10 KB, replay passes where it fails today.
+
+**These targets are re-derived from Phase 0's re-measurement before Phase 1 starts.**
+
+## 4. Existing suites and drift (lever E)
+
+### 4.1 What Playwright already has, and what agnt adds
+
+Playwright can already replay HAR files (`routeFromHAR`) and mock routes (`page.route`). agnt does not replace that. It adds:
+- **Recording from a real session in the developer's browser,** through agnt's proxy, with no test script written first.
+- **Deterministic redaction before anything is written,** with counts per kind.
+- **The coding assistant's edit path** (`edit` variants).
+- **A drift report** (§4.3) that `routeFromHAR` does not give.
+
+### 4.2 Export
+
+- `agnt replaytest export <name> --format har` writes a HAR that `routeFromHAR` accepts, built from the redacted scenario, so suites use Playwright's own documented replay.
+- A small Playwright fixture reports drift against that HAR.
+- **Not covered:** service workers, web workers and Playwright's `request` context bypass page routing. The export says so.
+- Exported recordings carry the same redaction. `stop` refuses to export a scenario recorded with built-in redaction off.
+
+### 4.3 Drift
+
+**Request drift.** Every replay, and the Playwright fixture, reports:
+- unrecorded calls: the app made a call the recording does not have;
+- unused recordings.
+
+**Response drift.**
+- `compare --live` (exists) also records each live JSON response's **shape**: key paths and value types, never values. It reports changed shapes against the recording.
+- A backend that changes a field under the same request is caught here, and not by request drift.
+
+**Re-recording** is not automatic. Drift above 0 fails `agnt replaytest run --drift-fails` if the team opts in, and names the scenarios to re-record.
+
+When a coding assistant asks agnt about a diff, agnt lists the recordings whose request paths appear in the changed code, by path string match. This is a hint, and labelled as one.
+
+## 5. Chaos search in replay (lever D)
+
+### 5.1 Dependencies, faults and the space
+
+**Dependency:** a browser-visible route group:
+- an origin (`MatchKey.Origin`, for cross-origin calls);
+- or a path prefix on the app's own origin, 2 segments by default.
+
+Users can name groups in `.agnt.kdl`. agnt cannot see services behind a gateway, so a fault models "this route group fails, as the browser sees it".
+
+A **group-level fault** applies to every recording in the group, for the whole run, starting at a chosen step. "Neighbouring groups" means groups whose recordings were called in the same step.
+
+| Fault | Stored as an `edit` op |
+|---|---|
+| 500, 503 | `set_status` (exists) |
+| empty `[]` / `{}` | `set` (exists) |
+| network error (fetch rejects, XHR `onerror`) | `network_error {recording}` (new) |
+| slow +N ms | `delay {recording, ms}` (new) |
+| hang | `hang {recording}` (new): no answer, ever |
+| malformed | `truncate {recording, bytes}` (new) |
+
+- **Timeouts:** a hang is judged by the app's own timeout, read from `.agnt.kdl` (`chaos.app_timeout`). The step cap is raised to that value plus 1s for that trial only. With no value set, hang trials are skipped and listed.
+- **Space:** groups × faults × start steps, limited to groups called at or after the start step. Start steps come from the order of first use in the recorded run, which needs no per-call attribution.
+
+### 5.2 The oracle
+
+Rules are checked in this order:
+
+1. **Handled:** a project-declared error selector (`chaos.error_ui`, e.g. `[role=alert]`) is present at the step where the fault first applies. Later steps that cannot run are then **expected**, and the trial ends there as Handled.
+2. **Fail:** any of:
+   - an uncaught error or unhandled rejection, collected from **every** document of the run, not only the last (the collector is re-read before each navigation);
+   - a blank body;
+   - a declared loading selector (`chaos.loading_ui`) still present at the cap;
+   - a step that cannot run with no error UI shown.
+3. **Pass:** all assertions pass.
+
+Without `chaos.error_ui`, the sweep reports Fail and Pass only, and says the oracle is incomplete. The driver gains a **continue-after-handled** mode for chaos runs: today `RunSeed` stops at the first failed step.
+
+### 5.3 Search, with rerun as the undo
+
+1. **Sweep:** each trial runs the whole scenario from step 1 in a fresh context, with the fault applied from its start step. At about 0.7s per run, the default budget (200 runs or 15 minutes) covers about 200 trials. The report states coverage: trials run of trials in the space.
+2. **Group** failures by signature: the failing rule, plus the error fingerprint.
+3. **Split on failure:** for each signature, try the same fault on the neighbouring groups, and on adjacent start steps. Narrow multi-fault failures with ddmin (Zeller & Hildebrandt 2002).
+4. **Confirm:** rerun each minimal failure 3 times. A finding that does not reproduce every time is reported as flaky, not published as a bug.
+5. **Output:** each confirmed minimal failure is saved through `edit` as a named variant holding the start step and fault ops, so it replays the fault itself. The coding assistant picks branches to deepen, and `explore` hands them to subagents.
+
+Checkpoints are not used in replay chaos. If Phase 0 finds real scenarios whose replay runs exceed 5s, Phase 7 may add them, gated on §7.5.
+
+## 6. Multi-browser and grid lanes (lever G)
+
+### 6.1 Multi-browser
+
+- **Driver interface:** chromedp (today, Chrome), plus WebDriver BiDi (a W3C working draft, shipped in Chrome and Firefox). In BiDi the bundle is injected with `script.addPreloadScript`.
+- **Safari and real devices:** they need WebDriver Classic, which has no preload script. Phase 0 checks whether a replay-only serving mode (§6.2) can inject the bundle into HTML for them.
+- **Not claimed:** identical rendering across browsers. Replay removes the backend from the comparison.
+
+### 6.2 Grid lane
+
+- **No dev proxy reaches the grid.** agnt's dev proxy carries instrumentation and a page-exec channel. Instead, a **replay-only server** is used. It serves the app's static assets and injects the replay bundle into HTML, and it has no control channel, no exec and no agent input. Like `agnt publish serve`, it is bound to loopback and is reachable only through the vendor's tunnel for the run.
+- **What crosses to the vendor:** recorded response bodies, and they appear in the vendor's videos and logs.
+  - A recording made against a declared **non-production environment with test users** (§9.0) goes to the grid with no extra step.
+  - A recording from any other environment needs `--allow-recorded-data`, which the report echoes. Redaction removes credentials, not business data.
+- **Phase 0 kill-checks, with thresholds:**
+  - the vendor's terms permit the tunnel (yes or no);
+  - session start ≤ 30% of a median suite test's length;
+  - the browser-visible backend wait share of a real suite's session time is ≥ 20%.
+
+  Any miss cancels Phase 6.
+
+## 7. Checkpoints and speed-run (lever B), for the lanes where reruns are expensive
+
+### 7.1 Scope
+
+Checkpoints are built only if both hold:
+- Phase 0 or Phase 6 shows a lane, live or grid, where a scenario's prefix costs ≥ 3s;
+- and the break-even (§7.5) holds there.
+
+Otherwise this section stays a design.
+
+### 7.2 Layers and restore
+
+| Layer | Captured from | Restored by |
+|---|---|---|
+| Route | `location` | final navigation |
+| Cookies | the context's jar (`Storage.getCookies`; BiDi `storage.getCookies`) | `Storage.setCookies` / BiDi `storage.setCookie` before navigation |
+| Web storage, IndexedDB | page script, IndexedDB up to 5 MB | a bootstrap document the driver serves itself (CDP `Fetch.fulfillRequest`) on the app's origin, with no app code; it writes storage and **awaits IndexedDB transaction completion** |
+| Service workers | not captured | unregistered in the bootstrap document before navigation, so none intercepts the restore |
+| App store | adapter (§7.3) | adapter |
+| Replay cursor | consumed recordings and hits | the worker. A request made during boot that matches a recording consumed in the prefix is answered again from the prefix, and counted. |
+| Fingerprint | URL, `DOMSignature`, a **hash** of form control values, storage key names, store hash, cursor | verify only |
+
+The fingerprint never stores raw form values or storage values, only hashes and key names.
+
+### 7.3 Store adapters
+
+Decision (user, 2026-12-10): use the app's existing global hook when there is one, and add testing code for apps that need it.
+
+**Option 1: an existing global.** The app names it in `.agnt.kdl`, for example `replaytest { store "zustand" global="__APP_STORE__" }`.
+- agnt never guesses a global or searches the heap.
+- It uses only the library's documented API:
+  - Zustand: `getState`, and `setState` merging JSON-safe keys, never replacing function-valued keys;
+  - Pinia: `state.value`;
+  - TanStack Query: `dehydrate` and `hydrate`;
+  - Redux: `getState`, for capture only.
+- Restore happens after boot, which can race route guards. Verify and confirmation (§7.4) catch it, and the step is marked lossy.
+
+**Option 2: testing code at store creation.** For apps with no global, a lossy post-boot restore, or Redux:
+- Redux: `agnt.reduxEnhancer()` in `configureStore({ enhancers })` supplies the snapshot as preloaded state. A live Redux store's reducer cannot be replaced through its documented API.
+- Zustand: a middleware.
+- Pinia: a plugin added with `pinia.use()` before `app.mount()`.
+- TanStack Query: `hydrate` before render.
+- Anything else: `agnt.registerCheckpoint({ save, restore })`.
+
+**Rules:**
+- No writing React component state through the DevTools hook (an internal interface).
+- Component-only state is not restored. Those steps are lossy.
+
+### 7.4 Verify, invalidate, confirm
+
+- **Verify:** every fingerprint field must match. A mismatch makes the step lossy; that run restarts from step 1, and the report says so.
+- **Invalidation key:** scenario content hash, bundle version, redaction rules hash, and the app's entry HTML plus script contents hash. Contents, not URLs, so a dev server with unhashed URLs still invalidates.
+- **Confirmation per consumer:** the first time each scenario uses a checkpoint (each `from:` consumer, §7.5), its suffix runs both from the restore and from step 1. Outcomes and DOM signatures must match. Agreement for one consumer says nothing about another.
+
+### 7.5 Speed-run and break-even
+
+A scenario may declare `from: "checkout-prefix@6"`.
+
+```
+today:     M × (prefix + suffix)
+speed-run: prefix + capture + M × (restore + verify + suffix)
+           + Σ confirmations (one prefix + suffix per consumer, once per invalidation)
+           + lossy fallbacks (a full rerun each)
+pays when: (M − 1) × prefix > capture + M × (restore + verify) + confirmations + fallbacks
+```
+
+**Gate:** measured on 3 apps in the target lane. Speed-run ships in a lane only if it saves ≥ 30% of suite time there, with identical outcomes.
+
+**Persistence.** With a coding assistant committing daily, the invalidation key changes on most CI runs. So in CI, checkpoints live **in memory for one suite run**: capture once, use M times, discard. Disk persistence exists only for local reruns, under §9.1.
+
+### 7.6 Live mode
+
+- Server state must match the checkpoint. The app declares a **reset hook** (§9.3) that restores server state and establishes the session itself, for example by seeding a test user and issuing its cookie.
+- In a declared test environment (§9.0), a checkpoint may keep the test user's session, and a live restore may reuse it. If the server rejects it, the hook signs the test user in again.
+- Outside a test environment, a live restore never uses credentials from a checkpoint.
+- Without a trusted hook, live speed-run and live chaos are refused before navigation.
+- **Third parties in live mode** (payments, mail, anything outside the app's own origins) are always answered from the recording. A reset hook cannot undo a third-party write, so none is ever made.
+
+## 8. What this is not
+
+- Not undo for server state. Replay has none; live mode needs a trusted hook, and third parties stay recorded.
+- Not a fix for flakes caused by test code (async waits, order dependence), which are most flakes in the literature.
+- Not a substitute for the real services: drift (§4.3) and live `compare` keep recordings honest.
+- **HTTP only.** WebSocket and SSE data cannot be answered or faulted, and steps relying on it are reported. Steps are the four kinds in `scenario.go`.
+
+## 9. Security
+
+### 9.0 Proportionate by environment
+
+Decision (user, 2026-12-10): teams that test with test users in non-production environments should not pay for controls meant for production data. A recording is classed by where it was made:
+
+- **Test environment:** declared in `.agnt.kdl`, e.g. `replaytest { environment "staging" kind="test" hosts="staging.example.com" }`. The recording's base URL and cross-origin hosts must all be declared hosts or loopback. For recordings classed this way:
+  - built-in redaction still runs, because it is cheap and keeps third-party keys out of git, but test-user session cookies and tokens may be kept with `keep "session"`;
+  - export and grid use need no flags;
+  - checkpoints may persist with the test user's session;
+  - HTTP hooks to declared hosts run without a per-host confirmation.
+- **Anything else,** including undeclared hosts: everything in §9.1–9.4 applies as written.
+
+What does not relax, in any environment:
+- command-hook approval, because that is code execution, not data;
+- the grid server's lack of a control channel;
+- refusing to export a recording made with built-in redaction off, unless it is a test-environment recording.
+
+### 9.1 What is written, and where (outside a test environment)
+
+- Recordings are redacted before writing. When `.agnt.kdl` turns built-in redaction off, agnt:
+  - writes the recording only with the existing loud warning;
+  - **refuses to export it** (§4.2);
+  - **refuses to use it on a grid** (§6.2);
+  - **refuses to persist checkpoints from it**.
+- Outside a test environment, checkpoints persist to disk only for local reruns, only from replay runs of a scenario recorded with redaction on. A second redaction pass that changes anything discards them.
+- Files are owner-only (0600) in a git-ignored directory; agnt adds the rule and warns if the directory is tracked.
+- Expiry (7 days) is enforced on read. A checkpoint restores only into a context agnt created.
+
+### 9.2 Store hooks
+
+- Testing-code adapters (§7.3 option 2) read a one-shot value that agnt's preload script defines on a `Symbol` key before app code runs. The adapter deletes it on first read.
+- Outside an agnt run the value is absent, and the adapter does nothing. Its production export is a no-op.
+- A global the app already exposes (option 1) is the app's own exposure. agnt adds none, and touches it only inside a run it started.
+
+### 9.3 Reset and seed hooks
+
+- **HTTP hooks** are loopback-only by default. A declared test-environment host (§9.0) is allowed by that declaration. Any other host needs an allow entry and a first-run confirmation.
+- **Command hooks** are code execution from a repo file that a cloned repo or the coding assistant can write.
+  - A command hook runs only after **the user** approves it with `agnt hooks approve`, a CLI command the MCP tool cannot call. The coding assistant therefore cannot approve its own hook.
+  - The approval is stored in the user's own config outside the repo. It is keyed by a hash of the command **and of every repo file it names** (the script it runs, and package.json for `npm run`). A change to any of them needs approval again.
+- In CI, hooks run only with an explicit `--allow-hooks` flag on the CI's own command line.
+- A refused hook refuses the trial before navigation.
+
+### 9.4 Grid
+
+- The replay-only server (§6.2) has no control channel, exec or agent input, and is reachable only through the tunnel, for the run.
+- Recorded data reaches the vendor freely from a test environment (§9.0), and otherwise only with `--allow-recorded-data`.
+- No checkpoint credentials ever reach a grid session.
+
+## 10. Scenario and config changes
+
+All additive; older scenarios stay valid.
+- **Scenario:** `Scenario.from`, `environment` (the class it was recorded in); the `network_error`, `delay`, `hang` and `truncate` edit ops; whole-body blobs.
+- **`.agnt.kdl` `replaytest` keys:** `environment` (name, kind, hosts, `keep "session"`), `chaos.error_ui`, `chaos.loading_ui`, `chaos.app_timeout`, route-group names, `store`, hooks.
+
+## 11. Phases
+
+| Phase | Scope | Gate (numbers measured; 30 runs unless stated) |
+|---|---|---|
+| 0 | Re-measure §2.1 after the fail-fast fix; run the 23-endpoint benchmark; measure backend wait share on one real suite; grid checks (§6.2); BiDi spike on Firefox; Safari injection check | Every check yields a number against its threshold (§6.2), or a yes/no. Phase 1's targets are re-derived from the result |
+| 1 | §3: CLI suite runner and JUnit, browser reuse, parallel contexts, no fixed sleeps in replay, navigate bound, whole bodies | §3.5 |
+| 2 | §4: HAR export, drift report (request and response shape), Playwright fixture | A ≥ 10-test Playwright suite passes with the backend stopped, using exported HARs; an injected request change and an injected response-field change are each reported |
+| 3 | §5: chaos sweep, oracle, new fault ops, continue-after-handled, split, ddmin, confirm | On the benchmark: every seeded handling bug found in budget, 0 non-reproducing findings published. On one real app with ≥ 8 route groups: completes in budget and reports coverage |
+| 4 | §6.1: BiDi driver | The same scenario passes in Chrome and Firefox via BiDi |
+| 5 | Safari via the replay-only server, if Phase 0 said yes | One scenario passes on Safari |
+| 6 | §6.2: grid lane, if Phase 0's checks passed | Vendor-measured session seconds for a suite fall ≥ 25% versus live, with no pass-rate change |
+| 7 | §7: checkpoints, adapters, speed-run, in the lanes where §7.1 holds | §7.5 break-even gate; ≥ 90% of steps non-lossy on 3 named apps; every injected lossiness caught |
+| 8 | §7.6 and §9.3: live hooks, live speed-run, live chaos | Refuses without an approved hook; never reruns a write step without a reset; an approval survives only unchanged hashes; third parties are never called live |
+
+All of this is Pro (`advanced_testing`). `list` and `show` stay free.
+
+## 12. Decisions for the user
+
+1. ~~Store adapters.~~ Decided 2026-12-10: use an existing global hook when present; add testing code when needed.
+2. Is the default chaos budget of 200 runs or 15 minutes right?
+3. ~~Playwright export before speed-run.~~ Decided 2026-12-10: yes (Phase 2, ahead of checkpoints in Phase 7).
+4. ~~Security strictness.~~ Decided 2026-12-10: proportionate by environment (§9.0); test environments with test users take the light path.
+5. Do you accept checkpoints moving to Phase 7, behind a measured break-even, now that replay chaos uses reruns as its undo?
+
+## 12a. Open issues from review round 3 (panel median 7.0 of a 8.5 target)
+
+These must be resolved before the phase they block starts:
+
+1. **HAR export (Phase 2).** A scenario stores templated paths (`:id`, `:jwt`), query key names without values, and a request body signature, not the body. A HAR for `routeFromHAR` needs concrete URLs and bodies.
+   - Fix: keep the concrete URL, query and request body per recording at record time, after redaction.
+   - Or: drop HAR and export a small Playwright route handler that uses agnt's own matcher.
+2. **Step attribution (Phase 3).** "Start steps" and "neighbouring groups" need each call linked to a step. Today neither `Step` nor `Recording` has the link, so §5.1's claim that none is needed is wrong. Recording must stamp calls with the active step, or chaos faults from step 1 only.
+3. **Oracle gaps (Phase 3):**
+   - A faulted write (POST, PUT, DELETE) whose UI still shows success passes every rule. Add: a faulted write must show error UI or the trial fails.
+   - An alert already on screen must not mark a crash as Handled; check uncaught errors first.
+   - `__rt_errors` resets per document, so errors must be drained before every document change, including clicks that navigate.
+4. **Whole bodies (Phase 1).** 50 MB in `Scenario.Blobs` inside the scenario JSON would bloat git and be re-injected per document. Store large bodies as separate content-addressed files and serve them from the worker on demand.
+5. **Settle (Phase 1).** Dropping the 300 ms sleep is unsafe when a `present` assertion already holds before the action, and for baseline capture. Keep the sleep for those steps, and bound the implicit first navigation and `WaitReady` too.
+6. **Confirmation cost in CI (Phase 7).** With in-memory checkpoints per suite run, confirming every consumer every run costs M full runs, so speed-run cannot pay in CI as written. Confirm once per invalidation key and cache that verdict, not the checkpoint.
+7. **Test-environment trust (§9.0).** `.agnt.kdl` is a repo file a cloned repo or assistant can edit. Declaring a production host `kind="test"` must need the same out-of-repo user approval as command hooks; the relaxed rules then apply. CI `--allow-hooks` likewise needs a pinned hash, not a bare flag.
+8. **Live third parties (§7.6).** An in-page shim cannot stop form posts, redirects or worker traffic to third parties. Live mode needs the proxy to block undeclared third-party origins, and it must say what it cannot block.
+9. **CI front end (Phase 1).** Replay still loads HTML and scripts from `Scenario.BaseURL`. CI needs a `--base-url` and a documented way to serve the built front end.
+10. **Grid thresholds (Phase 0 and 6).** A wait share ≥ 20% cannot meet a ≥ 25% session-seconds gate. Measure removable wait on the critical path, and align the two thresholds.
+11. **Re-recording.** This is the cost the assistant raises, and no lever lowers it. A scheduled live re-record into a branch, with a diff for review, is the candidate.
+
+## 13. Sources
+
+- Seemakhupt et al., "A Cloud-Scale Characterization of Remote Procedure Calls", SOSP 2023. <https://foci.uw.edu/papers/sosp23-rpc.pdf>
+- Huye et al., "Lifting the veil on Meta's microservice architecture", USENIX ATC 2023. <https://www.usenix.org/system/files/atc23-huye.pdf>
+- Dean & Barroso, "The Tail at Scale", CACM 2013. <https://www.barroso.org/publications/TheTailAtScale.pdf>
+- Listfield, "Where do our flaky tests come from?", Google Testing Blog, 2017. <https://testing.googleblog.com/2017/04/where-do-our-flaky-tests-come-from.html>
+- Luo et al., FSE 2014; Romano et al., ICSE 2021; Gruber et al., ICST 2021; Parry et al., 2025 preprint, <https://arxiv.org/abs/2504.16777>
+- Zeller & Hildebrandt, "Simplifying and Isolating Failure-Inducing Input", IEEE TSE 2002.
+- W3C WebDriver BiDi (working draft). <https://w3c.github.io/webdriver-bidi/>
+- Playwright: `routeFromHAR` <https://playwright.dev/docs/mock#mocking-with-har-files>, `addInitScript`, `storageState` <https://playwright.dev/docs/auth>
