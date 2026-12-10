@@ -163,3 +163,25 @@ func TestDOMSkeleton_FixtureDocuments(t *testing.T) {
 	gone := strings.Replace(home, `<form data-testid="quick-note"><textarea name="content"></textarea><button type="submit">Save note</button></form>`, "", 1)
 	assert.False(t, CompareSkeleton(hb, DOMSkeleton(gone)).OK(DefaultDOMSimilarity), "the form gone fails")
 }
+
+// A test id that embeds a row's id is one token whatever the id: adding a
+// row, or rows with other ids, leaves the skeleton as it was.
+func TestDOMSkeleton_TestIDsWithEmbeddedIDs(t *testing.T) {
+	row := func(id string) string {
+		return `<tr class="r" data-testid="widget-row-` + id + `"><td>w</td></tr>`
+	}
+	page := func(rows ...string) string {
+		return `<main><table><tbody>` + strings.Join(rows, "") + `</tbody></table>` +
+			`<section data-testid="widget-` + "cmxhn5oh7001xh9c7h5c2xz4b" + `-detail"><h2>Detail</h2></section></main>`
+	}
+	two := DOMSkeleton(page(row("3f2a6c1e-8b4d-4e0f-9a7b-1c2d3e4f5a6b"), row("9d8c7b6a-5f4e-4d3c-8b2a-0f1e2d3c4b5a")))
+	three := DOMSkeleton(page(row("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"), row("42"), row("ckq8x7z0a0001ab12cd34ef56"), row("3f2a6c1e-8b4d-4e0f-9a7b-1c2d3e4f5a6b")))
+	assert.Equal(t, two, three)
+	assert.Contains(t, two, "T main>table* widget-row-:id")
+	assert.Contains(t, strings.Join(two, "\n"), "T main widget-:id-detail")
+
+	// A test id that is a word stays as it is.
+	assert.Equal(t, "save-button", normalizeTestID("save-button"))
+	assert.Equal(t, "step-v2", normalizeTestID("step-v2"))
+	assert.Equal(t, "row-:id", normalizeTestID("row-123"))
+}

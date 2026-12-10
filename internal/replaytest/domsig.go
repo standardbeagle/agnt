@@ -234,7 +234,7 @@ func addSkeletonTokens(n *html.Node, ctx string, repeated bool, counts map[strin
 	testID := func(where string) {
 		for _, ta := range []string{"data-testid", "data-test", "data-cy", "data-test-id", "data-qa"} {
 			if v, ok := attr(n, ta); ok && v != "" {
-				add("T " + where + " " + normalizeSkeletonText(v))
+				add("T " + where + " " + normalizeSkeletonText(normalizeTestID(v)))
 				return
 			}
 		}
@@ -287,6 +287,34 @@ func addSkeletonTokens(n *html.Node, ctx string, repeated bool, counts map[strin
 		}
 	}
 	return ctx
+}
+
+// testIDUUID finds a UUID anywhere in a test id.
+var testIDUUID = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// testIDSep splits a test id into segments.
+var testIDSep = regexp.MustCompile(`[-_:./]`)
+
+// normalizeTestID replaces the ids a test id embeds ("row-3f2a…-…",
+// "client_cmxhn5oh7001xh9c7h5c2xz4b", "item-42") with ":id", so a row's test
+// id is one token whichever row it is: a UUID anywhere, and any segment that
+// is all digits or an opaque id (isOpaqueID: a cuid, nanoid, ObjectId or
+// ULID).
+func normalizeTestID(v string) string {
+	v = testIDUUID.ReplaceAllString(v, ":id")
+	seps := testIDSep.FindAllString(v, -1)
+	segs := testIDSep.Split(v, -1)
+	var b strings.Builder
+	for i, seg := range segs {
+		if digitsSegment.MatchString(seg) || isOpaqueID(seg) {
+			seg = ":id"
+		}
+		b.WriteString(seg)
+		if i < len(seps) {
+			b.WriteString(seps[i])
+		}
+	}
+	return b.String()
 }
 
 // SkeletonDiff is the outcome of comparing a page's skeleton with a step's
