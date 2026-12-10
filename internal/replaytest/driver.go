@@ -240,8 +240,8 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			return "", nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:
-		if err = sess.RunWithTimeout(wait, chromedp.Submit(step.Selector, chromedp.ByQuery)); err != nil {
-			return "", nil, fmt.Errorf("submit %s: %w", step.Selector, err)
+		if err = d.submit(sess, sc, step, wait); err != nil {
+			return "", nil, err
 		}
 	default:
 		return "", nil, fmt.Errorf("unknown step kind %q", step.Kind)
@@ -290,6 +290,57 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 		}
 	}
 	return route, failures, nil
+}
+
+// submit replays one user submit so the page's own handlers run: a click on
+// the recorded submitter (its click handlers, then the form's submit event),
+// or, for a form submitted with Enter, form.requestSubmit(), which fires the
+// submit event a framework listens for. chromedp.Submit calls form.submit(),
+// which fires no submit event: a React onSubmit never ran and the browser
+// posted the form natively, reloading the page.
+//
+// A scenario recorded before submits were one step has the click and the
+// submit as two: the click already submitted, so the submit step only
+// settles and checks (submittedByPreviousClick).
+func (d *Driver) submit(sess *cdp.AutomationSession, sc *Scenario, step *Step, wait time.Duration) error {
+	if step.Submitter != "" {
+		if err := sess.RunWithTimeout(wait, chromedp.Click(step.Submitter, chromedp.ByQuery)); err != nil {
+			return fmt.Errorf("submit %s (click %s): %w", step.Selector, step.Submitter, err)
+		}
+		return nil
+	}
+	if submittedByPreviousClick(sc, step) {
+		return nil
+	}
+	var res string
+	expr := fmt.Sprintf(`(function(){var f=document.querySelector(%s);`+
+		`if(!f)return 'missing';if(f.tagName!=='FORM'&&f.form)f=f.form;if(!f||f.tagName!=='FORM')return 'not a form';`+
+		`if(typeof f.requestSubmit==='function'){f.requestSubmit();}else{f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}return 'ok';})()`,
+		jsString(step.Selector))
+	if err := sess.RunWithTimeout(wait, chromedp.WaitReady(step.Selector, chromedp.ByQuery), chromedp.Evaluate(expr, &res)); err != nil {
+		return fmt.Errorf("submit %s: %w", step.Selector, err)
+	}
+	if res != "ok" {
+		return fmt.Errorf("submit %s: %s", step.Selector, res)
+	}
+	return nil
+}
+
+// submittedByPreviousClick reports whether step is the second half of a
+// legacy click+submit pair: the step before it clicked an element inside
+// this form.
+func submittedByPreviousClick(sc *Scenario, step *Step) bool {
+	for i := range sc.Steps {
+		if &sc.Steps[i] != step {
+			continue
+		}
+		if i == 0 {
+			return false
+		}
+		prev := sc.Steps[i-1]
+		return prev.Kind == StepClick && strings.HasPrefix(prev.Selector, step.Selector+" ")
+	}
+	return false
 }
 
 // DefaultAssertWait bounds how long a step's assertions may take to hold.

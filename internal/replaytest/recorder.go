@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,29 +34,12 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 		Blobs:      map[string]string{},
 	}
 	sc.Steps = []Step{{Kind: StepNavigate, Selector: startPath(entries)}}
+	for _, ev := range orderedInteractions(entries) {
+		addInteractionStep(sc, ev)
+	}
 	blobN := 0
 	for _, e := range entries {
 		switch e.Type {
-		case proxy.LogTypeInteraction:
-			if e.Interaction == nil {
-				continue
-			}
-			kind, ok := mapInteractionKind(e.Interaction.EventType)
-			if !ok || e.Interaction.Target.Selector == "" {
-				continue
-			}
-			// The page reports the field's whole value on every keystroke;
-			// keep only the last one so replay types it once.
-			if last := &sc.Steps[len(sc.Steps)-1]; kind == StepInput && last.Kind == StepInput && last.Selector == e.Interaction.Target.Selector {
-				last.Value = e.Interaction.Value
-				continue
-			}
-			sc.Steps = append(sc.Steps, Step{
-				Index:    len(sc.Steps),
-				Kind:     kind,
-				Selector: e.Interaction.Target.Selector,
-				Value:    e.Interaction.Value,
-			})
 		case proxy.LogTypeHTTP:
 			h := e.HTTP
 			if h == nil {
@@ -117,6 +101,78 @@ func AssembleScenario(name, baseURL string, entries []proxy.LogEntry) *Scenario 
 	}
 	coalesceHits(sc)
 	return sc
+}
+
+// orderedInteractions returns the log's interaction events in the order the
+// user performed them: by the page's own stamp (PageTime, then Seq), taken
+// when the event happened. Log order is when the proxy received a batch, and a
+// debounced input is recorded after a click that followed it. Events without a
+// stamp (an older page script) keep their log order among themselves.
+func orderedInteractions(entries []proxy.LogEntry) []*proxy.InteractionEvent {
+	var evs []*proxy.InteractionEvent
+	for _, e := range entries {
+		if e.Type == proxy.LogTypeInteraction && e.Interaction != nil {
+			evs = append(evs, e.Interaction)
+		}
+	}
+	sort.SliceStable(evs, func(i, j int) bool {
+		a, b := evs[i], evs[j]
+		if a.PageTime == 0 || b.PageTime == 0 {
+			return false
+		}
+		if a.PageTime != b.PageTime {
+			return a.PageTime < b.PageTime
+		}
+		return a.Seq < b.Seq
+	})
+	return evs
+}
+
+// addInteractionStep appends the step that replays ev, if it has one.
+//
+// One user submit is one step. Clicking a submit button fires a click and
+// then the form's submit: the pair becomes a single submit step that names
+// the button as its Submitter, and replay clicks it. A submit with no click
+// before it (Enter in a field) is a submit step without one.
+func addInteractionStep(sc *Scenario, ev *proxy.InteractionEvent) {
+	kind, ok := mapInteractionKind(ev.EventType)
+	if !ok || ev.Target.Selector == "" {
+		return
+	}
+	last := &sc.Steps[len(sc.Steps)-1]
+	// The page reports the field's whole value on every keystroke;
+	// keep only the last one so replay types it once.
+	if kind == StepInput && last.Kind == StepInput && last.Selector == ev.Target.Selector {
+		last.Value = ev.Value
+		return
+	}
+	if kind == StepSubmit && last.Kind == StepClick && clickSubmitted(last.Selector, ev.Target.Selector, ev.Submitter) {
+		last.Kind = StepSubmit
+		last.Submitter = last.Selector
+		if ev.Submitter != "" {
+			last.Submitter = ev.Submitter
+		}
+		last.Selector = ev.Target.Selector
+		last.Value = ""
+		return
+	}
+	sc.Steps = append(sc.Steps, Step{
+		Index:     len(sc.Steps),
+		Kind:      kind,
+		Selector:  ev.Target.Selector,
+		Value:     ev.Value,
+		Submitter: ev.Submitter,
+	})
+}
+
+// clickSubmitted reports whether a click on clickSel is what submitted the
+// form formSel: it hit the submitter the page named (or an element inside
+// it), or, from a page script that names none, an element inside the form.
+func clickSubmitted(clickSel, formSel, submitter string) bool {
+	if submitter != "" {
+		return clickSel == submitter || strings.HasPrefix(clickSel, submitter+" ")
+	}
+	return strings.HasPrefix(clickSel, formSel+" ")
 }
 
 // startPath returns the path (with query) of the page the recording began on:

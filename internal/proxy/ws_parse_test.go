@@ -16,6 +16,23 @@ var testURL = "http://localhost:3000/dashboard"
 
 // ── parseInteractionEvent ──────────────────────────────────────────────────
 
+// The page stamps each event when it happened; the proxy keeps the stamp so
+// replaytest can order steps by it rather than by batch arrival.
+func TestParseInteractionEvent_PageStampAndSubmitter(t *testing.T) {
+	data := map[string]interface{}{
+		"event_type": "submit",
+		"target":     map[string]interface{}{"selector": "#login"},
+		"page_time":  1765361236123.375,
+		"seq":        float64(42),
+		"submitter":  "#login > button",
+	}
+	event := parseInteractionEvent(data, "m", testTS, testURL)
+	assert.InDelta(t, 1765361236123.375, event.PageTime, 1e-6)
+	assert.Equal(t, int64(42), event.Seq)
+	assert.Equal(t, "#login > button", event.Submitter)
+	assert.Equal(t, testTS, event.Timestamp, "Timestamp stays the receive time")
+}
+
 func TestParseInteractionEvent_Click(t *testing.T) {
 	data := map[string]interface{}{
 		"event_type": "click",

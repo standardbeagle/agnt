@@ -177,3 +177,39 @@ describe('pending send queue', () => {
     expect(stats.dropped).toBe(150);
   });
 });
+
+describe('event order and submits', () => {
+  function input(win, el, value) {
+    el.value = value;
+    el.dispatchEvent(new win.Event('input', { bubbles: true }));
+  }
+
+  it('stamps each event when it happens, so a debounced input sorts before the click that followed it', () => {
+    const win = page('<form id="f"><input id="title"><button id="go" type="submit">Go</button></form>');
+    win.document.getElementById('f').addEventListener('submit', (e) => e.preventDefault());
+    input(win, win.document.getElementById('title'), 'RT world');
+    // Clicked before the 300ms input debounce fired.
+    win.document.getElementById('go').click();
+
+    const hist = win.__devtool_interactions.getHistory(500);
+    const typed = hist.find((i) => i.event_type === 'input');
+    const click = hist.find((i) => i.event_type === 'click');
+    const submit = hist.find((i) => i.event_type === 'submit');
+    expect(typed, 'a pending input is flushed by the click, not lost to a navigation').toBeDefined();
+    expect(typed.value).toBe('RT world');
+    for (const ev of [typed, click, submit]) {
+      expect(ev.page_time).toBeGreaterThan(0);
+      expect(ev.seq).toBeGreaterThan(0);
+    }
+    const order = (a, b) => (a.page_time - b.page_time) || (a.seq - b.seq);
+    expect(order(typed, click)).toBeLessThan(0);
+    expect(order(click, submit)).toBeLessThan(0);
+  });
+
+  it('records the submitter of a submit', () => {
+    const win = page('<form id="f"><input id="q"><button id="go" type="submit">Go</button></form>');
+    win.document.getElementById('f').addEventListener('submit', (e) => e.preventDefault());
+    win.document.getElementById('go').click();
+    expect(lastOf(win, 'submit').submitter).toBe('#go');
+  });
+});

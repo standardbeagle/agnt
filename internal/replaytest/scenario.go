@@ -30,10 +30,15 @@ type Assertion struct {
 }
 
 type Step struct {
-	Index        int         `json:"index"`
-	Kind         StepKind    `json:"kind"`
-	Selector     string      `json:"selector"`
-	Value        string      `json:"value,omitempty"`
+	Index    int      `json:"index"`
+	Kind     StepKind `json:"kind"`
+	Selector string   `json:"selector"`
+	Value    string   `json:"value,omitempty"`
+	// Submitter is, on a submit step, the button the user clicked to submit
+	// the form: replay clicks it, so the page's click and submit handlers run
+	// as they did. Empty for a form submitted with Enter: replay calls the
+	// form's requestSubmit().
+	Submitter    string      `json:"submitter,omitempty"`
 	DOMSignature string      `json:"dom_signature"`
 	Assertions   []Assertion `json:"assertions"`
 }

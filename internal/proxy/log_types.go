@@ -291,6 +291,18 @@ type InteractionEvent struct {
 	Data      map[string]interface{} `json:"data,omitempty"` // Extra data (scroll_position, etc.)
 	// Untrusted mirrors LogEntry.Untrusted (see FrontendError.Untrusted).
 	Untrusted bool `json:"untrusted,omitempty"`
+	// PageTime and Seq stamp the event when it happened in the page:
+	// PageTime is performance.timeOrigin + performance.now() (ms on the epoch
+	// scale, monotonic within a document), Seq a per-document counter for
+	// events in the same millisecond. Timestamp is when the proxy received
+	// the batch, and a debounced input arrives after a click that followed
+	// it, so the user's order is (PageTime, Seq). Zero from an older page
+	// script.
+	PageTime float64 `json:"page_time,omitempty"`
+	Seq      int64   `json:"seq,omitempty"`
+	// Submitter is the selector of the button that submitted a form, for a
+	// submit event; empty for Enter in a field.
+	Submitter string `json:"submitter,omitempty"`
 }
 
 // InteractionTarget describes the DOM element that was interacted with.

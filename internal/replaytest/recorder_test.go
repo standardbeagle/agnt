@@ -121,3 +121,79 @@ func TestRecorderStartPathFallsBackToDocumentThenRoot(t *testing.T) {
 	assert.Equal(t, "/orders/9", AssembleScenario("x", "http://h", []proxy.LogEntry{api, doc}).Steps[0].Selector)
 	assert.Equal(t, "/", AssembleScenario("x", "http://h", []proxy.LogEntry{api}).Steps[0].Selector)
 }
+
+func ia(kind, sel string, pageTime float64, seq int64) proxy.LogEntry {
+	return proxy.LogEntry{Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{
+		EventType: kind, Target: proxy.InteractionTarget{Selector: sel}, PageTime: pageTime, Seq: seq,
+	}}
+}
+
+// The proxy receives a debounced input after the click that followed it; the
+// steps follow the page's own stamps, so the value is typed before the form
+// is submitted.
+func TestRecorderOrdersStepsByPageStamp(t *testing.T) {
+	typed := ia("input", "#description", 1000.5, 7)
+	typed.Interaction.Value = "A world"
+	sub := ia("submit", "#create-form", 1200.25, 9)
+	sub.Interaction.Submitter = "#create"
+	entries := []proxy.LogEntry{
+		ia("click", "#create", 1200.25, 8),
+		sub,
+		typed, // arrived last: recorded 300ms after the last keystroke
+	}
+	sc := AssembleScenario("order", "http://h", entries)
+	require.Len(t, sc.Steps, 3, "%+v", sc.Steps)
+	assert.Equal(t, StepInput, sc.Steps[1].Kind)
+	assert.Equal(t, "A world", sc.Steps[1].Value)
+	assert.Equal(t, StepSubmit, sc.Steps[2].Kind)
+}
+
+// Same millisecond: Seq decides.
+func TestRecorderOrdersSameMillisecondBySeq(t *testing.T) {
+	entries := []proxy.LogEntry{ia("click", "#b", 50, 3), ia("click", "#a", 50, 2)}
+	sc := AssembleScenario("seq", "http://h", entries)
+	require.Len(t, sc.Steps, 3)
+	assert.Equal(t, "#a", sc.Steps[1].Selector)
+	assert.Equal(t, "#b", sc.Steps[2].Selector)
+}
+
+// One click on a submit button is one submit step that names the button.
+func TestRecorderOneStepPerSubmit(t *testing.T) {
+	sub := ia("submit", "#login", 20, 2)
+	sub.Interaction.Submitter = "#login > button"
+	sc := AssembleScenario("s", "http://h", []proxy.LogEntry{ia("click", "#login > button > span", 10, 1), sub})
+	require.Len(t, sc.Steps, 2, "%+v", sc.Steps)
+	assert.Equal(t, StepSubmit, sc.Steps[1].Kind)
+	assert.Equal(t, "#login", sc.Steps[1].Selector)
+	assert.Equal(t, "#login > button", sc.Steps[1].Submitter)
+
+	// Enter in a field: a submit with no click, replayed by requestSubmit.
+	sc = AssembleScenario("e", "http://h", []proxy.LogEntry{ia("submit", "#search", 5, 1)})
+	require.Len(t, sc.Steps, 2)
+	assert.Equal(t, StepSubmit, sc.Steps[1].Kind)
+	assert.Empty(t, sc.Steps[1].Submitter)
+
+	// An older page script names no submitter: a click inside the form
+	// still merges.
+	sc = AssembleScenario("old", "http://h", []proxy.LogEntry{ia("click", "html > body > form > button", 0, 0), ia("submit", "html > body > form", 0, 0)})
+	require.Len(t, sc.Steps, 2)
+	assert.Equal(t, "html > body > form > button", sc.Steps[1].Submitter)
+
+	// A click elsewhere stays its own step.
+	sc = AssembleScenario("other", "http://h", []proxy.LogEntry{ia("click", "#menu", 1, 1), ia("submit", "#search", 2, 2)})
+	require.Len(t, sc.Steps, 3)
+	assert.Equal(t, StepClick, sc.Steps[1].Kind)
+}
+
+// A legacy scenario's click+submit pair: the click submitted, so the submit
+// step does not submit again.
+func TestSubmittedByPreviousClick(t *testing.T) {
+	sc := &Scenario{Steps: []Step{
+		{Kind: StepNavigate, Selector: "/"},
+		{Kind: StepClick, Selector: "html > body > form > button"},
+		{Kind: StepSubmit, Selector: "html > body > form"},
+		{Kind: StepSubmit, Selector: "#other"},
+	}}
+	assert.True(t, submittedByPreviousClick(sc, &sc.Steps[2]))
+	assert.False(t, submittedByPreviousClick(sc, &sc.Steps[3]))
+}

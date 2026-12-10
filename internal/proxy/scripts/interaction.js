@@ -74,6 +74,27 @@
     var lastScroll = 0;
     var inputDebounce = {};
     var batchTimer = null;
+    // eventSeq orders events stamped in the same millisecond; with pageTime
+    // it is the event's place in the user's sequence (see stampNow).
+    var eventSeq = 0;
+
+    // stampNow is taken when the event happens, not when it is recorded or
+    // sent: a debounced input is recorded 300ms after its last keystroke and
+    // sent in a batch, so its record time can fall after a click that came
+    // later. page_time is the page's monotonic clock on the epoch scale
+    // (performance.timeOrigin + performance.now()), so stamps from successive
+    // documents still order.
+    function stampNow() {
+      var t = 0;
+      try {
+        if (typeof performance !== 'undefined' && performance.now) {
+          t = (performance.timeOrigin || performance.timing && performance.timing.navigationStart || 0) + performance.now();
+        }
+      } catch (e) { t = 0; }
+      if (!t) t = Date.now();
+      eventSeq++;
+      return { page_time: t, seq: eventSeq };
+    }
 
     // Safe array conversion for classList
     function classListToArray(classList) {
@@ -304,10 +325,13 @@
         var targetInfo = getTargetInfo(target, opts);
         if (!targetInfo) return;
 
+        var stamp = (opts && opts.stamp) || stampNow();
         var interaction = {
           event_type: eventType,
           target: targetInfo,
-          timestamp: Date.now()
+          timestamp: Date.now(),
+          page_time: stamp.page_time,
+          seq: stamp.seq
         };
 
         // Add position for mouse events
@@ -385,8 +409,10 @@
     // Safe event handlers - each wrapped in try-catch
     function handleClick(e) {
       try {
+        var stamp = stampNow();
+        flushPendingInputs();
         resetInteractionTime();
-        recordInteraction('click', e);
+        recordInteraction('click', e, null, { stamp: stamp });
       } catch (err) {
         reportError('handleClick_failed', err);
       }
@@ -431,42 +457,62 @@
 
         if (!key) return;
 
-        // Clear existing debounce
+        // Clear existing debounce. The stamp is the latest keystroke's: the
+        // field's value is recorded once, after typing pauses, but in the
+        // user's sequence it belongs where the typing happened.
         try {
           if (inputDebounce[key]) {
-            clearTimeout(inputDebounce[key]);
+            clearTimeout(inputDebounce[key].timer);
           }
         } catch (err) {
           // clearTimeout failed
         }
 
-        // Set new debounce
+        var pending = { event: e, target: target, stamp: stampNow(), timer: null };
+        inputDebounce[key] = pending;
         try {
-          inputDebounce[key] = setTimeout(function() {
-            try {
-              var value = '';
-
-              // Don't send password values
-              try {
-                if (target.type !== 'password' && target.value) {
-                  value = String(target.value).substring(0, config.truncateText);
-                }
-              } catch (err) {
-                // Value extraction failed
-              }
-
-              recordInteraction('input', e, { value: value });
-            } catch (err) {
-              reportError('input_debounce_callback_failed', err);
-            }
-          }, config.debounceInput);
+          pending.timer = setTimeout(function() { emitInput(key, pending); }, config.debounceInput);
         } catch (err) {
           // setTimeout failed - record immediately
-          recordInteraction('input', e, { value: '' });
+          emitInput(key, pending);
         }
 
       } catch (err) {
         reportError('handleInput_failed', err);
+      }
+    }
+
+    // emitInput records one field's debounced value, once.
+    function emitInput(key, pending) {
+      try {
+        if (inputDebounce[key] !== pending) return;
+        delete inputDebounce[key];
+        try { clearTimeout(pending.timer); } catch (err) { /* already fired */ }
+        var value = '';
+        // Don't send password values
+        try {
+          if (pending.target.type !== 'password' && pending.target.value) {
+            value = String(pending.target.value).substring(0, config.truncateText);
+          }
+        } catch (err) {
+          // Value extraction failed
+        }
+        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp });
+      } catch (err) {
+        reportError('input_debounce_callback_failed', err);
+      }
+    }
+
+    // flushPendingInputs records every debounced input now. A click or
+    // submit can navigate away before a debounce fires, and the typed value
+    // is what the next step needs.
+    function flushPendingInputs() {
+      try {
+        for (var k in inputDebounce) {
+          if (Object.prototype.hasOwnProperty.call(inputDebounce, k)) emitInput(k, inputDebounce[k]);
+        }
+      } catch (err) {
+        reportError('flush_pending_inputs_failed', err);
       }
     }
 
@@ -529,7 +575,20 @@
 
     function handleSubmit(e) {
       try {
-        recordInteraction('submit', e);
+        var stamp = stampNow();
+        flushPendingInputs();
+        // The button (or input) that submitted, so replay can click it and
+        // run the same handlers; null for Enter in a field.
+        var extra = null;
+        try {
+          if (e && e.submitter && utils && typeof utils.generateSelector === 'function') {
+            var sub = utils.generateSelector(e.submitter);
+            if (sub) extra = { submitter: sub };
+          }
+        } catch (err) {
+          // submitter selector failed - record the submit without it
+        }
+        recordInteraction('submit', e, extra, { stamp: stamp });
       } catch (err) {
         reportError('handleSubmit_failed', err);
       }
