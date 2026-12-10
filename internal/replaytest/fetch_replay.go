@@ -662,6 +662,15 @@ var (
 	// user typed and stays exact.
 	isoTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$`)
 	uuidValue    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	// randomToken is the shape client id generators write (nanoid, the AI
+	// SDK's generateId: "Rg3zugeqJF3rqeV6"): 10-64 URL-safe characters.
+	// randomIDToken also requires both upper and lower case letters: a
+	// server id (cuid "cmxhn5oh7001xh9c7h5c2xz4b", a slug, a number) is
+	// single-case and still compares exactly, since replay serves it back
+	// from the recording.
+	randomToken = regexp.MustCompile(`^[A-Za-z0-9_-]{10,64}$`)
+	hasUpper    = regexp.MustCompile(`[A-Z]`)
+	hasLower    = regexp.MustCompile(`[a-z]`)
 	// timeFieldName: "lastEditedAt", "created_at", "timestamp", "sentTime",
 	// "ts", "epochMs".
 	timeFieldName = regexp.MustCompile(`(?i:time|stamp|date|epoch|millis|^ts$|_ts$|_at$)|[a-z]At$`)
@@ -677,8 +686,10 @@ var (
 //   - ISO 8601 timestamps with a zone, in any field;
 //   - epoch numbers (seconds or milliseconds, 2001-2286) in a field whose
 //     name says time (lastEditedAt, created_at, timestamp, ts);
-//   - UUIDs, or any non-empty string in a field named for a nonce, in a field
-//     whose name says id (requestId, clientId, nonce, idempotencyKey).
+//   - UUIDs, random client tokens (nanoid-style, 10-64 URL-safe characters
+//     in mixed case), or any non-empty string in a field named for
+//     a nonce, in a field whose name says id (id, requestId, clientId, nonce,
+//     idempotencyKey).
 //
 // Both sides must have the volatile shape: a timestamp that became null, or
 // an id that became a name, still fails the match.
@@ -691,6 +702,9 @@ func volatileBodyValue(key string, rec, act any) bool {
 		}
 		if idFieldName.MatchString(key) {
 			if uuidValue.MatchString(rs) && uuidValue.MatchString(as) {
+				return true
+			}
+			if randomIDToken(rs) && randomIDToken(as) {
 				return true
 			}
 			if strings.Contains(strings.ToLower(key), "nonce") && rs != "" && as != "" {
@@ -707,6 +721,12 @@ func volatileBodyValue(key string, rec, act any) bool {
 	rn, rok := rec.(float64)
 	an, aok := act.(float64)
 	return rok && aok && timeFieldName.MatchString(key) && isEpoch(rn) && isEpoch(an)
+}
+
+// randomIDToken: a generated client id (mixed-case random token), not a
+// server id, a word or a number.
+func randomIDToken(v string) bool {
+	return randomToken.MatchString(v) && hasUpper.MatchString(v) && hasLower.MatchString(v)
 }
 
 // isEpoch: seconds or milliseconds since 1970, between 2001 and 2286.

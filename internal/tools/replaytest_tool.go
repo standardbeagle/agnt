@@ -438,16 +438,26 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	}
 
 	out := ReplaytestOutput{Report: string(data), Success: agg.Passed()}
-	msg := "replayed scenario " + sc.Name
+	// The text says pass or fail: a reader of the text alone must not take a
+	// failed replay for a pass.
+	msg := "replay of scenario " + sc.Name + ": PASSED"
+	if !agg.Passed() {
+		msg = "replay of scenario " + sc.Name + ": FAILED"
+		if first := firstReplayFailure(agg); first != "" {
+			msg += " — " + first
+		}
+		if in.BaseURL == "" {
+			msg += fmt.Sprintf(". Static assets were fetched from the recorded app URL (%s); if that server is down, set base_url to a static server for the built front end", sc.BaseURL)
+		}
+		msg += ". See the report for every failure"
+	}
 	if agg.BaselineCaptured > 0 {
 		msg += fmt.Sprintf(" — captured the DOM baseline for %d step(s); later replays compare against it", agg.BaselineCaptured)
 	}
 	if noSandbox {
 		msg += "." + noSandboxNote(in)
 	}
-	if msg != "replayed scenario "+sc.Name {
-		out.Message = msg
-	}
+	out.Message = msg
 	return replaytestOK(msg), out, nil
 }
 
@@ -1148,4 +1158,21 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 	}
 	msg := "restored the previous version of " + in.Name + "; undo again to go back to the edited one"
 	return replaytestOK(msg), ReplaytestOutput{Message: msg, Success: true}, nil
+}
+
+// firstReplayFailure is the first failure the report names: an error, a
+// crash, or a failed seed's first failure.
+func firstReplayFailure(r *replaytest.Report) string {
+	if r.Error != "" {
+		return r.Error
+	}
+	for _, c := range r.Crashes {
+		return c.Error
+	}
+	for _, sd := range r.Seeds {
+		if !sd.Passed && len(sd.Failures) > 0 {
+			return sd.Failures[0]
+		}
+	}
+	return ""
 }
