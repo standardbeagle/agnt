@@ -202,7 +202,7 @@ test-browser:
 # These tests require Chrome/Chromium and an otherwise unloaded machine;
 # renderer scheduling starvation under CPU oversubscription is non-deterministic.
 test-chrome-e2e:
-	go test -count=1 -v -tags=chromee2e ./internal/proxy/... ./internal/chromedp/...
+	go test -count=1 -v -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
 
 # Run Playwright e2e tests (installs/updates Chromium automatically)
 test-e2e:

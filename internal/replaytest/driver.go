@@ -34,9 +34,13 @@ type Driver struct {
 	// appeared, a navigation failed) into a failed run instead of an error,
 	// so a flaky backend is measured rather than aborting the measurement.
 	// Starting the browser or injecting the bundle still fails with an error.
+	// A fuzz preset lane always counts such a step as a failure: the preset
+	// broke the page on purpose.
 	StepErrorsFail bool
 	// AssertWait bounds how long a step's assertions (and its DOM signature)
-	// may take to hold; zero means DefaultAssertWait.
+	// may take to hold, and how long a click, input or submit waits for its
+	// element; zero means DefaultAssertWait. A step whose checks still fail
+	// then ends the run.
 	AssertWait time.Duration
 }
 
@@ -139,7 +143,10 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		hadSignature := step.DOMSignature != ""
 		route, stepFailures, err := d.runStep(sess, sc, step, compareSig, captureSig)
 		if err != nil {
-			if !d.StepErrorsFail {
+			// A fuzz preset mutates the responses on purpose, so a page that
+			// can no longer be driven is what the preset found: a failed
+			// seed, not a broken replay.
+			if !d.StepErrorsFail && preset == "" {
 				return nil, err
 			}
 			failures = append(failures, fmt.Sprintf("step %d: %v", step.Index, err))
@@ -152,6 +159,16 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 			currentRoute = route
 		}
 		failures = append(failures, stepFailures...)
+		// A step's checks are what the next step needs (a recorded step
+		// asserts that the element the next one acts on is present). Once
+		// they have failed for the whole AssertWait, the next action can
+		// only wait out the browser timeout, so the run ends here, failed.
+		if len(stepFailures) > 0 {
+			if rest := len(sc.Steps) - i - 1; rest > 0 {
+				failures = append(failures, fmt.Sprintf("step %d: checks failed; %d remaining step(s) not run", step.Index, rest))
+			}
+			break
+		}
 	}
 
 	// Collect JS errors accumulated across the run.
@@ -175,6 +192,13 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 // With compareSig set it checks the step's DOM signature; with captureSig set
 // it records one into step when it has none.
 func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, err error) {
+	// An element action waits for its element to appear. It gets the same
+	// bound as a check (AssertWait), not the browser's 30s action timeout:
+	// an element that has not appeared by then is a failed step.
+	wait := d.AssertWait
+	if wait <= 0 {
+		wait = DefaultAssertWait
+	}
 	switch step.Kind {
 	case StepNavigate:
 		route = joinURL(sc.BaseURL, step.Selector)
@@ -182,16 +206,16 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			return "", nil, fmt.Errorf("navigate %s: %w", route, err)
 		}
 	case StepClick:
-		if err = sess.Run(chromedp.Click(step.Selector, chromedp.ByQuery)); err != nil {
+		if err = sess.RunWithTimeout(wait, chromedp.Click(step.Selector, chromedp.ByQuery)); err != nil {
 			return "", nil, fmt.Errorf("click %s: %w", step.Selector, err)
 		}
 	case StepInput:
 		// Value is the field's whole recorded content, so replace, not append.
-		if err = sess.Run(chromedp.Clear(step.Selector, chromedp.ByQuery), chromedp.SendKeys(step.Selector, step.Value, chromedp.ByQuery)); err != nil {
+		if err = sess.RunWithTimeout(wait, chromedp.Clear(step.Selector, chromedp.ByQuery), chromedp.SendKeys(step.Selector, step.Value, chromedp.ByQuery)); err != nil {
 			return "", nil, fmt.Errorf("input %s: %w", step.Selector, err)
 		}
 	case StepSubmit:
-		if err = sess.Run(chromedp.Submit(step.Selector, chromedp.ByQuery)); err != nil {
+		if err = sess.RunWithTimeout(wait, chromedp.Submit(step.Selector, chromedp.ByQuery)); err != nil {
 			return "", nil, fmt.Errorf("submit %s: %w", step.Selector, err)
 		}
 	default:
@@ -222,10 +246,6 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, sc *Scenario, step *Step, 
 			}
 		}
 		return fs
-	}
-	wait := d.AssertWait
-	if wait <= 0 {
-		wait = DefaultAssertWait
 	}
 	deadline := time.Now().Add(wait)
 	for {

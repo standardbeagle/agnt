@@ -182,7 +182,7 @@ Records a run through the app, then replays it with every API answered from an i
 | `record` | Opens a recording window on `proxy_id`, then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says that calls to other origins are not being captured. |
 | `stop` | Pulls the proxy log for the window and saves `.agnt/replaytests/<name>.json`. It switches capture off and returns `recorded`: `same_origin`, `external`, and `truncated` (the keys whose body is only a prefix). |
 | `cancel` | Discards the window and switches capture off. |
-| `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. |
+| `replay` | Headless Chrome with the replay bundle, `preset` optional. Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. |
 | `compare` | Interleaves `runs` live runs (the real backend, no bundle) with `runs` replay runs: default 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. |
 | `refine`, `explore` | Unchanged: LLM assertion masking; the seed partition for fan-out. |
 | `list`, `show` | Free. |
@@ -200,7 +200,7 @@ Records a run through the app, then replays it with every API answered from an i
 **`compare` output**
 
 - `runs[]`: lane, index, `duration_ms` (browser start to teardown), passed, failures. A step that cannot run (its element never appeared) fails that run; it does not end the measurement.
-- After each step, its assertions and its DOM signature are rechecked every 100ms until they hold, for at most 5s (`Driver.AssertWait`). A live page gets the time its real API calls take. A replayed one usually holds at the first check.
+- After each step, its assertions and its DOM signature are rechecked every 100ms until they hold, for at most 5s (`Driver.AssertWait`). A live page gets the time its real API calls take. A replayed one usually holds at the first check. A step whose checks still fail ends the run, failed, with the remaining steps listed as not run; a click, input or submit waits at most the same 5s for its element.
 - `live` and `replay` summaries: median, mean, min and max ms, passes, failures, `flake_rate`, and `flake_measured` (false below 2 runs).
 - `speedup` (live median ÷ replay median) and `saved_ms_per_run`.
 - `grid`, only when the `grid` input is given. All four inputs are required, none has a default, and all are echoed back:
