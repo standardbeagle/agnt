@@ -223,10 +223,14 @@ func addSkeletonTokens(n *html.Node, ctx string, repeated bool, counts map[strin
 	tag := n.Data
 	role := strings.ToLower(attrVal(n, "role"))
 
-	for _, ta := range []string{"data-testid", "data-test", "data-cy", "data-test-id", "data-qa"} {
-		if v, ok := attr(n, ta); ok && v != "" {
-			add("T " + where + " " + normalizeSkeletonText(v))
-			break
+	// A test id is in the context of its element: a landmark's own test id
+	// is inside the landmark.
+	testID := func(where string) {
+		for _, ta := range []string{"data-testid", "data-test", "data-cy", "data-test-id", "data-qa"} {
+			if v, ok := attr(n, ta); ok && v != "" {
+				add("T " + where + " " + normalizeSkeletonText(v))
+				return
+			}
 		}
 	}
 
@@ -246,7 +250,11 @@ func addSkeletonTokens(n *html.Node, ctx string, repeated bool, counts map[strin
 			ctx += ">" + name
 		}
 		add("L " + ctx)
+		testID(ctx)
 		return ctx
+	}
+	testID(where)
+	switch {
 	case len(tag) == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6':
 		add("H" + tag[1:] + " " + where + " " + text())
 	case role == "heading":
