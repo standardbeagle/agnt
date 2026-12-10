@@ -387,6 +387,7 @@ proxy {action: "toast", id: "app", toast_message: "Slow response detected", toas
 1. **Forwards HTTP Traffic** - Transparent to the application
 2. **Logs Requests/Responses** - Captured in circular buffer
 3. **Injects JavaScript** - Adds `window.__devtool` to HTML pages
+   - **Rewrites the app's origin to the proxy's** in URL attributes and inside inline `<script>` text, plain (`http://localhost:3000/api`) and `\/`-escaped (`http:\/\/localhost:3000\/wp-json\/`, as WordPress's `wp_localize_script` writes it), so a page that hands its scripts the URLs to call keeps calling through the proxy. A bare host, external scripts and `application/ld+json` are left alone. A Content-Security-Policy with script hash sources (`'sha256-…'`, header or `<meta>`) allows an inline script only with its exact text, so such a page's scripts are not rewritten and the proxy logs one `inline_script_urls_not_rewritten` diagnostic saying the page still calls the app directly. Nonce-based policies are unaffected.
 4. **Captures Errors** - Frontend JavaScript errors with stack traces
 5. **Collects Metrics** - Page load timing, paint metrics
 6. **Tracks Pages** - Groups requests by page session
@@ -398,8 +399,11 @@ WebSocket connections (e.g., HMR) are proxied transparently:
 ```
 Browser ←→ Proxy (:8080) ←→ Dev Server (:3000)
               │
-              └── /__devtool_metrics (reserved for metrics WebSocket)
+              ├── /__devtool_metrics (reserved for metrics WebSocket)
+              └── /__devtool_beacon  (reserved: interactions sent as the page unloads)
 ```
+
+A click on a link or a submit button, a form submit, and `pagehide` send the page's queued interactions at once with `navigator.sendBeacon` (or a `keepalive` fetch) to `/__devtool_beacon`, so the step that leaves a page is recorded. The route takes interaction batches only (POST, at most 256 KB, cross-site refused) and applies the same trust rule as the page's other requests.
 
 ### Auto-Restart
 

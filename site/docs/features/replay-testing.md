@@ -97,6 +97,19 @@ Credentials are redacted before the file is written (see
 [Redaction](#redaction)), but personal data is only redacted by rules you add.
 Review a scenario before you commit it, as you would any fixture.
 
+## Unused recordings and page errors
+
+Each replay lists the recordings it never asked for under
+`unused_recordings`, and its message says how many, and how many were pages
+it never loaded. A replay that passes with pages unused tested less than you
+recorded. It is a warning; `fail_on_unused: true` makes it a failure.
+
+An uncaught error or rejected promise on any page the run loaded fails the
+run, in `replay` and in both `compare` lanes. A view transition the browser
+abandoned (`Transition was aborted`, `Transition was skipped`) and the
+`ResizeObserver loop` notice are not counted; they appear in the run's notes.
+Add your own with `edit`'s `set_ignore_errors` (substrings of the message).
+
 ## Redaction
 
 `stop` and `edit` redact the scenario before it reaches disk. This is
@@ -107,16 +120,21 @@ cover:
   `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key` and similar;
 - credential query values in the recorded page URL (`access_token`, `code`,
   `client_secret`, `sig`, ...);
-- JWTs anywhere, and `Bearer`/`Basic` credentials in text;
-- JSON and form fields with secret names: `password`, `secret`, `token`,
-  `access_token`, `refresh_token`, `api_key`, `client_secret`, `authorization`,
-  `session` and names ending in one of them;
+- JWTs anywhere, and `Bearer`/`Basic` credentials in text (after an
+  `Authorization` header name always; elsewhere only a value shaped like a
+  credential, so prose such as "basic security requirements" is kept);
+- JSON, form and query fields with secret names: `password`, `secret`,
+  `token`, `access_token`, `refresh_token`, `api_key`, `client_secret`,
+  `authorization`, `session` and names ending in one of them or in `nonce`;
+- response headers with `nonce` in the name (`X-WP-Nonce`), and in HTML, secret
+  hidden inputs (`_wpnonce`), nonce parameters in links, and
+  `createNonceMiddleware( "…" )`;
 - values typed into password-, token- or card-like inputs.
 
 A JWT is replaced by a placeholder JWT of the same three-part shape, so a page
 that splits or decodes a token keeps working; other values become
-`[redacted:<kind>]`. Request headers and query values are never stored. A
-request body is stored redacted, and at replay a redacted value matches whatever
+`[redacted:<kind>]`. Request headers are never stored. A request body and
+its query values are stored redacted, and at replay a redacted value matches whatever
 the page sends there, so a sign-in form that posts back a CSRF token it was
 served still matches. A token in a URL path is templated to `:jwt` on both the
 recording and the replay side.
@@ -162,7 +180,9 @@ Operations: `set` and `remove` a value at a dot path in a recorded JSON body
 (`items.0.email`, `*` for every element), `repeat` an array to a count (a huge
 payload), `set_status` (an error response), `drop_recording`, and `set_step`
 (a step's selector or typed value), `set_ignore_body_fields` (request-body
-fields whose values replay does not compare) and `set_dom_similarity` (how
+fields whose values replay does not compare), `set_ignore_query` (query
+parameters whose values it does not compare), `set_ignore_errors` (page
+errors that do not fail a run) and `set_dom_similarity` (how
 close a step's page skeleton must be, default 0.9). `show` lists the recording
 keys `edit` takes. Every edit is validated before anything is written; if any operation
 fails, nothing is. Redaction runs again on the result, the replaced version is
@@ -284,7 +304,40 @@ replaytest {action: "compare", name: "checkout",
 - `cookies` and `storage_state` (a Playwright storage state file: cookies and
   localStorage) are set before the first page loads, in both lanes, for apps
   that read a token at start.
+- `field_env` (or `fields`) types a value into an input step by its
+  selector, in both lanes: `{"input[name=\"pwd\"]": "APP_PASSWORD"}`. Passwords are
+  never recorded, so a flow that logs in through its own steps needs this for
+  the live lane.
 - A page answered 401 or 403 fails saying so, and what to pass.
+
+### WordPress admin pages
+
+A WordPress admin flow records and replays like any other, with a few
+things to know:
+
+- Record the login too: open `wp-login.php` through the proxy, sign in, and
+  carry on. The live lane then signs in through the same steps; pass the
+  password with `field_env: {"input[name=\"pwd\"]": "WP_PASSWORD"}` (use the selector
+  the recorded step has; `show` returns the scenario with its steps). Alternatively, sign in once in a
+  browser, save its cookies (`wordpress_logged_in_*`, `wordpress_sec_*`) to a
+  Playwright storage state file, start the recording on an admin page, and
+  pass `storage_state` instead.
+- Nonces are redacted wherever they appear (`_wpnonce`, `_ajax_nonce`,
+  `X-WP-Nonce`, `wpApiSettings.nonce`, heartbeat nonces), and a redacted
+  nonce matches whatever the page sends, so a recording replays after the
+  nonce has expired, and the live lane uses the fresh one the server issues.
+- The REST root and `ajaxurl` that `wp_localize_script` writes into inline
+  scripts are rewritten to the proxy, so the admin's REST and admin-ajax calls
+  are recorded. A plugin that pins its inline scripts with a CSP hash keeps
+  calling the site directly; the proxy logs an
+  `inline_script_urls_not_rewritten` diagnostic when that happens.
+- `admin-ajax.php` calls are told apart by their `action` (and other query
+  values), not answered in recorded order. The heartbeat posts every 15-60
+  seconds; a replay that beats more often than the recording did gets the
+  last answer again, as long as the beat's form fields match. If one varies
+  between beats (`has_focus`), name it with `set_ignore_body_fields`.
+- Check `unused_recordings` after the first replay: a page listed there was
+  recorded but never loaded, so the steps that reach it are missing.
 
 `chrome_path`, or `AGNT_CHROME`, picks the Chrome or Chromium binary when none
 is on `PATH`. Scenario and report files are written readable by you only.
