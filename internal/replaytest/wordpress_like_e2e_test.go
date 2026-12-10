@@ -98,9 +98,12 @@ document.addEventListener('DOMContentLoaded', function () {
   fetch(wpApiSettings.root + 'demo/v1/status', {credentials: 'same-origin', headers: {'X-WP-Nonce': wpApiSettings.nonce}})
     .then(function (r) { return r.json(); })
     .then(function (j) { var s = document.getElementById('status'); s.textContent = 'REST ' + j.status; if (j.status === 'ok') s.dataset.ok = '1'; });
+  // Each answer goes to the slot of the action asked for: an answer
+  // meant for the other action shows up in the wrong slot.
   function ajax(action) {
     return fetch(ajaxurl + '?action=' + action + '&_ajax_nonce=' + wpApiSettings.nonce, {credentials: 'same-origin'})
-      .then(function (r) { return r.json(); });
+      .then(function (r) { return r.json(); })
+      .then(function (j) { j.slot = action === 'demo_a' ? 'a' : 'b'; return j; });
   }
   // Two calls to one endpoint, in an order that differs between the
   // recording (through the proxy) and replay: a race, made deterministic.
@@ -201,7 +204,7 @@ func startWPLikeApp(t *testing.T) *wpLikeApp {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "slot": slot, "data": map[string]string{"from": action}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]string{"from": action}})
 	})
 	mux.HandleFunc("/wp-json/demo/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		nonce, ok := session(r)
