@@ -38,7 +38,8 @@ func TestElementJSAndQuery(t *testing.T) {
 	sel := `nav >> role=button[name="Build"]`
 	js := elementJS(sel)
 	assert.Contains(t, js, "function resolveReplaySelector(sel, root)")
-	assert.Contains(t, js, `resolveReplaySelector("nav >> role=button[name=\"Build\"]",document)`)
+	// json.Marshal escapes > as \u003e, which a JS string reads back as >.
+	assert.Contains(t, js, "resolveReplaySelector(\"nav \\u003e\\u003e role=button[name=\\\"Build\\\"]\",document)")
 	q, _ = query(sel)
 	assert.Equal(t, js, q, "a replay selector is queried by its JS path")
 	assert.True(t, strings.HasPrefix(clearFieldJS(sel), "(() => {\n  const el = (function(){"), "clearing a field resolves a replay selector too")
