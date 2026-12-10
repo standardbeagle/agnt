@@ -16,7 +16,16 @@ type bundlePayload struct {
 }
 
 // GenerateBundle returns the full JavaScript (shim + worker) to inject for a
-// replay session. Pure function: same inputs -> same output.
+// replay session in a browser agnt does not drive (a future grid or preload
+// lane). agnt's own driver does not use it: it answers requests over CDP
+// (fetch_replay.go), which no page CSP can block. Pure function: same inputs
+// -> same output.
+//
+// Limits of the in-page path: it replaces fetch and XMLHttpRequest only (no
+// documents, form posts, or worker traffic), matches a request body by its
+// signature only, and a page whose CSP forbids blob: workers stops it; each
+// request then fails within ASK_TIMEOUT_MS with an error recorded in
+// window.__rt_errors, instead of hanging.
 //
 // The main-thread shim overrides window.fetch and window.XMLHttpRequest to
 // delegate every request to a Web Worker (created from a Blob) that holds the
@@ -44,18 +53,36 @@ func GenerateBundle(s *Scenario, preset string) (string, error) {
 const bundleTemplate = `(function(){
   var PAYLOAD = %s;
   var workerSrc = %s;
-  var blob = new Blob([workerSrc], {type:'application/javascript'});
-  var worker = new Worker(URL.createObjectURL(blob));
-  worker.postMessage({type:'init', payload: PAYLOAD});
-
-  var pending = {}, seq = 0;
-  worker.onmessage = function(e){
-    var m = e.data;
-    if(m && m.type === 'reply'){
-      var cb = pending[m.id];
-      if(cb){ delete pending[m.id]; cb(m); }
-    }
-  };
+  // ASK_TIMEOUT_MS bounds one request's wait for the worker. A page whose CSP
+  // forbids blob: workers (worker-src 'self') never starts it, and every
+  // fetch would otherwise wait forever.
+  var ASK_TIMEOUT_MS = 10000;
+  var pending = {}, seq = 0, broken = '';
+  function replayError(msg){
+    try { (window.__rt_errors = window.__rt_errors || []).push(msg); } catch(e) {}
+    try { console.error(msg); } catch(e) {}
+    return new TypeError(msg);
+  }
+  function breakAll(msg){
+    broken = msg;
+    for (var id in pending){ var cb = pending[id]; delete pending[id]; cb({error: msg}); }
+  }
+  var worker = null;
+  try {
+    var blob = new Blob([workerSrc], {type:'application/javascript'});
+    worker = new Worker(URL.createObjectURL(blob));
+    worker.onerror = function(){ breakAll('agnt replay: the replay worker failed to start (a Content-Security-Policy worker-src that forbids blob: workers blocks it)'); };
+    worker.postMessage({type:'init', payload: PAYLOAD});
+    worker.onmessage = function(e){
+      var m = e.data;
+      if(m && m.type === 'reply'){
+        var cb = pending[m.id];
+        if(cb){ delete pending[m.id]; cb(m); }
+      }
+    };
+  } catch(e) {
+    broken = 'agnt replay: the replay worker could not be created: ' + (e && e.message || e);
+  }
 
   function sigOf(body){
     var c = (window.crypto || self.crypto);
@@ -68,11 +95,24 @@ const bundleTemplate = `(function(){
     });
   }
 
+  // ask resolves with the worker's reply, or rejects with an error that is
+  // also recorded in window.__rt_errors: the worker is broken, or did not
+  // answer within ASK_TIMEOUT_MS.
   function ask(method, url, body){
     return sigOf(typeof body === 'string' ? body : '').then(function(sig){
-      return new Promise(function(resolve){
+      return new Promise(function(resolve, reject){
+        if(broken){ reject(replayError(broken)); return; }
         var id = ++seq;
-        pending[id] = resolve;
+        var timer = setTimeout(function(){
+          if(!pending[id]) return;
+          delete pending[id];
+          reject(replayError('agnt replay: no answer from the replay worker within ' + ASK_TIMEOUT_MS + 'ms for ' + method + ' ' + url));
+        }, ASK_TIMEOUT_MS);
+        pending[id] = function(m){
+          clearTimeout(timer);
+          if(m && m.error){ reject(replayError(m.error)); return; }
+          resolve(m);
+        };
         worker.postMessage({type:'match', id:id, method:method, url:url, bodySig:sig, pageOrigin:(typeof location !== 'undefined' ? location.origin : '')});
       });
     });
@@ -130,6 +170,11 @@ const bundleTemplate = `(function(){
       self.readyState = 4;
       if(self.onreadystatechange) self.onreadystatechange();
       if(self.onload) self.onload();
+    }, function(){
+      self.status = 0;
+      self.readyState = 4;
+      if(self.onreadystatechange) self.onreadystatechange();
+      if(self.onerror) self.onerror();
     });
   };
   ReplayXHR.prototype.abort = function(){};

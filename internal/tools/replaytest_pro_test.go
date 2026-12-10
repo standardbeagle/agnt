@@ -164,7 +164,7 @@ func TestReplaytestCompareReportsMeasuredLanesAndEstimate(t *testing.T) {
 	live := &scriptedRunner{durations: []int64{12000, 30000, 12400}, pass: []bool{true, false, true}}
 	replay := &scriptedRunner{durations: []int64{2000, 2100, 1900}, pass: []bool{true, true, true}}
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
 
 	grid := &replaytest.GridInputs{PricePerParallelMonth: 99, PriceSource: "https://www.browserstack.com/pricing (read 2026-12-09)", RunsPerMonth: 1000, MinutesPerParallelMonth: 100}
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "checkout", Runs: 3, Directory: dir, Grid: grid})
@@ -211,7 +211,7 @@ func TestReplaytestCompareRejectsIncompleteGridBeforeRunning(t *testing.T) {
 	require.NoError(t, replaytest.NewStore(dir).SaveScenario(&replaytest.Scenario{Name: "s", Version: 1, Blobs: map[string]string{}}))
 	ran := false
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
 	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir,
 		Grid: &replaytest.GridInputs{PricePerParallelMonth: 99, RunsPerMonth: 10, MinutesPerParallelMonth: 100}})
 	require.NoError(t, err)
@@ -227,7 +227,7 @@ func TestReplaytestCompareRejectsFewerThanThreeRuns(t *testing.T) {
 	for _, runs := range []int{-1, 1, 2, replaytest.MaxCompareRuns + 1} {
 		ran := false
 		h := newReplaytestHandler(grantingManager(t), nil)
-		h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
+		h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { ran = true; return nil, nil }
 		res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "s", Directory: dir, Runs: runs})
 		require.NoError(t, err)
 		require.True(t, res.IsError, "runs=%d", runs)
@@ -261,7 +261,7 @@ func TestReplaytestCompareSandboxOptIn(t *testing.T) {
 			t.Setenv(replaytest.ChromeNoSandboxEnv, tc.env)
 			var got *bool
 			h := newReplaytestHandler(grantingManager(t), nil)
-			h.compareRunners = func(ns bool) (replaytest.SeedRunner, replaytest.SeedRunner) {
+			h.compareRunners = func(ns bool, _ string) (replaytest.SeedRunner, replaytest.SeedRunner) {
 				got = &ns
 				r := func() *scriptedRunner {
 					return &scriptedRunner{durations: []int64{1, 1, 1}, pass: []bool{true, true, true}}
@@ -335,7 +335,7 @@ func TestReplaytestCompareNoValidComparisonText(t *testing.T) {
 	live := &scriptedRunner{durations: []int64{9000, 9000, 9000}, pass: []bool{true, true, true}}
 	replay := &scriptedRunner{durations: []int64{300, 300, 300}, pass: []bool{false, false, false}}
 	h := newReplaytestHandler(grantingManager(t), nil)
-	h.compareRunners = func(bool) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
+	h.compareRunners = func(bool, string) (replaytest.SeedRunner, replaytest.SeedRunner) { return live, replay }
 	res, out, err := h.handle(context.Background(), ReplaytestInput{Action: "compare", Name: "c", Runs: 3, Directory: dir})
 	require.NoError(t, err)
 	require.False(t, res.IsError, resultText(res))

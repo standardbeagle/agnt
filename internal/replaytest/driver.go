@@ -3,6 +3,7 @@ package replaytest
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -20,14 +21,14 @@ const errCollectorJS = `window.__rt_errors=[];` +
 	`window.addEventListener('error',function(e){window.__rt_errors.push(String(e.message));});` +
 	`window.addEventListener('unhandledrejection',function(e){window.__rt_errors.push(String(e.reason));});`
 
-// Driver runs the chromedp seed lane: it injects the worker bundle (which mocks
-// the network entirely in-page) before navigation, drives a Scenario's Steps,
-// evaluates Assertions, captures JS errors, and returns a *Report. It is THIN —
-// all request matching and response mutation lives in the worker bundle.
+// Driver runs the chromedp seed lane: it intercepts the page's requests over
+// CDP and answers them from the scenario (fetch_replay.go), drives a
+// Scenario's Steps, evaluates Assertions, captures JS errors, and returns a
+// *Report.
 type Driver struct {
 	proxyURL string
-	// Live drives the scenario against the real backend: no bundle is
-	// injected, so every request goes to the network. It compares DOM
+	// Live drives the scenario against the real backend: nothing is
+	// intercepted, so every request goes to the network. It compares DOM
 	// signatures the scenario already has and never captures one, so a flaky
 	// live run cannot become the baseline. Used by Compare's live lane.
 	Live bool
@@ -47,6 +48,12 @@ type Driver struct {
 	// opt-in (the replaytest tool's chrome_no_sandbox, or
 	// AGNT_CHROME_NO_SANDBOX=1; see ChromeNoSandboxEnv).
 	NoSandbox bool
+	// StaticBaseURL, when set, is where static assets (scripts, styles,
+	// images, fonts) are fetched from during replay, in place of the
+	// scenario's BaseURL: a static server for the built front end, so replay
+	// needs no app server at all. For a scenario recorded without documents
+	// it serves documents too.
+	StaticBaseURL string
 }
 
 // ChromeNoSandboxEnv is the environment variable that opts replaytest's
@@ -68,17 +75,18 @@ func withSandboxHint(err error) error {
 		"If the host is a disposable CI runner, opt in with chrome_no_sandbox: true or %s=1", err, ChromeNoSandboxEnv)
 }
 
-// NewDriver returns a seed-lane driver. proxyURL may be "" when the bundle fully
-// mocks the network in-page (the default); when set, it is the proxy's address
-// (not its id — the caller resolves that) and the chromedp session is routed
-// through it.
+// NewDriver returns a seed-lane driver. proxyURL may be "" (the default: replay
+// answers requests itself); when set, it is the proxy's address (not its id —
+// the caller resolves that) and the chromedp session is routed through it.
 func NewDriver(proxyURL string) *Driver {
 	return &Driver{proxyURL: proxyURL}
 }
 
-// RunSeed injects the worker bundle for the given preset, drives the scenario's
-// steps once, and records a single SeedResult labeled by preset ("baseline"
-// when preset==""). It fails fast on bundle generation or browser errors.
+// RunSeed serves the scenario's recordings to the page (with the given fuzz
+// preset applied to data responses), drives the scenario's steps once, and
+// records a single SeedResult labeled by preset ("baseline" when preset=="").
+// It fails fast on browser errors. A request replay could not answer fails the
+// run, named in its failures.
 //
 // The baseline lane owns the DOM signatures: a step that carries one is
 // compared against it, and a step that carries none has the observed signature
@@ -89,12 +97,22 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// The clock covers what a CI job pays for: browser start, every step and
 	// its settle, and teardown.
 	started := time.Now()
-	js := ""
+	var rs *replayServer
 	if !d.Live {
-		var err error
-		if js, err = GenerateBundle(sc, preset); err != nil {
-			return nil, fmt.Errorf("generate bundle: %w", err)
+		if preset != "" {
+			if _, ok := Preset(preset); !ok {
+				return nil, fmt.Errorf("unknown preset %q", preset)
+			}
 		}
+		var staticBase *url.URL
+		if d.StaticBaseURL != "" {
+			u, err := url.Parse(d.StaticBaseURL)
+			if err != nil || u.Scheme == "" || u.Host == "" {
+				return nil, fmt.Errorf("static base url %q is not an absolute URL", d.StaticBaseURL)
+			}
+			staticBase = u
+		}
+		rs = newReplayServer(sc, preset, staticBase)
 	}
 
 	rep := NewReport(sc.Name)
@@ -129,20 +147,18 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	}
 	defer stop()
 
-	// Install the bundle + error collector BEFORE navigation so the fetch/XHR
-	// shim is in place before the SPA's own scripts run.
+	// Intercept requests and install the error collector BEFORE navigation,
+	// so the first document is already served from the recording.
+	if rs != nil {
+		if err := rs.enable(sess.Context()); err != nil {
+			return nil, fmt.Errorf("enable request interception: %w", err)
+		}
+	}
 	if err := sess.Run(chromedp.ActionFunc(func(ctx context.Context) error {
-		if js != "" {
-			if _, err := page.AddScriptToEvaluateOnNewDocument(js).Do(ctx); err != nil {
-				return err
-			}
-		}
-		if _, err := page.AddScriptToEvaluateOnNewDocument(errCollectorJS).Do(ctx); err != nil {
-			return err
-		}
-		return nil
+		_, err := page.AddScriptToEvaluateOnNewDocument(errCollectorJS).Do(ctx)
+		return err
 	})); err != nil {
-		return nil, fmt.Errorf("inject bundle: %w", err)
+		return nil, fmt.Errorf("install error collector: %w", err)
 	}
 
 	var failures []string
@@ -194,6 +210,11 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 			}
 			break
 		}
+	}
+
+	// A request replay could not answer is the run's failure, named.
+	if rs != nil {
+		failures = append(failures, rs.Failures()...)
 	}
 
 	// Collect JS errors accumulated across the run.

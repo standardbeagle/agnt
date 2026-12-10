@@ -32,6 +32,11 @@ type replaytestLogClient interface {
 	// ProxyExec runs JavaScript in the proxied page; record and stop use it
 	// to switch the page's cross-origin capture on and off.
 	ProxyExec(id, code string, frameID ...string) (map[string]interface{}, error)
+	// ProxyReplayStart / ProxyReplayStop run the proxy's replay recording:
+	// whole, decoded documents and API/data responses, as the upstream sent
+	// them, without static assets.
+	ProxyReplayStart(id, name string) error
+	ProxyReplayStop(id string) (*proxy.ReplayRecording, error)
 }
 
 // recordingSession is the in-process state of an active replaytest recording.
@@ -42,6 +47,10 @@ type recordingSession struct {
 	Directory string
 	BaseURL   string
 	Start     time.Time
+	// ProxyCapture is set when the proxy's replay recording started; stop
+	// assembles from it. False with an older daemon: stop falls back to the
+	// traffic log.
+	ProxyCapture bool
 }
 
 // ReplaytestInput drives the replaytest MCP tool. Action selects the operation;
@@ -60,6 +69,7 @@ type ReplaytestInput struct {
 	// Operations and Variant drive edit.
 	Operations      []replaytest.EditOp `json:"operations,omitempty" jsonschema:"edit: targeted changes, applied in order. Each is {op, ...}: set {recording, path, value}; remove {recording, path}; repeat {recording, path, count}; set_status {recording, value}; drop_recording {recording}; set_step {step, selector?, input?}. recording is the key show lists (METHOD [origin]/path [?query-keys] [#body-sig]); occurrence (1-based) picks among recordings with the same key. path is a dot path into the JSON body (items.0.email), * matches every element or field, empty is the whole body."`
 	Variant         string              `json:"variant,omitempty" jsonschema:"edit: save the result as this new scenario name and leave the original as it is (for an edge-case copy such as checkout-empty-cart)."`
+	BaseURL         string              `json:"base_url,omitempty" jsonschema:"replay/compare: where the replay lane fetches static assets (scripts, styles, images, fonts), in place of the recorded app URL: a static server for the built front end, so replay needs no app server. Documents and API calls still come from the recording."`
 	ChromeNoSandbox *bool               `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
@@ -107,7 +117,7 @@ type replaytestHandler struct {
 	// now is the clock seam for recording expiry.
 	now func() time.Time
 	// compareRunners builds compare's live and replay lanes; tests script them.
-	compareRunners func(noSandbox bool) (live, replay replaytest.SeedRunner)
+	compareRunners func(noSandbox bool, staticBase string) (live, replay replaytest.SeedRunner)
 	// replayRunner turns replay's configured driver into the runner it uses;
 	// production runs the driver itself, tests substitute a failing one.
 	replayRunner func(d *replaytest.Driver) replaytest.SeedRunner
@@ -116,11 +126,11 @@ type replaytestHandler struct {
 // headlessCompareRunners is compare's production pair: headless Chrome against
 // the real backend, and headless Chrome with the replay bundle. A step that
 // cannot run fails that run instead of ending the measurement.
-func headlessCompareRunners(noSandbox bool) (live, replay replaytest.SeedRunner) {
+func headlessCompareRunners(noSandbox bool, staticBase string) (live, replay replaytest.SeedRunner) {
 	l := replaytest.NewDriver("")
 	l.Live, l.StepErrorsFail, l.NoSandbox = true, true, noSandbox
 	r := replaytest.NewDriver("")
-	r.StepErrorsFail, r.NoSandbox = true, noSandbox
+	r.StepErrorsFail, r.NoSandbox, r.StaticBaseURL = true, noSandbox, staticBase
 	return l, r
 }
 
@@ -400,6 +410,7 @@ func (h *replaytestHandler) handleReplay(ctx context.Context, in ReplaytestInput
 	driver := replaytest.NewDriver(proxyURL)
 	noSandbox := chromeNoSandbox(in)
 	driver.NoSandbox = noSandbox
+	driver.StaticBaseURL = in.BaseURL
 	runner := h.replayRunner(driver)
 	for _, p := range presets {
 		rep, err := runner.RunSeed(ctx, sc, p)
@@ -465,7 +476,7 @@ func (h *replaytestHandler) handleCompare(ctx context.Context, in ReplaytestInpu
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
 	noSandbox := chromeNoSandbox(in)
-	live, replay := h.compareRunners(noSandbox)
+	live, replay := h.compareRunners(noSandbox, in.BaseURL)
 	cmp, err := replaytest.Compare(ctx, sc, in.Runs, live, replay, in.Grid)
 	if err != nil {
 		return fail[ReplaytestOutput]("compare failed: " + err.Error())
@@ -722,6 +733,25 @@ func (h *replaytestHandler) handleRecord(in ReplaytestInput) (*mcp.CallToolResul
 	h.mu.Unlock()
 
 	msg := fmt.Sprintf("recording %s against proxy %s", in.Name, in.ProxyID)
+	// The proxy keeps the app's documents and API/data responses whole and
+	// decoded. A proxy already recording (an abandoned session) is stopped
+	// and restarted for this one.
+	perr := client.ProxyReplayStart(in.ProxyID, in.Name)
+	if perr != nil && strings.Contains(perr.Error(), "already running") {
+		_, _ = client.ProxyReplayStop(in.ProxyID)
+		perr = client.ProxyReplayStart(in.ProxyID, in.Name)
+	}
+	if perr != nil {
+		msg += ". WARNING: the proxy's replay recording did not start (" + perr.Error() + "); stop will fall back to the traffic log, which keeps 10KB of each body, no documents and no compressed bodies"
+	} else {
+		h.mu.Lock()
+		if s, ok := h.sessions[in.Name]; ok {
+			s.ProxyCapture = true
+			h.sessions[in.Name] = s
+		}
+		h.mu.Unlock()
+		msg += "; the proxy keeps the app's documents and API responses whole (static assets are served live at replay)"
+	}
 	if err := setReplayCapture(client, in.ProxyID, now.Add(recordingMaxAge)); err != nil {
 		msg += ". Calls to other origins (third-party APIs) are not being captured: no page is connected to the proxy (" + err.Error() +
 			"). Open the app through the proxy and run record again to capture them; the app's own calls are captured either way"
@@ -782,7 +812,17 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 		return fail[ReplaytestOutput]("failed to pull proxy traffic: " + err.Error())
 	}
 
-	sc := replaytest.AssembleScenario(in.Name, sess.BaseURL, entries)
+	var capture *proxy.ReplayRecording
+	captureNote := ""
+	if sess.ProxyCapture {
+		if capture, err = client.ProxyReplayStop(sess.ProxyID); err != nil {
+			capture = nil
+			captureNote = ". WARNING: the proxy's replay recording was lost (" + err.Error() + "); the scenario was assembled from the traffic log, which keeps 10KB of each body and no documents, so replay loads documents live"
+		}
+	} else {
+		captureNote = ". WARNING: assembled from the traffic log (the proxy's replay recording was not running), which keeps 10KB of each body and no documents, so replay loads documents live"
+	}
+	sc := replaytest.Assemble(in.Name, sess.BaseURL, entries, capture)
 	// Redact before anything reaches the store.
 	rules, ruleNote := replaytestRedactRules(sess.Directory)
 	redacted := replaytest.Redact(sc, rules)
@@ -796,25 +836,54 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	h.mu.Unlock()
 
 	st := sc.Stats()
-	msg := fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s) — %d from the app's own origin, %d from other origins",
-		sc.Name, len(sc.Steps), len(sc.Recordings), st.SameOrigin, st.External)
-	if n := len(st.Truncated); n > 0 {
-		shown := st.Truncated
-		if len(shown) > 3 {
-			shown = shown[:3]
-		}
-		msg += fmt.Sprintf(". %d recording(s) hold only part of the response body (the proxy keeps 10KB of a same-origin body, the page 32KB of a cross-origin one), so replay serves a cut body there: %s",
-			n, strings.Join(shown, "; "))
-		if n > len(shown) {
-			msg += fmt.Sprintf("; and %d more", n-len(shown))
-		}
+	if capture != nil {
+		st.StaticSkipped = capture.StaticSkipped
 	}
+	msg := stopSummary(sc, st, capture) + captureNote
 	msg += ". " + redactionSummary(redacted, rules) + ruleNote
 	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
 		msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
 	return replaytestOK(out.Message), out, nil
+}
+
+// stopSummary is stop's report on what was saved: counts by kind, and, loudly,
+// what replay cannot serve faithfully.
+func stopSummary(sc *replaytest.Scenario, st replaytest.RecordingStats, capture *proxy.ReplayRecording) string {
+	msg := fmt.Sprintf("stopped recording %s: saved scenario with %d step(s) and %d recording(s) — %d from the app's own origin (%d of them documents), %d from other origins",
+		sc.Name, len(sc.Steps), len(sc.Recordings), st.SameOrigin, st.Documents, st.External)
+	if st.StaticSkipped > 0 {
+		msg += fmt.Sprintf("; %d static asset request(s) not recorded (replay fetches scripts, styles, images and fonts live from the front end, or from base_url)", st.StaticSkipped)
+	}
+	if n := len(st.Unreplayable); n > 0 {
+		shown := st.Unreplayable
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		msg += fmt.Sprintf(". UNREPLAYABLE: %d recording(s) have no usable body, and a replay that requests one fails: %s", n, strings.Join(shown, "; "))
+		if n > len(shown) {
+			msg += fmt.Sprintf("; and %d more", n-len(shown))
+		}
+	}
+	if n := len(st.Truncated); n > 0 {
+		shown := st.Truncated
+		if len(shown) > 3 {
+			shown = shown[:3]
+		}
+		limit := "the traffic log keeps 10KB of a same-origin body, the page 32KB of a cross-origin one"
+		if capture != nil {
+			limit = fmt.Sprintf("the proxy keeps %d MB of a body, the page 32KB of a cross-origin one", proxy.ReplayMaxBody>>20)
+		}
+		msg += fmt.Sprintf(". %d recording(s) hold only part of the response body (%s), so replay serves a cut body there: %s", n, limit, strings.Join(shown, "; "))
+		if n > len(shown) {
+			msg += fmt.Sprintf("; and %d more", n-len(shown))
+		}
+	}
+	if capture != nil && (capture.CallsDropped > 0 || capture.BodiesDropped > 0) {
+		msg += fmt.Sprintf(". The proxy's recording hit its caps: %d call(s) over %d not kept, %d body(ies) over the %d MB budget not kept", capture.CallsDropped, proxy.ReplayMaxCalls, capture.BodiesDropped, proxy.ReplayMaxTotalBody>>20)
+	}
+	return msg
 }
 
 // handleCancel discards an open recording window without saving anything, so
@@ -835,6 +904,9 @@ func (h *replaytestHandler) handleCancel(in ReplaytestInput) (*mcp.CallToolResul
 		if client, err := h.clientFn(); err == nil {
 			if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
 				msg += ". The page's capture switch could not be cleared (" + err.Error() + "); it expires on its own within 2h"
+			}
+			if sess.ProxyCapture {
+				_, _ = client.ProxyReplayStop(sess.ProxyID)
 			}
 		}
 	}

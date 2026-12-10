@@ -1,0 +1,199 @@
+package replaytest
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/cdproto/network"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
+)
+
+func captureScenario(t *testing.T) *Scenario {
+	t.Helper()
+	capture := &proxy.ReplayRecording{
+		TargetURL:    "http://localhost:3000",
+		ProxyOrigins: []string{"http://localhost:3858"},
+		Calls: []proxy.ReplayCall{
+			{Kind: proxy.ReplayKindDocument, Method: "GET", URL: "/auth/signin?test=true", Status: 200,
+				Headers: map[string]string{"Content-Type": "text/html", "Content-Encoding": "gzip", "Content-Length": "99"},
+				Body:    `<!DOCTYPE html><a href="http://localhost:3858/build?__devtool_frame=ab12">b</a>`},
+			{Kind: proxy.ReplayKindData, Method: "GET", URL: "/api/auth/csrf", Status: 200,
+				Headers: map[string]string{"Content-Type": "application/json"}, Body: `{"csrfToken":"real-csrf-value-123"}`},
+			{Kind: proxy.ReplayKindData, Method: "POST", URL: "/api/auth/callback/dev", Status: 200,
+				RequestContentType: "application/x-www-form-urlencoded",
+				RequestBody:        "email=test%40example.com&csrfToken=real-csrf-value-123&callbackUrl=http%3A%2F%2Flocalhost%3A3858%2Fauth%2Fsignin%3Ftest%3Dtrue%26__devtool_frame%3Dab12&json=true",
+				Headers:            map[string]string{"Content-Type": "application/json"},
+				Body:               `{"url":"http://localhost:3858/auth/signin?test=true&__devtool_frame=ab12"}`},
+			{Kind: proxy.ReplayKindData, Method: "GET", URL: "/api/conversations?limit=5", Status: 200, Body: `{"conversations":[]}`},
+			{Kind: proxy.ReplayKindData, Method: "GET", URL: "/api/blob", Status: 200, Undecodable: `content coding "compress" has no decoder`},
+		},
+	}
+	sc := Assemble("signin", "http://localhost:3000", nil, capture)
+	Redact(sc, RedactRules{})
+	return sc
+}
+
+// The proxy's recording becomes document and data recordings: whole bodies,
+// the proxy's origin and frame marker rewritten to what the page sees at
+// replay, decoded bodies without a stale Content-Encoding, and an undecodable
+// body recorded as unreplayable with no body.
+func TestAssembleFromProxyCapture(t *testing.T) {
+	sc := captureScenario(t)
+	require.Len(t, sc.Recordings, 5)
+	doc := sc.Recordings[0]
+	assert.Equal(t, KindDocument, doc.Kind)
+	assert.Equal(t, "/auth/signin", doc.Match.Path)
+	assert.Equal(t, []string{"test"}, doc.Match.QueryKeys)
+	assert.Equal(t, `<!DOCTYPE html><a href="http://localhost:3000/build">b</a>`, sc.Blobs[doc.BodyRef])
+	assert.NotContains(t, doc.Headers, "Content-Encoding")
+	assert.NotContains(t, doc.Headers, "Content-Length")
+
+	cb := sc.Recordings[2]
+	assert.Equal(t, `{"url":"http://localhost:3000/auth/signin?test=true"}`, sc.Blobs[cb.BodyRef])
+	assert.NotContains(t, cb.RequestBody, "3858")
+	assert.NotContains(t, cb.RequestBody, "__devtool_frame")
+	assert.NotContains(t, cb.RequestBody, "real-csrf", "the CSRF token is redacted in the stored request body")
+
+	assert.Equal(t, "/api/conversations", sc.Recordings[3].Match.Path, "a plain word is not an id")
+	blob := sc.Recordings[4]
+	assert.NotEmpty(t, blob.Unreplayable)
+	assert.Empty(t, sc.Blobs[blob.BodyRef])
+	assert.Equal(t, "/auth/signin?test=true", sc.Steps[0].Selector)
+
+	st := sc.Stats()
+	assert.Equal(t, 1, st.Documents)
+	require.Len(t, st.Unreplayable, 1)
+	assert.Contains(t, st.Unreplayable[0], "GET /api/blob")
+}
+
+// Without the proxy capture (an older daemon), the traffic log is used for
+// data calls only; static assets and documents are not recorded, and a body
+// the log replaced with a placeholder is unreplayable, never served as text.
+func TestAssembleFromLogSkipsAssetsAndPlaceholders(t *testing.T) {
+	entries := []proxy.LogEntry{
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/_next/static/chunks/a.js", StatusCode: 200,
+			RequestHeaders:  map[string]string{"Sec-Fetch-Dest": "script"},
+			ResponseHeaders: map[string]string{"Content-Type": "application/javascript"}, ResponseBody: "[content-encoded gzip body not captured: 796 bytes]", ResponseBodyIncomplete: true}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/favicon.ico", StatusCode: 200,
+			RequestHeaders: map[string]string{"Sec-Fetch-Dest": "image"}, ResponseBody: "[image/x-icon body not captured: 2908 bytes]", ResponseBodyIncomplete: true}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/auth/signin", StatusCode: 200,
+			RequestHeaders:  map[string]string{"Sec-Fetch-Dest": "iframe"},
+			ResponseHeaders: map[string]string{"Content-Type": "text/html"}, ResponseBody: "<html>"}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/?_rsc=x", StatusCode: 200,
+			RequestHeaders:  map[string]string{"Sec-Fetch-Dest": "empty", "Rsc": "1"},
+			ResponseHeaders: map[string]string{"Content-Type": "text/x-component"}, ResponseBody: "[content-encoded gzip body not captured: 1101 bytes]", ResponseBodyIncomplete: true}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/scenarios", StatusCode: 200,
+			RequestHeaders:  map[string]string{"Sec-Fetch-Dest": "empty"},
+			ResponseHeaders: map[string]string{"Content-Type": "application/json"}, ResponseBody: `{"a":` + proxy.TruncatedBodySuffix, ResponseBodyIncomplete: true}},
+	}
+	sc := AssembleScenario("log", "http://h", entries)
+	require.Len(t, sc.Recordings, 2, "%+v", sc.Recordings)
+	rsc := sc.Recordings[0]
+	assert.Equal(t, "/", rsc.Match.Path)
+	assert.NotEmpty(t, rsc.Unreplayable)
+	assert.Empty(t, sc.Blobs[rsc.BodyRef], "a placeholder is never stored as the body")
+	st := sc.Stats()
+	assert.Equal(t, []string{"GET /api/scenarios"}, st.Truncated, "the truncated list names no asset")
+}
+
+func TestScrubProxyRefs(t *testing.T) {
+	o := []string{"http://localhost:3858"}
+	cases := map[string]string{
+		"http://localhost:3858/a?__devtool_frame=ab12":                "http://localhost:3000/a",
+		"/a?x=1&__devtool_frame=ab12":                                 "/a?x=1",
+		"/a?__devtool_frame=ab12&x=1":                                 "/a?x=1",
+		`src="/a?x=1&amp;__devtool_frame=ab12"`:                       `src="/a?x=1"`,
+		"cb=http%3A%2F%2Flocalhost%3A3858%2Fa%3F__devtool_frame%3Dab": "cb=http%3A%2F%2Flocalhost%3A3000%2Fa%3F",
+		"cb=%2Fa%3Fx%3D1%26__devtool_frame%3Dab12":                    "cb=%2Fa%3Fx%3D1",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, scrubProxyRefs(in, o, "http://localhost:3000"), in)
+	}
+}
+
+func TestRequestBodyMatching(t *testing.T) {
+	// A form whose CSRF token was redacted matches whatever token the page
+	// posts back (it was served the redacted one).
+	rec := &Recording{RequestBody: "email=test%40example.com&csrfToken=%5Bredacted%3Afield%5D&json=true"}
+	assert.True(t, requestBodyMatches(rec, "json=true&csrfToken=%5Bredacted%3Afield%5D&email=test%40example.com"), "field order does not matter")
+	assert.True(t, requestBodyMatches(rec, "email=test%40example.com&csrfToken=anything&json=true"))
+	assert.False(t, requestBodyMatches(rec, "email=other%40example.com&csrfToken=x&json=true"), "an unredacted field must match")
+	assert.False(t, requestBodyMatches(rec, "email=test%40example.com&json=true"), "a missing field does not match")
+
+	j := &Recording{RequestBody: `{"title":"RT world","token":"[redacted:field]","tags":["a"]}`}
+	assert.True(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"RT world"}`))
+	assert.False(t, requestBodyMatches(j, `{"tags":["a"],"token":"live","title":"other"}`))
+
+	sig := &Recording{RequestBodySig: bodySig(`{"carrier":"ups"}`)}
+	assert.True(t, requestBodyMatches(sig, `{"carrier":"ups"}`))
+	assert.False(t, requestBodyMatches(sig, `{"carrier":"dhl"}`))
+	assert.True(t, requestBodyMatches(&Recording{}, "anything"))
+
+	text := &Recording{RequestBody: "Bearer [redacted:token] go"}
+	assert.True(t, requestBodyMatches(text, "Bearer abc.def go"))
+}
+
+func TestReplayServerMatchesByKindHitsAndBody(t *testing.T) {
+	sc := captureScenario(t)
+	rs := newReplayServer(sc, "", nil)
+	assert.True(t, rs.serveDocs)
+
+	doc, err := rs.take(reqDocument, "GET", "http://localhost:3000/auth/signin?test=true", "")
+	require.NoError(t, err)
+	assert.Equal(t, KindDocument, doc.Kind)
+	_, err = rs.take(reqDocument, "GET", "http://localhost:3000/auth/signin?test=true", "")
+	assert.Error(t, err, "hits are consumed")
+	_, err = rs.take(reqData, "GET", "http://localhost:3000/api/auth/csrf", "")
+	require.NoError(t, err)
+	_, err = rs.take(reqDocument, "GET", "http://localhost:3000/api/conversations?limit=1", "")
+	assert.Error(t, err, "a data recording never answers a document request")
+
+	post := "email=test%40example.com&csrfToken=%5Bredacted%3Afield%5D&callbackUrl=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fsignin%3Ftest%3Dtrue&json=true"
+	rec, err := rs.take(reqData, "POST", "http://localhost:3000/api/auth/callback/dev", post)
+	require.NoError(t, err, "sign-in with a dev credentials provider matches after redaction")
+	assert.Equal(t, 200, rec.Status)
+
+	_, err = rs.take(reqData, "GET", "http://localhost:3000/api/unknown", "")
+	assert.ErrorContains(t, err, "no recording of GET /api/unknown")
+}
+
+// A scenario saved at version 1 stored /api/conversations as /api/:id; replay
+// templates requests with that rule, so it still matches.
+func TestReplayServerKeepsLegacyTemplating(t *testing.T) {
+	sc := &Scenario{Version: 1, BaseURL: "http://h", Blobs: map[string]string{"b": "{}"},
+		Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/api/:id"}, Status: 200, BodyRef: "b", Hits: 1}}}
+	rs := newReplayServer(sc, "", nil)
+	assert.False(t, rs.serveDocs, "no document recordings: documents load live")
+	_, err := rs.take(reqData, "GET", "http://h/api/conversations", "")
+	assert.NoError(t, err)
+}
+
+func TestClassifyResource(t *testing.T) {
+	assert.Equal(t, reqDocument, classifyResource(network.ResourceTypeDocument, "http://h/a"))
+	assert.Equal(t, reqData, classifyResource(network.ResourceTypeFetch, "http://h/api"))
+	assert.Equal(t, reqData, classifyResource(network.ResourceTypeXHR, "http://h/api"))
+	assert.Equal(t, reqStatic, classifyResource(network.ResourceTypeFetch, "http://h/_next/static/x.js"))
+	assert.Equal(t, reqStatic, classifyResource(network.ResourceTypeScript, "http://h/app.js"))
+	assert.Equal(t, reqStatic, classifyResource(network.ResourceTypeImage, "http://h/a.png"))
+	assert.Equal(t, reqPassThrough, classifyResource(network.ResourceTypeFetch, "data:text/plain,x"))
+}
+
+func TestFulfillHeadersDropStaleEncoding(t *testing.T) {
+	hs := fulfillHeaders(map[string]string{"Content-Type": "application/json", "Content-Encoding": "gzip", "Content-Length": "10", "Set-Cookie": "[redacted:header]", "X-A": "1"})
+	var names []string
+	for _, h := range hs {
+		names = append(names, h.Name)
+	}
+	assert.Equal(t, "Content-Type,X-A", strings.Join(names, ","))
+}
+
+func TestStaticURLMovesOnlyTheAppOrigin(t *testing.T) {
+	base, _ := url.Parse("http://127.0.0.1:9000/front")
+	rs := newReplayServer(&Scenario{BaseURL: "http://localhost:3000"}, "", base)
+	assert.Equal(t, "http://127.0.0.1:9000/front/_next/static/a.js?v=1", rs.staticURL("http://localhost:3000/_next/static/a.js?v=1"))
+	assert.Equal(t, "", rs.staticURL("https://cdn.example.com/a.js"))
+}

@@ -1,0 +1,441 @@
+package replaytest
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"reflect"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	cdpproto "github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/chromedp"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
+)
+
+// Replay transport for a browser agnt drives.
+//
+// The driver serves recordings through the Chrome DevTools Protocol's Fetch
+// domain (Fetch.enable, Fetch.requestPaused, Fetch.fulfillRequest): Chrome
+// pauses every request the page makes, and the driver answers it from the
+// scenario before anything reaches the network. Nothing runs in the page, so
+// the app's Content-Security-Policy (worker-src 'self', no blob:) has nothing
+// to block, and documents are served the same way as API calls: with every
+// backend down, the page still loads.
+//
+//   - Documents and API/data calls are answered from the scenario's
+//     recordings. A scenario recorded before documents were recorded (no
+//     recording has Kind "document") loads its documents live.
+//   - Static assets (scripts, styles, images, fonts) are never served from a
+//     recording: they continue to the front end, or to StaticBaseURL when the
+//     driver has one (a static server for the built front end).
+//   - A document or data request with no recording is answered with status
+//     599 and the body {"__replay_miss":true} (the unmatched policy the
+//     in-page worker always had), and the run fails naming it. So does a
+//     request whose recording is Unreplayable.
+//
+// The in-page worker bundle (worker_bundle.go) remains for browsers agnt does
+// not drive.
+
+// replayMissBody is what an unmatched data request receives.
+const replayMissBody = `{"__replay_miss":true}`
+
+// replayServer answers one run's paused requests from a scenario.
+type replayServer struct {
+	version    int
+	baseOrigin string
+	staticBase *url.URL
+	blobs      map[string]string
+	preset     *FuzzPreset
+	serveDocs  bool
+
+	mu       sync.Mutex
+	queues   map[string][]*replayQueued
+	failures []string
+}
+
+type replayQueued struct {
+	rec  *Recording
+	left int
+}
+
+// newReplayServer builds the matcher for sc. preset ("" for none) mutates
+// data responses; staticBase, when set, receives static assets (and, for a
+// scenario without recorded documents, documents) in place of sc.BaseURL.
+func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replayServer {
+	rs := &replayServer{
+		version:    sc.Version,
+		baseOrigin: originOf(sc.BaseURL),
+		staticBase: staticBase,
+		blobs:      sc.Blobs,
+		queues:     map[string][]*replayQueued{},
+	}
+	if p, ok := Preset(preset); ok {
+		rs.preset = &p
+	}
+	for i := range sc.Recordings {
+		r := &sc.Recordings[i]
+		if r.Kind == KindDocument {
+			rs.serveDocs = true
+		}
+		n := r.Hits
+		if n < 1 {
+			n = 1
+		}
+		k := matchKey(r.Match.Method, r.Match.Origin, TemplatePathFor(r.Match.Path, sc.Version), r.Match.QueryKeys)
+		rs.queues[k] = append(rs.queues[k], &replayQueued{rec: r, left: n})
+	}
+	return rs
+}
+
+// matchKey is recKeyFor without the body signature: the body is checked per
+// candidate (requestBodyMatches).
+func matchKey(method, origin, templatedPath string, queryKeys []string) string {
+	keys := append([]string(nil), queryKeys...)
+	sort.Strings(keys)
+	key := strings.ToUpper(method) + " " + origin + templatedPath
+	if len(keys) > 0 {
+		key += " ?" + strings.Join(keys, ",")
+	}
+	return key
+}
+
+// requestKind is what replay does with a paused request.
+type requestKind int
+
+const (
+	reqStatic requestKind = iota
+	reqDocument
+	reqData
+	reqPassThrough // not http(s): data:, blob:, chrome-extension:
+)
+
+func classifyResource(rt network.ResourceType, rawURL string) requestKind {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return reqPassThrough
+	}
+	switch rt {
+	case network.ResourceTypeDocument:
+		return reqDocument
+	case network.ResourceTypeXHR, network.ResourceTypeFetch, network.ResourceTypeEventSource,
+		network.ResourceTypeOther, network.ResourceTypePing, network.ResourceTypePrefetch, network.ResourceTypePreflight:
+		if proxy.IsStaticAssetPath(u.Path) {
+			return reqStatic
+		}
+		return reqData
+	}
+	return reqStatic
+}
+
+// take finds and consumes the recording that answers a request, or explains
+// why there is none.
+func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Recording, error) {
+	origin := originOf(rawURL)
+	if origin == rs.baseOrigin {
+		origin = ""
+	}
+	path, keys := splitPathQuery(rawURL)
+	k := matchKey(method, origin, TemplatePathFor(path, rs.version), keys)
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	q := rs.queues[k]
+	for i, c := range q {
+		isDoc := c.rec.Kind == KindDocument
+		if isDoc != (kind == reqDocument) {
+			continue
+		}
+		if !requestBodyMatches(c.rec, body) {
+			continue
+		}
+		c.left--
+		if c.left <= 0 {
+			rs.queues[k] = append(q[:i:i], q[i+1:]...)
+		}
+		return c.rec, nil
+	}
+	if len(q) > 0 {
+		return nil, fmt.Errorf("no recording of %s matches this request body (%d recorded with other bodies)", k, len(q))
+	}
+	return nil, fmt.Errorf("no recording of %s", k)
+}
+
+func (rs *replayServer) fail(msg string) {
+	rs.mu.Lock()
+	rs.failures = append(rs.failures, msg)
+	rs.mu.Unlock()
+}
+
+// Failures returns what the run asked for and could not be served.
+func (rs *replayServer) Failures() []string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return append([]string(nil), rs.failures...)
+}
+
+// enable turns on request interception for the session's page. taskCtx is
+// the session's long-lived chromedp context: the listener lives as long as
+// it does.
+func (rs *replayServer) enable(taskCtx context.Context) error {
+	c := chromedp.FromContext(taskCtx)
+	if c == nil || c.Target == nil {
+		return fmt.Errorf("replay: no browser target to intercept requests on")
+	}
+	execCtx := cdpproto.WithExecutor(taskCtx, c.Target)
+	chromedp.ListenTarget(taskCtx, func(ev interface{}) {
+		if e, ok := ev.(*fetch.EventRequestPaused); ok {
+			go rs.handle(execCtx, e)
+		}
+	})
+	return fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(execCtx)
+}
+
+// handle answers one paused request. Errors talking to Chrome (the page went
+// away mid-request) are dropped: the run is ending.
+func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused) {
+	if ev.Request == nil {
+		_ = fetch.ContinueRequest(ev.RequestID).Do(ctx)
+		return
+	}
+	rawURL := ev.Request.URL + ev.Request.URLFragment
+	if i := strings.IndexByte(rawURL, '#'); i >= 0 {
+		rawURL = rawURL[:i]
+	}
+	kind := classifyResource(ev.ResourceType, rawURL)
+	if kind == reqPassThrough || kind == reqStatic || (kind == reqDocument && !rs.serveDocs) {
+		cont := fetch.ContinueRequest(ev.RequestID)
+		if kind != reqPassThrough {
+			if to := rs.staticURL(rawURL); to != "" {
+				cont = cont.WithURL(to)
+			}
+		}
+		_ = cont.Do(ctx)
+		return
+	}
+	body := postData(ev.Request)
+	rec, err := rs.take(kind, ev.Request.Method, rawURL, body)
+	what := "data"
+	if kind == reqDocument {
+		what = "document"
+	}
+	if err != nil {
+		rs.fail(fmt.Sprintf("unmatched %s request %s %s: %v", what, ev.Request.Method, rawURL, err))
+		rs.fulfillMiss(ctx, ev.RequestID, kind)
+		return
+	}
+	if rec.Unreplayable != "" {
+		rs.fail(fmt.Sprintf("%s request %s %s: its recording cannot be replayed: %s", what, ev.Request.Method, rawURL, rec.Unreplayable))
+		rs.fulfillMiss(ctx, ev.RequestID, kind)
+		return
+	}
+	status := rec.Status
+	if status == 0 {
+		status = 200
+	}
+	var bodyBytes []byte
+	blob := rs.blobs[rec.BodyRef]
+	if rec.BodyEncoding == "base64" {
+		bodyBytes, _ = base64.StdEncoding.DecodeString(blob)
+	} else {
+		if rs.preset != nil && kind == reqData {
+			res := rs.preset.Apply(status, blob)
+			status, blob = res.Status, res.Body
+		}
+		bodyBytes = []byte(blob)
+	}
+	if status == 204 || status == 205 || status == 304 || status < 200 {
+		bodyBytes = nil
+	}
+	f := fetch.FulfillRequest(ev.RequestID, int64(status)).WithResponseHeaders(fulfillHeaders(rec.Headers))
+	if len(bodyBytes) > 0 {
+		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
+	}
+	if err := f.Do(ctx); err != nil {
+		rs.fail(fmt.Sprintf("serve %s %s: %v", ev.Request.Method, rawURL, err))
+	}
+}
+
+func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kind requestKind) {
+	ct, body := "application/json", replayMissBody
+	if kind == reqDocument {
+		ct, body = "text/html; charset=utf-8", "<!DOCTYPE html><title>agnt replay: no recording</title><p>agnt replay has no recording for this document."
+	}
+	_ = fetch.FulfillRequest(id, 599).
+		WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: ct}}).
+		WithBody(base64.StdEncoding.EncodeToString([]byte(body))).Do(ctx)
+}
+
+// staticURL is rawURL redirected to the static base, or "" to leave it: only
+// the app's own origin moves.
+func (rs *replayServer) staticURL(rawURL string) string {
+	if rs.staticBase == nil || originOf(rawURL) != rs.baseOrigin {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	u.Scheme, u.Host = rs.staticBase.Scheme, rs.staticBase.Host
+	if p := strings.TrimRight(rs.staticBase.Path, "/"); p != "" {
+		u.Path = p + u.Path
+	}
+	return u.String()
+}
+
+// fulfillHeaders turns recorded headers into a response's. The body is served
+// decoded and whole, so a recorded Content-Encoding or Content-Length (or
+// Transfer-Encoding) would describe bytes that are not sent; they are dropped.
+func fulfillHeaders(h map[string]string) []*fetch.HeaderEntry {
+	names := make([]string, 0, len(h))
+	for k := range h {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var out []*fetch.HeaderEntry
+	for _, k := range names {
+		switch strings.ToLower(k) {
+		case "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive":
+			continue
+		}
+		v := h[k]
+		if strings.EqualFold(k, "Set-Cookie") {
+			// Several cookies were joined with ", " in the recording; a
+			// redacted one is no cookie.
+			if strings.Contains(v, "[redacted:") {
+				continue
+			}
+		}
+		out = append(out, &fetch.HeaderEntry{Name: k, Value: v})
+	}
+	return out
+}
+
+// postData returns a paused request's body as text.
+func postData(r *network.Request) string {
+	if r == nil || !r.HasPostData {
+		return ""
+	}
+	var b strings.Builder
+	for _, e := range r.PostDataEntries {
+		if e == nil {
+			continue
+		}
+		if raw, err := base64.StdEncoding.DecodeString(e.Bytes); err == nil {
+			b.Write(raw)
+		}
+	}
+	return b.String()
+}
+
+// requestBodyMatches reports whether body is the request rec recorded. A
+// recording with a stored body matches by content (bodyContentMatches); one
+// with only a signature matches the same bytes; one with neither matches any
+// body.
+func requestBodyMatches(rec *Recording, body string) bool {
+	switch {
+	case rec.RequestBody != "":
+		return bodyContentMatches(rec.RequestBody, body)
+	case rec.RequestBodySig != "":
+		return bodySig(body) == rec.RequestBodySig
+	}
+	return true
+}
+
+// isRedactedValue reports whether a recorded value is (or carries) a
+// redaction placeholder: such a value matches whatever the page sends.
+func isRedactedValue(v string) bool {
+	return strings.Contains(v, "[redacted:") || strings.Contains(v, RedactedJWT)
+}
+
+// bodyContentMatches compares a recorded request body with a live one: a
+// JSON body by value, a form body field by field, other text exactly. A
+// recorded value redaction rewrote matches any value.
+func bodyContentMatches(recorded, actual string) bool {
+	if recorded == actual {
+		return true
+	}
+	rt, at := strings.TrimSpace(recorded), strings.TrimSpace(actual)
+	if rt != "" && at != "" && (rt[0] == '{' || rt[0] == '[') && json.Valid([]byte(rt)) && json.Valid([]byte(at)) {
+		var rv, av any
+		if json.Unmarshal([]byte(rt), &rv) == nil && json.Unmarshal([]byte(at), &av) == nil {
+			return jsonValueMatches(rv, av)
+		}
+	}
+	if isFormBody(rt) && isFormBody(at) {
+		rq, err1 := url.ParseQuery(rt)
+		aq, err2 := url.ParseQuery(at)
+		if err1 == nil && err2 == nil {
+			if len(rq) != len(aq) {
+				return false
+			}
+			for k, rvs := range rq {
+				avs, ok := aq[k]
+				if !ok || len(avs) != len(rvs) {
+					return false
+				}
+				for i := range rvs {
+					if rvs[i] != avs[i] && !isRedactedValue(rvs[i]) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+	}
+	if isRedactedValue(recorded) {
+		return placeholderPattern(recorded).MatchString(actual)
+	}
+	return false
+}
+
+func jsonValueMatches(rec, act any) bool {
+	switch r := rec.(type) {
+	case string:
+		if isRedactedValue(r) {
+			return true
+		}
+	case map[string]any:
+		a, ok := act.(map[string]any)
+		if !ok || len(a) != len(r) {
+			return false
+		}
+		for k, rv := range r {
+			av, ok := a[k]
+			if !ok || !jsonValueMatches(rv, av) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		a, ok := act.([]any)
+		if !ok || len(a) != len(r) {
+			return false
+		}
+		for i := range r {
+			if !jsonValueMatches(r[i], a[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return reflect.DeepEqual(rec, act)
+}
+
+var placeholderRe = regexp.MustCompile(`\[redacted:[^\]]*\]|` + regexp.QuoteMeta(RedactedJWT))
+
+// placeholderPattern is recorded text as a pattern in which each redaction
+// placeholder matches any run of characters.
+func placeholderPattern(recorded string) *regexp.Regexp {
+	parts := placeholderRe.Split(recorded, -1)
+	for i, p := range parts {
+		parts[i] = regexp.QuoteMeta(p)
+	}
+	return regexp.MustCompile(`^(?s)` + strings.Join(parts, `.*?`) + `$`)
+}

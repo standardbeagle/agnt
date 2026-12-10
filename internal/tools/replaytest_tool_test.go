@@ -206,6 +206,25 @@ type fakeLogClient struct {
 	// execCodes records every ProxyExec; execErr makes it fail (no page).
 	execCodes []string
 	execErr   error
+	// capture is what ProxyReplayStop returns; replayStartErr makes
+	// ProxyReplayStart fail (an older daemon).
+	capture        *proxy.ReplayRecording
+	replayStartErr error
+	replayStarts   []string
+	replayStops    int
+}
+
+func (f *fakeLogClient) ProxyReplayStart(id, name string) error {
+	f.replayStarts = append(f.replayStarts, id+"/"+name)
+	return f.replayStartErr
+}
+
+func (f *fakeLogClient) ProxyReplayStop(id string) (*proxy.ReplayRecording, error) {
+	f.replayStops++
+	if f.capture == nil {
+		return &proxy.ReplayRecording{ProxyID: id}, nil
+	}
+	return f.capture, nil
 }
 
 func (f *fakeLogClient) ProxyExec(id, code string, frameID ...string) (map[string]interface{}, error) {
