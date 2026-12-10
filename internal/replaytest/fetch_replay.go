@@ -285,9 +285,13 @@ func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kin
 	if kind == reqDocument {
 		ct, body = "text/html; charset=utf-8", "<!DOCTYPE html><title>agnt replay: no recording</title><p>agnt replay has no recording for this document."
 	}
-	_ = fetch.FulfillRequest(id, 599).
+	err := fetch.FulfillRequest(id, 599).
 		WithResponseHeaders([]*fetch.HeaderEntry{{Name: "Content-Type", Value: ct}}).
 		WithBody(base64.StdEncoding.EncodeToString([]byte(body))).Do(ctx)
+	if err != nil && ctx.Err() == nil {
+		rs.fail(fmt.Sprintf("answer an unmatched request: %v", err))
+		_ = fetch.FailRequest(id, network.ErrorReasonFailed).Do(ctx)
+	}
 }
 
 // staticClient fetches static assets from the static base. Its transport

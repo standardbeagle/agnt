@@ -299,3 +299,42 @@ func TestE2E_ReplayFetch_StrictCSPGzipFormsAndCSRF(t *testing.T) {
 		_ = os.WriteFile(p, dump, 0o644)
 	}
 }
+
+const missPage = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Miss</title></head><body>
+<p id="data">waiting</p>
+<form id="f" action="/submit" method="post"><input name="q" value="x"><button id="go">Go</button></form>
+<script>
+fetch('/api/missing').then(function(r){ document.getElementById('data').textContent = 'status ' + r.status; })
+  .catch(function(e){ document.getElementById('data').textContent = 'failed ' + e.message; });
+</script></body></html>`
+
+// A request replay has no recording for, a data call or a native form post
+// (a document), is answered at once and fails the run by name; the run never
+// waits on it.
+func TestE2E_ReplayFetch_UnmatchedRequestsFailFast(t *testing.T) {
+	skipWithoutChrome(t)
+	sc := &Scenario{
+		Name: "miss", Version: ScenarioVersion, BaseURL: "http://127.0.0.1:9", // nothing listens there
+		Steps: []Step{
+			{Index: 0, Kind: StepNavigate, Selector: "/", Assertions: []Assertion{{Selector: "#data", Type: AssertText, Expect: "status 599"}}},
+			{Index: 1, Kind: StepSubmit, Selector: "#f"},
+		},
+		Recordings: []Recording{{Kind: KindDocument, Match: MatchKey{Method: "GET", Path: "/"}, Status: 200,
+			Headers: map[string]string{"Content-Type": "text/html; charset=utf-8"}, BodyRef: "doc", Hits: 1}},
+		Blobs: map[string]string{"doc": missPage},
+	}
+	d := NewDriver("")
+	d.NoSandbox = NoSandboxFromEnv()
+	start := time.Now()
+	rep, err := d.RunSeed(context.Background(), sc, "")
+	elapsed := time.Since(start)
+	require.NoError(t, err)
+	require.Len(t, rep.Seeds, 1)
+	seed := rep.Seeds[0]
+	t.Logf("failures: %v (%s)", seed.Failures, elapsed)
+	assert.False(t, seed.Passed)
+	joined := strings.Join(seed.Failures, "\n")
+	assert.Contains(t, joined, "unmatched data request GET http://127.0.0.1:9/api/missing")
+	assert.Contains(t, joined, "unmatched document request POST http://127.0.0.1:9/submit")
+	assert.Less(t, elapsed, 20*time.Second, "an unmatched request never makes the run wait out a timeout")
+}
