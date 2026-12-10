@@ -40,13 +40,14 @@ import (
 // Comparison (CompareSkeleton) fails when a landmark or form control outside
 // repeated content is missing, or when the Dice similarity of the two
 // multisets is below the threshold (DefaultDOMSimilarity, or the scenario's
-// dom_similarity).
+// dom_similarity) and more than one token changed.
 //
 // What it no longer catches: a change inside repeated items beyond their
 // shape, the text of items in a list (and of nav entries rendered as a list),
 // digits in any text, markup inside wrappers that keeps the same landmarks,
-// headings, controls and test ids, and a small change below the threshold (a
-// single extra or missing button or heading on a large page). The step's own
+// headings, controls and test ids, a single changed button, link, heading
+// or test id on any page, and a small change below the threshold on a large
+// one. The step's own
 // assertions stay exact; put what must not change there.
 
 // DefaultDOMSimilarity is the skeleton similarity a step needs when the
@@ -290,13 +291,21 @@ type SkeletonDiff struct {
 	// Required lists baseline landmarks and form controls (outside repeated
 	// content) the page no longer has: each fails the check on its own.
 	Required []string
-	Missing  []string // baseline tokens the page lacks (counted)
-	Added    []string // page tokens the baseline lacks (counted)
+	Missing  []string // baseline tokens the page lacks (distinct)
+	Added    []string // page tokens the baseline lacks (distinct)
+	// MissingCount and AddedCount count the multiset differences.
+	MissingCount, AddedCount int
 }
 
 // OK reports whether the page passes at the given similarity threshold.
+// One token changed (one missing, one added, or one replaced: a heading
+// with other text) is tolerated on any page, so a small page is not failed
+// by one client-only element its size makes weigh more than 1-threshold.
 func (d SkeletonDiff) OK(threshold float64) bool {
-	return len(d.Required) == 0 && d.Similarity >= threshold
+	if len(d.Required) > 0 {
+		return false
+	}
+	return d.Similarity >= threshold || (d.MissingCount <= 1 && d.AddedCount <= 1)
 }
 
 // String explains a failed comparison.
@@ -337,6 +346,7 @@ func CompareSkeleton(want, got []string) SkeletonDiff {
 		g := gc[t]
 		common += min(n, g)
 		if g < n {
+			d.MissingCount += n - g
 			d.Missing = append(d.Missing, t)
 			if g == 0 && isRequiredToken(t) {
 				d.Required = append(d.Required, t)
@@ -345,6 +355,7 @@ func CompareSkeleton(want, got []string) SkeletonDiff {
 	}
 	for t, n := range gc {
 		if wc[t] < n {
+			d.AddedCount += n - wc[t]
 			d.Added = append(d.Added, t)
 		}
 	}

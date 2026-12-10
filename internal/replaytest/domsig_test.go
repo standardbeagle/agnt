@@ -87,10 +87,23 @@ func TestCompareSkeleton_Threshold(t *testing.T) {
 	d := CompareSkeleton(want, got)
 	assert.InDelta(t, 0.9, d.Similarity, 1e-9)
 	assert.True(t, d.OK(0.9))
-	assert.False(t, d.OK(0.95))
+	assert.True(t, d.OK(0.95), "one token replaced is tolerated")
+	assert.Equal(t, 1, d.MissingCount)
+	assert.Equal(t, 1, d.AddedCount)
+
+	two := CompareSkeleton(want, []string{"A", "B", "C", "D", "E", "F", "G", "H", "X", "Y"})
+	assert.InDelta(t, 0.8, two.Similarity, 1e-9)
+	assert.False(t, two.OK(0.9), "two tokens replaced fail below the threshold")
+	assert.True(t, two.OK(0.8))
 	assert.Equal(t, []string{"J"}, d.Missing)
 	assert.Equal(t, []string{"X"}, d.Added)
-	assert.Contains(t, d.String(0.95), "similarity 0.90 (needs 0.95)")
+	assert.Contains(t, two.String(0.9), "similarity 0.80 (needs 0.90)")
+
+	// A small page: one heading with client-only random text passes.
+	small := []string{"L main", `H1 main "your worlds"`, `H4 main "tip: a"`, "H3 main* *"}
+	assert.True(t, CompareSkeleton(small, []string{"L main", `H1 main "your worlds"`, `H4 main "tip: b"`, "H3 main* *"}).OK(0.9))
+	// Its landmark gone fails however small the change.
+	assert.False(t, CompareSkeleton(small, []string{`H1 main "your worlds"`, `H4 main "tip: a"`, "H3 main* *"}).OK(0.5))
 	assert.Equal(t, 1.0, CompareSkeleton(nil, nil).Similarity)
 }
 
