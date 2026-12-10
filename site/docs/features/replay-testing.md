@@ -6,25 +6,29 @@ description: Record every API and third-party call into a scenario, replay it of
 
 # Replay Testing
 
-`replaytest` captures a real run through your app into a scenario file. The
-capture covers the app's own API calls and its calls to other origins: a payments
-API, a rates service, or your API on another port. It then replays the run by
-serving the recorded responses from an **in-page web worker**. The worker answers
-the app's `fetch` and `XHR` calls in-process, so the backend and the third parties
-can be stopped. The run is local and deterministic, with no network flake and no
-mock server to keep in sync by hand.
+**End-to-end tests stop failing when a backend is slow, flaky or down.**
+`replaytest` records one real run through your app, then replays it with every
+`fetch` and `XHR` call answered from the recording by an **in-page web
+worker**. The app's API, the services behind it and third-party APIs can all
+be stopped. Only the front end is still served live.
 
-`compare` measures what that is worth. It runs the same scenario against the live
-backend and from the recording, and reports the wall-clock time of each run, the
-flake rate and the speedup. If you give it a price, it also estimates what the
-live suite would occupy on a cloud browser grid.
+The capture covers the app's own API calls and its calls to other origins: a
+payments API, a rates service, another team's service, or your API on another
+port. There is no mock server to keep in sync by hand, and the recording is a
+reviewable JSON file under `.agnt/replaytests/`, redacted before it is written.
+
+`compare` measures what that is worth for your suite. It runs the same scenario
+against the live backend and from the recording, and reports each run's time,
+the median, mean and total, the failure count and the speedup. If you give it a
+price, it also estimates what the live suite would occupy on a cloud browser
+grid.
 
 On top of plain replay, **fuzz mutators** perturb the recorded responses so you
 can see how the UI handles malformed or degenerate data, and **explore** splits a
 scenario into seeds so the calling agent can fan out subagents for breadth.
 
 :::info Pro feature
-Record, refine, replay, compare and explore need a Pro license with the
+Record, edit, refine, replay, compare and explore need a Pro license with the
 `advanced_testing` capability (`agnt activate <key>`). `list` and `show` are free.
 Without a license, a gated action tells you which state the license is in and how
 to fix it. See [Licensing](#licensing) below.
@@ -58,10 +62,12 @@ found later as a parse error.
 | `list` | free | List scenarios in `.agnt/replaytests/` |
 | `show` | free | Show a scenario or its last run report |
 | `record` | Pro | Capture API traffic + interactions against a running proxy (requires daemon mode) |
-| `stop` | Pro | Finalize the recording into `.agnt/replaytests/<name>.json` |
+| `stop` | Pro | Redact the recording and save it to `.agnt/replaytests/<name>.json`; reports what was redacted, by kind |
+| `edit` | Pro | Change a saved recording on purpose: a value, a status, a dropped call, a step; optionally as a new variant |
+| `undo` | Pro | Swap a scenario with the version its last `edit` replaced |
 | `refine` | Pro | LLM-assisted scenario cleanup (needs `ANTHROPIC_API_KEY` or `CLAUDE_KEY`) |
 | `replay` | Pro | Drive headless Chrome, mock the network in-page, assert via DOM signature; each run reports `duration_ms` |
-| `compare` | Pro | Live vs replay, interleaved: per-run time, median/min/max, flake rate, speedup; optional cloud-grid estimate |
+| `compare` | Pro | Live vs replay, interleaved: per-run time, median, mean, total, failures, speedup; optional cloud-grid estimate |
 | `explore` | Pro | Return a seed partition for fanning out browser-debugger subagents |
 
 ## Scenario files
@@ -71,9 +77,81 @@ Everything lives under the project, so scenarios are reviewable and committable:
 - `.agnt/replaytests/<name>.json` — the scenario (recorded requests/responses plus assertions)
 - `.agnt/replaytests/<name>.report.json` — the most recent run report
 - `.agnt/replaytests/<name>.compare.json` — the most recent `compare`
+- `.agnt/replaytests/<name>.prev.json` — the version the last `edit` replaced
 
 A scenario holds the response bodies it recorded, including third-party ones.
-Review it before you commit it, as you would any fixture.
+Credentials are redacted before the file is written (see
+[Redaction](#redaction)), but personal data is only redacted by rules you add.
+Review a scenario before you commit it, as you would any fixture.
+
+## Redaction
+
+`stop` and `edit` redact the scenario before it reaches disk. This is
+deterministic code, on by default; no model sees the data. The built-in rules
+cover:
+
+- response headers that carry credentials: `Authorization`, `Cookie`,
+  `Set-Cookie`, `Proxy-Authorization`, `X-Api-Key` and similar;
+- credential query values in the recorded page URL (`access_token`, `code`,
+  `client_secret`, `sig`, ...);
+- JWTs anywhere, and `Bearer`/`Basic` credentials in text;
+- JSON and form fields with secret names: `password`, `secret`, `token`,
+  `access_token`, `refresh_token`, `api_key`, `client_secret`, `authorization`,
+  `session` and names ending in one of them;
+- values typed into password-, token- or card-like inputs.
+
+A JWT is replaced by a placeholder JWT of the same three-part shape, so a page
+that splits or decodes a token keeps working; other values become
+`[redacted:<kind>]`. Matching does not change: request headers and query values
+were never stored, a request body is stored only as an 8-byte hash, and a token
+in a URL path is templated to `:jwt` on both the recording and the replay side.
+`stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
+
+Personal data (emails, names, addresses) is yours to name. Add field names and
+regexes in `.agnt.kdl`; they apply on top of the built-in rules:
+
+```kdl
+replaytest {
+    redact {
+        fields "email" "full_name"
+        patterns {
+            email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+        }
+    }
+}
+```
+
+`defaults "off"` inside `redact` turns the built-in rules off, and every `stop`
+and `edit` then prints a warning. A numeric field (a PIN stored as a number)
+is not redacted by name; add a pattern for it.
+
+## Editing a recording
+
+Your coding assistant can alter recordings with `edit`, by named operation
+instead of by hand-editing JSON:
+
+```javascript
+// An edge case next to the original: the same flow with an empty cart.
+replaytest {action: "edit", name: "checkout", variant: "checkout-empty-cart",
+  operations: [{op: "set", recording: "GET /api/cart", path: "items", value: []}]}
+
+// The other team renamed a field.
+replaytest {action: "edit", name: "checkout",
+  operations: [{op: "set", recording: "GET /api/user", path: "displayName", value: "Dana"},
+               {op: "remove", recording: "GET /api/user", path: "name"}]}
+
+replaytest {action: "undo", name: "checkout"}
+```
+
+Operations: `set` and `remove` a value at a dot path in a recorded JSON body
+(`items.0.email`, `*` for every element), `repeat` an array to a count (a huge
+payload), `set_status` (an error response), `drop_recording`, and `set_step`
+(a step's selector or typed value). `show` lists the recording keys `edit`
+takes. Every edit is validated before anything is written; if any operation
+fails, nothing is. Redaction runs again on the result, the replaced version is
+kept for `undo`, and DOM baselines are cleared so the next replay records new
+ones. Fuzz presets mutate every response at replay time and save nothing;
+`edit` changes named recordings on disk, so the change shows up in a diff.
 
 ## Fuzz presets
 
@@ -102,10 +180,101 @@ cheapest way to find the error paths nobody wrote a fixture for:
 ## Measuring CI time and grid cost
 
 `compare` runs `runs` live runs and `runs` replay runs, alternating them, with
-replay first: 3 each by default, at most 20. Each run is timed from browser start
-to teardown, which is what a CI job pays for. A run whose step cannot complete
-counts as a failed run, so a flaky backend shows up as a flake rate instead of
-stopping the measurement.
+replay first: 3 each by default, at least 3, at most 20. It times agnt's own
+driver: a fresh headless Chrome per run, the steps, a fixed 300ms settle after
+each step, and teardown. A suite runner that keeps one browser open pays the
+browser start once, so your own runner's numbers will differ. A run whose check
+fails ends there and counts as a failed run, so a flaky backend shows up as
+failures and as time, instead of stopping the measurement.
+
+The median is the typical run; the mean and the total include the failed runs
+at their real length. On a flaky backend the median hides the failures and the
+mean shows them, so `compare` reports both.
+
+### What we measured
+
+Two set-ups, both on one 4-core Linux runner, local headless Chrome. Every
+number below comes from `compare`'s own report.
+
+**A small app** (3 steps; its own API, one cross-origin API, one third-party
+API; 5 runs per lane). With a healthy backend, replay saves little: the run is
+mostly browser start (about 1s) and the fixed settle (0.9s).
+
+| Backend | Live median | Replay median | Speedup (median) | Live failures |
+|---|---|---|---|---|
+| Healthy, no added latency | 2.04s | 2.05s | 1.0× | 0/5 |
+| Realistic latency | 2.45s | 2.08s | 1.2× | 0/5 |
+| Slow document | 2.74s | 2.38s | 1.2× | 0/5 |
+| Flaky orders API (every 3rd call fails) | 2.15s (mean 15.8s) | 1.97s | 8.0× by mean | 2/5 |
+
+**A simulated microservice backend.** The topology is simulated: 23 stub
+services on loopback, each its own origin, 47 calls per run over 3 steps, call
+chains 3 to 5 deep. Latency is seeded lognormal (p50 10ms, p99 about 225ms,
+1 call in 1000 takes 1s). A failed call fails its run, as a front end with no
+retry would. Backend start-up time is not measured: the stubs are already
+running.
+
+| Per-call error rate | Runs per lane | Live failed | Expected | Live median / mean / total | Replay median / mean / total | Speedup (median / mean) |
+|---|---|---|---|---|---|---|
+| 0.1% per call | 30 | 0/30 (0%) | 4.6% | 2.19s / 2.25s / 68s | 1.92s / 1.94s / 58s | 1.14× / 1.16× |
+| 1% per call | 30 | 10/30 (33%) | 37.6% | 2.53s / 3.69s / 111s | 1.91s / 1.93s / 58s | 1.32× / 1.91× |
+| 1.9% per call | 15 | 8/15 (53%) | 59.4% | 5.92s / 4.32s / 65s | 1.85s / 1.83s / 27s | 3.20× / 2.36× |
+| 0.1%, plus one service failing 20% of its calls | 15 | 4/15 (27%) | 38.8% | 2.04s / 3.11s / 47s | 1.81s / 1.82s / 27s | 1.13× / 1.71× |
+
+Expected is 1−(1−p)^N over the run's 47 calls, which assumes calls fail
+independently. The 0.1% rate is a chosen target, not a measured one; 0 failures
+in 30 runs is within what 4.6% predicts (about 1.4 runs). Half of each lane's
+injected failures are 503s and half are 3s timeouts, so a failed live run is
+slower than a passing one: in the 1.9% lane more than half the runs failed,
+which is why its median is above its mean. Replay failed 0 runs in every lane.
+
+What this says:
+
+- **Replay removes a class of failure, not a large share of time.** With a
+  healthy backend the speedup is 1.0–1.2×, because the run is mostly browser
+  start and settle time. Time saved grows with backend latency and with
+  failures: a failed live run costs its full timeout.
+- **The failure rate grows with fan-out.** At a 1% per-call error rate, 47 calls
+  make roughly one live run in three fail. Replay ran every lane green.
+- **It does not help** when the backend is fast and reliable, when the test is
+  of the backend itself, or when what breaks is the front end: the front end
+  is still served live in replay.
+
+### Why backend calls matter more as fan-out grows
+
+Measured in production at large companies:
+
+- In Google's fleet, 1.9% of RPCs end in an error, and half of RPC methods have
+  13 or fewer descendants (Seemakhupt et al., SOSP 2023,
+  [paper](https://foci.uw.edu/papers/sosp23-rpc.pdf)).
+- In Alibaba's traces, the median call-graph depth is 2 to 4, the P99 depth is
+  6, and a request touches up to 39 services at P99 (Huye et al., USENIX ATC
+  2023, [paper](https://www.usenix.org/system/files/atc23-huye.pdf)).
+- A leaf's p99 of 10ms becomes 140ms for a request that waits on the whole
+  fan-out (Dean and Barroso, *The Tail at Scale*, CACM 2013).
+- At Google, 14% of large tests were flaky against 0.5% of small ones
+  (Listfield, Google Testing Blog, 2017).
+- In the Go Developer Survey, 37% of applications have more than 10
+  microservices.
+
+If calls fail independently, the chance that a run sees at least one failure
+is 1−(1−p)^N:
+
+| Calls per run (N) | p = 0.1% | p = 1% | p = 1.9% |
+|---|---|---|---|
+| 10 | 1.0% | 9.6% | 17.5% |
+| 47 | 4.6% | 37.6% | 59.4% |
+| 100 | 9.5% | 63.4% | 85.3% |
+| 200 | 18.1% | 86.6% | 97.8% |
+
+Real failures are not independent: they cluster in one degraded service or
+one bad deploy, which the "one degraded service" lane above models. Most flaky
+tests are not caused by backends: studies of flaky tests attribute roughly 5 to
+13% to network and other external causes (Luo et al., FSE 2014; Romano et al.,
+ICSE 2021; Gruber et al., ICST 2021). That minority is the class replay
+removes, and it grows with the number of services a page calls.
+
+### Grid cost
 
 To estimate cloud-grid cost, pass all four `grid` inputs. None has a default:
 
@@ -119,17 +288,59 @@ replaytest {action: "compare", name: "checkout", runs: 5, grid: {
 ```
 
 ```
-grid_minutes_month   = live_median_minutes × runs_per_month × (1 + live_flake_rate)
+live_minutes_per_run = live_total_minutes / live_runs        (failed runs at their real length)
+grid_minutes_month   = live_minutes_per_run × runs_per_month × (1 + live_flake_rate)
 parallels_needed     = ceil(grid_minutes_month / minutes_per_parallel_month)
 estimated_cost_month = parallels_needed × price_per_parallel_month
 ```
 
-The result is labelled as an estimate and repeats every input. The price is
-whatever you pass. The BrowserStack figure above is what its public pricing page
-listed on 2026-12-09. Check it yourself, because prices change. Replay runs in
-local headless Chrome: it takes the backend and the network out of the run. It
-does not replace cross-browser or real-device coverage, so the estimate is what
-this suite would occupy on a grid, not a quote for dropping one.
+The `(1 + live_flake_rate)` term assumes each failed run is rerun once. The
+result is labelled as an estimate and repeats every input. The price is
+whatever you pass. The BrowserStack figure above is what its public pricing
+page listed on 2026-12-09; check it yourself, because prices change.
+
+The minutes are measured in local headless Chrome. A grid session also pays
+remote session start, which this does not include. Replay takes the backend
+out of the run; the front end is still served, and it does not replace
+cross-browser or real-device coverage. Read the estimate as what this suite
+occupies on a grid when it runs live, not as a quote for dropping the grid.
+
+## Testing against another team's services
+
+A common case: your front end calls services another team owns, such as a
+central auth or accounts team, and your end-to-end tests fail whenever their
+staging is slow, redeploying or down. Replay fits this well, with limits worth
+knowing up front.
+
+**What works.** Calls the page makes with `fetch` or `XHR` to the other team's
+API are captured from the page during `record` and answered from the recording
+at replay, whatever origin they go to. Their staging can be down. A sign-in
+state the app reads from an API call (`/me`, `/session`, a token endpoint
+called with `fetch`) replays like any other call.
+
+**What does not.**
+
+- **Redirect-based sign-in is not replayed.** OIDC and SAML log-ins navigate
+  the whole page to the identity provider and back. Replay serves only
+  `fetch`/`XHR`; it does not serve documents. Each replay starts a fresh
+  browser with no cookies or storage, and navigates to the app's own URL, so a
+  page that redirects an anonymous visitor to sign in will redirect at replay
+  too. For local sign-in, use agnt's dev OIDC issuer
+  ([Dev Auth](./dev-auth.md), [demo](../demos/dev-oidc-personas.md)) for live
+  runs; replay itself does not go through the proxy, so it does not reach that
+  issuer either.
+- **Recordings go stale.** When the other team changes its API, your
+  recording still answers with the old shape, and replay stays green. Re-record
+  the flow, or update the recording with `edit` when you know what changed.
+  `compare` runs the scenario live too, and a live run fails when an element a
+  step needs no longer appears or the page's DOM signature changes. It cannot
+  tell a contract change from a flaky backend, and it does not see a change
+  that leaves the page looking the same. It is not a contract test.
+
+**Credentials.** Recordings of another team's service often carry tokens and
+session cookies. They are redacted before the file is written (see
+[Redaction](#redaction)); personal data in their responses needs your own
+`fields` or `patterns` rules.
 
 ## Licensing
 
