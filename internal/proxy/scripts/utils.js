@@ -75,23 +75,120 @@
       return 0;
     }
 
+    // isGeneratedId reports whether an id is minted at runtime and so differs
+    // between page loads: React useId (":r1:", "«r1»", "_r_1_"), component
+    // libraries' counters (radix-*, headlessui-*, react-aria*, mui-*, ...),
+    // or any id carrying an opaque token or a long digit run. Such an id makes
+    // a selector that names nothing on the next load.
+    var GENERATED_ID_PREFIX = /^(radix|headlessui|react-aria|reach|mui|chakra|mantine|rc|downshift|floating-ui|ext-gen|yui|ng|vue|svelte|base-ui|ark|tippy|popper)[-_:]/i;
+    function isGeneratedId(id) {
+      if (typeof id !== 'string' || id === '') return true;
+      // Not a plain CSS identifier: React useId's colons and guillemets.
+      if (!/^[a-zA-Z][\w-]*$/.test(id)) return true;
+      if (/^_?r_[0-9a-z]+_?$/.test(id) || /^r[0-9]+$/.test(id) || /^ember[0-9]+$/.test(id)) return true;
+      if (GENERATED_ID_PREFIX.test(id) && /[0-9]/.test(id)) return true;
+      if (/^(radix|headlessui|react-aria)/i.test(id)) return true;
+      if (/[0-9]{4,}/.test(id)) return true;
+      var parts = id.split(/[-_]/);
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (p.length >= 8 && /[0-9].*[0-9]/.test(p) && /[a-zA-Z]/.test(p)) return true;
+      }
+      return false;
+    }
+
+    // cssString quotes a value for an attribute selector, or returns '' when
+    // the value is unfit to name an element (empty, multi-line, very long).
+    function cssString(v) {
+      if (typeof v !== 'string' || v === '' || v.length > 80 || /[\n\r\f]/.test(v)) return '';
+      return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    }
+
+    // uniqueIn reports whether sel names element alone in its document.
+    function uniqueIn(element, sel) {
+      if (!sel || !hasQuerySelector) return false;
+      try {
+        var doc = element.ownerDocument || document;
+        var hits = doc.querySelectorAll(sel);
+        return hits.length === 1 && hits[0] === element;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    var TEST_ID_ATTRS = ['data-testid', 'data-test', 'data-cy', 'data-test-id', 'data-qa'];
+
+    function tagOf(el) {
+      return el.namespaceURI && el.namespaceURI !== 'http://www.w3.org/1999/xhtml' && el.localName
+        ? el.localName
+        : (el.nodeName ? el.nodeName.toLowerCase() : 'unknown');
+    }
+
+    // stableSelfSelector names element by what survives a reload, in order:
+    // a test id, then its role and accessible name where CSS can express them
+    // (aria-label, a form control's name, an image's alt), then a stable id.
+    // Each candidate is kept only if it names element alone. '' when none
+    // does.
+    function stableSelfSelector(element) {
+      var getAttr = function(n) { try { return element.getAttribute(n); } catch (e) { return null; } };
+      var tag = tagOf(element);
+      for (var i = 0; i < TEST_ID_ATTRS.length; i++) {
+        var tv = cssString(getAttr(TEST_ID_ATTRS[i]));
+        if (tv) {
+          var ts = '[' + TEST_ID_ATTRS[i] + '=' + tv + ']';
+          if (uniqueIn(element, ts)) return ts;
+          if (uniqueIn(element, tag + ts)) return tag + ts;
+        }
+      }
+      var role = cssString(getAttr('role'));
+      var roleSel = role ? '[role=' + role + ']' : '';
+      var named = [['aria-label', getAttr('aria-label')]];
+      if (/^(input|select|textarea|button)$/.test(tag)) named.push(['name', getAttr('name')]);
+      if (tag === 'img') named.push(['alt', getAttr('alt')]);
+      for (var j = 0; j < named.length; j++) {
+        var nv = cssString(named[j][1]);
+        if (!nv) continue;
+        var ns = tag + roleSel + '[' + named[j][0] + '=' + nv + ']';
+        if (uniqueIn(element, ns)) return ns;
+      }
+      var id = element.id;
+      if (id && typeof id === 'string' && !isGeneratedId(id)) {
+        if (uniqueIn(element, '#' + id)) return '#' + id;
+      }
+      return '';
+    }
+
+    // anchorSelector names an ancestor a path may start from: a test id or a
+    // stable id that is unique in the document.
+    function anchorSelector(element) {
+      var getAttr = function(n) { try { return element.getAttribute(n); } catch (e) { return null; } };
+      for (var i = 0; i < TEST_ID_ATTRS.length; i++) {
+        var tv = cssString(getAttr(TEST_ID_ATTRS[i]));
+        if (tv && uniqueIn(element, '[' + TEST_ID_ATTRS[i] + '=' + tv + ']')) return '[' + TEST_ID_ATTRS[i] + '=' + tv + ']';
+      }
+      var id = element.id;
+      if (id && typeof id === 'string' && !isGeneratedId(id) && uniqueIn(element, '#' + id)) return '#' + id;
+      return '';
+    }
+
     // generateSelector names any element, SVG included: an SVG <path> is an
     // Element, not an HTMLElement, and once answered '' (an empty selector on
     // every finding about SVG content).
+    //
+    // Preference, most stable first: a test id (data-testid, data-test,
+    // data-cy), then role plus accessible name where CSS can express it, then
+    // a stable id (generated ids such as React useId's ":r1:" or radix-* are
+    // skipped), and last an nth-of-type path. The path starts at the nearest
+    // ancestor with a test id or stable id when there is one, else at <html>.
     function generateSelector(element) {
       if (!element || element.nodeType !== ELEMENT_NODE) return '';
 
       try {
-        // Try ID first
-        if (element.id && typeof element.id === 'string') {
-          try {
-            // Validate ID is safe
-            if (/^[a-zA-Z][\w-]*$/.test(element.id)) {
-              return '#' + element.id;
-            }
-          } catch (e) {
-            // ID validation failed - continue to path generation
-          }
+        try {
+          var self = stableSelfSelector(element);
+          if (self) return self;
+        } catch (e) {
+          // Stable-name lookup failed - continue to path generation
         }
 
         // Build path from element to root
@@ -102,14 +199,22 @@
 
         while (current && current.nodeType === ELEMENT_NODE && depth < MAX_ANCESTOR_WALK) {
           try {
+            if (current !== element) {
+              var anchor = '';
+              try { anchor = anchorSelector(current); } catch (e) { anchor = ''; }
+              if (anchor) {
+                path.unshift(anchor);
+                reachedRoot = true;
+                break;
+              }
+            }
+
             var selector = '';
 
             try {
               // Foreign (SVG/MathML) type selectors match case-sensitively:
               // keep linearGradient, not lineargradient.
-              selector = current.namespaceURI && current.namespaceURI !== 'http://www.w3.org/1999/xhtml' && current.localName
-                ? current.localName
-                : (current.nodeName ? current.nodeName.toLowerCase() : 'unknown');
+              selector = tagOf(current);
             } catch (e) {
               selector = 'unknown';
             }
@@ -546,6 +651,7 @@
         window.__devtool_utils = {
           resolveElement: resolveElement,
           generateSelector: generateSelector,
+          isGeneratedId: isGeneratedId,
           safeGetComputed: safeGetComputed,
           parseValue: parseValue,
           getRect: getRect,
