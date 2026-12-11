@@ -504,6 +504,10 @@ A second pass over the three apps above found six more. Items 1, 3 and 5 are als
 5. **Static files behind a sign-in.** Replay fetched static files live without the call's headers, so an app behind a header sign-in refused every one, and the hint said only "if that server is down". Headers now go on live static fetches to the app's origin and `header_origins`, and on base_url fetches (with matching cookies) only when `header_origins` names that server. The report's `static_assets` counts refused (401/403) and unreachable files, and the hint says which happened.
 6. **Small items.** A similarity printed as "0.90 (needs 0.90)" was 0.8996; it now prints enough decimals to differ. A form-body miss names the differing form fields, never values. A submit button with no test id, name or unique label is named `form[action=…] >> role=button[name=…]` (or `form[name=…]`, or a landmark), and an icon button by its `<svg><title>` or `title`, not by `nth-of-type`.
 
+### 12a.5 Defects from dogfooding on a Next.js app and a WordPress site (2026-12-11)
+
+1. **Sentinels redacted (a regression from §12a.4 item 4).** A Next.js page's flight data and RSC payloads carry `"nonce":"$undefined"` once per component. The RSC payload is not valid JSON, so its `"key":"value"` pairs went through the name rule: `$undefined` was redacted as a nonce, then replaced in all 147 other places, React's hydration failed (#418), and every replay of the app failed. Now a sentinel in a secret field (`$undefined`, `$NaN`, `null`, `undefined`, `true`, `false`, ...) is not redacted, and a redacted value is chased elsewhere only when it is shaped like a credential (`plausibleSecret`: 8+ token-alphabet characters with a letter and a digit, or 16+ mixing two of upper, lower and digits; never `$`-prefixed) and, when shorter than 16 characters, is in clear at most 32 other times (`maxShortRepeats`). Covered by `TestRedactLeavesFrameworkSentinels` and `TestE2E_ReplayKeepsFrameworkSentinels` (a page that throws on a hydration mismatch).
+
 ## 12b. Phase 0 results (2026-12-10)
 
 Measured on beagle-ab, 20 runs each.

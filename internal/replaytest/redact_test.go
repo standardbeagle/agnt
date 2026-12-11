@@ -266,3 +266,86 @@ func TestRedactRepeatedValueEverywhere(t *testing.T) {
 		"the later request still matches")
 	assert.Zero(t, Redact(sc, RedactRules{}).Total(), "idempotent")
 }
+
+// A Next.js page writes an absent nonce as "$undefined" in its flight data,
+// once per component. The sentinel is not a secret: neither the nonce field
+// that holds it nor its other copies are rewritten, or React's hydration
+// fails (#418) on replay. A real nonce in the same scenario is still
+// redacted in its field and wherever else it appears.
+func TestRedactLeavesFrameworkSentinels(t *testing.T) {
+	const realNonce = "k3Vq9TzX0pLm"
+	var flight, rsc strings.Builder
+	for i := 0; i < 60; i++ {
+		flight.WriteString(`self.__next_f.push([1,"` + itoa(i) + `:[\"$\",\"link\",\"` + itoa(i) +
+			`\",{\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}]\n"]);`)
+		rsc.WriteString(itoa(i) + `:["$","script",null,{"src":"/c` + itoa(i) + `.js","nonce":"$undefined","async":"$undefined"}]` + "\n")
+	}
+	page := `<!DOCTYPE html><html><body data-n="` + realNonce + `" data-mode="guest-visitor-mode"><script>` + flight.String() + `</script></body></html>`
+	sc := &Scenario{Name: "sentinel", BaseURL: "http://app.test",
+		Blobs: map[string]string{
+			"blob:0": page,
+			"blob:1": rsc.String(),
+			"blob:2": `{"nonce":"` + realNonce + `","user":null,"auth":"guest-visitor-mode"}`,
+		},
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/"}, Status: 200, BodyRef: "blob:0", Hits: 1,
+				Headers: map[string]string{"Content-Type": "text/html"}},
+			{Match: MatchKey{Method: "GET", Path: "/", QueryKeys: []string{"_rsc"}, Query: map[string][]string{"_rsc": {"1x2y3"}}}, Status: 200, BodyRef: "blob:1", Hits: 1,
+				Headers: map[string]string{"Content-Type": "text/x-component"}},
+			{Match: MatchKey{Method: "GET", Path: "/api/session"}, Status: 200, BodyRef: "blob:2", Hits: 1,
+				Headers: map[string]string{"Content-Type": "application/json"}},
+		}}
+	wantFlight, wantRSC := strings.Count(page, `$undefined`), strings.Count(rsc.String(), `$undefined`)
+	Redact(sc, RedactRules{})
+	assert.Equal(t, wantFlight, strings.Count(sc.Blobs["blob:0"], `$undefined`), "the page's flight data keeps every sentinel")
+	assert.Equal(t, wantRSC, strings.Count(sc.Blobs["blob:1"], `$undefined`), "the RSC payload keeps every sentinel")
+	assert.Contains(t, sc.Blobs["blob:1"], `"nonce":"$undefined"`, "a sentinel in a nonce field is not a secret")
+	out, err := sc.MarshalJSON()
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), realNonce, "the real nonce is redacted everywhere")
+	assert.Contains(t, sc.Blobs["blob:0"], `data-n="[redacted:field]"`, "the real nonce's other copy is redacted")
+	assert.NotContains(t, sc.Blobs["blob:2"], "guest-visitor-mode", "the field rule still redacts a word-shaped value")
+	assert.Contains(t, sc.Blobs["blob:0"], `data-mode="guest-visitor-mode"`, "a word-shaped value is not chased elsewhere")
+}
+
+// Which redacted values are chased elsewhere (plausibleSecret).
+func TestPlausibleSecret(t *testing.T) {
+	for v, want := range map[string]bool{
+		"k3Vq9TzX0pLm":         true,  // letters and digits
+		"a1b2c3d4":             true,  // hex, 8
+		"PLANTED-password":     true,  // 16, upper and lower
+		"Zq8/Kw+abcdEF12xy":    true,  // base64
+		"$undefined":           false, // RSC sentinel
+		"$L5abcdef12":          false, // RSC reference
+		"undefined":            false,
+		"anonymous":            false, // a plain word
+		"application/json":     false, // 16, one letter case
+		"short1":               false, // under 8
+		"has spaces 12345":     false, // not the token alphabet
+		"abcdefghijklmnopqrst": false, // one class
+	} {
+		assert.Equal(t, want, plausibleSecret(v), v)
+	}
+}
+
+// A short value that is in clear more than maxShortRepeats times elsewhere is
+// structure, not a credential: only its field occurrence is redacted. A long
+// one is chased however often it appears.
+func TestRedactRepeatedShortValueTooFrequent(t *testing.T) {
+	const short, long = "v2a9c7e1", "Long9TokenValue7XyZ"
+	body := `{"token":"` + short + `","secret":"` + long + `"}`
+	var page strings.Builder
+	for i := 0; i <= maxShortRepeats; i++ {
+		page.WriteString(`<i class="` + short + `" data-k="` + long + `"></i>`)
+	}
+	sc := &Scenario{Name: "freq", BaseURL: "http://app.test",
+		Blobs: map[string]string{"blob:0": body, "blob:1": page.String()},
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/api/x"}, Status: 200, BodyRef: "blob:0", Hits: 1},
+			{Match: MatchKey{Method: "GET", Path: "/"}, Status: 200, BodyRef: "blob:1", Hits: 1},
+		}}
+	Redact(sc, RedactRules{})
+	assert.NotContains(t, sc.Blobs["blob:0"], short, "the field occurrence is redacted")
+	assert.Equal(t, maxShortRepeats+1, strings.Count(sc.Blobs["blob:1"], short), "a structural short value is left")
+	assert.NotContains(t, sc.Blobs["blob:1"], long, "a long value is chased everywhere")
+}

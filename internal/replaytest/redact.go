@@ -192,9 +192,68 @@ type redactor struct {
 // replaced too: a shorter one ("1", "yes") would hit unrelated text.
 const minRepeatLen = 8
 
-// remember notes that v was replaced by placeholder ph.
+// maxShortRepeats is how many other occurrences a redacted value shorter
+// than 16 characters may have and still be chased (repeatedValues). A
+// credential a field rule found is repeated a handful of times outside the
+// rules that already caught it (a link, a header, a later query): the
+// remaining places are few, because each field, query, form and <input>
+// occurrence is redacted by its own rule first. A short value that is in
+// clear more than 32 times is part of the page's structure (a framework
+// constant, a shared class name, an enum), and rewriting every copy breaks
+// the page: a Next.js page carries "$undefined" in its flight data once per
+// component, 147 times in one recorded page. 16 characters or more of mixed
+// classes is never structural by coincidence, so a longer value is always
+// chased.
+const maxShortRepeats = 32
+
+// tokenCharsRe is the URL-safe, base64 and hex alphabet a token is written in.
+var tokenCharsRe = regexp.MustCompile(`^[A-Za-z0-9_.~+/=%-]+$`)
+
+// sentinelValues are values frameworks put in a field that would otherwise
+// hold a secret, meaning "none": React Server Components' flight data writes
+// an absent nonce as "$undefined". They are not secrets, and the page needs
+// them back byte for byte (a mangled one fails hydration).
+var sentinelValues = map[string]bool{
+	"$undefined": true, "$nan": true, "$infinity": true, "$-infinity": true, "$-0": true,
+	"undefined": true, "null": true, "nil": true, "none": true, "true": true, "false": true, "nan": true,
+}
+
+// isSentinelValue reports whether v is a framework's "no value" marker.
+func isSentinelValue(v string) bool {
+	return sentinelValues[strings.ToLower(strings.TrimSpace(v))]
+}
+
+// plausibleSecret reports whether v, which a field or query rule redacted, is
+// shaped like a credential, so its other occurrences are worth chasing: at
+// least minRepeatLen characters of the token alphabet, not a framework
+// sentinel or reference ("$undefined", "$L5"), and either a letter and a
+// digit, or 16 characters or more mixing at least two of upper case, lower
+// case and digits. A plain word ("anonymous", "application/json") is not.
+func plausibleSecret(v string) bool {
+	if len(v) < minRepeatLen || v[0] == '$' || isSentinelValue(v) || !tokenCharsRe.MatchString(v) {
+		return false
+	}
+	var lower, upper, digit bool
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= 'a' && c <= 'z':
+			lower = true
+		case c >= 'A' && c <= 'Z':
+			upper = true
+		case c >= '0' && c <= '9':
+			digit = true
+		}
+	}
+	if digit && (lower || upper) {
+		return true
+	}
+	return len(v) >= 16 && lower && upper
+}
+
+// remember notes that v was replaced by placeholder ph, for repeatedValues,
+// when v is shaped like a credential.
 func (r *redactor) remember(v, ph string) {
-	if len(v) >= minRepeatLen && !isRedactedValue(v) {
+	if !isRedactedValue(v) && plausibleSecret(v) {
 		r.redacted[v] = ph
 	}
 }
@@ -293,18 +352,50 @@ func (r *redactor) repeatedValues(sc *Scenario, binary map[string]bool) {
 		return vals[i] < vals[j]
 	})
 	type pair struct{ from, to string }
-	var pairs []pair
-	for _, v := range vals {
-		ph := r.redacted[v]
-		pairs = append(pairs, pair{v, ph})
+	spellings := func(v, ph string) []pair {
+		ps := []pair{{v, ph}}
 		if q := url.QueryEscape(v); q != v {
-			pairs = append(pairs, pair{q, url.QueryEscape(ph)})
+			ps = append(ps, pair{q, url.QueryEscape(ph)})
 		}
 		if e := strings.ReplaceAll(v, "/", `\/`); e != v {
-			pairs = append(pairs, pair{e, ph})
+			ps = append(ps, pair{e, ph})
+		}
+		return ps
+	}
+	// A short value in clear more often than maxShortRepeats is structure,
+	// not a credential: leave it.
+	var short []string
+	for _, v := range vals {
+		if len(v) < 16 {
+			short = append(short, v)
 		}
 	}
-	replace := func(s string) string {
+	if len(short) > 0 {
+		counts := map[string]int{}
+		eachText(sc, binary, func(s string) string {
+			for _, v := range short {
+				for _, p := range spellings(v, "") {
+					counts[v] += strings.Count(s, p.from)
+				}
+			}
+			return s
+		})
+		kept := vals[:0]
+		for _, v := range vals {
+			if counts[v] <= maxShortRepeats {
+				kept = append(kept, v)
+			}
+		}
+		vals = kept
+	}
+	var pairs []pair
+	for _, v := range vals {
+		pairs = append(pairs, spellings(v, r.redacted[v])...)
+	}
+	if len(pairs) == 0 {
+		return
+	}
+	eachText(sc, binary, func(s string) string {
 		if s == "" {
 			return s
 		}
@@ -315,7 +406,13 @@ func (r *redactor) repeatedValues(sc *Scenario, binary map[string]bool) {
 			}
 		}
 		return s
-	}
+	})
+}
+
+// eachText rewrites every stored text of sc with f: response headers,
+// request bodies, query values, text bodies (not the binary ones),
+// navigation URLs, typed values and assertions.
+func eachText(sc *Scenario, binary map[string]bool, replace func(string) string) {
 	for i := range sc.Recordings {
 		rec := &sc.Recordings[i]
 		for k, v := range rec.Headers {
@@ -496,7 +593,9 @@ func (r *redactor) fieldValue(name, v string) string {
 	if ph == "" {
 		return r.text(v)
 	}
-	if v == ph || v == RedactedJWT || v == "" {
+	if v == ph || v == RedactedJWT || v == "" || isSentinelValue(v) {
+		// A sentinel ("$undefined", "null") says the field is empty: there
+		// is no secret, and the page needs it back as it was.
 		return v
 	}
 	if !r.rules.DefaultsOff && jwtRe.MatchString(v) && jwtRe.FindString(v) == v {

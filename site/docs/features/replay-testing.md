@@ -137,10 +137,15 @@ that splits or decodes a token keeps working; other values become
 its query values are stored redacted, and at replay a redacted value matches whatever
 the page sends there, so a sign-in form that posts back a CSRF token it was
 served still matches. A token in a URL path is templated to `:jwt` on both the
-recording and the replay side. A value a rule redacted (8 characters or more)
-is then redacted wherever else it appears in the scenario: a token in a JSON
-`token` field is also gone from a `?t=<token>` link in the same body, a
-header, and the query of a later request, which still matches at replay.
+recording and the replay side. A value a rule redacted is then redacted
+wherever else it appears in the scenario when it looks like a credential (8
+characters or more of token characters with a letter and a digit, or 16 or
+more mixing cases or digits): a token in a JSON `token` field is also gone
+from a `?t=<token>` link in the same body, a header, and the query of a later
+request, which still matches at replay. A short value repeated more than 32
+times is page structure and is left. A framework's "no value" marker in a
+secret field, such as `$undefined` in a Next.js page's flight data, is not
+redacted at all: changing it breaks hydration.
 `stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
 
 Personal data (emails, names, addresses) is yours to name. Add field names and
