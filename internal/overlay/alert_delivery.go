@@ -156,6 +156,17 @@ func deliverByScript(byScript map[string][]*AlertMatch, suppressed int, onAlert 
 	}
 }
 
+// StopAsync retires the scanner for a caller that must not block: no line or
+// injected match it is handed after StopAsync returns is scanned, and Stop
+// (the flush, which can block on delivery) runs on its own goroutine. A bare
+// `go s.Stop()` left the scanner taking lines until that goroutine was
+// scheduled, so a line sent right after a config change matched under the
+// retired config.
+func (s *AlertScanner) StopAsync() {
+	s.retired.Store(true)
+	go s.Stop()
+}
+
 // Stop stops the scanner and flushes any pending alerts.
 func (s *AlertScanner) Stop() {
 	if !s.stopped.CompareAndSwap(false, true) {

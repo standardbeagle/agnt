@@ -158,6 +158,9 @@ type AlertScanner struct {
 	dedupe        map[string]time.Time // fingerprint -> last seen
 	enabled       atomic.Bool
 	stopped       atomic.Bool
+	// retired is set by StopAsync before Stop runs: from that moment the
+	// scanner takes no line, though Stop's flush may still be pending.
+	retired       atomic.Bool
 	stopCh        chan struct{}
 	flushRetries  int
 	deferredSince time.Time     // when the current batch was first deferred; zero when not deferring
@@ -328,7 +331,7 @@ func (s *AlertScanner) ProcessLine(line string, scriptID string) {
 // ProcessLineWithLifetime is ProcessLine with an opaque resource-lifetime
 // token that survives the scanner's deferred batch delivery.
 func (s *AlertScanner) ProcessLineWithLifetime(line string, scriptID string, lifetimeToken any) {
-	if !s.enabled.Load() || s.stopped.Load() {
+	if !s.enabled.Load() || s.stopped.Load() || s.retired.Load() {
 		return
 	}
 	if strings.TrimSpace(line) == "" {
@@ -483,7 +486,7 @@ func (s *AlertScanner) withRecentContext(signal string) string {
 // severity ordering work. Source distinguishes presentation; RenderedText
 // is the pre-formatted text for the non-process render path.
 func (s *AlertScanner) Inject(m *AlertMatch) {
-	if m == nil || !s.enabled.Load() || s.stopped.Load() {
+	if m == nil || !s.enabled.Load() || s.stopped.Load() || s.retired.Load() {
 		return
 	}
 	if m.Pattern == nil {

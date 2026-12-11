@@ -1255,15 +1255,15 @@ func (d *Daemon) alertScannerFor(projectPath string) *overlay.AlertScanner {
 // retireAlertScanner drops a project's cached scanner so the next output line
 // rebuilds it from the current `.agnt.kdl`. Stop flushes the old scanner's
 // pending batch, and can block on PTY-bound delivery, so it runs off the
-// caller's path; the swap itself is immediate. A line already holding the old
-// pointer when it stops is dropped by the stopped guard — the window is one
-// in-flight line per process.
+// caller's path (StopAsync); the swap itself is immediate, and the old scanner
+// takes no line from the moment it is retired. Only a line already past the
+// guard when it is retired is still scanned — one in-flight line per process.
 func (d *Daemon) retireAlertScanner(projectPath string) {
 	d.alertScannerMu.Lock()
 	old, ok := d.alertScanners.LoadAndDelete(normalizePath(projectPath))
 	d.alertScannerMu.Unlock()
 	if ok {
-		go old.(*overlay.AlertScanner).Stop()
+		old.(*overlay.AlertScanner).StopAsync()
 	}
 }
 

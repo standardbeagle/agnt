@@ -3,6 +3,7 @@ package overlay
 import (
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1117,4 +1118,25 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
+}
+
+// TestAlertScanner_StopAsyncTakesNoFurtherLines pins that a scanner retired
+// with StopAsync scans nothing it is handed afterwards, even before its Stop
+// goroutine has run. GOMAXPROCS(1) keeps that goroutine from being scheduled
+// until this one blocks, which is the window a bare `go s.Stop()` left open:
+// the daemon's retired project scanner recorded a line sent right after a
+// config change (TestApplyAlertsConfig_RebuildsProjectScanner, Windows).
+func TestAlertScanner_StopAsyncTakesNoFurtherLines(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+
+	scanner := NewAlertScanner(AlertScannerConfig{
+		BatchWindow:  5 * time.Second,
+		DedupeWindow: 60 * time.Second,
+	})
+
+	scanner.StopAsync()
+	scanner.ProcessLine("panic: runtime error", "api")
+	scanner.Inject(&AlertMatch{Pattern: &AlertPattern{ID: "injected", Severity: AlertSeverityError}, ScriptID: "api", Line: "x"})
+
+	assert.Empty(t, scanner.RecentMatches(time.Time{}), "a retired scanner must not scan")
 }
