@@ -4,6 +4,7 @@ package process
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"sync"
@@ -25,10 +26,66 @@ const (
 )
 
 // setProcAttr sets platform-specific process attributes for Windows.
+//
+// The child starts suspended: its primary thread runs no code, not even the
+// loader, until resumeStartedProcess. Start assigns the job object in between,
+// so every process the child creates is born inside the job. Assigned after
+// the child was already running, a grandchild it spawned in that window (cmd /c
+// starting the real program, a shim starting node) was outside the job and
+// survived TerminateJobObject and JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.
+//
+// PROC_THREAD_ATTRIBUTE_JOB_LIST would assign the job inside CreateProcess,
+// but os/exec builds its own attribute list (parent process and handle list
+// only) and offers no way to add to it.
 func setProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | windows.CREATE_SUSPENDED,
 	}
+}
+
+// resumeStartedProcess lets a child started suspended by setProcAttr run.
+// os/exec closes the primary thread's handle inside Start, so the thread is
+// found by walking a thread snapshot. A process created suspended has exactly
+// one thread, its primary, until it is resumed.
+func resumeStartedProcess(cmd *exec.Cmd) error {
+	if cmd.Process == nil {
+		return errors.New("process not started")
+	}
+	return resumeProcessThreads(uint32(cmd.Process.Pid))
+}
+
+func resumeProcessThreads(pid uint32) error {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
+	if err != nil {
+		return fmt.Errorf("thread snapshot: %w", err)
+	}
+	defer windows.CloseHandle(snap)
+
+	var entry windows.ThreadEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	resumed := 0
+	for err = windows.Thread32First(snap, &entry); err == nil; err = windows.Thread32Next(snap, &entry) {
+		if entry.OwnerProcessID != pid {
+			continue
+		}
+		thread, openErr := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, entry.ThreadID)
+		if openErr != nil {
+			return fmt.Errorf("open thread %d of pid %d: %w", entry.ThreadID, pid, openErr)
+		}
+		_, resumeErr := windows.ResumeThread(thread)
+		windows.CloseHandle(thread)
+		if resumeErr != nil {
+			return fmt.Errorf("resume thread %d of pid %d: %w", entry.ThreadID, pid, resumeErr)
+		}
+		resumed++
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return fmt.Errorf("walk threads of pid %d: %w", pid, err)
+	}
+	if resumed == 0 {
+		return fmt.Errorf("no thread found for pid %d", pid)
+	}
+	return nil
 }
 
 func createJobObject() (windows.Handle, error) {

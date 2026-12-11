@@ -121,7 +121,11 @@ type ProcessManager struct {
 	// UPSTREAM: test seams for the actual spawn-vs-shutdown ordering gate. Start
 	// invokes spawnGuardHook while holding startMu after its final flag check;
 	// Shutdown invokes shutdownGuardHook immediately before acquiring startMu.
-	spawnGuardHook    func()
+	spawnGuardHook func()
+	// postSpawnHook runs right after the OS spawn, before the job object is
+	// assigned and the child resumed. Nil in production; a Windows test widens
+	// that window to prove the child cannot run inside it.
+	postSpawnHook     func()
 	shutdownGuardHook func()
 }
 

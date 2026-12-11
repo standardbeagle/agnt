@@ -34,6 +34,11 @@ func (lw *lineWriter) Write(p []byte) (int, error) {
 		if b == '\n' {
 			line := string(lw.partial) + string(p[start:i])
 			lw.partial = lw.partial[:0]
+			// A CRLF line (every Windows console program) ends at the '\n'
+			// with its '\r' still attached; the line is the text before both.
+			if n := len(line); n > 0 && line[n-1] == '\r' {
+				line = line[:n-1]
+			}
 			lw.callback(lw.processID, line)
 			start = i + 1
 		}

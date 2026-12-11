@@ -309,6 +309,11 @@ func getProcessGroupID(pid int) int {
 	return pgid
 }
 
+// resumeStartedProcess is a no-op on Unix: children are not started suspended.
+func resumeStartedProcess(cmd *exec.Cmd) error {
+	return nil
+}
+
 // SetupJobObject is a no-op on Unix.
 func SetupJobObject(cmd *exec.Cmd) error {
 	return nil

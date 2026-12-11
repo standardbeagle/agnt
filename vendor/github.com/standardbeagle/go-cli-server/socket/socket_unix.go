@@ -124,6 +124,11 @@ func NewManager(config Config) *Manager {
 	}
 }
 
+// maxSocketPathLen is the size of sockaddr_un's path field (108 on Linux,
+// 104 on macOS). A longer path makes bind fail with a bare EINVAL, which
+// Listen turns into a message that names the path and its length.
+var maxSocketPathLen = len(syscall.RawSockaddrUnix{}.Path)
+
 // Listen creates and binds the Unix socket.
 func (sm *Manager) Listen() (net.Listener, error) {
 	if err := sm.checkExisting(); err != nil {
@@ -150,6 +155,10 @@ func (sm *Manager) Listen() (net.Listener, error) {
 	// guarding, without the global side effect.
 	listener, err := Listen("unix", sm.config.Path)
 	if err != nil {
+		if errors.Is(err, syscall.EINVAL) && len(sm.config.Path) >= maxSocketPathLen {
+			return nil, fmt.Errorf("failed to create socket: path %s is %d bytes, more than the %d a Unix socket path can hold: %w",
+				sm.config.Path, len(sm.config.Path), maxSocketPathLen-1, err)
+		}
 		return nil, fmt.Errorf("failed to create socket: %w", err)
 	}
 

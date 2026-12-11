@@ -132,8 +132,25 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 		return fmt.Errorf("failed to start process %s: %w", proc.ID, err)
 	}
 
-	// Setup platform-specific process group management (non-fatal if it fails)
+	if pm.postSpawnHook != nil {
+		pm.postSpawnHook()
+	}
+
+	// Setup platform-specific process group management (non-fatal if it fails).
+	// On Windows the child is still suspended here (setProcAttr), so the job
+	// is in place before it can create a process of its own.
 	_ = SetupJobObject(proc.cmd)
+
+	// Let the child run. A child that cannot be resumed would sit suspended
+	// forever, reported as running: kill it and fail the start instead.
+	if err := resumeStartedProcess(proc.cmd); err != nil {
+		_ = proc.cmd.Process.Kill()
+		_ = proc.cmd.Wait()
+		CleanupJobObject(proc.cmd.Process.Pid)
+		pm.startMu.Unlock()
+		pm.failStart(proc)
+		return fmt.Errorf("failed to start process %s: %w", proc.ID, err)
+	}
 
 	// Record start time and PID
 	now := time.Now()
