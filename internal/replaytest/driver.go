@@ -65,7 +65,9 @@ type Driver struct {
 	// AGNT_CHROME (ChromePathEnv), else the first Chrome on PATH.
 	ChromePath string
 	// FailOnUnused fails a replay run that left a recording unused
-	// (unused.go). Off, the run lists them and says so in a note.
+	// (unused.go), and a run of either lane in which a step's expected
+	// requests never came (expect.go). Off, the run lists them and says so
+	// in a note.
 	FailOnUnused bool
 }
 
@@ -299,24 +301,28 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// Skeletons this run observed for steps that had none. They become the
 	// baseline only if the whole run passes (keepBaselines).
 	captured := map[int][]string{}
-	// After each step, replay waits for the requests the recording saw
-	// follow it (expect.go). One that never came is a failure under
-	// FailOnUnused, else a note naming the step.
+	// After each step, both lanes wait for the requests the recording saw
+	// follow it (expect.go): replay for its answers from the recordings,
+	// live for the page's own requests. One that never came is a failure
+	// under FailOnUnused, else a note naming the step.
 	var expectFailures, expectNotes []string
-	var settle func(step *Step)
+	var counter requestCounter
 	if rs != nil {
-		ledger := newExpectLedger()
-		settle = func(step *Step) {
-			missing, waited := ledger.await(sess.Context(), rs, step)
-			if len(missing) == 0 {
-				return
-			}
-			msg := expectedMissingMessage(step, missing, waited)
-			if d.FailOnUnused {
-				expectFailures = append(expectFailures, msg)
-			} else {
-				expectNotes = append(expectNotes, msg+" (fail_on_unused: true makes this a failure)")
-			}
+		counter = rs
+	} else {
+		counter = watchLiveRequests(sess.Context(), sc)
+	}
+	ledger := newExpectLedger()
+	settle := func(step *Step) {
+		missing, waited := ledger.await(sess.Context(), counter, step)
+		if len(missing) == 0 {
+			return
+		}
+		msg := expectedMissingMessage(step, missing, waited)
+		if d.FailOnUnused {
+			expectFailures = append(expectFailures, msg)
+		} else {
+			expectNotes = append(expectNotes, msg+" (fail_on_unused: true makes this a failure)")
 		}
 	}
 	for i := range sc.Steps {
@@ -353,14 +359,15 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 
 	// A request replay could not answer is the run's failure, named; a
 	// speculative prefetch it could not answer is only a note.
-	var notes, unused []string
+	failures = append(failures, expectFailures...)
+	notes := expectNotes
+	var unused []string
 	if rs != nil {
 		// A request still held (UnmatchedHold) is answered or canceled
 		// before the run is judged.
 		rs.settle(rs.hold + 2*time.Second)
-		failures = append(failures, expectFailures...)
 		failures = append(failures, rs.Failures()...)
-		notes = append(expectNotes, rs.Notes()...)
+		notes = append(notes, rs.Notes()...)
 		if st := rs.StaticAssets(); !st.Empty() {
 			rep.StaticAssets = &st
 		}

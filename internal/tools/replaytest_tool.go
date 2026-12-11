@@ -79,7 +79,7 @@ type ReplaytestInput struct {
 	StorageState    string                   `json:"storage_state,omitempty" jsonschema:"replay/compare: path to a Playwright storage state file (cookies and localStorage by origin, as storageState() writes it), relative to directory. Applied before the first navigation in both lanes. Never copied into the scenario."`
 	Fields          map[string]string        `json:"fields,omitempty" jsonschema:"replay/compare: values to type into the scenario's input steps, by the step's selector, in both lanes: {\"input[name=\\\"pwd\\\"]\": \"...\"}. A password is never recorded, so a flow that logs in through its own steps needs it here (or in field_env) for the live lane. Never saved; redacted from every result. A selector no input step has is an error."`
 	FieldEnv        map[string]string        `json:"field_env,omitempty" jsonschema:"replay/compare: like fields, with each value read from an environment variable of the MCP server, by name: {\"input[name=\\\"pwd\\\"]\": \"APP_PASSWORD\"}. Prefer it to fields so the value stays out of the conversation."`
-	FailOnUnused    bool                     `json:"fail_on_unused,omitempty" jsonschema:"replay/compare: fail a replay run that never asked for one of the scenario's recordings (a document it never loaded, a call it never made). Off by default: the run lists them under unused_recordings and says so in its notes."`
+	FailOnUnused    bool                     `json:"fail_on_unused,omitempty" jsonschema:"replay/compare: fail a replay run that never asked for one of the scenario's recordings (a document it never loaded, a call it never made), and a replay or compare run in which a step's expected requests never came. Off by default: the run lists them under unused_recordings and says so in its notes."`
 	ChromeNoSandbox *bool                    `json:"chrome_no_sandbox,omitempty" jsonschema:"replay/compare: launch headless Chrome with --no-sandbox. Only for hosts where Chrome's sandbox cannot start (AppArmor restricting user namespaces, Chrome as root in a CI container); off by default. AGNT_CHROME_NO_SANDBOX=1 in the MCP server's environment turns it on; an explicit false here wins."`
 }
 
@@ -139,6 +139,9 @@ type replaytestHandler struct {
 func headlessCompareRunners(o laneOptions) (live, replay replaytest.SeedRunner) {
 	l := replaytest.NewDriver("")
 	l.Live, l.StepErrorsFail, l.NoSandbox, l.Auth, l.ChromePath = true, true, o.NoSandbox, o.Auth, o.ChromePath
+	// Both lanes wait for the requests each step started and report the
+	// ones that never came the same way.
+	l.FailOnUnused = o.FailOnUnused
 	r := replaytest.NewDriver("")
 	r.StepErrorsFail, r.NoSandbox, r.StaticBaseURL, r.Auth, r.ChromePath = true, o.NoSandbox, o.StaticBase, o.Auth, o.ChromePath
 	r.FailOnUnused = o.FailOnUnused

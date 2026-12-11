@@ -3,14 +3,32 @@ package replaytest
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
+
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/chromedp"
 )
 
 // A step can start work the page finishes later: a click that loads several
 // pages one after another, a fetch on a timer. The recording saw those
-// requests follow the step (Step.Expects); replay waits for them after the
-// step before it checks the step and moves on, so a flow that ended right
-// after such a click no longer passes without loading anything.
+// requests follow the step (Step.Expects); both lanes wait for them after the
+// step before they check it and move on, so a flow that ended right after
+// such a click no longer passes without loading anything, and compare times
+// the same work in each lane. Replay counts the requests it answered from
+// those recordings (replayServer); the live lane counts the page's own
+// requests that completed, by method, origin and templated path
+// (liveRequests).
+
+// requestCounter counts what a run's page has asked for, by recording key.
+type requestCounter interface {
+	// hasRecording reports whether the scenario still has a recording e
+	// names: one an edit dropped is not waited for.
+	hasRecording(e ExpectedRequest) bool
+	// servedCount is how many requests of key have completed so far.
+	servedCount(key string) int
+}
 
 // minSettle is the least a step settles for after its action, as replay
 // always did.
@@ -50,7 +68,7 @@ func newExpectLedger() *expectLedger { return &expectLedger{want: map[string]int
 // gave them. A request whose recording the scenario no longer has (an edit
 // dropped it) is not waited for. A request that never came is forgiven once
 // reported, so a later step does not wait for it again.
-func (l *expectLedger) await(ctx context.Context, rs *replayServer, step *Step) ([]ExpectedRequest, time.Duration) {
+func (l *expectLedger) await(ctx context.Context, rs requestCounter, step *Step) ([]ExpectedRequest, time.Duration) {
 	var es []ExpectedRequest
 	for _, e := range step.Expects {
 		if e.Count < 1 || !rs.hasRecording(e) {
@@ -96,4 +114,84 @@ func expectedMissingMessage(step *Step, missing []ExpectedRequest, waited time.D
 	}
 	return fmt.Sprintf("step %d: %d request(s) the recording saw after this step were not made within %s: %s. The page did not do what it did while recording (the step's work never started, or stopped)",
 		step.Index, len(missing), waited.Round(100*time.Millisecond), joinFew(names, maxMissFields))
+}
+
+// liveRequests counts the live page's requests by recording key: method,
+// origin (empty for the app's own) and path templated as the scenario's
+// recordings are. A request counts once it has completed, answered or
+// failed; one the page canceled does not. A redirect counts each hop, as the
+// proxy recorded each.
+type liveRequests struct {
+	baseOrigin string
+	version    int
+	keys       map[string]bool
+
+	mu      sync.Mutex
+	pending map[network.RequestID]string
+	done    map[string]int
+}
+
+// watchLiveRequests starts counting the page's requests on ctx's target,
+// from the Network domain chromedp enables on every target.
+func watchLiveRequests(ctx context.Context, sc *Scenario) *liveRequests {
+	lr := &liveRequests{baseOrigin: originOf(sc.BaseURL), version: sc.Version, keys: map[string]bool{},
+		pending: map[network.RequestID]string{}, done: map[string]int{}}
+	for _, r := range sc.Recordings {
+		lr.keys[servedKey(r.Match.Method, r.Match.Origin, r.Match.Path)] = true
+	}
+	chromedp.ListenTarget(ctx, func(ev interface{}) {
+		switch e := ev.(type) {
+		case *network.EventRequestWillBeSent:
+			if e.Request == nil {
+				return
+			}
+			lr.mu.Lock()
+			if prev, ok := lr.pending[e.RequestID]; ok && e.RedirectResponse != nil {
+				lr.done[prev]++
+			}
+			if k, ok := lr.key(e.Request.Method, e.Request.URL); ok {
+				lr.pending[e.RequestID] = k
+			} else {
+				delete(lr.pending, e.RequestID)
+			}
+			lr.mu.Unlock()
+		case *network.EventLoadingFinished:
+			lr.finish(e.RequestID, true)
+		case *network.EventLoadingFailed:
+			lr.finish(e.RequestID, !e.Canceled)
+		}
+	})
+	return lr
+}
+
+// key names a live request as the recording of it would be named.
+func (lr *liveRequests) key(method, rawURL string) (string, bool) {
+	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+		return "", false
+	}
+	origin := originOf(rawURL)
+	if origin == lr.baseOrigin {
+		origin = ""
+	}
+	path, _ := splitPathQuery(rawURL)
+	return servedKey(strings.ToUpper(method), origin, TemplatePathFor(path, lr.version)), true
+}
+
+func (lr *liveRequests) finish(id network.RequestID, count bool) {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	if k, ok := lr.pending[id]; ok {
+		if count {
+			lr.done[k]++
+		}
+		delete(lr.pending, id)
+	}
+}
+
+func (lr *liveRequests) hasRecording(e ExpectedRequest) bool { return lr.keys[e.key()] }
+
+func (lr *liveRequests) servedCount(key string) int {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return lr.done[key]
 }

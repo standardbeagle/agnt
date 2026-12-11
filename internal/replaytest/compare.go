@@ -22,7 +22,7 @@ const MinCompareRuns = 3
 // CompareMethod says what compare's clock measures. It travels with every
 // comparison so a reader does not take it for their own suite's time.
 const CompareMethod = "Times agnt's own replay driver: every run starts a fresh headless Chrome, " +
-	"drives the recorded steps, waits a fixed 300ms after each step, and closes the browser. " +
+	"drives the recorded steps, waits after each step for the requests the recording saw it start (at least 300ms), and closes the browser. " +
 	"A suite runner that keeps one browser open pays the browser start once, not per test, " +
 	"so read the saved seconds, not only the ratio."
 

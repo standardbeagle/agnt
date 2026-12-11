@@ -103,3 +103,18 @@ func TestExpectLedgerAwait(t *testing.T) {
 	assert.Empty(t, missing)
 	assert.Zero(t, l.want["GET /api/b"]-rs.servedCount("GET /api/b"))
 }
+
+// The live lane names a request as its recording is named: the app's own
+// origin is empty, another origin is kept, the path is templated and the
+// query dropped; a non-HTTP URL is not counted.
+func TestLiveRequestKey(t *testing.T) {
+	lr := &liveRequests{baseOrigin: "http://app.test", version: ScenarioVersion}
+	k, ok := lr.key("get", "http://app.test/api/page/42?x=1")
+	require.True(t, ok)
+	assert.Equal(t, ExpectedRequest{Method: "GET", Path: "/api/page/:id"}.key(), k)
+	k, ok = lr.key("POST", "https://other.test/v1/send")
+	require.True(t, ok)
+	assert.Equal(t, ExpectedRequest{Method: "POST", Origin: "https://other.test", Path: "/v1/send"}.key(), k)
+	_, ok = lr.key("GET", "data:text/plain,hi")
+	assert.False(t, ok)
+}

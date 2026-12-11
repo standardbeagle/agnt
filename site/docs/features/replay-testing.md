@@ -306,7 +306,9 @@ followed it before the next step (`expects`). After the step, replay waits
 until those have been served, for at most twice the recorded gap plus a second
 (90 seconds at most), and always at least 300 ms. If they never come, the
 report names the step and the requests: a failure with `fail_on_unused: true`,
-otherwise a note.
+otherwise a note. `compare`'s live lane waits the same way for the page's own
+requests, matched by method and templated path, so both lanes time the same
+work.
 
 ### Checking the page, not its markup
 
@@ -413,7 +415,8 @@ so.
 `compare` runs `runs` live runs and `runs` replay runs, alternating them, with
 replay first: 3 each by default, at least 3, at most 20. It times agnt's own
 driver: a fresh headless Chrome per run, the steps, the settle after each step
-(at least 300ms, longer while requests the recording saw are still due), and
+(at least 300ms, longer while requests the recording saw are still due, in
+both lanes), and
 teardown. A suite runner that keeps one browser open pays the
 browser start once, so your own runner's numbers will differ. A run whose check
 fails ends there and counts as a failed run, so a flaky backend shows up as
