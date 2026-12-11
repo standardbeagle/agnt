@@ -35,6 +35,18 @@ const hubStatusInterval = 10 * time.Millisecond
 // four times the worst gap measured under deliberate oversubscription and
 // still a hundred ticks wide, so the tests keep their teeth: with the
 // keepalive off, every request dies at its first window.
+//
+// Under the same 2×NumCPU spin, the 1 s deadline still failed 3 of 1450 runs,
+// one of them in the chunked test. A probe of a chunked request on the same
+// host (chunk, 3 s pause, chunk, END) timed every frame against a plain 10 ms
+// ticker in the client process. STATUS frames kept arriving after the first
+// chunk (130 to 300 per run). All 9 of 60 runs with a frame gap over 250 ms
+// had the plain ticker stalled by the same amount (worst: 1277 ms gap against
+// a 1280 ms ticker stall), and no run had a long gap while the ticker kept
+// time. The calm runs (20) never exceeded 67 ms. The hub writes unbuffered
+// and holds the connection lock for one frame at a time, so a chunk cannot
+// hold off a STATUS frame. What remains is the whole client process
+// descheduled for longer than the deadline, which no keepalive can cover.
 const (
 	minStatusTicksPerDeadline = 8
 	clientIdleDeadline        = time.Second
