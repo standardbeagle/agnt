@@ -566,7 +566,12 @@ func (s *ScriptConfig) ResolveShell() (shell string, shellArgs []string) {
 			case "cmd":
 				shellArgs = []string{"/c", s.Run}
 			case "powershell", "pwsh":
-				shellArgs = []string{"-NoLogo", "-Command", s.Run}
+				// -NoProfile: a script or hook must not run the user's
+				// profile. It makes the result depend on the machine, and
+				// a slow one (7 s on a fleet Windows box) outlasts a hook's
+				// timeout before the command starts. A script that needs
+				// the profile sets shell-args or dot-sources it.
+				shellArgs = []string{"-NoLogo", "-NoProfile", "-Command", s.Run}
 			default:
 				// sh, bash, zsh, etc.
 				shellArgs = []string{"-c", s.Run}

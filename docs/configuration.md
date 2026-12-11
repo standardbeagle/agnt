@@ -1018,7 +1018,7 @@ definitions in `internal/config/agnt.go` carry the full comments.
 |---|---|
 | `run` | Shell command line. Run with `sh -c`, or `cmd.exe /c` on Windows and for a Windows-path `cwd`/command under WSL. |
 | `command`, `args` | Executable and arguments, as the alternative to `run` (no shell). |
-| `shell`, `shell-args` | Override the shell `run` uses. Without `shell-args` the flag is inferred from the shell's name (`/c`, `-Command`, `-c`). |
+| `shell`, `shell-args` | Override the shell `run` uses. Without `shell-args` the flag is inferred from the shell's name (`/c`, `-Command`, `-c`). PowerShell (`powershell`, `pwsh`) runs with `-NoLogo -NoProfile`, so your profile is not loaded; set `shell-args` to load it. |
 | `cwd` | Working directory, relative to the project root. |
 | `env { NAME "value" }` | Extra environment for the script. |
 | `autostart` | Start when a session opens. |

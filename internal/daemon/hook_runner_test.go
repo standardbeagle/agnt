@@ -16,10 +16,6 @@ func hookTestScriptConfig(env map[string]string) *config.ScriptConfig {
 	scriptCfg := &config.ScriptConfig{Env: env}
 	if runtime.GOOS == "windows" {
 		scriptCfg.Shell = "powershell.exe"
-		// -NoProfile: a test must not run the machine user's profile. One
-		// that takes longer than hookTimeout (7 s on a fleet Windows box)
-		// timed out every hook test there before the command ran.
-		scriptCfg.ShellArgs = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command"}
 	}
 	return scriptCfg
 }

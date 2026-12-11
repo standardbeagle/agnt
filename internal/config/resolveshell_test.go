@@ -141,3 +141,23 @@ func TestResolveShell_DoesNotWriteIntoConfigSlice(t *testing.T) {
 	assert.Equal(t, "-lc", backing[:2][0])
 	assert.Equal(t, "", backing[:2][1], "ResolveShell wrote into the config's backing array")
 }
+
+// TestResolveShell_PowerShellSkipsProfile pins that a script or hook run
+// through PowerShell without shell-args does not load the user's profile.
+// A slow profile outlasted the hook timeout before the command ran.
+func TestResolveShell_PowerShellSkipsProfile(t *testing.T) {
+	for _, shell := range []string{"powershell.exe", "pwsh", `C:\Program Files\PowerShell\7\pwsh.exe`} {
+		s := &ScriptConfig{Run: "Write-Host hi", Shell: shell}
+		got, args := s.ResolveShell()
+		assert.Equal(t, shell, got)
+		assert.Equal(t, []string{"-NoLogo", "-NoProfile", "-Command", "Write-Host hi"}, args, shell)
+	}
+}
+
+// TestResolveShell_ExplicitShellArgsKeepProfileChoice: shell-args is the
+// way back to the profile, so it is used as given.
+func TestResolveShell_ExplicitShellArgsKeepProfileChoice(t *testing.T) {
+	s := &ScriptConfig{Run: "Write-Host hi", Shell: "pwsh", ShellArgs: []string{"-Command"}}
+	_, args := s.ResolveShell()
+	assert.Equal(t, []string{"-Command", "Write-Host hi"}, args)
+}

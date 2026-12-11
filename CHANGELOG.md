@@ -9,6 +9,13 @@
   browser. It stops as it would on SIGTERM. `AGNT_DAEMON_IDLE_EXIT` sets the
   time for any daemon (`45m`, or `off`). The shared daemon on the default
   socket never exits on its own.
+- **Scripts and hooks run through PowerShell skip your profile.** A script
+  or hook with `shell powershell` or `shell pwsh` and no `shell-args` now
+  runs `-NoLogo -NoProfile -Command`. A profile made the result depend on the
+  machine, and a slow one (7 s on one Windows box) outlasted a hook's timeout
+  before the command started. To load it, set `shell-args` (for example
+  `"-NoLogo" "-Command"`) or dot-source it in the script. `agnt run` still
+  loads the profile, to find your aliases and functions.
 
 ### Fixed
 - **A Windows process that dies before it runs is launched once more.** A

@@ -211,7 +211,7 @@ func (s *scriptConfigForTest) resolveShell() (string, []string) {
 		case "cmd":
 			return s.Shell, []string{"/c", s.Run}
 		case "powershell", "pwsh":
-			return s.Shell, []string{"-NoLogo", "-Command", s.Run}
+			return s.Shell, []string{"-NoLogo", "-NoProfile", "-Command", s.Run}
 		default:
 			return s.Shell, []string{"-c", s.Run}
 		}
