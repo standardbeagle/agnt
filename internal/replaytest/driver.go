@@ -73,6 +73,11 @@ type Driver struct {
 // Testing) when none is on PATH.
 const ChromePathEnv = "AGNT_CHROME"
 
+// replayDisabledFeatures are the Chrome features a replay session turns off:
+// Local Network Access (and its Private Network Access predecessors, for an
+// older Chrome), which judges a page replay served as public. See RunSeed.
+var replayDisabledFeatures = []string{"LocalNetworkAccessChecks", "BlockInsecurePrivateNetworkRequests", "PrivateNetworkAccessSendPreflights"}
+
 // chromePath resolves the binary: the driver's ChromePath, else
 // AGNT_CHROME, else "" (chromedp's search of PATH).
 func (d *Driver) chromePath() (string, error) {
@@ -184,6 +189,14 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		Timeout:   30 * time.Second,
 		NoSandbox: d.NoSandbox,
 		ExecPath:  execPath,
+		// Replay answers documents itself (Fetch.fulfillRequest), so Chrome
+		// cannot tell the page came from a loopback address and treats a
+		// request to another loopback or LAN origin (a dev server on another
+		// port) as public-to-local: Local Network Access denies it without a
+		// prompt. Live, through agnt's loopback proxy, that request is
+		// allowed, so replay turns the check off to load what the live page
+		// loaded. Browsing sessions keep it.
+		DisableFeatures: replayDisabledFeatures,
 	})
 	if err := sess.Start(ctx); err != nil {
 		return nil, withSandboxHint(fmt.Errorf("start chromedp session: %w", err))

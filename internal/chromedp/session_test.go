@@ -66,6 +66,17 @@ func TestBuildAllocatorOptsWithProxy(t *testing.T) {
 	}
 }
 
+// TestBuildAllocatorOptsDisableFeatures: features to turn off add exactly
+// one flag, and none when there are none (a browsing session keeps Chrome's
+// own behaviour).
+func TestBuildAllocatorOptsDisableFeatures(t *testing.T) {
+	base := len(NewSession(SessionConfig{ID: "a", Headless: true}).buildAllocatorOpts(1920, 1080))
+	with := len(NewSession(SessionConfig{ID: "b", Headless: true, DisableFeatures: []string{"A", "B"}}).buildAllocatorOpts(1920, 1080))
+	if with != base+1 {
+		t.Errorf("DisableFeatures opts = %d, want base+1 (%d)", with, base+1)
+	}
+}
+
 // TestBuildAllocatorOptsDarwinMockKeychain verifies use-mock-keychain is
 // added on darwin and absent on other platforms, by comparing opt counts.
 func TestBuildAllocatorOptsDarwinMockKeychain(t *testing.T) {

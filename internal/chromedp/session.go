@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +60,9 @@ type SessionConfig struct {
 	// ExecPath is the Chrome or Chromium binary to launch; empty lets
 	// chromedp find one on PATH.
 	ExecPath string
+	// DisableFeatures names Chrome features to turn off (--disable-features).
+	// Empty adds no flag, so a browsing session behaves as the user's Chrome.
+	DisableFeatures []string
 }
 
 // SessionInfo contains information about an automation session.
@@ -407,6 +411,10 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 
 	if s.config.ExecPath != "" {
 		opts = append(opts, chromedp.ExecPath(s.config.ExecPath))
+	}
+
+	if len(s.config.DisableFeatures) > 0 {
+		opts = append(opts, chromedp.Flag("disable-features", strings.Join(s.config.DisableFeatures, ",")))
 	}
 
 	// ProxyURL is not a Chrome --proxy-server: agnt's proxy is a reverse proxy,

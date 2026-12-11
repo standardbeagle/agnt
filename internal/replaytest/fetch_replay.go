@@ -383,6 +383,18 @@ func (rs *replayServer) fail(msg string) {
 	rs.mu.Unlock()
 }
 
+// noteOnce adds msg unless the run already has it.
+func (rs *replayServer) noteOnce(msg string) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for _, n := range rs.notes {
+		if n == msg {
+			return
+		}
+	}
+	rs.notes = append(rs.notes, msg)
+}
+
 func (rs *replayServer) note(msg string) {
 	rs.mu.Lock()
 	rs.notes = append(rs.notes, msg)
@@ -454,6 +466,10 @@ func (rs *replayServer) enable(taskCtx context.Context) error {
 				rs.cancel(e.RequestID)
 			} else if rs.isStaticLive(e.RequestID) && connectionFailure(e.ErrorText) {
 				rs.staticUnreachable(e.ErrorText)
+			} else if rs.isStaticLive(e.RequestID) && e.CorsErrorStatus != nil {
+				// Refused by Chrome itself, never sent: say so, or the run
+				// fails on a missing element with no reason given.
+				rs.noteOnce(fmt.Sprintf("Chrome blocked a static file before sending it (%s)", e.CorsErrorStatus.CorsError))
 			}
 		case *network.EventResponseReceived:
 			if e.Response != nil && (e.Response.Status == 401 || e.Response.Status == 403) && rs.isStaticLive(e.RequestID) {
