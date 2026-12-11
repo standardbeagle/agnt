@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -123,4 +125,61 @@ func TestLiveRequestKey(t *testing.T) {
 	assert.Equal(t, ExpectedRequest{Method: "POST", Origin: "https://other.test", Path: "/v1/send"}.key(), k)
 	_, ok = lr.key("GET", "data:text/plain,hi")
 	assert.False(t, ok)
+}
+
+// The live lane counts a request when the page sends it, as replay counts
+// one when it answers it: a beacon whose answer never comes, a call the page
+// canceled and a call still waiting for its answer all count, each redirect
+// hop counts, a beacon only Fetch saw (sent as the page unloaded) counts, one
+// seen both ways counts once, and a request that was never sent is still
+// named not made.
+func TestLiveRequestsCountWhenSent(t *testing.T) {
+	sc := &Scenario{Name: "s", Version: ScenarioVersion, BaseURL: "http://app.test",
+		Recordings: []Recording{
+			{Kind: KindData, Match: MatchKey{Method: "POST", Path: "/api/beacon"}},
+			{Kind: KindData, Match: MatchKey{Method: "GET", Path: "/api/slow"}},
+			{Kind: KindData, Match: MatchKey{Method: "GET", Path: "/old"}},
+			{Kind: KindData, Match: MatchKey{Method: "GET", Path: "/new"}},
+			{Kind: KindData, Match: MatchKey{Method: "GET", Path: "/api/never"}},
+			{Kind: KindData, Match: MatchKey{Method: "POST", Path: "/api/unload"}},
+		}}
+	lr := newLiveRequests(sc)
+	send := func(id, method, url string, redirected bool) {
+		ev := &network.EventRequestWillBeSent{RequestID: network.RequestID(id), Request: &network.Request{Method: method, URL: url}}
+		if redirected {
+			ev.RedirectResponse = &network.Response{Status: 302}
+		}
+		lr.observe(ev)
+	}
+	send("1", "POST", "http://app.test/api/beacon", false) // never answered
+	send("2", "GET", "http://app.test/api/slow?q=1", false)
+	lr.observe(&network.EventLoadingFailed{RequestID: "2", Canceled: true})
+	send("3", "GET", "http://app.test/old", false)
+	send("3", "GET", "http://app.test/new", true) // the redirect's next hop
+	send("4", "GET", "data:text/plain,hi", false)
+	// The beacon was also paused over Fetch: the same request, not another.
+	lr.observe(&fetch.EventRequestPaused{RequestID: "interception-1", NetworkID: "1", Request: &network.Request{Method: "POST", URL: "http://app.test/api/beacon"}})
+	// A beacon from pagehide: only Fetch saw it.
+	lr.observe(&fetch.EventRequestPaused{RequestID: "interception-2", NetworkID: "9", Request: &network.Request{Method: "POST", URL: "http://app.test/api/unload"}})
+	assert.Equal(t, 1, lr.servedCount(ExpectedRequest{Method: "POST", Path: "/api/beacon"}.key()), "seen by Network and Fetch, counted once")
+
+	l := newExpectLedger()
+	step := &Step{Index: 1, Expects: []ExpectedRequest{
+		{Method: "POST", Path: "/api/beacon", Count: 1},
+		{Method: "GET", Path: "/api/slow", Count: 1},
+		{Method: "GET", Path: "/old", Count: 1},
+		{Method: "GET", Path: "/new", Count: 1},
+		{Method: "POST", Path: "/api/unload", Count: 1},
+	}}
+	start := time.Now()
+	missing, _ := l.await(context.Background(), lr, step)
+	assert.Empty(t, missing, "every request the page sent counts, answered or not")
+	assert.Less(t, time.Since(start), 500*time.Millisecond, "nothing to wait for: all were sent before the wait")
+
+	never := &Step{Index: 2, Expects: []ExpectedRequest{{Method: "GET", Path: "/api/never", Count: 1}}}
+	missing, waited := l.await(context.Background(), lr, never)
+	require.Len(t, missing, 1)
+	msg := expectedMissingMessage(never, missing, waited, lr)
+	assert.Contains(t, msg, "step 2: 1 request(s) the recording saw after this step were not made")
+	assert.Contains(t, msg, "GET /api/never")
 }

@@ -311,8 +311,10 @@ until those have been served, for at most twice the recorded gap plus a second
 report names the step and the requests: a failure with `fail_on_unused: true`,
 otherwise a note. `compare`'s live lane waits the same way for the page's own
 requests, matched by method and templated path, so both lanes time the same
-work. A request belongs to the step it was made in, even when its
-answer arrives during the next one.
+work. Both lanes count a request as soon as the page makes it, whether or not
+an answer comes back: a beacon sent as the page unloads, a call with a slow or
+streamed answer, and a call the page cancels all count. A request belongs to
+the step it was made in, even when its answer arrives during the next one.
 
 ### Checking the page, not its markup
 

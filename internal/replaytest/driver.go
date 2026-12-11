@@ -271,11 +271,20 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		if err := sess.Run(chromedp.ActionFunc(d.Auth.apply)); err != nil {
 			return nil, fmt.Errorf("apply credentials: %v", d.Auth.Redact(err.Error()))
 		}
-		if d.Live && d.Auth.HasHeaders() {
-			if err := d.Auth.enableHeaders(sess.Context()); err != nil {
-				return nil, fmt.Errorf("add request headers: %v", d.Auth.Redact(err.Error()))
-			}
+	}
+	// After each step, both lanes wait for the requests the recording saw
+	// follow it (expect.go): replay counts its answers from the recordings,
+	// live the page's own requests, watched from before the first
+	// navigation.
+	var counter requestCounter
+	if rs != nil {
+		counter = rs
+	} else {
+		lr := watchLiveRequests(sess.Context(), sc)
+		if err := enableLiveFetch(sess.Context(), lr, d.Auth); err != nil {
+			return nil, fmt.Errorf("watch the live page's requests (and add request headers): %v", d.Auth.Redact(err.Error()))
 		}
+		counter = lr
 	}
 	docs := watchDocuments(sess.Context())
 	pageErrs := watchErrors(sess.Context())
@@ -301,17 +310,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// Skeletons this run observed for steps that had none. They become the
 	// baseline only if the whole run passes (keepBaselines).
 	captured := map[int][]string{}
-	// After each step, both lanes wait for the requests the recording saw
-	// follow it (expect.go): replay for its answers from the recordings,
-	// live for the page's own requests. One that never came is a failure
-	// under FailOnUnused, else a note naming the step.
+	// A step's expected request that never came is a failure under
+	// FailOnUnused, else a note naming the step.
 	var expectFailures, expectNotes []string
-	var counter requestCounter
-	if rs != nil {
-		counter = rs
-	} else {
-		counter = watchLiveRequests(sess.Context(), sc)
-	}
 	ledger := newExpectLedger()
 	settle := func(step *Step) {
 		missing, waited := ledger.await(sess.Context(), counter, step)

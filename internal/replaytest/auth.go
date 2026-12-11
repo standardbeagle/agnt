@@ -16,7 +16,6 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/chromedp"
 )
 
 // Credentials for a run: request headers, cookies, and a Playwright-style
@@ -353,21 +352,15 @@ func (a *Auth) apply(ctx context.Context) error {
 	return nil
 }
 
-// enableHeaders pauses requests to the header origins and continues each
-// with the headers added. Only the live lane calls it: the replay lane
-// answers from the recording, and adds the headers itself to a static asset
-// it fetches live from one of those origins (replayServer.handle).
-func (a *Auth) enableHeaders(taskCtx context.Context) error {
-	c := chromedp.FromContext(taskCtx)
-	if c == nil || c.Target == nil {
-		return fmt.Errorf("auth: no browser target to add headers on")
+// headerPatterns are the Fetch patterns that pause requests to the header
+// origins, so continueWithHeaders can add the headers. Only the live lane
+// uses them (enableLiveFetch): the replay lane answers from the recording,
+// and adds the headers itself to a static asset it fetches live from one of
+// those origins (replayServer.handle). None without headers.
+func (a *Auth) headerPatterns() []*fetch.RequestPattern {
+	if !a.HasHeaders() {
+		return nil
 	}
-	execCtx := cdpproto.WithExecutor(taskCtx, c.Target)
-	chromedp.ListenTarget(taskCtx, func(ev interface{}) {
-		if e, ok := ev.(*fetch.EventRequestPaused); ok {
-			go a.continueWithHeaders(execCtx, e)
-		}
-	})
 	var patterns []*fetch.RequestPattern
 	origins := make([]string, 0, len(a.origins))
 	for o := range a.origins {
@@ -377,7 +370,7 @@ func (a *Auth) enableHeaders(taskCtx context.Context) error {
 	for _, o := range origins {
 		patterns = append(patterns, &fetch.RequestPattern{URLPattern: escapeFetchPattern(o) + "/*", RequestStage: fetch.RequestStageRequest})
 	}
-	return fetch.Enable().WithPatterns(patterns).Do(execCtx)
+	return patterns
 }
 
 // escapeFetchPattern escapes Fetch's pattern wildcards ("*", "?", "\").
@@ -386,8 +379,10 @@ func escapeFetchPattern(s string) string {
 	return r.Replace(s)
 }
 
+// continueWithHeaders continues a paused request, with the headers added
+// when it goes to one of their origins.
 func (a *Auth) continueWithHeaders(ctx context.Context, ev *fetch.EventRequestPaused) {
-	if ev.Request == nil || !a.origins[originOf(ev.Request.URL)] {
+	if ev.Request == nil || !a.HasHeaders() || !a.origins[originOf(ev.Request.URL)] {
 		_ = fetch.ContinueRequest(ev.RequestID).Do(ctx)
 		return
 	}

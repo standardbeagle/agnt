@@ -33,7 +33,7 @@ document.getElementById('crawl').addEventListener('click', function(){
 </script></body></html>`
 
 // crawlBackend serves slowCrawlPage live, each crawl call after 100 ms, and
-// counts the crawl calls it has finished answering.
+// counts the crawl calls it has been asked.
 func crawlBackend(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	var done atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,10 +42,10 @@ func crawlBackend(t *testing.T) (*httptest.Server, *atomic.Int64) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(slowCrawlPage))
 		case strings.HasPrefix(r.URL.Path, "/api/crawl/"):
+			done.Add(1)
 			time.Sleep(100 * time.Millisecond)
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = w.Write([]byte("page " + strings.TrimPrefix(r.URL.Path, "/api/crawl/")))
-			done.Add(1)
 		default:
 			http.NotFound(w, r)
 		}
@@ -81,7 +81,7 @@ func slowCrawlScenario(baseURL string) *Scenario {
 }
 
 // checkedLive runs the live lane and records, per run, how many crawl calls
-// the backend had finished answering when the run returned.
+// the backend had been asked when the run returned.
 type checkedLive struct {
 	d      *Driver
 	done   *atomic.Int64
@@ -96,8 +96,9 @@ func (c *checkedLive) RunSeed(ctx context.Context, sc *Scenario, preset string) 
 }
 
 // compare's live lane waits for a step's expected requests as replay does:
-// every live run ends only after the backend has answered all three delayed
-// calls, and the lanes take comparable time. A live lane that settled 300 ms
+// every live run ends only after the page has made all three delayed calls
+// (counted when sent, as replay counts them when it answers), and the lanes
+// take comparable time. A live lane that settled 300 ms
 // and moved on would end before the first call was made (counts of 0) and
 // run some 2 s shorter than replay.
 func TestE2E_CompareLiveLaneWaitsForExpectedRequests(t *testing.T) {
