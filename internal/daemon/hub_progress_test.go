@@ -19,19 +19,25 @@ import (
 // a multiple of it (or of an observed baseline), never the other way round.
 const hubStatusInterval = 10 * time.Millisecond
 
-// minStatusTicksPerDeadline is how many STATUS ticks a client's idle deadline
-// must span, and clientIdleDeadline is the deadline that follows from it.
+// minStatusTicksPerDeadline is the fewest STATUS ticks a client's idle
+// deadline may span. clientIdleDeadline is the deadline itself, and it is set
+// by OS scheduling latency, not by the tick: a STATUS frame reaches the client
+// only when both the hub's writer thread and the client's reader thread have
+// run, and a loaded host can hold a single thread off the CPU far longer than
+// a few ticks.
 //
-// These replace a hardcoded 25ms, which against a 10ms tick left every client
-// deadline in this file only ~2 ticks wide: one scheduler stall between ticks
-// — routine in the loaded serial suite — then read as "STATUS never arrived"
-// and failed on a false premise rather than on a keepalive regression.
-// Deriving the deadline from the tick keeps the margin honest at any absolute
-// speed, and the tests still fail if the keepalive misses many consecutive
-// ticks, which is the actual defect they exist to catch.
+// The deadline was 8 ticks (80 ms). On a Windows fleet host (beagle-ab-win)
+// the longest gap between STATUS frames reaching the client over 200 silent
+// requests was 170 ms with the host merely busy, and 266 ms (p99 259 ms) under
+// 2×NumCPU spinning threads; the keepalive tests failed 18 of 600 runs with
+// "i/o timeout". A probe ticker in the same process often stalled with it, but
+// not always: a single descheduled thread is enough. One second is roughly
+// four times the worst gap measured under deliberate oversubscription and
+// still a hundred ticks wide, so the tests keep their teeth: with the
+// keepalive off, every request dies at its first window.
 const (
 	minStatusTicksPerDeadline = 8
-	clientIdleDeadline        = minStatusTicksPerDeadline * hubStatusInterval
+	clientIdleDeadline        = time.Second
 )
 
 // measureRoundTripBaseline times a trivial, immediately-answered request
@@ -79,7 +85,7 @@ func TestHubProgressKeepsSilentRequestAlive(t *testing.T) {
 	// silentMultiple: how many client idle-deadline windows the handler stays
 	// completely silent for. >1 is what gives the test teeth — with STATUS
 	// keepalive removed the request dies after the first window.
-	const silentMultiple = 6
+	const silentMultiple = 3
 
 	var slowFor atomic.Int64 // handler sleep, set once the baseline is known
 
@@ -118,7 +124,7 @@ func TestHubProgressKeepsSilentRequestAlive(t *testing.T) {
 	}
 	silence := silentMultiple * idleDeadline
 	slowFor.Store(int64(silence))
-	require.GreaterOrEqual(t, idleDeadline, clientIdleDeadline,
+	require.GreaterOrEqual(t, idleDeadline, minStatusTicksPerDeadline*hubStatusInterval,
 		"idle deadline must span many STATUS ticks or the test is calibrating against tick jitter")
 
 	c := hubclient.NewConn(hubclient.WithSocketPath(sock), hubclient.WithTimeout(idleDeadline))
