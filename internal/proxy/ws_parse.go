@@ -183,6 +183,13 @@ func parseInteractionEvent(data map[string]interface{}, id string, timestamp tim
 	if seq := getFloatField(data, "seq"); seq > 0 {
 		event.Seq = int64(seq)
 	}
+	// When the interaction began, if before the event.
+	if st := getFloatField(data, "start_time"); st > 0 && (event.PageTime == 0 || st <= event.PageTime) {
+		event.StartTime = st
+		if ss := getFloatField(data, "start_seq"); ss > 0 {
+			event.StartSeq = int64(ss)
+		}
+	}
 	// Which document the event happened in, and the page's path then.
 	event.Doc = cappedString(data, "doc", 64)
 	event.Href = cappedString(data, "href", maxEventTextBytes)

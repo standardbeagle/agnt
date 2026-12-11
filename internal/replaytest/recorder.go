@@ -137,20 +137,35 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 }
 
 // stepExpectations gives each step the requests the recording saw made after
-// it and before the next step (Step.Expects): replay waits for them. A
-// step's time is its first interaction's page time; the opening navigate's
-// window starts at the first request. A step whose time is unknown (an
-// event from an older page script) gets none, and its requests fall to the
-// step before. The page's clock and the proxy's are the same machine's.
+// it began and before the next step began (Step.Expects): replay waits for
+// them. A step begins when its interaction did (InteractionEvent.StartTime:
+// the pointerdown of a click, the focus or first keystroke of a typed
+// value), since a page can start requests then, before the event the step
+// is made from. A start before the previous step's event overlaps that
+// step's interaction (a focus that came with a click into the field) and is
+// not used: the requests after that event are the previous step's. Without
+// a usable start, a step begins at its event's page time. The opening navigate's window starts at the first request. A step
+// whose time is unknown (an event from an older page script) gets none, and
+// its requests fall to the step before. The page's clock and the proxy's
+// are the same machine's.
 func stepExpectations(sc *Scenario, origins []*proxy.InteractionEvent, at []time.Time) {
 	if len(origins) != len(sc.Steps) || len(at) != len(sc.Recordings) {
 		return
 	}
+	pageTime := func(ms float64) time.Time { return time.UnixMicro(int64(ms * 1000)) }
 	starts := make([]time.Time, len(sc.Steps))
+	var prevEvent time.Time
 	for i := 1; i < len(sc.Steps); i++ {
-		if ev := origins[i]; ev != nil && ev.PageTime > 0 {
-			starts[i] = time.UnixMicro(int64(ev.PageTime * 1000))
+		ev := origins[i]
+		if ev == nil || ev.PageTime <= 0 {
+			continue
 		}
+		start := pageTime(ev.PageTime)
+		if ev.StartTime > 0 && ev.StartTime < ev.PageTime && !pageTime(ev.StartTime).Before(prevEvent) {
+			start = pageTime(ev.StartTime)
+		}
+		starts[i] = start
+		prevEvent = pageTime(ev.PageTime)
 	}
 	// owner is the step whose window holds t: the last known start at or
 	// before it, the opening navigate for anything before every start.

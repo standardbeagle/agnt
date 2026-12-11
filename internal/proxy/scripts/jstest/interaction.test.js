@@ -362,3 +362,92 @@ describe('checkbox and label clicks', () => {
     expect(after.map((c) => c.target.id).slice(0, 2)).toEqual(['cb', 'tl']);
   });
 });
+
+// A page can start requests when an interaction begins, before the event a
+// step is made from: replaytest credits them to that step by start_time.
+describe('interaction start stamps', () => {
+  const ev = (win, el, type, Ctor = 'MouseEvent') => el.dispatchEvent(new win[Ctor](type, { bubbles: true, cancelable: true }));
+  const before = (a, b) => (a.page_time - b.page_time || a.seq - b.seq) < 0;
+  const startOf = (i) => ({ page_time: i.start_time, seq: i.start_seq });
+
+  it('stamps a click with the pointerdown that began it', () => {
+    const win = page('<button id="b"><span id="in">Open</span></button>');
+    const b = win.document.getElementById('b');
+    ev(win, win.document.getElementById('in'), 'pointerdown', 'Event');
+    ev(win, win.document.getElementById('in'), 'mousedown');
+    ev(win, b, 'click');
+    const click = lastOf(win, 'click');
+    expect(click.start_time).toBeGreaterThan(0);
+    expect(click.start_seq).toBeGreaterThan(0);
+    expect(before(startOf(click), click)).toBe(true);
+    // A click with no press of its own (keyboard, script) has no start.
+    b.click();
+    expect(lastOf(win, 'click').start_time).toBeUndefined();
+  });
+
+  it('stamps a click with a mousedown when there was no pointerdown', () => {
+    const win = page('<button id="b">Go</button>');
+    const b = win.document.getElementById('b');
+    ev(win, b, 'mousedown');
+    ev(win, b, 'click');
+    expect(lastOf(win, 'click').start_time).toBeGreaterThan(0);
+  });
+
+  it('does not take a press on another element as the start of a click', () => {
+    const win = page('<button id="a">A</button><button id="b">B</button>');
+    ev(win, win.document.getElementById('a'), 'mousedown');
+    ev(win, win.document.getElementById('b'), 'click');
+    expect(lastOf(win, 'click').start_time).toBeUndefined();
+  });
+
+  it('stamps a typed value with its first keystroke, not its last', () => {
+    const win = page('<input id="q">');
+    const q = win.document.getElementById('q');
+    keydown(win, q, { key: 'a', code: 'KeyA' });
+    q.value = 'a'; ev(win, q, 'input', 'Event');
+    const firstKeySeq = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'keydown').at(-1).seq;
+    keydown(win, q, { key: 'b', code: 'KeyB' });
+    q.value = 'ab'; ev(win, q, 'input', 'Event');
+    win.__devtool_interactions.flush();
+    const typed = lastOf(win, 'input');
+    expect(typed.value).toBe('ab');
+    expect(before(startOf(typed), typed)).toBe(true);
+    // The start is stamped as the first keydown is handled, just before it.
+    expect(typed.start_seq, 'the first keystroke began the typing').toBe(firstKeySeq - 1);
+    // The next typing in the field starts afresh.
+    keydown(win, q, { key: 'c', code: 'KeyC' });
+    const third = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'keydown').at(-1).seq;
+    q.value = 'abc'; ev(win, q, 'input', 'Event');
+    win.__devtool_interactions.flush();
+    expect(lastOf(win, 'input').start_seq).toBe(third - 1);
+  });
+
+  it('stamps a value set without keystrokes with the field focus before it', () => {
+    const win = page('<input id="name">');
+    const f = win.document.getElementById('name');
+    f.focus(); // a script's fill: focus, then one input event
+    f.value = 'x'; ev(win, f, 'input', 'Event');
+    win.__devtool_interactions.flush();
+    const typed = lastOf(win, 'input');
+    const focus = lastOf(win, 'focus');
+    expect(typed.start_time).toBeGreaterThan(0);
+    expect(typed.start_seq, 'the focus began it').toBe(focus.seq - 1);
+    expect(before(startOf(typed), typed)).toBe(true);
+  });
+
+  it('stamps typing after a click into the field with its first keystroke, not the click\'s focus', () => {
+    const win = page('<input id="name">');
+    const f = win.document.getElementById('name');
+    ev(win, f, 'pointerdown', 'Event');
+    f.focus(); // the press focuses the field
+    ev(win, f, 'click');
+    const click = lastOf(win, 'click');
+    keydown(win, f, { key: 'x', code: 'KeyX' });
+    const key = lastOf(win, 'keydown');
+    f.value = 'x'; ev(win, f, 'input', 'Event');
+    win.__devtool_interactions.flush();
+    const typed = lastOf(win, 'input');
+    expect(before(click, startOf(typed)), 'the typing began after the click').toBe(true);
+    expect(typed.start_seq).toBe(key.seq - 1);
+  });
+});

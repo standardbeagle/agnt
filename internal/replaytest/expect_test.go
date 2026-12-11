@@ -93,9 +93,15 @@ func TestExpectLedgerAwait(t *testing.T) {
 	missing, waited := l.await(ctx, rs, never)
 	require.Len(t, missing, 1)
 	assert.Equal(t, time.Second, waited)
-	msg := expectedMissingMessage(never, missing, waited)
-	assert.Contains(t, msg, "step 2: 1 request(s)")
+	msg := expectedMissingMessage(never, missing, waited, rs)
+	assert.Contains(t, msg, "step 2: 1 request(s) the recording saw after this step were not made")
 	assert.Contains(t, msg, "GET /api/b")
+	// Made, but no recording matched it: said so, not "not made".
+	_, err = rs.take(reqData, "GET", "http://h/api/b?other=1", "")
+	require.Error(t, err)
+	msg = expectedMissingMessage(never, missing, waited, rs)
+	assert.Contains(t, msg, "step 2: 1 request(s) the recording saw after this step were made but matched no recording")
+	assert.NotContains(t, msg, "not made")
 
 	// Forgiven once reported: a later step does not wait for it again.
 	later := &Step{Index: 3, Expects: []ExpectedRequest{{Method: "GET", Path: "/api/a", Count: 0}}}

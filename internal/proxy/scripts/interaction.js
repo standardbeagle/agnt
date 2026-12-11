@@ -93,6 +93,59 @@
       return String(t || Date.now()) + '-' + Math.random().toString(36).slice(2, 10);
     })();
 
+    // An interaction begins before the event that is recorded for it: a
+    // click with its pointerdown or mousedown, a typed value with the field's
+    // focus or its first keystroke (the value is recorded once typing
+    // pauses, stamped by the last keystroke). A page can start requests at
+    // any of those moments (a fetch on mousedown, a search per keystroke),
+    // and the recorder credits a request to the step whose interaction had
+    // begun by then. start_time and start_seq stamp that beginning, on the
+    // same clock as page_time and seq.
+    // pressStart is the last pointerdown or mousedown: { el, stamp }.
+    var pressStart = null;
+    // fieldStart is when the user began on a field: its focus, else its
+    // first keystroke since its value was last recorded: { el, stamp }.
+    var fieldStart = null;
+    // A press older than this is not the start of the click that follows.
+    var PRESS_START_MAX_MS = 10000;
+
+    function related(a, b) {
+      try {
+        return !!a && !!b && (a === b || (a.contains && a.contains(b)) || (b.contains && b.contains(a)));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function handlePress(e) {
+      try {
+        var el = e && e.target;
+        // mousedown follows pointerdown for the same press: keep the first.
+        if (e.type === 'mousedown' && pressStart && pressStart.el === el && pressStart.type === 'pointerdown') return;
+        pressStart = { el: el, stamp: stampNow(), type: e.type };
+      } catch (err) {
+        reportError('handlePress_failed', err);
+      }
+    }
+
+    // clickStart is the stamp of the press that began a click on el, or null.
+    function clickStart(el, stamp) {
+      var p = pressStart;
+      pressStart = null;
+      if (!p || !related(p.el, el)) return null;
+      if (stamp.page_time - p.stamp.page_time > PRESS_START_MAX_MS) return null;
+      return p.stamp;
+    }
+
+    // noteFieldStart notes that the user began on field el. A focus that a
+    // press gave the field (a click into it) is that click's: its typing
+    // begins at the first keystroke.
+    function noteFieldStart(el, byFocus) {
+      if (!el || (fieldStart && fieldStart.el === el)) return;
+      if (byFocus && pressStart && related(pressStart.el, el)) return;
+      fieldStart = { el: el, stamp: stampNow() };
+    }
+
     // currentHref is the page's path and query when an event happens.
     function currentHref() {
       try { return String(location.pathname || '') + String(location.search || ''); } catch (e) { return ''; }
@@ -365,6 +418,12 @@
           doc: DOC_ID,
           href: stamp.href || currentHref()
         };
+        // When the interaction began, if before the event (see pressStart).
+        var start = opts && opts.start;
+        if (start && (start.page_time < stamp.page_time || (start.page_time === stamp.page_time && start.seq < stamp.seq))) {
+          interaction.start_time = start.page_time;
+          interaction.start_seq = start.seq;
+        }
 
         // Add position for mouse events
         try {
@@ -442,6 +501,7 @@
     function handleClick(e) {
       try {
         var stamp = stampNow();
+        var start = clickStart(e && e.target, stamp);
         flushPendingInputs();
         resetInteractionTime();
         // A click on a <label> makes the browser click its control too
@@ -449,7 +509,7 @@
         // replays two clicks, which toggle a checkbox back; the control's
         // own click is the one recorded.
         if (!forwardedLabelClick(e && e.target)) {
-          recordInteraction('click', e, null, { stamp: stamp, replay: true });
+          recordInteraction('click', e, null, { stamp: stamp, start: start, replay: true });
         }
         if (navigatesAway(e && e.target)) flushNow();
       } catch (err) {
@@ -506,6 +566,7 @@
           return;
         }
         resetInteractionTime();
+        noteFieldStart(e && e.target);
         recordInteraction('keydown', e);
       } catch (err) {
         reportError('handleKeyDown_failed', err);
@@ -544,7 +605,12 @@
           // clearTimeout failed
         }
 
-        var pending = { event: e, target: target, stamp: stampNow(), timer: null };
+        // The typing began at the field's focus or first keystroke, or with
+        // this input when neither was seen (a value set by script).
+        var prev = inputDebounce[key];
+        var stamp = stampNow();
+        var start = prev ? prev.start : (fieldStart && fieldStart.el === target ? fieldStart.stamp : stamp);
+        var pending = { event: e, target: target, stamp: stamp, start: start, timer: null };
         inputDebounce[key] = pending;
         try {
           pending.timer = setTimeout(function() { emitInput(key, pending); }, config.debounceInput);
@@ -575,7 +641,9 @@
         }
         // replay: a field is named by its label where CSS could only name
         // it by position (utils.replaySelector).
-        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp, replay: true });
+        // The next typing in this field starts afresh.
+        if (fieldStart && fieldStart.el === pending.target) fieldStart = null;
+        recordInteraction('input', pending.event, { value: value }, { stamp: pending.stamp, start: pending.start, replay: true });
       } catch (err) {
         reportError('input_debounce_callback_failed', err);
       }
@@ -596,6 +664,7 @@
 
     function handleFocus(e) {
       try {
+        noteFieldStart(e && e.target, true);
         recordInteraction('focus', e);
       } catch (err) {
         reportError('handleFocus_failed', err);
@@ -753,6 +822,8 @@
         }
 
         var listeners = [
+          ['pointerdown', handlePress],
+          ['mousedown', handlePress],
           ['click', handleClick],
           ['dblclick', handleDblClick],
           ['keydown', handleKeyDown],

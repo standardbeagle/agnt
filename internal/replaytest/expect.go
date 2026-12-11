@@ -106,14 +106,29 @@ func (l *expectLedger) await(ctx context.Context, rs requestCounter, step *Step)
 }
 
 // expectedMissingMessage names, for a step, the requests the recording saw
-// after it that replay never got.
-func expectedMissingMessage(step *Step, missing []ExpectedRequest, waited time.Duration) string {
-	names := make([]string, len(missing))
-	for i, e := range missing {
-		names[i] = e.String()
+// after it that the run never got. One the page made but no recording
+// answered (replay's unmatched request, a failure of its own) is named as
+// that, not as never made.
+func expectedMissingMessage(step *Step, missing []ExpectedRequest, waited time.Duration, rc requestCounter) string {
+	var notMade, unmatched []string
+	for _, e := range missing {
+		if u, ok := rc.(interface{ unmatchedCount(string) int }); ok && u.unmatchedCount(e.key()) > 0 {
+			unmatched = append(unmatched, e.String())
+			continue
+		}
+		notMade = append(notMade, e.String())
 	}
-	return fmt.Sprintf("step %d: %d request(s) the recording saw after this step were not made within %s: %s. The page did not do what it did while recording (the step's work never started, or stopped)",
-		step.Index, len(missing), waited.Round(100*time.Millisecond), joinFew(names, maxMissFields))
+	wait := waited.Round(100 * time.Millisecond)
+	if len(unmatched) == 0 {
+		return fmt.Sprintf("step %d: %d request(s) the recording saw after this step were not made within %s: %s. The page did not do what it did while recording (the step's work never started, or stopped)",
+			step.Index, len(notMade), wait, joinFew(notMade, maxMissFields))
+	}
+	msg := fmt.Sprintf("step %d: %d request(s) the recording saw after this step were made but matched no recording within %s: %s (see the unmatched request's failure)",
+		step.Index, len(unmatched), wait, joinFew(unmatched, maxMissFields))
+	if len(notMade) > 0 {
+		msg += fmt.Sprintf("; %d were not made: %s", len(notMade), joinFew(notMade, maxMissFields))
+	}
+	return msg
 }
 
 // liveRequests counts the live page's requests by recording key: method,

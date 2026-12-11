@@ -318,7 +318,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		if len(missing) == 0 {
 			return
 		}
-		msg := expectedMissingMessage(step, missing, waited)
+		msg := expectedMissingMessage(step, missing, waited, counter)
 		if d.FailOnUnused {
 			expectFailures = append(expectFailures, msg)
 		} else {

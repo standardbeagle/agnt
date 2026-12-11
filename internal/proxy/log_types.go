@@ -300,6 +300,14 @@ type InteractionEvent struct {
 	// script.
 	PageTime float64 `json:"page_time,omitempty"`
 	Seq      int64   `json:"seq,omitempty"`
+	// StartTime and StartSeq stamp, on the same clock, when the interaction
+	// began, when that was before the event: the pointerdown or mousedown
+	// of a click, the focus or first keystroke of a typed value (an input is
+	// stamped by its last keystroke). A page can start requests then, and
+	// replaytest credits them to this event's step. Zero when the event is
+	// its own start, or from an older page script.
+	StartTime float64 `json:"start_time,omitempty"`
+	StartSeq  int64   `json:"start_seq,omitempty"`
 	// Submitter is the selector of the button that submitted a form, for a
 	// submit event; empty for Enter in a field.
 	Submitter string `json:"submitter,omitempty"`

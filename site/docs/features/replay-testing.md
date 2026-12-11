@@ -302,7 +302,10 @@ from the live server, its recording went unused, and the run still passed.
 
 A click can start work that finishes later: a crawl that loads pages one
 after another, a fetch on a timer. Each recorded step keeps the requests that
-followed it before the next step (`expects`). After the step, replay waits
+followed it before the next step (`expects`). A step begins when its
+interaction did: a click at its mousedown, a typed value at its field's focus
+or first keystroke. A request a page makes on mousedown, or on every
+keystroke, belongs to that step. After the step, replay waits
 until those have been served, for at most twice the recorded gap plus a second
 (90 seconds at most), and always at least 300 ms. If they never come, the
 report names the step and the requests: a failure with `fail_on_unused: true`,

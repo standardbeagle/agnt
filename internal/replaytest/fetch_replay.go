@@ -98,6 +98,10 @@ type replayServer struct {
 	// served counts the requests answered from a recording, by the
 	// recording's servedKey, for the wait after a step (Step.Expects).
 	served map[string]int
+	// unmatched counts the requests no recording answered, by the same
+	// key: a step's expected request that was made but matched nothing is
+	// not one that was never made (expectedMissingMessage).
+	unmatched map[string]int
 }
 
 // StaticAssetOutcome counts static assets fetched live (from the recorded
@@ -218,6 +222,7 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		held:         map[network.RequestID]chan struct{}{},
 		canceled:     map[network.RequestID]bool{},
 		served:       map[string]int{},
+		unmatched:    map[string]int{},
 	}
 	if p, ok := Preset(preset); ok {
 		rs.preset = &p
@@ -328,6 +333,7 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		rs.countServed(last.rec)
 		return last.rec, nil
 	}
+	rs.unmatched[servedKey(strings.ToUpper(method), origin, TemplatePathFor(path, rs.version))]++
 	if queryMiss != nil {
 		return nil, fmt.Errorf("no recording of %s has these query values; the closest differs in %s (edit set_ignore_query names parameters not to compare)", k, joinFew(queryMiss, maxMissFields))
 	}
@@ -349,6 +355,13 @@ func (rs *replayServer) hasRecording(e ExpectedRequest) bool {
 		}
 	}
 	return false
+}
+
+// unmatchedCount is how many requests of key no recording answered.
+func (rs *replayServer) unmatchedCount(key string) int {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.unmatched[key]
 }
 
 // servedCount is how many requests were answered from recordings of key.
