@@ -45,12 +45,13 @@ func TestResolveACPLaunch(t *testing.T) {
 
 func TestSanitizeAgentName(t *testing.T) {
 	cases := map[string]string{
-		"gemini":             "gemini",
-		"/path/to/agent":     "agent",
-		"agent.bin":          "agent",
-		"/tmp/termagent.bin": "termagent",
-		"":                   "agent",
-		"opencode":           "opencode",
+		"gemini":              "gemini",
+		"/path/to/agent":      "agent",
+		"agent.bin":           "agent",
+		"/tmp/termagent.bin":  "termagent",
+		"":                    "agent",
+		"opencode":            "opencode",
+		`C:\Tools\claude.exe`: "claude",
 	}
 	for in, want := range cases {
 		if got := sanitizeAgentName(in); got != want {

@@ -560,7 +560,10 @@ func (s *ScriptConfig) ResolveShell() (shell string, shellArgs []string) {
 			shellArgs = append(append(make([]string, 0, len(s.ShellArgs)+1), s.ShellArgs...), s.Run)
 		} else {
 			// Infer shell args from shell name
-			base := strings.ToLower(filepath.Base(shell))
+			// BaseName, not filepath.Base: under WSL the shell may be a
+			// Windows path, which filepath.Base does not split on Linux,
+			// so pwsh.exe never matched and got "-c".
+			base := strings.ToLower(platform.BaseName(shell))
 			base = strings.TrimSuffix(base, ".exe")
 			switch base {
 			case "cmd":

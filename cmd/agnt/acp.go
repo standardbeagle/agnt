@@ -19,6 +19,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/spf13/cobra"
 	"github.com/standardbeagle/agnt/internal/overlay"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"golang.org/x/term"
 )
 
@@ -451,7 +452,9 @@ func acpPromptTurn(ctx context.Context, conn *acp.ClientSideConnection, client *
 
 // sanitizeAgentName makes an agent string safe for a session-code suffix.
 func sanitizeAgentName(agent string) string {
-	base := filepath.Base(agent)
+	// BaseName: under WSL the agent may be a Windows path, which
+	// filepath.Base leaves whole on Linux, backslashes and all.
+	base := platform.BaseName(agent)
 	base = strings.TrimSuffix(base, filepath.Ext(base))
 	if base == "" {
 		return "agent"

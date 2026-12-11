@@ -18,6 +18,12 @@
   loads the profile, to find your aliases and functions.
 
 ### Fixed
+- **Under WSL, a Windows shell or agent path is read by its file name.** A
+  script with `shell "C:\\Program Files\\PowerShell\\7\\pwsh.exe"` and no
+  `shell-args` was started with `-c`, which PowerShell refuses, because the
+  path was not split on `\` on Linux. It now gets `-NoLogo -NoProfile
+  -Command`, as `pwsh` does. An ACP agent given as a Windows path no longer
+  puts the whole path, backslashes included, in the session code.
 - **A Windows process that dies before it runs is launched once more.** A
   managed process that exits with `STATUS_DLL_INIT_FAILED` (0xC0000142)
   during the startup window never ran its own code; Windows could not
