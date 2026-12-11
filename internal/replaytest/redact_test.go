@@ -1,6 +1,7 @@
 package replaytest
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -357,7 +358,7 @@ func TestRedactRepeatedShortValueTooFrequent(t *testing.T) {
 // slug, a path) and the asset-version parameters stay.
 func TestRedactLongURLTokens(t *testing.T) {
 	tok := strings.Repeat("Xk9Qz2Lm7Rv4Tb8N_w-3", 8)[:150]
-	const md5 = "5d41402abc4b2a76b9719d117c099d5a"
+	const md5 = "5d41402abc4b9a76b9719d117c099d5a"
 	html := `<a href="/link?device=` + tok + `&amp;n=1">open</a>` +
 		`<a href="/wp-login.php?redirect_to=https%3A%2F%2Fapp.test%2Fwp-admin%2Fpost.php%3Fpost%3D123456789">in</a>` +
 		`<a href="/read?article=an-article-title-from-2024-part-1-of-2">read</a>` +
@@ -394,7 +395,7 @@ func TestRedactLongURLTokens(t *testing.T) {
 func TestURLTokenValue(t *testing.T) {
 	for v, want := range map[string]bool{
 		strings.Repeat("aZ3_", 10):                     true,  // base64url
-		"5d41402abc4b2a76b9719d117c099d5a":             true,  // hex
+		"5d41402abc4b9a76b9719d117c099d5a":             true,  // hex, not a UUID's layout
 		"Zq8%2FKw%2BabcdEF12xyQ9pLm3Rt7Vb2Nc5Hd8Jk1Wz": true,  // query-escaped base64
 		"an-article-title-from-2024-part-1-of-2":       false, // slug
 		"https%3A%2F%2Fapp.test%2Fwp-admin%2Fpost.php": false, // URL
@@ -404,4 +405,59 @@ func TestURLTokenValue(t *testing.T) {
 	} {
 		assert.Equal(t, want, urlTokenValue(v), v)
 	}
+}
+
+// Generated ids are not tokens: a UUID in any spelling, a ULID, a cuid or
+// cuid2 and a plain number are left by the long-token rule. 32 hex digits
+// count as a UUID only in an RFC 9562 layout.
+func TestStructuredID(t *testing.T) {
+	for v, want := range map[string]bool{
+		"8f14e45f-ceea-467a-9575-1b2c3d4e5f60":       true,  // v4
+		"018f6b2e-4c1a-7d3e-8b9a-0c1d2e3f4a5b":       true,  // v7
+		"8F14E45F-CEEA-167A-C575-1B2C3D4E5F60":       true,  // upper case, v1, another variant
+		"{8f14e45f-ceea-467a-9575-1b2c3d4e5f60}":     true,  // braces
+		"%7B8f14e45f-ceea-467a-9575-1b2c3d4e5f60%7D": true,  // braces, query-escaped
+		"8f14e45fceea467a95751b2c3d4e5f60":           true,  // no hyphens
+		"01HZX3K8Q9V7RYT2M4N6P8B0CD":                 true,  // ULID
+		"cl9ebqhxk00003b600tymydho":                  true,  // cuid
+		"tz4a98xxat96iws9zmbrgj3a":                   true,  // cuid2
+		"12345678901234567890123456789012345":        true,  // number
+		"5d41402abc4b9a76b9719d117c099d5a":           false, // hex, version nibble 9
+		"8f14e45fceea467a15751b2c3d4e5f60":           false, // hex, variant 0xxx
+		"8f14e45f-ceea-467a-9575-1b2c3d4e5f6":        false, // one digit short
+		strings.Repeat("aZ3_", 10):                   false,
+		"Xk9Qz2Lm7Rv4Tb8NXk9Qz2Lm7Rv4Tb8NXk9Q":       false,
+	} {
+		assert.Equal(t, want, structuredID(v), v)
+	}
+}
+
+// An id in a link (?item=<uuid>) that is also in the page's route data stays
+// in clear everywhere, so a page that routes by it still does; a long random
+// token under an innocuous name beside it is still redacted, counted as
+// url_token under a placeholder of that name, and chased elsewhere.
+func TestRedactLeavesStructuredIDsInURLs(t *testing.T) {
+	const id = "8f14e45f-ceea-467a-9575-1b2c3d4e5f60"
+	const compact = "018f6b2e4c1a7d3e8b9a0c1d2e3f4a5b"
+	tok := strings.Repeat("Xk9Qz2Lm7Rv4Tb8N_w-3", 8)[:150]
+	page := `<a id="open" href="/items?item=` + id + `&amp;ref=` + compact + `">open</a>` +
+		`<a href="/pair?device=` + tok + `">pair</a>` +
+		`<script>self.__route = {"href":"/items/` + id + `","params":{"item":"` + id + `"},"pair":"` + tok + `"};</script>`
+	sc := &Scenario{Name: "ids", BaseURL: "http://app.test",
+		Steps: []Step{{Kind: StepNavigate, Selector: "/items?item=" + id + "&ref=" + compact}},
+		Blobs: map[string]string{"blob:0": page, "blob:1": `{"item":"` + id + `"}`},
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/"}, Status: 200, BodyRef: "blob:0", Hits: 1, Headers: map[string]string{"Content-Type": "text/html"}},
+			{Match: MatchKey{Method: "GET", Path: "/api/items", QueryKeys: []string{"item"}, Query: map[string][]string{"item": {id}}}, Status: 200, BodyRef: "blob:1", Hits: 1},
+		}}
+	stats := Redact(sc, RedactRules{})
+	assert.Equal(t, 3, strings.Count(sc.Blobs["blob:0"], id), "the id is in clear in the link and the route data")
+	assert.Contains(t, sc.Blobs["blob:0"], "ref="+compact)
+	assert.Equal(t, "/items?item="+id+"&ref="+compact, sc.Steps[0].Selector, "the navigation keeps the id")
+	assert.Equal(t, []string{id}, sc.Recordings[1].Match.Query["item"], "the recorded query keeps the id")
+	assert.NotContains(t, sc.Blobs["blob:0"], tok[:40], "the token is redacted, the link and its copy in the data")
+	assert.Contains(t, sc.Blobs["blob:0"], "device="+url.QueryEscape(redactedURLToken))
+	assert.Contains(t, sc.Blobs["blob:0"], `"pair":"`+redactedURLToken+`"`, "the token's copy is chased")
+	assert.Equal(t, 1, stats[RedactURLToken], "%v", stats)
+	assert.Zero(t, stats[RedactQuery], "%v", stats)
 }

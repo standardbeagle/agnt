@@ -34,6 +34,9 @@ const (
 	redactedHeader = "[redacted:header]"
 	redactedQuery  = "[redacted:query]"
 	redactedToken  = "[redacted:token]"
+	// redactedURLToken replaces a value the long-token rule (urlTokenValue)
+	// redacted, so the placeholder names the kind it is counted as.
+	redactedURLToken = "[redacted:url_token]"
 )
 
 // Redaction kinds, the keys of RedactionStats.
@@ -121,7 +124,37 @@ var (
 	// once decoded, so a URL, a host name or a dotted path is not one.
 	urlTokenAlphabet = regexp.MustCompile(`^[A-Za-z0-9_+/=-]+$`)
 	hexRe            = regexp.MustCompile(`^(?:[0-9a-f]+|[0-9A-F]+)$`)
+
+	// uuidRe is a UUID of any version or variant, hyphenated, optionally in
+	// braces. uuidCompactRe is one without hyphens: 32 hex digits are also
+	// how a random key or a digest is written, so only an RFC 9562 layout
+	// (version 1-8, variant 10xx) counts, which one random hex string in
+	// eight has by chance.
+	uuidRe        = regexp.MustCompile(`^\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?$`)
+	uuidCompactRe = regexp.MustCompile(`^[0-9a-fA-F]{12}[1-8][0-9a-fA-F]{3}[89abAB][0-9a-fA-F]{15}$`)
+	// ulidRe is a ULID: 26 Crockford base32 characters, the first at most 7.
+	ulidRe = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`)
+	// cuidRe is a cuid (c and 24 lower-case base36 characters); cuid2Re a
+	// cuid2 of its default length, 24 (a lower-case letter, then base36). A
+	// cuid2 configured longer cannot be told from a random base36 token.
+	cuidRe   = regexp.MustCompile(`^c[a-z0-9]{24}$`)
+	cuid2Re  = regexp.MustCompile(`^[a-z][a-z0-9]{23}$`)
+	digitsRe = regexp.MustCompile(`^[0-9]+$`)
 )
+
+// structuredID reports whether v is a generated identifier, not a
+// credential: a UUID, a ULID, a cuid or cuid2, or a plain number. An id in a
+// link (?item=<uuid>) is usually also in the page's route data, and a page
+// that routes by it breaks when it is replaced. Named secret fields are
+// redacted whatever their value; only the long-token rule, which goes by
+// shape alone, leaves these.
+func structuredID(v string) bool {
+	if u, err := url.QueryUnescape(v); err == nil {
+		v = u
+	}
+	return uuidRe.MatchString(v) || uuidCompactRe.MatchString(v) || ulidRe.MatchString(v) ||
+		cuidRe.MatchString(v) || cuid2Re.MatchString(v) || digitsRe.MatchString(v)
+}
 
 // urlTokenValue reports whether a URL query value, whatever its parameter's
 // name, is a long random token: minURLTokenLen or more characters of the
@@ -132,12 +165,13 @@ var (
 // base64url token switches about 62% of the time, a lower-case base36 one
 // about 40%; a slug with numbers in it ("an-article-title-from-2024-part-1")
 // under 20%. A device or session token handed out in a link
-// (?device=<150 characters>) is one; a redirect URL is not.
+// (?device=<150 characters>) is one; a redirect URL is not, and neither is
+// a generated id (structuredID).
 func urlTokenValue(v string) bool {
 	if u, err := url.QueryUnescape(v); err == nil {
 		v = u
 	}
-	if len(v) < minURLTokenLen || v[0] == '/' || !urlTokenAlphabet.MatchString(v) {
+	if len(v) < minURLTokenLen || v[0] == '/' || !urlTokenAlphabet.MatchString(v) || structuredID(v) {
 		return false
 	}
 	if hexRe.MatchString(v) {
@@ -174,17 +208,20 @@ func (r *redactor) keepQuery(k string) bool {
 }
 
 // urlToken redacts value v of query parameter k when it is a long token
-// (urlTokenValue), and reports whether it did.
+// (urlTokenValue), and reports whether it did. The rule goes by shape, not
+// by a secret name, and a generated id (structuredID) never matches it, so
+// no id is chased elsewhere as a secret; a token's other occurrences are
+// (repeatedValues), when it is shaped like a credential (remember).
 func (r *redactor) urlToken(k, v string) (string, bool) {
 	if r.rules.DefaultsOff || r.keepQuery(k) || isRedactedValue(v) || !urlTokenValue(v) {
 		return v, false
 	}
 	r.count(RedactURLToken)
 	if u, err := url.QueryUnescape(v); err == nil {
-		r.remember(u, redactedQuery)
+		r.remember(u, redactedURLToken)
 	}
-	r.remember(v, redactedQuery)
-	return redactedQuery, true
+	r.remember(v, redactedURLToken)
+	return redactedURLToken, true
 }
 
 // secretHeaders are response headers whose values are credentials.
@@ -595,7 +632,7 @@ func (r *redactor) text(s string) string {
 			if _, ok := r.urlToken(g[2], g[3]); !ok {
 				return m
 			}
-			return g[1] + g[2] + "=" + url.QueryEscape(redactedQuery)
+			return g[1] + g[2] + "=" + url.QueryEscape(redactedURLToken)
 		})
 	}
 	for _, p := range r.rules.Patterns {

@@ -144,9 +144,14 @@ more mixing cases or digits): a token in a JSON `token` field is also gone
 from a `?t=<token>` link in the same body, a header, and the query of a later
 request, which still matches at replay. A short value repeated more than 32
 times is page structure and is left. A long random token in any URL query
-parameter (`?device=<token>`) is redacted whatever the parameter's name;
-asset versions (`v`, `ver`, ...) are left, and `keep-query` in the block below
-names more parameters to leave. A framework's "no value" marker in a
+parameter (`?device=<token>`) is redacted whatever the parameter's name, as
+`[redacted:url_token]`; asset versions (`v`, `ver`, ...) are left, and
+`keep-query` in the block below names more parameters to leave. A generated id
+is not a token and stays, here and wherever else it appears: a UUID (any
+version, with or without hyphens or braces; 32 hex digits without hyphens
+only with a UUID's version and variant digits), a ULID, a cuid or cuid2, or a
+number. A page that routes by an id from a link (`?item=<uuid>`) still
+routes at replay. A framework's "no value" marker in a
 secret field, such as `$undefined` in a Next.js page's flight data, is not
 redacted at all: changing it breaks hydration.
 `stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
