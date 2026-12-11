@@ -42,6 +42,12 @@ func skipWithoutChrome(t *testing.T) {
 	if os.Getenv("SKIP_BROWSER_TESTS") != "" {
 		t.Skip("SKIP_BROWSER_TESTS is set")
 	}
+	if p := os.Getenv(ChromePathEnv); p != "" {
+		if _, err := os.Stat(p); err == nil {
+			return
+		}
+		t.Fatalf("%s=%s does not exist", ChromePathEnv, p)
+	}
 	for _, b := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
 		if _, err := exec.LookPath(b); err == nil {
 			return

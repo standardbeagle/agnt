@@ -64,8 +64,14 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 		sc.Blobs[ref] = body
 		return ref
 	}
+	// at[i] is when the request behind sc.Recordings[i] was made (zero:
+	// unknown), for stepExpectations.
+	var at []time.Time
 	if capture != nil {
 		sc.Recordings = append(sc.Recordings, captureRecordings(capture, baseURL, addBlob)...)
+		for _, c := range capture.Calls {
+			at = append(at, c.Time)
+		}
 	}
 	for _, e := range entries {
 		switch e.Type {
@@ -76,6 +82,7 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 			}
 			if rec, ok := logRecording(h, addBlob); ok {
 				sc.Recordings = append(sc.Recordings, rec)
+				at = append(at, e.Timestamp())
 			}
 		case proxy.LogTypeReplayCapture:
 			// A cross-origin response the page reported. One from an untrusted
@@ -112,6 +119,7 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 				Hits:           1,
 				Truncated:      rc.Truncated,
 			})
+			at = append(at, e.Timestamp())
 		}
 	}
 	for i := 0; i+1 < len(sc.Steps); i++ {
@@ -123,8 +131,79 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 		sc.Steps[i].Assertions = []Assertion{{Selector: target, Type: AssertPresent}}
 	}
 	markNavigations(sc, origins, capture)
+	stepExpectations(sc, origins, at)
 	coalesceHits(sc)
 	return sc
+}
+
+// stepExpectations gives each step the requests the recording saw made after
+// it and before the next step (Step.Expects): replay waits for them. A
+// step's time is its first interaction's page time; the opening navigate's
+// window starts at the first request. A step whose time is unknown (an
+// event from an older page script) gets none, and its requests fall to the
+// step before. The page's clock and the proxy's are the same machine's.
+func stepExpectations(sc *Scenario, origins []*proxy.InteractionEvent, at []time.Time) {
+	if len(origins) != len(sc.Steps) || len(at) != len(sc.Recordings) {
+		return
+	}
+	starts := make([]time.Time, len(sc.Steps))
+	for i := 1; i < len(sc.Steps); i++ {
+		if ev := origins[i]; ev != nil && ev.PageTime > 0 {
+			starts[i] = time.UnixMicro(int64(ev.PageTime * 1000))
+		}
+	}
+	// owner is the step whose window holds t: the last known start at or
+	// before it, the opening navigate for anything before every start.
+	owner := func(t time.Time) int {
+		o := 0
+		for i := 1; i < len(starts); i++ {
+			if !starts[i].IsZero() && !t.Before(starts[i]) {
+				o = i
+			}
+		}
+		return o
+	}
+	first := map[int]time.Time{}
+	type item struct {
+		step int
+		rec  *Recording
+		t    time.Time
+	}
+	var items []item
+	for i, t := range at {
+		if t.IsZero() {
+			continue
+		}
+		o := owner(t)
+		items = append(items, item{o, &sc.Recordings[i], t})
+		if f, ok := first[o]; !ok || t.Before(f) {
+			first[o] = t
+		}
+	}
+	if starts[0].IsZero() {
+		starts[0] = first[0]
+	}
+	for _, it := range items {
+		st := &sc.Steps[it.step]
+		after := it.t.Sub(starts[it.step]).Milliseconds()
+		if after < 0 {
+			after = 0
+		}
+		m := it.rec.Match
+		k := servedKey(m.Method, m.Origin, m.Path)
+		found := false
+		for j := range st.Expects {
+			if st.Expects[j].key() == k {
+				st.Expects[j].Count++
+				st.Expects[j].AfterMs = max(st.Expects[j].AfterMs, after)
+				found = true
+				break
+			}
+		}
+		if !found {
+			st.Expects = append(st.Expects, ExpectedRequest{Method: m.Method, Path: m.Path, Origin: m.Origin, Count: 1, AfterMs: after})
+		}
+	}
 }
 
 // requestBodyNotCaptured starts the proxy's marker for a request body it did

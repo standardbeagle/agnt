@@ -21,6 +21,7 @@ type ReplaytestConfig struct {
 //	        patterns {
 //	            email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
 //	        }
+//	        keep-query "build" "page_id"         // query parameters the long-token rule leaves alone
 //	        defaults "off"                       // turns the built-in rules off; never quiet
 //	    }
 //	}
@@ -31,6 +32,11 @@ type ReplaytestRedactConfig struct {
 	// Patterns are named regular expressions; every match in a recorded body,
 	// header value or URL is replaced by [redacted:<name>].
 	Patterns map[string]string `kdl:"patterns"`
+	// KeepQuery names URL query parameters whose long token-shaped values
+	// the built-in long-token rule leaves in clear (a content hash or id
+	// the page needs as it was). It does not exempt a parameter with a
+	// credential name (token, code, sig, ...).
+	KeepQuery []string `kdl:"keep-query"`
 	// Defaults is "on" (or absent) or "off". Off disables the built-in
 	// credential rules; stop and edit then say so on every call.
 	Defaults string `kdl:"defaults"`
@@ -54,6 +60,11 @@ func (c *ReplaytestConfig) Validate() error {
 	for _, f := range r.Fields {
 		if strings.TrimSpace(f) == "" {
 			return fmt.Errorf("replaytest.redact.fields: a field name is empty")
+		}
+	}
+	for _, k := range r.KeepQuery {
+		if strings.TrimSpace(k) == "" {
+			return fmt.Errorf("replaytest.redact.keep-query: a parameter name is empty")
 		}
 	}
 	for _, name := range sortedKeys(r.Patterns) {

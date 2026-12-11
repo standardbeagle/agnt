@@ -44,6 +44,9 @@ const (
 	RedactBearer      = "bearer_token"
 	RedactField       = "secret_field"
 	RedactCustomField = "custom_field"
+	// RedactURLToken counts long token-shaped URL query values redacted
+	// whatever their parameter's name (urlTokenValue).
+	RedactURLToken = "url_token"
 	// RedactRepeat counts other occurrences of a value a field or query
 	// rule redacted (repeatedValues).
 	RedactRepeat     = "repeated_value"
@@ -96,6 +99,92 @@ type RedactRules struct {
 	Fields []string
 	// Patterns are extra regular expressions applied to every stored string.
 	Patterns []RedactPattern
+	// KeepQuery are URL query parameter names (case-insensitive) whose
+	// values the long-token rule (urlTokenValue) leaves alone: a build hash
+	// or a content id the page needs as it was. A parameter with a secret
+	// name (secretQueryKeys) is redacted all the same.
+	KeepQuery []string
+}
+
+// keptQueryParams are parameters the long-token rule never touches: asset
+// versions and cache busters, which are content hashes, not credentials.
+var keptQueryParams = map[string]bool{"v": true, "ver": true, "version": true, "rev": true, "cb": true, "_": true}
+
+// minURLTokenLen is the shortest query value the long-token rule redacts.
+const minURLTokenLen = 32
+
+var (
+	// urlTokenRe finds a query parameter inside text: a URL in an HTML
+	// attribute (&amp; included), a JSON string, a header.
+	urlTokenRe = regexp.MustCompile(`([?&;]|\\u0026)([A-Za-z0-9_.\[\]-]{1,64})=([A-Za-z0-9_~+/=%.-]{32,})`)
+	// urlTokenAlphabet is base64, base64url and hex: no '.', ':' or '%'
+	// once decoded, so a URL, a host name or a dotted path is not one.
+	urlTokenAlphabet = regexp.MustCompile(`^[A-Za-z0-9_+/=-]+$`)
+	hexRe            = regexp.MustCompile(`^(?:[0-9a-f]+|[0-9A-F]+)$`)
+)
+
+// urlTokenValue reports whether a URL query value, whatever its parameter's
+// name, is a long random token: minURLTokenLen or more characters of the
+// base64/hex alphabet (after query-unescaping), not a path, with a letter
+// and a digit, and either hex or random-looking: read without its
+// separators ('-', '_', '+', '/', '='), it switches between lower case,
+// upper case and digits at least a quarter of the way along. A random
+// base64url token switches about 62% of the time, a lower-case base36 one
+// about 40%; a slug with numbers in it ("an-article-title-from-2024-part-1")
+// under 20%. A device or session token handed out in a link
+// (?device=<150 characters>) is one; a redirect URL is not.
+func urlTokenValue(v string) bool {
+	if u, err := url.QueryUnescape(v); err == nil {
+		v = u
+	}
+	if len(v) < minURLTokenLen || v[0] == '/' || !urlTokenAlphabet.MatchString(v) {
+		return false
+	}
+	if hexRe.MatchString(v) {
+		return strings.ContainsAny(v, "0123456789") && strings.ContainsAny(strings.ToLower(v), "abcdef")
+	}
+	var letter, digit bool
+	changes, n, prev := 0, 0, -1
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		cls := -1
+		switch {
+		case c >= 'a' && c <= 'z':
+			cls, letter = 0, true
+		case c >= 'A' && c <= 'Z':
+			cls, letter = 1, true
+		case c >= '0' && c <= '9':
+			cls, digit = 2, true
+		default:
+			continue // a separator
+		}
+		if prev >= 0 && cls != prev {
+			changes++
+		}
+		prev = cls
+		n++
+	}
+	return letter && digit && n > 1 && float64(changes) >= 0.25*float64(n-1)
+}
+
+// keepQuery reports whether the long-token rule leaves parameter k alone.
+func (r *redactor) keepQuery(k string) bool {
+	k = strings.ToLower(k)
+	return keptQueryParams[k] || r.keep[k]
+}
+
+// urlToken redacts value v of query parameter k when it is a long token
+// (urlTokenValue), and reports whether it did.
+func (r *redactor) urlToken(k, v string) (string, bool) {
+	if r.rules.DefaultsOff || r.keepQuery(k) || isRedactedValue(v) || !urlTokenValue(v) {
+		return v, false
+	}
+	r.count(RedactURLToken)
+	if u, err := url.QueryUnescape(v); err == nil {
+		r.remember(u, redactedQuery)
+	}
+	r.remember(v, redactedQuery)
+	return redactedQuery, true
 }
 
 // secretHeaders are response headers whose values are credentials.
@@ -182,7 +271,9 @@ var (
 type redactor struct {
 	rules  RedactRules
 	fields map[string]bool
-	stats  RedactionStats
+	// keep is RedactRules.KeepQuery, lower-cased.
+	keep  map[string]bool
+	stats RedactionStats
 	// redacted maps each value a field or query rule replaced (at least
 	// minRepeatLen long) to its placeholder, for repeatedValues.
 	redacted map[string]string
@@ -261,9 +352,12 @@ func (r *redactor) remember(v, ph string) {
 // Redact applies rules to sc in place and returns what it redacted, by kind.
 // Running it again on its own output redacts nothing more.
 func Redact(sc *Scenario, rules RedactRules) RedactionStats {
-	r := &redactor{rules: rules, fields: map[string]bool{}, stats: RedactionStats{}, redacted: map[string]string{}}
+	r := &redactor{rules: rules, fields: map[string]bool{}, keep: map[string]bool{}, stats: RedactionStats{}, redacted: map[string]string{}}
 	for _, f := range rules.Fields {
 		r.fields[normField(f)] = true
+	}
+	for _, k := range rules.KeepQuery {
+		r.keep[strings.ToLower(k)] = true
 	}
 	for i := range sc.Recordings {
 		rec := &sc.Recordings[i]
@@ -308,6 +402,16 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 	}
 	for i := range sc.Steps {
 		st := &sc.Steps[i]
+		if !rules.DefaultsOff {
+			// The requests a step expects name their recordings' paths,
+			// templated the same way.
+			for j := range st.Expects {
+				e := &st.Expects[j]
+				if p := TemplatePath(e.Path); p != e.Path && strings.Contains(p, ":jwt") && !strings.Contains(e.Path, ":jwt") {
+					e.Path = p
+				}
+			}
+		}
 		if st.Kind == StepNavigate {
 			st.Selector = r.url(st.Selector)
 		} else if st.Value != "" {
@@ -486,6 +590,13 @@ func (r *redactor) text(s string) string {
 			r.count(RedactField)
 			return g[1] + redactedField + g[3]
 		})
+		s = urlTokenRe.ReplaceAllStringFunc(s, func(m string) string {
+			g := urlTokenRe.FindStringSubmatch(m)
+			if _, ok := r.urlToken(g[2], g[3]); !ok {
+				return m
+			}
+			return g[1] + g[2] + "=" + url.QueryEscape(redactedQuery)
+		})
 	}
 	for _, p := range r.rules.Patterns {
 		ph := "[redacted:" + p.Name + "]"
@@ -622,6 +733,10 @@ func (r *redactor) query(q map[string][]string) {
 					r.remember(v, redactedQuery)
 				}
 			default:
+				if nv, ok := r.urlToken(k, v); ok {
+					vs[i] = nv
+					continue
+				}
 				vs[i] = r.fieldValue(k, v)
 			}
 		}
@@ -648,10 +763,12 @@ func (r *redactor) url(raw string) string {
 						r.count(RedactQuery)
 						r.remember(v, redactedQuery)
 					}
-				} else if ph, kind := r.field(k); ph != "" && v != ph && v != "" {
+				} else if ph, kind := r.field(k); ph != "" && v != ph && v != "" && !isSentinelValue(v) {
 					nv = ph
 					r.count(kind)
 					r.remember(v, ph)
+				} else if tv, ok := r.urlToken(k, v); ok {
+					nv = tv
 				} else {
 					nv = r.text(v)
 				}

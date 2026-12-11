@@ -19,7 +19,7 @@ A struct field nothing reads is a bug. Adding a key means tracing it to its cons
 | `scripts.<n>.autostart` | RunAutostart |
 | `project.port-conflict` | port preflight |
 | `shims.enabled` / `watch-script` / `rules` | `shims.Ensure` + `routeShim` / `WatchScriptName` / `shims.Resolve` |
-| `replaytest.redact` (`fields`, `patterns`, `defaults`) | `replaytestRedactRules` → `replaytest.Redact` on `stop` / `edit` |
+| `replaytest.redact` (`fields`, `patterns`, `keep-query`, `defaults`) | `replaytestRedactRules` → `replaytest.Redact` on `stop` / `edit` |
 
 ### Keys that parse but have no consumer (decision, 2026-10-13)
 

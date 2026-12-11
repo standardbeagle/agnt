@@ -212,3 +212,13 @@ func TestStart_NavigatesWithinTimeout(t *testing.T) {
 		t.Fatalf("Stop = %v", err)
 	}
 }
+
+// TestBuildAllocatorOptsUserDataDir: a profile directory adds exactly one
+// option; none adds nothing (chromedp makes a temporary one).
+func TestBuildAllocatorOptsUserDataDir(t *testing.T) {
+	base := len(NewSession(SessionConfig{ID: "a", Headless: true}).buildAllocatorOpts(1920, 1080))
+	with := len(NewSession(SessionConfig{ID: "b", Headless: true, UserDataDir: t.TempDir()}).buildAllocatorOpts(1920, 1080))
+	if with != base+1 {
+		t.Errorf("UserDataDir opts = %d, want base+1 (%d)", with, base+1)
+	}
+}

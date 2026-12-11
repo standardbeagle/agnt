@@ -20,6 +20,7 @@ import (
 	cdpproto "github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/preload"
 	"github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -94,6 +95,9 @@ type replayServer struct {
 	// front end, whose outcome (staticOutcome) the network events report.
 	staticLive map[network.RequestID]bool
 	static     StaticAssetOutcome
+	// served counts the requests answered from a recording, by the
+	// recording's servedKey, for the wait after a step (Step.Expects).
+	served map[string]int
 }
 
 // StaticAssetOutcome counts static assets fetched live (from the recorded
@@ -213,6 +217,7 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		staticLive:   map[network.RequestID]bool{},
 		held:         map[network.RequestID]chan struct{}{},
 		canceled:     map[network.RequestID]bool{},
+		served:       map[string]int{},
 	}
 	if p, ok := Preset(preset); ok {
 		rs.preset = &p
@@ -313,18 +318,44 @@ func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Re
 		if c.left > 0 {
 			c.left--
 			c.used++
+			rs.countServed(c.rec)
 			return c.rec, nil
 		}
 		last = c
 	}
 	if last != nil {
 		last.used++
+		rs.countServed(last.rec)
 		return last.rec, nil
 	}
 	if queryMiss != nil {
 		return nil, fmt.Errorf("no recording of %s has these query values; the closest differs in %s (edit set_ignore_query names parameters not to compare)", k, joinFew(queryMiss, maxMissFields))
 	}
 	return nil, rs.missError(k, q, kind, body)
+}
+
+// countServed counts a request answered from rec. rs.mu is held.
+func (rs *replayServer) countServed(rec *Recording) {
+	rs.served[servedKey(rec.Match.Method, rec.Match.Origin, rec.Match.Path)]++
+}
+
+// hasRecording reports whether the scenario has a recording an expected
+// request names: one an edit dropped is not waited for.
+func (rs *replayServer) hasRecording(e ExpectedRequest) bool {
+	for _, q := range rs.order {
+		m := q.rec.Match
+		if servedKey(m.Method, m.Origin, m.Path) == e.key() {
+			return true
+		}
+	}
+	return false
+}
+
+// servedCount is how many requests were answered from recordings of key.
+func (rs *replayServer) servedCount(key string) int {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.served[key]
 }
 
 // holdUnmatched holds an unmatched request for rs.hold and reports whether
@@ -475,9 +506,47 @@ func (rs *replayServer) enable(taskCtx context.Context) error {
 			if e.Response != nil && (e.Response.Status == 401 || e.Response.Status == 403) && rs.isStaticLive(e.RequestID) {
 				rs.staticRefused(int(e.Response.Status))
 			}
+		case *preload.EventPrefetchStatusUpdated:
+			rs.speculative("prefetch", e.PrefetchURL, e.Status)
+		case *preload.EventPrerenderStatusUpdated:
+			if e.Key != nil {
+				rs.speculative("prerender", e.Key.URL, e.Status)
+			}
 		}
 	})
-	return fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(execCtx)
+	if err := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}).Do(execCtx); err != nil {
+		return err
+	}
+	// Speculation rules prefetch and prerender in the browser process, where
+	// the page's Fetch interception does not see them. The replay browser
+	// runs with preloading off (replayPreferences); the Preload domain is
+	// how a run knows that held.
+	if err := preload.Enable().Do(execCtx); err != nil {
+		rs.noteOnce(fmt.Sprintf("this Chrome has no Preload domain (%v): a speculative prefetch or prerender that reached the live server would not be noticed", err))
+	}
+	return nil
+}
+
+// speculative judges a prefetch or prerender attempt Chrome reported. One
+// that started (Running, Ready, Success) fetched its page from the live
+// server, outside replay's interception: the run fails, naming it, since a
+// navigation can then be served from it and leave its recording unused. An
+// attempt Chrome refused (preloading off) or that is only pending is fine.
+func (rs *replayServer) speculative(kind, rawURL string, status preload.IngStatus) {
+	switch status {
+	case preload.IngStatusRunning, preload.IngStatusReady, preload.IngStatusSuccess:
+	default:
+		return
+	}
+	msg := fmt.Sprintf("speculative %s of %s reached the network outside replay (the page's speculation rules ran though the replay browser has preloading off): the live server, if up, served it, and a navigation there may not use its recording", kind, rawURL)
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for _, f := range rs.failures {
+		if f == msg {
+			return
+		}
+	}
+	rs.failures = append(rs.failures, msg)
 }
 
 func (rs *replayServer) markStaticLive(id network.RequestID) {

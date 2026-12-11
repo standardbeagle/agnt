@@ -63,6 +63,11 @@ type SessionConfig struct {
 	// DisableFeatures names Chrome features to turn off (--disable-features).
 	// Empty adds no flag, so a browsing session behaves as the user's Chrome.
 	DisableFeatures []string
+	// UserDataDir is the Chrome profile directory to launch with; empty lets
+	// chromedp make a temporary one. A caller that needs a profile setting
+	// (a Default/Preferences file written before launch) passes its own and
+	// removes it after Stop.
+	UserDataDir string
 }
 
 // SessionInfo contains information about an automation session.
@@ -415,6 +420,10 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 
 	if len(s.config.DisableFeatures) > 0 {
 		opts = append(opts, chromedp.Flag("disable-features", strings.Join(s.config.DisableFeatures, ",")))
+	}
+
+	if s.config.UserDataDir != "" {
+		opts = append(opts, chromedp.UserDataDir(s.config.UserDataDir))
 	}
 
 	// ProxyURL is not a Chrome --proxy-server: agnt's proxy is a reverse proxy,

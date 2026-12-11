@@ -1153,6 +1153,7 @@ func replaytestRedactRules(dir string) (replaytest.RedactRules, string) {
 	r := cfg.Replaytest.Redact
 	rules.DefaultsOff = cfg.Replaytest.DefaultsOff()
 	rules.Fields = append(rules.Fields, r.Fields...)
+	rules.KeepQuery = append(rules.KeepQuery, r.KeepQuery...)
 	names := make([]string, 0, len(r.Patterns))
 	for n := range r.Patterns {
 		names = append(names, n)

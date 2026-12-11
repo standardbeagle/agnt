@@ -158,3 +158,20 @@ func TestReplaytestEditIsGated(t *testing.T) {
 	assert.True(t, replaytestGatedActions["undo"])
 	assert.True(t, replaytestWriteActions["edit"])
 }
+
+// TestReplaytestRedactRulesKeepQuery: keep-query in .agnt.kdl reaches the
+// redaction rules, and a parameter it names keeps its long token.
+func TestReplaytestRedactRulesKeepQuery(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte("replaytest {\n redact {\n  keep-query \"build\"\n }\n}\n"), 0o644))
+	rules, note := replaytestRedactRules(dir)
+	require.Empty(t, note)
+	assert.Equal(t, []string{"build"}, rules.KeepQuery)
+
+	const tok = "Q7vK2mZp9XwL4rT8nB3yH6dF1sJ5gC0aE"
+	sc := &replaytest.Scenario{Name: "k", BaseURL: "http://app.test",
+		Steps: []replaytest.Step{{Kind: replaytest.StepNavigate, Selector: "/x?build=" + tok + "&device=" + tok + "z"}}}
+	replaytest.Redact(sc, rules)
+	assert.Contains(t, sc.Steps[0].Selector, "build="+tok, "a kept parameter is left")
+	assert.NotContains(t, sc.Steps[0].Selector, tok+"z", "another parameter's token is redacted")
+}

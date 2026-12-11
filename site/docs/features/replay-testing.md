@@ -143,7 +143,10 @@ characters or more of token characters with a letter and a digit, or 16 or
 more mixing cases or digits): a token in a JSON `token` field is also gone
 from a `?t=<token>` link in the same body, a header, and the query of a later
 request, which still matches at replay. A short value repeated more than 32
-times is page structure and is left. A framework's "no value" marker in a
+times is page structure and is left. A long random token in any URL query
+parameter (`?device=<token>`) is redacted whatever the parameter's name;
+asset versions (`v`, `ver`, ...) are left, and `keep-query` in the block below
+names more parameters to leave. A framework's "no value" marker in a
 secret field, such as `$undefined` in a Next.js page's flight data, is not
 redacted at all: changing it breaks hydration.
 `stop` reports counts by kind (`header 1, jwt 2, secret_field 3`), never values.
@@ -158,6 +161,7 @@ replaytest {
         patterns {
             email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
         }
+        keep-query "build"
     }
 }
 ```
@@ -282,6 +286,23 @@ run's `notes`. Next.js 15 marks only a `<Link>`'s default prefetch that way. A
 `prefetch={true}` link or `router.prefetch()` sends no marker, so replay
 cannot tell it from a navigation and it still fails when it was not recorded.
 
+Speculation rules (`<script type="speculationrules">`, on every WordPress
+6.8+ page) never reach your server during replay. Chrome runs those
+prefetches and prerenders outside the page's request interception, so the
+replay browser starts with Chrome's "Preload pages" setting off. If one starts
+anyway, the run fails and names its URL. Without this, the next page came
+from the live server, its recording went unused, and the run still passed.
+
+### Waiting for the work a step starts
+
+A click can start work that finishes later: a crawl that loads pages one
+after another, a fetch on a timer. Each recorded step keeps the requests that
+followed it before the next step (`expects`). After the step, replay waits
+until those have been served, for at most twice the recorded gap plus a second
+(90 seconds at most), and always at least 300 ms. If they never come, the
+report names the step and the requests: a failure with `fail_on_unused: true`,
+otherwise a note.
+
 ### Checking the page, not its markup
 
 After each step, replay checks the step's assertions exactly, and checks the
@@ -386,8 +407,9 @@ so.
 
 `compare` runs `runs` live runs and `runs` replay runs, alternating them, with
 replay first: 3 each by default, at least 3, at most 20. It times agnt's own
-driver: a fresh headless Chrome per run, the steps, a fixed 300ms settle after
-each step, and teardown. A suite runner that keeps one browser open pays the
+driver: a fresh headless Chrome per run, the steps, the settle after each step
+(at least 300ms, longer while requests the recording saw are still due), and
+teardown. A suite runner that keeps one browser open pays the
 browser start once, so your own runner's numbers will differ. A run whose check
 fails ends there and counts as a failed run, so a flaky backend shows up as
 failures and as time, instead of stopping the measurement.

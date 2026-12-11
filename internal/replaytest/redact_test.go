@@ -349,3 +349,59 @@ func TestRedactRepeatedShortValueTooFrequent(t *testing.T) {
 	assert.Equal(t, maxShortRepeats+1, strings.Count(sc.Blobs["blob:1"], short), "a structural short value is left")
 	assert.NotContains(t, sc.Blobs["blob:1"], long, "a long value is chased everywhere")
 }
+
+// A long random token in a URL query parameter with an innocuous name is
+// redacted wherever it appears: a link in an HTML body (&amp; too), a URL in
+// a JSON string, a recorded query value and a navigation. Replay still
+// matches the request. Long values that are not tokens (a redirect URL, a
+// slug, a path) and the asset-version parameters stay.
+func TestRedactLongURLTokens(t *testing.T) {
+	tok := strings.Repeat("Xk9Qz2Lm7Rv4Tb8N_w-3", 8)[:150]
+	const md5 = "5d41402abc4b2a76b9719d117c099d5a"
+	html := `<a href="/link?device=` + tok + `&amp;n=1">open</a>` +
+		`<a href="/wp-login.php?redirect_to=https%3A%2F%2Fapp.test%2Fwp-admin%2Fpost.php%3Fpost%3D123456789">in</a>` +
+		`<a href="/read?article=an-article-title-from-2024-part-1-of-2">read</a>` +
+		`<a href="/go?to=/a/very/long/path/segment/with/many/parts/123">go</a>` +
+		`<script src="/app.js?ver=` + md5 + `"></script>`
+	body := `{"session":"s3ss10nValue99","next":"https:\/\/app.test\/link?device=` + tok + `&n=1"}`
+	sc := &Scenario{Name: "urltok", BaseURL: "http://app.test",
+		Steps: []Step{{Kind: StepNavigate, Selector: "/link?device=" + tok + "&n=1"}},
+		Blobs: map[string]string{"blob:0": html, "blob:1": body},
+		Recordings: []Recording{
+			{Match: MatchKey{Method: "GET", Path: "/"}, Status: 200, BodyRef: "blob:0", Hits: 1, Headers: map[string]string{"Content-Type": "text/html"}},
+			{Match: MatchKey{Method: "GET", Path: "/api/me"}, Status: 200, BodyRef: "blob:1", Hits: 1, Headers: map[string]string{"Content-Type": "application/json"}},
+			{Match: MatchKey{Method: "GET", Path: "/link", QueryKeys: []string{"device", "n"}, Query: map[string][]string{"device": {tok}, "n": {"1"}}}, Status: 200, BodyRef: "blob:1", Hits: 1},
+		}}
+	stats := Redact(sc, RedactRules{})
+	out, err := sc.MarshalJSON()
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), tok[:40], "the token is nowhere in clear")
+	assert.NotZero(t, stats[RedactURLToken], "%v", stats)
+	assert.Contains(t, sc.Blobs["blob:0"], "redirect_to=https%3A%2F%2Fapp.test", "a redirect URL is not a token")
+	assert.Contains(t, sc.Blobs["blob:0"], "article=an-article-title-from-2024-part-1-of-2", "a slug is not a token")
+	assert.Contains(t, sc.Blobs["blob:0"], "to=/a/very/long/path", "a path is not a token")
+	assert.Contains(t, sc.Blobs["blob:0"], "ver="+md5, "an asset version is kept")
+	assert.Contains(t, sc.Blobs["blob:0"], "&amp;n=1", "the rest of the link is kept")
+	assert.Empty(t, queryDiff(&sc.Recordings[2], map[string][]string{"device": {"another-live-token"}, "n": {"1"}}, nil), "replay still matches")
+	assert.Zero(t, Redact(sc, RedactRules{}).Total(), "idempotent")
+
+	kept := &Scenario{Name: "keep", BaseURL: "http://app.test", Blobs: map[string]string{"blob:0": html},
+		Recordings: []Recording{{Match: MatchKey{Method: "GET", Path: "/"}, Status: 200, BodyRef: "blob:0", Hits: 1}}}
+	Redact(kept, RedactRules{KeepQuery: []string{"Device"}})
+	assert.Contains(t, kept.Blobs["blob:0"], tok, "keep-query leaves a named parameter")
+}
+
+func TestURLTokenValue(t *testing.T) {
+	for v, want := range map[string]bool{
+		strings.Repeat("aZ3_", 10):                     true,  // base64url
+		"5d41402abc4b2a76b9719d117c099d5a":             true,  // hex
+		"Zq8%2FKw%2BabcdEF12xyQ9pLm3Rt7Vb2Nc5Hd8Jk1Wz": true,  // query-escaped base64
+		"an-article-title-from-2024-part-1-of-2":       false, // slug
+		"https%3A%2F%2Fapp.test%2Fwp-admin%2Fpost.php": false, // URL
+		"/a/very/long/path/segment/with/many/parts/1":  false, // path
+		"abcdefghijklmnopqrstuvwxyzabcdefghij":         false, // no digit
+		"Xk9Qz2Lm7Rv4Tb8N":                             false, // short
+	} {
+		assert.Equal(t, want, urlTokenValue(v), v)
+	}
+}

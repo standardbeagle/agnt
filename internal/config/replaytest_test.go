@@ -15,6 +15,7 @@ replaytest {
         patterns {
             email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
         }
+        keep-query "build" "page_id"
         defaults "on"
     }
 }
@@ -24,6 +25,7 @@ replaytest {
 	r := cfg.Replaytest.Redact
 	require.NotNil(t, r)
 	assert.Equal(t, []string{"email", "full_name"}, r.Fields)
+	assert.Equal(t, []string{"build", "page_id"}, r.KeepQuery)
 	assert.Equal(t, `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`, r.Patterns["email"])
 	assert.False(t, cfg.Replaytest.DefaultsOff())
 
@@ -42,6 +44,7 @@ func TestReplaytestRedactRejectsRulesThatCannotRun(t *testing.T) {
 		"bad regex":   `patterns { x "([a-z"; }`,
 		"empty match": `patterns { x "a*"; }`,
 		"empty field": `fields ""`,
+		"empty keep":  `keep-query ""`,
 		"bad name":    `patterns { "a b" "x"; }`,
 	} {
 		kdl := "replaytest {\n    redact {\n        " + body + "\n    }\n}\n"

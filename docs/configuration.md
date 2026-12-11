@@ -897,7 +897,8 @@ JWTs anywhere, `Bearer`/`Basic` credentials in text, JSON and form fields with
 secret names (`password`, `secret`, `token`, `access_token`, `refresh_token`,
 `api_key`, `client_secret`, `authorization`, `session`, and any name ending in
 `password`, `secret`, `token` or `apikey`), and typed values in password-,
-token- or card-like inputs. A JWT becomes a placeholder JWT with the same
+token- or card-like inputs, and long random tokens in any URL query parameter
+(32+ base64 or hex characters, not asset versions such as `ver`). A JWT becomes a placeholder JWT with the same
 three-part shape; other values become `[redacted:<kind>]`. What replay
 matches on (method, origin, templated path, query-key names, request-body
 hash) is unchanged, and a JWT path segment is templated to `:jwt` on both
@@ -910,6 +911,7 @@ all off:
 replaytest {
     redact {
         fields "email" "full_name"      // extra field names, case-insensitive, _ and - ignored
+        keep-query "build" "page_id"    // query parameters whose long tokens are left (not credential names)
         patterns {
             email "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"   // each match -> [redacted:email]
         }

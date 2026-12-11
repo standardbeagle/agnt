@@ -2,6 +2,7 @@ package replaytest
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -54,7 +55,40 @@ type Step struct {
 	// the old one still showing. Nil when the step stayed on its page, or in
 	// a scenario recorded before steps carried it: replay does not wait.
 	Navigation *StepNavigation `json:"navigation,omitempty"`
+	// Expects are the requests the recording saw follow this step before
+	// the next one began (a click that starts a crawl, a page's delayed
+	// fetches), one entry per recording key. Replay waits after the step,
+	// bounded (expectWait), until they have been served, so the next step
+	// and the step's checks see what they saw. Empty in a scenario recorded
+	// before steps carried it: replay settles for 300 ms, as it did.
+	Expects []ExpectedRequest `json:"expects,omitempty"`
 }
+
+// ExpectedRequest is a request the recording saw follow a step, matched by
+// the recording it was answered from (method, origin, templated path).
+type ExpectedRequest struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Origin string `json:"origin,omitempty"`
+	// Count is how many such requests followed the step.
+	Count int `json:"count"`
+	// AfterMs is how long after the step the last of them was made.
+	AfterMs int64 `json:"after_ms"`
+}
+
+// key is the request's recording key, as replay counts what it served.
+func (e ExpectedRequest) key() string { return servedKey(e.Method, e.Origin, e.Path) }
+
+func (e ExpectedRequest) String() string {
+	s := e.Method + " " + e.Origin + e.Path
+	if e.Count > 1 {
+		s += fmt.Sprintf(" (x%d)", e.Count)
+	}
+	return s
+}
+
+// servedKey names a recording by method, origin and templated path.
+func servedKey(method, origin, path string) string { return method + " " + origin + path }
 
 // Navigation kinds.
 const (

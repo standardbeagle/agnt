@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,35 @@ const ChromePathEnv = "AGNT_CHROME"
 // Local Network Access (and its Private Network Access predecessors, for an
 // older Chrome), which judges a page replay served as public. See RunSeed.
 var replayDisabledFeatures = []string{"LocalNetworkAccessChecks", "BlockInsecurePrivateNetworkRequests", "PrivateNetworkAccessSendPreflights"}
+
+// replayPreferences is the profile a replay browser starts with: Chrome's
+// "Preload pages" setting off (net.network_prediction_options 2, "no
+// preloading"). Speculation rules prefetch and prerender in the browser
+// process, outside the page's Fetch interception, so with preloading on a
+// page that carries them (WordPress 6.8+ writes them on every page) loads
+// later pages from the live server and the navigation is served from that
+// prefetch: the recordings go unused and the run still passes. The setting
+// is the documented switch for every kind of preloading; Chrome reports an
+// attempt it stops as PrefetchNotEligiblePreloadingDisabled.
+var replayPreferences = `{"net":{"network_prediction_options":2}}`
+
+// newReplayProfile writes a Chrome profile directory with replayPreferences.
+// The caller removes it once the browser has stopped.
+func newReplayProfile() (string, error) {
+	dir, err := os.MkdirTemp("", "agnt-replay-profile-")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "Default"), 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Default", "Preferences"), []byte(replayPreferences), 0o600); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
+}
 
 // chromePath resolves the binary: the driver's ChromePath, else
 // AGNT_CHROME, else "" (chromedp's search of PATH).
@@ -182,13 +212,22 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	if err := d.Auth.checkFields(sc); err != nil {
 		return nil, err
 	}
+	var profile string
+	if rs != nil {
+		if profile, err = newReplayProfile(); err != nil {
+			return nil, fmt.Errorf("make the replay browser's profile: %w", err)
+		}
+		// Deferred before stop, so it runs after the browser has exited.
+		defer os.RemoveAll(profile)
+	}
 	sess := cdp.NewSession(cdp.SessionConfig{
-		ID:        "replay-seed-" + label,
-		Headless:  true,
-		ProxyURL:  d.proxyURL,
-		Timeout:   30 * time.Second,
-		NoSandbox: d.NoSandbox,
-		ExecPath:  execPath,
+		ID:          "replay-seed-" + label,
+		UserDataDir: profile,
+		Headless:    true,
+		ProxyURL:    d.proxyURL,
+		Timeout:     30 * time.Second,
+		NoSandbox:   d.NoSandbox,
+		ExecPath:    execPath,
 		// Replay answers documents itself (Fetch.fulfillRequest), so Chrome
 		// cannot tell the page came from a loopback address and treats a
 		// request to another loopback or LAN origin (a dev server on another
@@ -260,9 +299,29 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// Skeletons this run observed for steps that had none. They become the
 	// baseline only if the whole run passes (keepBaselines).
 	captured := map[int][]string{}
+	// After each step, replay waits for the requests the recording saw
+	// follow it (expect.go). One that never came is a failure under
+	// FailOnUnused, else a note naming the step.
+	var expectFailures, expectNotes []string
+	var settle func(step *Step)
+	if rs != nil {
+		ledger := newExpectLedger()
+		settle = func(step *Step) {
+			missing, waited := ledger.await(sess.Context(), rs, step)
+			if len(missing) == 0 {
+				return
+			}
+			msg := expectedMissingMessage(step, missing, waited)
+			if d.FailOnUnused {
+				expectFailures = append(expectFailures, msg)
+			} else {
+				expectNotes = append(expectNotes, msg+" (fail_on_unused: true makes this a failure)")
+			}
+		}
+	}
 	for i := range sc.Steps {
 		step := &sc.Steps[i]
-		route, stepFailures, skel, err := d.runStep(sess, docs, sc, step, compareSig, captureSig)
+		route, stepFailures, skel, err := d.runStep(sess, docs, sc, step, compareSig, captureSig, settle)
 		if err != nil {
 			// A fuzz preset mutates the responses on purpose, so a page that
 			// can no longer be driven is what the preset found: a failed
@@ -299,8 +358,9 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 		// A request still held (UnmatchedHold) is answered or canceled
 		// before the run is judged.
 		rs.settle(rs.hold + 2*time.Second)
+		failures = append(failures, expectFailures...)
 		failures = append(failures, rs.Failures()...)
-		notes = rs.Notes()
+		notes = append(expectNotes, rs.Notes()...)
 		if st := rs.StaticAssets(); !st.Empty() {
 			rep.StaticAssets = &st
 		}
@@ -360,7 +420,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 // With compareSig set it checks the step's DOM skeleton; with captureSig set
 // it returns the settled skeleton of a step that has none (captured), which
 // the caller keeps only if the whole run passes.
-func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *Scenario, step *Step, compareSig, captureSig bool) (route string, failures []string, captured []string, err error) {
+func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *Scenario, step *Step, compareSig, captureSig bool, settle func(*Step)) (route string, failures []string, captured []string, err error) {
 	// An element action waits for its element to appear. It gets the same
 	// bound as a check (AssertWait), not the browser's 30s action timeout:
 	// an element that has not appeared by then is a failed step.
@@ -423,12 +483,19 @@ func (d *Driver) runStep(sess *cdp.AutomationSession, docs *documentWatch, sc *S
 		}
 	}
 
-	// Wait for the DOM to settle: body ready, then a short async-network drain.
+	// Wait for the DOM to settle: body ready, then the requests the
+	// recording saw follow this step (settle), and at least minSettle.
 	if err = sess.Run(chromedp.WaitReady("body", chromedp.ByQuery)); err != nil {
 		return "", nil, nil, fmt.Errorf("wait body: %w", err)
 	}
-	if err = sess.Run(chromedp.Sleep(300 * time.Millisecond)); err != nil {
-		return "", nil, nil, fmt.Errorf("settle: %w", err)
+	settleStart := time.Now()
+	if settle != nil {
+		settle(step)
+	}
+	if rest := minSettle - time.Since(settleStart); rest > 0 {
+		if err = sess.Run(chromedp.Sleep(rest)); err != nil {
+			return "", nil, nil, fmt.Errorf("settle: %w", err)
+		}
 	}
 
 	// The page reaches the asserted state when its data arrives: instantly
