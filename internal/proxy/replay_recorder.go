@@ -51,7 +51,11 @@ const (
 
 // ReplayCall is one recorded transaction.
 type ReplayCall struct {
-	Seq    int       `json:"seq"`
+	Seq int `json:"seq"`
+	// Time is when the proxy received the request, not when its response
+	// ended: a step's expected requests (replaytest) are the ones the page
+	// made after it, and a long or streamed answer must not move a request
+	// into a later step.
 	Time   time.Time `json:"time"`
 	Kind   string    `json:"kind"`
 	Method string    `json:"method"`
@@ -271,7 +275,9 @@ func ClassifyReplayCall(reqPath string, reqHeaders map[string]string, respConten
 // modifyResponse from the upstream response (before any rewrite), and
 // finished in logProxiedRequest.
 type replayCapture struct {
-	rr      *ReplayRecorder
+	rr *ReplayRecorder
+	// at is when the proxy received the request: the call's Time.
+	at      time.Time
 	started bool
 	status  int
 	headers http.Header
@@ -314,7 +320,7 @@ func (ps *ProxyServer) replayCaptureFor(r *http.Request, reqHeaders map[string]s
 			return nil
 		}
 	}
-	return &replayCapture{rr: rr}
+	return &replayCapture{rr: rr, at: time.Now()}
 }
 
 // conditionalRequestHeaders make the upstream answer 304 from the browser's
@@ -391,7 +397,7 @@ func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, re
 		return
 	}
 	call := ReplayCall{
-		Time:               time.Now(),
+		Time:               c.at,
 		Kind:               kind,
 		Method:             r.Method,
 		URL:                replayRequestURI(r.URL),

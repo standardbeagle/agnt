@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/andybalholm/brotli"
 )
@@ -64,6 +65,12 @@ func newReplayTestProxy(t *testing.T) (*ProxyServer, *atomic.Value) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Content-Encoding", "gzip")
 			_, _ = w.Write([]byte("not gzip at all"))
+		case r.URL.Path == "/api/slow":
+			// Answers 200 ms after it is asked, and says when it was asked.
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Asked-At", time.Now().Format(time.RFC3339Nano))
+			time.Sleep(200 * time.Millisecond)
+			_, _ = io.WriteString(w, `{"slow":true}`)
 		case r.URL.Path == "/api/login" && r.Method == http.MethodPost:
 			body, _ := io.ReadAll(r.Body)
 			w.Header().Set("Content-Type", "application/json")
@@ -175,6 +182,37 @@ func TestReplayRecorder_KeepsWholeDecodedDocumentsAndData(t *testing.T) {
 	}
 	if len(rec.ProxyOrigins) != 1 || rec.ProxyOrigins[0] != "http://localhost:3858" {
 		t.Errorf("proxy origins: %v", rec.ProxyOrigins)
+	}
+}
+
+// A call's Time is when the proxy received the request, before the upstream
+// was even asked, not when the answer ended: replaytest credits a request to
+// the step the page made it in, and a slow answer must not move it into the
+// next step.
+func TestReplayRecorder_CallTimeIsWhenTheRequestArrived(t *testing.T) {
+	ps, _ := newReplayTestProxy(t)
+	if err := ps.StartReplayRecording("slow"); err != nil {
+		t.Fatal(err)
+	}
+	replayReq(ps, "GET", "/api/slow", "empty", nil, "")
+	done := time.Now()
+	rec, err := ps.StopReplayRecording()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Calls) != 1 {
+		t.Fatalf("calls = %d, want 1", len(rec.Calls))
+	}
+	c := rec.Calls[0]
+	asked, err := time.Parse(time.RFC3339Nano, c.Headers["X-Asked-At"])
+	if err != nil {
+		t.Fatalf("upstream's asked-at header: %v", err)
+	}
+	if c.Time.IsZero() || c.Time.After(asked) {
+		t.Errorf("call time %v is after the upstream was asked (%v): it is the answer's end, not the request's arrival", c.Time.Format(time.StampMicro), asked.Format(time.StampMicro))
+	}
+	if !c.Time.Before(done) {
+		t.Errorf("call time %v is not before the request returned (%v)", c.Time, done)
 	}
 }
 
