@@ -41,6 +41,12 @@ const DefaultScrollback = 1024 * 1024
 // leader's terminal state.
 const exitDrainGrace = 2 * time.Second
 
+// closeKillGrace bounds how long Close waits for the child to exit on its own
+// after the master is closed (hangup: SIGHUP to the session leader, EOF/EIO
+// on the slave). A child that ignores both is killed, so Done() is
+// guaranteed to close after Close. A var only so tests can shorten it.
+var closeKillGrace = 2 * time.Second
+
 // Status is the lifecycle state of a session-host session.
 type Status string
 
@@ -140,6 +146,7 @@ type Session struct {
 	readDone  chan struct{}
 	closeOnce sync.Once
 	ptmxOnce  sync.Once
+	reapOnce  sync.Once
 
 	nextAttachID atomic.Int64
 }
@@ -182,6 +189,13 @@ func Create(cfg CreateConfig) (*Session, error) {
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		return nil, fmt.Errorf("sessionhost: failed to start pty: %w", err)
+	}
+
+	// Make the master pollable so Close can interrupt readLoop's Read (see
+	// pollableMaster). On failure keep the blocking file: Close still
+	// guarantees Done() through the closeKillGrace kill.
+	if pm, perr := pollableMaster(ptmx); perr == nil {
+		ptmx = pm
 	}
 
 	pgid := 0
@@ -564,13 +578,36 @@ func (s *Session) Done() <-chan struct{} {
 	return s.doneCh
 }
 
-// Close closes the PTY fd (does not itself kill the child — callers that
-// want the containment guarantee use platform.KillSessionPGID with
-// s.SessionPGID, mirroring killSessionPGID for classic sessions).
+// Close closes the PTY master, which hangs up the slave: the child (the
+// session leader) gets SIGHUP and EOF/EIO on its terminal. If the child is
+// still running closeKillGrace later, Close's reaper kills it, so Done()
+// always closes after Close. Only the direct child is killed (through
+// os.Process, which is safe against pid reuse); callers that want the
+// whole process group reaped use platform.KillSessionPGID with
+// s.SessionPGID first, as SESSION-HOST KILL does.
 //
 // Safe to call alongside a concurrent self-exit: the fd is closed once.
 func (s *Session) Close() error {
-	return s.closePTY()
+	err := s.closePTY()
+	s.reapOnce.Do(func() {
+		grace := closeKillGrace // read here, not in the goroutine
+		go s.reapAfterClose(grace)
+	})
+	return err
+}
+
+// reapAfterClose kills a child that outlives closeKillGrace after Close.
+func (s *Session) reapAfterClose(grace time.Duration) {
+	t := time.NewTimer(grace)
+	defer t.Stop()
+	select {
+	case <-s.doneCh:
+		return
+	case <-t.C:
+	}
+	if s.cmd.Process != nil {
+		_ = s.cmd.Process.Kill()
+	}
 }
 
 // closePTY closes the PTY fd exactly once, whichever of waitLoop or Close gets
