@@ -91,6 +91,7 @@ func TestE2E_Driver_FailedCheckEndsRunFast(t *testing.T) {
 
 	t.Run("baseline_replay_passes", func(t *testing.T) {
 		d := NewDriver("")
+		d.NoSandbox = NoSandboxFromEnv()
 		d.AssertWait = 2 * time.Second
 		rep, err := d.RunSeed(context.Background(), failFastScenario(base), "")
 		require.NoError(t, err)
@@ -100,6 +101,7 @@ func TestE2E_Driver_FailedCheckEndsRunFast(t *testing.T) {
 
 	t.Run("fuzz_preset_is_a_failed_seed", func(t *testing.T) {
 		d := NewDriver("")
+		d.NoSandbox = NoSandboxFromEnv()
 		d.AssertWait = 2 * time.Second
 		start := time.Now()
 		rep, err := d.RunSeed(context.Background(), failFastScenario(base), "empty_array")
@@ -116,6 +118,7 @@ func TestE2E_Driver_FailedCheckEndsRunFast(t *testing.T) {
 		down.Store(true)
 		defer down.Store(false)
 		d := NewDriver("")
+		d.NoSandbox = NoSandboxFromEnv()
 		d.Live, d.StepErrorsFail = true, true
 		d.AssertWait = 2 * time.Second
 		start := time.Now()
@@ -137,6 +140,7 @@ func TestE2E_Driver_FailedCheckEndsRunFast(t *testing.T) {
 		sc.Steps[0].Assertions = nil
 		sc.Steps[1].Selector = "#missing"
 		d := NewDriver("")
+		d.NoSandbox = NoSandboxFromEnv()
 		d.StepErrorsFail = true
 		d.AssertWait = 2 * time.Second
 		start := time.Now()

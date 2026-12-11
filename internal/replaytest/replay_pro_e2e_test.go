@@ -236,9 +236,9 @@ func TestE2E_ReplayPro_RecordReplayOfflineAndCompare(t *testing.T) {
 	// Measure: live (flaky API) vs replay, interleaved.
 	app.apiFlaky.Store(true)
 	live := NewDriver("")
-	live.Live, live.StepErrorsFail = true, true
+	live.Live, live.StepErrorsFail, live.NoSandbox = true, true, NoSandboxFromEnv()
 	replay := NewDriver("")
-	replay.StepErrorsFail = true
+	replay.StepErrorsFail, replay.NoSandbox = true, NoSandboxFromEnv()
 	runs := 5
 	if v := os.Getenv("AGNT_REPLAY_E2E_RUNS"); v != "" {
 		fmt.Sscanf(v, "%d", &runs)
