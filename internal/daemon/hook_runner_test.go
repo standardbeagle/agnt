@@ -94,7 +94,10 @@ func TestRunLifecycleHook_ExitCodeEnvVar(t *testing.T) {
 		cmd = `printf '%s' "$AGNT_EXIT_CODE" > ` + tmp.Name()
 	}
 
-	err = RunLifecycleHook(cmd, "svc", "crash", hookTestScriptConfig(nil), "", 137)
+	// Generous deadline, as in TestRunLifecycleHook_SetsEnvVars: under a
+	// loaded Windows host a cold powershell.exe start took 3.7 s of the 5 s
+	// production window, and this test asserts the env contract, not latency.
+	err = runLifecycleHookWithTimeout(30*time.Second, cmd, "svc", "crash", hookTestScriptConfig(nil), "", 137)
 	require.NoError(t, err)
 
 	data, _ := os.ReadFile(tmp.Name())
@@ -115,7 +118,8 @@ func TestRunLifecycleHook_InheritsScriptEnv(t *testing.T) {
 	}
 
 	scriptCfg := hookTestScriptConfig(map[string]string{"MY_CUSTOM_VAR": "hello-from-script"})
-	err = RunLifecycleHook(cmd, "svc", "start", scriptCfg, "", 0)
+	// Generous deadline: see TestRunLifecycleHook_ExitCodeEnvVar.
+	err = runLifecycleHookWithTimeout(30*time.Second, cmd, "svc", "start", scriptCfg, "", 0)
 	require.NoError(t, err)
 
 	data, _ := os.ReadFile(tmp.Name())
