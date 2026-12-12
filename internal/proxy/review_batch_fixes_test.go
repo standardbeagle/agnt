@@ -45,10 +45,10 @@ func TestProxyHostGate(t *testing.T) {
 			assert.Contains(t, w.Body.String(), "proxy Host")
 		}
 	}
-	for _, host := range []string{"localhost:8123", "LOCALHOST.:8123", "127.0.0.1:8123", "[::1]:8123", "custom.example", "named.example", "node.ts.net:8123"} {
+	for _, host := range []string{"localhost:8123", "LOCALHOST.:8123", "127.0.0.1:8123", "[::1]:8123", "localhost:9999", "127.0.0.1", "custom.example", "named.example", "node.ts.net:8123"} {
 		check(host, true)
 	}
-	for _, host := range []string{"", "localhost:9999", "other.example:8123", "localhost.other.example:8123", "127.0.0.1.nip.io:8123", "node.ts.net:9999", "192.0.2.1:8123", "custom.example:9999"} {
+	for _, host := range []string{"", "other.example:8123", "localhost.other.example:8123", "127.0.0.1.nip.io:8123", "node.ts.net:9999", "192.0.2.1:8123", "custom.example:9999"} {
 		check(host, false)
 	}
 	ps.setBoundAddr("192.0.2.1:8123")

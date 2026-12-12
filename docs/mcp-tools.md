@@ -1423,9 +1423,10 @@ tunnel is stopped and the error gives its state and last output line. A
 `proxy_id` that names no proxy is an error, and no tunnel is started.
 
 The proxy answers only a `Host` it knows (DNS-rebinding guard, `allowedHost` in
-`internal/proxy/ratecap.go`): the address the request reached, its port on a
-loopback name or this node's tailnet names, the bound public URL's host, or its
-named tunnel's hostname. Anything else gets 421. A tunnel started without `proxy_id`, or a
+`internal/proxy/ratecap.go`): a loopback name or IP on any port (so SSH and
+other local port forwards work), the address the request reached, its port on
+this node's tailnet names, the bound public URL's host, or its named tunnel's
+hostname. Anything else gets 421. A tunnel started without `proxy_id`, or a
 reverse proxy that forwards its own hostname without `public-url`, is refused.
 
 For a stable public hostname protected by Cloudflare Access, declare a named

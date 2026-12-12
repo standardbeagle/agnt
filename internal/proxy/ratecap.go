@@ -69,8 +69,13 @@ func (ps *ProxyServer) allowedHost(r *http.Request) bool {
 	if local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && r.Host == local.String() {
 		return true
 	}
+	// Loopback on any port: an SSH or other local port forward reaches the
+	// proxy under its own port, and a rebinding page cannot own a loopback name.
+	if isLoopbackAuthority(r.Host) {
+		return true
+	}
 	if host, port, err := net.SplitHostPort(r.Host); err == nil && port == strconv.Itoa(ps.BoundPort()) {
-		if isLoopbackAuthority(r.Host) || r.Host == ps.liveAddr() ||
+		if r.Host == ps.liveAddr() ||
 			ps.tailnetTLS != nil && strings.EqualFold(host, ps.tailnetTLS.domain) ||
 			ps.isTailnetAuthority(r.Context(), r.Host) {
 			return true
