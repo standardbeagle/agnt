@@ -249,6 +249,8 @@ func TestOverrideOrderIsByRuleName(t *testing.T) {
 
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(kdl), 0o644))
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	require.NoError(t, config.SetProjectAllowed(dir, true))
 
 	for i := 0; i < 50; i++ {
 		validated, errs := LoadAndValidate(dir)
@@ -266,4 +268,35 @@ func TestOverrideOrderIsByRuleName(t *testing.T) {
 			require.Equal(t, []string{"first", "second"}, reminders, name)
 		}
 	}
+}
+
+// TestOverridesNeedApproval: a cloned repo's hook-rules must not switch the
+// hook off. bypass-env "PATH" (always set) applies only once the user has
+// approved that exact file, and stops applying when it changes.
+func TestOverridesNeedApproval(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	write := func(kdl string) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(kdl), 0o644))
+	}
+	write("hook-rules {\n    bypass-env \"PATH\"\n}\n")
+
+	require.Equal(t, "AGNT_HOOK_BYPASS", LoadForProject(dir).BypassEnv, "unapproved file")
+	rs, errs := LoadAndValidate(dir)
+	require.Equal(t, "AGNT_HOOK_BYPASS", rs.BypassEnv)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Error(), "new .agnt.kdl")
+	require.Contains(t, errs[0].Error(), "agnt allow")
+
+	require.NoError(t, config.SetProjectAllowed(dir, true))
+	require.Equal(t, "PATH", LoadForProject(dir).BypassEnv, "approved file")
+	rs, errs = LoadAndValidate(dir)
+	require.Empty(t, errs)
+	require.Equal(t, "PATH", rs.BypassEnv)
+
+	write("hook-rules {\n    bypass-env \"HOME\"\n}\n")
+	require.Equal(t, "AGNT_HOOK_BYPASS", LoadForProject(dir).BypassEnv, "changed file")
+	_, errs = LoadAndValidate(dir)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Error(), "changed .agnt.kdl")
 }

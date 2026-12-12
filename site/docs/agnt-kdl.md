@@ -12,7 +12,7 @@ agnt looks for `.agnt.kdl` in your project directory. If no file exists, agnt fa
 
 ## Approve a project before autostart
 
-Scripts and hooks can run shell commands. Review `.agnt.kdl` and the code it calls, then run `agnt allow` in the project directory or `agnt allow /path/to/project`. Reopen the session to trigger autostart. Use `agnt allow --revoke [path]` to remove approval. This does not stop running processes.
+Scripts and hooks can run shell commands, and `hook-rules` can relax the safety hooks. Review `.agnt.kdl` and the code it calls, then run `agnt allow` in the project directory or `agnt allow /path/to/project`. Reopen the session to trigger autostart. Use `agnt allow --revoke [path]` to remove approval. This does not stop running processes.
 
 Approval is per user, resolved directory and exact file contents. After an external edit, review the changes and run `agnt allow` again. Built-in edits preserve a matching approval but never grant one. Only the CLI offers approval.
 

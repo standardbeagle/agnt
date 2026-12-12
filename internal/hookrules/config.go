@@ -1,6 +1,7 @@
 package hookrules
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -21,7 +22,11 @@ import (
 // semantics would require per-project reordering we have deliberately not
 // built.
 //
-// A config load error falls through to builtin-only — never to zero rules.
+// The overrides apply only from a .agnt.kdl the user approved with `agnt
+// allow` (config.LoadAllowedConfig): a cloned repo must not be able to set
+// bypass-env to a variable that is always set and switch the hook off.
+// A config load error, or an unapproved or changed file, falls through to
+// builtin-only — never to zero rules.
 // Safety direction: builtin-only is the fail-closed choice for this hook
 // (the shipped protections stay active; only the operator's own overrides
 // silently stop applying), and the callers (check-bash / check-prompt) have
@@ -34,9 +39,9 @@ func LoadForProject(projectDir string) *RuleSet {
 	if projectDir == "" {
 		return base
 	}
-	cfg, err := config.LoadAgntConfig(projectDir)
+	cfg, err := config.LoadAllowedConfig(projectDir)
 	if err != nil {
-		selflog.Record("hookrules", "project %s: .agnt.kdl failed to parse, hook-rules overrides NOT applied (builtins only): %v", projectDir, err)
+		selflog.Record("hookrules", "project %s: .agnt.kdl not loaded, hook-rules overrides NOT applied (builtins only): %v", projectDir, err)
 		return base
 	}
 	if cfg == nil || cfg.HookRules == nil {
@@ -120,7 +125,10 @@ func LoadAndValidate(projectDir string) (*RuleSet, []error) {
 	if projectDir == "" {
 		return base, nil
 	}
-	cfg, err := config.LoadAgntConfig(projectDir)
+	cfg, err := config.LoadAllowedConfig(projectDir)
+	if errors.Is(err, config.ErrConfigNew) || errors.Is(err, config.ErrConfigChanged) {
+		return base, []error{fmt.Errorf("%w: hook-rules overrides not applied until you review it and run: agnt allow %q", err, projectDir)}
+	}
 	if err != nil {
 		return base, []error{fmt.Errorf("load .agnt.kdl: %w", err)}
 	}

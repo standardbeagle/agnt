@@ -83,7 +83,10 @@ Three ways to bypass interception:
 ## KDL Overrides
 
 Add a `hook-rules` block to `.agnt.kdl` to extend (never override)
-builtins:
+builtins. The block applies only once you approve the file with `agnt allow`;
+until then, and after any change to it, the hooks use the builtins alone and
+`agnt hook rules list --project-path <dir>` says why. A cloned repo can therefore not point
+`bypass-env` at a variable that is always set and switch the hooks off.
 
 ```kdl
 hook-rules {
