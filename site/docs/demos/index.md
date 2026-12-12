@@ -34,6 +34,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | [The build that broke quietly](./build-break.md) | A Vite build fails after an AI edit and the open page still shows the old build; agnt reads the build output, files it in the incident inbox with file and line, and the same card turns verified on the clean rebuild | 0:55 |
 | [It said LIVE.](./chaos-testing.md) | Chaos fails every telemetry call while the console says LIVE; agnt catches the swallowed error, the fix says RECONNECTING, then recovers | 0:56 |
 | [The defect is two pages in](./navigate-defect.md) | A disputed invoice: your AI drives the app to it, follows the extra $450 through the traffic log to the source, fixes one line and re-checks | 0:44 |
+| [Every page. Every API call.](./flow-history.md) | The flow recorder (Pro) records a click-through of an order desk and names an N+1, a duplicate profile fetch, a computable cart count and two render storms; Claude fixes them and the compare proves 18 API calls down to 4 | 1:23 |
 | [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence in the panel → layout diagnostics → fix verified on the page → two Playwright tests that fail on the old code and pass on the fix | 1:00 |
 
 ## Responsive

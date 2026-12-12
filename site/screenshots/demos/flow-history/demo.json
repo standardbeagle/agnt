@@ -1,0 +1,48 @@
+{
+  "name": "flow-history",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {"PROXY_ID": "demo-flow", "PROXY_PORT": 18271, "UPSTREAM_PORT": 8077},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8077/",
+    "proxy": {"id": "demo-flow", "target": "http://127.0.0.1:8077", "port": 18271}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "flow", "type": "browser", "script": "./segments/flow.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · Pro: flow recorder",
+      "title": "Every page. Every API call.",
+      "chip": "18 calls → 4",
+      "sub": "Duplicate, N+1 and computable calls found across a whole flow, fixed by your AI, proven by a re-run. React render storms: free.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n0", "text": "Your AI coding assistant built this order desk: an orders list, an order page, and a supplies cart."},
+      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them your live browser. Its flow recorder, a Pro feature, records every page and every API call while you click through."},
+      {"id": "n2", "beat": "walk", "text": "Orders. One order. Then the cart."},
+      {"id": "n3", "beat": "report", "text": "Stop, and agnt names the waste in the whole flow, with evidence and a fix for each."},
+      {"id": "n4", "beat": "nplus1", "text": "The orders page loads the list, then asks again for every order's status, one call per row. That's an N plus one."},
+      {"id": "n5", "beat": "dup", "text": "The header and the sidebar each fetch the same profile, on every page. And the cart asks the server for a count it already holds."},
+      {"id": "n6", "beat": "storm", "text": "agnt's React render tracker, which is free, catches a storm: the order rows re-render hundreds of times a second, with nothing changed."},
+      {"id": "n7", "beat": "fix", "text": "Claude fixes all four: status in the order list, one shared profile, a count from the cart, and memoized rows."},
+      {"id": "n8", "beat": "rerun", "text": "Same flow, recorded again."},
+      {"id": "n9", "beat": "compare", "text": "agnt compares the two runs. Eighteen API calls are down to four, and every finding is fixed."},
+      {"id": "n10a", "text": "agnt. <#0.15#> Your AI sees every"},
+      {"id": "n10", "at": "card-outro+0.05", "text": "call.", "minimax": {"vol": 1.4}}
+    ]
+  },
+  "lint": {"strict": true}
+}

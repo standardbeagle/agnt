@@ -23,6 +23,7 @@ const sidebars: SidebarsConfig = {
             'demos/build-break',
             'demos/chaos-testing',
             'demos/navigate-defect',
+            'demos/flow-history',
             'demos/debug-to-e2e',
           ],
         },

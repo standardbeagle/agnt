@@ -5,3 +5,6 @@ videos/
 
 # Demo engine output — regenerate with `make demo NAME=<demo>`
 demos/*/out/
+
+# flow-history: working copy reset from app-src/ on every take
+demos/flow-history/app/
