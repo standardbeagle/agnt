@@ -34,7 +34,7 @@ A detection that arrives after the fallback proxy exists replaces it, never dupl
 
 ## Proxy ID Formats
 
-- Event-driven: `{hash}:{proxyName}-{host}-{port}` (`makeProxyIDFromURL`)
+- Event-driven: `{hash}:{proxyName}:{host}-{port}` (`makeProxyIDFromURL`)
 - Explicit / fallback: `{hash}:{proxyName}` (`makeProcessID`)
 
 Do not assume one format when looking proxies up.

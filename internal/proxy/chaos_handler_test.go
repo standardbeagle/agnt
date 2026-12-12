@@ -1,12 +1,15 @@
 package proxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // newChaosTestProxy builds an unstarted proxy in front of a backend that
@@ -118,6 +121,18 @@ func TestHandleProxy_AbortedResponseIsStillLogged(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+func TestHandleProxy_AbortFinishesReplayCapture(t *testing.T) {
+	ps := newChaosTestProxy(t, strings.Repeat("z", 2048), &ChaosRule{ID: "d", Type: ChaosDisconnect, Enabled: true, DropAfterBytes: 1000})
+	require.NoError(t, ps.StartReplayRecording("s"))
+	// ReverseProxy panics on a failed body copy only under an HTTP server.
+	ctx := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{})
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/data", nil)
+	require.PanicsWithValue(t, http.ErrAbortHandler, func() { ps.handleProxy(httptest.NewRecorder(), req) })
+	rec, err := ps.StopReplayRecording()
+	require.NoError(t, err)
+	require.Zero(t, rec.InFlight)
 }
 
 func TestHandleProxy_DisconnectRuleStopsTheBody(t *testing.T) {

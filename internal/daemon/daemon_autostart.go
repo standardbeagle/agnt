@@ -379,6 +379,10 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 			if d.isAdHocLaunch(entry.ProcessID) {
 				continue
 			}
+			// A failed reconcile stop leaves the process registered.
+			if p, err := d.hub.ProcessManager().Get(entry.ProcessID); err == nil && !p.IsDone() {
+				continue
+			}
 			d.scriptRegistry.Remove(entry.Name, projectPath)
 			d.scriptConfigs.Delete(entry.ProcessID)
 			d.portKillDeclined.Delete(entry.ProcessID)
@@ -795,36 +799,46 @@ func (d *Daemon) scheduleFallbackPortChecks(_ context.Context, cfg *config.AgntC
 		pc := proxyConfig
 		scriptID := makeProcessID(projectPath, pc.Script)
 		var entry *script.Entry
+		var starts int64
 		if d.scriptRegistry != nil {
 			entry, _ = d.scriptRegistry.Get(pc.Script, projectPath)
+			if entry != nil {
+				starts = entry.StartCount()
+			}
 		}
 
-		go func() {
-			// Wait for URL detection to have a chance. Bound to the daemon
-			// context so the timer survives autostart returning (see doc above).
-			select {
-			case <-d.ctx.Done():
-				return
-			case <-time.After(d.fallbackCheckDelay):
-			}
-
-			select {
-			case d.proxyEvents <- ProxyEvent{
-				Type:           FallbackPortCheck,
-				ScriptID:       scriptID,
-				ProxyName:      name,
-				Config:         pc,
-				Path:           projectPath,
-				fallbackScript: entry,
-			}:
-				debug.Log("daemon", "Scheduled fallback-port check for proxy %s (script %s)", name, pc.Script)
-			default:
-				debug.Warn("daemon", "Proxy event channel full, cannot schedule fallback check for proxy %s", name)
-				d.startupLog(projectPath).Warn(name, "proxy_event_dropped",
-					fmt.Sprintf("proxy event channel full: fallback-port check for proxy %s could not be scheduled", name))
-			}
-		}()
+		d.queueFallbackCheck(ProxyEvent{
+			Type:           FallbackPortCheck,
+			ScriptID:       scriptID,
+			ProxyName:      name,
+			Config:         pc,
+			Path:           projectPath,
+			fallbackScript: entry,
+			fallbackStarts: starts,
+		})
 	}
+}
+
+// queueFallbackCheck sends event after fallbackCheckDelay, giving URL
+// detection a chance first. Bound to the daemon context so the timer survives
+// autostart returning (see scheduleFallbackPortChecks).
+func (d *Daemon) queueFallbackCheck(event ProxyEvent) {
+	go func() {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-time.After(d.fallbackCheckDelay):
+		}
+
+		select {
+		case d.proxyEvents <- event:
+			debug.Log("daemon", "Scheduled fallback-port check for proxy %s (script %s)", event.ProxyName, event.Config.Script)
+		default:
+			debug.Warn("daemon", "Proxy event channel full, cannot schedule fallback check for proxy %s", event.ProxyName)
+			d.startupLog(event.Path).Warn(event.ProxyName, "proxy_event_dropped",
+				fmt.Sprintf("proxy event channel full: fallback-port check for proxy %s could not be scheduled", event.ProxyName))
+		}
+	}()
 }
 
 // autostartScript starts a single script during RunAutostart. Thin wrapper

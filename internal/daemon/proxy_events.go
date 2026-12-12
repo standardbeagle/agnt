@@ -545,15 +545,25 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	// The check fires fallbackCheckDelay after autostart. If the script died or
 	// was stopped meanwhile, handleScriptStopped has already run and nothing
 	// would tear down a proxy created now, so it would leak its listen port.
+	stopped := event.ScriptID != "" && d.processKnownStopped(event.ScriptID)
 	retired := false
 	if event.fallbackScript != nil {
 		current, _ := d.scriptRegistry.Get(event.Config.Script, event.Path)
 		retired = current != event.fallbackScript
+		if !retired && !stopped && current.StartCount() != event.fallbackStarts {
+			// The script restarted inside the window: the new run gets its
+			// own full window instead of this run's verdict.
+			event.fallbackStarts = current.StartCount()
+			d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_rescheduled",
+				fmt.Sprintf("fallback-port check for proxy %s: %s restarted, check rescheduled", event.ProxyName, event.Config.Script), 0)
+			d.queueFallbackCheck(event)
+			return
+		}
 	}
-	if retired || (event.ScriptID != "" && d.processKnownStopped(event.ScriptID)) {
-		debug.Log("daemon", "Fallback check for proxy %s: script %s is no longer running, skipping", event.ProxyName, event.ScriptID)
+	if retired || stopped {
+		debug.Log("daemon", "Fallback check for proxy %s: original run of %s ended, skipping", event.ProxyName, event.ScriptID)
 		d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_skipped_script_stopped",
-			fmt.Sprintf("fallback-port check for proxy %s: script %s is no longer running, no fallback proxy created", event.ProxyName, event.Config.Script), 0)
+			fmt.Sprintf("fallback-port check for proxy %s: original run of %s ended, no fallback proxy created", event.ProxyName, event.Config.Script), 0)
 		return
 	}
 
@@ -861,7 +871,7 @@ func (d *Daemon) clearScriptProxies(scriptID string) {
 }
 
 // makeProxyIDFromURL creates a unique proxy ID from project path, proxy name, and URL.
-// Format: {projectPath}:{proxyName}:{host}:{port}
+// Format: {hash}:{proxyName}:{host}-{port}
 func makeProxyIDFromURL(projectPath, proxyName, urlStr string) string {
 	// Parse URL to extract host and port
 	u, err := url.Parse(urlStr)

@@ -511,6 +511,31 @@ func TestFallbackIgnoresPrunedScript(t *testing.T) {
 	}
 }
 
+func TestFallbackReschedulesForRestartedScript(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	d.fallbackCheckDelay = time.Hour // the rescheduled check must not fire during the test
+	entry, err := d.scriptRegistry.Register("dev", dir, scriptConfigToEntry(&config.ScriptConfig{Run: "dev"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := &Daemon{ctx: t.Context(), scriptRegistry: d.scriptRegistry, proxyEvents: make(chan ProxyEvent, 1)}
+	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Script: "dev", FallbackPort: 8080}}}
+	queue.scheduleFallbackPortChecks(t.Context(), cfg, dir, nil)
+	entry.IncrementStartCount()
+	select {
+	case event := <-queue.proxyEvents:
+		d.handleFallbackPortCheck(event)
+	case <-time.After(2 * time.Second):
+		t.Fatal("fallback check not queued")
+	}
+	if _, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+		t.Fatal("old fallback created a proxy for a restarted script")
+	}
+	if n := countStartupEntriesByEvent(d, "startup_proxy_fallback_rescheduled"); n != 1 {
+		t.Fatalf("restarted script's fallback check was not rescheduled (%d entries)", n)
+	}
+}
+
 // TestProxyEvent_HandleFallbackPortCheck_CreatesProxy verifies that a
 // FallbackPortCheck event with no pre-existing proxy creates a proxy targeting
 // localhost:<fallback-port> and records a startup_proxy_fallback_used entry.

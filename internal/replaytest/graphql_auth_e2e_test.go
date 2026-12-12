@@ -31,6 +31,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -194,8 +195,12 @@ func startWidgetsApp(t *testing.T) *widgetsApp {
 func recordWidgets(t *testing.T, ps *proxy.ProxyServer, token string) ([]proxy.LogEntry, *proxy.ReplayRecording) {
 	t.Helper()
 	contentURL := "http://" + ps.ListenAddr + "/?__devtool_frame=f1"
-	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("headless", true), chromedp.Flag("no-sandbox", true), chromedp.Flag("disable-gpu", true))...)
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.Flag("headless", true), chromedp.Flag("no-sandbox", true), chromedp.Flag("disable-gpu", true))
+	if p := os.Getenv(ChromePathEnv); p != "" {
+		opts = append(opts, chromedp.ExecPath(p))
+	}
+	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(cancelAlloc)
 	ctx, cancel := chromedp.NewContext(alloc)
 	t.Cleanup(cancel)

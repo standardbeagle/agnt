@@ -46,7 +46,7 @@ for an explicit audit request, not routine debugging.
 | `error_queue` | Queue an external failure (CI, deploy, hosted service) — it appears in `get_incidents` with source `external` for every session on that project, and in `proc snapshot` |
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
-| `replaytest` | Record documents, every API and third-party call, replay offline over the Chrome DevTools Protocol, measure live vs replay (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
+| `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
@@ -175,7 +175,7 @@ replay_cursor: 2026-07-06T01:20:00Z
 
 ## replaytest Tool
 
-Records a run through the app, then replays it in headless Chrome with every document and API call answered from the recording (CDP `Fetch.fulfillRequest`), so the app server, the backend and third-party services can all be down. Nothing is injected into the page, so the app's Content-Security-Policy does not get in the way. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
+Records a run through the proxy. A Go replay server answers requests in headless Chrome through the Chrome DevTools Protocol (CDP `Fetch.fulfillRequest`). Static assets and, for scenarios without documents, pages still load live. Pro (`advanced_testing`) except `list` and `show`. Code: `internal/tools/replaytest_tool.go`, `internal/replaytest/`.
 
 | Action | Does |
 |---|---|
@@ -229,7 +229,7 @@ Records a run through the app, then replays it in headless Chrome with every doc
 - Paths are templated only where a segment looks like an id: digits, a UUID, a JWT, or a long opaque token with digits and letters. `/api/conversations` stays as it is. Scenarios saved before this rule keep their own.
 - **Unused recordings.** Every run lists the recordings it never served (`unused_recordings` in the seed result and report; `compare` lists those no replay run served), and its notes and reply say how many, and how many are documents it never loaded. A replay that passes with recordings unused tested less than was recorded, usually because the steps that reach the later pages were not recorded. A warning by default; `fail_on_unused: true` (replay, and compare's replay lane) fails the run instead.
 - **Page errors.** An uncaught exception or unhandled rejection in any document of the run fails it, in replay and both `compare` lanes alike (collected over CDP `Runtime.exceptionThrown`, so a page the run navigated away from counts too). Errors containing `Transition was skipped`, `Transition was aborted` (a view transition the browser abandoned because a step acted mid-transition) or `ResizeObserver loop` are benign: they are listed in `notes`, not counted. `ignore_errors` (edit `set_ignore_errors`) adds substrings.
-- `base_url` points static assets at another server, such as a static server for the built front end, so CI needs no app server.
+- `base_url` directs live static and document requests for the app's origin to another server. Requests to other origins keep their original URLs.
 - **Static files that did not arrive.** The report's `static_assets` counts static files fetched live (from the recorded app URL, or `base_url`) that were refused (`refused`, with the first `refused_status`: 401 or 403) or that no server answered (`unreachable`, with the first network error). A failed replay's reply says which: "refused 12 static file(s) with 401 Unauthorized; pass base_url … or credentials", or "no server answered … : it is down; pass base_url". It says nothing about static files when they all arrived. Replay serves pages itself, so Chrome cannot see they came from a loopback address; replay turns off Chrome's Local Network Access check so a page can still load files from another local origin (a dev server on another port), as it did live. A static file Chrome blocks anyway is a note: "Chrome blocked a static file before sending it (…)".
 
 **DOM check.** Each step also checks the page's structural skeleton (`internal/replaytest/domsig.go`), not its markup. The first baseline replay records it once two reads 250ms apart agree (or keeps what the last two share), and `compare`'s replay lane runs first so the live lane compares against it. The skeleton lists landmarks, headings, form controls, buttons, links and test ids, each in the context of its landmarks, with text lowercased and digit runs folded (`3 minutes ago` = `5 minutes ago`). A test id that embeds an id (`widget-row-3f2a…-…`, `widget_cmxhn5oh7001xh9c7h5c2xz4b`, `item-42`) is one token whatever the id: a UUID anywhere, and any segment that is all digits or an opaque id, becomes `:id`. Items of a list (siblings of the same tag and classes) count once and without text, so a list in another order or of another length is the same skeleton; script, style, SVG and hidden subtrees are skipped.
@@ -990,7 +990,7 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
 | `proxy_ids` | string[] | none | Multiple proxies, emitted as comma-joined `--proxy`; wins over `proxy_id` |
 | `process_ids` | string[] | none | Multiple processes, emitted as comma-joined `--process`; wins over `process_id` |
 
-**Output**: Returns `command` string (e.g., `agnt monitor --socket /tmp/devtool-mcp-1000.sock --types error,diagnostic --format compact`) and human-readable `description`.
+**Output**: Returns `command` string (e.g., `agnt monitor --socket /tmp/devtool-mcp-1000/devtool-mcp.sock --types error,diagnostic --format compact`) and human-readable `description`.
 
 **Key Files**: `internal/tools/watch.go`, `internal/tools/watch_test.go`
 

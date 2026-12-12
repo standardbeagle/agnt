@@ -204,7 +204,7 @@ close a step's page skeleton must be, default 0.9). `show` lists the recording
 keys `edit` takes. Every edit is validated before anything is written; if any operation
 fails, nothing is. Redaction runs again on the result, the replaced version is
 kept for `undo`, and DOM baselines are cleared so the next replay records new
-ones (the two matching options above keep them). Fuzz presets mutate every response at replay time and save nothing;
+ones (the last four operations above keep them). Fuzz presets mutate every response at replay time and save nothing;
 `edit` changes named recordings on disk, so the change shows up in a diff.
 
 ## Fuzz presets

@@ -19,6 +19,7 @@ import (
 
 func TestReconcileKeepsScriptOnStopFailure(t *testing.T) {
 	d, dir := newFallbackTestDaemon(t)
+	writeConfig(t, dir, "scripts {}\n") // RunAutostart prunes only with a config.
 	entry, err := d.scriptRegistry.Register("dev", dir, &script.Config{Run: "dev"})
 	require.NoError(t, err)
 	entry.SetState(script.StateStarting)
@@ -32,6 +33,8 @@ func TestReconcileKeepsScriptOnStopFailure(t *testing.T) {
 	got, err := d.ProcessManager().Get(id)
 	require.NoError(t, err)
 	require.Same(t, p, got)
+	kept, _ := d.scriptRegistry.Get("dev", dir)
+	require.Same(t, entry, kept)
 }
 
 func TestReconcileRetiresProxyAfterShutdownError(t *testing.T) {

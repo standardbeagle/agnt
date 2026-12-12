@@ -1,34 +1,37 @@
 # replaytest
 
-License-gated (`advanced_testing`) **record→worker-mock→replay** pipeline for
-deterministic front-end testing.
+`replaytest` records a browser session through the daemon's proxy. The proxy
+recorder keeps decoded documents and API responses. The traffic log supplies
+interactions and cross-origin captures. If the recorder is unavailable or lost,
+`stop` warns and uses the log alone. Its HTTP entries keep up to 10 KB per body
+and supply no documents.
 
-## Overview
+On replay, a Go replay server intercepts headless Chrome requests through the
+Chrome DevTools Protocol (CDP) Fetch domain. It answers data requests from the
+recording. If the scenario contains any documents, it matches document requests
+too. A missing match never falls back to the network.
 
-`replaytest` captures live API traffic into a scenario, then replays it by
-serving the recorded responses from an **in-page web worker**. Because the
-worker answers the app's `fetch`/XHR calls in-process, front-end automation runs
-**fully local and deterministic** — no real backend, no network flake. On top of
-replay, **fuzz mutators** perturb the recorded responses to probe how the
-front-end handles malformed or degenerate data, and an **explore** step
-partitions the scenario into seeds so the calling agent can fan out
-browser-debugger subagents for breadth coverage.
+Static assets load live, as do documents when the scenario has none. Set
+`base_url` to fetch those files from another server for the app's origin.
+Files from other origins still load from their original URLs.
 
-All record/refine/replay/explore actions require a Pro license with the
-`advanced_testing` capability (`agnt activate <key>`). `list` and `show` are
-free.
+`list` and `show` are free. Other actions require Pro (`advanced_testing`).
 
 ## Actions
 
 | Action | License | Status | Description |
 |--------|---------|--------|-------------|
 | `list` | free | works | List scenarios in `.agnt/replaytests/`. |
-| `show` | free | works | Show a scenario / its last report. |
-| `record` | advanced_testing | works | Start capturing API traffic + interactions against a running proxy (requires daemon mode). Args: name, proxy_id. |
+| `show` | free | works | Return the scenario JSON in `report` and its recording keys in `keys`. |
+| `record` | advanced_testing | works | Start recording `name` on a running `proxy_id`. |
 | `stop` | advanced_testing | works | Finalize the recording into `.agnt/replaytests/<name>.json`. |
+| `cancel` | advanced_testing | works | Discard an open recording without saving. |
+| `edit` | advanced_testing | works | Apply operations to a scenario or save a named variant. |
+| `undo` | advanced_testing | works | Swap the current and previous versions. Repeat to redo. |
 | `refine` | advanced_testing | works (needs key) | LLM-assisted scenario cleanup. Requires `ANTHROPIC_API_KEY` or `CLAUDE_KEY` at runtime. |
-| `replay` | advanced_testing | works | Drives headless Chrome, mocks the network in-page from the recorded responses, asserts via DOM signature. |
-| `explore` | advanced_testing | works | Returns a seed partition for the calling agent to fan out browser-debugger subagents. |
+| `replay` | advanced_testing | works | Run the steps in headless Chrome and check the DOM. Optionally run a fuzz preset too. |
+| `compare` | advanced_testing | works | Compare timings and failures across repeated live and replay runs. |
+| `explore` | advanced_testing | works | Return exploration seeds from the recorded navigations. |
 
 ## Scenario files
 
@@ -36,6 +39,8 @@ Scenarios and reports live under the project:
 
 - `.agnt/replaytests/<name>.json` — the scenario (recorded requests/responses + assertions).
 - `.agnt/replaytests/<name>.report.json` — the most recent run report.
+- `.agnt/replaytests/<name>.compare.json` — the latest saved comparison.
+- `.agnt/replaytests/<name>.prev.json` — one version for `undo`, replaced on the next edit or undo.
 
 ## Fuzz presets
 
@@ -48,23 +53,5 @@ them:
 | `http_error` | Return an HTTP error status instead of the recorded 2xx. |
 | `truncated_json` | Cut the JSON body short. |
 | `null_fields` | Null out object fields. |
-| `reordered` | Reorder array elements / object keys. |
+| `reordered` | Reverse a top-level array. |
 | `type_flip` | Flip value types (string↔number, etc.). |
-
-## Current status / limitations
-
-`record` and `stop` are functional via a full-fidelity daemon log pull
-(`client.ProxyLogQueryFull`). They require daemon mode — the legacy non-daemon
-server returns a clear "requires daemon mode" message if invoked without one.
-
-`refine` still requires `ANTHROPIC_API_KEY` or `CLAUDE_KEY` at runtime.
-`explore` returns a seed partition for the caller to fan out browser-debugger
-subagents. `replay` drives headless Chrome.
-
-## Dogfood note
-
-The end-to-end flow against any proxied app now works:
-
-```
-start proxy → record → drive the app → stop → refine → replay across presets → explore
-```

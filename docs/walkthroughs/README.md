@@ -35,9 +35,7 @@ Prove behavior — and prove it stays fixed.
 - **[Chaos injection](chaos.md)** — harden a dashboard's error handling by
   deliberately injecting latency, 500s, and drops with a deterministic seed;
   catch the errors the UI swallows silently, then replay the same seed to verify.
-- **[Replaytest](replaytest.md)** — record real API traffic, serve it back from
-  an in-page worker mock, and replay front-end tests deterministically with fuzz
-  and subagent breadth.
+- **[Replaytest](replaytest.md)** — replay recorded API responses in Chrome and test an empty list.
 
 ## Collaborate
 

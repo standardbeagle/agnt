@@ -45,7 +45,7 @@ Returns a `command` string and a human-readable `description`:
 
 ```json
 {
-  "command": "agnt monitor --socket /tmp/devtool-mcp-1000.sock --types error,diagnostic --format compact",
+  "command": "agnt monitor --socket /tmp/devtool-mcp-1000/devtool-mcp.sock --types error,diagnostic --format compact",
   "description": "Stream error and diagnostic events from all proxies"
 }
 ```

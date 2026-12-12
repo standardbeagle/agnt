@@ -94,6 +94,21 @@ func TestReplaytestEditPreservesUnreadableTarget(t *testing.T) {
 	assert.Equal(t, "broken", string(data))
 }
 
+func TestReplaytestUndoKeepsRestorePointOnWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	store := replaytest.NewStore(dir)
+	require.NoError(t, store.SaveScenario(&replaytest.Scenario{Name: "s"}))
+	// Load by filename, save by embedded name: block only the restore rename.
+	root := filepath.Join(dir, ".agnt", "replaytests")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "s.prev.json"), []byte(`{"name":"old"}`), 0600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "old.json"), 0700))
+	res, _, _ := new(replaytestHandler).handleUndo(ReplaytestInput{Name: "s", Directory: dir})
+	require.True(t, res.IsError)
+	prev, err := store.LoadPrevious("s")
+	require.NoError(t, err)
+	assert.Equal(t, "old", prev.Name)
+}
+
 func TestReplaytestEditReportsKeptBaselines(t *testing.T) {
 	dir := t.TempDir()
 	sc := replaytest.AssembleScenario("s", "http://h", nil)
