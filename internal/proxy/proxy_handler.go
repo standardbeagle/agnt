@@ -773,6 +773,7 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 			recorder.proxyErr = "response aborted before its body was complete"
 		}
 		ps.logProxiedRequest(r, reqID, startTime, reqHeaders, reqBody, recorder)
+		ps.finishReplayCapture(r, replayCap, reqHeaders, reqBody, true, recorder.clientCanceled)
 	}()
 
 	// Proxy the request

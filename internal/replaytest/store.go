@@ -115,7 +115,17 @@ func (s *Store) LoadScenario(name string) (*Scenario, error) {
 	if err != nil {
 		return nil, err
 	}
-	return UnmarshalScenario(data)
+	sc, err := UnmarshalScenario(data)
+	if err != nil {
+		return nil, err
+	}
+	if sc.Version < 0 || sc.Version > ScenarioVersion {
+		return nil, fmt.Errorf("unsupported scenario version %d", sc.Version)
+	}
+	if err := validateBodies(sc); err != nil {
+		return nil, err
+	}
+	return sc, nil
 }
 
 func (s *Store) SaveReport(name string, data []byte) error {

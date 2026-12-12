@@ -11,6 +11,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLoadScenarioRejectsBrokenFixture(t *testing.T) {
+	store := NewStore(t.TempDir())
+	sc := captureScenario(t)
+	r := &sc.Recordings[0]
+	r.BodyEncoding = "base64"
+	for _, problem := range []string{"invalid base64", "missing"} {
+		require.NoError(t, store.SaveScenario(sc))
+		_, err := store.LoadScenario(sc.Name)
+		assert.ErrorContains(t, err, problem)
+		assert.ErrorContains(t, err, recKey(*r))
+		delete(sc.Blobs, r.BodyRef)
+	}
+}
+
 func TestStoreSaveLoadList(t *testing.T) {
 	dir := t.TempDir()
 	st := NewStore(dir)

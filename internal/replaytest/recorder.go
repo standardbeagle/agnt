@@ -224,6 +224,7 @@ func stepExpectations(sc *Scenario, origins []*proxy.InteractionEvent, at []time
 // requestBodyNotCaptured starts the proxy's marker for a request body it did
 // not read (chunked, or over its cap): there is no body to match on.
 const requestBodyNotCaptured = "[request body not captured"
+const missingRequestBody = "request body not captured; cannot match this request"
 
 // captureRecordings turns the proxy's replay recording into recordings. The
 // browser reached the app through the proxy, so a URL in a body or header
@@ -258,7 +259,9 @@ func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob f
 			Truncated:    c.BodyTruncated,
 			Unreplayable: c.Undecodable,
 		}
-		if c.RequestBody != "" && !strings.HasPrefix(c.RequestBody, requestBodyNotCaptured) {
+		if strings.HasPrefix(c.RequestBody, requestBodyNotCaptured) {
+			rec.Unreplayable = missingRequestBody
+		} else if c.RequestBody != "" {
 			body := scrub(c.RequestBody)
 			rec.RequestBody = body
 			rec.RequestContentType = c.RequestContentType
@@ -298,7 +301,9 @@ func logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording
 		Hits:      1,
 		Truncated: h.ResponseBodyIncomplete,
 	}
-	if h.RequestBody != "" && !strings.HasPrefix(h.RequestBody, requestBodyNotCaptured) {
+	if strings.HasPrefix(h.RequestBody, requestBodyNotCaptured) {
+		rec.Unreplayable = missingRequestBody
+	} else if h.RequestBody != "" {
 		rec.RequestBody = h.RequestBody
 		rec.RequestContentType = headerOf(h.RequestHeaders, "Content-Type")
 		rec.RequestBodySig = bodySig(h.RequestBody)

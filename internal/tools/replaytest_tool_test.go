@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
-	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +126,7 @@ func TestReplaytestRefineNoKeyGuidance(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("CLAUDE_KEY", "")
 	dir := t.TempDir()
-	sc := &replaytest.Scenario{Name: "r", Version: 1, BaseURL: "http://x"}
+	sc := &replaytest.Scenario{Name: "r", Version: 1, BaseURL: "http://x", Steps: []replaytest.Step{{Kind: replaytest.StepNavigate}}}
 	require.NoError(t, replaytest.NewStore(dir).SaveScenario(sc))
 
 	h := newReplaytestHandler(grantingManager(t), nil)
@@ -203,6 +205,8 @@ type fakeLogClient struct {
 	entries   []proxy.LogEntry
 	target    string
 	pullCalls int
+	dropped   int64
+	readPanel bool
 	lastSince string
 	// execCodes records every ProxyExec; execErr makes it fail (no page).
 	execCodes []string
@@ -220,11 +224,11 @@ func (f *fakeLogClient) ProxyReplayStart(id, name string) error {
 	return f.replayStartErr
 }
 
-func (f *fakeLogClient) ProxyReplayStop(id string) (*proxy.ReplayRecording, error) {
+func (f *fakeLogClient) ProxyReplayStop(id, name string) (*proxy.ReplayRecording, error) {
 	f.replayStops++
 	if f.capture == nil {
 		// No proxy recording to return: stop falls back to the log.
-		return nil, errors.New("no replay recording is running")
+		return nil, proxy.ErrNoReplay
 	}
 	return f.capture, nil
 }
@@ -240,11 +244,33 @@ func (f *fakeLogClient) ProxyExec(id, code string, frameID ...string) (map[strin
 func (f *fakeLogClient) ProxyLogQueryFull(proxyID string, filter protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error) {
 	f.pullCalls++
 	f.lastSince = filter.Since
-	return f.entries, int64(len(f.entries)), 0, nil
+	f.readPanel = len(filter.Types) == 0 || slices.Contains(filter.Types, "panel_message")
+	return f.entries, int64(len(f.entries)), f.dropped, nil
 }
 
 func (f *fakeLogClient) ProxyStatus(id string) (map[string]interface{}, error) {
-	return map[string]interface{}{"target_url": f.target}, nil
+	return map[string]interface{}{"target_url": f.target, "log_stats": map[string]any{"dropped": float64(f.dropped)}}, nil
+}
+
+func TestReplaytestLogLossDuringRecording(t *testing.T) {
+	f := plantedClient()
+	f.dropped = 7
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, nil })
+	in := ReplaytestInput{Name: "a", ProxyID: "px", Directory: t.TempDir()}
+	h.handleRecord(in)
+	f.dropped += 3
+	_, out, _ := h.handleStop(in)
+	sc, err := replaytest.NewStore(in.Directory).LoadScenario("a")
+	require.NoError(t, err)
+	assert.Contains(t, sc.LogWarning, "dropped 3")
+	assert.Contains(t, out.Message, "dropped 3")
+}
+
+func TestReplaytestStopLeavesPanelUnread(t *testing.T) {
+	f := plantedClient()
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, nil })
+	recordPlanted(t, h, t.TempDir())
+	assert.False(t, f.readPanel, "stop read panel messages")
 }
 
 // TestReplaytestStopWithoutRecord asserts stop with no prior record is an error
@@ -271,6 +297,74 @@ func TestReplaytestRecordRequiresDaemonMode(t *testing.T) {
 	require.NotNil(t, res)
 	assert.True(t, res.IsError)
 	assert.Contains(t, resultText(res), "require daemon mode")
+}
+
+func TestReplaytestCancelRetry(t *testing.T) {
+	f := plantedClient()
+	var offline error
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, offline })
+	in := ReplaytestInput{Name: "a", ProxyID: "px", Directory: t.TempDir()}
+	h.handleRecord(in)
+	offline = context.Canceled
+	res, _, _ := h.handleCancel(in)
+	assert.True(t, res.IsError, "cancel succeeded offline")
+	offline = nil
+	res, _, _ = h.handleCancel(in)
+	assert.False(t, res.IsError, resultText(res))
+}
+
+func TestReplaytestRetryStopKeepsCapture(t *testing.T) {
+	f := plantedClient()
+	f.capture = &proxy.ReplayRecording{Name: "a", Calls: []proxy.ReplayCall{{Method: "GET", URL: "/", Status: 200, Body: "whole"}}}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, nil })
+	in := ReplaytestInput{Name: "a", ProxyID: "px", Directory: t.TempDir()}
+	block := filepath.Join(in.Directory, ".agnt")
+	require.NoError(t, os.WriteFile(block, nil, 0600))
+	h.handleRecord(in)
+	res, _, _ := h.handleStop(in)
+	require.True(t, res.IsError)
+	f.capture = nil
+	require.NoError(t, os.Remove(block))
+	res, _, _ = h.handleStop(in)
+	require.False(t, res.IsError, resultText(res))
+	sc, err := replaytest.NewStore(in.Directory).LoadScenario("a")
+	require.NoError(t, err)
+	assert.Equal(t, "whole", sc.Blobs["blob:0"])
+}
+
+func TestReplaytestStopClaim(t *testing.T) {
+	f := plantedClient()
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, nil })
+	in := ReplaytestInput{Name: "a", ProxyID: "px", Directory: t.TempDir()}
+	res, _, _ := h.handleRecord(in)
+	require.False(t, res.IsError)
+	client := h.clientFn
+	h.clientFn = func() (replaytestLogClient, error) {
+		h.clientFn = client
+		other, _, _ := h.handleStop(in)
+		assert.True(t, other.IsError, "second stop also saved")
+		return f, nil
+	}
+	res, _, _ = h.handleStop(in)
+	assert.False(t, res.IsError)
+}
+
+func TestReplaytestConflictingProxyRecord(t *testing.T) {
+	f := plantedClient()
+	f.capture = &proxy.ReplayRecording{Name: "a"}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return f, nil })
+	in := ReplaytestInput{Name: "a", ProxyID: "px", Directory: t.TempDir()}
+	res, _, _ := h.handleRecord(in)
+	require.False(t, res.IsError)
+	f.replayStartErr = proxy.ErrReplayActive
+	in.Name = "b"
+	res, _, _ = h.handleRecord(in)
+	assert.True(t, res.IsError, "second recording accepted")
+	assert.Zero(t, f.replayStops, "first recording discarded")
+	f.replayStartErr = nil
+	in.ProxyID = "other"
+	res, _, _ = h.handleRecord(in)
+	assert.False(t, res.IsError, "refused start reserved the name")
 }
 
 func TestReplaytestDuplicateRecordRejected(t *testing.T) {
@@ -355,6 +449,7 @@ func TestReplaytestStopUsesProxyCaptureAndNamesUnreplayable(t *testing.T) {
 	fake := &fakeLogClient{
 		target: "http://localhost:3000",
 		capture: &proxy.ReplayRecording{
+			Name:          "home",
 			TargetURL:     "http://localhost:3000",
 			StaticSkipped: 7,
 			Calls: []proxy.ReplayCall{

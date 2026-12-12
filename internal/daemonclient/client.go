@@ -1477,8 +1477,8 @@ func (c *Client) ProxyReplayStart(id, name string) error {
 }
 
 // ProxyReplayStop ends a proxy's replaytest recording and returns it.
-func (c *Client) ProxyReplayStop(id string) (*proxy.ReplayRecording, error) {
-	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbReplayStop, id).Bytes()
+func (c *Client) ProxyReplayStop(id, name string) (*proxy.ReplayRecording, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbReplayStop, id, name).Bytes()
 	if err != nil {
 		return nil, err
 	}

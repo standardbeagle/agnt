@@ -31,6 +31,8 @@ import (
 // recording lives only in proxy memory.
 
 const (
+	// ReplayMaxAge is the window after which an abandoned recording can be replaced.
+	ReplayMaxAge = 2 * time.Hour
 	// ReplayMaxCalls caps the calls one recording holds.
 	ReplayMaxCalls = 3000
 	// ReplayMaxBody caps one decoded response body.
@@ -100,6 +102,7 @@ type ReplayRecording struct {
 	BodiesCut     int      `json:"bodies_truncated,omitempty"`
 	// StaticSkipped counts static assets seen and deliberately not kept.
 	StaticSkipped int `json:"static_skipped,omitempty"`
+	InFlight      int `json:"in_flight,omitempty"`
 	// Canceled counts in-scope requests the page canceled before their
 	// response was complete (an aborted fetch, a navigation away). They
 	// are not recorded: the page did not use their answer. At replay an
@@ -135,7 +138,11 @@ func (ps *ProxyServer) StartReplayRecording(name string) error {
 		if cur := ps.replay.Load(); cur != nil {
 			cur.mu.Lock()
 			n := cur.rec.Name
+			expired := time.Since(cur.rec.Start) >= ReplayMaxAge
 			cur.mu.Unlock()
+			if expired && ps.replay.CompareAndSwap(cur, rr) {
+				return nil
+			}
 			return fmt.Errorf("%w: %q", ErrReplayActive, n)
 		}
 		return ErrReplayActive
@@ -144,13 +151,19 @@ func (ps *ProxyServer) StartReplayRecording(name string) error {
 }
 
 // StopReplayRecording ends the running recording and returns it.
-func (ps *ProxyServer) StopReplayRecording() (*ReplayRecording, error) {
-	rr := ps.replay.Swap(nil)
+func (ps *ProxyServer) StopReplayRecording(expected ...string) (*ReplayRecording, error) {
+	rr := ps.replay.Load()
 	if rr == nil {
 		return nil, ErrNoReplay
 	}
 	rr.mu.Lock()
 	defer rr.mu.Unlock()
+	if len(expected) > 0 && expected[0] != rr.rec.Name {
+		return nil, fmt.Errorf("%w named %q (%q is running)", ErrNoReplay, expected[0], rr.rec.Name)
+	}
+	if !ps.replay.CompareAndSwap(rr, nil) {
+		return nil, ErrNoReplay
+	}
 	rec := rr.rec
 	rec.End = time.Now()
 	for o := range rr.origins {
@@ -160,10 +173,8 @@ func (ps *ProxyServer) StopReplayRecording() (*ReplayRecording, error) {
 	return &rec, nil
 }
 
-// add appends one call, applying the call and body budgets.
+// add appends one call, applying the call and body budgets. Caller holds rr.mu.
 func (rr *ReplayRecorder) add(c ReplayCall, origin string) {
-	rr.mu.Lock()
-	defer rr.mu.Unlock()
 	if origin != "" {
 		rr.origins[origin] = true
 	}
@@ -320,6 +331,12 @@ func (ps *ProxyServer) replayCaptureFor(r *http.Request, reqHeaders map[string]s
 			return nil
 		}
 	}
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	if ps.replay.Load() != rr {
+		return nil
+	}
+	rr.rec.InFlight++
 	return &replayCapture{rr: rr, at: time.Now()}
 }
 
@@ -376,29 +393,34 @@ func (t *replayTee) Read(p []byte) (int, error) {
 // that failed (proxyErr) or that the client canceled is not recorded; a
 // canceled one is counted.
 func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, reqHeaders map[string]string, reqBody string, proxyErr, canceled bool) {
-	if c == nil || c.wrapped {
+	if c == nil {
 		return
 	}
-	if canceled {
+	var call ReplayCall
+	origin := ""
+	defer func() {
 		c.rr.mu.Lock()
-		c.rr.rec.Canceled++
-		c.rr.mu.Unlock()
+		defer c.rr.mu.Unlock()
+		c.rr.rec.InFlight--
+		switch {
+		case canceled && !c.wrapped:
+			c.rr.rec.Canceled++
+		case call.Kind == ReplayKindStatic:
+			c.rr.rec.StaticSkipped++
+		case call.Kind != "":
+			c.rr.add(call, origin)
+		}
+	}()
+	if c.wrapped || canceled || !c.started || proxyErr {
 		return
 	}
-	if !c.started || proxyErr {
+	call.Kind = ClassifyReplayCall(r.URL.RequestURI(), reqHeaders, c.headers.Get("Content-Type"))
+	if call.Kind == "" || call.Kind == ReplayKindStatic {
 		return
 	}
-	kind := ClassifyReplayCall(r.URL.RequestURI(), reqHeaders, c.headers.Get("Content-Type"))
-	if kind == "" {
-		return
-	}
-	if kind == ReplayKindStatic {
-		c.rr.skipStatic()
-		return
-	}
-	call := ReplayCall{
+	call = ReplayCall{
 		Time:               c.at,
-		Kind:               kind,
+		Kind:               call.Kind,
 		Method:             r.Method,
 		URL:                replayRequestURI(r.URL),
 		RequestContentType: headerValue(reqHeaders, "Content-Type"),
@@ -410,7 +432,6 @@ func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, re
 		call.Headers[k] = strings.Join(v, ", ")
 	}
 	decodeReplayBody(&call, c)
-	origin := ""
 	if r.Host != "" {
 		scheme := "http"
 		if r.TLS != nil {
@@ -418,7 +439,6 @@ func (ps *ProxyServer) finishReplayCapture(r *http.Request, c *replayCapture, re
 		}
 		origin = scheme + "://" + strings.ToLower(r.Host)
 	}
-	c.rr.add(call, origin)
 }
 
 // decodeReplayBody fills call's body from the captured upstream bytes,

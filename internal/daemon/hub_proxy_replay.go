@@ -44,17 +44,17 @@ func (d *Daemon) hubHandleProxyReplayStart(conn *hubpkg.Connection, cmd *hubprot
 	return conn.WriteJSON(data)
 }
 
-// hubHandleProxyReplayStop handles PROXY REPLAY-STOP <id>; replies with the
+// hubHandleProxyReplayStop handles PROXY REPLAY-STOP <id> <name>; replies with the
 // recording.
 func (d *Daemon) hubHandleProxyReplayStop(conn *hubpkg.Connection, cmd *hubproto.Command) error {
-	if len(cmd.Args) < 1 {
-		return conn.WriteErr(hubproto.ErrInvalidArgs, "PROXY REPLAY-STOP requires: <id>")
+	if len(cmd.Args) != 2 {
+		return conn.WriteErr(hubproto.ErrInvalidArgs, "PROXY REPLAY-STOP requires: <id> <name>")
 	}
 	p, err := getSessionScoped(d, conn, cmd.Args[0], d.proxym.GetWithPathFilter)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrNotFound, err.Error())
 	}
-	rec, err := p.StopReplayRecording()
+	rec, err := p.StopReplayRecording(cmd.Args[1])
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrNotFound, err.Error()+" (a proxy restart discards a running recording)")
 	}

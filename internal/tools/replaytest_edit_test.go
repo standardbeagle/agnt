@@ -80,6 +80,31 @@ func TestReplaytestStopDefaultsOffIsLoud(t *testing.T) {
 	assert.Contains(t, string(data), "PLANTED-session")
 }
 
+func TestReplaytestEditPreservesUnreadableTarget(t *testing.T) {
+	dir := t.TempDir()
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return plantedClient(), nil })
+	recordPlanted(t, h, dir)
+	file := filepath.Join(dir, ".agnt", "replaytests", "variant.json")
+	require.NoError(t, os.WriteFile(file, []byte("broken"), 0600))
+	res, _, _ := h.handleEdit(ReplaytestInput{Name: "login", Variant: "variant", Directory: dir,
+		Operations: []replaytest.EditOp{{Op: "set_status", Recording: "GET /api/me", Value: 503}}})
+	assert.True(t, res.IsError, "overwrote a variant without a backup")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Equal(t, "broken", string(data))
+}
+
+func TestReplaytestEditReportsKeptBaselines(t *testing.T) {
+	dir := t.TempDir()
+	sc := replaytest.AssembleScenario("s", "http://h", nil)
+	sc.Steps[0].DOMSignature = "baseline"
+	require.NoError(t, replaytest.NewStore(dir).SaveScenario(sc))
+	h := newReplaytestHandler(grantingManager(t), nil)
+	res, _, _ := h.handleEdit(ReplaytestInput{Name: "s", Directory: dir,
+		Operations: []replaytest.EditOp{{Op: "set_ignore_query", Fields: []string{"nonce"}}}})
+	assert.Contains(t, resultText(res), "DOM baselines were kept")
+}
+
 // TestReplaytestEditUndoAndReRedaction covers the edit path end to end: an
 // edit that would write a token is redacted again, the replaced version is
 // kept, undo swaps back (and again), a variant leaves the original alone,

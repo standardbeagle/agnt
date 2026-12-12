@@ -185,6 +185,32 @@ func TestReplayRecorder_KeepsWholeDecodedDocumentsAndData(t *testing.T) {
 	}
 }
 
+func TestReplayStopLeavesOtherRecordingIntact(t *testing.T) {
+	ps, _ := newReplayTestProxy(t)
+	if err := ps.StartReplayRecording("b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ps.StopReplayRecording("a"); err == nil {
+		t.Fatal("stopping a consumed b")
+	}
+	if rec, err := ps.StopReplayRecording("b"); err != nil || rec.Name != "b" {
+		t.Fatalf("b was lost: %+v, %v", rec, err)
+	}
+}
+
+func TestReplayStopCountsUnfinishedRequests(t *testing.T) {
+	ps, _ := newReplayTestProxy(t)
+	if err := ps.StartReplayRecording("slow"); err != nil {
+		t.Fatal(err)
+	}
+	ps.replayCaptureFor(httptest.NewRequest("GET", "/api/slow", nil), nil)
+	replayReq(ps, "GET", "/api/fast", "empty", nil, "")
+	rec, err := ps.StopReplayRecording()
+	if err != nil || rec.InFlight != 1 || len(rec.Calls) != 1 {
+		t.Fatalf("want one unfinished and one recorded request, got %+v, %v", rec, err)
+	}
+}
+
 // A call's Time is when the proxy received the request, before the upstream
 // was even asked, not when the answer ended: replaytest credits a request to
 // the step the page made it in, and a slow answer must not move it into the

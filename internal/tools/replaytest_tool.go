@@ -37,7 +37,7 @@ type replaytestLogClient interface {
 	// whole, decoded documents and API/data responses, as the upstream sent
 	// them, without static assets.
 	ProxyReplayStart(id, name string) error
-	ProxyReplayStop(id string) (*proxy.ReplayRecording, error)
+	ProxyReplayStop(id, name string) (*proxy.ReplayRecording, error)
 }
 
 // recordingSession is the in-process state of an active replaytest recording.
@@ -52,6 +52,10 @@ type recordingSession struct {
 	// assembles from it. False with an older daemon: stop falls back to the
 	// traffic log.
 	ProxyCapture bool
+	dropped      int64
+	stopping     bool
+	pending      *replaytest.Scenario
+	result       ReplaytestOutput
 }
 
 // ReplaytestInput drives the replaytest MCP tool. Action selects the operation;
@@ -190,7 +194,7 @@ func noSandboxNote(in ReplaytestInput) string {
 // never came (the agent moved on, the turn was interrupted) would otherwise
 // block that scenario name until the process restarts. Past this age a new
 // `record` on the same name replaces it; `cancel` releases it immediately.
-const recordingMaxAge = 2 * time.Hour
+const recordingMaxAge = proxy.ReplayMaxAge
 
 func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogClient, error)) *replaytestHandler {
 	return &replaytestHandler{
@@ -823,41 +827,37 @@ func (h *replaytestHandler) handleRecord(in ReplaytestInput) (*mcp.CallToolResul
 
 	now := h.now()
 	h.mu.Lock()
-	if prev, exists := h.sessions[in.Name]; exists && now.Sub(prev.Start) < recordingMaxAge {
-		h.mu.Unlock()
+	defer h.mu.Unlock()
+	if prev, exists := h.sessions[in.Name]; exists && (prev.stopping || prev.pending != nil || now.Sub(prev.Start) < recordingMaxAge) {
 		return fail[ReplaytestOutput](fmt.Sprintf(
 			"recording already active for %s (started %s ago against proxy %s) — `stop` it to save, or `cancel` it to discard",
 			in.Name, now.Sub(prev.Start).Round(time.Second), prev.ProxyID))
 	}
 	// Either no recording, or an abandoned one past recordingMaxAge: replace it.
-	h.sessions[in.Name] = recordingSession{
+	stats, _ := status["log_stats"].(map[string]any)
+	dropped, _ := stats["dropped"].(float64)
+	sess := recordingSession{
+		dropped:   int64(dropped),
 		ProxyID:   in.ProxyID,
 		Directory: in.Directory,
 		BaseURL:   baseURL,
 		Start:     now.UTC(),
 	}
-	h.mu.Unlock()
 
 	msg := fmt.Sprintf("recording %s against proxy %s", in.Name, in.ProxyID)
 	// The proxy keeps the app's documents and API/data responses whole and
-	// decoded. A proxy already recording (an abandoned session) is stopped
-	// and restarted for this one.
+	// decoded. Only the proxy knows whether another client is recording.
 	perr := client.ProxyReplayStart(in.ProxyID, in.Name)
 	if perr != nil && strings.Contains(perr.Error(), "already running") {
-		_, _ = client.ProxyReplayStop(in.ProxyID)
-		perr = client.ProxyReplayStart(in.ProxyID, in.Name)
+		return fail[ReplaytestOutput](perr.Error())
 	}
 	if perr != nil {
 		msg += ". WARNING: the proxy's replay recording did not start (" + perr.Error() + "); stop will fall back to the traffic log, which keeps 10KB of each body, no documents and no compressed bodies"
 	} else {
-		h.mu.Lock()
-		if s, ok := h.sessions[in.Name]; ok {
-			s.ProxyCapture = true
-			h.sessions[in.Name] = s
-		}
-		h.mu.Unlock()
+		sess.ProxyCapture = true
 		msg += "; the proxy keeps the app's documents and API responses whole (static assets are served live at replay)"
 	}
+	h.sessions[in.Name] = sess
 	if err := setReplayCapture(client, in.ProxyID, now.Add(recordingMaxAge)); err != nil {
 		msg += ". " + captureOffNote(in.Name, err)
 	} else {
@@ -930,21 +930,39 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 
 	h.mu.Lock()
 	sess, ok := h.sessions[in.Name]
-	h.mu.Unlock()
-	if !ok {
+	if !ok || sess.stopping {
+		h.mu.Unlock()
 		return fail[ReplaytestOutput]("no active recording for " + in.Name)
 	}
+	sess.stopping = true
+	h.sessions[in.Name] = sess
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if sess.stopping {
+			sess.stopping = false
+			h.sessions[in.Name] = sess
+		} else {
+			delete(h.sessions, in.Name)
+		}
+	}()
 
-	if h.clientFn == nil {
-		return fail[ReplaytestOutput]("record/stop require daemon mode — the legacy MCP path has no daemon client to pull proxy traffic from")
+	store := replaytest.NewStore(sess.Directory)
+	if sess.pending != nil {
+		if err := store.SaveScenario(sess.pending); err != nil {
+			return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
+		}
+		sess.stopping = false
+		return replaytestOK(sess.result.Message), sess.result, nil
 	}
 	client, err := h.clientFn()
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to reach daemon: " + err.Error())
 	}
 
-	filter := protocol.LogQueryFilter{Since: sess.Start.Format(time.RFC3339Nano)}
-	entries, _, _, err := client.ProxyLogQueryFull(sess.ProxyID, filter)
+	filter := protocol.LogQueryFilter{Since: sess.Start.Format(time.RFC3339Nano), Types: []string{"http", "interaction", "replay_capture"}}
+	entries, _, dropped, err := client.ProxyLogQueryFull(sess.ProxyID, filter)
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to pull proxy traffic: " + err.Error())
 	}
@@ -952,26 +970,26 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	var capture *proxy.ReplayRecording
 	captureNote := ""
 	if sess.ProxyCapture {
-		if capture, err = client.ProxyReplayStop(sess.ProxyID); err != nil {
+		if capture, err = client.ProxyReplayStop(sess.ProxyID, in.Name); err != nil {
+			if !strings.Contains(err.Error(), proxy.ErrNoReplay.Error()) {
+				return fail[ReplaytestOutput]("failed to stop recording: " + err.Error())
+			}
 			capture = nil
 			captureNote = ". WARNING: the proxy's replay recording was lost (" + err.Error() + "); the scenario was assembled from the traffic log, which keeps 10KB of each body and no documents, so replay loads documents live"
+		} else if capture.Name != in.Name {
+			return fail[ReplaytestOutput]("unexpected recording: " + capture.Name)
 		}
 	} else {
 		captureNote = ". WARNING: assembled from the traffic log (the proxy's replay recording was not running), which keeps 10KB of each body and no documents, so replay loads documents live"
 	}
 	sc := replaytest.Assemble(in.Name, sess.BaseURL, entries, capture)
+	if lost := dropped - sess.dropped; lost > 0 {
+		sc.LogWarning = fmt.Sprintf("WARNING: proxy log dropped %d entries during recording; steps or calls may be missing", lost)
+		captureNote += ". " + sc.LogWarning
+	}
 	// Redact before anything reaches the store.
 	rules, ruleNote := replaytestRedactRules(sess.Directory)
 	redacted := replaytest.Redact(sc, rules)
-	store := replaytest.NewStore(sess.Directory)
-	if err := store.SaveScenario(sc); err != nil {
-		return fail[ReplaytestOutput]("failed to save scenario: " + err.Error())
-	}
-
-	h.mu.Lock()
-	delete(h.sessions, in.Name)
-	h.mu.Unlock()
-
 	st := sc.Stats()
 	if capture != nil {
 		st.StaticSkipped = capture.StaticSkipped
@@ -983,6 +1001,11 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 		msg += ". " + captureLeftOnNote(err, sess.Start)
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
+	if err := store.SaveScenario(sc); err != nil {
+		sess.pending, sess.result = sc, out
+		return fail[ReplaytestOutput]("failed to save scenario; retry stop: " + err.Error())
+	}
+	sess.stopping = false
 	return replaytestOK(out.Message), out, nil
 }
 
@@ -1025,6 +1048,9 @@ func stopSummary(sc *replaytest.Scenario, st replaytest.RecordingStats, capture 
 			msg += fmt.Sprintf("; and %d more", n-len(shown))
 		}
 	}
+	if capture != nil && capture.InFlight > 0 {
+		msg += fmt.Sprintf(". WARNING: %d request(s) still in flight at stop were not recorded", capture.InFlight)
+	}
 	if capture != nil && (capture.CallsDropped > 0 || capture.BodiesDropped > 0) {
 		msg += fmt.Sprintf(". The proxy's recording hit its caps: %d call(s) over %d not kept, %d body(ies) over the %d MB budget not kept", capture.CallsDropped, proxy.ReplayMaxCalls, capture.BodiesDropped, proxy.ReplayMaxTotalBody>>20)
 	}
@@ -1038,23 +1064,27 @@ func (h *replaytestHandler) handleCancel(in ReplaytestInput) (*mcp.CallToolResul
 		return fail[ReplaytestOutput]("provide a scenario name to cancel")
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	sess, ok := h.sessions[in.Name]
-	delete(h.sessions, in.Name)
-	h.mu.Unlock()
-	if !ok {
+	if !ok || sess.stopping {
 		return fail[ReplaytestOutput]("no active recording for " + in.Name)
 	}
 	msg := "cancelled recording " + in.Name + "; nothing was saved"
-	if h.clientFn != nil {
-		if client, err := h.clientFn(); err == nil {
-			if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
-				msg += ". " + captureLeftOnNote(err, sess.Start)
-			}
-			if sess.ProxyCapture {
-				_, _ = client.ProxyReplayStop(sess.ProxyID)
+	if sess.pending == nil {
+		client, err := h.clientFn()
+		if err != nil {
+			return fail[ReplaytestOutput]("failed to reach daemon: " + err.Error())
+		}
+		if sess.ProxyCapture {
+			if _, err := client.ProxyReplayStop(sess.ProxyID, in.Name); err != nil && !strings.Contains(err.Error(), proxy.ErrNoReplay.Error()) {
+				return fail[ReplaytestOutput]("failed to cancel recording: " + err.Error())
 			}
 		}
+		if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
+			msg += ". " + captureLeftOnNote(err, sess.Start)
+		}
 	}
+	delete(h.sessions, in.Name)
 	out := ReplaytestOutput{Message: msg, Success: true}
 	return replaytestOK(out.Message), out, nil
 }
@@ -1219,6 +1249,8 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 		if err := store.SavePrevious(prev); err != nil {
 			return fail[ReplaytestOutput]("failed to keep the previous version, nothing was written: " + err.Error())
 		}
+	} else if !os.IsNotExist(err) {
+		return fail[ReplaytestOutput]("failed to read the previous version, nothing was written: " + err.Error())
 	}
 	if err := store.SaveScenario(edited); err != nil {
 		return fail[ReplaytestOutput]("failed to save the edited scenario: " + err.Error())
@@ -1227,8 +1259,14 @@ func (h *replaytestHandler) handleEdit(in ReplaytestInput) (*mcp.CallToolResult,
 	if target != in.Name {
 		msg += " into the new scenario " + target + " (" + in.Name + " is unchanged)"
 	}
-	msg += ": " + strings.Join(notes, "; ") + ". DOM baselines were cleared; the next replay captures new ones. " +
-		redactionSummary(redacted, rules) + ruleNote
+	baselines := "No DOM baselines remain; the next replay captures new ones. "
+	for _, step := range edited.Steps {
+		if step.DOMSignature != "" || len(step.DOMSkeleton) > 0 {
+			baselines = "DOM baselines were kept. "
+			break
+		}
+	}
+	msg += ": " + strings.Join(notes, "; ") + ". " + baselines + redactionSummary(redacted, rules) + ruleNote
 	if target == in.Name {
 		msg += ". The version it replaced is kept: `undo` restores it."
 	}
@@ -1251,11 +1289,14 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 	if err != nil {
 		return fail[ReplaytestOutput]("failed to load scenario: " + err.Error())
 	}
-	if err := store.SavePrevious(cur); err != nil {
-		return fail[ReplaytestOutput]("failed to keep the current version, nothing was restored: " + err.Error())
-	}
 	if err := store.SaveScenario(prev); err != nil {
 		return fail[ReplaytestOutput]("failed to restore the previous version: " + err.Error())
+	}
+	if err := store.SavePrevious(cur); err != nil {
+		if rollback := store.SaveScenario(cur); rollback != nil {
+			return fail[ReplaytestOutput](fmt.Sprintf("failed to save redo: %v; rollback failed: %v", err, rollback))
+		}
+		return fail[ReplaytestOutput]("undo rolled back: " + err.Error())
 	}
 	msg := "restored the previous version of " + in.Name + "; undo again to go back to the edited one"
 	return replaytestOK(msg), ReplaytestOutput{Message: msg, Success: true}, nil

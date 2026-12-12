@@ -14,6 +14,26 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
+func TestUncapturedPostCannotMatch(t *testing.T) {
+	const missing = "[request body not captured: chunked or unknown length]"
+	log := []proxy.LogEntry{{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "POST", URL: "/api", RequestBody: missing}}}
+	capture := &proxy.ReplayRecording{Calls: []proxy.ReplayCall{{Method: "POST", URL: "/api", RequestBody: missing}}}
+	for _, source := range []*proxy.ReplayRecording{capture, nil} {
+		sc := Assemble("post", "http://h", log, source)
+		_, err := newReplayServer(sc, "", nil).take(reqData, "POST", "http://h/api", "different")
+		assert.Error(t, err, "uncaptured request matched an arbitrary POST")
+		assert.NotEmpty(t, sc.Stats().Unreplayable)
+	}
+}
+
+func TestSettleFailsWithOutstandingRequests(t *testing.T) {
+	rs := newReplayServer(&Scenario{}, "", nil)
+	rs.inflight.Add(2)
+	rs.settle(0)
+	require.Len(t, rs.Failures(), 1)
+	assert.Contains(t, rs.Failures()[0], "2 request")
+}
+
 func captureScenario(t *testing.T) *Scenario {
 	t.Helper()
 	capture := &proxy.ReplayRecording{

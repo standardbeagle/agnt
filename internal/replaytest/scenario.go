@@ -165,6 +165,7 @@ type Scenario struct {
 	Name       string            `json:"name"`
 	Version    int               `json:"version"`
 	RecordedAt string            `json:"recorded_at"`
+	LogWarning string            `json:"log_warning,omitempty"`
 	BaseURL    string            `json:"base_url"`
 	Steps      []Step            `json:"steps"`
 	Recordings []Recording       `json:"recordings"`

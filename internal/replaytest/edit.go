@@ -2,6 +2,7 @@ package replaytest
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -507,6 +508,31 @@ func ValidateScenario(sc *Scenario) error {
 		}
 		if _, ok := sc.Blobs[r.BodyRef]; !ok {
 			return fmt.Errorf("%s: body %q is missing", key, r.BodyRef)
+		}
+	}
+	return validateBodies(sc)
+}
+
+// validateBodies checks what replay serves from: every referenced body exists
+// and decodes. LoadScenario runs only this, so scenarios saved by older
+// versions that predate the edit rules still load.
+func validateBodies(sc *Scenario) error {
+	for _, r := range sc.Recordings {
+		if r.BodyRef == "" {
+			continue
+		}
+		b, ok := sc.Blobs[r.BodyRef]
+		if !ok {
+			return fmt.Errorf("%s: body %q is missing", recKey(r), r.BodyRef)
+		}
+		switch r.BodyEncoding {
+		case "":
+		case "base64":
+			if _, err := base64.StdEncoding.DecodeString(b); err != nil {
+				return fmt.Errorf("%s: invalid base64 body: %w", recKey(r), err)
+			}
+		default:
+			return fmt.Errorf("%s: unknown body encoding %q", recKey(r), r.BodyEncoding)
 		}
 	}
 	return nil

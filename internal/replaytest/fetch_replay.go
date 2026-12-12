@@ -419,6 +419,9 @@ func (rs *replayServer) settle(limit time.Duration) {
 	for rs.inflight.Load() > 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
+	if n := rs.inflight.Load(); n > 0 {
+		rs.fail(fmt.Sprintf("replay did not settle: %d request(s) still in flight", n))
+	}
 }
 
 func (rs *replayServer) fail(msg string) {
@@ -869,6 +872,9 @@ func postData(r *network.Request) string {
 // with only a signature matches the same bytes; one with neither matches any
 // body. ignore is the scenario's IgnoreBodyFields.
 func requestBodyMatches(rec *Recording, body string, ignore []string) bool {
+	if rec.Unreplayable == missingRequestBody {
+		return false
+	}
 	switch {
 	case rec.RequestBody != "":
 		return bodyContentMatches(rec.RequestBody, body, ignore)
