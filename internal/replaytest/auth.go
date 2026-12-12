@@ -255,10 +255,10 @@ const minSecretLen = 4
 
 func (a *Auth) secret(v string) {
 	if len(v) >= minSecretLen {
-		a.secrets = append(a.secrets, v)
+		a.secrets = append(a.secrets, v, url.QueryEscape(v))
 		// A Bearer header's token appears without its scheme too.
 		if f := strings.Fields(v); len(f) == 2 && len(f[1]) >= minSecretLen {
-			a.secrets = append(a.secrets, f[1])
+			a.secrets = append(a.secrets, f[1], url.QueryEscape(f[1]))
 		}
 	}
 	sort.Slice(a.secrets, func(i, j int) bool { return len(a.secrets[i]) > len(a.secrets[j]) })
@@ -273,6 +273,13 @@ func (a *Auth) Redact(s string) string {
 		s = strings.ReplaceAll(s, v, "[redacted:auth]")
 	}
 	return s
+}
+
+func (a *Auth) redactCrashes(crashes []Crash) {
+	for i := range crashes {
+		c := &crashes[i]
+		c.Route, c.Selector, c.Error = a.Redact(c.Route), a.Redact(c.Selector), a.Redact(c.Error)
+	}
 }
 
 // RedactAll redacts each string of xs in place and returns it.

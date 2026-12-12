@@ -261,6 +261,10 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 	timestamp := time.Now()
 
 	errStr := err.Error()
+	inbound, ok := r.Context().Value(inboundRequestKey{}).(*http.Request)
+	if !ok {
+		inbound = r
+	}
 
 	// r is the reverse proxy's outbound request, whose URL is the absolute
 	// target URL — ScrubSharePath only recognises a path, so scrub the
@@ -310,6 +314,7 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 			Method:     r.Method,
 			URL:        scrubbedPath,
 			StatusCode: logStatus,
+			Untrusted:  !ps.httpCallerTrusted(inbound),
 			Error:      errStr,
 		})
 	}
@@ -373,6 +378,11 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 	ps.recordConnAttempt(diagEvent, userMsg)
 	if !isClientCanceled {
 		ps.noteUpstreamFailure(timestamp)
+	}
+
+	if !ps.httpCallerTrusted(inbound) {
+		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		return
 	}
 
 	// For browser requests hitting a server that isn't up yet, serve a friendly

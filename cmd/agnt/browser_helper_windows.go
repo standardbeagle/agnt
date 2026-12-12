@@ -4,13 +4,12 @@ package main
 
 import (
 	"io"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"golang.org/x/sys/windows"
 )
 
 // BrowserHelper wraps an io.Writer and detects URLs in the output,
@@ -54,7 +53,7 @@ func (b *BrowserHelper) Write(p []byte) (n int, err error) {
 	for _, match := range matches {
 		url := string(match)
 		url = strings.TrimRight(url, ".,;:!?)]}>\"'")
-		if !b.opened[url] && isAuthURL(url) {
+		if !b.opened[url] && validBrowserURL(url) && isAuthURL(url) {
 			b.opened[url] = true
 			go openBrowser(url)
 		}
@@ -89,13 +88,13 @@ func isAuthURL(url string) bool {
 
 // openBrowser opens a URL in the default browser on Windows.
 func openBrowser(url string) {
-	cmd := exec.Command("cmd", "/c", "start", "", url)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow: true,
+	target, err := windows.UTF16PtrFromString(url)
+	if err == nil {
+		err = windows.ShellExecute(0, nil, target, nil, nil, windows.SW_SHOWNORMAL)
 	}
 	// Best-effort: this is a convenience fallback for OAuth flows under ConPTY;
 	// the user can still open the URL manually. Record why if it fails.
-	if err := cmd.Run(); err != nil {
+	if err != nil {
 		debug.Log("browser", "failed to open URL %q: %v", url, err)
 	}
 }

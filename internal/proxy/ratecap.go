@@ -2,7 +2,11 @@ package proxy
 
 import (
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/publish"
@@ -34,6 +38,10 @@ func (ps *ProxyServer) rateLimited(next http.Handler) http.Handler {
 	limiter := ps.requestLimiter
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if limiter.Allow(publish.ShareIPKey("", r.RemoteAddr)) {
+			if !ps.allowedHost(r) {
+				http.Error(w, "unrecognized proxy Host (a tunnel needs proxy_id, a reverse proxy public-url)", http.StatusMisdirectedRequest)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -53,4 +61,25 @@ func (ps *ProxyServer) rateLimited(next http.Handler) http.Handler {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 	})
+}
+
+func (ps *ProxyServer) allowedHost(r *http.Request) bool {
+	// The actual destination also covers a wildcard bind and the named
+	// tunnel's separate loopback ingress port.
+	if local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && r.Host == local.String() {
+		return true
+	}
+	if host, port, err := net.SplitHostPort(r.Host); err == nil && port == strconv.Itoa(ps.BoundPort()) {
+		if isLoopbackAuthority(r.Host) || r.Host == ps.liveAddr() ||
+			ps.tailnetTLS != nil && strings.EqualFold(host, ps.tailnetTLS.domain) ||
+			ps.isTailnetAuthority(r.Context(), r.Host) {
+			return true
+		}
+	}
+	for _, raw := range []string{ps.GetPublicURL(), ps.namedTunnelURL()} {
+		if u, err := url.Parse(raw); err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+	}
+	return false
 }

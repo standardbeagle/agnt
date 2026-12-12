@@ -204,7 +204,10 @@ func listenOverlaySocket(path string) (net.Listener, error) {
 		}
 	}
 
-	if _, err := os.Lstat(path); err == nil {
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("overlay path %s is not a socket", path)
+		}
 		if conn, dialErr := net.DialTimeout("unix", path, overlaySocketProbeTimeout); dialErr == nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("overlay socket %s is in use by a live session (is another agnt run using the same --session code?)", path)

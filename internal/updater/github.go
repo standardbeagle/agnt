@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -222,14 +223,14 @@ func ParseVersion(version string) (major, minor, patch int, err error) {
 	return parseVersion(version)
 }
 
+var versionPattern = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
 // parseVersion parses a semantic version string
 func parseVersion(version string) (major, minor, patch int, err error) {
-	version = strings.TrimPrefix(version, "v")
-
-	// Remove pre-release and build metadata
-	if idx := strings.IndexAny(version, "-+"); idx > 0 {
-		version = version[:idx]
+	if !versionPattern.MatchString(version) {
+		return 0, 0, 0, fmt.Errorf("invalid version format: %s", version)
 	}
+	version = strings.TrimPrefix(version, "v")
 
 	n, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch)
 	if err != nil || n != 3 {

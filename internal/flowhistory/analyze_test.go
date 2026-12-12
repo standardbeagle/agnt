@@ -3,12 +3,41 @@ package flowhistory
 import (
 	"bytes"
 	"compress/gzip"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
+
+func TestPrivateRedactedFlow(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(Dir(dir), "sample.json.tmp")
+	if err := os.WriteFile(old, []byte("untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := proxy.FlowCall{URL: "/path?code=private", Page: "/?token=private", RequestBody: "password=private", Body: `{"password":"private"}`}
+	path, err := Save(dir, &Saved{Recording: &proxy.FlowRecording{Name: "sample", Calls: []proxy.FlowCall{c}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(data, []byte("private")) || !bytes.Contains(data, []byte("[redacted:field]")) {
+		t.Fatalf("flow not redacted: %v", err)
+	}
+	if data, err := os.ReadFile(old); err != nil || string(data) != "untouched" {
+		t.Fatalf("fixed temp path changed: %v", err)
+	}
+	if fi, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0600 {
+		t.Fatalf("flow permissions: %v %v", fi, err)
+	}
+}
 
 // builder makes a recording with monotonically increasing start times.
 type builder struct {

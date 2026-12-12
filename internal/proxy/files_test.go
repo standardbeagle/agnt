@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,15 +24,25 @@ func redirectOSTempDir(t *testing.T, dir string) {
 	require.Equal(t, filepath.Clean(dir), filepath.Clean(os.TempDir()))
 }
 
+func resultTestDir(t *testing.T) string {
+	root := t.TempDir()
+	redirectOSTempDir(t, root)
+	for _, k := range []string{"XDG_CACHE_HOME", "HOME", "LocalAppData"} {
+		t.Setenv(k, root)
+	}
+	cache, err := os.UserCacheDir()
+	require.NoError(t, err)
+	return filepath.Join(cache, "agnt", "results")
+}
+
 func TestSaveLargeResult_ExecIDCannotEscapeTempDir(t *testing.T) {
-	tempDir := t.TempDir()
-	redirectOSTempDir(t, tempDir)
+	tempDir := resultTestDir(t)
 
 	ps := &ProxyServer{ID: "test-proxy"}
 	// Before execID sanitization, the prefixed first component plus these
 	// traversal segments resolve outside tempDir. Create that component so the
 	// vulnerable write can succeed and the regression test proves containment.
-	require.NoError(t, os.Mkdir(filepath.Join(tempDir, "agnt-result-test-proxy-.."), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "agnt-result-test-proxy-.."), 0700))
 
 	result := string(make([]byte, LargeResultThreshold))
 	filePath, err := ps.saveLargeResult("../../../escaped", result)
@@ -48,8 +59,7 @@ func TestSaveLargeResult_ExecIDCannotEscapeTempDir(t *testing.T) {
 // them: a long-lived proxy filled the temp dir one large exec at a time. A
 // proxy keeps its newest maxLargeResultFiles and removes them all at teardown.
 func TestSaveLargeResult_BoundedAndRemovedAtTeardown(t *testing.T) {
-	tempDir := t.TempDir()
-	redirectOSTempDir(t, tempDir)
+	tempDir := resultTestDir(t)
 
 	ps, err := NewProxyServer(ProxyConfig{ID: "results", TargetURL: "http://localhost:9999", MaxLogSize: 10, Path: t.TempDir()})
 	require.NoError(t, err)
@@ -69,6 +79,13 @@ func TestSaveLargeResult_BoundedAndRemovedAtTeardown(t *testing.T) {
 	}
 	require.Equal(t, maxLargeResultFiles, countResults(), "only the newest results stay on disk")
 	require.FileExists(t, last, "the newest result must be kept")
+	if runtime.GOOS != "windows" {
+		for path, mode := range map[string]os.FileMode{tempDir: 0700, last: 0600} {
+			fi, err := os.Stat(path)
+			require.NoError(t, err)
+			require.Equal(t, mode, fi.Mode().Perm())
+		}
+	}
 	require.NoFileExists(t, filepath.Join(tempDir, "agnt-result-results-exec-0.json"), "the oldest result must be removed")
 
 	ps.teardown(context.Background())

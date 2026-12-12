@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,13 +21,29 @@ import (
 func TestMigrateLegacySocket_RemovesStaleFile(t *testing.T) {
 	dir := sockdir.Short(t)
 	legacy := filepath.Join(dir, "legacy.sock")
-	require.NoError(t, os.WriteFile(legacy, nil, 0o600))
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: legacy, Net: "unix"})
+	require.NoError(t, err)
+	l.SetUnlinkOnClose(false)
+	require.NoError(t, l.Close())
 
 	d := NewForTest(t, DaemonConfig{SocketPath: filepath.Join(dir, "new.sock")})
 	d.migrateLegacySocketFrom(legacy)
 
-	_, err := os.Stat(legacy)
+	_, err = os.Stat(legacy)
 	assert.True(t, os.IsNotExist(err), "stale legacy socket was not removed")
+}
+
+func TestLegacyMigrationPreservesNonSocket(t *testing.T) {
+	path := filepath.Join(sockdir.Short(t), "legacy.sock")
+	require.NoError(t, os.WriteFile(path, []byte("keep"), 0600))
+	d := NewForTest(t, DaemonConfig{})
+	d.migrateLegacySocketFrom(path)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "keep", string(data))
+	events := startupEvents(d, "", "legacy_socket_migration")
+	require.Len(t, events, 1)
+	assert.Contains(t, events[0].Message, "unverified legacy socket")
 }
 
 // Nothing at the legacy path means nothing to do — and no error.

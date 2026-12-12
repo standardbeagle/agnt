@@ -16,6 +16,7 @@ func TestCheckWSOrigin(t *testing.T) {
 		tailnet   []string
 		want      bool
 	}{
+		{name: "public scheme mismatch", host: "dev.example.com", origin: "http://dev.example.com", publicURL: "https://dev.example.com", want: false},
 		{name: "missing origin", host: "127.0.0.1:19191", want: false},
 		{name: "DNS rebinding host", host: "evil.example:19191", origin: "http://evil.example:19191", want: false},
 		{name: "loopback same origin", host: "127.0.0.1:19191", origin: "http://127.0.0.1:19191", want: true},

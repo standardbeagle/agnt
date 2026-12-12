@@ -1286,6 +1286,8 @@ type guardedUpstreamFetcher struct {
 	// every further hop is a further outbound request, possibly to a different
 	// origin, and is charged here before anything is resolved or dialed. Nil
 	// (a fetcher built directly by a test) follows redirects uncharged.
+	// Every validated dial address is charged too, so DNS aliases of one
+	// destination share its budget.
 	admitHop func(rawURL string) bool
 }
 
@@ -1359,6 +1361,9 @@ func (f *guardedUpstreamFetcher) walk(ctx context.Context, rawURL, accept string
 				break
 			}
 			resp, err = f.get(ctx, current, addr, accept)
+			if _, limited := err.(*outboundRateError); limited {
+				return nil, "", "", err
+			}
 			if err == nil || ctx.Err() != nil {
 				break
 			}
@@ -1403,6 +1408,9 @@ func (f *guardedUpstreamFetcher) get(ctx context.Context, rawURL string, addr ne
 		port = "443" // CheckUpstreamOrigin already enforced https
 	}
 	pinned := net.JoinHostPort(addr.String(), port)
+	if f.admitHop != nil && !f.admitHop("dial://"+pinned) {
+		return nil, &outboundRateError{url: rawURL}
+	}
 
 	dial := f.dialer()
 	transport := &http.Transport{

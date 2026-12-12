@@ -327,7 +327,7 @@ func TestModifyResponse_NilRequestInjectsInPlace(t *testing.T) {
 // the frame-ancestors CSP directive removed while other directives survive.
 func TestStripFrameDenyHeaders(t *testing.T) {
 	ps := &ProxyServer{ListenAddr: ":8080", ID: "px1"}
-	req := httptest.NewRequest(http.MethodGet, "/x?"+frameMarkerParam+"=z", nil)
+	req := httptest.NewRequest(http.MethodGet, "/x?"+frameMarkerParam+"=abc123", nil)
 	resp := htmlResp(sampleDoc, req)
 	resp.Header.Set("X-Frame-Options", "DENY")
 	resp.Header.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; img-src *")

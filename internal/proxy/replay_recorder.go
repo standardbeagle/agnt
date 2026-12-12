@@ -481,6 +481,14 @@ func decodeReplayBody(call *ReplayCall, c *replayCapture) {
 	}
 	if truncated {
 		delete(call.Headers, "Content-Length")
+		for i := len(raw) - 1; i >= 0 && len(raw)-i < utf8.UTFMax; i-- {
+			if utf8.RuneStart(raw[i]) {
+				if !utf8.FullRune(raw[i:]) {
+					raw = raw[:i]
+				}
+				break
+			}
+		}
 	}
 	call.BodyTruncated = truncated
 	if utf8.Valid(raw) {

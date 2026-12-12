@@ -132,7 +132,7 @@ func getConsoleSize() (width, height int, err error) {
 // resolveCommand resolves a command using multi-step fallback:
 //  1. exec.LookPath — direct PATH lookup (fast path)
 //  2. PowerShell Get-Command — finds commands PowerShell knows about
-//  3. cmd.exe where — finds commands in PATH extensions (.cmd, .bat, etc.)
+//  3. where.exe — finds commands in PATH extensions (.cmd, .bat, etc.)
 //  4. PowerShell shell wrap — runs the command inside PowerShell (like Unix bash -ic)
 func resolveCommand(command string) (path string, shellWrap bool, err error) {
 	if p, err := exec.LookPath(command); err == nil {
@@ -228,12 +228,12 @@ func resolveViaPowerShell(command string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// resolveViaWhere uses cmd.exe's where command to find executables.
+// resolveViaWhere uses where.exe to find executables.
 func resolveViaWhere(command string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "cmd.exe", "/c", "where", command)
+	cmd := exec.CommandContext(ctx, "where.exe", command)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

@@ -90,7 +90,7 @@ func TestOutboundCap_ChargesRedirectDestination(t *testing.T) {
 }
 
 // Same-origin hops are charged too: each one is another request at the origin.
-func TestGuardedWalk_ChargesEveryHopAfterTheFirst(t *testing.T) {
+func TestGuardedWalk_ChargesEveryDial(t *testing.T) {
 	_, f, _ := testUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/a":
@@ -110,9 +110,29 @@ func TestGuardedWalk_ChargesEveryHopAfterTheFirst(t *testing.T) {
 	if _, _, err := f.fetchDocument(context.Background(), "https://example.com/a"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"https://example.com/b", "https://example.com/c"}
-	if len(charged) != len(want) || charged[0] != want[0] || charged[1] != want[1] {
-		t.Fatalf("charged hops = %v, want %v (the first URL is charged by the caller)", charged, want)
+	if strings.Join(charged, ",") != "dial://93.184.216.34:443,https://example.com/b,dial://93.184.216.34:443,https://example.com/c,dial://93.184.216.34:443" {
+		t.Fatalf("charged hops = %v, want three pinned destinations and two redirects", charged)
+	}
+}
+
+func TestOutboundCapAliases(t *testing.T) {
+	dials := 0
+	f := &guardedUpstreamFetcher{
+		resolve: func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{publicAddr}, nil },
+		dial: func(_ context.Context, _, addr string) (net.Conn, error) {
+			if addr != "93.184.216.34:443" {
+				t.Errorf("unexpected dial: %s", addr)
+			}
+			dials++
+			return nil, errors.New("test dial")
+		},
+	}
+	h := &PublicHandler{outboundLimiter: publish.NewRateLimiter(60, 1, newManualClock().now)}
+	f.admitHop = h.admitOutbound
+	_, _, _ = f.fetchDocument(context.Background(), "https://one.example.com")
+	_, _, err := f.fetchDocument(context.Background(), "https://two.example.com")
+	if err == nil || !strings.Contains(err.Error(), "outbound rate cap") || dials != 1 {
+		t.Fatalf("alias: %v, dials=%d", err, dials)
 	}
 }
 

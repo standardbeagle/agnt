@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/url"
 	"regexp"
 	"sort"
@@ -406,7 +407,17 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 				}
 				continue
 			}
-			rec.Headers[k] = r.text(v)
+			switch strings.ToLower(k) {
+			case "refresh":
+				if i := strings.IndexByte(v, '='); i >= 0 {
+					v = v[:i+1] + r.url(strings.Trim(v[i+1:], ` "'`))
+				}
+				rec.Headers[k] = r.text(v)
+			case "location", "content-location", "referer":
+				rec.Headers[k] = r.text(r.url(v))
+			default:
+				rec.Headers[k] = r.text(v)
+			}
 		}
 		if !rules.DefaultsOff {
 			// A token in a path segment: the worker templates the same
@@ -439,6 +450,9 @@ func Redact(sc *Scenario, rules RedactRules) RedactionStats {
 	}
 	for i := range sc.Steps {
 		st := &sc.Steps[i]
+		if st.Navigation != nil {
+			st.Navigation.Path = r.url(st.Navigation.Path)
+		}
 		if !rules.DefaultsOff {
 			// The requests a step expects name their recordings' paths,
 			// templated the same way.
@@ -573,6 +587,9 @@ func eachText(sc *Scenario, binary map[string]bool, replace func(string) string)
 	}
 	for i := range sc.Steps {
 		st := &sc.Steps[i]
+		if st.Navigation != nil {
+			st.Navigation.Path = replace(st.Navigation.Path)
+		}
 		if st.Kind == StepNavigate {
 			st.Selector = replace(st.Selector)
 		}
@@ -733,6 +750,9 @@ func (r *redactor) field(name string) (placeholder, kind string) {
 	if r.fields[normField(name)] {
 		return redactedField, RedactCustomField
 	}
+	if i := strings.LastIndexByte(name, '['); i >= 0 && strings.HasSuffix(name, "]") {
+		return r.field(name[i+1 : len(name)-1])
+	}
 	return "", ""
 }
 
@@ -834,6 +854,43 @@ func (r *redactor) url(raw string) string {
 // body redacts a recorded response body: a JSON document field by field
 // (key order kept), a form-encoded body by key, anything else as text.
 func (r *redactor) body(b string) string {
+	// Recordings don't carry request Content-Type. The first delimiter
+	// supplies the boundary; never persist a partially parsed form.
+	if line, _, ok := strings.Cut(b, "\r\n"); ok && strings.HasPrefix(line, "--") && strings.Contains(strings.ToLower(b), "content-disposition:") {
+		reader := multipart.NewReader(strings.NewReader(b), line[2:])
+		var out strings.Builder
+		writer := multipart.NewWriter(&out)
+		err := writer.SetBoundary(line[2:])
+		before := r.stats.Total()
+		for err == nil {
+			part, err := reader.NextRawPart()
+			if err == io.EOF {
+				if r.stats.Total() == before {
+					return b
+				}
+				if writer.Close() == nil {
+					return out.String()
+				}
+				break
+			}
+			if err != nil {
+				break
+			}
+			data, err := io.ReadAll(part)
+			if err != nil {
+				break
+			}
+			w, err := writer.CreatePart(part.Header)
+			if err != nil {
+				break
+			}
+			if _, err := io.WriteString(w, r.fieldValue(part.FormName(), string(data))); err != nil {
+				break
+			}
+		}
+		r.count(RedactField)
+		return redactedField
+	}
 	trimmed := strings.TrimSpace(b)
 	if trimmed == "" {
 		return b
@@ -882,7 +939,7 @@ func (r *redactor) body(b string) string {
 	return r.text(b)
 }
 
-var formBodyRe = regexp.MustCompile(`^[A-Za-z0-9_.~%+-]+=[^\s&]*(&[A-Za-z0-9_.~%+-]+=[^\s&]*)*$`)
+var formBodyRe = regexp.MustCompile(`^[A-Za-z0-9_.~%+\[\]-]+=[^\s&]*(&[A-Za-z0-9_.~%+\[\]-]+=[^\s&]*)*$`)
 
 func isFormBody(s string) bool { return formBodyRe.MatchString(s) }
 
@@ -981,6 +1038,13 @@ func (r *redactor) json(doc string) (string, error) {
 			after()
 		default:
 			raw, _ := json.Marshal(v)
+			if len(stack) > 0 && v != nil {
+				if ph, kind := r.field(stack[len(stack)-1].key); ph != "" {
+					r.count(kind)
+					r.remember(string(raw), ph)
+					raw = jsonString(ph)
+				}
+			}
 			write(raw)
 			after()
 		}

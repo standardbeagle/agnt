@@ -69,6 +69,9 @@ func ValidateKey(blob string) (*Payload, string, error) {
 	if err != nil {
 		return nil, "", errors.Join(ErrInvalidLicense, err)
 	}
+	if lic.R == nil || lic.S == nil {
+		return nil, "", ErrInvalidLicense
+	}
 	for _, k := range trustedKeys {
 		ok, err := lic.Verify(k.Pub)
 		if err != nil || !ok {

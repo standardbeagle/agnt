@@ -121,10 +121,7 @@ func (tl *TrafficLogger) LogFromConnection(entry LogEntry, untrusted bool) {
 
 // LogHTTP adds an HTTP request/response log entry.
 func (tl *TrafficLogger) LogHTTP(entry HTTPLogEntry) {
-	tl.log(LogEntry{
-		Type: LogTypeHTTP,
-		HTTP: &entry,
-	})
+	tl.LogFromConnection(LogEntry{Type: LogTypeHTTP, HTTP: &entry}, entry.Untrusted)
 }
 
 // firstFrameID returns the first frame id from an optional variadic, or "".

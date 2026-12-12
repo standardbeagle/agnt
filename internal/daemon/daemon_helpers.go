@@ -206,7 +206,7 @@ func setupDebugLogging() {
 
 	// Create log directory if needed
 	logDir := filepath.Dir(logPath)
-	if err := os.MkdirAll(logDir, 0755); err != nil {
+	if err := os.MkdirAll(logDir, 0700); err != nil {
 		// Can't create dir, continue with default stderr logging
 		return
 	}
@@ -215,7 +215,7 @@ func setupDebugLogging() {
 	rotateLogIfNeeded(logPath)
 
 	// Open log file (append mode, create if not exists)
-	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
 		// Can't open log file, continue with default stderr logging
 		return

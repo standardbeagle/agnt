@@ -109,8 +109,12 @@ func TestDevOIDCLocalRequestClassification(t *testing.T) {
 		"ngrok header":         {local, map[string]string{"Ngrok-Skip-Browser-Warning": "1"}},
 	}
 	for name, tc := range refusals {
-		if code, _ := oidcGet(t, ps, "/__agnt/oidc/state", tc.host, tc.hdr); code != http.StatusForbidden {
-			t.Errorf("%s: %d, want 403", name, code)
+		want := 403
+		if tc.host != local {
+			want = 421 // rejected before OIDC
+		}
+		if code, _ := oidcGet(t, ps, "/__agnt/oidc/state", tc.host, tc.hdr); code != want {
+			t.Errorf("%s: %d, want %d", name, code, want)
 		}
 	}
 

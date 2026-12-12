@@ -1422,6 +1422,12 @@ tunnel {action: "start", provider: "tailscale",  local_port: 12345, proxy_id: "d
 tunnel is stopped and the error gives its state and last output line. A
 `proxy_id` that names no proxy is an error, and no tunnel is started.
 
+The proxy answers only a `Host` it knows (DNS-rebinding guard, `allowedHost` in
+`internal/proxy/ratecap.go`): the address the request reached, its port on a
+loopback name or this node's tailnet names, the bound public URL's host, or its
+named tunnel's hostname. Anything else gets 421. A tunnel started without `proxy_id`, or a
+reverse proxy that forwards its own hostname without `public-url`, is refused.
+
 For a stable public hostname protected by Cloudflare Access, declare a named
 tunnel on the proxy in `.agnt.kdl` instead (`cloudflare-tunnel`,
 `docs/configuration.md` § Named Cloudflare Tunnel). The `tunnel` tool starts

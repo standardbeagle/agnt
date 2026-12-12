@@ -1,17 +1,47 @@
 package replaytest
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+func TestStaticRedirectCredentials(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	dest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen <- r.Header }))
+	defer dest.Close()
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "original", r.Header.Get("X-Api-Key"))
+		http.Redirect(w, r, dest.URL, 302)
+	}))
+	defer src.Close()
+	rs := replayServer{auth: &Auth{origins: map[string]bool{src.URL: true}, headers: map[string]string{"X-Api-Key": "original", "Cookie": "a=b"}}}
+	rs.serveStatic(context.Background(), &fetch.EventRequestPaused{Request: &network.Request{Method: "GET", URL: src.URL}}, src.URL)
+	require.Len(t, seen, 1)
+	h := <-seen
+	assert.Empty(t, h.Get("X-Api-Key"))
+	assert.Empty(t, h.Get("Cookie"))
+}
+
+func TestCrashEscapedCredentials(t *testing.T) {
+	a := &Auth{}
+	a.secret("token+value")
+	crashes := []Crash{{Route: "/route?q=token%2Bvalue", Selector: "#token+value"}}
+	a.redactCrashes(crashes)
+	assert.Equal(t, "/route?q=[redacted:auth]", crashes[0].Route)
+	assert.Equal(t, "#[redacted:auth]", crashes[0].Selector)
+}
 
 func TestResolveAuth_HeadersCookiesAndEnv(t *testing.T) {
 	a, err := ResolveAuth(AuthInput{

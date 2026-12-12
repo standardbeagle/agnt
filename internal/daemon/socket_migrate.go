@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"syscall"
 
 	"github.com/standardbeagle/go-cli-server/socket"
 
@@ -36,8 +37,13 @@ func (d *Daemon) migrateLegacySocket() {
 // migrateLegacySocketFrom is migrateLegacySocket against an explicit path, so a
 // test can exercise it without a daemon on the machine's real default socket.
 func (d *Daemon) migrateLegacySocketFrom(legacy string) {
-	if _, err := os.Stat(legacy); err != nil {
-		return // no legacy socket, nothing to migrate
+	info, err := os.Lstat(legacy)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+		d.daemonStartupLog("warning", "legacy_socket_migration", "skipping unverified legacy socket: "+legacy)
+		return
 	}
 
 	if socket.IsRunning(legacy) {
@@ -46,8 +52,8 @@ func (d *Daemon) migrateLegacySocketFrom(legacy string) {
 			// Loud, not silent: a surviving legacy daemon holds ports this one
 			// is about to fight over, and the user needs to know which to kill.
 			d.daemonStartupLog("warning", "legacy_socket_migration",
-				fmt.Sprintf("a daemon from an older agnt is still running at %s and could not be stopped (%v); "+
-					"stop it manually or its processes will keep holding their ports", legacy, err))
+				fmt.Sprintf("a daemon from an older agnt is still running at %s and could not be stopped; "+
+					"stop it manually or its processes will keep holding their ports", legacy))
 			return
 		}
 		d.daemonStartupLog("info", "legacy_socket_migration",

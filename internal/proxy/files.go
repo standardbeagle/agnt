@@ -191,11 +191,18 @@ func (ps *ProxyServer) saveLargeResult(execID string, result string) (string, er
 		return "", nil // Small enough to inline
 	}
 
-	tempDir := os.TempDir()
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	tempDir := filepath.Join(cache, "agnt", "results")
+	if err := os.MkdirAll(tempDir, 0700); err != nil {
+		return "", err
+	}
 	filename := fmt.Sprintf("agnt-result-%s-%s.json", sanitizeFilename(ps.ID), sanitizeFilename(execID))
 	filePath := filepath.Join(tempDir, filename)
 
-	err := os.WriteFile(filePath, []byte(result), 0644)
+	err = os.WriteFile(filePath, []byte(result), 0600)
 	if err != nil {
 		return "", fmt.Errorf("failed to write large result: %w", err)
 	}

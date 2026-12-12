@@ -99,6 +99,11 @@
       // navigating the whole shell — the return redirect re-enters the proxy
       // and gets wrapped again, so the flow still completes.
       breakout: function(url) {
+        try {
+          var target = new URL(url);
+          if (!target.host || (target.protocol !== 'https:' && target.protocol !== 'http:')) return { ok: false, error: 'expected HTTP(S) URL' };
+          url = target.href;
+        } catch (e) { return { ok: false, error: 'invalid URL' }; }
         var mode = (cfg && cfg.mode) || 'popup';
         if (mode === 'popup') {
           try {

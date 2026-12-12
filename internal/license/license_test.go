@@ -8,6 +8,18 @@ import (
 	"github.com/hyperboloide/lk"
 )
 
+func TestMissingSignature(t *testing.T) {
+	testKeypair(t)
+	blob, err := (&lk.License{Data: []byte("{}")}).ToB32String()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, key, err := ValidateKey(blob)
+	if !errors.Is(err, ErrInvalidLicense) || payload != nil || key != "" {
+		t.Fatalf("missing signature: %v, %q", err, key)
+	}
+}
+
 // testKeypair generates an ephemeral keypair and points verification at it,
 // returning the private-key b32 for minting. The restore is registered on t.
 func testKeypair(t *testing.T) (privB32 string) {

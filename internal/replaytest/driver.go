@@ -407,9 +407,7 @@ func (d *Driver) RunSeed(ctx context.Context, sc *Scenario, preset string) (*Rep
 	// No credential value leaves the run.
 	failures = d.Auth.RedactAll(failures)
 	notes = d.Auth.RedactAll(notes)
-	for i := range rep.Crashes {
-		rep.Crashes[i].Error = d.Auth.Redact(rep.Crashes[i].Error)
-	}
+	d.Auth.redactCrashes(rep.Crashes)
 	passed := len(failures) == 0 && jsErrors == 0
 	rep.BaselineCaptured, rep.BaselineWithheld = keepBaselines(sc, captured, passed)
 	rep.AddSeedResult(label, passed, failures)

@@ -1149,7 +1149,7 @@ func (ps *ProxyServer) checkWSOrigin(r *http.Request) bool {
 	}
 	if publicURL := ps.GetPublicURL(); publicURL != "" {
 		if pu, perr := url.Parse(publicURL); perr == nil && pu.Host != "" && strings.EqualFold(pu.Host, u.Host) {
-			return true
+			return pu.Scheme == u.Scheme
 		}
 	}
 	// A same-origin request whose authority is one of this node's own

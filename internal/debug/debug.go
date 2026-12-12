@@ -75,12 +75,12 @@ func SetLogFile(name string) error {
 	}
 
 	logDir := filepath.Join(cacheDir, "agnt", "logs")
-	if err := os.MkdirAll(logDir, 0755); err != nil {
+	if err := os.MkdirAll(logDir, 0700); err != nil {
 		return fmt.Errorf("failed to create log directory: %w", err)
 	}
 
 	logFilePath = filepath.Join(logDir, name)
-	f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open log file: %w", err)
 	}
@@ -182,7 +182,7 @@ func DumpToFile(prefix string) (string, error) {
 	}
 
 	logDir := filepath.Join(cacheDir, "agnt", "logs")
-	if err := os.MkdirAll(logDir, 0755); err != nil {
+	if err := os.MkdirAll(logDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create log directory: %w", err)
 	}
 

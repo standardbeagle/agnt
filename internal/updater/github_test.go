@@ -285,6 +285,14 @@ func TestNewGitHubChecker(t *testing.T) {
 	}
 }
 
+func TestVersionTrailingBytes(t *testing.T) {
+	for _, s := range []string{"v1.2.3extra", "1.2.3+build extra", "v1.2.3-rc.1\n"} {
+		if _, _, _, err := parseVersion(s); err == nil || !strings.Contains(err.Error(), "invalid version format") {
+			t.Errorf("accepted %q: %v", s, err)
+		}
+	}
+}
+
 func TestParseVersion(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -14,6 +14,27 @@ import (
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
 )
 
+func TestBrowserURL(t *testing.T) {
+	if !validBrowserURL("https://example.com/login?a=1&b=2") || validBrowserURL("file:///login") || validBrowserURL("https:///login") {
+		t.Fatal("authentication URL must be HTTP(S) with a host")
+	}
+}
+
+func TestOverlayPreservesFile(t *testing.T) {
+	path := filepath.Join(sockdir.Short(t), "regular")
+	if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := listenOverlaySocket(path)
+	if l != nil {
+		l.Close()
+	}
+	b, readErr := os.ReadFile(path)
+	if err == nil || !strings.Contains(err.Error(), "not a socket") || readErr != nil || string(b) != "keep" {
+		t.Fatalf("overlay: %v, file: %v", err, readErr)
+	}
+}
+
 // TestListenOverlaySocketRefusesLiveSocket: "stale socket" removal used to be
 // unconditional, so a second run with the same --session code unlinked a live
 // session's socket and took its browser events. A socket something answers on

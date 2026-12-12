@@ -726,7 +726,20 @@ func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestP
 	for k, vs := range rs.auth.staticRequestHeaders(to) {
 		req.Header[k] = vs
 	}
-	resp, err := staticClient.Do(req)
+	client := *staticClient
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		if !rs.auth.namesOrigin(req.URL.String()) {
+			for k := range via[0].Header {
+				req.Header.Del(k)
+			}
+			req.Header.Del("Cookie")
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		rs.staticUnreachable(err.Error())
 		fail(err.Error())

@@ -227,23 +227,34 @@ func instrumentationScriptBytes() []byte {
 // and whether a structural insertion point was found. When false, callers
 // prepend to the body.
 func instrumentationInsertOffset(body []byte) (int, bool) {
-	if idx := bytes.Index(body, []byte("</head>")); idx != -1 {
-		return idx, true
-	}
-	if idx := bytes.Index(body, []byte("<head>")); idx != -1 {
-		return idx + len("<head>"), true
-	}
-	if idx := bytes.Index(body, []byte("<body")); idx != -1 {
-		if endIdx := bytes.Index(body[idx:], []byte(">")); endIdx != -1 {
-			return idx + endIdx + 1, true
+	z := xhtml.NewTokenizer(bytes.NewReader(body))
+	var offset, fallback int
+	inHead := false
+	for kind := z.Next(); kind != xhtml.ErrorToken; kind = z.Next() {
+		start := offset
+		offset += len(z.Raw())
+		if kind != xhtml.StartTagToken && kind != xhtml.EndTagToken {
+			continue
+		}
+		name, _ := z.TagName()
+		if kind == xhtml.EndTagToken {
+			if string(name) == "head" {
+				return start, true
+			}
+			continue
+		}
+		switch string(name) {
+		case "head", "html":
+			inHead = string(name) == "head"
+			fallback = offset
+		case "body":
+			if inHead {
+				return fallback, true
+			}
+			return offset, true
 		}
 	}
-	if idx := bytes.Index(body, []byte("<html")); idx != -1 {
-		if endIdx := bytes.Index(body[idx:], []byte(">")); endIdx != -1 {
-			return idx + endIdx + 1, true
-		}
-	}
-	return 0, false
+	return fallback, fallback != 0
 }
 
 // spliceInto returns body with the given fragments inserted at offset at, in a

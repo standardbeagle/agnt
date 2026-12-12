@@ -75,6 +75,14 @@ func TestAcceptAppendsWithServerIDAndClock(t *testing.T) {
 	}
 }
 
+func TestFeedbackTrailingDelimiter(t *testing.T) {
+	s, _ := newTestStore(t, testLimits(), newFakeClock())
+	err := s.Accept("s", "r", "1.2.3.4", []byte(`{"message":"ok"}}`))
+	if err == nil || !strings.Contains(err.Error(), "trailing data") || s.Count("s") != 0 {
+		t.Fatalf("trailing data: %v, stored=%d", err, s.Count("s"))
+	}
+}
+
 // TestValidationRejects covers malformed UTF-8, oversize, and bad schema.
 func TestValidationRejects(t *testing.T) {
 	clk := newFakeClock()

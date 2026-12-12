@@ -270,12 +270,10 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		}
 		if markerID != "" {
 			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS)
+			stripFrameDenyHeaders(resp)
 		} else {
 			modifiedBody = InjectInstrumentationAndMeta(modifiedBody, ps.ID)
 		}
-		// The content is framed by our own same-origin shell, so strip any
-		// frame-deny headers that would otherwise refuse the embed.
-		stripFrameDenyHeaders(resp)
 	}
 
 	// Update response with uncompressed modified content
@@ -312,7 +310,8 @@ func (ps *ProxyServer) interceptAuthRedirect(resp *http.Response) bool {
 		return false
 	}
 	location := resp.Header.Get("Location")
-	if location == "" || !ab.MatchesURL(location) {
+	u, err := url.Parse(location)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || !ab.MatchesURL(location) {
 		return false
 	}
 
@@ -483,15 +482,13 @@ func injectPublicBundle(body []byte, assetPath, integrity string) []byte {
 // distinction cannot quietly erode.
 func stripFrameDenyHeaders(resp *http.Response) {
 	resp.Header.Del("X-Frame-Options")
-	csp := resp.Header.Get("Content-Security-Policy")
-	if csp == "" {
-		return
-	}
-	if stripped := stripFrameAncestors(csp); stripped != csp {
-		if stripped == "" {
-			resp.Header.Del("Content-Security-Policy")
-		} else {
-			resp.Header.Set("Content-Security-Policy", stripped)
+	policies := resp.Header.Values("Content-Security-Policy")
+	resp.Header.Del("Content-Security-Policy")
+	for _, value := range policies {
+		for _, policy := range strings.Split(value, ",") {
+			if kept := stripFrameAncestors(policy); kept != "" {
+				resp.Header.Add("Content-Security-Policy", kept)
+			}
 		}
 	}
 }

@@ -77,6 +77,13 @@ func TestInterceptAuthRedirect(t *testing.T) {
 	assert.Contains(t, string(body), "__devtool_auth")
 	assert.Contains(t, string(body), `login.microsoftonline.com`)
 
+	for _, location := range []string{"javascript:login.microsoftonline.com", "JaVaScRiPt:login.microsoftonline.com", " https://login.microsoftonline.com", "//login.microsoftonline.com", "https:login.microsoftonline.com"} {
+		resp = newResp(302, location, "http://localhost:9999/app?__devtool_frame=abc123")
+		assert.False(t, ps.interceptAuthRedirect(resp))
+		assert.Equal(t, 302, resp.StatusCode)
+		assert.Equal(t, location, resp.Header.Get("Location"))
+	}
+
 	// Top-level navigation (no frame marker) → not intercepted; the IdP is
 	// not framed there and needs no breakout.
 	resp = newResp(302, "https://login.microsoftonline.com/t/authorize", "http://localhost:9999/app")

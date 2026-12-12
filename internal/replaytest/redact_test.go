@@ -13,6 +13,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRedactNavigation(t *testing.T) {
+	sc := Scenario{Steps: []Step{{Navigation: &StepNavigation{Path: "/next?code=short"}}, {Navigation: &StepNavigation{Path: "/other?code=longSecret123"}}, {Navigation: &StepNavigation{Path: "/repeat/longSecret123"}}}}
+	Redact(&sc, RedactRules{})
+	assert.Equal(t, "/next?code=%5Bredacted%3Aquery%5D", sc.Steps[0].Navigation.Path)
+	assert.NotContains(t, sc.Steps[2].Navigation.Path, "longSecret123")
+}
+
+func TestRedactCredentialForms(t *testing.T) {
+	sc := Scenario{Recordings: []Recording{{Headers: map[string]string{"Location": "/cb?code=raw", "Refresh": "0; url=https://example.org/?code=raw"}}}, Blobs: map[string]string{
+		"json": `{"password":123456,"count":3}`, "form": "user[password]=raw&count=3",
+		"multipart": "--part\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nraw\r\n--part--\r\n",
+	}}
+	Redact(&sc, RedactRules{})
+	assert.Equal(t, `{"password":"[redacted:field]","count":3}`, sc.Blobs["json"])
+	assert.NotContains(t, sc.Blobs["form"], "raw")
+	assert.Contains(t, sc.Blobs["form"], "count=3")
+	assert.Contains(t, sc.Blobs["multipart"], "\r\n[redacted:field]\r\n--part--")
+	for _, v := range sc.Recordings[0].Headers {
+		assert.NotContains(t, v, "raw")
+	}
+}
+
 // A real-shaped (unsigned) JWT; every planted secret carries "PLANTED" or is
 // this token, so the byte scan below can look for them in the saved file.
 const plantedJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJQTEFOVEVEIiwibmFtZSI6ImFsaWNlIn0.c2lnbmF0dXJlUExBTlRFRA"

@@ -43,6 +43,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -443,7 +444,7 @@ func (s *FeedbackStore) validate(body []byte) error {
 	if err := dec.Decode(&p); err != nil {
 		return fmt.Errorf("%w: %v", ErrFeedbackInvalid, err)
 	}
-	if dec.More() {
+	if dec.Decode(new(any)) != io.EOF {
 		return fmt.Errorf("%w: trailing data", ErrFeedbackInvalid)
 	}
 	if len(p.Message) > s.limits.MaxBodyBytes {

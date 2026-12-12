@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,162 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestProxyHostGate(t *testing.T) {
+	ps := newBatchProxy(t, "http://localhost:9000")
+	ps.tailnetIdentities = func(context.Context) []string { return []string{"node.ts.net"} }
+	ps.SetTunnelURL("https://custom.example", make(chan struct{}), TunnelKindNgrok)
+	ps.namedTunnelSetup = &namedTunnelSetup{}
+	ps.namedTunnelSetup.cfg.Tunnel.Hostname = "named.example"
+	called := false
+	h := ps.rateLimited(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	check := func(host string, allow bool) {
+		called = false
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, allow, called, host)
+		if !allow {
+			assert.Equal(t, 421, w.Code, host)
+			assert.Contains(t, w.Body.String(), "proxy Host")
+		}
+	}
+	for _, host := range []string{"localhost:8123", "LOCALHOST.:8123", "127.0.0.1:8123", "[::1]:8123", "custom.example", "named.example", "node.ts.net:8123"} {
+		check(host, true)
+	}
+	for _, host := range []string{"", "localhost:9999", "other.example:8123", "localhost.other.example:8123", "127.0.0.1.nip.io:8123", "node.ts.net:9999", "192.0.2.1:8123", "custom.example:9999"} {
+		check(host, false)
+	}
+	ps.setBoundAddr("192.0.2.1:8123")
+	check("192.0.2.1:8123", true)
+	ps.SetPublicURL("https://public.example:8443")
+	check("public.example:8443", true)
+}
+
+func TestUpgradeBodyRead(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected forward") }))
+	defer backend.Close()
+	ps := newBatchProxy(t, backend.URL)
+	r := httptest.NewRequest("GET", "/", iotest.ErrReader(io.ErrUnexpectedEOF))
+	r.Header.Set("Upgrade", "websocket")
+	r.Header.Set("Connection", "Upgrade")
+	r.ContentLength = 1
+	w := httptest.NewRecorder()
+	ps.handleProxy(w, r)
+	assert.Equal(t, 400, w.Code)
+	assert.Contains(t, w.Body.String(), "failed to read request body")
+	assert.Equal(t, 400, httpEntries(ps)[0].StatusCode)
+}
+
+func TestTrafficHeaderMask(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "original", r.Header.Get("Authorization"))
+		w.Header().Add("Set-Cookie", "session=original")
+	}))
+	defer backend.Close()
+	ps := newBatchProxy(t, backend.URL)
+	r := httptest.NewRequest("GET", "/", nil)
+	for _, k := range []string{"Authorization", "Cookie", "Cf-Access-Jwt-Assertion", "Accept"} {
+		r.Header.Set(k, "original")
+	}
+	w := httptest.NewRecorder()
+	ps.handleProxy(w, r)
+	entry := httpEntries(ps)[0]
+	assert.Equal(t, "original", entry.RequestHeaders["Accept"])
+	for _, k := range []string{"Authorization", "Cookie", "Cf-Access-Jwt-Assertion"} {
+		assert.Equal(t, "[REDACTED]", entry.RequestHeaders[k])
+	}
+	assert.Equal(t, "session=original", w.Header().Get("Set-Cookie"))
+	assert.Equal(t, "[REDACTED]", entry.ResponseHeaders["Set-Cookie"])
+}
+
+func TestVisitorErrorLabels(t *testing.T) {
+	ps := newBatchProxy(t, "http://localhost:9000")
+	r := httptest.NewRequest("POST", "/", iotest.ErrReader(io.ErrUnexpectedEOF))
+	r.ContentLength = 1
+	ps.handleProxy(httptest.NewRecorder(), r)
+	ps.errorHandler(httptest.NewRecorder(), r, errors.New("test failure"))
+	rec := &responseRecorder{ResponseWriter: httptest.NewRecorder(), body: &bytes.Buffer{}, statusCode: 200, proxyErr: "aborted"}
+	ps.logProxiedRequest(r, "partial", time.Now(), nil, "", rec)
+	entries := ps.logger.Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}})
+	require.Len(t, entries, 3)
+	for _, e := range entries {
+		assert.True(t, e.Untrusted && e.HTTP.Untrusted, e.HTTP.Error)
+	}
+}
+
+// errorHandler gets the outbound request (backend Host, X-Forwarded-For), so
+// it must judge the caller by the inbound one or every local failure is a visitor's.
+func TestUpgradeErrorJudgesInboundCaller(t *testing.T) {
+	backend := httptest.NewServer(http.NotFoundHandler())
+	backend.Close()
+	ps := newBatchProxy(t, backend.URL)
+	ps.SetTunnelURL("https://abc.trycloudflare.com", make(chan struct{}), TunnelKindCloudflareQuick)
+	for _, host := range []string{"127.0.0.1:8123", "abc.trycloudflare.com"} {
+		r := httptest.NewRequest("GET", "http://"+host+"/hmr", nil)
+		r.RemoteAddr = "127.0.0.1:5555"
+		r.Header.Set("Upgrade", "websocket")
+		r.Header.Set("Connection", "Upgrade")
+		ps.handleProxy(httptest.NewRecorder(), r)
+	}
+	var got []bool
+	for _, e := range httpEntries(ps) {
+		if e.StatusCode == 502 {
+			got = append(got, e.Untrusted)
+		}
+	}
+	assert.Equal(t, []bool{false, true}, got)
+}
+
+func TestVisitorGatewayError(t *testing.T) {
+	ps := newBatchProxy(t, "http://private.example:9000")
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept", "text/html")
+	w := httptest.NewRecorder()
+	ps.errorHandler(w, r, errors.New("connection refused"))
+	assert.Equal(t, 502, w.Code)
+	assert.Equal(t, "Bad Gateway\n", w.Body.String())
+}
+
+func TestReplayCutRune(t *testing.T) {
+	c := &replayCapture{rawCut: true}
+	c.raw.WriteString("text\xe2\x82")
+	var call ReplayCall
+	decodeReplayBody(&call, c)
+	assert.False(t, call.BodyBase64)
+	assert.Equal(t, "text", call.Body)
+}
+
+func TestInstrumentationRawText(t *testing.T) {
+	const prefix = `<head><script>"</head>"</script>`
+	at, ok := instrumentationInsertOffset([]byte(prefix + "</HEAD>"))
+	assert.True(t, ok)
+	assert.Equal(t, len(prefix), at)
+}
+
+func TestFramePolicies(t *testing.T) {
+	ps := &ProxyServer{ListenAddr: ":8080", ID: "px1"}
+	for _, framed := range []bool{false, true} {
+		path := "/x"
+		if framed {
+			path += "?__devtool_frame=abc123"
+		}
+		resp := htmlResp(sampleDoc, httptest.NewRequest("GET", path, nil))
+		resp.Header.Set("X-Frame-Options", "DENY")
+		resp.Header.Add("Content-Security-Policy", "frame-ancestors 'none', script-src 'self'")
+		resp.Header.Add("Content-Security-Policy", "img-src 'none'")
+		before := resp.Header.Clone()
+		require.NoError(t, ps.modifyResponse(resp))
+		resp.Body.Close()
+		if framed {
+			assert.Equal(t, []string{"script-src 'self'", "img-src 'none'"}, resp.Header.Values("Content-Security-Policy"))
+		} else {
+			assert.Equal(t, "DENY", resp.Header.Get("X-Frame-Options"))
+			assert.Equal(t, before.Values("Content-Security-Policy"), resp.Header.Values("Content-Security-Policy"))
+		}
+	}
+}
 
 // newBatchProxy is newGateProxy (listening on 127.0.0.1:8123, never started)
 // pointed at target.

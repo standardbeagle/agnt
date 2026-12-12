@@ -562,6 +562,7 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	seq := ps.requestSeq.Add(1)
 	reqID := fmt.Sprintf("req-%d", seq)
 
+	reqHeaders := captureHeaders(r.Header)
 	// Readiness gate: if the proxy is still waiting on declared
 	// dependencies, reject with a sentinel 503 instead of forwarding.
 	// The body marker (`agnt_proxy_not_ready`) lets the incident adapter drop
@@ -572,10 +573,6 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 		// Log the 503 so proxylog query can still surface it on demand,
 		// but leave it flagged as a gate response via the Error field.
-		reqHeaders := make(map[string]string)
-		for k, v := range r.Header {
-			reqHeaders[k] = strings.Join(v, ", ")
-		}
 		ps.logger.LogHTTP(HTTPLogEntry{
 			ID:             reqID,
 			Timestamp:      startTime,
@@ -591,17 +588,12 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if this is a WebSocket upgrade request
-	isWebSocket := strings.ToLower(r.Header.Get("Upgrade")) == "websocket" &&
+	isWebSocket := r.Method == http.MethodGet && r.ContentLength == 0 &&
+		strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
 		strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
 
 	if isWebSocket {
 		debug.Log("proxy", "WebSocket upgrade detected: %s %s", r.Method, r.URL.Path)
-	}
-
-	// Capture request
-	reqHeaders := make(map[string]string)
-	for k, v := range r.Header {
-		reqHeaders[k] = strings.Join(v, ", ")
 	}
 
 	// Capture the request body when it is small and its length is known. A
@@ -646,6 +638,7 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 				StatusCode:     http.StatusBadRequest,
 				Duration:       time.Since(startTime),
 				Error:          fmt.Sprintf("request body read error: %v", err),
+				Untrusted:      !ps.httpCallerTrusted(r),
 			})
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
@@ -658,6 +651,9 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 			return io.NopCloser(bytes.NewReader(bodyBytes)), nil
 		}
 	}
+
+	// errorHandler receives the rewritten outbound request; it judges the caller by this one.
+	r = r.WithContext(context.WithValue(r.Context(), inboundRequestKey{}, r))
 
 	// For WebSocket upgrades, proxy directly without response recording
 	if isWebSocket {
@@ -790,10 +786,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 	duration := time.Since(startTime)
 
 	// Capture response
-	respHeaders := make(map[string]string)
-	for k, v := range recorder.Header() {
-		respHeaders[k] = strings.Join(v, ", ")
-	}
+	respHeaders := captureHeaders(recorder.Header())
 
 	respBody := recorder.body.String()
 	if recorder.binaryType != "" {
@@ -830,7 +823,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 	// public tunnel chooses that path. Only error responses pay for the check.
 	isError := httpEntry.StatusCode >= 400 && httpEntry.StatusCode != StatusClientClosedRequest &&
 		!IsAgntRoute(r.URL.Path)
-	if isError {
+	if isError || recorder.proxyErr != "" {
 		httpEntry.Untrusted = !ps.httpCallerTrusted(r)
 	}
 	ps.logger.LogFromConnection(LogEntry{Type: LogTypeHTTP, HTTP: &httpEntry}, httpEntry.Untrusted)
@@ -860,6 +853,21 @@ const maxRecordedBody = 10 * 1024
 // handleProxy buffers for the traffic log (under maxRecordedBody bytes, so
 // this is generous for any real client).
 const requestBodyCaptureTimeout = httpcaps.DefaultReadTimeout
+
+func captureHeaders(h http.Header) map[string]string {
+	out := make(map[string]string, len(h))
+	for k, values := range h {
+		name := strings.ToLower(k)
+		if name == "authorization" || name == "proxy-authorization" || name == "cookie" || name == "set-cookie" || strings.HasPrefix(name, "cf-access-") {
+			out[k] = "[REDACTED]"
+		} else {
+			out[k] = strings.Join(values, ", ")
+		}
+	}
+	return out
+}
+
+type inboundRequestKey struct{}
 
 // responseRecorder captures response data for logging.
 type responseRecorder struct {

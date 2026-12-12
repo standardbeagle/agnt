@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/replaytest"
 )
 
 // Saved is the on-disk form of one recording: the raw recording plus the
@@ -40,19 +42,47 @@ func Save(project string, s *Saved) (string, error) {
 		return "", fmt.Errorf("invalid recording name")
 	}
 	dir := Dir(project)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
+	}
+	// Redact the whole recording together so repeated values across calls
+	// are covered. Location and Referer use replaytest's URL rules.
+	sc := replaytest.Scenario{Blobs: map[string]string{}}
+	for i, c := range s.Recording.Calls {
+		body, ok := decodeBody([]byte(c.Body), c.ContentEncoding)
+		if !ok { // an undecodable body cannot be redacted, so it is not kept
+			body, s.Recording.Calls[i].BodyDropped = nil, c.Body != ""
+		}
+		sc.Blobs[strconv.Itoa(i)] = string(body)
+		sc.Recordings = append(sc.Recordings, replaytest.Recording{RequestBody: c.RequestBody, Headers: map[string]string{"Location": c.URL, "Referer": c.Page}})
+	}
+	for _, storm := range s.Storms {
+		sc.Steps = append(sc.Steps, replaytest.Step{Navigation: &replaytest.StepNavigation{Path: storm.Page}})
+	}
+	replaytest.Redact(&sc, replaytest.RedactRules{})
+	for i, rec := range sc.Recordings {
+		c := &s.Recording.Calls[i]
+		c.URL, c.Page = rec.Headers["Location"], rec.Headers["Referer"]
+		c.RequestBody, c.Body, c.ContentEncoding = rec.RequestBody, sc.Blobs[strconv.Itoa(i)], ""
+	}
+	for i := range s.Storms {
+		s.Storms[i].Page = sc.Steps[i].Navigation.Path
 	}
 	data, err := json.Marshal(s)
 	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, s.Recording.Name+".json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
 		return "", err
 	}
-	return path, os.Rename(tmp, path)
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return "", err
+	}
+	return path, os.Rename(tmp.Name(), path)
 }
 
 // Load reads a saved recording.
