@@ -97,9 +97,10 @@ describe('fetch interception', () => {
   it('records a failed response without consuming the page\'s body', async () => {
     const response = {
       status: 500, ok: false, statusText: 'Server Error',
-      clone: () => ({ text: () => Promise.resolve('{"error":"db down"}') }),
+      clone: () => new Response('{"error":"db down"}'),
     };
     const { win, recorded } = boot(() => Promise.resolve(response));
+    win.TextDecoder = TextDecoder;
     const got = await win.fetch('/api/fail');
     expect(got).toBe(response);
     await flush();

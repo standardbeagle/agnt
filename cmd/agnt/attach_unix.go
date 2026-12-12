@@ -131,12 +131,16 @@ func runAttachTerminalUnix(client *daemonclient.Client, sessionID string, detach
 	}
 
 	if info.primary {
-		stopResize := attachWatchResize(attachCtx, func(cols, rows int) {
-			_ = client.SessionHostResize(sessionID, cols, rows)
-		})
+		var warned sync.Once
+		resize := func(cols, rows int) {
+			if err := client.SessionHostResize(sessionID, cols, rows); err != nil {
+				warned.Do(func() { fmt.Fprintf(os.Stderr, "[agnt attach] resize failed: %v\r\n", err) })
+			}
+		}
+		stopResize := attachWatchResize(attachCtx, resize)
 		defer stopResize()
 		if cols, rows, sizeErr := term.GetSize(fd); sizeErr == nil {
-			_ = client.SessionHostResize(sessionID, cols, rows)
+			resize(cols, rows)
 		}
 	}
 
@@ -157,11 +161,11 @@ func runAttachTerminalUnix(client *daemonclient.Client, sessionID string, detach
 	case err := <-frameErrCh:
 		cancel()
 		return err
-	case <-stdinDoneCh:
-		// Either the detach chord fired (clean detach) or stdin hit
-		// EOF/closed — both are a normal exit; the session keeps running.
+	case err := <-stdinDoneCh:
 		cancel()
-		<-frameErrCh
-		return nil
+		if frameErr := <-frameErrCh; frameErr != nil {
+			return frameErr
+		}
+		return err
 	}
 }

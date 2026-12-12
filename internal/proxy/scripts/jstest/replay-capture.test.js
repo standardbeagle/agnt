@@ -5,7 +5,7 @@
 // same-origin traffic, so those calls are never sent.
 
 import { createHash, webcrypto } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadModules } from './load-bundle.js';
 
 let rt = null;
@@ -20,7 +20,7 @@ function response({ status = 200, body = '{"ok":true}', type = 'cors', contentTy
     headers: { get: (k) => (k.toLowerCase() === 'content-type' ? contentType : null) },
     bodyUsed: false,
     text() { r.bodyUsed = true; return Promise.resolve(body); },
-    clone() { return response({ status, body, type, contentType }); },
+    clone() { return new Response(body); },
   };
   return r;
 }
@@ -34,6 +34,7 @@ function boot({ capture = Date.now() + 60_000, answer = () => response(), xhr = 
     before: (win) => {
       Object.defineProperty(win, 'crypto', { value: webcrypto, configurable: true });
       win.TextEncoder = TextEncoder;
+      win.TextDecoder = TextDecoder;
       win.__devtool_core = { send: (type, data) => { frames.push({ type, data }); return true; } };
       if (capture !== null) win.localStorage.setItem('__agnt_replay_capture', String(capture));
       win.fetch = (input, init) => Promise.resolve(answer(input, init));
@@ -111,6 +112,22 @@ describe('replay capture of cross-origin fetch', () => {
     await flush();
     expect(captures()).toEqual([]);
     expect(win.__devtool_api.replayCaptureStats()).toMatchObject({ on: true, sent: 0, opaque: 1 });
+  });
+
+  it('shares a bounded prefix of an open error stream and cancels the clone', async () => {
+    const cancel = vi.fn();
+    const r = response({ status: 500 });
+    r.clone = vi.fn(() => new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array(32769).fill(120)); },
+      cancel,
+    })));
+    const { win, captures } = boot({ answer: () => r });
+    await win.fetch('https://api.other.test/fail');
+    await flush();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(r.clone).toHaveBeenCalledOnce();
+    expect(captures()[0]).toMatchObject({ body: 'x'.repeat(32768), truncated: true });
+    expect(win.__devtool_api.getCalls()[0].responseBody).toBe('x'.repeat(1024));
   });
 
   it('cuts a body past 32KB and says so', async () => {

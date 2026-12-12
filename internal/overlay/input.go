@@ -1734,7 +1734,9 @@ func (r *InputRouter) closeProcessViewer() {
 
 	// Unfreeze gate — callback sends SIGWINCH and re-enforces scroll region.
 	if r.overlay.gate != nil {
-		r.overlay.gate.Unfreeze()
+		if err := r.overlay.gate.Unfreeze(); err != nil {
+			r.overlay.Notify(Notification{Level: LevelError, Text: "Flush PTY output: " + err.Error()})
+		}
 	}
 
 	// Redraw indicator bar

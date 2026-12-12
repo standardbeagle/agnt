@@ -134,8 +134,7 @@
     }, function() { return ''; });
   }
 
-  function sendReplayCapture(call, contentType, body, reqBody) {
-    var truncated = false;
+  function sendReplayCapture(call, contentType, body, reqBody, truncated = false) {
     if (typeof body !== 'string') { body = ''; }
     if (body.length > MAX_REPLAY_CAPTURE_BODY) {
       body = body.slice(0, MAX_REPLAY_CAPTURE_BODY);
@@ -157,21 +156,49 @@
     });
   }
 
-  function captureFetchResponse(call, response, reqBody) {
+  async function captureFetchResponse(call, response, reqBody) {
     try {
-      if (frameContext.isChrome() || !replayCaptureOn() || !isCrossOrigin(call.url)) { return; }
-      if (!response || response.type === 'opaque' || response.type === 'opaqueredirect') {
+      var preview = !call.ok && call.status >= 400;
+      var replay = !frameContext.isChrome() && replayCaptureOn() && isCrossOrigin(call.url);
+      if (!replay && !preview) { return; }
+      if (response.type === 'opaque' || response.type === 'opaqueredirect') {
         replayCaptureStats.opaque++;
         return;
       }
       // clone() runs before the page's own handlers read the body: this
       // observer was attached to the promise before fetch returned it.
-      var contentType = response.headers && response.headers.get ? response.headers.get('content-type') : '';
-      response.clone().text().then(function(body) {
-        return sendReplayCapture(call, contentType, body, reqBody);
-      }).catch(function() { replayCaptureStats.unreadable++; });
+      var stream = response.clone().body;
+      var bytes = new Uint8Array(MAX_REPLAY_CAPTURE_BODY);
+      var used = 0, truncated = false;
+      if (stream) {
+        var reader = stream.getReader();
+        for (;;) {
+          var chunk = await reader.read();
+          if (chunk.done) { break; }
+          var part = chunk.value.subarray(0, bytes.length - used);
+          bytes.set(part, used);
+          used += part.length;
+          truncated = part.length < chunk.value.length;
+          if (truncated) {
+            // A tee's cancellation can wait for the page's branch to finish.
+            reader.cancel().catch(function() {});
+            break;
+          }
+        }
+      }
+      var body = new TextDecoder().decode(bytes.subarray(0, used), { stream: used === bytes.length });
+      if (preview) {
+        call.responseBody = body.substring(0, 1024);
+        try {
+          var json = JSON.parse(body);
+          call.errorMessage = json.error || json.message || json.detail || json.title || null;
+        } catch (e) {}
+      }
+      if (replay) {
+        await sendReplayCapture(call, response.headers.get('content-type'), body, reqBody, truncated);
+      }
     } catch (e) {
-      replayCaptureStats.unreadable++;
+      if (replay) { replayCaptureStats.unreadable++; }
     }
   }
 
@@ -248,17 +275,6 @@
           call.duration = Date.now() - startTime;
           call.statusText = response.statusText;
           captureFetchResponse(call, response, options && options.body);
-          // Capture error response body (first 1KB) for 4xx/5xx
-          if (!response.ok && response.status >= 400) {
-            response.clone().text().then(function(body) {
-              call.responseBody = body.substring(0, 1024);
-              // Try to extract error message from JSON
-              try {
-                var json = JSON.parse(body);
-                call.errorMessage = json.error || json.message || json.detail || json.title || null;
-              } catch (e) {}
-            }).catch(function() {});
-          }
         } catch (e) { /* partial record is still worth keeping */ }
         recordCall(call);
       }, function(error) {

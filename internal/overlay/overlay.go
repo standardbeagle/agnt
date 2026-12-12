@@ -826,8 +826,8 @@ func (o *Overlay) hideMenu() {
 	if o.gate != nil {
 		if o.repaintedFromModel.Load() {
 			o.gate.UnfreezeDiscarding()
-		} else {
-			o.gate.Unfreeze()
+		} else if err := o.gate.Unfreeze(); err != nil {
+			o.notifyLocked(Notification{Level: LevelError, Text: "Flush PTY output: " + err.Error()})
 		}
 	}
 }

@@ -5,10 +5,25 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 )
+
+func TestAttachInputRPCFailure(t *testing.T) {
+	client := daemonclient.NewClient(daemonclient.WithSocketPath(t.TempDir() + "/missing.sock"))
+	for _, keys := range []string{"x", "\x1c", "\x1c\x1c"} {
+		frame, input := make(chan error, 1), make(chan error, 1)
+		input <- relayAttachInput(strings.NewReader(keys), client, "session", "attach", true, defaultDetachChord)
+		err := joinAttachWorkers(func() { frame <- context.Canceled }, nil, func() {}, frame, input)
+		if err == nil || err == io.EOF {
+			t.Errorf("keys %q: lost RPC failure, got %v", keys, err)
+		}
+	}
+}
 
 func TestJoinAttachWorkers_EOFOrDetachJoinsFrameAndResize(t *testing.T) {
 	for _, name := range []string{"eof", "detach"} {

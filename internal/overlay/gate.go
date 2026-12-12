@@ -102,18 +102,23 @@ func (og *OutputGate) Freeze() {
 // Calls onUnfreeze callback if set and was frozen.
 // The callback runs after the lock is released to prevent deadlock
 // when the callback writes to this gate (e.g. EnforceScrollRegion).
-func (og *OutputGate) Unfreeze() {
+func (og *OutputGate) Unfreeze() error {
 	og.mu.Lock()
 	if !og.frozen {
 		og.mu.Unlock()
-		return
+		return nil
 	}
 	og.frozen = false
 	data := og.bufDrainForReplay()
 	// Flush while still holding the lock so no concurrent Write() can
 	// slip through to og.out before the buffered content is written.
+	var err error
 	if len(data) > 0 {
-		og.out.Write(data)
+		var n int
+		n, err = og.out.Write(data)
+		if n < len(data) && err == nil {
+			err = io.ErrShortWrite
+		}
 	}
 	cb := og.onUnfreeze
 	og.mu.Unlock()
@@ -121,6 +126,7 @@ func (og *OutputGate) Unfreeze() {
 	if cb != nil {
 		cb()
 	}
+	return err
 }
 
 // UnfreezeDiscarding resumes writing like Unfreeze but drops the buffered

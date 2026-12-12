@@ -79,8 +79,8 @@ release:
 	@echo "Building production release..."
 	@VERSION=$(shell grep 'appVersion = ' cmd/agnt/main.go | sed 's/.*"\(.*\)"/\1/'); \
 	LDFLAGS="-s -w -X main.appVersion=$$VERSION -buildid="; \
-	go build -ldflags="$$LDFLAGS" -trimpath -o $(AGENT_BINARY) ./cmd/agnt/; \
-	cp $(AGENT_BINARY) $(BINARY); \
+	go build -ldflags="$$LDFLAGS" -trimpath -o $(AGENT_BINARY) ./cmd/agnt/ && \
+	cp $(AGENT_BINARY) $(BINARY) && \
 	echo "Production build complete: $(AGENT_BINARY) v$$VERSION"
 
 # Run tests (cleans up zombie test daemons first)
@@ -256,8 +256,8 @@ test-js:
 	@if ! command -v npm >/dev/null 2>&1; then \
 		echo "SKIPPED: test-js requires npm (node) on PATH"; \
 		exit 0; \
-	fi
-	@$(MAKE) --no-print-directory $(JSTEST_DIR)/node_modules/.package-lock.json
+	fi; \
+	$(MAKE) --no-print-directory $(JSTEST_DIR)/node_modules/.package-lock.json && \
 	cd $(JSTEST_DIR) && npm test -- $(JSFILTER)
 
 # Build test webapp server

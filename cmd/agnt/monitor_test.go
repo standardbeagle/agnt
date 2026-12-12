@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -513,6 +514,19 @@ func TestMutationCoalescer(t *testing.T) {
 			Timestamp:    at,
 		}
 	}
+
+	t.Run("idle page flushes without another event", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var lines []string
+			c := &mutationCoalescer{emit: func(s string) { lines = append(lines, s) }}
+			c.mu.Lock()
+			c.add(mut("#list", 1, 0, base))
+			c.mu.Unlock()
+			time.Sleep(mutationCoalesceWindow)
+			synctest.Wait()
+			assert.Equal(t, []string{"[mutation] 1 change (1 node) on #list"}, lines)
+		})
+	})
 
 	t.Run("same target accumulates, flushes on tail", func(t *testing.T) {
 		c := &mutationCoalescer{}

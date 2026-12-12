@@ -202,11 +202,11 @@ func renderAttachFrame(f sessionhost.Frame) error {
 	case "stdout":
 		var b64 string
 		if err := json.Unmarshal(f.Data, &b64); err != nil {
-			return nil
+			return fmt.Errorf("decode stdout frame: %w", err)
 		}
 		raw, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
-			return nil
+			return fmt.Errorf("decode stdout frame base64: %w", err)
 		}
 		_, err = os.Stdout.Write(raw)
 		return err
@@ -218,9 +218,14 @@ func renderAttachFrame(f sessionhost.Frame) error {
 		}
 		return nil
 	case "exit":
-		var exitData sessionhost.ExitData
-		_ = json.Unmarshal(f.Data, &exitData)
-		fmt.Fprintf(os.Stderr, "\r\n\x1b[33m[agnt attach] session exited (code %s)\x1b[0m\r\n", platform.FormatExitCode(exitData.Code))
+		var exitData struct{ Code *int }
+		if err := json.Unmarshal(f.Data, &exitData); err != nil {
+			return fmt.Errorf("session exited (code unknown): decode exit frame: %w", err)
+		}
+		if exitData.Code == nil {
+			return errors.New("session exited (code unknown): missing exit code")
+		}
+		fmt.Fprintf(os.Stderr, "\r\n\x1b[33m[agnt attach] session exited (code %s)\x1b[0m\r\n", platform.FormatExitCode(*exitData.Code))
 		return nil
 	default:
 		return nil
@@ -301,16 +306,25 @@ func relayAttachInput(in io.Reader, client *daemonclient.Client, sessionID, atta
 		if n > 0 {
 			forward, detached := scanner.Feed(buf[:n])
 			if len(forward) > 0 && isPrimary {
-				_ = client.SessionHostStdin(sessionID, attachID, forward)
+				if err := client.SessionHostStdin(sessionID, attachID, forward); err != nil {
+					return fmt.Errorf("attach stdin: %w", err)
+				}
 			}
 			if detached {
-				_ = client.SessionHostDetach(sessionID, attachID)
+				if err := client.SessionHostDetach(sessionID, attachID); err != nil {
+					return fmt.Errorf("attach detach: %w", err)
+				}
 				return nil
 			}
 		}
 		if readErr != nil {
 			if leftover := scanner.Flush(); len(leftover) > 0 && isPrimary {
-				_ = client.SessionHostStdin(sessionID, attachID, leftover)
+				if err := client.SessionHostStdin(sessionID, attachID, leftover); err != nil {
+					return fmt.Errorf("attach stdin: %w", err)
+				}
+			}
+			if readErr == io.EOF {
+				return nil
 			}
 			return readErr
 		}
@@ -347,7 +361,12 @@ func runAttachedSession(client *daemonclient.Client, sessionID string, detachCho
 	}
 	stopResize := func() {}
 	if info.primary {
-		stopResize = watchResize(ctx, func(cols, rows int) { _ = client.SessionHostResize(sessionID, cols, rows) })
+		var warned sync.Once
+		stopResize = watchResize(ctx, func(cols, rows int) {
+			if err := client.SessionHostResize(sessionID, cols, rows); err != nil {
+				warned.Do(func() { fmt.Fprintf(os.Stderr, "[agnt attach] resize failed: %v\r\n", err) })
+			}
+		})
 	}
 	stdinDone := make(chan error, 1)
 	go panicSafeRestore(restore, func() { stdinDone <- relayAttachInput(input, client, sessionID, info.id, info.primary, detachChord) })
@@ -360,14 +379,14 @@ func runAttachedSession(client *daemonclient.Client, sessionID string, detachCho
 // resize workers before returning. A non-cancellation frame error always wins,
 // including when local EOF/detach initiated shutdown.
 func joinAttachWorkers(cancel func(), interruptInput func() error, stopResize func(), frameDone, inputDone <-chan error) error {
-	var frameErr error
+	var frameErr, inputErr error
 	var interruptErr error
 	select {
 	case frameErr = <-frameDone:
 		cancel()
 		interruptErr = interruptInput()
 		<-inputDone
-	case <-inputDone:
+	case inputErr = <-inputDone:
 		cancel()
 		frameErr = <-frameDone
 	}
@@ -378,7 +397,10 @@ func joinAttachWorkers(cancel func(), interruptInput func() error, stopResize fu
 	if interruptErr != nil {
 		return interruptErr
 	}
-	return nil
+	if inputErr == io.EOF {
+		return nil
+	}
+	return inputErr
 }
 
 // pollAttachResize is the host-independent Windows resize lifecycle. It emits

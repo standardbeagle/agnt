@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -90,10 +91,11 @@ const (
 )
 
 // mutationCoalescer accumulates a burst of same-target mutations into a rolling
-// summary. It is driven entirely by incoming events (no timer/goroutine, since
-// the stream callback runs sequentially): a different target, a non-mutation
-// event, the time window elapsing, or the cap forces a flush.
+// summary. The stream and expiry callback hold mu through printing.
 type mutationCoalescer struct {
+	mu      sync.Mutex
+	timer   *time.Timer
+	emit    func(string)
 	count   int
 	nodes   int
 	target  string
@@ -113,6 +115,17 @@ func (c *mutationCoalescer) add(m *proxy.MutationEvent) (flush string) {
 	if c.count == 0 {
 		c.target = target
 		c.firstAt = m.Timestamp
+		if c.emit != nil {
+			var timer *time.Timer
+			timer = time.AfterFunc(mutationCoalesceWindow, func() {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				if c.timer == timer { // a stopped timer may already be waiting for mu
+					c.emit(c.flush())
+				}
+			})
+			c.timer = timer
+		}
 	}
 	c.count++
 	c.nodes += nodes
@@ -123,6 +136,10 @@ func (c *mutationCoalescer) add(m *proxy.MutationEvent) (flush string) {
 func (c *mutationCoalescer) flush() string {
 	if c.count == 0 {
 		return ""
+	}
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
 	}
 	line := fmt.Sprintf("[mutation] %d change%s (%d node%s) on %s",
 		c.count, plural(c.count), c.nodes, plural(c.nodes), c.target)
@@ -139,17 +156,19 @@ func streamOnce(ctx context.Context, client *daemonclient.Client, filter protoco
 
 	fmt.Fprintf(os.Stderr, "monitor: connected to %s\n", client.SocketPath())
 
-	mc := &mutationCoalescer{}
 	printLine := func(line string) {
 		if line != "" {
 			fmt.Println(line)
 		}
 	}
 
+	mc := &mutationCoalescer{emit: printLine}
 	err := client.StreamEvents(ctx, filter, func(entry proxy.LogEntry) error {
 		// JSON output stays 1:1 (machine-readable); coalesce only the compact
 		// stream, which is what a human/agent consumer reads.
 		if monitorFormat == "compact" {
+			mc.mu.Lock()
+			defer mc.mu.Unlock()
 			if entry.Type == proxy.LogTypeMutation && entry.Mutation != nil {
 				printLine(mc.add(entry.Mutation))
 				return nil
@@ -169,7 +188,9 @@ func streamOnce(ctx context.Context, client *daemonclient.Client, filter protoco
 
 	// Flush a mutation burst still buffered when the stream ends (page went
 	// quiet or the connection dropped mid-burst).
+	mc.mu.Lock()
 	printLine(mc.flush())
+	mc.mu.Unlock()
 	return err
 }
 

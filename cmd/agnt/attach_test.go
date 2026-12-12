@@ -6,7 +6,22 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/sessionhost"
 )
+
+func TestRenderAttachFrameRejectsCorruptData(t *testing.T) {
+	for _, f := range []sessionhost.Frame{
+		{Type: "stdout", Data: []byte(`{`)},
+		{Type: "stdout", Data: []byte(`"!"`)},
+		{Type: "exit", Data: []byte(`{"code":"bad"}`)},
+		{Type: "exit", Data: []byte(`{}`)},
+	} {
+		if err := renderAttachFrame(f); err == nil {
+			t.Errorf("accepted corrupt %s frame: %s", f.Type, f.Data)
+		}
+	}
+}
 
 func TestParseDetachChord(t *testing.T) {
 	cases := []struct {

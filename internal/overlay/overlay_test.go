@@ -680,6 +680,18 @@ func TestHideMenuReportsModelRepaint(t *testing.T) {
 	}
 }
 
+func TestHideMenuReportsFailedFlush(t *testing.T) {
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	o := New(nil, 80, 24, DefaultConfig())
+	o.SetGate(NewOutputGate(w))
+	o.showPanelDirect()
+	o.gate.Write([]byte("buffered"))
+	o.hideMenu()
+	assert.True(t, o.HasNotifications(), "missing output flush error")
+}
+
 // TestHideMenuDoesNotReplayOutputTheModelAlreadyPainted: while a panel is
 // open the child's output is parsed into the screen model (upstream of the
 // gate) and also buffered by the gate. A close that repaints from the model
