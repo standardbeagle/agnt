@@ -323,6 +323,9 @@ type Daemon struct {
 	// scoped query records it once rather than on every call. Cleared when the
 	// file loads again. Read only by reportScopeConfigError; not user-visible.
 	scopeConfigErrReported sync.Map // project path -> message
+	// untrustedReported dedupes the config_untrusted startup-log entry: shims
+	// and hooks hit the check per command, and the log is a shared ring.
+	untrustedReported sync.Map // project path -> message
 	// restartPending marks processes that restartProcess (PROC RESTART /
 	// RESTART-ALL) is stopping in order to relaunch. The exit watcher reads it
 	// so the old lifetime's exit does not tear down the script's proxies.

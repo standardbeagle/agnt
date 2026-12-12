@@ -29,7 +29,7 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 	}
 	projectPath = normalizePath(projectPath)
 
-	cfg, err := config.LoadAgntConfig(projectPath)
+	cfg, err := d.loadExecutionConfig(ctx, projectPath)
 	if err != nil {
 		return ReconcilePlan{}, err
 	}

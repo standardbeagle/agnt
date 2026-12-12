@@ -46,7 +46,7 @@ func tryAutoConfig(projectPath string) bool {
 		return false
 	}
 
-	notifyUser(overlay.LevelInfo, "detected %s project %q — wrote %s. Edit it to customize; changes apply live.",
+	notifyUser(overlay.LevelInfo, "detected %s project %q — wrote %s. Review it, then run agnt allow.",
 		detected.Type, detected.Name, config.AgntConfigFileName)
 	return true
 }

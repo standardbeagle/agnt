@@ -103,6 +103,7 @@ func TestAutostart_DecliningPortCleanupKillsNothing(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(kdl), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		allowTestProjects(t, dir)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

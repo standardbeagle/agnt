@@ -27,6 +27,7 @@ func shimTestProject(t *testing.T, kdl string) string {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(kdl), 0o644))
+	allowTestProjects(t, dir)
 	return dir
 }
 
@@ -42,7 +43,6 @@ func shimTestDaemon(t *testing.T) *Daemon {
 }
 
 func TestRouteShim_UnshimmedCommandPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 	activeSession(t, d.sessionRegistry, "shim-s1", project, "")
@@ -56,7 +56,6 @@ func TestRouteShim_UnshimmedCommandPasses(t *testing.T) {
 }
 
 func TestRouteShim_NoSessionPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 
@@ -69,7 +68,6 @@ func TestRouteShim_NoSessionPasses(t *testing.T) {
 }
 
 func TestRouteShim_DisabledPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "shims {\n    enabled false\n}\n")
 	activeSession(t, d.sessionRegistry, "shim-s2", project, "")
@@ -83,7 +81,6 @@ func TestRouteShim_DisabledPasses(t *testing.T) {
 }
 
 func TestRouteShim_GenericCommandPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 	activeSession(t, d.sessionRegistry, "shim-s3", project, "")
@@ -97,7 +94,6 @@ func TestRouteShim_GenericCommandPasses(t *testing.T) {
 }
 
 func TestRouteShim_RuleIgnoreAndBlock(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, `shims {
     rules {
@@ -127,10 +123,16 @@ func TestRouteShim_RuleIgnoreAndBlock(t *testing.T) {
 	assert.Equal(t, "handled", resp.Action)
 	assert.Equal(t, 0, resp.ExitCode)
 	assert.Contains(t, resp.Message, "ignored")
+
+	// Unapproved, the project's rules no longer route anything.
+	require.NoError(t, config.SetProjectAllowed(project, false))
+	resp = d.routeShim(context.Background(), &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "npm", Args: []string{"test"},
+	})
+	assert.Equal(t, "passthrough", resp.Action)
 }
 
 func TestRouteShim_KillUnmanagedPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 	activeSession(t, d.sessionRegistry, "shim-s5", project, "")
@@ -143,7 +145,6 @@ func TestRouteShim_KillUnmanagedPasses(t *testing.T) {
 }
 
 func TestRouteShim_PortReport(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 	activeSession(t, d.sessionRegistry, "shim-s6", project, "")
@@ -421,10 +422,10 @@ func TestShimRegisterProtocolRoundTrip(t *testing.T) {
 // every match lives in a different project, the whole command passes
 // through to the real binary.
 func TestRouteShim_KillCrossProjectPasses(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	projectA := shimTestProject(t, "scripts {}\n")
 	projectB := shimTestProject(t, "scripts {}\n")
+	allowTestProjects(t, projectA, projectB)
 	activeSession(t, d.sessionRegistry, "shim-xproj", projectA, "")
 
 	// A managed process owned by project B whose command matches the
@@ -481,7 +482,6 @@ func TestRouteShim_KillMixedPIDsPasses(t *testing.T) {
 // TestShimRunOneShot_PostNoteOnStartFailure pins the quiesce guarantee: the
 // watch-restart note runs even when the command never starts.
 func TestShimRunOneShot_PostNoteOnStartFailure(t *testing.T) {
-	t.Parallel()
 	d := shimTestDaemon(t)
 	project := shimTestProject(t, "scripts {}\n")
 
@@ -529,7 +529,6 @@ func TestShimWatcherAlive(t *testing.T) {
 }
 
 func TestShimScriptName(t *testing.T) {
-	t.Parallel()
 	project := shimTestProject(t, `scripts {
     dev {
         run "vite"

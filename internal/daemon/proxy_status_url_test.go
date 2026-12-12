@@ -17,6 +17,7 @@ func TestProxyStatusURLConfigNameRoundTrip(t *testing.T) {
 	d, client, _, dir := newHubProxyTestDaemon(t)
 	path := filepath.Join(dir, config.AgntConfigFileName)
 	require.NoError(t, os.WriteFile(path, []byte("proxies {\n web {\n port 5173\n }\n}\n"), 0600))
+	allowTestProjects(t, dir)
 	cfg, err := config.LoadAgntConfig(dir)
 	require.NoError(t, err)
 	id := makeProcessID(dir, "web")

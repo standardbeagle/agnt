@@ -34,6 +34,7 @@ func TestAutostartReconcile_RoundTrip(t *testing.T) {
 
 	project := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(project, ".agnt.kdl"), []byte("scripts {\n}\n"), 0o644))
+	allowTestProjects(t, project)
 
 	res, err := c.AutostartReconcile(project)
 	require.NoError(t, err, "AUTOSTART RECONCILE must dispatch to its handler")

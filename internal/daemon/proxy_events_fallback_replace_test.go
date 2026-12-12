@@ -59,6 +59,7 @@ proxies {
 `, port)); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+	allowTestProjects(t, project)
 
 	scriptID := makeProcessID(project, "dev")
 	if registerOwner {

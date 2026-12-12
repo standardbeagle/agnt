@@ -14,6 +14,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRefusedHostDiagnostic(t *testing.T) {
+	ps, err := NewProxyServer(ProxyConfig{ID: "web", TargetURL: "http://localhost:5173", MaxLogSize: 100})
+	require.NoError(t, err)
+	h := ps.rateLimited(http.NotFoundHandler())
+	for _, host := range []string{"one.example", "two.example", "one.example", "ONE.example"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://"+host, nil))
+		require.Equal(t, 421, w.Code)
+	}
+	var messages []string
+	for _, e := range ps.logger.Query(LogFilter{Types: []LogEntryType{LogTypeDiagnostic}}) {
+		if d := e.Diagnostic; d.Event == "host_refused" {
+			require.Equal(t, DiagnosticWarning, d.Level)
+			require.Contains(t, d.Message, "public-url")
+			require.Contains(t, d.Message, "proxy_id")
+			messages = append(messages, d.Message)
+		}
+	}
+	require.Len(t, messages, 2)
+	require.Contains(t, messages[0]+messages[1], "one.example")
+	require.Contains(t, messages[0]+messages[1], "two.example")
+}
+
 // TestProxyRequestRateCapReturns429 pins the dev proxy's request-rate cap: past
 // the burst a client gets 429 without the backend being touched, the refusal is
 // reported as a diagnostic, and the budget comes back as the clock advances.

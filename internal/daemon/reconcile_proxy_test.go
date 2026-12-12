@@ -79,6 +79,7 @@ func TestReconcileProxyOnlyChanges(t *testing.T) {
 	write := func(target, status string) {
 		t.Helper()
 		require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf("proxies {\n web {\n url %q\n status-url %q\n }\n}\n", target, status)), 0600))
+		allowTestProjects(t, dir)
 	}
 	ctx := context.Background()
 	id := makeProcessID(dir, "web")
@@ -115,6 +116,7 @@ func TestReconcileProxyOnlyChanges(t *testing.T) {
 	manual, err := d.proxym.Create(ctx, proxy.ProxyConfig{ID: "manual", Path: dir, TargetURL: "http://127.0.0.1:5175"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, []byte("proxies {\n}\n"), 0600))
+	allowTestProjects(t, dir)
 	plan, err = d.ReconcileProjectConfig(ctx, dir)
 	require.NoError(t, err)
 	require.Equal(t, []string{"web"}, plan.StopProxies)
@@ -146,6 +148,7 @@ func TestRestoreConfiguredProxyUsesCurrentConfig(t *testing.T) {
 	d := NewForTest(t, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(t.TempDir(), "state.json")})
 	path := filepath.Join(dir, config.AgntConfigFileName)
 	require.NoError(t, os.WriteFile(path, []byte("proxies {\n web {\n url \"http://127.0.0.1:5174\"\n status-url \"https://current.example\"\n }\n}\n"), 0600))
+	allowTestProjects(t, dir)
 	id := makeProcessID(dir, "web")
 	d.stateMgr.AddProxy(PersistentProxyConfig{ID: id, Path: dir, TargetURL: "http://127.0.0.1:5173", ConfigName: "web"})
 	d.restoreProxies()

@@ -96,6 +96,7 @@ func TestProcRunFromConfig_StillFollowsConfig(t *testing.T) {
 	kdlPath := filepath.Join(tmpDir, ".agnt.kdl")
 	declared := "scripts {\n    svc {\n        " + kdlExec(command, args) + "\n    }\n}\n"
 	require.NoError(t, os.WriteFile(kdlPath, []byte(declared), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	// An earlier ad-hoc launch under the same name must not leave the
 	// declared script exempt.
@@ -112,6 +113,7 @@ func TestProcRunFromConfig_StillFollowsConfig(t *testing.T) {
 
 	// The script leaves the config.
 	require.NoError(t, os.WriteFile(kdlPath, []byte("scripts {\n}\n"), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	plan, err := d.ReconcileProjectConfig(context.Background(), dir)
 	require.NoError(t, err)
@@ -245,6 +247,7 @@ func TestProcRunFromConfig_CallerUnboundedTimeoutWins(t *testing.T) {
 	dir := normalizePath(tmpDir)
 	kdl := "scripts {\n    db {\n        run \"echo db\"\n    }\n    api {\n        run \"echo api\"\n        depends-on \"db\" timeout=60\n    }\n}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".agnt.kdl"), []byte(kdl), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	resp, err := client.ProcRun("api", daemonclient.ProcRunConfig{ProjectPath: tmpDir, FromConfig: true, DependsOnTimeout: -1})
 	require.NoError(t, err)

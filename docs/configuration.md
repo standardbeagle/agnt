@@ -6,6 +6,20 @@ the detailed reference.
 
 Remote SSH has no shipped `.agnt.kdl` keys. Use the `agnt ssh` and `agnt push` flags in [remote-ssh.md](remote-ssh.md); SSH KDL shown in archived design specs is not implemented configuration.
 
+## Approving a project
+
+Scripts and lifecycle hooks can run shell commands. Review `.agnt.kdl` and the code it invokes before you approve it, especially after cloning a repository.
+
+```sh
+agnt allow                   # current directory
+agnt allow /path/to/project  # another project
+agnt allow --revoke          # remove approval (also accepts a path)
+```
+
+Approval is local to your account. It binds the resolved project directory to the SHA-256 of the file, under `$XDG_STATE_HOME/agnt/allow` (default `~/.local/state/agnt/allow`). External edits require another review and `agnt allow`. Built-in config edits preserve an existing, matching approval; creating a file never grants one. Approval is a CLI operation, with no MCP tool.
+
+For a new or changed file, agnt skips autostart and live reconciliation, including proxies, and reports the command in the startup log and to your AI coding assistant. MCP stays available. Reopen the session after approval to trigger autostart. Revocation does not stop running processes. Approval covers the config file, not changes to the programs it calls.
+
 ## Default query scope
 
 Query/list tools are project-scoped unless a project opts into cross-project results:

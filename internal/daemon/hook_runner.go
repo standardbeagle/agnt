@@ -96,6 +96,10 @@ func (d *Daemon) runLifecycleHook(cmd, scriptName, event string, scriptCfg *conf
 	if cmd == "" {
 		return
 	}
+	// Stop/crash/restart hooks can outlive approval of the launch snapshot.
+	if _, err := d.loadExecutionConfig(d.ctx, projectPath); err != nil {
+		return
+	}
 	dir := resolveWorkingDir(projectPath, scriptCfg.Cwd)
 	if err := RunLifecycleHook(cmd, scriptName, event, scriptCfg, dir, exitCode); err != nil {
 		debug.Warn("daemon", "on-%s hook for %s: %v", event, scriptName, err)

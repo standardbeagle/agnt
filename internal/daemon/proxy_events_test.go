@@ -425,7 +425,6 @@ proxies {
 }
 
 func TestProxyEvent_HandleURLDetected_PreservesProcessIncidentOwner(t *testing.T) {
-	t.Parallel()
 	daemon, tmpDir := newFallbackTestDaemon(t)
 
 	if err := writeFile(filepath.Join(tmpDir, ".agnt.kdl"), `
@@ -437,6 +436,7 @@ proxies {
 `); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+	allowTestProjects(t, tmpDir)
 
 	scriptID := makeProcessID(tmpDir, "dev")
 	daemon.registerIncidentProcessOwner(scriptID, "owned-session")
@@ -1441,6 +1441,7 @@ proxies {
 `); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+	allowTestProjects(t, tmpDir)
 
 	scriptID := makeProcessID(tmpDir, "dev")
 	daemon.recordStartupEntry(scriptID, "", "error", "proxy_creation_failed", "earlier attempt failed", 0)

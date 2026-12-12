@@ -55,6 +55,7 @@ scripts {
 			t.Fatalf("Failed to create lib dir: %v", err)
 		}
 
+		allowTestProjects(t, tmpDir)
 		d.RunAutostart(context.Background(), tmpDir)
 
 		var scripts []*script.Entry
@@ -97,6 +98,7 @@ scripts {
 			t.Fatalf("Failed to write config: %v", err)
 		}
 
+		allowTestProjects(t, tmpDir)
 		d.RunAutostart(context.Background(), tmpDir)
 
 		var entry *script.Entry
@@ -144,6 +146,7 @@ scripts {
 			t.Fatalf("Failed to write config: %v", err)
 		}
 
+		allowTestProjects(t, tmpDir)
 		d.RunAutostart(context.Background(), tmpDir)
 
 		var entry *script.Entry
@@ -241,6 +244,7 @@ scripts {
 }
 `
 		require.NoError(t, writeFile(filepath.Join(tmpDir, ".agnt.kdl"), configContent))
+		allowTestProjects(t, tmpDir)
 		projectPath := normalizePath(tmpDir)
 		t.Cleanup(func() {
 			stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -281,6 +285,7 @@ scripts {
 			t.Fatalf("Failed to write config: %v", err)
 		}
 
+		allowTestProjects(t, tmpDir)
 		d.RunAutostart(context.Background(), tmpDir)
 
 		// Wait for the ephemeral script to appear in the registry and reach a terminal state.
@@ -340,6 +345,7 @@ scripts {
 			t.Fatalf("Failed to write config: %v", err)
 		}
 
+		allowTestProjects(t, tmpDir)
 		d.RunAutostart(context.Background(), tmpDir)
 
 		entry, ok := d.ScriptRegistry().Get("manual-only", normalizePath(tmpDir))

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sblinch/kdl-go"
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 // Surgical .agnt.kdl edits.
@@ -85,7 +86,7 @@ func SetProxyProperties(path, proxyID string, props [][2]string) error {
 		}
 	}
 
-	return writeFileAtomic(path, edited)
+	return writeConfigEdit(path, original, []byte(edited))
 }
 
 // setNestedProperty sets `key value` inside the block addressed by names,
@@ -339,35 +340,32 @@ func unquoteKDL(token string) string {
 	return strings.Trim(token, `"`)
 }
 
-// writeFileAtomic writes via a temp file in the same directory then renames, so
-// a crash mid-write can never leave a half-written config the daemon would
-// refuse to load.
-func writeFileAtomic(path, content string) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".agnt.kdl.*")
-	if err != nil {
-		return fmt.Errorf("create temp config: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write temp config: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("sync temp config: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp config: %w", err)
-	}
-	// Match the mode of the file being replaced when it exists.
+func writeConfigEdit(path string, original, content []byte) error {
+	mode := os.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
-		_ = os.Chmod(tmpName, info.Mode())
+		mode = info.Mode().Perm()
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	// Check the actual input to the edit and approve only our output, never
+	// bytes another writer may have put on disk after the rename.
+	var record string
+	if original != nil && filepath.Base(path) == AgntConfigFileName {
+		p, err := trustPath(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		switch err := checkTrust(p, original); err {
+		case nil:
+			record = p
+		case ErrConfigNew, ErrConfigChanged:
+		default:
+			return err
+		}
+	}
+	if err := pathutil.WriteFileAtomic(path, content, mode); err != nil {
 		return fmt.Errorf("replace config: %w", err)
+	}
+	if record != "" {
+		return pathutil.WriteFileAtomic(record, []byte(digest(content)), 0o600)
 	}
 	return nil
 }
@@ -382,7 +380,11 @@ func SaveAgntConfigText(path, text string) error {
 	if _, err := ParseAgntConfig(text); err != nil {
 		return fmt.Errorf("not saved — config does not parse: %w", err)
 	}
-	return writeFileAtomic(path, text)
+	original, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return writeConfigEdit(path, original, []byte(text))
 }
 
 // ValidateAgntConfigText reports whether text would load, without writing

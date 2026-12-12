@@ -39,6 +39,7 @@ func (ps *ProxyServer) rateLimited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if limiter.Allow(publish.ShareIPKey("", r.RemoteAddr)) {
 			if !ps.allowedHost(r) {
+				ps.reportRefusedHost(r.Host)
 				http.Error(w, "unrecognized proxy Host (a tunnel needs proxy_id, a reverse proxy public-url)", http.StatusMisdirectedRequest)
 				return
 			}
@@ -60,6 +61,26 @@ func (ps *ProxyServer) rateLimited(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+	})
+}
+
+func (ps *ProxyServer) reportRefusedHost(host string) {
+	// Cap both the retained key size and the lifetime warning budget. Host
+	// is remote input; even a rejected request must not grow state forever.
+	key := strings.ToLower(host[:min(len(host), 260)])
+	ps.refusedHostsMu.Lock()
+	if ps.refusedHosts == nil {
+		ps.refusedHosts = make(map[string]bool)
+	}
+	if ps.refusedHosts[key] || len(ps.refusedHosts) >= 32 {
+		ps.refusedHostsMu.Unlock()
+		return
+	}
+	ps.refusedHosts[strings.Clone(key)] = true
+	ps.refusedHostsMu.Unlock()
+	ps.logger.LogDiagnostic(ProxyDiagnostic{
+		Timestamp: time.Now(), Level: DiagnosticWarning, Category: "proxy", Event: "host_refused",
+		Message: fmt.Sprintf("Proxy %s refused Host %.260q (421). If legitimate, set public-url or pass proxy_id to the tunnel.", ps.ID, host),
 	})
 }
 

@@ -470,7 +470,6 @@ func TestDaemon_ScriptRegistryInitialized(t *testing.T) {
 }
 
 func TestDaemon_AutostartRegistersInScriptRegistry(t *testing.T) {
-	t.Parallel()
 	tmpDir := t.TempDir()
 
 	configPath := filepath.Join(tmpDir, ".agnt.kdl")
@@ -490,6 +489,7 @@ scripts {
 	d, _ := newBootedDaemon(t)
 
 	ctx := context.Background()
+	allowTestProjects(t, tmpDir)
 	d.RunAutostart(ctx, tmpDir)
 
 	// Verify ScriptEntry was registered

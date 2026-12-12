@@ -101,6 +101,7 @@ func TestProcRun_FromConfigAppliesScriptConfiguration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tmpDir, ".agnt.kdl"), []byte(kdl), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	allowTestProjects(t, tmpDir)
 
 	result, err := client.ProcRun("report", daemonclient.ProcRunConfig{
 		ProjectPath: tmpDir, FromConfig: true, Mode: "foreground-raw",

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -64,6 +65,7 @@ func TestRunTool_RawDependsOnHoldsLaunch(t *testing.T) {
 // depends_on_timeout bounds the configured wait.
 func TestRunTool_DeclaredScriptDependencies(t *testing.T) {
 	// No t.Parallel(): starts a real daemon.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dt, _ := attachTestDaemon(t)
 	require.NoError(t, dt.ensureConnected())
 	project, err := os.Getwd()
@@ -71,6 +73,7 @@ func TestRunTool_DeclaredScriptDependencies(t *testing.T) {
 	// depends-on with no timeout waits without bound.
 	kdl := "scripts {\n    db {\n        run \"echo db\"\n    }\n    api {\n        run \"echo api\"\n        depends-on \"db\"\n    }\n}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(project, ".agnt.kdl"), []byte(kdl), 0o644))
+	require.NoError(t, config.SetProjectAllowed(project, true))
 
 	res, _, err := dt.makeRunHandler()(context.Background(), nil, RunInput{
 		Path: project, ScriptName: "api", DependsOn: []string{"db"},

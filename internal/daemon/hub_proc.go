@@ -999,8 +999,8 @@ type procRunPayload struct {
 // means in .agnt.kdl).
 //
 // The returned config is a copy: extraArgs belong to this one launch.
-func scriptFromProjectConfig(projectPath, name string, extraArgs []string) (*config.ScriptConfig, []string, time.Duration, error) {
-	agntCfg, err := config.LoadAgntConfig(projectPath)
+func (d *Daemon) scriptFromProjectConfig(ctx context.Context, projectPath, name string, extraArgs []string) (*config.ScriptConfig, []string, time.Duration, error) {
+	agntCfg, err := d.loadExecutionConfig(ctx, projectPath)
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("failed to load .agnt.kdl from %s: %w", projectPath, err)
 	}
@@ -1167,7 +1167,7 @@ func (d *Daemon) hubHandleProcRun(ctx context.Context, conn *hubpkg.Connection, 
 	if payload.FromConfig {
 		callerTimeout := depTimeout
 		var cfgErr error
-		scriptCfg, deps, depTimeout, cfgErr = scriptFromProjectConfig(projectPath, name, payload.ExtraArgs)
+		scriptCfg, deps, depTimeout, cfgErr = d.scriptFromProjectConfig(withAutostartOwner(ctx, conn.SessionCode()), projectPath, name, payload.ExtraArgs)
 		if cfgErr != nil {
 			return conn.WriteErr(hubproto.ErrNotFound, fmt.Sprintf("PROC RUN: %v", cfgErr))
 		}

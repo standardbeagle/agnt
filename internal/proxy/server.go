@@ -51,6 +51,8 @@ type ProxyServer struct {
 	// rateDiagnosticAt is the UnixNano of the last "request rate capped"
 	// diagnostic, so a flood reports itself at a bounded rate.
 	rateDiagnosticAt atomic.Int64
+	refusedHostsMu   sync.Mutex
+	refusedHosts     map[string]bool
 	pageTracker      *PageTracker
 	// httpServer is replaced by the runServer auto-restart loop, so it is
 	// published atomically; readers (Stop, Serve) must Load() it.

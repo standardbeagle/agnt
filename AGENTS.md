@@ -53,6 +53,7 @@ Design decisions that everything else follows:
 6. **No silent failures** — anything declared in `.agnt.kdl` either happens or surfaces a visible event to the agent and session log; `debug.Log` alone is not enough.
 7. **Session scoping is the default; global is the audited exception** (`scope.Scope`, `resolveProjectScope`).
 8. **`internal/overlay` must not be imported by `internal/daemon`** (import cycle) — pass data over IPC, interfaces, or strings.
+9. **Project approval is CLI-only** — `agnt allow` binds everything agnt runs or starts from `.agnt.kdl` (`config.LoadAllowedConfig` via `loadExecutionConfig`: autostart, reconcile, declared `proc run`, shims, lifecycle hooks, configured proxies) to the user's approved file hash and resolved project directory.
 
 Detail loads automatically from `.claude/rules/` when you open files in the matching packages.
 

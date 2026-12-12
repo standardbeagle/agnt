@@ -34,7 +34,7 @@ func (d *Daemon) restoreProxies() {
 
 	for _, pc := range proxies {
 		if pc.ConfigName != "" {
-			cfg, err := config.LoadAgntConfig(pc.Path)
+			cfg, err := d.loadExecutionConfig(d.ctx, pc.Path)
 			if err != nil {
 				d.startupLog(pc.Path).Error(pc.ConfigName, "proxy_creation_failed", fmt.Sprintf("cannot restore proxy config: %v", err))
 				continue

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 
 	"github.com/standardbeagle/agnt/internal/scope"
@@ -137,6 +138,7 @@ func writeAgntKDL(t *testing.T, dir, content string) {
 	t.Helper()
 	err := os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(content), 0644)
 	require.NoError(t, err)
+	require.NoError(t, config.SetProjectAllowed(dir, true)) // state isolated by the E2E harness
 }
 
 // assertProcessAlive asserts that the process with the given PID exists and
@@ -389,6 +391,7 @@ func TestE2E_InfrastructureHelpers(t *testing.T) {
 
 	t.Run("writeAgntKDL_creates_file", func(t *testing.T) {
 		dir := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		writeAgntKDL(t, dir, `scripts { dev { run "echo hi" } }`)
 		_, err := os.Stat(filepath.Join(dir, ".agnt.kdl"))
 		assert.NoError(t, err)

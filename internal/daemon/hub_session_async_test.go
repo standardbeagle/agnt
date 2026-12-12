@@ -21,7 +21,6 @@ import (
 // much longer to complete. This is the core contract of the async-registration
 // refactor.
 func TestSessionRegister_AsyncReturnsImmediately(t *testing.T) {
-	t.Parallel()
 	tmpDir := sockdir.Short(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
@@ -42,6 +41,7 @@ scripts {
 
 `
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".agnt.kdl"), []byte(configContent), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	// NewForTest skips the host-global startup ops (cleanupOrphans,
 	// startupPortCleanup, restoreProxies, orphan scan) and shortens the
@@ -84,6 +84,7 @@ scripts {
     }
 }
 `), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	// NewForTest skips host-global startup ops and shortens the crash-watch to
 	// 200ms; this test asserts the autostart console error reaches the owning
@@ -111,7 +112,6 @@ scripts {
 // for the same project back-to-back, the first sees status=starting (or
 // done, if the run is trivial) and the second sees status=joined.
 func TestSessionRegister_JoinAsObserver(t *testing.T) {
-	t.Parallel()
 	tmpDir := sockdir.Short(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
@@ -124,6 +124,7 @@ scripts {
 }
 `
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".agnt.kdl"), []byte(configContent), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	// NewForTest skips the host-global startup ops (cleanupOrphans,
 	// startupPortCleanup, restoreProxies, orphan scan) and shortens the
@@ -262,7 +263,6 @@ func TestSessionRegister_ReconnectPreservesStartedAt(t *testing.T) {
 // joiner calling SESSION REGISTER receives the progress history accumulated
 // so far.
 func TestSessionRegister_ProgressSnapshotIncludesHistory(t *testing.T) {
-	t.Parallel()
 	tmpDir := sockdir.Short(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
@@ -282,6 +282,7 @@ scripts {
 }
 `
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".agnt.kdl"), []byte(configContent), 0o644))
+	allowTestProjects(t, tmpDir)
 
 	// NewForTest skips the host-global startup ops (cleanupOrphans,
 	// startupPortCleanup, restoreProxies, orphan scan) and shortens the
@@ -336,7 +337,6 @@ scripts {
 // the refactor, AutostartManager is keyed by project path, so distinct
 // projects are independent.
 func TestSessionRegister_NoGlobalSerialization(t *testing.T) {
-	t.Parallel()
 	root := sockdir.Short(t)
 	sockPath := filepath.Join(root, "test.sock")
 
@@ -357,6 +357,7 @@ scripts {
 `
 	require.NoError(t, os.WriteFile(filepath.Join(projectA, ".agnt.kdl"), []byte(slowConfig), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectB, ".agnt.kdl"), []byte(slowConfig), 0o644))
+	allowTestProjects(t, projectA, projectB)
 
 	// NewForTest skips the host-global startup ops (cleanupOrphans,
 	// startupPortCleanup, restoreProxies, orphan scan) and shortens the

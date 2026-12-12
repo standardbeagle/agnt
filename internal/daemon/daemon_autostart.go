@@ -10,6 +10,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/project"
 	"github.com/standardbeagle/go-cli-server/process"
@@ -17,11 +18,38 @@ import (
 )
 
 type AutostartResult struct {
+	Warning       string         `json:"warning,omitempty"`
 	Scripts       []string       `json:"scripts,omitempty"`
 	Proxies       []string       `json:"proxies,omitempty"`
 	Errors        []string       `json:"errors,omitempty"`
 	PortConflicts []PortConflict `json:"port_conflicts,omitempty"`
 	PortsCleared  []PortConflict `json:"ports_cleared,omitempty"`
+}
+
+// Gate the whole plan: even a standalone proxy can launch a named tunnel,
+// and reconciling with the scripts stripped would stop existing processes.
+func (d *Daemon) loadExecutionConfig(ctx context.Context, projectPath string) (*config.AgntConfig, error) {
+	cfg, err := config.LoadAllowedConfig(projectPath)
+	projectPath = normalizePath(projectPath)
+	if err != config.ErrConfigNew && err != config.ErrConfigChanged {
+		if err == nil {
+			d.untrustedReported.Delete(projectPath)
+		}
+		return cfg, err
+	}
+	refusal := fmt.Errorf("%w: its scripts, hooks and proxies were not run. Ask the user to review it and run: agnt allow %s", err, platform.ShellQuote(projectPath))
+	msg := refusal.Error()
+	if prev, loaded := d.untrustedReported.Swap(projectPath, msg); !loaded || prev != msg {
+		d.startupLog(projectPath).Warn("", "config_untrusted", msg)
+	}
+	owner := autostartOwner(ctx)
+	for _, s := range d.sessionRegistry.List(projectPath, false) {
+		if owner == "" || s.Code == owner {
+			d.incidentBus.Publish(incident.NewIncidentEvent(incident.SourceExternal, incident.SeverityWarning, "config_untrusted", msg,
+				incident.Context{SessionID: s.Code, ProjectPath: projectPath}, nil))
+		}
+	}
+	return nil, refusal
 }
 
 // autostartOwnerContextKey carries the session that initiated an asynchronous
@@ -69,9 +97,7 @@ func emitProgress(ch chan<- AutostartProgress, projectPath string, p AutostartPr
 
 // pendingAutostart holds state for a two-phase autostart (prompt mode).
 type pendingAutostart struct {
-	config      *config.AgntConfig
-	projectPath string
-	conflicts   []PortConflict
+	conflicts []PortConflict
 }
 
 // RunAutostart loads .agnt.kdl config from projectPath and starts configured
@@ -126,7 +152,11 @@ func (d *Daemon) RunAutostartAsync(
 	log.Info("", "autostart", fmt.Sprintf("starting autostart for %s", projectPath))
 
 	// Step 2: Load .agnt.kdl.
-	agntConfig, err := config.LoadAgntConfig(projectPath)
+	agntConfig, err := d.loadExecutionConfig(ctx, projectPath)
+	if errors.Is(err, config.ErrConfigNew) || errors.Is(err, config.ErrConfigChanged) {
+		result.Warning = err.Error()
+		return result
+	}
 	if err != nil {
 		msg := fmt.Sprintf("failed to load .agnt.kdl from %s: %v", projectPath, err)
 		log.Error("", "config_error", msg)
@@ -214,9 +244,7 @@ func (d *Daemon) RunAutostartAsync(
 
 		case "prompt":
 			d.pendingAutostarts.Store(projectPath, &pendingAutostart{
-				config:      agntConfig,
-				projectPath: projectPath,
-				conflicts:   conflicts,
+				conflicts: conflicts,
 			})
 			result.PortConflicts = conflicts
 			return result
@@ -425,14 +453,17 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 func (d *Daemon) resumeAutostart(ctx context.Context, projectPath string) *AutostartResult {
 	result := &AutostartResult{}
 
-	val, ok := d.pendingAutostarts.LoadAndDelete(projectPath)
+	_, ok := d.pendingAutostarts.LoadAndDelete(projectPath)
 	if !ok {
 		result.Errors = append(result.Errors, "no pending autostart for this project")
 		return result
 	}
-	pending := val.(*pendingAutostart)
-
-	d.registerAndStartScripts(ctx, pending.config, pending.projectPath, result, nil)
+	cfg, err := d.loadExecutionConfig(ctx, projectPath)
+	if err != nil {
+		result.Errors = append(result.Errors, err.Error())
+		return result
+	}
+	d.registerAndStartScripts(ctx, cfg, projectPath, result, nil)
 	return result
 }
 

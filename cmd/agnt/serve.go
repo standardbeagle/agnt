@@ -340,6 +340,13 @@ func mcpAutostartHandler(runAutostart runAutostartFunc) func(context.Context, *m
 				return
 			}
 
+			// Standalone MCP can have no daemon session (and thus no inbox).
+			if warning, ok := result["warning"].(string); ok {
+				fmt.Fprintln(os.Stderr, "[agnt]", warning)
+				if req != nil && req.Session != nil {
+					_ = req.Session.Log(context.WithoutCancel(ctx), &mcp.LoggingMessageParams{Level: "warning", Data: warning})
+				}
+			}
 			if scripts, ok := result["scripts"]; ok {
 				fmt.Fprintf(os.Stderr, "[agnt] autostart completed: scripts=%v\n", scripts)
 			}

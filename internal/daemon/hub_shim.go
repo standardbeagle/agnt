@@ -81,7 +81,7 @@ func (d *Daemon) routeShim(ctx context.Context, req *protocol.ShimExecRequest) *
 		return passthroughResponse()
 	}
 
-	cfg, err := config.LoadAgntConfig(req.ProjectPath)
+	cfg, err := d.loadExecutionConfig(ctx, req.ProjectPath)
 	if err != nil || cfg == nil || !cfg.ShimsEnabled() {
 		return passthroughResponse()
 	}

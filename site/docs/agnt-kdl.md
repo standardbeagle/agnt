@@ -8,7 +8,15 @@ description: "Complete reference for .agnt.kdl — the configuration file that d
 
 `.agnt.kdl` is a single file in your project root that tells agnt which scripts to run, how to link proxies to them, and what behavior to enable. It uses [KDL](https://kdl.dev) — a node-based document format that's easier to read and write than JSON or YAML for configuration.
 
-agnt looks for `.agnt.kdl` in your project directory and walks up to the filesystem root if needed. If no file exists, agnt falls back to its defaults (no scripts, no proxies).
+agnt looks for `.agnt.kdl` in your project directory. If no file exists, agnt falls back to its defaults (no scripts, no proxies).
+
+## Approve a project before autostart
+
+Scripts and hooks can run shell commands. Review `.agnt.kdl` and the code it calls, then run `agnt allow` in the project directory or `agnt allow /path/to/project`. Reopen the session to trigger autostart. Use `agnt allow --revoke [path]` to remove approval. This does not stop running processes.
+
+Approval is per user, resolved directory and exact file contents. After an external edit, review the changes and run `agnt allow` again. Built-in edits preserve a matching approval but never grant one. Only the CLI offers approval.
+
+Until you approve a new or changed file, agnt skips autostart and live reconciliation, including proxies. The startup log and your AI coding assistant receive the command to run. MCP stays available.
 
 ## File Structure
 

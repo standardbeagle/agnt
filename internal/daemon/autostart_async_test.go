@@ -5,7 +5,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -74,11 +73,6 @@ func newDaemon(t *testing.T, _ string) *Daemon {
 }
 
 // writeConfig writes content to <dir>/.agnt.kdl.
-func writeConfig(t *testing.T, dir, content string) {
-	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(content), 0o644))
-}
-
 func TestAutostartInputErrors(t *testing.T) {
 	d, dir := newFallbackTestDaemon(t)
 	writeConfig(t, dir, "scripts {")

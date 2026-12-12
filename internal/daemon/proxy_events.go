@@ -154,7 +154,7 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 	debug.Log("daemon", "Extracted script name: %q from process ID: %s", scriptName, event.ScriptID)
 
 	// Load agnt configuration
-	agntConfig, err := config.LoadAgntConfig(projectPath)
+	agntConfig, err := d.loadExecutionConfig(d.ctx, projectPath)
 	if err != nil {
 		debug.Warn("daemon", "Failed to load agnt config for %s: %v", projectPath, err)
 		d.recordStartupEntry(event.ScriptID, "", "warning", "proxy_creation_failed",
