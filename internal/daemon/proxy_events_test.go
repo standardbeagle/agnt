@@ -491,6 +491,26 @@ func countStartupEntriesByEvent(daemon *Daemon, eventType string) int {
 	return count
 }
 
+func TestFallbackIgnoresPrunedScript(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	if _, err := d.scriptRegistry.Register("dev", dir, scriptConfigToEntry(&config.ScriptConfig{Run: "dev"})); err != nil {
+		t.Fatal(err)
+	}
+	queue := &Daemon{ctx: t.Context(), scriptRegistry: d.scriptRegistry, proxyEvents: make(chan ProxyEvent, 1)}
+	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Script: "dev", FallbackPort: 8080}}}
+	queue.scheduleFallbackPortChecks(t.Context(), cfg, dir, nil)
+	d.scriptRegistry.Remove("dev", dir)
+	select {
+	case event := <-queue.proxyEvents:
+		d.handleFallbackPortCheck(event)
+	case <-time.After(2 * time.Second):
+		t.Fatal("fallback check not queued")
+	}
+	if _, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+		t.Fatal("fallback created a proxy for a pruned script")
+	}
+}
+
 // TestProxyEvent_HandleFallbackPortCheck_CreatesProxy verifies that a
 // FallbackPortCheck event with no pre-existing proxy creates a proxy targeting
 // localhost:<fallback-port> and records a startup_proxy_fallback_used entry.

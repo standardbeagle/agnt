@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/config"
-	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/go-cli-server/script"
@@ -133,7 +132,9 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 		if err := d.proxym.Stop(ctx, p.ID); err != nil {
 			log.Warn("", "reconcile_proxy_stop_failed", fmt.Sprintf("stop proxy %s: %v", p.ID, err))
 			applyErrs = append(applyErrs, fmt.Sprintf("stop proxy %s: %v", p.ID, err))
-			continue
+			if _, registered := d.exactProxy(p.ID); registered {
+				continue
+			}
 		}
 		d.retireIncidentProxyOwner(p.ID)
 		if d.stateMgr != nil {
@@ -146,10 +147,14 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 	// Retire proxy associations first, before script-stop events can try to
 	// remove the same proxies.
 	for _, name := range plan.StopScripts {
-		d.stopReconcileScript(ctx, name, projectPath, true)
+		if err := d.stopReconcileScript(ctx, name, projectPath, true); err != nil {
+			applyErrs = append(applyErrs, err.Error())
+		}
 	}
 	for _, name := range plan.RestartScripts {
-		d.stopReconcileScript(ctx, name, projectPath, false)
+		if err := d.stopReconcileScript(ctx, name, projectPath, false); err != nil {
+			applyErrs = append(applyErrs, err.Error())
+		}
 	}
 
 	// Delegate all starts (adds + just-stopped changed) and proxy
@@ -306,7 +311,7 @@ func (d *Daemon) applyProxyDisplayConfig(projectPath string, cfg *config.AgntCon
 // prune is false the script merely changed: the process is stopped and the
 // registry entry is marked Stopped so the subsequent RunAutostart relaunches
 // it with the new config.
-func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath string, prune bool) {
+func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath string, prune bool) error {
 	processID := makeProcessID(projectPath, name)
 
 	// Mark daemon-initiated so the outage classifier treats this as a
@@ -316,7 +321,9 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := d.hub.ProcessManager().Stop(stopCtx, processID); err != nil {
-		debug.Warn("daemon", "reconcile: stop %s: %v", processID, err)
+		err = fmt.Errorf("stop script %s: %w", processID, err)
+		d.startupLog(projectPath).Error(name, "reconcile_script_stop_failed", err.Error())
+		return err
 	}
 	d.hub.ProcessManager().RemoveByPath(processID, projectPath)
 	d.retireIncidentProcessOwner(processID)
@@ -331,9 +338,10 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 		d.portKillDeclined.Delete(processID)
 		d.launchEnv.Delete(processID)
 		d.runLaunches.Delete(processID)
-		return
+		return nil
 	}
 	if entry, ok := d.scriptRegistry.Get(name, projectPath); ok {
 		entry.SetState(script.StateStopped)
 	}
+	return nil
 }

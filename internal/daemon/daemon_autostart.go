@@ -29,6 +29,7 @@ type AutostartResult struct {
 // must receive their ownership at creation rather than relying on a one-time
 // registry scan immediately after registration.
 type autostartOwnerContextKey struct{}
+type nonInteractiveAutostartKey struct{}
 
 func withAutostartOwner(ctx context.Context, sessionCode string) context.Context {
 	if sessionCode == "" {
@@ -86,37 +87,7 @@ func (d *Daemon) RunAutostart(ctx context.Context, projectPath string) *Autostar
 // for the interactive prompt. A warning is logged for each conflict that is
 // skipped.
 func (d *Daemon) RunAutostartNonInteractive(ctx context.Context, projectPath string) *AutostartResult {
-	if projectPath == "" {
-		return &AutostartResult{}
-	}
-	projectPath = normalizePath(projectPath)
-
-	// Load config to check port-conflict policy.
-	agntConfig, err := config.LoadAgntConfig(projectPath)
-	if err != nil || agntConfig == nil {
-		// No config or error: fall through to normal RunAutostart which
-		// handles empty config gracefully.
-		return d.RunAutostart(ctx, projectPath)
-	}
-
-	// If the policy is "prompt", temporarily override to "skip" for this call.
-	if agntConfig.EffectivePortConflictPolicy() == "prompt" {
-		// Project is nil whenever .agnt.kdl declares no `project {}` block —
-		// EffectivePortConflictPolicy already treats a nil Project as
-		// "prompt", so this branch is reachable with Project == nil and must
-		// allocate before writing into it.
-		if agntConfig.Project == nil {
-			agntConfig.Project = &config.AgntProjectMeta{}
-		}
-		agntConfig.Project.PortConflict = "skip"
-		d.nonInteractiveConfigOverride.Store(projectPath, agntConfig)
-		defer d.nonInteractiveConfigOverride.Delete(projectPath)
-
-		d.startupLog(projectPath).Info("", "autostart_non_interactive",
-			fmt.Sprintf("port-conflict policy overridden from prompt to skip (non-interactive) for %s", projectPath))
-	}
-
-	return d.RunAutostart(ctx, projectPath)
+	return d.RunAutostart(context.WithValue(ctx, nonInteractiveAutostartKey{}, true), projectPath)
 }
 
 // RunAutostartAsync loads .agnt.kdl config from projectPath and starts
@@ -139,6 +110,7 @@ func (d *Daemon) RunAutostartAsync(
 	// Step 1: Validate input
 	if projectPath == "" {
 		d.startupLog("").Error("", "autostart", "projectPath is empty")
+		result.Errors = append(result.Errors, "projectPath is empty")
 		return result
 	}
 
@@ -153,17 +125,13 @@ func (d *Daemon) RunAutostartAsync(
 
 	log.Info("", "autostart", fmt.Sprintf("starting autostart for %s", projectPath))
 
-	// Step 2: Load .agnt.kdl (or use non-interactive override if present).
-	var agntConfig *config.AgntConfig
-	if override, ok := d.nonInteractiveConfigOverride.Load(projectPath); ok {
-		agntConfig = override.(*config.AgntConfig)
-	} else {
-		var err error
-		agntConfig, err = config.LoadAgntConfig(projectPath)
-		if err != nil {
-			log.Error("", "config_error", fmt.Sprintf("failed to load .agnt.kdl from %s: %v", projectPath, err))
-			return result
-		}
+	// Step 2: Load .agnt.kdl.
+	agntConfig, err := config.LoadAgntConfig(projectPath)
+	if err != nil {
+		msg := fmt.Sprintf("failed to load .agnt.kdl from %s: %v", projectPath, err)
+		log.Error("", "config_error", msg)
+		result.Errors = append(result.Errors, msg)
+		return result
 	}
 	if agntConfig == nil {
 		log.Info("", "no_config", fmt.Sprintf("no .agnt.kdl in %s", projectPath))
@@ -200,6 +168,11 @@ func (d *Daemon) RunAutostartAsync(
 	// does not cover (linked proxies, ports named on the command line) — so
 	// the policy is carried into it whether or not a conflict was found here.
 	policy := agntConfig.EffectivePortConflictPolicy()
+	if policy == "prompt" && ctx.Value(nonInteractiveAutostartKey{}) == true {
+		policy = "skip"
+		log.Info("", "autostart_non_interactive",
+			fmt.Sprintf("port-conflict policy overridden from prompt to skip (non-interactive) for %s", projectPath))
+	}
 	if policy == "skip" {
 		ctx = withPortCleanupDeclined(ctx)
 	}
@@ -435,6 +408,10 @@ func (d *Daemon) registerAndStartScripts(ctx context.Context, cfg *config.AgntCo
 	}
 
 	failedScripts := d.startAutostartScripts(ctx, cfg, projectPath, result, progress)
+	if err := ctx.Err(); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+		return
+	}
 	d.startAutostartProxies(ctx, cfg, projectPath, failedScripts, result)
 }
 
@@ -779,8 +756,7 @@ func (d *Daemon) startAutostartProxies(ctx context.Context, cfg *config.AgntConf
 		if err := d.autostartProxy(ctx, name, proxyConfig, projectPath); err != nil {
 			log.Error(name, "proxy_failed", err.Error())
 			result.Errors = append(result.Errors, fmt.Sprintf("proxy %s: %v", name, err))
-		} else {
-			log.Info(name, "proxy_started", fmt.Sprintf("proxy %s started", name))
+		} else if proxyConfig.Script == "" {
 			result.Proxies = append(result.Proxies, name)
 		}
 	}
@@ -818,6 +794,10 @@ func (d *Daemon) scheduleFallbackPortChecks(_ context.Context, cfg *config.AgntC
 		name := proxyName
 		pc := proxyConfig
 		scriptID := makeProcessID(projectPath, pc.Script)
+		var entry *script.Entry
+		if d.scriptRegistry != nil {
+			entry, _ = d.scriptRegistry.Get(pc.Script, projectPath)
+		}
 
 		go func() {
 			// Wait for URL detection to have a chance. Bound to the daemon
@@ -830,11 +810,12 @@ func (d *Daemon) scheduleFallbackPortChecks(_ context.Context, cfg *config.AgntC
 
 			select {
 			case d.proxyEvents <- ProxyEvent{
-				Type:      FallbackPortCheck,
-				ScriptID:  scriptID,
-				ProxyName: name,
-				Config:    pc,
-				Path:      projectPath,
+				Type:           FallbackPortCheck,
+				ScriptID:       scriptID,
+				ProxyName:      name,
+				Config:         pc,
+				Path:           projectPath,
+				fallbackScript: entry,
 			}:
 				debug.Log("daemon", "Scheduled fallback-port check for proxy %s (script %s)", name, pc.Script)
 			default:
@@ -1160,9 +1141,7 @@ func (d *Daemon) autostartProxy(ctx context.Context, name string, proxyConfig *c
 		debug.Log("daemon", "Queued explicit proxy %s for auto-start", name)
 		d.startupLog(projectPath).Info(name, "proxy_starting", fmt.Sprintf("starting proxy %q → %s", name, targetURL))
 	default:
-		debug.Warn("daemon", "Proxy event channel full, cannot queue proxy %s for auto-start", name)
-		d.startupLog(projectPath).Warn(name, "proxy_creation_failed",
-			fmt.Sprintf("proxy event channel full, cannot queue proxy %s for auto-start", name))
+		return fmt.Errorf("proxy event channel full, cannot queue proxy %s for auto-start", name)
 	}
 
 	return nil

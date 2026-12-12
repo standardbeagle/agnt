@@ -79,6 +79,43 @@ func writeConfig(t *testing.T, dir, content string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(content), 0o644))
 }
 
+func TestAutostartInputErrors(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	writeConfig(t, dir, "scripts {")
+	assert.NotEmpty(t, d.RunAutostart(t.Context(), "").Errors)
+	assert.NotEmpty(t, d.RunAutostart(t.Context(), dir).Errors)
+}
+
+func TestCancelledAutostartSkipsProxies(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	writeConfig(t, dir, "proxies {\n web {\n port 8080\n }\n}\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result := d.RunAutostart(ctx, dir)
+	assert.Contains(t, result.Errors, context.Canceled.Error())
+	assert.Empty(t, result.Proxies)
+	assert.Empty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_starting"))
+}
+
+func TestConcurrentAutostartReadsEditedConfig(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	writeConfig(t, dir, clusterBConfig(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.RunAutostartNonInteractive(ctx, dir)
+	}()
+	defer func() { cancel(); <-done }()
+	require.Eventually(t, func() bool {
+		return len(startupEvents(d, makeProcessID(dir, "b"), "dependency_wait_start")) > 0
+	}, 10*time.Second, 10*time.Millisecond)
+	writeConfig(t, dir, "proxies {\n web {\n port 8080\n }\n}\n")
+	other, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	assert.Contains(t, d.RunAutostart(other, dir).Proxies, "web")
+}
+
 // drainProgress drains a closed progress channel into a slice.
 func drainProgress(ch chan AutostartProgress) []AutostartProgress {
 	var out []AutostartProgress

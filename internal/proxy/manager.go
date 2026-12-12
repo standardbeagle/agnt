@@ -74,7 +74,10 @@ func (pm *ProxyManager) Create(ctx context.Context, config ProxyConfig) (*ProxyS
 	// Store in registry atomically. A check-then-store would let two
 	// concurrent Creates with the same ID both pass the exists-check; the
 	// second Store would overwrite the first and leak its started proxy.
+	// A shutdown sweep can retire the proxy as soon as it is visible.
+	pm.activeCount.Add(1)
 	if _, loaded := pm.proxies.LoadOrStore(config.ID, proxy); loaded {
+		pm.activeCount.Add(-1)
 		if err := proxy.Stop(ctx); err != nil {
 			debug.Log("proxy", "error stopping proxy %s lost to create race: %v", config.ID, err)
 		}
@@ -86,16 +89,9 @@ func (pm *ProxyManager) Create(ctx context.Context, config ProxyConfig) (*ProxyS
 	// this proxy — tear it down ourselves. If the flag is still false here, the
 	// store happened before the sweep and Shutdown will stop it normally.
 	if pm.shuttingDown.Load() {
-		pm.proxies.Delete(config.ID)
-		// Best-effort teardown of the just-started proxy lost to a shutdown
-		// race; we are returning an error to the caller regardless.
-		if err := proxy.Stop(ctx); err != nil {
-			debug.Log("proxy", "error stopping proxy %s lost to shutdown race: %v", config.ID, err)
-		}
-		return nil, errors.New("proxy manager is shutting down")
+		return nil, errors.Join(errors.New("proxy manager is shutting down"), pm.stopProxy(ctx, proxy))
 	}
 
-	pm.activeCount.Add(1)
 	pm.totalStarted.Add(1)
 
 	return proxy, nil
@@ -301,9 +297,11 @@ func (pm *ProxyManager) stopProxies(ctx context.Context, toStop []string) ([]str
 	var stoppedIDs []string
 	sem := semaphore.NewWeighted(maxParallelStops)
 
-	for _, id := range toStop {
+	var ctxErr error
+	for i, id := range toStop {
 		if err := sem.Acquire(ctx, 1); err != nil {
-			break // context cancelled
+			ctxErr = fmt.Errorf("stops not scheduled for %v: %w", toStop[i:], err)
+			break
 		}
 		stopWg.Add(1)
 		go func(proxyID string) {
@@ -327,7 +325,6 @@ func (pm *ProxyManager) stopProxies(ctx context.Context, toStop []string) ([]str
 		close(done)
 	}()
 
-	var ctxErr error
 	select {
 	case <-done:
 		// All proxies stopped
@@ -336,7 +333,9 @@ func (pm *ProxyManager) stopProxies(ctx context.Context, toStop []string) ([]str
 		// would turn a bounded shutdown into a hang. Their results are
 		// appended under mu, so the snapshot below is race-free without
 		// waiting, and a proxy still stopping is simply not reported stopped.
-		ctxErr = ctx.Err()
+		if ctxErr == nil {
+			ctxErr = ctx.Err()
+		}
 	}
 
 	mu.Lock()
@@ -394,28 +393,7 @@ func (pm *ProxyManager) Shutdown(ctx context.Context) error {
 
 	pm.shutdownOnce.Do(func() {
 		pm.shuttingDown.Store(true)
-
-		// Collect IDs to stop so we don't hold Range while stopping.
-		var toStop []string
-		var crashed []*ProxyServer
-		pm.proxies.Range(func(key, value any) bool {
-			proxy := value.(*ProxyServer)
-			if proxy.IsRunning() {
-				toStop = append(toStop, key.(string))
-			} else {
-				crashed = append(crashed, proxy)
-			}
-			return true
-		})
-
-		// Crashed proxies skip the Stop path (it would report a spurious "not
-		// running") but still own a context, a health probe, possibly a named
-		// tunnel and live WebSocket connections — tear them down in full.
-		for _, proxy := range crashed {
-			proxy.teardown(ctx)
-		}
-
-		_, shutdownErr = pm.stopProxies(ctx, toStop)
+		_, shutdownErr = pm.StopAll(ctx)
 	})
 
 	return shutdownErr

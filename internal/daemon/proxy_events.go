@@ -309,6 +309,7 @@ func (d *Daemon) handleExplicitStart(event ProxyEvent) {
 		return
 	}
 
+	d.recordStartupEntry(event.ProxyID, event.ProxyName, "info", "proxy_started", fmt.Sprintf("proxy %s started", event.ProxyName), 0)
 	// Persist proxy config so autostart-driven proxies survive a daemon
 	// restart. Mirrors the MCP tool path in hubHandleProxyStart, and is
 	// idempotent by ID (AddProxy updates existing entries) so a later
@@ -544,7 +545,12 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 	// The check fires fallbackCheckDelay after autostart. If the script died or
 	// was stopped meanwhile, handleScriptStopped has already run and nothing
 	// would tear down a proxy created now, so it would leak its listen port.
-	if event.ScriptID != "" && d.processKnownStopped(event.ScriptID) {
+	retired := false
+	if event.fallbackScript != nil {
+		current, _ := d.scriptRegistry.Get(event.Config.Script, event.Path)
+		retired = current != event.fallbackScript
+	}
+	if retired || (event.ScriptID != "" && d.processKnownStopped(event.ScriptID)) {
 		debug.Log("daemon", "Fallback check for proxy %s: script %s is no longer running, skipping", event.ProxyName, event.ScriptID)
 		d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_skipped_script_stopped",
 			fmt.Sprintf("fallback-port check for proxy %s: script %s is no longer running, no fallback proxy created", event.ProxyName, event.Config.Script), 0)
@@ -732,7 +738,11 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		debug.Warn("daemon", "Failed to stop proxy %s: %v", proxyID, err)
 		d.recordStartupEntry(event.ScriptID, "", "warning", "proxy_stop_failed",
 			fmt.Sprintf("failed to stop proxy %s on script stop: %v", proxyID, err), 0)
-		stillRunning = append(stillRunning, proxyID)
+		if _, registered := d.exactProxy(proxyID); registered {
+			stillRunning = append(stillRunning, proxyID)
+		} else {
+			d.retireIncidentProxyOwner(proxyID)
+		}
 	}
 
 	// Clear tracking, but keep a proxy that failed to stop linked to its

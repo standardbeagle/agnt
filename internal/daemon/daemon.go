@@ -115,7 +115,8 @@ type ProxyEvent struct {
 	// registered (emitScriptExited): a one-shot prerequisite that exited 0 is
 	// ready for its dependents, and a failed relaunch has recorded a failure
 	// they must see, not a reset that leaves them waiting.
-	KeepReadiness bool
+	KeepReadiness  bool
+	fallbackScript *script.Entry // original registry entry; reconcile can retire it before the timer fires
 }
 
 // DaemonConfig holds configuration for the daemon.
@@ -493,11 +494,6 @@ type Daemon struct {
 
 	// Pending two-phase autostarts (prompt mode)
 	pendingAutostarts sync.Map // projectPath → *pendingAutostart
-
-	// Non-interactive config override: when set, RunAutostartAsync uses this
-	// config instead of loading from disk. Set by RunAutostartNonInteractive
-	// to override port-conflict "prompt" with "skip" in channel mode.
-	nonInteractiveConfigOverride sync.Map // projectPath → *config.AgntConfig
 
 	// Pending session cleanups — deferred to allow reconnection to cancel them.
 	// Key: session code, Value: *time.Timer (Stop cancels, fire runs cleanup).

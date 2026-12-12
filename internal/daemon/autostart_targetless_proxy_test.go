@@ -30,3 +30,24 @@ func TestAutostartProxies_TargetlessProxyIsAnErrorNotStarted(t *testing.T) {
 	assert.Empty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_started"))
 	assert.NotEmpty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_failed"))
 }
+
+func TestAutostartProxies_FullQueue(t *testing.T) {
+	d := &Daemon{proxyEvents: make(chan ProxyEvent, 1), startupErrorStore: NewStartupLogStore(10)}
+	d.proxyEvents <- ProxyEvent{}
+	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Port: 8080}}}
+	result := &AutostartResult{}
+	d.startAutostartProxies(t.Context(), cfg, t.TempDir(), nil, result)
+	assert.Contains(t, strings.Join(result.Errors, ""), "channel full")
+	assert.Empty(t, result.Proxies)
+}
+
+func TestAutostartProxies_DeferredNotStarted(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	cfg := &config.AgntConfig{Proxies: map[string]*config.ProxyConfig{"web": {Autostart: true, Script: "dev"}}}
+	result := &AutostartResult{}
+	d.startAutostartProxies(t.Context(), cfg, dir, nil, result)
+	assert.Empty(t, result.Proxies)
+	assert.Empty(t, result.Errors)
+	assert.NotEmpty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_deferred"))
+	assert.Empty(t, startupEvents(d, makeProcessID(dir, "web"), "proxy_started"))
+}

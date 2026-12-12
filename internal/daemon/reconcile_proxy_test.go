@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,8 +12,59 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/go-cli-server/process"
+	"github.com/standardbeagle/go-cli-server/script"
 	"github.com/stretchr/testify/require"
 )
+
+func TestReconcileKeepsScriptOnStopFailure(t *testing.T) {
+	d, dir := newFallbackTestDaemon(t)
+	entry, err := d.scriptRegistry.Register("dev", dir, &script.Config{Run: "dev"})
+	require.NoError(t, err)
+	entry.SetState(script.StateStarting)
+	id := makeProcessID(dir, "dev")
+	p := process.NewManagedProcess(process.ProcessConfig{ID: id, ProjectPath: dir})
+	p.SetState(process.StateStarting)
+	require.NoError(t, d.ProcessManager().Register(p))
+	defer d.ProcessManager().RemoveByPath(id, dir)
+	_, err = d.ReconcileProjectConfig(t.Context(), dir)
+	require.ErrorContains(t, err, "cannot stop process")
+	got, err := d.ProcessManager().Get(id)
+	require.NoError(t, err)
+	require.Same(t, p, got)
+}
+
+func TestReconcileRetiresProxyAfterShutdownError(t *testing.T) {
+	d := NewForTest(t, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(t.TempDir(), "state.json")})
+	dir := normalizePath(t.TempDir())
+	id := makeProcessID(dir, "web")
+	active, release := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(active)
+		<-release
+	}))
+	defer upstream.Close()
+	defer close(release)
+	d.handleExplicitStart(ProxyEvent{ProxyID: id, ProxyName: "web", Path: dir, Config: &config.ProxyConfig{URL: upstream.URL}})
+	p, err := d.proxym.Get(id)
+	require.NoError(t, err)
+	require.Len(t, d.stateMgr.GetProxies(), 1)
+	go func() {
+		if resp, err := http.Get("http://" + p.ListenAddr); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	select {
+	case <-active:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request never reached upstream")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = d.ReconcileProjectConfig(ctx, dir)
+	require.ErrorContains(t, err, "stop proxy")
+	require.Empty(t, d.stateMgr.GetProxies())
+}
 
 func TestReconcileProxyOnlyChanges(t *testing.T) {
 	d := NewForTest(t, DaemonConfig{})

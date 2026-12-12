@@ -11,6 +11,52 @@ import (
 	"github.com/standardbeagle/agnt/internal/scope"
 )
 
+func TestProxyManager_ShutdownRetiresCrashed(t *testing.T) {
+	pm := NewProxyManager()
+	p, err := pm.Create(t.Context(), ProxyConfig{ID: "web", TargetURL: "http://localhost:9999"})
+	require.NoError(t, err)
+	MarkCrashedForTest(t, p)
+	require.NoError(t, pm.Shutdown(t.Context()))
+	assert.Zero(t, pm.ActiveCount())
+	_, err = pm.Get(p.ID)
+	assert.ErrorIs(t, err, ErrProxyNotFound)
+}
+
+func TestProxyManager_StopAllReportsUnscheduled(t *testing.T) {
+	pm := NewProxyManager()
+	_, err := pm.Create(t.Context(), ProxyConfig{ID: "web", TargetURL: "http://localhost:9999"})
+	require.NoError(t, err)
+	defer pm.Shutdown(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	stopped, err := pm.StopAll(ctx)
+	assert.Empty(t, stopped)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "web")
+}
+
+// Shutdown can retire a proxy the instant it is visible. At that point it
+// must already be counted, even if Create hasn't returned yet.
+func TestProxyManager_CountAtPublication(t *testing.T) {
+	for range 100 {
+		pm := NewProxyManager()
+		created := make(chan error, 1)
+		go func() {
+			_, err := pm.Create(t.Context(), ProxyConfig{ID: "web", TargetURL: "http://localhost:9999"})
+			created <- err
+		}()
+		for len(created) == 0 {
+			if _, err := pm.Get("web"); err == nil {
+				assert.Equal(t, int64(1), pm.ActiveCount(), "published proxy not counted")
+				break
+			}
+		}
+		require.NoError(t, <-created)
+		require.NoError(t, pm.Shutdown(t.Context()))
+		require.Zero(t, pm.ActiveCount())
+	}
+}
+
 func TestProxyManager_Create(t *testing.T) {
 	pm := NewProxyManager()
 	ctx := context.Background()
