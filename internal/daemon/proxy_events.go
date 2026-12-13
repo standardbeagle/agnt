@@ -246,32 +246,9 @@ func (d *Daemon) handleURLDetected(event ProxyEvent) {
 				fmt.Sprintf("proxy %s started for detected URL %s", proxyID, event.URL), server.BoundPort())
 		}
 
-		if owner, ok := d.incidentProcessOwner.Load(event.ScriptID); ok {
-			d.registerIncidentProxyResourceOwner(server.ID, ownerAsIncidentResource(owner))
-		} else if fallbackOwner != nil {
-			d.registerIncidentProxyResourceOwner(server.ID, ownerAsIncidentResource(fallbackOwner))
-		}
-		d.proxyConfigs.Store(server.ID, configuredProxy{name: proxyName, signature: proxySignature(proxyConfig)})
-		d.wireProxyLogger(server)
-
-		// Bind to the overlay of the session that owns this project. Fail
-		// closed if no session is registered yet — rebindProxyOverlays wires
-		// it up when the session connects. Never fall back to a global
-		// endpoint, which would route this project's browser messages to
-		// whichever session set it last (cross-project leak).
-		if ep := d.overlayEndpointForProject(projectPath); ep != "" {
-			server.SetOverlayEndpoint(ep)
-			debug.Log("daemon", "Set session overlay endpoint for proxy %s: %s", proxyID, ep)
-		} else {
-			debug.Log("daemon", "No session overlay for proxy %s (path=%q) yet — will late-bind on session connect", proxyID, projectPath)
-		}
-
-		// Track script -> proxy association
-		d.trackScriptProxy(event.ScriptID, proxyID)
-
-		// Register wait-for dependencies — gates the proxy's
-		// forwarding path until every listed script signals ready.
-		d.registerProxyDependencies(server, proxyID, proxyConfig, projectPath)
+		d.inheritProxyOwner(server.ID, event.ScriptID, fallbackOwner)
+		d.snapshotProxyConfig(server.ID, proxyName, proxyConfig)
+		d.wireCreatedProxy(server, proxyConfig, URLDetected, event.ScriptID)
 
 		debug.Log("daemon", "Created proxy %s targeting %s", proxyID, event.URL)
 	}
@@ -310,13 +287,9 @@ func (d *Daemon) handleExplicitStart(event ProxyEvent) {
 	}
 
 	d.recordStartupEntry(event.ProxyID, event.ProxyName, "info", "proxy_started", fmt.Sprintf("proxy %s started", event.ProxyName), 0)
-	// Persist proxy config so autostart-driven proxies survive a daemon
-	// restart. Mirrors the MCP tool path in hubHandleProxyStart, and is
-	// idempotent by ID (AddProxy updates existing entries) so a later
-	// refactor that routes the tool path through handleExplicitStart won't
-	// introduce a duplicate-write concern.
+	// Manual proxies have no config node for reconciliation.
 	if event.ProxyName != "" {
-		d.proxyConfigs.Store(server.ID, configuredProxy{name: event.ProxyName, signature: proxySignature(event.Config)})
+		d.snapshotProxyConfig(server.ID, event.ProxyName, event.Config)
 	}
 	if d.stateMgr != nil {
 		// Persist the port actually bound: the requested one is -1 (allocate)
@@ -345,39 +318,7 @@ func (d *Daemon) handleExplicitStart(event ProxyEvent) {
 	d.registerExplicitProxyEntry(event.Path, event.ProxyID, server.ListenAddr)
 
 	d.registerIncidentProxyOwner(server.ID, event.OwnerSession)
-	d.wireProxyLogger(server)
-
-	// Bind to the owning session's overlay (fail closed; late-bind on connect).
-	// A path-less explicit proxy cannot be attributed to a project, so it gets
-	// no overlay binding rather than a leaky global default.
-	if event.Path != "" {
-		if ep := d.overlayEndpointForProject(event.Path); ep != "" {
-			server.SetOverlayEndpoint(ep)
-			debug.Log("daemon", "Set session overlay endpoint for explicit proxy %s: %s", event.ProxyID, ep)
-		} else {
-			debug.Log("daemon", "No session overlay for explicit proxy %s (path=%q) yet — will late-bind on session connect", event.ProxyID, event.Path)
-		}
-	} else {
-		debug.Log("daemon", "Explicit proxy %s has no project path — no overlay binding (proxy→agent messages unavailable)", event.ProxyID)
-	}
-
-	// Surface the missing overlay wire-up as a visible startup warning so
-	// the AI agent sees it via get_incidents — browser→agent messages (panel
-	// input, sketch JSON, design-mode state) silently fail to reach the
-	// agent without an overlay endpoint. Moved from hubHandleProxyStart in
-	// T3 so every ExplicitStart path (MCP tool, autostart, future fallback)
-	// emits the same warning.
-	if !server.HasOverlayEndpoint() {
-		d.recordStartupEntry(event.ProxyID, event.ProxyID, "warning", "proxy_no_overlay",
-			fmt.Sprintf("proxy %s has no overlay endpoint — browser messages will not reach agent", event.ProxyID), 0)
-	}
-
-	// Register wait-for dependencies for explicit proxies too.
-	// Explicit proxies (e.g. `autostart true` without a script link)
-	// can still declare `wait-for` to hold forwarding until backend
-	// scripts bind. The dependency names resolve against the project
-	// scripts just like the script-linked path.
-	d.registerProxyDependencies(server, event.ProxyID, event.Config, event.Path)
+	d.wireCreatedProxy(server, event.Config, ExplicitStart, "")
 
 	// Populate the script→proxy reverse index when the explicit proxy
 	// declares a linked script. This mirrors the URL-detected path's
@@ -399,6 +340,41 @@ func (d *Daemon) handleExplicitStart(event ProxyEvent) {
 	}
 
 	debug.Log("daemon", "Created explicit proxy %s targeting %s", event.ProxyID, targetURL)
+}
+
+func (d *Daemon) snapshotProxyConfig(id, name string, cfg *config.ProxyConfig) {
+	d.proxyConfigs.Store(id, configuredProxy{name: name, signature: proxySignature(cfg)})
+}
+
+func (d *Daemon) inheritProxyOwner(id, scriptID string, fallbackOwner any) {
+	owner, ok := d.incidentProcessOwner.Load(scriptID)
+	if !ok {
+		owner = fallbackOwner
+	}
+	d.registerIncidentProxyResourceOwner(id, ownerAsIncidentResource(owner))
+}
+
+// Register the owner first: wireProxyLogger captures it for the server's lifetime.
+func (d *Daemon) wireCreatedProxy(server *proxy.ProxyServer, cfg *config.ProxyConfig, source ProxyEventType, scriptID string) {
+	d.wireProxyLogger(server)
+	// Fail closed: rebindProxyOverlays late-binds on session connect. A global
+	// fallback would route browser messages to another project's session.
+	if server.Path == "" {
+		debug.Log("daemon", "Explicit proxy %s has no project path — no overlay binding (proxy→agent messages unavailable)", server.ID)
+	} else if ep := d.overlayEndpointForProject(server.Path); ep != "" {
+		server.SetOverlayEndpoint(ep)
+		debug.Log("daemon", "Set session overlay endpoint for proxy %s: %s", server.ID, ep)
+	} else {
+		debug.Log("daemon", "No session overlay for proxy %s (path=%q) yet — will late-bind on session connect", server.ID, server.Path)
+	}
+	if source == ExplicitStart && !server.HasOverlayEndpoint() {
+		d.recordStartupEntry(server.ID, server.ID, "warning", "proxy_no_overlay",
+			fmt.Sprintf("proxy %s has no overlay endpoint — browser messages will not reach agent", server.ID), 0)
+	}
+	if scriptID != "" {
+		d.trackScriptProxy(scriptID, server.ID)
+	}
+	d.registerProxyDependencies(server, server.ID, cfg, server.Path)
 }
 
 // exactProxy returns the proxy registered under exactly id. ProxyManager.Get
@@ -622,29 +598,9 @@ func (d *Daemon) handleFallbackPortCheck(event ProxyEvent) {
 		return
 	}
 
-	d.proxyConfigs.Store(server.ID, configuredProxy{name: event.ProxyName, signature: proxySignature(event.Config)})
-	if owner, ok := d.incidentProcessOwner.Load(event.ScriptID); ok {
-		d.registerIncidentProxyResourceOwner(server.ID, ownerAsIncidentResource(owner))
-	}
-	d.wireProxyLogger(server)
-
-	// Overlay endpoint: bind to the owning session, fail closed otherwise.
-	if ep := d.overlayEndpointForProject(event.Path); ep != "" {
-		server.SetOverlayEndpoint(ep)
-		debug.Log("daemon", "Set session overlay endpoint for fallback proxy %s: %s", fallbackProxyID, ep)
-	} else {
-		debug.Log("daemon", "No session overlay for fallback proxy %s (path=%q) yet — will late-bind on session connect", fallbackProxyID, event.Path)
-	}
-
-	// Track script → proxy so ScriptStopped tears this proxy down. Mirrors
-	// the URL-detected path; keeps the reverse index consistent for the
-	// health tracker and suppression logic.
-	if event.ScriptID != "" {
-		d.trackScriptProxy(event.ScriptID, fallbackProxyID)
-	}
-
-	// Register wait-for dependencies (script names in event.Config.WaitFor).
-	d.registerProxyDependencies(server, fallbackProxyID, event.Config, event.Path)
+	d.snapshotProxyConfig(server.ID, event.ProxyName, event.Config)
+	d.inheritProxyOwner(server.ID, event.ScriptID, nil)
+	d.wireCreatedProxy(server, event.Config, FallbackPortCheck, event.ScriptID)
 
 	d.recordStartupEntry(event.ScriptID, event.ProxyName, "info", "startup_proxy_fallback_used",
 		fmt.Sprintf("created fallback proxy %s for script %s targeting %s", event.ProxyName, event.Config.Script, targetURL), event.Config.FallbackPort)

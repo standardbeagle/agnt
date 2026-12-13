@@ -20,7 +20,7 @@ import (
 type AutostartResult struct {
 	Warning       string         `json:"warning,omitempty"`
 	Scripts       []string       `json:"scripts,omitempty"`
-	Proxies       []string       `json:"proxies,omitempty"`
+	Proxies       []string       `json:"proxies,omitempty"` // Queued explicit starts; binding is asynchronous.
 	Errors        []string       `json:"errors,omitempty"`
 	PortConflicts []PortConflict `json:"port_conflicts,omitempty"`
 	PortsCleared  []PortConflict `json:"ports_cleared,omitempty"`
@@ -788,10 +788,19 @@ func (d *Daemon) startAutostartProxies(ctx context.Context, cfg *config.AgntConf
 
 	for name, proxyConfig := range cfg.GetAutostartProxies() {
 		log.Info(name, "proxy_starting", fmt.Sprintf("starting proxy %s", name))
+		if proxyConfig.Script != "" {
+			msg := fmt.Sprintf("proxy %s: waiting for URL detection from script %q", name, proxyConfig.Script)
+			if proxyConfig.FallbackPort > 0 {
+				msg += fmt.Sprintf(" (fallback-port %d if detection fails)", proxyConfig.FallbackPort)
+			}
+			debug.Log("daemon", "%s", msg)
+			log.Info(name, "proxy_deferred", msg)
+			continue
+		}
 		if err := d.autostartProxy(ctx, name, proxyConfig, projectPath); err != nil {
 			log.Error(name, "proxy_failed", err.Error())
 			result.Errors = append(result.Errors, fmt.Sprintf("proxy %s: %v", name, err))
-		} else if proxyConfig.Script == "" {
+		} else {
 			result.Proxies = append(result.Proxies, name)
 		}
 	}
@@ -1111,22 +1120,8 @@ func (d *Daemon) StartScriptExplicit(ctx context.Context, name string, scriptCfg
 	return nil
 }
 
-// autostartProxy starts a single proxy from config.
-// Called by RunAutostart with proxies from GetAutostartProxies (explicit target or Autostart flag).
-// Script-linked proxies are skipped here — they're created by the event system when URLs are detected.
+// autostartProxy queues an explicit start. Only handleExplicitStart can report a successful bind.
 func (d *Daemon) autostartProxy(ctx context.Context, name string, proxyConfig *config.ProxyConfig, projectPath string) error {
-	// Skip script-linked proxies - they're handled by URLDetected events
-	// or by FallbackPortCheck events if URL detection fails
-	if proxyConfig.Script != "" {
-		msg := fmt.Sprintf("proxy %s: waiting for URL detection from script %q", name, proxyConfig.Script)
-		if proxyConfig.FallbackPort > 0 {
-			msg += fmt.Sprintf(" (fallback-port %d if detection fails)", proxyConfig.FallbackPort)
-		}
-		debug.Log("daemon", "%s", msg)
-		d.startupLog(projectPath).Info(name, "proxy_deferred", msg)
-		return nil
-	}
-
 	// Make proxy ID unique per project
 	proxyID := makeProcessID(projectPath, name)
 
@@ -1185,11 +1180,10 @@ func (d *Daemon) autostartProxy(ctx context.Context, name string, proxyConfig *c
 	}:
 		debug.Log("daemon", "Queued explicit proxy %s for auto-start", name)
 		d.startupLog(projectPath).Info(name, "proxy_starting", fmt.Sprintf("starting proxy %q → %s", name, targetURL))
+		return nil
 	default:
 		return fmt.Errorf("proxy event channel full, cannot queue proxy %s for auto-start", name)
 	}
-
-	return nil
 }
 
 // Note: legacy synchronous port detection (detectPortForScript /
