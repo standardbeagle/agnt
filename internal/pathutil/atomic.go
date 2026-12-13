@@ -11,8 +11,26 @@ import (
 // effort: not every platform or filesystem can sync a directory handle). mode
 // is applied to the temp file, so the result is private whenever mode is.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
+	if err := ReplaceFile(path, filepath.Base(path)+".*.tmp", data, mode, SyncFile); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
+}
+
+const (
+	NoSync   = false
+	SyncFile = true
+)
+
+// ReplaceFile writes a temporary file (os.CreateTemp pattern) in path's
+// existing directory and renames it into place. NoSync skips fsync; SyncFile
+// syncs the file before rename. Use WriteFileAtomic to sync the directory too.
+func ReplaceFile(path, pattern string, data []byte, mode os.FileMode, syncFile bool) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
 	if err != nil {
 		return err
 	}
@@ -26,19 +44,14 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+	if syncFile {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		d.Close()
-	}
-	return nil
+	return os.Rename(tmpName, path)
 }

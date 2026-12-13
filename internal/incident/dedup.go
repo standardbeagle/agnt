@@ -6,7 +6,8 @@ import (
 )
 
 // DedupEntry tracks merged occurrences of a recurring incident fingerprint
-// within a sliding deduplication window.
+// within a sliding deduplication window. First and Last follow ingestion
+// order in this window, not the chronological order of ReceivedAt.
 type DedupEntry struct {
 	First     IncidentEvent
 	Last      IncidentEvent

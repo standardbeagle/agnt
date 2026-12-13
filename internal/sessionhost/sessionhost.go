@@ -104,7 +104,7 @@ type subscriber struct {
 	// dropped stdout chunk permanently corrupts this subscriber's terminal
 	// byte stream, so instead of silently continuing we re-sync it with a
 	// fresh scrollback snapshot (replay-marker + full snapshot) as soon as ch
-	// has room again — see broadcastFrame / trySendResync.
+	// has room again — see fanOutLocked.
 	desynced atomic.Bool
 }
 
@@ -140,7 +140,8 @@ type Session struct {
 
 	lastAttached atomic.Value // time.Time
 
-	beforeSetSize func() // deterministic test seam inside the fd control callback
+	beforeSetSize func()                         // deterministic test seam inside the fd control callback
+	sendReplay    func(*subscriber, []byte) bool // tests can interrupt resync after the marker
 
 	doneCh    chan struct{}
 	readDone  chan struct{}
@@ -355,12 +356,31 @@ func (s *Session) broadcastFrame(f Frame) {
 
 // fanOutLocked delivers payload to every subscriber. Caller holds subsMu.
 func (s *Session) fanOutLocked(payload []byte, frameType string) {
+	// Encode the resync snapshot only once someone has room for a marker.
+	// A stdout fan-out runs on readLoop, the only scrollback writer, so its
+	// subscribers share one snapshot. The exit frame can race a final read,
+	// so it snapshots per subscriber, as before.
+	var marker, replay []byte
+	trySendResync := func(sub *subscriber) bool {
+		if len(sub.ch) >= cap(sub.ch)-1 {
+			return false
+		}
+		if marker == nil || frameType != "stdout" {
+			marker, replay = s.snapshotFrames()
+		}
+		send := s.sendReplay
+		if send == nil {
+			send = sendLive
+		}
+		// If only the marker fits, retry both frames on the next broadcast.
+		return sendLive(sub, marker) && (replay == nil || send(sub, replay))
+	}
 	for _, sub := range s.subs {
 		// A previously-desynced subscriber must be re-synced with a fresh
 		// scrollback snapshot before it can accept live frames again;
 		// otherwise the gap left by the earlier drop stays in its stream.
 		if sub.desynced.Load() {
-			if s.trySendResync(sub) {
+			if trySendResync(sub) {
 				sub.desynced.Store(false)
 				// readLoop writes each chunk to scrollback *before*
 				// broadcasting it, so the snapshot just replayed already
@@ -412,38 +432,16 @@ func sendLive(sub *subscriber, payload []byte) bool {
 	}
 }
 
-// trySendResync attempts to re-sync a desynced subscriber by enqueuing a
-// replay-marker followed by the full current scrollback snapshot. It only
-// succeeds if both frames fit without blocking; a partial send leaves the
-// subscriber desynced to retry on the next broadcast (a duplicate marker just
-// clears the client screen again, which is harmless). Caller holds subsMu.
-func (s *Session) trySendResync(sub *subscriber) bool {
-	// Cheap pre-check: if the channel has no room, the marker send below would
-	// fail anyway. Bail before taking the scrollback Snapshot (a full ring copy
-	// + marshal + base64), so a persistently-full subscriber doesn't force that
-	// allocation on every single stdout frame — it would otherwise throttle the
-	// single PTY reader and every other subscriber while the slow one stays full.
-	if len(sub.ch) >= cap(sub.ch)-1 {
-		return false
-	}
+// snapshotFrames returns a replay marker and, for nonempty scrollback, stdout.
+func (s *Session) snapshotFrames() (marker, replay []byte) {
 	snapshot, truncated := s.scrollback.Snapshot()
 	markerData, _ := json.Marshal(ReplayMarkerData{Truncated: truncated})
-	marker, _ := json.Marshal(Frame{Type: "replay-marker", Data: markerData})
-
-	if !sendLive(sub, marker) {
-		return false
-	}
-
+	marker, _ = json.Marshal(Frame{Type: "replay-marker", Data: markerData})
 	if len(snapshot) > 0 {
 		data, _ := json.Marshal(base64.StdEncoding.EncodeToString(snapshot))
-		replay, _ := json.Marshal(Frame{Type: "stdout", Data: data})
-		if !sendLive(sub, replay) {
-			// Marker sent but snapshot didn't fit; remain desynced so the
-			// next broadcast retries the full resync.
-			return false
-		}
+		replay, _ = json.Marshal(Frame{Type: "stdout", Data: data})
 	}
-	return true
+	return marker, replay
 }
 
 // Status returns the current lifecycle status.
@@ -495,13 +493,9 @@ func (s *Session) Attach(bufferedFrames int) (ch <-chan []byte, attachID string,
 	// wedge the ATTACH handler forever, since nothing drains sub.ch until Attach
 	// returns it. Here the channel is empty and unseen, so neither can happen.
 	s.subsMu.Lock()
-	snapshot, truncated := s.scrollback.Snapshot()
-	markerData, _ := json.Marshal(ReplayMarkerData{Truncated: truncated})
-	marker, _ := json.Marshal(Frame{Type: "replay-marker", Data: markerData})
+	marker, replay := s.snapshotFrames()
 	sub.ch <- marker
-	if len(snapshot) > 0 {
-		data, _ := json.Marshal(base64.StdEncoding.EncodeToString(snapshot))
-		replay, _ := json.Marshal(Frame{Type: "stdout", Data: data})
+	if replay != nil {
 		sub.ch <- replay
 	}
 	s.subs[id] = sub

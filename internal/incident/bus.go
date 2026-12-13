@@ -632,7 +632,7 @@ func (b *MPSCBus) deliver(ev *IncidentEvent) {
 	}
 }
 
-// ingestToSession runs dedup → inbox for one session. Called on the dispatch// ingestToSession runs dedup → inbox for one session. Called on the dispatch
+// ingestToSession runs dedup → inbox for one session. Called on the dispatch
 // goroutine; must not block.
 func (b *MPSCBus) ingestToSession(pl *sessionPipeline, ev *IncidentEvent) {
 	event := cloneIncidentEvent(*ev)
@@ -645,27 +645,17 @@ func (b *MPSCBus) ingestToSession(pl *sessionPipeline, ev *IncidentEvent) {
 		}
 		event.payload = nil
 	}
-	merged, de := pl.dedup.Ingest(pl.inbox.SessionID, event)
-	// DedupEntry is a detached snapshot (Ingest returns cloneDedupEntry, whose
-	// Last shares nothing with the deduplicator's stored event), so the Inbox
-	// can own de.Last directly, nested remediation maps/slices and PayloadRef
-	// included. Cloning it again was a pure extra copy per delivered event.
+	_, de := pl.dedup.Ingest(pl.inbox.SessionID, event)
+	// Ingest returns a detached snapshot, so the inbox can own the sample.
 	sample := de.Last
-	entry := &InboxEntry{
+	pl.inbox.Ingest(&InboxEntry{
 		Fingerprint: ev.Fingerprint,
 		FirstSeenAt: de.First.ReceivedAt,
-		LastSeenAt:  de.Last.ReceivedAt,
-		// One occurrence per delivered event. Inbox.Ingest merges additively
-		// (existing.Count += entry.Count), so passing the dedup's cumulative
-		// de.Count here would compound into a triangular sum.
-		Count:    1,
-		Sample:   &sample,
-		Severity: ev.Severity,
-	}
-	if merged {
-		entry.FirstSeenAt = de.First.ReceivedAt
-	}
-	pl.inbox.Ingest(entry)
+		LastSeenAt:  sample.ReceivedAt,
+		Count:       1, // The inbox adds occurrences, not the cumulative de.Count.
+		Sample:      &sample,
+		Severity:    ev.Severity,
+	})
 
 	// Opportunistically reclaim expired dedup fingerprints. Runs on the single
 	// dispatch goroutine, so no extra synchronization is needed here; Trim takes

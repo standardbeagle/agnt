@@ -224,8 +224,9 @@ func snapshotInboxEntry(entry *InboxEntry) *InboxEntry {
 }
 
 // Ingest adds or merges an InboxEntry into the appropriate severity band.
-// If the fingerprint already exists in any band, Count is incremented and
-// LastSeenAt updated; severity escalation moves the entry to a higher band.
+// A merge keeps the existing FirstSeenAt, adds Count, and advances LastSeenAt
+// and Sample only for a newer event. Severity escalation moves the entry to a
+// higher band.
 // Returns the resulting InboxDelta.
 func (inbox *Inbox) Ingest(entry *InboxEntry) InboxDelta {
 	if inbox.beforeIngestLock != nil {

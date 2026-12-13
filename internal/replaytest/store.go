@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 // Store persists Scenarios and reports under <projectDir>/.agnt/replaytests/.
@@ -14,9 +16,6 @@ import (
 // still the app's data), so files are written owner-only (0600) in an
 // owner-only directory (0700, when the store creates it).
 type Store struct{ dir string }
-
-// scenarioFileMode is the mode of every file the store writes.
-const scenarioFileMode = 0o600
 
 func NewStore(projectDir string) *Store {
 	return &Store{dir: filepath.Join(projectDir, ".agnt", "replaytests")}
@@ -73,37 +72,11 @@ func (s *Store) SaveScenario(sc *Scenario) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, data, scenarioFileMode)
+	return writeAtomic(path, data)
 }
 
-// writeAtomic writes data to a temp file in the target's directory, then renames
-// it into place. A crash mid-write leaves the stale-but-intact file (never a
-// truncated one), and concurrent writers to the same path resolve last-wins
-// without corruption.
-func writeAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	return nil
+func writeAtomic(path string, data []byte) error {
+	return pathutil.ReplaceFile(path, ".tmp-*", data, 0o600, pathutil.NoSync)
 }
 
 func (s *Store) LoadScenario(name string) (*Scenario, error) {
@@ -136,7 +109,7 @@ func (s *Store) SaveReport(name string, data []byte) error {
 	if err := s.mkdir(); err != nil {
 		return err
 	}
-	return writeAtomic(path, data, scenarioFileMode)
+	return writeAtomic(path, data)
 }
 
 // ClearReport removes <name>.report.json, so a replay that could not even
@@ -161,7 +134,7 @@ func (s *Store) SaveComparison(name string, data []byte) error {
 	if err := s.mkdir(); err != nil {
 		return err
 	}
-	return writeAtomic(path, data, scenarioFileMode)
+	return writeAtomic(path, data)
 }
 
 func (s *Store) List() ([]string, error) {
@@ -196,7 +169,7 @@ func (s *Store) SavePrevious(sc *Scenario) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, data, scenarioFileMode)
+	return writeAtomic(path, data)
 }
 
 // LoadPrevious reads <name>.prev.json, the version the last edit replaced.

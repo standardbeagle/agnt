@@ -22,3 +22,17 @@ func TestWriteFileAtomicReplacesAndLeavesNoTemp(t *testing.T) {
 		t.Fatalf("temp file left behind: %v", entries)
 	}
 }
+
+func TestReplaceFileCleansUpOnRenameFailure(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "existing")
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(dst, ".tmp-*", []byte("data"), 0o600, NoSync); err == nil {
+		t.Fatal("replaced a directory with a file")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || !entries[0].IsDir() {
+		t.Fatalf("want only the original directory, got %v, %v", entries, err)
+	}
+}

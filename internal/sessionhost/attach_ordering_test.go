@@ -3,12 +3,65 @@ package sessionhost
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+func TestResyncInterruptedAfterMarker(t *testing.T) {
+	s := &Session{subs: make(map[string]*subscriber), scrollback: goprocess.NewRingBuffer(1024)}
+	a, idA, _ := s.Attach(8)
+	b, idB, _ := s.Attach(8)
+	<-a
+	<-b
+	s.subs[idA].desynced.Store(true)
+	s.subs[idB].desynced.Store(true)
+	// Interrupt A despite ample channel space. B must still get its snapshot.
+	s.sendReplay = func(sub *subscriber, frame []byte) bool {
+		return sub.id != idA && sendLive(sub, frame)
+	}
+	s.broadcast([]byte("first"))
+	s.sendReplay = nil
+	s.broadcast([]byte("second"))
+	s.Detach(idA)
+	s.Detach(idB)
+	if types, out := decodeFrames(t, a, time.Second); strings.Join(types, ",") != "replay-marker,replay-marker,stdout" || out != "firstsecond" {
+		t.Fatalf("interrupted subscriber: frames %v, output %q", types, out)
+	}
+	if types, out := decodeFrames(t, b, time.Second); strings.Join(types, ",") != "replay-marker,stdout,stdout" || out != "firstsecond" {
+		t.Fatalf("other subscriber: frames %v, output %q", types, out)
+	}
+}
+
+func BenchmarkBroadcastResync(b *testing.B) {
+	for _, n := range []int{1, 4} {
+		b.Run(fmt.Sprintf("subscribers=%d", n), func(b *testing.B) {
+			s := &Session{subs: make(map[string]*subscriber), scrollback: goprocess.NewRingBuffer(DefaultScrollback)}
+			for range n {
+				ch, _, _ := s.Attach(2)
+				<-ch // initial marker
+			}
+			s.scrollback.Write(make([]byte, DefaultScrollback))
+			chunk := make([]byte, 4096)
+			for b.Loop() {
+				for _, sub := range s.subs {
+					sub.desynced.Store(true)
+				}
+				s.broadcast(chunk)
+				for _, sub := range s.subs {
+					if len(sub.ch) != 2 {
+						b.Fatal("missing resync frames")
+					}
+					<-sub.ch
+					<-sub.ch
+				}
+			}
+		})
+	}
+}
 
 // decodeFrames drains ch until it is empty, returning the frame types in order
 // and the concatenated stdout bytes.

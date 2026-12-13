@@ -403,32 +403,21 @@ func (c *Client) ProxyLogQuery(proxyID string, filter protocol.LogQueryFilter) (
 	return c.conn.Request(protocol.VerbProxyLog, protocol.SubVerbQuery, proxyID).WithJSON(filter).JSON()
 }
 
-// ProxyLogQueryFull queries proxy logs and decodes the entries back into typed
-// proxy.LogEntry values (the hub marshals full entries over the wire). It also
-// returns the total available count for pagination. This lets MCP handlers
-// reuse the shared compact/raw formatters instead of re-deriving fields from
-// untyped maps.
+// ProxyLogQueryFull returns typed log entries and the available and dropped counts.
 func (c *Client) ProxyLogQueryFull(proxyID string, filter protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error) {
-	result, err := c.ProxyLogQuery(proxyID, filter)
+	var result struct {
+		Entries        []proxy.LogEntry `json:"entries"`
+		TotalAvailable any              `json:"total_available"`
+		Dropped        any              `json:"dropped"`
+	}
+	err := c.conn.Request(protocol.VerbProxyLog, protocol.SubVerbQuery, proxyID).WithJSON(filter).JSONInto(&result)
+	// Missing or nonnumeric counters read as zero.
+	total, _ := result.TotalAvailable.(float64)
+	dropped, _ := result.Dropped.(float64)
 	if err != nil {
-		return nil, 0, 0, err
+		result.Entries = nil
 	}
-	var total, dropped int64
-	if t, ok := result["total_available"].(float64); ok {
-		total = int64(t)
-	}
-	if d, ok := result["dropped"].(float64); ok {
-		dropped = int64(d)
-	}
-	raw, err := json.Marshal(result["entries"])
-	if err != nil {
-		return nil, total, dropped, err
-	}
-	var entries []proxy.LogEntry
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		return nil, total, dropped, err
-	}
-	return entries, total, dropped, nil
+	return result.Entries, int64(total), int64(dropped), err
 }
 
 // ProxyLogClear clears proxy logs.

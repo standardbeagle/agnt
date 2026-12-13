@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/standardbeagle/agnt/internal/pathutil"
 )
 
 // ErrNoLicense is returned by Load when no license blob is stored.
@@ -28,32 +30,16 @@ func statePath() string {
 
 // Save writes the license blob atomically (temp file + rename) at mode 600.
 func Save(blob string) error {
-	path := statePath()
+	return writeAtomic(statePath(), []byte(strings.TrimSpace(blob)+"\n"))
+}
+
+// writeAtomic saves the license or device record in the private state directory.
+func writeAtomic(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "license-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after successful rename
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.WriteString(strings.TrimSpace(blob) + "\n"); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	pattern := strings.TrimSuffix(filepath.Base(path), ".lk") + "-*.tmp"
+	return pathutil.ReplaceFile(path, pattern, b, 0o600, pathutil.SyncFile)
 }
 
 // Load reads the stored license blob. ErrNoLicense if none is installed.
