@@ -34,7 +34,7 @@ Every agnt listener ships loopback-only. Reaching the phone means widening that,
 |---|---|---|
 | `tunnel` with `provider: "tailscale"` | Devices on your tailnet | Trusted: incidents are pushed, `proxy exec` runs on the phone's page, the indicator can send messages |
 | LAN: proxy `bind_address: "0.0.0.0"` with `allow_external: true` | Anyone on your network | The phone is not the local browser, so treat it like a tunnel visitor |
-| `tunnel` with `provider: "cloudflare"` or `"ngrok"` | Anyone with the URL (public, unauthenticated) | Errors are recorded but labelled `untrusted`, never pushed; `proxy exec` and indicator messages are refused |
+| `tunnel` with `provider: "cloudflare"` or `"ngrok"` | Anyone with the URL (public, unauthenticated) | Raw page telemetry is recorded, labelled `untrusted`, and never pushed; an error reaches your AI only as a separate `browser_js_untrusted` incident whose text is labelled untrusted; `proxy exec` and indicator messages are refused |
 
 An unauthenticated visitor can type into a public page, so agnt does not let that page drive your AI or run code it sends. A public tunnel is fine for "does it load on my phone"; use the tailnet when you want your AI to work on the phone's page.
 

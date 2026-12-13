@@ -226,7 +226,7 @@ tunnel {action: "start", id: "phone", provider: "cloudflare", local_port: 45849,
 
 `local_port` is the proxy's port from its `listen_addr`; the proxy itself stays on loopback. For LAN testing without a tunnel, start the proxy with `bind_address: "0.0.0.0"` and `allow_external: true`.
 
-Who your AI can trust matters here. A phone on your tailnet is an identified peer, so its page telemetry is trusted like your own browser. A phone reaching the proxy through a public tunnel is an unauthenticated visitor: its errors are recorded but labelled `untrusted` (a separate `browser_js_untrusted` incident), they are not pushed to your AI, and `proxy exec` does not run on that connection. Use the tailnet when you want your AI to drive and measure the page on the phone.
+Who your AI can trust matters here. A phone on your tailnet is an identified peer, so its page telemetry is trusted like your own browser. A phone reaching the proxy through a public tunnel is an unauthenticated visitor: its page telemetry is recorded but labelled `untrusted` and never pushed to your AI as it arrives; an error from it reaches your AI only as a separate `browser_js_untrusted` incident whose text is labelled untrusted, to be treated as data; and `proxy exec` does not run on that connection. Use the tailnet when you want your AI to drive and measure the page on the phone.
 
 ## Real-World Example: Dashboard Sidebar on Tablets
 

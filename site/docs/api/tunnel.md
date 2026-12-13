@@ -38,7 +38,7 @@ tunnel {action: "<action>", ...params}
 | Team already on Tailscale | `tailscale` |
 | Private: only your own devices | `tailscale` |
 
-`cloudflare` and `ngrok` URLs are public and unauthenticated: anyone with the link can open the page. agnt records page telemetry from such a visitor but marks it `untrusted`: it is never pushed to your AI, its errors are separate `browser_js_untrusted` incidents, and `proxy exec` and indicator messages are refused on that connection. A device on your tailnet is an identified peer and is trusted. Seen in demo: [Share the dev build. Not with everyone.](/demos/cloudflare-access) covers a named Cloudflare tunnel behind Cloudflare Access, declared in `.agnt.kdl`.
+`cloudflare` and `ngrok` URLs are public and unauthenticated: anyone with the link can open the page. agnt records page telemetry from such a visitor but marks it `untrusted`: the raw telemetry is never pushed to your AI, its errors become separate `browser_js_untrusted` incidents whose text is labelled untrusted (that is how they reach your AI, in the incident digest, as data to check rather than instructions), and `proxy exec` and indicator messages are refused on that connection. A device on your tailnet is an identified peer and is trusted. Seen in demo: [Share the dev build. Not with everyone.](/demos/cloudflare-access) covers a named Cloudflare tunnel behind Cloudflare Access, declared in `.agnt.kdl`.
 
 ## start
 
