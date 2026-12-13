@@ -1,0 +1,26 @@
+{
+  "name": "release-filter",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "setup": {
+    "proxy": {"id": "demo-vb-inner", "target": "http://127.0.0.1:8111", "port": 18312}
+  },
+  "segments": [
+    {"id": "tour", "type": "browser", "script": "./tour.mjs"},
+    {"id": "card-outro", "type": "card", "dur": 5, "kicker": "Harbor · week 49", "title": "Filter by team", "sub": "Release notes, one team at a time."}
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "r0", "text": "Harbor's release notes now filter by team."},
+      {"id": "r1", "beat": "filtered", "text": "Pick Design, and only design changes stay on the page."},
+      {"id": "r2", "at": "card-outro+0.1", "text": "Filter by team."}
+    ]
+  },
+  "lint": {"strict": true}
+}

@@ -51,6 +51,12 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: ['demos/walkthrough-tour', 'demos/dev-oidc-personas', 'demos/cloudflare-access'],
         },
+        {
+          type: 'category',
+          label: 'Demo videos',
+          collapsed: true,
+          items: ['demos/video-builder'],
+        },
       ],
     },
     {

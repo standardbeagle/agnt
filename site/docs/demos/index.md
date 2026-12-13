@@ -69,6 +69,12 @@ measurements, and the take fails if a claimed proof does not hold.
 | [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:16 |
 | [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:12 |
 
+## Demo videos
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [A spec in. A narrated video out.](./video-builder.md) | Claude writes a demo spec for a new release-notes filter; agnt's demo engine records it through a real proxy and voices it; the strict pacing lint stops a closing card that runs too long; one edit, reassembled from the same takes, and the narrated video plays | 0:59 |
+
 Shorter, silent feature clips live inline throughout the docs — see the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.
 
