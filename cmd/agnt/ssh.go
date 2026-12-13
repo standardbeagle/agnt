@@ -68,6 +68,18 @@ func init() {
 	rootCmd.AddCommand(sshCmd)
 }
 
+// writeSSHStatusLine prints one agnt ssh status line. While the local
+// terminal is in raw mode a bare newline only moves down a row, so each line
+// would start where the last one ended; raw mode gets CR LF instead.
+func writeSSHStatusLine(w io.Writer, raw bool, msg string) {
+	if raw {
+		msg = "\r" + strings.ReplaceAll(msg, "\n", "\r\n") + "\r\n"
+	} else {
+		msg += "\n"
+	}
+	_, _ = io.WriteString(w, msg)
+}
+
 // parseHostPath applies the host[:path] rule documented in sshCmd's Long
 // help: split on the FIRST colon. Returns host and remotePath (remotePath
 // is "" if no colon is present).
@@ -139,7 +151,7 @@ func runSSH(cmd *cobra.Command, args []string) error {
 		Backoff:     sshclient.BackoffConfig{BaseDelay: time.Second, MaxDelay: 30 * time.Second, Jitter: rand.Float64},
 		MaxAttempts: sshReconnectMax,
 		OnStatus: func(msg string) {
-			fmt.Fprintln(os.Stderr, msg)
+			writeSSHStatusLine(os.Stderr, rawErr == nil, msg)
 			status.Observe(msg)
 			forwarding.renderStatus()
 		},
@@ -261,7 +273,7 @@ func runSSHRelayLoop(ctx context.Context, host, remotePath, attachName string, c
 			return nil
 		}
 
-		fmt.Fprintln(os.Stderr, "\nagnt ssh: connection lost")
+		writeSSHStatusLine(os.Stderr, term.IsTerminal(int(os.Stdin.Fd())), "\nagnt ssh: connection lost")
 		if forwarding.status != nil {
 			forwarding.status.Disconnected()
 			forwarding.renderStatus()

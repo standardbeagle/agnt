@@ -518,3 +518,19 @@ func TestSSHRelayLifecycleCtrlCCancelsStalledReconnect(t *testing.T) {
 	default:
 	}
 }
+
+// Raw mode turns off the terminal's own CR on newline, so a status line
+// printed with a bare \n during a reconnect started where the previous
+// one ended and the lines stepped across the screen.
+func TestWriteSSHStatusLineRawModeUsesCRLF(t *testing.T) {
+	var raw, cooked strings.Builder
+	writeSSHStatusLine(&raw, true, "\nagnt ssh: connection lost")
+	writeSSHStatusLine(&raw, true, "agnt ssh: reconnecting (attempt 1, retrying in 1s)...")
+	if got, want := raw.String(), "\r\r\nagnt ssh: connection lost\r\n\ragnt ssh: reconnecting (attempt 1, retrying in 1s)...\r\n"; got != want {
+		t.Fatalf("raw mode output = %q, want %q", got, want)
+	}
+	writeSSHStatusLine(&cooked, false, "agnt ssh: reconnected")
+	if got, want := cooked.String(), "agnt ssh: reconnected\n"; got != want {
+		t.Fatalf("cooked output = %q, want %q", got, want)
+	}
+}
