@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #0e1116; color: #e6e9ef; font: 15px/1.45 "Inter", system-ui, sans-serif; }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; background: #141922; border-bottom: 1px solid #232a36; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand .mark { width: 28px; height: 28px; border-radius: 7px; background: #2dd4bf; color: #062a26; display: grid; place-items: center; font-weight: 800; }
+.brand .sub { color: #8b93a7; margin-left: 6px; }
+nav { display: flex; gap: 18px; color: #8b93a7; }
+nav a.on { color: #e6e9ef; border-bottom: 2px solid #2dd4bf; padding-bottom: 3px; }
+main { padding: 44px 28px 24px; }
+#board { position: relative; display: grid; grid-template-columns: 1fr 1.4fr; gap: 40px 18px; max-width: 1180px; }
+.panel { background: #151a23; border: 1px solid #242c3a; border-radius: 12px; padding: 16px 18px; min-height: 196px; }
+.panel h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #8b93a7; }
+.body { position: relative; min-height: 140px; }
+.spinner { display: flex; align-items: center; gap: 12px; color: #aab3c2; font-weight: 600; padding: 46px 8px; justify-content: center; }
+#board > .spinner { position: absolute; inset: 0; z-index: 2; background: #0e1116e6; border-radius: 12px; font-size: 17px; }
+.ring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #2a3344; border-top-color: #2dd4bf; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.kv dt { color: #8b93a7; } .kv dd { margin: 0; font-weight: 600; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.rows li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; background: #10151d; border-radius: 8px; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.tag.ok { background: #12372f; color: #5eead4; } .tag.late { background: #3b2410; color: #fbbf24; } .tag.out { background: #1c2a44; color: #93c5fd; }
+.alert { padding: 9px 12px; border-left: 3px solid #fbbf24; background: #1d1a12; border-radius: 6px; margin-bottom: 8px; }
+.alert.hi { border-color: #f87171; background: #221416; }

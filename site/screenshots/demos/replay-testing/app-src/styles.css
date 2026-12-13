@@ -1,0 +1,32 @@
+:root { color-scheme: light; --ink:#1d2b22; --muted:#6b7a70; --line:#e3e8e3; --leaf:#2f7a4b; --bg:#f6f4ee; }
+* { box-sizing: border-box; }
+body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+.top { display:flex; align-items:center; gap:14px; padding:14px 28px; background:#fff; border-bottom:1px solid var(--line); }
+.logo { font-weight:800; font-size:20px; color:var(--leaf); letter-spacing:.01em; }
+.crumb { color:var(--muted); }
+main { max-width:720px; margin:0 auto; padding:18px 24px 40px; }
+h1 { font-size:28px; margin:6px 0 14px; }
+h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+.card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:0 0 12px; }
+.lines { list-style:none; margin:0; padding:0; }
+.lines li { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
+.lines li:last-child { border-bottom:0; }
+.qty { color:var(--muted); width:2.2em; }
+.name { flex:1; }
+.rates { display:flex; gap:10px; }
+.rate { flex:1; display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto auto; column-gap:10px; align-items:center;
+  border:1.5px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; }
+.rate input { grid-row:1 / span 2; accent-color:var(--leaf); width:18px; height:18px; }
+.rate .label { font-weight:700; }
+.rate .days { grid-column:2; color:var(--muted); font-size:14px; }
+.rate .price { grid-row:1 / span 2; grid-column:3; font-weight:700; }
+.rate:has(input:checked) { border-color:var(--leaf); background:#eef6f0; }
+.totals dl { display:grid; grid-template-columns:1fr auto; margin:0 0 12px; row-gap:4px; }
+.totals dd { margin:0; text-align:right; }
+.grand { font-weight:800; font-size:18px; }
+button { width:100%; padding:12px; border:0; border-radius:10px; background:var(--leaf); color:#fff; font:700 16px system-ui, sans-serif; cursor:pointer; }
+button:disabled { background:#a9c3b1; cursor:default; }
+.banner { background:#fdecea; color:#8a1f12; border:1px solid #f3b8ae; border-radius:10px; padding:10px 14px; font-weight:600; }
+.muted { color:var(--muted); margin:0; }
+.eta { font-weight:700; color:var(--leaf); margin:0 0 8px; }
+.paid { margin:10px 0 0; }

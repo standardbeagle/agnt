@@ -35,6 +35,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | [It said LIVE.](./chaos-testing.md) | Chaos fails every telemetry call while the console says LIVE; agnt catches the swallowed error, the fix says RECONNECTING, then recovers | 0:56 |
 | [The defect is two pages in](./navigate-defect.md) | A disputed invoice: your AI drives the app to it, follows the extra $450 through the traffic log to the source, fixes one line and re-checks | 0:44 |
 | [Every page. Every API call.](./flow-history.md) | The flow recorder (Pro) records a click-through of an order desk and names an N+1, a duplicate profile fetch, a computable cart count and two render storms; Claude fixes them and the compare proves 18 API calls down to 4 | 1:23 |
+| [One wait, not four](./slow-loading.md) | A shift board loads four panels one loader at a time: agnt's API audit names a 4-request waterfall and its loading audit a 4-loader cascade; Claude starts the requests together behind one loader, and the same reload measures loaders on screen 3.0 s → 0.9 s | 0:54 |
 | [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence in the panel → layout diagnostics → fix verified on the page → two Playwright tests that fail on the old code and pass on the fix | 1:00 |
 
 ## Responsive
@@ -68,6 +69,18 @@ measurements, and the take fails if a claimed proof does not hold.
 | [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
 | [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:16 |
 | [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:12 |
+
+## Testing
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Record once. Replay offline.](./replay-testing.md) | Claude records a plant shop's checkout once; replay testing (Pro) passes with the backend and a rates service stopped, compare measures live against replay, and a front-end regression fails replay on its page error until it is fixed | 1:11 |
+
+## Remote work
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Close the laptop. The work keeps going.](./remote-sessions.md) | Claude works in a session the dev box's agnt owns: the SSH link drops and `agnt ssh` reconnects to the same session, the terminal closes and a new one reattaches with the scrollback, and the work never stopped | 0:59 |
 
 ## Demo videos
 

@@ -1,0 +1,121 @@
+{
+  "name": "slow-loading",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-ld",
+    "PROXY_PORT": 18351,
+    "UPSTREAM_PORT": 8151
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8151/",
+    "proxy": {
+      "id": "demo-ld",
+      "target": "http://127.0.0.1:8151",
+      "port": 18351
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "board",
+      "at": "mark:beat:cascade+0.2",
+      "dur": 2.2,
+      "text": "Four loaders. One at a time.",
+      "push": 1.06
+    },
+    {
+      "id": "board",
+      "type": "browser",
+      "script": "./segments/board.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · API and loading audits",
+      "title": "One wait, not four.",
+      "chip": "serial → parallel",
+      "sub": "agnt's audits read every request and every loader on your live page, and time them.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this shift board for a freight depot. It works. But watch it load: one loader, then the next, then the next."
+      },
+      {
+        "id": "n1b",
+        "text": "It should be one short wait."
+      },
+      {
+        "id": "n2",
+        "beat": "api",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude runs agnt's API audit, which times every request the page made."
+      },
+      {
+        "id": "n3",
+        "beat": "waterfall",
+        "text": "It finds a waterfall: each request waits for the one before it, though none of them needs the other's answer."
+      },
+      {
+        "id": "n4",
+        "beat": "loading",
+        "text": "agnt's loading audit sees the same thing from your side: four loaders in one board, fired in a row, each held up by a request."
+      },
+      {
+        "id": "n5",
+        "beat": "fix",
+        "text": "Claude starts all four requests at once, and shows one loader for the whole board."
+      },
+      {
+        "id": "n6",
+        "beat": "after",
+        "text": "Same reload, same two audits. No waterfall, no cascade, and the board is ready in about a third of the time."
+      },
+      {
+        "id": "n7a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n7",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

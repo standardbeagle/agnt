@@ -23,6 +23,7 @@ const sidebars: SidebarsConfig = {
             'demos/build-break',
             'demos/chaos-testing',
             'demos/navigate-defect',
+            'demos/slow-loading',
             'demos/flow-history',
             'demos/debug-to-e2e',
           ],
@@ -50,6 +51,18 @@ const sidebars: SidebarsConfig = {
           label: 'Sign-in & sharing',
           collapsed: true,
           items: ['demos/walkthrough-tour', 'demos/dev-oidc-personas', 'demos/cloudflare-access'],
+        },
+        {
+          type: 'category',
+          label: 'Testing',
+          collapsed: true,
+          items: ['demos/replay-testing'],
+        },
+        {
+          type: 'category',
+          label: 'Remote work',
+          collapsed: true,
+          items: ['demos/remote-sessions'],
         },
         {
           type: 'category',

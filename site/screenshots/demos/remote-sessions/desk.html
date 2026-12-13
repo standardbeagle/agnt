@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>harbor-shop · laptop</title>
+<style>
+  :root { --bg:#0f1117; --win:#0b0e14; --bar:#151a24; --line:#232a38; --txt:#e6e9ef; --mut:#8b93a7; --ok:#4ade80; --bad:#f87171; }
+  * { margin:0; box-sizing:border-box; }
+  html, body { height:100%; }
+  body { background:radial-gradient(1200px 600px at 20% -10%, #1a2140 0%, var(--bg) 60%); color:var(--txt);
+    font:600 15px/1.3 -apple-system,'Segoe UI',Roboto,sans-serif; display:flex; flex-direction:column; padding:14px 18px 16px; gap:12px; overflow:hidden; }
+  header { display:flex; align-items:center; gap:12px; }
+  header .where { color:var(--mut); font-weight:600; }
+  header .where b { color:var(--txt); }
+  .pill { margin-left:auto; display:flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px;
+    border:1px solid #2b5a3c; background:#0f2a1a; color:var(--ok); font-size:14px; transition:all .25s; }
+  .pill i { width:9px; height:9px; border-radius:50%; background:currentColor; display:inline-block; }
+  .pill.down { border-color:#6b2a2a; background:#2a1010; color:var(--bad); }
+  #desk { position:relative; flex:1; }
+  .win { position:absolute; inset:0; display:flex; flex-direction:column; background:var(--win); border:1px solid var(--line);
+    border-radius:12px; overflow:hidden; box-shadow:0 18px 50px #0008; transition:opacity .45s, transform .45s; }
+  .win.gone { opacity:0; transform:scale(.96) translateY(10px); }
+  .win.enter { opacity:0; transform:scale(.97) translateY(14px); }
+  .bar { display:flex; align-items:center; gap:8px; padding:9px 14px; background:var(--bar); border-bottom:1px solid var(--line); color:#aab3c2; font-size:13.5px; }
+  .bar span { width:11px; height:11px; border-radius:50%; display:inline-block; }
+  .bar em { font-style:normal; margin-left:8px; }
+  iframe { flex:1; width:100%; border:0; background:var(--win); }
+</style></head><body>
+<header>
+  <div class="where">Your laptop · project <b>harbor-shop</b> · its dev box is reached over SSH</div>
+  <div class="pill" id="pill"><i></i><span id="pilltext">link up</span></div>
+</header>
+<div id="desk"></div>
+<script>
+  const TTY = '__TTY__';
+  const desk = document.getElementById('desk');
+  let n = 0;
+  window.openTerm = (title) => {
+    n++;
+    const w = document.createElement('div');
+    w.className = 'win enter'; w.id = 'win' + n;
+    w.innerHTML = `<div class="bar"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span><em></em></div>`;
+    w.querySelector('em').textContent = title;
+    const f = document.createElement('iframe');
+    f.id = 'term' + n; f.name = 'term' + n; f.src = TTY;
+    w.appendChild(f); desk.appendChild(w);
+    requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('enter')));
+    return f.id;
+  };
+  // Closing the window unloads ttyd's page: ttyd hangs up the shell and
+  // everything it ran, the way a crashed terminal or a closed laptop does.
+  window.closeTerm = () => {
+    const w = document.getElementById('win' + n);
+    if (!w) return;
+    w.classList.add('gone');
+    setTimeout(() => w.remove(), 460);
+  };
+  const pill = document.getElementById('pill'), pt = document.getElementById('pilltext');
+  setInterval(async () => {
+    try {
+      const s = await (await fetch('/state', {cache: 'no-store'})).json();
+      pill.classList.toggle('down', s.link !== 'up');
+      pt.textContent = s.link === 'up' ? 'link up' : `link down · ${(s.downMs / 1000).toFixed(1)} s`;
+    } catch {}
+  }, 200);
+  openTerm('Terminal — laptop');
+</script>
+</body></html>

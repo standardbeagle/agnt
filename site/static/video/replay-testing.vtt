@@ -1,0 +1,101 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.599
+Your AI coding assistant built
+
+00:00:01.599 --> 00:00:03.145
+checkout for this plant shop.
+
+00:00:03.145 --> 00:00:05.276
+Every order waits on the shop's own API,
+
+00:00:05.276 --> 00:00:06.982
+and on a shipping-rates service.
+
+00:00:07.524 --> 00:00:09.419
+agnt wraps your AI coding tools,
+
+00:00:09.419 --> 00:00:11.374
+and gives them your live browser.
+
+00:00:11.374 --> 00:00:13.388
+Its replay testing, a Pro feature,
+
+00:00:13.388 --> 00:00:15.876
+records one real run through agnt's proxy.
+
+00:00:16.407 --> 00:00:18.118
+Pick Express. Place the order.
+
+00:00:20.402 --> 00:00:23.097
+Stop saves the run as a file you can review:
+
+00:00:23.097 --> 00:00:24.873
+both pages, every API answer,
+
+00:00:24.873 --> 00:00:26.711
+and the rates service's reply.
+
+00:00:27.271 --> 00:00:29.427
+Compare runs the flow three times live,
+
+00:00:29.427 --> 00:00:31.362
+and three times from the recording.
+
+00:00:31.911 --> 00:00:33.187
+Replay finishes sooner,
+
+00:00:33.187 --> 00:00:35.073
+because nothing waits on a server.
+
+00:00:35.610 --> 00:00:37.969
+Now stop the backend and the rates service.
+
+00:00:37.969 --> 00:00:40.108
+The live page can't even load the cart.
+
+00:00:40.950 --> 00:00:42.355
+The replay still passes.
+
+00:00:42.355 --> 00:00:44.463
+agnt answers every page and API call
+
+00:00:44.463 --> 00:00:46.747
+from the recording, in headless Chrome,
+
+00:00:46.747 --> 00:00:49.557
+so a slow or broken backend can't fail the test.
+
+00:00:50.095 --> 00:00:52.032
+Claude refactors the shipping code,
+
+00:00:52.032 --> 00:00:53.582
+and replays before it ships.
+
+00:00:54.121 --> 00:00:56.044
+Picking Express now throws an error,
+
+00:00:56.044 --> 00:00:57.113
+and the replay fails
+
+00:00:57.113 --> 00:00:58.769
+on it, with no backend running.
+
+00:00:59.297 --> 00:01:01.145
+Claude fixes the field it misread,
+
+00:01:01.145 --> 00:01:02.123
+and replays again.
+
+00:01:02.672 --> 00:01:03.721
+It passes.
+
+00:01:04.247 --> 00:01:04.960
+agnt.
+
+00:01:05.210 --> 00:01:07.258
+Record once. Test without the
+
+00:01:07.816 --> 00:01:08.529
+backend.
+

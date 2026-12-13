@@ -1,0 +1,160 @@
+{
+  "name": "replay-testing",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-rp",
+    "PROXY_PORT": 18321,
+    "UPSTREAM_PORT": 8121
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8121/checkout",
+    "proxy": {
+      "id": "demo-rp",
+      "target": "http://127.0.0.1:8121",
+      "port": 18321
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "replay",
+      "type": "browser",
+      "script": "./segments/replay.mjs",
+      "keep": [
+        [
+          "start",
+          "mark:cmp-a"
+        ],
+        [
+          "mark:cmp-b",
+          "mark:rp1-a"
+        ],
+        [
+          "mark:rp1-b",
+          "mark:rp2-a"
+        ],
+        [
+          "mark:rp2-b",
+          "mark:rp3-a"
+        ],
+        [
+          "mark:rp3-b",
+          "end"
+        ]
+      ],
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · Pro: replay testing",
+      "title": "Record once. Replay offline.",
+      "chip": "backend: off",
+      "sub": "One real run, replayed in headless Chrome with every page and API call answered from the recording.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your AI coding assistant built checkout for this plant shop. Every order waits on the shop's own API, and on a shipping-rates service."
+      },
+      {
+        "id": "n1",
+        "beat": "record",
+        "text": "agnt wraps your AI coding tools, and gives them your live browser. Its replay testing, a Pro feature, records one real run through agnt's proxy."
+      },
+      {
+        "id": "n2",
+        "beat": "walk",
+        "text": "Pick Express. Place the order."
+      },
+      {
+        "id": "n3",
+        "beat": "saved",
+        "text": "Stop saves the run as a file you can review: both pages, every API answer, and the rates service's reply."
+      },
+      {
+        "id": "n4",
+        "beat": "compare",
+        "text": "Compare runs the flow three times live, and three times from the recording."
+      },
+      {
+        "id": "n4b",
+        "beat": "faster",
+        "text": "Replay finishes sooner, because nothing waits on a server."
+      },
+      {
+        "id": "n5",
+        "beat": "down",
+        "text": "Now stop the backend and the rates service. The live page can't even load the cart."
+      },
+      {
+        "id": "n6",
+        "beat": "replay",
+        "text": "The replay still passes. agnt answers every page and API call from the recording, in headless Chrome, so a slow or broken backend can't fail the test."
+      },
+      {
+        "id": "n7",
+        "beat": "regress",
+        "text": "Claude refactors the shipping code, and replays before it ships."
+      },
+      {
+        "id": "n7b",
+        "beat": "failed",
+        "text": "Picking Express now throws an error, and the replay fails on it, with no backend running."
+      },
+      {
+        "id": "n8",
+        "beat": "fixed",
+        "text": "Claude fixes the field it misread, and replays again."
+      },
+      {
+        "id": "n8b",
+        "beat": "passed",
+        "text": "It passes."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Record once. Test without the"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "backend.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "name": "remote-sessions",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 8131
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8131/state"
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "desk",
+      "at": "mark:beat:back+1.2",
+      "dur": 2.2,
+      "text": "The link dropped. The work didn't.",
+      "push": 1.06
+    },
+    {
+      "id": "desk",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8131/",
+      "script": "./segments/desk.mjs",
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Close the laptop. The work keeps going.",
+      "chip": "agnt ssh · reconnect",
+      "sub": "The dev box's agnt daemon owns the session, so a dropped link or a closed terminal never ends the work.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your coding assistant is about to migrate a shop's checkout tests, on a dev box you reach over SSH."
+      },
+      {
+        "id": "n1",
+        "beat": "connected",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. agnt ssh opens your terminal on a session that the dev box's agnt owns. Not your laptop."
+      },
+      {
+        "id": "n2",
+        "beat": "drop",
+        "text": "Then the Wi-Fi drops."
+      },
+      {
+        "id": "n3",
+        "text": "Your terminal lost the link. The session didn't: it keeps running on the dev box, and agnt ssh keeps retrying, with backoff."
+      },
+      {
+        "id": "n4",
+        "beat": "back",
+        "text": "The link is back. agnt ssh reattached the same session, and Claude kept working the whole time you were offline."
+      },
+      {
+        "id": "n5",
+        "beat": "crash",
+        "text": "Now close the terminal. Or close the laptop."
+      },
+      {
+        "id": "n6",
+        "beat": "reattach",
+        "text": "Open a new terminal, run the same command, and you're back in the same session, with everything it printed while you were gone."
+      },
+      {
+        "id": "n6b",
+        "beat": "done",
+        "text": "The migration finished on the dev box. Nothing was lost."
+      },
+      {
+        "id": "n7a",
+        "text": "agnt. <#0.15#> Close the laptop. Your AI keeps"
+      },
+      {
+        "id": "n7",
+        "at": "card-outro+0.05",
+        "text": "working.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}
