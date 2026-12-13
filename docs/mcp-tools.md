@@ -939,8 +939,14 @@ the session Investigation (`FailedAreas` union, `Findings` append with
 per-finding `release_qa` producer args: `finding_id`/`type`/`area`/`selector`/
 `url`), so the next `verify_change` re-checks them — through the **targeted
 drill-down handlers** (`diagnose layout`/`click`, `api_audit`), never a broad
-audit. Quality-content findings with no drill-down report as persist on
-recheck; re-run `release_qa` itself to clear them.
+audit. A finding from `audit: "responsive"` is rechecked by its own responsive
+check family (`layout`, `overflow` or `a11y`) at the audit's viewports and
+persists while a finding with the same type and selector remains — so a phone
+overflow is not cleared by a desktop-width page. Quality-content findings with
+no drill-down report as persist on recheck, and re-running `release_qa` does
+not clear them either: it adds the findings it reports to the Investigation but
+never removes recorded ones it no longer reports (known gap), so such a finding
+keeps the gate's recheck at persist after it is fixed.
 
 **PASS example**:
 ```

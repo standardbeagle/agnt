@@ -511,3 +511,40 @@ func TestReleaseQA_FlowStepCodeUsesOnlyNavigateExec(t *testing.T) {
 		t.Fatal("navigate without url must fail fast")
 	}
 }
+
+func TestReleaseQAFindingPersists_ResponsiveRecheckMatchesTypeAndSelector(t *testing.T) {
+	// The responsive recheck's findings carry selectors (responsive.js), so a
+	// recorded finding persists only while the same type is reported on the
+	// same selector. A diagnose-layout-shaped finding (no selector) must not
+	// count as the same problem, and a different check on the same element is
+	// a different finding.
+	rec := releaseQAFinding{ID: "1b13f98c", Type: "overflow", Selector: "#promo"}
+	cases := []struct {
+		name    string
+		current []releaseQAFinding
+		want    bool
+	}{
+		{"still overflowing, different px so different id", []releaseQAFinding{{ID: "ffff0000", Type: "overflow", Selector: "#promo"}}, true},
+		{"fixed", []releaseQAFinding{{ID: "3dcbeb04", Type: "overflow", Selector: "#consent > span"}}, false},
+		{"other check on same element", []releaseQAFinding{{ID: "aa", Type: "a11y", Selector: "#promo"}}, false},
+		{"selectorless finding is not a match", []releaseQAFinding{{ID: "aae0f6b2"}}, false},
+		{"nothing left", nil, false},
+	}
+	for _, c := range cases {
+		if got := releaseQAFindingPersists(rec, c.current); got != c.want {
+			t.Errorf("%s: persists = %v, want %v", c.name, got, c.want)
+		}
+	}
+	noSel := releaseQAFinding{ID: "abc", Type: "a11y"}
+	if !releaseQAFindingPersists(noSel, []releaseQAFinding{{ID: "abc", Type: "a11y"}}) {
+		t.Error("a selectorless finding must persist while its id is reported")
+	}
+}
+
+func TestReleaseQAResponsiveCheck_NarrowsToTheFindingsCheckFamily(t *testing.T) {
+	for typ, want := range map[string]string{"overflow": "overflow", "layout": "layout", "A11y": "a11y", "fixed-width": ""} {
+		if got := releaseQAResponsiveCheck(typ); got != want {
+			t.Errorf("releaseQAResponsiveCheck(%q) = %q, want %q", typ, got, want)
+		}
+	}
+}

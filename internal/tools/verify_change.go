@@ -447,6 +447,23 @@ func dispatchReleaseQA(dt *DaemonTools) verifyProducerFunc {
 		if f.ID == "" {
 			return nil, fmt.Errorf("release_qa producer args missing finding_id (recorded by an older release_qa; re-run release_qa to recheck)")
 		}
+		// A responsive-audit finding is rechecked by the check that found it:
+		// responsive_audit's hidden frames at the audit's own widths, that
+		// check family only, matched on type and selector. diagnose layout is
+		// no oracle for it — it measures at the live page's current width and
+		// its findings carry no selector, so an unfixed phone overflow came
+		// back "resolved", and a responsive a11y finding (no drill area)
+		// could never resolve at all.
+		if getString(args, "audit") == "responsive" {
+			current, err := dt.releaseQAResponsiveRecheck(proxyID)(ctx, f)
+			if err != nil {
+				return nil, err
+			}
+			if releaseQAFindingPersists(f, current) {
+				return []string{f.ID}, nil
+			}
+			return nil, nil
+		}
 		area := getString(args, "area")
 		if area == "" {
 			return nil, fmt.Errorf("release_qa finding %q (%s) has no targeted drill-down; re-run release_qa to recheck", f.ID, f.Type)

@@ -581,6 +581,55 @@ func (dt *DaemonTools) releaseQADrillFindings(proxyID string) func(ctx context.C
 	}
 }
 
+// releaseQAResponsiveRecheck reruns the responsive check family that produced
+// one recorded responsive-audit finding (layout, overflow or a11y) at the
+// audit's own viewports, in raw form. Narrow by check, not by page: the
+// caller keeps only a current finding with the same type and selector.
+func (dt *DaemonTools) releaseQAResponsiveRecheck(proxyID string) func(ctx context.Context, f releaseQAFinding) ([]releaseQAFinding, error) {
+	return func(ctx context.Context, f releaseQAFinding) ([]releaseQAFinding, error) {
+		in := ResponsiveAuditInput{ProxyID: proxyID, Raw: true, Profile: AuditProfileRelease}
+		if c := releaseQAResponsiveCheck(f.Type); c != "" {
+			in.Checks = []string{c}
+		}
+		res, out, err := dt.makeResponsiveAuditHandler()(ctx, nil, in)
+		if err != nil {
+			return nil, err
+		}
+		if res != nil && res.IsError {
+			return nil, fmt.Errorf("responsive_audit failed: %s", callToolResultErrorText(res))
+		}
+		return parseReleaseFindings(out.Raw), nil
+	}
+}
+
+// releaseQAResponsiveCheck names the responsive.js check family a finding
+// type comes from; "" runs all three.
+func releaseQAResponsiveCheck(findingType string) string {
+	switch t := strings.ToLower(findingType); t {
+	case "layout", "overflow", "a11y":
+		return t
+	}
+	return ""
+}
+
+// releaseQAFindingPersists reports whether a recorded finding is still among
+// the current ones: same type and selector, or the same id when the finding
+// has no selector.
+func releaseQAFindingPersists(f releaseQAFinding, current []releaseQAFinding) bool {
+	for _, c := range current {
+		if f.Selector == "" {
+			if c.ID == f.ID {
+				return true
+			}
+			continue
+		}
+		if c.Selector == f.Selector && strings.EqualFold(c.Type, f.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 // releaseQADrill dispatches the conditional drill-down for one failed-area
 // finding: responsive -> diagnose layout, click -> diagnose click, api ->
 // api_audit re-run. All in-process via the tools' own handlers.
