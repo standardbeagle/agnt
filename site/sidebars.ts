@@ -20,6 +20,7 @@ const sidebars: SidebarsConfig = {
           items: [
             'demos/vhs-spiral',
             'demos/incident-inbox',
+            'demos/any-tool-incidents',
             'demos/build-break',
             'demos/chaos-testing',
             'demos/navigate-defect',
@@ -50,7 +51,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Sign-in & sharing',
           collapsed: true,
-          items: ['demos/walkthrough-tour', 'demos/dev-oidc-personas', 'demos/cloudflare-access'],
+          items: ['demos/walkthrough-tour', 'demos/phone-tunnel', 'demos/dev-oidc-personas', 'demos/cloudflare-access'],
         },
         {
           type: 'category',

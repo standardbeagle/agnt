@@ -1,0 +1,142 @@
+{
+  "name": "phone-tunnel",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-tn",
+    "PROXY_PORT": 18341,
+    "UPSTREAM_PORT": 8141
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8141/",
+    "proxy": {
+      "id": "demo-tn",
+      "target": "http://127.0.0.1:8141",
+      "port": 18341
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "phone",
+      "at": "mark:beat:tap+2.6",
+      "dur": 2.3,
+      "text": "Works on a laptop. Not on a phone.",
+      "push": 1.06
+    },
+    {
+      "id": "phone",
+      "type": "browser",
+      "script": "./segments/phone.mjs",
+      "agentSession": true,
+      "keep": [
+        [
+          "start",
+          "mark:tun-a"
+        ],
+        [
+          "mark:tun-b",
+          "mark:ph-a"
+        ],
+        [
+          "mark:ph-b",
+          "end"
+        ]
+      ],
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Your dev build, on your phone.",
+      "chip": "public link · closed after",
+      "sub": "agnt's tunnel opens your dev server on a phone. Its errors arrive labelled untrusted, and Claude confirms them on its own page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your coding assistant just built booking for a ferry line. On a laptop, Book works."
+      },
+      {
+        "id": "n1",
+        "beat": "tunnel",
+        "text": "But most people book on their phones. agnt wraps your AI coding tools, and gives them a live view of your browser. agnt's tunnel puts this dev server on a public link that a phone can open."
+      },
+      {
+        "id": "n2",
+        "beat": "tap",
+        "text": "A phone-sized browser stands in for your phone here. It opens the public link, picks a morning sailing, and taps Book. Nothing happens."
+      },
+      {
+        "id": "n3",
+        "beat": "untrusted",
+        "text": "agnt catches the phone's error. But anyone with a public link could send text like this, so it reaches your AI labelled untrusted: data to check, not instructions to follow."
+      },
+      {
+        "id": "n4",
+        "beat": "repro",
+        "text": "So Claude checks it on its own page first. agnt's responsive mode shows the live page at phone width, and the same tap fails there too. Now the error is confirmed."
+      },
+      {
+        "id": "n5",
+        "beat": "fix",
+        "text": "On a phone, the trip summary isn't on the page, but the Book button still reads its total from it. Claude reads the total from the button itself."
+      },
+      {
+        "id": "n6",
+        "beat": "verify",
+        "text": "Back on the phone, through the same public link: tap Book, and it's booked."
+      },
+      {
+        "id": "n7",
+        "beat": "close",
+        "text": "When you're done, Claude closes the tunnel, and the public link stops answering."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> It broke on your phone. Your AI"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "fixed it.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

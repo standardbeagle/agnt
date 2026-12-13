@@ -1,0 +1,92 @@
+WEBVTT
+
+00:00:02.302 --> 00:00:03.757
+Your coding assistant just
+
+00:00:03.757 --> 00:00:05.491
+built booking for a ferry line.
+
+00:00:05.491 --> 00:00:06.834
+On a laptop, Book works.
+
+00:00:07.937 --> 00:00:10.000
+But most people book on their phones.
+
+00:00:10.000 --> 00:00:11.784
+agnt wraps your AI coding tools,
+
+00:00:11.784 --> 00:00:14.181
+and gives them a live view of your browser.
+
+00:00:14.181 --> 00:00:16.077
+agnt's tunnel puts this dev server
+
+00:00:16.077 --> 00:00:18.251
+on a public link that a phone can open.
+
+00:00:20.870 --> 00:00:23.466
+A phone-sized browser stands in for your phone
+
+00:00:23.466 --> 00:00:26.118
+here. It opens the public link, picks a morning
+
+00:00:26.118 --> 00:00:28.375
+sailing, and taps Book. Nothing happens.
+
+00:00:28.926 --> 00:00:30.686
+agnt catches the phone's error.
+
+00:00:30.686 --> 00:00:33.525
+But anyone with a public link could send text like
+
+00:00:33.525 --> 00:00:36.193
+this, so it reaches your AI labelled untrusted:
+
+00:00:36.193 --> 00:00:38.578
+data to check, not instructions to follow.
+
+00:00:39.105 --> 00:00:41.648
+So Claude checks it on its own page first.
+
+00:00:41.648 --> 00:00:44.191
+agnt's responsive mode shows the live page
+
+00:00:44.191 --> 00:00:47.157
+at phone width, and the same tap fails there too.
+
+00:00:47.157 --> 00:00:48.792
+Now the error is confirmed.
+
+00:00:49.321 --> 00:00:51.910
+On a phone, the trip summary isn't on the page,
+
+00:00:51.910 --> 00:00:54.663
+but the Book button still reads its total from it.
+
+00:00:54.663 --> 00:00:57.197
+Claude reads the total from the button itself.
+
+00:00:57.738 --> 00:00:58.838
+Back on the phone,
+
+00:00:58.838 --> 00:01:00.611
+through the same public link:
+
+00:01:00.611 --> 00:01:02.201
+tap Book, and it's booked.
+
+00:01:02.735 --> 00:01:04.962
+When you're done, Claude closes the tunnel,
+
+00:01:04.962 --> 00:01:06.826
+and the public link stops answering.
+
+00:01:08.970 --> 00:01:09.601
+agnt.
+
+00:01:09.851 --> 00:01:12.004
+It broke on your phone. Your AI
+
+00:01:12.583 --> 00:01:13.331
+fixed it.
+

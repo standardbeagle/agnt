@@ -31,6 +31,7 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores clicks: three blind guesses each say "Fixed", then layout diagnostics find the invisible layer on top | 0:52 |
 | [The bug that reports itself](./incident-inbox.md) | A vague "Something went wrong" reaches the incident inbox with file and line; one-line fix, and the same card rolls 500 → 201, Verified fixed | 0:50 |
+| [Any tool. Every browser error.](./any-tool-incidents.md) | A terminal coding tool with no MCP connection gets each browser error as its next input through `agnt incidents watch`: a shopper's paste crashes the search, the error arrives with file and line in under a second, the shell command inside it arrives as plain text and never runs, and the tool's fix holds on the same search | 0:59 |
 | [The build that broke quietly](./build-break.md) | A Vite build fails after an AI edit and the open page still shows the old build; agnt reads the build output, files it in the incident inbox with file and line, and the same card turns verified on the clean rebuild | 0:55 |
 | [It said LIVE.](./chaos-testing.md) | Chaos fails every telemetry call while the console says LIVE; agnt catches the swallowed error, the fix says RECONNECTING, then recovers | 0:56 |
 | [The defect is two pages in](./navigate-defect.md) | A disputed invoice: your AI drives the app to it, follows the extra $450 through the traffic log to the source, fixes one line and re-checks | 0:44 |
@@ -67,6 +68,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
+| [It broke on your phone.](./phone-tunnel.md) | agnt's tunnel puts the dev server on a public link and a phone-sized browser opens it; the phone's error reaches Claude labelled untrusted, Claude reproduces it at phone width on its own page, fixes it, the phone books through the same link, and the link is closed | 1:16 |
 | [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:16 |
 | [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:12 |
 

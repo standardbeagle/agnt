@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// A scripted stand-in for "a terminal coding tool": a CLI with no MCP
+// connection that takes its next input as a command-line argument. The demo
+// runs it as `agnt incidents watch -- my-coding-tool ask "{message}"`, so agnt
+// starts it once per incident digest with the digest text as one argument.
+//
+// It is deterministic, not a model: it records exactly what it received (argv
+// count, the text, its cwd) to AI_DEMO_LOG for the take to check, and for a
+// browser error that names app.js it applies the one fix the demo needs
+// (escape the search text before new RegExp) to AI_DEMO_APP. Every line it
+// prints is shown in the video as the tool's own output.
+const fs = require('fs');
+
+const [verb, ...rest] = process.argv.slice(2);
+const text = rest.join(' ');
+fs.appendFileSync(process.env.AI_DEMO_LOG, JSON.stringify({argc: process.argv.length - 2, verb, text, cwd: process.cwd()}) + '\n');
+
+const say = (s) => process.stdout.write('tool| ' + s + '\n');
+if (verb !== 'ask' || rest.length !== 1) {
+  say(`expected: ask "<message>", got ${process.argv.length - 2} arguments`);
+  process.exit(2);
+}
+say('new input from agnt (1 argument, ' + text.length + ' chars)');
+say('> ' + text);
+
+const loc = /at (app\.js):(\d+)/.exec(text);
+if (!/Invalid regular expression/.test(text) || !loc) {
+  say('nothing to fix for that one');
+  process.exit(0);
+}
+say(`reading ${loc[1]}:${loc[2]}`);
+const file = process.env.AI_DEMO_APP;
+const src = fs.readFileSync(file, 'utf8');
+const lines = src.split('\n');
+const at = Number(loc[2]) - 1;
+const FROM = "const re = new RegExp(q, 'i');";
+const TO = "const re = new RegExp(escapeRegExp(q), 'i');";
+const HELPER = "function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); }";
+if (!lines[at] || !lines[at].includes(FROM)) {
+  say(`line ${loc[2]} is not the RegExp call; leaving it`);
+  process.exit(3);
+}
+lines[at] = lines[at].split(FROM).join(TO);
+const fn = lines.findIndex((l) => l.startsWith('function search('));
+lines.splice(fn, 0, HELPER, '');
+fs.writeFileSync(file, lines.join('\n'));
+say('fix: treat the search text as text, not a pattern');
+say('+ function escapeRegExp(s) { … }');
+say(`- ${FROM}`);
+say(`+ ${TO}`);
+say('edited app.js');
