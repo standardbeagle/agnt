@@ -594,3 +594,14 @@ func TestNeutralizeScriptClose_NoBreakout(t *testing.T) {
 		t.Fatalf("benign config altered: %q", got)
 	}
 }
+
+// A phone lays a page without a viewport meta tag out at ~980px. The shell's
+// content iframe fills the shell, so without the tag the proxied page never
+// gets its own mobile layout on a phone.
+func TestBuildShellDocument_DeviceWidthViewport(t *testing.T) {
+	s := string(BuildShellDocument("pid", "chrome-f00d", "/", ""))
+	head := s[:strings.Index(s, "</head>")]
+	if !strings.Contains(head, `<meta name="viewport" content="width=device-width, initial-scale=1">`) {
+		t.Fatalf("shell <head> has no device-width viewport meta: %s", head)
+	}
+}

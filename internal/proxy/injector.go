@@ -562,7 +562,11 @@ func BuildShellDocument(proxyID, frameID, contentSrc, authCfgJS string) []byte {
 	// so a malformed value can never break out of the inline <script> below.
 	frameID = sanitizeFrameID(frameID)
 	var b strings.Builder
-	b.WriteString("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+	// The viewport meta makes a phone lay the shell out at the device width. Without
+	// it a mobile browser uses its ~980px desktop default, the full-size content
+	// iframe inherits that width, and the page inside never sees its own mobile
+	// layout: a bug that shows only on a phone could not be seen through the proxy.
+	b.WriteString("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
 	b.WriteString(fmt.Sprintf("<script>window.__devtool_proxy_id=%s;window.__devtool_role=\"chrome\";window.__devtool_frame_id=%q;%s%s</script>", jsStringLiteral(proxyID), frameID, neutralizeScriptClose(authCfgJS), authPopupRelayJS))
 	b.WriteString(fmt.Sprintf("<script src=%q></script>", instrumentationAssetPathForRole(scripts.RoleChrome)))
 	b.WriteString("<style>html,body{margin:0;padding:0;height:100%;width:100%;overflow:hidden}#" + contentFrameID + "{position:fixed;inset:0;border:0;width:100%;height:100%;display:block}</style>")
