@@ -161,6 +161,18 @@ type Recording struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
+// RecordingCompleteness describes capture before coalescing or editing. A log
+// drop can cost interaction history; the proxy cannot identify the lost types.
+type RecordingCompleteness struct {
+	LogOnly                  bool  `json:"log_only,omitempty"`
+	Interactions             int   `json:"interactions"`
+	LogEntriesDropped        int64 `json:"log_entries_dropped"`
+	CallsDropped             int   `json:"calls_dropped"`
+	BodiesDropped            int   `json:"bodies_dropped"`
+	RequestBodiesUnavailable int   `json:"request_bodies_unavailable"`
+	InFlight                 int   `json:"in_flight"`
+}
+
 type Scenario struct {
 	Name       string            `json:"name"`
 	Version    int               `json:"version"`
@@ -170,6 +182,8 @@ type Scenario struct {
 	Steps      []Step            `json:"steps"`
 	Recordings []Recording       `json:"recordings"`
 	Blobs      map[string]string `json:"blobs"`
+	// Absent for scenarios recorded before these counts were kept.
+	Completeness *RecordingCompleteness `json:"completeness,omitempty"`
 	// DOMSimilarity is the skeleton similarity (0-1) a step needs; zero
 	// means DefaultDOMSimilarity.
 	DOMSimilarity float64 `json:"dom_similarity,omitempty"`

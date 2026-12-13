@@ -8,6 +8,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLogOnlyCompleteness(t *testing.T) {
+	sc := AssembleScenario("demo", "http://app", []proxy.LogEntry{
+		{Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{EventType: "click"}},
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{
+			Method: "POST", URL: "/api", RequestBody: "[request body not captured: chunked]",
+			ResponseBody: "[content-encoded gzip body not captured: 796 bytes]",
+		}},
+	})
+	assert.Equal(t, &RecordingCompleteness{LogOnly: true, Interactions: 1, RequestBodiesUnavailable: 1}, sc.Completeness)
+}
+
 func TestRecorderAssemblesScenario(t *testing.T) {
 	entries := []proxy.LogEntry{
 		{Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{

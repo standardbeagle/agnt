@@ -3,13 +3,9 @@ package replaytest
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,8 +18,6 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/preload"
 	"github.com/chromedp/chromedp"
-
-	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
 // Replay transport for a browser agnt drives.
@@ -72,8 +66,9 @@ type replayServer struct {
 	// run (UnmatchedHold; tests shorten it).
 	hold time.Duration
 
-	mu     sync.Mutex
-	queues map[string][]*replayQueued
+	mu      sync.Mutex
+	queues  map[string][]*replayQueued
+	cursors map[replayRequest]int
 	// order is every recording's queue entry in recorded order (Unused).
 	order    []*replayQueued
 	failures []string
@@ -104,72 +99,6 @@ type replayServer struct {
 	unmatched map[string]int
 }
 
-// StaticAssetOutcome counts static assets fetched live (from the recorded
-// app URL, or base_url) that did not arrive: refused with 401/403 (the
-// server wants credentials), or never answered (nothing listening). The
-// replay tool's hint says which happened.
-type StaticAssetOutcome struct {
-	Refused       int    `json:"refused,omitempty"`
-	RefusedStatus int    `json:"refused_status,omitempty"`
-	Unreachable   int    `json:"unreachable,omitempty"`
-	UnreachableBy string `json:"unreachable_error,omitempty"`
-}
-
-// Empty reports whether every static asset arrived.
-func (o StaticAssetOutcome) Empty() bool { return o.Refused == 0 && o.Unreachable == 0 }
-
-// Add folds another run's outcome into o.
-func (o *StaticAssetOutcome) Add(p StaticAssetOutcome) {
-	o.Refused += p.Refused
-	o.Unreachable += p.Unreachable
-	if o.RefusedStatus == 0 {
-		o.RefusedStatus = p.RefusedStatus
-	}
-	if o.UnreachableBy == "" {
-		o.UnreachableBy = p.UnreachableBy
-	}
-}
-
-// staticRefused and staticUnreachable record a static asset that did not
-// arrive.
-func (rs *replayServer) staticRefused(status int) {
-	rs.mu.Lock()
-	rs.static.Refused++
-	if rs.static.RefusedStatus == 0 {
-		rs.static.RefusedStatus = status
-	}
-	rs.mu.Unlock()
-}
-
-func (rs *replayServer) staticUnreachable(why string) {
-	rs.mu.Lock()
-	rs.static.Unreachable++
-	if rs.static.UnreachableBy == "" {
-		rs.static.UnreachableBy = why
-	}
-	rs.mu.Unlock()
-}
-
-// StaticAssets reports the static assets that did not arrive.
-func (rs *replayServer) StaticAssets() StaticAssetOutcome {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return rs.static
-}
-
-// connectionFailure reports whether a Network errorText says the server was
-// not reached (nothing listening, no route, no answer), as opposed to a
-// request the page canceled or the browser blocked.
-func connectionFailure(errorText string) bool {
-	for _, s := range []string{"ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_TIMED_OUT",
-		"ERR_ADDRESS_UNREACHABLE", "ERR_NAME_NOT_RESOLVED", "ERR_EMPTY_RESPONSE", "ERR_TIMED_OUT", "ERR_PROXY_CONNECTION_FAILED", "ERR_TUNNEL_CONNECTION_FAILED"} {
-		if strings.Contains(errorText, s) {
-			return true
-		}
-	}
-	return false
-}
-
 // requestGone reports whether Chrome refused to answer a paused request
 // because it is no longer paused: the page abandoned it (it navigated, or
 // removed the element that asked) while replay was answering. Nothing is
@@ -198,13 +127,6 @@ func (rs *replayServer) chromeRefused(what string, err error) bool {
 // request it keeps waiting on is delayed by the hold.
 const UnmatchedHold = 1500 * time.Millisecond
 
-type replayQueued struct {
-	rec  *Recording
-	left int
-	// used counts the requests this recording answered.
-	used int
-}
-
 // newReplayServer builds the matcher for sc. preset ("" for none) mutates
 // data responses; staticBase, when set, receives static assets (and, for a
 // scenario without recorded documents, documents) in place of sc.BaseURL.
@@ -215,6 +137,7 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		staticBase:   staticBase,
 		blobs:        sc.Blobs,
 		queues:       map[string][]*replayQueued{},
+		cursors:      map[replayRequest]int{},
 		ignoreFields: sc.IgnoreBodyFields,
 		ignoreQuery:  sc.IgnoreQuery,
 		hold:         UnmatchedHold,
@@ -232,143 +155,12 @@ func newReplayServer(sc *Scenario, preset string, staticBase *url.URL) *replaySe
 		if r.Kind == KindDocument {
 			rs.serveDocs = true
 		}
-		n := r.Hits
-		if n < 1 {
-			n = 1
-		}
 		k := matchKey(r.Match.Method, r.Match.Origin, TemplatePathFor(r.Match.Path, sc.Version), r.Match.QueryKeys)
-		qe := &replayQueued{rec: r, left: n}
+		qe := &replayQueued{rec: r, left: max(1, r.Hits)}
 		rs.queues[k] = append(rs.queues[k], qe)
 		rs.order = append(rs.order, qe)
 	}
 	return rs
-}
-
-// matchKey is recKeyFor without the body signature: the body is checked per
-// candidate (requestBodyMatches).
-func matchKey(method, origin, templatedPath string, queryKeys []string) string {
-	keys := append([]string(nil), queryKeys...)
-	sort.Strings(keys)
-	key := strings.ToUpper(method) + " " + origin + templatedPath
-	if len(keys) > 0 {
-		key += " ?" + strings.Join(keys, ",")
-	}
-	return key
-}
-
-// requestKind is what replay does with a paused request.
-type requestKind int
-
-const (
-	reqStatic requestKind = iota
-	reqDocument
-	reqData
-	reqPassThrough // not http(s): data:, blob:, chrome-extension:
-)
-
-func classifyResource(rt network.ResourceType, rawURL string) requestKind {
-	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return reqPassThrough
-	}
-	switch rt {
-	case network.ResourceTypeDocument:
-		return reqDocument
-	case network.ResourceTypeXHR, network.ResourceTypeFetch, network.ResourceTypeEventSource,
-		network.ResourceTypeOther, network.ResourceTypePing, network.ResourceTypePrefetch, network.ResourceTypePreflight:
-		if proxy.IsStaticAssetPath(u.Path) {
-			return reqStatic
-		}
-		return reqData
-	}
-	return reqStatic
-}
-
-// take finds and consumes the recording that answers a request, or explains
-// why there is none.
-func (rs *replayServer) take(kind requestKind, method, rawURL, body string) (*Recording, error) {
-	origin := originOf(rawURL)
-	if origin == rs.baseOrigin {
-		origin = ""
-	}
-	path, keys := splitPathQuery(rawURL)
-	query := queryValuesOf(rawURL)
-	k := matchKey(method, origin, TemplatePathFor(path, rs.version), keys)
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	q := rs.queues[k]
-	// queryMiss is the query keys whose values differ, for the closest
-	// candidate that matched on everything else.
-	var queryMiss []string
-	// Recordings that match are used in recorded order, each for as many
-	// requests as it was recorded for (Hits); once all are used up, the last
-	// one keeps answering. A page that asks once more than it did while
-	// recording (a refetch on focus, a retry) gets the latest answer, not a
-	// miss.
-	var last *replayQueued
-	for _, c := range q {
-		isDoc := c.rec.Kind == KindDocument
-		if isDoc != (kind == reqDocument) {
-			continue
-		}
-		if !requestBodyMatches(c.rec, body, rs.ignoreFields) {
-			continue
-		}
-		if d := queryDiff(c.rec, query, rs.ignoreQuery); len(d) > 0 {
-			if queryMiss == nil || len(d) < len(queryMiss) {
-				queryMiss = d
-			}
-			continue
-		}
-		if c.left > 0 {
-			c.left--
-			c.used++
-			rs.countServed(c.rec)
-			return c.rec, nil
-		}
-		last = c
-	}
-	if last != nil {
-		last.used++
-		rs.countServed(last.rec)
-		return last.rec, nil
-	}
-	rs.unmatched[servedKey(strings.ToUpper(method), origin, TemplatePathFor(path, rs.version))]++
-	if queryMiss != nil {
-		return nil, fmt.Errorf("no recording of %s has these query values; the closest differs in %s (edit set_ignore_query names parameters not to compare)", k, joinFew(queryMiss, maxMissFields))
-	}
-	return nil, rs.missError(k, q, kind, body)
-}
-
-// countServed counts a request answered from rec. rs.mu is held.
-func (rs *replayServer) countServed(rec *Recording) {
-	rs.served[servedKey(rec.Match.Method, rec.Match.Origin, rec.Match.Path)]++
-}
-
-// hasRecording reports whether the scenario has a recording an expected
-// request names: one an edit dropped is not waited for.
-func (rs *replayServer) hasRecording(e ExpectedRequest) bool {
-	for _, q := range rs.order {
-		m := q.rec.Match
-		if servedKey(m.Method, m.Origin, m.Path) == e.key() {
-			return true
-		}
-	}
-	return false
-}
-
-// unmatchedCount is how many requests of key no recording answered.
-func (rs *replayServer) unmatchedCount(key string) int {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return rs.unmatched[key]
-}
-
-// servedCount is how many requests were answered from recordings of key.
-func (rs *replayServer) servedCount(key string) int {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return rs.served[key]
 }
 
 // holdUnmatched holds an unmatched request for rs.hold and reports whether
@@ -456,32 +248,6 @@ func (rs *replayServer) Notes() []string {
 	return append([]string(nil), rs.notes...)
 }
 
-// prefetchSignal names the documented signal that marks a request as a
-// speculative prefetch, or "" for a request the page needs:
-//
-//   - Chrome's resource type Prefetch: <link rel=prefetch>;
-//   - Sec-Purpose: prefetch (also "prefetch;prerender", speculation rules)
-//     or the older Purpose: prefetch;
-//   - Next-Router-Prefetch: Next.js's App Router on a prefetch it starts
-//     itself. Next 15 sends it ("1") for a <Link>'s default (auto)
-//     prefetch, and with Next-Router-Segment-Prefetch under the segment
-//     cache; a full prefetch (prefetch={true}, router.prefetch()) carries
-//     no such header and cannot be told from a navigation's fetch.
-func prefetchSignal(rt network.ResourceType, h network.Headers) string {
-	if rt == network.ResourceTypePrefetch {
-		return "resource type Prefetch"
-	}
-	for _, name := range []string{"Sec-Purpose", "Purpose"} {
-		if v := strings.ToLower(headerValue(h, name)); v == "prefetch" || strings.HasPrefix(v, "prefetch;") {
-			return name + ": " + v
-		}
-	}
-	if v := headerValue(h, "Next-Router-Prefetch"); v != "" && v != "0" {
-		return "Next-Router-Prefetch: " + v
-	}
-	return ""
-}
-
 // Failures returns what the run asked for and could not be served.
 func (rs *replayServer) Failures() []string {
 	rs.mu.Lock()
@@ -563,21 +329,6 @@ func (rs *replayServer) speculative(kind, rawURL string, status preload.IngStatu
 		}
 	}
 	rs.failures = append(rs.failures, msg)
-}
-
-func (rs *replayServer) markStaticLive(id network.RequestID) {
-	if id == "" {
-		return
-	}
-	rs.mu.Lock()
-	rs.staticLive[id] = true
-	rs.mu.Unlock()
-}
-
-func (rs *replayServer) isStaticLive(id network.RequestID) bool {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return rs.staticLive[id]
 }
 
 // handle answers one paused request. Errors talking to Chrome (the page went
@@ -675,18 +426,22 @@ func (rs *replayServer) handle(ctx context.Context, ev *fetch.EventRequestPaused
 	if origin != "" && originOf(rawURL) != strings.ToLower(origin) {
 		hdrs = withCORS(hdrs, origin)
 	}
-	f := fetch.FulfillRequest(ev.RequestID, int64(status)).WithResponseHeaders(hdrs)
-	if http.StatusText(status) == "" {
-		f = f.WithResponsePhrase("Status " + strconv.Itoa(status))
-	}
-	if len(bodyBytes) > 0 {
-		f = f.WithBody(base64.StdEncoding.EncodeToString(bodyBytes))
-	}
-	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
+	if err := fulfill(ctx, ev.RequestID, status, hdrs, bodyBytes); err != nil && ctx.Err() == nil {
 		if rs.chromeRefused(fmt.Sprintf("serve %s %s", ev.Request.Method, rawURL), err) {
 			_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
 		}
 	}
+}
+
+func fulfill(ctx context.Context, id fetch.RequestID, status int, headers []*fetch.HeaderEntry, body []byte) error {
+	f := fetch.FulfillRequest(id, int64(status)).WithResponseHeaders(headers)
+	if http.StatusText(status) == "" {
+		f = f.WithResponsePhrase("Status " + strconv.Itoa(status))
+	}
+	if len(body) > 0 {
+		f = f.WithBody(base64.StdEncoding.EncodeToString(body))
+	}
+	return f.Do(ctx)
 }
 
 func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kind requestKind) {
@@ -703,90 +458,6 @@ func (rs *replayServer) fulfillMiss(ctx context.Context, id fetch.RequestID, kin
 		rs.fail(fmt.Sprintf("answer an unmatched request: %v", err))
 		_ = fetch.FailRequest(id, network.ErrorReasonFailed).Do(ctx)
 	}
-}
-
-// staticClient fetches static assets from the static base. Its transport
-// asks for and decodes gzip itself, so a body arrives decoded.
-var staticClient = &http.Client{Timeout: 15 * time.Second}
-
-// serveStatic answers a static asset from the static base. The driver fetches
-// it and fulfills the request, rather than continuing the request with a new
-// URL on another origin, which left the page waiting on Chrome for Testing
-// 159 (the replay e2e hung there and passed on Chrome stable).
-func (rs *replayServer) serveStatic(ctx context.Context, ev *fetch.EventRequestPaused, to string) {
-	fail := func(why string) {
-		rs.fail(fmt.Sprintf("static asset %s from %s: %s", ev.Request.URL, to, why))
-		_ = fetch.FailRequest(ev.RequestID, network.ErrorReasonFailed).Do(ctx)
-	}
-	req, err := http.NewRequestWithContext(ctx, ev.Request.Method, to, nil)
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-	for k, vs := range rs.auth.staticRequestHeaders(to) {
-		req.Header[k] = vs
-	}
-	client := *staticClient
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return fmt.Errorf("stopped after 10 redirects")
-		}
-		if !rs.auth.namesOrigin(req.URL.String()) {
-			for k := range via[0].Header {
-				req.Header.Del(k)
-			}
-			req.Header.Del("Cookie")
-		}
-		return nil
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		rs.staticUnreachable(err.Error())
-		fail(err.Error())
-		return
-	}
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		rs.staticRefused(resp.StatusCode)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-	// An error status is passed on as it is: a missing favicon is the
-	// static server's answer, as it would be the app's.
-	h := map[string]string{}
-	for k, vs := range resp.Header {
-		h[k] = strings.Join(vs, ", ")
-	}
-	f := fetch.FulfillRequest(ev.RequestID, int64(resp.StatusCode)).WithResponseHeaders(fulfillHeaders(h))
-	if http.StatusText(resp.StatusCode) == "" {
-		f = f.WithResponsePhrase("Status " + strconv.Itoa(resp.StatusCode))
-	}
-	if len(body) > 0 {
-		f = f.WithBody(base64.StdEncoding.EncodeToString(body))
-	}
-	if err := f.Do(ctx); err != nil && ctx.Err() == nil {
-		rs.chromeRefused("serve static asset "+ev.Request.URL, err)
-	}
-}
-
-// staticURL is rawURL redirected to the static base, or "" to leave it: only
-// the app's own origin moves.
-func (rs *replayServer) staticURL(rawURL string) string {
-	if rs.staticBase == nil || originOf(rawURL) != rs.baseOrigin {
-		return ""
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return ""
-	}
-	u.Scheme, u.Host = rs.staticBase.Scheme, rs.staticBase.Host
-	if p := strings.TrimRight(rs.staticBase.Path, "/"); p != "" {
-		u.Path = p + u.Path
-	}
-	return u.String()
 }
 
 // fulfillHeaders turns recorded headers into a response's. The body is served
@@ -815,18 +486,6 @@ func fulfillHeaders(h map[string]string) []*fetch.HeaderEntry {
 		out = append(out, &fetch.HeaderEntry{Name: k, Value: v})
 	}
 	return out
-}
-
-// headerValue reads a request header case-insensitively.
-func headerValue(h network.Headers, name string) string {
-	for k, v := range h {
-		if strings.EqualFold(k, name) {
-			if s, ok := v.(string); ok {
-				return s
-			}
-		}
-	}
-	return ""
 }
 
 // withCORS lets a page read a cross-origin response replay serves. The
@@ -878,242 +537,4 @@ func postData(r *network.Request) string {
 		}
 	}
 	return b.String()
-}
-
-// requestBodyMatches reports whether body is the request rec recorded. A
-// recording with a stored body matches by content (bodyContentMatches); one
-// with only a signature matches the same bytes; one with neither matches any
-// body. ignore is the scenario's IgnoreBodyFields.
-func requestBodyMatches(rec *Recording, body string, ignore []string) bool {
-	if rec.Unreplayable == missingRequestBody {
-		return false
-	}
-	switch {
-	case rec.RequestBody != "":
-		return bodyContentMatches(rec.RequestBody, body, ignore)
-	case rec.RequestBodySig != "":
-		return bodySig(body) == rec.RequestBodySig
-	}
-	return true
-}
-
-// isRedactedValue reports whether a recorded value is (or carries) a
-// redaction placeholder: such a value matches whatever the page sends.
-func isRedactedValue(v string) bool {
-	return strings.Contains(v, "[redacted:") || strings.Contains(v, RedactedJWT)
-}
-
-// bodyContentMatches compares a recorded request body with a live one: a
-// JSON body by value, a form body field by field, other text exactly. A
-// recorded value redaction rewrote matches any value; so does a field the
-// scenario ignores (ignore) or whose value is volatile on both sides
-// (volatileBodyValue). Every field name must still be there.
-func bodyContentMatches(recorded, actual string, ignore []string) bool {
-	if recorded == actual {
-		return true
-	}
-	rt, at := strings.TrimSpace(recorded), strings.TrimSpace(actual)
-	if rt != "" && at != "" && (rt[0] == '{' || rt[0] == '[') && json.Valid([]byte(rt)) && json.Valid([]byte(at)) {
-		var rv, av any
-		if json.Unmarshal([]byte(rt), &rv) == nil && json.Unmarshal([]byte(at), &av) == nil {
-			return jsonValueMatches(rv, av, nil, ignore)
-		}
-	}
-	if isFormBody(rt) && isFormBody(at) {
-		rq, err1 := url.ParseQuery(rt)
-		aq, err2 := url.ParseQuery(at)
-		if err1 == nil && err2 == nil {
-			if len(rq) != len(aq) {
-				return false
-			}
-			for k, rvs := range rq {
-				avs, ok := aq[k]
-				if !ok || len(avs) != len(rvs) {
-					return false
-				}
-				if bodyFieldIgnored([]string{k}, ignore) {
-					continue
-				}
-				for i := range rvs {
-					if rvs[i] != avs[i] && !isRedactedValue(rvs[i]) && !volatileBodyValue(k, rvs[i], avs[i]) {
-						return false
-					}
-				}
-			}
-			return true
-		}
-	}
-	if isRedactedValue(recorded) {
-		return placeholderPattern(recorded).MatchString(actual)
-	}
-	return false
-}
-
-// jsonValueMatches compares a recorded JSON value with a live one at path
-// (the keys and indices from the body's root).
-func jsonValueMatches(rec, act any, path []string, ignore []string) bool {
-	if len(path) > 0 && bodyFieldIgnored(path, ignore) {
-		return true
-	}
-	switch r := rec.(type) {
-	case string:
-		if isRedactedValue(r) {
-			return true
-		}
-	case map[string]any:
-		a, ok := act.(map[string]any)
-		if !ok || len(a) != len(r) {
-			return false
-		}
-		for k, rv := range r {
-			av, ok := a[k]
-			if !ok || !jsonValueMatches(rv, av, append(path[:len(path):len(path)], k), ignore) {
-				return false
-			}
-		}
-		return true
-	case []any:
-		a, ok := act.([]any)
-		if !ok || len(a) != len(r) {
-			return false
-		}
-		for i := range r {
-			if !jsonValueMatches(r[i], a[i], append(path[:len(path):len(path)], strconv.Itoa(i)), ignore) {
-				return false
-			}
-		}
-		return true
-	}
-	if reflect.DeepEqual(rec, act) {
-		return true
-	}
-	key := ""
-	if len(path) > 0 {
-		key = path[len(path)-1]
-	}
-	return volatileBodyValue(key, rec, act)
-}
-
-// bodyFieldIgnored reports whether the field at path is in the scenario's
-// IgnoreBodyFields: a bare name matches the field at any depth, a dot path
-// matches from the root ("*" for any one key or index).
-func bodyFieldIgnored(path []string, ignore []string) bool {
-	for _, f := range ignore {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-		if !strings.Contains(f, ".") {
-			if path[len(path)-1] == f {
-				return true
-			}
-			continue
-		}
-		segs := strings.Split(f, ".")
-		if len(segs) != len(path) {
-			continue
-		}
-		match := true
-		for i, s := range segs {
-			if s != "*" && s != path[i] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
-
-var (
-	// isoTimestamp is a full ISO 8601 date-time with seconds and a zone, as
-	// Date.prototype.toISOString writes it ("2026-12-10T14:17:37.284Z"). A
-	// date alone, or a datetime-local value with no zone, is something a
-	// user typed and stays exact.
-	isoTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$`)
-	uuidValue    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	// randomToken is the shape client id generators write (nanoid, the AI
-	// SDK's generateId: "Hq7vTnW2pLs9KdXe"): 10-64 URL-safe characters.
-	// randomIDToken also requires both upper and lower case letters: a
-	// server id (cuid "cmxhn5oh7001xh9c7h5c2xz4b", a slug, a number) is
-	// single-case and still compares exactly, since replay serves it back
-	// from the recording.
-	randomToken = regexp.MustCompile(`^[A-Za-z0-9_-]{10,64}$`)
-	hasUpper    = regexp.MustCompile(`[A-Z]`)
-	hasLower    = regexp.MustCompile(`[a-z]`)
-	// timeFieldName: "lastEditedAt", "created_at", "timestamp", "sentTime",
-	// "ts", "epochMs".
-	timeFieldName = regexp.MustCompile(`(?i:time|stamp|date|epoch|millis|^ts$|_ts$|_at$)|[a-z]At$`)
-	// idFieldName: "requestId", "clientId", "uuid", "idempotencyKey",
-	// "nonce", "cid".
-	idFieldName = regexp.MustCompile(`(?i)(id|uuid|guid|nonce|key)$`)
-)
-
-// volatileBodyValue reports whether a recorded and a live value of the
-// request-body field key are both values a page generates afresh on each
-// run, so they are not compared:
-//
-//   - ISO 8601 timestamps with a zone, in any field;
-//   - epoch numbers (seconds or milliseconds, 2001-2286) in a field whose
-//     name says time (lastEditedAt, created_at, timestamp, ts);
-//   - UUIDs, random client tokens (nanoid-style, 10-64 URL-safe characters
-//     in mixed case), or any non-empty string in a field named for
-//     a nonce, in a field whose name says id (id, requestId, clientId, nonce,
-//     idempotencyKey).
-//
-// Both sides must have the volatile shape: a timestamp that became null, or
-// an id that became a name, still fails the match.
-func volatileBodyValue(key string, rec, act any) bool {
-	rs, rok := rec.(string)
-	as, aok := act.(string)
-	if rok && aok {
-		if isoTimestamp.MatchString(rs) && isoTimestamp.MatchString(as) {
-			return true
-		}
-		if idFieldName.MatchString(key) {
-			if uuidValue.MatchString(rs) && uuidValue.MatchString(as) {
-				return true
-			}
-			if randomIDToken(rs) && randomIDToken(as) {
-				return true
-			}
-			if strings.Contains(strings.ToLower(key), "nonce") && rs != "" && as != "" {
-				return true
-			}
-		}
-		if timeFieldName.MatchString(key) {
-			rn, e1 := strconv.ParseFloat(rs, 64)
-			an, e2 := strconv.ParseFloat(as, 64)
-			return e1 == nil && e2 == nil && isEpoch(rn) && isEpoch(an)
-		}
-		return false
-	}
-	rn, rok := rec.(float64)
-	an, aok := act.(float64)
-	return rok && aok && timeFieldName.MatchString(key) && isEpoch(rn) && isEpoch(an)
-}
-
-// randomIDToken: a generated client id (mixed-case random token), not a
-// server id, a word or a number.
-func randomIDToken(v string) bool {
-	return randomToken.MatchString(v) && hasUpper.MatchString(v) && hasLower.MatchString(v)
-}
-
-// isEpoch: seconds or milliseconds since 1970, between 2001 and 2286.
-func isEpoch(v float64) bool {
-	return (v >= 1e9 && v < 1e10) || (v >= 1e12 && v < 1e13)
-}
-
-var placeholderRe = regexp.MustCompile(`\[redacted:[^\]]*\]|` + regexp.QuoteMeta(RedactedJWT))
-
-// placeholderPattern is recorded text as a pattern in which each redaction
-// placeholder matches any run of characters.
-func placeholderPattern(recorded string) *regexp.Regexp {
-	parts := placeholderRe.Split(recorded, -1)
-	for i, p := range parts {
-		parts[i] = regexp.QuoteMeta(p)
-	}
-	return regexp.MustCompile(`^(?s)` + strings.Join(parts, `.*?`) + `$`)
 }

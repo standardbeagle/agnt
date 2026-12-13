@@ -52,7 +52,9 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 	sc.Steps = []Step{{Kind: StepNavigate, Selector: startPath(entries, capture)}}
 	// origins[i] is the event step i was made from (none for the navigate).
 	origins := []*proxy.InteractionEvent{nil}
-	for _, ev := range orderedInteractions(entries) {
+	events := orderedInteractions(entries)
+	sc.Completeness = &RecordingCompleteness{LogOnly: capture == nil, Interactions: len(events)}
+	for _, ev := range events {
 		if addInteractionStep(sc, ev) {
 			origins = append(origins, ev)
 		}
@@ -68,7 +70,10 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 	// unknown), for stepExpectations.
 	var at []time.Time
 	if capture != nil {
-		sc.Recordings = append(sc.Recordings, captureRecordings(capture, baseURL, addBlob)...)
+		sc.Completeness.CallsDropped = capture.CallsDropped
+		sc.Completeness.BodiesDropped = capture.BodiesDropped
+		sc.Completeness.InFlight = capture.InFlight
+		sc.Recordings = sc.captureRecordings(capture, addBlob)
 		for _, c := range capture.Calls {
 			at = append(at, c.Time)
 		}
@@ -80,7 +85,7 @@ func Assemble(name, baseURL string, entries []proxy.LogEntry, capture *proxy.Rep
 			if h == nil || capture != nil {
 				continue
 			}
-			if rec, ok := logRecording(h, addBlob); ok {
+			if rec, ok := sc.logRecording(h, addBlob); ok {
 				sc.Recordings = append(sc.Recordings, rec)
 				at = append(at, e.Timestamp())
 			}
@@ -230,8 +235,8 @@ const missingRequestBody = "request body not captured; cannot match this request
 // browser reached the app through the proxy, so a URL in a body or header
 // may name the proxy's origin or carry its frame marker; both are rewritten
 // to what the page sees at replay (scrubProxyRefs).
-func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob func(string) string) []Recording {
-	target := originOf(baseURL)
+func (sc *Scenario) captureRecordings(capture *proxy.ReplayRecording, addBlob func(string) string) []Recording {
+	target := originOf(sc.BaseURL)
 	if target == "" {
 		target = originOf(capture.TargetURL)
 	}
@@ -260,6 +265,7 @@ func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob f
 			Unreplayable: c.Undecodable,
 		}
 		if strings.HasPrefix(c.RequestBody, requestBodyNotCaptured) {
+			sc.Completeness.RequestBodiesUnavailable++
 			rec.Unreplayable = missingRequestBody
 		} else if c.RequestBody != "" {
 			body := scrub(c.RequestBody)
@@ -288,7 +294,7 @@ func captureRecordings(capture *proxy.ReplayRecording, baseURL string, addBlob f
 // as the proxy rewrote it, so replay loads documents live for such a
 // scenario. A body the log did not capture (a content-encoded or binary one,
 // logged as a placeholder) is Unreplayable.
-func logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording, bool) {
+func (sc *Scenario) logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording, bool) {
 	path, keys := splitPathQuery(h.URL)
 	if proxy.ClassifyReplayCall(h.URL, h.RequestHeaders, headerOf(h.ResponseHeaders, "Content-Type")) != proxy.ReplayKindData {
 		return Recording{}, false
@@ -302,6 +308,7 @@ func logRecording(h *proxy.HTTPLogEntry, addBlob func(string) string) (Recording
 		Truncated: h.ResponseBodyIncomplete,
 	}
 	if strings.HasPrefix(h.RequestBody, requestBodyNotCaptured) {
+		sc.Completeness.RequestBodiesUnavailable++
 		rec.Unreplayable = missingRequestBody
 	} else if h.RequestBody != "" {
 		rec.RequestBody = h.RequestBody

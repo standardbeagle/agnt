@@ -5,6 +5,18 @@ import (
 	"strings"
 )
 
+// matchKey is recKeyFor without the body signature: the body is checked per
+// candidate (requestBodyMatches).
+func matchKey(method, origin, templatedPath string, queryKeys []string) string {
+	keys := append([]string(nil), queryKeys...)
+	sort.Strings(keys)
+	key := strings.ToUpper(method) + " " + origin + templatedPath
+	if len(keys) > 0 {
+		key += " ?" + strings.Join(keys, ",")
+	}
+	return key
+}
+
 // recKey produces the canonical dedup key for a recording: uppercased method,
 // origin (cross-origin recordings only) and templated path, sorted query-key
 // names (values ignored), and body signature when present. The JS worker bundle (worker_bundle.go) mirrors this exact
@@ -15,12 +27,7 @@ func recKey(r Recording) string { return recKeyFor(r, ScenarioVersion) }
 // replay matches a request against the recordings with the rule the scenario
 // was saved with, so an old scenario is never re-templated.
 func recKeyFor(r Recording, v int) string {
-	keys := append([]string(nil), r.Match.QueryKeys...)
-	sort.Strings(keys)
-	key := strings.ToUpper(r.Match.Method) + " " + r.Match.Origin + TemplatePathFor(r.Match.Path, v)
-	if len(keys) > 0 {
-		key += " ?" + strings.Join(keys, ",")
-	}
+	key := matchKey(r.Match.Method, r.Match.Origin, TemplatePathFor(r.Match.Path, v), r.Match.QueryKeys)
 	if r.RequestBodySig != "" {
 		key += " #" + r.RequestBodySig
 	}
