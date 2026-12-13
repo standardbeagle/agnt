@@ -1,0 +1,26 @@
+name: Real Chrome replay and browser tests
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-e2e
+  cancel-in-progress: false
+
+jobs:
+  chrome-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      # The tests skip when Chrome is missing. Require the runner's Chrome.
+      - run: google-chrome --version
+      - run: make test-chrome-e2e

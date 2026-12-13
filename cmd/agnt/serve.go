@@ -70,34 +70,10 @@ func runMCP(cmd *cobra.Command, args []string) {
 	runDaemonClient(socketPath, mcpNoAttach)
 }
 
-// runDaemonClient runs the MCP server that communicates with the daemon.
-func runDaemonClient(socketPath string, noAttach ...bool) {
-	// Create root context with signal cancellation
-	ctx, cancel := signal.NotifyContext(context.Background(),
-		syscall.SIGINT,
-		syscall.SIGTERM,
-	)
-	defer cancel()
-
-	// Configure daemon tools with auto-start
-	daemonCfg := daemonclient.AutoStartConfig{
-		SocketPath:    socketPath,
-		StartTimeout:  5 * time.Second,
-		RetryInterval: 100 * time.Millisecond,
-		MaxRetries:    50,
-	}
-
-	dt := tools.NewDaemonTools(daemonCfg, appVersion)
-	defer dt.Close()
-
-	// Disable auto-attach if requested
-	if len(noAttach) > 0 && noAttach[0] {
-		dt.SetNoAutoAttach(true)
-	}
-
-	// Create MCP server
+func newMCPServer(dt *tools.DaemonTools, channel *config.ChannelConfig, initialized func(context.Context, *mcp.InitializedRequest)) *mcp.Server {
 	serverOpts := &mcp.ServerOptions{
-		HasTools: true,
+		HasTools:           true,
+		InitializedHandler: initialized,
 		Instructions: `Development tool server for project detection, process management, and reverse proxy with traffic logging.
 
 Uses a background daemon for persistent state across connections:
@@ -138,21 +114,12 @@ Available tools:
 - daemon: Manage the background daemon service`,
 	}
 
-	// Load .agnt.kdl and apply channel capability when enabled.
-	agntCfg := loadMCPConfig(".", os.Stderr)
-	serverOpts = tools.ChannelServerOptions(serverOpts, agntCfg.Channel)
-
-	// Always trigger autostart on MCP initialized. In agnt run mode,
-	// SESSION REGISTER drives autostart; StartScriptExplicit skips scripts
-	// already in Running/Starting state, so both paths are safe to coexist.
-	serverOpts.InitializedHandler = mcpAutostartHandler(dt.RunAutostart)
-
 	server := mcp.NewServer(
 		&mcp.Implementation{
 			Name:    appName,
 			Version: appVersion,
 		},
-		serverOpts,
+		tools.ChannelServerOptions(serverOpts, channel),
 	)
 
 	// Register daemon-aware tools
@@ -183,7 +150,7 @@ Available tools:
 	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
 
 	// Register channel_reply tool when channel mode is enabled and reply-tool is on.
-	if agntCfg.Channel != nil && agntCfg.Channel.IsEnabled() && agntCfg.Channel.ReplyToolEnabled() {
+	if channel.IsEnabled() && channel.ReplyToolEnabled() {
 		tools.RegisterChannelReplyTool(server, dt)
 	}
 
@@ -200,6 +167,32 @@ Available tools:
 
 	// Register board tool (wireframe / hi-fi boards in .agnt/designs).
 	tools.RegisterBoardTool(server, dt)
+	return server
+}
+
+// runDaemonClient runs the MCP server that communicates with the daemon.
+func runDaemonClient(socketPath string, noAttach ...bool) {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	daemonCfg := daemonclient.AutoStartConfig{
+		SocketPath:    socketPath,
+		StartTimeout:  5 * time.Second,
+		RetryInterval: 100 * time.Millisecond,
+		MaxRetries:    50,
+	}
+
+	dt := tools.NewDaemonTools(daemonCfg, appVersion)
+	defer dt.Close()
+	if len(noAttach) > 0 && noAttach[0] {
+		dt.SetNoAutoAttach(true)
+	}
+
+	// Always trigger autostart on MCP initialized. In agnt run mode,
+	// SESSION REGISTER drives autostart; StartScriptExplicit skips scripts
+	// already in Running/Starting state, so both paths are safe to coexist.
+	agntCfg := loadMCPConfig(".", os.Stderr)
+	server := newMCPServer(dt, agntCfg.Channel, mcpAutostartHandler(dt.RunAutostart))
 
 	// Resolve working directory once — used for digest/channel sink scoping and
 	// session registration so all three operate on the same project path.

@@ -4,14 +4,15 @@
 # Usage: ./scripts/release.sh 0.6.4
 #        ./scripts/release.sh patch   # auto-increment patch version
 #        ./scripts/release.sh minor   # auto-increment minor version
-#        ./scripts/release.sh --build patch       # Build release after creating tag
+#        ./scripts/release.sh --build patch       # Validate build before commit and tag
 #        ./scripts/release.sh --allow-branch patch # Release from a branch other than main
 #
 # Refuses to run unless: the version is MAJOR.MINOR.PATCH (optionally
 # -prerelease), differs from the current one, has no existing v<version> tag
 # (locally or on origin; an unreachable origin only warns), the tree has no uncommitted changes, and HEAD is main (--allow-branch
 # overrides only the branch check). Every version substitution must change its
-# file; one that matches nothing aborts the release and restores the files.
+# file; one that matches nothing, or a failed --build, aborts the release and
+# restores the files.
 
 set -e
 
@@ -232,6 +233,19 @@ grep '"version"' package.json | head -1
 grep '"version"' packaging/npm/devtool-mcp/package.json | head -1
 grep '^version = ' packaging/python/pyproject.toml
 
+if [ "$BUILD_RELEASE" = true ]; then
+    echo "Building release binaries..."
+    # shellcheck disable=SC2086
+    trap 'echo "Build interrupted; restoring the version files."; git checkout -- $VERSION_FILES; exit 130' INT TERM
+    if ! make clean || ! make release || ! ls -lh agnt devtool-mcp; then
+        echo "Build failed; restoring the version files."
+        # shellcheck disable=SC2086
+        git checkout -- $VERSION_FILES
+        exit 1
+    fi
+    trap - INT TERM
+fi
+
 # Commit and tag
 echo ""
 echo "Creating commit and tag..."
@@ -244,14 +258,3 @@ git tag -a "v$NEW_VERSION" -m "v$NEW_VERSION"
 echo ""
 echo "Done! To push the release:"
 echo "  git push origin main && git push origin v$NEW_VERSION"
-
-# Optionally build the release
-if [ "$BUILD_RELEASE" = true ]; then
-    echo ""
-    echo "Building release binaries..."
-    make clean
-    make release
-    echo ""
-    echo "Release binaries built successfully:"
-    ls -lh agnt devtool-mcp
-fi

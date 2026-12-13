@@ -38,17 +38,17 @@ Use the `scripts/release.sh` script to update all version files automatically:
 # Set specific version
 ./scripts/release.sh 0.8.0
 
-# Build release binaries after tagging
+# Build release binaries before committing and tagging
 ./scripts/release.sh --build patch
 ```
 
 The script will:
 1. Validate the release: the version is `MAJOR.MINOR.PATCH[-prerelease]` and differs from the current one, tag `v<VERSION>` does not exist yet, there are no uncommitted changes, and HEAD is `main` (`--allow-branch` releases from another branch)
 2. Update all version files listed above, aborting and restoring them if any substitution matches nothing
-3. Create a git commit with all changes
-4. Create a git tag `v<VERSION>`
-5. Display push instructions
-6. Optionally build release binaries
+3. With `--build`, run `make clean release`; a failed or interrupted build restores the version files and stops before the commit
+4. Create a git commit with all changes
+5. Create a git tag `v<VERSION>`
+6. Display push instructions
 
 ## Manual Version Update
 
