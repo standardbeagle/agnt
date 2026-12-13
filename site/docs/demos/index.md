@@ -76,6 +76,7 @@ measurements, and the take fails if a claimed proof does not hold.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
+| [Check the fix, then check everything](./release-gate.md) | A class schedule fails agnt's release gate on two phone-only problems; Claude fixes both and `verify_change` resolves every recorded finding, then `release_qa`'s one broad pass catches a new overflow the fix introduced, and one more edit gets a clean PASS | 1:07 |
 | [Record once. Replay offline.](./replay-testing.md) | Claude records a plant shop's checkout once; replay testing (Pro) passes with the backend and a rates service stopped, compare measures live against replay, and a front-end regression fails replay on its page error until it is fixed | 1:11 |
 
 ## Remote work

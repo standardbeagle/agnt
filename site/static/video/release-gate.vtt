@@ -1,0 +1,86 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:03.768
+Your coding assistant just built
+
+00:00:03.768 --> 00:00:05.618
+the class schedule for a yoga studio.
+
+00:00:05.618 --> 00:00:08.069
+Before it ships, Claude runs agnt's release gate.
+
+00:00:09.378 --> 00:00:11.799
+agnt wraps your AI coding tools, and gives
+
+00:00:11.799 --> 00:00:14.451
+them a supercharged view of your live browser.
+
+00:00:14.451 --> 00:00:16.642
+The release gate runs one broad check,
+
+00:00:16.642 --> 00:00:18.659
+here the responsive audit at phone,
+
+00:00:18.659 --> 00:00:20.158
+tablet and desktop widths,
+
+00:00:20.158 --> 00:00:22.003
+then digs into only what failed.
+
+00:00:22.497 --> 00:00:25.117
+It fails on two things, both only on a phone.
+
+00:00:25.117 --> 00:00:27.096
+agnt's responsive mode shows them:
+
+00:00:27.096 --> 00:00:29.832
+the new banner runs off the side of the screen,
+
+00:00:29.832 --> 00:00:32.335
+and the cookie notice covers a third of it.
+
+00:00:32.898 --> 00:00:35.384
+Claude fixes both, and runs verify change.
+
+00:00:35.384 --> 00:00:37.752
+It rechecks only what the gate recorded,
+
+00:00:37.752 --> 00:00:40.356
+nothing else. All of it comes back resolved.
+
+00:00:40.851 --> 00:00:43.077
+Then the gate checks the whole page again.
+
+00:00:43.077 --> 00:00:45.462
+Claude's slimmer cookie bar keeps its message
+
+00:00:45.462 --> 00:00:47.582
+on one line, and on a phone or a tablet,
+
+00:00:47.582 --> 00:00:49.172
+that line runs off the screen.
+
+00:00:49.172 --> 00:00:50.603
+The narrow check was right.
+
+00:00:50.603 --> 00:00:52.988
+This is new, and only the broad pass sees it.
+
+00:00:53.523 --> 00:00:55.909
+One more edit lets the message wrap.
+
+00:00:55.909 --> 00:00:57.633
+The gate passes, at phone,
+
+00:00:57.633 --> 00:00:59.356
+tablet and desktop widths.
+
+00:01:01.216 --> 00:01:01.929
+agnt.
+
+00:01:02.179 --> 00:01:03.367
+Give your AI
+
+00:01:03.916 --> 00:01:04.664
+eyes.
+

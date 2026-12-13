@@ -57,7 +57,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Testing',
           collapsed: true,
-          items: ['demos/replay-testing'],
+          items: ['demos/release-gate', 'demos/replay-testing'],
         },
         {
           type: 'category',

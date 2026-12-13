@@ -1,0 +1,139 @@
+{
+  "name": "release-gate",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-rg",
+    "PROXY_PORT": 18361,
+    "UPSTREAM_PORT": 8161
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8161/",
+    "proxy": {
+      "id": "demo-rg",
+      "target": "http://127.0.0.1:8161",
+      "port": 18361
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "gate",
+      "at": "mark:beat:caught+0.4",
+      "dur": 2.2,
+      "text": "Fixed, says the check. Not yet, says the gate.",
+      "push": 1.06
+    },
+    {
+      "id": "gate",
+      "type": "browser",
+      "script": "./segments/gate.mjs",
+      "keep": [
+        [
+          "start",
+          "mark:rq1-a"
+        ],
+        [
+          "mark:rq1-b",
+          "mark:vc-a"
+        ],
+        [
+          "mark:vc-b",
+          "mark:rq2-a"
+        ],
+        [
+          "mark:rq2-b",
+          "mark:rq3-a"
+        ],
+        [
+          "mark:rq3-b",
+          "end"
+        ]
+      ],
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 release gate",
+      "title": "Check the fix. Then check everything.",
+      "chip": "release_qa: PASS",
+      "sub": "verify_change rechecks what you fixed. release_qa runs one broad pass before you ship.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Your coding assistant just built the class schedule for a yoga studio. Before it ships, Claude runs agnt's release gate."
+      },
+      {
+        "id": "n1",
+        "beat": "gate",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. The release gate runs one broad check, here the responsive audit at phone, tablet and desktop widths, then digs into only what failed."
+      },
+      {
+        "id": "n2",
+        "beat": "found",
+        "text": "It fails on two things, both only on a phone. agnt's responsive mode shows them: the new banner runs off the side of the screen, and the cookie notice covers a third of it."
+      },
+      {
+        "id": "n3",
+        "beat": "fix",
+        "text": "Claude fixes both, and runs verify change. It rechecks only what the gate recorded, nothing else. All of it comes back resolved."
+      },
+      {
+        "id": "n4",
+        "beat": "caught",
+        "text": "Then the gate checks the whole page again. Claude's slimmer cookie bar keeps its message on one line, and on a phone or a tablet, that line runs off the screen. The narrow check was right. This is new, and only the broad pass sees it."
+      },
+      {
+        "id": "n5",
+        "beat": "clean",
+        "text": "One more edit lets the message wrap. The gate passes, at phone, tablet and desktop widths."
+      },
+      {
+        "id": "n6a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n6",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}
