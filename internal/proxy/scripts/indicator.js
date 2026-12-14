@@ -136,11 +136,16 @@
     // NOT mouseup/pointerup, which must reach document for drag release
     // detection in handleDragStart.
     // A click anywhere in the panel outside a dropdown closes the dropdowns.
+    // So does pressing there, before a drag can move the panel from under one.
     if (state.panel) {
-      state.panel.addEventListener('click', function(e) {
-        var t = e.target;
-        if (!(t && t.closest && t.closest('.__devtool-hmenu'))) closeHeaderMenus(null);
+      ['click', 'pointerdown'].forEach(function(type) {
+        state.panel.addEventListener(type, function(e) {
+          var t = e.target;
+          if (!(t && t.closest && t.closest('.__devtool-hmenu'))) closeHeaderMenus(null);
+        });
       });
+      state.panel.addEventListener('scroll', replaceOpenHeaderMenus, { capture: true, passive: true });
+      window.addEventListener('resize', replaceOpenHeaderMenus);
     }
     [state.panel, state.bug].forEach(function(el) {
       if (!el) return;
@@ -668,7 +673,7 @@
   function closeHeaderMenus(keep) {
     if (!state.panel) return;
     Array.prototype.forEach.call(state.panel.querySelectorAll('.__devtool-hmenu-pop'), function(m) {
-      if (m !== keep) m.hidden = true;
+      if (m !== keep) hideHeaderMenu(m);
     });
     Array.prototype.forEach.call(state.panel.querySelectorAll('.__devtool-hmenu > button'), function(b) {
       if (!keep || b.parentNode !== keep.parentNode) b.setAttribute('aria-expanded', 'false');
@@ -1688,8 +1693,61 @@
   // Opens or closes one header dropdown; opening one closes the others.
   function setHeaderMenu(menu, btn, open) {
     if (open) closeHeaderMenus(menu);
-    menu.hidden = !open;
+    if (open) showHeaderMenu(menu, btn); else hideHeaderMenu(menu);
     btn.setAttribute('aria-expanded', String(!!open));
+  }
+
+  // A dropdown opens in the browser's top layer (a manual popover), placed
+  // beside its button. The message card and the tab content both clip their
+  // overflow, so an absolutely positioned menu lost every entry that did not
+  // fit inside the card. Without popover support it stays absolute.
+  function showHeaderMenu(menu, btn) {
+    menu.hidden = false;
+    if (typeof menu.showPopover !== 'function') return;
+    menu.setAttribute('popover', 'manual');
+    try { menu.showPopover(); } catch (e) { menu.removeAttribute('popover'); return; }
+    placeHeaderMenu(menu, btn);
+  }
+
+  function hideHeaderMenu(menu) {
+    menu.hidden = true;
+    if (!menu.hasAttribute('popover')) return;
+    try { menu.hidePopover(); } catch (e) { /* already closed, or detached */ }
+  }
+
+  // placeHeaderMenu opens the composer's menu upward and the header's menus
+  // downward, takes the other side when that one is too small, and keeps the
+  // whole menu inside the viewport.
+  function placeHeaderMenu(menu, btn) {
+    var edge = 8, gap = 6;
+    var st = menu.style;
+    st.position = 'fixed';
+    st.margin = '0';
+    st.right = 'auto';
+    st.bottom = 'auto';
+    st.maxHeight = (window.innerHeight - 2 * edge) + 'px';
+    st.overflowY = 'auto';
+    var b = btn.getBoundingClientRect();
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    var above = b.top - gap - h;
+    var below = b.bottom + gap;
+    var up = !!btn.closest('.__devtool-compose-bar');
+    if (up && above < edge) up = false;
+    else if (!up && below + h > window.innerHeight - edge && above >= edge) up = true;
+    var top = Math.min(up ? above : below, window.innerHeight - edge - h);
+    var left = menu.classList.contains('__devtool-layout-menu') ? b.right - w : b.left;
+    left = Math.min(left, window.innerWidth - edge - w);
+    st.top = Math.max(edge, top) + 'px';
+    st.left = Math.max(edge, left) + 'px';
+  }
+
+  // An open dropdown follows its button when the window or the panel moves it.
+  function replaceOpenHeaderMenus() {
+    if (!state.panel) return;
+    Array.prototype.forEach.call(state.panel.querySelectorAll('.__devtool-hmenu-pop[popover]'), function(m) {
+      var btn = m.parentNode && m.parentNode.querySelector('button');
+      if (!m.hidden && btn) placeHeaderMenu(m, btn);
+    });
   }
 
   // Message first: the composer is the panel's job. Errors and Network carry
@@ -4896,6 +4954,7 @@
     clearTimeout(state.panelWillChangeTimeout);
     state.panelHideTimeout = null;
     document.removeEventListener('devtool:theme-change', applyTheme);
+    window.removeEventListener('resize', replaceOpenHeaderMenus);
     clearTimeout(receiptPillTimer);
     if (receiptStepper) { receiptStepper.ctl.destroy(); receiptStepper = null; }
     state.receiptPill = null;

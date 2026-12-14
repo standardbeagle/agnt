@@ -869,7 +869,10 @@
       // The root node is the .agb element itself, so it needs the compound
       // selector; every other node is a descendant. A component's nodes are
       // data-m inside an instance (and data-b while the master is edited).
-      var sel = '.agb[data-b="' + n.id + '"], .agb [data-b="' + n.id + '"]' + (inComponent[n.id] ? ', .agb [data-m="' + n.id + '"]' : '');
+      // The repeated class outranks every theme rule ('.agb.hifi .s-button.primary',
+      // '.agb.hifi [data-k="frame"].boxed'): a style set on a node always shows.
+      var own = '.agb.agb.agb.agb';
+      var sel = own + '[data-b="' + n.id + '"], ' + own + ' [data-b="' + n.id + '"]' + (inComponent[n.id] ? ', ' + own + ' [data-m="' + n.id + '"]' : '');
       var s = sanitizeStyle(n.style).style;
       if (Object.keys(s).length) base.push(sel + '{' + declarations(s) + '}');
       Object.keys(n.at || {}).forEach(function(bp) {
