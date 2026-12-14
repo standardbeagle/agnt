@@ -32,7 +32,11 @@ func TestAutostartRequiresApproval(t *testing.T) {
 		t.Skip("POSIX shell fixture")
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	dir := t.TempDir()
+	// A long project path, like a macOS runner's /var/folders/… temp dir, makes
+	// the warning longer than an incident Summary (200 bytes), so the inbox
+	// holds a truncated summary and the full text in the session's blob store.
+	dir := filepath.Join(t.TempDir(), strings.Repeat("a-deep-project-path/", 6))
+	require.NoError(t, os.MkdirAll(dir, 0o755))
 	path := filepath.Join(dir, ".agnt.kdl")
 	const body = `scripts {
  svc {
@@ -56,10 +60,17 @@ func TestAutostartRequiresApproval(t *testing.T) {
 		for _, e := range d.startupErrorStore.Query(StartupLogFilter{}) {
 			if e.Level == "warning" && e.EventType == "config_untrusted" && strings.Contains(e.Message, reason) {
 				require.Contains(t, e.Message, "agnt allow '"+dir+"'")
+				if len(e.Message) <= 200 {
+					t.Fatalf("premise broken: warning is %d bytes, want it past the 200-byte Summary cap", len(e.Message))
+				}
+				// The owner's inbox gets this warning: the Summary is the
+				// message's head (it starts with the reason, so "new" and
+				// "changed" never match each other's entry).
 				require.Eventually(t, func() bool {
 					entries, _ := d.incidentBus.QuerySession("owner", incident.QueryFilter{})
 					for _, entry := range entries {
-						if entry.Sample != nil && entry.Sample.Summary == e.Message {
+						if entry.Sample != nil && entry.Sample.Category == "config_untrusted" &&
+							entry.Sample.Summary != "" && strings.HasPrefix(e.Message, entry.Sample.Summary) {
 							return true
 						}
 					}
