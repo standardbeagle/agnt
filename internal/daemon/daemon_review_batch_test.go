@@ -141,6 +141,9 @@ func TestClearURLStateForLaunch_KeepsLiveProcessState(t *testing.T) {
 	assert.Equal(t, []string{"http://localhost:5173/"}, d.urlTracker.GetURLs(id))
 }
 
+// launchedWith is the exact env a script gets: the daemon's own, then extras.
+func launchedWith(extra ...string) []string { return append(os.Environ(), extra...) }
+
 // PROC RESTART relaunched with proc.Env, which already held the injected
 // secrets: a deleted secret survived and every restart appended another copy.
 func TestRestartProcess_ReinjectsCurrentSecrets(t *testing.T) {
@@ -153,14 +156,14 @@ func TestRestartProcess_ReinjectsCurrentSecrets(t *testing.T) {
 	cmd, args := stayAliveExec()
 	proc, startupErr := d.startScriptWithRetry(context.Background(), id, dir, dir, cmd, args, []string{"BASE=1"}, nil, false)
 	require.Nil(t, startupErr)
-	assert.Equal(t, []string{"BASE=1", "API_KEY=v1-secret-value"}, proc.Env)
+	assert.Equal(t, launchedWith("BASE=1", "API_KEY=v1-secret-value"), proc.Env)
 
 	require.NoError(t, d.storem.Delete(dir, store.ScopeGlobal, "", "API_KEY"))
 
 	newProc, err := d.restartProcess(context.Background(), proc, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = d.hub.ProcessManager().StopProcess(context.Background(), newProc) })
-	assert.Equal(t, []string{"BASE=1"}, newProc.Env,
+	assert.Equal(t, launchedWith("BASE=1"), newProc.Env,
 		"a deleted secret must not survive a restart, and nothing may be appended twice")
 }
 
@@ -182,7 +185,7 @@ func TestProcAutoRestartEnable_RegistersPreInjectionEnv(t *testing.T) {
 	proc, startupErr := d.startScriptWithRetry(context.Background(), id, dir, dir, cmd, args, []string{"BASE=1"}, nil, false)
 	require.Nil(t, startupErr)
 	t.Cleanup(func() { _ = d.hub.ProcessManager().StopProcess(context.Background(), proc) })
-	require.Equal(t, []string{"BASE=1", "API_KEY=v1-secret-value"}, proc.Env)
+	require.Equal(t, launchedWith("BASE=1", "API_KEY=v1-secret-value"), proc.Env)
 
 	_, err := client.ProcAutoRestart(id, "enable", nil)
 	require.NoError(t, err)

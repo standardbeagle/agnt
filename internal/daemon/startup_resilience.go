@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -479,6 +480,14 @@ func (d *Daemon) startScriptWithRetry(
 	// Consume store-held secrets by NAME: agnt-managed processes get them as
 	// env vars at spawn, so the values never pass through the agent/channel.
 	env = d.injectSecretEnv(projectPath, processID, env)
+
+	// The process manager gives a child exactly the env it is handed, and the
+	// daemon's own only when handed none. Configured and secret variables are
+	// extras, so put the daemon's environment under them: without it the
+	// script has no PATH or HOME. exec is last-wins, so the extras override.
+	if len(env) > 0 {
+		env = append(os.Environ(), env...)
+	}
 
 	// A declined port cleanup means nothing on these ports is killed, here or in
 	// the EADDRINUSE recovery below. A held port is still reported, so the bind

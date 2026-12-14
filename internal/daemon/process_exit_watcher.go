@@ -258,8 +258,12 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 		}
 
 		info := captureExitInfo(proc)
+		_, planned := d.plannedStops.LoadAndDelete(proc)
 		if info == nil {
 			return
+		}
+		if planned {
+			info.Reason = "stopped"
 		}
 
 		// Guard against the autorestart race: by the time we publish,

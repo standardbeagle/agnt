@@ -1824,7 +1824,9 @@ func runOverlayPipeline(
 		rt.stdinModal = rawRelay
 		rt.restoreNotifier = setUserNotifier(overlay.NewLineNotifier(os.Stderr, true))
 	}
-	if msg := emptyProjectNotice(projectPath); msg != "" {
+	// The setup phase is already configuring the project (skipAutostart is on
+	// for exactly that phase, or by the user's flag): nothing to suggest.
+	if msg := emptyProjectNotice(projectPath); msg != "" && !skipAutostart {
 		notifyUserID("empty-project", overlay.LevelInfo, "%s", msg)
 	}
 

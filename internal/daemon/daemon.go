@@ -331,6 +331,11 @@ type Daemon struct {
 	// so the old lifetime's exit does not tear down the script's proxies.
 	// Written and deleted by restartProcess only; not user-visible.
 	restartPending sync.Map // processID -> struct{}
+	// plannedStops marks the exact process a live config edit is stopping. The
+	// exit watcher consumes it and records the exit as "stopped": agnt killing
+	// it is no crash to report to the AI. Keyed by instance, not ID, so a crash
+	// of the relaunched process is still reported.
+	plannedStops sync.Map // *goprocess.ManagedProcess -> struct{}
 	// runLaunches marks processes started by the top-level RUN verb (see
 	// runLaunch in hub_run.go). Not user-visible; retired with scriptConfigs.
 	runLaunches  sync.Map // processID -> runLaunch

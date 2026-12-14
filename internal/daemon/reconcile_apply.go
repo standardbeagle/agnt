@@ -320,7 +320,12 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 
 	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	proc, _ := d.hub.ProcessManager().GetByPath(processID, projectPath)
+	if proc != nil && !proc.IsDone() {
+		d.plannedStops.Store(proc, struct{}{})
+	}
 	if err := d.hub.ProcessManager().Stop(stopCtx, processID); err != nil {
+		d.plannedStops.Delete(proc)
 		err = fmt.Errorf("stop script %s: %w", processID, err)
 		d.startupLog(projectPath).Error(name, "reconcile_script_stop_failed", err.Error())
 		return err
