@@ -32,9 +32,9 @@ In your project directory:
 agnt run opencode
 ```
 
-Anything after `opencode` is passed to opencode unchanged. A bare `agnt` also
-works: it lists the coding tools it finds on your PATH and asks which one to
-start when there are several.
+Anything after `opencode` is passed to opencode unchanged. A bare `agnt`
+starts the first coding tool it finds on your PATH, and looks for Claude Code
+and Codex before opencode. Use `agnt run opencode` when you have several.
 
 `agnt run opencode` does three things before opencode starts:
 

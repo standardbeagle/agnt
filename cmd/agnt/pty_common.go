@@ -637,15 +637,6 @@ func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, dae
 		return nil
 	}
 
-	// Configure auto-forward for browser/proxy errors
-	if netOverlay != nil {
-		var afCfg *config.AutoForwardConfig
-		if agntCfg.Alerts != nil {
-			afCfg = agntCfg.Alerts.AutoForward
-		}
-		netOverlay.SetAutoForwardConfig(afCfg)
-	}
-
 	scannerCfg := overlay.AlertScannerConfig{
 		ActivityState: actState,
 		OnAlert: func(batch *overlay.AlertBatch) {
@@ -1952,8 +1943,8 @@ func runOverlayPipeline(
 			activityCfg.OnFirstActivity = rt.startupSplash.OnFirstActivity()
 		}
 
-		// alertScanner routes browser/HTTP proxy events through the
-		// canonical dedup/batch/activity-defer queue. Stored on the
+		// alertScanner is the canonical batch/activity-defer queue in front
+		// of the agent's input. Stored on the
 		// runtime so Stop() can call alertScanner.Stop() deterministically.
 		scanner := setupAlertScanner(projectPath, sessionCode, rt.netOverlay, rt.daemonHandle, func() overlay.ActivityState {
 			if am := rt.activityMon.Load(); am != nil {
@@ -1963,16 +1954,8 @@ func runOverlayPipeline(
 		}, rt.beagle.Alert)
 		rt.alertScanner.Store(scanner)
 		if scanner != nil {
-			// Wire the canonical queue into the auto-forward path so
-			// browser/HTTP errors share dedup, batch, and activity-defer
-			// with process alerts from the daemon scanner.
 			if rt.netOverlay != nil {
-				cascade := config.DefaultJSCascadePatterns
-				if agntCfg, err := loadResolvedConfig(projectPath); err == nil &&
-					agntCfg != nil && agntCfg.Alerts != nil && agntCfg.Alerts.OutageHold != nil {
-					cascade = agntCfg.Alerts.OutageHold.GetJSCascadePatterns()
-				}
-				rt.netOverlay.SetAlertScanner(scanner, cascade)
+				rt.netOverlay.SetAlertScanner(scanner)
 			}
 		}
 

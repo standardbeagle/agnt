@@ -233,26 +233,6 @@ func TestPing_DuplicateStormCriticalSnapshotConcurrentQuery(t *testing.T) {
 	}
 }
 
-// ── PTY line format ───────────────────────────────────────────────────────────
-
-func TestPing_PTY_SingleLineFormat(t *testing.T) {
-	t.Parallel()
-	p := PingPayload{
-		Session: "s",
-		Summary: PingStats{Critical: 1, Error: 3, Warning: 12, New: 4},
-	}
-	line := ptyLine(p)
-	if line == "" {
-		t.Fatal("ptyLine empty")
-	}
-	if line[len(line)-1] != '\n' {
-		t.Error("ptyLine must end with newline")
-	}
-	if len(line) > 200 {
-		t.Errorf("ptyLine too long: %d chars", len(line))
-	}
-}
-
 // ── config gates per channel ─────────────────────────────────────────────────
 
 func TestPing_ConfigGates_PerChannel(t *testing.T) {

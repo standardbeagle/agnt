@@ -75,14 +75,11 @@ func TestPing_UnreadMergeDoesNotSchedule(t *testing.T) {
 // get_incidents accepts. It used to say `since=cursor`, which the hub rejects.
 func TestPing_PTYHintIsAnAcceptedCall(t *testing.T) {
 	t.Parallel()
-	line := ptyLine(PingPayload{Summary: PingStats{Error: 1, New: 1}})
+	line := typedText(PingPayload{Summary: PingStats{Error: 1, New: 1}}, 0)
 	if strings.Contains(line, "since=cursor") {
 		t.Errorf("PTY hint still names the rejected literal cursor: %q", line)
 	}
 	if !strings.Contains(line, "get_incidents") || !strings.Contains(line, "mark_read") {
 		t.Errorf("PTY hint should name a get_incidents pull that advances the cursor: %q", line)
-	}
-	if strings.Count(line, "\n") != 1 || !strings.HasSuffix(line, "\n") {
-		t.Errorf("PTY hint must stay a single line: %q", line)
 	}
 }

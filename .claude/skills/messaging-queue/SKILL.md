@@ -13,14 +13,15 @@ There is exactly one ordered pipeline from "raw event" to "agent's input". Anyth
 
 Currently in this project the canonical queue is `internal/overlay/alerts.go::AlertScanner` (process-output side) plus the daemon-side gate chain in `internal/daemon/hub_helpers.go::wireProxyLogger` (proxy-side).
 
-**Resolved (PTY side):** the browser-error / auto-forward path
-`cmd/agnt/overlay.go::processAutoForwardEvent` no longer writes the PTY
-directly. It cascade-filters then calls `AlertScanner.Inject`, so browser-JS
-and HTTP errors now share the same dedup / batch / overload-throttle /
-activity-defer queue as process-output alerts. The old `lastForwardNs` global
-single-timestamp debounce has been removed. The remaining direct `typeText`
-in `processProxyEvent` is for non-error UI/automation events (panel messages,
-sketch, design) only — error sources all flow through the queue.
+**Resolved (PTY side):** browser and HTTP errors have one route to the agent:
+the incident pipeline. `cmd/agnt` used to format and queue its own copy of each
+(`processAutoForwardEvent`), so every error was typed twice, and its counts
+disagreed with the digest's. That path is deleted; `formatProxyEventText`
+returns "" for `browser_error` and `http_error`. `PingEmitter.typeFresh` types
+each unread incident once, and `alerts.auto-forward`, `alerts.enabled` and the
+cascade patterns filter it in the daemon (`typedAlertPolicy`,
+`internal/daemon/typed_alerts.go`). What `Overlay.processProxyEvent` still
+queues is explicit user actions (panel messages, sketches, design).
 
 **Resolved (channel mode):** `internal/tools/channel_sink.go::ChannelSink` no
 longer forwards error-class events raw. Whatever the incident pipeline ingests
@@ -79,7 +80,7 @@ Any new delivery path must compose these layers in this order. Skipping a layer 
 
 6. **Cascade match.** Inside the hold window, transport-cascade messages drop on recovery; genuine errors emit. Existing impl: `HoldBuffer.MatchesJSCascade` + `DefaultJSCascadePatterns` in `internal/config/agnt.go`. Pattern list MUST cover dev-server reconnect noise (vite: `send was called before connect`, `@vite/client`, `ViteHotContext`; webpack: `[HMR] Waiting for update signal`).
 
-7. **Activity-deferral.** Do NOT inject into a PTY while the child is producing output. Existing impl: `AlertScanner` checks `ActivityState() == ActivityActive` and defers up to `maxRetries` × `retryInterval`. Every emit-to-PTY caller must check this. `processAutoForwardEvent` now honors it transitively by routing through `AlertScanner.Inject` (which shares the deferred `flush`); direct `typeText` callers (non-error UI events) still bypass it by design.
+7. **Activity-deferral.** Do NOT inject into a PTY while the child is producing output. Existing impl: `AlertScanner` checks `ActivityState() == ActivityActive` and defers up to `maxRetries` × `retryInterval`. Every emit-to-PTY caller must check this. The digest honors it because `/inject` enters the same queue; direct `typeText` callers (non-error UI events) still bypass it by design.
 
 8. **Sink fan-out.** After all gates pass, dispatch to the registered sinks (MCP, channel, overlay/PTY, stream). Existing impl: `AlertHub.BroadcastLogEntry`, `fireGatedFanOut` in hub_helpers.go. Sinks themselves are dumb — all gating happens upstream.
 
@@ -116,12 +117,12 @@ This collapses two independent goroutines + two fingerprint hashes + two retry c
 
 | Anti-pattern | Why it's wrong | Where we did it |
 |--------------|---------------|----------------|
-| Parallel write to delivery surface | Bypasses every gate | `ws_handler.go:246` → `NotifyBrowserError` → overlay HTTP; now feeds the queue via `processAutoForwardEvent` → `AlertScanner.Inject` (RESOLVED — it is a *source* into the queue, not a write to the agent surface) |
+| Parallel write to delivery surface | Bypasses every gate, and delivers the event twice | the overlay's own browser/HTTP error formatter (RESOLVED — deleted; the digest is the only message) |
 | Global single-timestamp debounce | Different events mask each other; identical events re-fire each window | `cmd/agnt/overlay.go::lastForwardNs` (RESOLVED — removed) |
 | Unbounded pending during deferral | Burst piles up while agent busy, then floods stdin on idle | Fixed by the `MaxPending` overload throttle (layer 4b) |
 | Per-feature fingerprinting | Same event hashes differently in different gates → dedup breaks across layers | `HoldBuffer` reinvented `fingerprint` separate from `AlertScanner.fingerprint` |
 | Sink-side dedup | Each sink dedupes independently → consumers see different streams | `ChannelSink`'s dedupe ring over raw error events (RESOLVED — errors no longer pass through it; the ring now covers only adapter-less machine events the pipeline never sees). Do not add another |
-| Skipping activity gate on "high priority" | "Important" errors interrupt the agent mid-response, derail responses | `processAutoForwardEvent` (RESOLVED — routes through `Inject` → deferred `flush`) |
+| Skipping activity gate on "high priority" | "Important" errors interrupt the agent mid-response, derail responses | the old auto-forward path (RESOLVED — deleted) |
 | Cascade pattern list with only generic tokens | Vite/webpack/turbo HMR errors slip through | `DefaultJSCascadePatterns` now includes vite (`@vite/client`, `ViteHotContext`, `send was called before connect`) + webpack (`[HMR]`) tokens — keep it covering new dev-server reconnect noise |
 
 ## Fingerprint Contract
@@ -176,5 +177,5 @@ If event count from source > delivery count to sink and the spam continues, the 
 | Transport-signal tracking | `internal/daemon/health_tracker.go` |
 | Cascade pattern list | `internal/config/agnt.go::DefaultJSCascadePatterns` |
 | Sink interfaces | `internal/daemon/alert_hub.go` |
-| Auto-forward source into the queue (was parallel; now routes via `AlertScanner.Inject`) | `cmd/agnt/overlay.go::processAutoForwardEvent` |
+| Typed incident message (what is new, once) | `internal/incident/ping.go::typeFresh` / `typedText`, filtered by `internal/daemon/typed_alerts.go` |
 | Fingerprint helper | `internal/daemon/hub_helpers.go::FingerprintForEntry` |

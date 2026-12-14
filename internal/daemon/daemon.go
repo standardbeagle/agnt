@@ -475,6 +475,9 @@ type Daemon struct {
 	// path. Pinger callbacks resolve their session's current project at delivery
 	// time, preventing one project's latest config from leaking into another.
 	alertPushConfigs sync.Map // normalized project path -> *config.PushConfig
+	// typedAlertPolicies holds each project's filter for typed browser and HTTP
+	// errors (typed_alerts.go), applied and retired with alertPushConfigs.
+	typedAlertPolicies sync.Map // normalized project path -> typedAlertPolicy
 	// incidentPTYInject is a test seam; nil uses sendMessageToOverlay.
 	incidentPTYInject func(socketPath, line string) error
 	// agentLoopBroadcast is a test seam; nil uses ProxyServer.BroadcastAgentLoop.
@@ -660,6 +663,7 @@ func New(config DaemonConfig) *Daemon {
 		ctx:                ctx,
 		cancel:             cancel,
 	}
+	incBus.SetTypedFilter(d.mayTypeIncident)
 
 	// Wire proxy manager into EventHub so crash alerts are broadcast to
 	// connected browser overlays as toast notifications.
@@ -1464,6 +1468,7 @@ func (d *Daemon) ApplyAlertsConfig(projectPath string, cfg *config.AlertsConfig)
 		mcp, pty := pushCfg.MCPNotificationsEnabled(), pushCfg.PTYInjectionEnabled()
 		d.alertPushConfigs.Store(projectPath, &config.PushConfig{MCPNotifications: &mcp, PTYInjection: &pty})
 	}
+	d.typedAlertPolicies.Store(projectPath, newTypedAlertPolicy(cfg))
 	d.projectRetention.Store(projectPath, cfg.GetRetention())
 	d.projectTransport.Store(projectPath, transport)
 	d.swapHoldBuffer(projectPath, holdCfg)
@@ -1554,6 +1559,7 @@ func (d *Daemon) retireProjectAlertsConfig(projectPath string) {
 	d.projectRetention.Delete(projectPath)
 	d.projectTransport.Delete(projectPath)
 	d.alertPushConfigs.Delete(projectPath)
+	d.typedAlertPolicies.Delete(projectPath)
 	d.holdSwapMu.Lock()
 	defer d.holdSwapMu.Unlock()
 	if v, ok := d.projectHoldBuffers.LoadAndDelete(projectPath); ok {

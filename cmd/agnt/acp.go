@@ -248,8 +248,6 @@ func runACPInteractive(ctx context.Context, agent string, argv []string) error {
 	var overlayEndpoint string
 	if !acpNoSession {
 		aiOverlay = newAIOverlay(code)
-		cwd, _ := os.Getwd()
-		aiOverlay.configureAlerts(cwd)
 		if err := aiOverlay.Start(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "[agnt] overlay start failed: %v\n", err)
 			aiOverlay = nil
@@ -283,7 +281,10 @@ func runACPInteractive(ctx context.Context, agent string, argv []string) error {
 	if msgCh != nil {
 		gate = newACPAlertGate(msgCh)
 		gate.overflow = aiOverlay.TakeDropped
-		pauseForwarding = aiOverlay.SetForwardingPaused
+		if daemonHandle != nil {
+			// The daemon holds its incident pings for a paused session.
+			pauseForwarding = daemonHandle.SetForwarding
+		}
 		go gate.Run(ctx)
 	}
 

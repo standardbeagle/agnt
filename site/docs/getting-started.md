@@ -15,7 +15,7 @@ In your project directory:
 npx @standardbeagle/agnt
 ```
 
-In a terminal, a bare `agnt` finds the AI coding tools on your PATH (Claude Code, Codex, opencode, Cursor Agent, Copilot CLI, Aider and others), asks which one to use if there are several, and starts it under `agnt run`. When agnt recognises your project it writes a starter `.agnt.kdl`, then starts your dev server and the proxy. Open your app through the proxy URL, and your AI can inspect the page you are looking at.
+In a terminal, a bare `agnt` looks for AI coding tools on your PATH in this order: Claude Code, Codex, opencode, Cursor Agent, Copilot CLI, Aider, then others. It starts the first one it finds under `agnt run` and names the rest. When agnt recognises your project it writes a starter `.agnt.kdl`, then starts your dev server and the proxy. Open your app through the proxy URL, and your AI can inspect the page you are looking at.
 
 To start a specific tool, name it:
 

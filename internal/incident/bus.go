@@ -74,7 +74,10 @@ type MPSCBus struct {
 
 	mu         sync.RWMutex
 	perSession map[string]*sessionPipeline
-	dispatchWg sync.WaitGroup
+	// typedFilter is copied into the pinger of every session added after it is
+	// set; see SetTypedFilter. Guarded by mu.
+	typedFilter func(sessionID string, ev *IncidentEvent) bool
+	dispatchWg  sync.WaitGroup
 
 	// acks lets a caller await a control op it enqueued on the FIFO inbound
 	// channel. Keyed by the control event's synthetic id (carried in its
@@ -171,6 +174,9 @@ func (b *MPSCBus) AddSession(sessionID string, mcpNotify MCPNotifyFn, channelNot
 	inbox := NewInbox(sessionID)
 	dedup := NewDeduplicator(30 * time.Second)
 	flow := NewFlowController(DefaultBucketConfigs)
+	b.mu.RLock()
+	filter := b.typedFilter
+	b.mu.RUnlock()
 
 	cfg := PingConfig{
 		MCPNotifications: mcpNotify != nil,
@@ -180,6 +186,9 @@ func (b *MPSCBus) AddSession(sessionID string, mcpNotify MCPNotifyFn, channelNot
 		// transport that can show it — the channel — tells the agent what
 		// broke, not only how many things did.
 		IncludeSummary: true,
+	}
+	if filter != nil {
+		cfg.TypedFilter = func(ev *IncidentEvent) bool { return filter(sessionID, ev) }
 	}
 	var pinger *PingEmitter
 	if mcpNotify != nil || channelNotify != nil || ptyInject != nil {
@@ -207,6 +216,14 @@ func (b *MPSCBus) AddSession(sessionID string, mcpNotify MCPNotifyFn, channelNot
 	if replaced {
 		b.teardownPipeline(old)
 	}
+}
+
+// SetTypedFilter sets which incidents may be typed into a session's input
+// (PingConfig.TypedFilter). Call it before adding sessions.
+func (b *MPSCBus) SetTypedFilter(f func(sessionID string, ev *IncidentEvent) bool) {
+	b.mu.Lock()
+	b.typedFilter = f
+	b.mu.Unlock()
 }
 
 // DedupLen returns the number of tracked dedup fingerprints across sessions.

@@ -226,6 +226,19 @@ func TestFeedback_RowCapAppliesWithoutANewSubmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The oldest row's message with its JSON quotes. A bare "m0" also matches the
+	// rows' random base64url ids now and then, which have no quotes or backslashes.
+	evicted := func() bool {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, feedbackFileName("share-1")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !strings.Contains(string(data), `m0\"`)
+	}
+	if evicted() {
+		t.Fatal("premise broken: the oldest row is not on disk in the form this test looks for")
+	}
 	// The operator lowers max-rows-per-share; nobody posts again.
 	limits.MaxRowsPerShare = 2
 	reopened, err := NewFeedbackStore(dir, limits, clk.now)
@@ -245,11 +258,7 @@ func TestFeedback_RowCapAppliesWithoutANewSubmission(t *testing.T) {
 	if len(rows) != 2 || !strings.Contains(bodies, "m3") || !strings.Contains(bodies, "m4") {
 		t.Fatalf("want the newest 2 rows (m3, m4) after the cap was lowered, got %+v", rows)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, feedbackFileName("share-1")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "m0") {
+	if !evicted() {
 		t.Fatal("the evicted rows are still on disk")
 	}
 }

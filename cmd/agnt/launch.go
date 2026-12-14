@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -53,35 +51,18 @@ func agentLabel(command string) string {
 	return command
 }
 
-// chooseAgent picks the agent to launch. One installed agent is chosen without
-// asking; several are offered as a numbered menu (Enter takes the first).
-func chooseAgent(installed []string, in *bufio.Reader, out io.Writer) (string, error) {
-	switch len(installed) {
-	case 0:
+// chooseAgent picks the agent to launch: the first installed one, in offer
+// order, without asking. The line it prints names the others, because choosing
+// silently would hide that `agnt run <command>` starts them.
+func chooseAgent(installed []string, out io.Writer) (string, error) {
+	if len(installed) == 0 {
 		return "", fmt.Errorf("no supported coding agent found on PATH (looked for %s); install one, or run `agnt run <command>`", agentNames())
-	case 1:
-		fmt.Fprintf(out, "Starting %s with agnt\n", agentLabel(installed[0]))
-		return installed[0], nil
 	}
-	fmt.Fprintln(out, "Which coding agent should agnt start?")
-	for i, c := range installed {
-		fmt.Fprintf(out, "  %d) %s\n", i+1, agentLabel(c))
+	fmt.Fprintf(out, "Starting %s with agnt\n", agentLabel(installed[0]))
+	if others := installed[1:]; len(others) > 0 {
+		fmt.Fprintf(out, "Also installed: %s. Start one with `agnt run <command>`.\n", strings.Join(others, ", "))
 	}
-	for {
-		fmt.Fprintf(out, "Choose [1-%d, Enter for 1]: ", len(installed))
-		line, err := in.ReadString('\n')
-		line = strings.TrimSpace(line)
-		if line == "" && err != nil {
-			return "", fmt.Errorf("no agent chosen: %w", err)
-		}
-		if line == "" {
-			return installed[0], nil
-		}
-		if n, convErr := strconv.Atoi(line); convErr == nil && n >= 1 && n <= len(installed) {
-			return installed[n-1], nil
-		}
-		fmt.Fprintf(out, "Enter a number from 1 to %d.\n", len(installed))
-	}
+	return installed[0], nil
 }
 
 func agentNames() string {
@@ -93,9 +74,9 @@ func agentNames() string {
 }
 
 // launchInteractive is what a bare `agnt` does in a terminal: find the
-// installed coding agents, pick one, and hand off to `agnt run`.
+// installed coding agents, take the first, and hand off to `agnt run`.
 func launchInteractive(cmd *cobra.Command) {
-	agent, err := chooseAgent(detectInstalledAgents(exec.LookPath), bufio.NewReader(os.Stdin), os.Stdout)
+	agent, err := chooseAgent(detectInstalledAgents(exec.LookPath), os.Stdout)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agnt: %v\n\n", err)
 		cmd.Help()

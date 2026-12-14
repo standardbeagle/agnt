@@ -128,18 +128,18 @@ func (d *Daemon) incidentSinkCallbacks(sessionCode string) (incident.MCPNotifyFn
 		d.broadcastIncidentDigest(level, s.ProjectPath, sessionCode, string(connectorFor(s)), payload)
 		return nil
 	}
-	ptyInject := func(line string) error {
+	ptyInject := func(text string) error {
 		s, ok := d.sessionRegistry.Get(sessionCode)
 		if !ok || connectorFor(s) != connectorStdin {
-			return nil
+			return incident.ErrPushHeld
 		}
 		if !d.alertPushConfigForProject(s.ProjectPath).PTYInjectionEnabled() || d.IsForwardingPaused(sessionCode) {
-			return nil
+			return incident.ErrPushHeld
 		}
 		if d.incidentPTYInject != nil {
-			return d.incidentPTYInject(s.OverlayPath, line)
+			return d.incidentPTYInject(s.OverlayPath, text)
 		}
-		return d.sendMessageToOverlay(s.OverlayPath, line)
+		return d.sendMessageToOverlay(s.OverlayPath, text)
 	}
 	// There is no daemon-side claude/channel callback: a channel notification
 	// can only be sent by the MCP process that owns the agent's connection. The

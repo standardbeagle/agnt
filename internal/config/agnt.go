@@ -973,7 +973,7 @@ type AutoForwardConfig struct {
 	// warning to AgntConfig.Warnings (inspectAgntDocument).
 	Debounce int `kdl:"debounce"`
 
-	// Severity is the minimum severity to forward: "error" or "warning". Default: "error".
+	// Severity is the minimum severity to forward: "error" (5xx only) or "warning" (4xx too). Default: "warning".
 	Severity string `kdl:"severity"`
 }
 
@@ -993,10 +993,11 @@ func (c *AutoForwardConfig) GetSources() []string {
 	return c.Sources
 }
 
-// GetSeverity returns the minimum severity (defaults to "error").
+// GetSeverity returns the minimum severity (defaults to "warning": a 4xx the app
+// did not expect is as often the bug as a 5xx).
 func (c *AutoForwardConfig) GetSeverity() string {
 	if c == nil || c.Severity == "" {
-		return "error"
+		return "warning"
 	}
 	return c.Severity
 }

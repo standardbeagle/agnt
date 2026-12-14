@@ -85,7 +85,12 @@ func TestAgentMessage_RoutedByHowTheSessionStarted(t *testing.T) {
 		typed = nil
 		mcpNotify, _, ptyInject := d.incidentSinkCallbacks(tc.session)
 		require.NoError(t, mcpNotify("error", ping))
-		require.NoError(t, ptyInject("agnt: 1 error"))
+		err := ptyInject("agnt: 1 error")
+		if tc.wantTyped > 0 {
+			require.NoError(t, err, tc.session)
+		} else {
+			require.ErrorIs(t, err, incident.ErrPushHeld, tc.session)
+		}
 
 		e := next()
 		require.Equal(t, tc.wantVia, e.Custom.Data["via"], tc.session)

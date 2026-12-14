@@ -217,13 +217,11 @@ an overlay blocks; after the fix it finds 0.
 behind the message and sends your AI a summary:
 
 ```text
-[http error] 500 POST /api/customers
-  TypeError: Cannot read properties of undefined (reading 'replace')
-proxy: dev
+[agnt] 1 new error · POST /api/customers → 500 · TypeError: Cannot read properties of undefined (reading 'replace') at api.mjs:4
+pull: get_incidents {severity: ["error"], mark_read: true}
 ```
 
-A card on the page shows the file and line (`api.mjs:4`), and your AI gets them
-when it opens the incident. After the fix, the same click succeeds and the card
+A card on the page shows the same cause. After the fix, the same click succeeds and the card
 turns from 500 to 201, verified.
 
 [Demo](https://dev.standardbeagle.com/agnt/demos/incident-inbox) · [Docs](https://dev.standardbeagle.com/agnt/api/get_incidents)

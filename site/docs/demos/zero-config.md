@@ -30,7 +30,7 @@ breaks, without pasting whole logs into the conversation.
 
 **One word (0:00).** `ls -A` shows no `.agnt.kdl`. You type `agnt`. With one
 coding tool on your `PATH`, agnt starts it straight away. With several, it
-shows a numbered menu and Enter picks the first. agnt writes an `.agnt.kdl`
+starts the first one it finds and names the others. agnt writes an `.agnt.kdl`
 for the project, runs `npm run dev`, and opens a proxy on `127.0.0.1`.
 
 **The build breaks.** A bracket goes missing from `src/cart.ts`. Vite prints

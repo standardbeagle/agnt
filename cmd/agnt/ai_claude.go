@@ -325,7 +325,6 @@ func runAiClaudeInteractive(ctx context.Context) error {
 		// chain and then the same dedup/batch gate `agnt acp` uses, so a
 		// burst of browser errors becomes one turn, not one paid turn each.
 		aiOverlay = newAIOverlay(code)
-		aiOverlay.configureAlerts(projectPath)
 		if err := aiOverlay.Start(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "[agnt] overlay start failed: %v\n", err)
 			// No listener: do not hand the daemon an endpoint nothing answers.
@@ -357,16 +356,9 @@ func runAiClaudeInteractive(ctx context.Context) error {
 		// Wait for registration to complete before building system prompt
 		daemonHandle.WaitRegistered(5 * time.Second)
 
-		// Ctrl+Up/Down forwarding pause, same two halves as the PTY path:
-		// stop queueing auto-generated alerts here and tell the daemon to
-		// hold its incident pings for this session.
-		handle, ov := daemonHandle, aiOverlay
-		pauseForwarding = func(paused bool) {
-			if ov != nil {
-				ov.SetForwardingPaused(paused)
-			}
-			handle.SetForwarding(paused)
-		}
+		// Ctrl+Up/Down forwarding pause: the daemon holds its incident pings
+		// for this session.
+		pauseForwarding = daemonHandle.SetForwarding
 	}
 
 	// Build system prompt AFTER daemon registration so it includes runtime

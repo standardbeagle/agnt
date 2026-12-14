@@ -83,9 +83,9 @@ func TestDigest_LeadsWithFailedOperation(t *testing.T) {
 	if strings.Contains(got, "crit=0") || strings.Contains(got, "info=0") {
 		t.Errorf("zero buckets must not appear: %q", got)
 	}
-	line := ptyLine(p)
-	if len(line) > 200 || !strings.HasPrefix(line, "[agnt] 2 new: 1 error, 1 warning · POST /api/customers → 500") {
-		t.Errorf("pty line (%d): %q", len(line), line)
+	line := typedText(p, 0)
+	if !strings.HasPrefix(line, "[agnt] 2 new: 1 error, 1 warning\n- POST /api/customers → 500 · TypeError") {
+		t.Errorf("typed text: %q", line)
 	}
 }
 
@@ -112,7 +112,7 @@ func TestDigest_UntrustedHeadlineStaysLabelled(t *testing.T) {
 		Summary: PingStats{Warning: 1, New: 1},
 		Top:     []TopEntry{{Fingerprint: "fp-u", Count: 1, Severity: SeverityWarning, Headline: h}},
 	}
-	for name, got := range map[string]string{"compact": compactText(p), "pty": ptyLine(p)} {
+	for name, got := range map[string]string{"compact": compactText(p), "typed": typedText(p, 0)} {
 		if !strings.Contains(got, UntrustedLabel) {
 			t.Errorf("%s digest carries visitor text unlabelled: %q", name, got)
 		}

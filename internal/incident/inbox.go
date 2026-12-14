@@ -3,7 +3,9 @@ package incident
 import (
 	"container/list"
 	"errors"
+	"maps"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,6 +67,12 @@ type InboxEntry struct {
 	Tag string `json:"tag,omitempty"`
 
 	urlSeen map[string]struct{} // unexported: distinct-URL set, capped at maxDistinctURLs
+
+	// ops counts occurrences per failed operation ("POST /api/orders → 500")
+	// of an HTTP entry. One HTTP entry collects every failing request of its
+	// status class on a proxy, so Count alone would print the total next to
+	// the latest request's name. Capped at maxTrackedOps; nil for other sources.
+	ops map[string]int
 }
 
 // InboxDelta is delivered to Subscribe subscribers on each Ingest.
@@ -77,6 +85,10 @@ type InboxDelta struct {
 	// byte-identical (only Count moves), so re-pinging about it tells the agent
 	// nothing it has not already been told.
 	WasUnread bool
+	// NewOp reports, for a merge, that the occurrence is an operation this entry
+	// had not seen: a different request failing under the same fingerprint. The
+	// agent has not been told about it, so it is news even while unread.
+	NewOp bool
 }
 
 // Stats is a point-in-time snapshot of inbox health. The per-band counts and
@@ -204,6 +216,62 @@ func addSampleURL(entry *InboxEntry, url string) {
 	}
 }
 
+// maxTrackedOps bounds InboxEntry.ops. Requests past it still count toward
+// Count; they are no longer news of their own, which is what keeps a storm over
+// many URLs from pinging for each one.
+const maxTrackedOps = 20
+
+// operationKey names the failed request of an HTTP incident, query string
+// dropped. Empty for every other source.
+func operationKey(ev *IncidentEvent) string {
+	if ev == nil {
+		return ""
+	}
+	switch ev.Source {
+	case SourceHTTP5xx, SourceHTTP4xx, SourceHTTP5xxUntrusted:
+	default:
+		return ""
+	}
+	m := httpTitleRe.FindStringSubmatch(firstLine(strings.TrimPrefix(ev.Summary, UntrustedLabel)))
+	if m == nil {
+		return ""
+	}
+	return m[1] + " " + pathOnly(m[2]) + " → " + m[3]
+}
+
+// addOp counts n occurrences of sample's operation and reports whether the
+// entry had not seen it. Same locking rule as addSampleURL.
+func addOp(entry *InboxEntry, sample *IncidentEvent, n int) bool {
+	key := operationKey(sample)
+	if key == "" {
+		return false
+	}
+	_, known := entry.ops[key]
+	if !known && len(entry.ops) >= maxTrackedOps {
+		return false
+	}
+	if entry.ops == nil {
+		entry.ops = make(map[string]int)
+	}
+	entry.ops[key] += n
+	return !known
+}
+
+// titleCount is how often the operation the entry's headline names occurred.
+func (e InboxEntry) titleCount() int {
+	key := operationKey(e.Sample)
+	if key == "" {
+		return e.Count
+	}
+	if n, ok := e.ops[key]; ok {
+		return n
+	}
+	if len(e.ops) == 0 {
+		return e.Count // built without Ingest
+	}
+	return 1 // past maxTrackedOps
+}
+
 func snapshotInboxEntry(entry *InboxEntry) *InboxEntry {
 	if entry == nil {
 		return nil
@@ -216,6 +284,7 @@ func snapshotInboxEntry(entry *InboxEntry) *InboxEntry {
 			snapshot.urlSeen[url] = struct{}{}
 		}
 	}
+	snapshot.ops = maps.Clone(entry.ops)
 	if entry.Sample != nil {
 		sample := cloneIncidentEvent(*entry.Sample)
 		snapshot.Sample = &sample
@@ -255,6 +324,7 @@ func (inbox *Inbox) Ingest(entry *InboxEntry) InboxDelta {
 		if entry.Sample != nil {
 			addSampleURL(existing, entry.Sample.Ctx.URL)
 		}
+		newOp := addOp(existing, entry.Sample, entry.Count)
 		if entry.LastSeenAt.After(existing.LastSeenAt) {
 			existing.LastSeenAt = entry.LastSeenAt
 			existing.Sample = entry.Sample
@@ -275,7 +345,7 @@ func (inbox *Inbox) Ingest(entry *InboxEntry) InboxDelta {
 			b.mu.Unlock()
 		}
 
-		delta := InboxDelta{Entry: snapshot, IsNew: false, Escalated: escalated, WasUnread: wasUnread}
+		delta := InboxDelta{Entry: snapshot, IsNew: false, Escalated: escalated, WasUnread: wasUnread, NewOp: newOp}
 		inbox.broadcast(delta)
 		return delta
 	}
@@ -284,6 +354,7 @@ func (inbox *Inbox) Ingest(entry *InboxEntry) InboxDelta {
 	if entry.Sample != nil {
 		addSampleURL(entry, entry.Sample.Ctx.URL)
 	}
+	addOp(entry, entry.Sample, entry.Count)
 	snapshot := snapshotInboxEntry(entry)
 	inbox.insertIntoBand(inbox.bands[newIdx], entry)
 	delta := InboxDelta{Entry: snapshot, IsNew: true}

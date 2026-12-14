@@ -65,7 +65,10 @@ type coalesceSlot struct {
 	// pendingSince is when the currently pending ping was first scheduled; the
 	// MaxWait ceiling is measured from it.
 	pendingSince time.Time
-	timer        coalesceTimer
+	// touched is when Touch last said the pending ping's content is still
+	// growing; settling bounds how long that can hold the ping.
+	touched time.Time
+	timer   coalesceTimer
 	// firedRank is the severity rank of the last ping emitted inside the
 	// current backoff window (-1 = none). A later event that outranks it is not
 	// "more of the same" and must not inherit the backed-off delay.
@@ -193,6 +196,32 @@ func (c *Coalescer) Schedule(ev IncidentEvent) {
 	c.mu.Unlock()
 }
 
+// settleMax bounds how long repeats can hold a due ping back (see Touch).
+const settleMax = 2 * time.Second
+
+// Touch notes a repeat of something the pending ping already reports. It is not
+// an occurrence (no backoff step, no new ping), but a ping sent in the middle of
+// a burst prints a count that is stale when it is read, so a due ping waits
+// until Initial has passed without a repeat, at most settleMax in total.
+func (c *Coalescer) Touch(fp string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s, ok := c.slots[fp]; ok && s.pending {
+		s.touched = c.now()
+	}
+}
+
+// settleLocked is how much longer a due ping should wait for its burst to end;
+// zero means send it. Caller holds c.mu.
+func (c *Coalescer) settleLocked(s *coalesceSlot) time.Duration {
+	if s.touched.Before(s.pendingSince) {
+		return 0
+	}
+	now := c.now()
+	wait := min(c.delays.Initial-now.Sub(s.touched), settleMax-now.Sub(s.pendingSince), c.delays.MaxWait-now.Sub(s.pendingSince))
+	return max(wait, 0)
+}
+
 // clearPendingLocked marks the slot's ping as no longer pending while keeping
 // its backoff memory. Caller holds c.mu.
 func (c *Coalescer) clearPendingLocked(s *coalesceSlot) {
@@ -247,6 +276,13 @@ func (c *Coalescer) fire(fp string, gen uint64) {
 	s, ok := c.slots[fp]
 	if !ok || !s.pending || s.gen != gen {
 		// Superseded by a reschedule, a flush, or Stop.
+		c.mu.Unlock()
+		return
+	}
+	if wait := c.settleLocked(s); wait > 0 {
+		s.gen++
+		next := s.gen
+		s.timer = c.afterFunc(wait, func() { c.fire(fp, next) })
 		c.mu.Unlock()
 		return
 	}

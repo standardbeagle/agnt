@@ -1460,7 +1460,7 @@ func TestAutoForwardConfig_GetSources_Custom(t *testing.T) {
 
 func TestAutoForwardConfig_GetSeverity_Default(t *testing.T) {
 	var cfg *AutoForwardConfig
-	assert.Equal(t, "error", cfg.GetSeverity())
+	assert.Equal(t, "warning", cfg.GetSeverity())
 }
 
 func TestAutoForwardConfig_GetSeverity_Warning(t *testing.T) {

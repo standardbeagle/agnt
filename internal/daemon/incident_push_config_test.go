@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,8 +42,8 @@ func TestIncidentPushPresetSelectsRuntimeSinks(t *testing.T) {
 	if err := mcp("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := pty("claude digest"); err != nil {
-		t.Fatal(err)
+	if err := pty("claude digest"); !errors.Is(err, incident.ErrPushHeld) {
+		t.Fatalf("claude-code PTY delivery returned %v, want ErrPushHeld", err)
 	}
 	select {
 	case <-stream.Ch:
@@ -120,8 +121,8 @@ func TestIncidentPushPresetIsIsolatedAcrossConcurrentProjects(t *testing.T) {
 	if err := claudeMCP("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := claudeInject("claude"); err != nil {
-		t.Fatal(err)
+	if err := claudeInject("claude"); !errors.Is(err, incident.ErrPushHeld) {
+		t.Fatalf("claude-code PTY delivery returned %v, want ErrPushHeld", err)
 	}
 	if err := universalMCP("error", payload); err != nil {
 		t.Fatal(err)

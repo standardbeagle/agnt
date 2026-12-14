@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/httpcaps"
 	"github.com/standardbeagle/agnt/internal/overlay"
@@ -26,13 +25,6 @@ type AIOverlay struct {
 	listener        net.Listener
 	auditSummarizer *overlay.AuditSummarizer
 
-	// policy is the `.agnt.kdl` alerts filter chain for auto-generated error
-	// events — the same autoForwardPolicy the PTY overlay applies. Set once by
-	// configureAlerts before Start; the zero value forwards nothing.
-	policy autoForwardPolicy
-	// forwardPaused mirrors Overlay.forwardPaused: while set, auto-generated
-	// alerts are not queued for the agent. Explicit user actions still are.
-	forwardPaused atomic.Bool
 	// dropped counts messages lost because the queue was full, until the
 	// consumer collects the count with TakeDropped and reports it.
 	dropped atomic.Int64
@@ -61,50 +53,6 @@ func newAIOverlay(sessionCode string) *AIOverlay {
 		messages:        make(chan aiOverlayMessage, 64),
 		auditSummarizer: summarizer,
 	}
-}
-
-// configureAlerts loads the alerts filter chain for projectPath. It mirrors
-// setupAlertScanner's decisions on the PTY path: a config that fails to load
-// or has `alerts { enabled false }` forwards no auto-generated errors (the
-// load failure loudly — a broken config must not quietly change alert
-// behavior), and otherwise auto-forward follows `alerts.auto-forward`.
-// Call before Start.
-func (a *AIOverlay) configureAlerts(projectPath string) {
-	cfg, err := loadResolvedConfig(projectPath)
-	if err != nil {
-		notifyUser(overlay.LevelWarn, "alerts disabled: failed to load config for the alert filter: %v", err)
-		return
-	}
-	a.policy = alertPolicyFromConfig(cfg)
-}
-
-// alertPolicyFromConfig builds the auto-forward filter chain from a loaded
-// config. Pure, so the mapping is testable without a socket.
-func alertPolicyFromConfig(cfg *config.AgntConfig) autoForwardPolicy {
-	if cfg == nil {
-		cfg = config.DefaultAgntConfig()
-	}
-	if cfg.Alerts != nil && !cfg.Alerts.IsEnabled() {
-		return autoForwardPolicy{}
-	}
-	var af *config.AutoForwardConfig
-	var cascade []string
-	if cfg.Alerts != nil {
-		af = cfg.Alerts.AutoForward
-		if cfg.Alerts.OutageHold != nil {
-			cascade = cfg.Alerts.OutageHold.GetJSCascadePatterns()
-		}
-	}
-	return autoForwardPolicy{
-		enabled: af.IsEnabled(),
-		cfg:     af,
-		cascade: lowerCascadePatterns(cascade),
-	}
-}
-
-// SetForwardingPaused pauses/resumes queueing of auto-generated alerts.
-func (a *AIOverlay) SetForwardingPaused(paused bool) {
-	a.forwardPaused.Store(paused)
 }
 
 // TakeDropped returns the number of messages dropped on a full queue since the
@@ -232,22 +180,13 @@ func (a *AIOverlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
-// processProxyEvent applies the alerts filter chain and queues what survives.
-// Auto-generated errors (browser_error / http_error) go through the shared
-// autoForwardPolicy and the forwarding pause, exactly as on the PTY path;
-// every other event is an explicit user action and is queued as protected.
+// processProxyEvent queues an explicit user action (panel message, sketch,
+// design request) as protected. Browser and HTTP errors format to nothing: they
+// arrive as the daemon's incident digest through /inject, filtered by the
+// `alerts` block and held by a forwarding pause there.
 func (a *AIOverlay) processProxyEvent(event ProxyEvent) {
-	protected := !isAutoForwardEvent(event)
-	if !protected {
-		if _, ok := a.policy.admit(event); !ok {
-			return
-		}
-		if a.forwardPaused.Load() {
-			return
-		}
-	}
 	if text := formatProxyEventText(event, a.auditSummarizer); text != "" {
-		a.enqueue(aiOverlayMessage{text: text, protected: protected})
+		a.enqueue(aiOverlayMessage{text: text, protected: true})
 	}
 }
 

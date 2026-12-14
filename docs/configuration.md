@@ -953,7 +953,7 @@ above:
 | `alerts.disable "<id>" ...` | Disables built-in pattern ids by name. |
 | `alerts.batch-window` | Seconds to batch alerts before delivery. Default: `3`. |
 | `alerts.dedupe-window` | Seconds within which a duplicate alert is suppressed. Default: `60`. |
-| `alerts.auto-forward { enabled; sources; severity }` | Auto-forwards browser/proxy errors to the agent. `sources`: `browser`, `http` (default both). `severity`: `error` or `warning` (default `error`). |
+| `alerts.auto-forward { enabled; sources; severity }` | Which browser and proxy errors are typed to the agent. See the `alerts` table below. |
 | `alerts.outage-hold { enabled; window-ms; transport-err-threshold; transport-err-window-ms; recovery-debounce-ms; js-cascade-patterns }` | Suppresses transport-cascade noise (dev-server restarts) that the process-state classifier can't see. Default: enabled, 3s window. See `OutageHoldConfig` doc comment in `agnt.go`. |
 | `scripts.<name>.hooks { on-start; on-stop; on-crash; on-restart }` | Shell commands run at process lifecycle transitions; 5s timeout each, `AGNT_EVENT`/`AGNT_SCRIPT_ID`/`AGNT_EXIT_CODE` injected. |
 | `scripts.<name>.auto-restart` | Restart the process automatically on exit. Default: `false` (manual restart from the overlay). |
@@ -1081,8 +1081,8 @@ definitions in `internal/config/agnt.go` carry the full comments.
 | `dedupe-window` | `60` | Seconds a duplicate alert is suppressed. |
 | `patterns { <id> { pattern severity } }` | none | Custom patterns: a regex and `error` (default), `warning` (alias `warn`) or `info`. Any other severity fails the config load. |
 | `disable` | none | Built-in pattern ids to turn off. |
-| `auto-forward { enabled sources severity }` | on, `"browser" "http"`, `"error"` | Forwarding of browser and proxy errors to the agent. `sources` accepts only `browser` and `http`; `severity` only `error` (5xx only) or `warning` (4xx too). Any other value fails the config load. |
-| `auto-forward { debounce }` | — | Deprecated, no effect: nothing reads it (forwarded errors are deduplicated and batched by the alert queue). Accepted so existing files load; declaring it adds a config warning to the startup log. |
+| `auto-forward { enabled sources severity }` | on, `"browser" "http"`, `"warning"` | Which browser and proxy errors are typed into the input of an agent agnt started. Each is typed once, with its cause and count; everything stays in `get_incidents` whatever this says. `sources` accepts only `browser` and `http`; `severity` only `error` (5xx only) or `warning` (4xx too). Any other value fails the config load. Missing static files (404) and dev-server reconnect noise (`outage-hold js-cascade-patterns`) are never typed. |
+| `auto-forward { debounce }` | — | Deprecated, no effect: nothing reads it (repeats are merged by the incident pipeline). Accepted so existing files load; declaring it adds a config warning to the startup log. |
 | `outage-hold { enabled window-ms transport-err-threshold transport-err-window-ms recovery-debounce-ms js-cascade-patterns }` | on, `3000`, `1`, `1000`, `500`, built-in list | Holds transport-cascade errors while a dev server restarts. Applies to this project's proxies only; another project connected to the same daemon keeps its own settings. |
 | `incident-pipeline` | — | Deprecated, no effect; see *Alert Push Channels*. Declaring it adds a config warning to the startup log. |
 

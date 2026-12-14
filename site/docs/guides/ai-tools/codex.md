@@ -33,8 +33,8 @@ agnt run codex
 ```
 
 Anything after `codex` is passed to Codex unchanged (`agnt run codex --model <name>`).
-A bare `agnt` also works: it lists the coding tools it finds on your PATH and
-asks which one to start when there are several.
+A bare `agnt` starts the first coding tool it finds on your PATH, and looks for
+Claude Code before Codex. Use `agnt run codex` when you have both.
 
 `agnt run codex` does three things before Codex starts:
 

@@ -2,9 +2,12 @@ package incident
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +29,10 @@ type PingConfig struct {
 	MaxTopFPs        int        // 0 → defaultMaxTopFingerprints
 	IncludeSummary   bool       // include short summary text per top entry
 	Delays           PingDelays // coalesce backoff; zero → DefaultPingDelays
+	// TypedFilter says which incidents may be typed into the agent's input;
+	// nil admits all. It narrows the PTY sink only: the inbox and the other
+	// sinks still carry what it refuses.
+	TypedFilter func(*IncidentEvent) bool
 }
 
 // PingStats is the compact summary inside PingPayload.
@@ -59,6 +66,11 @@ type TopEntry struct {
 	// failure) came from. Not part of the agent payload; the daemon routes
 	// build failures to the pages of that process's project by it.
 	ProcessID string `json:"-"`
+	// Page is the path of the page a browser error came from, and OtherOps how
+	// many other requests failed under the same fingerprint since the agent was
+	// last told. Both are for the typed message only.
+	Page     string `json:"-"`
+	OtherOps int    `json:"-"`
 }
 
 // PingPayload is the stable schema for all channels. Target size < 2KB.
@@ -76,8 +88,13 @@ type MCPNotifyFn func(level string, payload PingPayload) error
 // ChannelNotifyFn sends a claude/channel notification. content is compact text.
 type ChannelNotifyFn func(content string, payload PingPayload) error
 
-// PTYInjectFn injects a single-line status string into PTY stdin.
-type PTYInjectFn func(line string) error
+// PTYInjectFn types a message into the agent's input. ErrPushHeld says it was
+// deliberately not typed (delivery paused or switched off).
+type PTYInjectFn func(text string) error
+
+// ErrPushHeld is returned by a sink that held a message back on purpose. It is
+// not a delivery failure, but the agent has not been told.
+var ErrPushHeld = errors.New("push held")
 
 // PingEmitter subscribes to an Inbox, applies flow gating, and fans pings out to
 // up to 3 channels (MCP log, claude/channel, PTY stdin).
@@ -93,6 +110,11 @@ type PingEmitter struct {
 	mcpNotify     MCPNotifyFn
 	channelNotify ChannelNotifyFn
 	ptyInject     PTYInjectFn
+
+	// typed is what the PTY sink has already told the agent, per fingerprint,
+	// so an unread incident is typed once and not again under the next one.
+	typedMu sync.Mutex
+	typed   map[string]typedMark
 
 	cancel func() // unsubscribe from Inbox
 
@@ -166,8 +188,13 @@ func (pe *PingEmitter) handleDelta(delta InboxDelta) {
 	// events re-fire each window" spam. The occurrence is still merged into the
 	// inbox; a recurrence after the agent reads the entry flips it unread again
 	// and does ping. Checked before TryPing so it does not burn a flow token.
-	if !delta.IsNew && !delta.Escalated && delta.WasUnread {
+	if !delta.IsNew && !delta.Escalated && delta.WasUnread && !delta.NewOp {
+		pe.coalesce.Touch(sessionPingFP)
 		return
+	}
+	if !delta.NewOp || !delta.WasUnread {
+		// First occurrence, recurrence after a read, or a higher severity: news.
+		pe.forgetTyped(delta.Entry)
 	}
 
 	if !pe.flow.TryPing(sev) {
@@ -215,6 +242,95 @@ func (pe *PingEmitter) emit() {
 	entries, stats := pe.inbox.Query(QueryFilter{UnreadOnly: true})
 	payload := pe.buildPayload(stats, entries)
 	pe.fanOut(payload)
+	pe.typeFresh(entries)
+}
+
+// typedMark records one incident the agent was told about: when it had last
+// happened, and which operations were named or counted.
+type typedMark struct {
+	lastSeen time.Time
+	ops      map[string]int
+}
+
+// forgetTyped makes entry news again, unless the mark already covers this
+// occurrence (a ping can overtake the delta that announces it).
+func (pe *PingEmitter) forgetTyped(entry *InboxEntry) {
+	pe.typedMu.Lock()
+	defer pe.typedMu.Unlock()
+	if m, ok := pe.typed[entry.Fingerprint]; ok && entry.LastSeenAt.After(m.lastSeen) {
+		delete(pe.typed, entry.Fingerprint)
+	}
+}
+
+// typeFresh types the unread incidents the agent has not been told about yet.
+// Nothing fresh types nothing.
+func (pe *PingEmitter) typeFresh(unread []InboxEntry) {
+	if !pe.config.PTYInjection || pe.ptyInject == nil {
+		return
+	}
+	var fresh []InboxEntry
+	var stats Stats
+	earlier := 0
+	others := map[string]int{}
+
+	pe.typedMu.Lock()
+	previous := pe.typed
+	marks := make(map[string]typedMark, len(unread))
+	for _, e := range unread {
+		if pe.config.TypedFilter != nil && e.Sample != nil && !pe.config.TypedFilter(e.Sample) {
+			continue
+		}
+		mark, told := previous[e.Fingerprint]
+		newOps := 0
+		for op := range e.ops {
+			if _, ok := mark.ops[op]; !ok {
+				newOps++
+			}
+		}
+		marks[e.Fingerprint] = typedMark{lastSeen: e.LastSeenAt, ops: e.ops}
+		if told && newOps == 0 {
+			earlier++
+			continue
+		}
+		if newOps > 1 {
+			others[e.Fingerprint] = newOps - 1
+		}
+		fresh = append(fresh, e)
+		stats.New++
+		switch e.Severity {
+		case SeverityCritical:
+			stats.Critical++
+		case SeverityError:
+			stats.Error++
+		case SeverityWarning:
+			stats.Warning++
+		default:
+			stats.Info++
+		}
+	}
+	// Marks of entries no longer unread are dropped with the old map.
+	pe.typed = marks
+	pe.typedMu.Unlock()
+
+	if len(fresh) == 0 {
+		return
+	}
+	p := pe.buildPayload(stats, fresh)
+	for i := range p.Top {
+		p.Top[i].OtherOps = others[p.Top[i].Fingerprint]
+	}
+	if err := pe.ptyInject(typedText(p, earlier)); err != nil {
+		if !errors.Is(err, ErrPushHeld) {
+			debug.Log("incident-pinger", "pty ping failed: %v", err)
+			selflog.Record("pinger", "pty ping delivery failed: %v", err)
+		}
+		// Not told after all: the next ping carries these again.
+		pe.typedMu.Lock()
+		for _, e := range fresh {
+			delete(pe.typed, e.Fingerprint)
+		}
+		pe.typedMu.Unlock()
+	}
 }
 
 func (pe *PingEmitter) buildPayload(stats Stats, entries []InboxEntry) PingPayload {
@@ -248,7 +364,7 @@ func (pe *PingEmitter) buildPayload(stats Stats, entries []InboxEntry) PingPaylo
 	for _, e := range top {
 		te := TopEntry{
 			Fingerprint: e.Fingerprint,
-			Count:       e.Count,
+			Count:       e.titleCount(),
 			Severity:    e.Severity,
 		}
 		if e.Sample != nil {
@@ -258,6 +374,9 @@ func (pe *PingEmitter) buildPayload(stats Stats, entries []InboxEntry) PingPaylo
 			te.Headline = HeadlineFor(e)
 			te.FirstSeen = e.FirstSeenAt
 			te.ProcessID = e.Sample.Ctx.ProcessID
+			if e.Sample.Source == SourceBrowserJS || e.Sample.Source == SourceBrowserJSUntrusted {
+				te.Page = pathOnly(e.Sample.Ctx.URL)
+			}
 			if pe.config.IncludeSummary {
 				te.Summary = truncateToBytes(e.Sample.Summary, maxSummaryInPing)
 			}
@@ -283,12 +402,6 @@ func (pe *PingEmitter) fanOut(payload PingPayload) {
 		if err := pe.channelNotify(compactText(payload), payload); err != nil {
 			debug.Log("incident-pinger", "channel ping failed: %v", err)
 			selflog.Record("pinger", "channel ping delivery failed: %v", err)
-		}
-	}
-	if pe.config.PTYInjection && pe.ptyInject != nil {
-		if err := pe.ptyInject(ptyLine(payload)); err != nil {
-			debug.Log("incident-pinger", "pty ping failed: %v", err)
-			selflog.Record("pinger", "pty ping delivery failed: %v", err)
 		}
 	}
 }
@@ -345,22 +458,72 @@ func compactText(p PingPayload) string {
 	return digestLine(p, maxHeadlineInCompact) + " · pull: get_incidents"
 }
 
-func ptyLine(p PingPayload) string {
-	// The hint must be a call the tool accepts verbatim: mark_read is how a
-	// pull advances the cursor (a literal `since=cursor` is rejected).
-	const hint = " · pull: get_incidents {severity: [\"critical\",\"error\"], mark_read: true}\n"
-	line := digestLine(p, maxHeadlineInCompact)
-	// The whole line, hint included, stays under maxPTYLineBytes: it is typed
-	// into the agent's input box. A long headline is cut, never the hint.
-	if budget := maxPTYLineBytes - len(hint); len(line) > budget {
-		line = strings.TrimSpace(truncateToBytes(line, budget-len("…"))) + "…"
+// typedText is the message typed into the agent's input: what is new, named,
+// then the pull that returns it. One incident is one line; several get a line
+// each. earlier counts unread incidents the agent was already told about.
+func typedText(p PingPayload, earlier int) string {
+	var b strings.Builder
+	if len(p.Top) <= 1 && p.Summary.New <= 1 {
+		b.WriteString(digestLine(p, maxTypedRow))
+		if len(p.Top) == 1 {
+			b.WriteString(typedSuffix(p.Top[0]))
+		}
+	} else {
+		b.WriteString("[agnt] " + countPhrase(p.Summary))
+		shown := p.Top[:min(len(p.Top), maxTypedRows)]
+		for _, t := range shown {
+			b.WriteString("\n- " + clipRunes(topRow(t), maxTypedRow) + typedSuffix(t))
+		}
+		if more := p.Summary.New - len(shown); more > 0 {
+			fmt.Fprintf(&b, "\n- and %d more", more)
+		}
 	}
-	return line + hint
+	if earlier > 0 {
+		fmt.Fprintf(&b, "\n(%d earlier still unread)", earlier)
+	}
+	b.WriteString("\npull: " + pullHint(p.Summary) + "\n")
+	return b.String()
+}
+
+// typedSuffix is the context that does not belong in a headline.
+func typedSuffix(t TopEntry) string {
+	var s string
+	if t.Page != "" {
+		s += " · page " + clipRunes(t.Page, maxTypedPage)
+	}
+	if t.OtherOps == 1 {
+		s += " · 1 other request failed too"
+	} else if t.OtherOps > 1 {
+		s += fmt.Sprintf(" · %d other requests failed too", t.OtherOps)
+	}
+	return s
+}
+
+// pullHint is the get_incidents call that returns what the message announces:
+// it names the severities the message carries, so a lone warning is not answered
+// by a pull for errors. mark_read is how a pull advances the cursor (a literal
+// `since=cursor` is rejected).
+func pullHint(s PingStats) string {
+	var sev []string
+	for _, b := range []struct {
+		n    int
+		name Severity
+	}{{s.Critical, SeverityCritical}, {s.Error, SeverityError}, {s.Warning, SeverityWarning}, {s.Info, SeverityInfo}} {
+		if b.n > 0 {
+			sev = append(sev, strconv.Quote(string(b.name)))
+		}
+	}
+	if len(sev) == 0 {
+		return "get_incidents {mark_read: true}"
+	}
+	return "get_incidents {severity: [" + strings.Join(sev, ",") + "], mark_read: true}"
 }
 
 const (
 	maxHeadlineInCompact = 160 // runes of title+detail in the stream/MCP line
-	maxPTYLineBytes      = 200 // the whole PTY line, newline included
+	maxTypedRow          = 260 // runes of title+detail per typed incident: a full headline fits
+	maxTypedRows         = 3
+	maxTypedPage         = 80
 )
 
 // digestLine is the shared head of both digest forms: the unread count in
@@ -383,14 +546,25 @@ func digestLine(p PingPayload, maxHeadline int) string {
 		}
 		return head
 	}
-	h := top.Title
-	if top.Count > 1 {
-		h += fmt.Sprintf(" (×%d)", top.Count)
+	return head + " · " + clipRunes(topRow(*top), maxHeadline)
+}
+
+// topRow names one incident: title, how often it happened, and the cause.
+func topRow(t TopEntry) string {
+	h := t.Title
+	if h == "" {
+		h = firstLine(t.Summary)
 	}
-	if top.Detail != "" {
-		h += " · " + top.Detail
+	if h == "" {
+		h = string(t.Severity) + " from " + string(t.Source)
 	}
-	return head + " · " + clipRunes(h, maxHeadline)
+	if t.Count > 1 {
+		h += fmt.Sprintf(" (×%d)", t.Count)
+	}
+	if t.Detail != "" {
+		h += " · " + t.Detail
+	}
+	return h
 }
 
 // countPhrase says how many unread incidents there are, in words: "1 new

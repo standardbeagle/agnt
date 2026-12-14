@@ -34,12 +34,12 @@ var validPortConflictPolicies = []string{"prompt", "auto-kill", "skip", "fail"}
 var validAlertPresets = []string{"claude-code", "universal"}
 
 // validAutoForwardSources is the closed set for `alerts.auto-forward.sources`
-// (AutoForwardConfig.ShouldForwardSource; autoForwardSource in cmd/agnt
-// classifies every event as one of these).
+// (AutoForwardConfig.ShouldForwardSource; typedAlertPolicy in internal/daemon
+// maps incident sources to them).
 var validAutoForwardSources = []string{"browser", "http"}
 
 // validAutoForwardSeverities is the closed set for
-// `alerts.auto-forward.severity` (autoForwardPolicy in cmd/agnt). "warn" is
+// `alerts.auto-forward.severity` (typedAlertPolicy in internal/daemon). "warn" is
 // accepted as an alias: it always behaved as "warning" (only "error" is
 // special-cased), so rejecting it would fail configs that load today.
 var validAutoForwardSeverities = []string{"error", "warning", "warn"}
@@ -224,7 +224,7 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 			}
 			for _, c := range top.Children {
 				if nodeName(c) == "auto-forward" && hasChild(c, "debounce") {
-					warnings = append(warnings, "alerts.auto-forward.debounce has no effect: nothing reads it; forwarded errors are deduplicated and batched by the alert queue")
+					warnings = append(warnings, "alerts.auto-forward.debounce has no effect: nothing reads it; repeats are merged by the incident pipeline")
 				}
 			}
 		case "project":

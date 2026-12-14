@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
-	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/httpcaps"
 	"github.com/standardbeagle/agnt/internal/overlay"
@@ -55,25 +54,18 @@ type Overlay struct {
 	// the agent works silently. Nil until the PTY output monitor exists.
 	inputProbe atomic.Pointer[func(tail string) (found, ok bool)]
 
-	// Auto-forward state for browser/proxy errors. atomic.Pointer because
-	// SetAutoForwardConfig runs on the pipeline goroutine while HTTP handler
-	// goroutines read it in processAutoForwardEvent.
-	autoForward        atomic.Pointer[config.AutoForwardConfig]
-	autoForwardEnabled atomic.Bool // Runtime toggle (config + indicator override)
-
 	// forwardPaused, when set, suppresses PTY injection of errors/notifications
 	// into the agent (the in-process delivery path). Pull surfaces are untouched:
 	// alert matches still report to the daemon store. Toggled from the overlay.
 	forwardPaused atomic.Bool
 
-	// alertQueue bundles the canonical PTY-injection queue (dedup, batch,
-	// activity-defer) with the cascade filter it was configured with.
-	// Browser-JS and HTTP errors flow through Inject so they share the
-	// queue with regex-matched process alerts (see the messaging-queue
-	// skill for the single-queue invariant). atomic.Pointer because
-	// SetAlertScanner runs on the pipeline goroutine after Start() already
-	// has the HTTP event server reading it.
-	alertQueue atomic.Pointer[alertWiring]
+	// alertQueue is the canonical PTY-injection queue (dedup, batch,
+	// activity-defer). Browser and HTTP errors do not enter it here: they are
+	// incidents, and the daemon's digest is the one message that types them
+	// (see the messaging-queue skill). atomic.Pointer because SetAlertScanner
+	// runs on the pipeline goroutine after Start() already has the HTTP event
+	// server reading it.
+	alertQueue atomic.Pointer[overlay.AlertScanner]
 
 	// enterSettle is the echo-settle window duration in sendEntersUntilActivity.
 	// Zero means use the production default (1100ms).
@@ -608,13 +600,6 @@ func (o *Overlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 func (o *Overlay) processProxyEvent(event ProxyEvent) {
 	debug.Log("overlay", "received proxy event: type=%s proxy_id=%s data_len=%d", event.Type, event.ProxyID, len(event.Data))
 
-	// Auto-forward errors go through debounce filter before formatting
-	if event.Type == "browser_error" || event.Type == "http_error" {
-		o.processAutoForwardEvent(event)
-		o.Broadcast("proxy_event", event)
-		return
-	}
-
 	text := formatProxyEventText(event, o.auditSummarizer)
 	if text != "" {
 		// These are explicit user actions (panel message, sketch, design
@@ -639,176 +624,6 @@ func (o *Overlay) processProxyEvent(event ProxyEvent) {
 	o.Broadcast("proxy_event", event)
 }
 
-// processAutoForwardEvent routes browser_error and http_error events
-// through the canonical AlertScanner queue (dedup, batch, activity-defer).
-// Replaces the previous global-debounce + direct typeText path which
-// bypassed every gate and caused the "vite reconnect spam" bug. See
-// .claude/skills/messaging-queue for the single-queue invariant.
-func (o *Overlay) processAutoForwardEvent(event ProxyEvent) {
-	var cascade []string
-	if w := o.alertQueue.Load(); w != nil {
-		cascade = w.jsCascadePatterns
-	}
-	canonical, ok := autoForwardPolicy{
-		enabled: o.autoForwardEnabled.Load(),
-		cfg:     o.autoForward.Load(),
-		cascade: cascade,
-	}.admit(event)
-	if !ok {
-		return
-	}
-
-	rendered := formatProxyEventText(event, o.auditSummarizer)
-	if rendered == "" {
-		return
-	}
-
-	source := autoForwardSource(event)
-	matchSource := overlay.AlertSourceBrowser
-	patternID := "browser-js-error"
-	if event.Type == "http_error" {
-		matchSource = overlay.AlertSourceHTTP
-		patternID = "http-error"
-	}
-
-	o.injectOrFallback(&overlay.AlertMatch{
-		Pattern: &overlay.AlertPattern{
-			ID:       patternID,
-			Severity: overlay.AlertSeverityError,
-			Category: source,
-		},
-		Line:         canonical,
-		ScriptID:     "proxy:" + event.ProxyID,
-		Source:       matchSource,
-		RenderedText: rendered,
-	})
-}
-
-// isAutoForwardEvent reports whether event is an auto-generated error event
-// (as opposed to an explicit user action such as a panel message or sketch).
-func isAutoForwardEvent(event ProxyEvent) bool {
-	return event.Type == "browser_error" || event.Type == "http_error"
-}
-
-// autoForwardSource is the `alerts.auto-forward.sources` name for an event.
-func autoForwardSource(event ProxyEvent) string {
-	if event.Type == "http_error" {
-		return "http"
-	}
-	return "browser"
-}
-
-// autoForwardPolicy is the `.agnt.kdl` alerts filter chain for browser_error /
-// http_error proxy events: the enabled switch, the source filter, the HTTP
-// severity floor, and the cascade (transport-noise) patterns. It is the one
-// definition of "does this error reach the agent", shared by the PTY overlay
-// (Overlay.processAutoForwardEvent) and the AI REPL overlay
-// (AIOverlay.handleEvent). Before it existed the AI REPL path had no filter at
-// all, so `alerts { auto-forward { enabled false } }` was silently ignored
-// under `agnt ai claude` / `agnt acp`.
-type autoForwardPolicy struct {
-	// enabled is the runtime switch (config value, possibly toggled).
-	enabled bool
-	// cfg may be nil; its accessors are nil-safe and return the defaults.
-	cfg *config.AutoForwardConfig
-	// cascade holds lowercased substrings; a canonical message containing
-	// one is transport-layer noise (vite/webpack reconnect spam).
-	cascade []string
-}
-
-// admit reports whether event passes the chain, returning its canonical
-// (dedup-key) message when it does.
-func (p autoForwardPolicy) admit(event ProxyEvent) (canonical string, ok bool) {
-	if !p.enabled {
-		return "", false
-	}
-
-	// Source filter (browser vs http).
-	if p.cfg != nil && !p.cfg.ShouldForwardSource(autoForwardSource(event)) {
-		return "", false
-	}
-
-	// Severity filter for HTTP errors (4xx = warning, 5xx = error).
-	if event.Type == "http_error" && p.cfg != nil {
-		var data struct {
-			StatusCode int `json:"status_code"`
-		}
-		if json.Unmarshal(event.Data, &data) == nil {
-			if p.cfg.GetSeverity() == "error" && data.StatusCode < 500 {
-				return "", false
-			}
-		}
-	}
-
-	canonical = canonicalAutoForwardMessage(event)
-	if canonical == "" {
-		return "", false
-	}
-
-	// Cascade-pattern check: drop transport-layer noise (vite/webpack
-	// reconnect spam) before it reaches the queue.
-	if matchesCascade(canonical, p.cascade) {
-		debug.Log("overlay", "auto-forward dropped cascade match: type=%s msg=%q", event.Type, canonical)
-		return "", false
-	}
-	return canonical, true
-}
-
-// matchesCascade reports whether canonical contains any of the pre-lowercased
-// patterns (case-insensitive substring match).
-func matchesCascade(canonical string, patterns []string) bool {
-	if len(patterns) == 0 {
-		return false
-	}
-	lower := strings.ToLower(canonical)
-	for _, p := range patterns {
-		if p != "" && strings.Contains(lower, p) {
-			return true
-		}
-	}
-	return false
-}
-
-// lowerCascadePatterns returns the cascade patterns to match against,
-// lowercased, substituting the defaults when none are configured.
-func lowerCascadePatterns(patterns []string) []string {
-	if len(patterns) == 0 {
-		patterns = config.DefaultJSCascadePatterns
-	}
-	lowered := make([]string, len(patterns))
-	for i, p := range patterns {
-		lowered[i] = strings.ToLower(p)
-	}
-	return lowered
-}
-
-// canonicalAutoForwardMessage extracts a stable dedup key from an auto-
-// forward proxy event. For browser errors that's the JS error message;
-// for HTTP errors it's "METHOD URL → status".
-func canonicalAutoForwardMessage(event ProxyEvent) string {
-	switch event.Type {
-	case "browser_error":
-		var d struct {
-			Message string `json:"message"`
-		}
-		if err := json.Unmarshal(event.Data, &d); err != nil {
-			return ""
-		}
-		return d.Message
-	case "http_error":
-		var d struct {
-			Method     string `json:"method"`
-			URL        string `json:"url"`
-			StatusCode int    `json:"status_code"`
-		}
-		if err := json.Unmarshal(event.Data, &d); err != nil {
-			return ""
-		}
-		return fmt.Sprintf("%s %s -> %d", d.Method, d.URL, d.StatusCode)
-	}
-	return ""
-}
-
 // injectOrFallback routes a match through the canonical alert queue (dedup,
 // batch, activity-defer). When no scanner is wired — alerts disabled in
 // config (setupAlertScanner returns nil) or the pipeline goroutine has not
@@ -817,46 +632,19 @@ func canonicalAutoForwardMessage(event ProxyEvent) string {
 // injection is the lesser evil over silent loss. The fallback bypasses every
 // queue gate; keeping that policy in exactly one place is the point.
 func (o *Overlay) injectOrFallback(m *overlay.AlertMatch) {
-	if w := o.alertQueue.Load(); w != nil && w.scanner != nil {
+	if scanner := o.alertQueue.Load(); scanner != nil {
 		debug.Log("overlay", "queueing alert id=%s source=%s protected=%v", m.Pattern.ID, m.Source, m.Protected)
-		w.scanner.Inject(m)
+		scanner.Inject(m)
 		return
 	}
 	debug.Log("overlay", "alert fallback (no scanner): id=%s", m.Pattern.ID)
 	o.typeText(TypeMessage{Text: m.RenderedText, Enter: true, Instant: true})
 }
 
-// alertWiring pairs the alert scanner with the lowercased substring set
-// used to drop transport-layer noise (vite/webpack HMR reconnect spam)
-// from the auto-forward path. Patterns loaded from .agnt.kdl
-// alerts.outage-hold. Set and read as one unit via Overlay.alertQueue.
-type alertWiring struct {
-	scanner           *overlay.AlertScanner
-	jsCascadePatterns []string
-}
-
 // SetAlertScanner wires the canonical queue. Must be called once after
-// setupAlertScanner returns. Cascade patterns are lifted from the same
-// config so the auto-forward gate uses the same definition as the
-// daemon-side hold buffer.
-func (o *Overlay) SetAlertScanner(scanner *overlay.AlertScanner, cascadePatterns []string) {
-	o.alertQueue.Store(&alertWiring{scanner: scanner, jsCascadePatterns: lowerCascadePatterns(cascadePatterns)})
-}
-
-// SetAutoForwardConfig configures the auto-forward filter from .agnt.kdl alerts config.
-func (o *Overlay) SetAutoForwardConfig(cfg *config.AutoForwardConfig) {
-	o.autoForward.Store(cfg)
-	o.autoForwardEnabled.Store(cfg.IsEnabled())
-}
-
-// SetAutoForwardEnabled toggles auto-forward at runtime (e.g., from indicator).
-func (o *Overlay) SetAutoForwardEnabled(enabled bool) {
-	o.autoForwardEnabled.Store(enabled)
-}
-
-// IsAutoForwardEnabled returns the current auto-forward state.
-func (o *Overlay) IsAutoForwardEnabled() bool {
-	return o.autoForwardEnabled.Load()
+// setupAlertScanner returns.
+func (o *Overlay) SetAlertScanner(scanner *overlay.AlertScanner) {
+	o.alertQueue.Store(scanner)
 }
 
 // SetForwardingPaused pauses/resumes PTY injection of agent-inbound alerts.
