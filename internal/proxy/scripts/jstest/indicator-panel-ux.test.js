@@ -30,7 +30,8 @@ describe('panel presentation', { timeout: 30_000 }, () => {
     expect(strip, 'the tab strip is inside the header').toBeTruthy();
     expect(root.querySelectorAll('.__devtool-tab-bar')).toHaveLength(1);
     const primary = [...strip.children].filter((el) => el.getAttribute('role') === 'tab');
-    expect(labels(primary)).toEqual(['Message', 'Errors', 'Network']);
+    expect(labels(primary.filter((el) => !el.hidden))).toEqual(['Message', 'Errors', 'Network']);
+    expect(labels(primary.filter((el) => el.hidden)), 'there while the outbox is on').toEqual(['Outbox']);
     const more = root.getElementById('__devtool-tab-more');
     const menu = h.querySelector('.__devtool-tab-more-menu');
     expect(menu.hidden).toBe(true);
