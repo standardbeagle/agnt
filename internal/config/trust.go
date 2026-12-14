@@ -69,6 +69,22 @@ func SetProjectAllowed(dir string, allow bool) error {
 	if err != nil {
 		return err
 	}
+	return writeTrust(record, data)
+}
+
+// AllowGeneratedConfig approves the bytes agnt itself generated for dir on a
+// first run the user started. It takes those bytes rather than reading the
+// file back, so nothing else that lands at that path is ever approved. Like
+// SetProjectAllowed it is CLI-only.
+func AllowGeneratedConfig(dir string, generated []byte) error {
+	record, err := trustPath(dir)
+	if err != nil {
+		return err
+	}
+	return writeTrust(record, generated)
+}
+
+func writeTrust(record string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
 		return err
 	}

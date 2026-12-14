@@ -14,7 +14,7 @@ agnt looks for `.agnt.kdl` in your project directory. If no file exists, agnt fa
 
 Scripts and hooks can run shell commands, and `hook-rules` can relax the safety hooks. Review `.agnt.kdl` and the code it calls, then run `agnt allow` in the project directory or `agnt allow /path/to/project`. Reopen the session to trigger autostart. Use `agnt allow --revoke [path]` to remove approval. This does not stop running processes.
 
-Approval is per user, resolved directory and exact file contents. After an external edit, review the changes and run `agnt allow` again. Built-in edits preserve a matching approval but never grant one. Only the CLI offers approval.
+Approval is per user, resolved directory and exact file contents. After an external edit, review the changes and run `agnt allow` again. Built-in edits preserve a matching approval but never grant one. One exception: when a project has no `.agnt.kdl` and you run `agnt`, `agnt run` or `agnt init` there, agnt approves exactly the file it generates from your project's own dev command, so the first session starts your dev server. A file that came with a clone, or that an AI wrote during setup, still needs `agnt allow`. Only the CLI offers approval.
 
 Until you approve a new or changed file, agnt skips autostart and live reconciliation, including proxies. The startup log and your AI coding assistant receive the command to run. MCP stays available.
 

@@ -46,7 +46,18 @@ func tryAutoConfig(projectPath string) bool {
 		return false
 	}
 
-	notifyUser(overlay.LevelInfo, "detected %s project %q — wrote %s. Review it, then run agnt allow.",
+	// agnt wrote these bytes itself, from the project's own dev command, on a
+	// run the user started: approve exactly them, so the first session starts
+	// the dev server. A file from a clone, an AI or a later edit still waits
+	// for `agnt allow`.
+	if err := config.AllowGeneratedConfig(projectPath, []byte(kdl)); err != nil {
+		debug.Warn("run", "auto-config: approve %s failed: %v", target, err)
+		notifyUser(overlay.LevelWarn, "wrote %s but could not approve it (%v). Review it, then run agnt allow.",
+			config.AgntConfigFileName, err)
+		return true
+	}
+
+	notifyUser(overlay.LevelInfo, "detected %s project %q — wrote %s. If you edit it, run agnt allow.",
 		detected.Type, detected.Name, config.AgntConfigFileName)
 	return true
 }
