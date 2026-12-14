@@ -1,0 +1,110 @@
+WEBVTT
+
+00:00:02.166 --> 00:00:04.109
+This is your project: an API,
+
+00:00:04.109 --> 00:00:06.922
+a worker and a web page, in plain folders.
+
+00:00:06.922 --> 00:00:09.334
+Only you know how they fit together.
+
+00:00:09.861 --> 00:00:11.810
+agnt wraps your AI coding tools,
+
+00:00:11.810 --> 00:00:14.673
+and gives them a supercharged view of your live
+
+00:00:14.673 --> 00:00:17.414
+browser and your build output. Run agnt init,
+
+00:00:17.414 --> 00:00:19.850
+and your AI sets up the project for you.
+
+00:00:20.406 --> 00:00:22.341
+It writes one file. Three scripts,
+
+00:00:22.341 --> 00:00:24.106
+each with its command and port.
+
+00:00:24.106 --> 00:00:25.643
+The worker and the web page
+
+00:00:25.643 --> 00:00:27.237
+wait until the API is ready.
+
+00:00:27.777 --> 00:00:30.376
+A hook loads sample data when the API starts.
+
+00:00:30.376 --> 00:00:32.974
+If the worker crashes, it restarts by itself.
+
+00:00:32.974 --> 00:00:35.688
+And agnt's proxy sits in front of the web page.
+
+00:00:36.234 --> 00:00:37.673
+Your AI wrote this file,
+
+00:00:37.673 --> 00:00:39.652
+so agnt runs nothing from it yet.
+
+00:00:39.652 --> 00:00:40.732
+You read it first.
+
+00:00:41.271 --> 00:00:43.760
+Then you approve it, with agnt allow.
+
+00:00:44.795 --> 00:00:47.569
+Now one command starts it all, in order.
+
+00:00:47.569 --> 00:00:49.719
+First the API. Then the worker,
+
+00:00:49.719 --> 00:00:51.591
+the web page and its proxy.
+
+00:00:52.134 --> 00:00:53.866
+Later, you ask for a mail catcher.
+
+00:00:53.866 --> 00:00:56.260
+Claude adds it to the file, but it doesn't run.
+
+00:00:56.810 --> 00:00:57.865
+Open a new session,
+
+00:00:57.865 --> 00:00:59.586
+and agnt says the file changed.
+
+00:00:59.586 --> 00:01:02.085
+It starts nothing until you approve it again.
+
+00:01:02.633 --> 00:01:04.961
+So you check what changed, line by line,
+
+00:01:04.961 --> 00:01:07.056
+and approve it. Now the mail catcher
+
+00:01:07.056 --> 00:01:08.686
+starts with everything else.
+
+00:01:10.325 --> 00:01:12.788
+For a quick change, use agnt's own editor.
+
+00:01:12.788 --> 00:01:14.722
+Saving there keeps your approval,
+
+00:01:14.722 --> 00:01:16.364
+and applies the change live.
+
+00:01:16.364 --> 00:01:17.830
+Only the worker restarts.
+
+00:01:18.385 --> 00:01:19.098
+agnt.
+
+00:01:19.348 --> 00:01:21.430
+Your AI writes the setup. You
+
+00:01:21.982 --> 00:01:22.730
+decide.
+

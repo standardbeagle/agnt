@@ -23,6 +23,7 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:43 |
 | [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:20 |
+| [Set up a project with agnt init](./agnt-init.md) | Your AI writes a detailed `.agnt.kdl` for an API, a worker and a web page: start order, a hook, auto-restart and a proxy. Nothing runs until you run `agnt allow`, a later change waits for a new approval, and an edit in agnt's own editor applies live and restarts only what changed | 1:25 |
 | [From admin template to command centre](./hero-pulse-ops.md) | One take on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:02 |
 | [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:34 |
 

@@ -12,6 +12,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'demos/readme-hero',
         'demos/zero-config',
+        'demos/agnt-init',
         'demos/hero-pulse-ops',
         'demos/hero-tidepool',
         {

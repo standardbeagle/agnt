@@ -1,0 +1,32 @@
+// The orders app
+scripts {
+    api {
+        run "node api/server.mjs"
+        ports 18462
+        url-matchers "API ready on {url}"
+        autostart true
+        hooks {
+            on-start "node tools/seed.mjs"
+        }
+    }
+    worker {
+        run "node worker/run.mjs --every 5"
+        depends-on "api"
+        auto-restart true
+        autostart true
+    }
+    web {
+        run "node web/server.mjs"
+        ports 18463
+        url-matchers "Web ready on {url}"
+        depends-on "api"
+        autostart true
+    }
+}
+
+proxies {
+    web {
+        script "web"
+        listen-port 18464
+    }
+}

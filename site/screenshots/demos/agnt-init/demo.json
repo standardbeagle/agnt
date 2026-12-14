@@ -1,0 +1,160 @@
+{
+  "name": "agnt-init",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 8261
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8261/state"
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "desk",
+      "at": "mark:beat:scripts+1.2",
+      "dur": 2.2,
+      "text": "Your whole dev setup, in one file.",
+      "push": 1.06
+    },
+    {
+      "id": "desk",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8261/",
+      "script": "./segments/desk.mjs",
+      "endAt": "mark:tagline+0.3",
+      "keep": [
+        [
+          "start",
+          "mark:c1-a"
+        ],
+        [
+          "mark:c1-b",
+          "mark:c2-a"
+        ],
+        [
+          "mark:c2-b",
+          "mark:c3-a"
+        ],
+        [
+          "mark:c3-b",
+          "mark:up-a"
+        ],
+        [
+          "mark:up-b",
+          "mark:ov-a"
+        ],
+        [
+          "mark:ov-b",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · project setup",
+      "title": "Your AI writes it. You decide.",
+      "chip": "agnt init · agnt allow",
+      "sub": "Your AI sets up the project in one .agnt.kdl file. agnt runs it, and every change to it, once you approve.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "This is your project: an API, a worker and a web page, in plain folders. Only you know how they fit together."
+      },
+      {
+        "id": "n1",
+        "beat": "init",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Run agnt init, and your AI sets up the project for you."
+      },
+      {
+        "id": "n2",
+        "beat": "scripts",
+        "text": "It writes one file. Three scripts, each with its command and port. The worker and the web page wait until the API is ready."
+      },
+      {
+        "id": "n3",
+        "beat": "extras",
+        "text": "A hook loads sample data when the API starts. If the worker crashes, it restarts by itself. And agnt's proxy sits in front of the web page."
+      },
+      {
+        "id": "n4",
+        "beat": "approve",
+        "text": "Your AI wrote this file, so agnt runs nothing from it yet. You read it first."
+      },
+      {
+        "id": "n4b",
+        "text": "Then you approve it, with agnt allow."
+      },
+      {
+        "id": "n5",
+        "beat": "run",
+        "text": "Now one command starts it all, in order. First the API. Then the worker, the web page and its proxy."
+      },
+      {
+        "id": "n6",
+        "beat": "ask",
+        "text": "Later, you ask for a mail catcher. Claude adds it to the file, but it doesn't run."
+      },
+      {
+        "id": "n6b",
+        "text": "Open a new session, and agnt says the file changed. It starts nothing until you approve it again."
+      },
+      {
+        "id": "n7",
+        "text": "So you check what changed, line by line, and approve it. Now the mail catcher starts with everything else."
+      },
+      {
+        "id": "n8",
+        "text": "For a quick change, use agnt's own editor. Saving there keeps your approval, and applies the change live. Only the worker restarts."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Your AI writes the setup. You"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "decide.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

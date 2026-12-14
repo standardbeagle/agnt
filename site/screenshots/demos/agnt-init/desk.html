@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>orders · your machine</title>
+<style>
+  :root { --bg:#0f1117; --win:#0b0e14; --bar:#151a24; --line:#232a38; --txt:#e6e9ef; --mut:#8b93a7; --ok:#4ade80; --warn:#fbbf24; }
+  * { margin:0; box-sizing:border-box; }
+  html, body { height:100%; }
+  body { background:radial-gradient(1200px 600px at 20% -10%, #1a2140 0%, var(--bg) 60%); color:var(--txt);
+    font:600 15px/1.3 -apple-system,'Segoe UI',Roboto,sans-serif; padding:16px 18px; overflow:hidden; }
+  #desk { height:100%; display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:14px; min-height:0; }
+  .win { display:flex; flex-direction:column; background:var(--win); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 18px 50px #0008; min-height:0; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 14px; background:var(--bar); border-bottom:1px solid var(--line); color:#aab3c2; font-size:13.5px; }
+  .bar span { width:11px; height:11px; border-radius:50%; display:inline-block; }
+  .bar em { font-style:normal; margin-left:8px; }
+  #chip { margin-left:auto; padding:2px 10px; border-radius:99px; font-size:12.5px; background:#1c2230; color:var(--mut); }
+  #chip.ok { background:#12301e; color:var(--ok); } #chip.no { background:#33290f; color:var(--warn); }
+  iframe { flex:1; width:100%; border:0; background:var(--win); }
+  #file, #panel { display:none; flex:1; min-height:0; }
+  body.file #file { display:block; } body:not(.file) #panel { display:flex; }
+  #file { padding:8px 14px; font:500 14px/17.4px ui-monospace,'SF Mono',Menlo,monospace; color:#c5ccda; white-space:pre; overflow:hidden; }
+  #file div { padding:0 6px; border-radius:4px; transition:background .3s, opacity .3s; width:max-content; min-width:260px; min-height:9px; }
+  #file.dim div { opacity:.35; } #file.dim div.hi { opacity:1; background:#1a2438; }
+  #file .s { color:#9ece6a; } #file .k { color:#7aa2f7; } #file .c { color:#6b7489; }
+  #panel { padding:14px 16px; flex-direction:column; gap:9px; }
+  .row { display:grid; grid-template-columns:22px 1fr; gap:3px 8px; padding:9px 12px; border:1px solid var(--line); border-radius:10px; background:#10141d; transition:border-color .3s, background .3s; }
+  .row[hidden] { display:none; }
+  .row i { font-style:normal; font-size:16px; line-height:20px; text-align:center; color:var(--mut); }
+  .row small { grid-column:2; color:var(--mut); font:500 13px/1.3 ui-monospace,'SF Mono',Menlo,monospace; white-space:nowrap; }
+  .row.on { border-color:#2b5a3c; background:#0f2117; } .row.on i { color:var(--ok); }
+  #panel p { margin-top:auto; color:var(--mut); font-size:12.5px; font-weight:500; }
+</style></head><body>
+<div id="desk">
+  <div class="win" id="win1"><div class="bar"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span><em>Terminal</em></div>
+    <iframe id="term1" name="term1" src="__TTY__"></iframe></div>
+  <div class="win" id="side"><div class="bar"><em id="title">The orders app</em><b id="chip">no .agnt.kdl</b></div>
+    <div id="file"></div>
+    <div id="panel">
+      <div class="row" id="r-api"><i>○</i><b>API</b><small>—</small></div>
+      <div class="row" id="r-seed"><i>○</i><b>on-start hook</b><small>—</small></div>
+      <div class="row" id="r-worker"><i>○</i><b>Worker</b><small>—</small></div>
+      <div class="row" id="r-web"><i>○</i><b>Web page</b><small>—</small></div>
+      <div class="row" id="r-proxy"><i>○</i><b>agnt proxy</b><small>—</small></div>
+      <div class="row" id="r-mail" hidden><i>○</i><b>Mail catcher</b><small>—</small></div>
+      <p>Processes and ports read live from the OS</p>
+    </div></div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let shown = '';
+  const paint = (text) => {
+    if (text === shown) return;
+    shown = text;
+    $('file').innerHTML = text.replace(/\n$/, '').split('\n').map((l) => `<div>${
+      /^\s*\/\//.test(l) ? `<span class="c">${esc(l)}</span>` : esc(l).replace(/"[^"]*"/g, '<span class="s">$&</span>').replace(/^(\s*)([\w-]+)/, '$1<span class="k">$2</span>')}</div>`).join('');
+  };
+  // Spotlight every line matching one of the patterns; the first match gets #hit.
+  window.spot = (...res) => {
+    document.querySelectorAll('#hit').forEach((e) => e.removeAttribute('id'));
+    const f = $('file'); let first = true, proxies = false;
+    f.classList.toggle('dim', res.length > 0);
+    for (const d of f.children) {
+      proxies ||= /^proxies/.test(d.textContent); // both blocks have a "web"
+      const on = proxies === res.includes('^proxies') && res.some((r) => new RegExp(r).test(d.textContent));
+      d.classList.toggle('hi', on);
+      if (on && first) { d.id = 'hit'; first = false; }
+    }
+    return !first;
+  };
+  window.view = (v) => { document.body.classList.toggle('file', v === 'file'); $('title').textContent = v === 'file' ? '.agnt.kdl' : 'What is running'; };
+  const row = (id, on, txt) => { const r = $(id); r.classList.toggle('on', !!on); r.querySelector('i').textContent = on ? '●' : '○'; r.querySelector('small').textContent = txt; };
+  const proc = (id, p, port) => row(id, p, p ? `pid ${p.pid}${port ? ` · 127.0.0.1:${port}` : ''}` : 'not started');
+  setInterval(async () => {
+    let s; try { s = await (await fetch('/state', {cache: 'no-store'})).json(); } catch { return; }
+    paint(s.config);
+    $('chip').textContent = !s.config ? 'no .agnt.kdl' : s.approved ? 'approved' : 'not approved';
+    $('chip').className = !s.config ? '' : s.approved ? 'ok' : 'no';
+    proc('r-api', s.api, 18462); proc('r-worker', s.worker); proc('r-web', s.web, 18463); proc('r-mail', s.mail, 18465);
+    if (s.worker) $('r-worker').querySelector('small').textContent += ` · every ${s.worker.every}s`;
+    row('r-seed', s.api && s.seeded, s.api && s.seeded ? '3 sample orders loaded' : 'not run');
+    row('r-proxy', s.proxy, s.proxy ? `listening · ${s.proxy}:18464` : 'not started');
+    $('r-mail').hidden = !/\bmail \{/.test(s.config);
+  }, 300);
+</script>
+</body></html>
