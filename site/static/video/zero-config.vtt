@@ -1,0 +1,101 @@
+WEBVTT
+
+00:00:02.166 --> 00:00:04.381
+This is an ordinary npm project.
+
+00:00:04.381 --> 00:00:05.765
+It has a dev script,
+
+00:00:05.765 --> 00:00:07.565
+and no agnt config at all.
+
+00:00:07.565 --> 00:00:08.742
+So type one word.
+
+00:00:09.285 --> 00:00:10.933
+agnt wraps your AI coding tools,
+
+00:00:10.933 --> 00:00:12.683
+and gives them a supercharged view
+
+00:00:12.683 --> 00:00:14.897
+of your live browser and your build output.
+
+00:00:15.434 --> 00:00:18.098
+It found the AI tool, ran npm run dev,
+
+00:00:18.098 --> 00:00:21.603
+and put a proxy in front. Same terminal, no setup.
+
+00:00:22.833 --> 00:00:25.564
+Now break the build. A bracket goes missing,
+
+00:00:25.564 --> 00:00:27.923
+and Vite prints a wall of stack trace.
+
+00:00:28.504 --> 00:00:30.048
+Your AI gets a few lines:
+
+00:00:30.048 --> 00:00:32.272
+expected a bracket, in cart dot T S,
+
+00:00:32.272 --> 00:00:34.372
+line ten. That's enough to fix it.
+
+00:00:35.321 --> 00:00:37.814
+Next, the live server. Place an order,
+
+00:00:37.814 --> 00:00:40.701
+and the page only says something went wrong.
+
+00:00:41.261 --> 00:00:42.910
+agnt's proxy saw the 500,
+
+00:00:42.910 --> 00:00:45.416
+and sends the real cause: a TypeError,
+
+00:00:45.416 --> 00:00:47.857
+reading zip from something undefined.
+
+00:00:47.857 --> 00:00:49.242
+Your AI gets to work.
+
+00:00:49.784 --> 00:00:52.021
+While it's busy, the page breaks too.
+
+00:00:52.021 --> 00:00:53.592
+Five clicks on Apply throw
+
+00:00:53.592 --> 00:00:55.164
+the same error five times.
+
+00:00:55.722 --> 00:00:57.796
+agnt waits for your AI to finish,
+
+00:00:57.796 --> 00:00:59.242
+then sends one message.
+
+00:00:59.242 --> 00:01:01.253
+Repeats are counted, not resent.
+
+00:01:01.820 --> 00:01:04.189
+Errors aren't everything. In agnt's panel,
+
+00:01:04.189 --> 00:01:06.051
+one press runs a Full Page Audit.
+
+00:01:07.178 --> 00:01:09.205
+Here's the grade. Press send,
+
+00:01:09.205 --> 00:01:12.419
+and your AI has the score, and where to start.
+
+00:01:13.566 --> 00:01:14.314
+agnt.
+
+00:01:14.564 --> 00:01:16.797
+One word, and your AI sees
+
+00:01:17.348 --> 00:01:18.061
+everything.
+

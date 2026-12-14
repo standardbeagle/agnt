@@ -1,0 +1,12 @@
+{
+  "name": "trail-shop",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 18392 --strictPort"
+  },
+  "devDependencies": {
+    "vite": "6.4.6"
+  }
+}

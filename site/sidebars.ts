@@ -11,6 +11,7 @@ const sidebars: SidebarsConfig = {
       link: {type: 'doc', id: 'demos/index'},
       items: [
         'demos/readme-hero',
+        'demos/zero-config',
         'demos/hero-pulse-ops',
         'demos/hero-tidepool',
         {

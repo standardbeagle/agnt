@@ -1,0 +1,16 @@
+:root { font-family: system-ui, 'Segoe UI', Roboto, sans-serif; color: #1d2a24; background: #f3f5f1; }
+* { box-sizing: border-box; margin: 0; }
+header { padding: 16px 28px; background: #1f4d3a; color: #fff; font-weight: 700; font-size: 20px; }
+main { max-width: 560px; margin: 24px auto; padding: 24px; background: #fff; border: 1px solid #dfe5dc; border-radius: 12px; }
+h1 { font-size: 24px; margin-bottom: 8px; }
+ul { list-style: none; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #e8ece5; }
+li span { display: block; color: #a9b3ab; font-size: 14px; }
+li em { font-style: normal; font-weight: 600; }
+.coupon { display: flex; gap: 8px; margin: 16px 0; }
+.coupon input { flex: 1; padding: 10px; border: 1px solid #c9d2c8; border-radius: 8px; font-size: 16px; }
+button { padding: 11px 18px; border: 0; border-radius: 8px; background: #1f4d3a; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+.sum { display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; margin-bottom: 16px; }
+#place { width: 100%; }
+#status { min-height: 22px; margin-top: 12px; text-align: center; font-weight: 600; }
+#status.bad { color: #b3261e; } #status.ok { color: #1f6b45; }
