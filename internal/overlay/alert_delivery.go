@@ -70,6 +70,11 @@ func (s *AlertScanner) enqueue(b *AlertBatch) {
 // before it is delivered anyway.
 const maxActivityDeferral = 2 * time.Minute
 
+// AgentBusy reports whether a batch flushed now would wait for the agent.
+func (s *AlertScanner) AgentBusy() bool {
+	return s.actState != nil && s.actState() == ActivityActive
+}
+
 // flush delivers the current batch of alerts.
 func (s *AlertScanner) flush() {
 	if s.stopped.Load() {
@@ -84,7 +89,7 @@ func (s *AlertScanner) flush() {
 	// than ten seconds — only by maxDeferral, so an agent whose output never
 	// pauses still hears about errors eventually. The overload throttle bounds
 	// what accumulates meanwhile.
-	if s.actState != nil && s.actState() == ActivityActive {
+	if s.AgentBusy() {
 		now := s.clockNow()
 		if s.deferredSince.IsZero() {
 			s.deferredSince = now

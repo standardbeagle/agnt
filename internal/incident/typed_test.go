@@ -26,7 +26,7 @@ func newTypedRig(t *testing.T, filter func(*IncidentEvent) bool) *typedRig {
 		inbox:  r.inbox,
 		config: PingConfig{PTYInjection: true, MaxTopFPs: 5, TypedFilter: filter},
 		flow:   NewFlowController(DefaultBucketConfigs),
-		ptyInject: func(text string) error {
+		ptyInject: func(text string, _ bool) error {
 			if r.err == nil {
 				r.typed = append(r.typed, text)
 			}
@@ -261,5 +261,136 @@ func TestCoalesce_TouchSettlesABurst(t *testing.T) {
 		now = now.Add(wait)
 		c.Touch("f")
 		fire()
+	}
+}
+
+// A busy agent gets one message when it is free, written then: every repeat up
+// to that moment is counted.
+func TestTyped_BusyAgentGetsTheFinalCount(t *testing.T) {
+	t.Parallel()
+	r := newTypedRig(t, nil)
+	now := time.Unix(1000, 0)
+	var retry func()
+	r.pe.now = func() time.Time { return now }
+	r.pe.afterBusy = func(_ time.Duration, f func()) coalesceTimer { retry = f; return fakeTimer{} }
+
+	r.err = ErrAgentBusy
+	r.happen(jsError("TypeError: boom"))
+	r.happen(jsError("TypeError: boom"))
+	r.ping()
+	for range 3 {
+		r.happen(jsError("TypeError: boom"))
+	}
+	again := retry
+	again()
+	if len(r.typed) != 0 || retry == nil {
+		t.Fatalf("typed into a busy agent: %q", r.typed)
+	}
+	r.err = nil
+	retry()
+	if len(r.typed) != 1 || !strings.Contains(r.typed[0], "1 new error · TypeError: boom (×5)") {
+		t.Fatalf("typed %q, want one message counting 5", r.typed)
+	}
+	if got := r.ping(); got != "" {
+		t.Fatalf("typed again: %q", got)
+	}
+}
+
+// What the agent read while it was busy is not typed when it is free.
+func TestTyped_ReadWhileBusyIsNotTyped(t *testing.T) {
+	t.Parallel()
+	r := newTypedRig(t, nil)
+	var retry func()
+	r.pe.afterBusy = func(_ time.Duration, f func()) coalesceTimer { retry = f; return fakeTimer{} }
+	r.err = ErrAgentBusy
+	ev := jsError("TypeError: boom")
+	r.happen(ev)
+	r.ping()
+	r.inbox.MarkRead([]string{ev.Fingerprint}, true)
+	r.err = nil
+	retry()
+	if len(r.typed) != 0 {
+		t.Fatalf("typed what was already read: %q", r.typed)
+	}
+}
+
+// An agent that never goes idle is still told, after maxBusyHold.
+func TestTyped_BusyHoldIsBounded(t *testing.T) {
+	t.Parallel()
+	r := newTypedRig(t, nil)
+	now := time.Unix(1000, 0)
+	var retry func()
+	var forced []bool
+	r.pe.now = func() time.Time { return now }
+	r.pe.afterBusy = func(_ time.Duration, f func()) coalesceTimer { retry = f; return fakeTimer{} }
+	r.pe.ptyInject = func(_ string, evenIfBusy bool) error {
+		forced = append(forced, evenIfBusy)
+		if evenIfBusy {
+			return nil
+		}
+		return ErrAgentBusy
+	}
+	r.happen(jsError("TypeError: boom"))
+	r.pe.emit()
+	now = now.Add(maxBusyHold - time.Second)
+	retry()
+	now = now.Add(time.Second)
+	retry()
+	if fmt.Sprint(forced) != "[false false true]" {
+		t.Fatalf("asked %v, want the third at the limit to insist", forced)
+	}
+}
+
+// A request the agent was told about and read is not listed with the next one,
+// and repeats it read are not counted again.
+func TestTyped_ReadFailuresAreSettled(t *testing.T) {
+	t.Parallel()
+	r := newTypedRig(t, nil)
+	first := httpError("GET", "/src/cart.ts", 500, "")
+	r.happen(first)
+	r.ping()
+	r.inbox.MarkRead([]string{first.Fingerprint}, true)
+	order := httpError("POST", "/api/orders", 500, "")
+	order.ReceivedAt = first.ReceivedAt.Add(time.Second)
+	if order.Fingerprint != first.Fingerprint {
+		t.Fatal("premise broken: the two requests no longer share an entry")
+	}
+	r.happen(order)
+	if got := r.ping(); !strings.Contains(got, "POST /api/orders") || strings.Contains(got, "failed too") {
+		t.Fatalf("typed %q", got)
+	}
+
+	r = newTypedRig(t, nil)
+	ev := jsError("TypeError: boom")
+	for range 5 {
+		r.happen(ev)
+	}
+	r.ping()
+	r.inbox.MarkRead([]string{ev.Fingerprint}, true)
+	for i := range 2 {
+		again := jsError("TypeError: boom")
+		again.ReceivedAt = ev.ReceivedAt.Add(time.Duration(i+1) * time.Second)
+		r.happen(again)
+	}
+	if got := r.ping(); !strings.Contains(got, "(×2)") {
+		t.Fatalf("typed %q, want the 2 since it was read", got)
+	}
+	if e, _ := r.inbox.Query(QueryFilter{}); len(e) != 1 || e[0].Count != 7 {
+		t.Fatalf("entries %+v: the inbox keeps the total of 7", e)
+	}
+}
+
+// A message that could not be typed must not make a request already told news.
+func TestTyped_FailedMessageKeepsWhatWasTold(t *testing.T) {
+	t.Parallel()
+	r := newTypedRig(t, nil)
+	r.happen(httpError("GET", "/a", 500, ""))
+	r.ping()
+	r.happen(httpError("GET", "/b", 500, ""))
+	r.err = ErrPushHeld
+	r.ping()
+	r.err = nil
+	if got := r.ping(); !strings.Contains(got, "GET /b") || strings.Contains(got, "failed too") {
+		t.Fatalf("typed %q", got)
 	}
 }

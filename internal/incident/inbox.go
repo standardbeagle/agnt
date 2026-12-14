@@ -73,6 +73,8 @@ type InboxEntry struct {
 	// status class on a proxy, so Count alone would print the total next to
 	// the latest request's name. Capped at maxTrackedOps; nil for other sources.
 	ops map[string]int
+	// readCount is Count when the agent last read the entry: those are settled.
+	readCount int
 }
 
 // InboxDelta is delivered to Subscribe subscribers on each Ingest.
@@ -257,17 +259,18 @@ func addOp(entry *InboxEntry, sample *IncidentEvent, n int) bool {
 	return !known
 }
 
-// titleCount is how often the operation the entry's headline names occurred.
+// titleCount is how often the operation the entry's headline names occurred
+// since the agent last read the entry.
 func (e InboxEntry) titleCount() int {
 	key := operationKey(e.Sample)
 	if key == "" {
-		return e.Count
+		return e.Count - e.readCount
 	}
 	if n, ok := e.ops[key]; ok {
 		return n
 	}
 	if len(e.ops) == 0 {
-		return e.Count // built without Ingest
+		return e.Count - e.readCount // built without Ingest
 	}
 	return 1 // past maxTrackedOps
 }
@@ -317,6 +320,12 @@ func (inbox *Inbox) Ingest(entry *InboxEntry) InboxDelta {
 
 		existing := slot.entry
 		wasUnread := !existing.Read
+		if !wasUnread {
+			// What the agent has read is settled: a ping about this recurrence
+			// counts, and lists the requests, from here on.
+			existing.readCount = existing.Count
+			existing.ops = nil
+		}
 		existing.Count += entry.Count
 		// A duplicate is a new unread occurrence even when earlier occurrences of
 		// this fingerprint were acknowledged.

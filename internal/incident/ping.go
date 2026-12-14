@@ -89,12 +89,25 @@ type MCPNotifyFn func(level string, payload PingPayload) error
 type ChannelNotifyFn func(content string, payload PingPayload) error
 
 // PTYInjectFn types a message into the agent's input. ErrPushHeld says it was
-// deliberately not typed (delivery paused or switched off).
-type PTYInjectFn func(text string) error
+// deliberately not typed (delivery paused or switched off), ErrAgentBusy that
+// the agent is mid-task; evenIfBusy forbids the latter.
+type PTYInjectFn func(text string, evenIfBusy bool) error
 
 // ErrPushHeld is returned by a sink that held a message back on purpose. It is
 // not a delivery failure, but the agent has not been told.
 var ErrPushHeld = errors.New("push held")
+
+// ErrAgentBusy is returned by the PTY sink while the agent is working. The
+// emitter asks again and writes the message anew each time, so what is typed
+// counts every repeat up to then and leaves out what the agent read meanwhile.
+var ErrAgentBusy = errors.New("agent busy")
+
+const (
+	busyRetryInterval = 2 * time.Second
+	// maxBusyHold is how long a message waits for a busy agent before it is
+	// typed anyway: output that never pauses must not hide errors for good.
+	maxBusyHold = 2 * time.Minute
+)
 
 // PingEmitter subscribes to an Inbox, applies flow gating, and fans pings out to
 // up to 3 channels (MCP log, claude/channel, PTY stdin).
@@ -115,6 +128,12 @@ type PingEmitter struct {
 	// so an unread incident is typed once and not again under the next one.
 	typedMu sync.Mutex
 	typed   map[string]typedMark
+	// busySince is when the waiting message was first refused by a busy agent
+	// (zero: none waiting); busyTimer asks again. Both guarded by typedMu.
+	busySince time.Time
+	busyTimer coalesceTimer
+	afterBusy func(time.Duration, func()) coalesceTimer // test seam; nil uses time.AfterFunc
+	now       func() time.Time                          // test seam; nil uses time.Now
 
 	cancel func() // unsubscribe from Inbox
 
@@ -167,6 +186,12 @@ func (pe *PingEmitter) Stop() {
 	pe.stopped.Store(true)
 	pe.cancel()
 	pe.coalesce.Stop()
+	pe.typedMu.Lock()
+	defer pe.typedMu.Unlock()
+	if pe.busyTimer != nil {
+		pe.busyTimer.Stop()
+		pe.busyTimer = nil
+	}
 }
 
 func (pe *PingEmitter) run(ch <-chan InboxDelta) {
@@ -310,6 +335,10 @@ func (pe *PingEmitter) typeFresh(unread []InboxEntry) {
 	}
 	// Marks of entries no longer unread are dropped with the old map.
 	pe.typed = marks
+	if len(fresh) == 0 {
+		pe.busySince = time.Time{}
+	}
+	evenIfBusy := !pe.busySince.IsZero() && pe.clock().Sub(pe.busySince) >= maxBusyHold
 	pe.typedMu.Unlock()
 
 	if len(fresh) == 0 {
@@ -319,18 +348,63 @@ func (pe *PingEmitter) typeFresh(unread []InboxEntry) {
 	for i := range p.Top {
 		p.Top[i].OtherOps = others[p.Top[i].Fingerprint]
 	}
-	if err := pe.ptyInject(typedText(p, earlier)); err != nil {
-		if !errors.Is(err, ErrPushHeld) {
-			debug.Log("incident-pinger", "pty ping failed: %v", err)
-			selflog.Record("pinger", "pty ping delivery failed: %v", err)
-		}
-		// Not told after all: the next ping carries these again.
-		pe.typedMu.Lock()
-		for _, e := range fresh {
-			delete(pe.typed, e.Fingerprint)
-		}
-		pe.typedMu.Unlock()
+	err := pe.ptyInject(typedText(p, earlier), evenIfBusy)
+	busy := errors.Is(err, ErrAgentBusy)
+	if err != nil && !busy && !errors.Is(err, ErrPushHeld) {
+		debug.Log("incident-pinger", "pty ping failed: %v", err)
+		selflog.Record("pinger", "pty ping delivery failed: %v", err)
 	}
+
+	pe.typedMu.Lock()
+	defer pe.typedMu.Unlock()
+	if err != nil {
+		// Not told after all: the next ping carries these again, less what an
+		// earlier one did tell.
+		for _, e := range fresh {
+			if mark, told := previous[e.Fingerprint]; told {
+				pe.typed[e.Fingerprint] = mark
+			} else {
+				delete(pe.typed, e.Fingerprint)
+			}
+		}
+	}
+	if !busy {
+		pe.busySince = time.Time{}
+		return
+	}
+	if pe.busySince.IsZero() {
+		pe.busySince = pe.clock()
+	}
+	if pe.busyTimer == nil && !pe.stopped.Load() {
+		pe.busyTimer = pe.after(busyRetryInterval, pe.retryTyped)
+	}
+}
+
+// retryTyped writes the message a busy agent refused again, from what is unread
+// now. Only the PTY sink is asked: the others already carried the ping.
+func (pe *PingEmitter) retryTyped() {
+	pe.typedMu.Lock()
+	pe.busyTimer = nil
+	pe.typedMu.Unlock()
+	if pe.stopped.Load() {
+		return
+	}
+	entries, _ := pe.inbox.Query(QueryFilter{UnreadOnly: true})
+	pe.typeFresh(entries)
+}
+
+func (pe *PingEmitter) clock() time.Time {
+	if pe.now != nil {
+		return pe.now()
+	}
+	return time.Now()
+}
+
+func (pe *PingEmitter) after(d time.Duration, fn func()) coalesceTimer {
+	if pe.afterBusy != nil {
+		return pe.afterBusy(d, fn)
+	}
+	return time.AfterFunc(d, fn)
 }
 
 func (pe *PingEmitter) buildPayload(stats Stats, entries []InboxEntry) PingPayload {

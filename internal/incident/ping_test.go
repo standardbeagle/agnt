@@ -250,7 +250,7 @@ func TestPing_ConfigGates_PerChannel(t *testing.T) {
 	pe := NewPingEmitter(inbox, cfg, flow,
 		func(string, PingPayload) error { mcpCalled.Store(true); return nil },
 		func(string, PingPayload) error { channelCalled.Store(true); return nil },
-		func(string) error { ptyCalled.Store(true); return nil },
+		func(string, bool) error { ptyCalled.Store(true); return nil },
 	)
 	defer pe.Stop()
 

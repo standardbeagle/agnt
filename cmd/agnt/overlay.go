@@ -491,9 +491,15 @@ func decodeOverlayJSON(w http.ResponseWriter, r *http.Request, limit int64, v an
 // handleInject receives a plain-text message from the daemon (`agnt session
 // send`, the browser's session send, and the incident pipeline's PTY hint) and
 // queues it as an explicit send: activity-deferred, never throttled or deduped.
+// With ?when=idle it is refused (409) while the agent works, so the sender can
+// write it again later instead of leaving a text that goes stale in the queue.
 func (o *Overlay) handleInject(w http.ResponseWriter, r *http.Request) {
 	text, ok := readInjectBody(w, r)
 	if !ok {
+		return
+	}
+	if scanner := o.alertQueue.Load(); scanner != nil && r.URL.Query().Get("when") == "idle" && scanner.AgentBusy() {
+		http.Error(w, "agent busy", http.StatusConflict)
 		return
 	}
 	o.injectOrFallback(&overlay.AlertMatch{

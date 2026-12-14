@@ -42,7 +42,7 @@ func TestIncidentPushPresetSelectsRuntimeSinks(t *testing.T) {
 	if err := mcp("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := pty("claude digest"); !errors.Is(err, incident.ErrPushHeld) {
+	if err := pty("claude digest", false); !errors.Is(err, incident.ErrPushHeld) {
 		t.Fatalf("claude-code PTY delivery returned %v, want ErrPushHeld", err)
 	}
 	select {
@@ -58,7 +58,7 @@ func TestIncidentPushPresetSelectsRuntimeSinks(t *testing.T) {
 	if err := mcp("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := pty("universal digest"); err != nil {
+	if err := pty("universal digest", false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -121,13 +121,13 @@ func TestIncidentPushPresetIsIsolatedAcrossConcurrentProjects(t *testing.T) {
 	if err := claudeMCP("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := claudeInject("claude"); !errors.Is(err, incident.ErrPushHeld) {
+	if err := claudeInject("claude", false); !errors.Is(err, incident.ErrPushHeld) {
 		t.Fatalf("claude-code PTY delivery returned %v, want ErrPushHeld", err)
 	}
 	if err := universalMCP("error", payload); err != nil {
 		t.Fatal(err)
 	}
-	if err := universalInject("universal"); err != nil {
+	if err := universalInject("universal", false); err != nil {
 		t.Fatal(err)
 	}
 

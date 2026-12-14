@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 
@@ -856,6 +857,15 @@ func (d *Daemon) hubHandleSessionURL(conn *hubpkg.Connection, cmd *hubproto.Comm
 // incident PTY sink calls this on every ping, so an error storm filled the
 // overlay's slots and it stopped accepting connections.
 func (d *Daemon) sendMessageToOverlay(socketPath string, message string) error {
+	return d.postToOverlay(socketPath, "/inject", message)
+}
+
+// overlayInjectIfIdle asks the wrapper to refuse (409) while the agent works.
+// A wrapper from before it, and one without an activity monitor, queue the
+// message as /inject does.
+const overlayInjectIfIdle = "/inject?when=idle"
+
+func (d *Daemon) postToOverlay(socketPath, path, message string) error {
 	// Create HTTP client that connects via Unix socket
 	transport := &http.Transport{
 		DisableKeepAlives: true,
@@ -873,8 +883,7 @@ func (d *Daemon) sendMessageToOverlay(socketPath string, message string) error {
 	// Build request body
 	body := bytes.NewBufferString(message)
 
-	// POST to /inject endpoint
-	req, err := http.NewRequest("POST", "http://unix/inject", body)
+	req, err := http.NewRequest("POST", "http://unix"+path, body)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -886,6 +895,9 @@ func (d *Daemon) sendMessageToOverlay(socketPath string, message string) error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusConflict {
+		return incident.ErrAgentBusy
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("overlay returned status %d", resp.StatusCode)
 	}
