@@ -34,7 +34,7 @@ window.__devtool.indicator.destroy()     // remove it from the page entirely
 
 ## Messaging the Agent
 
-The Message tab is composer-first: the message card holds the page it is about, the text, the attachment chips, and a bar with **Element**, **Screenshot**, **Sketch**, a **Tools** menu (Design, Inspect, Responsive, Audit, Refresh) and **Send** (Ctrl/Cmd+Enter). When the developer sends a message, the proxy logs a `panel_message` event that the agent receives — through the channel sink (channel mode), the PTY stdin injection (`agnt run`), or the proxy log (pull).
+The Message tab is composer-first: the message card holds the page it is about, the text, the attachment chips, and a bar with **Element**, **Screenshot**, **Sketch**, a **Tools** menu (Design, Design board, Inspect, Responsive, Audit, Refresh) and **Send** (Ctrl/Cmd+Enter). When the developer sends a message, the proxy logs a `panel_message` event that the agent receives — through the channel sink (channel mode), the PTY stdin injection (`agnt run`), or the proxy log (pull).
 
 ```json
 proxylog {proxy_id: "dev", types: ["panel_message"]}

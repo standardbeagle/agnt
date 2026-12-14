@@ -2,7 +2,63 @@
 
 ## [Unreleased]
 
+Headline: **design boards, recorded tests, and a config nothing runs until you
+approve it.**
+
+### Before you upgrade
+- **`.agnt.kdl` runs only after you approve it.** Scripts, hooks, proxies and
+  shims from the file start once you run `agnt allow` in the project. A later
+  change to the file waits for a new approval. The one exception is the file
+  agnt writes itself on a first run you started.
+- **The dev proxy checks the `Host` header,** which closes a DNS rebinding
+  hole. Loopback names work on any port.
+
+### Added: design
+- **Design board.** Lay out a page from real HTML and CSS, as a hand-drawn
+  wireframe or in hi-fi: templates, flexbox and grid containers, your own
+  breakpoints side by side, colour and font tokens, image upload, reusable
+  components, and several pages linked into a prototype you can click
+  through. Boards are saved in `.agnt/designs` beside your code. Open one
+  from the panel under **Tools → Design board**, then **Send to AI** to have
+  it built. Boards and components are never started for you: your AI is told
+  to use them only when you ask for one or send it one.
+- **`board` MCP tool** (list, templates, create, validate, export, open), and
+  read-only board links with comments through `publish`.
+- **Sketch: Make room and New page in this layout.** Drag a section of the
+  live page down and draw in the gap, or keep the app's header and footer and
+  draw a new page between them.
+- Design mode shows options in the page at once, and refuses ones that break
+  the page's colour scheme.
+
+### Added: running and errors
+- **Just run `agnt`.** In a project with a dev script and no `.agnt.kdl`, it
+  starts the first AI coding tool it finds, the dev server and a proxy.
+- Claude Code, Codex and opencode get agnt's MCP server for the session when
+  they have none configured.
+- **Incident cards in the page** follow an error from report to fix, and a
+  failed build gets one too.
+- **`agnt incidents`** (`read`, `watch`) gives tools without MCP the same
+  errors, and can run a command for each digest.
+- The panel keeps a conversation with your AI, says whether each message was
+  delivered, and docks as a left drawer.
+- **BeagleTerm mode** for `agnt run`.
+- Dev sign-in persona handoffs finish the other people's steps of a flow.
+
+### Added: Pro tools
+- **`replaytest`** also records third-party calls and replays them offline,
+  compares live with replayed timing, redacts recordings before saving, and
+  can edit and undo.
+- **`flow`** records a whole flow and names its duplicate, N+1 and computable
+  API calls, plus React render storms.
+
 ### Changed
+- **Each error reaches your AI once, in one line.** The terminal wrapper and
+  the daemon used to type the same error separately. The message now names the
+  error, how often that error happened, the source line and the page, and its
+  `get_incidents` hint asks for the severity it reports. Several errors at
+  once arrive together.
+- **`alerts.auto-forward.severity` defaults to `warning`,** so a failed
+  request (a 4xx) reaches your AI without extra config.
 - **An isolated daemon exits when nothing uses it.** A daemon on a socket other
   than the platform default (`AGNT_SOCKET`, `AGNT_DAEMON_SOCKET`, `--socket`)
   exits after 30 minutes with no client and no process, proxy, tunnel or
@@ -17,7 +73,21 @@
   `"-NoLogo" "-Command"`) or dot-source it in the script. `agnt run` still
   loads the profile, to find your aliases and functions.
 
+### Security
+- Fixes for command injection and redaction gaps, private file modes for
+  stored secrets, and more reserved address ranges refused by the public
+  plane's fetch guard.
+- Hook-rule overrides apply only from an approved `.agnt.kdl`.
+- Visitors on a public tunnel don't receive chaos or AI activity state, and
+  page text typed into a terminal is flattened and capped.
+
 ### Fixed
+- Many fixes across the overlay, proxy, SSH, Windows support and the daemon's
+  handling of processes. The larger ones:
+- A script's `env` block adds to the environment instead of replacing it.
+- `agnt run` exits with the wrapped command's own status.
+- A newer daemon is never replaced by an older one.
+- `agnt ssh` reconnects after the connection drops.
 - **Under WSL, a Windows shell or agent path is read by its file name.** A
   script with `shell "C:\\Program Files\\PowerShell\\7\\pwsh.exe"` and no
   `shell-args` was started with `-c`, which PowerShell refuses, because the

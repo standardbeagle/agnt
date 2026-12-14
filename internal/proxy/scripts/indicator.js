@@ -2195,7 +2195,7 @@
     btn.innerHTML = ICONS.actions + '<span>Tools</span>' + ICONS.chevronDown;
     btn.setAttribute('aria-haspopup', 'true');
     btn.setAttribute('aria-expanded', 'false');
-    btn.title = 'Tools: design, inspect, responsive, audit, reload';
+    btn.title = 'Tools: design, design board, inspect, responsive, audit, reload';
     btn.style.padding = '0 6px';
     btn.style.gap = '2px';
     var menu = document.createElement('div');
@@ -2205,6 +2205,8 @@
 
     var designBtn = createToolBtn('Design', ICONS.design, startDesignMode);
     designBtn.title = 'Design mode — ask your AI for variants of an element';
+    var boardBtn = createToolBtn('Design board', ICONS.board, startDesignBoard);
+    boardBtn.title = 'Design board — lay out a page yourself, as a wireframe or in hi-fi';
     state.inspectBtn = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
     state.inspectBtn.title = 'Live style editor — inspect and edit CSS';
     var responsiveBtn = createToolBtn('Responsive', ICONS.responsive, startResponsiveMode);
@@ -2221,7 +2223,7 @@
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-    [designBtn, state.inspectBtn, responsiveBtn, refreshBtn].forEach(function(b) {
+    [designBtn, boardBtn, state.inspectBtn, responsiveBtn, refreshBtn].forEach(function(b) {
       b.style.borderColor = 'transparent';
       b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
       menu.appendChild(b);
@@ -4213,6 +4215,21 @@
       console.error('[Indicator] Design module not loaded');
       togglePanel(true);
     }
+  }
+
+  // Design board - the wireframe / hi-fi page editor, in the content frame like
+  // sketch mode. It opens only from this button, sketch's More menu, or the
+  // board tool when the user asked their AI for a board. A board that is
+  // already open keeps its unsaved work: board.open() would replace it.
+  function startDesignBoard() {
+    togglePanel(false);
+    var board = targetWindow().__devtool_board;
+    if (!board) {
+      console.error('[Indicator] Board module not loaded');
+      togglePanel(true);
+      return;
+    }
+    if (!board.isOpen()) board.open();
   }
 
   // Inspect mode - open style editor for hover-to-select. Runs in the content

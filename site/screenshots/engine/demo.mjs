@@ -200,4 +200,10 @@ try {
 
 await assemble(spec, {demoDir, workDir, outDir});
 
+// The video is written. Exit instead of waiting for the event loop to drain: a
+// socket or pipe some dependency left open kept a finished take alive for half
+// an hour, holding the render lock and the runner's booking. The 'exit' hook in
+// lib/procs.mjs still stops anything this run started.
+process.exit(0);
+
 }

@@ -45,7 +45,9 @@ const maxBoardJSONBytes = 1 << 20
 func RegisterBoardTool(server *mcp.Server, dt *DaemonTools) {
 	addLenientTool(server, &mcp.Tool{
 		Name: "board",
-		Description: `Wireframe and hi-fi design boards, saved in the project as .agnt/designs/<slug>.json (the source), .html (a static export) and .png (a preview). The user draws them in the browser (sketch mode → Wireframe board); you can create, check and open them too.
+		Description: `Wireframe and hi-fi design boards, saved in the project as .agnt/designs/<slug>.json (the source), .html (a static export) and .png (a preview). The user draws them in the browser (agnt panel → Tools → Design board); you can create, check and open them too.
+
+Use this tool only when the user asks for a board, wireframe, mockup or design, or sends you one to build. Do not create, open or restyle a board on your own initiative, and do not turn elements into components unless the user asks: offer it in words instead. create and open act in the user's browser.
 
 Actions:
 - list:      the project's boards (name, fidelity, pages, components, last change); no proxy needed

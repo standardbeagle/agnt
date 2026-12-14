@@ -16,7 +16,11 @@ Boards are saved in your project, next to the code:
 
 ## Open a board
 
-Open sketch mode, then **More → Wireframe board**, or call `window.__devtool.board.open()`. **New** starts from a template:
+In the agnt panel, choose **Tools → Design board**. Sketch mode has it too, under **More → Wireframe board**, and `window.__devtool.board.open()` opens it from code. Switch between **Wireframe** and **Hi-fi** in the top bar.
+
+Boards and components are yours to start. agnt never opens a board, or turns elements into components, by itself, and your AI is told to use boards only when you ask for one or send it one.
+
+**New** starts from a template:
 
 | Template | Layout |
 |---|---|

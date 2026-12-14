@@ -50,7 +50,7 @@ for an explicit audit request, not routine debugging.
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
-| `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open) |
+| `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
 | `publish` | Public walkthrough shares — create/status/list/revoke/rotate + owner-scoped feedback read |
 | `demo` | Narrated demo-video authoring — list/record/assemble/inspect/publish via the in-repo engine as a daemon-managed process (repo-checkout capability) |
 

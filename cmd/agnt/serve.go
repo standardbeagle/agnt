@@ -103,7 +103,7 @@ Available tools:
 - replaytest: Record and replay deterministic browser replay-tests (Pro)
 - flow: Record a multi-page flow; find duplicate, N+1 and computable API calls and React render storms (Pro)
 - walkthrough: Live in-browser walkthrough step list
-- board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open)
+- board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open); only when the user asks for one
 - publish: Public walkthrough shares (create/status/list/revoke/rotate/feedback)
 - demo: Narrated demo-video authoring (repo-checkout capability)
 - devauth: Dev OIDC personas
