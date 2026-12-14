@@ -941,6 +941,77 @@ config load. The block is read on each `stop` and `edit`, so a change needs no
 restart. If `.agnt.kdl` cannot be read at that moment, the built-in rules
 still run and the message says the project rules were skipped.
 
+## Outbox (`outbox` in `.agnt.kdl`; runtime: `internal/outbox/`, `internal/daemon/outbox.go`)
+
+Catches the email and notifications the project's app sends and shows them in
+the panel's **Outbox** tab. Nothing is delivered. The block turns it on:
+
+```kdl
+outbox {
+    // smtp-port 1025       // pin the mail port; default: any free one
+    // notifications false  // leave the page's Notification API alone
+    // enabled false        // keep the block, turn it off
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | `false` keeps the block and turns the outbox off. |
+| `smtp-port` | `0` (any free port) | The mail catcher's port on `127.0.0.1`. Pin it for an app that reads its mail server from a file. If it is taken, a free port is used and the startup log says so (`outbox_port_taken`). |
+| `notifications` | `true` | Record the page's and its service worker's notifications. They are still shown. |
+
+**What scripts are given.** Every script agnt starts for the project gets
+`SMTP_HOST`/`SMTP_PORT`, `MAIL_HOST`/`MAIL_PORT`, `EMAIL_HOST`/`EMAIL_PORT`,
+`SMTP_URL`, `MAILER_DSN` and `AGNT_OUTBOX_URL`. They override the daemon's own
+environment. A script's `env` block or a stored secret overrides them, a pair at
+a time: if either sets `SMTP_HOST`, agnt leaves `SMTP_PORT` alone too, and logs
+`outbox_env_overridden`, because mail sent there is **not** caught. An app that
+loads a `.env` file over its environment, or that mails through a provider's
+HTTP API, is not caught either.
+
+**Email.** The catcher never relays. It accepts any AUTH PLAIN or LOGIN and
+discards the credentials; it offers no STARTTLS. Limits: 10 MiB a message, 100
+recipients, 20 connections, 600 messages a minute. What it refuses is answered
+with an SMTP error the app sees, and counted in the panel and the `outbox` tool.
+
+**SMS, push and chat.** Point the code that would call the provider at
+`AGNT_OUTBOX_URL` and POST JSON:
+
+```bash
+curl -H 'Content-Type: application/json' "$AGNT_OUTBOX_URL" \
+  -d '{"kind":"sms","to":"+15550100","text":"Your code is 123456"}'
+```
+
+Fields: `kind` (`email`, `notification`, `sms`, `push`, `chat`), `from`, `to`,
+`title` or `subject`, `body` or `text`, `html`, `url`, `icon`. The URL carries a
+random token that changes when the outbox starts; a request from a browser page
+is refused.
+
+**Lifetime.** Messages are kept in memory only: the newest 200, at most 64 MiB,
+until you clear them, the project's last session ends, or the daemon stops.
+Editing the block applies at once and keeps the messages. A script that is
+already running keeps the address it was started with; the reconcile result names
+the ones to restart.
+
+**Who can read it.** Caught mail holds reset links and personal data. The
+panel's list, the rendered message and the notification route answer only a
+trusted caller (`controlCallerTrusted` for the WebSocket, `httpCallerTrusted`
+for the routes): the local browser, an identified tailnet peer, or a Cloudflare
+Access-verified caller. A public tunnel visitor is refused. Two things the trust
+check does not separate: any process on this machine can reach the loopback
+proxy, and scripts of the app itself run on the proxy's origin.
+
+**Rendering.** A message is untrusted content. Scripts, frames, forms and link
+targets are removed, and the document is served with `default-src 'none'` and
+`sandbox` into a frame without `allow-scripts`. Images load only when they are
+in the message or on the app's own origin; *Load remote images* allows the rest
+for that message.
+
+**Before and after.** Two messages count as the same template when kind, sender,
+recipients and subject match, ignoring subject words that contain a digit or an
+address. It is a guess from the outside: a subject that carries a name, or the
+same email to somebody else, is not matched.
+
 ## Remaining `.agnt.kdl` keys
 
 Keys documented in `internal/config/agnt.go`'s struct tags but not called out
@@ -980,7 +1051,8 @@ file changes. Three tiers:
 1. **Applied live, no restart** — `proxies.<id>.status-url` (display-only
    address) and the `dev-oidc {}` block are pushed onto the running
    proxy/issuer directly (`reconcile_apply.go`'s `applyStatusURLProject` /
-   `applyDevOIDCProject`).
+   `applyDevOIDCProject`). The `outbox {}` block too (`applyOutbox`), but a
+   running script keeps the mail address it was started with.
 2. **Detected as changed → automatic restart** — any field folded into a
    script's or proxy's *signature* (`reconcile.go`'s `scriptSignature` /
    `proxySignature`): for scripts, `run`/`command`/`args`/`shell`/

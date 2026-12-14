@@ -338,6 +338,24 @@ dev-oidc {
 
 Write nested blocks one node per line: the parser rejects `} }` on one line. See [Dev Sign-in & Protected Sharing](./features/dev-auth.md) for who gets which persona over loopback, the tailnet, and a Cloudflare tunnel.
 
+## outbox
+
+Catches the email and notifications your app sends and shows them in the panel's
+Outbox tab. Nothing is delivered. See [Outbox](/features/outbox).
+
+```kdl
+outbox {
+    smtp-port 1025        // optional; default: any free port
+    notifications true    // optional; false leaves browser notifications alone
+}
+```
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `enabled` | boolean | `true` | `false` keeps the block and turns the outbox off |
+| `smtp-port` | number | any free port | Port of the mail catcher on `127.0.0.1` |
+| `notifications` | boolean | `true` | Record browser and service worker notifications |
+
 ## hooks
 
 Controls what happens when the AI agent responds.

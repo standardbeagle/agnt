@@ -31,6 +31,7 @@ const (
 	VerbPorts         = "PORTS"         // Listening-port inventory + orphan pgid management
 	VerbSessionHost   = "SESSION-HOST"  // Daemon-owned detachable PTY sessions (see docs/design/2026-07-03-remote-ssh-design.md §1)
 	VerbScope         = "SCOPE"         // Resolve effective query scope
+	VerbOutbox        = "OUTBOX"        // Caught email and notifications (LIST, SHOW, CLEAR)
 	VerbPublish       = "PUBLISH"       // Public walkthrough share-token lifecycle (control plane; see docs/design/2026-07-13-public-walkthrough-publish-security.md)
 	VerbShim          = "SHIM"          // Shell shim routing (EXEC) + install bookkeeping (REGISTER)
 	VerbInvestigation = "INVESTIGATION" // Per-session investigation record (GET read, MERGE replace-on-write patch)

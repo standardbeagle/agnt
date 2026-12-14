@@ -174,6 +174,8 @@ func (d *Daemon) RunAutostartAsync(
 	d.surfaceConfigWarnings(projectPath, agntConfig.Warnings)
 
 	d.applyProjectRuntimeConfig(projectPath, agntConfig)
+	// Before any script starts: the scripts are given its addresses.
+	d.applyOutbox(projectPath, agntConfig)
 
 	// Honor this project's session.orphan-pgid-scan setting the first time
 	// we see a concrete projectPath and its .agnt.kdl. The daemon's only

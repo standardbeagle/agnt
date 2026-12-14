@@ -88,6 +88,7 @@ Available tools:
 - proxy: Reverse proxy with traffic logging and JS instrumentation (start, exec, navigate, resize, toast, chaos, ...)
 - proxylog: Query proxy traffic logs
 - tunnel: Expose a proxy through cloudflare/ngrok/tailscale
+- outbox: Read the email and notifications the app sent (caught by agnt, not delivered)
 - currentpage: Inspect the current page (framework triage, layout diagnosis, sessions)
 - get_incidents: The error/incident surface across processes and proxies — pull this when pinged
 - error_queue: Queue an external (CI/deploy) failure so it appears in get_incidents
@@ -126,6 +127,7 @@ Available tools:
 	tools.RegisterDaemonTools(server, dt)
 	tools.RegisterDaemonManagementTool(server, dt)
 	tools.RegisterTunnelTool(server, dt)
+	tools.RegisterOutboxTool(server, dt)
 	tools.RegisterDevAuthTool(server, dt)
 	tools.RegisterBrowserTool(server, dt)
 	tools.RegisterAutomationTool(server, dt)
