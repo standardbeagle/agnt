@@ -2446,6 +2446,23 @@
     }
   }
 
+  // Opens the Tools menu in the top layer, above its button. The menu is taller
+  // than the composer, and the tab content it sits in clips whatever rises above
+  // its top edge, where no scrolling can reach. Without the Popover API the menu
+  // keeps its place in the composer.
+  function liftToolsMenu(menu, btn) {
+    if (!menu.showPopover) return;
+    menu.popover = 'manual'; // agnt's own handlers close it, through `hidden`
+    try { menu.hidePopover(); menu.showPopover(); } catch (e) { menu.removeAttribute('popover'); return; }
+    menu.style.cssText = 'position: fixed; margin: 0; inset: auto; overflow: auto; max-height: calc(100vh - 16px);';
+    // Rects are screen pixels; left and top are pixels inside any CSS zoom.
+    var zoom = menu.currentCSSZoom || 1;
+    var r = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.width - 8)) / zoom + 'px';
+    menu.style.top = Math.max(8, r.top - m.height - 6) / zoom + 'px';
+    window.addEventListener('resize', function() { setHeaderMenu(menu, btn, false); }, { once: true });
+  }
+
   // Tools menu in the composer bar: the modes and actions that are not
   // attachments. Every entry is still a .__devtool-tool-btn with its plain
   // label, so scripted callers that click a tool by name keep working.
@@ -2464,7 +2481,11 @@
     var menu = document.createElement('div');
     menu.className = '__devtool-hmenu-pop __devtool-tools-menu';
     menu.hidden = true;
-    btn.onclick = function(e) { e.stopPropagation(); setHeaderMenu(menu, btn, menu.hidden); };
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      setHeaderMenu(menu, btn, menu.hidden);
+      if (!menu.hidden) liftToolsMenu(menu, btn);
+    };
 
     var designBtn = createToolBtn('Design', ICONS.design, startDesignMode);
     designBtn.title = 'Design mode — ask your AI for variants of an element';
@@ -2492,7 +2513,11 @@
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-    [designBtn, boardBtn, onPageBtn, state.inspectBtn, structureBtn, responsiveBtn, refreshBtn].forEach(function(b) {
+    var inventoryBtn = createToolBtn('UI inventory', ICONS.inspect, function() {
+      if (window.__devtool_inventory_panel) window.__devtool_inventory_panel.open();
+    });
+    inventoryBtn.title = 'UI inventory (Pro) — walk your app, then see every font, button and colour it uses';
+    [designBtn, boardBtn, onPageBtn, state.inspectBtn, structureBtn, responsiveBtn, inventoryBtn, refreshBtn].forEach(function(b) {
       b.style.borderColor = 'transparent';
       b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
       menu.appendChild(b);

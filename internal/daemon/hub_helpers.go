@@ -414,6 +414,7 @@ func (d *Daemon) wireProxyLogger(server *proxy.ProxyServer) {
 	d.applyProjectProxySettings(server)
 	d.wireSecretSink(server)
 	d.wireSessionClient(server)
+	d.wireInventory(server)
 	if d.eventHub == nil {
 		return
 	}

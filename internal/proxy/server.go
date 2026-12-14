@@ -194,6 +194,13 @@ type ProxyServer struct {
 	// flow is the running flow recording (flow_recorder.go), nil when off.
 	flow atomic.Pointer[FlowRecorder]
 
+	// inventory is the running UI inventory (Pro), nil when none; its store and
+	// licence gate are the daemon's (inventory_recorder.go). inventoryReveal is
+	// the last unserved "show on the page" from a catalogue.
+	inventory        atomic.Pointer[InventoryRecorder]
+	inventoryBackend atomic.Pointer[InventoryBackend]
+	inventoryReveal  atomic.Pointer[inventoryReveal]
+
 	// replay is the running replaytest recording (replay_recorder.go), nil
 	// when off.
 	replay atomic.Pointer[ReplayRecorder]
@@ -827,6 +834,7 @@ func (ps *ProxyServer) Start(ctx context.Context) error {
 	mux.HandleFunc(mocksPrefix, ps.serveMocks)
 	mux.HandleFunc(designlib.ViewPath, ps.serveDesignLibrary)
 	mux.HandleFunc(devoidc.Prefix+"/", ps.serveDevOIDC)
+	mux.HandleFunc(inventoryPrefix, ps.serveInventory)
 	mux.HandleFunc("/", ps.handleProxy)
 
 	handler := ps.rateLimited(mux)

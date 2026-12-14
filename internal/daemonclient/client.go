@@ -20,6 +20,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/secaudit"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
+	"github.com/standardbeagle/agnt/internal/uiinventory"
 	"github.com/standardbeagle/go-cli-server/client"
 	"github.com/standardbeagle/go-cli-server/socket"
 )
@@ -1522,6 +1523,39 @@ func (c *Client) ProxyFlowStop(id string) (*proxy.FlowRecording, error) {
 		return nil, err
 	}
 	return &rec, nil
+}
+
+// ProxyInventoryStart starts a UI inventory named name on a proxy.
+func (c *Client) ProxyInventoryStart(id, name string) error {
+	_, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStart, id).WithJSON(map[string]string{"name": name}).JSON()
+	return err
+}
+
+// ProxyInventoryStop ends a proxy's UI inventory. The daemon analyses and
+// saves it; the reply names where.
+func (c *Client) ProxyInventoryStop(id string) (*uiinventory.Summary, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryStop, id).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var s uiinventory.Summary
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// ProxyInventoryStatus reports a proxy's running UI inventory.
+func (c *Client) ProxyInventoryStatus(id string) (*proxy.InventoryStatusInfo, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbInventoryState, id).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var s proxy.InventoryStatusInfo
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 // ProxyReplayStart starts a replaytest recording named name on a proxy: from

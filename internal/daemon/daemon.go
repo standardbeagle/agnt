@@ -61,6 +61,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/incident"
+	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/overlay"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/publish"
@@ -316,6 +317,10 @@ type Daemon struct {
 	incidentProcessOwner sync.Map                               // process ID -> *health.ResourceOwner for one lifetime
 	buildFails           sync.Map                               // process ID -> *buildFailState: open build failures (build_fail_cards.go)
 	hookRing             *hookRingBuffer                        // Claude Code hook event ring buffer (phase 1 scope)
+
+	// inventoryLicense gates the panel path of the UI inventory; nil means the
+	// installed licence (wireInventory). Tests pin one.
+	inventoryLicense *license.Manager
 
 	// tunnelURLTimeout overrides defaultTunnelURLTimeout for a TUNNEL START
 	// that names no url_timeout_ms. Zero means the default; tests shorten it.

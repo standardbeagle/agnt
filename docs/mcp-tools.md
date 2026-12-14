@@ -53,6 +53,7 @@ for an explicit audit request, not routine debugging.
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, edit, refine, replay, compare, explore; stop, cancel, undo, list and show are free — see [replaytest](#replaytest-tool) |
 | `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, status; stop, report, compare and list are free — see [flow](#flow-tool) |
+| `inventory` | UI inventory of a whole app from its live pages: fonts as rendered, button, link, input, heading, surface and icon styles, colours, linked to pages and components (Pro: `whole_site`): start, stop, status, show, compare; list is free. Only when the user asks — see [inventory](#inventory-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -1590,6 +1591,54 @@ All actions take an optional `directory` (default: the session project) and `raw
 - **Storms.** A storm is 20 or more renders inside one second. It is reported once per component per page load as a `custom_log` at `debug` level with `data.kind = "react_render_storm"`. That level keeps it in the traffic log and below every push threshold, which is where `flow stop` reads it.
 - **Pull it.** Use `proxy exec` with target `inner`: `__devtool.react.renders()` returns `{react, reason, commits, renders, storms, components}`.
 - **Status values.** `react` is `present` once a renderer has registered. It is `absent` (with the reason) when none has. It is `unrecognised` when the commit shape is not one it knows, and then the reason says what was wrong.
+
+## inventory Tool
+
+Pro (`whole_site`). Measures the interface elements of every page the developer opens, groups equal ones into styles, and writes a static catalogue. It runs only when asked: the developer presses Start in the panel (Tools, UI inventory), or asks their AI.
+
+**What is measured.** While an inventory records, each page opened through the proxy is measured after load, when its content or route changes, and when its width changes:
+
+- fonts as rendered, with size, weight and line height. A family that is declared first but not drawn is a fallback;
+- buttons (links drawn as buttons included), links, inputs, headings, surfaces and icons;
+- colours by role, radii, shadows and spacing.
+
+Elements of one kind and state with equal computed values are one style. Each style lists its pages (as URL templates), selectors, owning components, and the source file where React exposes it. Anything that cannot be read is "unknown".
+
+**What cannot be seen.** Pages and widths nobody opened; cross-origin frames, closed shadow roots and canvas drawings; hover, focus and active styles unless the element was in that state (a matching CSS rule is shown as "declared, not measured"). The rendered font is found by measuring Latin text, so a fallback for other scripts is not seen. The catalogue and the reply say which of these applied.
+
+**Privacy.** Field values are never read. Text is masked or replaced by its shape. URLs lose their query. Nothing enters the traffic log, and nothing is sent to the AI until the developer sends it or the AI calls the tool.
+
+**Findings.**
+
+| Kind | Rule |
+|---|---|
+| `styles` | How many button, input, heading or surface styles there are, and how many are used once |
+| `near_duplicate` | Two styles of one kind and state that differ in 1 to 3 properties, each by little: colour distance 5 (CIE76), length 2 px, font size 1 px, weight 100 |
+| `font_fallback` | The first declared family is not the one drawn |
+| `fonts` | The number of rendered families |
+| `own_drawing` | Components that each draw their own button |
+| `near_colors` | Colours of one role within the same distance |
+
+**Actions.**
+
+| Action | Parameters | Licence |
+|---|---|---|
+| `start` | `proxy_id`, `name` | Pro |
+| `stop` | `proxy_id` — analyses, saves `.agnt/inventory/<name>/`, returns findings and the catalogue URL | Pro |
+| `status` | `proxy_id` | Pro |
+| `show` | `name`, `what` — findings, or one kind, `fonts`, `colors`, a style, a component or a page | Pro |
+| `compare` | `before`, `after` — counts and findings of two inventories | Pro |
+| `list` | — | Free |
+
+`show`, `compare` and `list` take an optional `directory` (default: the session project). `show` and `compare` take `raw` (full JSON).
+
+**The catalogue.** `stop` writes linked pages under `.agnt/inventory/<name>/`; the proxy serves them at `/__agnt/inventory/<name>/` to the developer's own browser only. They hold no scripts and no page markup. "Show on the page" opens the app and outlines the element. `.agnt/inventory/.gitignore` keeps inventories out of git, since they describe one machine's fonts; remove it to commit them.
+
+**Bounds.** 500 measurements, 256 KB each, 8 MB in all; 5000 elements and 400 styles per measurement; 10 measurements per page view. Each bound hit is listed as a limit. Measuring yields to the page every 12 ms.
+
+**Daemon verbs.** `PROXY INVENTORY-START <id>` (`{name}` payload), `PROXY INVENTORY-STOP <id>` (analyses, saves, returns the summary), `PROXY INVENTORY-STATUS <id>`. These are ID-scoped.
+
+**Key files.** `internal/proxy/scripts/inventory.js`, `inventory-panel.js`, `internal/proxy/inventory_recorder.go`, `internal/uiinventory/`, `internal/daemon/inventory.go`, `internal/tools/inventory_tool.go`. Design: `docs/design/2026-12-14-ui-inventory-pro.md`.
 
 ## api_audit Tool
 

@@ -39,6 +39,7 @@ Gated today:
 | Capability | Feature | Free part |
 |---|---|---|
 | `advanced_testing` | `replaytest`: record every API and third-party call, replay offline from an in-page web worker, `compare` live vs replay with a cloud-grid estimate (`docs/mcp-tools.md` § replaytest Tool) | `stop`, `cancel`, `undo`, `list`, `show` |
+| `whole_site` | `inventory`: UI inventory of the pages walked, with its catalogue and `compare` (`docs/mcp-tools.md` § inventory Tool). Checked in the MCP tool and, for the browser panel, in the daemon | `list` |
 
 A refused action returns the `GateError` text for the license state (below),
 says what stays free, and points at `agnt license status`. During grace the
