@@ -85,6 +85,12 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Close the laptop. The work keeps going.](./remote-sessions.md) | Claude works in a session the dev box's agnt owns: the SSH link drops and `agnt ssh` reconnects to the same session, the terminal closes and a new one reattaches with the scrollback, and the work never stopped | 0:59 |
 
+## Security
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Safe by default](./safe-by-default.md) | A cloned teammate's repo whose `.agnt.kdl` declares a dev server, a hook and hook-rules overrides runs none of them until you review it and run `agnt allow`; a pull that changes the file stops them again; your AI is told why, and everything agnt opens starts on 127.0.0.1 | 1:09 |
+
 ## Demo videos
 
 | Demo | What it covers | Length |

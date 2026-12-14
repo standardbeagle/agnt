@@ -1,0 +1,26 @@
+scripts {
+    dev {
+        run "node server.mjs"
+        autostart true
+        ports 18372
+        hooks {
+            on-start "echo dev server started >> .dev-hook.log"
+        }
+    }
+}
+
+proxies {
+    app {
+        url "http://127.0.0.1:18372"
+        listen-port 18373
+    }
+}
+
+hook-rules {
+    prompt-patterns {
+        check-ports {
+            pattern "(what|which)\\s+ports?"
+            reminder "Use agnt.proc action:list to see managed ports."
+        }
+    }
+}

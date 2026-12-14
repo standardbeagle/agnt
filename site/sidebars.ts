@@ -67,6 +67,12 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'category',
+          label: 'Security',
+          collapsed: true,
+          items: ['demos/safe-by-default'],
+        },
+        {
+          type: 'category',
           label: 'Demo videos',
           collapsed: true,
           items: ['demos/video-builder'],

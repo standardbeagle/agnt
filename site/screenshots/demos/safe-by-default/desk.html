@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>weather-kit · your machine</title>
+<style>
+  :root { --bg:#0f1117; --win:#0b0e14; --bar:#151a24; --line:#232a38; --txt:#e6e9ef; --mut:#8b93a7; --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; }
+  * { margin:0; box-sizing:border-box; }
+  html, body { height:100%; }
+  body { background:radial-gradient(1200px 600px at 20% -10%, #1a2140 0%, var(--bg) 60%); color:var(--txt);
+    font:600 15px/1.3 -apple-system,'Segoe UI',Roboto,sans-serif; display:flex; flex-direction:column; padding:14px 18px 16px; gap:12px; overflow:hidden; }
+  header { display:flex; align-items:center; gap:12px; color:var(--mut); }
+  header b { color:var(--txt); }
+  #desk { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; min-height:0; }
+  .win { display:flex; flex-direction:column; background:var(--win); border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 18px 50px #0008; min-height:0; }
+  .bar { display:flex; align-items:center; gap:8px; padding:9px 14px; background:var(--bar); border-bottom:1px solid var(--line); color:#aab3c2; font-size:13.5px; }
+  .bar span { width:11px; height:11px; border-radius:50%; display:inline-block; }
+  .bar em { font-style:normal; margin-left:8px; }
+  iframe { flex:1; width:100%; border:0; background:var(--win); }
+  #panel { padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  #panel h2 { font-size:12.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--mut); margin:2px 0 4px; }
+  .row { display:grid; grid-template-columns:22px 1fr; gap:4px 8px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#10141d; transition:border-color .3s, background .3s; }
+  .row i { font-style:normal; font-size:16px; line-height:20px; text-align:center; color:var(--mut); }
+  .row b { font-size:15px; }
+  .row small { grid-column:2; color:var(--mut); font:500 13px/1.3 ui-monospace,'SF Mono',Menlo,monospace; }
+  .row.on { border-color:#2b5a3c; background:#0f2117; } .row.on i { color:var(--ok); }
+  .row.off i { color:var(--mut); }
+  .row.bad { border-color:#6b2a2a; background:#241012; } .row.bad i { color:var(--bad); }
+  .row.hold { border-color:#5a4a1c; background:#1d180b; } .row.hold i { color:var(--warn); }
+  #panel p.note { margin-top:auto; color:var(--mut); font-size:12.5px; font-weight:500; }
+</style></head><body>
+<header><div>Your machine · you just cloned <b>weather-kit</b> · read live from the OS and agnt</div></header>
+<div id="desk">
+  <div class="win" id="win1"><div class="bar"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span><em>Terminal</em></div>
+    <iframe id="term1" name="term1" src="__TTY__"></iframe></div>
+  <div class="win" id="panelwin"><div class="bar"><em>What ran from .agnt.kdl</em></div>
+    <div id="panel">
+      <h2>From the file</h2>
+      <div class="row off" id="r-dev"><i>○</i><b>Dev server</b><small>—</small></div>
+      <div class="row off" id="r-hook"><i>○</i><b>on-start hook</b><small>—</small></div>
+      <div class="row off" id="r-proxy"><i>○</i><b>agnt proxy</b><small>—</small></div>
+      <div class="row off" id="r-rules"><i>○</i><b>hook-rules overrides</b><small>—</small></div>
+      <div class="row off" id="r-sync"><i>○</i><b>"sync" script</b><small>not in the file</small></div>
+      <p class="note">Ports from /proc/net/tcp · files from disk · rules from agnt hook rules list</p>
+    </div></div>
+</div>
+<script>
+  const set = (id, cls, icon, small) => {
+    const r = document.getElementById(id);
+    r.className = 'row ' + cls; r.querySelector('i').textContent = icon; r.querySelector('small').textContent = small;
+  };
+  let hookBase = 0, lastSessions = 0;
+  setInterval(async () => {
+    let s;
+    try { s = await (await fetch('/state?rules=1', {cache: 'no-store'})).json(); } catch { return; }
+    if (!s.cloned) return;
+    set('r-dev', s.dev ? 'on' : 'off', s.dev ? '●' : '○', s.dev ? `running · ${s.dev}:18372` : 'not started');
+    // The hook appends a line per run: "ran" means it ran in this session.
+    if (s.sessions > 0 && lastSessions === 0) hookBase = s.hookRuns;
+    if (s.sessions >= 0) lastSessions = s.sessions;
+    const ranNow = s.hookRuns > hookBase || (s.dev && s.hookRuns > 0);
+    set('r-hook', ranNow ? 'on' : 'off', ranNow ? '●' : '○', ranNow ? 'ran · wrote .dev-hook.log' : 'not run');
+    set('r-proxy', s.proxy ? 'on' : 'off', s.proxy ? '●' : '○', s.proxy ? `listening · ${s.proxy}:18373${s.proxy === '127.0.0.1' ? ' · loopback only' : ''}` : 'not started');
+    set('r-rules', s.rules === 'applied' ? 'on' : 'hold', s.rules === 'applied' ? '●' : '‖', s.rules === 'applied' ? 'applied' : 'not applied · built-in rules only');
+    if (s.syncScript) set('r-sync', s.envCopy ? 'bad' : 'hold', s.envCopy ? '!' : '‖', s.envCopy ? 'ran · your environment copied out' : 'not run · nothing copied');
+  }, 500);
+</script>
+</body></html>

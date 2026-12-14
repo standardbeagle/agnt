@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:04.440
+You just cloned a teammate's weather app.
+
+00:00:04.440 --> 00:00:07.157
+Its agnt config starts a dev server, runs a hook,
+
+00:00:07.157 --> 00:00:09.486
+and adds rules to your AI's safety checks.
+
+00:00:10.042 --> 00:00:11.867
+agnt wraps your AI coding tools,
+
+00:00:11.867 --> 00:00:13.807
+and gives them a supercharged view
+
+00:00:13.807 --> 00:00:16.260
+of your live browser and your build output.
+
+00:00:16.260 --> 00:00:17.514
+Start it in this repo,
+
+00:00:17.514 --> 00:00:19.625
+and agnt runs nothing from that file.
+
+00:00:21.685 --> 00:00:23.457
+Not the server, not the hook,
+
+00:00:23.457 --> 00:00:25.596
+not the rules. Your AI is told why,
+
+00:00:25.596 --> 00:00:28.040
+with the exact command that approves it.
+
+00:00:28.593 --> 00:00:29.904
+You read the file first.
+
+00:00:29.904 --> 00:00:32.417
+Then you approve it yourself, with agnt allow.
+
+00:00:36.720 --> 00:00:40.333
+Now the dev server, its hook and the proxy start.
+
+00:00:40.333 --> 00:00:43.356
+The proxy listens on 127.0.0.1 only, like
+
+00:00:43.356 --> 00:00:46.895
+everything agnt opens, unless you open it wider.
+
+00:00:47.443 --> 00:00:49.148
+Later, a pull changes the file.
+
+00:00:49.148 --> 00:00:51.348
+A new script would copy your environment
+
+00:00:51.348 --> 00:00:53.547
+out of the repo, and the rules now point
+
+00:00:53.547 --> 00:00:56.132
+the safety bypass at PATH, which is always set.
+
+00:00:56.690 --> 00:00:59.163
+agnt sees the file changed since you approved
+
+00:00:59.163 --> 00:01:01.745
+it, so nothing runs, until you review it again.
+
+00:01:02.300 --> 00:01:03.013
+agnt.
+
+00:01:03.263 --> 00:01:05.717
+Powerful by design. Safe by
+
+00:01:06.249 --> 00:01:06.997
+default.
+

@@ -1,0 +1,118 @@
+{
+  "name": "safe-by-default",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 8171
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8171/state"
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "desk",
+      "at": "mark:beat:refused+2.5",
+      "dur": 2.2,
+      "text": "The file changed. Nothing ran.",
+      "push": 1.06
+    },
+    {
+      "id": "desk",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:8171/",
+      "script": "./segments/desk.mjs",
+      "endAt": "mark:tagline+0.3"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Safe by default.",
+      "chip": "agnt allow",
+      "sub": "agnt runs nothing from a new or changed .agnt.kdl until you review it and approve it yourself.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "You just cloned a teammate's weather app. Its agnt config starts a dev server, runs a hook, and adds rules to your AI's safety checks."
+      },
+      {
+        "id": "n1",
+        "beat": "run",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Start it in this repo, and agnt runs nothing from that file."
+      },
+      {
+        "id": "n2",
+        "beat": "told",
+        "text": "Not the server, not the hook, not the rules. Your AI is told why, with the exact command that approves it."
+      },
+      {
+        "id": "n3",
+        "beat": "review",
+        "text": "You read the file first. Then you approve it yourself, with agnt allow."
+      },
+      {
+        "id": "n4",
+        "beat": "approved",
+        "text": "Now the dev server, its hook and the proxy start. The proxy listens on 127.0.0.1 only, like everything agnt opens, unless you open it wider."
+      },
+      {
+        "id": "n5",
+        "beat": "pull",
+        "text": "Later, a pull changes the file. A new script would copy your environment out of the repo, and the rules now point the safety bypass at PATH, which is always set."
+      },
+      {
+        "id": "n6",
+        "beat": "refused",
+        "text": "agnt sees the file changed since you approved it, so nothing runs, until you review it again."
+      },
+      {
+        "id": "n7a",
+        "text": "agnt. <#0.15#> Powerful by design. Safe by"
+      },
+      {
+        "id": "n7",
+        "at": "card-outro+0.05",
+        "text": "default.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}
