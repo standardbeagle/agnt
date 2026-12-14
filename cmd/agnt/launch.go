@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/project"
 )
 
@@ -104,8 +106,13 @@ func launchInteractive(cmd *cobra.Command) {
 
 // emptyProjectNotice is the status-bar line shown when the agent starts in a
 // directory agnt recognizes as no project (a fresh checkout, nothing scaffolded
-// yet). Empty for any detected project.
+// yet). Empty for any detected project, and for a directory with an .agnt.kdl:
+// that project is configured even when its type is unknown or the file is not
+// approved yet, and calling it empty would contradict the approval notice.
 func emptyProjectNotice(projectPath string) string {
+	if _, err := os.Stat(filepath.Join(projectPath, config.AgntConfigFileName)); err == nil {
+		return ""
+	}
 	detected, err := project.Detect(projectPath)
 	if err != nil || detected.Type != project.ProjectUnknown {
 		return ""

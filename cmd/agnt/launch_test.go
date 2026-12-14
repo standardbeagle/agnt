@@ -79,6 +79,21 @@ func TestEmptyProjectNotice(t *testing.T) {
 	if got := emptyProjectNotice(web); got != "" {
 		t.Fatalf("node project got notice %q, want none", got)
 	}
+	// A directory agnt cannot type but that has an .agnt.kdl is configured,
+	// approved or not: no "empty project" line beside the approval notice.
+	configured := t.TempDir()
+	if err := os.WriteFile(filepath.Join(configured, "server.mjs"), []byte("// app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if emptyProjectNotice(configured) == "" {
+		t.Fatal("premise broken: an untyped directory without .agnt.kdl should get the notice")
+	}
+	if err := os.WriteFile(filepath.Join(configured, ".agnt.kdl"), []byte("scripts {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptyProjectNotice(configured); got != "" {
+		t.Fatalf("directory with .agnt.kdl got notice %q, want none", got)
+	}
 }
 
 // Gemini CLI is no longer maintained: a bare `agnt` does not offer it, even
