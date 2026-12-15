@@ -337,3 +337,41 @@ func TestListenerIsBounded(t *testing.T) {
 		t.Errorf("after the slot was freed: %v", err)
 	}
 }
+
+func TestRedactionFindings(t *testing.T) {
+	// seg joins fragments so no contiguous provider-key-shaped literal lives
+	// in this source: GitHub push protection rejects those even when they are
+	// synthetic. The runtime strings still match agnt's own redaction regexes
+	// in redact.go, which is what these cases prove. Published test card
+	// numbers are not key-shaped, so they stay written out.
+	seg := func(parts ...string) string { return strings.Join(parts, "") }
+	pkLive := seg("pk_", "live_", "51Habcdefghijk")
+	pkTest := seg("pk_", "test_", "51Habcdefghijk")
+	refundID := seg("re_", "3MtwBwLkdIwHu7ix28a3tqPa") // a Stripe refund id: re_ then base62, no inner _<8>
+	htmlKeyish := `<td class="` + seg("key-", "value") + `">` + seg("re_", "order_link") + `</td>`
+	resendKey := seg("re_", "c1tpEyD8", "_", "NKFusih9vKVQknRAQfmFcWCv")
+	mailgunKey := seg("key-", "0123456789abcdef", "0123456789abcdef")
+	mailgunNotHex := seg("key-", "3ax6xnjp29jd6fds4", "gc373sgvjxteol0")
+	cases := []struct{ in, want string }{
+		// A card with its expiry after it used to be read as one longer number.
+		{"card 4111 1111 1111 1111 12/27", "card [card number removed]/27"},
+		{"4111-1111-1111-1111-1227", "[card number removed]"},
+		{"4242 4242 4242 4242 12/27", "4242 4242 4242 4242 12/27"},
+		// A live publishable key is not shown whole.
+		{pkLive, seg("pk_", "live_", "…")},
+		{pkTest, pkTest},
+		// Ordinary words and Stripe refund ids are left alone.
+		{htmlKeyish, htmlKeyish},
+		{"refund " + refundID, "refund " + refundID},
+		// Keys of those shapes still are not.
+		{resendKey, seg("re_", "…")},
+		{mailgunNotHex, mailgunNotHex}, // not hex: not a key
+		{mailgunKey, seg("key-", "…")},
+		{"order 1234567890123 at 2026-12-15 10:00", "order 1234567890123 at 2026-12-15 10:00"},
+	}
+	for _, c := range cases {
+		if got := redact(c.in); got != c.want {
+			t.Errorf("redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

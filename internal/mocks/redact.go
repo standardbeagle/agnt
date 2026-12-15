@@ -18,9 +18,13 @@ const maxLogged = 8 << 10
 var (
 	liveKeyRe = regexp.MustCompile(`\b(sk|rk|pk)_live_`)
 	// secretRe finds credentials that can turn up in a body or a URL. The
-	// prefix stays, so the log still says which kind of key was used.
-	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|whsec_|re_|SG\.|key-|A21AA)[A-Za-z0-9_\-.+/=]{4,}`)
-	digitsRe = regexp.MustCompile(`\d(?:[ -]?\d){12,18}`)
+	// prefix stays, so the log still says which kind of key was used. Each
+	// prefix is specific enough not to eat ordinary words: a Resend key has
+	// an inner underscore that a Stripe refund id (re_...) does not, and a
+	// Mailgun key is 32 hex digits.
+	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b`)
+	// digitsRe finds runs of digits, with single spaces or dashes between.
+	digitsRe = regexp.MustCompile(`\d(?:[ -]?\d){12,60}`)
 	cvcRe    = regexp.MustCompile(`(?i)("?(?:cvc|cvv|security_code|card%5Bcvc%5D|card\[cvc\])"?\s*[:=]\s*"?)\d{3,4}`)
 )
 
@@ -67,14 +71,40 @@ func onlyDigits(s string) string {
 // card number and is not a published test card.
 func redact(s string) string {
 	s = digitsRe.ReplaceAllStringFunc(s, func(m string) string {
-		d := onlyDigits(m)
-		if _, test := testCards[d]; test || !luhn(d) {
-			return m
+		if cardIn(m) {
+			return "[card number removed]"
 		}
-		return "[card number removed]"
+		return m
 	})
 	s = cvcRe.ReplaceAllString(s, "${1}***")
-	return secretRe.ReplaceAllString(s, "${1}…")
+	return secretRe.ReplaceAllString(s, "${1}${2}${3}…")
+}
+
+// cardIn says whether a run of digits holds a card number that is not a
+// published test card. A run written in groups ("4111 1111 1111 1111 12")
+// is read group by group, so digits that follow the number, such as an
+// expiry, do not hide it. An unbroken run is one number or none: a long id
+// is not searched for a card inside it.
+func cardIn(run string) bool {
+	groups := strings.FieldsFunc(run, func(r rune) bool { return r == ' ' || r == '-' })
+	var found, test bool
+	for i := range groups {
+		d := ""
+		for j := i; j < len(groups); j++ {
+			if d += groups[j]; len(d) > 19 {
+				break
+			}
+			if len(d) < 13 {
+				continue
+			}
+			if _, ok := testCards[d]; ok {
+				test = true
+			} else if luhn(d) {
+				found = true
+			}
+		}
+	}
+	return found && !test
 }
 
 func clip(s string, max int) string {
