@@ -55,6 +55,18 @@ before the fix is shown as plain text, and the same audit gives an A. One
 warning is left, about framing. That protection is a response header, which
 belongs in the server's settings.
 
+## Learn more
+
+- [Security Audit feature](/features/security-audit) — the page + API baseline,
+  what it covers, and its safety limits
+- [`auditSecurity()` API](/api/frontend/security-validation) — the page half's
+  structured report
+- [`security_audit` tool](/docs/mcp-tools#security_audit-tool) — run both halves
+  from your AI
+
+The audit is a baseline to help move an app out of development — it doesn't
+replace a full security test.
+
 ## How it's made
 
 Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The customer's note is a real `POST /api/notes`, stored by the demo's server; the server's note check lives in the app's working copy, so Claude's edit to it applies to the next request. The audit fetches the page's own script files in the background and says so in a `note` until it has read them, so the take repeats the call until the note is gone, before and after the fix. It throws if a finding the voice names is missing, if anything but the framing warning is left at the end, if the form sends the payload, if the API stores it, or if the stored note still draws a button. It also throws if the session cookie isn't `HttpOnly`, if page scripts can see it, or if the server takes a payment without it. `make demo NAME=audit-security` re-records it.

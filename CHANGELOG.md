@@ -3,6 +3,23 @@
 ## [Unreleased]
 
 ### Added
+- **Security audit (page + API, cross-linked).** The `security_audit` tool and
+  the panel's Audit → Security run one combined baseline. The page half (passive
+  and an opt-in active pass) checks headers/CSP, cookies, CORS, DOM XSS
+  sources→sinks, prototype pollution, open redirect, postMessage, service
+  workers, source maps and secrets; the API half actively probes the endpoints
+  agnt observed the app call for missing auth, injection, verbose errors, CORS
+  reflection, method tampering, JWT alg:none and rate limiting. It also lists
+  recommended mutation tests — procedural (derived from observed traffic) and
+  AI-suggested (business-logic cases your coding assistant proposes, validated
+  against a closed schema). The active API probe is a separate `active:true`
+  choice; state-changing and DELETE requests need their own opt-ins; the probe
+  only ever touches the proxy's own loopback/private upstream, with hard caps on
+  count, rate, concurrency, body size and duration, and labelled traffic that
+  stays out of incidents and flow history. It is billed everywhere as a baseline
+  to help move an app out of development — not a proof of security, a penetration
+  test, or a code review. Design note:
+  `docs/design/2026-12-15-security-audit-baseline.md`.
 - **Page structure.** **Tools → Page structure** in the panel breaks the live
   page into its container boxes: an outline of the containers that matter,
   with wrapper runs folded, each tagged with what it starts and why
