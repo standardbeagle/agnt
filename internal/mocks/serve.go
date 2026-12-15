@@ -290,6 +290,10 @@ func (srv *Server) run(q *Req, op *Op) Reply {
 	if stop := srv.prov.Before(q); stop != nil {
 		return *stop
 	}
+	if z, ok := srv.prov.(sizer); ok && q.Method != http.MethodGet && z.size() >= maxObjects {
+		q.Note("refused: the mock holds %d objects, its limit", z.size())
+		return srv.prov.Fail(q, FailRefused, 507, fmt.Sprintf("agnt mock: this mock holds %d objects, its limit. Reset the mocks (the Mocks tab, or the mocks tool's reset) to go on", maxObjects))
+	}
 	p := srv.prov.Idempotency()
 	key := ""
 	if p != nil && strings.Contains(p.Methods, q.Method) {
@@ -321,7 +325,12 @@ func (srv *Server) run(q *Req, op *Op) Reply {
 		if reply.Body != nil {
 			reply.Raw, reply.Type, reply.Body = jsonBytes(reply.Body), "application/json", nil
 		}
+		if len(srv.keys) >= maxKeys {
+			delete(srv.idem, srv.keys[0])
+			srv.keys = srv.keys[1:]
+		}
 		srv.idem[key] = &idemEntry{print, reply}
+		srv.keys = append(srv.keys, key)
 	}
 	return reply
 }

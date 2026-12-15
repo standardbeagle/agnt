@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/netutil"
+
 	"github.com/standardbeagle/agnt/internal/outbox"
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
@@ -146,6 +148,21 @@ type Call struct {
 
 const maxCalls = 500
 
+// Limits on what one service holds. Variables so tests can lower them.
+var (
+	// maxObjects is how much state a service keeps: past it, calls that
+	// would add more are refused until the mocks are reset.
+	maxObjects = 50_000
+	// maxKeys is how many idempotency keys a service remembers; the oldest
+	// is forgotten first.
+	maxKeys = 10_000
+	// maxConns is how many connections one service's listener holds open.
+	maxConns = 256
+)
+
+// sizer is a provider whose state can be counted.
+type sizer interface{ size() int }
+
 // ServiceConfig is one enabled service.
 type ServiceConfig struct {
 	Name    string
@@ -201,6 +218,7 @@ type Server struct {
 
 	mu       sync.Mutex // serialises operations: state and idempotency
 	idem     map[string]*idemEntry
+	keys     []string // idem's keys, oldest first
 	inflight map[string]bool
 }
 
@@ -295,9 +313,12 @@ func (s *Set) start(c ServiceConfig) error {
 			srv.faults.Stop()
 			return err
 		}
-		srv.ln = ln
-		srv.srv = &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
-		go srv.srv.Serve(ln)
+		srv.ln = netutil.LimitListener(ln, maxConns)
+		// The write deadline leaves room for the longest delay a project's
+		// own mock may ask for.
+		srv.srv = &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: maxDelayMS*time.Millisecond + 30*time.Second,
+			IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
+		go srv.srv.Serve(srv.ln)
 	}
 	s.servers[c.Name] = srv
 	s.order = append(s.order, c.Name)
@@ -351,7 +372,7 @@ func (s *Set) Reset(seed uint64) {
 	for _, srv := range s.servers {
 		srv.mu.Lock()
 		srv.prov.Reset()
-		srv.idem, srv.inflight = map[string]*idemEntry{}, map[string]bool{}
+		srv.idem, srv.keys, srv.inflight = map[string]*idemEntry{}, nil, map[string]bool{}
 		srv.mu.Unlock()
 		srv.faults.Clear()
 	}

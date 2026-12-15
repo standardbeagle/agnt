@@ -92,6 +92,8 @@ var browserOps = map[string]bool{
 	"GET /v1/payment_intents/{intent}": true, "POST /v1/payment_intents/{intent}/confirm": true, "POST /v1/payment_methods": true,
 }
 
+func (s *stripe) size() int { return len(s.order) + len(s.events) }
+
 func (s *stripe) Before(q *Req) *Reply {
 	s.used = map[string]bool{"expand": true}
 	key := strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer ")

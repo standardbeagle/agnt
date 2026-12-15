@@ -1,12 +1,15 @@
 package mocks
 
 import (
+	"bufio"
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,5 +254,86 @@ func TestCustomReloadBetweenMatchAndAnswer(t *testing.T) {
 	srv.mu.Unlock()
 	if got := op.Do(&Req{Request: httptest.NewRequest("GET", "/b", nil), Path: map[string]string{}, Form: map[string]any{}}); string(got.Raw) != "b" {
 		t.Errorf("got %q", got.Raw)
+	}
+}
+
+// lower sets a limit for one test.
+func lower(t *testing.T, v *int, n int) {
+	old := *v
+	*v = n
+	t.Cleanup(func() { *v = old })
+}
+
+// State stops growing at a limit, and says so: objects are refused, the
+// oldest message and idempotency key are forgotten.
+func TestStateIsBounded(t *testing.T) {
+	lower(t, &maxObjects, 5)
+	lower(t, &maxMessages, 3)
+	lower(t, &maxKeys, 2)
+	r := newRig(t, "stripe", "resend")
+	var last reply
+	for range 8 {
+		last = r.stripe("POST", "/v1/customers", "")
+	}
+	if last.Code != 507 || !strings.Contains(last.Raw, "limit") {
+		t.Errorf("objects past the limit: %d %s", last.Code, last.Raw)
+	}
+	r.must(r.stripe("GET", "/v1/customers", ""), 200) // reading still works
+	r.set.Reset(0)
+	r.must(r.stripe("POST", "/v1/customers", ""), 200)
+
+	for i := range 5 {
+		r.must(r.do("resend", "POST", "/emails", `{"from":"a@example.com","to":"b@example.com","subject":"s","text":"t"}`, "Authorization", "Bearer re_x", "Idempotency-Key", strconv.Itoa(i)), 200)
+	}
+	srv := r.set.Server("resend")
+	srv.mu.Lock()
+	n, keys := len(senderOf(srv.prov).sent), len(srv.idem)
+	srv.mu.Unlock()
+	if n != 3 || keys != 2 {
+		t.Errorf("kept %d messages and %d keys", n, keys)
+	}
+	if c := r.set.Calls("resend", false, 1)[0]; !slices.ContainsFunc(c.Notes, func(s string) bool { return strings.Contains(s, "newest 3 messages") }) {
+		t.Errorf("dropping a message was not noted: %v", c.Notes)
+	}
+}
+
+// A listener holds a bounded number of connections and has a write deadline.
+func TestListenerIsBounded(t *testing.T) {
+	lower(t, &maxConns, 1)
+	set, err := Open(Options{Services: []ServiceConfig{{Name: "stripe"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	srv := set.Server("stripe")
+	if srv.srv.WriteTimeout <= maxDelayMS*time.Millisecond {
+		t.Errorf("write timeout %s", srv.srv.WriteTimeout)
+	}
+	held, err := net.Dial("tcp", srv.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.Write([]byte("GET /v1/customers HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sk_test_x\r\n\r\n"))
+	br := bufio.NewReader(held)
+	if _, err := http.ReadResponse(br, nil); err != nil { // the one slot is taken, and kept alive
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() {
+		c := &http.Client{Timeout: 30 * time.Second}
+		resp, err := c.Get(srv.URL() + "/v1/customers")
+		if err == nil {
+			resp.Body.Close()
+		}
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("a second connection was served while the first held the only slot (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	held.Close()
+	if err := <-second; err != nil {
+		t.Errorf("after the slot was freed: %v", err)
 	}
 }

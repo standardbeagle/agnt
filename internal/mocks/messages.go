@@ -32,6 +32,9 @@ type Sent struct {
 	Bounced           bool
 }
 
+// maxMessages is how many messages a mock keeps for lookups and playbooks.
+var maxMessages = 2000
+
 // sender is what every message provider shares: what was sent, and which
 // addresses bounce.
 type sender struct {
@@ -54,6 +57,12 @@ func (b *sender) deliver(q *Req, id, kind string, m outbox.Message) *Sent {
 	m.ReceivedAt = time.Now()
 	m.Size = len(m.HTML) + len(m.Text)
 	s := &Sent{ID: id, Service: b.srv.cfg.Name, Kind: kind, From: m.From, Subject: m.Subject, To: slices.Concat(m.To, m.Cc, m.Bcc), Key: q.Header.Get("Idempotency-Key")}
+	if len(b.sent) >= maxMessages {
+		old := b.sent[0]
+		b.sent = slices.Delete(b.sent, 0, 1)
+		delete(b.byID, old.ID)
+		q.Note("the mock keeps the newest %d messages; the oldest, %s, can no longer be looked up", maxMessages, old.ID)
+	}
 	b.sent = append(b.sent, s)
 	if f := b.srv.set.opts.Sent; f != nil {
 		f(m)

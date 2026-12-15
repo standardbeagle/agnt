@@ -110,6 +110,10 @@ func (p *paypal) Fail(q *Req, why Failure, status int, msg string) Reply {
 	return p.err(status, "NOT_AUTHORIZED", msg)
 }
 
+func (p *paypal) size() int {
+	return len(p.orders) + len(p.captures) + len(p.auths) + len(p.refunds) + len(p.tokens)
+}
+
 func (p *paypal) Before(q *Req) *Reply {
 	path := q.URL.Path
 	if path == "/v1/oauth2/token" || strings.HasPrefix(path, "/v1/notifications/certs/") {
