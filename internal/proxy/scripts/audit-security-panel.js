@@ -65,7 +65,7 @@
     root.appendChild(container);
 
     var state = 'loading';
-    var activeConsent = { state_change: false, del: false };
+    var activeConsent = { state_changing: false, delete: false };
 
     function clear() { while (container.firstChild) container.removeChild(container.firstChild); }
     function heading(txt) {
@@ -90,28 +90,40 @@
       container.appendChild(elem('div', 'color:' + t.dim + ';', 'Asking the proxy what a run would do (nothing is sent yet).'));
     }
 
-    // ---- state: preview (from the dry-run report) ----
-    function showPreview(report) {
+    // ---- state: preview (from the dry-run plan) ----
+    // The arg is the dry-run plan: {consent:{state_changing, delete},
+    // probe:[{method, path, changes_data}], skipped:[{method, path, reason}]}.
+    function fmtRoute(s) {
+      if (typeof s === 'string') return s;
+      var m = (s.method ? s.method + ' ' : '') + (s.path || s.route || '');
+      return s.reason ? (m + ' — ' + s.reason) : m;
+    }
+    function showPreview(plan) {
       state = 'preview';
       clear();
-      report = report || {};
+      plan = plan || {};
       container.appendChild(heading('Security baseline — before you run'));
 
-      var target = report.target || report.upstream || '(the proxy’s configured dev upstream)';
+      var target = plan.target || plan.upstream || '(the proxy’s configured dev upstream)';
       var tgt = elem('div', 'margin-bottom:8px;');
       tgt.appendChild(elem('span', 'color:' + t.dim + ';', 'Target: '));
       tgt.appendChild(elem('span', 'color:' + t.fg + ';', String(target)));
       container.appendChild(tgt);
 
-      // Skips (report.skipped): routes that will not be probed.
-      var skipped = report.skipped || report.skips || [];
+      // What will be probed.
+      var probe = plan.probe || [];
+      if (probe.length) {
+        container.appendChild(elem('div', 'color:' + t.dim + ';margin-bottom:8px;', probe.length + ' endpoint' + (probe.length > 1 ? 's' : '') + ' will be probed.'));
+      }
+
+      // Skips (plan.skipped): routes that will not be probed, each with a reason.
+      var skipped = plan.skipped || [];
       var skipWrap = elem('div', 'margin-bottom:8px;');
       skipWrap.appendChild(elem('div', 'color:' + t.dim + ';margin-bottom:2px;', 'Will be skipped (' + skipped.length + '):'));
       if (skipped.length) {
         var ul = elem('ul', 'margin:0 0 0 16px;padding:0;color:' + t.dim + ';');
         for (var i = 0; i < skipped.length && i < 12; i++) {
-          var s = skipped[i];
-          ul.appendChild(elem('li', '', typeof s === 'string' ? s : (s.route || s.reason || JSON.stringify(s))));
+          ul.appendChild(elem('li', '', fmtRoute(skipped[i])));
         }
         skipWrap.appendChild(ul);
       } else {
@@ -119,8 +131,8 @@
       }
       container.appendChild(skipWrap);
 
-      // Opt-ins (report.consent): data-changing, default OFF (unticked).
-      var consent = report.consent || {};
+      // Opt-ins (plan.consent {state_changing, delete}, both default false):
+      // data-changing checks, always rendered UNTICKED whatever the plan echoes.
       var optWrap = elem('div', 'margin-bottom:8px;');
       optWrap.appendChild(elem('div', 'color:' + t.dim + ';margin-bottom:4px;', 'Data-changing checks (off by default):'));
       function optRow(key, label, hint) {
@@ -136,8 +148,8 @@
         if (hint) row.appendChild(elem('span', 'color:' + t.dim + ';', ' — ' + hint));
         return row;
       }
-      optWrap.appendChild(optRow('state_change', 'Send state-changing requests (POST/PUT/PATCH)', 'creates or changes test data'));
-      optWrap.appendChild(optRow('del', 'Send DELETE requests', 'may remove test data'));
+      optWrap.appendChild(optRow('state_changing', 'Send state-changing requests (POST/PUT/PATCH)', 'creates or changes test data'));
+      optWrap.appendChild(optRow('delete', 'Send DELETE requests', 'may remove test data'));
       container.appendChild(optWrap);
 
       var actions = elem('div', 'margin-top:10px;');
@@ -193,6 +205,18 @@
     }
 
     // ---- state: report (combined page + API) ----
+    // provenanceLabel turns the Go fork's `exercised_as` field (on Finding and
+    // CheckOutcome, omitempty) into a reader-facing tag, so "tested with your
+    // session" and "couldn't test — needs a session" are distinguishable.
+    function provenanceLabel(f) {
+      if (!f) return '';
+      switch (f.exercised_as) {
+        case 'page_session': return 'signed-in';
+        case 'direct_no_session': return 'unauthenticated';
+        case 'none': return 'needs a session';
+        default: return ''; // absent/empty = generic not-tested, no session claim
+      }
+    }
     function sevColor(sev) {
       if (sev === 'critical' || sev === 'high') return t.err;
       if (sev === 'medium') return t.warn;
@@ -222,6 +246,11 @@
           var top = elem('div', '');
           top.appendChild(elem('span', 'color:' + sevColor(f.severity) + ';font-weight:600;', (f.severity || 'info').toUpperCase()));
           top.appendChild(elem('span', 'color:' + t.dim + ';', '  ' + (f.side || '') + ' · ' + (f.check || '')));
+          // Provenance: how an API check was exercised. Field name is the Go
+          // fork's (placeholder `provenance` until confirmed): signed-in (page
+          // sender, same-origin session) vs unauthenticated (direct sender).
+          var prov = provenanceLabel(f);
+          if (prov) top.appendChild(elem('span', 'margin-left:6px;font-size:10px;color:' + t.dim + ';border:1px solid ' + t.line + ';border-radius:3px;padding:0 4px;', prov));
           row.appendChild(top);
           if (f.what) row.appendChild(elem('div', 'color:' + t.fg + ';', f.what));
           if (f.where) row.appendChild(elem('div', 'color:' + t.dim + ';font-size:11px;', f.where));
@@ -229,6 +258,18 @@
           list.appendChild(row);
         }
         container.appendChild(list);
+      }
+
+      // Checks that could not run because they needed a session they did not
+      // have (exercised_as === 'none'), so the reader does not read their
+      // silence as a pass.
+      var checks = report.checks || [];
+      var needsSession = checks.filter(function(c) { return c.exercised_as === 'none'; });
+      if (needsSession.length) {
+        container.appendChild(elem('div', 'margin-top:8px;color:' + t.warn + ';font-size:12px;',
+          needsSession.length + ' check' + (needsSession.length > 1 ? 's' : '') +
+          ' could not run without a signed-in session: ' +
+          needsSession.map(function(c) { return c.check; }).join(', ') + '.'));
       }
 
       // Recommended mutation tests (a list; agnt does not run them).

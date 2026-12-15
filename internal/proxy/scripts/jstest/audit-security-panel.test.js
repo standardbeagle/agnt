@@ -24,17 +24,24 @@ beforeEach(() => {
 function root() { return document.getElementById('root'); }
 function text() { return root().textContent; }
 
+// The dry-run plan, in the Go fork's confirmed shape (commit 5604d690).
 const DRY = {
   target: 'http://127.0.0.1:5173',
-  skipped: ['POST /logout', 'POST /pay', 'POST /email/send'],
-  consent: { state_change: true, del: true }, // server may echo true; panel must still render unticked
+  probe: [{ method: 'GET', path: '/api/orders', changes_data: false }],
+  skipped: [
+    { method: 'POST', path: '/logout', reason: 'logout' },
+    { method: 'POST', path: '/pay', reason: 'payment' },
+    { method: 'POST', path: '/email/send', reason: 'email/SMS' },
+  ],
+  consent: { state_changing: true, delete: true }, // server may echo true; panel must still render unticked
 };
 
 describe('dry-run preview', () => {
-  it('shows the target, the skip list and the disclaimer, with opt-ins unticked', () => {
+  it('shows the target, probe count, skip list and disclaimer, with opt-ins unticked', () => {
     window.__devtool_security_panel.open({ root: root(), api: { dryRun: (cb) => cb(DRY, null) } });
     expect(text()).toContain('127.0.0.1:5173');
-    expect(text()).toContain('POST /logout');
+    expect(text()).toContain('1 endpoint will be probed');
+    expect(text()).toContain('POST /logout — logout');
     expect(text()).toContain('not a penetration test'); // the disclaimer
     const boxes = root().querySelectorAll('input[type=checkbox]');
     expect(boxes.length).toBe(2);
@@ -51,13 +58,13 @@ describe('run with progress and cancel', () => {
       api: { dryRun: (cb) => cb(DRY, null), run, cancel },
     });
     // tick DELETE only
-    const del = root().querySelector('input[data-consent="del"]');
+    const del = root().querySelector('input[data-consent="delete"]');
     del.checked = true;
     del.dispatchEvent(new window.Event('change'));
     // click Run baseline
     [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toEqual({ state_change: false, del: true });
+    expect(run.mock.calls[0][0]).toEqual({ state_changing: false, delete: true });
     expect(ctl._state()).toBe('running');
 
     // push a progress frame
@@ -79,8 +86,12 @@ describe('combined report', () => {
     const report = {
       findings: [
         { check: 'dom-xss-sink', side: 'page', status: 'found', severity: 'high', what: 'hash into innerHTML', fix: 'use textContent' },
-        { check: 'cors', side: 'api', status: 'found', severity: 'medium', what: 'any origin allowed' },
-        { check: 'jwt', side: 'api', status: 'not_tested' },
+        { check: 'cors', side: 'api', status: 'found', severity: 'medium', what: 'any origin allowed', exercised_as: 'direct_no_session' },
+        { check: 'missing-auth', side: 'api', status: 'found', severity: 'high', what: 'account data without a session', exercised_as: 'page_session' },
+      ],
+      checks: [
+        { check: 'jwt', status: 'none', exercised_as: 'none' },
+        { check: 'rate-limiting', status: 'passed' },
       ],
       recommended: [{ id: 'm1' }],
     };
@@ -89,10 +100,13 @@ describe('combined report', () => {
       api: { dryRun: (cb) => cb(DRY, null), run: (c, onP, onDone) => onDone(report, null) },
     });
     [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
-    expect(text()).toContain('2 issues found');
+    expect(text()).toContain('3 issues found');
     expect(text()).toContain('hash into innerHTML');
     expect(text()).toContain('any origin allowed');
-    expect(text()).not.toContain('jwt'); // not_tested is not an issue row
+    expect(text()).toContain('unauthenticated'); // cors provenance tag
+    expect(text()).toContain('signed-in'); // missing-auth provenance tag
+    expect(text()).toContain('could not run without a signed-in session'); // jwt (exercised_as none)
+    expect(text()).toContain('jwt');
     expect(text()).toContain('Recommended mutation tests');
     expect(text()).toContain('not a penetration test'); // disclaimer in the report too
   });

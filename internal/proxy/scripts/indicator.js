@@ -3082,12 +3082,13 @@
     var api = {
       dryRun: function(cb) {
         securityRequest('dry-run', {}, function(result, error) {
-          cb(result && (result.report || result), error);
+          // Dry-run returns result.plan {consent, probe, skipped}.
+          cb(result && (result.plan || result), error);
         });
       },
       run: function(consent, onProgress, onDone) {
         securityRequest('run',
-          { allow_state_change: !!consent.state_change, allow_delete: !!consent.del },
+          { allow_state_change: !!consent.state_changing, allow_delete: !!consent.delete },
           function(result, error) { onDone(result && (result.report || result), error); },
           onProgress);
       },
