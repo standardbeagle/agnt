@@ -1,0 +1,110 @@
+{
+  "name": "element-context",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-elctx",
+    "PROXY_PORT": 18494,
+    "UPSTREAM_PORT": 8494
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8494/",
+    "proxy": {
+      "id": "demo-elctx",
+      "target": "http://127.0.0.1:8494",
+      "port": 18494
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "segments": [
+    {
+      "id": "pick",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Send the element, and where it sits.",
+      "chip": "3 levels up → found",
+      "sub": "A picked element carries its parents, with the containing block and stacking context marked.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this settings page. Click the help icon next to Recording retention, and the tooltip opens way over here."
+      },
+      {
+        "id": "n2",
+        "beat": "open",
+        "text": "It should open right beside the icon. The code that places it measures the icon correctly, so the numbers look fine."
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. Pick the tooltip with agnt's element picker, and the attachment carries where it sits."
+      },
+      {
+        "id": "n4",
+        "beat": "crumb",
+        "text": "The chip shows a breadcrumb of its parents, and marks the one that matters: the settings panel is its containing block, the box a fixed element is positioned against."
+      },
+      {
+        "id": "n5",
+        "beat": "message",
+        "text": "This is the message the AI receives. The tooltip is fixed, so it should be placed against the screen. But three levels up, the panel has a transform, and that makes the panel its containing block."
+      },
+      {
+        "id": "n6",
+        "text": "The panel's slide-in animation holds its last frame forever: translate Y zero. It moves nothing, but it still counts as a transform. Claude stops it holding that frame, and the containing block is the screen again."
+      },
+      {
+        "id": "n7",
+        "beat": "fixed",
+        "text": "Open the help again, and it sits right where it should: beside its icon."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Your AI sees what it's"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "inside.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

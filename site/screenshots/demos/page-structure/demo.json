@@ -1,0 +1,119 @@
+{
+  "name": "page-structure",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-structure",
+    "PROXY_PORT": 18493,
+    "UPSTREAM_PORT": 8493
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8493/",
+    "proxy": {
+      "id": "demo-structure",
+      "target": "http://127.0.0.1:8493",
+      "port": 18493
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "segments": [
+    {
+      "id": "structure",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "See how the page is built.",
+      "chip": "3 problems → 0",
+      "sub": "Page structure tags every stacking context and containing block, with the cause.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this port operations dashboard. Open the Region filter, and its last option disappears."
+      },
+      {
+        "id": "n2",
+        "beat": "cut",
+        "text": "The menu should sit on top of everything. Instead, the card below covers it, so East yard can't be clicked."
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. Its Page structure view breaks the page into the boxes it's built from, and lists the problems."
+      },
+      {
+        "id": "n4",
+        "beat": "shown",
+        "text": "Show on page draws those boxes on the live page, colour-coded, each with what it starts and why."
+      },
+      {
+        "id": "n5",
+        "beat": "stacking",
+        "text": "A stacking context is a layer the browser paints as one piece. This card is dimmed with opacity, and that makes it one. So the menu's z-index of 100 only counts inside the card, and the next card paints over it."
+      },
+      {
+        "id": "n6",
+        "beat": "trap",
+        "text": "It found a second problem. A containing block is the box an element is positioned against. The Saved toast is meant for the corner of the screen, but the sidebar's transform makes the sidebar its containing block."
+      },
+      {
+        "id": "n7",
+        "text": "Send to AI attaches the whole outline, every cause included. Say what you saw, and send it."
+      },
+      {
+        "id": "n8",
+        "text": "Claude reads it, dims just the chart instead of the whole card, and moves the toast out of the sidebar."
+      },
+      {
+        "id": "n9",
+        "beat": "fixed",
+        "text": "Now the menu opens on top, with no problems left, and the toast sits in the corner."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Your AI sees what's really on"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "top.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

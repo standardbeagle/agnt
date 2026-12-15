@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crewdeck · Workspace settings</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">C</span> Crewdeck</div>
+  <span class="crumb">Settings / Workspace</span>
+  <span class="avatar" aria-label="Signed in as R. Achebe">RA</span>
+</header>
+
+<main class="page">
+  <nav class="side">
+    <a href="#">Profile</a>
+    <a class="on" href="#">Workspace</a>
+    <a href="#">Members <i>18</i></a>
+    <a href="#">Billing</a>
+    <a href="#">Integrations</a>
+    <a href="#">Audit log</a>
+  </nav>
+
+  <section class="panel">
+    <h1>Workspace</h1>
+    <p class="lede">These settings apply to everyone in Tallgrass Field Crew.</p>
+    <div class="fields">
+      <div class="field">
+        <label for="ws-name">Workspace name</label>
+        <input id="ws-name" value="Tallgrass Field Crew">
+      </div>
+      <div class="field">
+        <label for="ws-zone">Time zone</label>
+        <select id="ws-zone"><option>UTC−05:00 · Eastern</option></select>
+      </div>
+      <div class="field">
+        <label for="ws-retention">Recording retention
+          <button class="help" id="retention-help" type="button" aria-label="About recording retention" aria-describedby="retention-tip">?</button></label>
+        <select id="ws-retention"><option>90 days</option><option>30 days</option><option>1 year</option></select>
+        <div class="tip" id="retention-tip" role="tooltip" hidden>
+          <b>Recording retention</b>
+          <p>Call recordings older than this are deleted every night. Exports you saved are kept.</p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="ws-lang">Default language</label>
+        <select id="ws-lang"><option>English (US)</option></select>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="ghost" type="button">Cancel</button>
+      <button class="primary" type="button">Save changes</button>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

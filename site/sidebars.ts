@@ -23,6 +23,8 @@ const sidebars: SidebarsConfig = {
             'demos/vhs-spiral',
             'demos/nothing-happened',
             'demos/live-page-queries',
+            'demos/page-structure',
+            'demos/element-context',
             'demos/incident-inbox',
             'demos/any-tool-incidents',
             'demos/build-break',

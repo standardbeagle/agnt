@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harborline · Port operations</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark">H</span> Harborline <b>Ops</b></div>
+  <nav class="tabs">
+    <a class="on" href="#">Overview</a>
+    <a href="#">Berths</a>
+    <a href="#">Vessels</a>
+    <a href="#">Yard</a>
+  </nav>
+  <input class="search" type="search" placeholder="Search vessels, berths, cargo" aria-label="Search">
+  <span class="avatar" aria-label="Signed in as M. Okafor">MO</span>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <nav class="side-nav">
+      <a class="on" href="#">Today</a>
+      <a href="#">Arrivals <i>6</i></a>
+      <a href="#">Departures <i>4</i></a>
+      <a href="#">Cranes</a>
+      <a href="#">Reports</a>
+    </nav>
+    <div class="shift"><small>Shift</small><strong>06:00 – 14:00</strong></div>
+    <div class="toast" id="saved" role="status">✓ Berth plan saved</div>
+  </aside>
+
+  <main class="board">
+    <section class="kpis" aria-label="Today">
+      <div class="kpi"><small>Moves / hr</small><strong>184</strong><span class="up">+6%</span></div>
+      <div class="kpi"><small>Berths in use</small><strong>7 / 9</strong><span>2 free at 11:00</span></div>
+      <div class="kpi"><small>Avg. dwell</small><strong>3.2 d</strong><span class="down">+0.4 d</span></div>
+      <div class="kpi"><small>Gate queue</small><strong>21</strong><span>trucks</span></div>
+    </section>
+
+    <div class="cols">
+      <div class="stack">
+        <article class="card stale" id="throughput">
+          <div class="card-head">
+            <h2>Throughput</h2>
+            <div class="filter">
+              <button id="region-btn" class="pick" aria-haspopup="menu" aria-controls="region-menu" aria-expanded="false">Region: All ▾</button>
+              <div class="menu" id="region-menu" role="menu" hidden>
+                <button role="menuitem" data-region="North dock">North dock</button>
+                <button role="menuitem" data-region="South dock">South dock</button>
+                <button role="menuitem" data-region="East yard">East yard</button>
+              </div>
+            </div>
+          </div>
+          <div class="spark" aria-hidden="true">
+            <i style="height:42%"></i><i style="height:55%"></i><i style="height:48%"></i><i style="height:63%"></i>
+            <i style="height:71%"></i><i style="height:66%"></i><i style="height:78%"></i><i style="height:84%"></i>
+            <i style="height:74%"></i><i style="height:69%"></i><i style="height:81%"></i><i style="height:88%"></i>
+          </div>
+          <p class="note">Containers moved per hour · <span id="region-label">all regions</span> · refreshing</p>
+        </article>
+
+        <article class="card" id="berths">
+          <span class="live">Live</span>
+          <h2>Berth schedule</h2>
+          <table>
+            <thead><tr><th>Berth</th><th>Vessel</th><th>ETA</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>B2</td><td>Northern Lark</td><td>09:40</td><td><em class="ok">Alongside</em></td></tr>
+              <tr><td>B4</td><td>Cape Tessaly</td><td>10:15</td><td><em class="warn">Pilot on board</em></td></tr>
+              <tr><td>B5</td><td>Mira Solenne</td><td>11:00</td><td><em>Scheduled</em></td></tr>
+              <tr><td>B7</td><td>Halden Grey</td><td>12:30</td><td><em>Scheduled</em></td></tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+
+      <article class="card vessels" id="vessels">
+        <h2>Vessels inbound</h2>
+        <ul class="vlist">
+          <li><b>Northern Lark</b><span>Ro-Ro · 14,200 t</span></li>
+          <li><b>Cape Tessaly</b><span>Container · 2,140 TEU</span></li>
+          <li><b>Mira Solenne</b><span>Bulk · 38,000 t</span></li>
+          <li><b>Halden Grey</b><span>Container · 1,860 TEU</span></li>
+          <li><b>Orrin Bay</b><span>Tanker · 22,500 t</span></li>
+          <li><b>Selka Wren</b><span>Container · 980 TEU</span></li>
+          <li><b>Tamsin Rook</b><span>Ro-Ro · 9,700 t</span></li>
+          <li><b>Vale Corvid</b><span>Bulk · 41,300 t</span></li>
+        </ul>
+      </article>
+    </div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

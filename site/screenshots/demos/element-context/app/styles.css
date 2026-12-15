@@ -1,0 +1,40 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 "Inter", system-ui, sans-serif; color: #111827; background: #f4f5f7; }
+
+.top { display: flex; align-items: center; gap: 18px; height: 52px; padding: 0 20px; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.mark { width: 26px; height: 26px; border-radius: 7px; background: #4f46e5; color: #fff; display: grid; place-items: center; font-weight: 800; }
+.crumb { color: #6b7280; }
+.avatar { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: #fde68a; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+.page { display: grid; grid-template-columns: 200px minmax(0, 720px); gap: 28px; padding: 26px 32px; }
+.side { display: flex; flex-direction: column; gap: 2px; }
+.side a { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 8px; color: #374151; text-decoration: none; }
+.side a.on { background: #eef2ff; color: #4338ca; font-weight: 600; }
+.side i { font-style: normal; color: #9ca3af; font-size: 12px; }
+
+/* The panel rises in when the page opens. */
+.panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 22px 24px; animation: rise 0.3s ease-out both; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.panel h1 { font-size: 20px; margin: 0; }
+.lede { color: #6b7280; margin: 4px 0 18px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.field input, .field select { height: 36px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 10px; font: inherit; background: #fff; }
+.help { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #a5b4fc; background: #eef2ff; color: #4338ca; font: 700 11px/1 inherit; cursor: pointer; padding: 0; }
+
+/* Help tooltip: fixed, placed beside its icon by app.js. */
+.tip { position: fixed; z-index: 50; width: 240px; padding: 10px 12px; border-radius: 9px; background: #1f2937; color: #f9fafb; font-size: 13px;
+  box-shadow: 0 10px 24px rgba(17,24,39,0.25); }
+.tip[hidden] { display: none; }
+.tip b { display: block; margin-bottom: 2px; }
+.tip p { margin: 0; color: #d1d5db; }
+
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid #f3f4f6; }
+.actions button { height: 36px; padding: 0 16px; border-radius: 8px; font: 600 14px/1 inherit; cursor: pointer; }
+.ghost { background: #fff; border: 1px solid #d1d5db; }
+.primary { background: #4f46e5; border: 1px solid #4f46e5; color: #fff; }

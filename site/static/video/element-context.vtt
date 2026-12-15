@@ -1,0 +1,89 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:02.923
+Your AI coding assistant built this settings page.
+
+00:00:02.923 --> 00:00:05.727
+Click the help icon next to Recording retention,
+
+00:00:05.727 --> 00:00:07.831
+and the tooltip opens way over here.
+
+00:00:08.383 --> 00:00:10.359
+It should open right beside the icon.
+
+00:00:10.359 --> 00:00:12.548
+The code that places it measures the icon
+
+00:00:12.548 --> 00:00:14.471
+correctly, so the numbers look fine.
+
+00:00:15.007 --> 00:00:17.161
+agnt wraps your AI coding tools and gives
+
+00:00:17.161 --> 00:00:18.894
+them a live view of your browser.
+
+00:00:18.894 --> 00:00:21.205
+Pick the tooltip with agnt's element picker,
+
+00:00:21.205 --> 00:00:23.359
+and the attachment carries where it sits.
+
+00:00:24.712 --> 00:00:26.857
+The chip shows a breadcrumb of its parents,
+
+00:00:26.857 --> 00:00:28.403
+and marks the one that matters:
+
+00:00:28.403 --> 00:00:30.548
+the settings panel is its containing block,
+
+00:00:30.548 --> 00:00:32.843
+the box a fixed element is positioned against.
+
+00:00:34.161 --> 00:00:36.041
+This is the message the AI receives.
+
+00:00:36.041 --> 00:00:37.137
+The tooltip is fixed,
+
+00:00:37.137 --> 00:00:39.330
+so it should be placed against the screen.
+
+00:00:39.330 --> 00:00:41.783
+But three levels up, the panel has a transform,
+
+00:00:41.783 --> 00:00:44.185
+and that makes the panel its containing block.
+
+00:00:44.741 --> 00:00:47.240
+The panel's slide-in animation holds its last
+
+00:00:47.240 --> 00:00:50.016
+frame forever: translate Y zero. It moves nothing,
+
+00:00:50.016 --> 00:00:51.960
+but it still counts as a transform.
+
+00:00:51.960 --> 00:00:53.903
+Claude stops it holding that frame,
+
+00:00:53.903 --> 00:00:56.402
+and the containing block is the screen again.
+
+00:00:57.948 --> 00:01:00.113
+Open the help again, and it sits right
+
+00:01:00.113 --> 00:01:01.993
+where it should: beside its icon.
+
+00:01:02.546 --> 00:01:03.108
+agnt.
+
+00:01:03.358 --> 00:01:04.732
+Your AI sees what it's
+
+00:01:05.083 --> 00:01:05.831
+inside.
+
