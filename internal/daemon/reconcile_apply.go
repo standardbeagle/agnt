@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,6 +101,24 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 	// to be the only caller that applied them — but it is never reached on
 	// an empty plan, so that kind of edit silently never took effect.
 	d.applyProjectRuntimeConfig(projectPath, cfg)
+	outboxChanged, mocksChanged := d.applyOutbox(projectPath, cfg), d.applyMocks(projectPath, cfg)
+	if outboxChanged || mocksChanged {
+		// A process keeps the environment it was started with.
+		keep := make(map[string]string, len(running))
+		for name := range running {
+			if !slices.Contains(plan.StopScripts, name) && !slices.Contains(plan.RestartScripts, name) {
+				keep[name] = ""
+			}
+		}
+		if note := outboxRestartNote(keep); outboxChanged && note != "" {
+			plan.NeedsRestart = append(plan.NeedsRestart, note)
+			d.startupLog(projectPath).Warn("", "outbox_needs_restart", note)
+		}
+		if note := mocksRestartNote(keep); mocksChanged && note != "" {
+			plan.NeedsRestart = append(plan.NeedsRestart, note)
+			d.startupLog(projectPath).Warn("", "mocks_need_restart", note)
+		}
+	}
 	d.applyProxyDisplayConfig(projectPath, cfg)
 	d.applyDevOIDCProject(projectPath, cfg)
 	d.applyAuthBreakoutProject(projectPath, cfg)
@@ -258,7 +277,7 @@ func (d *Daemon) reconcileScriptRuntimeFields(plan *ReconcilePlan, cfg *config.A
 					expectedPorts := d.getExpectedPortsForScript(name, newCfg, cfg.Proxies, workingDir, proc.Command, proc.Args)
 					restartConfig := DefaultAutoRestartConfig()
 					restartConfig.Enabled = true
-					d.autoRestarter.Register(processID, restartConfig, proc.Command, proc.Args, proc.Env, expectedPorts, proc.ProjectPath, proc.WorkingDir)
+					d.autoRestarter.Register(processID, restartConfig, proc.Command, proc.Args, d.envAsLaunched(proc), expectedPorts, proc.ProjectPath, proc.WorkingDir)
 				}
 			} else if d.autoRestarter != nil {
 				d.autoRestarter.Unregister(processID)

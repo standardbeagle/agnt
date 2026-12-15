@@ -15,8 +15,9 @@ plan as a phone, a tablet and a desktop. The board is real page layout, saved
 in your project. When you press **Send to AI**, your coding assistant builds
 it.
 
-Already have a page? Draw on it instead, with
-[sketch mode](/demos/sketch-build).
+Adding a page to an app you already have? Design it on the page itself:
+[Design it where it lives](/demos/board-on-page). To mark up a page
+that is already built, use [sketch mode](/demos/sketch-build).
 
 <DemoVideo
   src="/video/wireframe-board.webm"

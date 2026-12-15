@@ -321,7 +321,14 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 		// short-lived script — pushing those as lifecycle entries
 		// would pollute get_incidents with noise. Clean exits are still
 		// recorded in processExitInfo so proc status can show them.
-		if d.alertStore != nil && info.Reason != "stopped" {
+		// A death the security probe caused is evidence on its report
+		// (secaudit_attribution.go), not a lifecycle alert or incident.
+		probeOutcome, probeReq := probeNone, ""
+		if info.Reason != "stopped" {
+			probeOutcome, probeReq = d.attributeToProbe(proc.ID, "exit",
+				fmt.Sprintf("process exited: code=%d reason=%s %s", info.ExitCode, info.Reason, info.StderrTail), time.Now())
+		}
+		if d.alertStore != nil && info.Reason != "stopped" && probeOutcome != probeCaused {
 			if alert := buildLifecycleAlert(info); alert != nil {
 				// Project-scoped ALERTS QUERY filters on ProjectPath; an
 				// unstamped death was visible to global queries only.
@@ -334,8 +341,11 @@ func (d *Daemon) watchProcessExit(proc *goprocess.ManagedProcess) {
 		// also need the immediate incident ping. Use the exact owner captured at
 		// watcher creation so a recycled process ID cannot leak into another
 		// session's inbox.
-		if d.incidentBus != nil && info.Reason != "stopped" {
+		if d.incidentBus != nil && info.Reason != "stopped" && probeOutcome != probeCaused {
 			ev := incident.FromProcessExit(info.ProcessID, info.Reason, info.ExitCode, info.StderrTail)
+			if probeOutcome == probeAmbiguous {
+				ev.Summary = probeLabel(ev.Summary, probeReq)
+			}
 			if d.stampIncidentOwner(&ev, &d.incidentProcessOwner, proc.ID, ownerAsIncidentResource(owner)) {
 				d.incidentBus.Publish(ev)
 			}

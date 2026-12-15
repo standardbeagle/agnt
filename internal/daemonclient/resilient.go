@@ -343,9 +343,19 @@ func (rc *ResilientClient) ProxyToast(id string, toast protocol.ToastConfig) (ma
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.ProxyToast(id, toast) })
 }
 
-// ProxySecProbe runs the active API security baseline against a proxy upstream.
-func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.APIReport, error) {
-	return withResult(rc, func(c *Client) (*secaudit.APIReport, error) { return c.ProxySecProbe(id, payload) })
+// ProxySecProbe starts the active API security baseline against a proxy upstream.
+func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecProbe(id, payload) })
+}
+
+// ProxySecStatus reports a proxy's security probe.
+func (rc *ResilientClient) ProxySecStatus(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecStatus(id) })
+}
+
+// ProxySecCancel cancels a proxy's security probe.
+func (rc *ResilientClient) ProxySecCancel(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecCancel(id) })
 }
 
 // ProxyLogQuery queries proxy logs.
@@ -481,6 +491,26 @@ func (rc *ResilientClient) TunnelStatus(id string) (map[string]interface{}, erro
 // TunnelList lists all active tunnels.
 func (rc *ResilientClient) TunnelList(dirFilter protocol.DirectoryFilter) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.TunnelList(dirFilter) })
+}
+
+// Mocks runs one MOCKS verb on the project's mock services.
+func (rc *ResilientClient) Mocks(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.Mocks(verb, dirFilter, params) })
+}
+
+// OutboxList lists the project's caught email and notifications.
+func (rc *ResilientClient) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxList(dirFilter, kind, limit) })
+}
+
+// OutboxShow returns one caught message.
+func (rc *ResilientClient) OutboxShow(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxShow(dirFilter, id) })
+}
+
+// OutboxClear drops the project's caught messages.
+func (rc *ResilientClient) OutboxClear(dirFilter protocol.DirectoryFilter) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxClear(dirFilter) })
 }
 
 // Browser methods

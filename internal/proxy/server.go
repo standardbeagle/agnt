@@ -85,6 +85,11 @@ type ProxyServer struct {
 	running           atomic.Bool
 	startTime         time.Time
 	requestSeq        atomic.Int64
+	lastAppRequest    atomic.Int64 // unix nanos; see LastAppRequestAt
+	// secPage is the security run's open in-page phase, nil outside it
+	// (secaudit_window.go). Read by the error/custom_log frame handlers and
+	// the run-owned chaos rule's gate.
+	secPage atomic.Pointer[secPageWindow]
 	mu                sync.Mutex
 	cancelFunc        context.CancelFunc
 	// started and stopAnnounced are guarded by mu: Start succeeded, and the
@@ -225,6 +230,12 @@ type ProxyServer struct {
 	// Atomic pointer: the daemon sets it post-create from the project's
 	// .agnt.kdl (wireProxyLogger path) while requests are already flowing.
 	authBreakout atomic.Pointer[AuthBreakout]
+
+	// outbox is the project's caught mail and notifications (nil = off).
+	outbox atomic.Pointer[proxyOutbox]
+
+	// mocks are the project's stand-ins for external services (nil = off).
+	mocks atomic.Pointer[proxyMocks]
 
 	// secretSink receives secret values submitted from the browser's
 	// secret-entry field (ws_handler "secret_submit"). The daemon wires it to
@@ -749,6 +760,11 @@ func NewProxyServer(config ProxyConfig) (*ProxyServer, error) {
 			}
 		}
 
+		// agnt adds to this script (recordWorkerNotifications).
+		if ps.isWorkerScriptRequest(req) {
+			req.Header.Set("Accept-Encoding", "identity")
+		}
+
 		// Filter Accept-Encoding to only include formats we can decompress
 		// This prevents the backend from sending unsupported formats
 		// that would result in garbled output when we can't decompress them
@@ -806,6 +822,8 @@ func (ps *ProxyServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/__devtool_html2canvas", handleHtml2Canvas)
 	mux.HandleFunc("/__devtool_impeccable", handleImpeccableDetect)
 	mux.HandleFunc("/__devtool/", handleInstrumentationAsset)
+	mux.HandleFunc(outboxPrefix, ps.serveOutbox)
+	mux.HandleFunc(mocksPrefix, ps.serveMocks)
 	mux.HandleFunc(devoidc.Prefix+"/", ps.serveDevOIDC)
 	mux.HandleFunc("/", ps.handleProxy)
 

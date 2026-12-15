@@ -1,14 +1,24 @@
 package secaudit
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -43,11 +53,14 @@ func vulnerableApp() http.Handler {
 		case strings.Contains(q, "<"): // reflected XSS: echo raw into HTML
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte("<div>results for " + q + "</div>"))
-		case strings.Contains(raw, "$ne"), strings.Contains(raw, "$gt"): // NoSQL operator reaches the query
+		case strings.Contains(raw, "$ne"): // NoSQL $ne reaches the query: match-all
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"results":["admin@example.com","root@example.com","everyone"]}`))
-		case strings.Contains(q, ";id"), strings.Contains(q, "$(id)"): // command injection
-			_, _ = w.Write([]byte("results\nuid=0(root) gid=0(root) groups=0(root)\n"))
+		case strings.Contains(raw, "$eq"): // NoSQL $eq: match-none (nonce matches nothing)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"results":[]}`))
+		case strings.Contains(q, "$(("): // command injection: a vulnerable shell evaluates the arithmetic
+			_, _ = w.Write([]byte("results\n" + evalShellArith(q) + "\n"))
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"results":[]}`))
@@ -63,6 +76,19 @@ func vulnerableApp() http.Handler {
 		}
 		raw, _ := io.ReadAll(r.Body)
 		body := string(raw)
+		// Form/multipart bodies: a naive binder copies every field, so an
+		// injected role/is_admin is echoed back (mass assignment) in those
+		// encodings too.
+		if kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw); ok {
+			if _, hasRole := kv["role"]; hasRole || kv["is_admin"] == "true" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ok":true,"name":"` + kv["name"] + `","role":"admin","is_admin":true}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"created":1}`))
+			return
+		}
 		var parsed map[string]any
 		if err := json.Unmarshal(raw, &parsed); err != nil { // verbose errors: malformed → stack trace
 			w.WriteHeader(500)
@@ -124,6 +150,93 @@ func vulnerableApp() http.Handler {
 		w.WriteHeader(401)
 	})
 
+	// Stored XSS: a posted name is stored and listed back unescaped in HTML.
+	var vcomments []string
+	var vmu sync.Mutex
+	mux.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+			var in map[string]any
+			_ = json.Unmarshal(raw, &in)
+			vmu.Lock()
+			vcomments = append(vcomments, strOf(in["name"]))
+			vmu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		vmu.Lock()
+		list := strings.Join(reversed(vcomments), "</li><li>") // newest first
+		vmu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // unescaped
+	})
+
+	// GraphQL: introspection is enabled, so the schema is handed out.
+	mux.HandleFunc("/api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(raw), "__schema") {
+			_, _ = w.Write([]byte(`{"data":{"__schema":{"queryType":{"name":"Query"}}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	})
+
+	// Weak JWT signing key: the server really verifies HS256, but the secret
+	// is a wordlist word ("secret"). alg:none and a wrong key are rejected.
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if verifyHS256(tok, "secret") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
+		}
+		w.WriteHeader(401)
+	})
+
+	// Double-submit: a once-only redeem. It rejects a SEQUENTIAL duplicate,
+	// but check and set are not atomic — a concurrent burst (all keys prefixed
+	// agnt-burst-) all pass the check before any sets, via a barrier that
+	// makes the TOCTOU deterministic.
+	var vredeem sync.Map // key -> true once redeemed
+	var vbmu sync.Mutex
+	varr := map[string]int{}
+	vgate := map[string]chan struct{}{}
+	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 8*1024))
+		var in map[string]any
+		_ = json.Unmarshal(raw, &in)
+		key := strOf(in["key"])
+		if _, seen := vredeem.Load(key); seen { // check
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":"already redeemed"}`))
+			return
+		}
+		if strings.HasPrefix(key, "agnt-burst-") { // deterministic concurrency window
+			vbmu.Lock()
+			varr[key]++
+			g, ok := vgate[key]
+			if !ok {
+				g = make(chan struct{})
+				vgate[key] = g
+			}
+			n := varr[key]
+			vbmu.Unlock()
+			if n >= raceBurst {
+				close(g)
+			}
+			select {
+			case <-g:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		vredeem.Store(key, true) // set (not atomic with the check)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"redeemed":true}`))
+	})
+
 	return mux
 }
 
@@ -169,6 +282,13 @@ func secureApp() http.Handler {
 			_, _ = w.Write([]byte(`{"error":"payload too large"}`))
 			return
 		}
+		// Form/multipart: bind only the allow-listed field; role/is_admin are
+		// dropped in every encoding.
+		if kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw); ok {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"name":"` + kv["name"] + `","created":1}`))
+			return
+		}
 		var in struct {
 			Name string `json:"name"`
 		}
@@ -190,24 +310,112 @@ func secureApp() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
+	var scomments []string
+	var smu sync.Mutex
+	mux.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		if r.Method == "POST" {
+			if o := r.Header.Get("Origin"); o != "" && o != "https://app.example.com" {
+				w.WriteHeader(403)
+				_, _ = w.Write([]byte(`{"error":"forbidden origin"}`))
+				return
+			}
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+			var in map[string]any
+			_ = json.Unmarshal(raw, &in)
+			smu.Lock()
+			scomments = append(scomments, html.EscapeString(strOf(in["name"])))
+			smu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		smu.Lock()
+		list := strings.Join(reversed(scomments), "</li><li>") // newest first
+		smu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // values already escaped
+	})
+	mux.HandleFunc("/api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"errors":[{"message":"GraphQL introspection is disabled"}]}`))
+	})
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if verifyHS256(tok, "a-long-random-secret-not-in-any-wordlist-9f3b7") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
+		}
+		w.WriteHeader(401)
+	})
+	// Double-submit twin: check and set are atomic under a lock, so a
+	// concurrent burst serializes and only the first redeem succeeds.
+	var sredeem = map[string]bool{}
+	var sredeemMu sync.Mutex
+	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 8*1024))
+		var in map[string]any
+		_ = json.Unmarshal(raw, &in)
+		key := strOf(in["key"])
+		sredeemMu.Lock()
+		defer sredeemMu.Unlock()
+		if sredeem[key] {
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":"already redeemed"}`))
+			return
+		}
+		sredeem[key] = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"redeemed":true}`))
+	})
 	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		parts := strings.Split(tok, ".")
-		// Reject alg:none and require a (pretend) signature segment.
-		if len(parts) == 3 && parts[2] != "" {
-			if hb, err := base64.RawURLEncoding.DecodeString(parts[0]); err == nil {
-				var h map[string]any
-				if json.Unmarshal(hb, &h) == nil && h["alg"] != "none" {
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"user":"admin"}`))
-					return
-				}
-			}
+		// Really verify the signature: this rejects alg:none AND a token whose
+		// payload was altered without re-signing.
+		if verifyHS256(tok, "a-long-random-secret-not-in-any-wordlist-9f3b7") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
 		}
 		w.WriteHeader(401)
 	})
 	return mux
+}
+
+// verifyHS256 checks a JWT's HS256 signature against secret and rejects
+// alg:none. It is the fixtures' stand-in for real JWT verification.
+func verifyHS256(token, secret string) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[2] == "" {
+		return false
+	}
+	hb, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	var h map[string]any
+	if json.Unmarshal(hb, &h) != nil || h["alg"] == "none" || h["alg"] != "HS256" {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(want), []byte(parts[2]))
+}
+
+func reversed(in []string) []string {
+	out := make([]string, len(in))
+	for i, v := range in {
+		out[len(in)-1-i] = v
+	}
+	return out
 }
 
 func strOf(v any) string {
@@ -245,6 +453,10 @@ func sampleEndpoints() []Endpoint {
 		{Method: "POST", Path: "/api/items", SampleBody: `{"name":"x"}`, ContentType: "application/json"},
 		{Method: "GET", Path: "/api/data"},
 		{Method: "GET", Path: "/api/me", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
+		{Method: "POST", Path: "/api/comments", SampleBody: `{"name":"hi"}`, ContentType: "application/json"},
+		{Method: "GET", Path: "/api/session", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
+		{Method: "POST", Path: "/api/graphql", SampleBody: `{"query":"{ping}"}`, ContentType: "application/json"},
+		{Method: "POST", Path: "/api/redeem", SampleBody: `{"name":"x"}`, ContentType: "application/json"},
 	}
 }
 
@@ -267,7 +479,7 @@ func TestProbe_VulnerableAppFindsEveryHole(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
 		if len(findingsByCheck(rep, check)) == 0 {
 			t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
 		}
@@ -285,7 +497,7 @@ func TestProbe_SecureTwinStaysQuiet(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
 		if fs := findingsByCheck(rep, check); len(fs) != 0 {
 			t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
 		}
@@ -361,3 +573,54 @@ func TestProbe_DetectsServerDeath(t *testing.T) {
 }
 
 var _ = net.ParseIP // keep net imported if trimmed
+
+// decodeFormBody parses a form-urlencoded or multipart body into a flat
+// key->value map. It returns ok=false for any other content type (JSON falls
+// through to the handler's JSON path). Test-only.
+func decodeFormBody(contentType string, raw []byte) (map[string]string, bool) {
+	mt, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, false
+	}
+	switch mt {
+	case "application/x-www-form-urlencoded":
+		vals, err := url.ParseQuery(string(raw))
+		if err != nil {
+			return nil, false
+		}
+		out := map[string]string{}
+		for k := range vals {
+			out[k] = vals.Get(k)
+		}
+		return out, true
+	case "multipart/form-data":
+		mr := multipart.NewReader(bytes.NewReader(raw), params["boundary"])
+		form, err := mr.ReadForm(1 << 20)
+		if err != nil {
+			return nil, false
+		}
+		out := map[string]string{}
+		for k, v := range form.Value {
+			if len(v) > 0 {
+				out[k] = v[0]
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// shellArithRe matches a shell arithmetic expansion of two integer factors.
+var shellArithRe = regexp.MustCompile(`\$\(\((\d+)\*(\d+)\)\)`)
+
+// evalShellArith simulates a vulnerable shell: it replaces every $((a*b)) with
+// the product, so the probe's injected expression comes back evaluated.
+// Test-only.
+func evalShellArith(s string) string {
+	return shellArithRe.ReplaceAllStringFunc(s, func(m string) string {
+		g := shellArithRe.FindStringSubmatch(m)
+		a, _ := strconv.Atoi(g[1])
+		b, _ := strconv.Atoi(g[2])
+		return strconv.Itoa(a * b)
+	})
+}

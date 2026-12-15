@@ -3187,11 +3187,21 @@
   // handToAI puts a build request into the agnt panel's composer: the user
   // reviews and sends it, so it travels the one path every panel message
   // takes to the AI.
+  // reached returns whether setMessage actually landed in a visible panel.
+  // On the top frame the real indicator's setMessage returns undefined (the
+  // panel is here); from a nested content frame window.__devtool_indicator is
+  // the forwarding bridge, whose setMessage returns false when no top-frame
+  // panel is reachable — so the toast never claims a request was delivered to
+  // a panel that no one can see.
+  function reached(ind, text) {
+    var r = ind.setMessage(text);
+    if (typeof ind.togglePanel === 'function') ind.togglePanel(true);
+    return r !== false;
+  }
+
   function handToPanel(text, okMsg) {
     var ind = window.__devtool_indicator;
-    if (ind && typeof ind.setMessage === 'function') {
-      ind.setMessage(text);
-      if (typeof ind.togglePanel === 'function') ind.togglePanel(true);
+    if (ind && typeof ind.setMessage === 'function' && reached(ind, text)) {
       toast(okMsg);
       return true;
     }
@@ -3203,10 +3213,8 @@
     var ind = window.__devtool_indicator;
     var html = res.files.filter(function(f) { return /\.html$/.test(f); })[0];
     var text = buildRequest(ed.doc, res.files, stack);
-    if (ind && typeof ind.setMessage === 'function') {
-      ind.setMessage(text);
-      // togglePanel(true) opens the panel, and leaves an open one open.
-      if (typeof ind.togglePanel === 'function') ind.togglePanel(true);
+    // togglePanel(true) opens the panel, and leaves an open one open.
+    if (ind && typeof ind.setMessage === 'function' && reached(ind, text)) {
       toast('Saved. The build request is in the agnt panel: review it and press Send.');
     } else {
       toast('Saved ' + html + '. Ask your AI to build it.');

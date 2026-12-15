@@ -32,13 +32,18 @@
     return null;
   }
 
+  // forward returns whether the parent indicator took the call: true when its
+  // method ran, false when no parent indicator is reachable. Callers that need
+  // to know a message reached the VISIBLE panel (board.js "Send to AI") rely on
+  // this; the panel methods it forwards (setMessage/togglePanel/…) have no
+  // return value of their own, so nothing depends on the forwarded result.
   function forward(method) {
     return function() {
       var p = parentIndicator();
       if (p && typeof p[method] === 'function') {
-        try { return p[method].apply(p, arguments); } catch (e) { /* parent went away */ }
+        try { p[method].apply(p, arguments); return true; } catch (e) { /* parent went away */ }
       }
-      return undefined;
+      return false;
     };
   }
 

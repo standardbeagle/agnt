@@ -72,7 +72,8 @@ func runSite(t *testing.T, vulnerable bool) *APIReport {
 // provenElsewhere names checks whose hole needs its own server, and the test
 // that plants it.
 var provenElsewhere = map[string]string{
-	"server-stability": "TestRun_ReportsTheRequestThatKilledTheServer",
+	"server-stability":    "TestRun_ReportsTheRequestThatKilledTheServer",
+	"other-users-objects": "TestIDOR_FindsAnotherUsersObjectViaThePage",
 }
 
 func TestRegistry_EveryCheckHasAHoleAndAQuietTwin(t *testing.T) {

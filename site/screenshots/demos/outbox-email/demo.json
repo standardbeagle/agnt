@@ -1,0 +1,128 @@
+{
+  "name": "outbox-email",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "UPSTREAM_PORT": 18700
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18700/ready",
+    "upstreamReadyMs": 90000,
+    "stopGraceMs": 30000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "shop",
+      "at": "mark:beat:compare+0.9",
+      "dur": 2.2,
+      "text": "The email your app really sends.",
+      "push": 1.05
+    },
+    {
+      "id": "shop",
+      "type": "browser",
+      "url": "http://127.0.0.1:18700/app",
+      "script": "./segments/shop.mjs",
+      "endAt": "mark:tagline+0.3",
+      "keep": [
+        [
+          "start",
+          "mark:w1-a"
+        ],
+        [
+          "mark:w1-b",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · outbox",
+      "title": "Read it before they do.",
+      "chip": "outbox { }",
+      "sub": "agnt catches the email your app sends in development. Mark what is wrong, and your AI fixes the template.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "This is a bike shop. The checkout works, and every order sends an email. When did you last read it?"
+      },
+      {
+        "id": "n1",
+        "beat": "order",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It can catch your app's email too, so nobody receives a test."
+      },
+      {
+        "id": "n2",
+        "beat": "open",
+        "text": "Place an order, and the confirmation lands in agnt's Outbox. Open it, and you see what your customer would see."
+      },
+      {
+        "id": "n3",
+        "beat": "marks",
+        "text": "Three things are wrong. The greeting shows a placeholder, not a name. Total is misspelled. And the button is pink, in a blue shop."
+      },
+      {
+        "id": "n4",
+        "beat": "send",
+        "text": "Send the notes. Claude gets one message: your words, the exact text, and where it sits in the template."
+      },
+      {
+        "id": "n5",
+        "beat": "fix",
+        "text": "It fixes the template, has the shop send the email again, and reads the new one to check."
+      },
+      {
+        "id": "n6",
+        "beat": "compare",
+        "text": "You check it too. Before, and after: her name, the total, a blue button."
+      },
+      {
+        "id": "n7a",
+        "text": "agnt. <#0.15#> Read your email before your customers"
+      },
+      {
+        "id": "n7",
+        "at": "card-outro+0.05",
+        "text": "do.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

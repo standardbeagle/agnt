@@ -29,6 +29,18 @@ type Config struct {
 	Pages   []string
 	Budget  Budget
 	Consent Consent
+	// Page, when set, lets a probe send a request from a trusted page with
+	// the app's own session (Request.ViaPage). Nil means no page: such
+	// requests are refused with ErrPageUnavailable and reported not tested.
+	Page PageExecutor
+	// Progress, when set, receives progress events: at every phase and
+	// endpoint, and at least every half second while the run is going.
+	Progress func(Progress)
+	// Track, when set, is told when each request starts and ends, so output
+	// it causes on the server can be tied to it (see Attribute).
+	Track func(method, path string) func(status int, failed bool)
+	// Nonce, when set, is the probe label value (StartRun supplies it).
+	Nonce string
 }
 
 // checkState accumulates a check's status across endpoints.
@@ -36,10 +48,13 @@ type checkState struct {
 	ran    bool
 	found  int
 	reason string
+	exerc  string // last non-empty ExercisedAs seen for this check
 }
 
 // runState threads through the probe classes.
 type runState struct {
+	runCtx   context.Context
+	prog     *progressTracker
 	cl       *client
 	cfg      Config
 	findings []Finding
@@ -47,7 +62,7 @@ type runState struct {
 	order    []string
 }
 
-func (s *runState) mark(check string, found bool, reason string) {
+func (s *runState) mark(check string, found bool, reason, exercisedAs string) {
 	cs := s.checks[check]
 	if cs == nil {
 		cs = &checkState{}
@@ -61,6 +76,9 @@ func (s *runState) mark(check string, found bool, reason string) {
 	if reason != "" {
 		cs.reason = reason
 	}
+	if exercisedAs != "" {
+		cs.exerc = exercisedAs
+	}
 }
 
 // add is the only way into the report, so it is where secrets are masked.
@@ -70,12 +88,22 @@ func (s *runState) add(f Finding) {
 	} else {
 		panic("secaudit: check " + f.Check + " is not in the registry")
 	}
+	// Every current API probe sends with the direct sender (no session). A
+	// check that sent from the page sets ExercisedPageSession itself; one
+	// that could not run for want of a session sets ExercisedNone. A finding
+	// that ran but said nothing defaults to the direct sender.
+	if f.ExercisedAs == "" && f.Status != StatusNotTested {
+		f.ExercisedAs = ExercisedDirectNoSession
+	}
 	f.Evidence = redactBody(f.Evidence)
 	f.What = redactString(f.What)
 	f.Where = redactString(f.Where)
 	f.Reason = redactString(f.Reason)
 	s.findings = append(s.findings, f)
-	s.mark(f.Check, f.Status == StatusFound, f.Reason)
+	if f.Status == StatusFound && s.prog != nil {
+		s.prog.findings.Add(1)
+	}
+	s.mark(f.Check, f.Status == StatusFound, f.Reason, f.ExercisedAs)
 }
 
 // notTested records a check that could not run for a stated reason.
@@ -91,6 +119,22 @@ func (s *runState) notTested(check, reason string) {
 	}
 }
 
+// needsSession records a check that could not run because it needs a signed-in
+// session (the page sender). It is not_tested with exercised_as "none", so the
+// report can say "couldn't test — needs a session" rather than just "passed".
+func (s *runState) needsSession(check, reason string) {
+	cs := s.checks[check]
+	if cs == nil {
+		cs = &checkState{}
+		s.checks[check] = cs
+		s.order = append(s.order, check)
+	}
+	if cs.reason == "" {
+		cs.reason = reason
+	}
+	cs.exerc = ExercisedNone
+}
+
 // Run executes the active API baseline against target and returns the report.
 // It never panics on a dead server or a cancelled context: it stops and reports
 // what it has. target MUST come from ResolveTarget.
@@ -103,9 +147,34 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	defer cancel()
 
 	cl := newClient(target, budget, cfg.Consent)
+	if cfg.Page != nil {
+		cl.page = &PageTransport{Exec: cfg.Page}
+	}
+	cl.track = cfg.Track
+	if cfg.Nonce != "" {
+		cl.nonce = cfg.Nonce
+	}
 	defer cl.close()
 
-	st := &runState{cl: cl, cfg: cfg, checks: map[string]*checkState{}}
+	prog := &progressTracker{start: start, cl: cl, emit: cfg.Progress}
+	st := &runState{runCtx: runCtx, cl: cl, cfg: cfg, checks: map[string]*checkState{}, prog: prog}
+	tickDone := make(chan struct{})
+	defer close(tickDone)
+	if cfg.Progress != nil {
+		go func() {
+			t := time.NewTicker(500 * time.Millisecond)
+			defer t.Stop()
+			for {
+				select {
+				case <-tickDone:
+					return
+				case <-t.C:
+					prog.publish()
+				}
+			}
+		}()
+	}
+	prog.set(func(p *Progress) { p.Phase = "documents" })
 
 	rep := &APIReport{
 		Target:  target.Origin(),
@@ -120,12 +189,14 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	if err := documentProbes(runCtx, st, cfg.Pages); err != nil {
 		stopped = stopReason(st, rep, err)
 	}
-	for _, ep := range deduped {
+	prog.set(func(p *Progress) { p.Phase, p.EndpointsTotal = "endpoints", len(deduped) })
+	for i, ep := range deduped {
+		prog.set(func(p *Progress) { p.EndpointsDone, p.Current = i, strings.ToUpper(ep.Method)+" "+stripQuery(ep.Path) })
 		if stopped != "" {
 			break
 		}
 		if runCtx.Err() != nil {
-			stopped = "time or request budget reached"
+			stopped = stopReason(st, rep, runCtx.Err())
 			break
 		}
 		path := ep.Path
@@ -153,20 +224,62 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	}
 
 	// Cross-endpoint probes that need the whole picture.
+	prog.set(func(p *Progress) { p.EndpointsDone, p.Current = len(deduped), "" })
 	if runCtx.Err() == nil && stopped == "" {
+		prog.set(func(p *Progress) { p.Phase = "rate-limit" })
 		cl.destructive = false
 		rateLimitProbe(runCtx, st, probed)
 	} else {
 		st.notTested("rate-limiting", "run stopped before the rate-limit burst")
 	}
 
+	rep.Created = cleanupCreated(runCtx, st)
 	rep.Findings = sortFindings(st.findings)
 	rep.Checks = rollup(st)
 	rep.RequestsSent = cl.requestsSent()
 	rep.Duration = time.Since(start)
 	rep.Stopped = stopped
 	rep.Limits = limitsFor(cfg, deduped, endpoints)
+	if stopped == "" && runCtx.Err() != nil {
+		rep.Stopped = stopReason(st, rep, runCtx.Err())
+	}
+	prog.set(func(p *Progress) { p.Phase = "done" })
 	return rep
+}
+
+// cleanupCreated accounts for every record the write probes created. With
+// delete opted in, it tries a RESTful DELETE on each (which also tests whether
+// the API offers one); otherwise, or when the DELETE is refused or the id was
+// not readable, the record is listed as left behind, by id. It never leaves a
+// created record unaccounted for.
+func cleanupCreated(ctx context.Context, st *runState) []CreatedRecord {
+	recs := st.cl.createdRecords()
+	if len(recs) == 0 {
+		return nil
+	}
+	out := make([]CreatedRecord, 0, len(recs))
+	for _, r := range recs {
+		switch {
+		case r.ID == "":
+			r.Cleanup = "left_behind: the create response carried no id to delete"
+		case !st.cfg.Consent.Delete:
+			r.Cleanup = "left_behind: delete was not opted in"
+		default:
+			// DELETE is opted in: try the RESTful path. A 2xx means the API
+			// offered it and the record is gone; anything else leaves it.
+			resp, err := st.cl.send(ctx, "DELETE", r.Path+"/"+r.ID, nil, "")
+			switch {
+			case err != nil:
+				r.Cleanup = "left_behind: delete failed (" + err.Error() + ")"
+			case resp.Status >= 200 && resp.Status < 300:
+				r.Cleanup = "deleted"
+			default:
+				r.Cleanup = "left_behind: delete returned " + itoa(resp.Status)
+			}
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // probeEndpoint runs every applicable probe class against one endpoint.
@@ -207,6 +320,9 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 		if err := missingAuthProbe(ctx, st, ep, base); err != nil {
 			return err
 		}
+		if err := otherUsersObjectsProbe(ctx, st, ep); err != nil {
+			return err
+		}
 		if err := injectionProbe(ctx, st, ep, base); err != nil {
 			return err
 		}
@@ -217,6 +333,9 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 			return err
 		}
 		if err := jwtProbe(ctx, st, ep); err != nil {
+			return err
+		}
+		if err := jwtWeakKeyProbe(ctx, st, ep); err != nil {
 			return err
 		}
 	} else if d.Mutate {
@@ -235,8 +354,14 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 		if err := jwtProbe(ctx, st, ep); err != nil {
 			return err
 		}
+		if err := jwtWeakKeyProbe(ctx, st, ep); err != nil {
+			return err
+		}
+		if err := storedXSSProbe(ctx, st, ep); err != nil {
+			return err
+		}
 	} else {
-		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin"} {
+		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin", "stored-xss", "graphql-introspection", "double-submit"} {
 			st.notTested(c, "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
 		}
 	}
@@ -351,9 +476,10 @@ func rollup(st *runState) []CheckOutcome {
 			case cs.reason != "":
 				o.Reason = cs.reason
 			}
+			o.ExercisedAs = cs.exerc
 		}
 		if info.ID == "server-stability" && o.Status == StatusNotTested && st.cl.requestsSent() > 0 {
-			o.Status, o.Reason = StatusPassed, ""
+			o.Status, o.Reason, o.ExercisedAs = StatusPassed, "", ExercisedDirectNoSession
 		}
 		out = append(out, o)
 	}
@@ -373,9 +499,13 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 		return "the dev server stopped responding"
 	case errors.Is(err, ErrBudgetExhausted):
 		return "request budget reached"
-	case errors.Is(err, context.Canceled):
+	}
+	// Only the run's own context ends the run. A single request that timed
+	// out also reports a deadline error, and must not stop the others.
+	switch st.runCtx.Err() {
+	case context.Canceled:
 		return "cancelled"
-	case errors.Is(err, context.DeadlineExceeded):
+	case context.DeadlineExceeded:
 		return "time budget reached"
 	}
 	return ""
@@ -384,10 +514,12 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 // limitsFor states, truthfully, everything the run did not cover.
 func limitsFor(cfg Config, probed, all []Endpoint) []string {
 	lims := []string{
-		"Session-cookie-authenticated endpoints are probed WITHOUT the browser's session (the proxy redacts cookies), so findings are from an unauthenticated viewpoint. Access control that depends on who is signed in is not tested.",
+		"Most API checks are sent WITHOUT the browser's session (the proxy redacts cookies), so their findings are from an unauthenticated viewpoint. Only checks whose exercised_as is page_session were sent from a trusted page with the app's own session; other access control that depends on who is signed in is not tested.",
 		"Business-logic flaws, authorization between two real users (IDOR/BOLA) without configured personas, and anything needing a valid multi-step session are not tested.",
 		"Only endpoints agnt actually observed the app call are probed; routes never exercised in the browser are invisible to it.",
-		"This is a baseline, not a penetration test: timing/blind injection, second-order and stored attacks, and deep protocol fuzzing are out of scope.",
+		"This is a baseline, not a penetration test: timing/blind injection, second-order attacks other than the stored-XSS check, and deep protocol fuzzing are out of scope.",
+		"signin-fail-open is not probed from the API: it is covered page-side, by the panel's in-page phase, which faults the app's session dependency inside an audit frame.",
+		"header-injection (CR/LF reaching a response header) is not probed: Go's HTTP client strips CR/LF from header values, so a faithful test needs a raw connection, and the signal is low for that cost.",
 	}
 	if !cfg.Consent.StateChanging {
 		lims = append(lims, "State-changing requests (POST/PUT/PATCH and destructive GETs) were NOT sent — enable state-change consent to probe them, which will create or modify test data.")

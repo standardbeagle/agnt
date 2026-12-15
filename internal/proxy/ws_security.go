@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/secaudit"
 )
@@ -20,7 +21,11 @@ import (
 // state-change opt-in those requests create or change data. The target is never
 // caller-controlled — ResolveTarget is given this proxy's configured upstream
 // and admits it only when it resolves to a loopback or private address.
-func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]interface{}) {
+//
+// connID names the connection that sent the frame and connDone closes when it
+// goes away: a run started with in_page is driven by, and ends with, that
+// connection (see secaudit_window.go).
+func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]interface{}, connID string, connDone <-chan struct{}) {
 	reqID := getStringField(data, "request_id")
 	action := getStringField(data, "action")
 
@@ -53,7 +58,11 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			"endpoints_observed": len(endpoints),
 			"will_change_data":   consent.StateChanging,
 			"will_delete":        consent.Delete,
-			"note":               secaudit.BaselineDisclaimer,
+			// The same policy the run applies: what it would probe, what it
+			// skips and why, and the opt-ins it was asked with (off unless
+			// the request set them).
+			"plan": secaudit.PlanRun(endpoints, consent),
+			"note": secaudit.BaselineDisclaimer,
 		}, "")
 	case "run":
 		if len(endpoints) == 0 {
@@ -64,15 +73,91 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			}, "")
 			return
 		}
-		runCtx, cancel := context.WithTimeout(context.Background(), secaudit.MaxDurationCeiling+15e9)
-		defer cancel()
-		report := secaudit.Run(runCtx, target, endpoints, secaudit.Config{Consent: consent})
+		// Through the shared run registry, keyed by proxy id: one probe per
+		// proxy whatever started it, and cancellable from the panel or the
+		// MCP tool. Progress is pushed as security_progress frames.
+		inPage := getBoolField(data, "in_page")
+		done, err := secaudit.StartRun(ps.ID, secaudit.RunMeta{ProjectPath: ps.Path, Plan: planPtr(secaudit.PlanRun(endpoints, consent))}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
+			rep := secaudit.Run(ctx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage(), Progress: env.Progress, Track: env.Track, Nonce: env.Nonce})
+			if !inPage {
+				return rep
+			}
+			switch {
+			case ctx.Err() != nil:
+				rep.Limits = append(rep.Limits, "in-page phase not run: the run was cancelled first")
+			case rep.Stopped != "":
+				rep.Limits = append(rep.Limits, "in-page phase not run: the run stopped early ("+rep.Stopped+")")
+			default:
+				// Still RUNNING: the nonce stays live while the browser
+				// re-exercises the app in a frame labelled with it.
+				env.Progress(secaudit.Progress{Phase: "page", EndpointsTotal: rep.EndpointsSeen, EndpointsDone: rep.EndpointsSeen, Requests: rep.RequestsSent, Findings: countFound(rep)})
+				ps.runPageWindow(ctx, env.Nonce, connID, connDone)
+				rep.Limits = append(rep.Limits, securityPageResidual)
+			}
+			return rep
+		}, func(p secaudit.Progress) {
+			writeControlResponse(conn, "security_progress", reqID, p, "")
+		})
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		// The run lives in the shared registry: if this connection goes away
+		// first, stop waiting (the run finishes and its report is in status).
+		select {
+		case <-done:
+		case <-connDone:
+			return
+		}
 		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
 			"mode":   "report",
-			"report": report,
+			"report": secaudit.RunStatusOf(ps.ID).Report,
+		}, "")
+	case "cancel":
+		found, ended := secaudit.CancelRun(ps.ID, 2*time.Second)
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode":        "cancelled",
+			"was_running": found,
+			"stopped":     ended,
+		}, "")
+	case "page-fault":
+		w, err := ps.pageWindowFor(connID)
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		ruleID, err := ps.addPageFault(w, getStringField(data, "path"), getStringSliceField(data, "methods"))
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode": "page-fault", "nonce": w.nonce, "rule_id": ruleID,
+		}, "")
+	case "page-fault-clear":
+		w, err := ps.pageWindowFor(connID)
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode": "page-fault-cleared", "removed": ps.clearPageFault(w),
+		}, "")
+	case "page-done":
+		w, err := ps.pageWindowFor(connID)
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		w.finish()
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{"mode": "page-done"}, "")
+	case "status":
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode":   "status",
+			"status": secaudit.RunStatusOf(ps.ID),
 		}, "")
 	default:
-		writeControlResponse(conn, "security_response", reqID, nil, "unknown security action "+action+" (use \"\"/\"dry-run\" or \"run\")")
+		writeControlResponse(conn, "security_response", reqID, nil, "unknown security action "+action+" (use \"\"/\"dry-run\", \"run\", \"status\", \"cancel\", \"page-fault\", \"page-fault-clear\" or \"page-done\")")
 	}
 }
 
@@ -120,4 +205,16 @@ func endpointPath(raw string) string {
 		p += "?" + u.RawQuery
 	}
 	return p
+}
+
+func planPtr(p secaudit.Plan) *secaudit.Plan { return &p }
+
+func countFound(rep *secaudit.APIReport) int {
+	n := 0
+	for _, f := range rep.Findings {
+		if f.Status == secaudit.StatusFound {
+			n++
+		}
+	}
+	return n
 }

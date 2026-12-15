@@ -31,6 +31,8 @@ const (
 	VerbPorts         = "PORTS"         // Listening-port inventory + orphan pgid management
 	VerbSessionHost   = "SESSION-HOST"  // Daemon-owned detachable PTY sessions (see docs/design/2026-07-03-remote-ssh-design.md §1)
 	VerbScope         = "SCOPE"         // Resolve effective query scope
+	VerbMocks         = "MOCKS"         // Mock services (STATUS, LOG, SHOW, RESET, EVENT, RUN, REPORT)
+	VerbOutbox        = "OUTBOX"        // Caught email and notifications (LIST, SHOW, CLEAR)
 	VerbPublish       = "PUBLISH"       // Public walkthrough share-token lifecycle (control plane; see docs/design/2026-07-13-public-walkthrough-publish-security.md)
 	VerbShim          = "SHIM"          // Shell shim routing (EXEC) + install bookkeeping (REGISTER)
 	VerbInvestigation = "INVESTIGATION" // Per-session investigation record (GET read, MERGE replace-on-write patch)
@@ -98,7 +100,9 @@ const (
 	SubVerbFlowStatus     = "FLOW-STATUS"
 	SubVerbReplayStart    = "REPLAY-START"
 	SubVerbReplayStop     = "REPLAY-STOP"
-	SubVerbSecProbe       = "SEC-PROBE" // Run the active API security baseline against the proxy's upstream
+	SubVerbSecProbe       = "SEC-PROBE"  // Start the active API security baseline against the proxy's upstream
+	SubVerbSecStatus      = "SEC-STATUS" // Progress of the proxy's security probe, and its report once done
+	SubVerbSecCancel      = "SEC-CANCEL" // Cancel the proxy's security probe
 	SubVerbQuery          = "QUERY"
 	SubVerbSetForwards    = "SET-FORWARDS"
 	SubVerbDeveloperEvent = "DEVELOPER-EVENT"
@@ -270,6 +274,9 @@ type ChaosRuleConfig struct {
 
 	// Truncation config
 	TruncatePercent float64 `json:"truncate_percent,omitempty"`
+
+	// MaxHits stops the rule after this many requests (0 = no limit).
+	MaxHits int64 `json:"max_hits,omitempty"`
 
 	// Out-of-order config
 	ReorderMinRequests int `json:"reorder_min_requests,omitempty"`

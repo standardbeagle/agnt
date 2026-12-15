@@ -24,7 +24,7 @@ function runtime(parentIndicator) {
 }
 
 describe('shipped indicator bridge', () => {
-  it('forwards setMessage and switchTab to the parent shell indicator', () => {
+  it('forwards setMessage and switchTab to the parent shell indicator, reporting delivery', () => {
     const calls = [];
     const parentIndicator = {
       setMessage(text) { calls.push(['setMessage', text]); return 'ok-message'; },
@@ -32,18 +32,21 @@ describe('shipped indicator bridge', () => {
     };
     const window = runtime(parentIndicator);
 
-    expect(window.__devtool_indicator.setMessage('hello')).toBe('ok-message');
-    expect(window.__devtool_indicator.switchTab('compose')).toBe('ok-tab');
+    // The forward reports that the parent took the call (true), not the
+    // parent's own return value: board.js uses this to know a message reached
+    // the visible panel, and the panel methods have no return of their own.
+    expect(window.__devtool_indicator.setMessage('hello')).toBe(true);
+    expect(window.__devtool_indicator.switchTab('compose')).toBe(true);
     expect(calls).toEqual([
       ['setMessage', 'hello'],
       ['switchTab', 'compose'],
     ]);
   });
 
-  it('is a safe no-op when no parent indicator is reachable', () => {
+  it('is a safe no-op reporting non-delivery when no parent indicator is reachable', () => {
     const window = runtime(null);
     expect(() => window.__devtool_indicator.setMessage('hello')).not.toThrow();
     expect(() => window.__devtool_indicator.switchTab('compose')).not.toThrow();
-    expect(window.__devtool_indicator.setMessage('hello')).toBeUndefined();
+    expect(window.__devtool_indicator.setMessage('hello')).toBe(false);
   });
 });

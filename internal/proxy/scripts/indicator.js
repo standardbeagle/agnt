@@ -1425,6 +1425,7 @@
       '  padding: 6px 9px; border: none; border-radius: 7px; background: transparent;',
       '  font-family: inherit; font-size: 13px; font-weight: 550; line-height: 1.2; color: ' + c.textMuted + '; cursor: pointer; white-space: nowrap;',
       '  transition: ' + IND_MOTION.transition('color 0.15s ease, background 0.15s ease') + '; }',
+      '.__devtool-tab[hidden] { display: none; }',
       '.__devtool-tab:hover { color: ' + c.text + '; background: ' + hover + '; }',
       '.__devtool-tab[aria-selected="true"] { color: ' + c.text + '; background: ' + tint + '; }',
       '.__devtool-tab svg { flex: 0 0 auto; opacity: 0.7; }',
@@ -1769,6 +1770,10 @@
     { id: 'compose', label: 'Message', title: 'Send message to your AI', primary: true },
     { id: 'errors', label: 'Errors', title: 'JavaScript errors', primary: true },
     { id: 'network', label: 'Network', title: 'Network requests', primary: true },
+    // Shown only while the project's outbox is on (outbox.js).
+    { id: 'outbox', label: 'Outbox', title: 'Email and notifications your app sent', primary: true, when: outboxActive },
+    // Shown only while the project has a mocks block (mocks.js).
+    { id: 'mocks', label: 'Mocks', title: 'Calls your app made to mock services', primary: true, when: mocksActive },
     { id: 'overview', label: 'Overview', title: 'Page overview' },
     { id: 'performance', label: 'Perf', title: 'Performance metrics' },
     { id: 'interactions', label: 'Interact', title: 'User interactions' },
@@ -1776,6 +1781,31 @@
     { id: 'chaos', label: 'Chaos', title: 'Chaos engineering — failure injection' },
     { id: 'structure', label: 'Structure', title: 'Page structure — container boxes, positioning and stacking contexts, overlaps' }
   ];
+  function outboxActive() {
+    return !!(window.__devtool_outbox && window.__devtool_outbox.state().active);
+  }
+
+  // The tab comes and goes with the project's outbox block.
+  function syncOutboxTab(e) {
+    var tab = getInMount('__devtool-tab-outbox');
+    if (tab) tab.hidden = !outboxActive();
+    if (state.activeTab === 'outbox' && !outboxActive()) switchTab('compose');
+    if (!state.panel) return;
+    updateTabBadges();
+    if (e && e.detail && e.detail.arrived && !state.isExpanded) showMicroToast('\u2709 Outbox: new message', TOKENS.colors.info);
+  }
+  document.addEventListener('devtool:outbox', syncOutboxTab);
+
+  function mocksActive() {
+    return !!(window.__devtool_mocks && window.__devtool_mocks.state().active);
+  }
+  document.addEventListener('devtool:mocks', function() {
+    var tab = getInMount('__devtool-tab-mocks');
+    if (tab) tab.hidden = !mocksActive();
+    if (state.activeTab === 'mocks' && !mocksActive()) switchTab('compose');
+    if (state.panel) updateTabBadges();
+  });
+
   var TAB_IDS = TABS.map(function(t) { return t.id; });
 
   function createTabBar() {
@@ -1807,6 +1837,7 @@
       tab.setAttribute('aria-selected', String(state.activeTab === tabInfo.id));
       tab.textContent = tabInfo.label;
       tab.title = tabInfo.title;
+      if (tabInfo.when) tab.hidden = !tabInfo.when();
       tab.onclick = function() {
         setHeaderMenu(moreMenu, moreBtn, false);
         switchTab(tabInfo.id);
@@ -1834,6 +1865,9 @@
   }
 
   function switchTab(tabId) {
+    // A remembered Outbox tab is not there until the project's outbox is.
+    if (tabId === 'outbox' && !outboxActive()) tabId = 'compose';
+    if (tabId === 'mocks' && !mocksActive()) tabId = 'compose';
     if (state.activeTab === 'structure' && tabId !== 'structure' && I.leaveStructureTab) I.leaveStructureTab();
     state.activeTab = tabId;
 
@@ -1855,6 +1889,8 @@
     if (!content) return;
 
     content.innerHTML = '';
+    if (window.__devtool_outbox) window.__devtool_outbox.unmountTab();
+    if (window.__devtool_mocks) window.__devtool_mocks.unmountTab();
     content.style.padding = TOKENS.spacing.lg; // the compose tab tightens it
 
     // Refresh data for the tab before rendering
@@ -1886,6 +1922,12 @@
       case 'chaos':
         refreshChaosData();
         van.add(content, ChaosTabComponent());
+        break;
+      case 'outbox':
+        window.__devtool_outbox.mountTab(content);
+        break;
+      case 'mocks':
+        window.__devtool_mocks.mountTab(content);
         break;
       case 'compose':
         renderComposeTab(content);
@@ -1973,6 +2015,13 @@
       var totalErrors = stats.totalCount;
       updateTabBadge(errorTab, totalErrors, totalErrors > 0 ? 'red' : null);
     }
+
+    // Outbox: how many messages have not been opened
+    // Mocks: calls no mock could answer
+    var mocksTab = getInMount('__devtool-tab-mocks');
+    if (mocksTab) updateTabBadge(mocksTab, mocksActive() ? window.__devtool_mocks.state().unsupported || null : null, null);
+    var outboxTab = getInMount('__devtool-tab-outbox');
+    if (outboxTab) updateTabBadge(outboxTab, outboxActive() ? window.__devtool_outbox.state().unread : null, null);
 
     // Update network tab badge
     var networkTab = getInMount('__devtool-tab-network');
@@ -5217,7 +5266,7 @@
   }
 
   // Export
-  window.__devtool_indicator = {
+  var fullIndicator = {
     init: init,
     show: show,
     hide: hide,
@@ -5253,4 +5302,24 @@
     },
     state: state
   };
+
+  // In a nested frame (the chrome shell's content iframe, or responsive mode's
+  // live frame) init() ran bridge-only: it built no panel, so this module's
+  // setMessage/togglePanel would act on a frame that has no visible chrome.
+  // indicator-bridge.js (shared, loads first in every frame) already installed
+  // a forwarding surface that reaches the TOP-FRAME panel; keep it, so any
+  // nested caller — board.js "Send to AI"/"Share", style-editor attachments —
+  // reaches the VISIBLE panel instead of this dead one. This also covers the
+  // case where the FULL bundle (which includes this module) is served into a
+  // content frame because an in-frame navigation dropped the URL marker: the
+  // frame is still nested and still the shell's content iframe, so frames.js
+  // resolves role 'content' and the bridge still forwards to the parent. The
+  // full implementation stays reachable on the internal namespace for any
+  // same-frame reader (e.g. responsive mode).
+  I.fullIndicator = fullIndicator;
+  if (isNestedFrame() && window.__devtool_indicator && window.__devtool_indicator.bridge) {
+    // Keep the forwarding bridge on window.
+  } else {
+    window.__devtool_indicator = fullIndicator;
+  }
 })();

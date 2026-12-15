@@ -143,3 +143,13 @@ func TestClient_RequestBodyCap(t *testing.T) {
 		t.Fatalf("a small body should be sent: %v", err)
 	}
 }
+
+// The accepted defers are named on every report, with their reason.
+func TestLimits_NameTheAcceptedDefers(t *testing.T) {
+	lims := strings.Join(limitsFor(Config{}, nil, nil), "\n")
+	for _, want := range []string{"signin-fail-open is not probed from the API: it is covered page-side", "header-injection", "strips CR/LF"} {
+		if !strings.Contains(lims, want) {
+			t.Errorf("limits do not say %q:\n%s", want, lims)
+		}
+	}
+}

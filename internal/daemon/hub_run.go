@@ -189,6 +189,26 @@ func (d *Daemon) registerAgntCommands() error {
 		return err
 	}
 
+	// MOCKS command (stand-ins for external services)
+	if err := register(hubpkg.CommandDefinition{
+		Verb:        "MOCKS",
+		SubVerbs:    routerSubVerbs(d.mocksActions()),
+		Description: "Read and drive the project's mock services",
+		Handler:     d.hubHandleMocks,
+	}); err != nil {
+		return err
+	}
+
+	// OUTBOX command (caught email and notifications)
+	if err := register(hubpkg.CommandDefinition{
+		Verb:        "OUTBOX",
+		SubVerbs:    routerSubVerbs(d.outboxActions()),
+		Description: "Read or clear the project's caught email and notifications",
+		Handler:     d.hubHandleOutbox,
+	}); err != nil {
+		return err
+	}
+
 	// CHAOS command
 	if err := register(hubpkg.CommandDefinition{
 		Verb:        "CHAOS",

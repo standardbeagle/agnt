@@ -62,6 +62,7 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: [
             'demos/wireframe-board',
+            'demos/board-on-page',
             'demos/hifi-design',
             'demos/design-audit',
             'demos/design-steer',
@@ -122,6 +123,9 @@ const sidebars: SidebarsConfig = {
         'features/remote-sessions',
         'features/dev-auth',
         'features/security-audit',
+        'features/outbox',
+        'features/mocks',
+        'features/mock-coverage',
       ],
     },
     {

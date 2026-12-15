@@ -48,6 +48,13 @@ type Finding struct {
 	Evidence   string      `json:"evidence,omitempty"` // redacted proof
 	Fix        string      `json:"fix,omitempty"`
 	Reason     string      `json:"reason,omitempty"` // why not_tested
+	// ExercisedAs says how the check sent its request: with the app's session
+	// (the page sender) or without one (the direct sender), or that it could
+	// not run because it needs a session. See the Exercised* constants.
+	ExercisedAs string `json:"exercised_as,omitempty"`
+	// ServerOutput is what the dev server printed (an error line, or its
+	// exit) because of a request this finding is about.
+	ServerOutput []ServerOutput `json:"server_output,omitempty"`
 }
 
 // APIReport is the server-side half of the combined security report.
@@ -68,6 +75,25 @@ type APIReport struct {
 	// Limits lists everything this run did NOT cover, with the reason. It is
 	// never empty: a baseline always has blind spots, and they are stated.
 	Limits []string `json:"limits"`
+	// ServerOutput is every server error line or exit tied to a probe request
+	// during the run. None of it was raised as an incident.
+	ServerOutput []ServerOutput `json:"server_output,omitempty"`
+	// Created is every record a write probe created, with what became of it:
+	// deleted when the API offered a DELETE and delete was opted in, otherwise
+	// left behind with the reason. The run never leaves a created record
+	// unaccounted for.
+	Created []CreatedRecord `json:"created,omitempty"`
+}
+
+// CreatedRecord is a record a write probe created on the server. Cleanup says
+// what happened to it: "deleted" when the API accepted a DELETE and delete was
+// opted in, otherwise "left_behind: <reason>". ID is empty when a record was
+// created but the response carried no id to clean up or name.
+type CreatedRecord struct {
+	Method  string `json:"method"`
+	Path    string `json:"path"`
+	ID      string `json:"id,omitempty"`
+	Cleanup string `json:"cleanup"`
 }
 
 // SkippedRoute records an endpoint the policy withheld, and why.
@@ -83,7 +109,23 @@ type CheckOutcome struct {
 	Status CheckStatus `json:"status"`
 	Found  int         `json:"found,omitempty"`
 	Reason string      `json:"reason,omitempty"`
+	// ExercisedAs says how the check was run: see the Exercised* constants.
+	// "" when nothing exercised it (not tested).
+	ExercisedAs string `json:"exercised_as,omitempty"`
 }
+
+// How a check exercised an endpoint, for the report's provenance column.
+const (
+	// ExercisedPageSession: sent from the page with the app's own session
+	// (same-origin fetch); "passed with your session".
+	ExercisedPageSession = "page_session"
+	// ExercisedDirectNoSession: sent by the direct sender with no session;
+	// "passed unauthenticated".
+	ExercisedDirectNoSession = "direct_no_session"
+	// ExercisedNone: the check needs a session it did not have, so it did not
+	// run; "couldn't test — needs a session".
+	ExercisedNone = "none"
+)
 
 // ConsentReport echoes the opt-ins the run used, so a report is self-describing.
 type ConsentReport struct {

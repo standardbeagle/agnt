@@ -482,6 +482,19 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The Outbox tab exists only while the project's outbox is on.
+	if trusted && ps.outbox.Load() != nil {
+		if werr := asyncConn.WriteSync(ps.outboxStateFrame()); werr != nil {
+			debug.Log("proxy", "failed to send outbox state to browser: %v", werr)
+		}
+	}
+	// Likewise the Mocks tab.
+	if trusted && ps.mocks.Load() != nil {
+		if werr := asyncConn.WriteSync(ps.mocksStateFrame()); werr != nil {
+			debug.Log("proxy", "failed to send mocks state to browser: %v", werr)
+		}
+	}
+
 	defer func() {
 		// By identity: this close must retire this connection's entry only.
 		ps.wsConns.CompareAndDelete(connID, asyncConn)
@@ -490,6 +503,11 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Per-connection dispatch state: captures map is written by the binary
 	// screenshot handler and sketch_capture, read by panel_message.
+	// Closed before handlerWG.Wait runs (defers run last-registered first), so
+	// a handler waiting on this connection (the security run's in-page phase)
+	// stops instead of holding the teardown.
+	connDone := make(chan struct{})
+	defer close(connDone)
 	connState := &wsConnState{
 		ps:           ps,
 		asyncConn:    asyncConn,
@@ -497,6 +515,7 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		captures:     make(map[string]string),
 		spawnHandler: spawnHandler,
 		trusted:      trusted,
+		done:         connDone,
 	}
 	frames := newWSFrameLimiter(time.Now())
 

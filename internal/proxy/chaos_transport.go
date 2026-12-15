@@ -83,6 +83,17 @@ func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return ct.engine.reorderQueue.Submit(req, ct.underlying, rules)
 	}
 
+	// The server does the work; the caller never hears.
+	if ct.engine.HasRuleType(rules, ChaosLostResponse) {
+		resp, err := ct.underlying.RoundTrip(req)
+		if err != nil {
+			return nil, err
+		}
+		resp.Body.Close()
+		ct.engine.stats.dropsInjected.Add(1)
+		return nil, &chaosError{message: "chaos: response lost after the server handled the request"}
+	}
+
 	// Execute request normally
 	return ct.underlying.RoundTrip(req)
 }

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -22,7 +23,7 @@ type SecurityAuditInput struct {
 	// only. "recommend" adds mutation-test recommendations. "api" runs the
 	// active API baseline (needs active:true). "validate" validates AI-suggested
 	// mutation tests submitted in `suggestions`.
-	Action string `json:"action,omitempty" jsonschema:"page (default, passive page audit), recommend (page audit plus mutation-test recommendations), api (active API probe, requires active=true), or validate (check AI-suggested tests)"`
+	Action string `json:"action,omitempty" jsonschema:"page (default, passive page audit), recommend (page audit plus mutation-test recommendations), api (active API probe, requires active=true), status (progress of a running probe), cancel (stop a running probe), or validate (check AI-suggested tests)"`
 	// Active is the separate, explicit opt-in that turns on the active API
 	// probe. Without it, action=api only lists what would run.
 	Active bool `json:"active,omitempty" jsonschema:"Explicit opt-in to SEND active probe requests to the dev API. Off = passive and dry-run only."`
@@ -64,6 +65,9 @@ Actions:
              allow_state_change; DELETE needs allow_delete; logout/payment/
              email routes are skipped. Hard caps on count, rate, concurrency,
              body size and duration.
+  status     progress of the probe running on this proxy (started here or
+             from the panel), and its report once done.
+  cancel     stop the running probe; it stops within about a second.
   validate   validate AI-suggested mutation tests (in suggestions) against the
              observed endpoints. Accepted ones are not stored or run by agnt.
 
@@ -105,11 +109,13 @@ func (dt *DaemonTools) makeSecurityAuditHandler() func(context.Context, *mcp.Cal
 		case "recommend":
 			return dt.runSecurityRecommend(input)
 		case "api":
-			return dt.runAPISecurityAudit(input)
+			return dt.runAPISecurityAudit(ctx, req, input)
+		case "status", "cancel":
+			return dt.runSecurityRunControl(action, input)
 		case "validate":
 			return dt.runSecurityValidate(input)
 		default:
-			return fail[SecurityAuditOutput]("unknown action " + action + " (use page, recommend, api, or validate)")
+			return fail[SecurityAuditOutput]("unknown action " + action + " (use page, recommend, api, status, cancel, or validate)")
 		}
 	}
 }
@@ -244,7 +250,7 @@ func (dt *DaemonTools) runSecurityRecommend(input SecurityAuditInput) (*mcp.Call
 }
 
 // runAPISecurityAudit runs (or dry-runs) the active API baseline.
-func (dt *DaemonTools) runAPISecurityAudit(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+func (dt *DaemonTools) runAPISecurityAudit(ctx context.Context, req *mcp.CallToolRequest, input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
 	eps, err := dt.observedEndpoints(input.ProxyID)
 	if err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("failed to read observed traffic: %v", err))
@@ -264,7 +270,15 @@ func (dt *DaemonTools) runAPISecurityAudit(input SecurityAuditInput) (*mcp.CallT
 		if !input.AllowDelete {
 			b.WriteString("DELETE requests WITHHELD — set allow_delete to include them.\n")
 		}
+		plan := secaudit.PlanRun(eps, secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete})
+		fmt.Fprintf(&b, "\nWould probe %d endpoint(s); %d skipped:\n", len(plan.Probe), len(plan.Skipped))
+		for _, sk := range plan.Skipped {
+			fmt.Fprintf(&b, "  - %s %s: %s\n", sk.Method, sk.Path, sk.Reason)
+		}
 		b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+		if input.Raw {
+			return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"plan": plan}}, nil
+		}
 		return nil, SecurityAuditOutput{Summary: b.String()}, nil
 	}
 
@@ -272,9 +286,15 @@ func (dt *DaemonTools) runAPISecurityAudit(input SecurityAuditInput) (*mcp.CallT
 		Endpoints: eps,
 		Consent:   secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete},
 	}
-	report, err := dt.currentClient().ProxySecProbe(input.ProxyID, payload)
+	if _, err := dt.currentClient().ProxySecProbe(input.ProxyID, payload); err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("active probe failed to start: %v", err))
+	}
+	report, cancelled, err := dt.followSecRun(ctx, req, input.ProxyID)
 	if err != nil {
-		return fail[SecurityAuditOutput](fmt.Sprintf("active probe failed: %v", err))
+		return fail[SecurityAuditOutput](fmt.Sprintf("active probe: %v", err))
+	}
+	if cancelled {
+		return nil, SecurityAuditOutput{Summary: "The request was cancelled, so the probe was cancelled.\n\n" + formatAPIReport(report)}, nil
 	}
 
 	if input.Raw {
@@ -347,6 +367,12 @@ func formatAPIReport(r *secaudit.APIReport) string {
 		}
 		b.WriteString(line + "\n")
 	}
+	if len(r.ServerOutput) > 0 {
+		b.WriteString("\nServer output caused by probe requests (kept out of the incident inbox):\n")
+		for _, so := range r.ServerOutput {
+			fmt.Fprintf(&b, "  • %s → %s: %s\n", so.Request, so.Kind, so.Line)
+		}
+	}
 	if len(r.Skipped) > 0 {
 		b.WriteString("\nSkipped routes:\n")
 		for _, s := range r.Skipped {
@@ -408,3 +434,82 @@ func boolStr(b bool) string {
 }
 
 var _ = proxy.LogEntry{}
+
+// secRunPoll is how often followSecRun reads the run's status.
+const secRunPoll = 300 * time.Millisecond
+
+// followSecRun waits for the proxy's probe to finish, sending MCP progress
+// notifications when the caller asked for them. If the tool call is cancelled
+// the probe is cancelled too, and the partial report returned.
+func (dt *DaemonTools) followSecRun(ctx context.Context, req *mcp.CallToolRequest, proxyID string) (*secaudit.APIReport, bool, error) {
+	var token any
+	if req != nil && req.Params != nil {
+		token = req.Params.GetProgressToken()
+	}
+	t := time.NewTicker(secRunPoll)
+	defer t.Stop()
+	lastReq := -1
+	for {
+		select {
+		case <-ctx.Done():
+			st, err := dt.currentClient().ProxySecCancel(proxyID)
+			if err != nil || st.Report == nil {
+				return &secaudit.APIReport{Stopped: "cancelled", Limits: []string{"The run was cancelled before it reported."}}, true, nil
+			}
+			return st.Report, true, nil
+		case <-t.C:
+		}
+		st, err := dt.currentClient().ProxySecStatus(proxyID)
+		if err != nil {
+			return nil, false, err
+		}
+		if st.State == secaudit.RunDone && st.Report != nil {
+			return st.Report, false, nil
+		}
+		if st.State == secaudit.RunNone {
+			return nil, false, fmt.Errorf("the probe is no longer running and left no report")
+		}
+		if token != nil && req.Session != nil && st.Progress.Requests != lastReq {
+			lastReq = st.Progress.Requests
+			p := st.Progress
+			_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
+				ProgressToken: token,
+				Progress:      float64(p.EndpointsDone),
+				Total:         float64(p.EndpointsTotal),
+				Message:       fmt.Sprintf("%s: %d/%d endpoints, %d requests, %d findings %s", p.Phase, p.EndpointsDone, p.EndpointsTotal, p.Requests, p.Findings, p.Current),
+			})
+		}
+	}
+}
+
+// runSecurityRunControl serves action=status and action=cancel.
+func (dt *DaemonTools) runSecurityRunControl(action string, input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	var st *secaudit.RunStatus
+	var err error
+	if action == "cancel" {
+		st, err = dt.currentClient().ProxySecCancel(input.ProxyID)
+	} else {
+		st, err = dt.currentClient().ProxySecStatus(input.ProxyID)
+	}
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("security probe %s: %v", action, err))
+	}
+	if input.Raw {
+		return nil, SecurityAuditOutput{Summary: "security probe " + st.State, Raw: st}, nil
+	}
+	switch st.State {
+	case secaudit.RunNone:
+		return nil, SecurityAuditOutput{Summary: "No security probe has run on this proxy."}, nil
+	case secaudit.RunRunning:
+		p := st.Progress
+		msg := fmt.Sprintf("Security probe running: %s, %d/%d endpoints, %d requests, %d findings, %s.", p.Phase, p.EndpointsDone, p.EndpointsTotal, p.Requests, p.Findings, p.Elapsed)
+		if p.Cancelling {
+			msg += " Cancel requested; it has not finished stopping yet."
+		}
+		return nil, SecurityAuditOutput{Summary: msg}, nil
+	}
+	if st.Report == nil {
+		return nil, SecurityAuditOutput{Summary: "The last security probe left no report."}, nil
+	}
+	return nil, SecurityAuditOutput{Summary: formatAPIReport(st.Report)}, nil
+}

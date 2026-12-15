@@ -901,10 +901,14 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// "script registry is ephemeral" rule: autostart state does not carry
 		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
 		// looks the handle up by key and is a no-op once the entry is gone.
+		// It also precedes retireMocks: an autostart that has not yet started
+		// the mocks sees it is cancelled (applyMocksCtx) and does not.
 		if d.autostartManager != nil {
 			d.autostartManager.Cancel(projectPath)
 			d.autostartManager.Remove(projectPath)
 		}
+		d.retireMocks(projectPath)
+		d.retireOutbox(projectPath)
 	} else {
 		// Other sessions remain: only remove entries that were orphaned (no observers).
 		for _, pid := range orphanedProcessIDs {

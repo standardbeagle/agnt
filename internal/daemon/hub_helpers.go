@@ -424,6 +424,12 @@ func (d *Daemon) wireProxyLogger(server *proxy.ProxyServer) {
 	d.eventHub.RegisterProxyPath(proxyID, server.Path)
 	server.Logger().SetOnLogEntry(func(entry proxy.LogEntry) {
 		d.mem.NoteActivity()
+		// A browser error/log from the security audit's in-page frame is the
+		// audit's own doing: it stays in the traffic log (written before this
+		// callback) and reaches no stream sink, incident or detector.
+		if isSecurityProbeFrame(entry) {
+			return
+		}
 		// Feed transport signals to the tracker before gating so the
 		// classifier sees recovery signals immediately.
 		d.feedTransportSignals(proxyID, entry)
@@ -521,6 +527,12 @@ func (d *Daemon) applyProjectProxySettings(server *proxy.ProxyServer) {
 	if err == nil {
 		d.applyAuthBreakout(server, cfg)
 	}
+	if o := d.outboxFor(server.Path); o != nil {
+		server.SetOutbox(o.box, o.notifications)
+	}
+	if m := d.mocksFor(server.Path); m != nil {
+		server.SetMocks(m)
+	}
 }
 
 // applyAuthBreakout installs the project's auth-breakout rules (top-level
@@ -590,6 +602,19 @@ func classifyCascade(entry proxy.LogEntry, hb *health.HoldBuffer) bool {
 	}
 }
 
+// isSecurityProbeFrame reports a browser error or custom log the proxy marked
+// as raised in the security audit's in-page frame (trusted connection, open
+// window's nonce; see proxy.wsConnState.probeFrame).
+func isSecurityProbeFrame(entry proxy.LogEntry) bool {
+	switch entry.Type {
+	case proxy.LogTypeError:
+		return entry.Error != nil && entry.Error.SecurityProbe
+	case proxy.LogTypeCustom:
+		return entry.Custom != nil && entry.Custom.SecurityProbe
+	}
+	return false
+}
+
 func ownerAsIncidentResource(owner any) *health.ResourceOwner {
 	result, _ := owner.(*health.ResourceOwner)
 	return result
@@ -630,6 +655,11 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 	if d.incidentBus == nil {
 		return
 	}
+	// The security audit's in-page frame: never an incident, and never "the
+	// app handled a fault" for the swallow detector.
+	if isSecurityProbeFrame(entry) {
+		return
+	}
 
 	// Feed the swallowed-error heuristic before any suppression: a watched
 	// injected fault must be recorded as pending even though it is kept out of
@@ -649,10 +679,14 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 	if d.swallowDetector != nil {
 		switch entry.Type {
 		case proxy.LogTypeHTTP:
-			if entry.HTTP != nil && entry.HTTP.Chaos && entry.HTTP.StatusCode >= 400 {
+			// A fault on the security audit's own labelled request is the
+			// audit's evidence, not app behaviour: never a pending fault and
+			// never a correlation anchor for a later app error.
+			probe := entry.HTTP != nil && entry.HTTP.SecurityProbe
+			if !probe && entry.HTTP != nil && entry.HTTP.Chaos && entry.HTTP.StatusCode >= 400 {
 				d.swallowDetector.RecordInjected(proxyID, entry.HTTP.URL, entry.HTTP.StatusCode, time.Now())
 			}
-			if entry.HTTP != nil && entry.HTTP.ChaosSwallowWatch && entry.HTTP.StatusCode >= 400 {
+			if !probe && entry.HTTP != nil && entry.HTTP.ChaosSwallowWatch && entry.HTTP.StatusCode >= 400 {
 				d.swallowDetector.RecordFault(proxyID, entry.HTTP.URL, entry.HTTP.StatusCode, time.Now())
 				d.startSwallowSweeperOnce()
 			}
@@ -687,6 +721,10 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		// but never enter the agent incident inbox — an injected 500 is not a
 		// real backend error to chase.
 		if entry.HTTP.Chaos {
+			return
+		}
+		// The security probe's own requests: their answers are on its report.
+		if entry.HTTP.SecurityProbe {
 			return
 		}
 		// A dev server's clean answer for a source a build failure named is

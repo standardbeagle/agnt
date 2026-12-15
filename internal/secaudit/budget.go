@@ -82,11 +82,11 @@ type Consent struct {
 	// StateChanging allows non-GET methods (POST/PUT/PATCH) and GETs that look
 	// destructive to be sent. Off by default: the run then only sends safe
 	// reads and never creates or mutates data.
-	StateChanging bool
+	StateChanging bool `json:"state_changing"`
 	// Delete additionally allows DELETE. Never implied by StateChanging — a
 	// DELETE is the one method most likely to lose data, so it is always its
 	// own opt-in.
-	Delete bool
+	Delete bool `json:"delete"`
 }
 
 // RouteDecision is the per-endpoint verdict of the safety policy.
@@ -197,4 +197,42 @@ func classifyRoute(method, rawPath string, consent Consent) RouteDecision {
 		return RouteDecision{Skipped: strings.TrimPrefix(err.Error(), "withheld: ")}
 	}
 	return RouteDecision{Probe: true, Mutate: destructive || (m != "GET" && m != "HEAD" && m != "OPTIONS")}
+}
+
+// PlannedRoute is an endpoint a run would probe.
+type PlannedRoute struct {
+	Method      string `json:"method"`
+	Path        string `json:"path"`
+	ChangesData bool   `json:"changes_data"` // sends requests that may create or change data
+}
+
+// Plan is what a run with this consent would touch, for a preview before it
+// is started: every observed endpoint is either in Probe or in Skipped, with
+// the reason.
+type Plan struct {
+	Consent Consent        `json:"consent"`
+	Probe   []PlannedRoute `json:"probe"`
+	Skipped []SkippedRoute `json:"skipped"`
+}
+
+// PlanRun applies the same route policy Run does, without sending anything.
+func PlanRun(endpoints []Endpoint, consent Consent) Plan {
+	p := Plan{Consent: consent, Probe: []PlannedRoute{}, Skipped: []SkippedRoute{}}
+	for _, ep := range endpoints {
+		path := ep.Path
+		if path == "" {
+			path = "/"
+		}
+		method := strings.ToUpper(strings.TrimSpace(ep.Method))
+		if method == "" {
+			method = "GET"
+		}
+		d := classifyRoute(method, path, consent)
+		if !d.Probe {
+			p.Skipped = append(p.Skipped, SkippedRoute{Method: method, Path: stripQuery(path), Reason: d.Skipped})
+			continue
+		}
+		p.Probe = append(p.Probe, PlannedRoute{Method: method, Path: stripQuery(path), ChangesData: d.Mutate})
+	}
+	return p
 }
