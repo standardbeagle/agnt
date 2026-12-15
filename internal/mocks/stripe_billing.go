@@ -240,6 +240,11 @@ func (s *stripe) createSession(q *Req) Reply {
 	if mode == "" {
 		return s.missing("mode")
 	}
+	// Payment-mode checkout is the free basic Stripe; subscription and setup
+	// mode are depth beyond a plain payment: Pro.
+	if mode != "payment" && !s.srv.advanced() {
+		return s.srv.proRefused(q, "checkout in "+mode+" mode")
+	}
 	ui, bad := s.oneOf(q, "ui_mode", "hosted_page", []string{"hosted_page", "hosted"}, "embedded_page", "embedded", "elements", "custom", "form")
 	if bad != nil {
 		return *bad

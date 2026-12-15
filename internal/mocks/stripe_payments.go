@@ -77,6 +77,29 @@ func (s *stripe) customer(q *Req) (string, *Reply) {
 
 // --- payment methods --------------------------------------------------
 
+// gateFreeCard refuses a failure/chaos test card, or a bank method, on the
+// free tier — so a decline, 3-D Secure, dispute, delayed settlement or
+// SEPA/iDEAL test never silently passes as a plain successful payment. Plain
+// success cards stay free. It returns nil when advanced_testing is granted.
+func (s *stripe) gateFreeCard(q *Req, c *testCard) *Reply {
+	if c == nil || s.srv.advanced() {
+		return nil
+	}
+	if c.kind != "" {
+		r := s.srv.proRefused(q, "SEPA Direct Debit and iDEAL")
+		return &r
+	}
+	// Any non-success card is a failure or chaos mode: a decline (code or
+	// decline set), a 3-D Secure challenge (auth), a dispute, or a refund that
+	// does not clear. Refusing loudly keeps a decline/3DS/dispute test from
+	// ever reading as a quiet success it never really ran.
+	if c.code != "" || c.decline != "" || c.auth != "" || c.dispute != "" || c.refund != "" {
+		r := s.srv.proRefused(q, "the failure and chaos test cards (decline, 3-D Secure, dispute, refund)")
+		return &r
+	}
+	return nil
+}
+
 func (s *stripe) newPM(c *testCard) object {
 	return object{"id": s.id("pm_"), "object": "payment_method", "type": "card", "created": s.now(), "livemode": false, "customer": nil,
 		"allow_redisplay": "unspecified", "metadata": object{},
@@ -94,10 +117,17 @@ func cardDetails(c *testCard, year int) object {
 // resolvePM finds a payment method, or makes one from a pm_card_ name.
 func (s *stripe) resolvePM(q *Req, id, param string) (object, *Reply) {
 	if c := cardByPM[id]; c != nil && strings.HasPrefix(id, "pm_card_") {
+		if bad := s.gateFreeCard(q, c); bad != nil {
+			return nil, bad
+		}
 		return s.keep(s.newPM(c)), nil
 	}
 	if m := sepaTokenRe.FindStringSubmatch(id); m != nil && sepaTokens[m[1]] != "" {
-		return s.keep(s.newBankPM(banks[sepaTokens[m[1]]])), nil
+		b := banks[sepaTokens[m[1]]]
+		if bad := s.gateFreeCard(q, b); bad != nil {
+			return nil, bad
+		}
+		return s.keep(s.newBankPM(b)), nil
 	}
 	if strings.HasPrefix(id, "pm_card_") || strings.HasPrefix(id, "pm_sepaDebit_") || strings.HasPrefix(id, "pm_usBankAccount_") {
 		r := s.Fail(q, FailUnsupported, 501, "agnt mock: the test payment method "+clip(id, 80)+" is not reproduced here")
@@ -132,6 +162,9 @@ func (s *stripe) pmFromData(q *Req, data object, at string) (object, *Reply) {
 			r := s.Fail(q, FailUnsupported, 501, "agnt mock: payment method type "+clip(t, 40)+" is not supported; only "+strings.Join(payTypes, ", ")+" are")
 			return nil, &r
 		}
+		if bad := s.gateFreeCard(q, &testCard{kind: t}); bad != nil {
+			return nil, bad
+		}
 		pm, bad := s.bankFrom(q, data, strings.TrimSuffix(at, "card"))
 		if bad == nil {
 			s.setBilling(pm, asMap(data["billing_details"]))
@@ -165,6 +198,9 @@ func (s *stripe) pmFromData(q *Req, data object, at string) (object, *Reply) {
 				"message": "Your card was declined. Your request was in test mode, but used a non test card. For a list of valid test cards, visit: https://stripe.com/docs/testing."})
 			return nil, &r
 		}
+	}
+	if bad := s.gateFreeCard(q, c); bad != nil {
+		return nil, bad
 	}
 	pm := s.keep(s.newPM(c))
 	if m := str(card["exp_month"]); m != "" {

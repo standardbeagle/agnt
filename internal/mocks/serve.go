@@ -204,6 +204,14 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	}
 	q.Path = params
 	call.Operation, call.Supported = op.Method+" "+op.Path, true
+	if !srv.advanced() {
+		if info := srv.prov.Info(); info.Pro {
+			return srv.proRefused(q, "the "+info.Title+" mock"), false
+		}
+		if op.Pro {
+			return srv.proRefused(q, op.Method+" "+op.Path), false
+		}
+	}
 	if op.Own {
 		srv.mu.Lock()
 		defer srv.mu.Unlock()

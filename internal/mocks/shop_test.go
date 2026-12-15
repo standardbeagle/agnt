@@ -354,7 +354,9 @@ func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
 	if paypal {
 		services[0] = ServiceConfig{Name: "paypal", Webhook: web.URL + "/hook/paypal"}
 	}
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
+	// Playbooks are Pro (advanced_testing), and they drive the Pro mocks
+	// (PayPal, subscriptions, bounce injection), so the harness grants it.
+	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
 	if err != nil {
 		t.Fatal(err)
 	}

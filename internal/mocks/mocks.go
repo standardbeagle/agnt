@@ -41,6 +41,10 @@ type Info struct {
 	Webhooks string `json:"webhooks,omitempty"`
 	// Limits are the differences from the real service worth knowing.
 	Limits []string `json:"limits,omitempty"`
+	// Pro marks a whole provider that needs the advanced_testing capability:
+	// every prebuilt gateway except the basic happy-path Stripe mock. On the
+	// free tier the provider still starts but refuses every call loudly.
+	Pro bool `json:"pro,omitempty"`
 }
 
 // Op is one supported operation.
@@ -49,6 +53,10 @@ type Op struct {
 	Note         string // what is left out, for the coverage table
 	// Own marks a page or helper agnt adds; it is not the provider's API.
 	Own bool
+	// Pro marks an operation that needs the advanced_testing capability. On
+	// the free tier the router refuses it; the basic happy-path operations
+	// stay free. A whole provider can be Pro instead (Info.Pro).
+	Pro bool
 	Do  func(q *Req) Reply
 }
 
@@ -62,6 +70,7 @@ const (
 	FailFault                      // an injected fault
 	FailInFlight                   // the same idempotency key is being processed
 	FailKeyReuse                   // the key was used with different parameters
+	FailPro                        // the call needs the advanced_testing capability
 )
 
 // Idempotency is a provider's documented retry rule.
@@ -198,6 +207,13 @@ type Options struct {
 	Warn func(service, message string)
 	// NoListen serves only through ServeHTTP (tests).
 	NoListen bool
+	// Advanced reports whether the advanced_testing capability is granted
+	// right now. It is checked live (per request), so installing or removing
+	// a Pro license takes effect without restarting the mocks. Nil means the
+	// free tier: the Pro gateways, Pro operations and failure/chaos modes are
+	// refused, and only the basic happy-path Stripe mock, the user's own mocks
+	// and the mail/SMS catcher work.
+	Advanced func() bool
 }
 
 // Set is one project's mocks.
@@ -238,6 +254,26 @@ type Server struct {
 // after runs f under the service's lock once d has passed: a bank that
 // answers later. A playbook makes such things happen itself, so nothing
 // moves on its own while one runs.
+// advanced reports whether the advanced_testing capability is granted now.
+func (s *Set) advanced() bool { return s.opts.Advanced != nil && s.opts.Advanced() }
+
+func (srv *Server) advanced() bool { return srv.set.advanced() }
+
+// proGate is the message shown when a Pro mock, Pro operation or failure/chaos
+// mode is reached on the free tier. It names the capability and says plainly
+// what the free tier includes, so nothing fails silently.
+const proGate = "needs agnt Pro (the advanced_testing capability). The free tier is the basic happy-path Stripe mock, the mocks you write yourself, and the mail/SMS catcher; the other gateways, the Stripe depth beyond a plain successful payment, and every failure or chaos mode are Pro. If you only need a successful payment, use the basic Stripe mock; for a case the prebuilts do not cover, write your own mock. `agnt license status` shows what is installed"
+
+// proRefused refuses a call that needs advanced_testing, in the provider's own
+// error shape so the client library still parses it. The message starts with
+// "agnt mock" like every other refusal, names what was refused, and points at
+// the free alternatives, so a failure test never passes silently.
+func (srv *Server) proRefused(q *Req, what string) Reply {
+	r := srv.prov.Fail(q, FailPro, 402, "agnt mock: "+what+" "+proGate)
+	q.Note("%s needs the advanced_testing capability; refused on the free tier", what)
+	return r
+}
+
 func (srv *Server) after(d time.Duration, f func()) {
 	gen := srv.gen
 	time.AfterFunc(d, func() {
