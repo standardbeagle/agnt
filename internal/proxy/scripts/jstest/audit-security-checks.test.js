@@ -32,7 +32,7 @@ beforeEach(load);
 describe('registry matches the shipped CHECKS list', () => {
   it('declares exactly the four browser checks', () => {
     const ids = window.__devtool_audit_security_checks.CHECKS.map((c) => c.id);
-    expect(ids).toEqual(['service-worker', 'prototype-pollution', 'dom-xss-sink', 'sensitive-response-fields']);
+    expect(ids).toEqual(['service-worker', 'prototype-pollution', 'dom-xss-sink', 'sensitive-response-fields', 'signin-fail-open']);
   });
 });
 

@@ -63,14 +63,25 @@ func TestBrowserChecks_RegistryMatchesShippedJS(t *testing.T) {
 }
 
 func TestBrowserChecks_EveryCheckHasAJSTest(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("jstest", "audit-security-checks.test.js"))
-	if err != nil {
-		t.Fatalf("read jstest/audit-security-checks.test.js: %v", err)
+	// A browser check's cases may live in any audit-security*.test.js (the
+	// synchronous page checks share one file; the active chaos check has its
+	// own), so scan them all.
+	files, err := filepath.Glob(filepath.Join("jstest", "audit-security*.test.js"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no audit-security jstest files found: %v", err)
 	}
-	test := string(src)
+	var all strings.Builder
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		all.Write(src)
+	}
+	test := all.String()
 	for _, id := range browserChecksFromRegistry() {
 		if !strings.Contains(test, "'"+id+"'") {
-			t.Errorf("browser check %q has no case in jstest/audit-security-checks.test.js (plant a hole and a quiet twin)", id)
+			t.Errorf("browser check %q has no case in any jstest/audit-security*.test.js (plant a hole and a quiet twin)", id)
 		}
 	}
 }

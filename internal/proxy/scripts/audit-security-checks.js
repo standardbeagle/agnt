@@ -21,7 +21,10 @@
     { id: 'service-worker', title: 'A service worker that can cache and replay responses' },
     { id: 'prototype-pollution', title: 'Script that merges input into objects by a key path (prototype pollution)' },
     { id: 'dom-xss-sink', title: 'Untrusted DOM input flowing to an HTML or script sink' },
-    { id: 'sensitive-response-fields', title: 'Secrets or tokens in bootstrap JSON the page already holds' }
+    { id: 'sensitive-response-fields', title: 'Secrets or tokens in bootstrap JSON the page already holds' },
+    // Active, opt-in (chaos): the passive pass reports it not_tested; the real
+    // run lives in audit-security-signin.js and is driven in active mode.
+    { id: 'signin-fail-open', title: 'Auth that fails open when its session dependency is faulted' }
   ];
 
   function finding(check, status, extra) {
@@ -281,10 +284,21 @@
     })];
   }
 
+  // signin-fail-open is an active, opt-in check (it injects a chaos fault on the
+  // page's session dependency and re-exercises the page). The passive pass can't
+  // do that safely, so it reports not_tested; the real run is in
+  // audit-security-signin.js, driven only in active mode.
+  function checkSigninFailOpen() {
+    return [finding('signin-fail-open', 'not_tested', {
+      exercised_as: 'none',
+      reason: 'active check — enable active mode in the security panel to fault the session dependency and test whether auth fails open'
+    })];
+  }
+
   function run(ctx) {
     ctx = ctx || {};
     var out = [];
-    var fns = [checkServiceWorker, checkPrototypePollution, checkDomXssSink, checkSensitiveFields];
+    var fns = [checkServiceWorker, checkPrototypePollution, checkDomXssSink, checkSensitiveFields, checkSigninFailOpen];
     for (var i = 0; i < fns.length; i++) {
       try { out = out.concat(fns[i](ctx) || []); }
       catch (e) {

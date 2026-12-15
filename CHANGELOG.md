@@ -27,6 +27,14 @@
   marker and observes whether it reaches a sink, proving a DOM-XSS path without
   running a payload, contacting the network, or leaving the page instrumented —
   every hook and value is restored even if a page handler throws.
+- **Security audit: `signin-fail-open` (chaos).** A second opt-in, off-by-default
+  browser check that uses agnt's chaos engine — the faithful way to test it,
+  since the API probe bypasses the proxy and chaos. On a signed-in page it faults
+  the session/auth request the page makes (via the existing chaos `add_rule`),
+  re-exercises the gated view, and reports **found** if the page still renders
+  authenticated content (fails open) or **passes** if it fails closed to an error
+  or login, then removes the rule and restores the engine's prior state. Provenance
+  is `page_session`.
 - **Security audit panel (preview → progress → report).** **Tools → Security:
   attack the dev API** now opens a three-state panel instead of a one-click run:
   a dry-run **preview** (target, skipped routes, data-changing opt-ins shown

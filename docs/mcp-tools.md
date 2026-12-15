@@ -902,6 +902,7 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 | `prototype-pollution` | page | Script that merges input into objects by a key path (prototype pollution) |
 | `dom-xss-sink` | page | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
 | `sensitive-response-fields` | page | Secrets or tokens in bootstrap JSON the page already holds |
+| `signin-fail-open` | page | Auth that fails open when its session dependency is faulted |
 <!-- secaudit-checks:end -->
 
 **Safety limits** (enforced in `internal/secaudit`, not just documented): the

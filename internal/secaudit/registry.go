@@ -47,6 +47,7 @@ var Checks = []CheckInfo{
 	{ID: "prototype-pollution", Side: "page", Title: "Script that merges input into objects by a key path (prototype pollution)", Engine: "browser"},
 	{ID: "dom-xss-sink", Side: "page", Title: "Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink", Engine: "browser"},
 	{ID: "sensitive-response-fields", Side: "page", Title: "Secrets or tokens in bootstrap JSON the page already holds", Engine: "browser"},
+	{ID: "signin-fail-open", Side: "page", Title: "Auth that fails open when its session dependency is faulted", Engine: "browser"},
 }
 
 func checkInfo(id string) (CheckInfo, bool) {

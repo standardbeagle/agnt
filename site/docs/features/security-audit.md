@@ -57,6 +57,18 @@ makes no network call and writes nothing that outlives the run, and every hook,
 input value and storage key it touches is restored afterwards — even if a page
 handler throws.
 
+A second opt-in active check, **`signin-fail-open`**, uses agnt's own chaos
+engine — the honest way to test it, because the API probe dials the upstream
+directly and so bypasses the proxy and chaos. On a signed-in page it finds the
+session/auth request the page makes (for example `GET /api/session` or
+`/api/me`), injects a chaos HTTP-error fault on **just that request** using the
+existing chaos rules, then re-exercises the gated view and watches what happens:
+if the page keeps showing authenticated, protected content it **fails open**
+(the finding); if it shows an error or sends you to login it **fails closed**
+(a pass). The chaos rule is then removed and the engine's prior state restored,
+so your own chaos setup is left untouched. It is off by default and runs only in
+active mode.
+
 ## Running it from the panel
 
 **Tools → Security: attack the dev API** opens a panel that runs in three steps,

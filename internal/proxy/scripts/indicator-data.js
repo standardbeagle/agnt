@@ -196,6 +196,22 @@
     }
   }
 
+  // securityChaosAdapter wraps the EXISTING chaos client (chaosRequest ->
+  // ws_chaos.go) in the shape the opt-in signin-fail-open check consumes
+  // (audit-security-signin.js). No second injector: add_rule / remove_rule /
+  // enable / disable / status are the same control-channel actions the chaos
+  // panel uses. removeRule is a clean per-rule undo, so the user's own chaos
+  // rules are never disturbed.
+  function securityChaosAdapter() {
+    return {
+      status: function(cb) { chaosRequest('status', {}, function(r, e) { cb(r || null, e || null); }); },
+      enable: function(cb) { chaosRequest('enable', {}, function(r, e) { cb(r || null, e || null); }); },
+      disable: function(cb) { chaosRequest('disable', {}, function(r, e) { cb(r || null, e || null); }); },
+      addRule: function(rule, cb) { chaosRequest('add_rule', { rule: rule }, function(r, e) { cb(r || null, e || null); }); },
+      removeRule: function(id, cb) { chaosRequest('remove_rule', { rule_id: id }, function(r, e) { cb(r || null, e || null); }); }
+    };
+  }
+
   // ============================================
   // Security baseline client (ws_security.go)
   // security_request out, security_response back, keyed by request_id. "run"
@@ -551,6 +567,7 @@
   I.securityPending = securityPending;
   I.securityProgress = securityProgress;
   I.securityRequest = securityRequest;
+  I.securityChaosAdapter = securityChaosAdapter;
   I.chaosRequest = chaosRequest;
   I.applyChaosSnapshot = applyChaosSnapshot;
   I.refreshChaosData = refreshChaosData;
