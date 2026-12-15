@@ -2,13 +2,17 @@ package secaudit
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -124,6 +128,41 @@ func vulnerableApp() http.Handler {
 		w.WriteHeader(401)
 	})
 
+	// Stored XSS: a posted name is stored and listed back unescaped in HTML.
+	var vcomments []string
+	var vmu sync.Mutex
+	mux.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+			var in map[string]any
+			_ = json.Unmarshal(raw, &in)
+			vmu.Lock()
+			vcomments = append(vcomments, strOf(in["name"]))
+			vmu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		vmu.Lock()
+		list := strings.Join(reversed(vcomments), "</li><li>") // newest first
+		vmu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // unescaped
+	})
+
+	// Weak JWT signing key: the server really verifies HS256, but the secret
+	// is a wordlist word ("secret"). alg:none and a wrong key are rejected.
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if verifyHS256(tok, "secret") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
+		}
+		w.WriteHeader(401)
+	})
+
 	return mux
 }
 
@@ -190,6 +229,43 @@ func secureApp() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
+	var scomments []string
+	var smu sync.Mutex
+	mux.HandleFunc("/api/comments", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		if r.Method == "POST" {
+			if o := r.Header.Get("Origin"); o != "" && o != "https://app.example.com" {
+				w.WriteHeader(403)
+				_, _ = w.Write([]byte(`{"error":"forbidden origin"}`))
+				return
+			}
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+			var in map[string]any
+			_ = json.Unmarshal(raw, &in)
+			smu.Lock()
+			scomments = append(scomments, html.EscapeString(strOf(in["name"])))
+			smu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		smu.Lock()
+		list := strings.Join(reversed(scomments), "</li><li>") // newest first
+		smu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // values already escaped
+	})
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if verifyHS256(tok, "a-long-random-secret-not-in-any-wordlist-9f3b7") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
+		}
+		w.WriteHeader(401)
+	})
 	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -208,6 +284,35 @@ func secureApp() http.Handler {
 		w.WriteHeader(401)
 	})
 	return mux
+}
+
+// verifyHS256 checks a JWT's HS256 signature against secret and rejects
+// alg:none. It is the fixtures' stand-in for real JWT verification.
+func verifyHS256(token, secret string) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[2] == "" {
+		return false
+	}
+	hb, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	var h map[string]any
+	if json.Unmarshal(hb, &h) != nil || h["alg"] == "none" || h["alg"] != "HS256" {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(want), []byte(parts[2]))
+}
+
+func reversed(in []string) []string {
+	out := make([]string, len(in))
+	for i, v := range in {
+		out[len(in)-1-i] = v
+	}
+	return out
 }
 
 func strOf(v any) string {
@@ -245,6 +350,8 @@ func sampleEndpoints() []Endpoint {
 		{Method: "POST", Path: "/api/items", SampleBody: `{"name":"x"}`, ContentType: "application/json"},
 		{Method: "GET", Path: "/api/data"},
 		{Method: "GET", Path: "/api/me", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
+		{Method: "POST", Path: "/api/comments", SampleBody: `{"name":"hi"}`, ContentType: "application/json"},
+		{Method: "GET", Path: "/api/session", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
 	}
 }
 
@@ -267,7 +374,7 @@ func TestProbe_VulnerableAppFindsEveryHole(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss"} {
 		if len(findingsByCheck(rep, check)) == 0 {
 			t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
 		}
@@ -285,7 +392,7 @@ func TestProbe_SecureTwinStaysQuiet(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss"} {
 		if fs := findingsByCheck(rep, check); len(fs) != 0 {
 			t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
 		}

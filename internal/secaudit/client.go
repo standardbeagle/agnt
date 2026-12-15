@@ -52,6 +52,13 @@ func newProbeNonce() string {
 	return hex.EncodeToString(b)
 }
 
+// shortNonce is a 4-byte hex tag to make a probe canary unique per run.
+func shortNonce() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func newClient(target *Target, budget Budget, consent Consent) *client {
 	budget = budget.Clamp()
 	interval := time.Second / time.Duration(budget.MaxRatePerSec)

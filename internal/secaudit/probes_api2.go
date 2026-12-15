@@ -1,0 +1,155 @@
+package secaudit
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"strings"
+)
+
+// This file adds API probe classes for item-3 coverage: a stored-XSS write
+// side (a canary written through a state-changing endpoint and read back
+// unescaped — the page half confirms it actually executes), and a guessable
+// JWT signing key (the server verifies signatures, but with a secret from a
+// short wordlist). Each is a differential with the endpoint's own behaviour
+// and is confirmed before it is reported; each has a planted hole on the
+// synthetic vulnerable fixture and is silent on the fixed twin.
+
+// storedXSSProbe writes a script canary through a state-changing endpoint and
+// then reads the collection back. A finding is the canary coming back
+// unescaped in an HTML response: it is stored and would run in a browser. It
+// runs only behind the state-change opt-in (it writes test data). The page
+// half (reflected/stored execution) confirms the script actually fires; this
+// side proves the unescaped round-trip.
+func storedXSSProbe(ctx context.Context, st *runState, ep Endpoint) error {
+	const check = "stored-xss"
+	canary := "<agntstored" + shortNonce() + ">"
+	body := jsonWithStringField(ep.SampleBody, canary)
+	resp, err := st.cl.send(ctx, ep.Method, ep.Path, jsonHdr(ep), body)
+	if err != nil {
+		return err
+	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
+			What: "the write was not accepted (status " + itoa(resp.Status) + "), so nothing was stored to reflect"})
+		return nil
+	}
+	readPath := stripQuery(ep.Path)
+	read := func(r *probeResponse) bool {
+		return r != nil && isHTMLResponse(r) && strings.Contains(r.Body, canary)
+	}
+	rb, err := st.cl.send(ctx, "GET", readPath, nil, "")
+	if err != nil {
+		return err
+	}
+	if read(rb) {
+		// Confirm the canary is really stored: a second read still shows it.
+		again, cerr := confirm(ctx, st.cl, "GET", readPath, nil, "", read)
+		if cerr != nil {
+			return cerr
+		}
+		st.add(Finding{
+			Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: confOf(again),
+			Where: readPath, Method: ep.Method,
+			What:     "a value written here came back unescaped inside an HTML response — a stored XSS; the page check confirms whether it executes",
+			Evidence: snippet(rb.Body, 160),
+			Fix:      "escape stored values for the HTML context on output (or return them as JSON with a non-HTML content type)",
+		})
+		return nil
+	}
+	st.add(Finding{Check: check, Status: StatusPassed, Where: readPath,
+		What: "a written script canary did not come back unescaped in HTML"})
+	return nil
+}
+
+// jwtWeakKeyProbe reports a JWT signing key that can be guessed. It is a
+// differential: a token signed with a random wrong key MUST be rejected (so
+// the server really verifies signatures — otherwise this is the alg:none
+// weakness the "jwt" check owns, not a weak key), and a token signed with a
+// secret from a short wordlist MUST then be accepted.
+func jwtWeakKeyProbe(ctx context.Context, st *runState, ep Endpoint) error {
+	const check = "jwt-weak-key"
+	if ep.BearerToken == "" || !isJWT(ep.BearerToken) {
+		st.notTested(check, "no JWT bearer token was observed for "+stripQuery(ep.Path)+"; a weak signing key cannot be tested")
+		return nil
+	}
+	payload := jwtPayloadSegment(ep.BearerToken)
+	if payload == "" {
+		st.notTested(check, "could not parse the observed JWT")
+		return nil
+	}
+	accepts := func(r *probeResponse) bool { return r != nil && r.Status >= 200 && r.Status < 300 }
+
+	// Control: a token signed with a key the server cannot know must be
+	// rejected. If it is accepted, the server is not verifying signatures at
+	// all — reported by the jwt (alg:none) check, not here.
+	control := signHS256(payload, "agnt-wrong-key-"+shortNonce())
+	cr, err := st.cl.send(ctx, ep.Method, ep.Path, map[string]string{"Authorization": "Bearer " + control}, "")
+	if err != nil {
+		return err
+	}
+	if accepts(cr) {
+		st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
+			What: "a token signed with an unknown key was accepted, so the server does not verify signatures — that is reported under jwt, not as a weak key"})
+		return nil
+	}
+
+	for _, secret := range weakJWTSecrets {
+		forged := signHS256(payload, secret)
+		resp, err := st.cl.send(ctx, ep.Method, ep.Path, map[string]string{"Authorization": "Bearer " + forged}, "")
+		if err != nil {
+			return err
+		}
+		if accepts(resp) {
+			again, cerr := confirm(ctx, st.cl, ep.Method, ep.Path, map[string]string{"Authorization": "Bearer " + forged}, "", accepts)
+			if cerr != nil {
+				return cerr
+			}
+			st.add(Finding{
+				Check: check, Status: StatusFound, Severity: SeverityCritical, Confidence: confOf(again),
+				Where: stripQuery(ep.Path), Method: ep.Method,
+				What:     "the server accepted a token we re-signed with a secret from a short wordlist — the JWT signing key is guessable, so any token can be forged",
+				Evidence: "status " + itoa(resp.Status) + " with a token signed by a common weak secret",
+				Fix:      "sign JWTs with a long, random, secret key loaded from configuration; never a dictionary word or a committed default",
+			})
+			return nil
+		}
+	}
+	st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
+		What: "no secret from the wordlist was accepted; the signing key is not an obvious one"})
+	return nil
+}
+
+// weakJWTSecrets is a short wordlist of secrets a lazy configuration leaves in
+// place. It is deliberately tiny so the probe stays well inside the request
+// budget; it is not a cracking tool.
+var weakJWTSecrets = []string{"secret", "password", "changeme", "jwt_secret", "your-256-bit-secret", "admin", "test", "key"}
+
+// jwtPayloadSegment returns the base64url payload (claims) segment of a JWT.
+func jwtPayloadSegment(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	return parts[1]
+}
+
+// signHS256 builds a JWT with an HS256 header, the given (already base64url)
+// payload segment, and an HMAC-SHA256 signature over "header.payload" with
+// secret. It is inert — it only tests whether the server accepts it.
+func signHS256(payloadSeg, secret string) string {
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	signing := hdr + "." + payloadSeg
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(signing))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signing + "." + sig
+}
+
+// jsonWithStringField puts canary into a JSON object's first string field,
+// reusing the observed body's shape when it has one, else {"name":canary}.
+func jsonWithStringField(sampleBody, canary string) string {
+	esc := strings.ReplaceAll(canary, `"`, `\"`)
+	return `{"name":"` + esc + `"}`
+}

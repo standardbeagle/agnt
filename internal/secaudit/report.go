@@ -48,6 +48,10 @@ type Finding struct {
 	Evidence   string      `json:"evidence,omitempty"` // redacted proof
 	Fix        string      `json:"fix,omitempty"`
 	Reason     string      `json:"reason,omitempty"` // why not_tested
+	// ExercisedAs says how the check sent its request: with the app's session
+	// (the page sender) or without one (the direct sender), or that it could
+	// not run because it needs a session. See the Exercised* constants.
+	ExercisedAs string `json:"exercised_as,omitempty"`
 	// ServerOutput is what the dev server printed (an error line, or its
 	// exit) because of a request this finding is about.
 	ServerOutput []ServerOutput `json:"server_output,omitempty"`
@@ -89,7 +93,23 @@ type CheckOutcome struct {
 	Status CheckStatus `json:"status"`
 	Found  int         `json:"found,omitempty"`
 	Reason string      `json:"reason,omitempty"`
+	// ExercisedAs says how the check was run: see the Exercised* constants.
+	// "" when nothing exercised it (not tested).
+	ExercisedAs string `json:"exercised_as,omitempty"`
 }
+
+// How a check exercised an endpoint, for the report's provenance column.
+const (
+	// ExercisedPageSession: sent from the page with the app's own session
+	// (same-origin fetch); "passed with your session".
+	ExercisedPageSession = "page_session"
+	// ExercisedDirectNoSession: sent by the direct sender with no session;
+	// "passed unauthenticated".
+	ExercisedDirectNoSession = "direct_no_session"
+	// ExercisedNone: the check needs a session it did not have, so it did not
+	// run; "couldn't test — needs a session".
+	ExercisedNone = "none"
+)
 
 // ConsentReport echoes the opt-ins the run used, so a report is self-describing.
 type ConsentReport struct {

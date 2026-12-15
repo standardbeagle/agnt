@@ -33,6 +33,8 @@ var Checks = []CheckInfo{
 	{"template-injection", "api", "Input evaluated by a server-side template"},
 	{"verbose-errors", "api", "Stack traces in error responses"},
 	{"jwt", "api", "Unsigned tokens accepted"},
+	{"jwt-weak-key", "api", "A JWT signing key guessable from a wordlist"},
+	{"stored-xss", "api", "A written value reflected unescaped when read back"},
 	{"rate-limiting", "api", "No limit on repeated requests"},
 	{"server-stability", "api", "A request that takes the server down"},
 }
