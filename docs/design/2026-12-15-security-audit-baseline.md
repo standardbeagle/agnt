@@ -116,10 +116,8 @@ missing-auth probe only flags clearly account/admin-scoped paths, because a bare
   storage or `window.name` to see whether a value reaches a dangerous sink.
 - Anything behind sign-in. The probe sends no session, because agnt's traffic
   log redacts credentials. For the same reason `jwt` reports not tested.
-- One user reading another's data, mass assignment, type confusion, malformed
-  and oversized bodies, NoSQL and command injection, stored or reflected XSS
-  through the API, CSRF, open redirects and header injection in the API, and
-  double-submit races.
+- One user reading another's data, stored XSS, header injection, GraphQL, form
+  and multipart bodies, weak or expired JWTs, and double-submit races.
 - Prototype pollution, service workers and source-to-sink tracing in the page.
 - Business logic. Recommended tests are a list; agnt does not run them.
 - Endpoints agnt has not seen the app call.

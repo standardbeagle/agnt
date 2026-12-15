@@ -7,7 +7,9 @@
   and, with `active: true`, probes the API endpoints agnt saw the app call. The
   probe covers document and API headers, CSP quality, session cookie flags,
   source maps, CORS, TRACE, account data served without signing in, SQL, path
-  and template injection, stack traces and rate limiting. It sends no session.
+  and template injection, NoSQL and command injection, open redirects, reflected
+  XSS, mass assignment, wrong-typed and oversized bodies, cross-site writes,
+  stack traces and rate limiting. It sends no session.
   Requests that change data, and DELETE, each need their own opt-in. Only the
   proxy's own upstream is contacted, and only on a loopback or private address,
   under caps on count, rate, concurrency, body size and duration. It also lists

@@ -50,6 +50,14 @@ without a signed-in session. It looks for:
 - any origin allowed to read responses
 - TRACE echoing requests back
 - account data served without signing in
+- a redirect target taken from input
+- input reflected unescaped into HTML
+- input reaching a NoSQL query as an operator
+- input reaching a shell
+- privileged fields accepted from the body
+- wrong JSON types crashing the handler
+- no limit on request-body size
+- state change from a cross-site Origin without a token
 - input reaching a SQL statement
 - input reaching a file path
 - input evaluated by a server-side template
@@ -67,10 +75,8 @@ reason), and the report always lists what it did not cover.
   storage or `window.name` to see whether a value reaches a dangerous sink.
 - Anything behind sign-in. The probe sends no session, because agnt's traffic
   log redacts credentials. For the same reason `jwt` reports not tested.
-- One user reading another's data, mass assignment, type confusion, malformed
-  and oversized bodies, NoSQL and command injection, stored or reflected XSS
-  through the API, CSRF, open redirects and header injection in the API, and
-  double-submit races.
+- One user reading another's data, stored XSS, header injection, GraphQL, form
+  and multipart bodies, weak or expired JWTs, and double-submit races.
 - Prototype pollution, service workers and source-to-sink tracing in the page.
 - Business logic. Recommended tests are a list; agnt does not run them.
 - Endpoints agnt has not seen the app call.
@@ -122,7 +128,8 @@ security_audit {proxy_id: "dev", action: "api", active: true}
 security_audit {proxy_id: "dev", action: "api", active: true, allow_state_change: true}
 ```
 
-The page half is also in the panel, under **Audit → Security**.
+Both halves are in the panel's **Audit** menu. The panel's API run sends no
+request that changes data; those opt-ins are on the MCP tool only.
 
 ## See also
 
