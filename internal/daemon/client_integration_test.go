@@ -353,16 +353,26 @@ func TestSessionBasedCleanup(t *testing.T) {
 		}
 	}
 
-	// Verify session1 is unregistered
-	sessionsResult, err := client2.SessionList(protocol.DirectoryFilter{Global: true})
-	if err != nil {
-		t.Fatalf("Failed to list sessions: %v", err)
-	}
-	sessionsList, _ := sessionsResult["sessions"].([]interface{})
-	for _, s := range sessionsList {
-		session := s.(map[string]interface{})
-		if session["code"] == "session1" {
-			t.Error("session1 should have been unregistered")
+	// Verify session1 is unregistered. The process cleanup above can finish
+	// before the unregister does, so this waits on its own deadline.
+	for {
+		sessionsResult, err := client2.SessionList(protocol.DirectoryFilter{Global: true})
+		if err != nil {
+			t.Fatalf("Failed to list sessions: %v", err)
 		}
+		sessionsList, _ := sessionsResult["sessions"].([]interface{})
+		still := false
+		for _, s := range sessionsList {
+			if s.(map[string]interface{})["code"] == "session1" {
+				still = true
+			}
+		}
+		if !still {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("session1 should have been unregistered")
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 }
