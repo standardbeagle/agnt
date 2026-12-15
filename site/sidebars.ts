@@ -21,6 +21,7 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: [
             'demos/vhs-spiral',
+            'demos/nothing-happened',
             'demos/incident-inbox',
             'demos/any-tool-incidents',
             'demos/build-break',

@@ -1,0 +1,107 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.394
+Your AI coding assistant
+
+00:00:01.394 --> 00:00:02.905
+built this dispatch board.
+
+00:00:02.905 --> 00:00:04.706
+A dispatcher has an order open,
+
+00:00:04.706 --> 00:00:05.868
+and clicks a button.
+
+00:00:08.222 --> 00:00:10.819
+Nothing happens. So she types two words:
+
+00:00:10.819 --> 00:00:12.767
+nothing happened. No selector,
+
+00:00:12.767 --> 00:00:15.169
+no screenshot, not even which button.
+
+00:00:16.135 --> 00:00:18.209
+agnt wraps your AI coding tools and gives
+
+00:00:18.209 --> 00:00:19.879
+them a live view of your browser.
+
+00:00:19.879 --> 00:00:21.043
+It records every click,
+
+00:00:21.043 --> 00:00:22.409
+so Claude reads the record.
+
+00:00:22.966 --> 00:00:24.992
+Her last click landed on an empty,
+
+00:00:24.992 --> 00:00:27.077
+invisible box. No request went out,
+
+00:00:27.077 --> 00:00:28.984
+and nothing on the page changed.
+
+00:00:29.511 --> 00:00:31.848
+agnt's layout check asks the live page
+
+00:00:31.848 --> 00:00:34.063
+what that box covers: Assign driver.
+
+00:00:34.063 --> 00:00:35.785
+That's the button she meant.
+
+00:00:36.342 --> 00:00:38.818
+The toast area is meant to float over the board.
+
+00:00:38.818 --> 00:00:40.623
+But the drawer's slide-in transform
+
+00:00:40.623 --> 00:00:42.531
+traps it, right on top of the button,
+
+00:00:42.531 --> 00:00:43.614
+so it eats the click.
+
+00:00:44.145 --> 00:00:46.200
+Claude moves the toasts out of the drawer,
+
+00:00:46.200 --> 00:00:47.423
+to the foot of the board,
+
+00:00:47.423 --> 00:00:49.575
+and lets clicks pass through the empty area.
+
+00:00:49.575 --> 00:00:51.092
+Same check: nothing in the way.
+
+00:00:51.624 --> 00:00:53.591
+It presses the button through agnt.
+
+00:00:53.591 --> 00:00:56.121
+Now the click lands, and the handler crashes:
+
+00:00:56.121 --> 00:00:57.526
+the driver list is empty.
+
+00:00:58.059 --> 00:01:00.870
+The code matches zones with different capitals,
+
+00:01:00.870 --> 00:01:03.741
+North and north, so no driver matches. One line.
+
+00:01:06.563 --> 00:01:08.804
+She clicks again. A real request,
+
+00:01:08.804 --> 00:01:11.316
+the row updates, and agnt shows both.
+
+00:01:11.846 --> 00:01:12.524
+agnt.
+
+00:01:12.774 --> 00:01:14.926
+Your AI sees what you
+
+00:01:15.283 --> 00:01:15.914
+clicked.
+

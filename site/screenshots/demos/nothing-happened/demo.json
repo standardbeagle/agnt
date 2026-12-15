@@ -1,0 +1,124 @@
+{
+  "name": "nothing-happened",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-nothing",
+    "PROXY_PORT": 18467,
+    "UPSTREAM_PORT": 8467
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8467/",
+    "proxy": {
+      "id": "demo-nothing",
+      "target": "http://127.0.0.1:8467",
+      "port": 18467
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band"
+  },
+  "segments": [
+    {
+      "id": "report",
+      "type": "browser",
+      "script": "./segments/report.mjs",
+      "agentSession": true,
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · open source",
+      "title": "Two words were enough.",
+      "chip": "“nothing happened” → fixed",
+      "sub": "agnt records what the person did, so your AI can work out what they meant.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this dispatch board. A dispatcher has an order open, and clicks a button."
+      },
+      {
+        "id": "n2",
+        "beat": "clicked",
+        "text": "Nothing happens. So she types two words: nothing happened. No selector, no screenshot, not even which button."
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It records every click, so Claude reads the record."
+      },
+      {
+        "id": "n4",
+        "beat": "hit",
+        "text": "Her last click landed on an empty, invisible box. No request went out, and nothing on the page changed."
+      },
+      {
+        "id": "n5",
+        "beat": "meant",
+        "text": "agnt's layout check asks the live page what that box covers: Assign driver. That's the button she meant."
+      },
+      {
+        "id": "n6",
+        "beat": "trap",
+        "text": "The toast area is meant to float over the board. But the drawer's slide-in transform traps it, right on top of the button, so it eats the click."
+      },
+      {
+        "id": "n7",
+        "text": "Claude moves the toasts out of the drawer, to the foot of the board, and lets clicks pass through the empty area. Same check: nothing in the way."
+      },
+      {
+        "id": "n8",
+        "beat": "crash",
+        "text": "It presses the button through agnt. Now the click lands, and the handler crashes: the driver list is empty."
+      },
+      {
+        "id": "n9",
+        "text": "The code matches zones with different capitals, North and north, so no driver matches. One line."
+      },
+      {
+        "id": "n10",
+        "beat": "assigned",
+        "text": "She clicks again. A real request, the row updates, and agnt shows both."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.15#> Your AI sees what you"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "clicked.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

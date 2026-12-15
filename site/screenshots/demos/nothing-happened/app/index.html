@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relay Dispatch · Board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="mark">R</span> Relay <b>Dispatch</b></div>
+    <nav>
+      <a class="on" href="#">Board <i>14</i></a>
+      <a href="#">Drivers <i>23</i></a>
+      <a href="#">Zones</a>
+      <a href="#">Customers</a>
+      <a href="#">Reports</a>
+      <a href="#">Settings</a>
+    </nav>
+    <div class="shift">
+      <small>Shift B</small>
+      <strong>14:00 – 22:00</strong>
+      <span>23 drivers on · 4 on break</span>
+    </div>
+  </aside>
+
+  <header class="top">
+    <input class="search" type="search" placeholder="Search orders, customers, drivers" aria-label="Search">
+    <button class="chip">Zone: All ▾</button>
+    <button class="chip on">Status: Open ▾</button>
+    <button class="chip">Priority ▾</button>
+    <span class="grow"></span>
+    <label class="auto"><input type="checkbox"> Auto-dispatch</label>
+    <span class="clock">15:24</span>
+    <span class="avatar" title="Dana Mercer">DM</span>
+  </header>
+
+  <main class="main">
+    <section class="kpis">
+      <div><small>Unassigned</small><strong id="k-open">0</strong></div>
+      <div><small>En route</small><strong>32</strong></div>
+      <div class="warn"><small>Late</small><strong>3</strong></div>
+      <div><small>Avg ETA</small><strong>18 min</strong></div>
+    </section>
+    <div class="tabs"><b>Queue</b><span>En route</span><span>Done today</span><span class="grow"></span><span class="sync">Synced 15:24:08</span></div>
+    <table class="orders">
+      <thead><tr><th>Order</th><th>Customer</th><th>Pickup → Drop-off</th><th>Zone</th><th>Window</th><th>Status</th><th>Driver</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+
+  <aside class="drawer" id="drawer">
+    <div class="d-head">
+      <div><small id="d-id">ORD-0000</small><h2 id="d-customer">—</h2></div>
+      <span class="badge" id="d-priority">Std</span>
+    </div>
+    <dl class="d-meta">
+      <dt>Pickup</dt><dd id="d-from">—</dd>
+      <dt>Drop-off</dt><dd id="d-to">—</dd>
+      <dt>Window</dt><dd id="d-window">—</dd>
+      <dt>Load</dt><dd id="d-items">—</dd>
+      <dt>Zone</dt><dd id="d-zone">—</dd>
+      <dt>Status</dt><dd id="d-status">—</dd>
+    </dl>
+    <label class="field">Driver
+      <select id="driver-select" name="driver"></select>
+    </label>
+    <label class="field">Note for driver
+      <textarea id="d-note" rows="2">Ring at the side door. Trays stay flat.</textarea>
+    </label>
+    <ol class="d-log">
+      <li><b>15:02</b> Order placed by Harbor Bakery</li>
+      <li><b>15:03</b> Paid · card ending 4417</li>
+      <li><b>15:20</b> Marked rush by Dana M.</li>
+    </ol>
+    <footer class="d-foot">
+      <button class="ghost" id="cancel-order">Cancel order</button>
+      <button class="primary" id="assign-driver">Assign driver</button>
+    </footer>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+  </aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
