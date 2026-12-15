@@ -1,6 +1,6 @@
 # Changelog - agnt
 
-## [Unreleased]
+## [0.17.1] - 2026-12-14
 
 ### Fixed
 - **Panel menus on a zoomed page.** On a page that sets CSS `zoom`, the Tools,
