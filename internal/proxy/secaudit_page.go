@@ -3,6 +3,8 @@ package proxy
 import (
 	"context"
 	"errors"
+	"net/http"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/secaudit"
 )
@@ -41,4 +43,21 @@ func (e *SecAuditPageExecutor) ExecInPage(ctx context.Context, script string) (s
 		}
 		return r.Result, nil
 	}
+}
+
+// isSecurityProbe reports whether r carries the label of this proxy's running
+// security probe.
+func (ps *ProxyServer) isSecurityProbe(r *http.Request) bool {
+	return secaudit.IsProbeLabel(ps.ID, r.Header.Get(secaudit.ProbeLabelHeader))
+}
+
+// LastAppRequestAt is when the proxy last forwarded a request that was neither
+// agnt's own nor the security probe's. The daemon uses it to tell whether
+// server output during a probe could have come from real traffic.
+func (ps *ProxyServer) LastAppRequestAt() time.Time {
+	n := ps.lastAppRequest.Load()
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n)
 }

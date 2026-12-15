@@ -54,7 +54,11 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			"endpoints_observed": len(endpoints),
 			"will_change_data":   consent.StateChanging,
 			"will_delete":        consent.Delete,
-			"note":               secaudit.BaselineDisclaimer,
+			// The same policy the run applies: what it would probe, what it
+			// skips and why, and the opt-ins it was asked with (off unless
+			// the request set them).
+			"plan": secaudit.PlanRun(endpoints, consent),
+			"note": secaudit.BaselineDisclaimer,
 		}, "")
 	case "run":
 		if len(endpoints) == 0 {
@@ -68,8 +72,8 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 		// Through the shared run registry, keyed by proxy id: one probe per
 		// proxy whatever started it, and cancellable from the panel or the
 		// MCP tool. Progress is pushed as security_progress frames.
-		done, err := secaudit.StartRun(ps.ID, func(ctx context.Context, progress func(secaudit.Progress)) *secaudit.APIReport {
-			return secaudit.Run(ctx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage(), Progress: progress})
+		done, err := secaudit.StartRun(ps.ID, secaudit.RunMeta{ProjectPath: ps.Path, Plan: planPtr(secaudit.PlanRun(endpoints, consent))}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
+			return secaudit.Run(ctx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage(), Progress: env.Progress, Track: env.Track, Nonce: env.Nonce})
 		}, func(p secaudit.Progress) {
 			writeControlResponse(conn, "security_progress", reqID, p, "")
 		})
@@ -144,3 +148,5 @@ func endpointPath(raw string) string {
 	}
 	return p
 }
+
+func planPtr(p secaudit.Plan) *secaudit.Plan { return &p }

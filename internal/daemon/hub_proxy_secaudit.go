@@ -55,12 +55,15 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 	// the panel). Its own budget bounds it; a cancel stops it within about a
 	// second.
 	endpoints, consent, budget, page := req.Endpoints, req.Consent, req.Budget, p.SecAuditPage()
-	_, err = secaudit.StartRun(p.ID, func(ctx context.Context, progress func(secaudit.Progress)) *secaudit.APIReport {
+	plan := secaudit.PlanRun(endpoints, consent)
+	_, err = secaudit.StartRun(p.ID, secaudit.RunMeta{ProjectPath: p.Path, Plan: &plan}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
 		return secaudit.Run(ctx, target, endpoints, secaudit.Config{
 			Budget:   budget,
 			Consent:  consent,
 			Page:     page,
-			Progress: progress,
+			Progress: env.Progress,
+			Track:    env.Track,
+			Nonce:    env.Nonce,
 		})
 	}, nil)
 	if err != nil {

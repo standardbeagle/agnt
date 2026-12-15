@@ -689,6 +689,10 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 		if entry.HTTP.Chaos {
 			return
 		}
+		// The security probe's own requests: their answers are on its report.
+		if entry.HTTP.SecurityProbe {
+			return
+		}
 		// A dev server's clean answer for a source a build failure named is
 		// that failure's retirement evidence (build_fail_cards.go).
 		d.noteDevServerResponse(proxyID, entry.HTTP)

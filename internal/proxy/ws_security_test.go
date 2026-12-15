@@ -1,8 +1,13 @@
 package proxy
 
 import (
+	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,4 +145,150 @@ func TestSecurityRequest_CancelStopsTheRun(t *testing.T) {
 		}
 	}
 	require.True(t, sawProgress, "no progress frame reached the panel")
+}
+
+// A request carrying the running probe's label is the probe's: it stays in the
+// traffic log marked, but is not recorded in a flow and does not count as app
+// traffic. The same header with any other value is ordinary traffic, so a
+// caller cannot hide its own requests by sending it.
+func TestSecurityProbeTraffic_KeptOutOfRecordings(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	}))
+	defer backend.Close()
+	ps := secProxyToBackend(t, backend)
+
+	envc := make(chan secaudit.RunEnv, 1)
+	done, err := secaudit.StartRun(ps.ID, secaudit.RunMeta{}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
+		envc <- env
+		<-ctx.Done()
+		return &secaudit.APIReport{}
+	}, nil)
+	require.NoError(t, err)
+	env := <-envc
+	defer func() { secaudit.CancelRun(ps.ID, time.Second); <-done }()
+
+	require.NoError(t, ps.StartFlow("f"))
+	send := func(path, label string) {
+		req := httptest.NewRequest("GET", path, nil)
+		if label != "" {
+			req.Header.Set(secaudit.ProbeLabelHeader, label)
+		}
+		ps.handleProxy(httptest.NewRecorder(), req)
+	}
+
+	send("/api/probe", env.Nonce)
+	require.True(t, ps.LastAppRequestAt().IsZero(), "a probe request counted as app traffic")
+	send("/api/spoof", "not-the-nonce")
+	require.False(t, ps.LastAppRequestAt().IsZero(), "app traffic not counted")
+
+	rec, err := ps.StopFlow()
+	require.NoError(t, err)
+	var paths []string
+	for _, c := range rec.Calls {
+		paths = append(paths, c.URL)
+	}
+	require.Len(t, rec.Calls, 1, "flow calls: %v", paths)
+	require.Contains(t, rec.Calls[0].URL, "/api/spoof")
+
+	marked := map[string]bool{}
+	for _, e := range ps.logger.Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}}) {
+		if e.HTTP != nil {
+			marked[e.HTTP.URL] = e.HTTP.SecurityProbe
+		}
+	}
+	require.True(t, marked["/api/probe"], "probe request not marked in the traffic log: %v", marked)
+	require.False(t, marked["/api/spoof"], "a guessed label was accepted: %v", marked)
+}
+
+// The dry-run echoes the plan for the panel's preview: what would be probed,
+// what is skipped and why (logout, payment and data-changing routes), and the
+// opt-ins, off unless the request set them.
+func TestSecurityRequest_DryRunEchoesThePlan(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer backend.Close()
+	ps := secProxyToBackend(t, backend)
+	for _, u := range []string{"/api/logout", "/api/orders"} {
+		m := "GET"
+		if u == "/api/orders" {
+			m = "POST"
+		}
+		ps.logger.LogHTTP(HTTPLogEntry{Method: m, URL: backend.URL + u, StatusCode: 200, Timestamp: time.Now()})
+	}
+	conn, stub := newGateConn(t, ps, true)
+	dispatch(conn, &wsMessage{Type: "security_request", Data: map[string]interface{}{"request_id": "p", "action": "dry-run"}})
+	raw, err := json.Marshal(stub.frames(t)[0]["result"])
+	require.NoError(t, err)
+	var res struct {
+		Plan secaudit.Plan `json:"plan"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &res))
+	require.False(t, res.Plan.Consent.StateChanging)
+	require.False(t, res.Plan.Consent.Delete)
+	skipped := map[string]string{}
+	for _, s := range res.Plan.Skipped {
+		skipped[s.Method+" "+s.Path] = s.Reason
+	}
+	require.Contains(t, skipped, "GET /api/logout", "plan: %s", raw)
+	require.Contains(t, skipped, "POST /api/orders", "plan: %s", raw)
+	require.Contains(t, string(raw), `"state_changing":false`)
+	probed := false
+	for _, p := range res.Plan.Probe {
+		probed = probed || p.Path == "/api/thing"
+	}
+	require.True(t, probed, "plan: %s", raw)
+}
+
+// The probe's own error responses are not typed into the coding assistant's
+// terminal through the overlay; an ordinary one still is.
+func TestSecurityProbeTraffic_NotForwardedToOverlay(t *testing.T) {
+	ln, sock := listenUnix(t)
+	var mu sync.Mutex
+	var bodies []string
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer backend.Close()
+	ps := secProxyToBackend(t, backend)
+	ps.overlayNotifier.SetEndpoint(sock)
+
+	envc := make(chan secaudit.RunEnv, 1)
+	done, err := secaudit.StartRun(ps.ID, secaudit.RunMeta{}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
+		envc <- env
+		<-ctx.Done()
+		return &secaudit.APIReport{}
+	}, nil)
+	require.NoError(t, err)
+	env := <-envc
+	defer func() { secaudit.CancelRun(ps.ID, time.Second); <-done }()
+
+	for _, c := range []struct{ path, label string }{{"/api/probe-err", env.Nonce}, {"/api/app-err", ""}} {
+		req := httptest.NewRequest("GET", c.path, nil)
+		req.RemoteAddr = "127.0.0.1:5555"
+		req.Host = "127.0.0.1:8124"
+		if c.label != "" {
+			req.Header.Set(secaudit.ProbeLabelHeader, c.label)
+		}
+		ps.handleProxy(httptest.NewRecorder(), req)
+	}
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(strings.Join(bodies, "\n"), "/api/app-err")
+	}, 3*time.Second, 20*time.Millisecond, "the ordinary error never reached the overlay")
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotContains(t, strings.Join(bodies, "\n"), "/api/probe-err")
 }

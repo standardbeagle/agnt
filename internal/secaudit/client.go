@@ -34,6 +34,7 @@ type client struct {
 
 	direct *directTransport
 	page   Transport // nil when no trusted page is attached
+	track  func(method, path string) func(status int, failed bool)
 
 	mu       sync.Mutex
 	sent     int
@@ -167,7 +168,18 @@ func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
 	}
 	req.Headers = h
 
+	var ended func(status int, failed bool)
+	if c.track != nil {
+		ended = c.track(req.Method, req.Path)
+	}
 	resp, err := tr.Do(ctx, req, int64(c.budget.MaxBodyBytes))
+	if ended != nil {
+		if err != nil {
+			ended(0, true)
+		} else {
+			ended(resp.Status, false)
+		}
+	}
 	if err != nil {
 		if !req.ViaPage && c.looksLikeHostDown(err) {
 			c.mu.Lock()

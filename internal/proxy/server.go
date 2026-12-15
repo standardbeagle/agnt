@@ -85,6 +85,7 @@ type ProxyServer struct {
 	running           atomic.Bool
 	startTime         time.Time
 	requestSeq        atomic.Int64
+	lastAppRequest    atomic.Int64 // unix nanos; see LastAppRequestAt
 	mu                sync.Mutex
 	cancelFunc        context.CancelFunc
 	// started and stopAnnounced are guarded by mu: Start succeeded, and the

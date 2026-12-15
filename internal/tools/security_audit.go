@@ -270,7 +270,15 @@ func (dt *DaemonTools) runAPISecurityAudit(ctx context.Context, req *mcp.CallToo
 		if !input.AllowDelete {
 			b.WriteString("DELETE requests WITHHELD — set allow_delete to include them.\n")
 		}
+		plan := secaudit.PlanRun(eps, secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete})
+		fmt.Fprintf(&b, "\nWould probe %d endpoint(s); %d skipped:\n", len(plan.Probe), len(plan.Skipped))
+		for _, sk := range plan.Skipped {
+			fmt.Fprintf(&b, "  - %s %s: %s\n", sk.Method, sk.Path, sk.Reason)
+		}
 		b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+		if input.Raw {
+			return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"plan": plan}}, nil
+		}
 		return nil, SecurityAuditOutput{Summary: b.String()}, nil
 	}
 
@@ -358,6 +366,12 @@ func formatAPIReport(r *secaudit.APIReport) string {
 			line += " (" + c.Reason + ")"
 		}
 		b.WriteString(line + "\n")
+	}
+	if len(r.ServerOutput) > 0 {
+		b.WriteString("\nServer output caused by probe requests (kept out of the incident inbox):\n")
+		for _, so := range r.ServerOutput {
+			fmt.Fprintf(&b, "  • %s → %s: %s\n", so.Request, so.Kind, so.Line)
+		}
 	}
 	if len(r.Skipped) > 0 {
 		b.WriteString("\nSkipped routes:\n")

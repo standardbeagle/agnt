@@ -36,6 +36,11 @@ type Config struct {
 	// Progress, when set, receives progress events: at every phase and
 	// endpoint, and at least every half second while the run is going.
 	Progress func(Progress)
+	// Track, when set, is told when each request starts and ends, so output
+	// it causes on the server can be tied to it (see Attribute).
+	Track func(method, path string) func(status int, failed bool)
+	// Nonce, when set, is the probe label value (StartRun supplies it).
+	Nonce string
 }
 
 // checkState accumulates a check's status across endpoints.
@@ -117,6 +122,10 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	cl := newClient(target, budget, cfg.Consent)
 	if cfg.Page != nil {
 		cl.page = &PageTransport{Exec: cfg.Page}
+	}
+	cl.track = cfg.Track
+	if cfg.Nonce != "" {
+		cl.nonce = cfg.Nonce
 	}
 	defer cl.close()
 

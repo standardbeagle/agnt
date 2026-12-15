@@ -921,6 +921,25 @@ can still become an incident, because agnt reads process output. Secrets are red
 If the dev server stops responding mid-run, the probe stops and names the
 request that preceded it.
 
+**Probe traffic and incidents**: probe requests carry `X-Agnt-Security-Probe`
+set to the run's random nonce. A request through the proxy with the live
+run's value stays in the traffic log marked `security_probe`, but is not an
+incident, is not forwarded to the overlay, and is not recorded in flows or
+replay recordings; any other value is ordinary traffic. A dev-server error
+line or exit from the proxy's project while a probe request is open (or within
+2 s after one failed) is moved onto the report as `server_output`, linked to
+the finding for that path, and is no incident. If the proxy forwarded any
+other request in that window, the output cannot be told apart: it stays an
+incident, its summary labelled as possibly the probe's doing, and the report
+counts it under limits. Traffic that bypasses the proxy (a direct curl, a
+background job) is not visible, so an error it causes during a probe request
+is attributed to the probe.
+
+**Preview**: the dry run (`active:false`, or the panel's `dry-run`) returns
+`plan`: `plan.probe[]` (`method`, `path`, `changes_data`), `plan.skipped[]`
+(`method`, `path`, `reason`) and `plan.consent` (`state_changing`, `delete`,
+both false unless set). `status` echoes the plan of the running or last run.
+
 **Running and cancelling**: one probe runs per proxy, whichever surface
 started it. `action:"api"` waits for the report and sends MCP progress
 notifications when the call carries a progress token; cancelling the tool call

@@ -141,6 +141,11 @@ type HTTPLogEntry struct {
 	// 500 is not mistaken for a real backend error. The swallow detector also
 	// keys off this flag.
 	Chaos bool `json:"chaos,omitempty"`
+	// SecurityProbe marks a request sent by this proxy's running security
+	// probe (labelled with the run's nonce). It stays in the traffic log but
+	// is no incident, no overlay error, and is not recorded in flows or
+	// replay recordings.
+	SecurityProbe bool `json:"security_probe,omitempty"`
 	// ChaosSwallowWatch is set when this injected fault should be watched by
 	// the swallowed-error heuristic — i.e. chaos injected it AND the proxy's
 	// runtime swallow-detect toggle (browser panel) was on. The daemon records

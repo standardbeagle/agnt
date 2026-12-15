@@ -73,9 +73,15 @@ type RunStatus struct {
 	State    string     `json:"state"`
 	Progress Progress   `json:"progress"`
 	Report   *APIReport `json:"report,omitempty"`
+	// Plan is what the run was started to probe and skip, with its opt-ins.
+	Plan *Plan `json:"plan,omitempty"`
 }
 
 type activeRun struct {
+	nonce      string // the run's probe label value
+	doneAt     time.Time
+	meta       RunMeta
+	ledger     ledger
 	cancel     context.CancelFunc
 	done       chan struct{}
 	mu         sync.Mutex
@@ -91,16 +97,23 @@ type activeRun struct {
 // the report, until the next run for that key replaces it.
 var runs sync.Map // key -> *activeRun
 
-// RunFunc is the run StartRun drives: it must honour ctx and report through
-// progress.
-type RunFunc func(ctx context.Context, progress func(Progress)) *APIReport
+// RunEnv is what StartRun gives the run: pass both into Config.
+type RunEnv struct {
+	Nonce    string // the probe label value; pass as Config.Nonce
+	Progress func(Progress)
+	Track    func(method, path string) func(status int, failed bool)
+}
+
+// RunFunc is the run StartRun drives: it must honour ctx and pass env's
+// Progress and Track into its Config.
+type RunFunc func(ctx context.Context, env RunEnv) *APIReport
 
 // StartRun starts fn in the background under key. onProgress (may be nil) is
 // called with every progress event; the returned channel closes when the run
 // has ended and its report is available from RunStatusOf.
-func StartRun(key string, fn RunFunc, onProgress func(Progress)) (<-chan struct{}, error) {
+func StartRun(key string, meta RunMeta, fn RunFunc, onProgress func(Progress)) (<-chan struct{}, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &activeRun{cancel: cancel, done: make(chan struct{})}
+	r := &activeRun{meta: meta, cancel: cancel, done: make(chan struct{}), nonce: newProbeNonce()}
 	for {
 		prev, loaded := runs.LoadOrStore(key, r)
 		if !loaded {
@@ -121,7 +134,7 @@ started:
 	go func() {
 		defer close(r.done)
 		defer cancel()
-		rep := fn(ctx, func(p Progress) {
+		rep := fn(ctx, RunEnv{Nonce: r.nonce, Track: r.track, Progress: func(p Progress) {
 			p.Cancelling = r.cancelling.Load()
 			r.mu.Lock()
 			r.progress = p
@@ -129,9 +142,10 @@ started:
 			if onProgress != nil {
 				onProgress(p)
 			}
-		})
+		}})
 		r.mu.Lock()
 		r.report = rep
+		r.doneAt = time.Now()
 		r.progress.Phase = "done"
 		r.mu.Unlock()
 	}()
@@ -170,13 +184,40 @@ func RunStatusOf(key string) RunStatus {
 	r := v.(*activeRun)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	st := RunStatus{Progress: r.progress}
+	st := RunStatus{Progress: r.progress, Plan: r.meta.Plan}
 	st.Progress.Cancelling = r.cancelling.Load()
 	select {
 	case <-r.done:
-		st.State, st.Report = RunDone, r.report
+		st.State, st.Report = RunDone, r.withLedger(r.report)
 	default:
 		st.State = RunRunning
 	}
 	return st
+}
+
+// IsProbeLabel reports whether value is the probe label of the run under key:
+// running, or ended within the grace (a page fetch can land just after). The
+// proxy uses it to keep labelled requests out of incidents, error forwarding,
+// flow history and recordings. A caller cannot hide its own traffic by sending
+// the header: the value must be the live run's random nonce.
+func IsProbeLabel(key, value string) bool {
+	if value == "" {
+		return false
+	}
+	v, ok := runs.Load(key)
+	if !ok {
+		return false
+	}
+	r := v.(*activeRun)
+	if r.nonce != value {
+		return false
+	}
+	select {
+	case <-r.done:
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return time.Since(r.doneAt) <= attributionGrace
+	default:
+		return true
+	}
 }

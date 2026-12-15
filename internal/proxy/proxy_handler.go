@@ -738,12 +738,21 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 		body:           &bytes.Buffer{},
 		reqID:          reqID,
 	}
-	if ps.flowCaptureWanted(r) {
+	// A request from this proxy's running security probe is the probe's, not
+	// the app's: no flow or replay recording, no incident, no overlay error.
+	probe := ps.isSecurityProbe(r)
+	if !probe && !IsAgntRoute(r.URL.Path) {
+		ps.lastAppRequest.Store(startTime.UnixNano())
+	}
+	if !probe && ps.flowCaptureWanted(r) {
 		recorder.flowBody = &bytes.Buffer{}
 	}
 	// A replaytest recording keeps the upstream's own response (see
 	// replay_recorder.go); modifyResponse fills the capture.
-	replayCap := ps.replayCaptureFor(r, reqHeaders)
+	var replayCap *replayCapture
+	if !probe {
+		replayCap = ps.replayCaptureFor(r, reqHeaders)
+	}
 	if replayCap != nil {
 		for _, h := range conditionalRequestHeaders {
 			r.Header.Del(h)
@@ -814,6 +823,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 		// A skipped binary body counts only when bytes were skipped: an empty
 		// image response is complete.
 		ResponseBodyIncomplete: recorder.truncated || (recorder.binaryType != "" && recorder.skippedBytes > 0),
+		SecurityProbe:          ps.isSecurityProbe(r),
 	}
 	if recorder.clientCanceled {
 		httpEntry.StatusCode = StatusClientClosedRequest
@@ -827,7 +837,9 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 		httpEntry.Untrusted = !ps.httpCallerTrusted(r)
 	}
 	ps.logger.LogFromConnection(LogEntry{Type: LogTypeHTTP, HTTP: &httpEntry}, httpEntry.Untrusted)
-	ps.recordFlow(r, startTime, duration, httpEntry.StatusCode, reqBody, recorder)
+	if !httpEntry.SecurityProbe {
+		ps.recordFlow(r, startTime, duration, httpEntry.StatusCode, reqBody, recorder)
+	}
 
 	// Track page session
 	ps.pageTracker.TrackHTTPRequest(httpEntry)
@@ -837,7 +849,7 @@ func (ps *ProxyServer) logProxiedRequest(r *http.Request, reqID string, startTim
 	// is supplementary. It types the request's method and path into the
 	// agent's terminal, so — like a browser error frame — only for a trusted
 	// caller. The queue is non-blocking (see OverlayNotifier.EnqueueHTTPError).
-	if isError && !httpEntry.Untrusted && ps.overlayNotifier.IsEnabled() {
+	if isError && !httpEntry.Untrusted && !httpEntry.SecurityProbe && ps.overlayNotifier.IsEnabled() {
 		ps.overlayNotifier.EnqueueHTTPError(ps.ID, httpEntry)
 	}
 }

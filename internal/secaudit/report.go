@@ -48,6 +48,9 @@ type Finding struct {
 	Evidence   string      `json:"evidence,omitempty"` // redacted proof
 	Fix        string      `json:"fix,omitempty"`
 	Reason     string      `json:"reason,omitempty"` // why not_tested
+	// ServerOutput is what the dev server printed (an error line, or its
+	// exit) because of a request this finding is about.
+	ServerOutput []ServerOutput `json:"server_output,omitempty"`
 }
 
 // APIReport is the server-side half of the combined security report.
@@ -68,6 +71,9 @@ type APIReport struct {
 	// Limits lists everything this run did NOT cover, with the reason. It is
 	// never empty: a baseline always has blind spots, and they are stated.
 	Limits []string `json:"limits"`
+	// ServerOutput is every server error line or exit tied to a probe request
+	// during the run. None of it was raised as an incident.
+	ServerOutput []ServerOutput `json:"server_output,omitempty"`
 }
 
 // SkippedRoute records an endpoint the policy withheld, and why.

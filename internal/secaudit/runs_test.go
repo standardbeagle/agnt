@@ -29,9 +29,9 @@ func TestCancel_StopsARunWithinASecond(t *testing.T) {
 	key := t.Name()
 	started := make(chan struct{})
 	var once sync.Once
-	done, err := StartRun(key, func(ctx context.Context, progress func(Progress)) *APIReport {
-		return Run(ctx, tgt, sampleEndpoints(), Config{Progress: func(p Progress) {
-			progress(p)
+	done, err := StartRun(key, RunMeta{}, func(ctx context.Context, env RunEnv) *APIReport {
+		return Run(ctx, tgt, sampleEndpoints(), Config{Track: env.Track, Progress: func(p Progress) {
+			env.Progress(p)
 			if p.Requests > 0 {
 				once.Do(func() { close(started) })
 			}
@@ -93,7 +93,7 @@ func TestCancel_StopsAPageRequest(t *testing.T) {
 func TestStartRun_OnePerKey(t *testing.T) {
 	key := t.Name()
 	block := make(chan struct{})
-	done, err := StartRun(key, func(ctx context.Context, _ func(Progress)) *APIReport {
+	done, err := StartRun(key, RunMeta{}, func(ctx context.Context, _ RunEnv) *APIReport {
 		select {
 		case <-block:
 		case <-ctx.Done():
@@ -103,12 +103,12 @@ func TestStartRun_OnePerKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StartRun(key, func(context.Context, func(Progress)) *APIReport { return nil }, nil); err != ErrRunInProgress {
+	if _, err := StartRun(key, RunMeta{}, func(context.Context, RunEnv) *APIReport { return nil }, nil); err != ErrRunInProgress {
 		t.Fatalf("second run while one is going: %v", err)
 	}
 	close(block)
 	<-done
-	done2, err := StartRun(key, func(context.Context, func(Progress)) *APIReport { return &APIReport{Target: "second"} }, nil)
+	done2, err := StartRun(key, RunMeta{}, func(context.Context, RunEnv) *APIReport { return &APIReport{Target: "second"} }, nil)
 	if err != nil {
 		t.Fatalf("a new run after the first ended: %v", err)
 	}
