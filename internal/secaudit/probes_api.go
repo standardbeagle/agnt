@@ -235,30 +235,62 @@ func bodyProbes(ctx context.Context, st *runState, ep Endpoint, base *probeRespo
 // checks whether the server took them.
 func massAssignmentProbe(ctx context.Context, st *runState, ep Endpoint) error {
 	const check = "mass-assignment"
-	body := `{"name":"agnt-probe","role":"admin","is_admin":true}`
-	resp, err := st.cl.send(ctx, ep.Method, ep.Path, jsonHdr(ep), body)
-	if err != nil {
-		return err
+	accepted := func(r *probeResponse) bool {
+		return r.Status >= 200 && r.Status < 300 && mentionsPrivilege(r.Body)
 	}
-	if resp.Status >= 200 && resp.Status < 300 && mentionsPrivilege(resp.Body) {
-		again, cerr := confirm(ctx, st.cl, ep.Method, ep.Path, jsonHdr(ep), body, func(r *probeResponse) bool {
-			return r.Status >= 200 && r.Status < 300 && mentionsPrivilege(r.Body)
-		})
+	// Try each body encoding: a JSON binder and a form/multipart binder can
+	// differ on whether an unexpected field is dropped. Stop at the first that
+	// the server echoes back.
+	for _, enc := range massAssignEncodings() {
+		hdr := jsonHdr(ep)
+		hdr["Content-Type"] = enc.contentType
+		resp, err := st.cl.send(ctx, ep.Method, ep.Path, hdr, enc.body)
+		if err != nil {
+			return err
+		}
+		if !accepted(resp) {
+			continue
+		}
+		again, cerr := confirm(ctx, st.cl, ep.Method, ep.Path, hdr, enc.body, accepted)
 		if cerr != nil {
 			return cerr
 		}
 		st.add(Finding{
 			Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: confOf(again),
 			Where: stripQuery(ep.Path), Method: ep.Method,
-			What:     "the server accepted and echoed a privileged field (role/is_admin) the form never offered — mass assignment",
+			What:     "the server accepted and echoed a privileged field (role/is_admin) the form never offered — mass assignment (" + enc.name + " body)",
 			Evidence: snippet(resp.Body, 160),
 			Fix:      "bind only an explicit allow-list of fields; never pass the whole request body into a model",
 		})
 		return nil
 	}
 	st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
-		What: "an injected privileged field was not reflected back"})
+		What: "an injected privileged field was not reflected back in any body encoding"})
 	return nil
+}
+
+type bodyEncoding struct {
+	name        string
+	contentType string
+	body        string
+}
+
+// massAssignEncodings is the privileged payload in each body encoding the
+// check tries: JSON, form-urlencoded, and multipart.
+func massAssignEncodings() []bodyEncoding {
+	var mb strings.Builder
+	const boundary = "agntMassAssignBoundary"
+	for _, kv := range [][2]string{{"name", "agnt-probe"}, {"role", "admin"}, {"is_admin", "true"}} {
+		mb.WriteString("--" + boundary + "\r\n")
+		mb.WriteString(`Content-Disposition: form-data; name="` + kv[0] + "\"\r\n\r\n")
+		mb.WriteString(kv[1] + "\r\n")
+	}
+	mb.WriteString("--" + boundary + "--\r\n")
+	return []bodyEncoding{
+		{"json", "application/json", `{"name":"agnt-probe","role":"admin","is_admin":true}`},
+		{"form", "application/x-www-form-urlencoded", "name=agnt-probe&role=admin&is_admin=true"},
+		{"multipart", "multipart/form-data; boundary=" + boundary, mb.String()},
+	}
 }
 
 func mentionsPrivilege(body string) bool {

@@ -1,6 +1,7 @@
 package secaudit
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,9 +9,12 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +71,19 @@ func vulnerableApp() http.Handler {
 		}
 		raw, _ := io.ReadAll(r.Body)
 		body := string(raw)
+		// Form/multipart bodies: a naive binder copies every field, so an
+		// injected role/is_admin is echoed back (mass assignment) in those
+		// encodings too.
+		if kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw); ok {
+			if _, hasRole := kv["role"]; hasRole || kv["is_admin"] == "true" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ok":true,"name":"` + kv["name"] + `","role":"admin","is_admin":true}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"created":1}`))
+			return
+		}
 		var parsed map[string]any
 		if err := json.Unmarshal(raw, &parsed); err != nil { // verbose errors: malformed → stack trace
 			w.WriteHeader(500)
@@ -258,6 +275,13 @@ func secureApp() http.Handler {
 		if len(raw) >= 16*1024 { // bounded body (oversized rejected cleanly)
 			w.WriteHeader(413)
 			_, _ = w.Write([]byte(`{"error":"payload too large"}`))
+			return
+		}
+		// Form/multipart: bind only the allow-listed field; role/is_admin are
+		// dropped in every encoding.
+		if kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw); ok {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"name":"` + kv["name"] + `","created":1}`))
 			return
 		}
 		var in struct {
@@ -544,3 +568,39 @@ func TestProbe_DetectsServerDeath(t *testing.T) {
 }
 
 var _ = net.ParseIP // keep net imported if trimmed
+
+// decodeFormBody parses a form-urlencoded or multipart body into a flat
+// key->value map. It returns ok=false for any other content type (JSON falls
+// through to the handler's JSON path). Test-only.
+func decodeFormBody(contentType string, raw []byte) (map[string]string, bool) {
+	mt, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, false
+	}
+	switch mt {
+	case "application/x-www-form-urlencoded":
+		vals, err := url.ParseQuery(string(raw))
+		if err != nil {
+			return nil, false
+		}
+		out := map[string]string{}
+		for k := range vals {
+			out[k] = vals.Get(k)
+		}
+		return out, true
+	case "multipart/form-data":
+		mr := multipart.NewReader(bytes.NewReader(raw), params["boundary"])
+		form, err := mr.ReadForm(1 << 20)
+		if err != nil {
+			return nil, false
+		}
+		out := map[string]string{}
+		for k, v := range form.Value {
+			if len(v) > 0 {
+				out[k] = v[0]
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}

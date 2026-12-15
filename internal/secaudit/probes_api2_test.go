@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -245,5 +246,71 @@ func TestTamperJWTPayload_FlipsLastPayloadByte(t *testing.T) {
 	}
 	if got := tamperJWTPayload("not-a-jwt"); got != "" {
 		t.Errorf("a non-JWT should yield empty, got %q", got)
+	}
+}
+
+// Mass assignment is caught through a form or multipart body, not just JSON:
+// a server that ignores an unknown JSON field but binds every form field is
+// still vulnerable.
+func TestMassAssignment_FormAndMultipartEncodings(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		bindsForm  bool // echoes privileged fields from a form/multipart body
+		wantStatus CheckStatus
+	}{
+		{"binds form fields", true, StatusFound},
+		{"drops unknown fields", false, StatusPassed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				kv, ok := decodeFormBody(r.Header.Get("Content-Type"), raw)
+				if !ok { // JSON: always drop unknown fields here
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"ok":true,"name":"x"}`))
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.bindsForm && (kv["role"] != "" || kv["is_admin"] == "true") {
+					_, _ = w.Write([]byte(`{"ok":true,"role":"admin","is_admin":true}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"ok":true,"name":"` + kv["name"] + `"}`))
+			}))
+			defer srv.Close()
+			st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{StateChanging: true}), checks: map[string]*checkState{}}
+			defer st.cl.close()
+			if err := massAssignmentProbe(context.Background(), st, Endpoint{Method: "POST", Path: "/api/items", ContentType: "application/json"}); err != nil {
+				t.Fatal(err)
+			}
+			var f *Finding
+			for i := range st.findings {
+				if st.findings[i].Check == "mass-assignment" {
+					f = &st.findings[i]
+				}
+			}
+			if f == nil || f.Status != tc.wantStatus {
+				t.Fatalf("want %s, got %+v", tc.wantStatus, f)
+			}
+			if tc.wantStatus == StatusFound && !strings.Contains(f.What, "form") && !strings.Contains(f.What, "multipart") {
+				t.Fatalf("finding should name the non-JSON encoding: %s", f.What)
+			}
+		})
+	}
+}
+
+func TestMassAssignEncodings_CoversThreeEncodings(t *testing.T) {
+	encs := massAssignEncodings()
+	seen := map[string]bool{}
+	for _, e := range encs {
+		seen[e.name] = true
+		if !strings.Contains(e.body, "admin") {
+			t.Errorf("%s body is missing the privileged field: %q", e.name, e.body)
+		}
+	}
+	for _, want := range []string{"json", "form", "multipart"} {
+		if !seen[want] {
+			t.Errorf("missing the %s encoding", want)
+		}
 	}
 }
