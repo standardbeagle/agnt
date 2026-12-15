@@ -22,7 +22,7 @@ var pageReaders = []string{
 	"accessibility", "audit-utils", "audit-report", "audit-dom", "audit-css",
 	"audit-security", "audit-performance", "audit-api", "audit-loading",
 	"audit-animations", "audit-design", "audit-quality",
-	"diagnostics", "layout", "inspection",
+	"diagnostics", "layout", "inspection", "page-structure",
 	"responsive", "responsive-risk", "text-fragility",
 	"design", "palette",
 }

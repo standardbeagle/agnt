@@ -11,6 +11,7 @@
   var tree = window.__devtool_tree;
   var visual = window.__devtool_visual;
   var layout = window.__devtool_layout;
+  var pageStructure = window.__devtool_page_structure;
   var interactive = window.__devtool_interactive;
   var capture = window.__devtool_capture;
   var accessibility = window.__devtool_accessibility;
@@ -160,6 +161,32 @@
     findStackingContexts: layout.findStackingContexts,
     findOffscreen: layout.findOffscreen,
     diagnoseLayoutIssues: layout.diagnose,
+    findOverlaps: layout.findOverlaps,
+
+    // Page structure: the container box hierarchy (page-structure.js).
+    // pageStructure() -> outline object (selectors only, never DOM nodes) with
+    // .text, the compact form the panel's Send to AI attaches;
+    // pageStructure({format:'text'}) -> just that text.
+    pageStructure: function(opts) {
+      if (!pageStructure) return { error: 'page-structure not loaded in this frame' };
+      var r = pageStructure.analyze(opts);
+      if (r.error) return r;
+      var text = pageStructure.format(r, opts && opts.selected);
+      if (opts && opts.format === 'text') return text;
+      r.text = text;
+      return r;
+    },
+    // elementContext(selector) -> one element's ancestor chain (containing
+    // block and stacking context marked) and children, plus .text.
+    elementContext: function(selector) {
+      if (!pageStructure) return { error: 'page-structure not loaded in this frame' };
+      var ctx = pageStructure.elementContext(selector);
+      if (!ctx.error) {
+        ctx.breadcrumb = pageStructure.breadcrumb(ctx);
+        ctx.text = pageStructure.formatElementContext(ctx, '');
+      }
+      return ctx;
+    },
 
     // ========================================================================
     // VISUAL OVERLAYS

@@ -34,7 +34,7 @@ describe('panel presentation', { timeout: 30_000 }, () => {
     const more = root.getElementById('__devtool-tab-more');
     const menu = h.querySelector('.__devtool-tab-more-menu');
     expect(menu.hidden).toBe(true);
-    expect(labels(menu.querySelectorAll('[role="tab"]'))).toEqual(['Overview', 'Perf', 'Interact', 'History', 'Chaos']);
+    expect(labels(menu.querySelectorAll('[role="tab"]'))).toEqual(['Overview', 'Perf', 'Interact', 'History', 'Chaos', 'Structure']);
 
     more.click();
     expect(menu.hidden).toBe(false);

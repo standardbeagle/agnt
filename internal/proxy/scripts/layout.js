@@ -513,11 +513,157 @@
     };
   }
 
+  // ==========================================================================
+  // findOverlaps(): one box drawn over another's visible area
+  //
+  // diagnose() has no overlap check: click-interception only looks at
+  // interactive controls. This is the general one, in diagnose()'s finding
+  // shape (check 'overlap') so callers can merge the two lists. Kept out of
+  // diagnose() itself so diagnoseLayoutIssues' contract (five checks, by_check
+  // keys) is unchanged for its existing consumers.
+  //
+  // Hit-test based, so it sees what is painted, in the visible viewport only:
+  // for each candidate box (DOM order, parents first) it samples five points
+  // and asks the browser which element is on top. A different element that is
+  // neither an ancestor nor a descendant, painted above the candidate at a
+  // point inside both boxes, is drawn over it. The covering element is climbed
+  // to its outermost box at that point, and a candidate whose parent is
+  // already covered by the same element is not reported again, so one overlap
+  // is one finding. Pinned bars (fixed/sticky) cover content by design at
+  // some scroll position and are not reported (click-interception decides
+  // those), nor is an absolute box placed inside a positioned ancestor that
+  // also holds the box it covers (a badge on a card). Bounded: OVERLAP_MAX_CANDIDATES boxes, DIAG_MAX_PER_CHECK
+  // findings, `total` / `capped` reported. data-agnt-ignore="overlap" on
+  // either box (or an ancestor) suppresses the finding, counted in `ignored`.
+  // ==========================================================================
+
+  var OVERLAP_MAX_CANDIDATES = 600;
+  var OVERLAP_MIN_AREA = 400;   // px²: smaller boxes are icons and glyphs
+  var OVERLAP_MIN_SIDE = 4;     // px: a hairline touch is not an overlap
+  var OVERLAP_SKIP = /^(html|body|head|script|style|link|meta|br|wbr|option|optgroup|source|track|template|noscript)$/;
+
+  function findOverlaps() {
+    var all = pageDom.queryAll('*');
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var isAgnt = function(n) { return !!(utils.isDevtoolElement && utils.isDevtoolElement(n)) || pageDom.isAgntNode(n); };
+    var findings = [];
+    var total = 0, ignored = 0, candidates = 0, scanned = 0;
+    var budgetHit = false;
+    var coveredBy = typeof Map === 'function' ? new Map() : null;
+    var seenPair = {};
+
+    function outermostAt(top, a, x, y) {
+      var t = top;
+      for (var p = t.parentElement; p && p !== pageDom.body() && p !== pageDom.html(); p = p.parentElement) {
+        if (p.contains(a)) break;
+        var pr = p.getBoundingClientRect();
+        if (x < pr.left || x > pr.right || y < pr.top || y > pr.bottom) break;
+        t = p;
+      }
+      return t;
+    }
+
+    for (var i = 0; i < all.length; i++) {
+      var a = all[i];
+      if (scanned >= DIAG_MAX_ELEMENTS) { budgetHit = true; break; }
+      scanned++;
+      if (OVERLAP_SKIP.test(a.localName || '') || isSvgContent(a) || isAgnt(a)) continue;
+      var ar = a.getBoundingClientRect();
+      if (!rectHasArea(ar) || ar.width * ar.height < OVERLAP_MIN_AREA) continue;
+      if (ar.right <= 0 || ar.bottom <= 0 || ar.left >= vw || ar.top >= vh) continue;
+      var ac = pageDom.computed(a);
+      if (ac.display === 'none' || ac.display === 'contents' || ac.visibility === 'hidden' || parseFloat(ac.opacity) === 0) continue;
+      if (candidates >= OVERLAP_MAX_CANDIDATES) { budgetHit = true; break; }
+      candidates++;
+
+      var cover = null, coverPt = null;
+      var pts = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+      for (var k = 0; k < pts.length && !cover; k++) {
+        var x = ar.left + ar.width * pts[k][0], y = ar.top + ar.height * pts[k][1];
+        if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+        var stack = pageDom.elementsFromPoint(x, y);
+        var at = stack.indexOf(a);
+        // a is not painted here at all (clipped away), or nothing is above it.
+        if (at <= 0) continue;
+        for (var q = 0; q < at; q++) {
+          var h = stack[q];
+          if (h === a || a.contains(h) || h.contains(a) || isAgnt(h)) continue;
+          if (isSvgContent(h) && h.ownerSVGElement && h.ownerSVGElement.contains(a)) continue;
+          cover = outermostAt(h, a, x, y); coverPt = [x, y];
+          break;
+        }
+      }
+      if (!cover) continue;
+      if (pinnedAncestor(cover)) continue;
+      // A badge, caption or close button placed with position:absolute inside
+      // a positioned ancestor that also holds the covered box is placed there
+      // on purpose: the author picked that reference box.
+      var cpos = pageDom.computed(cover).position;
+      var op = cover.offsetParent;
+      if (cpos === 'absolute' && op && op !== pageDom.body() && op !== pageDom.html() && op.contains(a)) continue;
+      // One overlap, one finding: the parent already covered by this box (or
+      // by a box inside / around it) speaks for its children.
+      var par = a.parentElement;
+      var prev = par && coveredBy ? coveredBy.get(par) : null;
+      if (coveredBy) coveredBy.set(a, cover);
+      if (prev && (prev === cover || prev.contains(cover) || cover.contains(prev))) continue;
+      var key = utils.generateSelector(cover) + '\u0000' + utils.generateSelector(a);
+      if (seenPair[key]) continue;
+      seenPair[key] = true;
+
+      var cr = cover.getBoundingClientRect();
+      var ow = Math.min(ar.right, cr.right) - Math.max(ar.left, cr.left);
+      var oh = Math.min(ar.bottom, cr.bottom) - Math.max(ar.top, cr.top);
+      if (ow < OVERLAP_MIN_SIDE || oh < OVERLAP_MIN_SIDE) continue;
+      if (ignoredBy(a, 'overlap') || ignoredBy(cover, 'overlap')) { ignored++; continue; }
+      total++;
+      if (findings.length >= DIAG_MAX_PER_CHECK) continue;
+
+      var cc = pageDom.computed(cover);
+      var why = cc.position !== 'static' ? 'position:' + cc.position
+        : (cc.transform && cc.transform !== 'none') ? 'transform'
+        : (parseFloat(cc.marginTop) < 0 || parseFloat(cc.marginLeft) < 0 || parseFloat(ac.marginBottom) < 0 || parseFloat(ac.marginRight) < 0) ? 'negative margin'
+        : 'flow';
+      var pct = Math.round(100 * (ow * oh) / (ar.width * ar.height));
+      var s = selectorFor(a), sc = selectorFor(cover);
+      var f = {
+        check: 'overlap',
+        severity: pct >= 25 ? 'medium' : 'low',
+        selector: s.selector,
+        cause: sc.selector,
+        cause_property: why,
+        detail: sc.selector + ' is drawn over ' + s.selector + ': the boxes overlap by ' + Math.round(ow) + '×' + Math.round(oh) + 'px (' + pct + '% of it) and ' + sc.selector + ' paints on top (' + why + (cc.zIndex !== 'auto' ? ', z-index ' + cc.zIndex : '') + ').',
+        fix: why === 'flow' || why === 'negative margin'
+          ? 'Give the boxes room: remove the negative margin or fixed size that makes them collide, or let the container grow.'
+          : 'Move the covering box (its ' + why + ' offsets take it out of flow onto its neighbour), or reserve space for it in the layout.',
+        avoid: 'Do not hide the overlap with z-index alone: the boxes still collide, only the paint order changes. If the overlap is deliberate, mark it data-agnt-ignore="overlap".',
+        overlap: { width: Math.round(ow), height: Math.round(oh), percent: pct, at: { x: Math.round(coverPt[0]), y: Math.round(coverPt[1]) } }
+      };
+      if (s.ambiguous) f.selector_ambiguous = true;
+      findings.push(f);
+    }
+
+    return {
+      findings: findings,
+      count: findings.length,
+      total: total,
+      scanned: scanned,
+      candidates: candidates,
+      capped: budgetHit || total > findings.length,
+      ignored: ignored,
+      viewport_only: true
+    };
+  }
+
   // Export layout functions
   window.__devtool_layout = {
     findOverflows: findOverflows,
     findStackingContexts: findStackingContexts,
     findOffscreen: findOffscreen,
-    diagnose: diagnose
+    findOverlaps: findOverlaps,
+    diagnose: diagnose,
+    // The shared whole-document budgets, so other scans (page-structure.js)
+    // bound themselves the same way instead of inventing their own numbers.
+    limits: { maxElements: DIAG_MAX_ELEMENTS, maxPerCheck: DIAG_MAX_PER_CHECK, listMaxResults: LIST_MAX_RESULTS }
   };
 })();

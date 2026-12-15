@@ -1217,6 +1217,61 @@
   var __jsdoc_diagnoseLayoutIssues = null;
 
   /**
+   * Find boxes drawn over another box's visible area, in the visible
+   * viewport (hit-test based, so it reports what is painted). Same finding
+   * shape as diagnoseLayoutIssues with check 'overlap': selector is the
+   * covered box, cause the one on top, cause_property what put it there
+   * (position, transform, negative margin, flow). Pinned fixed/sticky bars and
+   * an absolute box placed inside a positioned ancestor that also holds the
+   * covered box are not reported. data-agnt-ignore="overlap" suppresses one.
+   *
+   * @devtool findOverlaps
+   * @category layout
+   * @signature findOverlaps()
+   * @returns {findings:[{check:'overlap', severity, selector, cause, cause_property, detail, fix, avoid, overlap:{width, height, percent, at}}], count, total, scanned, candidates, capped, ignored, viewport_only} - max 15 findings, 600 candidate boxes
+   * @example
+   * __devtool.findOverlaps()
+   */
+  var __jsdoc_findOverlaps = null;
+
+  /**
+   * The whole page as its container box hierarchy: an outline of the
+   * meaningful containers (positioned, containing blocks, stacking contexts,
+   * scroll/clip containers, flex/grid, sectioning and multi-box blocks; runs
+   * of trivial wrappers folded), each tagged with what it starts and the
+   * removable cause, plus every problem (diagnoseLayoutIssues + findOverlaps)
+   * attached to the boxes it names. Stacking causes come from the same
+   * trigger list as getStacking and findStackingContexts. Selectors only,
+   * never DOM nodes. agnt's own UI is excluded.
+   *
+   * @devtool pageStructure
+   * @category layout
+   * @signature pageStructure(opts?)
+   * @param {object} [opts] - {format:'text'} returns only the compact text; {selected:'n12'} appends that entry's detail to the text; {maxNodes:N} lowers the outline limit (max 500)
+   * @returns {root:{id, label, selector, tag, rect, display, position, tags:[{kind, label, cause}], problems, wrappers, stackingRootSelector, children}, counts, problems:[{check, label, severity, selector, cause, cause_property, detail, fix, node, causeNode}], summary, text, scanned, elements, capped, walkCapped, nodesCapped, limits} - 4000-element scan budget, 500 outline entries, capped reported
+   * @example
+   * __devtool.pageStructure({format: 'text'})
+   */
+  var __jsdoc_pageStructure = null;
+
+  /**
+   * Where one element sits: its ancestor chain up to body (trivial wrappers
+   * folded), with the element's containing block and nearest stacking context
+   * marked and their causes, and a summary of its direct children (first 8,
+   * plus any that overflow it or overlap a sibling). The element picker
+   * attaches the same reading to every Element attachment.
+   *
+   * @devtool elementContext
+   * @category layout
+   * @signature elementContext(selector)
+   * @param {string} selector - CSS selector of the element
+   * @returns {selector, label, display, position, size, tags, containingBlock:{selector, label, cause, trap}, stackingContext:{selector, label, cause}, ancestors:[{label, selector, display, position, size, tags, containingBlock?, stackingContext?, wrappers}], children:{count, items:[{label, selector, text, size, display, position, overflows?, clipped?, overlaps?}], more}, breadcrumb, text}
+   * @example
+   * __devtool.elementContext('.modal')
+   */
+  var __jsdoc_elementContext = null;
+
+  /**
    * Fill a form control React-safely: sets the value through the native
    * prototype value setter (so controlled components observe the change) and
    * dispatches input + change events. Handles input, textarea, select,
