@@ -23,7 +23,7 @@ type SecurityAuditInput struct {
 	// only. "recommend" adds mutation-test recommendations. "api" runs the
 	// active API baseline (needs active:true). "validate" validates AI-suggested
 	// mutation tests submitted in `suggestions`.
-	Action string `json:"action,omitempty" jsonschema:"page (default, passive page audit), recommend (page audit plus mutation-test recommendations), api (active API probe, requires active=true), status (progress of a running probe), cancel (stop a running probe), or validate (check AI-suggested tests)"`
+	Action string `json:"action,omitempty" jsonschema:"page (default, passive page audit), recommend (page audit plus mutation-test recommendations), api (active API probe, requires active=true), status (progress of a running probe), cancel (stop a running probe), validate (check AI-suggested tests and store the accepted ones), tests (list stored tests), run-test (run stored tests by test_ids, requires active=true), or regress (re-run every stored test that has passed, requires active=true)"`
 	// Active is the separate, explicit opt-in that turns on the active API
 	// probe. Without it, action=api only lists what would run.
 	Active bool `json:"active,omitempty" jsonschema:"Explicit opt-in to SEND active probe requests to the dev API. Off = passive and dry-run only."`
@@ -34,7 +34,12 @@ type SecurityAuditInput struct {
 	AllowDelete bool `json:"allow_delete,omitempty" jsonschema:"Opt-in to send DELETE requests. Separate from allow_state_change; never implied by it."`
 	// Suggestions carries AI-generated mutation tests for action=validate.
 	Suggestions []secaudit.SuggestedMutation `json:"suggestions,omitempty" jsonschema:"AI-suggested mutation tests to validate against the observed endpoints (action=validate)"`
-	Raw         bool                         `json:"raw,omitempty" jsonschema:"Return full JSON instead of compact text"`
+	// TestIDs selects stored mutation tests for action=run-test.
+	TestIDs []string `json:"test_ids,omitempty" jsonschema:"IDs of stored mutation tests to run (action=run-test); see action=tests"`
+	// Directory overrides the project directory the mutation tests are stored
+	// under. Default: the proxy's project directory.
+	Directory string `json:"directory,omitempty" jsonschema:"Absolute project directory for stored mutation tests (default: the proxy's project)"`
+	Raw       bool   `json:"raw,omitempty" jsonschema:"Return full JSON instead of compact text"`
 }
 
 // SecurityAuditOutput is the tool result.
@@ -69,7 +74,14 @@ Actions:
              from the panel), and its report once done.
   cancel     stop the running probe; it stops within about a second.
   validate   validate AI-suggested mutation tests (in suggestions) against the
-             observed endpoints. Accepted ones are not stored or run by agnt.
+             observed endpoints, and store the accepted ones for this project
+             in .agnt/security/mutation-tests.json.
+  tests      list the stored mutation tests and their last results.
+  run-test   run stored tests (test_ids) through the same guards as api:
+             needs active=true; state-changing ones need allow_state_change,
+             DELETE needs allow_delete. Each result is stored on its test.
+  regress    re-run every stored test that has passed once (the project's
+             regression set); needs active=true.
 
 Every check is reported found, passed, or not-tested (with the reason). The
 report always lists what it does not cover.
@@ -114,8 +126,12 @@ func (dt *DaemonTools) makeSecurityAuditHandler() func(context.Context, *mcp.Cal
 			return dt.runSecurityRunControl(action, input)
 		case "validate":
 			return dt.runSecurityValidate(input)
+		case "tests":
+			return dt.runSecurityListTests(input)
+		case "run-test", "regress":
+			return dt.runSecurityMutationTests(ctx, req, action, input)
 		default:
-			return fail[SecurityAuditOutput]("unknown action " + action + " (use page, recommend, api, status, cancel, or validate)")
+			return fail[SecurityAuditOutput]("unknown action " + action + " (use page, recommend, api, status, cancel, validate, tests, run-test, or regress)")
 		}
 	}
 }
@@ -137,8 +153,8 @@ func (dt *DaemonTools) observedEndpoints(proxyID string) ([]secaudit.Endpoint, e
 		if e.HTTP == nil {
 			continue
 		}
-		// Skip agnt's own control/metrics traffic and untrusted-visitor rows.
-		if e.Untrusted || e.HTTP.Chaos {
+		// Skip agnt's own control/metrics traffic, its own probes, and untrusted-visitor rows.
+		if e.Untrusted || e.HTTP.Chaos || e.HTTP.SecurityProbe {
 			continue
 		}
 		path := pathOf(e.HTTP.URL)
@@ -321,20 +337,30 @@ func (dt *DaemonTools) runSecurityValidate(input SecurityAuditInput) (*mcp.CallT
 	var b strings.Builder
 	fmt.Fprintf(&b, "Validated %d AI-suggested mutation tests: %d accepted, %d rejected.\n\n", len(input.Suggestions), len(accepted), len(rejected))
 	for _, mt := range accepted {
-		fmt.Fprintf(&b, "  ✓ [%s] %s %s — %s (not run)\n", mt.Risk, mt.Method, mt.Path, mt.Mutation)
+		fmt.Fprintf(&b, "  ✓ %s [%s] %s %s — %s (not run)\n", mt.ID, mt.Risk, mt.Method, mt.Path, mt.Mutation)
 	}
 	for _, r := range rejected {
 		fmt.Fprintf(&b, "  ✗ %s %s — rejected: %s\n", r.Suggestion.Method, r.Suggestion.Path, r.Reason)
 	}
-	b.WriteString("\nAccepted suggestions are proposals. agnt does not store or run them.\n")
+	if len(accepted) > 0 {
+		store, serr := dt.mutationStore(input)
+		if serr != nil {
+			fmt.Fprintf(&b, "\nNot stored: %v\n", serr)
+		} else if added, aerr := store.Accept(accepted, time.Now()); aerr != nil {
+			fmt.Fprintf(&b, "\nNot stored: %v\n", aerr)
+		} else {
+			fmt.Fprintf(&b, "\nStored %d new test(s) in %s. Run one with action:\"run-test\", test_ids:[...], active:true.\n", added, store.Path())
+		}
+	}
 	return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"accepted": accepted, "rejected": rejected}}, nil
 }
 
 // secProbePayload mirrors the daemon's secProbeRequest.
 type secProbePayload struct {
-	Endpoints []secaudit.Endpoint `json:"endpoints"`
-	Consent   secaudit.Consent    `json:"consent"`
-	Budget    secaudit.Budget     `json:"budget,omitempty"`
+	Endpoints []secaudit.Endpoint     `json:"endpoints"`
+	Consent   secaudit.Consent        `json:"consent"`
+	Budget    secaudit.Budget         `json:"budget,omitempty"`
+	Mutations []secaudit.MutationTest `json:"mutations,omitempty"`
 }
 
 func formatAPIReport(r *secaudit.APIReport) string {

@@ -83,6 +83,9 @@ type APIReport struct {
 	// left behind with the reason. The run never leaves a created record
 	// unaccounted for.
 	Created []CreatedRecord `json:"created,omitempty"`
+	// Mutations is set on a mutation-test run: each recommended test that was
+	// selected, with its outcome.
+	Mutations []MutationResult `json:"mutations,omitempty"`
 }
 
 // CreatedRecord is a record a write probe created on the server. Cleanup says

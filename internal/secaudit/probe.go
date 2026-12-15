@@ -41,6 +41,10 @@ type Config struct {
 	Track func(method, path string) func(status int, failed bool)
 	// Nonce, when set, is the probe label value (StartRun supplies it).
 	Nonce string
+	// Mutations, when set, makes this a mutation-test run: only these
+	// recommended tests are sent, each through the same guarded client, and
+	// the baseline checks are not run.
+	Mutations []MutationTest
 }
 
 // checkState accumulates a check's status across endpoints.
@@ -183,6 +187,20 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 
 	deduped := dedupeEndpoints(endpoints)
 	rep.EndpointsSeen = len(deduped)
+
+	if len(cfg.Mutations) > 0 {
+		prog.set(func(p *Progress) { p.Phase, p.EndpointsTotal = "mutation-tests", len(cfg.Mutations) })
+		rep.Mutations = runMutations(runCtx, st, cfg.Mutations, deduped)
+		rep.Created = cleanupCreated(runCtx, st)
+		rep.RequestsSent = cl.requestsSent()
+		rep.Duration = time.Since(start)
+		rep.Limits = []string{"mutation-test run: only the selected recommended tests were sent; the baseline checks did not run"}
+		if err := runCtx.Err(); err != nil {
+			rep.Stopped = stopReason(st, rep, err)
+		}
+		prog.set(func(p *Progress) { p.Phase = "done" })
+		return rep
+	}
 
 	stopped := ""
 	var probed []Endpoint // endpoints the policy admitted; the burst picks only from these

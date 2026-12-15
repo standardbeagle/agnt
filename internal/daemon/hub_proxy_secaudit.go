@@ -17,6 +17,9 @@ type secProbeRequest struct {
 	Endpoints []secaudit.Endpoint `json:"endpoints"`
 	Consent   secaudit.Consent    `json:"consent"`
 	Budget    secaudit.Budget     `json:"budget"`
+	// Mutations, when set, runs only these accepted mutation tests. Each must
+	// target one of Endpoints; the run refuses any other path.
+	Mutations []secaudit.MutationTest `json:"mutations,omitempty"`
 }
 
 // hubHandleProxySecProbe handles PROXY SEC-PROBE <id> {endpoints,consent,budget}.
@@ -54,16 +57,17 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 	// SEC-STATUS and stopped with SEC-CANCEL from any surface (the MCP tool,
 	// the panel). Its own budget bounds it; a cancel stops it within about a
 	// second.
-	endpoints, consent, budget, page := req.Endpoints, req.Consent, req.Budget, p.SecAuditPage()
+	endpoints, consent, budget, page, mutations := req.Endpoints, req.Consent, req.Budget, p.SecAuditPage(), req.Mutations
 	plan := secaudit.PlanRun(endpoints, consent)
 	_, err = secaudit.StartRun(p.ID, secaudit.RunMeta{ProjectPath: p.Path, Plan: &plan}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
 		return secaudit.Run(ctx, target, endpoints, secaudit.Config{
-			Budget:   budget,
-			Consent:  consent,
-			Page:     page,
-			Progress: env.Progress,
-			Track:    env.Track,
-			Nonce:    env.Nonce,
+			Budget:    budget,
+			Consent:   consent,
+			Page:      page,
+			Progress:  env.Progress,
+			Track:     env.Track,
+			Nonce:     env.Nonce,
+			Mutations: mutations,
 		})
 	}, nil)
 	if err != nil {

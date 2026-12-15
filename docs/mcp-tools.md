@@ -39,7 +39,7 @@ for an explicit audit request, not routine debugging.
 | `diagnose` | Dead-click triage in one call (`action:"click"`), or layout composite (`action:"layout"`: layout diagnose + current-viewport responsive risk + stacking/container causes, `screenshot_recommended` when a visual finding exists) |
 | `api_audit` | API efficiency audit (waterfall, N+1, duplicate, chatty-load) over the fetch/XHR buffer |
 | `loading_audit` | Loading-UX audit (spinner cascade + concurrent fragmentation) over the spinner timeline |
-| `security_audit` | Security baseline: a page audit and an API probe (`page`, `recommend`, `api`, `validate`). The API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; the target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
+| `security_audit` | Security baseline: a page audit and an API probe (`page`, `recommend`, `api`, `validate`, `tests`, `run-test`, `regress`). The API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; the target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
 | `snapshot` | Visual regression testing (baseline, compare, list, delete, get, screenshot) |
 | `daemon` | Daemon management (status, info, start, stop, restart, stop_all, restart_all, startup_log, doctor) |
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
@@ -919,8 +919,30 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 - `validate` — validate AI-suggested mutation tests (in `suggestions`) against
   the observed endpoints. A suggestion is accepted only if its kind is in the
   closed schema and its path exactly matches an observed endpoint; it never
-  becomes a free-form URL or code. Accepted suggestions are neither stored nor
-  run by agnt.
+  becomes a free-form URL or code. Accepted suggestions are stored for the
+  project in `.agnt/security/mutation-tests.json` (under the proxy's project
+  directory, or `directory`), deduplicated by id.
+- `tests` — lists the stored tests with each one's last outcome.
+- `run-test` — runs stored tests (`test_ids`). It needs `active:true` and goes
+  to the proxy as an ordinary probe run, so the same guards apply: the
+  proxy's own private upstream, the consent opt-ins, the skip list, caps,
+  rate, labelling, cancel, and the accounting of created records. agnt never
+  runs a suggestion's free-form wording. It runs the kind's own request
+  pattern on the suggestion's observed endpoint and parameter, and states the
+  rule it judged by. The kinds it runs are `remove-auth` (Authorization
+  header, or the page's session when a trusted page is connected),
+  `method-change`, `mass-assignment`, `force-state`, `type-confusion`,
+  `negative-value`, `injection-canary`, `oversized-body`, `malformed-body`
+  and `replay-token`. `other-user` (needs a second persona) and `skip-step`
+  (needs a flow) are reported not tested, with that reason. An answer that
+  cannot decide, for example a write accepted without echoing the record, is
+  not tested, never passed. Each result is stored on its test.
+- `regress` — re-runs every stored test that has passed at least once: the
+  project's regression set. A test stays in the set when it later fails,
+  because that failure is the regression. The set is exported in agnt's own
+  format, the store file. It is not exported as a `replaytest` scenario,
+  because replay serves recorded responses from an in-page mock, and a
+  security regression has to reach the real backend.
 
 **Checks run by `api`** (a test compares this table with `secaudit.Checks`):
 
@@ -1032,11 +1054,13 @@ out of incidents for that time.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `proxy_id` | string | required | Proxy ID (or `id` alias) |
-| `action` | string | `page` | `page`, `recommend`, `api`, `status`, `cancel`, or `validate` |
+| `action` | string | `page` | `page`, `recommend`, `api`, `status`, `cancel`, `validate`, `tests`, `run-test`, or `regress` |
 | `active` | bool | false | Opt-in to SEND the API probe requests |
 | `allow_state_change` | bool | false | Opt-in to state-changing requests; creates/modifies test data |
 | `allow_delete` | bool | false | Opt-in to DELETE; never implied by `allow_state_change` |
 | `suggestions` | object[] | — | AI-suggested mutation tests to validate (action=`validate`) |
+| `test_ids` | string[] | — | Stored tests to run (action=`run-test`) |
+| `directory` | string | proxy's project | Absolute project directory for stored tests |
 | `raw` | bool | false | Return full JSON instead of compact text |
 
 **Examples**:
@@ -1045,6 +1069,8 @@ security_audit {proxy_id: "dev"}
 security_audit {proxy_id: "dev", action: "recommend"}
 security_audit {proxy_id: "dev", action: "api", active: true}
 security_audit {proxy_id: "dev", action: "api", active: true, allow_state_change: true}
+security_audit {proxy_id: "dev", action: "run-test", test_ids: ["mt_7194d50b4654"], active: true, allow_state_change: true}
+security_audit {proxy_id: "dev", action: "regress", active: true, allow_state_change: true}
 ```
 
 **Key Files**: `internal/secaudit/` (active prober, safety guard, recommendations), `internal/tools/security_audit.go`, `internal/proxy/scripts/audit-security.js` (passive + active page audit), daemon IPC `PROXY SEC-PROBE`.
