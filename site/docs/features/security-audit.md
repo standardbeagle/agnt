@@ -60,25 +60,43 @@ handler throws.
 A second opt-in active check, **`signin-fail-open`**, uses agnt's own chaos
 engine — the honest way to test it, because the API probe dials the upstream
 directly and so bypasses the proxy and chaos. On a signed-in page it finds the
-session/auth request the page makes (for example `GET /api/session` or
-`/api/me`), injects a chaos HTTP-error fault on **just that request** using the
-existing chaos rules, then re-exercises the gated view and watches what happens:
-if the page keeps showing authenticated, protected content it **fails open**
-(the finding); if it shows an error or sends you to login it **fails closed**
-(a pass). The chaos rule is then removed and the engine's prior state restored,
-so your own chaos setup is left untouched. It is off by default and runs only in
-active mode.
+session/auth request the page made (for example `GET /api/session` or
+`/api/me`), faults **just that path**, re-exercises the gated view and watches
+what happens: if the page keeps showing authenticated, protected content it
+**fails open** (the finding); if it shows an error or sends you to login it
+**fails closed** (a pass).
 
-Turn it on with the panel's **Active in-page checks** opt-in. agnt then picks the
-session request from the calls it has already seen the page make, and re-exercises
-the gated view by booting the same page in a hidden, offscreen frame under the
-fault — so the app's own code decides what to render. The read is **best-effort**:
-it reports a pass when the re-exercised view shows a login form, redirects to a
-login/auth URL, or renders empty or an error, and otherwise reports the page as
-still authenticated. Because that is a heuristic, the finding is marked
-**medium confidence** and spells out how it decided; confirm it against your app
-before acting. Apps that re-check the session only on a user action (not on load)
-may need you to reproduce the flow yourself.
+Turn it on with the panel's **Active in-page checks** opt-in. It then runs as
+part of the security run, not after it:
+
+- After its API checks the run stays open in an **in-page phase** while the
+  panel runs the in-page checks. The phase ends when they finish, when you press
+  **Cancel**, when the tab closes, or after **60 seconds**, whichever comes first.
+- The run itself adds the fault — a 503 on that one path — and removes it on
+  every one of those exits, so a closed or crashed tab cannot leave it behind.
+  Your chaos engine's on/off state and your own chaos rules are never touched.
+- The fault applies only to requests labelled with the run's random token. agnt
+  re-exercises the page by booting it in a hidden, offscreen frame whose
+  same-origin fetch/XHR calls carry that label, so your own tab is never
+  faulted, and whatever the app does under the fault — failed calls, errors,
+  a swallowed error — stays on the report instead of reaching your incidents,
+  the agent, or the overlay.
+- The verdict needs proof the fault landed: if the frame never fetched that
+  path (the session check is a page navigation, or runs only on a user action),
+  the check reports **not tested** rather than guessing.
+- Reading the result is **best-effort**: a login form, a redirect to a
+  login/auth URL, or an empty or error view counts as failing closed; anything
+  else counts as still signed in. The finding is marked **medium confidence**
+  and says how it decided; confirm it against your app before acting.
+
+**Known limit:** subresource loads in that hidden frame — images, scripts,
+styles, the document itself — cannot carry the label, so they are neither
+faulted nor kept out of incidents. If one of them gets an error answer during
+the re-exercise, it is reported as ordinary app traffic. And because the app's
+own code runs in that frame, it can read the run's token while the phase is
+open (at most 60 seconds) and could use it to keep its own errors or requests
+out of incidents for that time. The run's report states both limits whenever
+the in-page phase ran.
 
 ## Running it from the panel
 

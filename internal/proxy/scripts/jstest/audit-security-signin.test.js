@@ -1,12 +1,13 @@
-// DOM/logic tests for the opt-in chaos check signin-fail-open
-// (audit-security-signin.js). The chaos client, the session-request observation
-// and the page re-exercise are injected, so the decision logic AND the chaos
-// lifecycle/restoration are proven here: a fail-open fixture (protected content
-// still shows under the fault) must be `found`, its fail-closed twin must
-// `pass`, and the injected rule must always be removed and the engine's prior
-// state restored — even when re-exercising throws.
+// DOM/logic tests for the opt-in check signin-fail-open
+// (audit-security-signin.js). The run's page window (page-fault /
+// page-fault-clear), the session-request observation and the page re-exercise
+// are injected, so the decision logic and the fault lifecycle are proven here:
+// a fail-open fixture must be `found`, its fail-closed twin must `pass`, a
+// fault that never reached the page is `not_tested`, and a fault the browser
+// set is always cleared — even when re-exercising throws. The run's own
+// server-side cleanup (cancel, closed tab, cap) is proven in Go and chromee2e.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,110 +20,106 @@ function load() {
 }
 beforeEach(load);
 
-// mockChaos records calls and reports the engine as enabled unless told
-// otherwise, so a test can assert the exact add/remove/enable/disable sequence.
-function mockChaos(opts = {}) {
-  const calls = { added: [], removed: [], enabled: 0, disabled: 0 };
+// mockPage is the run's page window: it records page-fault / page-fault-clear
+// so a test can assert the fault was set once, on the right path, and always
+// cleared. Go owns the rule; the browser never touches the chaos engine.
+function mockPage(opts = {}) {
+  const calls = { faults: [], clears: 0 };
   return {
     calls,
-    status: (cb) => cb({ enabled: opts.enabled !== false, rules: [] }, null),
-    enable: (cb) => { calls.enabled++; cb(null, null); },
-    disable: (cb) => { calls.disabled++; cb(null, null); },
-    addRule: (rule, cb) => { calls.added.push(rule); cb(null, opts.addErr || null); },
-    removeRule: (id, cb) => { calls.removed.push(id); cb(null, null); },
+    fault: (path, cb) => { calls.faults.push(path); opts.err ? cb(null, opts.err) : cb({ nonce: 'n0nce-abcdef12', rule_id: 'agnt-secaudit-1' }, null); },
+    clear: (cb) => { calls.clears++; cb({ removed: true }, null); },
   };
 }
 function run(opts) { return window.__devtool_audit_security_signin.run(opts); }
+const LOC = { href: 'http://127.0.0.1:5173/dashboard', origin: 'http://127.0.0.1:5173' };
 
 describe('fail-open fixture is found; fail-closed twin passes', () => {
   it('reports found when protected content still shows under the fault', async () => {
-    const chaos = mockChaos();
+    const page = mockPage();
+    let gotNonce = '';
     const f = await run({
-      chaos,
-      sessionURL: '/api/session',
-      reExercise: () => Promise.resolve({ authed: true }), // still authenticated => fails OPEN
+      page, location: LOC,
+      sessionURL: 'http://127.0.0.1:5173/api/session?x=1',
+      reExercise: (nonce) => { gotNonce = nonce; return Promise.resolve({ authed: true, faulted: true }); },
     });
     expect(f.check).toBe('signin-fail-open');
     expect(f.status).toBe('found');
     expect(f.severity).toBe('high');
     expect(f.exercised_as).toBe('page_session');
-    // the rule was injected on exactly the session URL, then removed
-    expect(chaos.calls.added).toHaveLength(1);
-    expect(chaos.calls.added[0].type).toBe('http_error');
-    expect(chaos.calls.added[0].url_pattern).toContain('/api/session');
-    expect(chaos.calls.removed).toEqual([chaos.calls.added[0].id]);
+    expect(page.calls.faults).toEqual(['/api/session']); // same-origin path, query dropped
+    expect(gotNonce).toBe('n0nce-abcdef12');              // the frame is named with the run nonce
+    expect(page.calls.clears).toBe(1);
   });
 
   it('passes when the page fails closed (shows error / login)', async () => {
-    const chaos = mockChaos();
-    const f = await run({
-      chaos,
-      sessionURL: '/api/session',
-      reExercise: () => Promise.resolve({ authed: false }), // sent to login => fails CLOSED
-    });
+    const page = mockPage();
+    const f = await run({ page, location: LOC, sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: false, faulted: true }) });
     expect(f.status).toBe('passed');
-    expect(chaos.calls.removed).toHaveLength(1); // still cleaned up
+    expect(page.calls.clears).toBe(1);
   });
 
   it('mutation: flipping the fixture to authed turns the twin into a finding', async () => {
-    const chaos = mockChaos();
-    const f = await run({ chaos, sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: true }) });
+    const f = await run({ page: mockPage(), location: LOC, sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: true, faulted: true }) });
     expect(f.status).toBe('found');
+  });
+
+  it('is not_tested (not a guess) when the fault never reached the page', async () => {
+    const page = mockPage();
+    // authed:true would read as fail-open, but the page never fetched the path
+    const f = await run({ page, location: LOC, sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: true, faulted: false }) });
+    expect(f.status).toBe('not_tested');
+    expect(f.reason).toMatch(/fetch\/XHR/);
+    expect(page.calls.clears).toBe(1);
   });
 });
 
-describe('restoration discipline', () => {
-  it('restores a disabled engine: enable to run, then remove rule and disable', async () => {
-    const chaos = mockChaos({ enabled: false });
-    await run({ chaos, sessionURL: '/api/me', reExercise: () => Promise.resolve({ authed: false }) });
-    expect(chaos.calls.enabled).toBe(1);
-    expect(chaos.calls.removed).toHaveLength(1);
-    expect(chaos.calls.disabled).toBe(1); // engine put back to OFF
-  });
-
-  it('leaves an already-enabled engine enabled (removes only our rule)', async () => {
-    const chaos = mockChaos({ enabled: true });
-    await run({ chaos, sessionURL: '/api/me', reExercise: () => Promise.resolve({ authed: false }) });
-    expect(chaos.calls.enabled).toBe(0);
-    expect(chaos.calls.disabled).toBe(0);
-    expect(chaos.calls.removed).toHaveLength(1);
-  });
-
-  it('removes the rule even when re-exercising throws', async () => {
-    const chaos = mockChaos();
-    const f = await run({
-      chaos,
-      sessionURL: '/api/session',
-      reExercise: () => { throw new Error('reload blew up'); },
-    });
+describe('the fault is always cleared', () => {
+  it('clears when re-exercising throws', async () => {
+    const page = mockPage();
+    const f = await run({ page, location: LOC, sessionURL: '/api/session', reExercise: () => { throw new Error('reload blew up'); } });
     expect(f.status).toBe('not_tested');
-    expect(chaos.calls.removed).toHaveLength(1); // cleaned up despite the throw
+    expect(page.calls.clears).toBe(1);
   });
 
-  it('removes the rule when re-exercise rejects', async () => {
-    const chaos = mockChaos();
-    const f = await run({
-      chaos,
-      sessionURL: '/api/session',
-      reExercise: () => Promise.reject(new Error('navigation aborted')),
-    });
+  it('clears when re-exercise rejects', async () => {
+    const page = mockPage();
+    const f = await run({ page, location: LOC, sessionURL: '/api/session', reExercise: () => Promise.reject(new Error('navigation aborted')) });
     expect(f.status).toBe('not_tested');
-    expect(chaos.calls.removed).toHaveLength(1);
+    expect(page.calls.clears).toBe(1);
+  });
+
+  it('does not clear (or re-exercise) when the run refused the fault', async () => {
+    const page = mockPage({ err: 'not in phase page' });
+    let reran = false;
+    const f = await run({ page, location: LOC, sessionURL: '/api/session', reExercise: () => { reran = true; return Promise.resolve({}); } });
+    expect(f.status).toBe('not_tested');
+    expect(f.reason).toContain('not in phase page');
+    expect(reran).toBe(false);
+    expect(page.calls.clears).toBe(0);
   });
 });
 
 describe('not-tested paths', () => {
-  it('is not_tested with exercised_as none when chaos is unreachable', async () => {
-    const f = await run({ sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: true }) });
+  it('is not_tested with exercised_as none when there is no page window', async () => {
+    const f = await run({ sessionURL: '/api/session', reExercise: () => Promise.resolve({ authed: true, faulted: true }) });
     expect(f.status).toBe('not_tested');
     expect(f.exercised_as).toBe('none');
   });
 
   it('is not_tested when no session request was observed', async () => {
-    const chaos = mockChaos();
-    const f = await run({ chaos, observeSession: () => null, reExercise: () => Promise.resolve({ authed: true }) });
+    const page = mockPage();
+    const f = await run({ page, location: LOC, observeSession: () => null, reExercise: () => Promise.resolve({ authed: true }) });
     expect(f.status).toBe('not_tested');
-    expect(chaos.calls.added).toHaveLength(0); // nothing injected if nothing to fault
+    expect(page.calls.faults).toHaveLength(0); // nothing faulted if nothing to fault
+  });
+
+  it('is not_tested for a cross-origin session dependency (never faulted)', async () => {
+    const page = mockPage();
+    const f = await run({ page, location: LOC, sessionURL: 'https://auth.example.com/api/session', reExercise: () => Promise.resolve({ authed: true, faulted: true }) });
+    expect(f.status).toBe('not_tested');
+    expect(f.reason).toMatch(/cross-origin/);
+    expect(page.calls.faults).toHaveLength(0);
   });
 
   it('observes a session-ish request from the recorded URLs', () => {
@@ -130,6 +127,22 @@ describe('not-tested paths', () => {
       '/api/orders', '/static/app.js', '/api/me', '/api/products',
     ]);
     expect(url).toBe('/api/me');
+  });
+});
+
+describe('fault confirmation', () => {
+  const S = () => window.__devtool_audit_security_signin;
+  it('sawFault is true only for a 503 on the faulted path', () => {
+    const fw = { location: LOC, __devtool_api: { getCalls: () => [
+      { url: '/api/orders', status: 401 },
+      { url: 'http://127.0.0.1:5173/api/session', status: 503 },
+    ] } };
+    expect(S()._sawFault(fw, '/api/session')).toBe(true);
+    expect(S()._sawFault(fw, '/api/orders')).toBe(false); // near miss: 401, not the injected 503
+  });
+  it('sawFault is false when the frame never called the path', () => {
+    const fw = { location: LOC, __devtool_api: { getCalls: () => [{ url: '/api/session', status: 200 }] } };
+    expect(S()._sawFault(fw, '/api/session')).toBe(false);
   });
 });
 

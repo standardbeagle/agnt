@@ -3088,17 +3088,17 @@
       },
       run: function(consent, onProgress, onDone) {
         securityRequest('run',
-          { allow_state_change: !!consent.state_changing, allow_delete: !!consent.delete },
+          { allow_state_change: !!consent.state_changing, allow_delete: !!consent.delete, in_page: !!consent.in_page },
           function(result, error) { onDone(result && (result.report || result), error); },
           onProgress);
       },
       cancel: function(cb) { securityRequest('cancel', {}, cb || function() {}); },
-      // runActive drives the live page: the DOM-XSS sink probe and the opt-in
-      // sign-in fail-open chaos check. It runs right after the API probe so the
-      // sign-in check's induced fault stays inside the run's attribution window
-      // (see audit-security-signin.js's window-discipline note). Resolves the
-      // collected findings; it never rejects (a failed sub-check becomes a
-      // not_tested finding).
+      pageDone: function(cb) { securityRequest('page-done', {}, cb || function() {}); },
+      // runActive drives the live page inside the run's page window (phase
+      // "page"): the DOM-XSS sink probe, then sign-in fail-open, whose fault
+      // the run adds (page-fault) and removes (page-fault-clear). The run
+      // removes it too on page-done, cancel, a closed tab or the 60s cap.
+      // Resolves the collected findings; never rejects.
       runActive: function(cb) {
         var found = [];
         function collect(res) { if (res && res.findings) found = found.concat(res.findings); }
@@ -3109,7 +3109,12 @@
           var S = w.__devtool_audit_security_signin;
           if (!S || typeof S.run !== 'function') return null;
           return S.run({
-            chaos: I.securityChaosAdapter(),
+            page: {
+              fault: function(path, done) {
+                securityRequest('page-fault', { path: path, methods: ['GET'] }, function(result, error) { done(result, error); });
+              },
+              clear: function(done) { securityRequest('page-fault-clear', {}, function(result, error) { done(result, error); }); }
+            },
             observeSession: function() { return S.liveObserveSession(w); },
             reExercise: S.defaultReExercise({ window: w, document: document })
           }).then(function(f) { if (f) found.push(f); });

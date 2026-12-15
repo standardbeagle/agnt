@@ -28,19 +28,19 @@
   running a payload, contacting the network, or leaving the page instrumented —
   every hook and value is restored even if a page handler throws.
 - **Security audit: `signin-fail-open` (chaos).** A second opt-in, off-by-default
-  browser check that uses agnt's chaos engine — the faithful way to test it,
-  since the API probe bypasses the proxy and chaos. On a signed-in page it faults
-  the session/auth request the page makes (via the existing chaos `add_rule`),
-  re-exercises the gated view, and reports **found** if the page still renders
-  authenticated content (fails open) or **passes** if it fails closed to an error
-  or login, then removes the rule and restores the engine's prior state. Provenance
-  is `page_session`. The panel's **active in-page checks** opt-in runs it live: it
-  reads the session request from the api-tracker's recorded calls, drives chaos
-  over the real control channel, and re-exercises the gated view by booting the
-  page in an offscreen iframe under the fault — a best-effort, medium-confidence
-  read whose reasoning is carried into the finding. Proven end to end against
-  fail-open and fail-closed fixtures through the real proxy + chaos engine
-  (`chromee2e`).
+  browser check, run from the panel's **Active in-page checks** opt-in. On a
+  signed-in page it faults the session/auth request the page made, re-exercises
+  the gated view in a hidden frame, and reports **found** if the page still
+  renders authenticated content (fails open) or **passes** if it fails closed to
+  an error or login. It runs inside the security run's in-page phase: the run
+  owns the fault (a 503 on that one path, applied only to requests carrying the
+  run's random label) and removes it when the phase ends — done, Cancel, a
+  closed tab, or a 60s cap. The chaos engine's state and your own rules are never
+  touched, and the re-exercised frame's failed calls and errors stay off your
+  incidents, the agent and the overlay. It reports **not tested** unless the
+  fault demonstrably reached the page. Known limits: subresource loads in the
+  frame cannot be labelled, and app script in the frame can read the run's
+  label while the phase is open (at most 60s). Provenance is `page_session`.
 - **Security audit panel (preview → progress → report).** **Tools → Security:
   attack the dev API** now opens a three-state panel instead of a one-click run:
   a dry-run **preview** (target, skipped routes, data-changing opt-ins shown

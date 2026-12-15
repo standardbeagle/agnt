@@ -12,6 +12,20 @@
 
   var frameContext = window.__devtool_context;
 
+  // PROBE_LABEL is the security run's nonce when this document is the security
+  // baseline's offscreen re-exercise frame, named "agnt-secaudit:<nonce>" by
+  // audit-security-signin.js before it loads. Read once, at load, before any
+  // app script runs, so the app renaming its window cannot drop it. The proxy
+  // trusts it only when it equals the live run's random nonce (IsProbeLabel),
+  // so a page cannot use it to hide its own errors.
+  var PROBE_LABEL = (function() {
+    try {
+      var n = String(window.name || '');
+      var m = /^agnt-secaudit:([A-Za-z0-9_-]{8,128})$/.exec(n);
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  })();
+
   // Top-level error boundary - if anything fails, log and abort cleanly
   try {
     // Feature detection
@@ -183,7 +197,8 @@
               error: error ? error.toString() : 'Unknown error',
               stack: error && error.stack ? error.stack : '',
               module: 'core',
-              timestamp: Date.now()
+              timestamp: Date.now(),
+              probe: PROBE_LABEL || undefined
             },
             url: safeGetUrl(),
             session_id: getOrCreateSessionId(),
@@ -468,6 +483,14 @@
       if (!data || typeof data !== 'object') return false;
 
       try {
+        // Error and custom-log frames from the security re-exercise frame
+        // carry its probe label, so they stay out of incidents and the channel.
+        if (PROBE_LABEL && (type === 'error' || type === 'custom_log') && data.probe === undefined) {
+          var labelled = {};
+          for (var k in data) { if (Object.prototype.hasOwnProperty.call(data, k)) labelled[k] = data[k]; }
+          labelled.probe = PROBE_LABEL;
+          data = labelled;
+        }
         var message = JSON.stringify({
           type: type,
           data: data,
@@ -1443,6 +1466,8 @@
           beginDragShield: beginDragShield,
           endDragShield: endDragShield,
           send: send,
+          // probeLabel is the security run nonce for the re-exercise frame, else ''.
+          probeLabel: function() { return PROBE_LABEL; },
           sendBeacon: sendBeacon,
           sendBinary: sendBinary,
           onMessage: onMessage,

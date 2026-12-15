@@ -134,49 +134,96 @@ describe('already-running error', () => {
 });
 
 describe('active in-page checks opt-in', () => {
-  it('shows the in-page opt-in only when runActive is wired, and merges its findings', async () => {
+  function tickInPage() {
+    const inPage = [...root().querySelectorAll('input[type=checkbox]')].find((b) => b.getAttribute('data-consent') === 'in_page');
+    inPage.checked = true;
+    inPage.dispatchEvent(new window.Event('change'));
+  }
+  function clickRun() { [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click(); }
+
+  it('runs the in-page checks inside the run\'s page phase, then page-done, then renders the merged report', async () => {
     const apiReport = { findings: [{ check: 'service-worker', status: 'found', severity: 'low', what: 'sw' }], checks: [], recommended: [] };
     const activeFindings = [
       { check: 'signin-fail-open', status: 'found', severity: 'high', confidence: 'medium', where: '/api/session', what: 'fails open' },
       { check: 'dom-xss-sink', status: 'passed', confidence: 'medium', what: 'no sink reached' },
     ];
-    let ranActive = false;
+    const order = [];
+    let runConsent = null, onP = null, onDone = null, activeCb = null;
     window.__devtool_security_panel.open({
       root: root(),
       api: {
         dryRun: (cb) => cb(DRY, null),
-        run: (c, onP, onDone) => onDone(apiReport, null),
-        runActive: (cb) => { ranActive = true; cb(activeFindings); },
+        run: (c, p, d) => { runConsent = c; onP = p; onDone = d; order.push('run'); },
+        runActive: (cb) => { order.push('active'); activeCb = cb; },
+        pageDone: (cb) => { order.push('page-done'); cb(); onDone(apiReport, null); }, // the server finalizes on page-done
       },
     });
-    // the third opt-in appears now that runActive is wired
-    const boxes = root().querySelectorAll('input[type=checkbox]');
-    expect(boxes.length).toBe(3);
-    const inPage = [...boxes].find((b) => b.getAttribute('data-consent') === 'in_page');
-    expect(inPage).toBeTruthy();
-    inPage.checked = true;
-    inPage.dispatchEvent(new window.Event('change'));
-    [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ranActive).toBe(true);
-    // the found in-page finding is merged into the report; the passed one is not a finding
+    expect(root().querySelectorAll('input[type=checkbox]').length).toBe(3);
+    tickInPage();
+    clickRun();
+    expect(runConsent.in_page).toBe(true);
+    // API phases: nothing in-page yet
+    onP({ phase: 'endpoints', endpoints_total: 2, endpoints_done: 1 });
+    expect(order).toEqual(['run']);
+    // the run enters its page window: the in-page checks start, while it is still running
+    onP({ phase: 'page' });
+    onP({ phase: 'page' }); // a repeated frame does not start them twice
+    expect(order).toEqual(['run', 'active']);
+    expect(text()).not.toContain('fails open');
+    activeCb(activeFindings);
+    expect(order).toEqual(['run', 'active', 'page-done']);
     expect(text()).toContain('fails open');
     expect(text()).toContain('/api/session');
   });
 
-  it('does not run active checks when the in-page opt-in is left off', async () => {
-    const apiReport = { findings: [], checks: [], recommended: [] };
-    let ranActive = false;
+  it('a report that ends the window early (cap) still waits for the in-page checks in flight', () => {
+    let onP, onDone, activeCb;
     window.__devtool_security_panel.open({
       root: root(),
       api: {
         dryRun: (cb) => cb(DRY, null),
-        run: (c, onP, onDone) => onDone(apiReport, null),
-        runActive: (cb) => { ranActive = true; cb([]); },
+        run: (c, p, d) => { onP = p; onDone = d; },
+        runActive: (cb) => { activeCb = cb; },
+        pageDone: (cb) => cb(),
       },
     });
-    [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ranActive).toBe(false);
+    tickInPage();
+    clickRun();
+    onP({ phase: 'page' });
+    onDone({ findings: [], checks: [], recommended: [] }, null); // cap hit server-side
+    expect(text()).not.toContain('Security baseline — report'); // held until the in-page checks finish
+    activeCb([{ check: 'signin-fail-open', status: 'not_tested', reason: 'cap' }]);
+    expect(text()).toContain('Security baseline — report');
+  });
+
+  it('does not start in-page checks once the run is cancelling', () => {
+    let onP, started = false;
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, p) => { onP = p; },
+        runActive: () => { started = true; },
+        pageDone: (cb) => cb(),
+      },
+    });
+    tickInPage();
+    clickRun();
+    onP({ phase: 'page', cancelling: true });
+    expect(started).toBe(false);
+  });
+
+  it('does not run active checks when the in-page opt-in is left off', () => {
+    let started = false;
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, onP, onDone) => { onP({ phase: 'page' }); onDone({ findings: [], checks: [], recommended: [] }, null); },
+        runActive: () => { started = true; },
+      },
+    });
+    clickRun();
+    expect(started).toBe(false);
   });
 });

@@ -53,6 +53,8 @@
   //   api.dryRun(cb(report, err))
   //   api.run(consent, onProgress(progress), onDone(report, err))  // consent: {state_change, del}
   //   api.cancel(cb(result, err))
+  //   api.runActive(cb(findings))   // optional: in-page checks, run in phase "page"
+  //   api.pageDone(cb)               // optional: ends the run's page window
   // Returns a controller { el, destroy }. Pure DOM + injected transport, so the
   // jstest can drive every state with a mock api and assert on the document.
   function open(opts) {
@@ -203,21 +205,36 @@
     }
     function startRun() {
       showRunning();
-      api.run(activeConsent, onProgress, function(report, err) {
-        if (err) { showError(err); return; }
-        // If the user opted into active in-page checks, run them now and merge
-        // their findings into the API report before rendering. They drive the
-        // live page (sink probe + sign-in fail-open) and can only run here, in
-        // the browser.
-        if (activeConsent.in_page && typeof api.runActive === 'function') {
+      // With the in-page opt-in, the run stays RUNNING in phase "page" after
+      // its API phases; the in-page checks (sink probe + sign-in fail-open)
+      // run inside that window, then the panel sends page-done and the final
+      // report follows. Cancel or a closed tab ends the window server-side.
+      var wantActive = !!(activeConsent.in_page && typeof api.runActive === 'function');
+      var activeStarted = false, activeDone = false, activeFindings = [];
+      var pendingReport = null, reportArrived = false;
+      function render() {
+        if (!reportArrived) return;
+        if (activeStarted && !activeDone) return; // the report waits for the page phase we are in
+        showReport(activeStarted ? mergeFindings(pendingReport, activeFindings) : pendingReport);
+      }
+      function progress(p) {
+        onProgress(p);
+        if (wantActive && !activeStarted && p && p.phase === 'page' && !p.cancelling) {
+          activeStarted = true;
           if (progressEls) progressEls.phase.textContent = 'Phase: active in-page checks…';
           api.runActive(function(findings) {
-            report = mergeFindings(report, findings);
-            showReport(report);
+            activeFindings = findings || [];
+            activeDone = true;
+            if (typeof api.pageDone === 'function') api.pageDone(function() {});
+            render();
           });
-          return;
         }
-        showReport(report);
+      }
+      api.run(activeConsent, progress, function(report, err) {
+        if (err) { showError(err); return; }
+        pendingReport = report;
+        reportArrived = true;
+        render();
       });
     }
     // mergeFindings folds the in-page active findings into a report's findings
