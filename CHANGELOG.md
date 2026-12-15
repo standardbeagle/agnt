@@ -23,6 +23,13 @@
   chip to see the chain before you send. Also `__devtool.elementContext()`.
 
 ### Fixed
+- **The Element picker on a zoomed page.** With CSS zoom on agnt's shell, the
+  picker measured the pointer in the wrong units and picked whatever sat at
+  the unscaled point (often the whole page). It divides by the zoom now.
+- **Overlaps and open menus.** The overlap check no longer reports an open
+  menu, listbox, dialog, tooltip or popover drawn over the page around it. A
+  box drawn over an open menu is still reported, and so is any absolute box
+  with no popup signal.
 - **Inspect closed on the first click inside it.** Clicking a field in the
   style editor, or its Re-select button, closed Inspect at once. A click
   anywhere in agnt's own editor, palette, resize handles or panel now keeps

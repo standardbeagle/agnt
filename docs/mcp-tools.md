@@ -1244,7 +1244,13 @@ context. `getStackingChain` is not a `__devtool` method: it exists only as
   parent is not repeated. Not reported: pinned fixed/sticky bars (scroll moves
   content under them; click-interception decides those) and an absolute box
   placed inside a positioned ancestor that also holds the covered box (a badge
-  on a card). Bounded: 600 candidate boxes, 15 findings, `total`/`capped`.
+  on a card), and an open popup drawn over the page on purpose: a showing
+  `[popover]`, or a `position: absolute`/`fixed` box with role `menu`,
+  `listbox`, `dialog`, `alertdialog` or `tooltip`, an open `<dialog>`, or the
+  element an `aria-expanded="true"` trigger names in `aria-controls` /
+  `aria-owns`. A popup that is covered (a card painted over an open menu) is
+  still reported, and a plain absolute overlay with none of these signals is
+  too. Bounded: 600 candidate boxes, 15 findings, `total`/`capped`.
   `data-agnt-ignore="overlap"` suppresses one, counted in `ignored`. It is a
   separate call so diagnoseLayoutIssues keeps its five checks and `by_check`
   keys.

@@ -532,7 +532,9 @@
   // is one finding. Pinned bars (fixed/sticky) cover content by design at
   // some scroll position and are not reported (click-interception decides
   // those), nor is an absolute box placed inside a positioned ancestor that
-  // also holds the box it covers (a badge on a card). Bounded: OVERLAP_MAX_CANDIDATES boxes, DIAG_MAX_PER_CHECK
+  // also holds the box it covers (a badge on a card), nor an open popup over
+  // the page (openPopupOf: a menu, listbox, dialog or tooltip; a popup that is
+  // covered is still reported). Bounded: OVERLAP_MAX_CANDIDATES boxes, DIAG_MAX_PER_CHECK
   // findings, `total` / `capped` reported. data-agnt-ignore="overlap" on
   // either box (or an ancestor) suppresses the finding, counted in `ignored`.
   // ==========================================================================
@@ -541,6 +543,43 @@
   var OVERLAP_MIN_AREA = 400;   // px²: smaller boxes are icons and glyphs
   var OVERLAP_MIN_SIDE = 4;     // px: a hairline touch is not an overlap
   var OVERLAP_SKIP = /^(html|body|head|script|style|link|meta|br|wbr|option|optgroup|source|track|template|noscript)$/;
+
+  // openPopupOf: the open popup el is part of, when it does not also hold a.
+  // A popup is an element the page shows over everything else on purpose:
+  //   - a showing popover ([popover] matching :popover-open, top layer), or
+  //   - an out-of-flow box (position absolute/fixed) that says it is a popup:
+  //     role menu, listbox, dialog, alertdialog or tooltip, an open <dialog>,
+  //     or the element a trigger with aria-expanded="true" names in
+  //     aria-controls / aria-owns.
+  // An in-flow element with a popup role that overlaps is a layout bug, and a
+  // plain absolute overlay with none of these signals is still reported.
+  var POPUP_ROLES = /^(menu|listbox|dialog|alertdialog|tooltip)$/;
+  function isOpenPopup(el) {
+    if (el.hasAttribute && el.hasAttribute('popover')) {
+      try { if (el.matches(':popover-open')) return true; } catch (e) { /* no popover API */ }
+    }
+    var pos = pageDom.computed(el).position;
+    if (pos !== 'absolute' && pos !== 'fixed') return false;
+    var role = (el.getAttribute && el.getAttribute('role') || '').trim().toLowerCase();
+    if (POPUP_ROLES.test(role)) return true;
+    if (el.localName === 'dialog' && el.hasAttribute('open')) return true;
+    var id = el.id;
+    if (id && typeof id === 'string') {
+      var triggers = pageDom.queryAll('[aria-expanded="true"]');
+      for (var i = 0; i < triggers.length; i++) {
+        var refs = ((triggers[i].getAttribute('aria-controls') || '') + ' ' + (triggers[i].getAttribute('aria-owns') || '')).split(/\s+/);
+        if (refs.indexOf(id) !== -1) return true;
+      }
+    }
+    return false;
+  }
+  function openPopupOf(el, a) {
+    for (var cur = el; cur && cur.nodeType === 1 && cur !== pageDom.body() && cur !== pageDom.html(); cur = cur.parentElement) {
+      if (cur.contains(a)) return null;
+      if (isOpenPopup(cur)) return cur;
+    }
+    return null;
+  }
 
   function findOverlaps() {
     var all = pageDom.queryAll('*');
@@ -601,6 +640,10 @@
       var cpos = pageDom.computed(cover).position;
       var op = cover.offsetParent;
       if (cpos === 'absolute' && op && op !== pageDom.body() && op !== pageDom.html() && op.contains(a)) continue;
+      // An open popup (menu, listbox, dialog, tooltip, popover) is drawn over
+      // the page on purpose. Covering something is its job; being covered is
+      // still reported, with the popup as the covered box.
+      if (openPopupOf(cover, a)) continue;
       // One overlap, one finding: the parent already covered by this box (or
       // by a box inside / around it) speaks for its children.
       var par = a.parentElement;

@@ -307,6 +307,61 @@ describe('findOverlaps', () => {
   });
 });
 
+// An open dropdown in one card, and the next card painted over its last
+// option: the menu covering its own card's chart is its job, the card over
+// the menu is the bug. Paint order is explicit (bottom to top), since a card
+// later in the page paints over a deeper element of an earlier one.
+const POPUP = (menuAttrs, btnAttrs = '') => `
+  <div class="card1"><div class="filter" style="position: relative">
+    <button id="btn" ${btnAttrs}>Region</button>
+    <div id="menu" style="position: absolute; z-index: 100" ${menuAttrs}>North South East</div>
+  </div><div class="chart" id="chart">chart</div></div>
+  <div id="berths" style="position: relative">Berths</div>`;
+const POPUP_BOXES = {
+  html: [0, 0, 1000, 2000], body: [0, 0, 1000, 2000],
+  '.card1': [0, 0, 500, 100], '.filter': [300, 10, 150, 30], '#btn': [300, 10, 150, 30],
+  '#menu': [300, 40, 150, 200], '.chart': [0, 50, 500, 40], '#berths': [0, 100, 500, 200],
+};
+function bootPopup(html) {
+  const r = boot(html, POPUP_BOXES);
+  const doc = r.doc;
+  const paint = ['html', 'body', '.card1', '.chart', '.filter', '#btn', '#menu', '#berths'].map((s) => doc.querySelector(s));
+  doc.elementsFromPoint = (x, y) => paint.filter((el) => {
+    const b = el.getBoundingClientRect(); return x >= b.left && x < b.right && y >= b.top && y < b.bottom;
+  }).reverse();
+  doc.elementFromPoint = (x, y) => doc.elementsFromPoint(x, y)[0] || null;
+  return r;
+}
+const pairs = (layout) => layout.findOverlaps().findings.map((f) => [f.selector, f.cause]);
+
+describe('findOverlaps: open popups', () => {
+  it('reports a plain absolute box over the content, so a stray overlay is still caught', () => {
+    const { layout } = bootPopup(POPUP(''));
+    expect(pairs(layout)).toContainEqual(['#chart', '#menu']);
+    expect(pairs(layout)).toContainEqual(['#menu', '#berths']);
+  });
+
+  it('does not report an open menu (role) over its card, and still reports the card painted over the menu', () => {
+    const { layout } = bootPopup(POPUP('role="menu"'));
+    expect(pairs(layout)).toEqual([['#menu', '#berths']]);
+  });
+
+  it('knows a popup by the trigger that controls it (aria-expanded + aria-controls / aria-owns)', () => {
+    expect(pairs(bootPopup(POPUP('', 'aria-expanded="true" aria-controls="menu"')).layout)).toEqual([['#menu', '#berths']]);
+    expect(pairs(bootPopup(POPUP('', 'aria-expanded="true" aria-owns="other menu"')).layout)).toEqual([['#menu', '#berths']]);
+  });
+
+  it('reports the popup when its trigger says it is closed', () => {
+    const { layout } = bootPopup(POPUP('', 'aria-expanded="false" aria-controls="menu"'));
+    expect(pairs(layout)).toContainEqual(['#chart', '#menu']);
+  });
+
+  it('reports an in-flow box with a popup role: only an out-of-flow popup is exempt', () => {
+    const { layout } = bootPopup(POPUP('role="menu"').replace('position: absolute; z-index: 100', 'position: relative; z-index: 100'));
+    expect(pairs(layout)).toContainEqual(['#chart', '#menu']);
+  });
+});
+
 describe('elementContext', () => {
   it('walks up to body with the containing block and stacking context marked', () => {
     const { PS } = boot();

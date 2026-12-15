@@ -4084,8 +4084,15 @@
       pendingMove = null;
       if (!move) return;
 
+      // Under CSS zoom on the shell (the demo recorder's uiZoom), the pointer
+      // is in the shell's zoomed pixels and the content frame hit-tests in its
+      // own: scale by the frame's zoom. The highlight is drawn in the zoomed
+      // shell, so the frame's rect places it unscaled.
+      var fe = null;
+      try { fe = pageWin.frameElement; } catch (err) { fe = null; }
+      var fz = (fe && typeof fe.currentCSSZoom === 'number' && fe.currentCSSZoom > 0) ? fe.currentCSSZoom : 1;
       overlay.style.pointerEvents = 'none';
-      var el = pageDoc.elementFromPoint(move.x, move.y);
+      var el = pageDoc.elementFromPoint(move.x / fz, move.y / fz);
       overlay.style.pointerEvents = 'auto';
 
       if (!el || el === state.container || state.container.contains(el)) {
@@ -4107,7 +4114,7 @@
       var selector = pageUtils.generateSelector(el);
       tooltip.textContent = selector;
       tooltip.style.display = 'block';
-      tooltip.style.left = Math.min(rect.left, window.innerWidth - 200) + 'px';
+      tooltip.style.left = Math.min(rect.left, window.innerWidth / fz - 200) + 'px';
       tooltip.style.top = Math.max(rect.top - 28, 5) + 'px';
     }
 

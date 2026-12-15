@@ -101,11 +101,17 @@ type structureRow struct {
 }
 
 func startStructurePage(t *testing.T, w, h int64) context.Context {
+	return startPageUnderProxy(t, structurePage, "box-b", w, h)
+}
+
+// startPageUnderProxy serves page behind the wrapping proxy and waits until
+// the element with id readyID and the panel are up.
+func startPageUnderProxy(t *testing.T, page, readyID string, w, h int64) context.Context {
 	t.Helper()
 	skipIfNoBrowser(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(rw, structurePage)
+		fmt.Fprint(rw, page)
 	}))
 	t.Cleanup(backend.Close)
 	ps := startWrapProxy(t, backend)
@@ -124,7 +130,7 @@ func startStructurePage(t *testing.T, w, h int64) context.Context {
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
 		cdp.Poll(`(function(){
 		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
-		  return !!(c && c.__devtool_page_structure && c.document.getElementById('box-b') && host && host.shadowRoot &&
+		  return !!(c && c.__devtool_page_structure && c.document.getElementById('`+readyID+`') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(structureJS, &ignored)))
@@ -293,9 +299,20 @@ func TestE2E_PageStructure_NamesEveryContextAndTheOverlap(t *testing.T) {
 
 // Picking an element inside the transform trap attaches its ancestor chain,
 // and the message the AI receives names the trap as its containing block.
+//
+// At CSS zoom 1.5 on the shell (the demo recorder's uiZoom) the pointer is in
+// zoomed pixels and the content frame hit-tests in its own: the picker must
+// scale, or it picks whatever sits at the unscaled point (html, past the page).
 func TestE2E_ElementPick_SendsTheContainingBlock(t *testing.T) {
+	for _, zoom := range []string{"", "1.5"} {
+		t.Run(fmt.Sprintf("zoom %q", zoom), func(t *testing.T) { elementPickSendsTheContainingBlock(t, zoom) })
+	}
+}
+
+func elementPickSendsTheContainingBlock(t *testing.T, zoom string) {
 	ctx := startStructurePage(t, 1280, 800)
 	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`document.documentElement.style.zoom = '`+zoom+`'`, &ignored), cdp.Sleep(200*time.Millisecond)))
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){
 	  window.__sent = [];
 	  var orig = WebSocket.prototype.send;
@@ -309,11 +326,13 @@ func TestE2E_ElementPick_SendsTheContainingBlock(t *testing.T) {
 	require.True(t, pick.Hit, "the Element button takes a click: %+v", pick)
 	require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(pick.X, pick.Y), cdp.Sleep(300*time.Millisecond)))
 
-	// The content frame is fullscreen, so its viewport maps 1:1 onto the shell's.
+	// The content frame is fullscreen; under shell zoom its pixels are scaled
+	// by the frame's width over the content viewport's.
 	var toast struct{ X, Y float64 }
-	evalJSON(ctx, t, `var f = document.querySelector('iframe').getBoundingClientRect();
-	  var r = __s.content().document.getElementById('toast').getBoundingClientRect();
-	  return {X: f.left + r.left + r.width / 2, Y: f.top + r.top + r.height / 2};`, &toast)
+	evalJSON(ctx, t, `var f = document.querySelector('iframe').getBoundingClientRect(), w = __s.content();
+	  var k = f.width / w.innerWidth;
+	  var r = w.document.getElementById('toast').getBoundingClientRect();
+	  return {X: f.left + (r.left + r.width / 2) * k, Y: f.top + (r.top + r.height / 2) * k};`, &toast)
 	require.NoError(t, cdp.Run(ctx,
 		cdp.MouseEvent("mouseMoved", toast.X, toast.Y), cdp.Sleep(100*time.Millisecond),
 		cdp.MouseEvent("mouseMoved", toast.X+1, toast.Y), cdp.Sleep(150*time.Millisecond),
@@ -348,4 +367,73 @@ func TestE2E_ElementPick_SendsTheContainingBlock(t *testing.T) {
 	assert.Contains(t, message, "(transform: matrix(1, 0, 0, 1, 0, 0)) — a trap: not the viewport")
 	assert.Contains(t, message, "section.trap ")
 	assert.Contains(t, message, "CONTAINING BLOCK of this element (transform: matrix(1, 0, 0, 1, 0, 0))")
+}
+
+const popupPage = `<!DOCTYPE html>
+<html><head><title>Popup fixture</title><style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #f8fafc; }
+  .grid { display: grid; gap: 16px; padding: 20px; width: 520px; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; }
+  .head { display: flex; justify-content: space-between; }
+  .filter { position: relative; }
+  .menu { position: absolute; right: 0; top: 100%; z-index: 100; width: 180px; background: #fff;
+    border: 1px solid #94a3b8; display: flex; flex-direction: column; }
+  .menu button { padding: 10px; border: 0; background: none; text-align: left; }
+  .chart { height: 60px; background: #99f6e4; margin-top: 8px; }
+  .stale { opacity: 0.94; }
+  #next { position: relative; height: 160px; }
+</style></head><body>
+<div class="grid">
+  <article class="card stale"><div class="head"><b>Throughput</b>
+    <div class="filter"><button id="btn" aria-expanded="true" aria-controls="menu">Region</button>
+      <div class="menu" id="menu" MENUATTRS><button>North</button><button>South</button><button>East</button><button>West</button></div></div></div>
+    <div class="chart" id="chart"></div></article>
+  <article class="card" id="next">Next card</article>
+</div>
+</body></html>`
+
+// An open dropdown covering its own card is not an overlap; the card painted
+// over the open menu (the menu's card has opacity, so its z-index stays inside
+// it) is. A plain absolute box with no popup signal is still reported.
+func TestE2E_FindOverlaps_OpenPopup(t *testing.T) {
+	type finding struct {
+		Selector string `json:"selector"`
+		Cause    string `json:"cause"`
+	}
+	run := func(t *testing.T, page string) []finding {
+		ctx := startPageUnderProxy(t, page, "next", 1280, 800)
+		var out []finding
+		evalJSON(ctx, t, `return document.querySelector('iframe').contentWindow.__devtool_layout.findOverlaps().findings.map(function (f) {
+		  return {selector: f.selector, cause: f.cause}; });`, &out)
+		return out
+	}
+	covers := func(fs []finding, selector, cause string) bool {
+		for _, f := range fs {
+			if strings.Contains(f.Selector, selector) && strings.Contains(f.Cause, cause) {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("open popup", func(t *testing.T) {
+		fs := run(t, strings.Replace(popupPage, "MENUATTRS", `role="menu"`, 1))
+		assert.True(t, covers(fs, "menu", "next"), "the card painted over the open menu is reported: %+v", fs)
+		for _, f := range fs {
+			assert.NotContains(t, f.Cause, "menu", "the open menu over its own card is not an overlap: %+v", fs)
+		}
+	})
+	t.Run("trigger controls it", func(t *testing.T) {
+		fs := run(t, strings.Replace(popupPage, "MENUATTRS", "", 1))
+		assert.True(t, covers(fs, "menu", "next"), "the card painted over the open menu is reported: %+v", fs)
+		for _, f := range fs {
+			assert.NotContains(t, f.Cause, "menu", "aria-expanded + aria-controls marks the popup: %+v", fs)
+		}
+	})
+	t.Run("plain absolute box", func(t *testing.T) {
+		page := strings.Replace(popupPage, "MENUATTRS", "", 1)
+		page = strings.Replace(page, `aria-expanded="true" aria-controls="menu"`, "", 1)
+		fs := run(t, page)
+		assert.True(t, covers(fs, "chart", "menu"), "a stray absolute box over the chart is still an overlap: %+v", fs)
+	})
 }
