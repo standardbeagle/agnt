@@ -210,6 +210,9 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 		if err := injectionProbe(ctx, st, ep, base); err != nil {
 			return err
 		}
+		if err := queryInjectionProbes(ctx, st, ep, base); err != nil {
+			return err
+		}
 		if err := verboseErrorProbe(ctx, st, ep); err != nil {
 			return err
 		}
@@ -220,6 +223,12 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 		if err := injectionProbe(ctx, st, ep, base); err != nil {
 			return err
 		}
+		if err := queryInjectionProbes(ctx, st, ep, base); err != nil {
+			return err
+		}
+		if err := bodyProbes(ctx, st, ep, base); err != nil {
+			return err
+		}
 		if err := verboseErrorProbe(ctx, st, ep); err != nil {
 			return err
 		}
@@ -227,7 +236,9 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 			return err
 		}
 	} else {
-		st.notTested("sql-injection", "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
+		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin"} {
+			st.notTested(c, "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
+		}
 	}
 	return nil
 }

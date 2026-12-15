@@ -80,6 +80,29 @@ Mutation guards assert the controls are load-bearing: `isPrivateProbeIP` must
 never admit a public address, and a validated AI suggestion must target an
 observed endpoint (never a free-form URL).
 
+## Signed-in probing: why the API probe stays unauthenticated
+
+The brief offered two ways to probe behind sign-in: send from the page with the
+user's live session, or have the daemon attach the session in memory for the
+probe. The engine does **neither**. It never captures, stores or replays the
+app's session.
+
+The reason is the safety brief itself: a captured session cookie is a live
+credential that must never be logged or returned, and the prober's whole value
+is that it dials the upstream directly and writes nothing sensitive down.
+Holding a credential in the daemon for the length of a run, even in memory,
+widens the blast radius for no proportionate gain, and the proxy already redacts
+`Authorization`/`Cookie` out of the traffic log the engine reads — so the
+credential is not even on hand without new plumbing built only to hold a secret.
+
+So the API probe runs unauthenticated, and says so in every report. Where a
+finding genuinely needs the session — authenticated access control, IDOR/BOLA
+between two real users — it is reported not-tested with that reason, and belongs
+to the page-side session (deferred with the active page probes) or to configured
+dev-OIDC personas. Missing-auth is still a **true comparison**: the same request
+with no credential and with an invalid one; a finding requires both to return
+the same data, so an endpoint that rejects a bad token is never flagged.
+
 ## Confidence and false positives
 
 Active findings are confirmed by re-sending where feasible (a flake does not

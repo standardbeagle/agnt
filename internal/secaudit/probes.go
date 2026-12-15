@@ -175,14 +175,29 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 		st.notTested(check, "no baseline response for "+path)
 		return nil
 	}
-	// base here is an UNauthenticated request (server-side, no session). If a
-	// protected-looking endpoint returns a substantive 2xx body with no
-	// credentials, that is a missing-auth signal.
-	if base.Status >= 200 && base.Status < 300 && substantiveBody(base.Body) {
-		// Confirm with a second unauthenticated request.
-		again, err := confirm(ctx, st.cl, ep.Method, ep.Path, nil, "", func(r *probeResponse) bool {
-			return r.Status >= 200 && r.Status < 300 && substantiveBody(r.Body)
-		})
+	// base is an UNauthenticated request (the prober carries no session — see
+	// the design note on why it never attaches one). A missing-auth finding is
+	// a true comparison: a request with a plainly invalid credential and a
+	// request with none must BOTH return the same substantive data. If the
+	// garbage credential is rejected, auth is doing something and this is not a
+	// finding; if it is ignored, the endpoint serves anyone.
+	leaks := func(r *probeResponse) bool {
+		return r != nil && r.Status >= 200 && r.Status < 300 && substantiveBody(r.Body)
+	}
+	if leaks(base) {
+		withGarbage, err := st.cl.send(ctx, ep.Method, ep.Path,
+			map[string]string{"Authorization": "Bearer agnt-invalid-credential"}, "")
+		if err != nil {
+			return err
+		}
+		if !leaks(withGarbage) {
+			st.add(Finding{Check: check, Side: "api", Status: StatusPassed, Where: path,
+				What: "the endpoint served the no-credential request, but an invalid credential was rejected (status " + itoa(withGarbage.Status) + "), so it is not open"})
+			return nil
+		}
+		// Both the no-credential and bad-credential requests returned data:
+		// confirm the no-credential one once more.
+		again, err := confirm(ctx, st.cl, ep.Method, ep.Path, nil, "", leaks)
 		if err != nil {
 			return err
 		}
@@ -193,7 +208,7 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 		st.add(Finding{
 			Check: check, Side: "api", Status: StatusFound, Severity: SeverityHigh, Confidence: conf,
 			Where: path, Method: ep.Method,
-			What:     "a protected-looking endpoint returned data to a request with no credentials",
+			What:     "a protected-looking endpoint returned the same data with no credentials and with an invalid one — authentication is not enforced",
 			Evidence: "status " + itoa(base.Status) + "; body " + snippet(base.Body, 160),
 			Fix:      "require and verify authentication on this endpoint before returning data",
 		})

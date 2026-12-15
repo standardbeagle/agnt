@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,37 +26,69 @@ func vulnerableApp() http.Handler {
 		_, _ = w.Write([]byte(`{"id":1,"email":"user@example.com","balance":4200}`))
 	})
 
-	// SQL injection: a quote surfaces a SQL error.
+	// /api/search plants one hole per query-parameter probe class.
 	mux.HandleFunc("/api/search", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
-		if strings.Contains(q, "'") {
+		raw := r.URL.RawQuery
+		switch {
+		case strings.Contains(q, "'"): // SQL injection
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte(`{"error":"You have an error in your SQL syntax near '''"}`))
-			return
-		}
-		// template injection: reflect raw
-		if strings.Contains(q, "{{") {
-			// naive template eval of {{7*7}}
+		case strings.Contains(q, "{{7*7}}"): // template injection (naive eval)
 			_, _ = w.Write([]byte(strings.ReplaceAll(q, "{{7*7}}", "49")))
-			return
-		}
-		// path traversal
-		if strings.Contains(q, "etc/passwd") {
+		case strings.Contains(q, "etc/passwd"): // path traversal
 			_, _ = w.Write([]byte("root:x:0:0:root:/root:/bin/bash\n"))
-			return
+		case strings.HasPrefix(q, "http://"), strings.HasPrefix(q, "https://"), strings.HasPrefix(q, "//"): // open redirect
+			http.Redirect(w, r, q, http.StatusFound)
+		case strings.Contains(q, "<"): // reflected XSS: echo raw into HTML
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<div>results for " + q + "</div>"))
+		case strings.Contains(raw, "$ne"), strings.Contains(raw, "$gt"): // NoSQL operator reaches the query
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"results":["admin@example.com","root@example.com","everyone"]}`))
+		case strings.Contains(q, ";id"), strings.Contains(q, "$(id)"): // command injection
+			_, _ = w.Write([]byte("results\nuid=0(root) gid=0(root) groups=0(root)\n"))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"results":[]}`))
 		}
-		_, _ = w.Write([]byte(`{"results":[]}`))
 	})
 
-	// Verbose errors: malformed body → stack trace.
+	// /api/items POST plants the body-based holes (behind the state-change opt-in).
 	mux.HandleFunc("/api/items", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
+		if r.Method != "POST" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":["a","b"]}`))
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		var parsed map[string]any
+		if err := json.Unmarshal(raw, &parsed); err != nil { // verbose errors: malformed → stack trace
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte("Traceback (most recent call last):\n  File \"app.py\", line 42, in handler\n"))
 			return
 		}
+		if len(raw) > 100*1024 { // oversized body: no limit, crashes
+			w.WriteHeader(500)
+			_, _ = w.Write([]byte("panic: out of memory handling request\n"))
+			return
+		}
+		// type confusion: name/qty of the wrong shape blow up the handler.
+		if _, ok := parsed["name"].(string); !ok && parsed["name"] != nil {
+			w.WriteHeader(500)
+			_, _ = w.Write([]byte("TypeError: expected string for name\n"))
+			return
+		}
+		if _, hasRole := parsed["role"]; hasRole || parsed["is_admin"] == true { // mass assignment: echoes privilege
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"name":"` + strOf(parsed["name"]) + `","role":"admin","is_admin":true}`))
+			return
+		}
+		// csrf: a cross-site Origin is never checked, the write still succeeds.
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"items":["a","b"]}`))
+		_, _ = w.Write([]byte(`{"ok":true,"created":1}`))
+		_ = body
 	})
 
 	// CORS: reflects arbitrary origin with credentials.
@@ -112,18 +145,41 @@ func secureApp() http.Handler {
 	})
 	mux.HandleFunc("/api/search", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
+		// Input is cast to a scalar and used only as a query bind value: never
+		// reflected, evaluated, turned into a redirect, or passed to a shell.
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"results":[]}`)) // parameterised; input never reflected or evaluated
+		_, _ = w.Write([]byte(`{"results":[]}`))
 	})
 	mux.HandleFunc("/api/items", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
-		if r.Method == "POST" {
+		if r.Method != "POST" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":[]}`))
+			return
+		}
+		// Reject a cross-site Origin on a state change (CSRF defence).
+		if o := r.Header.Get("Origin"); o != "" && o != "https://app.example.com" {
+			w.WriteHeader(403)
+			_, _ = w.Write([]byte(`{"error":"forbidden origin"}`))
+			return
+		}
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+		if len(raw) >= 64*1024 { // bounded body (oversized rejected cleanly)
+			w.WriteHeader(413)
+			_, _ = w.Write([]byte(`{"error":"payload too large"}`))
+			return
+		}
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &in); err != nil { // malformed or wrong type → clean 400
 			w.WriteHeader(400)
 			_, _ = w.Write([]byte(`{"error":"invalid request"}`))
 			return
 		}
+		// Only the allow-listed field is bound; role/is_admin are dropped.
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"items":[]}`))
+		_, _ = w.Write([]byte(`{"ok":true,"name":"` + in.Name + `","created":1}`))
 	})
 	mux.HandleFunc("/api/data", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
@@ -152,6 +208,13 @@ func secureApp() http.Handler {
 		w.WriteHeader(401)
 	})
 	return mux
+}
+
+func strOf(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
 }
 
 // a sample JWT with a real-looking signature segment (HS256 header).
