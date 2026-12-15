@@ -1,0 +1,132 @@
+{
+  "name": "direct-edit",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-direct-edit",
+    "PROXY_PORT": 18477,
+    "UPSTREAM_PORT": 8277,
+    "PORT": "8277",
+    "DE_RELOAD_AFTER_MS": 6500
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8277/",
+    "proxy": {
+      "id": "demo-direct-edit",
+      "target": "http://127.0.0.1:8277",
+      "port": 18477
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:beat:verified-0.2",
+      "dur": 2.2,
+      "text": "Dragged on the page. Saved in the source.",
+      "push": 1.06
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · inspect and resize",
+      "title": "Drag it on the page. Get it in the source.",
+      "footer": "Real agnt run session, real source edit, measured on reload.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Pick an element, change its style or drag its size; your coding assistant writes it into the code."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Your AI coding assistant built this tea shop page. Two things are off, and you can fix both by hand, right on the page."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools and shows them your browser. In agnt's panel, open Tools, pick Inspect, and click the headline."
+      },
+      {
+        "id": "n3",
+        "beat": "styles",
+        "text": "agnt's style editor shows the headline's real styles. The brand wants a light serif, so take the weight from eight hundred to four hundred, and watch it change."
+      },
+      {
+        "id": "n4",
+        "text": "Attach it for later, re-select, and pick the photo. agnt draws resize handles around it."
+      },
+      {
+        "id": "n5",
+        "beat": "drag",
+        "text": "Drag a corner. agnt shows the size as you go, snapped to the page's own size tokens and a four pixel grid."
+      },
+      {
+        "id": "n6",
+        "beat": "sent",
+        "text": "Let go, and agnt sends the new size to Claude. The page confirms it: sent to your AI."
+      },
+      {
+        "id": "n7",
+        "text": "The headline change is still attached in agnt's panel. Add one line to go with it, and send."
+      },
+      {
+        "id": "n8",
+        "beat": "received",
+        "text": "Both arrive in Claude's terminal. It finds each element in the source, writes the new values into the stylesheet, and reloads the page."
+      },
+      {
+        "id": "n9",
+        "beat": "verified",
+        "text": "Now the page is built from the source alone. The photo measures exactly what you dragged, and the headline is light."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Drag it on the page. Get it in the"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "source.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

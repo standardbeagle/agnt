@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 832 544" width="832" height="544">
+  <!-- Synthetic illustration for the direct-edit demo: three tea tins on a tray. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9dcc6"/><stop offset="1" stop-color="#d8c4a3"/></linearGradient>
+    <linearGradient id="tray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a6a3f"/><stop offset="1" stop-color="#7a4f2c"/></linearGradient>
+  </defs>
+  <rect width="832" height="544" fill="url(#bg)"/>
+  <ellipse cx="416" cy="452" rx="360" ry="62" fill="url(#tray)"/>
+  <ellipse cx="416" cy="440" rx="340" ry="50" fill="#a87649"/>
+  <g>
+    <rect x="166" y="218" width="140" height="210" rx="16" fill="#2f6b4f"/>
+    <rect x="166" y="206" width="140" height="34" rx="12" fill="#244f3b"/>
+    <rect x="188" y="290" width="96" height="62" rx="8" fill="#f3ead9"/>
+  </g>
+  <g>
+    <rect x="346" y="186" width="140" height="242" rx="16" fill="#b5651d"/>
+    <rect x="346" y="174" width="140" height="34" rx="12" fill="#8f4f16"/>
+    <rect x="368" y="270" width="96" height="62" rx="8" fill="#f3ead9"/>
+  </g>
+  <g>
+    <rect x="526" y="234" width="140" height="194" rx="16" fill="#3b3a5a"/>
+    <rect x="526" y="222" width="140" height="34" rx="12" fill="#2c2b45"/>
+    <rect x="548" y="300" width="96" height="62" rx="8" fill="#f3ead9"/>
+  </g>
+  <circle cx="700" cy="118" r="54" fill="#f4e6c8" opacity=".7"/>
+</svg>

@@ -64,6 +64,7 @@ const sidebars: SidebarsConfig = {
             'demos/design-audit',
             'demos/design-steer',
             'demos/design-defaults',
+            'demos/direct-edit',
           ],
         },
         {

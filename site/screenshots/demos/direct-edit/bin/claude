@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// The direct-edit demo's scripted AI session, installed as `claude` on the
+// take's PATH and started by the real `agnt run claude` (a canned stand-in, not
+// a model). agnt types each browser message into its terminal; it logs every
+// message verbatim to $DE_AI_LOG for the take to check and show, and for the
+// two kinds this demo sends it makes the edit a coding assistant would make:
+//
+//   design_edit  "[📐 Design Mode: Geometry Edit Committed]" with the element's
+//                selector and "- width: 416px" lines: those values go into
+//                that element's rule in styles.css.
+//   panel note   "style-edit: <selector>" with "  font-weight: 800 → 400"
+//                lines: the new values go into that element's rule. Then it
+//                reloads the page through the proxy (PROXY EXEC on the agnt
+//                daemon socket, what the MCP proxy tool's exec sends), so both
+//                edits show from the source.
+//
+// The rule is found from the element in index.html (see ruleKey). The story is
+// what arrives and what changes in the source, not how a model reasons.
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+
+// `agnt run claude` asks `claude mcp get <name>`; answer yes, so agnt adds
+// nothing to this stand-in's argv.
+if (process.argv[2] === 'mcp') process.exit(0);
+
+const CSS = path.join(process.cwd(), 'styles.css');
+const c = {dim: '\x1b[2m', b: '\x1b[1m', cy: '\x1b[36m', y: '\x1b[33m', g: '\x1b[32m', o: '\x1b[0m'};
+const out = (s) => process.stdout.write(s.replace(/\n/g, '\r\n'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (o) => fs.appendFileSync(process.env.DE_AI_LOG, JSON.stringify({at: Date.now(), ...o}) + '\n');
+
+// The screen: a transcript, a status line, and an input box between two rules,
+// the frame agnt reads to see whether a typed message was submitted.
+const cols = () => process.stdout.columns || 100;
+let status = '', input = '', drawn = false;
+const footer = () => {
+  const rule = c.dim + '─'.repeat(cols()) + c.o;
+  return `${status}\n${rule}\n${c.dim}>${c.o} ${input.replace(/\s+/g, ' ').slice(-(cols() - 4))}\n${rule}`;
+};
+const paint = (text) => {
+  out((drawn ? '\r\x1b[3A\x1b[J' : '') + (text === undefined ? '' : text + '\n') + footer());
+  drawn = true;
+};
+const spin = async (what, ms) => {
+  const until = Date.now() + ms, g = '✻✽✶✢';
+  for (let i = 0; Date.now() < until; i++) { status = `${c.cy}${g[i % 4]}${c.o} ${what}…`; paint(); await sleep(120); }
+  status = '';
+  paint();
+};
+
+// The rule for a selector, the way a coding assistant finds it: the element
+// in the page source (index.html), then the rule for its class. Handles the
+// selector shapes agnt sends: a tag path (html > body > main > section > h1,
+// with :nth-of-type), an id, or a tag with [attr="value"].
+const HTML = path.join(process.cwd(), 'index.html');
+const startTags = (src, tag) => [...src.matchAll(new RegExp(`<${tag}(\\s[^>]*)?>`, 'gi'))].map((m) => m[0]);
+const attr = (t, name) => { const m = new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(t); return m ? m[1] : null; };
+function ruleKey(sel) {
+  const last = String(sel).trim().split(/\s*>\s*(?![^\[]*\])/).pop() || '';
+  const id = /^#([A-Za-z][\w-]*)$/.exec(last);
+  if (id) return '#' + id[1];
+  const tag = (/^[a-z][a-z0-9]*/i.exec(last) || [''])[0];
+  const cls = /\.([A-Za-z][\w-]*)/.exec(last);
+  if (cls) return '.' + cls[1];
+  const src = fs.readFileSync(HTML, 'utf8');
+  let tags = startTags(src, tag || '[a-z][a-z0-9]*');
+  for (const [, n, v] of last.matchAll(/\[([\w-]+)="?((?:[^"\]\\]|\\.)*)"?\]/g)) tags = tags.filter((t) => attr(t, n) === v.replace(/\\(.)/g, '$1'));
+  const nth = /:nth-of-type\((\d+)\)/.exec(last);
+  const t = nth ? tags[Number(nth[1]) - 1] : (tags.length === 1 ? tags[0] : null);
+  const c = t && attr(t, 'class');
+  return c ? '.' + c.trim().split(/\s+/)[0] : (t && attr(t, 'id') ? '#' + attr(t, 'id') : null);
+}
+
+// Set props inside `key { … }` in styles.css; returns [{prop, from, to}].
+function editRule(key, props) {
+  const src = fs.readFileSync(CSS, 'utf8');
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|\\n)(${esc})\\s*\\{([^}]*)\\}`);
+  const m = re.exec(src);
+  if (!m) throw new Error(`no rule for ${key} in styles.css`);
+  let body = m[3];
+  const changes = [];
+  for (const [prop, val] of Object.entries(props)) {
+    const pr = new RegExp(`(\\n\\s*)${prop}\\s*:\\s*([^;]+);`);
+    const pm = pr.exec(body);
+    if (pm) {
+      changes.push({prop, from: pm[2].trim(), to: val});
+      body = body.replace(pr, `$1${prop}: ${val};`);
+    } else {
+      changes.push({prop, from: null, to: val});
+      body = body.replace(/\s*$/, `\n  ${prop}: ${val};\n`);
+    }
+  }
+  fs.writeFileSync(CSS, src.slice(0, m.index) + `${m[1]}${m[2]} {${body}}` + src.slice(m.index + m[0].length));
+  return changes;
+}
+
+// What to change, from the message agnt typed in.
+function plan(msg) {
+  if (msg.includes('Geometry Edit Committed')) {
+    const el = /\*\*Element:\*\*\s*(.+?)\s+\([\w-]*\)\s*$/m.exec(msg);
+    const block = msg.split('**Requested change')[1]?.split('**Before')[0] || '';
+    const props = {};
+    for (const [, p, v] of block.matchAll(/^\s*-\s*(width|height|transform):\s*([^\n]+?)\s*$/gm)) props[p] = v;
+    if (!el || !Object.keys(props).length) return null;
+    return {kind: 'design_edit', selector: el[1], props};
+  }
+  const se = /style-edit:\s*(.+?)\s*$/m.exec(msg);
+  if (se) {
+    const props = {};
+    for (const [, p, , to] of msg.matchAll(/^\s+([a-z-]+):\s*(.+?)\s*→\s*(.+?)\s*\((?:inline|[^)]*)\)\s*$/gm)) props[p] = to;
+    if (!Object.keys(props).length) return null;
+    return {kind: 'style_edit', selector: se[1], props};
+  }
+  return null;
+}
+
+// PROXY EXEC <id> with JS as the data payload, over the daemon socket.
+const proxyExec = (id, code) => new Promise((resolve, reject) => {
+  const sock = process.env.AGNT_SOCKET || `/tmp/devtool-mcp-${process.getuid()}/devtool-mcp.sock`;
+  const conn = net.createConnection(sock);
+  const b64 = Buffer.from(code).toString('base64');
+  let buf = '';
+  const timer = setTimeout(() => { conn.destroy(); reject(new Error('PROXY EXEC timed out')); }, 10000);
+  conn.on('connect', () => conn.write(`PROXY EXEC ${id} -- ${b64.length}\n${b64};;\n`));
+  conn.on('data', (d) => {
+    buf += d;
+    if (!buf.includes(';;')) return;
+    clearTimeout(timer); conn.end();
+    const r = buf.split(';;')[0].trim();
+    if (r.startsWith('ERR')) reject(new Error(r)); else resolve(r);
+  });
+  conn.on('error', (e) => { clearTimeout(timer); reject(e); });
+});
+
+let chain = Promise.resolve();
+async function handle(msg, rx) {
+  log({msg, rx});
+  const first = msg.split('\n').find((l) => l.trim()) || '';
+  paint(`${c.y}> ${first.slice(0, cols() - 4)}${c.o}`);
+  await spin('Reading', 700);
+  const p = plan(msg);
+  if (!p) { log({skipped: first.slice(0, 120)}); return; }
+  const key = ruleKey(p.selector);
+  if (!key) { log({error: 'could not find ' + p.selector + ' in index.html'}); return; }
+  await spin('Editing styles.css', 900);
+  try {
+    const changes = editRule(key, p.props);
+    log({edited: 'styles.css', kind: p.kind, selector: p.selector, rule: key, changes});
+    paint(`${c.g}●${c.o} Edit styles.css ${c.dim}${key}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
+    const proxy = /^proxy:\s*(\S+)/m.exec(msg);
+    if (p.kind === 'style_edit' && proxy) {
+      await spin('Checking the page', Number(process.env.DE_RELOAD_AFTER_MS || 600));
+      await proxyExec(proxy[1], 'setTimeout(function(){location.reload()},30); "reloading"');
+      log({reloaded: proxy[1]});
+      paint(`${c.g}●${c.o} proxy exec ${c.dim}location.reload()${c.o}`);
+    }
+  } catch (e) {
+    log({error: String(e.message || e)});
+  }
+}
+
+paint(`${c.cy}●${c.o} ${c.b}Claude${c.o}  ready in ${path.basename(process.cwd())}`);
+log({started: true});
+process.stdin.setRawMode?.(true);
+process.stdin.setEncoding('utf8');
+let buf = '';
+process.stdin.on('data', (d) => {
+  for (const ch of d) {
+    if (ch === '\x03') { out('\n'); process.stdin.setRawMode?.(false); process.exit(0); }
+    if (ch === '\r') {
+      const m = buf.trim(), rx = Date.now();
+      buf = ''; input = ''; paint();
+      if (m) chain = chain.then(() => handle(m, rx)).catch((e) => log({error: String(e)}));
+    } else buf += ch;
+  }
+  input = buf; paint();
+});

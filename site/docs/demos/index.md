@@ -75,6 +75,7 @@ it finds and the same audit measures the page again.
 | [Score: zero](./design-audit.md) | A purple launch page that jumps while it loads: the design audit goes F to A in two source passes, and a third takes the measured layout shift to zero | 1:04 |
 | [Say it. See it. Ship it.](./design-steer.md) | Two typed prompts steer a plain section to an editorial layout; the fit guard flags options that outgrow the slot; the shipped source matches the preview | 1:19 |
 | [It refused the purple](./design-defaults.md) | Design mode refuses an off-palette option, flags the option that overflows its slot, and checks the shipped source against the preview | 1:11 |
+| [Drag it on the page. Get it in the source.](./direct-edit.md) | Inspect a tea shop page: the headline's weight changes live in the style editor, the photo is dragged to 416 × 272 with a live size readout, and Claude writes both into the stylesheet, measured on reload | 1:22 |
 
 ## Sketch
 
