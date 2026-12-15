@@ -1,0 +1,48 @@
+{
+  "name": "ui-inventory",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {"PROXY_ID": "demo-inventory", "PROXY_PORT": 18901, "UPSTREAM_PORT": 18900},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18900/",
+    "proxy": {"id": "demo-inventory", "target": "http://127.0.0.1:18900", "port": 18901}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "inventory", "type": "browser", "script": "./segments/inventory.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · Pro: UI inventory",
+      "title": "Every font. Every button.",
+      "chip": "7 styles → 2",
+      "sub": "Walk your app and get a catalogue of what it really draws, linked to the pages and components that draw it.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n0", "text": "Your AI coding assistant built this room booking app, one page at a time. It looks consistent."},
+      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them your live browser. Its UI inventory, a Pro feature, measures what your app really draws. It starts when you say so."},
+      {"id": "n2", "beat": "walk", "text": "Now walk the app. On every page you open, agnt measures each font, button and color, as the browser drew it."},
+      {"id": "n3", "beat": "report", "text": "Press stop, and agnt builds a catalogue of your interface."},
+      {"id": "n4", "beat": "buttons", "text": "Seven button styles. These two look the same, but one has tighter corners, and a little more padding."},
+      {"id": "n5", "beat": "fonts", "text": "And three fonts. The billing page asks for the brand font, but never loads it, so the browser falls back to another."},
+      {"id": "n6", "beat": "trace", "text": "Every style links to the pages and components that use it. Show on the page opens your app, and outlines that exact button."},
+      {"id": "n7", "beat": "fix", "text": "Claude reads the same inventory: seven components, each drawing its own button. It gives them one shared button, and loads the font on billing."},
+      {"id": "n8", "beat": "rerun", "text": "Same walk, measured again."},
+      {"id": "n9", "beat": "compare", "text": "Seven button styles are down to two. Three fonts are down to one."},
+      {"id": "n10a", "text": "agnt. <#0.15#> Your AI sees every"},
+      {"id": "n10", "at": "card-outro+0.05", "text": "style.", "minimax": {"vol": 1.4}}
+    ]
+  },
+  "lint": {"strict": true}
+}

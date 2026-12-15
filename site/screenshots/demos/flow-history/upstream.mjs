@@ -21,7 +21,7 @@ export function resetApp() {
 
 // vendorReact concatenates React's CJS development builds behind a minimal
 // require(): react, scheduler, react-dom, react-dom/client.
-function vendorReact() {
+export function vendorReact() {
   const req = createRequire(path.resolve(here, '../../../package.json'));
   // Package dirs via their main entry: "exports" hides the cjs/ subpaths.
   const dir = (pkg) => path.dirname(req.resolve(pkg));
