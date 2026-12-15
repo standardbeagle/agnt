@@ -258,20 +258,22 @@ func TestPaletteDismissAndReshow(t *testing.T) {
 	if !strings.Contains(paletteJS, "state.paletteEl.contains(e.target)") {
 		t.Error("palette outside-click handler must keep palette open when clicking inside it")
 	}
-	// Re-show on next selection: show() tears down previous palette via
-	// hide() before mounting a fresh one (so clicking another element
-	// re-shows for the new element with new context-aware controls).
+	// Re-show on next selection: show() tears down the previous palette
+	// before mounting a fresh one (so a new selection re-shows with new
+	// context-aware controls). The teardown is silent — teardown(false), not
+	// hide() — because a re-selection is not a deselect: a deselect closes
+	// nothing in the editor, but it takes the resize handles away.
 	if !strings.Contains(paletteJS, "function show(element)") {
 		t.Fatal("palette show() function not found")
 	}
-	// The first call inside show() (after the element guard) must be hide().
+	// The first call inside show() (after the element guard) is the teardown.
 	showStart := strings.Index(paletteJS, "function show(element)")
 	if showStart < 0 {
 		t.Fatal("show() function start index not found")
 	}
 	showBody := paletteJS[showStart : showStart+800]
-	if !strings.Contains(showBody, "hide();") {
-		t.Errorf("show() must call hide() before mounting so re-selecting another element re-shows fresh controls. show() body head:\n%s", showBody)
+	if !strings.Contains(showBody, "teardown(false);") || strings.Contains(showBody, "hide();") {
+		t.Errorf("show() must tear down silently (teardown(false), not hide()) before mounting. show() body head:\n%s", showBody)
 	}
 }
 

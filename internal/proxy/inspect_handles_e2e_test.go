@@ -1,0 +1,264 @@
+//go:build chromee2e
+
+package proxy
+
+// Real-browser walk through Inspect: open it from Tools, pick an element,
+// edit font-weight in the style editor, Re-select another element, drag a
+// resize handle, close. jsdom has no layout or real pointer stream, so the
+// claims "a click in the editor keeps it open", "the handles follow the
+// selection", "the readout shows mid-drag" and "the handles go away" are only
+// proven here. Run at zoom 1 and at CSS zoom 1.5 (the demo zoom) on the shell.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	cdp "github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const inspectPage = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Inspect fixture</title><style>
+  body { margin: 0; padding: 40px; font-family: sans-serif; }
+  #box-a { width: 200px; height: 90px; background: #fde68a; font-weight: 700; }
+  #box-b { width: 160px; height: 70px; background: #a7f3d0; margin-top: 220px; }
+</style></head><body>
+<div id="box-a">Box A</div>
+<div id="box-b">Box B</div>
+</body></html>`
+
+// inspectJS is evaluated in the shell. Page coordinates in the content frame
+// are mapped to shell (window) pixels through the iframe's box, which carries
+// the shell's CSS zoom.
+const inspectJS = `
+window.__i = {
+  root: function () { return document.getElementById('__devtool-root').shadowRoot; },
+  cw: function () { return document.querySelector('iframe').contentWindow; },
+  croot: function () { return __i.cw().document.getElementById('__devtool-root').shadowRoot; },
+  toShell: function (x, y) {
+    var f = document.querySelector('iframe'), r = f.getBoundingClientRect();
+    var s = r.width / f.clientWidth;
+    return {x: r.left + (f.clientLeft + x) * s, y: r.top + (f.clientTop + y) * s};
+  },
+  // at: shell point for a content-frame element's centre (or a fractional
+  // anchor), and whether a press there reaches it.
+  at: function (el, fx, fy) {
+    var r = el.getBoundingClientRect();
+    var x = r.left + r.width * (fx === undefined ? 0.5 : fx), y = r.top + r.height * (fy === undefined ? 0.5 : fy);
+    // A page element under agnt's picking overlay counts as reached: the
+    // picker hit-tests through the overlay (elementFromPoint with it off).
+    var root = el.getRootNode(), list = root.elementsFromPoint ? root.elementsFromPoint(x, y) : [];
+    var hit = [].filter.call(list, function (n) {
+      return root.nodeType === 11 || n.id !== '__devtool-root'; })[0] || null;
+    var p = __i.toShell(x, y);
+    return {x: p.x, y: p.y, hit: !!(hit && (hit === el || el.contains(hit))),
+      inside: x >= 0 && y >= 0 && x <= __i.cw().innerWidth && y <= __i.cw().innerHeight};
+  },
+  page: function (id) { return __i.cw().document.getElementById(id); },
+  panel: function () { return __i.croot().querySelector('#__devtool-style-panel'); },
+  handle: function (k) { return __i.croot().querySelector('[data-transform-handle="' + k + '"]'); },
+  tool: function (label) {
+    var b = [].filter.call(__i.root().querySelectorAll('.__devtool-tools-menu .__devtool-tool-btn'), function (b) {
+      return b.textContent.trim() === label; })[0];
+    if (!b) return null;
+    var r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = __i.root().elementFromPoint(x, y);
+    return {x: x, y: y, hit: !!(hit && b.contains(hit)), inside: true};
+  },
+  state: function () {
+    var se = __i.cw().__devtool_style_editor, h = __i.handle('se');
+    return {open: se.isOpen(), selecting: se.getState().selecting, selector: se.getState().selector || '',
+      palette: __i.cw().__devtool_palette.getState().active,
+      handles: !!(h && h.style.display !== 'none' && __i.cw().__devtool_transform.isVisible())};
+  }
+};`
+
+type inspectState struct {
+	Open      bool   `json:"open"`
+	Selecting bool   `json:"selecting"`
+	Selector  string `json:"selector"`
+	Palette   bool   `json:"palette"`
+	Handles   bool   `json:"handles"`
+}
+
+func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
+	t.Helper()
+	skipIfNoBrowser(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(rw, inspectPage)
+	}))
+	t.Cleanup(backend.Close)
+	ps := startWrapProxy(t, backend)
+	allocCtx, allocCancel := cdp.NewExecAllocator(context.Background(),
+		append(cdp.DefaultExecAllocatorOptions[:],
+			cdp.Flag("headless", true), cdp.Flag("no-sandbox", true), cdp.Flag("disable-gpu", true),
+			cdp.WindowSize(int(w), int(h)))...)
+	t.Cleanup(allocCancel)
+	ctx, cancel := cdp.NewContext(allocCtx)
+	t.Cleanup(cancel)
+	ctx, tcancel := context.WithTimeout(ctx, 120*time.Second)
+	t.Cleanup(tcancel)
+	var ignored any
+	require.NoError(t, cdp.Run(ctx,
+		cdp.EmulateViewport(w, h),
+		cdp.Navigate("http://"+ps.ListenAddr+"/"),
+		cdp.Poll(`(function(){
+		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
+		  return !!(c && c.__devtool_style_editor && c.__devtool_transform && c.__devtool_palette &&
+		    c.document.getElementById('box-b') && host && host.shadowRoot &&
+		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
+		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
+		cdp.Evaluate(inspectJS, &ignored),
+		cdp.Evaluate(`document.documentElement.style.zoom = '`+zoom+`'`, &ignored)))
+	return ctx
+}
+
+func readInspect(ctx context.Context, t *testing.T) inspectState {
+	t.Helper()
+	var st inspectState
+	evalJSON(ctx, t, `return __i.state();`, &st)
+	return st
+}
+
+// realClick moves to the point (so hover-driven pickers see it), then clicks.
+func realClick(ctx context.Context, t *testing.T, p hitPoint) {
+	t.Helper()
+	require.NoError(t, cdp.Run(ctx,
+		cdp.MouseEvent(input.MouseMoved, p.X-1, p.Y), cdp.Sleep(60*time.Millisecond),
+		cdp.MouseEvent(input.MouseMoved, p.X, p.Y), cdp.Sleep(120*time.Millisecond),
+		cdp.MouseClickXY(p.X, p.Y), cdp.Sleep(250*time.Millisecond)))
+}
+
+func pointOf(ctx context.Context, t *testing.T, expr, what string) hitPoint {
+	t.Helper()
+	var p *hitPoint
+	evalJSON(ctx, t, `var el = `+expr+`; return el ? __i.at(el) : null;`, &p)
+	require.NotNil(t, p, "%s exists", what)
+	require.True(t, p.Hit && p.Inside, "%s takes a click: %+v", what, *p)
+	return *p
+}
+
+func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
+	for _, vp := range []struct {
+		w, h int64
+		zoom string
+	}{{1280, 800, ""}, {1920, 1080, "1.5"}} {
+		t.Run(fmt.Sprintf("%dx%d zoom %q", vp.w, vp.h, vp.zoom), func(t *testing.T) {
+			ctx := startInspectPage(t, vp.w, vp.h, vp.zoom)
+			var ignored any
+
+			// Tools → Inspect, with the real mouse.
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`window.__devtool_indicator.togglePanel(true); window.__devtool_indicator.switchTab('compose')`, &ignored),
+				cdp.Sleep(400*time.Millisecond)))
+			var tools hitPoint
+			evalJSON(ctx, t, `var b = __i.root().querySelector('.__devtool-tools > button'), r = b.getBoundingClientRect();
+			  return {x: r.left + r.width / 2, y: r.top + r.height / 2, hit: true, inside: true};`, &tools)
+			require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(tools.X, tools.Y), cdp.Sleep(200*time.Millisecond)))
+			var entry *hitPoint
+			evalJSON(ctx, t, `return __i.tool('Inspect');`, &entry)
+			require.NotNil(t, entry, "Inspect is in the Tools menu")
+			require.True(t, entry.Hit, "Inspect takes a click: %+v", *entry)
+			require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(entry.X, entry.Y),
+				cdp.Poll(`__i.state().selecting`, nil, cdp.WithPollingTimeout(5*time.Second))))
+
+			// Pick box A.
+			realClick(ctx, t, pointOf(ctx, t, `__i.page('box-a')`, "box A"))
+			require.NoError(t, cdp.Run(ctx, cdp.Poll(`!!__i.panel()`, nil, cdp.WithPollingTimeout(5*time.Second))))
+			require.NoError(t, cdp.Run(ctx, cdp.Sleep(200*time.Millisecond)))
+			st := readInspect(ctx, t)
+			require.True(t, st.Open && st.Palette && st.Handles, "Inspect is up on box A: %+v", st)
+			assert.Contains(t, st.Selector, "box-a")
+
+			// Click into the font-weight number field and change it: the
+			// editor stays open (bug: the first press closed it).
+			fw := pointOf(ctx, t, `(function(){ var c = __i.panel().querySelector('[data-property-control="font-weight"]');
+			  if (!c) return null; c.scrollIntoView({block: 'center'}); return c.querySelector('input[type=number]'); })()`, "the font-weight field")
+			realClick(ctx, t, fw)
+			st = readInspect(ctx, t)
+			require.True(t, st.Open, "a click in the font-weight field keeps the editor open: %+v", st)
+			assert.True(t, st.Palette && st.Handles, "and the palette and handles: %+v", st)
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`(function(){ var i = __i.panel().querySelector('[data-property-control="font-weight"] input[type=number]'); i.select(); })()`, &ignored),
+				cdp.KeyEvent("300"), cdp.KeyEvent("\r"), cdp.Sleep(250*time.Millisecond)))
+			var weight string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().getComputedStyle(__i.page('box-a')).fontWeight`, &weight)))
+			assert.Equal(t, "300", weight, "the edit reached the element")
+			st = readInspect(ctx, t)
+			require.True(t, st.Open, "the editor is still open after the edit: %+v", st)
+
+			// Re-select box B: the editor stays, palette and handles move.
+			reselect := pointOf(ctx, t, `[].filter.call(__i.panel().querySelectorAll('button'), function (b) { return b.title === 'Re-select element'; })[0]`, "Re-select")
+			realClick(ctx, t, reselect)
+			st = readInspect(ctx, t)
+			require.True(t, st.Open && st.Selecting, "Re-select keeps the editor and starts picking: %+v", st)
+			realClick(ctx, t, pointOf(ctx, t, `__i.page('box-b')`, "box B"))
+			st = readInspect(ctx, t)
+			require.True(t, st.Open && st.Palette && st.Handles, "Inspect is up on box B: %+v", st)
+			assert.Contains(t, st.Selector, "box-b")
+			var corner struct {
+				DX float64 `json:"dx"`
+				DY float64 `json:"dy"`
+			}
+			evalJSON(ctx, t, `var b = __i.page('box-b').getBoundingClientRect(), h = __i.handle('se').getBoundingClientRect();
+			  return {dx: (h.left + h.width / 2) - b.right, dy: (h.top + h.height / 2) - b.bottom};`, &corner)
+			assert.InDelta(t, 0, corner.DX, 1.5, "the se handle sits on box B's corner")
+			assert.InDelta(t, 0, corner.DY, 1.5, "the se handle sits on box B's corner")
+
+			// Drag the se corner: the readout shows mid-drag, then the box
+			// model shows the new size.
+			var h hitPoint
+			evalJSON(ctx, t, `var el = __i.handle('se'); return __i.at(el);`, &h)
+			require.True(t, h.Hit, "the se handle takes a press: %+v", h)
+			scale := 1.0
+			if vp.zoom == "1.5" {
+				scale = 1.5
+			}
+			require.NoError(t, cdp.Run(ctx,
+				cdp.MouseEvent(input.MouseMoved, h.X, h.Y),
+				cdp.MouseEvent(input.MousePressed, h.X, h.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
+				cdp.MouseEvent(input.MouseMoved, h.X+20*scale, h.Y+10*scale, cdp.ButtonLeft),
+				cdp.MouseEvent(input.MouseMoved, h.X+41*scale, h.Y+29*scale, cdp.ButtonLeft),
+				cdp.Sleep(100*time.Millisecond)))
+			var readout string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var r = __i.croot().querySelector('[data-transform-readout]');
+			  return r && r.getBoundingClientRect().width > 0 ? r.textContent : ''; })()`, &readout)))
+			assert.Regexp(t, regexp.MustCompile(`^\d+ × \d+$`), readout, "the live size readout shows mid-drag")
+			assert.Equal(t, "200 × 100", readout, "160+41 and 70+29 snap to the 4/8px grid")
+			require.NoError(t, cdp.Run(ctx,
+				cdp.MouseEvent(input.MouseReleased, h.X+41*scale, h.Y+29*scale, cdp.ButtonLeft, cdp.ClickCount(1)),
+				cdp.Sleep(300*time.Millisecond)))
+			var after struct {
+				Readout bool   `json:"readout"`
+				Box     string `json:"box"`
+				Width   string `json:"width"`
+				Toast   string `json:"toast"`
+			}
+			evalJSON(ctx, t, `var p = __i.panel(), tc = __i.croot().querySelector('#__devtool-toast-container');
+			  return {readout: !!__i.croot().querySelector('[data-transform-readout]'),
+			    box: p ? p.querySelector('#__devtool-style-content').firstChild.textContent : '',
+			    width: __i.cw().getComputedStyle(__i.page('box-b')).width, toast: tc ? tc.textContent : ''};`, &after)
+			assert.False(t, after.Readout, "the readout is removed on release")
+			assert.Equal(t, "200px", after.Width, "the drag resized box B")
+			assert.Contains(t, after.Box, "200", "the box model shows the new width")
+			assert.Contains(t, after.Box, "100", "the box model shows the new height")
+			assert.Contains(t, after.Toast, "No AI session is attached", "the release says where the edit went")
+			st = readInspect(ctx, t)
+			require.True(t, st.Open && st.Handles, "the drag closed nothing: %+v", st)
+
+			// Close: the handles go too.
+			realClick(ctx, t, pointOf(ctx, t, `[].filter.call(__i.panel().querySelectorAll('button'), function (b) { return b.title === 'Close'; })[0]`, "Close"))
+			st = readInspect(ctx, t)
+			assert.False(t, st.Open, "the editor closed: %+v", st)
+			assert.False(t, st.Handles, "the handles are gone after close: %+v", st)
+			assert.False(t, st.Palette, "the palette is gone after close: %+v", st)
+		})
+	}
+}
