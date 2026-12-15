@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -642,5 +643,37 @@ func TestChannelSink_InfoCustomLogStillFiltered(t *testing.T) {
 	}
 	if isFeedbackArrival(proxy.LogEntry{Type: proxy.LogTypeCustom}) {
 		t.Fatal("an entry with no custom payload counted as a feedback arrival")
+	}
+}
+
+// A resize-handle release (design_edit) reaches a channel-mode agent as a
+// user action, worded as the change to make, under the default threshold.
+func TestChannelSink_DesignEditReachesTheAgent(t *testing.T) {
+	var calls []capturedNotification
+	notify, mu := fakeNotify(&calls)
+	entry := proxy.LogEntry{Type: proxy.LogTypeDesignEdit, DesignEdit: &proxy.DesignEdit{
+		Selector:       "#target",
+		OID:            "o-7",
+		URL:            "http://localhost:3000/",
+		Deltas:         map[string]string{"width": "400px", "height": "120px"},
+		ComputedBefore: map[string]string{"width": "320px", "height": "100px"},
+		ComputedAfter:  map[string]string{"width": "400px", "height": "120px"},
+	}}
+	NewChannelSink(enabledChannelConfig(), notify).HandleEntry(context.Background(), entry)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 1 {
+		t.Fatalf("design_edit delivered %d times, want 1", len(calls))
+	}
+	got := calls[0].params
+	want := "Resized #target with the Inspect handles; make it so in the source: height: 120px; width: 400px. Size before 320px × 100px, after 400px × 120px."
+	if !strings.HasPrefix(got.Content, want) {
+		t.Errorf("content = %q, want prefix %q", got.Content, want)
+	}
+	if !strings.Contains(got.Content, `data-devtool-oid="o-7"`) {
+		t.Errorf("content lacks the OID fallback locator: %q", got.Content)
+	}
+	if got.Meta["type"] != "design_edit" || got.Meta["page"] != "http://localhost:3000/" {
+		t.Errorf("meta = %v", got.Meta)
 	}
 }

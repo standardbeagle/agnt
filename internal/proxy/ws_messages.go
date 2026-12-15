@@ -1097,20 +1097,21 @@ func (c *wsConnState) handleDesignChat(msg *wsMessage) {
 	})
 }
 
-// handleDesignEdit handles a committed direct-manipulation geometry edit.
+// handleDesignEdit handles a committed direct-manipulation geometry edit (a
+// resize-handle release). Like every design message it is acked: the page
+// says "sent to your AI", "saved, no AI session is attached" or "not sent"
+// from the proxy's answer instead of the edit vanishing into the log.
 func (c *wsConnState) handleDesignEdit(msg *wsMessage) {
+	clientID := getStringField(msg.Data, "client_id")
 	if c.refuseAgentInput("design_edit") {
+		c.sendPanelAck(clientID, panelFailed, privilegedRefusalMessage)
 		return
 	}
 	designEdit := parseDesignEdit(msg.Data, c.id, c.timestamp, msg.URL)
 	c.ps.logger.LogDesignEdit(designEdit)
-
-	// Forward to overlay if configured
-	if c.ps.overlayNotifier.IsEnabled() {
-		if err := c.ps.overlayNotifier.NotifyDesignEdit(c.ps.ID, &designEdit); err != nil {
-			debug.Log("proxy", "failed to forward design edit to overlay: %v", err)
-		}
-	}
+	c.forwardDesign(clientID, "design edit", func() error {
+		return c.ps.overlayNotifier.NotifyDesignEdit(c.ps.ID, &designEdit)
+	})
 }
 
 // handleResponsiveRequest handles a handoff from responsive mode requesting

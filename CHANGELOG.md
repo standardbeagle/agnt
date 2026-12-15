@@ -22,6 +22,24 @@
   children, flagging any that overflow it or overlap a sibling. Hover the
   chip to see the chain before you send. Also `__devtool.elementContext()`.
 
+### Fixed
+- **Inspect closed on the first click inside it.** Clicking a field in the
+  style editor, or its Re-select button, closed Inspect at once. A click
+  anywhere in agnt's own editor, palette, resize handles or panel now keeps
+  it open, and hiding the small style palette no longer closes the editor.
+- **Resize handles left behind.** The handles now go away when the editor
+  closes, when you press Escape, and when the element is deselected.
+- **Re-select left the palette and handles on the old element.** They now
+  move to whatever you pick.
+- **A resize could vanish without a word.** Releasing a resize handle now
+  tells you on the page whether your AI got the change, whether no AI
+  session is attached (the change is kept in agnt's proxy log), or why it
+  was not sent. Channel mode now passes resizes to your AI as `design_edit`
+  events.
+- **Resizing in Inspect.** A small W × H label shows the snapped size while
+  you drag, the editor's box model shows the new size after you let go, and
+  the palette moves off the resized element.
+
 ## [0.17.1] - 2026-12-14
 
 ### Fixed

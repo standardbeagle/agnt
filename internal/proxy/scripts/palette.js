@@ -5,8 +5,8 @@
 // primitives. Additive to the inspect panel — never replaces it.
 //
 // Selection feed: listens for a 'devtool:palette-show' CustomEvent on
-// document. design.js dispatches that event from selectElement() so the
-// palette is decoupled from the design module's internals. The palette
+// document. style-editor.js (Inspect) dispatches it on every selection path
+// (open, pick, Re-select) so the palette is decoupled from the editor. The palette
 // can also be invoked directly via window.__devtool_palette.show(el).
 //
 // Sizing: max ~240px wide, single row of icons + scrubbers. Positioned
@@ -439,8 +439,11 @@
     if (!element || element.nodeType !== 1) return;
 
     // If already showing for a different element, tear down first so we
-    // get a fresh control bank for the new element type.
-    hide();
+    // get a fresh control bank for the new element type. The teardown is
+    // silent: this is a re-selection, not a deselect, so the style editor
+    // must not hear "deselect" (it would close) — it hears the "select"
+    // dispatched below instead.
+    teardown(false);
 
     state.selectedElement = element;
     state.elementType = classifyElement(element);
@@ -527,7 +530,13 @@
     return palette;
   }
 
+  // hide dismisses the palette (Escape, a press outside agnt's UI, delete)
+  // and tells the other surfaces it was deselected.
   function hide() {
+    teardown(true);
+  }
+
+  function teardown(notify) {
     var hadSelection = !!state.selectedElement;
     if (state.paletteEl && state.paletteEl.parentNode) {
       state.paletteEl.parentNode.removeChild(state.paletteEl);
@@ -543,7 +552,7 @@
     // Notify the panel only if we actually had a selection — hide() is
     // also called at the top of show() to tear down before re-mount, and
     // a no-op deselect would race with the subsequent edit event.
-    if (hadSelection && !applyingRemote) {
+    if (notify && hadSelection && !applyingRemote) {
       dispatchDesignState({ source: 'palette', kind: 'deselect' });
     }
   }
@@ -566,6 +575,14 @@
     );
     state.paletteEl.style.left = pos.x + 'px';
     state.paletteEl.style.top = pos.y + 'px';
+  }
+
+  // isAgntUIEvent: the event's real target (composedPath()[0] sees through
+  // the shadow-root mount) is agnt's own UI, never a page element.
+  function isAgntUIEvent(e) {
+    var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+    var target = path && path.length ? path[0] : e.target;
+    return !!(pageDom && typeof pageDom.isAgntNode === 'function' && pageDom.isAgntNode(target));
   }
 
   // attachHandlers wires Escape, outside-click, scroll/resize, and drag.
@@ -596,8 +613,13 @@
       var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
       if (path && path.indexOf(state.paletteEl) !== -1) return;
       if (!path && state.paletteEl.contains(e.target)) return;
+      // A press anywhere in agnt's own UI (the style editor, its Re-select
+      // overlay, the resize handles, the panel, a toast) is not "outside":
+      // hiding here broadcast a deselect that closed the style editor on
+      // the first click into one of its own fields.
+      if (isAgntUIEvent(e)) return;
       // Click on the selected element: also keep open. Re-selection of
-      // a different element is handled by design.js dispatching another
+      // a different element is handled by style-editor.js dispatching another
       // palette-show event, which calls show() and tears the palette down.
       if (state.selectedElement && state.selectedElement.contains(e.target)) return;
       hide();
@@ -705,6 +727,12 @@
       show(e.detail.element);
     };
     document.addEventListener('devtool:palette-show', state.selectionListener);
+    // A resize-handle release (transform.js) changes the element's box: the
+    // palette moves off it instead of ending up on top of the new size.
+    document.addEventListener('devtool:transform-resized', function(e) {
+      if (!e || !e.detail || e.detail.element !== state.selectedElement) return;
+      repositionToElement();
+    });
   }
 
   // ---------------------------------------------------------------------------

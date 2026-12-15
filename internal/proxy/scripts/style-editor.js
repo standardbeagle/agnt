@@ -498,6 +498,10 @@
             contentEl.appendChild(reactSection);
           }
         }
+        // Every selection path moves the palette and the resize handles to
+        // the element (they follow palette-show). state.selectedElement is
+        // already el, so the palette's "select" echo does not rebuild us.
+        dispatchPaletteShow(el);
       });
     });
     titleBar.appendChild(reselectBtn);
@@ -785,7 +789,9 @@
         var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
         if (path && path.indexOf(state.panel) !== -1) return;
         if (!path && state.panel.contains(e.target)) return;
-        // Ignore clicks on devtool elements
+        // Ignore presses in agnt's own UI (palette, resize handles, panel,
+        // toasts): only a press on the page is outside.
+        if (isAgntUIEvent(e)) return;
         if (e.target.id && e.target.id.indexOf('__devtool') === 0) return;
         close();
       };
@@ -806,6 +812,15 @@
       };
       document.addEventListener('keydown', state.panelEscapeHandler);
     }
+  }
+
+  // isAgntUIEvent: the event's real target (composedPath()[0] sees through
+  // the shadow-root mount) is agnt's own UI, never a page element.
+  function isAgntUIEvent(e) {
+    var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+    var target = path && path.length ? path[0] : e.target;
+    var page = window.__devtool_page;
+    return !!(page && typeof page.isAgntNode === 'function' && page.isAgntNode(target));
   }
 
   // Remove the panel from the DOM and clean up listeners
@@ -1659,11 +1674,22 @@
       if (!state.isOpen) return;
 
       if (e.detail.kind === 'deselect') {
-        // Palette closed (Escape, click-outside, delete) — close the panel
-        // in sync. applyingRemoteDesignState suppresses our deselect
+        // The palette hid (Escape, a press on the page, delete). A palette
+        // hide never closes the editor: the editor has its own outside-click
+        // (which honours the pin) and its own Escape. The one exception is
+        // the palette's delete — the element is gone, so there is nothing
+        // left to edit. applyingRemoteDesignState suppresses our deselect
         // re-broadcast so the round-trip terminates.
-        applyingRemoteDesignState = true;
-        try { close(); } finally { applyingRemoteDesignState = false; }
+        if (state.selectedElement && !state.selectedElement.isConnected) {
+          applyingRemoteDesignState = true;
+          try { close(); } finally { applyingRemoteDesignState = false; }
+        }
+        return;
+      }
+
+      if (e.detail.kind === 'select' && e.detail.element === state.selectedElement) {
+        // The palette's echo of our own selection (open, Re-select): the
+        // panel already shows this element.
         return;
       }
 
@@ -4301,6 +4327,12 @@
     if (hadSelection) {
       dispatchDesignStateDeselect();
     }
+    // The resize handles belong to the selection: they go with the editor,
+    // whatever path closed it (the deselect above is suppressed while a
+    // remote deselect is being applied).
+    if (window.__devtool_transform && typeof window.__devtool_transform.hide === 'function') {
+      try { window.__devtool_transform.hide(); } catch (e) { console.error('[StyleEditor] hiding resize handles failed', e); }
+    }
 
     if (state.selecting) {
       state.selecting = false;
@@ -4511,4 +4543,15 @@
   // by guard inside attachDesignStateListener — double-loads of the bundle
   // (e.g. hot-reload) won't double-subscribe.
   attachDesignStateListener();
+
+  // A resize-handle release (transform.js) changed the selected element's
+  // size: the box model and the width/height rows show the new values.
+  document.addEventListener('devtool:transform-resized', function(e) {
+    if (!state.isOpen || !e || !e.detail || e.detail.element !== state.selectedElement) return;
+    if (state.boxModelContainer && state.boxModelContainer.refresh) {
+      state.boxModelContainer.refresh();
+    }
+    refreshRowForProperty('width');
+    refreshRowForProperty('height');
+  });
 })();
