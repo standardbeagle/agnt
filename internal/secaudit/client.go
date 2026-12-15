@@ -102,6 +102,16 @@ func (c *client) send(ctx context.Context, method, path string, headers map[stri
 	return c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body})
 }
 
+// sendPage sends from the page with the app's own session (same-origin fetch).
+// It returns ErrPageUnavailable when no trusted page is attached, so a probe
+// that needs a session can record itself not tested.
+func (c *client) sendPage(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
+	return c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body, ViaPage: true})
+}
+
+// hasPage reports whether a trusted page sender is attached.
+func (c *client) hasPage() bool { return c.page != nil }
+
 // pathEscapesOrigin reports a path that a URL resolver would read as another
 // origin ("//host", "/\\host") or that is not a path at all.
 func pathEscapesOrigin(p string) bool {

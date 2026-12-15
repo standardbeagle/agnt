@@ -20,6 +20,7 @@ var Checks = []CheckInfo{
 	{"cors", "api", "Any origin allowed to read responses"},
 	{"method-tampering", "api", "TRACE echoing requests back"},
 	{"missing-auth", "api", "Account data served without signing in"},
+	{"other-users-objects", "api", "Another user's object readable by changing an id"},
 	{"open-redirect", "api", "A redirect target taken from input"},
 	{"reflected-xss", "api", "Input reflected unescaped into HTML"},
 	{"nosql-injection", "api", "Input reaching a NoSQL query as an operator"},

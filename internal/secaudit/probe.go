@@ -119,6 +119,22 @@ func (s *runState) notTested(check, reason string) {
 	}
 }
 
+// needsSession records a check that could not run because it needs a signed-in
+// session (the page sender). It is not_tested with exercised_as "none", so the
+// report can say "couldn't test — needs a session" rather than just "passed".
+func (s *runState) needsSession(check, reason string) {
+	cs := s.checks[check]
+	if cs == nil {
+		cs = &checkState{}
+		s.checks[check] = cs
+		s.order = append(s.order, check)
+	}
+	if cs.reason == "" {
+		cs.reason = reason
+	}
+	cs.exerc = ExercisedNone
+}
+
 // Run executes the active API baseline against target and returns the report.
 // It never panics on a dead server or a cancelled context: it stops and reports
 // what it has. target MUST come from ResolveTarget.
@@ -266,6 +282,9 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 	}
 	if safe {
 		if err := missingAuthProbe(ctx, st, ep, base); err != nil {
+			return err
+		}
+		if err := otherUsersObjectsProbe(ctx, st, ep); err != nil {
 			return err
 		}
 		if err := injectionProbe(ctx, st, ep, base); err != nil {
