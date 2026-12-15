@@ -359,7 +359,7 @@ default to 3 s (`lint.maxOutro`).
 {"id": "hook", "type": "coldopen", "from": "audit", "at": "mark:verified-0.5", "dur": 2, "text": "F to A, live", "push": 1.07}
 ```
 
-`dur` seconds (0.8-4) of segment `from`'s picture starting at `at` (a take
+`dur` seconds (0.8-5) of segment `from`'s picture starting at `at` (a take
 mark endpoint, through any keep ranges, or seconds), with a slow push-in and
 one line of kinetic type rising in. A whoosh marks the cut back.
 

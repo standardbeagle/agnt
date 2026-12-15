@@ -230,4 +230,8 @@ test('schema: coldopen segments, card motion fields, audio, lint, brand band', (
   bad.narration.segments[0].beat = 3;
   const errs = validateDemoSpec(bad).errors.join('\n');
   for (const k of ['from', 'dur', 'audio.music', 'lint.strict', 'beat']) assert.match(errs, new RegExp(k.replace('.', '\\.')));
+  // A cold open may run to 5 s, long enough for a spoken first line over it.
+  const at = (dur) => validateDemoSpec({...ok, segments: [{...ok.segments[0], dur}, ...ok.segments.slice(1)]}).errors;
+  assert.deepEqual(at(5), []);
+  assert.match(at(5.1).join('\n'), /dur: must be 0\.8-5 seconds/);
 });

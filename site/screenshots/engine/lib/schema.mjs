@@ -128,7 +128,7 @@ function validateColdOpen(seg, at, err) {
   if (seg.at !== undefined && !isNumber(seg.at) && !(isString(seg.at) && KEEP_ENDPOINT.test(seg.at))) {
     err(`${at}.at: must be seconds or start|end|mark:<name>[+|-<sec>]`);
   }
-  if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur < 0.8 || seg.dur > 4)) err(`${at}.dur: must be 0.8-4 seconds`);
+  if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur < 0.8 || seg.dur > 5)) err(`${at}.dur: must be 0.8-5 seconds`);
   if (seg.text !== undefined && !isString(seg.text)) err(`${at}.text: must be a string`);
   if (seg.push !== undefined && (!isNumber(seg.push) || seg.push < 1 || seg.push > 1.4)) err(`${at}.push: must be 1-1.4`);
 }
