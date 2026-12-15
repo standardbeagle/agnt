@@ -50,7 +50,7 @@ it finds and the same audit measures the page again.
 |------|----------------|--------|
 | [Eight audits. One button.](./audit-full-page.md) | The Full Page Audit on a bike hire page, sent from the panel: the report names the area to fix first, and the same audit goes from C 71 to A 99 | 1:04 |
 | [Boxes with no names](./audit-accessibility.md) | A clinic's booking form: ten accessibility problems, each tied to its element, and a focus ring too faint to follow; F 16 to A 100 | 1:02 |
-| [A customer typed that button](./audit-security.md) | An order desk with a payment key in its code, a formula run as code, a stored sign-in token and an unchecked message listener; F 30 to A 95, with one warning left | 1:06 |
+| [A customer typed that button](./audit-security.md) | A customer types a button into an order note and the desk draws it; the audit names stored XSS and four more issues, F to A, and the same payload is stopped at the form, the API and on output | 1:24 |
 | [Great page. Called "Home".](./audit-seo.md) | A page with no description, link preview or main heading; Claude writes them from the page's own words, F 56 to A 100 | 1:05 |
 | [Fast for everyone, not just you](./audit-performance.md) | A bike shop on a slow connection: three scripts and four photos hold up the page, and the main picture goes from 4.8 s to 0.2 s | 1:05 |
 | [Looks the same. Easier to change.](./audit-code-health.md) | The DOM and CSS audits on a vet clinic's front desk: duplicate IDs, 320 rows at once and 1,304 inline styles, cleaned up without changing how the forms look | 1:13 |

@@ -1,12 +1,13 @@
 // Upstream for the audit-security demo: "Copperline Roasters", a synthetic
-// supplier portal. Loopback only. Served from a per-demo working copy
+// supplier portal: the order desk (/) and a customer's order page (/order),
+// which sends delivery notes to /api/notes. Loopback only. Served from a per-demo working copy
 // (out/.work/app, gitignored) seeded from ./app and re-read on every request,
 // so the scripted AI's edits show on the next reload and ./app stays as it is.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const WORK = path.join(here, 'out', '.work', 'app');
@@ -16,6 +17,16 @@ export function resetWorkCopy() {
 }
 export const COOKIE = 'copperline_session';
 const sessions = new Set();
+// Customers' delivery notes, kept in the working copy (reset with it). The
+// check runs from the working copy too, server/notes.mjs, loaded fresh on every
+// request, so the scripted AI's edit to it applies to the next POST.
+const NOTES = () => path.join(WORK, 'data', 'notes.json');
+export const readNotes = () => JSON.parse(fs.readFileSync(NOTES(), 'utf8'));
+const checkNote = async (note) => {
+  const file = path.join(WORK, 'server', 'notes.mjs');
+  const mod = await import(pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  return mod.checkNote(note);
+};
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -39,7 +50,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (sessions.has(id)) json(200, {status: 'Paid'}); else json(401, {status: 'Sign in first'});
       return;
     }
-    const name = u.pathname === '/' ? 'index.html' : path.basename(u.pathname);
+    if (u.pathname === '/api/notes' && req.method === 'GET') { json(200, readNotes()); return; }
+    if (u.pathname === '/api/notes' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on('end', async () => {
+        let note;
+        try { note = JSON.parse(body); } catch { json(400, {error: 'Not JSON.'}); return; }
+        note = {cafe: String(note.cafe || ''), text: note.text};
+        const reason = await checkNote(note);
+        if (reason) { json(400, {error: reason}); return; }
+        fs.writeFileSync(NOTES(), JSON.stringify([...readNotes(), note], null, 2));
+        json(201, {stored: true});
+      });
+      return;
+    }
+    const name = u.pathname === '/' ? 'index.html' : u.pathname === '/order' ? 'order.html' : path.basename(u.pathname);
     const file = path.join(WORK, name);
     if (!fs.existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, {'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-store'});

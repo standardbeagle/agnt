@@ -74,11 +74,15 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this order desk for a coffee roaster. See the refund button in the latest note? A customer typed that."
+        "text": "Your coding assistant built an order desk for a coffee roaster. Here, a cafe adds a note to its order."
+      },
+      {
+        "id": "n1b",
+        "text": "This customer types a button into the note, and sends it."
       },
       {
         "id": "n2",
-        "text": "The page shows whatever it's given, even a working button. And there are problems you can't see.",
+        "text": "On the desk, it's a working Refund button. The page draws whatever it's given.",
         "beat": "typed"
       },
       {
@@ -87,30 +91,43 @@
       },
       {
         "id": "n4",
-        "text": "It reads the page, its own scripts, and what they store. The grade is F, with two critical problems.",
+        "text": "It reads the page, its scripts and its storage. Grade F, with two critical problems.",
         "beat": "grade"
       },
       {
         "id": "n5",
-        "text": "First, a payment key inside code that every visitor downloads. Then a discount formula that runs as code."
+        "text": "A payment key in code that every visitor downloads. A discount formula run as code."
       },
       {
         "id": "n6",
-        "text": "A sign-in token is left in browser storage. And the card reader takes messages from any website."
+        "text": "A sign-in token in browser storage. A card reader that trusts any website."
+      },
+      {
+        "id": "n6b",
+        "text": "And the note is drawn as HTML: stored cross-site scripting."
       },
       {
         "id": "n7",
-        "text": "Claude moves the key to the server, and does the sum without running code. It checks who is sending, and shows notes as plain text.",
+        "text": "Claude moves the key to the server, does the sum without eval, checks the sender, and shows notes as plain text.",
         "beat": "fix"
       },
       {
+        "id": "n7b",
+        "text": "agnt doesn't check validation, so Claude adds it: the form refuses markup, and the API rejects it."
+      },
+      {
+        "id": "n8b",
+        "text": "Same button again. The form stops it before sending. A request that skips the form gets a 400.",
+        "beat": "layers"
+      },
+      {
         "id": "n8",
-        "text": "Same page, same audit: F to A. The button is just text now.",
+        "text": "On the desk, the stored button is plain text. Same audit: F to A.",
         "beat": "after"
       },
       {
         "id": "n9",
-        "text": "One warning is left, about other sites embedding this page. And this is a page check; it doesn't replace a full security test."
+        "text": "One warning is left, about framing. And it's a page check, not a full security test."
       },
       {
         "id": "n10a",

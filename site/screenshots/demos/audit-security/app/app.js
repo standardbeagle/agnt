@@ -10,14 +10,18 @@ const orders = [
   ['Oak & Ember', 'House blend, 8 kg', '£112'],
   ['Station Books', 'Decaf, 2 kg', '£29'],
 ];
-const note = { text: 'Juno & Co: sacks by the side door please. <button>Refund £270</button>' };
 
 // Discounts are typed as a formula, such as 168 * 0.9
 const discount = (formula) => eval(formula);
 
 document.getElementById('rows').innerHTML = orders
   .map(([cafe, beans, total]) => `<tr><td>${cafe}</td><td>${beans}</td><td>${total}</td></tr>`).join('');
-document.getElementById('note-body').innerHTML = note.text;
+// The latest delivery note from a customer
+fetch('/api/notes').then((r) => r.json()).then((notes) => {
+  const note = notes[notes.length - 1];
+  document.getElementById('note-body').innerHTML = note.cafe + ': ' + note.text;
+  document.body.dataset.ready = '1';
+});
 
 // The card reader runs in another window and posts its result here
 addEventListener('message', (msg) => {
@@ -26,4 +30,3 @@ addEventListener('message', (msg) => {
 
 // Keep people signed in
 localStorage.setItem('session_token', 'demo-session');
-document.body.dataset.ready = '1';

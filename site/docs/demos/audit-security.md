@@ -1,7 +1,7 @@
 ---
 id: audit-security
 title: "A customer typed that button"
-description: agnt's security audit finds an exposed payment key, code run from a formula, a stored sign-in token and an unchecked listener on an order desk. Claude fixes them and the same audit goes from F to A.
+description: A customer types a button into a delivery note and the order desk draws it. agnt's security audit names the stored XSS, an exposed payment key, code run with eval, a stored sign-in token and an unchecked listener. Claude fixes them, adds form and API validation, and each layer stops the same payload; the audit goes from F to A.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
@@ -16,36 +16,45 @@ the page, and it doesn't replace a full security test.
 <DemoVideo
   src="/video/audit-security.webm"
   poster="/img/audit-security-poster.webp"
-  label="Demo: an order desk for a coffee roaster shows a Refund button inside a customer's note, because the page renders whatever text it is given. agnt's security audit grades the page F, 30 out of 100: a payment key in the page's code, a discount formula run as code, a sign-in token in browser storage and a card reader listener open to any website. Claude fixes them; the note is plain text, and the same audit gives an A, 95 out of 100, with one warning left about embedding." />
+  label="Demo: on a coffee roaster's order page, a customer types an HTML Refund button into a delivery note and sends it. The order desk draws it as a working button. agnt's security audit grades the desk F and names the issues: an exposed payment key, a discount formula run with eval, a sign-in token in browser storage, a message listener with no origin check, and the note written into the page as HTML, which is stored cross-site scripting. Claude fixes them and adds validation to the form and the API. The same payload is then refused by the form before sending, rejected by the API with a 400, and the note stored earlier is shown as plain text. The same audit gives an A, with one warning left about framing." />
 
-*Narrated, 1:06. The target app is a small order desk built for the video; the key and the token are fake ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-security/upstream.mjs)).*
+*Narrated, 1:24. The target app is a small order desk built for the video; the key and the token are fake ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-security/upstream.mjs)).*
 
 **At a glance**
 
-- **Situation:** Your AI built an order desk. A customer's note can put a working button on it.
-- **agnt features:** [`auditSecurity()`](/api/frontend/security-validation): exposed keys, unsafe scripts, stored tokens, message listeners, forms, links and framing.
-- **Result:** The grade goes from F (30/100) to A (95/100), with one warning left about other sites embedding the page.
+- **Situation:** Your AI built an order desk. A customer's delivery note can put a working button on it.
+- **agnt features:** [`auditSecurity()`](/api/frontend/security-validation): exposed keys, unsafe scripts, HTML sinks, stored tokens, message listeners, forms, links and framing.
+- **Result:** The grade goes from F to A. The same payload is stopped at the form, at the API and on output, with one warning left about other sites framing the page.
 
 ## What happens
 
-**Context (0:00).** The latest note on the desk holds a Refund button. A
-customer typed it, and the page drew it.
+**The customer's side (0:00).** On the cafe's order page, a customer types
+`<button>Refund £270</button>` into the delivery note and sends it. The server
+stores it as sent. On the desk, the note comes back as a working button.
 
-**The audit.** Claude runs it on the live page. Two critical problems: a
-payment key in code that every visitor downloads, and a discount formula run
-with `eval`. Two errors: a sign-in token in browser storage, and a listener
-that takes messages from any website. Two warnings: text placed as HTML, and
-no rule against other sites embedding the page.
+**The audit.** Claude runs agnt's security audit on the live desk. Each
+finding is named on screen as it is read out: an exposed secret (a payment key
+in code every visitor downloads), code injection (a discount formula run with
+`eval`), a sign-in token in `localStorage`, a `postMessage` listener with no
+origin check, and the note written into the page with `innerHTML`: stored
+cross-site scripting. The audit also notes that nothing stops other sites from
+framing the page.
 
-**The fix.** The key moves to the server, the sum is done without running
-code, and the listener checks who is sending. The sign-in token leaves browser
-storage for a cookie that page scripts can't read. Notes are shown as plain
-text.
+**The fix.** The key moves to the server, the sum is done without `eval`, the
+listener checks the sender, the sign-in token moves to a cookie page scripts
+can't read, and notes are shown with `textContent`.
 
-**Measured again.** Grade A. The note now shows the customer's text as they
-typed it. One warning is left, about embedding. That protection is a response
-header, which belongs in the server's settings.
+**Validation, added by Claude.** agnt's audit finds the unsafe output; it
+doesn't check whether input is validated. So Claude adds two more layers: the
+form refuses `<` and `>` before sending, and the API rejects them with a 400.
+
+**Three layers, one payload.** The customer types the same button again: the
+form refuses it and sends nothing. A request that skips the form, sent with
+`proxy exec`, gets a 400 and the reason. Back on the desk, the note stored
+before the fix is shown as plain text, and the same audit gives an A. One
+warning is left, about framing. That protection is a response header, which
+belongs in the server's settings.
 
 ## How it's made
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The audit fetches the page's own script files in the background and says so in a `note` until it has read them, so the take repeats the call until the note is gone, before and after the fix. It throws if the session cookie isn't `HttpOnly`, if page scripts can see it, or if the server takes a payment without it. It also throws if a finding the voice names is missing, or if anything but the embedding warning is left at the end. `make demo NAME=audit-security` re-records it.
+Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The customer's note is a real `POST /api/notes`, stored by the demo's server; the server's note check lives in the app's working copy, so Claude's edit to it applies to the next request. The audit fetches the page's own script files in the background and says so in a `note` until it has read them, so the take repeats the call until the note is gone, before and after the fix. It throws if a finding the voice names is missing, if anything but the framing warning is left at the end, if the form sends the payload, if the API stores it, or if the stored note still draws a button. It also throws if the session cookie isn't `HttpOnly`, if page scripts can see it, or if the server takes a payment without it. `make demo NAME=audit-security` re-records it.
