@@ -62,6 +62,7 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: [
             'demos/wireframe-board',
+            'demos/board-on-page',
             'demos/hifi-design',
             'demos/design-audit',
             'demos/design-steer',

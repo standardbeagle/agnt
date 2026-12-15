@@ -1,0 +1,4 @@
+{"counts": {"out": 14, "due": 9, "free": 22, "repair": 3},
+ "hours": [{"h": "9", "n": 4}, {"h": "10", "n": 9}, {"h": "11", "n": 12}, {"h": "12", "n": 8}, {"h": "13", "n": 6}, {"h": "14", "n": 11}, {"h": "15", "n": 7}, {"h": "16", "n": 3}],
+ "stands": [{"name": "Pier", "x": 20, "y": 56, "free": 8}, {"name": "Market", "x": 50, "y": 28, "free": 5}, {"name": "Station", "x": 79, "y": 27, "free": 9}],
+ "bookings": [{"who": "M. Okafor", "bike": "City 12", "stand": "Pier", "due": "15:30"}, {"who": "L. Brandt", "bike": "Cargo 2", "stand": "Market", "due": "16:00"}, {"who": "S. Ruiz", "bike": "City 7", "stand": "Station", "due": "17:15"}]}
