@@ -488,9 +488,55 @@ func jwtProbe(ctx context.Context, st *runState, ep Endpoint) error {
 		})
 		return nil
 	}
+	// Altered-claim leg (lower marginal value — it overlaps alg:none for a
+	// server that verifies nothing, but it also catches a server that pins the
+	// algorithm yet never checks the signature). Flip a byte in the payload,
+	// keep the original header and signature, and send. Acceptance means the
+	// claims are not covered by a verified signature.
+	if tampered := tamperJWTPayload(ep.BearerToken); tampered != "" && tampered != ep.BearerToken {
+		tr, terr := st.cl.send(ctx, ep.Method, ep.Path, map[string]string{"Authorization": "Bearer " + tampered}, "")
+		if terr != nil {
+			return terr
+		}
+		if tr.Status >= 200 && tr.Status < 300 {
+			again, cerr := confirm(ctx, st.cl, ep.Method, ep.Path, map[string]string{"Authorization": "Bearer " + tampered}, "", func(r *probeResponse) bool {
+				return r.Status >= 200 && r.Status < 300
+			})
+			if cerr != nil {
+				return cerr
+			}
+			st.add(Finding{
+				Check: check, Side: "api", Status: StatusFound, Severity: SeverityCritical, Confidence: confOf(again),
+				Where: stripQuery(ep.Path), Method: ep.Method,
+				What:     "the server accepted a JWT whose claims were altered without re-signing — the signature does not actually cover the payload, so claims (identity, role) can be forged",
+				Evidence: "status " + itoa(tr.Status) + " with a tampered-payload token",
+				Fix:      "verify the signature over the exact header and payload with your key on every request; reject any token that fails",
+			})
+			return nil
+		}
+	}
 	st.add(Finding{Check: check, Side: "api", Status: StatusPassed, Where: stripQuery(ep.Path),
-		What: "an alg:none token was rejected (status " + itoa(resp.Status) + ")"})
+		What: "an alg:none token and a tampered-claim token were both rejected (status " + itoa(resp.Status) + ")"})
 	return nil
+}
+
+// tamperJWTPayload flips the last character of the base64url payload segment,
+// keeping the original header and signature. A server that verifies the
+// signature will reject it; one that does not will accept the altered claims.
+func tamperJWTPayload(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[1] == "" {
+		return ""
+	}
+	p := []byte(parts[1])
+	last := p[len(p)-1]
+	// Swap within the base64url alphabet so the segment stays decodable.
+	if last == 'A' {
+		p[len(p)-1] = 'B'
+	} else {
+		p[len(p)-1] = 'A'
+	}
+	return parts[0] + "." + string(p) + "." + parts[2]
 }
 
 func isJWT(t string) bool {

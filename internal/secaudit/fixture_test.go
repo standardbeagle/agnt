@@ -348,17 +348,12 @@ func secureApp() http.Handler {
 	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		parts := strings.Split(tok, ".")
-		// Reject alg:none and require a (pretend) signature segment.
-		if len(parts) == 3 && parts[2] != "" {
-			if hb, err := base64.RawURLEncoding.DecodeString(parts[0]); err == nil {
-				var h map[string]any
-				if json.Unmarshal(hb, &h) == nil && h["alg"] != "none" {
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"user":"admin"}`))
-					return
-				}
-			}
+		// Really verify the signature: this rejects alg:none AND a token whose
+		// payload was altered without re-signing.
+		if verifyHS256(tok, "a-long-random-secret-not-in-any-wordlist-9f3b7") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"user":"admin"}`))
+			return
 		}
 		w.WriteHeader(401)
 	})

@@ -2,6 +2,8 @@ package secaudit
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -178,5 +180,70 @@ func TestDoubleSubmit_BurstBoundedByRequestCap(t *testing.T) {
 	}
 	if cl.requestsSent() > 1 {
 		t.Fatalf("requestsSent=%d over the cap of 1", cl.requestsSent())
+	}
+}
+
+// jwtProbe's altered-claim leg catches a server that rejects alg:none yet
+// never verifies the HMAC: it decodes the payload and trusts it, so a
+// tampered claim with the original (now wrong) signature is accepted.
+func TestJWT_AcceptsTamperedClaimWithoutVerifying(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		parts := strings.Split(tok, ".")
+		if len(parts) != 3 || parts[2] == "" {
+			w.WriteHeader(401)
+			return
+		}
+		hb, err := base64.RawURLEncoding.DecodeString(parts[0])
+		if err != nil {
+			w.WriteHeader(401)
+			return
+		}
+		var h map[string]any
+		if json.Unmarshal(hb, &h) != nil || h["alg"] == "none" {
+			w.WriteHeader(401) // rejects alg:none
+			return
+		}
+		if _, err := base64.RawURLEncoding.DecodeString(parts[1]); err != nil {
+			w.WriteHeader(401)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"user":"admin"}`)) // never verifies the signature
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	ep := Endpoint{Method: "GET", Path: "/api/me", BearerToken: sampleJWT()}
+	if err := jwtProbe(context.Background(), st, ep); err != nil {
+		t.Fatal(err)
+	}
+	var f *Finding
+	for i := range st.findings {
+		if st.findings[i].Check == "jwt" {
+			f = &st.findings[i]
+		}
+	}
+	if f == nil || f.Status != StatusFound {
+		t.Fatalf("want jwt FOUND via the altered-claim leg, got %+v", f)
+	}
+	if !strings.Contains(f.What, "altered") {
+		t.Fatalf("expected the altered-claim finding, got: %s", f.What)
+	}
+}
+
+func TestTamperJWTPayload_FlipsLastPayloadByte(t *testing.T) {
+	// Payload segment ending in 'A' flips to 'B'; anything else flips to 'A'.
+	cases := []struct{ in, want string }{
+		{"h.QA.sig", "h.QB.sig"},   // ...A -> ...B
+		{"h.QkI.sig", "h.QkA.sig"}, // ...I -> ...A
+	}
+	for _, c := range cases {
+		if got := tamperJWTPayload(c.in); got != c.want {
+			t.Errorf("tamperJWTPayload(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	if got := tamperJWTPayload("not-a-jwt"); got != "" {
+		t.Errorf("a non-JWT should yield empty, got %q", got)
 	}
 }
