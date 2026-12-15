@@ -66,6 +66,12 @@
     style.id = '__devtool-structure-style';
     style.textContent = [
       '.__devtool-ps { display: flex; flex-direction: column; gap: 12px; font-family: ' + KF.sans + '; color: ' + c.text + '; }',
+      // Title, actions and legend stay in view while the outline scrolls
+      // under them. The tab content is the scroller and pads by 16px; sticky
+      // offsets count from inside that padding, so -16px pins the bar to the
+      // scroller's edge and nothing shows through above it.
+      '.__devtool-ps-top { position: sticky; top: -16px; z-index: 1; display: flex; flex-direction: column; gap: 10px;',
+      '  margin: -16px -16px 0; padding: 16px 16px 12px; background: ' + c.surface + '; border-bottom: 1px solid ' + c.border + '; }',
       '.__devtool-ps-head { display: flex; flex-direction: column; gap: 2px; }',
       '.__devtool-ps-title { font: 650 15px/20px ' + KF.sans + '; letter-spacing: -0.01em; margin: 0; }',
       '.__devtool-ps-summary { font-size: 13px; line-height: 18px; color: ' + c.textMuted + '; font-variant-numeric: tabular-nums; }',
@@ -109,6 +115,7 @@
       '  overflow-wrap: anywhere; }',
       '.__devtool-ps-detail { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid ' + c.border + ';',
       '  background: color-mix(in srgb, ' + c.text + ' 3%, transparent); font-size: 13px; line-height: 18px; }',
+      '.__devtool-ps-detail[hidden] { display: none; }',
       '.__devtool-ps-detail code { font: 12px/18px ' + KF.mono + '; overflow-wrap: anywhere; }',
       '.__devtool-ps-detail ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }',
       '.__devtool-ps-detail .__devtool-ps-fix { color: ' + c.textMuted + '; }',
@@ -366,6 +373,7 @@
     var wrap = el('div', '__devtool-ps');
     wrap.id = '__devtool-structure';
 
+    var top = el('div', '__devtool-ps-top');
     var head = el('div', '__devtool-ps-head');
     head.appendChild(el('h3', '__devtool-ps-title', 'Page structure'));
     var summary = el('div', '__devtool-ps-summary');
@@ -380,7 +388,7 @@
       summary.textContent = (r && r.error) || 'Analysing…';
     }
     head.appendChild(summary);
-    wrap.appendChild(head);
+    top.appendChild(head);
 
     var bar = el('div', '__devtool-ps-actions');
     var rescanBtn = el('button', '__devtool-ps-btn', 'Rescan');
@@ -398,7 +406,7 @@
     bar.appendChild(rescanBtn);
     bar.appendChild(showBtn);
     bar.appendChild(sendBtn);
-    wrap.appendChild(bar);
+    top.appendChild(bar);
 
     var legend = el('div', '__devtool-ps-legend');
     legend.setAttribute('aria-label', 'Legend');
@@ -413,7 +421,8 @@
     });
     legend.hidden = !view.showing;
     showBtn.onclick = function() { toggleShow(showBtn, legend); };
-    wrap.appendChild(legend);
+    top.appendChild(legend);
+    wrap.appendChild(top);
 
     if (r && !r.error) {
       if (r.problems.length) {

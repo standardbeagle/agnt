@@ -181,7 +181,7 @@ func TestE2E_PageStructure_NamesEveryContextAndTheOverlap(t *testing.T) {
 				{"section.trap", "stacking context · transform: matrix(1, 0, 0, 1, 0, 0)"},
 				{"div#toast.toast", "positioned: fixed"},
 				{"div.fade", "stacking context · opacity: 0.85"},
-				{"div.list", "scroll container · overflow-y: auto"},
+				{"div.list", "scroll container · overflow: auto"},
 				{"main.layout", "grid 2 cols"},
 				{"div#box-b", "positioned: relative"},
 			} {

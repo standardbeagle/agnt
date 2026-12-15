@@ -142,6 +142,11 @@
     if (o.y === 'auto' || o.y === 'scroll') scrollAxes.push('overflow-y: ' + o.y);
     if (o.x === 'hidden' || o.x === 'clip') clipAxes.push('overflow-x: ' + o.x);
     if (o.y === 'hidden' || o.y === 'clip') clipAxes.push('overflow-y: ' + o.y);
+    // Chrome computes overflow-x: auto beside an authored overflow-y: auto
+    // (a visible axis next to a scrolling one becomes auto), so equal axes
+    // read as the shorthand.
+    if (scrollAxes.length === 2 && o.x === o.y) scrollAxes = ['overflow: ' + o.x];
+    if (clipAxes.length === 2 && o.x === o.y) clipAxes = ['overflow: ' + o.x];
     if (scrollAxes.length) {
       tags.push({ kind: 'scroll', label: 'scroll container', cause: scrollAxes.join(', '),
         scrolls: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 });
