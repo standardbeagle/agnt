@@ -58,6 +58,7 @@ func (p *paypal) Info() Info {
 		Limits: []string{
 			"Orders paid with a PayPal account. No card fields, vaulting, subscriptions, payouts or disputes",
 			"The certificate is made by agnt, not signed by PayPal's authority, so a library that checks the chain refuses it",
+			"A repeated PayPal-Request-Id gets the first answer again; PayPal documents that it answers with the request's current status",
 		},
 	}
 }
@@ -67,7 +68,9 @@ func (p *paypal) Env() [][2]string {
 }
 
 func (p *paypal) Idempotency() *Idempotency {
-	return &Idempotency{Header: "PayPal-Request-Id", Methods: "POST", Save: func(s int) bool { return s < 300 }}
+	// "The PayPal-Request-Id header value must be unique for both each
+	// request and an API call type" (developer.paypal.com/api/rest/reference/idempotency).
+	return &Idempotency{Header: "PayPal-Request-Id", Methods: "POST", PerOperation: true, Save: func(s int) bool { return s < 300 }}
 }
 
 func (p *paypal) err(status int, name, msg string, details ...any) Reply {

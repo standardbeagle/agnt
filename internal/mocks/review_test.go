@@ -375,3 +375,69 @@ func TestRedactionFindings(t *testing.T) {
 		}
 	}
 }
+
+// Origin: null comes from a sandboxed frame or a file: page, which can be
+// anything.
+func TestOriginNullIsRefused(t *testing.T) {
+	r := newRig(t, "stripe")
+	if out := r.stripe("POST", "/v1/customers", "", "Origin", "null"); out.Code != http.StatusForbidden {
+		t.Errorf("Origin: null got %d", out.Code)
+	}
+	if out := r.stripe("POST", "/v1/customers", "", "Origin", "http://localhost:3000"); out.Code == http.StatusForbidden {
+		t.Errorf("a loopback page was refused: %s", out.Raw)
+	}
+}
+
+// After a reset, an event that was waiting to be sent again is not.
+func TestNoRetryAfterReset(t *testing.T) {
+	var mu sync.Mutex
+	tries := 0
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		tries++
+		mu.Unlock()
+		w.WriteHeader(500)
+	}))
+	t.Cleanup(web.Close)
+	set, err := Open(Options{NoListen: true, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	set.hooks.retry = []time.Duration{400 * time.Millisecond, 400 * time.Millisecond} // no worker runs yet
+	set.hooks.Emit(&Event{ID: "evt_1", Service: "stripe", Type: "x", URL: web.URL})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := tries
+		mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first attempt never came")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	set.Reset(0)
+	time.Sleep(1200 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if tries != 1 {
+		t.Errorf("%d attempts: a retry went out after the reset", tries)
+	}
+}
+
+// PayPal scopes a request id to the kind of call: the same id on a create
+// and a capture is two requests, not a repeat.
+func TestPayPalRequestIDIsPerCallType(t *testing.T) {
+	r := newRig(t, "paypal")
+	tok := str(r.must(r.do("paypal", "POST", "/v1/oauth2/token", "grant_type=client_credentials", "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("a:b"))), 200)["access_token"])
+	h := []string{"Authorization", "Bearer " + tok, "PayPal-Request-Id", "same-id"}
+	o := r.must(r.do("paypal", "POST", "/v2/checkout/orders", `{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"10.00"}}]}`, h...), 201)
+	r.do("paypal", "POST", "/checkoutnow?token="+str(o["id"]), "do=approve")
+	c := r.must(r.do("paypal", "POST", "/v2/checkout/orders/"+str(o["id"])+"/capture", "{}", h...), 201)
+	if c["status"] != "COMPLETED" {
+		t.Errorf("the capture was answered with the create's reply: %v", c)
+	}
+}

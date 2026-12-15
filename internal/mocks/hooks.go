@@ -187,6 +187,14 @@ func (h *Hooks) run(q chan *Event, gen int) {
 					return
 				case <-time.After(h.retry[i]):
 				}
+				// A reset while waiting means the event belongs to state
+				// that is gone: it is not sent again.
+				h.mu.Lock()
+				stale := gen != h.gen
+				h.mu.Unlock()
+				if stale {
+					break
+				}
 			}
 			h.done()
 		}

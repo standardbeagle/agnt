@@ -73,6 +73,17 @@ type Idempotency struct {
 	Save func(status int) bool
 	// Compare false replays the first answer whatever the new body says.
 	Compare bool
+	// PerOperation keeps a key apart for each kind of call: the same key on
+	// a create and on a capture names two requests.
+	PerOperation bool
+}
+
+// scoped is the name a key is remembered by.
+func (p *Idempotency) scoped(op *Op, key string) string {
+	if p.PerOperation {
+		return op.Method + " " + op.Path + "\x00" + key
+	}
+	return key
 }
 
 // Provider is one mocked service. Its methods run under the service's lock.

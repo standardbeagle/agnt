@@ -66,6 +66,7 @@ is not supported fails with HTTP 501 and a message that starts with
 
 - Orders paid with a PayPal account. No card fields, vaulting, subscriptions, payouts or disputes
 - The certificate is made by agnt, not signed by PayPal's authority, so a library that checks the chain refuses it
+- A repeated PayPal-Request-Id gets the first answer again; PayPal documents that it answers with the request's current status
 
 | Supported operation | Note |
 |---|---|

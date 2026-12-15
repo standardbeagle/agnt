@@ -64,9 +64,11 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agnt mock: this server answers only as localhost", http.StatusMisdirectedRequest)
 		return
 	}
-	if o := r.Header.Get("Origin"); o != "" && o != "null" {
+	if o := r.Header.Get("Origin"); o != "" {
+		// "null" is a sandboxed frame, a file: page or a data: URL: nothing
+		// that is the app or a mock page, and anything can make it.
 		u, err := url.Parse(o)
-		if err != nil || !loopbackHost(u.Host) {
+		if o == "null" || err != nil || !loopbackHost(u.Host) {
 			http.Error(w, "agnt mock: refused a request from the web page "+o, http.StatusForbidden)
 			return
 		}
@@ -214,7 +216,7 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 			call.IdempotencyKey = redact(v)
 			sum := sha256.Sum256([]byte(v))
 			call.keyHash = hex.EncodeToString(sum[:])
-			key = v
+			key = p.scoped(op, v)
 			srv.mu.Lock()
 			busy := srv.inflight[key]
 			srv.inflight[key] = true
@@ -297,7 +299,9 @@ func (srv *Server) run(q *Req, op *Op) Reply {
 	p := srv.prov.Idempotency()
 	key := ""
 	if p != nil && strings.Contains(p.Methods, q.Method) {
-		key = q.Header.Get(p.Header)
+		if v := q.Header.Get(p.Header); v != "" {
+			key = p.scoped(op, v)
+		}
 	}
 	if key == "" {
 		return op.Do(q)
