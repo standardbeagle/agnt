@@ -1,0 +1,145 @@
+package mocks
+
+import (
+	_ "embed"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// The browser half: agnt's own stand-ins for Stripe.js and the PayPal SDK.
+// Each is served by its mock at the path below, and by the dev proxy under
+// WebPrefix, where the proxy also points a page's script tags.
+
+//go:embed web/stripe.js
+var stripeWebJS string
+
+//go:embed web/paypal.js
+var paypalWebJS string
+
+// WebPrefix is where the dev proxy serves the mocks to the page.
+const WebPrefix = "/__devtool_mocks/"
+
+var webScripts = map[string]struct {
+	path, js string
+	tag      *regexp.Regexp // a script tag up to and including the real address
+}{
+	"stripe": {"/stripe.js", stripeWebJS, regexp.MustCompile(`(?i)(<script\b[^>]*?\bsrc\s*=\s*["']?)(?:https:)?//js\.stripe\.com/[^"'\s>]*`)},
+	"paypal": {"/sdk/js", paypalWebJS, regexp.MustCompile(`(?i)(<script\b[^>]*?\bsrc\s*=\s*["']?)(?:https:)?//www\.(?:sandbox\.)?paypal\.com/sdk/js`)},
+}
+
+// serveScript answers for the stand-in's file. It is not an API call, so it is
+// not in the log.
+func (srv *Server) serveScript(w http.ResponseWriter, r *http.Request) bool {
+	ws, ok := webScripts[srv.cfg.Name]
+	if !ok || srv.cfg.File != "" || r.Method != http.MethodGet || r.URL.Path != ws.path {
+		return false
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprint(w, ws.js)
+	return true
+}
+
+// RewriteHTML points a page's Stripe.js and PayPal SDK tags at the stand-ins.
+func (s *Set) RewriteHTML(body []byte) []byte {
+	for n, ws := range webScripts {
+		if srv := s.servers[n]; srv != nil && srv.cfg.File == "" {
+			body = ws.tag.ReplaceAll(body, []byte("${1}"+strings.TrimSuffix(WebPrefix, "/")+"/"+n+ws.path))
+		}
+	}
+	return body
+}
+
+// HeadJS defines window.Stripe before the app's own scripts ask for it: the
+// @stripe/stripe-js loader uses one that is already there.
+func (s *Set) HeadJS() string {
+	if srv := s.servers["stripe"]; srv != nil && srv.cfg.File == "" {
+		return stripeWebJS
+	}
+	return ""
+}
+
+// ServeWeb answers a request under WebPrefix from a caller the proxy trusts.
+func (s *Set) ServeWeb(w http.ResponseWriter, r *http.Request) {
+	name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, WebPrefix), "/")
+	srv := s.servers[name]
+	if srv == nil {
+		http.Error(w, "agnt mock: "+name+" is not in the mocks block of .agnt.kdl", http.StatusNotFound)
+		return
+	}
+	q := r.Clone(r.Context())
+	q.URL.Path, q.URL.RawPath = "/"+rest, ""
+	q.RequestURI = ""
+	srv.Serve(w, q)
+}
+
+// PanelState is the tab's short form.
+func (s *Set) PanelState() any { return s.State() }
+
+// Panel answers the panel's requests.
+func (s *Set) Panel(action string, params map[string]any) (any, error) {
+	switch action {
+	case "list":
+		return map[string]any{"services": s.Status(), "calls": s.Calls("", false, 100), "deliveries": s.hooks.Deliveries("", 100), "report": s.LastReport(0), "playbooks": Playbooks()}, nil
+	case "get":
+		c, ok := s.CallByID(str(params["id"]))
+		if !ok {
+			return nil, fmt.Errorf("that call is no longer held: the log keeps the newest %d", maxCalls)
+		}
+		return c, nil
+	case "reset":
+		if s.State().Running != "" {
+			return nil, fmt.Errorf("a playbook is running")
+		}
+		s.Reset(0)
+		return map[string]bool{"reset": true}, nil
+	}
+	return nil, fmt.Errorf("unknown mocks action %q (want list, get or reset)", action)
+}
+
+// Deliveries returns the newest webhook attempts first.
+func (s *Set) Deliveries(service string, limit int) []Delivery {
+	return s.hooks.Deliveries(service, limit)
+}
+
+// Trigger makes something happen at a provider that no API call of the app
+// causes: the customer's bank, the clock, or a delivery sent again.
+func (s *Set) Trigger(service, event string, params map[string]any) (any, error) {
+	srv := s.servers[service]
+	if srv == nil {
+		return nil, fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
+	}
+	if event == "redeliver" {
+		e := s.hooks.find(service, str(params["event_id"]))
+		if e == nil {
+			return nil, fmt.Errorf("no event %q to send again: the mock keeps the newest %d", str(params["event_id"]), maxKept)
+		}
+		return s.hooks.Send(e, 1), nil
+	}
+	st, _ := srv.prov.(*stripe)
+	if st == nil || event != "dispute" && event != "renew" {
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id); stripe also has dispute (charge, reason) and renew (subscription)", service, event)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if event == "dispute" {
+		id := str(params["charge"])
+		ch := st.get(id, "charge")
+		if ch == nil || ch["status"] != "succeeded" || ch["disputed"] == true {
+			return nil, fmt.Errorf("%q is not a paid charge without a dispute", id)
+		}
+		return st.out(st.openDispute(ch, 0, orDefault(str(params["reason"]), "fraudulent")), nil), nil
+	}
+	sub := st.get(str(params["subscription"]), "subscription")
+	if sub == nil {
+		return nil, fmt.Errorf("there is no subscription %q", str(params["subscription"]))
+	}
+	// The subscription's own period moves on; the mock's clock does not.
+	if bad := st.renew(sub); bad != nil {
+		return map[string]any{"subscription": st.out(sub, nil), "declined": dig(bad.Body, "error", "message"), "at": time.Now().UTC()}, nil
+	}
+	return map[string]any{"subscription": st.out(sub, nil)}, nil
+}

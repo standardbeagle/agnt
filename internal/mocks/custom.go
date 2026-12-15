@@ -1,0 +1,505 @@
+package mocks
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// customFile is a user-written mock: .agnt/mocks/<name>.json. It is data.
+// Nothing in it runs.
+type customFile struct {
+	Title       string                       `json:"title"`
+	Routes      []customRoute                `json:"routes"`
+	Collections map[string]*customCollection `json:"collections"`
+	// Auth, when set, is a header every request must carry.
+	Auth *struct {
+		Header string `json:"header"`
+		Prefix string `json:"prefix"`
+		Status int    `json:"status"`
+		Body   any    `json:"body"`
+	} `json:"auth"`
+}
+
+type customRoute struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	When   *struct {
+		Query  map[string]string `json:"query"`
+		Header map[string]string `json:"header"`
+		Body   map[string]any    `json:"body"`
+	} `json:"when"`
+	customAnswer
+	// Responses are given in turn; the last one repeats.
+	Responses []customAnswer `json:"responses"`
+}
+
+type customAnswer struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    any               `json:"body"`
+	DelayMS int               `json:"delay_ms"`
+	Webhook *struct {
+		Type string `json:"type"`
+		Body any    `json:"body"`
+	} `json:"webhook"`
+}
+
+// customCollection is a list the mock keeps: GET, POST, PUT, PATCH, DELETE.
+type customCollection struct {
+	Path     string           `json:"path"`
+	ID       string           `json:"id"`
+	Prefix   string           `json:"id_prefix"`
+	Required []string         `json:"required"`
+	Seed     []map[string]any `json:"seed"`
+}
+
+const maxDelayMS = 120_000
+
+var methods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
+
+type custom struct {
+	srv    *Server
+	dir    string
+	rel    string
+	secret string
+
+	file  *customFile
+	mtime time.Time
+	size  int64
+	ops   []Op
+	hits  map[int]int
+	rows  map[string][]map[string]any
+	seq   int
+}
+
+// readConfined reads a file that must be inside dir once links are followed.
+func readConfined(dir, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.Clean(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxBody+1))
+	if err == nil && len(b) > maxBody {
+		err = errors.New("over 2 MB")
+	}
+	return b, err
+}
+
+// strictJSON refuses keys it does not know: a misspelled key would otherwise
+// do nothing, silently.
+func strictJSON(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("there is more after the JSON document")
+	}
+	return nil
+}
+
+func newCustom(srv *Server, dir, rel string) (*custom, error) {
+	if filepath.IsAbs(rel) {
+		return nil, fmt.Errorf("file %s must be a path inside the project", rel)
+	}
+	c := &custom{srv: srv, dir: dir, rel: rel, secret: stableSecret(srv, "mock_")}
+	if err := c.load(); err != nil {
+		return nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	return c, nil
+}
+
+func (c *custom) load() error {
+	b, err := readConfined(c.dir, c.rel)
+	if err != nil {
+		return err
+	}
+	f := &customFile{}
+	if err := strictJSON(b, f); err != nil {
+		return err
+	}
+	if err := f.check(); err != nil {
+		return err
+	}
+	c.file = f
+	if st, err := os.Stat(filepath.Join(c.dir, c.rel)); err == nil {
+		c.mtime, c.size = st.ModTime(), st.Size()
+	}
+	c.build()
+	c.Reset()
+	return nil
+}
+
+func (f *customFile) check() error {
+	if len(f.Routes) == 0 && len(f.Collections) == 0 {
+		return errors.New("it has no routes and no collections")
+	}
+	answer := func(at string, a *customAnswer) error {
+		if a.Status == 0 {
+			a.Status = 200
+		}
+		if a.Status < 200 || a.Status > 599 {
+			return fmt.Errorf("%s: status %d is not between 200 and 599", at, a.Status)
+		}
+		if a.DelayMS < 0 || a.DelayMS > maxDelayMS {
+			return fmt.Errorf("%s: delay_ms %d is not between 0 and %d", at, a.DelayMS, maxDelayMS)
+		}
+		if a.Webhook != nil && a.Webhook.Type == "" {
+			return fmt.Errorf("%s: webhook needs a type", at)
+		}
+		if a.Webhook != nil {
+			if err := templates(at+" webhook", a.Webhook.Body); err != nil {
+				return err
+			}
+		}
+		return templates(at, a.Body)
+	}
+	for i := range f.Routes {
+		r := &f.Routes[i]
+		r.Method = strings.ToUpper(orDefault(r.Method, "GET"))
+		at := fmt.Sprintf("routes[%d] (%s %s)", i, r.Method, r.Path)
+		if !slices.Contains(methods, r.Method) {
+			return fmt.Errorf("%s: method is not one of %s", at, strings.Join(methods, ", "))
+		}
+		if !strings.HasPrefix(r.Path, "/") {
+			return fmt.Errorf("%s: path must start with /", at)
+		}
+		if len(r.Responses) > 0 && (r.Body != nil || r.Status != 0) {
+			return fmt.Errorf("%s: give either responses or a status and body, not both", at)
+		}
+		if err := answer(at, &r.customAnswer); err != nil {
+			return err
+		}
+		for j := range r.Responses {
+			if err := answer(fmt.Sprintf("%s responses[%d]", at, j), &r.Responses[j]); err != nil {
+				return err
+			}
+		}
+	}
+	for n, c := range f.Collections {
+		if c == nil || !strings.HasPrefix(c.Path, "/") {
+			return fmt.Errorf("collections.%s: path must start with /", n)
+		}
+		c.Path, c.ID = strings.TrimSuffix(c.Path, "/"), orDefault(c.ID, "id")
+		seen := map[string]bool{}
+		for i, row := range c.Seed {
+			id := str(row[c.ID])
+			if id == "" || seen[id] {
+				return fmt.Errorf("collections.%s: seed[%d] needs its own %s", n, i, c.ID)
+			}
+			seen[id] = true
+		}
+	}
+	return nil
+}
+
+var tmplRe = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
+var tmplOK = regexp.MustCompile(`^(uuid|now|seq|path\.[\w-]+|query\.[\w-]+|body(\.[\w-]+)+)$`)
+
+// templates refuses a placeholder the mock does not know.
+func templates(at string, v any) error {
+	switch t := v.(type) {
+	case string:
+		for _, m := range tmplRe.FindAllStringSubmatch(t, -1) {
+			if !tmplOK.MatchString(m[1]) {
+				return fmt.Errorf("%s: {{%s}} is not a placeholder. Use uuid, now, seq, path.x, query.x or body.x", at, m[1])
+			}
+		}
+	case map[string]any:
+		for _, c := range t {
+			if err := templates(at, c); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, c := range t {
+			if err := templates(at, c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *custom) Info() Info {
+	return Info{Name: c.srv.cfg.Name, Title: orDefault(c.file.Title, c.srv.cfg.Name), Kind: "custom", Override: []string{"Use " + envName(c.srv.cfg.Name) + "_URL in place of the service's address"},
+		Webhooks: "X-Mock-Signature: t=<unix time>,v1=<HMAC-SHA256 of \"t.body\">, secret in " + envName(c.srv.cfg.Name) + "_WEBHOOK_SECRET", Limits: []string{"Written by this project in " + c.rel}}
+}
+func (c *custom) Ops() []Op { return c.ops }
+func (c *custom) Env() [][2]string {
+	return [][2]string{{envName(c.srv.cfg.Name) + "_WEBHOOK_SECRET", c.secret}}
+}
+func (c *custom) Idempotency() *Idempotency { return nil }
+
+func (c *custom) Reset() {
+	c.hits, c.rows, c.seq = map[int]int{}, map[string][]map[string]any{}, 0
+	for n, col := range c.file.Collections {
+		for _, r := range col.Seed {
+			c.rows[n] = append(c.rows[n], clone(map[string]any(r)).(map[string]any))
+		}
+	}
+}
+
+func (c *custom) Fail(q *Req, why Failure, status int, msg string) Reply {
+	return Reply{Status: status, Body: object{"error": msg}}
+}
+
+// refresh loads the file again when it has changed. A broken edit keeps the
+// working version and says so.
+func (c *custom) refresh() {
+	st, err := os.Stat(filepath.Join(c.dir, c.rel))
+	if err != nil || st.ModTime().Equal(c.mtime) && st.Size() == c.size {
+		return
+	}
+	c.mtime, c.size = st.ModTime(), st.Size()
+	if err := c.load(); err != nil {
+		c.srv.set.opts.Warn(c.srv.cfg.Name, c.rel+" was changed and is not usable, so the previous version still answers: "+err.Error())
+		return
+	}
+	c.srv.setRoutes(c.ops)
+}
+
+func (c *custom) Before(q *Req) *Reply {
+	if a := c.file.Auth; a != nil {
+		v := q.Header.Get(a.Header)
+		if v == "" || !strings.HasPrefix(v, a.Prefix) {
+			body := a.Body
+			if body == nil {
+				body = object{"error": "missing " + a.Header}
+			}
+			st := a.Status
+			if st < 400 || st > 499 {
+				st = 401
+			}
+			return &Reply{Status: st, Body: body}
+		}
+	}
+	return nil
+}
+
+var colonRe = regexp.MustCompile(`:(\w+)`)
+
+// build turns routes and collections into operations. Routes that share a
+// method and path are tried in order.
+func (c *custom) build() {
+	c.ops = nil
+	group := map[string][]int{}
+	var keys []string
+	for i, r := range c.file.Routes {
+		k := r.Method + " " + colonRe.ReplaceAllString(r.Path, "{$1}")
+		if group[k] == nil {
+			keys = append(keys, k)
+		}
+		group[k] = append(group[k], i)
+	}
+	for _, k := range keys {
+		m, p, _ := strings.Cut(k, " ")
+		idx := group[k]
+		c.ops = append(c.ops, Op{Method: m, Path: p, Do: func(q *Req) Reply { return c.route(q, idx) }})
+	}
+	for n, col := range c.file.Collections {
+		item := col.Path + "/{id}"
+		add := func(m, p string, do func(*Req, string, *customCollection) Reply) {
+			if group[m+" "+p] == nil {
+				c.ops = append(c.ops, Op{Method: m, Path: p, Do: func(q *Req) Reply { return do(q, n, col) }})
+			}
+		}
+		add("GET", col.Path, func(_ *Req, n string, _ *customCollection) Reply {
+			out := []any{}
+			for _, r := range c.rows[n] {
+				out = append(out, r)
+			}
+			return Reply{Status: 200, Body: clone(out)}
+		})
+		add("POST", col.Path, c.insert)
+		add("GET", item, c.item)
+		add("PUT", item, c.item)
+		add("PATCH", item, c.item)
+		add("DELETE", item, c.item)
+	}
+}
+
+func (c *custom) insert(q *Req, n string, col *customCollection) Reply {
+	for _, f := range col.Required {
+		if q.Form[f] == nil {
+			return Reply{Status: 400, Body: object{"error": f + " is required"}}
+		}
+	}
+	row, _ := clone(q.Form).(map[string]any)
+	if str(row[col.ID]) == "" {
+		row[col.ID] = col.Prefix + c.srv.set.ids.str(alnum, 16)
+	} else if c.find(n, col, str(row[col.ID])) >= 0 {
+		return Reply{Status: 409, Body: object{"error": col.ID + " already exists"}}
+	}
+	if len(c.rows[n]) >= 10_000 {
+		return Reply{Status: 507, Body: object{"error": "agnt mock: this collection is full (10000 rows)"}}
+	}
+	c.rows[n] = append(c.rows[n], row)
+	return Reply{Status: 201, Body: clone(row)}
+}
+
+func (c *custom) find(n string, col *customCollection, id string) int {
+	return slices.IndexFunc(c.rows[n], func(r map[string]any) bool { return str(r[col.ID]) == id })
+}
+
+func (c *custom) item(q *Req, n string, col *customCollection) Reply {
+	i := c.find(n, col, q.Path["id"])
+	if i < 0 {
+		return Reply{Status: 404, Body: object{"error": "not found"}}
+	}
+	row := c.rows[n][i]
+	switch q.Method {
+	case "DELETE":
+		c.rows[n] = slices.Delete(c.rows[n], i, i+1)
+		return Reply{Status: 204}
+	case "PUT", "PATCH":
+		next := map[string]any{}
+		if q.Method == "PATCH" {
+			next = row
+		}
+		for k, v := range q.Form {
+			next[k] = v
+		}
+		next[col.ID] = q.Path["id"]
+		c.rows[n][i] = next
+		row = next
+	}
+	return Reply{Status: 200, Body: clone(row)}
+}
+
+func (c *custom) route(q *Req, idx []int) Reply {
+	for _, i := range idx {
+		r := &c.file.Routes[i]
+		if !c.applies(q, r) {
+			continue
+		}
+		a := r.customAnswer
+		if len(r.Responses) > 0 {
+			a = r.Responses[min(c.hits[i], len(r.Responses)-1)]
+		}
+		c.hits[i]++
+		c.seq++
+		h := map[string]string{}
+		for k, v := range a.Headers {
+			h[k] = str(c.fill(q, v))
+		}
+		rep := Reply{Status: a.Status, Header: h, Delay: time.Duration(a.DelayMS) * time.Millisecond}
+		if a.Body != nil {
+			if s, ok := a.Body.(string); ok {
+				rep.Raw, rep.Type = []byte(fmt.Sprint(c.fill(q, s))), orDefault(h["Content-Type"], "text/plain; charset=utf-8")
+			} else {
+				rep.Body = c.fill(q, a.Body)
+			}
+		}
+		if a.Webhook != nil {
+			id := "evt_" + c.srv.set.ids.str(alnum, 16)
+			c.srv.set.hooks.Emit(&Event{ID: id, Service: c.srv.cfg.Name, Type: a.Webhook.Type, URL: c.srv.cfg.Webhook, Body: jsonBytes(c.fill(q, a.Webhook.Body)), CType: "application/json", Sign: c.sign})
+		}
+		return rep
+	}
+	q.Note("the path is in %s, but none of its `when` conditions match", c.rel)
+	return Reply{Status: 501, Body: object{"error": "agnt mock: no route's conditions match this request"}}
+}
+
+func (c *custom) sign(body []byte, at time.Time) map[string]string {
+	t := strconv.FormatInt(at.Unix(), 10)
+	m := hmac.New(sha256.New, []byte(c.secret))
+	m.Write([]byte(t + "."))
+	m.Write(body)
+	return map[string]string{"X-Mock-Signature": "t=" + t + ",v1=" + hex.EncodeToString(m.Sum(nil))}
+}
+
+func (c *custom) applies(q *Req, r *customRoute) bool {
+	if r.When == nil {
+		return true
+	}
+	for k, v := range r.When.Query {
+		if q.Query.Get(k) != v {
+			return false
+		}
+	}
+	for k, v := range r.When.Header {
+		if q.Header.Get(k) != v {
+			return false
+		}
+	}
+	for k, v := range r.When.Body {
+		if string(jsonBytes(dig(q.Form, strings.Split(k, ".")...))) != string(jsonBytes(v)) {
+			return false
+		}
+	}
+	return true
+}
+
+// fill replaces placeholders. A string that is one placeholder keeps the
+// value's type, so "{{body.qty}}" stays a number.
+func (c *custom) fill(q *Req, v any) any {
+	switch t := v.(type) {
+	case string:
+		if m := tmplRe.FindStringSubmatch(t); m != nil && m[0] == t {
+			return c.value(q, m[1])
+		}
+		return tmplRe.ReplaceAllStringFunc(t, func(s string) string {
+			x := c.value(q, tmplRe.FindStringSubmatch(s)[1])
+			if s := str(x); s != "" || x == nil {
+				return s
+			}
+			return string(jsonBytes(x))
+		})
+	case map[string]any:
+		m := make(map[string]any, len(t))
+		for k, x := range t {
+			m[k] = c.fill(q, x)
+		}
+		return m
+	case []any:
+		l := make([]any, len(t))
+		for i, x := range t {
+			l[i] = c.fill(q, x)
+		}
+		return l
+	}
+	return v
+}
+
+func (c *custom) value(q *Req, name string) any {
+	switch name {
+	case "uuid":
+		return c.srv.set.ids.uuid()
+	case "now":
+		return c.srv.set.Now().UTC().Format(time.RFC3339)
+	case "seq":
+		return c.seq
+	}
+	src, rest, _ := strings.Cut(name, ".")
+	switch src {
+	case "path":
+		return q.Path[rest]
+	case "query":
+		return q.Query.Get(rest)
+	}
+	return dig(q.Form, strings.Split(rest, ".")...)
+}

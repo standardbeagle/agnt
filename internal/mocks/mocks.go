@@ -1,0 +1,557 @@
+// Package mocks runs loopback stand-ins for the external services a dev app
+// depends on: payment gateways, email and SMS providers, and whatever a
+// project describes for itself. See docs/design/2026-12-15-mock-services.md.
+//
+// A service is a Provider: a table of operations plus the provider's way of
+// saying no. The router, the coverage table and the docs all come from that
+// table, so what agnt says it supports is what it runs.
+package mocks
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/outbox"
+	"github.com/standardbeagle/agnt/internal/proxy"
+)
+
+// maxBody is the largest request a mock reads.
+const maxBody = 2 << 20
+
+// Info describes a service to the panel, the tool and the docs.
+type Info struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"` // payments, email, sms, custom
+	// Override is how an app is pointed at the mock, one line per client
+	// library. A library with no setting says so.
+	Override []string `json:"override,omitempty"`
+	// Webhooks says how deliveries are signed ("" = the service sends none).
+	Webhooks string `json:"webhooks,omitempty"`
+	// Limits are the differences from the real service worth knowing.
+	Limits []string `json:"limits,omitempty"`
+}
+
+// Op is one supported operation.
+type Op struct {
+	Method, Path string // Path uses {name} for a segment
+	Note         string // what is left out, for the coverage table
+	// Own marks a page or helper agnt adds; it is not the provider's API.
+	Own bool
+	Do  func(q *Req) Reply
+}
+
+// Failure is why a request is refused before or instead of an operation.
+type Failure int
+
+const (
+	FailUnsupported Failure = iota // the mock does not do this
+	FailBadBody                    // the body could not be read
+	FailRefused                    // agnt will not accept it (live key, foreign origin)
+	FailFault                      // an injected fault
+	FailInFlight                   // the same idempotency key is being processed
+	FailKeyReuse                   // the key was used with different parameters
+)
+
+// Idempotency is a provider's documented retry rule.
+type Idempotency struct {
+	Header  string // request header that carries the key
+	Replay  string // response header set on a replay ("" = none)
+	Methods string // methods it applies to, e.g. "POST"
+	// Save reports whether an answer is kept for a retry.
+	Save func(status int) bool
+	// Compare false replays the first answer whatever the new body says.
+	Compare bool
+}
+
+// Provider is one mocked service. Its methods run under the service's lock.
+type Provider interface {
+	Info() Info
+	Ops() []Op
+	// Before authenticates; a non-nil reply ends the request.
+	Before(q *Req) *Reply
+	// Fail words a refusal the way the provider does.
+	Fail(q *Req, why Failure, status int, message string) Reply
+	Idempotency() *Idempotency
+	// Reset empties the state.
+	Reset()
+	// Env is what scripts are given besides the base URL.
+	Env() [][2]string
+}
+
+// Req is a request being answered.
+type Req struct {
+	*http.Request
+	Raw    []byte
+	Path   map[string]string
+	Form   map[string]any // decoded form or JSON object body
+	Query  url.Values
+	List   []any // a JSON array body
+	notes  []string
+	replay bool
+}
+
+// Note adds a line to the request's log entry.
+func (q *Req) Note(format string, args ...any) {
+	n := fmt.Sprintf(format, args...)
+	for _, have := range q.notes {
+		if have == n {
+			return
+		}
+	}
+	q.notes = append(q.notes, n)
+}
+
+// Reply is an answer. Body is sent as JSON unless Raw is set.
+type Reply struct {
+	Status int
+	Body   any
+	Raw    []byte
+	Type   string
+	Header map[string]string
+	// Delay holds the answer back (user-written mocks).
+	Delay time.Duration
+}
+
+// Call is one line of the request log.
+type Call struct {
+	ID             string   `json:"id"`
+	At             string   `json:"at"`
+	Service        string   `json:"service"`
+	Method         string   `json:"method"`
+	Path           string   `json:"path"`
+	Operation      string   `json:"operation,omitempty"`
+	Status         int      `json:"status"`
+	Supported      bool     `json:"supported"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	Replayed       bool     `json:"replayed,omitempty"`
+	Fault          string   `json:"fault,omitempty"`
+	Notes          []string `json:"notes,omitempty"`
+	Request        string   `json:"request,omitempty"`
+	Response       string   `json:"response,omitempty"`
+	Millis         int64    `json:"ms"`
+}
+
+const maxCalls = 500
+
+// ServiceConfig is one enabled service.
+type ServiceConfig struct {
+	Name    string
+	Port    int    // 0 = any
+	Webhook string // where events go; loopback only
+	File    string // a user-written mock: its JSON file
+}
+
+// Options configures a Set.
+type Options struct {
+	// ProjectDir confines user-written mock files.
+	ProjectDir string
+	// App is the dev app's origin, for the browser stand-ins and playbooks.
+	App      string
+	Services []ServiceConfig
+	Seed     uint64 // 0 = random
+	// OnChange is called after the log changes.
+	OnChange func()
+	// Sent is given every email and text message the app sends.
+	Sent func(outbox.Message)
+	// Warn reports a problem with one service; the others still run.
+	Warn func(service, message string)
+	// NoListen serves only through ServeHTTP (tests).
+	NoListen bool
+}
+
+// Set is one project's mocks.
+type Set struct {
+	opts    Options
+	order   []string
+	servers map[string]*Server
+	hooks   *Hooks
+	ids     *idSource
+
+	mu      sync.Mutex
+	calls   []*Call
+	callSeq int
+	offset  time.Duration
+	runs    runState
+}
+
+// Server is one running service.
+type Server struct {
+	set    *Set
+	cfg    ServiceConfig
+	prov   Provider
+	routes []route
+	faults *proxy.ChaosEngine
+	rt     http.RoundTripper
+
+	ln  net.Listener
+	srv *http.Server
+
+	mu       sync.Mutex // serialises operations: state and idempotency
+	idem     map[string]*idemEntry
+	inflight map[string]bool
+}
+
+type idemEntry struct {
+	print string
+	reply Reply
+}
+
+type route struct {
+	op   Op
+	segs []string
+}
+
+// builders makes the provider for each service agnt ships.
+var builders = map[string]func(*Server) Provider{}
+
+// Names lists the services agnt ships, in a fixed order.
+func Names() []string {
+	names := make([]string, 0, len(builders))
+	for n := range builders {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Known reports whether agnt ships a mock of that name.
+func Known(name string) bool { return builders[name] != nil }
+
+// Open starts the mocks. A service that cannot start is reported to Warn and
+// left out; the rest run.
+func Open(o Options) (*Set, error) {
+	if o.Warn == nil {
+		o.Warn = func(string, string) {}
+	}
+	if o.App != "" {
+		if err := loopbackURL(o.App); err != nil {
+			return nil, fmt.Errorf("app: %w", err)
+		}
+	}
+	s := &Set{opts: o, servers: map[string]*Server{}, ids: newIDs(o.Seed)}
+	s.hooks = newHooks(s)
+	for _, c := range o.Services {
+		if err := s.start(c); err != nil {
+			o.Warn(c.Name, err.Error())
+		}
+	}
+	return s, nil
+}
+
+func (s *Set) start(c ServiceConfig) error {
+	if s.servers[c.Name] != nil {
+		return errors.New("declared twice")
+	}
+	if c.Webhook != "" {
+		if err := loopbackURL(c.Webhook); err != nil {
+			return fmt.Errorf("webhook: %w", err)
+		}
+	}
+	srv := &Server{set: s, cfg: c, idem: map[string]*idemEntry{}, inflight: map[string]bool{}}
+	switch {
+	case c.File != "":
+		p, err := newCustom(srv, s.opts.ProjectDir, c.File)
+		if err != nil {
+			return err
+		}
+		srv.prov = p
+	case builders[c.Name] != nil:
+		srv.prov = builders[c.Name](srv)
+	default:
+		return fmt.Errorf("agnt has no mock called %q. It ships: %s. For your own, give it a file", c.Name, strings.Join(Names(), ", "))
+	}
+	ops := srv.prov.Ops()
+	if c.File == "" {
+		ops = append(ops, unsupported(c.Name, ops)...)
+	}
+	srv.setRoutes(ops)
+	srv.faults = proxy.NewChaosEngine(nil)
+	srv.rt = proxy.NewChaosTransport(roundTrip(srv.execute), srv.faults)
+	if !s.opts.NoListen {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
+		if err != nil && c.Port != 0 {
+			taken := err
+			if ln, err = net.Listen("tcp", "127.0.0.1:0"); err == nil {
+				s.opts.Warn(c.Name, fmt.Sprintf("port %d is not available (%v); using %s. An app that names port %d in a file does not reach the mock", c.Port, taken, ln.Addr(), c.Port))
+			}
+		}
+		if err != nil {
+			srv.faults.Stop()
+			return err
+		}
+		srv.ln = ln
+		srv.srv = &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
+		go srv.srv.Serve(ln)
+	}
+	s.servers[c.Name] = srv
+	s.order = append(s.order, c.Name)
+	return nil
+}
+
+// Close stops every listener and pending delivery.
+func (s *Set) Close() {
+	s.stopRun()
+	s.hooks.close()
+	for _, srv := range s.servers {
+		if srv.srv != nil {
+			srv.srv.Close()
+		}
+		srv.faults.Stop()
+	}
+}
+
+// Server returns a running service.
+func (s *Set) Server(name string) *Server { return s.servers[name] }
+
+// Services lists the running services in declared order.
+func (s *Set) Services() []string { return append([]string(nil), s.order...) }
+
+// URL is the service's base URL, with no trailing slash.
+func (srv *Server) URL() string {
+	if srv.ln == nil {
+		return "http://127.0.0.1:0"
+	}
+	return "http://" + srv.ln.Addr().String()
+}
+
+// Now is the mocks' clock: real time plus whatever a playbook moved it by.
+func (s *Set) Now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().Add(s.offset)
+}
+
+func (s *Set) advance(d time.Duration) {
+	s.mu.Lock()
+	s.offset += d
+	s.mu.Unlock()
+}
+
+// Reset empties every service's state, the log and the faults. seed 0 keeps
+// ids random.
+func (s *Set) Reset(seed uint64) {
+	s.hooks.reset()
+	s.ids.reseed(seed)
+	for _, srv := range s.servers {
+		srv.mu.Lock()
+		srv.prov.Reset()
+		srv.idem, srv.inflight = map[string]*idemEntry{}, map[string]bool{}
+		srv.mu.Unlock()
+		srv.faults.Clear()
+	}
+	s.mu.Lock()
+	s.calls, s.offset = nil, 0
+	s.mu.Unlock()
+	s.changed()
+}
+
+func (s *Set) changed() {
+	if s.opts.OnChange != nil {
+		s.opts.OnChange()
+	}
+}
+
+// Calls returns the newest calls first. service "" means all; unsupported
+// keeps only calls the mock could not answer.
+func (s *Set) Calls(service string, unsupported bool, limit int) []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit <= 0 || limit > maxCalls {
+		limit = 50
+	}
+	var out []Call
+	for i := len(s.calls) - 1; i >= 0 && len(out) < limit; i-- {
+		c := s.calls[i]
+		if (service == "" || c.Service == service) && (!unsupported || !c.Supported) {
+			row := *c
+			row.Request, row.Response = "", ""
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// CallByID returns one call with its bodies.
+func (s *Set) CallByID(id string) (Call, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.calls {
+		if c.ID == id {
+			return *c, true
+		}
+	}
+	return Call{}, false
+}
+
+func (s *Set) record(c *Call) {
+	s.mu.Lock()
+	s.callSeq++
+	c.ID = fmt.Sprintf("call-%d", s.callSeq)
+	s.calls = append(s.calls, c)
+	if len(s.calls) > maxCalls {
+		s.calls = append([]*Call(nil), s.calls[len(s.calls)-maxCalls:]...)
+	}
+	s.mu.Unlock()
+	s.changed()
+}
+
+// State is the short form the panel's tab shows.
+type State struct {
+	Active      bool     `json:"active"`
+	Services    []string `json:"services"`
+	Calls       int      `json:"calls"`
+	Unsupported int      `json:"unsupported"`
+	Running     string   `json:"running,omitempty"`
+}
+
+// State summarises the set.
+func (s *Set) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := State{Active: true, Services: s.order, Calls: len(s.calls), Running: s.runs.name}
+	for _, c := range s.calls {
+		if !c.Supported {
+			st.Unsupported++
+		}
+	}
+	return st
+}
+
+// ServiceStatus is one service's address and how to use it.
+type ServiceStatus struct {
+	Info
+	URL     string            `json:"url"`
+	Webhook string            `json:"webhook,omitempty"`
+	Env     map[string]string `json:"env"`
+}
+
+// Status describes every running service.
+func (s *Set) Status() []ServiceStatus {
+	var out []ServiceStatus
+	for _, n := range s.order {
+		srv := s.servers[n]
+		st := ServiceStatus{Info: srv.prov.Info(), URL: srv.URL(), Webhook: srv.cfg.Webhook, Env: map[string]string{}}
+		for _, kv := range srv.env() {
+			st.Env[kv[0]] = kv[1]
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func (srv *Server) env() [][2]string {
+	return append([][2]string{{envName(srv.cfg.Name) + "_URL", srv.URL()}}, srv.prov.Env()...)
+}
+
+// Env is the variables that point scripts at the mocks, one group per service.
+func (s *Set) Env() [][2]string {
+	var out [][2]string
+	for _, n := range s.order {
+		out = append(out, s.servers[n].env()...)
+	}
+	return out
+}
+
+func envName(service string) string {
+	return "AGNT_MOCK_" + strings.ToUpper(strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, service))
+}
+
+func (srv *Server) setRoutes(ops []Op) {
+	srv.routes = nil
+	for _, op := range ops {
+		srv.routes = append(srv.routes, route{op, strings.Split(strings.Trim(op.Path, "/"), "/")})
+	}
+}
+
+// match finds the operation for a request. A literal segment beats a
+// parameter, so /orders/latest is not read as an order called "latest".
+func (srv *Server) match(method, path string) (*Op, map[string]string) {
+	segs := strings.Split(strings.Trim(path, "/"), "/")
+	var best *Op
+	var bestParams map[string]string
+	bestScore := -1
+	for i := range srv.routes {
+		r := &srv.routes[i]
+		if r.op.Method != method || len(r.segs) != len(segs) {
+			continue
+		}
+		params, score, ok := map[string]string{}, 0, true
+		for j, s := range r.segs {
+			v, err := url.PathUnescape(segs[j])
+			if err != nil {
+				ok = false
+				break
+			}
+			if strings.HasPrefix(s, "{") {
+				open, shut := 1, strings.IndexByte(s, '}')
+				tail := s[shut+1:]
+				if v == "" || !strings.HasSuffix(v, tail) || len(v) == len(tail) {
+					ok = false
+					break
+				}
+				params[s[open:shut]] = strings.TrimSuffix(v, tail)
+			} else if s == v {
+				score += 1 << (10 - min(j, 10))
+			} else {
+				ok = false
+				break
+			}
+		}
+		if ok && score > bestScore {
+			best, bestParams, bestScore = &r.op, params, score
+		}
+	}
+	if best != nil && best.Do == nil {
+		return nil, nil
+	}
+	return best, bestParams
+}
+
+// unsupported lists the provider's published operations the mock lacks, so
+// that GET /v1/charges/search is not read as the charge called "search".
+func unsupported(name string, have []Op) (out []Op) {
+	spec := loadSpec(name)
+	if spec == nil {
+		return nil
+	}
+	mine := map[string]bool{}
+	for _, op := range have {
+		mine[opKey(op.Method+" "+op.Path)] = true
+	}
+	for _, o := range spec.Operations {
+		if !mine[opKey(o)] {
+			m, p, _ := strings.Cut(o, " ")
+			out = append(out, Op{Method: m, Path: p})
+		}
+	}
+	return out
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func jsonBytes(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return []byte(`{"error":"agnt mock: the answer could not be encoded"}`)
+	}
+	return bytes.TrimRight(b.Bytes(), "\n")
+}

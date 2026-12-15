@@ -1,0 +1,487 @@
+package mocks
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// shop is a small made-up store: the app under test for every playbook. With
+// no bugs it does everything right. Each bug is one common mistake.
+type shop struct {
+	mu        sync.Mutex
+	bugs      map[string]bool
+	stripeURL string
+	mailURL   string
+	paypalURL string
+	secret    string
+	paypal    bool
+	orders    map[string]*shopOrder
+	byPI      map[string]string
+	seen      map[string]bool
+	plan      string
+	planID    string
+	n         int
+	client    *http.Client
+}
+
+type shopOrder struct {
+	ID, PI, Status string
+	Shipments      int
+	Receipt        bool
+	Total          int64
+	disputed       bool
+}
+
+func newShop(bugs ...string) *shop {
+	s := &shop{bugs: map[string]bool{}, orders: map[string]*shopOrder{}, byPI: map[string]string{}, seen: map[string]bool{}, plan: "none", client: &http.Client{Timeout: 8 * time.Second}}
+	for _, b := range bugs {
+		s.bugs[b] = true
+	}
+	return s
+}
+
+// call talks to a provider, retrying a lost answer or a 5xx twice.
+func (s *shop) call(method, u string, body io.Reader, hdr map[string]string) (int, map[string]any, error) {
+	var b []byte
+	if body != nil {
+		b, _ = io.ReadAll(body)
+	}
+	var code int
+	var out map[string]any
+	var err error
+	for try := range 3 {
+		req, _ := http.NewRequest(method, u, bytes.NewReader(b))
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		if hdr["Idempotency-Key"] != "" && s.bugs["new_key"] {
+			req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", hdr["Idempotency-Key"], try))
+		}
+		var resp *http.Response
+		if resp, err = s.client.Do(req); err != nil {
+			continue
+		}
+		out = nil
+		json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		code = resp.StatusCode
+		if code < 500 {
+			return code, out, nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return code, out, err
+}
+
+func (s *shop) stripeCall(method, path string, form url.Values, key string) (int, map[string]any, error) {
+	h := map[string]string{"Authorization": "Bearer sk_test_shop", "Content-Type": "application/x-www-form-urlencoded"}
+	if key != "" {
+		h["Idempotency-Key"] = key
+	}
+	return s.call(method, s.stripeURL+path, strings.NewReader(form.Encode()), h)
+}
+
+// mail sends one message through Resend. It reports whether it was accepted.
+func (s *shop) mail(to, subject, key string) bool {
+	for range 5 {
+		b, _ := json.Marshal(map[string]any{"from": "shop@example.com", "to": to, "subject": subject, "text": "hello"})
+		code, _, err := s.call("POST", s.mailURL+"/emails", bytes.NewReader(b), map[string]string{"Authorization": "Bearer re_shop", "Content-Type": "application/json", "Idempotency-Key": key})
+		if err == nil && code == 200 {
+			return true
+		}
+		if code != 429 || s.bugs["skip_429"] {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+func (s *shop) fulfil(o *shopOrder) {
+	if o.Status == "paid" && !s.bugs["no_dedupe"] {
+		return
+	}
+	o.Status = "paid"
+	o.Shipments++
+}
+
+func (s *shop) receipt(o *shopOrder) {
+	if s.mailURL == "" || o.Receipt && !s.bugs["no_dedupe"] {
+		return
+	}
+	key := "receipt-" + o.ID
+	if s.bugs["no_dedupe"] {
+		key = ""
+	}
+	o.Receipt = s.mail("buyer@example.com", "Receipt "+o.ID, key)
+	if !o.Receipt && s.bugs["email_blocks"] {
+		o.Status = "pending"
+	}
+}
+
+func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reply := func(code int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(v)
+	}
+	switch p := r.URL.Path; {
+	case p == "/checkout":
+		s.n++
+		id := fmt.Sprintf("o%d", s.n)
+		o := &shopOrder{ID: id, Status: "pending", Total: 2000}
+		if s.paypal {
+			code, out, err := s.call("POST", s.paypalURL+"/v2/checkout/orders", strings.NewReader(`{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"20.00"}}]}`),
+				map[string]string{"Authorization": "Bearer " + s.ppToken(), "Content-Type": "application/json", "PayPal-Request-Id": "create-" + id})
+			if err != nil || code >= 300 {
+				reply(502, map[string]any{"error": "payments are unavailable"})
+				return
+			}
+			o.PI, _ = out["id"].(string)
+		} else {
+			code, out, err := s.stripeCall("POST", "/v1/payment_intents", url.Values{"amount": {"2000"}, "currency": {"usd"}, "metadata[order]": {id}}, "order-"+id)
+			if err != nil || code != 200 {
+				if s.bugs["fake_ok"] {
+					s.orders[id] = o
+					reply(200, map[string]any{"order": id})
+					return
+				}
+				reply(502, map[string]any{"error": "payments are unavailable"})
+				return
+			}
+			o.PI, _ = out["id"].(string)
+		}
+		s.orders[id], s.byPI[o.PI] = o, id
+		reply(200, map[string]any{"order": id})
+	case strings.HasPrefix(p, "/capture/"):
+		o := s.orders[strings.TrimPrefix(p, "/capture/")]
+		h := map[string]string{"Authorization": "Bearer " + s.ppToken(), "Content-Type": "application/json", "PayPal-Request-Id": "capture-" + o.ID}
+		code, out, err := s.call("POST", s.paypalURL+"/v2/checkout/orders/"+o.PI+"/capture", strings.NewReader("{}"), h)
+		if err != nil || code >= 300 {
+			reply(502, out)
+			return
+		}
+		s.fulfil(o)
+		reply(200, map[string]any{"order": o.ID})
+	case strings.HasPrefix(p, "/orders/"):
+		o := s.orders[strings.TrimPrefix(p, "/orders/")]
+		if o == nil {
+			reply(404, map[string]any{"error": "no such order"})
+			return
+		}
+		if o.Status == "pending" && s.bugs["late_failed"] {
+			o.Status = "failed"
+		}
+		if o.Status == "pending" && !s.bugs["no_reconcile"] && !s.paypal {
+			if _, pi, err := s.stripeCall("GET", "/v1/payment_intents/"+o.PI, nil, ""); err == nil && pi["status"] == "succeeded" {
+				s.fulfil(o)
+				s.receipt(o)
+			}
+		}
+		st := o.Status
+		if o.disputed {
+			st = "disputed"
+		}
+		reply(200, map[string]any{"status": st, "shipments": o.Shipments, "read_at": time.Now()})
+	case strings.HasPrefix(p, "/refund/"):
+		o := s.orders[strings.TrimPrefix(p, "/refund/")]
+		var in struct{ Amount string }
+		json.NewDecoder(r.Body).Decode(&in)
+		code, _, _ := s.stripeCall("POST", "/v1/refunds", url.Values{"payment_intent": {o.PI}, "amount": {in.Amount}}, "refund-"+o.ID)
+		reply(code, map[string]any{})
+	case p == "/subscribe":
+		_, c, _ := s.stripeCall("POST", "/v1/customers", url.Values{"email": {"sub@example.com"}, "payment_method": {"pm_card_visa"}}, "")
+		_, l, _ := s.stripeCall("GET", "/v1/payment_methods?customer="+fmt.Sprint(c["id"]), nil, "")
+		pm := l["data"].([]any)[0].(map[string]any)["id"].(string)
+		code, sub, _ := s.stripeCall("POST", "/v1/subscriptions", url.Values{"customer": {fmt.Sprint(c["id"])}, "items[0][price]": {"price_plan"}, "default_payment_method": {pm}}, "")
+		s.planID, _ = sub["id"].(string)
+		reply(code, map[string]any{"id": "acct1"})
+	case p == "/account/acct1":
+		reply(200, map[string]any{"plan": s.plan})
+	case p == "/notify":
+		for _, to := range []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com"} {
+			s.mail(to, "News", "news-"+to)
+		}
+		reply(200, map[string]any{})
+	case p == "/hook/resend":
+		if s.bugs["bounce_500"] {
+			reply(500, map[string]any{})
+			return
+		}
+		reply(200, map[string]any{})
+	case p == "/hook/paypal":
+		b, _ := io.ReadAll(r.Body)
+		var ev map[string]any
+		json.Unmarshal(b, &ev)
+		if o := s.orders[s.byPI[fmt.Sprint(dig(ev, "resource", "supplementary_data", "related_ids", "order_id"))]]; o != nil && ev["event_type"] == "PAYMENT.CAPTURE.COMPLETED" {
+			s.fulfil(o)
+		}
+		reply(200, map[string]any{})
+	case p == "/hook/stripe":
+		b, _ := io.ReadAll(r.Body)
+		if !s.signed(r.Header.Get("Stripe-Signature"), b) {
+			reply(400, map[string]any{"error": "bad signature"})
+			return
+		}
+		var ev map[string]any
+		json.Unmarshal(b, &ev)
+		s.stripeEvent(ev, reply)
+	default:
+		reply(404, map[string]any{"error": p})
+	}
+}
+
+func (s *shop) ppToken() string {
+	_, out, _ := s.call("POST", s.paypalURL+"/v1/oauth2/token", strings.NewReader("grant_type=client_credentials"), map[string]string{"Authorization": "Basic Y2xpZW50OnNlY3JldA==", "Content-Type": "application/x-www-form-urlencoded"})
+	t, _ := out["access_token"].(string)
+	return t
+}
+
+func (s *shop) signed(h string, body []byte) bool {
+	t, sig, ok := strings.Cut(strings.TrimPrefix(h, "t="), ",v1=")
+	m := hmac.New(sha256.New, []byte(s.secret))
+	m.Write([]byte(t + "."))
+	m.Write(body)
+	return ok && sig == hex.EncodeToString(m.Sum(nil))
+}
+
+func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
+	id := fmt.Sprint(ev["id"])
+	typ := fmt.Sprint(ev["type"])
+	obj := asMap(dig(ev, "data", "object"))
+	pi := str(obj["payment_intent"])
+	if obj["object"] == "payment_intent" {
+		pi = str(obj["id"])
+	}
+	o := s.orders[s.byPI[pi]]
+	first := !s.seen[id]
+	s.seen[id] = true
+	switch {
+	case typ == "invoice.paid":
+		s.plan = "active"
+	case typ == "invoice.payment_failed" && !s.bugs["ignore_failed_renewal"]:
+		s.plan = "past_due"
+	case typ == "charge.dispute.created":
+		if s.bugs["dispute_500"] {
+			reply(500, map[string]any{"error": "unknown event"})
+			return
+		}
+		if o != nil {
+			o.disputed = true
+		}
+	case o == nil:
+	case typ == "payment_intent.succeeded":
+		if first || s.bugs["no_dedupe"] {
+			s.fulfil(o)
+		}
+		s.receipt(o)
+	case typ == "payment_intent.requires_action" && s.bugs["action_is_paid"]:
+		s.fulfil(o)
+	case typ == "payment_intent.created" && s.bugs["trusts_order"]:
+		o.Status = "pending"
+	case typ == "charge.refunded" && (s.bugs["partial_is_full"] || obj["refunded"] == true):
+		o.Status = "refunded"
+	}
+	reply(200, map[string]any{})
+}
+
+const shopAppJSON = `{
+  "checkout": {"method": "POST", "path": "/checkout"},
+  "order_id": "order",
+  "order": {"path": "/orders/{order}", "field": "status", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
+  "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
+  "subscribe": {"method": "POST", "path": "/subscribe"},
+  "account_id": "id",
+  "account": {"path": "/account/{account}", "field": "plan", "values": {"active": ["active"], "past_due": ["past_due"]}},
+  "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
+  "wait_seconds": 1
+}`
+
+// openShop starts the mocks and the shop, joined the way a project joins them.
+func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
+	t.Helper()
+	dir := t.TempDir()
+	app := shopAppJSON
+	if paypal {
+		app = strings.Replace(app, `"refund":`, `"complete": {"method": "POST", "path": "/capture/{order}"}, "refund":`, 1)
+	}
+	write(t, dir, ".agnt/mocks/app.json", app)
+	write(t, dir, ".agnt/mocks/stripe.json", `{"prices": [{"id": "price_plan", "unit_amount": 900, "currency": "usd", "product_name": "Plan", "interval": "month"}]}`)
+	s := newShop(bugs...)
+	web := httptest.NewServer(s)
+	t.Cleanup(web.Close)
+	services := []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
+	if paypal {
+		services[0] = ServiceConfig{Name: "paypal", Webhook: web.URL + "/hook/paypal"}
+	}
+	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	s.paypal = paypal
+	s.mailURL = set.Server("resend").URL()
+	if paypal {
+		s.paypalURL = set.Server("paypal").URL()
+	} else {
+		s.stripeURL = set.Server("stripe").URL()
+		for _, kv := range set.Env() {
+			if kv[0] == "STRIPE_WEBHOOK_SECRET" {
+				s.secret = kv[1]
+			}
+		}
+	}
+	return set
+}
+
+func write(t *testing.T, dir, rel, body string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func play(t *testing.T, set *Set, id string, seed uint64) *Report {
+	t.Helper()
+	if _, err := set.Start(id, "", seed); err != nil {
+		t.Fatal(err)
+	}
+	rep := set.LastReport(2 * time.Minute)
+	if rep.Result == "running" {
+		t.Fatalf("%s did not finish", id)
+	}
+	return rep
+}
+
+func dump(r *Report) string { b, _ := json.MarshalIndent(r, "", " "); return string(b) }
+
+func TestPlaybooksPassAGoodShop(t *testing.T) {
+	for _, p := range Playbooks() {
+		t.Run(p.ID, func(t *testing.T) {
+			if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
+				t.Errorf("%s", dump(rep))
+			}
+		})
+		if strings.Contains(p.Services, "paypal") {
+			t.Run(p.ID+"/paypal", func(t *testing.T) {
+				rep := play(t, openShop(t, true), p.ID, 42)
+				if rep.Result != "passed" {
+					t.Errorf("%s", dump(rep))
+				}
+			})
+		}
+	}
+}
+
+// Every playbook has to catch the mistake it exists for, in the check that
+// names it.
+func TestPlaybooksCatchTheirBug(t *testing.T) {
+	cases := []struct{ playbook, bug, check string }{
+		{"webhook-late", "late_failed", "The order is not marked failed while the webhook is missing"},
+		{"webhook-duplicate", "no_dedupe", "The second delivery changes nothing in the order"},
+		{"webhook-duplicate", "no_dedupe", "No message is sent twice"},
+		{"webhook-out-of-order", "trusts_order,no_reconcile", "The order ends up paid"},
+		{"webhook-never", "no_reconcile", "The app finds out about the payment without the webhook"},
+		{"charge-timeout-retry", "new_key", "The retry carries the same idempotency key"},
+		{"3ds-abandoned", "action_is_paid", "The order is not paid when 3-D Secure is abandoned"},
+		{"refund-then-dispute", "partial_is_full", "A partial refund does not mark the order fully refunded"},
+		{"refund-then-dispute", "dispute_500", "The app accepts the dispute webhook"},
+		{"renewal-recovered", "ignore_failed_renewal", "The app shows the failed renewal"},
+		{"email-batch-trouble", "skip_429", "Everyone in the batch is sent to"},
+		{"email-batch-trouble", "bounce_500", "The app accepts the bounce webhook"},
+		{"payment-ok-email-down", "email_blocks,no_reconcile", "The order is paid although email is down"},
+		{"outage-slow-recovery", "fake_ok", "The app does not claim the checkout worked"},
+	}
+	covered := map[string]bool{}
+	for _, c := range cases {
+		covered[c.playbook] = true
+		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
+			rep := play(t, openShop(t, false, strings.Split(c.bug, ",")...), c.playbook, 7)
+			for _, k := range rep.Checks {
+				if k.Name == c.check && k.Result == "failed" && k.Why != "" {
+					return
+				}
+			}
+			t.Errorf("%q did not fail:\n%s", c.check, dump(rep))
+		})
+	}
+	for _, p := range Playbooks() {
+		if !covered[p.ID] {
+			t.Errorf("no buggy shop proves that %s catches anything", p.ID)
+		}
+	}
+}
+
+func TestSameSeedSameRun(t *testing.T) {
+	trace := func(seed uint64) string {
+		set := openShop(t, false)
+		rep := play(t, set, "webhook-out-of-order", seed)
+		calls := set.Calls("stripe", false, maxCalls)
+		var b strings.Builder
+		for _, c := range calls {
+			if c.Method == "POST" {
+				full, _ := set.CallByID(c.ID)
+				fmt.Fprintln(&b, c.Path, c.Status, dig(decoded(full.Response), "id"))
+			}
+		}
+		for _, s := range rep.Steps {
+			fmt.Fprintln(&b, s)
+		}
+		return b.String()
+	}
+	a, b, c := trace(99), trace(99), trace(100)
+	if a != b {
+		t.Errorf("seed 99 gave two different runs:\n%s\n%s", a, b)
+	}
+	if a == c {
+		t.Error("seed 100 gave the same ids as seed 99")
+	}
+}
+
+func decoded(s string) any { var v any; json.Unmarshal([]byte(s), &v); return v }
+
+func TestPlaybookRefusals(t *testing.T) {
+	set := openShop(t, false)
+	if _, err := set.Start("nope", "", 1); err == nil || !strings.Contains(err.Error(), "webhook-late") {
+		t.Errorf("unknown playbook: %v", err)
+	}
+	if _, err := set.Start("webhook-late", "twilio", 1); err == nil {
+		t.Error("a service the project does not have was accepted")
+	}
+	os.Remove(filepath.Join(set.opts.ProjectDir, AppFile))
+	if _, err := set.Start("webhook-late", "", 1); err == nil || !strings.Contains(err.Error(), "app.json") {
+		t.Errorf("no app.json: %v", err)
+	}
+	for body, want := range map[string]string{
+		`{"checkout": {"path": "http://example.com/"}}`:  "path",
+		`{"checkout": {"path": "//example.com/"}}`:       "path",
+		`{"chekout": {"path": "/"}}`:                     "chekout",
+		`{"wait_seconds": 600}`:                          "wait_seconds",
+		`{"order": {"path": "/o/{order}", "field": ""}}`: "field",
+	} {
+		write(t, set.opts.ProjectDir, AppFile, body)
+		if _, err := set.Start("webhook-late", "", 1); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}

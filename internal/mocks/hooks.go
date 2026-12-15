@@ -1,0 +1,303 @@
+package mocks
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// Event is something a service tells the app about.
+type Event struct {
+	ID      string
+	Service string
+	Type    string
+	URL     string // "" = nowhere to send it
+	Body    []byte
+	CType   string
+	// Sign returns the headers of one attempt. It runs per attempt, because
+	// signatures carry a timestamp.
+	Sign func(body []byte, at time.Time) map[string]string
+}
+
+// Delivery is one attempt, or the reason there was none.
+type Delivery struct {
+	At       string `json:"at"`
+	Service  string `json:"service"`
+	EventID  string `json:"event_id"`
+	Type     string `json:"type"`
+	URL      string `json:"url,omitempty"`
+	State    string `json:"state"` // delivered, refused, failed, held, dropped, no_url
+	Status   int    `json:"status,omitempty"`
+	Attempt  int    `json:"attempt,omitempty"`
+	Response string `json:"response,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// Hooks delivers events. Outside a playbook each service's events go out in
+// order, as they happen. A playbook can hold them and decide.
+type Hooks struct {
+	set    *Set
+	client *http.Client
+	retry  []time.Duration
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu      sync.Mutex
+	queues  map[string]chan *Event
+	log     []Delivery
+	holding bool
+	held    []*Event
+	kept    []*Event
+	gen     int // bumped by reset: older events are not sent
+	idle    *sync.Cond
+	busy    int
+}
+
+const (
+	maxDeliveries = 500
+	maxKept       = 200 // events that can be sent again
+)
+
+func (h *Hooks) find(service, id string) *Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, e := range h.kept {
+		if e.Service == service && e.ID == id {
+			return e
+		}
+	}
+	return nil
+}
+
+func newHooks(s *Set) *Hooks {
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &Hooks{set: s, ctx: ctx, cancel: cancel, queues: map[string]chan *Event{}, retry: []time.Duration{time.Second, 5 * time.Second}}
+	h.idle = sync.NewCond(&h.mu)
+	dial := &net.Dialer{Timeout: 5 * time.Second}
+	h.client = &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			Proxy: nil,
+			// The name was checked when it was configured; the address is
+			// checked now.
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				c, err := dial.DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				if a, ok := c.RemoteAddr().(*net.TCPAddr); !ok || !a.IP.IsLoopback() {
+					c.Close()
+					return nil, errors.New("agnt mock: webhooks go only to this machine")
+				}
+				return c, nil
+			},
+		},
+	}
+	return h
+}
+
+func (h *Hooks) note(d Delivery) {
+	d.At = h.set.Now().UTC().Format(time.RFC3339Nano)
+	h.mu.Lock()
+	h.log = append(h.log, d)
+	if len(h.log) > maxDeliveries {
+		h.log = append([]Delivery(nil), h.log[len(h.log)-maxDeliveries:]...)
+	}
+	h.mu.Unlock()
+	h.set.changed()
+}
+
+// Emit hands over an event. It never blocks on the app.
+func (h *Hooks) Emit(e *Event) {
+	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL}
+	h.mu.Lock()
+	h.kept = append(h.kept, e)
+	if len(h.kept) > maxKept {
+		h.kept = append([]*Event(nil), h.kept[len(h.kept)-maxKept:]...)
+	}
+	h.mu.Unlock()
+	if e.URL == "" {
+		d.State = "no_url"
+		h.note(d)
+		return
+	}
+	h.mu.Lock()
+	if h.holding {
+		h.held = append(h.held, e)
+		h.mu.Unlock()
+		d.State = "held"
+		h.note(d)
+		return
+	}
+	q := h.queues[e.Service]
+	if q == nil {
+		q = make(chan *Event, 1000)
+		h.queues[e.Service] = q
+		h.wg.Add(1)
+		go h.run(q, h.gen)
+	}
+	h.busy++
+	h.mu.Unlock()
+	select {
+	case q <- e:
+	default:
+		h.done()
+		d.State, d.Error = "dropped", "1000 deliveries are already waiting"
+		h.note(d)
+	}
+}
+
+func (h *Hooks) done() {
+	h.mu.Lock()
+	h.busy--
+	h.idle.Broadcast()
+	h.mu.Unlock()
+}
+
+func (h *Hooks) run(q chan *Event, gen int) {
+	defer h.wg.Done()
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case e := <-q:
+			h.mu.Lock()
+			stale := gen != h.gen
+			h.mu.Unlock()
+			if stale {
+				h.done()
+				return
+			}
+			for i := 0; ; i++ {
+				d := h.Send(e, i+1)
+				if d.State == "delivered" || i >= len(h.retry) {
+					break
+				}
+				select {
+				case <-h.ctx.Done():
+					h.done()
+					return
+				case <-time.After(h.retry[i]):
+				}
+			}
+			h.done()
+		}
+	}
+}
+
+// Send makes one attempt now and records it.
+func (h *Hooks) Send(e *Event, attempt int) Delivery {
+	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL, Attempt: attempt}
+	if e.URL == "" {
+		d.State = "no_url"
+		h.note(d)
+		return d
+	}
+	req, err := http.NewRequestWithContext(h.ctx, http.MethodPost, e.URL, bytes.NewReader(e.Body))
+	if err == nil {
+		req.Header.Set("Content-Type", e.CType)
+		req.Header.Set("User-Agent", "agnt-mock/"+e.Service)
+		if e.Sign != nil {
+			for k, v := range e.Sign(e.Body, h.set.Now()) {
+				req.Header.Set(k, v)
+			}
+		}
+		var resp *http.Response
+		if resp, err = h.client.Do(req); err == nil {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			resp.Body.Close()
+			d.Status, d.Response = resp.StatusCode, clip(redact(string(b)), 500)
+			d.State = "refused"
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				d.State = "delivered"
+			}
+		}
+	}
+	if err != nil {
+		d.State, d.Error = "failed", err.Error()
+	}
+	h.note(d)
+	return d
+}
+
+// hold starts keeping events back; take returns and clears what is held.
+func (h *Hooks) hold(on bool) {
+	h.mu.Lock()
+	h.holding = on
+	h.mu.Unlock()
+}
+
+func (h *Hooks) take() []*Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := h.held
+	h.held = nil
+	return out
+}
+
+// settle waits until no delivery is queued or in progress.
+func (h *Hooks) settle(ctx context.Context) error {
+	stop := context.AfterFunc(ctx, func() { h.mu.Lock(); h.idle.Broadcast(); h.mu.Unlock() })
+	defer stop()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for h.busy > 0 {
+		if ctx.Err() != nil {
+			return fmt.Errorf("%d webhook deliveries are still waiting", h.busy)
+		}
+		h.idle.Wait()
+	}
+	return nil
+}
+
+// Deliveries returns the newest first.
+func (h *Hooks) Deliveries(service string, limit int) []Delivery {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if limit <= 0 || limit > maxDeliveries {
+		limit = 50
+	}
+	var out []Delivery
+	for i := len(h.log) - 1; i >= 0 && len(out) < limit; i-- {
+		if service == "" || h.log[i].Service == service {
+			out = append(out, h.log[i])
+		}
+	}
+	return out
+}
+
+// reset forgets the log and anything waiting.
+func (h *Hooks) reset() {
+	h.mu.Lock()
+	h.log, h.kept, h.held, h.holding = nil, nil, nil, false
+	h.gen++
+	for _, q := range h.queues {
+		for drained := false; !drained; {
+			select {
+			case <-q:
+				h.busy--
+			default:
+				drained = true
+			}
+		}
+		// Wake the worker so it sees it is stale and leaves.
+		h.busy++
+		q <- &Event{}
+	}
+	h.queues = map[string]chan *Event{}
+	h.idle.Broadcast()
+	h.mu.Unlock()
+}
+
+func (h *Hooks) close() {
+	h.cancel()
+	h.wg.Wait()
+}
