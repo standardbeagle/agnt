@@ -235,3 +235,48 @@ func TestIDOR_NoPageIsNotTested(t *testing.T) {
 		t.Errorf("no-page IDOR: want not_tested/none, got %+v", got)
 	}
 }
+
+// cookieAuthApp is a protected resource whose auth is a session cookie (what
+// the page sender carries). vulnerable serves regardless; secure requires it.
+func cookieAuthApp(vulnerable bool) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/account", func(w http.ResponseWriter, r *http.Request) {
+		if !vulnerable && r.Header.Get("Cookie") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":1,"email":"alice@example.com","balance":4200}`))
+	})
+	return mux
+}
+
+func missingAuthOutcome(r *APIReport) CheckOutcome {
+	for _, c := range r.Checks {
+		if c.Check == "missing-auth" {
+			return c
+		}
+	}
+	return CheckOutcome{}
+}
+
+// With the page sender, missing-auth is a true signed-in vs no-session
+// comparison. The vulnerable app serves both; the twin serves only with the
+// session cookie.
+func TestMissingAuth_PageSessionComparison(t *testing.T) {
+	run := func(vulnerable bool) CheckOutcome {
+		srv := httptest.NewServer(cookieAuthApp(vulnerable))
+		t.Cleanup(srv.Close)
+		page := &forwardingPage{base: srv.URL, cookie: "session=alice", client: srv.Client()}
+		rep := Run(context.Background(), loopbackTarget(t, srv), []Endpoint{{Method: "GET", Path: "/api/account"}}, Config{Page: page})
+		return missingAuthOutcome(rep)
+	}
+	bad := run(true)
+	if bad.Status != StatusFound || bad.ExercisedAs != ExercisedPageSession {
+		t.Errorf("vulnerable: want found/page_session, got %+v", bad)
+	}
+	good := run(false)
+	if good.Status != StatusPassed || good.ExercisedAs != ExercisedPageSession {
+		t.Errorf("twin: want passed/page_session, got %+v", good)
+	}
+}

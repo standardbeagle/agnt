@@ -184,6 +184,40 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 	leaks := func(r *probeResponse) bool {
 		return r != nil && r.Status >= 200 && r.Status < 300 && substantiveBody(r.Body)
 	}
+	// True comparison with a real session when the page sender is available:
+	// the same request signed in (page, same-origin cookies) and with no
+	// session (direct, base). Both returning the same data means
+	// authentication is not enforced. This is more faithful than the
+	// invalid-credential heuristic below, so it takes over when a page is
+	// attached.
+	if st.cl.hasPage() {
+		with, werr := st.cl.sendPage(ctx, "GET", ep.Path, nil, "")
+		if werr == nil {
+			switch {
+			case !leaks(with):
+				st.add(Finding{Check: check, Status: StatusPassed, ExercisedAs: ExercisedPageSession, Where: path,
+					What: "even with your session the endpoint returned no data (status " + itoa(with.Status) + "), so missing-auth is not shown"})
+			case leaks(base):
+				again, cerr := confirm(ctx, st.cl, "GET", ep.Path, nil, "", leaks)
+				if cerr != nil {
+					return cerr
+				}
+				st.add(Finding{
+					Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: confOf(again),
+					ExercisedAs: ExercisedPageSession, Where: path, Method: ep.Method,
+					What:     "the endpoint returned the same data signed in and with no session at all — authentication is not enforced",
+					Evidence: "status " + itoa(base.Status) + " with no session; body " + snippet(base.Body, 160),
+					Fix:      "require and verify an authenticated session on this endpoint before returning data",
+				})
+			default:
+				st.add(Finding{Check: check, Status: StatusPassed, ExercisedAs: ExercisedPageSession, Where: path,
+					What: "the endpoint returned data with your session and refused the no-session request (status " + itoa(base.Status) + ")"})
+			}
+			return nil
+		}
+		// werr: the page could not send (ErrPageUnavailable or refused) — fall
+		// through to the unauthenticated-only heuristic below.
+	}
 	if leaks(base) {
 		withGarbage, err := st.cl.send(ctx, ep.Method, ep.Path,
 			map[string]string{"Authorization": "Bearer agnt-invalid-credential"}, "")
