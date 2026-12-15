@@ -72,6 +72,7 @@ func inputRuleToProtocol(r ChaosRuleInput) protocol.ChaosRuleConfig {
 		ErrorCodes:         r.ErrorCodes,
 		ErrorMessage:       r.ErrorMessage,
 		TruncatePercent:    r.TruncatePercent,
+		MaxHits:            r.MaxHits,
 		ReorderMinRequests: r.ReorderMinRequests,
 		ReorderMaxWaitMs:   r.ReorderMaxWaitMs,
 		StaleDelayMs:       r.StaleDelayMs,
