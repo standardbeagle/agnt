@@ -198,6 +198,10 @@ test('breakLine prefers clause boundaries and never strands an article', () => {
   const clause = breakLine('agnt runs a proxy in front of your app, so the assistant reads the measurements.', 50);
   assert.match(clause[0], /,$/, clause.join(' | '));
   assert.deepEqual(breakLine('short line', 40), ['short line']);
+  // "about" is a preposition too: no line ends "…ask Claude about".
+  const about = breakLine("So they ask Claude about it, right in agnt's panel.", 50);
+  assert.ok(about.length === 2, about.join(' | '));
+  assert.doesNotMatch(about[0], /\babout$/, about.join(' | '));
 });
 
 test('mapTakeTime maps take marks through keep ranges and trim', () => {

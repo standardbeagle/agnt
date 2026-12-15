@@ -68,3 +68,19 @@ test('the voice text is what spokenText sends, so a real line round-trips', () =
   const out = restoreCueSpelling([{start: 0, end: 5, text: spoken}], line);
   assert.equal(out[0].text, line);
 });
+
+// MiniMax ran "visible. agnt's" together as "visible.agent's": lowercase after
+// the stop, since the voice spells agnt "agent". (live-page-queries, n7.)
+test('a full stop run into a lowercase word still restores the spelling', () => {
+  const line = "Inspected, the message is styled to be visible. agnt's layout check says why.";
+  const cues = [{start: 0, end: 2, text: 'Inspected, the message is styled to be'}, {start: 2, end: 4, text: "visible.agent's layout check says why."}];
+  let warned = '';
+  const out = restoreCueSpelling(cues, line, (m) => { warned = m; });
+  assert.equal(warned, '');
+  assert.deepEqual(out.map((c) => c.text), ['Inspected, the message is styled to be', "visible. agnt's layout check says why."]);
+});
+
+test('a domain stays one word when the counts already agree', () => {
+  const out = restoreCueSpelling([{start: 0, end: 1, text: 'agent runs at github.com now'}], 'agnt runs at github.com now');
+  assert.equal(out[0].text, 'agnt runs at github.com now');
+});

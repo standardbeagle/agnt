@@ -1,0 +1,107 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.813
+Someone is trying out the checkout page
+
+00:00:01.813 --> 00:00:03.487
+your AI coding assistant just built.
+
+00:00:04.023 --> 00:00:05.722
+agnt wraps your AI coding tools,
+
+00:00:05.722 --> 00:00:08.004
+and gives them a live view of your browser.
+
+00:00:08.004 --> 00:00:09.438
+So while they use the page,
+
+00:00:09.438 --> 00:00:10.924
+Claude can ask it questions.
+
+00:00:11.469 --> 00:00:13.331
+First: what's open right now?
+
+00:00:14.375 --> 00:00:16.922
+They pick express delivery from the menu,
+
+00:00:16.922 --> 00:00:19.158
+enter a promo code, and press Apply.
+
+00:00:19.158 --> 00:00:20.649
+Nothing seems to happen.
+
+00:00:21.207 --> 00:00:23.283
+Only agnt's card in the corner noticed
+
+00:00:23.283 --> 00:00:25.031
+an error, and sent it to Claude.
+
+00:00:25.591 --> 00:00:26.608
+So they ask Claude
+
+00:00:26.608 --> 00:00:28.417
+about it, right in agnt's panel.
+
+00:00:29.266 --> 00:00:30.512
+Claude reads the message,
+
+00:00:30.512 --> 00:00:32.904
+and every click and keystroke that led up to it.
+
+00:00:34.333 --> 00:00:36.414
+What did the network and console say?
+
+00:00:36.414 --> 00:00:39.002
+The server turned the code down: it's expired.
+
+00:00:39.002 --> 00:00:40.409
+The page logged an error,
+
+00:00:40.409 --> 00:00:42.940
+and agnt put both in Claude's incident inbox.
+
+00:00:44.067 --> 00:00:46.534
+agnt also tracks every change to the page.
+
+00:00:46.534 --> 00:00:49.059
+The page did write the message, right here.
+
+00:00:49.059 --> 00:00:50.527
+So why can't they see it?
+
+00:00:51.081 --> 00:00:53.614
+A screenshot shows what they see: no message.
+
+00:00:53.614 --> 00:00:56.260
+Inspected, the message is styled to be visible.
+
+00:00:56.260 --> 00:00:58.568
+agnt's layout check says why: the rounded
+
+00:00:58.568 --> 00:01:00.763
+promo box hides anything that overflows
+
+00:01:00.763 --> 00:01:02.846
+it, and the message was drawn inside.
+
+00:01:03.889 --> 00:01:06.434
+Claude moves the message below the box, reloads,
+
+00:01:06.434 --> 00:01:08.607
+and replays their steps on the live page.
+
+00:01:09.136 --> 00:01:10.328
+Now they can see why.
+
+00:01:10.328 --> 00:01:12.484
+And the layout check comes back clean.
+
+00:01:13.016 --> 00:01:13.729
+agnt.
+
+00:01:13.979 --> 00:01:15.504
+Your AI sees what your users
+
+00:01:15.816 --> 00:01:16.343
+see.
+

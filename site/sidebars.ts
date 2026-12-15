@@ -22,6 +22,7 @@ const sidebars: SidebarsConfig = {
           items: [
             'demos/vhs-spiral',
             'demos/nothing-happened',
+            'demos/live-page-queries',
             'demos/incident-inbox',
             'demos/any-tool-incidents',
             'demos/build-break',

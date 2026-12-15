@@ -1,0 +1,133 @@
+{
+  "name": "live-page-queries",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-live-q",
+    "PROXY_PORT": 18674,
+    "UPSTREAM_PORT": 18673,
+    "PROXY_URL": "http://127.0.0.1:18674/checkout"
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18673/",
+    "proxy": {
+      "id": "demo-live-q",
+      "target": "http://127.0.0.1:18673",
+      "port": 18674
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · live page queries",
+      "title": "Your AI can ask the page.",
+      "chip": "10 queries",
+      "sub": "What's open, what they did, what the network said, how it's laid out: live, while they use it.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n0",
+        "text": "Someone is trying out the checkout page your AI coding assistant just built."
+      },
+      {
+        "id": "n1",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. So while they use the page, Claude can ask it questions."
+      },
+      {
+        "id": "n1b",
+        "beat": "currentpage",
+        "text": "First: what's open right now?"
+      },
+      {
+        "id": "n2",
+        "text": "They pick express delivery from the menu, enter a promo code, and press Apply. Nothing seems to happen."
+      },
+      {
+        "id": "n2b",
+        "beat": "card",
+        "text": "Only agnt's card in the corner noticed an error, and sent it to Claude."
+      },
+      {
+        "id": "n3",
+        "text": "So they ask Claude about it, right in agnt's panel."
+      },
+      {
+        "id": "n4",
+        "text": "Claude reads the message, and every click and keystroke that led up to it."
+      },
+      {
+        "id": "n5",
+        "beat": "network",
+        "text": "What did the network and console say? The server turned the code down: it's expired. The page logged an error, and agnt put both in Claude's incident inbox."
+      },
+      {
+        "id": "n6",
+        "beat": "mutation",
+        "text": "agnt also tracks every change to the page. The page did write the message, right here. So why can't they see it?"
+      },
+      {
+        "id": "n7",
+        "text": "A screenshot shows what they see: no message. Inspected, the message is styled to be visible. agnt's layout check says why: the rounded promo box hides anything that overflows it, and the message was drawn inside."
+      },
+      {
+        "id": "n8",
+        "text": "Claude moves the message below the box, reloads, and replays their steps on the live page."
+      },
+      {
+        "id": "n9",
+        "beat": "verified",
+        "text": "Now they can see why. And the layout check comes back clean."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Your AI sees what your users"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "see.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

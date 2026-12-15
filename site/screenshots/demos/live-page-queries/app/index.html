@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout · Trailhead Outfitters</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">&#9650; Trailhead</a>
+  <nav><a href="/">Shop</a><a href="/">Journal</a><b>Checkout</b></nav>
+  <span class="cart">Cart · 2</span>
+</header>
+<main class="wrap">
+  <section class="card order" aria-labelledby="h-order">
+    <h1 id="h-order">Checkout</h1>
+    <div class="field">
+      <label for="email">Email</label>
+      <input id="email" type="email" value="sam@example.com" autocomplete="email">
+    </div>
+    <div class="field">
+      <span class="lbl" id="delivery-lbl">Delivery</span>
+      <div class="menu">
+        <button id="delivery-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="delivery-lbl delivery-btn">Standard · free</button>
+        <ul id="delivery-menu" role="listbox" hidden>
+          <li role="option" data-v="standard" aria-selected="true">Standard <span>free · 5–7 days</span></li>
+          <li role="option" data-v="express">Express <span>$12 · 2 days</span></li>
+          <li role="option" data-v="pickup">Store pickup <span>free · tomorrow</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="field">
+      <label for="promo">Promo code</label>
+      <div class="promo-row" id="promo-box">
+        <input id="promo" placeholder="Enter a code" autocomplete="off">
+        <button id="apply" type="button">Apply</button>
+      </div>
+    </div>
+    <button id="pay" class="pay" type="button">Pay $146.00</button>
+  </section>
+  <aside class="card summary" aria-labelledby="h-sum">
+    <h2 id="h-sum">Order summary</h2>
+    <ul id="items" class="items"></ul>
+    <dl class="totals">
+      <dt>Subtotal</dt><dd id="subtotal">$0.00</dd>
+      <dt>Delivery</dt><dd id="ship">Free</dd>
+      <dt class="total">Total</dt><dd id="total" class="total">$0.00</dd>
+    </dl>
+  </aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -221,7 +221,7 @@ export const narrationAnchorSec = (tok, dur, seg, specSeg, marks, map = null) =>
 // Words a caption line should not end on: a stranded article or preposition
 // reads as a cut-off sentence ("…so the" / "agent reads the").
 const STRAND = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'so', 'your', 'its', 'in', 'on', 'at', 'for',
-  'with', 'by', 'from', 'is', 'are', 'it', 'that', 'this', 'as', 'but', 'than', 'into', 'every', 'each', 'one']);
+  'with', 'by', 'from', 'is', 'are', 'it', 'that', 'this', 'as', 'but', 'than', 'into', 'every', 'each', 'one', 'about']);
 
 // Choose break points for one cue: as few lines as fit maxChars, then the
 // split that keeps lines near equal length, prefers clause boundaries (after
@@ -392,19 +392,30 @@ const subStyleFor = (spec) => {
 // the space after a full stop ("browser.This"), so a cue word is also split
 // where sentence punctuation runs straight into a capital letter. A script
 // word whose spoken words straddle two cues goes to the cue its first spoken
-// word is in. When the counts still disagree the cues keep the voice's
-// spelling and onMismatch says so.
-const cueWords = (text) => text.trim().split(/\s+|(?<=[.!?])(?=[A-Z])/).filter(Boolean);
+// word is in. If the counts still disagree, a full stop run straight into a
+// lowercase word is tried as a break too ("visible.agent's": the voice says
+// agnt as "agent", lowercase); a domain such as github.com stays one word
+// whenever the counts already agree. When neither split agrees the cues keep
+// the voice's spelling and onMismatch says so.
+const CUE_SPLIT = /\s+|(?<=[.!?])(?=[A-Z])/;
+const CUE_SPLIT_LOOSE = /\s+|(?<=[a-z][.!?])(?=[a-z])/i;
+const cueWordsWith = (re) => (text) => text.trim().split(re).filter(Boolean);
 export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   const orig = stripPauses(scriptText).trim().split(/\s+/).filter(Boolean);
   // ends[k]: the spoken-word index just past script word k.
   const ends = [];
   for (const w of orig) ends.push((ends.at(-1) || 0) + speakIds(w).split(/\s+/).length);
   const spoken = ends.at(-1) || 0;
-  const total = cues.reduce((s, c) => s + cueWords(c.text).length, 0);
+  const count = (fn) => cues.reduce((s, c) => s + fn(c.text).length, 0);
+  let cueWords = cueWordsWith(CUE_SPLIT);
+  const total = count(cueWords);
   if (total !== spoken) {
-    onMismatch(`captions keep the voice's spelling: ${total} spoken words vs ${spoken} for the script`);
-    return cues;
+    const loose = cueWordsWith(CUE_SPLIT_LOOSE);
+    if (count(loose) !== spoken) {
+      onMismatch(`captions keep the voice's spelling: ${total} spoken words vs ${spoken} for the script`);
+      return cues;
+    }
+    cueWords = loose;
   }
   let at = 0, k = 0;
   return cues.map((c) => {

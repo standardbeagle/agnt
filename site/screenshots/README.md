@@ -239,8 +239,11 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   mapped word for word back to the script's spelling ("agnt" is voiced as
   "agent", "TenantId" as "Tenant I D"), counting a full stop run
   straight into a capital ("browser.This", which MiniMax sometimes returns) as a
-  word break; if the counts still differ, the log says the line keeps the
-  voice's spelling (`restoreCueSpelling`). A line may also carry its own `"minimax":
+  word break. If the counts still differ, a full stop run straight into a
+  lowercase word ("visible.agent's", agnt voiced as "agent") is tried as a break
+  too, so a domain such as github.com stays one word whenever the counts already
+  agree; if neither agrees, the log says the line keeps the voice's spelling
+  (`restoreCueSpelling`). A line may also carry its own `"minimax":
   {...}` overrides, such as a louder last word (`"vol": 1.4`).
   **Transient voice failures are retried** (`lib/retry.mjs`): up to 4 attempts per
   line with 2, 4, 8 s backoff (capped at 30 s; a `Retry-After` wins, also capped)
