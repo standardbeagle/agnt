@@ -119,14 +119,37 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 		call.Response = fmt.Sprintf("(a page, %d bytes)", len(body))
 	}
 	for k, v := range reply.Header {
+		if srv.cfg.File != "" && !customHeaderOK(k) {
+			q.Note("header %s left out: a project's own mock may not set it", clip(k, 60))
+			continue
+		}
 		w.Header().Set(k, v)
 	}
 	if ctype != "" {
 		w.Header().Set("Content-Type", ctype)
 	}
+	if srv.cfg.File != "" {
+		// A project's own mock is not reviewed by agnt allow, and through the
+		// proxy it answers on the app's origin, where a page counts as the
+		// trusted local browser. Whatever it serves is inert there.
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
 	w.Header().Set("X-Agnt-Mock", srv.cfg.Name)
 	w.WriteHeader(reply.Status)
 	w.Write(body)
+}
+
+// customHeaderOK says whether a project's own mock may set a header. Cookies
+// would land on the app's origin (a cookie is not bound to a port), and the
+// rest would undo the protections Serve adds.
+func customHeaderOK(k string) bool {
+	switch http.CanonicalHeaderKey(k) {
+	case "Set-Cookie", "Clear-Site-Data", "Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Content-Type-Options",
+		"Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Service-Worker-Allowed", "Refresh":
+		return false
+	}
+	return true
 }
 
 // panicAfter drops the connection with no response.
@@ -162,11 +185,17 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	}
 
 	srv.mu.Lock()
+	broken := ""
 	if c, ok := srv.prov.(*custom); ok {
 		c.refresh()
+		broken = c.broken
 	}
 	op, params := srv.match(q.Method, q.URL.EscapedPath())
 	srv.mu.Unlock()
+	if broken != "" {
+		q.Note("%s is not usable: %s", srv.cfg.File, broken)
+		return srv.prov.Fail(q, FailUnsupported, 503, fmt.Sprintf("agnt mock: %s is not usable, so this mock does nothing yet: %s. Fix the file; the next request uses it", srv.cfg.File, broken)), false
+	}
 	if op == nil {
 		msg := fmt.Sprintf("agnt mock: %s %s is not supported by the %s mock. Nothing was done", q.Method, redact(q.URL.Path), srv.prov.Info().Title)
 		return srv.prov.Fail(q, FailUnsupported, 501, msg), false

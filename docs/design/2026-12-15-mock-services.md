@@ -77,6 +77,7 @@ the same ids, order and faults.
 | A web page elsewhere calls the listener (DNS rebinding) | The `Host` must be a loopback name; a browser `Origin` that is not loopback is refused |
 | The AI points webhooks at an internal host | Targets come from the approved config only and must be loopback |
 | A custom mock file reads outside the project | Path is resolved and confined; the file can only return data |
+| A custom mock file is not covered by `agnt allow` | Deliberate: it is data read again on every request, and binding it would ask for approval on every edit. What it serves is made inert: `Content-Security-Policy: sandbox`, `nosniff`, no `Set-Cookie` or other header that would undo that, and request text placed in HTML is escaped. Through the proxy it answers on the app's origin, so without this a page it served would count as the trusted local browser. `.agnt/mocks/app.json` is likewise unapproved data: it only names paths on the approved `app` URL |
 | A tunnel visitor reaches the stand-ins | `/__devtool_mocks/` answers only callers the proxy trusts |
 | Logged text steers the AI | The tool labels request bodies as data the app sent |
 | Somebody takes a mock page for the real one | Every page agnt draws says it is an agnt mock; no provider logo or layout is copied |

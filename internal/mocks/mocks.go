@@ -264,8 +264,11 @@ func (s *Set) start(c ServiceConfig) error {
 	switch {
 	case c.File != "":
 		p, err := newCustom(srv, s.opts.ProjectDir, c.File)
-		if err != nil {
+		if p == nil {
 			return err
+		}
+		if err != nil {
+			s.opts.Warn(c.Name, fmt.Sprintf("%v. The mock answers 503 until the file is fixed, and uses it as soon as it is", err))
 		}
 		srv.prov = p
 	case builders[c.Name] != nil:

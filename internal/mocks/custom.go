@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"path/filepath"
@@ -76,13 +77,16 @@ type custom struct {
 	rel    string
 	secret string
 
-	file  *customFile
-	mtime time.Time
-	size  int64
-	ops   []Op
-	hits  map[int]int
-	rows  map[string][]map[string]any
-	seq   int
+	file *customFile
+	// broken is why the file cannot be used, when it never could: the mock
+	// answers 503 with it and reads the file again on every request.
+	broken string
+	mtime  time.Time
+	size   int64
+	ops    []Op
+	hits   map[int]int
+	rows   map[string][]map[string]any
+	seq    int
 }
 
 // readConfined reads a file that must be inside dir once links are followed.
@@ -122,12 +126,17 @@ func strictJSON(b []byte, v any) error {
 }
 
 func newCustom(srv *Server, dir, rel string) (*custom, error) {
-	if filepath.IsAbs(rel) {
+	if !filepath.IsLocal(rel) {
 		return nil, fmt.Errorf("file %s must be a path inside the project", rel)
 	}
 	c := &custom{srv: srv, dir: dir, rel: rel, secret: stableSecret(srv, "mock_")}
 	if err := c.load(); err != nil {
-		return nil, fmt.Errorf("%s: %w", rel, err)
+		// It still runs, so that fixing the file is enough to turn it on.
+		c.broken = err.Error()
+		if st, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			c.mtime, c.size = st.ModTime(), st.Size()
+		}
+		return c, fmt.Errorf("%s: %w", rel, err)
 	}
 	return c, nil
 }
@@ -245,8 +254,16 @@ func templates(at string, v any) error {
 }
 
 func (c *custom) Info() Info {
-	return Info{Name: c.srv.cfg.Name, Title: orDefault(c.file.Title, c.srv.cfg.Name), Kind: "custom", Override: []string{"Use " + envName(c.srv.cfg.Name) + "_URL in place of the service's address"},
-		Webhooks: "X-Mock-Signature: t=<unix time>,v1=<HMAC-SHA256 of \"t.body\">, secret in " + envName(c.srv.cfg.Name) + "_WEBHOOK_SECRET", Limits: []string{"Written by this project in " + c.rel}}
+	title := c.srv.cfg.Name
+	if c.file != nil && c.file.Title != "" {
+		title = c.file.Title
+	}
+	limits := []string{"Written by this project in " + c.rel}
+	if c.broken != "" {
+		limits = append(limits, "Not usable yet: "+c.broken)
+	}
+	return Info{Name: c.srv.cfg.Name, Title: title, Kind: "custom", Override: []string{"Use " + envName(c.srv.cfg.Name) + "_URL in place of the service's address"},
+		Webhooks: "X-Mock-Signature: t=<unix time>,v1=<HMAC-SHA256 of \"t.body\">, secret in " + envName(c.srv.cfg.Name) + "_WEBHOOK_SECRET", Limits: limits}
 }
 func (c *custom) Ops() []Op { return c.ops }
 func (c *custom) Env() [][2]string {
@@ -256,6 +273,9 @@ func (c *custom) Idempotency() *Idempotency { return nil }
 
 func (c *custom) Reset() {
 	c.hits, c.rows, c.seq = map[int]int{}, map[string][]map[string]any{}, 0
+	if c.file == nil {
+		return
+	}
 	for n, col := range c.file.Collections {
 		for _, r := range col.Seed {
 			c.rows[n] = append(c.rows[n], clone(map[string]any(r)).(map[string]any))
@@ -268,7 +288,7 @@ func (c *custom) Fail(q *Req, why Failure, status int, msg string) Reply {
 }
 
 // refresh loads the file again when it has changed. A broken edit keeps the
-// working version and says so.
+// working version and says so; a file that never worked is tried again.
 func (c *custom) refresh() {
 	st, err := os.Stat(filepath.Join(c.dir, c.rel))
 	if err != nil || st.ModTime().Equal(c.mtime) && st.Size() == c.size {
@@ -276,9 +296,15 @@ func (c *custom) refresh() {
 	}
 	c.mtime, c.size = st.ModTime(), st.Size()
 	if err := c.load(); err != nil {
+		if c.broken != "" {
+			c.broken = err.Error()
+			c.srv.set.opts.Warn(c.srv.cfg.Name, c.rel+" is still not usable, so the mock answers 503: "+err.Error())
+			return
+		}
 		c.srv.set.opts.Warn(c.srv.cfg.Name, c.rel+" was changed and is not usable, so the previous version still answers: "+err.Error())
 		return
 	}
+	c.broken = ""
 	c.srv.setRoutes(c.ops)
 }
 
@@ -302,6 +328,11 @@ func (c *custom) Before(q *Req) *Reply {
 
 var colonRe = regexp.MustCompile(`:(\w+)`)
 
+func isHTML(ctype string) bool {
+	ct := strings.ToLower(strings.TrimSpace(ctype))
+	return strings.HasPrefix(ct, "text/html") || strings.Contains(ct, "xml") || strings.HasPrefix(ct, "image/svg")
+}
+
 // build turns routes and collections into operations. Routes that share a
 // method and path are tried in order.
 func (c *custom) build() {
@@ -315,10 +346,13 @@ func (c *custom) build() {
 		}
 		group[k] = append(group[k], i)
 	}
+	// An operation keeps the routes it was built from: the file can be
+	// loaded again, with fewer routes, between matching and answering.
+	routes := c.file.Routes
 	for _, k := range keys {
 		m, p, _ := strings.Cut(k, " ")
 		idx := group[k]
-		c.ops = append(c.ops, Op{Method: m, Path: p, Do: func(q *Req) Reply { return c.route(q, idx) }})
+		c.ops = append(c.ops, Op{Method: m, Path: p, Do: func(q *Req) Reply { return c.route(q, routes, idx) }})
 	}
 	for n, col := range c.file.Collections {
 		item := col.Path + "/{id}"
@@ -390,9 +424,9 @@ func (c *custom) item(q *Req, n string, col *customCollection) Reply {
 	return Reply{Status: 200, Body: clone(row)}
 }
 
-func (c *custom) route(q *Req, idx []int) Reply {
+func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 	for _, i := range idx {
-		r := &c.file.Routes[i]
+		r := &routes[i]
 		if !c.applies(q, r) {
 			continue
 		}
@@ -409,7 +443,15 @@ func (c *custom) route(q *Req, idx []int) Reply {
 		rep := Reply{Status: a.Status, Header: h, Delay: time.Duration(a.DelayMS) * time.Millisecond}
 		if a.Body != nil {
 			if s, ok := a.Body.(string); ok {
-				rep.Raw, rep.Type = []byte(fmt.Sprint(c.fill(q, s))), orDefault(h["Content-Type"], "text/plain; charset=utf-8")
+				rep.Type = orDefault(h["Content-Type"], "text/plain; charset=utf-8")
+				if isHTML(rep.Type) {
+					// What the request says goes into a page as text, never markup.
+					rep.Raw = []byte(tmplRe.ReplaceAllStringFunc(s, func(m string) string {
+						return html.EscapeString(fmt.Sprint(c.fill(q, m)))
+					}))
+				} else {
+					rep.Raw = []byte(fmt.Sprint(c.fill(q, s)))
+				}
 			} else {
 				rep.Body = c.fill(q, a.Body)
 			}

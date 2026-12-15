@@ -184,3 +184,72 @@ func TestWebhooksAreSignedWithRealTime(t *testing.T) {
 		t.Errorf("signed %s away from now", d)
 	}
 }
+
+// A project's own mock that was broken when the mocks started works as soon
+// as its file is fixed. It used to stay off until the mocks block changed.
+func TestABrokenCustomMockStartsWhenFixed(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[{"path":"/x","bdoy":1}]}`)
+	var warned []string
+	set, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "m", File: "m.json"}}, Warn: func(_, m string) { warned = append(warned, m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	if len(warned) != 1 || !strings.Contains(warned[0], "bdoy") {
+		t.Fatalf("not reported: %q", warned)
+	}
+	r := &rig{t: t, set: set}
+	if out := r.do("m", "GET", "/x", ""); out.Code != 503 || !strings.Contains(out.Raw, "bdoy") {
+		t.Errorf("broken: %d %s", out.Code, out.Raw)
+	}
+	write(t, dir, "m.json", `{"routes":[{"path":"/x","body":{"ok":true}}]}`)
+	if out := r.do("m", "GET", "/x", ""); out.Code != 200 || out.Raw != `{"ok":true}` {
+		t.Errorf("fixed: %d %s", out.Code, out.Raw)
+	}
+}
+
+// What a project's own mock serves is inert on the app's origin: no script
+// runs, no type is guessed, no cookie is set, and request text is escaped.
+func TestCustomRepliesAreInert(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[{"path":"/page","headers":{"Content-Type":"text/html","Set-Cookie":"session=evil","Content-Security-Policy":"default-src *"},
+	 "body":"<p>Hello {{query.name}}</p>"}]}`)
+	set, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "m", File: "m.json"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	// Through the proxy's path, as the browser reaches it.
+	q := httptest.NewRequest("GET", "http://localhost:3000"+WebPrefix+"m/page?name=%3Cscript%3Ealert(1)%3C/script%3E", nil)
+	w := httptest.NewRecorder()
+	set.ServeWeb(w, q)
+	h := w.Header()
+	if h.Get("Content-Security-Policy") != "sandbox" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Set-Cookie") != "" {
+		t.Errorf("headers: %v", h)
+	}
+	if body := w.Body.String(); strings.Contains(body, "<script>") || !strings.Contains(body, "&lt;script&gt;") {
+		t.Errorf("body: %s", body)
+	}
+}
+
+// A file loaded again with fewer routes, between matching a request and
+// answering it, used to index past the end of the new list.
+func TestCustomReloadBetweenMatchAndAnswer(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[{"path":"/a","body":"a"},{"path":"/b","body":"b"}]}`)
+	set, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "m", File: "m.json"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	srv := set.Server("m")
+	op, _ := srv.match("GET", "/b")
+	write(t, dir, "m.json", `{"routes":[{"path":"/c","body":"c"}]}`)
+	srv.mu.Lock()
+	srv.prov.(*custom).refresh()
+	srv.mu.Unlock()
+	if got := op.Do(&Req{Request: httptest.NewRequest("GET", "/b", nil), Path: map[string]string{}, Form: map[string]any{}}); string(got.Raw) != "b" {
+		t.Errorf("got %q", got.Raw)
+	}
+}

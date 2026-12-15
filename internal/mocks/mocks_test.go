@@ -719,8 +719,17 @@ func TestCustomMockRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if set.Server("m") != nil || warned == "" {
-			t.Errorf("%s was accepted (%q)", f, warned)
+		switch outsider := f == "../x.json" || f == "/etc/hostname"; {
+		case warned == "":
+			t.Errorf("%s was accepted", f)
+		case outsider && set.Server("m") != nil:
+			t.Errorf("%s, outside the project, was started", f)
+		case !outsider:
+			// It runs, refusing everything, so that fixing the file turns it on.
+			r := &rig{t: t, set: set}
+			if out := r.do("m", "GET", "/", ""); out.Code != 503 || !strings.Contains(out.Raw, "not usable") {
+				t.Errorf("%s: %d %s", f, out.Code, out.Raw)
+			}
 		}
 		set.Close()
 	}
