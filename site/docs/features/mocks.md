@@ -1,0 +1,176 @@
+---
+sidebar_position: 10
+title: "Mock services"
+description: "Run stand-ins for Stripe, PayPal, email and SMS services on your machine, write your own, and check what your app does when they fail."
+---
+
+# Mock services
+
+Run your checkout, your receipts and your text messages without an account at
+any provider. agnt starts stand-ins for the services on your own machine: they
+keep state, refuse bad requests, honour idempotency keys and send signed
+webhooks to your app.
+
+:::caution A mock is not the provider
+Each mock answers part of the provider's API, listed in
+[Coverage](/features/mock-coverage). Test against the provider's own sandbox
+before you launch.
+:::
+
+## Turn it on
+
+Add a block to `.agnt.kdl`, then approve it with `agnt allow`:
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+        }
+        resend
+    }
+}
+```
+
+Restart your app's script. agnt gives it each address as
+`AGNT_MOCK_<SERVICE>_URL`, and the webhook secret under the name Stripe's docs
+use, `STRIPE_WEBHOOK_SECRET`.
+
+## Point your app at it
+
+Resend and Amazon SES need nothing: their libraries read their address from the
+environment, and agnt sets it. Others take it in code:
+
+```js
+const mock = process.env.AGNT_MOCK_STRIPE_URL && new URL(process.env.AGNT_MOCK_STRIPE_URL);
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY,
+  mock ? { host: mock.hostname, port: mock.port, protocol: 'http' } : {});
+```
+
+Use any key that starts with `sk_test_`. The setting for each library is on the
+[coverage page](/features/mock-coverage). Two have none: PayPal's server SDK
+cannot use the mock, and Twilio's needs a custom HTTP client. agnt does not
+redirect traffic behind your back.
+
+## In the browser
+
+Open your app through agnt's proxy. A page that loads Stripe.js or the PayPal
+SDK gets agnt's stand-in instead, with no change to the page:
+
+- **Stripe.js:** the Payment Element and card Elements, `confirmPayment`,
+  `confirmCardPayment`, `createPaymentMethod`, `retrievePaymentIntent` and 3-D
+  Secure.
+- **PayPal:** `Buttons` with `createOrder`, `onApprove`, `onCancel` and `onError`.
+  If your code adds the script itself, set
+  `sdkBaseUrl: '/__devtool_mocks/paypal/sdk/js'`.
+
+They have a dashed border and say "agnt mock". Anything else they are asked for
+throws an error that names it. Hosted pages work too: a Checkout session's `url`
+opens a mock payment page.
+
+## Cards and keys
+
+Only Stripe's published test cards work: `4242 4242 4242 4242` pays,
+`4000 0000 0000 0002` is declined, `4000 0000 0000 3220` asks for 3-D Secure. Any
+other card number is refused. So is a live key. Neither is written to the log.
+
+## See what happened
+
+The panel gets a **Mocks** tab with every call, its request and response, and
+every webhook with your app's answer. Email and texts sent to a mock also appear
+in the [Outbox](/features/outbox) when it is on.
+
+Your AI reads the same log with the `mocks` tool, and can open a dispute, renew a
+subscription or send a webhook again.
+
+## Write your own
+
+Describe a service in `.agnt/mocks/inventory.json` and name the file in
+`.agnt.kdl`:
+
+```kdl
+inventory {
+    file ".agnt/mocks/inventory.json"
+}
+```
+
+```json
+{
+  "title": "Inventory",
+  "auth": { "header": "X-Api-Key" },
+  "collections": {
+    "items": { "path": "/items", "id_prefix": "it_", "required": ["sku"], "seed": [{ "id": "it_1", "sku": "mug", "qty": 3 }] }
+  },
+  "routes": [
+    { "path": "/stock/:sku", "responses": [{ "status": 503 }, { "status": 200, "body": { "sku": "{{path.sku}}", "qty": 3 } }] },
+    { "method": "POST", "path": "/reserve", "status": 202, "body": { "qty": "{{body.qty}}" }, "webhook": { "type": "reserved", "body": { "qty": "{{body.qty}}" } } }
+  ]
+}
+```
+
+A collection answers list, create, read, update and delete. A route can have
+`when` conditions, a `delay_ms`, or a list of `responses` given in turn, the last
+one repeating. `{{path.x}}`, `{{query.x}}`, `{{body.x}}`, `{{seq}}`, `{{uuid}}` and
+`{{now}}` are filled in. The file is data: nothing in it runs, and it is read
+again when you save it.
+
+## Playbooks: what if it fails? {#playbooks}
+
+*Pro.* A playbook takes your running app through one failure, from start to
+finish, then checks what the app did about it.
+
+| Playbook | What happens |
+|---|---|
+| `webhook-late` | The customer is back before the webhook |
+| `webhook-duplicate` | Every webhook arrives twice |
+| `webhook-out-of-order` | Webhooks arrive newest first |
+| `webhook-never` | The webhook is lost |
+| `charge-timeout-retry` | The charge goes through, the answer does not, and the app retries |
+| `3ds-abandoned` | The customer closes the bank's page, then pays with another card |
+| `refund-then-dispute` | Half is refunded, then the rest is disputed |
+| `renewal-recovered` | A renewal is declined and paid days later |
+| `email-batch-trouble` | The email provider answers 429 mid-batch and one address bounces |
+| `payment-ok-email-down` | The payment works while email is down |
+| `outage-slow-recovery` | The payment provider is down, then slow, then well |
+
+Tell agnt how to use your app in `.agnt/mocks/app.json`:
+
+```json
+{
+  "checkout": { "method": "POST", "path": "/api/checkout", "body": { "sku": "mug" } },
+  "order_id": "order.id",
+  "order": {
+    "path": "/api/orders/{order}",
+    "field": "status",
+    "values": { "paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"] }
+  }
+}
+```
+
+PayPal also needs `complete`, the request on which your app captures the order.
+Refunds, subscriptions and batches use `refund`, `subscribe` with `account`, and
+`notify`. If one is missing, the playbook says which.
+
+Then ask your AI to run one:
+
+```
+mocks {action: "run", id: "webhook-duplicate"}
+mocks {action: "report"}
+```
+
+Each check in the report passed, failed or was not checked, with what agnt saw
+and why it matters. The same `seed` gives the same ids and faults again. A run
+clears the mocks' state and makes real orders in your development database.
+
+## Free and Pro
+
+The mock services, the browser stand-ins, your own mocks, the log and the list of
+playbooks are free. Running a playbook needs agnt Pro.
+
+## Not supported yet
+
+Next, in rough order: Braintree, Adyen, Square, Paddle and Lemon Squeezy;
+Mailchimp Transactional and Brevo; Vonage and MessageBird; Auth0 and Clerk;
+S3-compatible storage; Slack and Discord webhooks; Algolia. Until then, write
+your own.

@@ -3,6 +3,21 @@
 ## [Unreleased]
 
 ### Added
+- **Mock services.** A `mocks` block in `.agnt.kdl` runs stand-ins for Stripe,
+  PayPal, SendGrid, Resend, Postmark, Mailgun, Amazon SES and Twilio SMS on your
+  machine: test cards, idempotency, signed webhooks, and browser stand-ins for
+  Stripe.js and the PayPal buttons. Each has a coverage table made from its code;
+  a call it does not support fails and says so. Describe your own services in
+  `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
+  `mocks` tool. They are not the real services: test in the provider's sandbox
+  before launch.
+- **Failure playbooks (Pro).** `mocks run` takes your app through a late,
+  repeated, reordered or lost webhook, a charge whose answer never arrives,
+  abandoned 3-D Secure, a refund then a dispute, a declined renewal, email limits
+  and bounces, and a provider outage, then reports what the app did right and
+  wrong. A seed repeats a run.
+- **Chaos: `lost_response` and `max_hits`.** The server handles the request and
+  its answer never arrives; a rule can stop after a number of requests.
 - **Page structure.** **Tools → Page structure** in the panel breaks the live
   page into its container boxes: an outline of the containers that matter,
   with wrapper runs folded, each tagged with what it starts and why

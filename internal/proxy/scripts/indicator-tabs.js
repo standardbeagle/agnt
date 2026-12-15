@@ -723,7 +723,7 @@
       timeout: '⏳', stale: '🥶', out_of_order: '🔀',
       http_error: '💥', rate_limit: '🛑', bit_flip: '🎲',
       truncate: '✂', corrupt_json: '🦠', chunked_abort: '⛔',
-      partial_body: '🪦', header_bomb: '💣'
+      partial_body: '🪦', header_bomb: '💣', lost_response: '🕳'
     };
 
     function ruleDetail(rule) {

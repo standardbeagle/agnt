@@ -166,6 +166,7 @@ proxy {
 | `disconnect` | Drop connection mid-response | `drop_after_percent`, `drop_after_bytes` |
 | `slow_drip` | Trickle bytes slowly | `bytes_per_ms`, `chunk_size` |
 | `timeout` | Never respond (simulate timeout) | `probability` |
+| `lost_response` | The server handles the request; its answer never arrives | `max_hits` |
 
 ### Response Timing
 
@@ -197,7 +198,8 @@ proxy {
 {
   "url_pattern": "/api/users.*",  // Regex pattern for URLs
   "methods": ["POST", "PUT"],      // HTTP methods (empty = all)
-  "probability": 0.3               // 0.0-1.0, chance of applying
+  "probability": 0.3,              // 0.0-1.0, chance of applying
+  "max_hits": 1                    // Stop after this many requests (0 = no limit)
 }
 ```
 

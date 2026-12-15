@@ -282,6 +282,10 @@ type Daemon struct {
 	incidentBus          *incident.MPSCBus                      // Incident pipeline event bus (L8+)
 	incidentProxyOwner   sync.Map                               // proxy ID -> *health.ResourceOwner for one lifetime
 	devIssuers           sync.Map                               // normalized project path -> *devoidc.Issuer (dev-oidc block)
+	outboxMu             sync.Mutex                             // guards outboxes and every projectOutbox in it
+	mocksMu              sync.Mutex                             // guards mocks
+	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)
+	outboxes             map[string]*projectOutbox              // normalized project path -> its outbox (outbox block)
 	incidentProcessOwner sync.Map                               // process ID -> *health.ResourceOwner for one lifetime
 	buildFails           sync.Map                               // process ID -> *buildFailState: open build failures (build_fail_cards.go)
 	hookRing             *hookRingBuffer                        // Claude Code hook event ring buffer (phase 1 scope)

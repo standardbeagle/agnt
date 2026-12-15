@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"github.com/standardbeagle/agnt/internal/license"
 	"testing"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
@@ -32,6 +33,8 @@ func TestRegisterMCPTools_NoSchemaPanic(t *testing.T) {
 		{"daemon", func(s *mcp.Server) { RegisterDaemonTools(s, dt) }},
 		{"daemon_management", func(s *mcp.Server) { RegisterDaemonManagementTool(s, dt) }},
 		{"tunnel", func(s *mcp.Server) { RegisterTunnelTool(s, dt) }},
+		{"mocks", func(s *mcp.Server) { RegisterMocksTool(s, license.NewManager(), dt) }},
+		{"outbox", func(s *mcp.Server) { RegisterOutboxTool(s, dt) }},
 		{"devauth", func(s *mcp.Server) { RegisterDevAuthTool(s, dt) }},
 		{"browser", func(s *mcp.Server) { RegisterBrowserTool(s, dt) }},
 		{"automation", func(s *mcp.Server) { RegisterAutomationTool(s, dt) }},

@@ -521,6 +521,54 @@ func (c *Client) TunnelList(dirFilter protocol.DirectoryFilter) (map[string]inte
 	return req.JSON()
 }
 
+// Mocks runs one MOCKS verb on the project's mock services: STATUS, LOG, SHOW,
+// RESET, EVENT, RUN or REPORT.
+func (c *Client) Mocks(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	payload := outboxScope(dirFilter)
+	for k, v := range params {
+		payload[k] = v
+	}
+	return c.conn.Request(protocol.VerbMocks, verb).WithJSON(payload).JSON()
+}
+
+// OutboxList lists the project's caught email and notifications.
+func (c *Client) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
+	payload := outboxScope(dirFilter)
+	if kind != "" {
+		payload["kind"] = kind
+	}
+	if limit > 0 {
+		payload["limit"] = limit
+	}
+	return c.conn.Request(protocol.VerbOutbox, protocol.SubVerbList).WithJSON(payload).JSON()
+}
+
+// OutboxShow returns one caught message.
+func (c *Client) OutboxShow(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
+	return c.conn.Request(protocol.VerbOutbox, "SHOW", id).WithJSON(dirFilter).JSON()
+}
+
+// OutboxClear drops the project's caught messages.
+func (c *Client) OutboxClear(dirFilter protocol.DirectoryFilter) (map[string]interface{}, error) {
+	return c.conn.Request(protocol.VerbOutbox, protocol.SubVerbClear).WithJSON(dirFilter).JSON()
+}
+
+// outboxScope is a filter's wire form as a map, to add the list's own fields
+// to (DirectoryFilter marshals itself, so it cannot be embedded).
+func outboxScope(f protocol.DirectoryFilter) map[string]interface{} {
+	payload := map[string]interface{}{}
+	if f.SessionCode != "" {
+		payload["session_code"] = f.SessionCode
+	}
+	if f.Directory != "" {
+		payload["directory"] = f.Directory
+	}
+	if global, set := f.GlobalSetting(); set {
+		payload["global"] = global
+	}
+	return payload
+}
+
 // BrowserStart starts a browser instance.
 func (c *Client) BrowserStart(config protocol.BrowserStartConfig) (map[string]interface{}, error) {
 	return c.conn.Request(protocol.VerbBrowser, protocol.SubVerbStart).WithJSON(config).JSON()

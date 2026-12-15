@@ -163,6 +163,7 @@ type ChaosRuleInput struct {
 
 	// Truncation config
 	TruncatePercent float64 `json:"truncate_percent,omitempty" jsonschema:"truncate: fraction of the response to keep before cutting off, 0.0 to 1.0"`
+	MaxHits         int64   `json:"max_hits,omitempty" jsonschema:"Stop after this many requests (default 0: no limit). Use 1 to hit only the first"`
 
 	// Out-of-order config
 	ReorderMinRequests int `json:"reorder_min_requests,omitempty" jsonschema:"out_of_order: buffer at least this many requests before releasing"`
