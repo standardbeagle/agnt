@@ -228,6 +228,13 @@ type DaemonConfig struct {
 	// positive-naming rationale as OrphanScanEnabled. Internal test-safety
 	// knob — never expose to end users.
 	ShimWatcherEnabled bool
+
+	// Advanced reports whether the advanced_testing capability is granted.
+	// It is threaded into mocks.Options.Advanced and checked live per request,
+	// so installing or removing a Pro license takes effect without restarting
+	// the daemon. Nil means the free tier. Production sets it from a license
+	// manager in cmd/agnt/daemon.go; tests inject a closure.
+	Advanced func() bool
 }
 
 // DefaultDaemonConfig returns sensible defaults.

@@ -48,7 +48,7 @@ func (p *paypal) Reset() {
 
 func (p *paypal) Info() Info {
 	return Info{
-		Name: "paypal", Title: "PayPal", Kind: "payments",
+		Name: "paypal", Title: "PayPal", Kind: "payments", Pro: true,
 		Override: []string{
 			"REST calls you write yourself: use the mock's URL in place of https://api-m.sandbox.paypal.com",
 			"@paypal/paypal-js: loadScript({clientId, sdkBaseUrl: '/__devtool_mocks/paypal/sdk/js'}) on a page opened through the agnt proxy",

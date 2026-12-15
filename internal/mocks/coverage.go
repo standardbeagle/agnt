@@ -38,20 +38,26 @@ func loadSpec(name string) *Spec {
 type CoverageRow struct {
 	Operation string `json:"operation"`
 	Supported bool   `json:"supported"`
-	Note      string `json:"note,omitempty"`
+	// Pro is true when the operation needs the advanced_testing capability
+	// (Stripe depth, or any operation of a Pro provider).
+	Pro  bool   `json:"pro,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 // Coverage is a service's table.
 type Coverage struct {
-	Service   string        `json:"service"`
-	Title     string        `json:"title"`
-	Source    string        `json:"source,omitempty"`
-	Version   string        `json:"version,omitempty"`
-	Scope     string        `json:"scope,omitempty"`
-	Supported int           `json:"supported"`
-	Total     int           `json:"total"`
-	Rows      []CoverageRow `json:"rows"`
-	Info      Info          `json:"info"`
+	Service   string `json:"service"`
+	Title     string `json:"title"`
+	Source    string `json:"source,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Supported int    `json:"supported"`
+	Total     int    `json:"total"`
+	// Pro is true when the whole provider needs advanced_testing (every
+	// prebuilt gateway but the basic happy-path Stripe mock).
+	Pro  bool          `json:"pro,omitempty"`
+	Rows []CoverageRow `json:"rows"`
+	Info Info          `json:"info"`
 }
 
 var paramRe = regexp.MustCompile(`\{[^}]*\}`)
@@ -68,7 +74,7 @@ func CoverageOf(name string) (Coverage, error) {
 	}
 	srv := &Server{set: &Set{servers: map[string]*Server{}, ids: newIDs(1)}, cfg: ServiceConfig{Name: name}}
 	p := build(srv)
-	c := Coverage{Service: name, Title: p.Info().Title, Info: p.Info()}
+	c := Coverage{Service: name, Title: p.Info().Title, Info: p.Info(), Pro: p.Info().Pro}
 	have := map[string]Op{}
 	for _, op := range p.Ops() {
 		if !op.Own {
@@ -79,12 +85,12 @@ func CoverageOf(name string) (Coverage, error) {
 		c.Source, c.Version, c.Scope = spec.Source, spec.Version, spec.Scope
 		for _, op := range spec.Operations {
 			mine, ok := have[opKey(op)]
-			c.Rows = append(c.Rows, CoverageRow{Operation: op, Supported: ok, Note: mine.Note})
+			c.Rows = append(c.Rows, CoverageRow{Operation: op, Supported: ok, Pro: ok && (c.Pro || mine.Pro), Note: mine.Note})
 			delete(have, opKey(op))
 		}
 	}
 	for _, op := range have {
-		c.Rows = append(c.Rows, CoverageRow{Operation: op.Method + " " + op.Path, Supported: true, Note: strings.TrimSpace(op.Note + " Not in the published list.")})
+		c.Rows = append(c.Rows, CoverageRow{Operation: op.Method + " " + op.Path, Supported: true, Pro: c.Pro || op.Pro, Note: strings.TrimSpace(op.Note + " Not in the published list.")})
 	}
 	sort.SliceStable(c.Rows, func(i, j int) bool {
 		a, b := c.Rows[i], c.Rows[j]

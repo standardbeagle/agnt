@@ -12,16 +12,31 @@ This page is generated from the code that answers the calls. An operation that
 is not supported fails with HTTP 501 and a message that starts with
 "agnt mock"; it never pretends to succeed. See [Mock services](/features/mocks).
 
-| Service | Supported | Published operations compared with |
-|---|---|---|
-| [Mailgun](#mailgun) | 1 of 6 | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
-| [PayPal](#paypal) | 13 of 19 | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
-| [Postmark](#postmark) | 2 of 43 | [server API](https://postmarkapp.com/swagger/server.yml) |
-| [Resend](#resend) | 3 of 145 | [the whole API](https://github.com/resend/resend-openapi) |
-| [SendGrid](#sendgrid) | 1 of 388 | [the whole API](https://github.com/twilio/sendgrid-oai) |
-| [Amazon SES (API v2)](#ses) | 1 of 117 | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
-| [Stripe](#stripe) | 47 of 612 | [the whole API](https://github.com/stripe/openapi) |
-| [Twilio SMS](#twilio) | 2 of 196 | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
+## Free and Pro {#tiers}
+
+The free tier is the basic happy-path **Stripe** mock (a successful charge,
+payment intent or checkout — no failures and no chaos), the mocks you write
+yourself, and the mail/SMS catcher that captures what an app sends. Everything
+else is **agnt Pro** (the advanced_testing capability): every other prebuilt gateway, the
+Stripe depth beyond a plain payment (subscriptions, invoices, coupons, setup
+intents, disputes, the billing portal), and every failure or chaos mode on any
+mock — the decline/3DS/dispute test cards, SEPA and iDEAL, the provider
+failure/bounce test addresses, Twilio's magic numbers, and the failure
+playbooks. A Pro call on the free tier is refused with HTTP 402 and a message
+that starts with "agnt mock"; it is never treated as a success, so an app can
+never pass a failure test it did not really run. The tables below mark each
+Pro operation; the free basic Stripe operations are unmarked.
+
+| Service | Supported | Tier | Published operations compared with |
+|---|---|---|---|
+| [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
+| [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
+| [Postmark](#postmark) | 2 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
+| [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
+| [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
+| [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
+| [Stripe](#stripe) | 82 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
+| [Twilio SMS](#twilio) | 2 of 196 | free + Pro | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
 
 ## Mailgun {#mailgun}
 
@@ -37,9 +52,9 @@ is not supported fails with HTTP 501 and a message that starts with
 - Any domain is accepted
 - MIME sends and templates are not supported
 
-| Supported operation | Note |
-|---|---|
-| `POST /v3/{domain_name}/messages` |  |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v3/{domain_name}/messages` | free |  |
 
 <details>
 <summary>5 not supported</summary>
@@ -68,21 +83,23 @@ is not supported fails with HTTP 501 and a message that starts with
 - The certificate is made by agnt, not signed by PayPal's authority, so a library that checks the chain refuses it
 - A repeated PayPal-Request-Id gets the first answer again; PayPal documents that it answers with the request's current status
 
-| Supported operation | Note |
-|---|---|
-| `POST /v1/notifications/verify-webhook-signature` | Not in the published list. |
-| `POST /v1/oauth2/token` | Any non-empty client id and secret. Not in the published list. |
-| `POST /v2/checkout/orders` |  |
-| `GET /v2/checkout/orders/{id}` |  |
-| `PATCH /v2/checkout/orders/{id}` | Replaces the first purchase unit's amount, invoice_id, custom_id or description. |
-| `POST /v2/checkout/orders/{id}/authorize` |  |
-| `POST /v2/checkout/orders/{id}/capture` |  |
-| `GET /v2/payments/authorizations/{authorization_id}` |  |
-| `POST /v2/payments/authorizations/{authorization_id}/capture` | The full amount, once. |
-| `POST /v2/payments/authorizations/{authorization_id}/void` |  |
-| `GET /v2/payments/captures/{capture_id}` |  |
-| `POST /v2/payments/captures/{capture_id}/refund` |  |
-| `GET /v2/payments/refunds/{refund_id}` |  |
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v1/notifications/verify-webhook-signature` | Pro | Not in the published list. |
+| `POST /v1/oauth2/token` | Pro | Any non-empty client id and secret. Not in the published list. |
+| `POST /v2/checkout/orders` | Pro |  |
+| `GET /v2/checkout/orders/{id}` | Pro |  |
+| `PATCH /v2/checkout/orders/{id}` | Pro | Replaces the first purchase unit's amount, invoice_id, custom_id or description. |
+| `POST /v2/checkout/orders/{id}/authorize` | Pro |  |
+| `POST /v2/checkout/orders/{id}/capture` | Pro |  |
+| `GET /v2/payments/authorizations/{authorization_id}` | Pro |  |
+| `POST /v2/payments/authorizations/{authorization_id}/capture` | Pro | The full amount, once. |
+| `POST /v2/payments/authorizations/{authorization_id}/void` | Pro |  |
+| `GET /v2/payments/captures/{capture_id}` | Pro |  |
+| `POST /v2/payments/captures/{capture_id}/refund` | Pro |  |
+| `GET /v2/payments/refunds/{refund_id}` | Pro |  |
 
 <details>
 <summary>6 not supported</summary>
@@ -110,10 +127,10 @@ is not supported fails with HTTP 501 and a message that starts with
 - Any From address is accepted; Postmark requires a confirmed one
 - Templates are not supported
 
-| Supported operation | Note |
-|---|---|
-| `POST /email` |  |
-| `POST /email/batch` |  |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /email` | free |  |
+| `POST /email/batch` | free |  |
 
 <details>
 <summary>41 not supported</summary>
@@ -176,11 +193,11 @@ is not supported fails with HTTP 501 and a message that starts with
 - Any from domain is accepted; Resend requires a verified one
 - React, template and scheduled sends are not supported
 
-| Supported operation | Note |
-|---|---|
-| `POST /emails` | No templates or scheduling. |
-| `POST /emails/batch` |  |
-| `GET /emails/{email_id}` |  |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /emails` | free | No templates or scheduling. |
+| `POST /emails/batch` | free |  |
+| `GET /emails/{email_id}` | free |  |
 
 <details>
 <summary>142 not supported</summary>
@@ -345,9 +362,9 @@ is not supported fails with HTTP 501 and a message that starts with
 - Dynamic templates are not rendered: the template id is recorded
 - Events sent: processed, delivered, bounce
 
-| Supported operation | Note |
-|---|---|
-| `POST /v3/mail/send` | Templates are not rendered. |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v3/mail/send` | free | Templates are not rendered. |
 
 <details>
 <summary>387 not supported</summary>
@@ -754,9 +771,9 @@ is not supported fails with HTTP 501 and a message that starts with
 - Bounce notifications go through SNS on AWS, so the mock sends no webhook. The bounce shows in the log
 - SES API v1 and templates are not supported
 
-| Supported operation | Note |
-|---|---|
-| `POST /v2/email/outbound-emails` | Simple and Raw content; no templates. |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v2/email/outbound-emails` | free | Simple and Raw content; no templates. |
 
 <details>
 <summary>116 not supported</summary>
@@ -895,61 +912,98 @@ is not supported fails with HTTP 501 and a message that starts with
 **Different from the real service**
 
 - Objects have the shape of API version 2026-09-30.endive
-- Cards only, and only Stripe's published test cards. No taxes, coupons, Connect or proration
+- Cards, SEPA Direct Debit and iDEAL, and only Stripe's published test cards and German test IBANs. No wallets, taxes, Connect, metered or tiered prices
+- A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)
+- Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule
 - Radar, fees, payouts and the balance are not simulated
 
-| Supported operation | Note |
-|---|---|
-| `GET /v1/charges` |  |
-| `GET /v1/charges/{charge}` |  |
-| `GET /v1/checkout/sessions` |  |
-| `POST /v1/checkout/sessions` | Hosted page, payment and subscription modes. |
-| `GET /v1/checkout/sessions/{session}` |  |
-| `POST /v1/checkout/sessions/{session}/expire` |  |
-| `GET /v1/checkout/sessions/{session}/line_items` |  |
-| `GET /v1/customers` |  |
-| `POST /v1/customers` |  |
-| `DELETE /v1/customers/{customer}` |  |
-| `GET /v1/customers/{customer}` | A deleted customer is not found; Stripe returns a deleted stub. |
-| `POST /v1/customers/{customer}` |  |
-| `GET /v1/disputes` |  |
-| `GET /v1/disputes/{dispute}` |  |
-| `POST /v1/disputes/{dispute}` |  |
-| `POST /v1/disputes/{dispute}/close` |  |
-| `GET /v1/events` |  |
-| `GET /v1/events/{id}` |  |
-| `GET /v1/invoices` |  |
-| `GET /v1/invoices/{invoice}` |  |
-| `POST /v1/invoices/{invoice}/pay` |  |
-| `GET /v1/payment_intents` |  |
-| `POST /v1/payment_intents` | Cards only. |
-| `GET /v1/payment_intents/{intent}` |  |
-| `POST /v1/payment_intents/{intent}` |  |
-| `POST /v1/payment_intents/{intent}/cancel` |  |
-| `POST /v1/payment_intents/{intent}/capture` |  |
-| `POST /v1/payment_intents/{intent}/confirm` | 3-D Secure is a mock page. |
-| `GET /v1/payment_methods` |  |
-| `POST /v1/payment_methods` | Published test cards only. |
-| `GET /v1/payment_methods/{payment_method}` |  |
-| `POST /v1/payment_methods/{payment_method}/attach` |  |
-| `POST /v1/payment_methods/{payment_method}/detach` |  |
-| `GET /v1/prices` |  |
-| `POST /v1/prices` | Fixed unit_amount only; no tiers. |
-| `GET /v1/prices/{price}` |  |
-| `GET /v1/products` |  |
-| `POST /v1/products` |  |
-| `GET /v1/products/{id}` |  |
-| `GET /v1/refunds` |  |
-| `POST /v1/refunds` |  |
-| `GET /v1/refunds/{refund}` |  |
-| `GET /v1/subscriptions` |  |
-| `POST /v1/subscriptions` | No proration, coupons, taxes or send_invoice. |
-| `DELETE /v1/subscriptions/{subscription_exposed_id}` |  |
-| `GET /v1/subscriptions/{subscription_exposed_id}` |  |
-| `POST /v1/subscriptions/{subscription_exposed_id}` | Items cannot be changed. |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v1/billing_portal/sessions` | Pro | Hosted page; the default configuration only. |
+| `GET /v1/charges` | free |  |
+| `GET /v1/charges/{charge}` | free |  |
+| `GET /v1/checkout/sessions` | free |  |
+| `POST /v1/checkout/sessions` | free | Hosted page. Payment mode is free; subscription and setup mode are Pro. |
+| `GET /v1/checkout/sessions/{session}` | free |  |
+| `POST /v1/checkout/sessions/{session}/expire` | free |  |
+| `GET /v1/checkout/sessions/{session}/line_items` | free |  |
+| `GET /v1/coupons` | Pro |  |
+| `POST /v1/coupons` | Pro |  |
+| `DELETE /v1/coupons/{coupon}` | Pro |  |
+| `GET /v1/coupons/{coupon}` | Pro |  |
+| `POST /v1/coupons/{coupon}` | Pro | name and metadata only. |
+| `GET /v1/customers` | free |  |
+| `POST /v1/customers` | free |  |
+| `DELETE /v1/customers/{customer}` | free |  |
+| `GET /v1/customers/{customer}` | free | A deleted customer is not found; Stripe returns a deleted stub. |
+| `POST /v1/customers/{customer}` | free |  |
+| `GET /v1/customers/{customer}/payment_methods` | free |  |
+| `GET /v1/customers/{customer}/payment_methods/{payment_method}` | free |  |
+| `GET /v1/disputes` | Pro |  |
+| `GET /v1/disputes/{dispute}` | Pro |  |
+| `POST /v1/disputes/{dispute}` | Pro |  |
+| `POST /v1/disputes/{dispute}/close` | Pro |  |
+| `GET /v1/events` | free |  |
+| `GET /v1/events/{id}` | free |  |
+| `GET /v1/invoiceitems` | Pro |  |
+| `POST /v1/invoiceitems` | Pro |  |
+| `DELETE /v1/invoiceitems/{invoiceitem}` | Pro |  |
+| `GET /v1/invoiceitems/{invoiceitem}` | Pro |  |
+| `GET /v1/invoices` | Pro |  |
+| `POST /v1/invoices` | Pro | Draft; finalize to issue it. |
+| `DELETE /v1/invoices/{invoice}` | Pro |  |
+| `GET /v1/invoices/{invoice}` | Pro |  |
+| `POST /v1/invoices/{invoice}` | Pro |  |
+| `POST /v1/invoices/{invoice}/finalize` | Pro |  |
+| `GET /v1/invoices/{invoice}/lines` | Pro |  |
+| `POST /v1/invoices/{invoice}/mark_uncollectible` | Pro |  |
+| `POST /v1/invoices/{invoice}/pay` | Pro |  |
+| `POST /v1/invoices/{invoice}/send` | Pro | No email; the page is hosted_invoice_url. |
+| `POST /v1/invoices/{invoice}/void` | Pro |  |
+| `GET /v1/payment_intents` | free |  |
+| `POST /v1/payment_intents` | free | Cards only. |
+| `GET /v1/payment_intents/{intent}` | free |  |
+| `POST /v1/payment_intents/{intent}` | free |  |
+| `POST /v1/payment_intents/{intent}/cancel` | free |  |
+| `POST /v1/payment_intents/{intent}/capture` | free |  |
+| `POST /v1/payment_intents/{intent}/confirm` | free | 3-D Secure is a mock page. |
+| `GET /v1/payment_methods` | free |  |
+| `POST /v1/payment_methods` | free | Published test cards only. |
+| `GET /v1/payment_methods/{payment_method}` | free |  |
+| `POST /v1/payment_methods/{payment_method}` | free |  |
+| `POST /v1/payment_methods/{payment_method}/attach` | free |  |
+| `POST /v1/payment_methods/{payment_method}/detach` | free |  |
+| `GET /v1/prices` | free |  |
+| `POST /v1/prices` | free | Fixed unit_amount only; no tiers. |
+| `GET /v1/prices/{price}` | free |  |
+| `POST /v1/prices/{price}` | Pro | active, nickname, metadata and lookup_key only. |
+| `GET /v1/products` | free |  |
+| `POST /v1/products` | free |  |
+| `DELETE /v1/products/{id}` | Pro |  |
+| `GET /v1/products/{id}` | free |  |
+| `POST /v1/products/{id}` | Pro |  |
+| `GET /v1/promotion_codes` | Pro |  |
+| `POST /v1/promotion_codes` | Pro |  |
+| `GET /v1/promotion_codes/{promotion_code}` | Pro |  |
+| `POST /v1/promotion_codes/{promotion_code}` | Pro | active and metadata only. |
+| `GET /v1/refunds` | free |  |
+| `POST /v1/refunds` | free |  |
+| `GET /v1/refunds/{refund}` | free |  |
+| `POST /v1/refunds/{refund}` | free | metadata only. |
+| `GET /v1/setup_intents` | Pro |  |
+| `POST /v1/setup_intents` | Pro | Cards, SEPA Direct Debit and iDEAL. |
+| `GET /v1/setup_intents/{intent}` | Pro |  |
+| `POST /v1/setup_intents/{intent}` | Pro |  |
+| `POST /v1/setup_intents/{intent}/cancel` | Pro |  |
+| `POST /v1/setup_intents/{intent}/confirm` | Pro | 3-D Secure is a mock page. |
+| `GET /v1/subscriptions` | Pro |  |
+| `POST /v1/subscriptions` | Pro | No taxes or send_invoice. |
+| `DELETE /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
+| `GET /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
+| `POST /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
 
 <details>
-<summary>565 not supported</summary>
+<summary>530 not supported</summary>
 
 - `GET /v1/account`
 - `POST /v1/account_links`
@@ -1044,7 +1098,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `POST /v1/billing_portal/configurations`
 - `GET /v1/billing_portal/configurations/{configuration}`
 - `POST /v1/billing_portal/configurations/{configuration}`
-- `POST /v1/billing_portal/sessions`
 - `POST /v1/charges`
 - `GET /v1/charges/search`
 - `POST /v1/charges/{charge}`
@@ -1070,11 +1123,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/confirmation_tokens/{confirmation_token}`
 - `GET /v1/country_specs`
 - `GET /v1/country_specs/{country}`
-- `GET /v1/coupons`
-- `POST /v1/coupons`
-- `DELETE /v1/coupons/{coupon}`
-- `GET /v1/coupons/{coupon}`
-- `POST /v1/coupons/{coupon}`
 - `GET /v1/credit_notes`
 - `POST /v1/credit_notes`
 - `GET /v1/credit_notes/preview`
@@ -1107,8 +1155,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `DELETE /v1/customers/{customer}/discount`
 - `GET /v1/customers/{customer}/discount`
 - `POST /v1/customers/{customer}/funding_instructions`
-- `GET /v1/customers/{customer}/payment_methods`
-- `GET /v1/customers/{customer}/payment_methods/{payment_method}`
 - `GET /v1/customers/{customer}/sources`
 - `POST /v1/customers/{customer}/sources`
 - `DELETE /v1/customers/{customer}/sources/{id}`
@@ -1172,26 +1218,14 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/invoice_rendering_templates/{template}`
 - `POST /v1/invoice_rendering_templates/{template}/archive`
 - `POST /v1/invoice_rendering_templates/{template}/unarchive`
-- `GET /v1/invoiceitems`
-- `POST /v1/invoiceitems`
-- `DELETE /v1/invoiceitems/{invoiceitem}`
-- `GET /v1/invoiceitems/{invoiceitem}`
 - `POST /v1/invoiceitems/{invoiceitem}`
-- `POST /v1/invoices`
 - `POST /v1/invoices/create_preview`
 - `GET /v1/invoices/search`
-- `DELETE /v1/invoices/{invoice}`
-- `POST /v1/invoices/{invoice}`
 - `POST /v1/invoices/{invoice}/add_lines`
 - `POST /v1/invoices/{invoice}/attach_payment`
-- `POST /v1/invoices/{invoice}/finalize`
-- `GET /v1/invoices/{invoice}/lines`
 - `POST /v1/invoices/{invoice}/lines/{line_item_id}`
-- `POST /v1/invoices/{invoice}/mark_uncollectible`
 - `POST /v1/invoices/{invoice}/remove_lines`
-- `POST /v1/invoices/{invoice}/send`
 - `POST /v1/invoices/{invoice}/update_lines`
-- `POST /v1/invoices/{invoice}/void`
 - `GET /v1/issuing/authorizations`
 - `GET /v1/issuing/authorizations/{authorization}`
 - `POST /v1/issuing/authorizations/{authorization}`
@@ -1253,7 +1287,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/payment_method_domains/{payment_method_domain}`
 - `POST /v1/payment_method_domains/{payment_method_domain}`
 - `POST /v1/payment_method_domains/{payment_method_domain}/validate`
-- `POST /v1/payment_methods/{payment_method}`
 - `GET /v1/payment_records`
 - `POST /v1/payment_records/report_payment`
 - `GET /v1/payment_records/{id}`
@@ -1275,22 +1308,15 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/plans/{plan}`
 - `POST /v1/plans/{plan}`
 - `GET /v1/prices/search`
-- `POST /v1/prices/{price}`
 - `GET /v1/product_catalog/trial_offers`
 - `POST /v1/product_catalog/trial_offers`
 - `GET /v1/product_catalog/trial_offers/{id}`
 - `POST /v1/product_catalog/trial_offers/{id}`
 - `GET /v1/products/search`
-- `DELETE /v1/products/{id}`
-- `POST /v1/products/{id}`
 - `GET /v1/products/{product}/features`
 - `POST /v1/products/{product}/features`
 - `DELETE /v1/products/{product}/features/{id}`
 - `GET /v1/products/{product}/features/{id}`
-- `GET /v1/promotion_codes`
-- `POST /v1/promotion_codes`
-- `GET /v1/promotion_codes/{promotion_code}`
-- `POST /v1/promotion_codes/{promotion_code}`
 - `GET /v1/quotes`
 - `POST /v1/quotes`
 - `GET /v1/quotes/{quote}`
@@ -1313,7 +1339,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `DELETE /v1/radar/value_lists/{value_list}`
 - `GET /v1/radar/value_lists/{value_list}`
 - `POST /v1/radar/value_lists/{value_list}`
-- `POST /v1/refunds/{refund}`
 - `POST /v1/refunds/{refund}/cancel`
 - `GET /v1/reporting/report_runs`
 - `POST /v1/reporting/report_runs`
@@ -1324,12 +1349,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/reviews/{review}`
 - `POST /v1/reviews/{review}/approve`
 - `GET /v1/setup_attempts`
-- `GET /v1/setup_intents`
-- `POST /v1/setup_intents`
-- `GET /v1/setup_intents/{intent}`
-- `POST /v1/setup_intents/{intent}`
-- `POST /v1/setup_intents/{intent}/cancel`
-- `POST /v1/setup_intents/{intent}/confirm`
 - `POST /v1/setup_intents/{intent}/verify_microdeposits`
 - `GET /v1/shipping_rates`
 - `POST /v1/shipping_rates`
@@ -1533,10 +1552,10 @@ is not supported fails with HTTP 501 and a message that starts with
 - Messages only. No calls, Verify or Messaging Services
 - A StatusCallback is sent only to the app or webhook URL in .agnt.kdl
 
-| Supported operation | Note |
-|---|---|
-| `POST /2010-04-01/Accounts/{AccountSid}/Messages.json` | No media or Messaging Services. |
-| `GET /2010-04-01/Accounts/{AccountSid}/Messages/{Sid}.json` |  |
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /2010-04-01/Accounts/{AccountSid}/Messages.json` | free | No media or Messaging Services. |
+| `GET /2010-04-01/Accounts/{AccountSid}/Messages/{Sid}.json` | free |  |
 
 <details>
 <summary>194 not supported</summary>

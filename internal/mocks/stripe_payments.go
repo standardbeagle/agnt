@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -76,6 +77,29 @@ func (s *stripe) customer(q *Req) (string, *Reply) {
 
 // --- payment methods --------------------------------------------------
 
+// gateFreeCard refuses a failure/chaos test card, or a bank method, on the
+// free tier — so a decline, 3-D Secure, dispute, delayed settlement or
+// SEPA/iDEAL test never silently passes as a plain successful payment. Plain
+// success cards stay free. It returns nil when advanced_testing is granted.
+func (s *stripe) gateFreeCard(q *Req, c *testCard) *Reply {
+	if c == nil || s.srv.advanced() {
+		return nil
+	}
+	if c.kind != "" {
+		r := s.srv.proRefused(q, "SEPA Direct Debit and iDEAL")
+		return &r
+	}
+	// Any non-success card is a failure or chaos mode: a decline (code or
+	// decline set), a 3-D Secure challenge (auth), a dispute, or a refund that
+	// does not clear. Refusing loudly keeps a decline/3DS/dispute test from
+	// ever reading as a quiet success it never really ran.
+	if c.code != "" || c.decline != "" || c.auth != "" || c.dispute != "" || c.refund != "" {
+		r := s.srv.proRefused(q, "the failure and chaos test cards (decline, 3-D Secure, dispute, refund)")
+		return &r
+	}
+	return nil
+}
+
 func (s *stripe) newPM(c *testCard) object {
 	return object{"id": s.id("pm_"), "object": "payment_method", "type": "card", "created": s.now(), "livemode": false, "customer": nil,
 		"allow_redisplay": "unspecified", "metadata": object{},
@@ -93,9 +117,19 @@ func cardDetails(c *testCard, year int) object {
 // resolvePM finds a payment method, or makes one from a pm_card_ name.
 func (s *stripe) resolvePM(q *Req, id, param string) (object, *Reply) {
 	if c := cardByPM[id]; c != nil && strings.HasPrefix(id, "pm_card_") {
+		if bad := s.gateFreeCard(q, c); bad != nil {
+			return nil, bad
+		}
 		return s.keep(s.newPM(c)), nil
 	}
-	if strings.HasPrefix(id, "pm_card_") {
+	if m := sepaTokenRe.FindStringSubmatch(id); m != nil && sepaTokens[m[1]] != "" {
+		b := banks[sepaTokens[m[1]]]
+		if bad := s.gateFreeCard(q, b); bad != nil {
+			return nil, bad
+		}
+		return s.keep(s.newBankPM(b)), nil
+	}
+	if strings.HasPrefix(id, "pm_card_") || strings.HasPrefix(id, "pm_sepaDebit_") || strings.HasPrefix(id, "pm_usBankAccount_") {
 		r := s.Fail(q, FailUnsupported, 501, "agnt mock: the test payment method "+clip(id, 80)+" is not reproduced here")
 		return nil, &r
 	}
@@ -109,10 +143,10 @@ func (s *stripe) resolvePM(q *Req, id, param string) (object, *Reply) {
 func (s *stripe) createPM(q *Req) Reply {
 	if t := s.text(q, "type"); t == "" {
 		return s.missing("type")
-	} else if t != "card" {
-		return s.Fail(q, FailUnsupported, 501, "agnt mock: payment method type "+clip(t, 40)+" is not supported; only card is")
+	} else if !slices.Contains(payTypes, t) {
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: payment method type "+clip(t, 40)+" is not supported; only "+strings.Join(payTypes, ", ")+" are")
 	}
-	pm, bad := s.pmFromData(q, object{"card": s.arg(q, "card"), "billing_details": s.arg(q, "billing_details")}, "card")
+	pm, bad := s.pmFromData(q, object{"type": s.arg(q, "type"), "card": s.arg(q, "card"), "sepa_debit": s.arg(q, "sepa_debit"), "ideal": s.arg(q, "ideal"), "billing_details": s.arg(q, "billing_details")}, "card")
 	if bad != nil {
 		return *bad
 	}
@@ -123,6 +157,20 @@ func (s *stripe) createPM(q *Req) Reply {
 // pmFromData makes a payment method from card data, which must be one of
 // Stripe's published test cards.
 func (s *stripe) pmFromData(q *Req, data object, at string) (object, *Reply) {
+	if t := str(data["type"]); t != "" && t != "card" {
+		if !slices.Contains(payTypes, t) {
+			r := s.Fail(q, FailUnsupported, 501, "agnt mock: payment method type "+clip(t, 40)+" is not supported; only "+strings.Join(payTypes, ", ")+" are")
+			return nil, &r
+		}
+		if bad := s.gateFreeCard(q, &testCard{kind: t}); bad != nil {
+			return nil, bad
+		}
+		pm, bad := s.bankFrom(q, data, strings.TrimSuffix(at, "card"))
+		if bad == nil {
+			s.setBilling(pm, asMap(data["billing_details"]))
+		}
+		return pm, bad
+	}
 	card := asMap(data["card"])
 	var c *testCard
 	if tok := str(card["token"]); tok != "" {
@@ -151,6 +199,9 @@ func (s *stripe) pmFromData(q *Req, data object, at string) (object, *Reply) {
 			return nil, &r
 		}
 	}
+	if bad := s.gateFreeCard(q, c); bad != nil {
+		return nil, bad
+	}
 	pm := s.keep(s.newPM(c))
 	if m := str(card["exp_month"]); m != "" {
 		pm["card"].(object)["exp_month"] = atoi(m)
@@ -166,18 +217,20 @@ func (s *stripe) pmFromData(q *Req, data object, at string) (object, *Reply) {
 		}
 		pm["card"].(object)["exp_year"] = y
 	}
-	if bd := asMap(data["billing_details"]); bd != nil {
-		have := pm["billing_details"].(object)
-		for _, k := range []string{"email", "name", "phone"} {
-			if v := str(bd[k]); v != "" {
-				have[k] = v
-			}
-		}
-		for k, v := range asMap(bd["address"]) {
-			have["address"].(object)[k] = v
+	s.setBilling(pm, asMap(data["billing_details"]))
+	return pm, nil
+}
+
+func (s *stripe) setBilling(pm, bd object) {
+	have := pm["billing_details"].(object)
+	for _, k := range []string{"email", "name", "phone"} {
+		if v := str(bd[k]); v != "" {
+			have[k] = v
 		}
 	}
-	return pm, nil
+	for k, v := range asMap(bd["address"]) {
+		have["address"].(object)[k] = v
+	}
 }
 
 func atoi(s string) int {
@@ -222,8 +275,8 @@ func (s *stripe) attachTo(pm object, cus string) *Reply {
 		r := s.err(400, "invalid_request_error", "", "", "The payment method you provided has already been attached to a customer.")
 		return &r
 	}
-	c := testCards[str(pm["_card"])]
-	if c.code != "" && !c.attaches {
+	c := source(pm)
+	if c.kind == "" && c.code != "" && !c.attaches {
 		e := object{"code": c.code, "message": c.message}
 		if c.decline != "" {
 			e["decline_code"] = c.decline
@@ -304,6 +357,9 @@ func (s *stripe) setPI(q *Req, pi object) *Reply {
 		r := s.err(400, "invalid_request_error", "", "payment_method", "The PaymentMethod "+str(pm["id"])+" belongs to the Customer "+str(owner)+". Please include the Customer in the `customer` parameter on the PaymentIntent.")
 		return &r
 	}
+	if bad := s.takes(pi, pm); bad != nil {
+		return bad
+	}
 	pi["payment_method"] = pm["id"]
 	if pi["status"] == "requires_payment_method" {
 		pi["status"] = "requires_confirmation"
@@ -324,11 +380,6 @@ func (s *stripe) createPI(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
-	for _, t := range asList(s.arg(q, "payment_method_types")) {
-		if str(t) != "card" {
-			q.Note("payment method type %s is not simulated; only card is", str(t))
-		}
-	}
 	confirm := s.text(q, "confirm") == "true"
 	if !confirm && s.text(q, "off_session") != "" {
 		return s.err(400, "invalid_request_error", "", "off_session", "The parameter `off_session` can only be used when `confirm` is true.")
@@ -339,6 +390,7 @@ func (s *stripe) createPI(q *Req) Reply {
 	if a := asMap(s.arg(q, "automatic_payment_methods")); a != nil {
 		pi["automatic_payment_methods"] = object{"enabled": str(a["enabled"]) == "true", "allow_redirects": orDefault(str(a["allow_redirects"]), "always")}
 	}
+	s.setTypes(q, pi, cur)
 	if v := s.text(q, "confirmation_method"); v == "manual" {
 		pi["confirmation_method"] = v
 	}
@@ -472,7 +524,14 @@ type chargeOpts struct {
 // events, and returns an error reply when the card is refused.
 func (s *stripe) charge(pi object, o chargeOpts) *Reply {
 	pm := s.objs[str(pi["payment_method"])]
-	c := testCards[str(pm["_card"])]
+	c := source(pm)
+	if c.kind == "sepa_debit" {
+		if cus := str(pi["customer"]); cus != "" && pi["setup_future_usage"] != nil && pm["customer"] == nil {
+			s.attachTo(pm, cus)
+		}
+		s.processing(pi, pm, c)
+		return nil
+	}
 	needs := c.auth == "always" || c.auth == "unless_set_up" && pm["_set_up"] != true
 	if needs && !o.authed {
 		if o.offSession || o.noAction {
@@ -543,15 +602,27 @@ func (s *stripe) newCharge(pi, pm object, ok bool) object {
 		status, got = "failed", 0
 	}
 	card, _ := clone(pm["card"]).(object)
+	how := object{"type": pm["type"]}
+	switch pm["type"] {
+	case "card":
+		how["card"] = object{"brand": card["brand"], "country": card["country"], "exp_month": card["exp_month"], "exp_year": card["exp_year"],
+			"funding": card["funding"], "last4": card["last4"], "network": card["brand"], "fingerprint": card["fingerprint"], "checks": card["checks"], "three_d_secure": nil, "wallet": nil}
+	case "ideal":
+		how["ideal"] = object{"bank": nil, "bic": nil, "generated_sepa_debit": nil, "generated_sepa_debit_mandate": nil, "iban_last4": nil, "verified_name": nil}
+	case "sepa_debit":
+		d, _ := clone(pm["sepa_debit"]).(object)
+		delete(d, "generated_from")
+		d["mandate"] = nil
+		how["sepa_debit"] = d
+	}
 	return s.keep(object{"id": s.id("ch_"), "object": "charge", "amount": pi["amount"], "amount_captured": got, "amount_refunded": 0, "application": nil,
 		"application_fee": nil, "application_fee_amount": nil, "balance_transaction": nil, "billing_details": clone(pm["billing_details"]), "calculated_statement_descriptor": nil,
 		"captured": ok, "created": s.now(), "currency": pi["currency"], "customer": pi["customer"], "description": pi["description"], "disputed": false,
 		"failure_balance_transaction": nil, "failure_code": nil, "failure_message": nil, "fraud_details": object{}, "livemode": false, "metadata": clone(pi["metadata"]), "on_behalf_of": nil,
 		"outcome": object{"network_status": "approved_by_network", "reason": nil, "risk_level": "normal", "seller_message": "Payment complete.", "type": "authorized"},
 		"paid":    ok, "payment_intent": pi["id"], "payment_method": pm["id"],
-		"payment_method_details": object{"type": "card", "card": object{"brand": card["brand"], "country": card["country"], "exp_month": card["exp_month"], "exp_year": card["exp_year"],
-			"funding": card["funding"], "last4": card["last4"], "network": card["brand"], "fingerprint": card["fingerprint"], "checks": card["checks"], "three_d_secure": nil, "wallet": nil}},
-		"receipt_email": pi["receipt_email"], "receipt_number": nil, "receipt_url": nil, "refunded": false, "review": nil, "shipping": pi["shipping"], "source_transfer": nil,
+		"payment_method_details": how,
+		"receipt_email":          pi["receipt_email"], "receipt_number": nil, "receipt_url": nil, "refunded": false, "review": nil, "shipping": pi["shipping"], "source_transfer": nil,
 		"statement_descriptor": nil, "statement_descriptor_suffix": nil, "status": status, "transfer_data": nil, "transfer_group": nil})
 }
 
@@ -651,6 +722,9 @@ func (s *stripe) createRefund(q *Req) Reply {
 	} else {
 		return s.err(400, "invalid_request_error", "parameter_missing", "", "One of the following params should be provided for this request: payment_intent or charge.")
 	}
+	if ch["status"] != "succeeded" {
+		return s.err(400, "invalid_request_error", "", "charge", "Charge "+str(ch["id"])+" is "+str(ch["status"])+", so there is nothing to refund.")
+	}
 	if ch["disputed"] == true {
 		return s.err(400, "invalid_request_error", "charge_disputed", "", "Charge "+str(ch["id"])+" has been charged back; cannot issue a refund.")
 	}
@@ -680,6 +754,12 @@ func (s *stripe) createRefund(q *Req) Reply {
 		"metadata":            object{}, "payment_intent": ch["payment_intent"], "reason": orNil(why), "receipt_number": nil, "source_transfer_reversal": nil, "status": "succeeded", "transfer_reversal": nil}
 	s.meta(q, re)
 	s.keep(re)
+	if how := source(s.objs[str(ch["payment_method"])]).refund; how != "" {
+		if how == "pending" {
+			re["status"] = "pending"
+		}
+		s.srv.after(asyncDelay, func() { s.finishRefund(re, ch, how == "fails") })
+	}
 	prev := ch["amount_refunded"]
 	ch["amount_refunded"] = toInt(prev) + n
 	ch["refunded"] = toInt(ch["amount_refunded"]) == toInt(ch["amount"])
@@ -693,16 +773,30 @@ func (s *stripe) openDispute(ch object, amount int64, reason string) object {
 	if amount == 0 {
 		amount = toInt(ch["amount_captured"]) - toInt(ch["amount_refunded"])
 	}
-	card := asMap(dig(ch, "payment_method_details", "card"))
+	var how any
+	if card := asMap(dig(ch, "payment_method_details", "card")); card != nil {
+		how = object{"type": "card", "card": object{"brand": card["brand"], "case_type": "chargeback", "network": card["brand"], "network_reason_code": nil}}
+	}
 	d := s.keep(object{"id": s.id("du_"), "object": "dispute", "amount": amount, "balance_transactions": []any{}, "charge": ch["id"], "created": s.now(), "currency": ch["currency"],
 		"enhanced_eligibility_types": []any{}, "evidence": object{"enhanced_evidence": object{}, "uncategorized_text": nil},
 		"evidence_details":     object{"due_by": s.now() + 7*86400, "enhanced_eligibility": object{}, "has_evidence": false, "past_due": false, "submission_count": 0},
 		"is_charge_refundable": false, "livemode": false, "metadata": object{}, "payment_intent": ch["payment_intent"],
-		"payment_method_details": object{"type": "card", "card": object{"brand": card["brand"], "case_type": "chargeback", "network": card["brand"], "network_reason_code": nil}},
+		"payment_method_details": how,
 		"reason":                 reason, "status": "needs_response"})
 	ch["disputed"] = true
 	s.emit("charge.dispute.created", d, nil)
+	s.emit("charge.dispute.funds_withdrawn", d, nil)
 	return d
+}
+
+// endDispute closes a dispute as won or lost.
+func (s *stripe) endDispute(d object, won bool) {
+	d["status"] = "lost"
+	if won {
+		d["status"] = "won"
+		s.emit("charge.dispute.funds_reinstated", d, nil)
+	}
+	s.emit("charge.dispute.closed", d, nil)
 }
 
 func (s *stripe) updateDispute(q *Req) Reply {
@@ -725,6 +819,10 @@ func (s *stripe) updateDispute(q *Req) Reply {
 		d["evidence_details"].(object)["submission_count"] = 1
 	}
 	s.emit("charge.dispute.updated", d, nil)
+	// Stripe's two published evidence texts decide the dispute.
+	if t := str(dig(d, "evidence", "uncategorized_text")); d["status"] == "under_review" && (t == "winning_evidence" || t == "losing_evidence") {
+		s.endDispute(d, t == "winning_evidence")
+	}
 	return s.done(q, d)
 }
 
@@ -733,7 +831,9 @@ func (s *stripe) closeDispute(q *Req) Reply {
 	if d == nil {
 		return s.noSuch("dispute", q.Path["dispute"], "")
 	}
-	d["status"] = "lost"
-	s.emit("charge.dispute.closed", d, nil)
+	if d["status"] != "needs_response" {
+		return s.err(400, "invalid_request_error", "", "", "This dispute is already closed or under review.")
+	}
+	s.endDispute(d, false)
 	return s.done(q, d)
 }

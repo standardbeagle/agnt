@@ -66,6 +66,10 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 		Warn: func(service, message string) {
 			log.Error("", "mock_problem", fmt.Sprintf("mocks: %s: %s", service, message))
 		},
+		// The Pro gateways, Pro operations and failure/chaos modes are gated on
+		// the advanced_testing capability, checked live so a license installed
+		// or removed while the daemon runs takes effect at the next request.
+		Advanced: d.config.Advanced,
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Mocks.Services)) {
 		c := mocks.ServiceConfig{Name: name}

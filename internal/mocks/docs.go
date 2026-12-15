@@ -25,8 +25,23 @@ This page is generated from the code that answers the calls. An operation that
 is not supported fails with HTTP 501 and a message that starts with
 "agnt mock"; it never pretends to succeed. See [Mock services](/features/mocks).
 
-| Service | Supported | Published operations compared with |
-|---|---|---|
+## Free and Pro {#tiers}
+
+The free tier is the basic happy-path **Stripe** mock (a successful charge,
+payment intent or checkout — no failures and no chaos), the mocks you write
+yourself, and the mail/SMS catcher that captures what an app sends. Everything
+else is **agnt Pro** (the advanced_testing capability): every other prebuilt gateway, the
+Stripe depth beyond a plain payment (subscriptions, invoices, coupons, setup
+intents, disputes, the billing portal), and every failure or chaos mode on any
+mock — the decline/3DS/dispute test cards, SEPA and iDEAL, the provider
+failure/bounce test addresses, Twilio's magic numbers, and the failure
+playbooks. A Pro call on the free tier is refused with HTTP 402 and a message
+that starts with "agnt mock"; it is never treated as a success, so an app can
+never pass a failure test it did not really run. The tables below mark each
+Pro operation; the free basic Stripe operations are unmarked.
+
+| Service | Supported | Tier | Published operations compared with |
+|---|---|---|---|
 `)
 	for _, n := range Names() {
 		c, _ := CoverageOf(n)
@@ -34,7 +49,11 @@ is not supported fails with HTTP 501 and a message that starts with
 		if scope == "" {
 			scope = "the whole API"
 		}
-		fmt.Fprintf(&b, "| [%s](#%s) | %d of %d | [%s](%s) |\n", c.Title, n, c.Supported, c.Total, scope, c.Source)
+		tier := "free + Pro"
+		if c.Pro {
+			tier = "Pro"
+		}
+		fmt.Fprintf(&b, "| [%s](#%s) | %d of %d | %s | [%s](%s) |\n", c.Title, n, c.Supported, c.Total, tier, scope, c.Source)
 	}
 	for _, n := range Names() {
 		c, _ := CoverageOf(n)
@@ -52,9 +71,16 @@ is not supported fails with HTTP 501 and a message that starts with
 				fmt.Fprintf(&b, "- %s\n", mdx(l))
 			}
 		}
-		b.WriteString("\n| Supported operation | Note |\n|---|---|\n")
+		if c.Pro {
+			b.WriteString("\n**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**\n")
+		}
+		b.WriteString("\n| Supported operation | Tier | Note |\n|---|---|---|\n")
 		for _, r := range c.Rows[:c.Supported] {
-			fmt.Fprintf(&b, "| `%s` | %s |\n", r.Operation, mdx(r.Note))
+			tier := "free"
+			if r.Pro {
+				tier = "Pro"
+			}
+			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", r.Operation, tier, mdx(r.Note))
 		}
 		if rest := c.Rows[c.Supported:]; len(rest) > 0 {
 			fmt.Fprintf(&b, "\n<details>\n<summary>%d not supported</summary>\n\n", len(rest))

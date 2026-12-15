@@ -80,6 +80,23 @@ func (b *sender) bounced(addr string, test ...string) bool {
 	return slices.Contains(test, local+"@"+domain) || slices.Contains(b.bounces, a)
 }
 
+// gateFailAddr refuses, on the free tier, a send to a provider's published
+// failure test address. The plain mail/SMS catcher stays free, but a simulated
+// bounce is a Pro failure mock, so it must never be captured as an ordinary
+// success — an app must not pass a bounce test it never really ran.
+func (b *sender) gateFailAddr(q *Req, test string, to ...string) *Reply {
+	if b.srv.advanced() {
+		return nil
+	}
+	for _, a := range to {
+		if b.bounced(a, test) {
+			r := b.srv.proRefused(q, "the simulated-bounce test address "+test)
+			return &r
+		}
+	}
+	return nil
+}
+
 func bare(addr string) string {
 	if a, err := mail.ParseAddress(addr); err == nil {
 		return a.Address
@@ -445,7 +462,15 @@ func (p *resend) send(q *Req) Reply {
 	if bad := p.check(q.Form); bad != nil {
 		return *bad
 	}
+	if bad := p.gateFailAddr(q, "bounced@resend.dev", resendTo(q.Form)...); bad != nil {
+		return *bad
+	}
 	return Reply{Status: 200, Body: object{"id": p.accept(q, q.Form)}}
+}
+
+// resendTo is every recipient of a Resend message.
+func resendTo(m object) []string {
+	return append(append(addrs(m["to"]), addrs(m["cc"])...), addrs(m["bcc"])...)
 }
 
 func (p *resend) batch(q *Req) Reply {
@@ -454,6 +479,11 @@ func (p *resend) batch(q *Req) Reply {
 	}
 	for _, m := range q.List {
 		if bad := p.check(asMap(m)); bad != nil {
+			return *bad
+		}
+	}
+	for _, m := range q.List {
+		if bad := p.gateFailAddr(q, "bounced@resend.dev", resendTo(asMap(m))...); bad != nil {
 			return *bad
 		}
 	}
@@ -552,7 +582,15 @@ func (p *postmark) one(q *Req, m object) (object, bool) {
 	return object{"To": m["To"], "SubmittedAt": now, "MessageID": id, "ErrorCode": 0, "Message": "OK"}, true
 }
 
+// pmTo is every recipient of a Postmark message.
+func pmTo(m object) []string {
+	return append(append(addrs(m["To"]), addrs(m["Cc"])...), addrs(m["Bcc"])...)
+}
+
 func (p *postmark) send(q *Req) Reply {
+	if bad := p.gateFailAddr(q, "hardbounce@bounce-testing.postmarkapp.com", pmTo(q.Form)...); bad != nil {
+		return *bad
+	}
 	r, ok := p.one(q, q.Form)
 	if !ok {
 		return Reply{Status: 422, Body: r}
@@ -563,6 +601,11 @@ func (p *postmark) send(q *Req) Reply {
 func (p *postmark) batch(q *Req) Reply {
 	if len(q.List) > 500 {
 		return pmErr(422, 410, "You may only send up to 500 messages in a single batched request.")
+	}
+	for _, m := range q.List {
+		if bad := p.gateFailAddr(q, "hardbounce@bounce-testing.postmarkapp.com", pmTo(asMap(m))...); bad != nil {
+			return *bad
+		}
 	}
 	out := []any{}
 	for _, m := range q.List {
@@ -718,6 +761,9 @@ func (p *ses) send(q *Req) Reply {
 	if !validAddr(m.From) {
 		return sesErr(400, "BadRequestException", "Missing or illegal From address.")
 	}
+	if bad := p.gateFailAddr(q, "bounce@simulator.amazonses.com", append(append(append([]string{}, m.To...), m.Cc...), m.Bcc...)...); bad != nil {
+		return *bad
+	}
 	id := p.srv.set.ids.str(hexes, 16) + "-" + p.srv.set.ids.uuid() + "-000000"
 	s := p.deliver(q, id, outbox.KindEmail, m)
 	for _, a := range s.To {
@@ -815,6 +861,9 @@ func (p *twilio) send(q *Req) Reply {
 	}
 	for field, v := range map[string]string{"From": from, "To": to} {
 		if r, ok := twMagic[field][v]; ok {
+			if !p.srv.advanced() {
+				return p.srv.proRefused(q, "the Twilio magic failure numbers")
+			}
 			return r
 		}
 	}

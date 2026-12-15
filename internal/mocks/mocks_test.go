@@ -31,18 +31,26 @@ type rig struct {
 	got  chan *http.Request
 	body chan []byte
 	mail []outbox.Message
+	adv  bool // the advanced_testing capability; read live by Options.Advanced
 }
 
-func newRig(t *testing.T, names ...string) *rig {
+// newRig grants advanced_testing, so a test exercises the full Pro surface.
+// Free-tier gate tests use newFreeRig.
+func newRig(t *testing.T, names ...string) *rig { return newRigWith(t, true, names...) }
+
+// newFreeRig starts the mocks on the free tier (no advanced_testing).
+func newFreeRig(t *testing.T, names ...string) *rig { return newRigWith(t, false, names...) }
+
+func newRigWith(t *testing.T, advanced bool, names ...string) *rig {
 	t.Helper()
-	r := &rig{t: t, got: make(chan *http.Request, 100), body: make(chan []byte, 100)}
+	r := &rig{t: t, got: make(chan *http.Request, 100), body: make(chan []byte, 100), adv: advanced}
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		b, _ := io.ReadAll(q.Body)
 		r.got <- q
 		r.body <- b
 	}))
 	t.Cleanup(web.Close)
-	o := Options{ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }}
+	o := Options{ProjectDir: t.TempDir(), App: web.URL, Seed: 1, Sent: func(m outbox.Message) { r.mail = append(r.mail, m) }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }, Advanced: func() bool { return r.adv }}
 	for _, n := range names {
 		o.Services = append(o.Services, ServiceConfig{Name: n, Webhook: web.URL + "/hook"})
 	}
