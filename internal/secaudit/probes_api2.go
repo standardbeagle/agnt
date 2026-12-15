@@ -204,3 +204,71 @@ func looksGraphQL(ep Endpoint) bool {
 	return strings.Contains(strings.ToLower(stripQuery(ep.Path)), "graphql") ||
 		strings.Contains(strings.ToLower(ep.ContentType), "graphql")
 }
+
+// raceBurst is how many identical requests the double-submit check sends at
+// once. It is tiny and clamped to the concurrency ceiling, so the burst never
+// exceeds what the concurrency cap already permits.
+const raceBurst = 3
+
+// doubleSubmitProbe tests a once-only action for a double-submit / TOCTOU
+// race. It is a differential: first it confirms the endpoint enforces
+// single-use at all (a sequential duplicate is rejected); only then does it
+// send a small concurrent burst, and reports a race if more than one of the
+// burst succeeds. Without the sequential-rejection evidence the endpoint is
+// not once-only and the check is not tested. It writes, so it runs behind the
+// state-change opt-in.
+func doubleSubmitProbe(ctx context.Context, st *runState, ep Endpoint) error {
+	const check = "double-submit"
+	headers := jsonHdr(ep)
+	ok2xx := func(r *probeResponse) bool { return r != nil && r.Status >= 200 && r.Status < 300 }
+
+	// Does a sequential duplicate get rejected? Use a unique key so earlier
+	// probes cannot have consumed it.
+	seqKey := "agnt-seq-" + shortNonce()
+	first, err := st.cl.send(ctx, ep.Method, ep.Path, headers, keyedBody(ep.SampleBody, seqKey))
+	if err != nil {
+		return err
+	}
+	if !ok2xx(first) {
+		st.notTested(check, "the endpoint did not accept the first write (status "+itoa(first.Status)+"), so single-use cannot be tested")
+		return nil
+	}
+	dup, err := st.cl.send(ctx, ep.Method, ep.Path, headers, keyedBody(ep.SampleBody, seqKey))
+	if err != nil {
+		return err
+	}
+	if ok2xx(dup) {
+		st.notTested(check, "a sequential duplicate was also accepted, so this endpoint is not once-only; a double-submit race does not apply")
+		return nil
+	}
+
+	// It enforces single-use sequentially. Now a bounded concurrent burst with
+	// a fresh key: if more than one succeeds, the enforcement has a race.
+	burstKey := "agnt-burst-" + shortNonce()
+	results := st.cl.sendBurst(ctx, ep.Method, ep.Path, headers, keyedBody(ep.SampleBody, burstKey), raceBurst)
+	wins := 0
+	for _, r := range results {
+		if r.err == nil && ok2xx(r.resp) {
+			wins++
+		}
+	}
+	if wins > 1 {
+		st.add(Finding{
+			Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: ConfidenceHigh,
+			Where: stripQuery(ep.Path), Method: ep.Method,
+			What:     "a once-only action succeeded more than once when a few identical requests were sent at the same time — a double-submit / TOCTOU race",
+			Evidence: itoa(wins) + " of " + itoa(len(results)) + " concurrent duplicates were accepted, though a sequential duplicate was rejected",
+			Fix:      "enforce single-use atomically (a unique constraint or a lock/transaction), not a check-then-act that two requests can both pass",
+		})
+		return nil
+	}
+	st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
+		What: "concurrent duplicates of a once-only action were not both accepted"})
+	return nil
+}
+
+// keyedBody puts a unique idempotency-style key into the JSON body so each
+// double-submit attempt targets a distinct once-only resource.
+func keyedBody(sampleBody, key string) string {
+	return `{"name":"agnt-probe","key":"` + key + `"}`
+}

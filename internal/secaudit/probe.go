@@ -325,7 +325,7 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 			return err
 		}
 	} else {
-		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin", "stored-xss", "graphql-introspection"} {
+		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin", "stored-xss", "graphql-introspection", "double-submit"} {
 			st.notTested(c, "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
 		}
 	}

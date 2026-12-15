@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // A value stored and reflected back in a JSON (non-HTML) response is not a
@@ -119,5 +122,61 @@ func TestGraphQL_NonGraphQLEndpointNotTested(t *testing.T) {
 	found, passed, tested := gqlProbe(t, "/api/items", `{"queryType":"x"}`, 200)
 	if found || passed || tested {
 		t.Errorf("non-graphql endpoint: want not_tested, got found=%v passed=%v tested=%v", found, passed, tested)
+	}
+}
+
+// The double-submit burst respects the caps: it never sends more at once than
+// the concurrency ceiling, and every burst request counts against the request
+// cap. Here MaxConcurrency=2 but the probe asks for raceBurst(3); at most 2
+// may be in flight together.
+func TestDoubleSubmit_BurstRespectsConcurrencyCap(t *testing.T) {
+	var inflight, maxSeen int32
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := atomic.AddInt32(&inflight, 1)
+		mu.Lock()
+		if cur > maxSeen {
+			maxSeen = cur
+		}
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		atomic.AddInt32(&inflight, -1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	cl := newClient(loopbackTarget(t, srv), Budget{MaxRequests: 10, MaxConcurrency: 2, MaxRatePerSec: 100, MaxBodyBytes: 4096, MaxDuration: 10 * time.Second}, Consent{StateChanging: true})
+	defer cl.close()
+	res := cl.sendBurst(context.Background(), "POST", "/api/redeem", map[string]string{"Content-Type": "application/json"}, `{"key":"x"}`, raceBurst)
+	if len(res) > 2 {
+		t.Fatalf("sendBurst returned %d results, want <= MaxConcurrency 2", len(res))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if maxSeen > 2 {
+		t.Fatalf("max %d requests were in flight at once; concurrency cap is 2", maxSeen)
+	}
+	if cl.requestsSent() != len(res) {
+		t.Fatalf("burst sent %d but requestsSent=%d; burst must count against the request cap", len(res), cl.requestsSent())
+	}
+}
+
+// A burst cannot exceed the request cap: with MaxRequests=1 only one of the
+// burst's attempts actually reaches the server.
+func TestDoubleSubmit_BurstBoundedByRequestCap(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	cl := newClient(loopbackTarget(t, srv), Budget{MaxRequests: 1, MaxConcurrency: 4, MaxRatePerSec: 100, MaxBodyBytes: 4096, MaxDuration: 10 * time.Second}, Consent{StateChanging: true})
+	defer cl.close()
+	cl.sendBurst(context.Background(), "POST", "/api/redeem", map[string]string{"Content-Type": "application/json"}, `{"key":"x"}`, raceBurst)
+	if got := atomic.LoadInt32(&hits); got > 1 {
+		t.Fatalf("%d requests reached the server with MaxRequests=1; burst must not breach the request cap", got)
+	}
+	if cl.requestsSent() > 1 {
+		t.Fatalf("requestsSent=%d over the cap of 1", cl.requestsSent())
 	}
 }

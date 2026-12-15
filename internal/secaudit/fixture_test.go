@@ -174,6 +174,47 @@ func vulnerableApp() http.Handler {
 		w.WriteHeader(401)
 	})
 
+	// Double-submit: a once-only redeem. It rejects a SEQUENTIAL duplicate,
+	// but check and set are not atomic — a concurrent burst (all keys prefixed
+	// agnt-burst-) all pass the check before any sets, via a barrier that
+	// makes the TOCTOU deterministic.
+	var vredeem sync.Map // key -> true once redeemed
+	var vbmu sync.Mutex
+	varr := map[string]int{}
+	vgate := map[string]chan struct{}{}
+	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 8*1024))
+		var in map[string]any
+		_ = json.Unmarshal(raw, &in)
+		key := strOf(in["key"])
+		if _, seen := vredeem.Load(key); seen { // check
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":"already redeemed"}`))
+			return
+		}
+		if strings.HasPrefix(key, "agnt-burst-") { // deterministic concurrency window
+			vbmu.Lock()
+			varr[key]++
+			g, ok := vgate[key]
+			if !ok {
+				g = make(chan struct{})
+				vgate[key] = g
+			}
+			n := varr[key]
+			vbmu.Unlock()
+			if n >= raceBurst {
+				close(g)
+			}
+			select {
+			case <-g:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		vredeem.Store(key, true) // set (not atomic with the check)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"redeemed":true}`))
+	})
+
 	return mux
 }
 
@@ -283,6 +324,27 @@ func secureApp() http.Handler {
 		}
 		w.WriteHeader(401)
 	})
+	// Double-submit twin: check and set are atomic under a lock, so a
+	// concurrent burst serializes and only the first redeem succeeds.
+	var sredeem = map[string]bool{}
+	var sredeemMu sync.Mutex
+	mux.HandleFunc("/api/redeem", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 8*1024))
+		var in map[string]any
+		_ = json.Unmarshal(raw, &in)
+		key := strOf(in["key"])
+		sredeemMu.Lock()
+		defer sredeemMu.Unlock()
+		if sredeem[key] {
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":"already redeemed"}`))
+			return
+		}
+		sredeem[key] = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"redeemed":true}`))
+	})
 	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -370,6 +432,7 @@ func sampleEndpoints() []Endpoint {
 		{Method: "POST", Path: "/api/comments", SampleBody: `{"name":"hi"}`, ContentType: "application/json"},
 		{Method: "GET", Path: "/api/session", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
 		{Method: "POST", Path: "/api/graphql", SampleBody: `{"query":"{ping}"}`, ContentType: "application/json"},
+		{Method: "POST", Path: "/api/redeem", SampleBody: `{"name":"x"}`, ContentType: "application/json"},
 	}
 }
 
@@ -392,7 +455,7 @@ func TestProbe_VulnerableAppFindsEveryHole(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
 		if len(findingsByCheck(rep, check)) == 0 {
 			t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
 		}
@@ -410,7 +473,7 @@ func TestProbe_SecureTwinStaysQuiet(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection", "double-submit"} {
 		if fs := findingsByCheck(rep, check); len(fs) != 0 {
 			t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
 		}

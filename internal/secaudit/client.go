@@ -112,6 +112,37 @@ func (c *client) sendPage(ctx context.Context, method, path string, headers map[
 // hasPage reports whether a trusted page sender is attached.
 func (c *client) hasPage() bool { return c.page != nil }
 
+// sendBurst sends k identical requests at once for a double-submit test. k is
+// clamped to the concurrency ceiling, so the burst never exceeds what the
+// concurrency cap already allows; every request still counts against the
+// request cap and carries the probe label. It returns one result per request
+// (a per-request error in-band), in completion order is not guaranteed.
+func (c *client) sendBurst(ctx context.Context, method, path string, headers map[string]string, body string, k int) []burstResult {
+	if k > c.budget.MaxConcurrency {
+		k = c.budget.MaxConcurrency
+	}
+	if k < 1 {
+		k = 1
+	}
+	out := make([]burstResult, k)
+	var wg sync.WaitGroup
+	wg.Add(k)
+	for i := 0; i < k; i++ {
+		go func(i int) {
+			defer wg.Done()
+			resp, err := c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body, Burst: true})
+			out[i] = burstResult{resp: resp, err: err}
+		}(i)
+	}
+	wg.Wait()
+	return out
+}
+
+type burstResult struct {
+	resp *probeResponse
+	err  error
+}
+
 // pathEscapesOrigin reports a path that a URL resolver would read as another
 // origin ("//host", "/\\host") or that is not a path at all.
 func pathEscapesOrigin(p string) bool {
@@ -159,10 +190,12 @@ func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
 	c.sent++
 	c.mu.Unlock()
 
-	select { // rate limit
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-c.ticker.C:
+	if !req.Burst {
+		select { // rate limit (a bounded burst skips only this spacing)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-c.ticker.C:
+		}
 	}
 	select { // concurrency cap
 	case <-ctx.Done():

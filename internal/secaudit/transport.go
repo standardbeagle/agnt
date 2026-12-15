@@ -22,6 +22,11 @@ type Request struct {
 	Path    string // path and query only; the origin is always the guarded target
 	Headers map[string]string
 	Body    string
+	// Burst marks one of a small, bounded set of identical requests a check
+	// sends at once (double-submit). It skips only the inter-request rate
+	// spacing; the concurrency cap and the request cap still hold, so a burst
+	// never exceeds what the concurrency ceiling already permits.
+	Burst bool
 	// ViaPage sends the request from the page with the app's own session:
 	// a same-origin fetch, so the browser attaches the cookies and neither
 	// the daemon nor this package ever holds or sees the credential. Without
