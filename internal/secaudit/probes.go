@@ -33,12 +33,6 @@ func securityHeaderProbe(st *runState, ep Endpoint, base *probeResponse) error {
 	if h.Get("X-Content-Type-Options") == "" {
 		missing = append(missing, "X-Content-Type-Options: nosniff")
 	}
-	if h.Get("X-Frame-Options") == "" && !strings.Contains(strings.ToLower(h.Get("Content-Security-Policy")), "frame-ancestors") {
-		missing = append(missing, "X-Frame-Options or CSP frame-ancestors (clickjacking)")
-	}
-	if h.Get("Content-Security-Policy") == "" {
-		missing = append(missing, "Content-Security-Policy")
-	}
 	// Server/X-Powered-By version disclosure.
 	disclosed := ""
 	if s := h.Get("X-Powered-By"); s != "" {
@@ -58,7 +52,7 @@ func securityHeaderProbe(st *runState, ep Endpoint, base *probeResponse) error {
 			Where: stripQuery(ep.Path), Method: ep.Method,
 			What:     what + ": " + strings.Join(missing, ", "),
 			Evidence: snippet(headerList(h), 200),
-			Fix:      "set these headers on API responses before moving out of development; a CSP and X-Content-Type-Options are the highest value",
+			Fix:      "send X-Content-Type-Options: nosniff on every API response",
 		})
 	}
 	if disclosed != "" {

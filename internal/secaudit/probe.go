@@ -2,6 +2,7 @@ package secaudit
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"sort"
 	"strings"
@@ -24,6 +25,8 @@ type Endpoint struct {
 
 // Config parameterises a run.
 type Config struct {
+	// Pages are the document paths seen in the browser; "/" when empty.
+	Pages   []string
 	Budget  Budget
 	Consent Consent
 }
@@ -62,6 +65,11 @@ func (s *runState) mark(check string, found bool, reason string) {
 
 // add is the only way into the report, so it is where secrets are masked.
 func (s *runState) add(f Finding) {
+	if info, ok := checkInfo(f.Check); ok {
+		f.Side = info.Side
+	} else {
+		panic("secaudit: check " + f.Check + " is not in the registry")
+	}
 	f.Evidence = redactBody(f.Evidence)
 	f.What = redactString(f.What)
 	f.Where = redactString(f.Where)
@@ -109,7 +117,13 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 
 	stopped := ""
 	var probed []Endpoint // endpoints the policy admitted; the burst picks only from these
+	if err := documentProbes(runCtx, st, cfg.Pages); err != nil {
+		stopped = stopReason(st, rep, err)
+	}
 	for _, ep := range deduped {
+		if stopped != "" {
+			break
+		}
 		if runCtx.Err() != nil {
 			stopped = "time or request budget reached"
 			break
@@ -131,21 +145,7 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 		cl.destructive = looksDestructive(path)
 
 		if err := probeEndpoint(runCtx, st, ep, decision); err != nil {
-			if err == ErrServerDown || strings.Contains(err.Error(), ErrServerDown.Error()) {
-				rep.ServerDied = cl.serverDiedAfter()
-				st.add(Finding{
-					Check: "server-stability", Side: "api", Status: StatusFound,
-					Severity: SeverityHigh, Confidence: ConfidenceHigh,
-					Where:  cl.serverDiedAfter(),
-					What:   "the dev server stopped responding during the probe — a request made it crash or hang",
-					Fix:    "look at the server's logs for the request named above; a request that can take the server down is a denial-of-service bug",
-					Reason: err.Error(),
-				})
-				stopped = "the dev server stopped responding"
-				break
-			}
-			if err == ErrBudgetExhausted {
-				stopped = "request budget reached"
+			if stopped = stopReason(st, rep, err); stopped != "" {
 				break
 			}
 			// A per-endpoint error (one bad request) is not fatal: record and move on.
@@ -320,19 +320,49 @@ func sortFindings(fs []Finding) []Finding {
 	return fs
 }
 
+// rollup reports every registered check, so one that never ran is visible.
 func rollup(st *runState) []CheckOutcome {
-	var out []CheckOutcome
-	for _, name := range st.order {
-		cs := st.checks[name]
-		status := StatusNotTested
-		if cs.found > 0 {
-			status = StatusFound
-		} else if cs.ran {
-			status = StatusPassed
+	out := make([]CheckOutcome, 0, len(Checks))
+	for _, info := range Checks {
+		o := CheckOutcome{Check: info.ID, Status: StatusNotTested, Reason: "nothing observed gave this check something to test"}
+		if cs := st.checks[info.ID]; cs != nil {
+			o.Found = cs.found
+			switch {
+			case cs.found > 0:
+				o.Status, o.Reason = StatusFound, ""
+			case cs.ran:
+				o.Status, o.Reason = StatusPassed, ""
+			case cs.reason != "":
+				o.Reason = cs.reason
+			}
 		}
-		out = append(out, CheckOutcome{Check: name, Status: status, Found: cs.found, Reason: cs.reason})
+		if info.ID == "server-stability" && o.Status == StatusNotTested && st.cl.requestsSent() > 0 {
+			o.Status, o.Reason = StatusPassed, ""
+		}
+		out = append(out, o)
 	}
 	return out
+}
+
+// stopReason reports an error that ends the run, recording a dead server as a
+// finding. It returns "" for an error that concerns one request only.
+func stopReason(st *runState, rep *APIReport, err error) string {
+	switch {
+	case errors.Is(err, ErrServerDown):
+		rep.ServerDied = st.cl.serverDiedAfter()
+		st.add(Finding{Check: "server-stability", Status: StatusFound, Severity: SeverityHigh, Confidence: ConfidenceMedium,
+			Where: rep.ServerDied, What: "the dev server stopped answering at this request",
+			Fix:    "check the server's log for this request; one request should not be able to take the server down",
+			Reason: err.Error()})
+		return "the dev server stopped responding"
+	case errors.Is(err, ErrBudgetExhausted):
+		return "request budget reached"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "time budget reached"
+	}
+	return ""
 }
 
 // limitsFor states, truthfully, everything the run did not cover.

@@ -117,7 +117,7 @@ func TestRun_NothingForbiddenReachesTheServer(t *testing.T) {
 		t.Fatal("the run sent nothing at all, so the refusals below prove nothing")
 	}
 	for k := range got {
-		if k != "GET /api/items" && k != "OPTIONS /api/items" {
+		if k != "GET /api/items" && k != "OPTIONS /api/items" && k != "GET /" { // GET / is the document check
 			t.Errorf("without consent the server received %s", k)
 		}
 	}
