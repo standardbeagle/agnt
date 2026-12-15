@@ -1,0 +1,14 @@
+[
+  {"id": "2476", "customer": "Lindqvist Florals", "from": "Market Hall", "to": "88 Quarry Ln", "zone": "South", "window": "15:00–15:30", "items": "3 boxes · 6 kg", "priority": "Std", "status": "En route", "driver": "Omar B."},
+  {"id": "2477", "customer": "Fenwick Print Co.", "from": "Depot 2", "to": "4 Canal St", "zone": "East", "window": "15:00–16:00", "items": "1 pallet · 40 kg", "priority": "Std", "status": "En route", "driver": "Hana K."},
+  {"id": "2479", "customer": "Moss & Pine Café", "from": "Depot 1", "to": "17 Larch Ave", "zone": "North", "window": "15:15–15:45", "items": "4 crates · 22 kg", "priority": "Std", "status": "Late", "driver": "Leo M."},
+  {"id": "2480", "customer": "Tallis Hardware", "from": "Depot 2", "to": "230 Mill Rd", "zone": "East", "window": "15:30–16:30", "items": "2 boxes · 9 kg", "priority": "Std", "status": "Unassigned", "driver": ""},
+  {"id": "2481", "customer": "Harbor Bakery", "from": "14 Pier Rd", "to": "Cole Clinic, 902 Elm Ave", "zone": "North", "window": "15:30–16:00", "items": "6 trays · 18 kg", "priority": "Rush", "status": "Unassigned", "driver": ""},
+  {"id": "2482", "customer": "Juniper Vets", "from": "Depot 1", "to": "5 Orchard Ct", "zone": "North", "window": "15:45–16:15", "items": "1 cooler · 4 kg", "priority": "Rush", "status": "Unassigned", "driver": ""},
+  {"id": "2483", "customer": "Brightwell School", "from": "Depot 3", "to": "61 Hollis St", "zone": "South", "window": "16:00–17:00", "items": "8 boxes · 30 kg", "priority": "Std", "status": "Unassigned", "driver": ""},
+  {"id": "2484", "customer": "Okafor Tailoring", "from": "Market Hall", "to": "9 Wren Pl", "zone": "Harbor", "window": "16:00–16:30", "items": "2 bags · 3 kg", "priority": "Std", "status": "En route", "driver": "Ines R."},
+  {"id": "2485", "customer": "Quayside Books", "from": "Depot 3", "to": "102 Dock St", "zone": "Harbor", "window": "16:15–17:00", "items": "5 boxes · 25 kg", "priority": "Std", "status": "Unassigned", "driver": ""},
+  {"id": "2486", "customer": "Ridgeway Dental", "from": "Depot 1", "to": "33 Summit Rd", "zone": "North", "window": "16:30–17:00", "items": "1 box · 2 kg", "priority": "Std", "status": "Unassigned", "driver": ""},
+  {"id": "2487", "customer": "Calder Bikes", "from": "Depot 2", "to": "7 Foundry Way", "zone": "East", "window": "16:30–17:30", "items": "1 crate · 15 kg", "priority": "Std", "status": "Unassigned", "driver": ""},
+  {"id": "2488", "customer": "Nilsen Deli", "from": "Market Hall", "to": "48 Bay Rd", "zone": "Harbor", "window": "17:00–17:30", "items": "3 coolers · 12 kg", "priority": "Rush", "status": "Unassigned", "driver": ""}
+]

@@ -32,6 +32,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores clicks: three blind guesses each say "Fixed", then layout diagnostics find the invisible layer on top | 0:52 |
+| [Nothing happened](./nothing-happened.md) | A click does nothing and the report is two words: agnt's record of the click finds the invisible layer, the drawer transform behind it, and the crash it was hiding | 1:18 |
 | [The bug that reports itself](./incident-inbox.md) | A vague "Something went wrong" reaches the incident inbox with file and line; one-line fix, and the same card rolls 500 → 201, Verified fixed | 0:50 |
 | [Any tool. Every browser error.](./any-tool-incidents.md) | A terminal coding tool with no MCP connection gets each browser error as its next input through `agnt incidents watch`: a shopper's paste crashes the search, the error arrives with file and line in under a second, the shell command inside it arrives as plain text and never runs, and the tool's fix holds on the same search | 0:59 |
 | [The build that broke quietly](./build-break.md) | A Vite build fails after an AI edit and the open page still shows the old build; agnt reads the build output, files it in the incident inbox with file and line, and the same card turns verified on the clean rebuild | 0:55 |
