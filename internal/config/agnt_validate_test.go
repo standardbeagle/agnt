@@ -54,6 +54,7 @@ func TestDefaultAgntConfigKDL_ExamplesParse(t *testing.T) {
 	assert.Contains(t, cfg.Proxies, "lan")
 	require.NotNil(t, cfg.Alerts)
 	assert.Contains(t, cfg.Alerts.Patterns, "my-custom")
+	assert.Equal(t, 1025, cfg.Outbox.SMTPPort)
 	require.NotNil(t, cfg.AI)
 	assert.NotEmpty(t, cfg.AI.Context)
 	assert.True(t, cfg.Proxies["lan"].AllowExternal, "a 0.0.0.0 example must carry allow-external")

@@ -84,6 +84,10 @@ type AgntConfig struct {
 	// written.
 	Replaytest *ReplaytestConfig `kdl:"replaytest"`
 
+	// Outbox catches the email and notifications the project sends (see
+	// OutboxConfig).
+	Outbox *OutboxConfig `kdl:"outbox"`
+
 	// Warnings holds non-fatal configuration warnings collected at parse
 	// time (e.g. a script that depends-on a non-autostart script, which with
 	// the default dep timeout of 0 would hang autostart forever with no
@@ -1778,6 +1782,13 @@ proxies {
     //     allow-external true
     // }
 }
+
+// Catch the email and notifications the app sends and show them in the panel.
+// Nothing is delivered. Scripts started here get SMTP_HOST, SMTP_PORT and so on.
+// outbox {
+//     // Pin the mail port for an app that reads it from a file
+//     // smtp-port 1025
+// }
 
 // Process output alert monitoring
 // alerts {

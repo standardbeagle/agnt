@@ -82,6 +82,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
+	ps.recordWorkerNotifications(resp)
 	// A JSON response gets the upstream origin rewritten (rewriteJSONOrigins)
 	// and nothing injected; an HTML document gets both.
 	jsonBody := isJSONMediaType(contentType)
@@ -269,7 +270,7 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 			markerID = sanitizeFrameID(resp.Request.URL.Query().Get(frameMarkerParam))
 		}
 		if markerID != "" {
-			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS)
+			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS+ps.outboxConfigJS())
 			stripFrameDenyHeaders(resp)
 		} else {
 			modifiedBody = InjectInstrumentationAndMeta(modifiedBody, ps.ID)

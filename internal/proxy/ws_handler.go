@@ -482,6 +482,13 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The Outbox tab exists only while the project's outbox is on.
+	if trusted && ps.outbox.Load() != nil {
+		if werr := asyncConn.WriteSync(ps.outboxStateFrame()); werr != nil {
+			debug.Log("proxy", "failed to send outbox state to browser: %v", werr)
+		}
+	}
+
 	defer func() {
 		// By identity: this close must retire this connection's entry only.
 		ps.wsConns.CompareAndDelete(connID, asyncConn)

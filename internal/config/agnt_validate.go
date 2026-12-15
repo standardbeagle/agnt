@@ -181,6 +181,7 @@ var (
 	}
 	scriptIntRules     = map[string]intRule{"ports": scriptPortRule}
 	automationIntRules = map[string]intRule{"max-sessions": countRule}
+	outboxIntRules     = map[string]intRule{"smtp-port": portRule}
 )
 
 // inspectAgntDocument walks the raw KDL document. It returns an error for a
@@ -216,6 +217,24 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 			}
 		case "automation":
 			if err := checkIntNodes(top.Children, automationIntRules, "automation"); err != nil {
+				return nil, err
+			}
+		case "outbox":
+			// The unmarshaller leaves a wrongly typed value at zero, which here
+			// means "any free port": say so instead.
+			for _, c := range top.Children {
+				if _, isInt := outboxIntRules[nodeName(c)]; !isInt {
+					continue
+				}
+				for _, arg := range c.Arguments {
+					switch arg.Value.(type) {
+					case int, int64, float64:
+					default:
+						return nil, fmt.Errorf("outbox.%s must be a number", nodeName(c))
+					}
+				}
+			}
+			if err := checkIntNodes(top.Children, outboxIntRules, "outbox"); err != nil {
 				return nil, err
 			}
 		case "alerts":

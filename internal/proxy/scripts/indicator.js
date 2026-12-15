@@ -1422,6 +1422,7 @@
       '  padding: 6px 9px; border: none; border-radius: 7px; background: transparent;',
       '  font-family: inherit; font-size: 13px; font-weight: 550; line-height: 1.2; color: ' + c.textMuted + '; cursor: pointer; white-space: nowrap;',
       '  transition: ' + IND_MOTION.transition('color 0.15s ease, background 0.15s ease') + '; }',
+      '.__devtool-tab[hidden] { display: none; }',
       '.__devtool-tab:hover { color: ' + c.text + '; background: ' + hover + '; }',
       '.__devtool-tab[aria-selected="true"] { color: ' + c.text + '; background: ' + tint + '; }',
       '.__devtool-tab svg { flex: 0 0 auto; opacity: 0.7; }',
@@ -1766,6 +1767,8 @@
     { id: 'compose', label: 'Message', title: 'Send message to your AI', primary: true },
     { id: 'errors', label: 'Errors', title: 'JavaScript errors', primary: true },
     { id: 'network', label: 'Network', title: 'Network requests', primary: true },
+    // Shown only while the project's outbox is on (outbox.js).
+    { id: 'outbox', label: 'Outbox', title: 'Email and notifications your app sent', primary: true, when: outboxActive },
     { id: 'overview', label: 'Overview', title: 'Page overview' },
     { id: 'performance', label: 'Perf', title: 'Performance metrics' },
     { id: 'interactions', label: 'Interact', title: 'User interactions' },
@@ -1773,6 +1776,21 @@
     { id: 'chaos', label: 'Chaos', title: 'Chaos engineering — failure injection' },
     { id: 'structure', label: 'Structure', title: 'Page structure — container boxes, positioning and stacking contexts, overlaps' }
   ];
+  function outboxActive() {
+    return !!(window.__devtool_outbox && window.__devtool_outbox.state().active);
+  }
+
+  // The tab comes and goes with the project's outbox block.
+  function syncOutboxTab(e) {
+    var tab = getInMount('__devtool-tab-outbox');
+    if (tab) tab.hidden = !outboxActive();
+    if (state.activeTab === 'outbox' && !outboxActive()) switchTab('compose');
+    if (!state.panel) return;
+    updateTabBadges();
+    if (e && e.detail && e.detail.arrived && !state.isExpanded) showMicroToast('\u2709 Outbox: new message', TOKENS.colors.info);
+  }
+  document.addEventListener('devtool:outbox', syncOutboxTab);
+
   var TAB_IDS = TABS.map(function(t) { return t.id; });
 
   function createTabBar() {
@@ -1804,6 +1822,7 @@
       tab.setAttribute('aria-selected', String(state.activeTab === tabInfo.id));
       tab.textContent = tabInfo.label;
       tab.title = tabInfo.title;
+      if (tabInfo.when) tab.hidden = !tabInfo.when();
       tab.onclick = function() {
         setHeaderMenu(moreMenu, moreBtn, false);
         switchTab(tabInfo.id);
@@ -1831,6 +1850,8 @@
   }
 
   function switchTab(tabId) {
+    // A remembered Outbox tab is not there until the project's outbox is.
+    if (tabId === 'outbox' && !outboxActive()) tabId = 'compose';
     if (state.activeTab === 'structure' && tabId !== 'structure' && I.leaveStructureTab) I.leaveStructureTab();
     state.activeTab = tabId;
 
@@ -1852,6 +1873,7 @@
     if (!content) return;
 
     content.innerHTML = '';
+    if (window.__devtool_outbox) window.__devtool_outbox.unmountTab();
     content.style.padding = TOKENS.spacing.lg; // the compose tab tightens it
 
     // Refresh data for the tab before rendering
@@ -1883,6 +1905,9 @@
       case 'chaos':
         refreshChaosData();
         van.add(content, ChaosTabComponent());
+        break;
+      case 'outbox':
+        window.__devtool_outbox.mountTab(content);
         break;
       case 'compose':
         renderComposeTab(content);
@@ -1970,6 +1995,10 @@
       var totalErrors = stats.totalCount;
       updateTabBadge(errorTab, totalErrors, totalErrors > 0 ? 'red' : null);
     }
+
+    // Outbox: how many messages have not been opened
+    var outboxTab = getInMount('__devtool-tab-outbox');
+    if (outboxTab) updateTabBadge(outboxTab, outboxActive() ? window.__devtool_outbox.state().unread : null, null);
 
     // Update network tab badge
     var networkTab = getInMount('__devtool-tab-network');
