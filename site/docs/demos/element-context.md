@@ -1,7 +1,7 @@
 ---
 id: element-context
 title: "Three levels up"
-description: A help tooltip opens far from its icon. Picked with agnt's element picker, the tooltip goes to your AI with its parent chain, the containing block and stacking context marked; the message names the settings panel three levels up as the trap, and Claude removes the transform behind it. Then an invite link spills out of its card: the user picks the row around it, and the message lists the row's children with the link flagged.
+description: "A help tooltip opens far from its icon. Picked with agnt's element picker, the tooltip goes to your AI with its parent chain, the containing block and stacking context marked; the message names the settings panel three levels up as the trap, and Claude removes the transform behind it. Then an invite link spills out of its card: the user picks the row around it, and the message lists the row's children with the link flagged."
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
