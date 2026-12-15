@@ -277,7 +277,7 @@ func TestProbe_DetectsServerDeath(t *testing.T) {
 
 	// First prime one success, then close the server and probe a fresh target
 	// pinned to the now-dead port.
-	cl := newClient(tgt, DefaultBudget())
+	cl := newClient(tgt, DefaultBudget(), Consent{})
 	defer cl.close()
 	if _, err := cl.send(context.Background(), "GET", "/api/items", nil, ""); err != nil {
 		t.Fatalf("priming request failed: %v", err)

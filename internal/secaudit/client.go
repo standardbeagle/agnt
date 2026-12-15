@@ -30,6 +30,9 @@ type client struct {
 	budget Budget
 	nonce  string // per-run label value
 
+	consent     Consent
+	destructive bool // the endpoint under test looked destructive as observed
+
 	http *http.Client
 
 	mu       sync.Mutex
@@ -48,7 +51,7 @@ func newProbeNonce() string {
 	return hex.EncodeToString(b)
 }
 
-func newClient(target *Target, budget Budget) *client {
+func newClient(target *Target, budget Budget, consent Consent) *client {
 	budget = budget.Clamp()
 	interval := time.Second / time.Duration(budget.MaxRatePerSec)
 	if interval <= 0 {
@@ -101,9 +104,10 @@ func newClient(target *Target, budget Budget) *client {
 	}
 
 	return &client{
-		target: target,
-		budget: budget,
-		nonce:  newProbeNonce(),
+		target:  target,
+		budget:  budget,
+		nonce:   newProbeNonce(),
+		consent: consent,
 		http: &http.Client{
 			Transport: transport,
 			Timeout:   12 * time.Second,
@@ -135,7 +139,7 @@ var ErrServerDown = errors.New("dev server stopped responding")
 type probeResponse struct {
 	Status  int
 	Headers http.Header
-	Body    string // capped at budget.MaxBodyBytes, redacted
+	Body    string // capped at budget.MaxBodyBytes; NOT redacted, so never stored: runState.add redacts
 	Elapsed time.Duration
 }
 
@@ -144,6 +148,9 @@ type probeResponse struct {
 // input. It enforces the rate limit, the concurrency cap and the request cap,
 // labels the request, and watches for the server dying.
 func (c *client) send(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
+	if err := authorize(method, path, c.destructive, c.consent); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	if c.deadHost {
 		c.mu.Unlock()
@@ -223,7 +230,7 @@ func (c *client) send(ctx context.Context, method, path string, headers map[stri
 	return &probeResponse{
 		Status:  resp.StatusCode,
 		Headers: resp.Header.Clone(),
-		Body:    redactBody(string(raw)),
+		Body:    string(raw),
 		Elapsed: elapsed,
 	}, nil
 }

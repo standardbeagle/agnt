@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -141,9 +142,14 @@ func corsProbe(ctx context.Context, st *runState, ep Endpoint) error {
 
 func methodTamperProbe(ctx context.Context, st *runState, ep Endpoint) error {
 	const check = "method-tampering"
-	// TRACE is read-only and should be disabled in production (cross-site
-	// tracing). Sending it never changes state.
+	// TRACE should be disabled (cross-site tracing). It counts as a non-GET
+	// request: a catch-all route handler would run for it like any other.
 	resp, err := st.cl.send(ctx, "TRACE", stripQuery(ep.Path), nil, "")
+	var withheld *PolicyError
+	if errors.As(err, &withheld) {
+		st.notTested(check, withheld.Reason)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

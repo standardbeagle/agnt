@@ -95,12 +95,12 @@ func TestResolveTarget_RefusesResolveFailure(t *testing.T) {
 // Mutation guard: isPrivateProbeIP is the control. If it ever returns true for
 // a public address, every probe target check downstream silently opens up.
 func TestIsPrivateProbeIP_PublicIsNeverPrivate(t *testing.T) {
-	for _, s := range []string{"93.184.216.34", "8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
+	for _, s := range []string{"93.184.216.34", "8.8.8.8", "1.1.1.1", "169.254.169.254", "fe80::1", "100.101.102.103", "fd7a:115c:a1e0::1", "0.0.0.0", "2606:4700:4700::1111"} {
 		if isPrivateProbeIP(net.ParseIP(s)) {
 			t.Fatalf("isPrivateProbeIP(%s) = true; a public address must never be probeable", s)
 		}
 	}
-	for _, s := range []string{"127.0.0.1", "::1", "10.0.0.1", "192.168.0.1", "172.16.0.1", "169.254.1.1", "fd00::1"} {
+	for _, s := range []string{"127.0.0.1", "::1", "10.0.0.1", "192.168.0.1", "172.16.0.1", "fd00::1"} {
 		if !isPrivateProbeIP(net.ParseIP(s)) {
 			t.Fatalf("isPrivateProbeIP(%s) = false; a local address must be probeable", s)
 		}

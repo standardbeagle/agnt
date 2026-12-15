@@ -60,7 +60,12 @@ func (s *runState) mark(check string, found bool, reason string) {
 	}
 }
 
+// add is the only way into the report, so it is where secrets are masked.
 func (s *runState) add(f Finding) {
+	f.Evidence = redactBody(f.Evidence)
+	f.What = redactString(f.What)
+	f.Where = redactString(f.Where)
+	f.Reason = redactString(f.Reason)
 	s.findings = append(s.findings, f)
 	s.mark(f.Check, f.Status == StatusFound, f.Reason)
 }
@@ -89,7 +94,7 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	runCtx, cancel := context.WithTimeout(ctx, budget.MaxDuration)
 	defer cancel()
 
-	cl := newClient(target, budget)
+	cl := newClient(target, budget, cfg.Consent)
 	defer cl.close()
 
 	st := &runState{cl: cl, cfg: cfg, checks: map[string]*checkState{}}
@@ -103,6 +108,7 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	rep.EndpointsSeen = len(deduped)
 
 	stopped := ""
+	var probed []Endpoint // endpoints the policy admitted; the burst picks only from these
 	for _, ep := range deduped {
 		if runCtx.Err() != nil {
 			stopped = "time or request budget reached"
@@ -113,12 +119,16 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 			path = "/"
 		}
 		cleanPath := stripQuery(path)
-		decision := classifyRoute(ep.Method, cleanPath, cfg.Consent)
+		decision := classifyRoute(ep.Method, path, cfg.Consent)
 		if !decision.Probe {
 			rep.Skipped = append(rep.Skipped, SkippedRoute{Method: ep.Method, Path: cleanPath, Reason: decision.Skipped})
 			continue
 		}
 		rep.EndpointsProbed++
+		if !looksDestructive(path) {
+			probed = append(probed, ep)
+		}
+		cl.destructive = looksDestructive(path)
 
 		if err := probeEndpoint(runCtx, st, ep, decision); err != nil {
 			if err == ErrServerDown || strings.Contains(err.Error(), ErrServerDown.Error()) {
@@ -144,7 +154,8 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 
 	// Cross-endpoint probes that need the whole picture.
 	if runCtx.Err() == nil && stopped == "" {
-		rateLimitProbe(runCtx, st, deduped)
+		cl.destructive = false
+		rateLimitProbe(runCtx, st, probed)
 	} else {
 		st.notTested("rate-limiting", "run stopped before the rate-limit burst")
 	}

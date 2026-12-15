@@ -113,7 +113,7 @@ func ResolveTarget(rawURL string, resolve func(context.Context, string) ([]net.I
 		if !isPrivateProbeIP(ip) {
 			return nil, &ErrTargetRefused{
 				Target: rawURL,
-				Reason: fmt.Sprintf("upstream resolves to %s, which is not a loopback, private or tailnet address; the active probe only ever touches a local dev server", ip),
+				Reason: fmt.Sprintf("upstream resolves to %s, which is not a loopback or private address; the active probe only ever touches a local dev server", ip),
 			}
 		}
 	}
@@ -122,18 +122,13 @@ func ResolveTarget(rawURL string, resolve func(context.Context, string) ([]net.I
 }
 
 // isPrivateProbeIP reports whether ip is an address the prober may connect to:
-// loopback, RFC1918/ULA private, link-local, or a tailnet peer. A public
-// address is never admitted. This mirrors the proxy's TLS-fallback locality
-// rule (internal/proxy/tls_fallback.go isLocalFallbackIP) deliberately — the
-// prober must never reach further than the proxy itself would bypass TLS for.
+// loopback or private (RFC 1918 / ULA), and nothing else. It is deliberately
+// narrower than the proxy's TLS-fallback rule: link-local is refused because it
+// holds cloud metadata services (169.254.169.254), and a tailnet address is
+// another machine, not this developer's dev server.
 func isPrivateProbeIP(ip net.IP) bool {
-	if ip == nil {
-		return false
+	if ip == nil || platform.IsTailnetPeerAddress(ip.String()) {
+		return false // tailnet IPv6 sits inside the private ULA range
 	}
-	// Unspecified (0.0.0.0, ::) is never a valid dial target.
-	if ip.IsUnspecified() {
-		return false
-	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		platform.IsTailnetPeerAddress(ip.String())
+	return ip.IsLoopback() || ip.IsPrivate()
 }

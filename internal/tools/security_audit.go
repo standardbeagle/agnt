@@ -170,7 +170,7 @@ func pathOf(raw string) string {
 
 // runPageSecurityAudit executes the passive, in-page security audit via exec.
 func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
-	code := `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} return JSON.stringify(window.__devtool_audit.auditSecurity({active:` + boolStr(input.Active) + `})); })()`
+	code := `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} return JSON.stringify(window.__devtool_audit.auditSecurity({raw:true,detailLevel:"full",active:` + boolStr(input.Active) + `})); })()`
 	result, err := dt.currentClient().ProxyExec(input.ProxyID, code)
 	if err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("failed to run page audit: %v", err))
@@ -189,7 +189,9 @@ func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.Call
 	}
 	var b strings.Builder
 	b.WriteString("Page security audit (passive)\n")
-	writePageSummary(&b, pageReport)
+	if err := writePageSummary(&b, pageReport); err != nil {
+		return fail[SecurityAuditOutput](err.Error())
+	}
 	if m, ok := pageReport.(map[string]any); ok {
 		if note := getAny(m, "note"); note != "" {
 			b.WriteString("  note: " + note + "\n")
@@ -361,28 +363,35 @@ func formatAPIReport(r *secaudit.APIReport) string {
 	return b.String()
 }
 
-func writePageSummary(b *strings.Builder, report any) {
-	m, ok := report.(map[string]any)
+// writePageSummary renders auditSecurity({raw:true, detailLevel:"full"}). A
+// result without the fields it needs is reported as unreadable, never as clean.
+func writePageSummary(b *strings.Builder, report any) error {
+	m, _ := report.(map[string]any)
+	issues, ok := m["allIssues"].([]any)
 	if !ok {
-		b.WriteString("  (no structured result)\n")
-		return
+		return fmt.Errorf("the page returned a result without an issue list; reload the page and run the audit again")
 	}
 	if score, ok := m["score"].(float64); ok {
-		fmt.Fprintf(b, "  score: %d/100\n", int(score))
+		fmt.Fprintf(b, "  score: %d/100 for the checks below\n", int(score))
 	}
-	issues, _ := m["issues"].([]any)
 	if len(issues) == 0 {
 		b.WriteString("  No issues from the checks that ran (not a proof the page is secure).\n")
-		return
+	} else {
+		fmt.Fprintf(b, "  %d issue(s):\n", len(issues))
 	}
-	fmt.Fprintf(b, "  %d issue(s):\n", len(issues))
 	for _, raw := range issues {
-		im, ok := raw.(map[string]any)
-		if !ok {
-			continue
+		if im, ok := raw.(map[string]any); ok {
+			fmt.Fprintf(b, "    • [%s] %s — %s\n", getAny(im, "severity"), getAny(im, "type"), getAny(im, "message"))
 		}
-		fmt.Fprintf(b, "    • [%s] %s — %s\n", getAny(im, "severity"), getAny(im, "type"), getAny(im, "message"))
 	}
+	if checks, ok := m["checksRun"].([]any); ok {
+		names := make([]string, 0, len(checks))
+		for _, c := range checks {
+			names = append(names, fmt.Sprint(c))
+		}
+		fmt.Fprintf(b, "  checks run: %s\n", strings.Join(names, ", "))
+	}
+	return nil
 }
 
 func getAny(m map[string]any, k string) string {

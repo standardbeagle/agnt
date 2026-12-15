@@ -1,6 +1,8 @@
 package secaudit
 
 import (
+	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -90,65 +92,109 @@ type Consent struct {
 // RouteDecision is the per-endpoint verdict of the safety policy.
 type RouteDecision struct {
 	Probe   bool   // may this endpoint be probed at all
-	Mutate  bool   // may state-changing variants be sent to it
+	Mutate  bool   // is the observed method itself state-changing, and consented to
 	Skipped string // non-empty reason when Probe is false
 }
 
-// sensitiveRoutePatterns name routes that are skipped by default even with
-// consent: logging out, taking payment, or sending mail/SMS have real-world
-// side effects a baseline must not trigger. They are reported as skipped.
+// sensitiveRoutePatterns name routes that are never probed, whatever the
+// consent: signing out, paying, or sending mail/SMS has real-world effects.
 var sensitiveRoutePatterns = []string{
-	"logout", "signout", "sign-out", "log-out",
-	"pay", "payment", "checkout", "charge", "billing", "invoice", "subscribe", "refund",
-	"email", "mail", "sms", "message/send", "notify", "webhook",
+	"logout", "signout", "sign-out", "log-out", "signoff",
+	"pay", "checkout", "charge", "billing", "invoice", "subscri", "refund", "purchase", "transfer", "donat",
+	"mail", "sms", "message/send", "notify", "webhook", "invite", "otp", "forgot",
 	"delete-account", "deactivate", "close-account",
 }
 
-// destructiveGETPatterns name GET routes whose path implies a side effect
-// (REST purists aside, dev apps ship GET /logout, GET /delete?id=…). These are
-// treated as state-changing: skipped unless StateChanging is on.
-var destructiveGETPatterns = []string{
-	"logout", "signout", "delete", "remove", "destroy", "drop", "reset", "revoke", "purge", "wipe",
+// destructivePatterns name paths or queries that imply a side effect even on a
+// GET (dev apps do ship GET /items/5/delete and GET /admin?action=reset).
+var destructivePatterns = []string{
+	"delete", "remove", "destroy", "drop", "reset", "revoke", "purge", "wipe",
+	"clear", "truncate", "disable", "cancel", "approve", "reject", "seed", "migrate",
 }
 
-// classifyRoute decides whether and how an endpoint may be probed. method is
-// the observed method; path is the URL path (query stripped by the caller).
-func classifyRoute(method, path string, consent Consent) RouteDecision {
-	lower := strings.ToLower(path)
-	for _, p := range sensitiveRoutePatterns {
-		if strings.Contains(lower, p) {
-			return RouteDecision{Probe: false, Skipped: "a sensitive route (" + p + "): skipped so the baseline never logs out, pays, or sends mail"}
+// normalizeForPolicy undoes percent-encoding and dot segments, so a route
+// cannot be spelled past the policy (/log%6Fut, /x/../logout).
+func normalizeForPolicy(p string) string {
+	for i := 0; i < 3; i++ {
+		u, err := url.PathUnescape(p)
+		if err != nil || u == p {
+			break
+		}
+		p = u
+	}
+	return strings.ToLower(path.Clean("/" + strings.ReplaceAll(p, "\\", "/")))
+}
+
+func matchAny(s string, patterns []string) string {
+	for _, p := range patterns {
+		if strings.Contains(s, p) {
+			return p
 		}
 	}
+	return ""
+}
 
+// authorize is the whole sending policy for one request. client.send calls it
+// for every request, so a probe cannot bypass it. observedDestructive is true
+// when the endpoint the request derives from looked destructive as observed.
+func authorize(method, reqPath string, observedDestructive bool, consent Consent) error {
+	p := normalizeForPolicy(stripQuery(reqPath))
+	if m := matchAny(p, sensitiveRoutePatterns); m != "" {
+		return &PolicyError{"a sensitive route (" + m + "): never probed, so the run cannot sign out, pay, or send messages"}
+	}
+	destructive := observedDestructive || matchAny(p, destructivePatterns) != ""
+	switch method {
+	case "DELETE":
+		if !consent.Delete {
+			return &PolicyError{"DELETE needs its own opt-in (allow_delete)"}
+		}
+		return nil
+	case "GET", "HEAD":
+		if destructive && !consent.StateChanging {
+			return &PolicyError{"a " + method + " that looks destructive needs the state-change opt-in (allow_state_change)"}
+		}
+		return nil
+	case "OPTIONS":
+		// A preflight is how a browser asks about CORS. Still withheld on a
+		// destructive path: a catch-all handler runs for any method.
+		if destructive && !consent.StateChanging {
+			return &PolicyError{"the path looks destructive and needs the state-change opt-in (allow_state_change)"}
+		}
+		return nil
+	default:
+		if !consent.StateChanging {
+			return &PolicyError{method + " can change data and needs the state-change opt-in (allow_state_change)"}
+		}
+		return nil
+	}
+}
+
+// PolicyError is a request the safety policy withheld.
+type PolicyError struct{ Reason string }
+
+func (e *PolicyError) Error() string { return "withheld: " + e.Reason }
+
+// looksDestructive judges an endpoint as observed, query included.
+func looksDestructive(rawPath string) bool {
+	q := ""
+	if i := strings.IndexByte(rawPath, '?'); i >= 0 {
+		q = rawPath[i+1:]
+		if u, err := url.QueryUnescape(q); err == nil {
+			q = u
+		}
+	}
+	return matchAny(normalizeForPolicy(stripQuery(rawPath))+"?"+strings.ToLower(q), destructivePatterns) != ""
+}
+
+// classifyRoute decides whether an observed endpoint may be probed.
+func classifyRoute(method, rawPath string, consent Consent) RouteDecision {
 	m := strings.ToUpper(strings.TrimSpace(method))
 	if m == "" {
 		m = "GET"
 	}
-
-	// DELETE is its own gate.
-	if m == "DELETE" {
-		if !consent.Delete {
-			return RouteDecision{Probe: true, Mutate: false, Skipped: ""}
-		}
-		return RouteDecision{Probe: true, Mutate: true}
+	destructive := looksDestructive(rawPath)
+	if err := authorize(m, rawPath, destructive, consent); err != nil {
+		return RouteDecision{Skipped: strings.TrimPrefix(err.Error(), "withheld: ")}
 	}
-
-	stateChanging := m == "POST" || m == "PUT" || m == "PATCH"
-	if m == "GET" {
-		for _, p := range destructiveGETPatterns {
-			if strings.Contains(lower, p) {
-				stateChanging = true
-				break
-			}
-		}
-	}
-
-	if stateChanging && !consent.StateChanging {
-		// The endpoint may still be probed with safe, read-only variants
-		// (unauth GET of a collection, header checks); state-changing variants
-		// are withheld.
-		return RouteDecision{Probe: true, Mutate: false}
-	}
-	return RouteDecision{Probe: true, Mutate: stateChanging || consent.StateChanging}
+	return RouteDecision{Probe: true, Mutate: destructive || (m != "GET" && m != "HEAD" && m != "OPTIONS")}
 }
