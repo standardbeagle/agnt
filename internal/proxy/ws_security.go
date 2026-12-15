@@ -66,7 +66,7 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 		}
 		runCtx, cancel := context.WithTimeout(context.Background(), secaudit.MaxDurationCeiling+15e9)
 		defer cancel()
-		report := secaudit.Run(runCtx, target, endpoints, secaudit.Config{Consent: consent})
+		report := secaudit.Run(runCtx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage()})
 		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
 			"mode":   "report",
 			"report": report,

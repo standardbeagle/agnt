@@ -58,6 +58,7 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 	report := secaudit.Run(runCtx, target, req.Endpoints, secaudit.Config{
 		Budget:  req.Budget,
 		Consent: req.Consent,
+		Page:    p.SecAuditPage(),
 	})
 
 	data, err := json.Marshal(report)

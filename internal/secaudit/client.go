@@ -3,11 +3,9 @@ package secaudit
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -21,10 +19,11 @@ import (
 // an operator can tell a probe apart from real traffic, and so can any WAF.
 const ProbeLabelHeader = "X-Agnt-Security-Probe"
 
-// client is the guarded HTTP sender. It dials ONLY the target's pre-resolved
-// IPs (so a DNS answer cannot rebind the host mid-run), refuses redirects off
-// the target, counts every request against the budget, rate-limits, and
-// detects the dev server dying.
+// client is the guard layer. Every request passes through do, which applies
+// the consent and skip policy, the body cap, the request cap, the rate limit,
+// the concurrency cap and the label, and only then hands the single admitted
+// request to a Transport: the direct sender (Go, pinned IPs, no session) or,
+// for a ViaPage request, the page sender (same-origin fetch, app's session).
 type client struct {
 	target *Target
 	budget Budget
@@ -33,7 +32,8 @@ type client struct {
 	consent     Consent
 	destructive bool // the endpoint under test looked destructive as observed
 
-	http *http.Client
+	direct *directTransport
+	page   Transport // nil when no trusted page is attached
 
 	mu       sync.Mutex
 	sent     int
@@ -57,75 +57,20 @@ func newClient(target *Target, budget Budget, consent Consent) *client {
 	if interval <= 0 {
 		interval = time.Millisecond
 	}
-
-	// A dialer that ignores the hostname in the address and connects only to
-	// the pre-resolved, guard-approved IPs. This is the rebinding defence at
-	// the socket: even if something reached here with a public host, the dial
-	// never leaves the admitted IP set.
-	allowed := make(map[string]bool, len(target.IPs))
-	for _, ip := range target.IPs {
-		allowed[ip.String()] = true
-	}
-	baseDialer := &net.Dialer{Timeout: 5 * time.Second}
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		_, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-		var lastErr error
-		for _, ip := range target.IPs {
-			// Re-assert the guard at dial time: belt and braces against a
-			// target constructed without ResolveTarget.
-			if !isPrivateProbeIP(ip) {
-				lastErr = &ErrTargetRefused{Target: ip.String(), Reason: "non-private dial target"}
-				continue
-			}
-			c, err := baseDialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-			if err == nil {
-				return c, nil
-			}
-			lastErr = err
-		}
-		if lastErr == nil {
-			lastErr = errors.New("no admitted address to dial")
-		}
-		return nil, lastErr
-	}
-
-	transport := &http.Transport{
-		DialContext:           dial,
-		DialTLSContext:        nil,
-		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // local dev target only; guard restricts to private IPs
-		MaxIdleConns:          8,
-		MaxIdleConnsPerHost:   4,
-		IdleConnTimeout:       15 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
-		DisableCompression:    true,
-	}
-
 	return &client{
 		target:  target,
 		budget:  budget,
 		nonce:   newProbeNonce(),
 		consent: consent,
-		http: &http.Client{
-			Transport: transport,
-			Timeout:   12 * time.Second,
-			// Never follow a redirect: a 302 to another host would leave the
-			// guarded origin, and the redirect itself is evidence (open
-			// redirect). The probe inspects the Location header instead.
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		ticker: time.NewTicker(interval),
-		sem:    make(chan struct{}, budget.MaxConcurrency),
+		direct:  newDirectTransport(target),
+		ticker:  time.NewTicker(interval),
+		sem:     make(chan struct{}, budget.MaxConcurrency),
 	}
 }
 
 func (c *client) close() {
 	c.ticker.Stop()
-	c.http.CloseIdleConnections()
+	c.direct.close()
 }
 
 // ErrBudgetExhausted is returned by send when the request cap is reached.
@@ -141,18 +86,48 @@ type probeResponse struct {
 	Headers http.Header
 	Body    string // capped at budget.MaxBodyBytes; NOT redacted, so never stored: runState.add redacts
 	Elapsed time.Duration
+	ViaPage bool // sent from the page with the app's session
 }
 
-// send issues one probe request against the target origin. path must start with
-// "/"; the origin is always the guarded target, never anything in the caller's
-// input. It enforces the rate limit, the concurrency cap and the request cap,
-// labels the request, and watches for the server dying.
+// send issues one direct probe request (no session).
 func (c *client) send(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
-	if int64(len(body)) > int64(c.budget.MaxBodyBytes) {
+	return c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body})
+}
+
+// pathEscapesOrigin reports a path that a URL resolver would read as another
+// origin ("//host", "/\\host") or that is not a path at all.
+func pathEscapesOrigin(p string) bool {
+	return !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") ||
+		strings.ContainsAny(p, "\r\n")
+}
+
+// do is the one gate in front of both transports.
+func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
+	req.Method = strings.ToUpper(strings.TrimSpace(req.Method))
+	if req.Method == "" {
+		req.Method = "GET"
+	}
+	if !strings.HasPrefix(req.Path, "/") {
+		req.Path = "/" + req.Path
+	}
+	if pathEscapesOrigin(req.Path) {
+		return nil, &PolicyError{Reason: "path would leave the target origin"}
+	}
+	if int64(len(req.Body)) > int64(c.budget.MaxBodyBytes) {
 		return nil, &PolicyError{Reason: "request body is over the size cap"}
 	}
-	if err := authorize(method, path, c.destructive, c.consent); err != nil {
+	if err := authorize(req.Method, req.Path, c.destructive, c.consent); err != nil {
 		return nil, err
+	}
+	var tr Transport = c.direct
+	if req.ViaPage {
+		if c.page == nil {
+			return nil, ErrPageUnavailable
+		}
+		if why := pageCanSend(req); why != "" {
+			return nil, &PolicyError{Reason: why + "; this request stays on the direct sender, without a session"}
+		}
+		tr = c.page
 	}
 	c.mu.Lock()
 	if c.deadHost {
@@ -166,76 +141,52 @@ func (c *client) send(ctx context.Context, method, path string, headers map[stri
 	c.sent++
 	c.mu.Unlock()
 
-	// Rate limit.
-	select {
+	select { // rate limit
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.ticker.C:
 	}
-	// Concurrency cap.
-	select {
+	select { // concurrency cap
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case c.sem <- struct{}{}:
 	}
 	defer func() { <-c.sem }()
 
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	// The label is set last so no caller header can replace it.
+	h := make(map[string]string, len(req.Headers)+2)
+	for k, v := range req.Headers {
+		if strings.EqualFold(k, ProbeLabelHeader) {
+			continue
+		}
+		h[k] = v
 	}
-	url := c.target.Origin() + path
+	h[ProbeLabelHeader] = c.nonce
+	if !req.ViaPage {
+		h["User-Agent"] = "agnt-security-baseline/" + c.nonce
+	}
+	req.Headers = h
 
-	var bodyReader io.Reader
-	if body != "" {
-		bodyReader = strings.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
+	resp, err := tr.Do(ctx, req, int64(c.budget.MaxBodyBytes))
 	if err != nil {
-		return nil, err
-	}
-	req.Header.Set(ProbeLabelHeader, c.nonce)
-	req.Header.Set("User-Agent", "agnt-security-baseline/"+c.nonce)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-
-	start := time.Now()
-	resp, err := c.http.Do(req)
-	elapsed := time.Since(start)
-	if err != nil {
-		// Distinguish "server went away" from an ordinary per-request error.
-		if c.looksLikeHostDown(err) {
+		if !req.ViaPage && c.looksLikeHostDown(err) {
 			c.mu.Lock()
 			if c.firstOK && !c.deadHost {
 				c.deadHost = true
-				c.deadBy = fmt.Sprintf("%s %s", method, path)
+				c.deadBy = fmt.Sprintf("%s %s", req.Method, req.Path)
 			}
 			down := c.deadHost
 			c.mu.Unlock()
 			if down {
-				return nil, fmt.Errorf("%w: after %s %s (%v)", ErrServerDown, method, path, err)
+				return nil, fmt.Errorf("%w: after %s %s (%v)", ErrServerDown, req.Method, req.Path, err)
 			}
 		}
 		return nil, err
 	}
-	defer resp.Body.Close()
-
 	c.mu.Lock()
 	c.firstOK = true
 	c.mu.Unlock()
-
-	limited := io.LimitReader(resp.Body, int64(c.budget.MaxBodyBytes))
-	raw, _ := io.ReadAll(limited)
-	// Drain the rest so the connection can be reused, but bounded so a huge
-	// body cannot stall the run.
-	_, _ = io.CopyN(io.Discard, resp.Body, 1<<20)
-
-	return &probeResponse{
-		Status:  resp.StatusCode,
-		Headers: resp.Header.Clone(),
-		Body:    string(raw),
-		Elapsed: elapsed,
-	}, nil
+	return resp, nil
 }
 
 // looksLikeHostDown reports whether err means the dev server is not accepting

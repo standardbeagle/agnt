@@ -29,6 +29,10 @@ type Config struct {
 	Pages   []string
 	Budget  Budget
 	Consent Consent
+	// Page, when set, lets a probe send a request from a trusted page with
+	// the app's own session (Request.ViaPage). Nil means no page: such
+	// requests are refused with ErrPageUnavailable and reported not tested.
+	Page PageExecutor
 }
 
 // checkState accumulates a check's status across endpoints.
@@ -103,6 +107,9 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	defer cancel()
 
 	cl := newClient(target, budget, cfg.Consent)
+	if cfg.Page != nil {
+		cl.page = &PageTransport{Exec: cfg.Page}
+	}
 	defer cl.close()
 
 	st := &runState{cl: cl, cfg: cfg, checks: map[string]*checkState{}}
