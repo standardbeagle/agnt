@@ -26,11 +26,16 @@ This provides a high-level view of page activity, making it easier to debug issu
 
 | Action | Description |
 |--------|-------------|
-| `list` | List all active page sessions (default) |
+| `triage` | The top signals for the open page: errors, slow requests, recent interactions (default) |
+| `list` | List all active page sessions |
 | `get` | Get detailed information for a specific session |
+| `summary` | A sectioned summary of a session (`limit` items per section) |
+| `layout` | A live layout diagnosis of the open page: containing-block traps, ineffective z-index, click interception, clipped content |
 | `clear` | Clear all page sessions |
 
-## list (default)
+With no `session_id`, `triage`, `summary` and `layout` use the open page.
+
+## list
 
 List all active page sessions.
 
