@@ -35,6 +35,8 @@
   var state = I.state;
   var store = I.store;
   var chaosPending = I.chaosPending;
+  var securityPending = I.securityPending;
+  var securityRequest = I.securityRequest;
   var applyChaosSnapshot = I.applyChaosSnapshot;
   var refreshChaosData = I.refreshChaosData;
   var dvErrors = I.dvErrors;
@@ -2397,6 +2399,23 @@
       }
     },
     {
+      id: 'securityApi',
+      label: 'Security: attack the dev API',
+      description: 'Actively probe the endpoints agnt saw this app call',
+      fn: function() {
+        if (!securityRequest) return { error: 'Security probe client not loaded' };
+        return new Promise(function(resolve) {
+          // Safe by default: no state-change consent, so only the
+          // non-state-changing checks are sent; the rest come back withheld.
+          // Enable them from the security_audit MCP tool with allow_state_change.
+          securityRequest('run', {}, function(result, error) {
+            if (error) { resolve({ error: error }); return; }
+            resolve(result || { error: 'no response' });
+          });
+        });
+      }
+    },
+    {
       id: 'seo',
       label: 'SEO / Meta',
       description: 'Meta tags, headings, structure',
@@ -2619,7 +2638,7 @@
 
     // Group actions by category
     var sections = [
-      { label: 'Quality Audits', ids: ['fullAudit', 'accessibility', 'security', 'seo'] },
+      { label: 'Quality Audits', ids: ['fullAudit', 'accessibility', 'security', 'securityApi', 'seo'] },
       { label: 'Layout & Visual', ids: ['layoutIssues', 'textFragility', 'responsiveRisk'] },
       { label: 'Debug Context', ids: ['lastClick', 'recentMutations'] },
       { label: 'State & Network', ids: ['captureState', 'networkSummary'] },
@@ -3130,6 +3149,25 @@
           return '[' + (result.grade || '?') + '] ' + result.stats.errors + ' errors, ' + result.stats.warnings + ' warnings';
         }
         return result.count + ' issue(s): ' + result.errors + ' errors, ' + result.warnings + ' warnings';
+
+      case 'securityApi':
+        if (result.error) { return 'API probe: ' + result.error; }
+        if (result.mode === 'plan') {
+          return 'Would probe ' + (result.endpoints_observed || 0) + ' observed endpoint(s) on ' + (result.target || 'the dev server') + '. Nothing was sent.';
+        }
+        if (result.mode === 'empty') { return result.note || 'No API calls observed yet.'; }
+        if (result.mode === 'report' && result.report) {
+          var rep = result.report;
+          var found = (rep.findings || []).filter(function(f) { return f.status === 'found'; });
+          var head = 'Probed ' + (rep.endpoints_probed || 0) + '/' + (rep.endpoints_seen || 0) + ' endpoint(s): ' + found.length + ' finding(s).';
+          var lines = found.slice(0, 6).map(function(f) {
+            return '\n  \u2022 [' + (f.severity || '?') + '] ' + (f.check || '') + ' ' + (f.where || '') + ' \u2014 ' + (f.what || '');
+          }).join('');
+          var withheld = (rep.skipped || []).length;
+          var tail = withheld ? '\n  (' + withheld + ' state-changing route(s) withheld; enable with allow_state_change via the security_audit tool)' : '';
+          return head + lines + tail + '\n  ' + (rep.limits && rep.limits.length ? 'See the report for what this did not cover.' : '');
+        }
+        return 'API security probe complete.';
 
       case 'security':
         if (result.stats) {
@@ -4955,6 +4993,12 @@
       if (cb) {
         delete chaosPending[message.request_id];
         cb(message.result || null, message.error || null);
+      }
+    } else if (message.type === 'security_response') {
+      var scb = securityPending[message.request_id];
+      if (scb) {
+        delete securityPending[message.request_id];
+        scb(message.result || null, message.error || null);
       }
     } else if (message.type === 'chaos_state') {
       // Pushed by the proxy on any chaos mutation (panel, MCP, or hub)

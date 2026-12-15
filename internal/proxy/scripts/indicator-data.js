@@ -196,6 +196,38 @@
     }
   }
 
+  // ============================================
+  // Security baseline client (ws_security.go)
+  // security_request out, security_response back, keyed by request_id. "run"
+  // sends the active API probe; with no consent only the non-state-changing
+  // checks are sent and the rest are listed as withheld.
+  // ============================================
+  var securityPending = {}; // request_id -> callback(result, error)
+
+  function securityRequest(action, params, callback) {
+    if (!core || !core.send) {
+      if (callback) callback(null, 'not connected');
+      return;
+    }
+    var requestID = generateId();
+    if (callback) {
+      securityPending[requestID] = callback;
+      // The probe is bounded by secaudit's own duration ceiling; give the
+      // callback generous headroom before it is dropped.
+      setTimeout(function() { delete securityPending[requestID]; }, 120000);
+    }
+    var payload = { request_id: requestID, action: action };
+    if (params) {
+      if (params.allow_state_change) payload.allow_state_change = true;
+      if (params.allow_delete) payload.allow_delete = true;
+    }
+    var sent = core.send('security_request', payload);
+    if (!sent && callback) {
+      delete securityPending[requestID];
+      callback(null, 'not connected');
+    }
+  }
+
   function applyChaosSnapshot(snap) {
     if (!snap) return;
     var prev = store.chaos.val;
@@ -508,6 +540,8 @@
   I.state = state;
   I.store = store;
   I.chaosPending = chaosPending;
+  I.securityPending = securityPending;
+  I.securityRequest = securityRequest;
   I.chaosRequest = chaosRequest;
   I.applyChaosSnapshot = applyChaosSnapshot;
   I.refreshChaosData = refreshChaosData;
