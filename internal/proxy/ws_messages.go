@@ -247,6 +247,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"store_request":      (*wsConnState).handleStoreRequestMsg,
 	"board_request":      (*wsConnState).handleBoardRequestMsg,
 	"chaos_request":      (*wsConnState).handleChaosRequestMsg,
+	"security_request":   (*wsConnState).handleSecurityRequestMsg,
 	"voice_start":        (*wsConnState).handleVoiceStart,
 	"voice_stop":         (*wsConnState).handleVoiceStop,
 }
@@ -1198,6 +1199,20 @@ func (c *wsConnState) handleChaosRequestMsg(msg *wsMessage) {
 		return
 	}
 	c.spawnHandler(func() { c.ps.handleChaosRequest(c.asyncConn, msg.Data) })
+}
+
+// handleSecurityRequestMsg serves the panel's security baseline (ws_security.go).
+//
+// Refused to an untrusted caller: it sends active probe requests to the dev
+// server, and with the state-change opt-in those requests create or change
+// data. Only a local, tailnet or Cloudflare Access-verified operator may start
+// it — never a visitor on an unauthenticated tunnel.
+func (c *wsConnState) handleSecurityRequestMsg(msg *wsMessage) {
+	if c.refusePrivileged("security_request") {
+		writeControlResponse(c.asyncConn, "security_response", getStringField(msg.Data, "request_id"), nil, privilegedRefusalMessage)
+		return
+	}
+	c.spawnHandler(func() { c.ps.handleSecurityRequest(c.asyncConn, msg.Data) })
 }
 
 // handleVoiceStart starts a voice transcription session.
