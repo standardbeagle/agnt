@@ -2,6 +2,7 @@ package secaudit
 
 import (
 	"context"
+	mrand "math/rand/v2"
 	"net/url"
 	"strings"
 )
@@ -140,73 +141,107 @@ func isHTMLResponse(r *probeResponse) bool {
 // query), that is the signal.
 func nosqlProbe(ctx context.Context, st *runState, basePath string, q url.Values, key string, base *probeResponse) error {
 	const check = "nosql-injection"
-	baseLen := 0
-	if base != nil {
-		baseLen = len(strings.TrimSpace(base.Body))
-	}
-	// q[$ne]= makes net/url encode a nested operator many loose parsers accept.
-	for _, raw := range []string{key + "[$ne]=&", key + "[$gt]=&"} {
-		full := basePath + "?" + raw + withParam(q, key, "x")
-		resp, err := st.cl.send(ctx, "GET", full, nil, "")
+	// Response size alone is not evidence. Use a paired true/false test on the
+	// same parameter: $ne to a random nonce selects everything (an interpreting
+	// server returns data), $eq to the same nonce selects nothing (it returns
+	// an empty set). A server that treats the operator as a literal string
+	// returns the same for both. The differential — true substantive, false
+	// not — must reproduce before it counts.
+	nonce := "agntnosql" + shortNonce()
+	trueURL := basePath + "?" + key + "[$ne]=" + nonce + "&" + withParam(q, key, "x")  // match-all
+	falseURL := basePath + "?" + key + "[$eq]=" + nonce + "&" + withParam(q, key, "x") // match-none
+	pair := func() (bool, string, error) {
+		tr, err := st.cl.send(ctx, "GET", trueURL, nil, "")
 		if err != nil {
-			return err
+			return false, "", err
 		}
-		if substantiveBody(resp.Body) && len(strings.TrimSpace(resp.Body)) > baseLen {
-			again, cerr := confirm(ctx, st.cl, "GET", full, nil, "", func(r *probeResponse) bool {
-				return substantiveBody(r.Body) && len(strings.TrimSpace(r.Body)) > baseLen
-			})
-			if cerr != nil {
-				return cerr
-			}
+		fr, err := st.cl.send(ctx, "GET", falseURL, nil, "")
+		if err != nil {
+			return false, "", err
+		}
+		// Interpreted iff the two complementary conditions select DIFFERENT
+		// result sets: $ne (all) must return substantive data that differs from
+		// $eq (none), with more of it. A server that treats the operator as a
+		// literal returns the same body for both, so there is no differential.
+		tb, fb := strings.TrimSpace(tr.Body), strings.TrimSpace(fr.Body)
+		interpreted := substantiveBody(tr.Body) && tb != fb && len(tb) > len(fb)
+		return interpreted, tr.Body, nil
+	}
+	hit, trueBody, err := pair()
+	if err != nil {
+		return err
+	}
+	if hit {
+		again, _, cerr := pair() // confirm the differential a second time
+		if cerr != nil {
+			return cerr
+		}
+		if again {
 			st.add(Finding{
-				Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: confOf(again),
+				Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: ConfidenceHigh,
 				Where: basePath, Method: "GET",
-				What:     "a NoSQL operator in " + key + " changed the result set — input is reaching the query as a query operator",
-				Evidence: snippet(resp.Body, 160),
+				What:     "a NoSQL operator in " + key + " selected by boolean condition — $ne returned data, $eq returned nothing, so input reaches the query as an operator",
+				Evidence: "$ne (match-all) → " + snippet(trueBody, 120) + "; $eq (match-none) → empty",
 				Fix:      "cast query parameters to the expected scalar type and reject objects/operators before querying",
 			})
 			return nil
 		}
 	}
 	st.add(Finding{Check: check, Status: StatusPassed, Where: basePath,
-		What: "a NoSQL operator in " + key + " did not change the result"})
+		What: "a paired $ne/$eq test on " + key + " did not select by condition (operators treated as literal)"})
 	return nil
 }
 
-// commandInjectionProbe appends a shell command and looks for its distinctive
-// output. The command only prints ids; it changes nothing.
+// commandInjectionProbe appends a shell arithmetic expansion and looks for its
+// evaluated result in the response. It prefers arithmetic echo over running a
+// binary like `id`: $((a*b)) is pure shell arithmetic (no external process,
+// nothing read or changed), and the product is a run-unique marker that cannot
+// be a coincidental reflection of the payload, since the payload carries the
+// factors, never the product. The result must not appear in the baseline and
+// must reproduce.
 func commandInjectionProbe(ctx context.Context, st *runState, basePath string, q url.Values, key string, base *probeResponse) error {
 	const check = "command-injection"
-	for _, payload := range []string{q.Get(key) + ";id", q.Get(key) + "$(id)"} {
-		resp, err := st.cl.send(ctx, "GET", basePath+"?"+withParam(q, key, payload), nil, "")
+	a, b := arithChallenge()
+	marker := itoa(a * b)
+	expr := "$((" + itoa(a) + "*" + itoa(b) + "))"
+	if base != nil && strings.Contains(base.Body, marker) {
+		st.notTested(check, "the product marker already appears in the baseline response for "+basePath+"; the arithmetic-echo signal would be ambiguous")
+		return nil
+	}
+	for _, payload := range []string{q.Get(key) + ";echo " + expr, q.Get(key) + "$(echo " + expr + ")"} {
+		full := basePath + "?" + withParam(q, key, payload)
+		resp, err := st.cl.send(ctx, "GET", full, nil, "")
 		if err != nil {
 			return err
 		}
-		if commandOutput(resp.Body) && (base == nil || !commandOutput(base.Body)) {
-			again, cerr := confirm(ctx, st.cl, "GET", basePath+"?"+withParam(q, key, payload), nil, "", func(r *probeResponse) bool {
-				return commandOutput(r.Body)
+		if strings.Contains(resp.Body, marker) {
+			again, cerr := confirm(ctx, st.cl, "GET", full, nil, "", func(r *probeResponse) bool {
+				return strings.Contains(r.Body, marker)
 			})
 			if cerr != nil {
 				return cerr
 			}
-			st.add(Finding{
-				Check: check, Status: StatusFound, Severity: SeverityCritical, Confidence: confOf(again),
-				Where: basePath, Method: "GET",
-				What:     "parameter " + key + " reached a shell — the output of `id` came back, so arbitrary commands run",
-				Evidence: snippet(resp.Body, 120),
-				Fix:      "never pass input to a shell; call programs with an argument array, or drop the shell entirely",
-			})
-			return nil
+			if again {
+				st.add(Finding{
+					Check: check, Status: StatusFound, Severity: SeverityCritical, Confidence: ConfidenceHigh,
+					Where: basePath, Method: "GET",
+					What:     "parameter " + key + " reached a shell — the payload sent " + expr + " and the response contained its product " + marker + ", so the shell evaluated injected input",
+					Evidence: snippet(resp.Body, 120),
+					Fix:      "never pass input to a shell; call programs with an argument array, or drop the shell entirely",
+				})
+				return nil
+			}
 		}
 	}
 	st.add(Finding{Check: check, Status: StatusPassed, Where: basePath,
-		What: "a shell payload in " + key + " produced no command output"})
+		What: "a shell arithmetic payload in " + key + " was not evaluated (its product never came back)"})
 	return nil
 }
 
-func commandOutput(body string) bool {
-	l := strings.ToLower(body)
-	return strings.Contains(l, "uid=") && strings.Contains(l, "gid=")
+// arithChallenge returns two random three-digit factors for the
+// command-injection arithmetic-echo marker, fresh each run.
+func arithChallenge() (int, int) {
+	return 100 + mrand.IntN(900), 100 + mrand.IntN(900)
 }
 
 // bodyProbes run against a state-changing endpoint, so they go only behind the

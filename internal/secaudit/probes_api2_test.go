@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -312,5 +313,100 @@ func TestMassAssignEncodings_CoversThreeEncodings(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("missing the %s encoding", want)
 		}
+	}
+}
+
+// NoSQL: a server that returns the SAME result for $ne and $eq (operators
+// treated as a literal string) is not flagged — size/response differences
+// against an unrelated baseline are not used.
+func TestNoSQL_SameResultForBothConditionsIsNotAFinding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Always returns a substantial list, regardless of the operator.
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":["a","b","c","d","e"]}`))
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	if err := nosqlProbe(context.Background(), st, "/api/search", url.Values{"q": {"phone"}}, "q", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := findingFor(st, "nosql-injection"); f == nil || f.Status != StatusPassed {
+		t.Fatalf("a constant result for both conditions must pass, got %+v", f)
+	}
+}
+
+// NoSQL: a boolean-selecting server ($ne returns data, $eq returns none) is
+// flagged.
+func TestNoSQL_BooleanDifferentialIsAFinding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.RawQuery, "$ne") {
+			_, _ = w.Write([]byte(`{"results":["admin@x","root@x","everyone"]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	if err := nosqlProbe(context.Background(), st, "/api/search", url.Values{"q": {"phone"}}, "q", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := findingFor(st, "nosql-injection"); f == nil || f.Status != StatusFound {
+		t.Fatalf("a boolean $ne/$eq differential must be found, got %+v", f)
+	}
+}
+
+// Command injection: input reflected verbatim (the expression echoed back,
+// never evaluated) is NOT a finding — the marker is the product, which the
+// payload never carries.
+func TestCommandInjection_ReflectedExpressionIsNotAFinding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Echoes the raw query back (reflection) but runs no shell.
+		_, _ = w.Write([]byte("you searched for: " + r.URL.RawQuery))
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	if err := commandInjectionProbe(context.Background(), st, "/api/search", url.Values{"q": {"phone"}}, "q", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := findingFor(st, "command-injection"); f == nil || f.Status != StatusPassed {
+		t.Fatalf("a reflected (not evaluated) expression must pass, got %+v", f)
+	}
+}
+
+func findingFor(st *runState, check string) *Finding {
+	for i := range st.findings {
+		if st.findings[i].Check == check {
+			return &st.findings[i]
+		}
+	}
+	return nil
+}
+
+// NoSQL: a differential that does not reproduce on the second paired test is
+// not reported (the confirm-twice gate).
+func TestNoSQL_NonReproducedDifferentialIsNotAFinding(t *testing.T) {
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		i := atomic.AddInt32(&n, 1)
+		// Requests 1($ne),2($eq) show a differential; 3,4 are constant.
+		if i <= 2 && strings.Contains(r.URL.RawQuery, "$ne") {
+			_, _ = w.Write([]byte(`{"results":["a","b","c"]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	if err := nosqlProbe(context.Background(), st, "/api/search", url.Values{"q": {"phone"}}, "q", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := findingFor(st, "nosql-injection"); f == nil || f.Status != StatusPassed {
+		t.Fatalf("a differential seen once but not reproduced must pass, got %+v", f)
 	}
 }

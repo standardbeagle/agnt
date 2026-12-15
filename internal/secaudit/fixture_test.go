@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,11 +53,14 @@ func vulnerableApp() http.Handler {
 		case strings.Contains(q, "<"): // reflected XSS: echo raw into HTML
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte("<div>results for " + q + "</div>"))
-		case strings.Contains(raw, "$ne"), strings.Contains(raw, "$gt"): // NoSQL operator reaches the query
+		case strings.Contains(raw, "$ne"): // NoSQL $ne reaches the query: match-all
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"results":["admin@example.com","root@example.com","everyone"]}`))
-		case strings.Contains(q, ";id"), strings.Contains(q, "$(id)"): // command injection
-			_, _ = w.Write([]byte("results\nuid=0(root) gid=0(root) groups=0(root)\n"))
+		case strings.Contains(raw, "$eq"): // NoSQL $eq: match-none (nonce matches nothing)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"results":[]}`))
+		case strings.Contains(q, "$(("): // command injection: a vulnerable shell evaluates the arithmetic
+			_, _ = w.Write([]byte("results\n" + evalShellArith(q) + "\n"))
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"results":[]}`))
@@ -603,4 +608,19 @@ func decodeFormBody(contentType string, raw []byte) (map[string]string, bool) {
 		return out, true
 	}
 	return nil, false
+}
+
+// shellArithRe matches a shell arithmetic expansion of two integer factors.
+var shellArithRe = regexp.MustCompile(`\$\(\((\d+)\*(\d+)\)\)`)
+
+// evalShellArith simulates a vulnerable shell: it replaces every $((a*b)) with
+// the product, so the probe's injected expression comes back evaluated.
+// Test-only.
+func evalShellArith(s string) string {
+	return shellArithRe.ReplaceAllStringFunc(s, func(m string) string {
+		g := shellArithRe.FindStringSubmatch(m)
+		a, _ := strconv.Atoi(g[1])
+		b, _ := strconv.Atoi(g[2])
+		return strconv.Itoa(a * b)
+	})
 }
