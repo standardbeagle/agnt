@@ -7,8 +7,9 @@ body { margin: 0; font: 14px/1.45 "Inter", system-ui, sans-serif; color: #111827
 .crumb { color: #6b7280; }
 .avatar { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: #fde68a; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
 
-.page { display: grid; grid-template-columns: 200px minmax(0, 720px); gap: 28px; padding: 26px 32px; }
-.side { display: flex; flex-direction: column; gap: 2px; }
+.page { display: grid; grid-template-columns: 200px minmax(0, 720px); gap: 28px; padding: 26px 32px 62vh; }
+.page > .panel { grid-column: 2; }
+.side { grid-row: 1 / span 3; align-self: start; display: flex; flex-direction: column; gap: 2px; }
 .side a { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 8px; color: #374151; text-decoration: none; }
 .side a.on { background: #eef2ff; color: #4338ca; font-weight: 600; }
 .side i { font-style: normal; color: #9ca3af; font-size: 12px; }
@@ -20,6 +21,7 @@ body { margin: 0; font: 14px/1.45 "Inter", system-ui, sans-serif; color: #111827
   to { opacity: 1; transform: translateY(0); }
 }
 .panel h1 { font-size: 20px; margin: 0; }
+.panel h2 { font-size: 17px; margin: 0; }
 .lede { color: #6b7280; margin: 4px 0 18px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
@@ -38,3 +40,15 @@ body { margin: 0; font: 14px/1.45 "Inter", system-ui, sans-serif; color: #111827
 .actions button { height: 36px; padding: 0 16px; border-radius: 8px; font: 600 14px/1 inherit; cursor: pointer; }
 .ghost { background: #fff; border: 1px solid #d1d5db; }
 .primary { background: #4f46e5; border: 1px solid #4f46e5; color: #fff; }
+
+.pref { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-top: 1px solid #f3f4f6; }
+.pref p { margin: 2px 0 0; color: #6b7280; font-size: 13px; }
+.sw { flex: none; width: 36px; height: 20px; border-radius: 10px; background: #d1d5db; position: relative; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.sw.on { background: #4f46e5; }
+.sw.on::after { left: 18px; }
+
+.invite { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; }
+.role { flex: none; padding: 4px 10px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 600; }
+.expires { flex: none; color: #6b7280; font-size: 13px; }
+.link { padding: 8px 12px; border-radius: 8px; background: #ecfdf5; color: #065f46; font: 12.5px/1.3 "DejaVu Sans Mono", monospace; white-space: nowrap; }

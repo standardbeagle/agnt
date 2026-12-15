@@ -54,6 +54,29 @@
       <button class="primary" type="button">Save changes</button>
     </div>
   </section>
+
+  <section class="panel">
+    <h2>Notifications</h2>
+    <p class="lede">What Crewdeck emails to workspace admins.</p>
+    <div class="prefs">
+      <div class="pref"><div><b>Weekly summary</b><p>Calls, recordings and storage, every Monday.</p></div><span class="sw on" role="switch" aria-checked="true" aria-label="Weekly summary" tabindex="0"></span></div>
+      <div class="pref"><div><b>New sign-ins</b><p>When a member signs in from a new device.</p></div><span class="sw on" role="switch" aria-checked="true" aria-label="New sign-ins" tabindex="0"></span></div>
+      <div class="pref"><div><b>Storage warnings</b><p>When recordings reach 80% of your plan.</p></div><span class="sw on" role="switch" aria-checked="true" aria-label="Storage warnings" tabindex="0"></span></div>
+      <div class="pref"><div><b>Failed exports</b><p>When a scheduled export does not finish.</p></div><span class="sw" role="switch" aria-checked="false" aria-label="Failed exports" tabindex="0"></span></div>
+      <div class="pref"><div><b>Plan changes</b><p>Seats added or removed, and renewals.</p></div><span class="sw" role="switch" aria-checked="false" aria-label="Plan changes" tabindex="0"></span></div>
+      <div class="pref"><div><b>Product news</b><p>New features, about once a month.</p></div><span class="sw" role="switch" aria-checked="false" aria-label="Product news" tabindex="0"></span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Invite link</h2>
+    <p class="lede">Anyone with this link can join the workspace as a member.</p>
+    <div class="invite" id="invite">
+      <span class="role">Member</span>
+      <span class="expires">Expires in 7 days</span>
+      <code class="link">https://crewdeck.example/join/tallgrass-field-crew?invite=w7Qm2ZkT9xRb4LsV8nYc3HdJ6pFg1KuA</code>
+    </div>
+  </section>
 </main>
 <script src="app.js"></script>
 </body>

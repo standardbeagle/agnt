@@ -5,7 +5,10 @@
 // as a breadcrumb), plus its children. The message the AI receives says the
 // tooltip is fixed, yet its containing block is the settings panel three
 // levels up, because of a transform. Claude finds that transform (the panel's
-// entrance animation ends on translateY(0)) and ends it on none.
+// entrance animation holds its last frame, translateY(0)) and stops it
+// holding. Then the other direction: further down the page an invite link
+// spills out of its card. The user picks the row around it, and the message
+// lists the row's children, with the link flagged as overflowing right.
 //
 // One take against the real agnt stack. The AI's side is the real `agnt mcp`
 // server (../../nothing-happened/segments/mcp.mjs) under a real agent session:
@@ -28,6 +31,10 @@ const REPORT = 'This tooltip opens in the wrong place';
 // not filling forwards drops the transform once the slide-in ends.
 const BAD = 'animation: rise 0.3s ease-out both;';
 const GOOD = 'animation: rise 0.3s ease-out backwards;';
+const REPORT2 = 'This link runs out of its card';
+// A flex item with nowrap text never shrinks below its text unless min-width is 0.
+const LINK = 'monospace; white-space: nowrap; }';
+const LINK_FIX = 'monospace; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }';
 
 const edit = (file, from, to) => {
   const p = path.join(LIVE, file);
@@ -61,6 +68,18 @@ const gap = (d) => d.cf().evaluate(() => {
   return {dx: Math.round(t.left - (h.right + 10)), dy: Math.round(t.top - (h.top - 6)), open: t.width > 0};
 });
 
+// The invite link against its row and the card around them (page px).
+const spill = (d) => d.cf().evaluate(() => {
+  const row = document.getElementById('invite');
+  const r = row.getBoundingClientRect(), l = row.querySelector('.link').getBoundingClientRect();
+  const c = row.closest('.panel').getBoundingClientRect();
+  return {pastRow: Math.round(l.right - r.right), pastCard: Math.round(l.right - c.right), top: Math.round(c.top), vh: innerHeight};
+});
+const toInvite = (d, smooth) => d.cf().evaluate((s) => {
+  const c = document.getElementById('invite').closest('.panel').getBoundingClientRect();
+  window.scrollTo({top: scrollY + c.top - 90, behavior: s ? 'smooth' : 'auto'});
+}, smooth);
+
 export async function setup(d) {
   if (!d.session) throw new Error('this take needs "agentSession": true');
   const sock = d.env.AGNT_SOCKET || process.env.AGNT_SOCKET;
@@ -81,6 +100,12 @@ export default async function run(d) {
 
 async function take(d) {
   const {mcp} = d.prep;
+  // The tallest view of the first story is the lane's, 980 px.
+  // The second defect must not be an unexplained glitch in the first story.
+  const s0 = await spill(d);
+  console.log('  invite link at the start:', JSON.stringify(s0));
+  if (s0.pastCard < 60) throw new Error('the invite link should spill out of its card from the start: ' + JSON.stringify(s0));
+  if (s0.top < 980) throw new Error('the invite card is on camera in the opening: ' + JSON.stringify(s0));
   const PID = d.env.PROXY_ID;
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 9}); };
@@ -133,17 +158,17 @@ async function take(d) {
   const vo3 = d.say('n3', {wait: false});
   // Pick at camera 1, with the whole form in view.
   await d.unfocus({ms: 500});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'top', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
-  await d.sleep(500);
-  await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 400});
+  await d.sleep(350);
+  await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});
   // Pick the tooltip box itself: aim at its top padding, above its title and
   // text (a click on the text picks the <p> inside it).
   const tb = await d.boxOf('#retention-tip');
   const pad = {x: tb.x + tb.width / 2 - 2, y: tb.y + 3, width: 4, height: 4};
   await d.moveTo(pad, {ms: 700});
-  await d.sleep(500);
-  await d.click(pad, {ms: 200, after: 600});
+  await d.sleep(350);
+  await d.click(pad, {ms: 150, after: 350});
   const att = await d.page.evaluate(() => {
     const s = window.__devtool_indicator_internal && window.__devtool_indicator_internal.state;
     const a = s && s.attachments && s.attachments.filter((x) => x.type === 'element').pop();
@@ -176,7 +201,7 @@ async function take(d) {
   await d.sleep(1500);
   const marked = crumb.split(' › ').find((s) => /containing block/.test(s));
   await d.badge(marked, 'from the breadcrumb on the chip · the parent that matters', {mode: 'stamp', at: 'top', holdMs: 4200, sfx: false});
-  await d.sleep(3600);
+  await d.sleep(2600);
 
   // --- send it --------------------------------------------------------------------
   await d.click('#__devtool-message', {frame: 'chrome', ms: 400});
@@ -248,9 +273,90 @@ async function take(d) {
   d.beat('fixed');
   await d.say('n7');
 
+  // --- the other direction: a row, and its children ---------------------------------
+  await d.clearLabels();
+  await d.cf().evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})));
+  await d.unfocus({ms: 500});
+  await toInvite(d, true);
+  await d.sleep(900);
+  const s1 = await spill(d);
+  console.log('  invite link before:', JSON.stringify(s1));
+  if (s1.pastCard < 60 || s1.top > 200) throw new Error('the voice says the link spills out of its card, on camera: ' + JSON.stringify(s1));
+  d.beat('spill');
+  const voC1 = d.say('c1', {wait: false});
+  await d.label('#invite .link', `${s1.pastCard}px past its card`, {tone: 'bad'});
+  await d.sleep(2100);
+  await d.clearLabels();
+  await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
+  await d.sleep(450);
+  await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});
+  const rb = await d.boxOf('#invite');
+  const edge = {x: rb.x + rb.width * 0.6, y: rb.y + 6, width: 4, height: 4}; // the row's own padding, not a child
+  await d.moveTo(edge, {ms: 600});
+  await d.sleep(350);
+  await d.click(edge, {ms: 120, after: 350});
+  const att2 = await d.page.evaluate(() => {
+    const a = window.__devtool_indicator_internal.state.attachments.filter((x) => x.type === 'element').pop();
+    return a ? {selector: a.data.selector, children: a.data.context && a.data.context.children} : null;
+  });
+  console.log('  row attachment:', JSON.stringify(att2));
+  if (!att2 || att2.selector !== '#invite') throw new Error('the pick did not attach the row: ' + JSON.stringify(att2));
+  await voC1;
+
+  const voC2 = d.say('c2', {wait: false});
+  await d.click('#__devtool-message', {frame: 'chrome', ms: 300, after: 100});
+  for (const w of REPORT2.split(/(?<= )/)) { await d.page.keyboard.insertText(w); await d.sleep(90); }
+  await chromeClick(d.page.locator('button', {hasText: 'Send'}), {after: 250});
+  await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
+  await d.hideCursor();
+  log.length = 0;
+  await d.lane(LANE, {fit: 'scale'});
+  let msg2 = null;
+  for (let i = 0; i < 40 && !msg2; i++) {
+    msg2 = (await proxylog({types: ['panel_message'], limit: 5})).map((e) => e.data.message || '').find((m) => m.includes(REPORT2));
+    if (!msg2) await d.sleep(200);
+  }
+  if (!msg2) throw new Error('the second message never reached the proxy log');
+  console.log('  panel_message 2:\n' + msg2);
+  const l2 = msg2.split('\n');
+  const el2 = l2.find((l) => /^- Element `/.test(l)) || '';
+  const is2 = l2.find((l) => /^ {2}is: /.test(l)) || '';
+  const k = l2.findIndex((l) => /^ {2}children: 3:$/.test(l));
+  if (k < 0 || !/`#invite`/.test(el2)) throw new Error('the message should list the row\'s 3 children');
+  const kids = l2.slice(k + 1, k + 4);
+  const flagged = kids.filter((l) => /⚠/.test(l));
+  if (!kids.every((l) => /^ {4}\S+ \d+×\d+ /.test(l))) throw new Error('the voice says each child has its size: ' + JSON.stringify(kids));
+  if (flagged.length !== 1 || !/^ {4}code\.link .*⚠ overflows right$/.test(flagged[0])) throw new Error('the voice says one child, the link, is flagged as overflowing right: ' + JSON.stringify(kids));
+  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT2}"`});
+  await d.term('from the message · the row and its children', {height: 560});
+  const say2 = (l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/`/g, '');
+  for (const l of [el2, is2, l2[k], ...kids.filter((x) => x !== flagged[0])]) { await d.termLine(say2(l), {tone: /^- Element/.test(l) ? 'prompt' : 'mut', keep: 14}); await d.sleep(140); }
+  await voC2;
+  await d.termLine(say2(flagged[0]), {tone: 'bad', keep: 14});
+  d.beat('flag');
+  await d.say('c3');
+
+  const voC4 = d.say('c4', {wait: false});
+  await d.unterm();
+  const ln2 = lineOf('styles.css', LINK);
+  edit('styles.css', LINK, LINK_FIX);
+  await show({t: 'call', s: `Edit styles.css:${ln2}  .link`}, {t: 'ok', s: '+ min-width: 0 · ellipsis'});
+  await reload();
+  await toInvite(d, false);
+  const kids2 = await exec("JSON.stringify(__devtool.elementContext('#invite').children.items.map(function(c){return {label:c.label,width:c.size.width,overflows:c.overflows||null}}))");
+  const s2 = await spill(d);
+  console.log('  after the fix:', JSON.stringify({children: kids2, ...s2}));
+  if (kids2.length !== 3 || kids2.some((c) => c.overflows) || s2.pastRow > 0) throw new Error('the voice says the row fits its card: ' + JSON.stringify({kids2, s2}));
+  await d.lane(0, {ms: 450});
+  await d.unhud();
+  await d.label('#invite .link', 'fits its card', {tone: 'good'});
+  d.sfx('chime');
+  await voC4;
+  await d.sleep(500);
+
   const vo8 = d.say('n8a', {wait: false, breathMs: 0});
   await d.clearLabels();
-  await d.focus('.field:nth-child(3)', {scale: 1.4, ms: 2600, wait: false});
+  await d.focus('#invite', {scale: 1.2, ms: 2600, wait: false});
   await vo8;
   d.mark('tagline');
   await d.sleep(600);
