@@ -41,6 +41,22 @@ measurements, and the take fails if a claimed proof does not hold.
 | [One wait, not four](./slow-loading.md) | A shift board loads four panels one loader at a time: agnt's API audit names a 4-request waterfall and its loading audit a 4-loader cascade; Claude starts the requests together behind one loader, and the same reload measures loaders on screen 3.0 s → 0.9 s | 0:54 |
 | [From bug report to e2e coverage](./debug-to-e2e.md) | One sentence in the panel → layout diagnostics → fix verified on the page → two Playwright tests that fail on the old code and pass on the fix | 1:00 |
 
+## Audits
+
+agnt's audits, each run on a page that looks finished. Claude fixes what
+it finds and the same audit measures the page again.
+
+| Demo | What it covers | Length |
+|------|----------------|--------|
+| [Eight audits. One button.](./audit-full-page.md) | The Full Page Audit on a bike hire page, sent from the panel: the report names the area to fix first, and the same audit goes from C 71 to A 99 | 1:04 |
+| [Boxes with no names](./audit-accessibility.md) | A clinic's booking form: ten accessibility problems, each tied to its element, and a focus ring too faint to follow; F 16 to A 100 | 1:02 |
+| [A customer typed that button](./audit-security.md) | An order desk with a payment key in its code, a formula run as code, a stored sign-in token and an unchecked message listener; F 30 to A 95, with one warning left | 1:06 |
+| [Great page. Called "Home".](./audit-seo.md) | A page with no description, link preview or main heading; Claude writes them from the page's own words, F 56 to A 100 | 1:05 |
+| [Fast for everyone, not just you](./audit-performance.md) | A bike shop on a slow connection: three scripts and four photos hold up the page, and the main picture goes from 4.8 s to 0.2 s | 1:05 |
+| [Looks the same. Easier to change.](./audit-code-health.md) | The DOM and CSS audits on a vet clinic's front desk: duplicate IDs, 320 rows at once and 1,304 inline styles, cleaned up without changing how the forms look | 1:13 |
+| [Find it before your customers do](./audit-text-and-widths.md) | The responsive and text checks on a ferry booking page: a timetable that won't fit a phone and German words that get cut off, then clean in both languages at three widths | 1:08 |
+| [When it's paused, let it rest](./audit-motion.md) | The animation audit on a paused player: two animations that never stop and two costly effects, F 39 to A 100 | 1:06 |
+
 ## Responsive
 
 | Demo | What it covers | Length |
@@ -52,6 +68,8 @@ measurements, and the take fails if a claimed proof does not hold.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
+| [Draw the plan. Get the page.](./wireframe-board.md) | A bookings page laid out on the design board from a template, checked as a phone, a tablet and a desktop, then sent to Claude, which builds the same layout at all three widths | 1:06 |
+| [Design it with your AI, in the browser.](./hifi-design.md) | A ferry timetable on the design board: one crossing becomes a component, a card links to the seats page, the wireframe switches to a finished look, and Claude restyles the open board when you ask | 1:02 |
 | [Score: zero](./design-audit.md) | A purple launch page that jumps while it loads: the design audit goes F to A in two source passes, and a third takes the measured layout shift to zero | 1:04 |
 | [Say it. See it. Ship it.](./design-steer.md) | Two typed prompts steer a plain section to an editorial layout; the fit guard flags options that outgrow the slot; the shipped source matches the preview | 1:19 |
 | [It refused the purple](./design-defaults.md) | Design mode refuses an off-palette option, flags the option that overflows its slot, and checks the shipped source against the preview | 1:11 |
@@ -62,6 +80,8 @@ measurements, and the take fails if a claimed proof does not hold.
 |------|----------------|--------|
 | [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:55 |
 | [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:56 |
+| [Don't write the ticket. Mark it up.](./sketch-markup.md) | Two numbered pins, a circle and an arrow drawn on a theatre's live page become four corrections in the source, each one measured | 1:06 |
+| [Not where you drew it? Send it back.](./sketch-revise.md) | A build from a sketch lands in the wrong place: agnt measures the miss, Edit sketch brings the drawing back, and the next build passes the same check | 1:00 |
 | [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:33 |
 | [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:22 |
 

@@ -33,6 +33,21 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'category',
+          label: 'Audits',
+          collapsed: true,
+          items: [
+            'demos/audit-full-page',
+            'demos/audit-accessibility',
+            'demos/audit-security',
+            'demos/audit-seo',
+            'demos/audit-performance',
+            'demos/audit-code-health',
+            'demos/audit-text-and-widths',
+            'demos/audit-motion',
+          ],
+        },
+        {
+          type: 'category',
           label: 'Responsive',
           collapsed: true,
           items: ['demos/drag-resize', 'demos/resize-components'],
@@ -41,13 +56,19 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Design',
           collapsed: true,
-          items: ['demos/design-audit', 'demos/design-steer', 'demos/design-defaults'],
+          items: [
+            'demos/wireframe-board',
+            'demos/hifi-design',
+            'demos/design-audit',
+            'demos/design-steer',
+            'demos/design-defaults',
+          ],
         },
         {
           type: 'category',
           label: 'Sketch',
           collapsed: true,
-          items: ['demos/live-sketch', 'demos/sketch-build', 'demos/boards', 'demos/feature-flow'],
+          items: ['demos/live-sketch', 'demos/sketch-build', 'demos/sketch-markup', 'demos/sketch-revise', 'demos/boards', 'demos/feature-flow'],
         },
         {
           type: 'category',
