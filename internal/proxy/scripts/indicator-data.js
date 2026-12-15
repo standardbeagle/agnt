@@ -202,20 +202,26 @@
   // sends the active API probe; with no consent only the non-state-changing
   // checks are sent and the rest are listed as withheld.
   // ============================================
-  var securityPending = {}; // request_id -> callback(result, error)
+  var securityPending = {};  // request_id -> callback(result, error), fired once on the terminal response
+  var securityProgress = {}; // request_id -> onProgress(result), fired on every security_progress frame
 
-  function securityRequest(action, params, callback) {
+  // action is "" / "dry-run" | "run" | "status" | "cancel". onProgress, when
+  // given, is called for each security_progress frame of this request_id until
+  // the terminal security_response arrives. Returns the request_id so a caller
+  // can correlate (the dispatch in indicator.js clears both maps on terminal).
+  function securityRequest(action, params, callback, onProgress) {
     if (!core || !core.send) {
       if (callback) callback(null, 'not connected');
-      return;
+      return null;
     }
     var requestID = generateId();
     if (callback) {
       securityPending[requestID] = callback;
       // The probe is bounded by secaudit's own duration ceiling; give the
       // callback generous headroom before it is dropped.
-      setTimeout(function() { delete securityPending[requestID]; }, 120000);
+      setTimeout(function() { delete securityPending[requestID]; delete securityProgress[requestID]; }, 120000);
     }
+    if (onProgress) securityProgress[requestID] = onProgress;
     var payload = { request_id: requestID, action: action };
     if (params) {
       if (params.allow_state_change) payload.allow_state_change = true;
@@ -224,8 +230,10 @@
     var sent = core.send('security_request', payload);
     if (!sent && callback) {
       delete securityPending[requestID];
+      delete securityProgress[requestID];
       callback(null, 'not connected');
     }
+    return requestID;
   }
 
   function applyChaosSnapshot(snap) {
@@ -541,6 +549,7 @@
   I.store = store;
   I.chaosPending = chaosPending;
   I.securityPending = securityPending;
+  I.securityProgress = securityProgress;
   I.securityRequest = securityRequest;
   I.chaosRequest = chaosRequest;
   I.applyChaosSnapshot = applyChaosSnapshot;

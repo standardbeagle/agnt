@@ -75,6 +75,9 @@ var (
 	//go:embed audit-security-active.js
 	auditSecurityActiveJS string
 
+	//go:embed audit-security-panel.js
+	auditSecurityPanelJS string
+
 	//go:embed audit-security.js
 	auditSecurityJS string
 
@@ -375,6 +378,7 @@ var moduleOrder = []moduleEntry{
 	{"audit-css", []string{"utils", "page-dom"}},
 	{"audit-security-checks", []string{"page-dom"}},
 	{"audit-security-active", nil},
+	{"audit-security-panel", nil},
 	{"audit-security", []string{"utils", "audit-utils", "page-dom", "audit-security-checks"}},
 	{"audit-performance", []string{"utils", "audit-utils", "page-dom"}},
 	// audit-api reads the recorded fetch/XHR buffer exposed by api-tracker, so
@@ -647,6 +651,7 @@ var moduleScript = map[string]string{
 	"audit-css":             auditCssJS,
 	"audit-security-checks": auditSecurityChecksJS,
 	"audit-security-active": auditSecurityActiveJS,
+	"audit-security-panel":  auditSecurityPanelJS,
 	"audit-security":        auditSecurityJS,
 	"audit-performance":     auditPerformanceJS,
 	"audit-quality":         auditQualityJS,

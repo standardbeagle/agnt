@@ -27,6 +27,15 @@
   marker and observes whether it reaches a sink, proving a DOM-XSS path without
   running a payload, contacting the network, or leaving the page instrumented —
   every hook and value is restored even if a page handler throws.
+- **Security audit panel (preview → progress → report).** **Tools → Security:
+  attack the dev API** now opens a three-state panel instead of a one-click run:
+  a dry-run **preview** (target, skipped routes, data-changing opt-ins shown
+  unticked, honest-billing note), a **running** state with a progress bar, live
+  findings count and a **Cancel** button, and a combined page-and-API **report**
+  with fixes and the recommended mutation tests. It drives the daemon's
+  `dry-run`/`run`/`status`/`cancel` actions and `security_progress` frames,
+  refuses to run from an untrusted connection, and surfaces "already running"
+  rather than spinning.
 - **Page structure.** **Tools → Page structure** in the panel breaks the live
   page into its container boxes: an outline of the containers that matter,
   with wrapper runs folded, each tagged with what it starts and why

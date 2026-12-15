@@ -57,6 +57,27 @@ makes no network call and writes nothing that outlives the run, and every hook,
 input value and storage key it touches is restored afterwards — even if a page
 handler throws.
 
+## Running it from the panel
+
+**Tools → Security: attack the dev API** opens a panel that runs in three steps,
+so nothing surprising is sent:
+
+1. **Before you run** — a preview, built from a dry run that sends nothing: the
+   target, the routes that will be **skipped** (logout, payment, email), and the
+   data-changing opt-ins (state-changing requests, and DELETE) shown **unticked**.
+   The honest-billing note is here.
+2. **Running** — a progress bar with the current phase, endpoints done, requests
+   sent and a live findings count, and a **Cancel** button that stops the run
+   within about a second.
+3. **Report** — one combined page-and-API report, issues first with their fix,
+   then the recommended mutation tests (a list; agnt does not run them). The
+   honest-billing note is here too. A cancelled run says so and reports only what
+   finished.
+
+Only one run happens per proxy at a time; a second start is refused rather than
+left spinning. The panel refuses to run from an untrusted (public tunnel)
+connection, like every other privileged control.
+
 ## The API half
 
 Sends requests to the endpoints agnt saw your app call, and to your front page,
