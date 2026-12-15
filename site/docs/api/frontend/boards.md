@@ -40,7 +40,7 @@ Boards and components are yours to start. agnt never opens a board, or turns ele
 
 ## Design on this page
 
-Add an empty route to your app (an empty `dashboard.tsx` is enough), open it, and choose **Tools → Design on this page**:
+Add an empty route to your app (an empty `dashboard.tsx` is enough), open it, and choose **Tools → Design on this page** ([see it in a video](/demos/board-on-page)):
 
 - **This page** puts the canvas in the route's content area. Your app's header, navigation, sidebar and footer stay around it. If the page already has content, the entry reads **A new page in this layout**: that content is hidden while you draw, and the AI is told the new page only borrows the layout.
 - **A component** lets you point at the page. Near an element's edge the component goes before or after it, along the direction its parent lays things out; in the middle it goes inside. **↑** takes the element around it, **Esc** cancels. In **Inspect**, **Design here** does the same for the selected element.
