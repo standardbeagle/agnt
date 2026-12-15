@@ -737,7 +737,7 @@
   // ---------------------------------------------------------------------------
   // Drawing on the page (agnt's own mount, never the page's DOM)
   // ---------------------------------------------------------------------------
-  var overlay = { root: null, showing: false, hoverId: null, selectedId: null, raf: 0, listening: false };
+  var overlay = { root: null, showing: false, hoverId: null, selectedId: null, raf: 0, listening: false, placed: [] };
 
   function mount() {
     if (overlay.root && overlay.root.isConnected) return overlay.root;
@@ -758,6 +758,41 @@
     return typeof z === 'number' && z > 0 ? z : 1;
   }
 
+  // Labels sit above their box. With no room above (the box touches the top
+  // of the viewport) or another label already there, a label moves inside
+  // the top of its box, then below it, then inside the bottom, and slides
+  // right past a label it would cover. placeLabel works in the overlay's own
+  // pixels; placed holds the labels drawn so far in this pass.
+  var LABEL_H = 20;
+  function hits(a, b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+  function placeLabel(box, w, h, placed, vw, vh) {
+    var roomInside = box.height >= h + 4;
+    var ys = [box.top - h];
+    if (roomInside) ys.push(box.top);
+    ys.push(box.bottom);
+    if (roomInside) ys.push(box.bottom - h);
+    var x0 = Math.max(0, Math.min(box.left - 2, vw - w));
+    var fallback = null;
+    for (var i = 0; i < ys.length; i++) {
+      var y = ys[i];
+      if (y < 0 || y + h > vh) continue;
+      if (!fallback) fallback = { x: x0, y: y };
+      var cand = { x: x0, y: y, w: w, h: h };
+      for (var tries = 0; tries < 8; tries++) {
+        var block = null;
+        for (var j = 0; j < placed.length; j++) if (hits(cand, placed[j])) { block = placed[j]; break; }
+        if (!block) return { x: cand.x, y: y };
+        cand.x = block.x + block.w + 4;
+        if (cand.x + w > vw || cand.x > box.left + box.width - 24) break;
+      }
+    }
+    // Nowhere free (or the box is off screen): the first spot in view, else
+    // just above the box.
+    return fallback || { x: x0, y: box.top - h >= 0 ? box.top - h : box.top };
+  }
+
   function drawBox(root, el, color, opts) {
     var r = el.getBoundingClientRect();
     if (!hasArea(r)) return null;
@@ -774,14 +809,17 @@
     st.border = (opts.width || 2) + 'px ' + (opts.dashed ? 'dashed ' : 'solid ') + color;
     st.borderRadius = '2px';
     if (opts.fill) st.background = 'color-mix(in srgb, ' + color + ' ' + opts.fill + '%, transparent)';
+    root.appendChild(d);
     if (opts.label) {
       var tag = root.ownerDocument.createElement('span');
+      tag.className = '__devtool-structure-label';
       tag.textContent = opts.label;
       var ts = tag.style;
       ts.position = 'absolute';
-      ts.left = '-2px';
-      ts.top = r.top / z < 22 ? '100%' : 'auto';
-      ts.bottom = r.top / z < 22 ? 'auto' : '100%';
+      ts.boxSizing = 'border-box';
+      ts.left = '0px';
+      ts.top = '0px';
+      ts.height = LABEL_H + 'px';
       ts.whiteSpace = 'nowrap';
       ts.font = '600 12px/18px ui-sans-serif, system-ui, sans-serif';
       ts.padding = '1px 6px';
@@ -793,8 +831,20 @@
       ts.textOverflow = 'ellipsis';
       ts.boxShadow = '0 1px 3px rgba(0,0,0,0.3)';
       d.appendChild(tag);
+      var w = tag.getBoundingClientRect().width / z;
+      if (!(w > 0)) w = Math.min(420, opts.label.length * 7 + 12);
+      var win = pageDom.win();
+      var box = { left: r.left / z, top: r.top / z, width: r.width / z, height: r.height / z, bottom: r.bottom / z };
+      var vw = root.clientWidth || win.innerWidth / z;
+      var vh = root.clientHeight || win.innerHeight / z;
+      var placed = overlay.placed || (overlay.placed = []);
+      var at = placeLabel(box, w, LABEL_H, placed, vw, vh);
+      placed.push({ x: at.x, y: at.y, w: w, h: LABEL_H });
+      // The label is positioned inside the box's border, so offset by it.
+      var bw = opts.width || 2;
+      ts.left = (at.x - box.left - bw) + 'px';
+      ts.top = (at.y - box.top - bw) + 'px';
     }
-    root.appendChild(d);
     return d;
   }
 
@@ -818,39 +868,51 @@
   function drawAll() {
     var root = mount();
     root.textContent = '';
+    overlay.placed = [];
+    var focusId = overlay.hoverId || overlay.selectedId;
+    var focus = focusId ? focusBoxes(focusId) : [];
     if (overlay.showing && last.result) {
       last.els.forEach(function(el, i) {
         var n = nodeFor('n' + i);
         if (!n || n.kind === 'box' || n.kind === 'layout' && n.tags.length === 1 || el === pageDom.body()) return;
         if (!el.isConnected) return;
+        // The focus draws this box with its own label: one box, one label.
+        for (var f = 0; f < focus.length; f++) if (focus[f].el === el) return;
         drawBox(root, el, KIND_COLOR[n.kind] || KIND_COLOR.layout, { width: 2, fill: n.kind === 'problem' ? 10 : 4, label: shortTag(n) });
       });
     }
-    var focus = overlay.hoverId || overlay.selectedId;
-    if (focus) drawFocus(root, focus);
+    focus.forEach(function(b) { drawBox(root, b.el, b.color, b.opts); });
   }
 
-  // drawFocus: one entry's box, plus its stacking root and (for an
-  // absolute/fixed box) its containing block, plus whatever its problems name.
-  function drawFocus(root, id) {
+  // focusBoxes: what one entry's outline draws: its stacking root, and (for an
+  // absolute/fixed box) its containing block, whatever its problems name, and
+  // the entry itself last, on top.
+  function focusBoxes(id) {
     var el = last.byId[id], n = nodeFor(id);
-    if (!el || !n || !el.isConnected) return;
+    if (!el || !n || !el.isConnected) return [];
+    var out = [];
+    var add = function(e, color, opts) {
+      if (!e || e === el) return;
+      for (var i = 0; i < out.length; i++) if (out[i].el === e) return;
+      out.push({ el: e, color: color, opts: opts });
+    };
     var c = pageDom.computed(el);
     if (n.stackingRoot && last.byId[n.stackingRoot] && n.stackingRoot !== id) {
-      drawBox(root, last.byId[n.stackingRoot], KIND_COLOR.stacking, { dashed: true, width: 2, label: 'stacking root · ' + nodeFor(n.stackingRoot).label });
+      add(last.byId[n.stackingRoot], KIND_COLOR.stacking, { dashed: true, width: 2, label: 'stacking root · ' + nodeFor(n.stackingRoot).label });
     }
     if (c.position === 'absolute' || c.position === 'fixed') {
       var cb = containingBlockOf(el, c);
-      if (cb.el) drawBox(root, cb.el, KIND_COLOR['containing-block'], { dashed: true, width: 2, label: 'containing block · ' + labelOf(cb.el) + ' (' + cb.cause + ')' });
+      if (cb.el) add(cb.el, KIND_COLOR['containing-block'], { dashed: true, width: 2, label: 'containing block · ' + labelOf(cb.el) + ' (' + cb.cause + ')' });
     }
     n.problems.forEach(function(p) {
       var f = last.result.problems[p.index];
       if (!f) return;
       var otherId = p.role === 'subject' ? f.causeNode : f.node;
       var other = otherId ? last.byId[otherId] : resolve(p.role === 'subject' ? f.cause : f.selector);
-      if (other && other !== el) drawBox(root, other, KIND_COLOR.problem, { dashed: true, width: 2, fill: 6, label: (p.role === 'subject' ? 'cause · ' : f.label + ' · ') + labelOf(other) });
+      if (other) add(other, KIND_COLOR.problem, { dashed: true, width: 2, fill: 6, label: (p.role === 'subject' ? 'cause · ' : f.label + ' · ') + labelOf(other) });
     });
-    drawBox(root, el, KIND_COLOR[n.kind] || KIND_COLOR.positioned, { width: 3, fill: 12, label: shortTag(n) });
+    out.push({ el: el, color: KIND_COLOR[n.kind] || KIND_COLOR.positioned, opts: { width: 3, fill: 12, label: shortTag(n) } });
+    return out;
   }
 
   function schedule() {

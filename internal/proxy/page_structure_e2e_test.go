@@ -235,6 +235,49 @@ func TestE2E_PageStructure_NamesEveryContextAndTheOverlap(t *testing.T) {
 			assert.GreaterOrEqual(t, shown.Boxes, 6, "every context box is drawn")
 			assert.True(t, shown.Legend, "the legend shows")
 
+			// No label covers another, and none leaves the viewport: the
+			// sticky header touches the top edge, so its label goes inside it
+			// rather than below, where section.trap's label sits.
+			var labels []struct {
+				Text string  `json:"text"`
+				X    float64 `json:"x"`
+				Y    float64 `json:"y"`
+				W    float64 `json:"w"`
+				H    float64 `json:"h"`
+				VW   float64 `json:"vw"`
+			}
+			evalJSON(ctx, t, `var c = __s.content(), o = c.document.getElementById('__devtool-root').shadowRoot.getElementById('__devtool-structure-overlay');
+			  return [].map.call(o.querySelectorAll('.__devtool-structure-label'), function (l) {
+			    var r = l.getBoundingClientRect();
+			    return {text: l.textContent, x: r.left, y: r.top, w: r.width, h: r.height, vw: c.innerWidth}; });`, &labels)
+			require.GreaterOrEqual(t, len(labels), 6, "every drawn box has a label")
+			sawHeader := false
+			for i, a := range labels {
+				assert.GreaterOrEqual(t, a.Y, 0.0, "label %q stays on screen", a.Text)
+				assert.LessOrEqual(t, a.X+a.W, a.VW+0.5, "label %q stays on screen", a.Text)
+				if strings.HasPrefix(a.Text, "header.top") {
+					sawHeader = true
+				}
+				for _, b := range labels[i+1:] {
+					ov := a.X < b.X+b.W-0.5 && b.X < a.X+a.W-0.5 && a.Y < b.Y+b.H-0.5 && b.Y < a.Y+a.H-0.5
+					assert.False(t, ov, "label %q (%v,%v %vx%v) covers %q (%v,%v %vx%v)", a.Text, a.X, a.Y, a.W, a.H, b.Text, b.X, b.Y, b.W, b.H)
+				}
+			}
+			assert.True(t, sawHeader, "the sticky header is labelled: %+v", labels)
+			// section.trap is selected: the selection's outline replaces its
+			// Show on page box, so each element is labelled once.
+			trapLabels, toastLabels := 0, 0
+			for _, l := range labels {
+				if strings.Contains(l.Text, "section.trap") {
+					trapLabels++
+				}
+				if strings.Contains(l.Text, "div#toast.toast") {
+					toastLabels++
+				}
+			}
+			assert.Equal(t, 1, trapLabels, "the selected section.trap is labelled once: %+v", labels)
+			assert.Equal(t, 1, toastLabels, "the trapped toast is labelled once: %+v", labels)
+
 			if dir := os.Getenv("AGNT_E2E_SHOT_DIR"); dir != "" {
 				var png []byte
 				require.NoError(t, cdp.Run(ctx, cdp.CaptureScreenshot(&png)))

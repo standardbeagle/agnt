@@ -190,6 +190,97 @@ describe('pageStructure: problems', () => {
   });
 });
 
+// labelRects: every Show on page label in overlay pixels. A label is placed
+// inside its box's border, so its page spot is box + border + offset. jsdom
+// has no text layout: a label's width is stubbed from its length.
+function labelRects(win, doc) {
+  const o = doc.getElementById('__devtool-structure-overlay');
+  return [...o.querySelectorAll('.__devtool-structure-box')].map((d) => {
+    const t = d.querySelector('.__devtool-structure-label');
+    const bw = parseFloat(d.style.borderWidth || d.style.border);
+    return {
+      text: t.textContent,
+      x: parseFloat(d.style.left) + bw + parseFloat(t.style.left),
+      y: parseFloat(d.style.top) + bw + parseFloat(t.style.top),
+      w: t.getBoundingClientRect().width,
+      h: parseFloat(t.style.height),
+      box: { top: parseFloat(d.style.top), height: parseFloat(d.style.height) },
+    };
+  });
+}
+function stubLabelWidths(win) {
+  const orig = win.HTMLSpanElement.prototype.getBoundingClientRect;
+  win.HTMLSpanElement.prototype.getBoundingClientRect = function () {
+    if (this.className !== '__devtool-structure-label') return orig.call(this);
+    const width = Math.min(420, this.textContent.length * 7 + 12);
+    return { left: 0, top: 0, width, height: 20, right: width, bottom: 20, x: 0, y: 0 };
+  };
+}
+
+describe('Show on page labels', () => {
+  it('keeps every label on screen and off every other label', () => {
+    const { win, doc, PS } = boot();
+    stubLabelWidths(win);
+    PS.analyze();
+    PS.show(true);
+    const rects = labelRects(win, doc);
+    expect(rects.length).toBeGreaterThanOrEqual(6);
+    for (const r of rects) {
+      expect(r.w).toBeGreaterThan(0);
+      expect(r.y, r.text).toBeGreaterThanOrEqual(0);
+      expect(r.y + r.h, r.text).toBeLessThanOrEqual(800);
+      expect(r.x, r.text).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w, r.text).toBeLessThanOrEqual(1000);
+    }
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i], b = rects[j];
+        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        expect(overlap, `${a.text} @${a.x},${a.y} vs ${b.text} @${b.x},${b.y}`).toBe(false);
+      }
+    }
+  });
+
+  it('puts the sticky header\'s label inside the header, not over the box below', () => {
+    const { win, doc, PS } = boot();
+    stubLabelWidths(win);
+    PS.analyze();
+    PS.show(true);
+    const header = labelRects(win, doc).find((r) => r.text.startsWith('header#top'));
+    expect(header).toBeTruthy();
+    // #top is 0..50; section.trap starts at 60, so its label takes 40..60.
+    // Flush with the box's top-left corner: the label sits inside the box's
+    // border, so its offset counts from inside that border.
+    expect(header.y).toBe(0);
+    expect(header.x).toBe(0);
+    expect(header.y + header.h).toBeLessThanOrEqual(header.box.top + header.box.height);
+  });
+
+  it('draws a selected box once, with its focus label, while every box is shown', () => {
+    const { win, doc, PS } = boot();
+    stubLabelWidths(win);
+    const r = PS.analyze();
+    PS.show(true);
+    PS.select(byLabel(r, 'section.trap').id, { noScroll: true });
+    const texts = labelRects(win, doc).map((l) => l.text);
+    // The trap's subject (the modal) and the selected box each appear once.
+    expect(texts.filter((t) => /section\.trap/.test(t))).toHaveLength(1);
+    expect(texts.filter((t) => /div#modal/.test(t))).toEqual(['containing-block trap · div#modal']);
+    // The rest of the shown boxes are still drawn.
+    expect(texts.some((t) => t.startsWith('header#top'))).toBe(true);
+    expect(texts.some((t) => t.startsWith('div.fade'))).toBe(true);
+  });
+
+  it('keeps a label above its box when there is room', () => {
+    const { win, doc, PS } = boot();
+    stubLabelWidths(win);
+    PS.analyze();
+    PS.show(true);
+    const fade = labelRects(win, doc).find((r) => r.text.startsWith('div.fade'));
+    expect(fade.y + fade.h).toBe(fade.box.top);
+  });
+});
+
 describe('findOverlaps', () => {
   it('flags a box drawn over a sibling, once, and spares the near misses', () => {
     const { layout } = boot();
