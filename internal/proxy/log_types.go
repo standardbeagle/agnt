@@ -203,6 +203,11 @@ type FrontendError struct {
 	// that receive the payload without its envelope (the page tracker behind
 	// currentpage, the incident adapter).
 	Untrusted bool `json:"untrusted,omitempty"`
+	// SecurityProbe marks an error raised in the security audit's in-page
+	// frame: it carried the open window's nonce on a trusted connection. It
+	// stays in the traffic log and goes nowhere else (no incident, channel,
+	// overlay, page tracker or swallow-detector signal).
+	SecurityProbe bool `json:"security_probe,omitempty"`
 }
 
 // PerformanceMetric represents frontend performance data.
@@ -243,6 +248,8 @@ type CustomLog struct {
 	Message   string                 `json:"message"`
 	Data      map[string]interface{} `json:"data,omitempty"`
 	URL       string                 `json:"url"`
+	// SecurityProbe: as FrontendError.SecurityProbe.
+	SecurityProbe bool `json:"security_probe,omitempty"`
 }
 
 // Screenshot represents a captured screenshot.

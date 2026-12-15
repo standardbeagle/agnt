@@ -1006,6 +1006,28 @@ cancels the probe. IPC: `PROXY SEC-PROBE` starts a run and returns at once,
 `security_request` frame takes `action` `run`, `status` or `cancel` and pushes
 `security_progress` frames while a run goes.
 
+**In-page phase (panel only)**: `run` with `in_page: true` keeps the run open
+after the API phases, in progress phase `page`, so the panel can re-exercise
+the app in a frame and check that sign-in still refuses while a backend call
+fails. The phase ends at the first of `page-done`, `cancel`, the starting
+connection closing, or 60 s. Only that connection can drive it:
+`page-fault` (`path`, optional `methods`) adds one 503 fault on that exact
+path and returns `nonce` and `rule_id`; `page-fault-clear` removes it. The
+fault is a rule in the proxy's chaos engine, owned by the run. It hits only
+requests carrying the run's `X-Agnt-Security-Probe` value, so the user's own
+tab is never faulted. It works with chaos off and leaves the user's rules as
+they were. Every way the phase ends removes it. The fault is marked a probe and
+the swallowed-error detector never sees it. A browser `error` or `custom_log`
+frame whose `data.probe` is the run's value counts as the audit's own only on
+a trusted connection while the phase is open. It is then kept in the traffic
+log, marked `security_probe`, and reaches no incident, channel, overlay, page
+error list or detector. Residuals, also on the report's limits: subresource
+loads in that frame (images, scripts, styles, the document itself) cannot
+carry the label, so they are neither faulted nor kept out of incidents. App
+script running in that frame can read the run's value while the phase is
+open, for at most 60 s, and could use it to label its own errors or requests
+out of incidents for that time.
+
 **Parameters**:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|

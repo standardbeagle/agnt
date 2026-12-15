@@ -680,6 +680,10 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	// HTTP error injection - return error without calling backend
 	if errorCode, errorMsg := ps.chaosEngine.GetHTTPError(chaosRules); errorCode != 0 {
+		// A fault on the security audit's own labelled request (its in-page
+		// phase) is evidence for the audit, not app behaviour: it is marked a
+		// probe and never watched by the swallowed-error detector.
+		probeFault := AnyRunOwned(chaosRules) || ps.isSecurityProbe(r)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("X-Chaos-Injected", "true")
 		w.WriteHeader(errorCode)
@@ -700,7 +704,8 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 			ResponseBody:      errorMsg,
 			Duration:          time.Since(startTime),
 			Chaos:             true,
-			ChaosSwallowWatch: ps.chaosEngine.SwallowDetectEnabled(),
+			SecurityProbe:     probeFault,
+			ChaosSwallowWatch: ps.chaosEngine.SwallowDetectEnabled() && !probeFault,
 		})
 		return
 	}

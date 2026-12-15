@@ -38,8 +38,12 @@ type wsConnState struct {
 	connID       string
 	captures     map[string]string
 	spawnHandler func(func())
-	id           string
-	timestamp    time.Time
+	// done closes when the connection goes away, before its handler
+	// goroutines are awaited, so a handler that waits on something (the
+	// security run's in-page phase) can stop.
+	done      chan struct{}
+	id        string
+	timestamp time.Time
 
 	// trusted is controlCallerTrusted for the upgrade request: false for a
 	// caller the dev OIDC issuer would not serve (an unauthenticated tunnel
@@ -452,7 +456,12 @@ func (c *wsConnState) handleError(msg *wsMessage) {
 		URL:       truncateUTF8(msg.URL, maxFrontendErrorFieldBytes),
 	}
 	errEntry.Untrusted = !c.trusted
+	errEntry.SecurityProbe = c.probeFrame(msg)
 	c.record(LogEntry{Type: LogTypeError, FrameID: msg.FrameID, Error: &errEntry})
+	if errEntry.SecurityProbe {
+		// The audit's own re-exercise: logged, and nothing more.
+		return
+	}
 	c.ps.pageTracker.TrackError(errEntry, msg.SessionID, msg.FrameID)
 
 	// Auto-forward browser errors to overlay for PTY injection. The
@@ -510,13 +519,26 @@ func (c *wsConnState) handlePerformance(msg *wsMessage) {
 
 func (c *wsConnState) handleCustomLog(msg *wsMessage) {
 	c.record(LogEntry{Type: LogTypeCustom, FrameID: msg.FrameID, Custom: &CustomLog{
-		ID:        c.id,
-		Timestamp: c.timestamp,
-		Level:     truncateUTF8(getStringField(msg.Data, "level"), maxFrontendErrorFieldBytes),
-		Message:   truncateUTF8(getStringField(msg.Data, "message"), maxFrontendErrorStackBytes),
-		Data:      capData(msg.Data),
-		URL:       truncateUTF8(msg.URL, maxFrontendErrorFieldBytes),
+		ID:            c.id,
+		Timestamp:     c.timestamp,
+		Level:         truncateUTF8(getStringField(msg.Data, "level"), maxFrontendErrorFieldBytes),
+		Message:       truncateUTF8(getStringField(msg.Data, "message"), maxFrontendErrorStackBytes),
+		Data:          capData(msg.Data),
+		URL:           truncateUTF8(msg.URL, maxFrontendErrorFieldBytes),
+		SecurityProbe: c.probeFrame(msg),
 	}})
+}
+
+// probeFrame reports whether a browser error/custom_log frame came from the
+// security audit's in-page frame: its "probe" field is the OPEN window's
+// nonce, and the connection is one controlCallerTrusted accepted. An
+// untrusted connection's frame is never honoured, whatever value it carries,
+// and outside the window no value matches.
+func (c *wsConnState) probeFrame(msg *wsMessage) bool {
+	if !c.trusted {
+		return false
+	}
+	return c.ps.pageWindowLabel(getStringField(msg.Data, "probe"))
 }
 
 // handleReplayCapture logs a cross-origin response the page read while a
@@ -1221,7 +1243,7 @@ func (c *wsConnState) handleSecurityRequestMsg(msg *wsMessage) {
 		writeControlResponse(c.asyncConn, "security_response", getStringField(msg.Data, "request_id"), nil, privilegedRefusalMessage)
 		return
 	}
-	c.spawnHandler(func() { c.ps.handleSecurityRequest(c.asyncConn, msg.Data) })
+	c.spawnHandler(func() { c.ps.handleSecurityRequest(c.asyncConn, msg.Data, c.connID, c.done) })
 }
 
 // handleVoiceStart starts a voice transcription session.

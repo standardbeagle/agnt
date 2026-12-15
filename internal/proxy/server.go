@@ -86,6 +86,10 @@ type ProxyServer struct {
 	startTime         time.Time
 	requestSeq        atomic.Int64
 	lastAppRequest    atomic.Int64 // unix nanos; see LastAppRequestAt
+	// secPage is the security run's open in-page phase, nil outside it
+	// (secaudit_window.go). Read by the error/custom_log frame handlers and
+	// the run-owned chaos rule's gate.
+	secPage atomic.Pointer[secPageWindow]
 	mu                sync.Mutex
 	cancelFunc        context.CancelFunc
 	// started and stopAnnounced are guarded by mu: Start succeeded, and the

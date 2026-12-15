@@ -509,10 +509,12 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 // limitsFor states, truthfully, everything the run did not cover.
 func limitsFor(cfg Config, probed, all []Endpoint) []string {
 	lims := []string{
-		"Session-cookie-authenticated endpoints are probed WITHOUT the browser's session (the proxy redacts cookies), so findings are from an unauthenticated viewpoint. Access control that depends on who is signed in is not tested.",
+		"Most API checks are sent WITHOUT the browser's session (the proxy redacts cookies), so their findings are from an unauthenticated viewpoint. Only checks whose exercised_as is page_session were sent from a trusted page with the app's own session; other access control that depends on who is signed in is not tested.",
 		"Business-logic flaws, authorization between two real users (IDOR/BOLA) without configured personas, and anything needing a valid multi-step session are not tested.",
 		"Only endpoints agnt actually observed the app call are probed; routes never exercised in the browser are invisible to it.",
-		"This is a baseline, not a penetration test: timing/blind injection, second-order and stored attacks, and deep protocol fuzzing are out of scope.",
+		"This is a baseline, not a penetration test: timing/blind injection, second-order attacks other than the stored-XSS check, and deep protocol fuzzing are out of scope.",
+		"signin-fail-open is not probed from the API: it is covered page-side, by the panel's in-page phase, which faults the app's session dependency inside an audit frame.",
+		"header-injection (CR/LF reaching a response header) is not probed: Go's HTTP client strips CR/LF from header values, so a faithful test needs a raw connection, and the signal is low for that cost.",
 	}
 	if !cfg.Consent.StateChanging {
 		lims = append(lims, "State-changing requests (POST/PUT/PATCH and destructive GETs) were NOT sent — enable state-change consent to probe them, which will create or modify test data.")
