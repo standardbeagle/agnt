@@ -89,9 +89,9 @@ type ProxyServer struct {
 	// secPage is the security run's open in-page phase, nil outside it
 	// (secaudit_window.go). Read by the error/custom_log frame handlers and
 	// the run-owned chaos rule's gate.
-	secPage atomic.Pointer[secPageWindow]
-	mu                sync.Mutex
-	cancelFunc        context.CancelFunc
+	secPage    atomic.Pointer[secPageWindow]
+	mu         sync.Mutex
+	cancelFunc context.CancelFunc
 	// started and stopAnnounced are guarded by mu: Start succeeded, and the
 	// matching proxy_stopped diagnostic has been emitted.
 	started       bool
