@@ -898,6 +898,10 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 | `jwt` | api | Unsigned tokens accepted |
 | `rate-limiting` | api | No limit on repeated requests |
 | `server-stability` | api | A request that takes the server down |
+| `service-worker` | page | A service worker that can cache and replay responses |
+| `prototype-pollution` | page | Script that merges input into objects by a key path (prototype pollution) |
+| `dom-xss-sink` | page | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
+| `sensitive-response-fields` | page | Secrets or tokens in bootstrap JSON the page already holds |
 <!-- secaudit-checks:end -->
 
 **Safety limits** (enforced in `internal/secaudit`, not just documented): the

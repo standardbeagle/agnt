@@ -86,6 +86,9 @@ func TestRegistry_EveryCheckHasAHoleAndAQuietTwin(t *testing.T) {
 		return CheckOutcome{}
 	}
 	for _, c := range Checks {
+		if c.Engine == "browser" {
+			continue // proven in the jstest tier; see TestBrowserChecks_RegistryMatchesShippedJS
+		}
 		if provenElsewhere[c.ID] != "" {
 			continue
 		}

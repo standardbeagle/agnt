@@ -731,6 +731,36 @@
       });
     }
 
+    // Browser-engine registry checks (audit-security-checks.js): service
+    // worker, prototype pollution, DOM source->sink flow, secrets in bootstrap
+    // JSON. They are the same four checks the Go registry lists with
+    // Engine:"browser", so the panel's one Security action surfaces them with
+    // the rest. A `not_tested` result adds nothing (it is a coverage note, not
+    // a finding); a `found` lands in the right bucket by severity.
+    if (window.__devtool_audit_security_checks && typeof window.__devtool_audit_security_checks.run === 'function') {
+      var regFindings;
+      try { regFindings = window.__devtool_audit_security_checks.run({ document: document, window: window }) || []; }
+      catch (e) { regFindings = []; }
+      for (var rf = 0; rf < regFindings.length; rf++) {
+        var find = regFindings[rf];
+        if (!find || find.status !== 'found') continue;
+        var issue = {
+          type: find.check,
+          severity: find.severity === 'critical' || find.severity === 'high' ? 'critical'
+            : (find.severity === 'medium' ? 'error' : (find.severity === 'low' ? 'warning' : 'info')),
+          message: find.what || find.check,
+          fix: find.fix,
+          vector: find.evidence,
+          confidence: find.confidence
+        };
+        if (issue.severity === 'critical') critical.push(issue);
+        else if (issue.severity === 'error') errors.push(issue);
+        else if (issue.severity === 'warning') warnings.push(issue);
+        else informational.push(issue);
+        if (checksRun.indexOf(find.check) === -1) checksRun.push(find.check);
+      }
+    }
+
     // Combine all issues
     var allIssues = critical.concat(errors).concat(warnings).concat(informational);
 

@@ -335,6 +335,11 @@ func sortFindings(fs []Finding) []Finding {
 func rollup(st *runState) []CheckOutcome {
 	out := make([]CheckOutcome, 0, len(Checks))
 	for _, info := range Checks {
+		// Browser-engine checks run in the page script, not here; the Go API
+		// report never speaks for them.
+		if info.Engine == "browser" {
+			continue
+		}
 		o := CheckOutcome{Check: info.ID, Status: StatusNotTested, Reason: "nothing observed gave this check something to test"}
 		if cs := st.checks[info.ID]; cs != nil {
 			o.Found = cs.found
