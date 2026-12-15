@@ -363,6 +363,18 @@ describe('findOverlaps: open popups', () => {
 });
 
 describe('elementContext', () => {
+  it('breadcrumb leaves no parenthesis open when the cause has one', () => {
+    const { PS } = boot();
+    const ctx = {
+      label: 'p',
+      ancestors: [
+        { label: 'div#tip.tip', tags: [], containingBlock: { cause: 'nearest block container (display: block)' } },
+        { label: 'body', tags: [] },
+      ],
+    };
+    expect(PS.breadcrumb(ctx)).toBe('body › div#tip.tip(nearest block container → containing block) › p');
+  });
+
   it('walks up to body with the containing block and stacking context marked', () => {
     const { PS } = boot();
     const ctx = PS.elementContext('#modal');

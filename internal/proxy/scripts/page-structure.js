@@ -668,12 +668,25 @@
     };
   }
 
+  // shortCause: the property that makes a containing block, for the
+  // breadcrumb: "transform: matrix(…)" → "transform", and "nearest block
+  // container (display: block)" → "nearest block container". Cut at the first
+  // " (" or ":", whichever comes first, so no parenthesis is left open.
+  function shortCause(cause) {
+    var s = String(cause || '');
+    var cut = s.length;
+    var p = s.indexOf(' ('), c = s.indexOf(':');
+    if (p >= 0) cut = Math.min(cut, p);
+    if (c >= 0) cut = Math.min(cut, c);
+    return s.slice(0, cut).trim() || s;
+  }
+
   // breadcrumb: body › main.layout(grid) › section.trap(transform → containing block) › div.card
   function breadcrumb(ctx) {
     if (!ctx || ctx.error || !ctx.ancestors) return '';
     var parts = ctx.ancestors.slice().reverse().map(function(a) {
       var notes = [];
-      if (a.containingBlock) notes.push(a.containingBlock.cause.split(':')[0] + ' → containing block');
+      if (a.containingBlock) notes.push(shortCause(a.containingBlock.cause) + ' → containing block');
       if (a.stackingContext && !a.containingBlock) notes.push('stacking context');
       if (!notes.length) {
         var lay = a.tags.filter(function(t) { return t.kind === 'layout'; })[0];
