@@ -455,3 +455,15 @@ func TestViewCSP(t *testing.T) {
 		t.Errorf("remote img-src = %q", got)
 	}
 }
+
+func TestRenderView_ImageProxy(t *testing.T) {
+	m := &Message{ID: "m1", Kind: KindEmail, HTML: `<img src="http://localhost:3000/logo.png"><img src="https://cdn.example/x.png">`}
+	opts := RenderOptions{AppOrigins: []string{"http://localhost:3000"}, ImageProxy: "/img?u="}
+	doc, notes := RenderView(m, opts)
+	if !strings.Contains(string(doc), `src="/img?u=http%3A%2F%2Flocalhost%3A3000%2Flogo.png"`) || notes.Blocked != 1 {
+		t.Errorf("%s %+v", doc, notes)
+	}
+	if got := directive(ViewCSP(opts), "img-src"); got != "data: 'self'" {
+		t.Errorf("img-src = %q", got)
+	}
+}

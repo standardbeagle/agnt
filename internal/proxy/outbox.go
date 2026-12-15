@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ const (
 	outboxPrefix     = "/__devtool_outbox/"
 	outboxViewPath   = outboxPrefix + "view/"
 	outboxNotifyPath = outboxPrefix + "notify"
+	outboxImagePath  = outboxPrefix + "img"
+
+	maxOutboxImageBytes = 8 << 20
 
 	maxNotificationBytes = 64 << 10
 )
@@ -129,6 +133,8 @@ func (ps *ProxyServer) serveOutbox(w http.ResponseWriter, r *http.Request) {
 		ps.serveOutboxView(w, r, o)
 	case r.URL.Path == outboxNotifyPath:
 		ps.serveOutboxNotify(w, r, o)
+	case r.URL.Path == outboxImagePath:
+		ps.serveOutboxImage(w, r)
 	default:
 		http.Error(w, "agnt outbox: no such path", http.StatusNotFound)
 	}
@@ -146,11 +152,57 @@ func (ps *ProxyServer) serveOutboxView(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 	q := r.URL.Query()
-	opts := outbox.RenderOptions{Part: q.Get("part"), AppOrigins: ps.outboxAppOrigins(), Remote: q.Get("remote") == "1"}
+	opts := outbox.RenderOptions{Part: q.Get("part"), AppOrigins: ps.outboxAppOrigins(), Remote: q.Get("remote") == "1", ImageProxy: outboxImagePath + "?u="}
 	doc, _ := outbox.RenderView(m, opts)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", outbox.ViewCSP(opts))
 	w.Write(doc)
+}
+
+// outboxImageClient fetches a message's images from the app. It has no
+// cookie jar and follows no redirect.
+var outboxImageClient = &http.Client{
+	Timeout:       10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// serveOutboxImage fetches an image a message takes from the app, without
+// the user's cookies or anything else from the panel's request. Rendering it
+// from the app's origin directly would send the user's session with it, to a
+// URL the message's author chose.
+func (ps *ProxyServer) serveOutboxImage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	u, err := url.Parse(r.URL.Query().Get("u"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		!slices.ContainsFunc(ps.outboxAppOrigins(), func(o string) bool { return strings.EqualFold(o, u.Scheme+"://"+u.Host) }) {
+		http.Error(w, "agnt outbox: only the app's own images are fetched", http.StatusForbidden)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		http.Error(w, "agnt outbox: bad image address", http.StatusBadRequest)
+		return
+	}
+	req.Header.Set("Accept", "image/*")
+	resp, err := outboxImageClient.Do(req)
+	if err != nil {
+		http.Error(w, "agnt outbox: the app did not answer for the image", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	ct := resp.Header.Get("Content-Type")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(strings.ToLower(ct), "image/") {
+		http.Error(w, "agnt outbox: the app did not answer with an image", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	// An SVG opened on its own is a document: nothing in it may run.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	io.Copy(w, io.LimitReader(resp.Body, maxOutboxImageBytes))
 }
 
 // serveOutboxNotify records a notification the page or its service worker

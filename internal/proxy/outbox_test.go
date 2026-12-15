@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -297,4 +300,55 @@ func TestOutbox_NotificationRecordingIsInjected(t *testing.T) {
 	ps.SetOutbox(outbox.New(nil), false)
 	page, _ := get("/?"+frameMarkerParam+"=f1", content)
 	assert.NotContains(t, page, flag, "notifications false")
+}
+
+// A caught message's images from the app are fetched by the proxy without
+// the user's cookies: the view points them at the image route, and the route
+// forwards nothing from the panel's request. Loaded straight from the app's
+// origin they carried the user's session to whatever URL the message named.
+func TestOutboxImages_NoCookiesReachTheApp(t *testing.T) {
+	var mu sync.Mutex
+	var cookies []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		cookies = append(cookies, r.Header.Get("Cookie"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("\x89PNG"))
+	}))
+	t.Cleanup(backend.Close)
+	ps := startWrapProxy(t, backend)
+	box := outbox.New(nil)
+	ps.SetOutbox(box, false)
+	app := "http://" + ps.ListenAddr
+	m := orderEmail()
+	m.HTML = `<p>Hi</p><img src="` + app + `/account/delete?confirm=1"><img src="https://tracker.example/p.gif">`
+	id := box.Add(m)
+
+	get := func(path string) (*http.Response, string) {
+		req, err := http.NewRequest("GET", app+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Cookie", "session=user-secret")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	resp, view := get("/__devtool_outbox/view/" + id)
+	require.Equal(t, 200, resp.StatusCode, view)
+	src := "/__devtool_outbox/img?u=" + url.QueryEscape(app+"/account/delete?confirm=1")
+	assert.Contains(t, view, `src="`+html.EscapeString(src)+`"`)
+	assert.NotContains(t, view, `src="`+app)
+	assert.Contains(t, resp.Header.Get("Content-Security-Policy"), "img-src data: 'self';")
+
+	resp, body := get(src)
+	require.Equal(t, 200, resp.StatusCode, body)
+	assert.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+	mu.Lock()
+	assert.Equal(t, []string{""}, cookies, "the app got the user's cookie")
+	mu.Unlock()
+
+	resp, _ = get("/__devtool_outbox/img?u=" + url.QueryEscape("https://tracker.example/p.gif"))
+	assert.Equal(t, 403, resp.StatusCode, "another host is not fetched")
 }

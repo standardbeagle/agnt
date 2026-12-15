@@ -3,6 +3,7 @@ package outbox
 import (
 	"html"
 	"net/url"
+	"slices"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
@@ -22,6 +23,11 @@ type RenderOptions struct {
 	// Remote also allows images from any http(s) host. The user asks for it
 	// per message: loading one tells its host the message was opened.
 	Remote bool
+	// ImageProxy, when set, is a same-origin path that fetches an app image
+	// without the user's cookies; the image's URL is appended, escaped. An
+	// image straight from the app's origin would carry the user's session to
+	// whatever URL the message names.
+	ImageProxy string
 }
 
 // ViewCSP is the policy of a rendered message. The document is hostile
@@ -31,9 +37,13 @@ type RenderOptions struct {
 // allow-same-origin is what lets the panel read the rendered text to mark it.
 func ViewCSP(opts RenderOptions) string {
 	img := "data:"
-	for _, o := range opts.AppOrigins {
-		if u, err := url.Parse(o); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") && !strings.ContainsAny(u.Host, " ;,'\"") {
-			img += " " + u.Scheme + "://" + u.Host
+	if opts.ImageProxy != "" {
+		img += " 'self'"
+	} else {
+		for _, o := range opts.AppOrigins {
+			if u, err := url.Parse(o); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") && !strings.ContainsAny(u.Host, " ;,'\"") {
+				img += " " + u.Scheme + "://" + u.Host
+			}
 		}
 	}
 	if opts.Remote {
@@ -167,6 +177,8 @@ func (s *sanitizer) attrs(n *xhtml.Node) {
 				continue
 			case !ok:
 				s.notes.Blocked++
+			case s.opts.ImageProxy != "" && s.fromApp(a.Val):
+				a.Val = s.opts.ImageProxy + url.QueryEscape(strings.TrimSpace(a.Val))
 			}
 		}
 		kept = append(kept, a)
@@ -196,6 +208,12 @@ func (s *sanitizer) loads(raw string) (ok, relative bool) {
 		}
 	}
 	return false, false
+}
+
+// fromApp reports whether an image URL is on one of the app's origins.
+func (s *sanitizer) fromApp(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && slices.ContainsFunc(s.opts.AppOrigins, func(o string) bool { return strings.EqualFold(o, u.Scheme+"://"+u.Host) })
 }
 
 func find(n *xhtml.Node, a atom.Atom) *xhtml.Node {

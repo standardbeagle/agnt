@@ -46,7 +46,9 @@ The panel gets an **Outbox** tab with the number of messages you have not
 opened. Open one to see it as a mail app would show it, as plain text, or as raw
 headers, at full width or phone width.
 
-Images on other servers stay blocked until you press *Load remote images*.
+Images from your app load, fetched by agnt without your browser's cookies, so
+an image address in a message cannot act as you on the app. Images on other
+servers stay blocked until you press *Load remote images*.
 Nothing in a message can run, and its links go nowhere; hover one to read its
 address.
 
