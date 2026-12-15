@@ -368,7 +368,7 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 // limitsFor states, truthfully, everything the run did not cover.
 func limitsFor(cfg Config, probed, all []Endpoint) []string {
 	lims := []string{
-		"Session-cookie-authenticated endpoints are probed WITHOUT the browser's session (the proxy redacts cookies), so findings there are from an unauthenticated viewpoint; the page-side audit covers the authenticated session.",
+		"Session-cookie-authenticated endpoints are probed WITHOUT the browser's session (the proxy redacts cookies), so findings are from an unauthenticated viewpoint. Access control that depends on who is signed in is not tested.",
 		"Business-logic flaws, authorization between two real users (IDOR/BOLA) without configured personas, and anything needing a valid multi-step session are not tested.",
 		"Only endpoints agnt actually observed the app call are probed; routes never exercised in the browser are invisible to it.",
 		"This is a baseline, not a penetration test: timing/blind injection, second-order and stored attacks, and deep protocol fuzzing are out of scope.",

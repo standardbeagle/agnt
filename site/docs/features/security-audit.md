@@ -7,11 +7,9 @@ import DemoVideo from '@site/src/components/DemoVideo';
 # Security Audit
 
 agnt's security audit is a **baseline** that helps you move an app out of
-development. It has two halves that read as one report: a **page** audit that
-runs in the browser over your live page, and an **API** audit that actively
-probes the endpoints agnt saw your app call. They cross-link, so a header
-finding on the page points at the request that should carry it, and an API
-finding points back at the page behaviour that reaches it.
+development. It has two halves: a **page** audit that runs in the browser over
+your live page, and an **API** audit that probes the endpoints agnt saw your app
+call.
 
 <DemoVideo
   src="/video/audit-security.webm"
@@ -29,36 +27,53 @@ find. An "A" never means "secure".
 
 ## The page half
 
-Runs in the browser, same-origin, over your live page and its own script files
-and storage. Passively it checks:
+Runs in the browser over your live page. It only reads. It checks for:
 
-- response and `<meta>` security headers and CSP quality, cookies, CORS as
-  observed
-- DOM XSS sources→sinks, prototype-pollution patterns, open redirect,
-  `postMessage` listeners without an origin check (judged per script)
-- service workers, source maps, secrets in bundles and browser storage, verbose
-  errors
+- secrets in page source; markup and scripts open to
+  XSS, `eval`, sensitive browser storage, mixed content, insecure forms,
+  clickjacking protection in `<meta>`, redirect code, `postMessage` listeners
+  without an origin check, third-party and inline scripts, missing SRI, `noopener`
 
-Active in-page canary probing (driving a source and observing whether a canary
-reaches a sink) is event-driven and belongs to agnt's real-browser test tier, so
-the synchronous page audit does not run it — it would not be able to observe a
-sink honestly. For active testing, the API half below drives real requests. The
-page half is the API reference
-[`auditSecurity()`](/api/frontend/security-validation).
+It does not inject anything into the page to see what runs. The function behind
+it is [`auditSecurity()`](/api/frontend/security-validation).
 
 ## The API half
 
-Runs against the endpoints agnt observed your app call, on the proxy's own
-upstream. It actively probes for:
+Sends requests to the endpoints agnt saw your app call, and to your front page,
+without a signed-in session. It looks for:
 
-- missing authentication on account/admin-scoped endpoints
-- injection (SQL, path traversal, server-side template), judged by comparing
-  against a baseline response and confirmed twice
-- verbose error disclosure, CORS origin reflection, method tampering / TRACE
-- JWT `alg:none` acceptance, and whether a short burst is rate-limited
+- framing, MIME-sniffing and referrer headers on documents
+- a missing Content-Security-Policy, or one that still lets injected script run
+- session cookies without HttpOnly or SameSite
+- source maps that hand out original source
+- API responses without nosniff, or naming the server stack
+- any origin allowed to read responses
+- TRACE echoing requests back
+- account data served without signing in
+- input reaching a SQL statement
+- input reaching a file path
+- input evaluated by a server-side template
+- stack traces in error responses
+- unsigned tokens accepted
+- no limit on repeated requests
+- a request that takes the server down
 
 Every check is reported **found**, **passed**, or **not tested** (with the
 reason), and the report always lists what it did not cover.
+
+## What it does not cover
+
+- Active probes inside the page. Nothing drives the URL, inputs, `postMessage`,
+  storage or `window.name` to see whether a value reaches a dangerous sink.
+- Anything behind sign-in. The probe sends no session, because agnt's traffic
+  log redacts credentials. For the same reason `jwt` reports not tested.
+- One user reading another's data, mass assignment, type confusion, malformed
+  and oversized bodies, NoSQL and command injection, stored or reflected XSS
+  through the API, CSRF, open redirects and header injection in the API, and
+  double-submit races.
+- Prototype pollution, service workers and source-to-sink tracing in the page.
+- Business logic. Recommended tests are a list; agnt does not run them.
+- Endpoints agnt has not seen the app call.
 
 ## Recommended mutation tests
 
@@ -67,16 +82,14 @@ parts:
 
 - **Procedural** — deterministic, derived from the endpoints, parameters and
   bodies agnt observed. Each carries the request, the mutation, the expected
-  safe response, why it matters, the risk, whether it changes data, and whether
-  the active run already ran it.
+  safe response, why it matters, the risk and whether it changes data.
 - **AI-suggested** — the business-logic cases a rule cannot derive (a negative
   quantity, reusing a one-time coupon, skipping a checkout step, approving your
   own request). agnt hands your coding assistant a redacted brief; its
   suggestions are validated against a closed schema and the endpoints agnt
-  actually observed before any of them can run.
+  actually observed.
 
-AI-suggested tests are proposals until run; running one goes through the same
-safety limits as every other probe.
+agnt does not run either kind for you. They are a list to work through.
 
 ## Safety
 
@@ -91,8 +104,9 @@ The active audit is designed to be safe to run against your own dev app:
   opt-in; logout, payment and email/SMS routes are skipped and listed.
 - Hard caps bound request count, rate, concurrency, body size and duration —
   this is testing, not a load tool.
-- Probe traffic is labelled and kept out of your incident inbox, error alerts
-  and flow history. Secrets are redacted from findings.
+- Probe traffic is labelled and stays out of the traffic log and flow history. An
+  error your dev server prints while being probed can still show up as an
+  incident. Secrets are redacted from findings.
 - If the dev server stops responding mid-run, the audit stops and names the
   request that preceded it.
 
@@ -108,11 +122,12 @@ security_audit {proxy_id: "dev", action: "api", active: true}
 security_audit {proxy_id: "dev", action: "api", active: true, allow_state_change: true}
 ```
 
-Or from the panel's **Audit → Security**.
+The page half is also in the panel, under **Audit → Security**.
 
 ## See also
 
 - Demo: [A customer typed that button](/demos/audit-security)
 - API: [Security & Validation Auditing](/api/frontend/security-validation)
+- Guide: [Find API waste](/guides/api-flow-waste-ai)
 - [Other audits](/api/frontend/quality-auditing) (accessibility, SEO, performance, loading)
 - [Safe by default](/demos/safe-by-default) — agnt's own exposure posture

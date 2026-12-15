@@ -3,23 +3,17 @@
 ## [Unreleased]
 
 ### Added
-- **Security audit (page + API, cross-linked).** The `security_audit` tool and
-  the panel's Audit → Security run one combined baseline. The page half (passive
-  and an opt-in active pass) checks headers/CSP, cookies, CORS, DOM XSS
-  sources→sinks, prototype pollution, open redirect, postMessage, service
-  workers, source maps and secrets; the API half actively probes the endpoints
-  agnt observed the app call for missing auth, injection, verbose errors, CORS
-  reflection, method tampering, JWT alg:none and rate limiting. It also lists
-  recommended mutation tests — procedural (derived from observed traffic) and
-  AI-suggested (business-logic cases your coding assistant proposes, validated
-  against a closed schema). The active API probe is a separate `active:true`
-  choice; state-changing and DELETE requests need their own opt-ins; the probe
-  only ever touches the proxy's own loopback/private upstream, with hard caps on
-  count, rate, concurrency, body size and duration, and labelled traffic that
-  stays out of incidents and flow history. It is billed everywhere as a baseline
-  to help move an app out of development — not a proof of security, a penetration
-  test, or a code review. Design note:
-  `docs/design/2026-12-15-security-audit-baseline.md`.
+- **Security audit (page + API).** The `security_audit` tool runs a page audit,
+  and, with `active: true`, probes the API endpoints agnt saw the app call. The
+  probe covers document and API headers, CSP quality, session cookie flags,
+  source maps, CORS, TRACE, account data served without signing in, SQL, path
+  and template injection, stack traces and rate limiting. It sends no session.
+  Requests that change data, and DELETE, each need their own opt-in. Only the
+  proxy's own upstream is contacted, and only on a loopback or private address,
+  under caps on count, rate, concurrency, body size and duration. It also lists
+  recommended mutation tests, which agnt does not run. This is a baseline for
+  moving out of development, not a penetration test or a code review. What it
+  leaves out: `docs/design/2026-12-15-security-audit-baseline.md`.
 - **Page structure.** **Tools → Page structure** in the panel breaks the live
   page into its container boxes: an outline of the containers that matter,
   with wrapper runs folded, each tagged with what it starts and why

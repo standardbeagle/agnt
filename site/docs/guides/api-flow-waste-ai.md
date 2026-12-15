@@ -85,3 +85,5 @@ proxy {action: "exec", id: "dev", target: "inner", code: "__devtool.react.render
 ```
 
 A page without React says `react: "absent"` and why; it never returns an empty success. See also [React re-renders](./react-rerender-debugging-ai.md).
+
+The same observed endpoints feed the [security audit](/features/security-audit), which probes them for common security problems.

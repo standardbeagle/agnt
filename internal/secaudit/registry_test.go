@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -131,5 +132,26 @@ func TestCSPWeaknesses(t *testing.T) {
 		if (len(got) > 0) != weak {
 			t.Errorf("%q: weaknesses %v, want any=%v", policy, got, weak)
 		}
+	}
+}
+
+// The documented table is the registry, so the docs cannot claim a check that
+// does not exist.
+func TestDocsTableMatchesRegistry(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/mcp-tools.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(raw), "<!-- secaudit-checks:start -->\n")
+	got, _, ok2 := strings.Cut(rest, "<!-- secaudit-checks:end -->")
+	if !ok || !ok2 {
+		t.Fatal("docs/mcp-tools.md has no secaudit-checks table")
+	}
+	want := "| Check | Covers | What it looks for |\n|---|---|---|\n"
+	for _, c := range Checks {
+		want += fmt.Sprintf("| `%s` | %s | %s |\n", c.ID, c.Side, c.Title)
+	}
+	if got != want {
+		t.Errorf("docs table differs from secaudit.Checks\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }

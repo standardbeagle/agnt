@@ -195,7 +195,7 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 			Where: path, Method: ep.Method,
 			What:     "a protected-looking endpoint returned data to a request with no credentials",
 			Evidence: "status " + itoa(base.Status) + "; body " + snippet(base.Body, 160),
-			Fix:      "require and verify authentication on this endpoint before returning data; the page-side audit also checks this with the real session",
+			Fix:      "require and verify authentication on this endpoint before returning data",
 		})
 		return nil
 	}
@@ -207,8 +207,9 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 // looksProtected matches only clearly account- or admin-scoped paths. A bare
 // /api/ prefix is deliberately NOT enough: plenty of /api/ endpoints are public
 // by design (search, catalogue, health), and flagging those is the exact false
-// positive the baseline must avoid. The page-side audit, which has the real
-// session, covers access control on endpoints this heuristic cannot judge.
+// positive the baseline must avoid.
+// The probe sends no session, so access control that depends on who is signed
+// in is out of its reach and is reported as not covered.
 func looksProtected(path string) bool {
 	l := strings.ToLower(path)
 	for _, p := range []string{"/admin", "/me", "/account", "/profile", "/settings", "/private", "/internal", "/billing", "/orders", "/wallet"} {

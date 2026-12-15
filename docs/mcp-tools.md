@@ -37,7 +37,7 @@ for an explicit audit request, not routine debugging.
 | `diagnose` | Dead-click triage in one call (`action:"click"`), or layout composite (`action:"layout"`: layout diagnose + current-viewport responsive risk + stacking/container causes, `screenshot_recommended` when a visual finding exists) |
 | `api_audit` | API efficiency audit (waterfall, N+1, duplicate, chatty-load) over the fetch/XHR buffer |
 | `loading_audit` | Loading-UX audit (spinner cascade + concurrent fragmentation) over the spinner timeline |
-| `security_audit` | Security baseline, page + API cross-linked (`page`, `recommend`, `api`, `validate`). Active API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
+| `security_audit` | Security baseline: a page audit and an API probe (`page`, `recommend`, `api`, `validate`). The API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; the target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
 | `snapshot` | Visual regression testing (baseline, compare, list, delete, get, screenshot) |
 | `daemon` | Daemon management (status, info, start, stop, restart, stop_all, restart_all, startup_log, doctor) |
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
@@ -839,52 +839,69 @@ spinner-cascade (1)
 
 ## security_audit Tool
 
-A security **baseline** to help move an app out of development, in one combined
-report with a page half and an API half that cross-link. It finds common,
-obvious problems; it cannot prove an app is secure, and it is **not** a
-penetration test or a code review. An "A" means these checks found nothing, not
-that there is nothing to find. See the design note
-`docs/design/2026-12-15-security-audit-baseline.md` for the threat model and the
-full list of what it does not cover.
+A security **baseline** to help move an app out of development: a page audit and
+an API probe. It finds common, obvious problems; it cannot prove an app is
+secure, and it is **not** a penetration test or a code review. An "A" means these
+checks found nothing, not that there is nothing to find. What it does not cover
+is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 
 **Actions**:
-- `page` (default) — the passive, in-page audit (`audit-security.js`): response
-  security headers and CSP quality, cookies, CORS as observed, DOM XSS
-  sources→sinks, prototype-pollution patterns, open redirect, postMessage,
-  service workers, source maps, secrets in bundles and storage, verbose errors.
-  Read-only, same-origin. `active:true` is acknowledged with a note: active
-  in-page canary probing needs the real-browser tier and is not run in this
-  pass — use `action:"api"` for active testing.
+- `page` (default) — the passive audit in the page (`audit-security.js`):
+  secrets in page source, markup and scripts open to
+  XSS, `eval`, sensitive browser storage, mixed content, insecure forms,
+  clickjacking protection in `<meta>`, redirect code, `postMessage` listeners
+  without an origin check, third-party and inline scripts, missing SRI, `noopener`. `active:true` adds only a note, because active probes
+  inside the page are not built.
 - `recommend` — the page audit plus a two-part list of recommended mutation
   tests. **Procedural**: deterministic, derived from the endpoints agnt
   observed, each with request, mutation, expected-safe response, why, risk,
-  whether it changes data, and whether the active run already ran it.
+  whether it changes data. agnt does not run them.
   **AI-suggested**: a redacted, untrusted-marked brief your coding assistant
   fills in with the business-logic cases a rule cannot derive (negative
   quantity, coupon reuse, skipped step), submitted back through `validate`.
-- `api` — the active API baseline against endpoints agnt saw the app call.
-  SENDS requests, so it needs `active:true`; without it the call dry-runs and
-  lists what would be sent and what is withheld. Probes: missing auth, injection
-  canaries (SQL/path-traversal/template, judged differentially and confirmed
-  twice), verbose errors, CORS origin reflection, method tampering/TRACE, JWT
-  alg:none, and a bounded rate-limit burst.
+- `api` — probes the endpoints agnt saw the app call, and the front page. SENDS
+  requests, so it needs `active:true`; without it the call lists what would be
+  sent and what is withheld. It sends no session.
 - `validate` — validate AI-suggested mutation tests (in `suggestions`) against
   the observed endpoints. A suggestion is accepted only if its kind is in the
   closed schema and its path exactly matches an observed endpoint; it never
-  becomes a free-form URL or code, and it stays "not run" until executed through
-  the same safety-limited prober.
+  becomes a free-form URL or code. Accepted suggestions are neither stored nor
+  run by agnt.
+
+**Checks run by `api`** (a test compares this table with `secaudit.Checks`):
+
+<!-- secaudit-checks:start -->
+| Check | Covers | What it looks for |
+|---|---|---|
+| `page-headers` | page | Framing, MIME-sniffing and referrer headers on documents |
+| `csp-quality` | page | A missing Content-Security-Policy, or one that still lets injected script run |
+| `cookie-flags` | page | Session cookies without HttpOnly or SameSite |
+| `source-maps` | page | Source maps that hand out original source |
+| `security-headers` | api | API responses without nosniff, or naming the server stack |
+| `cors` | api | Any origin allowed to read responses |
+| `method-tampering` | api | TRACE echoing requests back |
+| `missing-auth` | api | Account data served without signing in |
+| `sql-injection` | api | Input reaching a SQL statement |
+| `path-traversal` | api | Input reaching a file path |
+| `template-injection` | api | Input evaluated by a server-side template |
+| `verbose-errors` | api | Stack traces in error responses |
+| `jwt` | api | Unsigned tokens accepted |
+| `rate-limiting` | api | No limit on repeated requests |
+| `server-stability` | api | A request that takes the server down |
+<!-- secaudit-checks:end -->
 
 **Safety limits** (enforced in `internal/secaudit`, not just documented): the
 active probe only ever touches the proxy's own configured upstream, and only
-when it resolves to a loopback/private/tailnet address — public targets, a
+when it resolves to a loopback or private address — public, link-local and tailnet targets, a
 DNS-rebinding mix, redirects off the target and non-http schemes are refused,
 with no agent-settable override. State-changing requests (POST/PUT/PATCH and
 destructive GETs) need `allow_state_change` (a plain warning: test data will be
 created or changed); DELETE needs its own `allow_delete`; logout/payment/
 email/SMS routes are skipped and listed. Hard caps bound request count, rate,
 concurrency, body size and duration. Every request is labelled
-`X-Agnt-Security-Probe` and sent straight to the upstream, so it never pollutes
-the traffic log, incidents or flow history. Secrets are redacted from evidence.
+`X-Agnt-Security-Probe` and sent straight to the upstream, so it stays out of the
+traffic log and flow history. An error the dev server prints while being probed
+can still become an incident, because agnt reads process output. Secrets are redacted from evidence.
 If the dev server stops responding mid-run, the probe stops and names the
 request that preceded it.
 
@@ -893,7 +910,7 @@ request that preceded it.
 |-----------|------|---------|-------------|
 | `proxy_id` | string | required | Proxy ID (or `id` alias) |
 | `action` | string | `page` | `page`, `recommend`, `api`, or `validate` |
-| `active` | bool | false | Opt-in to SEND active probe requests (page canaries and/or API probe) |
+| `active` | bool | false | Opt-in to SEND the API probe requests |
 | `allow_state_change` | bool | false | Opt-in to state-changing requests; creates/modifies test data |
 | `allow_delete` | bool | false | Opt-in to DELETE; never implied by `allow_state_change` |
 | `suggestions` | object[] | — | AI-suggested mutation tests to validate (action=`validate`) |

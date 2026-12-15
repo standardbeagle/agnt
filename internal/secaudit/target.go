@@ -1,6 +1,6 @@
 // Package secaudit runs an active security baseline against a dev app's own
 // API through the proxy's configured upstream. It is the server half of agnt's
-// security audit (the passive, page-side half lives in
+// security audit (the page half lives in
 // internal/proxy/scripts/audit-security.js). The whole package exists behind
 // one safety boundary: it only ever sends requests to the proxy's own
 // configured upstream, and only when that upstream resolves to a loopback,

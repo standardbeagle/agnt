@@ -42,30 +42,30 @@ type SecurityAuditOutput struct {
 	Raw     any    `json:"raw,omitempty"`
 }
 
-const securityAuditToolDescription = `Run agnt's security baseline over a proxied dev app — page and API, cross-linked.
+const securityAuditToolDescription = `Run agnt's security baseline over a proxied dev app: a page audit and an API probe.
 
 This is a BASELINE to help move an app out of development. It finds common,
 obvious problems; it cannot prove an app is secure, and it is not a penetration
 test or a code review.
 
 Actions:
-  page       (default) passive page audit: headers/CSP, cookies, CORS, DOM XSS
-             sources→sinks, prototype pollution, open redirect, postMessage,
-             service workers, source maps, secrets in bundles/storage, verbose
-             errors. Read-only, same-origin. (active=true is acknowledged with a
-             note: active in-page canary probing needs the real-browser tier and
-             is not run here — use action=api for active testing.)
+  page       (default) passive page audit: secrets, XSS-prone markup and
+             scripts, eval, browser storage, mixed content, forms, meta
+             clickjacking protection, redirects, postMessage, third-party and
+             inline scripts, SRI, noopener. Read-only. Active probes inside the
+             page are not built; active=true only adds a note saying so.
   recommend  page audit plus a procedural + AI-brief list of recommended
-             mutation tests derived from the endpoints agnt observed.
+             mutation tests derived from the endpoints agnt observed. agnt
+             does not run them.
   api        active API baseline against endpoints agnt saw the app call. This
-             SENDS requests and needs active=true. The target is always and
+             SENDS requests, without a session, and needs active=true. The target is always and
              only the proxy's own loopback/private upstream — never a public
              host, with no override. State-changing requests need
              allow_state_change; DELETE needs allow_delete; logout/payment/
              email routes are skipped. Hard caps on count, rate, concurrency,
              body size and duration.
   validate   validate AI-suggested mutation tests (in suggestions) against the
-             observed endpoints before any of them is run.
+             observed endpoints. Accepted ones are not stored or run by agnt.
 
 Every check is reported found, passed, or not-tested (with the reason). The
 report always lists what it does not cover.
@@ -238,8 +238,7 @@ func (dt *DaemonTools) runSecurityRecommend(input SecurityAuditInput) (*mcp.Call
 	b.WriteString("\nAI-SUGGESTED (business-logic cases a rule can't derive):\n")
 	b.WriteString("  A redacted brief is in the raw output. Your coding assistant proposes\n")
 	b.WriteString("  suggestions, then submit them with action:\"validate\" to check them\n")
-	b.WriteString("  against the observed endpoints before any run. Suggestions are\n")
-	b.WriteString("  proposals until run; running one uses the same safety limits.\n")
+	b.WriteString("  against the observed endpoints. agnt does not run them.\n")
 	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
 	return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"ai_brief": brief}}, nil
 }
@@ -307,7 +306,7 @@ func (dt *DaemonTools) runSecurityValidate(input SecurityAuditInput) (*mcp.CallT
 	for _, r := range rejected {
 		fmt.Fprintf(&b, "  ✗ %s %s — rejected: %s\n", r.Suggestion.Method, r.Suggestion.Path, r.Reason)
 	}
-	b.WriteString("\nAccepted suggestions are proposals until run; running one uses the same safety limits.\n")
+	b.WriteString("\nAccepted suggestions are proposals. agnt does not store or run them.\n")
 	return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"accepted": accepted, "rejected": rejected}}, nil
 }
 
