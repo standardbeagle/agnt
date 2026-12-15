@@ -41,6 +41,7 @@ type shop struct {
 type shopOrder struct {
 	ID, PI, Status string
 	Shipments      int
+	Credits        int
 	Receipt        bool
 	Total          int64
 	disputed       bool
@@ -71,6 +72,10 @@ func (s *shop) call(method, u string, body io.Reader, hdr map[string]string) (in
 		if hdr["Idempotency-Key"] != "" && s.bugs["new_key"] {
 			req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", hdr["Idempotency-Key"], try))
 		}
+		if hdr["Idempotency-Key"] != "" && s.bugs["new_key_looks_secret"] {
+			// Different keys that the log, which hides secrets, shows alike.
+			req.Header.Set("Idempotency-Key", fmt.Sprintf("key-%032x", time.Now().UnixNano()))
+		}
 		var resp *http.Response
 		if resp, err = s.client.Do(req); err != nil {
 			continue
@@ -99,7 +104,13 @@ func (s *shop) stripeCall(method, path string, form url.Values, key string) (int
 func (s *shop) mail(to, subject, key string) bool {
 	for range 5 {
 		b, _ := json.Marshal(map[string]any{"from": "shop@example.com", "to": to, "subject": subject, "text": "hello"})
-		code, _, err := s.call("POST", s.mailURL+"/emails", bytes.NewReader(b), map[string]string{"Authorization": "Bearer re_shop", "Content-Type": "application/json", "Idempotency-Key": key})
+		u, h := s.mailURL+"/emails", map[string]string{"Authorization": "Bearer re_shop", "Content-Type": "application/json", "Idempotency-Key": key}
+		if s.bugs["via_ses"] {
+			b, _ = json.Marshal(map[string]any{"FromEmailAddress": "shop@example.com", "Destination": map[string]any{"ToAddresses": []string{to}},
+				"Content": map[string]any{"Simple": map[string]any{"Subject": map[string]any{"Data": subject}, "Body": map[string]any{"Text": map[string]any{"Data": "hello"}}}}})
+			u, h = s.mailURL+"/v2/email/outbound-emails", map[string]string{"Authorization": "AWS4-HMAC-SHA256 Credential=x", "Content-Type": "application/json"}
+		}
+		code, _, err := s.call("POST", u, bytes.NewReader(b), h)
 		if err == nil && code == 200 {
 			return true
 		}
@@ -119,8 +130,15 @@ func (s *shop) fulfil(o *shopOrder) {
 	o.Shipments++
 }
 
+// credit gives the customer loyalty points for a paid order.
+func (s *shop) credit(o *shopOrder, first bool) {
+	if first || s.bugs["credit_twice"] {
+		o.Credits += 10
+	}
+}
+
 func (s *shop) receipt(o *shopOrder) {
-	if s.mailURL == "" || o.Receipt && !s.bugs["no_dedupe"] {
+	if s.mailURL == "" || o.Receipt && !s.bugs["no_dedupe"] || s.bugs["no_receipt"] {
 		return
 	}
 	key := "receipt-" + o.ID
@@ -179,6 +197,8 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.fulfil(o)
 		reply(200, map[string]any{"order": o.ID})
+	case s.bugs["read_500"] && (strings.HasPrefix(p, "/orders/") || strings.HasPrefix(p, "/account/")):
+		reply(500, map[string]any{"error": "the database is down"})
 	case strings.HasPrefix(p, "/orders/"):
 		o := s.orders[strings.TrimPrefix(p, "/orders/")]
 		if o == nil {
@@ -198,7 +218,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.disputed {
 			st = "disputed"
 		}
-		reply(200, map[string]any{"status": st, "shipments": o.Shipments, "read_at": time.Now()})
+		reply(200, map[string]any{"status": st, "shipments": o.Shipments, "lifetime_credits": o.Credits, "read_at": time.Now(), "updatedAt": time.Now().UnixNano()})
 	case strings.HasPrefix(p, "/refund/"):
 		o := s.orders[strings.TrimPrefix(p, "/refund/")]
 		var in struct{ Amount string }
@@ -219,7 +239,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mail(to, "News", "news-"+to)
 		}
 		reply(200, map[string]any{})
-	case p == "/hook/resend":
+	case p == "/hook/resend" || p == "/hook/ses":
 		if s.bugs["bounce_500"] {
 			reply(500, map[string]any{})
 			return
@@ -290,6 +310,7 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		if first || s.bugs["no_dedupe"] {
 			s.fulfil(o)
 		}
+		s.credit(o, first)
 		s.receipt(o)
 	case typ == "payment_intent.requires_action" && s.bugs["action_is_paid"]:
 		s.fulfil(o)
@@ -327,6 +348,9 @@ func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
 	web := httptest.NewServer(s)
 	t.Cleanup(web.Close)
 	services := []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
+	if s.bugs["via_ses"] {
+		services[1] = ServiceConfig{Name: "ses", Webhook: web.URL + "/hook/ses"}
+	}
 	if paypal {
 		services[0] = ServiceConfig{Name: "paypal", Webhook: web.URL + "/hook/paypal"}
 	}
@@ -336,7 +360,7 @@ func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
 	}
 	t.Cleanup(set.Close)
 	s.paypal = paypal
-	s.mailURL = set.Server("resend").URL()
+	s.mailURL = set.Server(services[1].Name).URL()
 	if paypal {
 		s.paypalURL = set.Server("paypal").URL()
 	} else {
@@ -432,29 +456,35 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 	}
 }
 
+// A seed repeats what happens. The ids are new every run: an app that
+// remembers the events it handled has to see new ones.
 func TestSameSeedSameRun(t *testing.T) {
-	trace := func(seed uint64) string {
+	trace := func(seed uint64) (string, []string) {
 		set := openShop(t, false)
-		rep := play(t, set, "webhook-out-of-order", seed)
-		calls := set.Calls("stripe", false, maxCalls)
+		rep := play(t, set, "email-batch-trouble", seed)
 		var b strings.Builder
-		for _, c := range calls {
-			if c.Method == "POST" {
-				full, _ := set.CallByID(c.ID)
-				fmt.Fprintln(&b, c.Path, c.Status, dig(decoded(full.Response), "id"))
-			}
+		var ids []string
+		for _, c := range set.Calls("", false, maxCalls) {
+			full, _ := set.CallByID(c.ID)
+			fmt.Fprintln(&b, c.Service, c.Method, c.Operation, c.Status, c.Fault)
+			ids = append(ids, str(dig(decoded(full.Response), "id")))
 		}
 		for _, s := range rep.Steps {
 			fmt.Fprintln(&b, s)
 		}
-		return b.String()
+		return b.String(), ids
 	}
-	a, b, c := trace(99), trace(99), trace(100)
+	a, ida := trace(99)
+	b, idb := trace(99)
+	c, _ := trace(100)
 	if a != b {
 		t.Errorf("seed 99 gave two different runs:\n%s\n%s", a, b)
 	}
 	if a == c {
-		t.Error("seed 100 gave the same ids as seed 99")
+		t.Error("seed 100 gave the same run as seed 99")
+	}
+	if strings.Join(ida, ",") == strings.Join(idb, ",") {
+		t.Errorf("two runs with one seed made the same ids: %v", ida)
 	}
 }
 

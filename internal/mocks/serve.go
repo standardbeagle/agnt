@@ -183,6 +183,8 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	if p := srv.prov.Idempotency(); p != nil && strings.Contains(p.Methods, q.Method) {
 		if v := q.Header.Get(p.Header); v != "" {
 			call.IdempotencyKey = redact(v)
+			sum := sha256.Sum256([]byte(v))
+			call.keyHash = hex.EncodeToString(sum[:])
 			key = v
 			srv.mu.Lock()
 			busy := srv.inflight[key]

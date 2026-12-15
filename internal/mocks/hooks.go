@@ -219,7 +219,9 @@ func (h *Hooks) Send(e *Event, attempt int) Delivery {
 		req.Header.Set("Content-Type", e.CType)
 		req.Header.Set("User-Agent", "agnt-mock/"+e.Service)
 		if e.Sign != nil {
-			for k, v := range e.Sign(e.Body, h.set.Now()) {
+			// Real time, not the mocks' clock: a receiver checks a signature's
+			// age against its own clock, and a playbook may have moved ours.
+			for k, v := range e.Sign(e.Body, time.Now()) {
 				req.Header.Set(k, v)
 			}
 		}

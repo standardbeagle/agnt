@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -79,5 +82,105 @@ func TestAPlaybookThatCrashesIsReported(t *testing.T) {
 	}
 	if rep := play(t, set, "webhook-late", 1); rep.Result != "passed" {
 		t.Errorf("the next run: %s", dump(rep))
+	}
+}
+
+// openApp runs the mocks against an app that is only a handler, for the
+// apps that do everything wrong.
+func openApp(t *testing.T, h http.HandlerFunc) *Set {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, AppFile, shopAppJSON)
+	web := httptest.NewServer(h)
+	t.Cleanup(web.Close)
+	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	return set
+}
+
+// No check may pass for an app that answers 500 to everything, or one that
+// answers yes to everything and does nothing.
+func TestNoCheckPassesWithoutEvidence(t *testing.T) {
+	apps := map[string]http.HandlerFunc{
+		"500": func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":"down"}`, 500) },
+		"nothing": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"order":"o1","id":"acct1","status":"pending","plan":"none"}`))
+		},
+	}
+	for name, h := range apps {
+		for _, p := range Playbooks() {
+			t.Run(name+"/"+p.ID, func(t *testing.T) {
+				rep := play(t, openApp(t, h), p.ID, 3)
+				for _, c := range rep.Checks {
+					if c.Result == "passed" {
+						t.Errorf("%q passed for an app that does nothing right:\n%s", c.Name, dump(rep))
+					}
+				}
+			})
+		}
+	}
+}
+
+// Checks that used to pass on a missing or unreadable answer, each with the
+// app that showed it.
+func TestChecksNeedEvidence(t *testing.T) {
+	cases := []struct{ playbook, bug, check, want string }{
+		// The order cannot be read: "not paid" is not known.
+		{"3ds-abandoned", "read_500", "The order is not paid when 3-D Secure is abandoned", "not_checked"},
+		// No receipt is ever sent: 0 = 0 is no evidence of anything.
+		{"webhook-duplicate", "no_receipt", "No message is sent twice", "not_checked"},
+		// SES sends no bounce webhook: there was nothing to accept.
+		{"email-batch-trouble", "via_ses", "The app accepts the bounce webhook", "not_checked"},
+		// A count whose name contains "time" was skipped as a timestamp.
+		{"webhook-duplicate", "credit_twice", "The second delivery changes nothing in the order", "failed"},
+		// Two different keys the log shows alike.
+		{"charge-timeout-retry", "new_key_looks_secret", "The retry carries the same idempotency key", "failed"},
+	}
+	for _, c := range cases {
+		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
+			rep := play(t, openShop(t, false, c.bug), c.playbook, 7)
+			for _, k := range rep.Checks {
+				if k.Name == c.check {
+					if k.Result != c.want || k.Why == "" {
+						t.Errorf("%q is %s, want %s with a reason:\n%s", c.check, k.Result, c.want, dump(rep))
+					}
+					return
+				}
+			}
+			t.Errorf("%q was not reported:\n%s", c.check, dump(rep))
+		})
+	}
+}
+
+// A good app that remembers the events it handled passes the same playbook
+// twice with the same seed.
+func TestARunRepeatsWithNewIDs(t *testing.T) {
+	set := openShop(t, false, "no_reconcile")
+	for i := range 2 {
+		if rep := play(t, set, "webhook-late", 5); rep.Result != "passed" {
+			t.Fatalf("run %d: %s", i+1, dump(rep))
+		}
+	}
+}
+
+// Signatures carry real time even when a playbook has moved the mocks' clock
+// on: receivers check their age against their own clock.
+func TestWebhooksAreSignedWithRealTime(t *testing.T) {
+	r := newRig(t, "stripe")
+	r.set.advance(40 * 24 * time.Hour)
+	r.must(r.stripe("POST", "/v1/customers", ""), 200)
+	q, _ := r.hook()
+	var ts int64
+	for _, part := range strings.Split(q.Header.Get("Stripe-Signature"), ",") {
+		if v, ok := strings.CutPrefix(part, "t="); ok {
+			ts, _ = strconv.ParseInt(v, 10, 64)
+		}
+	}
+	if d := time.Since(time.Unix(ts, 0)); d > time.Hour || d < -time.Hour {
+		t.Errorf("signed %s away from now", d)
 	}
 }

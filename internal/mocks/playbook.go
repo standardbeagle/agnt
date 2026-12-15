@@ -312,7 +312,9 @@ func (r *Run) choose(pb playbook, service string) error {
 
 func (r *Run) execute(pb playbook) {
 	s := r.set
-	s.Reset(r.report.Seed)
+	// The seed decides what happens, not the ids: an app that remembers the
+	// events it handled must see new ones on every run.
+	s.Reset(0)
 	s.hooks.hold(true)
 	err := r.guarded(pb)
 	for _, srv := range s.servers {
@@ -516,6 +518,29 @@ func (r *Run) state(st *appState, vars map[string]string) (name string, whole an
 	return fmt.Sprintf("%s = %q", st.Field, v), a
 }
 
+// known says whether a state is one the app's answer was read as, rather
+// than an error or a value order.values does not name.
+func known(st *appState, name string) bool { _, ok := st.Values[name]; return ok }
+
+// unreadable is why a state cannot be judged.
+func unreadable(st *appState, got string, a answered) string {
+	if !a.ok() {
+		return "The app's answer could not be read (" + clip(got, 200) + "), so this is not known."
+	}
+	return "The app said " + clip(got, 200) + ", which is in none of the lists under values in " + AppFile + ". Add it to the one it means, and this is checked."
+}
+
+// isNot checks that something is not in a state. An answer that cannot be
+// read proves nothing either way, so it is not_checked, never passed.
+func (r *Run) isNot(name string, st *appState, vars map[string]string, bad, why string) {
+	got, a := r.state(st, vars)
+	if !known(st, got) {
+		r.skip(name, unreadable(st, got, a))
+		return
+	}
+	r.check(name, got != bad, got, why)
+}
+
 // until waits for a state. It returns the last one seen.
 func (r *Run) until(st *appState, vars map[string]string, want string) string {
 	end := time.Now().Add(time.Duration(r.app.WaitSeconds) * time.Second)
@@ -535,31 +560,52 @@ func (r *Run) sleep(d time.Duration) {
 	}
 }
 
+// batch is what a delivery of events came to.
+type batch struct {
+	types   []string // what was sent
+	refused []string // what the app did not take, and why
+}
+
+func (b *batch) add(o batch) {
+	b.types, b.refused = append(b.types, o.types...), append(b.refused, o.refused...)
+}
+
 // deliver sends events now, one after another, and reports the answers.
-func (r *Run) deliver(events []*Event) (refused []string) {
+func (r *Run) deliver(events []*Event) (b batch) {
 	for _, e := range events {
 		if r.ctx.Err() != nil {
-			return refused
+			return b
 		}
 		d := r.set.hooks.Send(e, 1)
+		b.types = append(b.types, e.Type)
 		r.step("webhook %s: %s", e.Type, orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 		if d.State != "delivered" {
-			refused = append(refused, fmt.Sprintf("%s: %s", e.Type, orDefault(d.Error, fmt.Sprint(d.Status))))
+			b.refused = append(b.refused, fmt.Sprintf("%s: %s", e.Type, orDefault(d.Error, fmt.Sprint(d.Status))))
 		}
 	}
-	return refused
+	return b
 }
 
 // flush delivers everything held, and what that causes, in order.
-func (r *Run) flush() (refused []string) {
+func (r *Run) flush() (b batch) {
 	for range 20 {
 		ev := r.set.hooks.take()
 		if len(ev) == 0 {
-			return refused
+			return b
 		}
-		refused = append(refused, r.deliver(ev)...)
+		b.add(r.deliver(ev))
 	}
-	return refused
+	return b
+}
+
+// accepts checks that the app took a batch of webhooks. With nothing sent
+// there is nothing to judge.
+func (r *Run) accepts(name string, b batch, why string) {
+	if len(b.types) == 0 {
+		r.skip(name, "No webhook was sent at this point, so there was nothing for the app to accept.")
+		return
+	}
+	r.check(name, len(b.refused) == 0, strings.Join(b.refused, "; "), why)
 }
 
 // gateway is the payment mock a playbook plays the customer against.
@@ -737,4 +783,9 @@ func senderOf(p Provider) *sender {
 		return &t.sender
 	}
 	return nil
+}
+
+// hasMail says whether the project has a mock that takes email or texts.
+func (r *Run) hasMail() bool {
+	return slices.ContainsFunc(r.set.order, func(n string) bool { return senderOf(r.set.servers[n].prov) != nil })
 }

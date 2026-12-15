@@ -66,8 +66,8 @@ func (r *Run) ours() []*Event {
 	return mine
 }
 
-func (r *Run) tookAll(refused []string) {
-	r.check("The app accepts every webhook", len(refused) == 0, strings.Join(refused, "; "), "A refused webhook is sent again for days, and then the provider turns the endpoint off.")
+func (r *Run) tookAll(b batch) {
+	r.accepts("The app accepts every webhook", b, "A refused webhook is sent again for days, and then the provider turns the endpoint off.")
 }
 
 func (r *Run) onePayment() {
@@ -83,8 +83,12 @@ func webhookLate(r *Run) error {
 	r.step("%d webhooks are held back", len(ev))
 	got, a := r.state(r.app.Order, p.vars)
 	r.check("The order can be read while the webhook is missing", a.ok(), a.String(), "The customer lands on an error page right after paying.")
-	bad := got != "paid" && got != "unpaid" && a.ok()
-	r.check("The order is not marked failed while the webhook is missing", !bad, got, "The customer has paid. A late webhook is normal, not a failure. If this state means \"waiting\", add it to order.values.unpaid.")
+	if a.ok() {
+		bad := got != "paid" && got != "unpaid"
+		r.check("The order is not marked failed while the webhook is missing", !bad, got, "The customer has paid. A late webhook is normal, not a failure. If this state means \"waiting\", add it to order.values.unpaid.")
+	} else {
+		r.skip("The order is not marked failed while the webhook is missing", unreadable(r.app.Order, got, a))
+	}
 	r.tookAll(r.deliver(ev))
 	got = r.orderIs(p, "paid")
 	r.check("The late webhook completes the order", got == "paid", got, "The order stays open although the money was taken.")
@@ -97,12 +101,51 @@ func same(a, b any) bool {
 	return string(jsonBytes(noTimes(clone(a)))) == string(jsonBytes(noTimes(clone(b))))
 }
 
+// timeWords end the names of fields that say when, not what: read_at,
+// updatedAt, timestamp, modified. A field that only contains such a word, as
+// lifetime_credits or update_count do, is kept.
+var timeWords = []string{"at", "on", "time", "timestamp", "ts", "date", "datetime", "updated", "modified", "created"}
+
+// words splits snake_case, kebab-case and camelCase into lower-case words.
+func words(k string) []string {
+	var out []string
+	cur := []rune{}
+	for i, c := range k {
+		upper := c >= 'A' && c <= 'Z'
+		if c == '_' || c == '-' || c == '.' || c == ' ' || upper && i > 0 {
+			if len(cur) > 0 {
+				out = append(out, string(cur))
+			}
+			cur = cur[:0]
+			if !upper {
+				continue
+			}
+		}
+		cur = append(cur, []rune(strings.ToLower(string(c)))...)
+	}
+	if len(cur) > 0 {
+		out = append(out, string(cur))
+	}
+	return out
+}
+
+func isTimeField(k string, v any) bool {
+	if w := words(k); len(w) > 0 && slices.Contains(timeWords, w[len(w)-1]) {
+		return true
+	}
+	if s, ok := v.(string); ok {
+		if _, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func noTimes(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, c := range t {
-			l := strings.ToLower(k)
-			if strings.HasSuffix(l, "_at") || strings.HasSuffix(k, "At") || strings.Contains(l, "time") || strings.Contains(l, "date") {
+			if isTimeField(k, c) {
 				delete(t, k)
 				continue
 			}
@@ -130,16 +173,21 @@ func webhookDuplicate(r *Run) error {
 	_, before := r.state(r.app.Order, p.vars)
 	mails := len(r.mails())
 	r.step("every webhook is delivered a second time")
-	again := r.deliver(ev)
-	r.check("The app accepts a webhook it has already handled", len(again) == 0, strings.Join(again, "; "), "Answering a repeat with an error makes the provider keep sending it.")
+	r.accepts("The app accepts a webhook it has already handled", r.deliver(ev), "Answering a repeat with an error makes the provider keep sending it.")
 	r.sleep(500 * time.Millisecond)
 	_, after := r.state(r.app.Order, p.vars)
-	r.check("The second delivery changes nothing in the order", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200), "The event was handled twice: stock, credit or shipments are doubled. Store the event id and ignore repeats.")
-	if len(r.set.order) > 1 || mails > 0 {
-		n := len(r.mails())
-		r.check("No message is sent twice", n == mails, fmt.Sprintf("%d messages after the first delivery, %d after the second", mails, n), "The customer gets two receipts.")
+	if before.ok() && after.ok() {
+		r.check("The second delivery changes nothing in the order", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200), "The event was handled twice: stock, credit or shipments are doubled. Store the event id and ignore repeats.")
 	} else {
+		r.skip("The second delivery changes nothing in the order", "The order could not be read both times (before: "+before.String()+"; after: "+after.String()+"), so a change cannot be seen.")
+	}
+	switch n := len(r.mails()); {
+	case !r.hasMail():
 		r.skip("No message is sent twice", "The project has no email mock, so messages cannot be counted.")
+	case mails == 0 && n == 0:
+		r.skip("No message is sent twice", "The app sent no message for this order, so a repeated one could not be seen.")
+	default:
+		r.check("No message is sent twice", n == mails, fmt.Sprintf("%d messages after the first delivery, %d after the second", mails, n), "The customer gets two receipts.")
 	}
 	return nil
 }
@@ -212,17 +260,21 @@ func chargeTimeout(r *Run) error {
 		r.step("the customer reloads the return page: %s", a)
 	}
 	r.flush()
-	lost, key, again := "", "", 0
+	lost, key, shown, again := "", "", "", 0
 	calls := r.set.Calls(r.pay.srv.cfg.Name, false, maxCalls)
 	slices.Reverse(calls)
 	for _, c := range calls {
 		if lost == "" && strings.Contains(c.Fault, "answer-lost") {
-			lost, key = c.Operation+" "+c.Path, c.IdempotencyKey
+			lost, key, shown = c.Operation+" "+c.Path, c.keyHash, c.IdempotencyKey
 			continue
 		}
 		if lost != "" && c.Operation+" "+c.Path == lost {
 			again++
-			r.check("The retry carries the same idempotency key", key != "" && c.IdempotencyKey == key, fmt.Sprintf("first %q, then %q", key, c.IdempotencyKey), "Without the same key the provider cannot tell a retry from a new payment, and does the work twice.")
+			saw := fmt.Sprintf("first %q, then %q", shown, c.IdempotencyKey)
+			if key != c.keyHash && shown == c.IdempotencyKey {
+				saw += " (the log hides part of each key; they differ)"
+			}
+			r.check("The retry carries the same idempotency key", key != "" && c.keyHash == key, saw, "Without the same key the provider cannot tell a retry from a new payment, and does the work twice.")
 			break
 		}
 	}
@@ -249,8 +301,7 @@ func threeDSAbandoned(r *Run) error {
 	r.step("the customer closes the bank's page")
 	r.tookAll(r.flush())
 	r.sleep(500 * time.Millisecond)
-	got, _ := r.state(r.app.Order, p.vars)
-	r.check("The order is not paid when 3-D Secure is abandoned", got != "paid", got, "The app ships goods nobody paid for. requires_action is not success.")
+	r.isNot("The order is not paid when 3-D Secure is abandoned", r.app.Order, p.vars, "paid", "The app ships goods nobody paid for. requires_action is not success.")
 	if n := r.pay.paid(); n != 0 {
 		return fmt.Errorf("the mock took a payment it should not have")
 	}
@@ -259,7 +310,7 @@ func threeDSAbandoned(r *Run) error {
 		return nil
 	}
 	r.flush()
-	got = r.orderIs(p, "paid")
+	got := r.orderIs(p, "paid")
 	r.check("The customer can pay with another card", got == "paid", got, "An abandoned attempt blocks the order for good.")
 	r.onePayment()
 	return nil
@@ -305,16 +356,18 @@ func refundThenDispute(r *Run) error {
 	}
 	r.tookAll(r.flush())
 	r.sleep(300 * time.Millisecond)
-	got, _ := r.state(r.app.Order, p.vars)
-	r.check("A partial refund does not mark the order fully refunded", got != "refunded", got, "charge.refunded is sent for partial refunds too. Compare amount_refunded with amount.")
+	if len(r.app.Order.Values["refunded"]) == 0 {
+		r.skip("A partial refund does not mark the order fully refunded", "order.values.refunded is not set in "+AppFile+", so agnt does not know what a refunded order looks like here.")
+	} else {
+		r.isNot("A partial refund does not mark the order fully refunded", r.app.Order, p.vars, "refunded", "charge.refunded is sent for partial refunds too. Compare amount_refunded with amount.")
+	}
 	r.step("the customer disputes the rest with the bank")
 	r.pay.with(func() { s.openDispute(ch, 0, "fraudulent") })
-	refused := r.flush()
-	r.check("The app accepts the dispute webhook", len(refused) == 0, strings.Join(refused, "; "), "A dispute has a deadline. An app that fails on the event misses it.")
+	r.accepts("The app accepts the dispute webhook", r.flush(), "A dispute has a deadline. An app that fails on the event misses it.")
 	if len(r.app.Order.Values["disputed"]) == 0 {
 		r.skip("The order shows the dispute", "order.values.disputed is not set in "+AppFile+", so agnt does not know what a disputed order looks like here.")
 	} else {
-		got = r.orderIs(p, "disputed")
+		got := r.orderIs(p, "disputed")
 		r.check("The order shows the dispute", got == "disputed", got, "Nobody in the shop knows there is a dispute to answer.")
 	}
 	return nil
@@ -428,10 +481,20 @@ func emailBatch(r *Run) error {
 		r.sleep(200 * time.Millisecond)
 		n, got = count()
 	}
+	// Everyone has one now, or the time is up. A batch sent again can still
+	// be arriving: wait until nothing more comes for a second.
+	total := func() int { return len(r.mails()) }
+	for last, quiet, stop := total(), time.Now(), time.Now().Add(5*time.Second); time.Since(quiet) < time.Second && time.Now().Before(stop) && r.ctx.Err() == nil; {
+		r.sleep(200 * time.Millisecond)
+		if now := total(); now != last {
+			last, quiet = now, time.Now()
+		}
+	}
+	n, got = count()
 	if calls := r.set.Calls(r.mail.cfg.Name, false, 5); len(calls) == 0 {
 		return fmt.Errorf("the app sent nothing to the %s mock. Is it pointed at %s?", r.mail.prov.Info().Title, r.mail.URL())
 	}
-	refused := r.flush()
+	sent := r.flush()
 	var missed, twice []string
 	for _, x := range to {
 		switch c := n[strings.ToLower(bare(x))]; {
@@ -442,11 +505,27 @@ func emailBatch(r *Run) error {
 		}
 	}
 	r.check("Everyone in the batch is sent to", len(missed) == 0, "missed: "+strings.Join(missed, ", "), "The batch lost people at the rate limit. Wait as long as the 429 asks, then send the rest.")
-	r.check("Nobody is sent to twice", len(twice) == 0, "twice: "+strings.Join(twice, ", "), "The whole batch was sent again after the 429, instead of what was refused.")
-	if r.mail.cfg.Webhook == "" {
-		r.skip("The app accepts the bounce webhook", "The "+r.mail.cfg.Name+" mock has no webhook URL in .agnt.kdl.")
+	if got == 0 {
+		r.skip("Nobody is sent to twice", "Nobody in the batch was sent to, so a repeat could not be seen.")
 	} else {
-		r.check("The app accepts the bounce webhook", len(refused) == 0, strings.Join(refused, "; "), "An app that never learns of bounces keeps mailing dead addresses until the provider suspends it.")
+		r.check("Nobody is sent to twice", len(twice) == 0, "twice: "+strings.Join(twice, ", "), "The whole batch was sent again after the 429, instead of what was refused.")
+	}
+	var bounces batch
+	for _, t := range sent.types {
+		if isBounce(t) {
+			bounces.types = append(bounces.types, t)
+			if slices.ContainsFunc(sent.refused, func(s string) bool { return strings.HasPrefix(s, t+":") }) {
+				bounces.refused = append(bounces.refused, t)
+			}
+		}
+	}
+	switch {
+	case r.mail.cfg.Webhook == "":
+		r.skip("The app accepts the bounce webhook", "The "+r.mail.cfg.Name+" mock has no webhook URL in .agnt.kdl.")
+	case len(bounces.types) == 0:
+		r.skip("The app accepts the bounce webhook", "No bounce webhook was sent: the "+r.mail.prov.Info().Title+" mock sends none, or the app never mailed "+dead+".")
+	default:
+		r.accepts("The app accepts the bounce webhook", bounces, "An app that never learns of bounces keeps mailing dead addresses until the provider suspends it.")
 	}
 	return nil
 }
@@ -530,4 +609,11 @@ func outage(r *Run) error {
 	r.check("The order ends up paid", got == "paid", got, "The money was taken and the order does not show it.")
 	r.onePayment()
 	return nil
+}
+
+// isBounce says whether an email event reports a bounce, in each provider's
+// words: bounce (SendGrid), email.bounced (Resend), Bounce (Postmark), failed
+// (Mailgun).
+func isBounce(t string) bool {
+	return strings.Contains(strings.ToLower(t), "bounce") || t == "failed"
 }

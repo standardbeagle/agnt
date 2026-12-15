@@ -124,21 +124,24 @@ type Reply struct {
 
 // Call is one line of the request log.
 type Call struct {
-	ID             string   `json:"id"`
-	At             string   `json:"at"`
-	Service        string   `json:"service"`
-	Method         string   `json:"method"`
-	Path           string   `json:"path"`
-	Operation      string   `json:"operation,omitempty"`
-	Status         int      `json:"status"`
-	Supported      bool     `json:"supported"`
-	IdempotencyKey string   `json:"idempotency_key,omitempty"`
-	Replayed       bool     `json:"replayed,omitempty"`
-	Fault          string   `json:"fault,omitempty"`
-	Notes          []string `json:"notes,omitempty"`
-	Request        string   `json:"request,omitempty"`
-	Response       string   `json:"response,omitempty"`
-	Millis         int64    `json:"ms"`
+	ID             string `json:"id"`
+	At             string `json:"at"`
+	Service        string `json:"service"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	Operation      string `json:"operation,omitempty"`
+	Status         int    `json:"status"`
+	Supported      bool   `json:"supported"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// keyHash identifies the key itself: the log shows it redacted, and two
+	// different keys can look the same that way.
+	keyHash  string
+	Replayed bool     `json:"replayed,omitempty"`
+	Fault    string   `json:"fault,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
+	Request  string   `json:"request,omitempty"`
+	Response string   `json:"response,omitempty"`
+	Millis   int64    `json:"ms"`
 }
 
 const maxCalls = 500
