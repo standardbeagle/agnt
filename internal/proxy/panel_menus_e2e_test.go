@@ -100,8 +100,12 @@ func TestE2E_PanelMenus_EveryEntryCanBeClicked(t *testing.T) {
 		return entries
 	}
 
-	for _, vp := range []struct{ w, h int64 }{{1280, 800}, {1280, 653}, {853, 480}} {
-		require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(vp.w, vp.h)))
+	for _, vp := range []struct {
+		w, h int64
+		zoom string // CSS zoom on the shell's <html>; a page (or a recorder) may set one
+	}{{1280, 800, ""}, {1280, 653, ""}, {853, 480, ""}, {1920, 980, "1.5"}} {
+		require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(vp.w, vp.h),
+			cdp.Evaluate(`document.documentElement.style.zoom = '`+vp.zoom+`'`, &ignored)))
 		for _, menu := range []struct {
 			name, wrap string
 			want       []string
@@ -110,7 +114,7 @@ func TestE2E_PanelMenus_EveryEntryCanBeClicked(t *testing.T) {
 			{"More", ".__devtool-tab-more", []string{"Overview", "Perf", "Interact", "History", "Chaos"}},
 			{"Panel position", ".__devtool-hmenu:has(> .__devtool-layout-btn)", nil},
 		} {
-			t.Run(fmt.Sprintf("%s at %dx%d", menu.name, vp.w, vp.h), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s at %dx%d zoom %q", menu.name, vp.w, vp.h, vp.zoom), func(t *testing.T) {
 				entries := openMenu(t, menu.wrap)
 				require.NotEmpty(t, entries, "the menu opened")
 				var labels []string
@@ -128,6 +132,7 @@ func TestE2E_PanelMenus_EveryEntryCanBeClicked(t *testing.T) {
 
 	t.Run("a real click on Design board opens the editor", func(t *testing.T) {
 		require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1280, 653)))
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`document.documentElement.style.zoom = ''`, &ignored)))
 		var at *menuEntry
 		for _, e := range openMenu(t, ".__devtool-tools") {
 			if e.Label == "Design board" {
@@ -178,4 +183,38 @@ func TestE2E_BoardStyles_OnANodeBeatTheTheme(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The Audit menu opens from the Tools menu; both must stay on screen and take
+// a real click when the page is zoomed.
+func TestE2E_PanelMenus_AuditMenuUnderZoom(t *testing.T) {
+	ctx := startMenuPage(t)
+	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1920, 980),
+		cdp.Evaluate(`document.documentElement.style.zoom = '1.5'; window.__devtool_indicator.togglePanel(true); window.__devtool_indicator.switchTab('compose')`, &ignored),
+		cdp.Sleep(400*time.Millisecond)))
+	var b struct{ X, Y float64 }
+	evalJSON(ctx, t, `return __m.button('.__devtool-tools');`, &b)
+	require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(b.X, b.Y), cdp.Sleep(150*time.Millisecond)))
+	var audit struct {
+		X, Y   float64
+		Hit    bool `json:"hit"`
+		Inside bool `json:"inside"`
+	}
+	evalJSON(ctx, t, `var a = __m.root().getElementById('__devtool-audit-btn'), r = a.getBoundingClientRect();
+	  var x = r.left + r.width / 2, y = r.top + r.height / 2, hit = __m.root().elementFromPoint(x, y);
+	  return {X: x, Y: y, hit: !!(hit && a.contains(hit)), inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth};`, &audit)
+	require.True(t, audit.Inside && audit.Hit, "Audit in the Tools menu: %+v", audit)
+	require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(audit.X, audit.Y), cdp.Sleep(200*time.Millisecond)))
+	var menu struct {
+		Open   bool `json:"open"`
+		Inside bool `json:"inside"`
+		Hit    bool `json:"hit"`
+	}
+	evalJSON(ctx, t, `var m = __m.root().getElementById('__devtool-audit-menu'), r = m.getBoundingClientRect();
+	  var item = m.querySelector('button, [role=menuitem]'), ir = item.getBoundingClientRect();
+	  var hit = __m.root().elementFromPoint(ir.left + ir.width / 2, ir.top + ir.height / 2);
+	  return {open: r.width > 0 && r.height > 0, hit: !!(hit && item.contains(hit)),
+	    inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1};`, &menu)
+	require.True(t, menu.Open && menu.Inside && menu.Hit, "the Audit menu: %+v", menu)
 }

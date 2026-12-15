@@ -1720,15 +1720,19 @@
   // whole menu inside the viewport.
   function placeHeaderMenu(menu, btn) {
     var edge = 8, gap = 6;
+    var z = cssZoom(menu);
     var st = menu.style;
     st.position = 'fixed';
     st.margin = '0';
     st.right = 'auto';
     st.bottom = 'auto';
-    st.maxHeight = (window.innerHeight - 2 * edge) + 'px';
+    st.maxHeight = (window.innerHeight - 2 * edge) / z + 'px';
     st.overflowY = 'auto';
+    // Measured in window pixels; written back in the menu's own, which CSS
+    // zoom on the page (or an ancestor) scales again.
     var b = btn.getBoundingClientRect();
-    var w = menu.offsetWidth, h = menu.offsetHeight;
+    var mr = menu.getBoundingClientRect();
+    var w = mr.width, h = mr.height;
     var above = b.top - gap - h;
     var below = b.bottom + gap;
     var up = !!btn.closest('.__devtool-compose-bar');
@@ -1737,8 +1741,14 @@
     var top = Math.min(up ? above : below, window.innerHeight - edge - h);
     var left = menu.classList.contains('__devtool-layout-menu') ? b.right - w : b.left;
     left = Math.min(left, window.innerWidth - edge - w);
-    st.top = Math.max(edge, top) + 'px';
-    st.left = Math.max(edge, left) + 'px';
+    st.top = Math.max(edge, top) / z + 'px';
+    st.left = Math.max(edge, left) / z + 'px';
+  }
+
+  // cssZoom is the CSS zoom el is drawn at (1 where the browser cannot say).
+  function cssZoom(el) {
+    var z = el && el.currentCSSZoom;
+    return typeof z === 'number' && z > 0 ? z : 1;
   }
 
   // An open dropdown follows its button when the window or the panel moves it.
@@ -2736,8 +2746,10 @@
     // slot would clip the top of the viewport. Used by both paths.
     function repositionMenu() {
       var btnRect = btn.getBoundingClientRect();
-      var menuW = menu.offsetWidth;
-      var menuH = menu.offsetHeight;
+      var z = cssZoom(menu);
+      var menuRect = menu.getBoundingClientRect();
+      var menuW = menuRect.width;
+      var menuH = menuRect.height;
       var vw = window.innerWidth;
       var vh = window.innerHeight;
 
@@ -2760,8 +2772,8 @@
         left = 8;
       }
 
-      menu.style.top = top + 'px';
-      menu.style.left = left + 'px';
+      menu.style.top = top / z + 'px';
+      menu.style.left = left / z + 'px';
     }
 
     // Stable handler reference so removeEventListener matches addEventListener.

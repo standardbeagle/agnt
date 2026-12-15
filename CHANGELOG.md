@@ -1,5 +1,13 @@
 # Changelog - agnt
 
+## [Unreleased]
+
+### Fixed
+- **Panel menus on a zoomed page.** On a page that sets CSS `zoom`, the Tools,
+  More and panel-position menus, and the Audit menu, opened off screen and
+  could not be clicked (new in 0.17.0). They are placed in the page's own
+  zoom now.
+
 ## [0.17.0] - 2026-12-14
 
 Headline: **design boards, recorded tests, and a config nothing runs until you
