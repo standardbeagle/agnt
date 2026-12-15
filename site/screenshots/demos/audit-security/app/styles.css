@@ -17,3 +17,13 @@ td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-
 #note-body { overflow-wrap: anywhere; }
 #note-body button { margin-top: 12px; }
 .card button { font: inherit; font-weight: 700; width: 100%; padding: 13px; border: 0; border-radius: 10px; background: var(--copper); color: #1a1310; }
+main.single { grid-template-columns: minmax(0, 720px); justify-content: center; padding-top: 48px; }
+.order-card { padding: 30px 34px; }
+.order-card h1 { font-size: 28px; }
+.order-card .line { display: flex; justify-content: space-between; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--text); }
+.order-card label { display: block; margin: 26px 0 8px; font-weight: 600; }
+.order-card textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; resize: none; }
+.order-card button { margin-top: 16px; }
+#status { min-height: 1.45em; margin: 14px 0 0; font-weight: 600; }
+#status.ok { color: #9fd49a; }
+#status.error { color: #ff9a8a; }

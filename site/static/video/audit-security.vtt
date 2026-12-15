@@ -1,98 +1,110 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:03.587
+00:00:02.167 --> 00:00:03.501
 Your coding assistant built
 
-00:00:03.587 --> 00:00:05.533
-this order desk for a coffee roaster.
+00:00:03.501 --> 00:00:05.229
+an order desk for a coffee roaster.
 
-00:00:05.533 --> 00:00:07.690
-See the refund button in the latest note?
+00:00:05.229 --> 00:00:07.106
+Here, a cafe adds a note to its order.
 
-00:00:07.690 --> 00:00:08.847
-A customer typed that.
+00:00:07.631 --> 00:00:09.264
+This customer types a button
 
-00:00:09.396 --> 00:00:11.166
-The page shows whatever it's given,
+00:00:09.264 --> 00:00:10.898
+into the note, and sends it.
 
-00:00:11.166 --> 00:00:12.278
-even a working button.
+00:00:12.819 --> 00:00:15.190
+On the desk, it's a working Refund button.
 
-00:00:12.278 --> 00:00:14.149
-And there are problems you can't see.
+00:00:15.190 --> 00:00:17.166
+The page draws whatever it's given.
 
-00:00:14.686 --> 00:00:16.995
+00:00:17.713 --> 00:00:20.071
 agnt wraps your AI coding tools, and gives
 
-00:00:16.995 --> 00:00:19.525
+00:00:20.071 --> 00:00:22.653
 them a supercharged view of your live browser.
 
-00:00:19.525 --> 00:00:21.889
+00:00:22.653 --> 00:00:25.067
 Claude runs its security audit on the page.
 
-00:00:22.421 --> 00:00:24.570
-It reads the page, its own scripts,
+00:00:25.626 --> 00:00:28.673
+It reads the page, its scripts and its storage.
 
-00:00:24.570 --> 00:00:26.781
-and what they store. The grade is F,
+00:00:28.673 --> 00:00:31.006
+Grade F, with two critical problems.
 
-00:00:26.781 --> 00:00:28.439
-with two critical problems.
+00:00:31.557 --> 00:00:32.780
+A payment key in code
 
-00:00:28.965 --> 00:00:30.882
-First, a payment key inside code
-
-00:00:30.882 --> 00:00:32.618
+00:00:32.780 --> 00:00:34.469
 that every visitor downloads.
 
-00:00:32.618 --> 00:00:35.134
-Then a discount formula that runs as code.
+00:00:34.469 --> 00:00:36.275
+A discount formula run as code.
 
-00:00:35.688 --> 00:00:37.915
-A sign-in token is left in browser storage.
+00:00:36.806 --> 00:00:39.012
+A sign-in token in browser storage.
 
-00:00:37.915 --> 00:00:39.210
-And the card reader takes
+00:00:39.012 --> 00:00:41.408
+A card reader that trusts any website.
 
-00:00:39.210 --> 00:00:40.557
-messages from any website.
+00:00:41.945 --> 00:00:43.923
+And the note is drawn as HTML:
 
-00:00:41.121 --> 00:00:42.767
+00:00:43.923 --> 00:00:45.769
+stored cross-site scripting.
+
+00:00:46.835 --> 00:00:48.632
 Claude moves the key to the server,
 
-00:00:42.767 --> 00:00:44.553
-and does the sum without running code.
+00:00:48.632 --> 00:00:50.942
+does the sum without eval, checks the sender,
 
-00:00:44.553 --> 00:00:45.729
-It checks who is sending,
-
-00:00:45.729 --> 00:00:47.139
+00:00:50.942 --> 00:00:52.482
 and shows notes as plain text.
 
-00:00:47.921 --> 00:00:49.473
-Same page, same audit:
+00:00:53.018 --> 00:00:55.047
+agnt doesn't check validation,
 
-00:00:49.473 --> 00:00:52.012
-F to A. The button is just text now.
+00:00:55.047 --> 00:00:57.956
+so Claude adds it: the form refuses markup,
 
-00:00:52.557 --> 00:00:53.656
-One warning is left,
+00:00:57.956 --> 00:00:59.512
+and the API rejects it.
 
-00:00:53.656 --> 00:00:55.745
-about other sites embedding this page.
+00:01:00.530 --> 00:01:01.671
+Same button again.
 
-00:00:55.745 --> 00:00:57.119
-And this is a page check;
+00:01:01.671 --> 00:01:03.764
+The form stops it before sending.
 
-00:00:57.119 --> 00:00:59.318
-it doesn't replace a full security test.
+00:01:03.764 --> 00:01:06.363
+A request that skips the form gets a 400.
 
-00:01:00.924 --> 00:01:01.602
+00:01:07.629 --> 00:01:09.174
+On the desk, the stored
+
+00:01:09.174 --> 00:01:10.584
+button is plain text.
+
+00:01:10.584 --> 00:01:11.860
+Same audit: F to A.
+
+00:01:12.408 --> 00:01:14.319
+One warning is left, about framing.
+
+00:01:14.319 --> 00:01:16.940
+And it's a page check, not a full security test.
+
+00:01:18.548 --> 00:01:19.261
 agnt.
 
-00:01:01.852 --> 00:01:02.715
+00:01:19.511 --> 00:01:20.444
 Find it before
 
-00:01:03.082 --> 00:01:03.760
+00:01:20.782 --> 00:01:21.564
 they do.
 

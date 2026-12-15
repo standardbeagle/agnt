@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your order | Copperline Roasters</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="customer">
+<header><span class="brand">COPPERLINE</span><span class="who">Juno &amp; Co · order #1042</span></header>
+<main class="single">
+  <section class="card order-card">
+    <h1>Your order</h1>
+    <p class="line"><span>Guji, 6 kg</span><span>£114</span></p>
+    <p class="line"><span>Delivery</span><span>Thursday, before 9am</span></p>
+    <label for="note-text">Delivery note for Copperline</label>
+    <textarea id="note-text" rows="3" placeholder="Anything our driver should know?"></textarea>
+    <button type="button" id="send">Send note</button>
+    <p id="status" role="status"></p>
+  </section>
+</main>
+<script src="/order.js" defer></script>
+</body>
+</html>
