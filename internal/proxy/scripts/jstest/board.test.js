@@ -824,9 +824,29 @@ describe('board MCP tool snippets', () => {
   });
 
   it('open opens the board in the editor', async () => {
-    const { B, run } = start();
-    const r = await run('open');
-    expect(r.ok).toBe('opened');
+    const { B, sock, run } = start();
+    const p = run('open');
+    await answer(sock, 'get', handDoc);
+    await answer(sock, 'stat', { slug: 'hand', modified: 1 });
+    expect((await p).ok).toBe('full screen');
     expect(B.isOpen()).toBe(true);
+    expect(B.current().name).toBe('Hand');
+  });
+
+  it('open says where a board with a place went when the browser is elsewhere', async () => {
+    const { sock, run } = start();
+    const p = run('open');
+    await answer(sock, 'get', { ...handDoc, target: { kind: 'page', path: '/dashboard' } });
+    await answer(sock, 'stat', { slug: 'hand', modified: 1 });
+    expect((await p).ok).toBe('full screen (it belongs on /dashboard)');
+  });
+
+  it('create keeps the place it was given', async () => {
+    const { run, sock } = start();
+    const p = run('create_component');
+    await answer(sock, 'list', []);
+    const save = await answer(sock, 'save', { slug: 'plan-card', files: [] });
+    expect(save.params.doc.target).toEqual({ kind: 'component', path: '/billing', selector: 'section.plans', relation: 'after' });
+    await p;
   });
 });

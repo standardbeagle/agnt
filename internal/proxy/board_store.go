@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Boards are the wireframes and hi-fi designs drawn in the browser
@@ -138,6 +140,61 @@ func validateBoardDoc(raw []byte) (name, fidelity string, err error) {
 	return doc.Name, doc.Fidelity, nil
 }
 
+// Limits of a board's target. board-place.js (targetProblems) has the same.
+const (
+	maxBoardTargetPath     = 300
+	maxBoardTargetSelector = 400
+)
+
+// BoardTarget is the place on the app's page a board was drawn for.
+type BoardTarget struct {
+	Kind     string `json:"kind"`               // page or component
+	Path     string `json:"path"`               // the route, such as /dashboard
+	Selector string `json:"selector,omitempty"` // the content area, or the element a component goes beside
+	Relation string `json:"relation,omitempty"` // before, after or inside
+}
+
+// Check refuses a target that does not name a place. The path and the
+// selector end up in the AI's build request, so neither may hold a line break
+// or another control character.
+func (t BoardTarget) Check() error {
+	if t.Kind != "page" && t.Kind != "component" {
+		return fmt.Errorf("board target kind %q is not page or component", t.Kind)
+	}
+	if !strings.HasPrefix(t.Path, "/") || utf8.RuneCountInString(t.Path) > maxBoardTargetPath || hasControl(t.Path) {
+		return fmt.Errorf("board target path %.80q is not a path such as /dashboard", t.Path)
+	}
+	if t.Selector != "" || t.Kind == "component" {
+		if strings.TrimSpace(t.Selector) == "" || utf8.RuneCountInString(t.Selector) > maxBoardTargetSelector || hasControl(t.Selector) {
+			return fmt.Errorf("board target selector %.80q is not a CSS selector of at most %d characters", t.Selector, maxBoardTargetSelector)
+		}
+	}
+	if t.Kind == "component" && t.Relation != "before" && t.Relation != "after" && t.Relation != "inside" {
+		return fmt.Errorf("board target relation %q is not before, after or inside", t.Relation)
+	}
+	return nil
+}
+
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
+}
+
+// validateBoardTarget checks the optional target of a board being saved. Only
+// a save is refused for it: a file edited by hand still lists and opens, and
+// the editor drops the bad target.
+func validateBoardTarget(raw []byte) error {
+	var doc struct {
+		Target *BoardTarget `json:"target"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("board target is not readable: %v", err)
+	}
+	if doc.Target == nil {
+		return nil
+	}
+	return doc.Target.Check()
+}
+
 func (s boardStore) list() ([]BoardSummary, error) {
 	dir, err := s.dir()
 	if err != nil {
@@ -215,6 +272,9 @@ func (s boardStore) save(slug string, doc json.RawMessage, html, pngDataURL stri
 		return BoardSaved{}, fmt.Errorf("board is %d bytes, over the %d byte limit", len(doc), maxBoardDocBytes)
 	}
 	if _, _, err := validateBoardDoc(doc); err != nil {
+		return BoardSaved{}, err
+	}
+	if err := validateBoardTarget(doc); err != nil {
 		return BoardSaved{}, err
 	}
 	if len(html) > maxBoardHTMLBytes {

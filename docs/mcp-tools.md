@@ -377,8 +377,8 @@ CSP/SSRF caveats apply. See [public-walkthroughs.md §6](public-walkthroughs.md)
 
 ## board Tool
 
-Design boards drawn in the browser's board editor (sketch mode → Wireframe
-board) are files in the project: `.agnt/designs/<slug>.json` (the source),
+Design boards drawn in the browser's board editor (panel → Tools → Design
+board, full screen, or Design on this page, in place) are files in the project: `.agnt/designs/<slug>.json` (the source),
 `.html` (a static export) and `.png` (a preview). Format:
 [site/docs/api/frontend/boards.md](../site/docs/api/frontend/boards.md).
 
@@ -386,10 +386,10 @@ board) are files in the project: `.agnt/designs/<slug>.json` (the source),
 |---|---|---|
 | `list` | — | The project's boards: name, fidelity, page and component counts, last change. Reads the files; no proxy |
 | `templates` | `proxy_id` | The template ids `create` accepts |
-| `create` | `proxy_id`, `slug`; `template`, `name`, `fidelity` optional | Saves a new board (refuses a slug that exists) |
+| `create` | `proxy_id`, `slug`; `template`, `name`, `fidelity`, `path`, `selector`, `relation` optional | Saves a new board (refuses a slug that exists). `path` makes it a page in that route's content area (`selector` names the area, or is left out); `path`, `selector` and `relation` (`before`, `after`, `inside`) make it a component beside that element |
 | `validate` | `proxy_id`, `slug` | Checks the `.json` after you edit it, with the editor's own `validate` |
 | `export` | `proxy_id`, `slug` | Normalizes the `.json` (repairing or dropping what `validate` reported), saves it back and rewrites the `.html` |
-| `open` | `proxy_id`, `slug` | Opens the board in the user's browser |
+| `open` | `proxy_id`, `slug` | Opens the board in the user's browser: on the page when it has a place and the browser is on that route, else full screen. The reply says which |
 
 Every action but `list` runs the board editor's code in the proxied page
 (`window.__devtool_board`), so a board the AI writes is checked and exported
@@ -399,6 +399,8 @@ changes. Share a board with `publish {action: "create", board: "<slug>"}`.
 ```
 board {action: "list"}
 board {action: "create", proxy_id: "dev", slug: "checkout", template: "checkout", name: "Checkout"}
+board {action: "create", proxy_id: "dev", slug: "dashboard", path: "/dashboard"}
+board {action: "create", proxy_id: "dev", slug: "plan-card", path: "/billing", selector: "section.plans", relation: "after"}
 board {action: "validate", proxy_id: "dev", slug: "checkout"}
 board {action: "export", proxy_id: "dev", slug: "checkout"}
 ```
@@ -1053,7 +1055,7 @@ Returns shell command string for streaming daemon events via `agnt monitor` CLI.
   toasts) are added as they arrive; the panel stays open after Send. Kept per tab in
   `sessionStorage['__devtool_thread']`, newest 50 entries.
 - `sketch.open/close/toggle/save/toJSON/fromJSON()`; in the content frame `__devtool_sketch.blankPage(on)` (New page in this layout) and the `room` tool (Make room) preview page changes while sketching (`site/docs/api/frontend/sketch-mode.md`)
-- `board.open/close/list/load/save/toHTML/compileCSS/validate()` — wireframe and hi-fi boards: real HTML/CSS (flex, CSS grid, `min-width` breakpoints), saved as `.agnt/designs/<slug>.json` + `.html` + `.png` over the privileged `board_request` frame (`site/docs/api/frontend/boards.md`)
+- `board.open/newPageHere/pickComponent/fullScreen/onPage/where/close/list/load/save/toHTML/compileCSS/validate()` — wireframe and hi-fi boards: real HTML/CSS (flex, CSS grid, `min-width` breakpoints), saved as `.agnt/designs/<slug>.json` + `.html` + `.png` over the privileged `board_request` frame (`site/docs/api/frontend/boards.md`)
 - `design.start/stop/selectElement/next/previous/addAlternative/addAlternatives/chat()` — alternatives swap into the page in place; off-scheme colours or fonts are refused with the clashes listed
 - `responsive.open/close/toggle/setWidth/getState()` — responsive mode (4th indicator mode)
 

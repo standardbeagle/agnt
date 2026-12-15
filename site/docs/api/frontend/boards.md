@@ -16,7 +16,12 @@ Boards are saved in your project, next to the code:
 
 ## Open a board
 
-In the agnt panel, choose **Tools → Design board**. Sketch mode has it too, under **More → Wireframe board**, and `window.__devtool.board.open()` opens it from code. Switch between **Wireframe** and **Hi-fi** in the top bar.
+There are two ways to work, with the same tools and the same files:
+
+- **Tools → Design on this page** draws in place, on your live page: a new page in its empty content area, or a component beside the elements it will sit with.
+- **Tools → Design board** is full screen, for a standalone page such as a landing page.
+
+Sketch mode has the board too, under **More → Wireframe board**; with **New page in this layout** on, it opens in place. `window.__devtool.board` opens either from code. Switch between **Wireframe** and **Hi-fi** in the toolbar.
 
 Boards and components are yours to start. agnt never opens a board, or turns elements into components, by itself, and your AI is told to use boards only when you ask for one or send it one.
 
@@ -32,6 +37,26 @@ Boards and components are yours to start. agnt never opens a board, or turns ele
 | List + detail | `320px 1fr` from 768px |
 | Blog post | A 720px reading column |
 | Checkout | Payment and summary, `2fr 1fr` from 1024px |
+
+## Design on this page
+
+Add an empty route to your app (an empty `dashboard.tsx` is enough), open it, and choose **Tools → Design on this page**:
+
+- **This page** puts the canvas in the route's content area. Your app's header, navigation, sidebar and footer stay around it. If the page already has content, the entry reads **A new page in this layout**: that content is hidden while you draw, and the AI is told the new page only borrows the layout.
+- **A component** lets you point at the page. Near an element's edge the component goes before or after it, along the direction its parent lays things out; in the middle it goes inside. **↑** takes the element around it, **Esc** cancels. In **Inspect**, **Design here** does the same for the selected element.
+
+The canvas is part of the page's flow, so it has the width the real thing will have. The dock at the foot of the window shows that width and the breakpoint it gets, for example `Tablet · 1012px`, and follows when you resize the window. Narrower breakpoints can be shown; a wider one needs more room than the place has, so the toolbar marks it and points you to full screen. Blocks, properties and the rest of the toolbar float over the page: drag them by their headers, or close them. **Full screen** in the dock, and **On the page** in the full-screen toolbar, switch between the two with your work and undo history intact.
+
+Your source files are not changed, and the page is only previewed on:
+
+- agnt adds one element to the page and hides a new page's old content with one style rule. Closing the board removes both.
+- Page styles do not reach the board, and the board's do not reach the page. Clicks and keys inside the board do not reach your app.
+- When your app re-renders or replaces that part of the page, the board goes back to its place. On another route, or when the element it belongs beside is gone, it waits and says so; it returns when the place does. If a page keeps removing it, it stops trying and offers full screen.
+- A reload (your dev server saving a file, for example) brings an open board back with its unsaved work. This is kept in the browser tab for 30 minutes. A board you closed with unsaved changes is offered as **Continue** in the same menu.
+
+A hi-fi board started on a page takes its text colour, background and fonts from that page.
+
+**Send to AI** also says where the design goes: "the page at `/dashboard`, inside the app's content area", keeping the app's header and navigation, or "directly after" the element you picked. When your AI's page then appears in an empty route, the board closes to show it.
 
 ## Build
 
@@ -60,6 +85,21 @@ Your AI can also create or change `.agnt/designs/*.json` itself. An open board c
 **Share** saves the board and puts a publish request in the agnt panel: `publish {action: "create", board: "<slug>"}`. Your AI publishes it on agnt's public plane as a read-only page with the feedback widget, and gives you the link; read the comments with `publish {action: "feedback", id: …}`. The link works only where you exposed the public plane (`AGNT_PUBLIC_ADDR`, or `agnt publish serve`); see [Public walkthroughs](https://github.com/standardbeagle/agnt/blob/main/docs/public-walkthroughs.md#12-published-boards) for what a shared board can and cannot carry.
 
 Saving needs a local, tailnet or Cloudflare Access-verified browser: a visitor on a public tunnel cannot write files into your project.
+
+## Where a board belongs
+
+A board drawn on a page saves its place as `target`. A standalone board has none.
+
+```json
+"target": {"kind": "component", "path": "/reports", "selector": "section.stats", "relation": "after", "name": "section.stats", "width": 1012}
+```
+
+- `kind` is `page` (the route's content area) or `component`.
+- `path` is the route, without its query. `selector` is the element a component goes beside, or the content area; a page may leave it out.
+- `relation` is `before`, `after` or `inside`, for a component.
+- `layoutOnly: true` marks a new page that borrows the layout of a page with its own content. `name` and `width` describe the place as it was when drawn.
+
+Opening a board with a target puts it in place when the browser is on that route, and full screen otherwise.
 
 ## Board format
 
@@ -105,5 +145,10 @@ b.save(doc, { slug: 'checkout' })   // writes .json, .html (and .png)
 b.toHTML(doc)                       // the static page
 b.compileCSS(doc, 'media')          // the board's CSS
 b.validate(doc)                     // problems, as sentences
+b.newPageHere()                     // draw this route's content area, in place
+b.pickComponent()                   // point at a place for a component
+b.open({ target: { kind: 'component', path: '/reports', selector: 'section.stats', relation: 'after' } })
+b.fullScreen()                      // and b.onPage() to go back
+b.where()                           // {onPage, state, target, width, breakpoint}
 b.close()
 ```

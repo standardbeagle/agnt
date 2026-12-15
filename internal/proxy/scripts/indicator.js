@@ -2268,7 +2268,7 @@
     btn.innerHTML = ICONS.actions + '<span>Tools</span>' + ICONS.chevronDown;
     btn.setAttribute('aria-haspopup', 'true');
     btn.setAttribute('aria-expanded', 'false');
-    btn.title = 'Tools: design, design board, inspect, page structure, responsive, audit, reload';
+    btn.title = 'Tools: design, design board, design on this page, inspect, page structure, responsive, audit, reload';
     btn.style.padding = '0 6px';
     btn.style.gap = '2px';
     var menu = document.createElement('div');
@@ -2280,6 +2280,8 @@
     designBtn.title = 'Design mode — ask your AI for variants of an element';
     var boardBtn = createToolBtn('Design board', ICONS.board, startDesignBoard);
     boardBtn.title = 'Design board — lay out a page yourself, as a wireframe or in hi-fi';
+    var onPageBtn = createToolBtn('Design on this page', ICONS.board, startDesignOnPage);
+    onPageBtn.title = 'Design on this page — draw a new page or a component in its place, at its real width';
     state.inspectBtn = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
     state.inspectBtn.title = 'Live style editor — inspect and edit CSS';
     var structureBtn = createToolBtn('Page structure', ICONS.structure, openPageStructure);
@@ -2298,7 +2300,7 @@
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-    [designBtn, boardBtn, state.inspectBtn, structureBtn, responsiveBtn, refreshBtn].forEach(function(b) {
+    [designBtn, boardBtn, onPageBtn, state.inspectBtn, structureBtn, responsiveBtn, refreshBtn].forEach(function(b) {
       b.style.borderColor = 'transparent';
       b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
       menu.appendChild(b);
@@ -4340,6 +4342,20 @@
       return;
     }
     if (!board.isOpen()) board.open();
+  }
+
+  // The same editor, drawn on the app's page. The board asks what to design
+  // (this route's content area, or a place beside an element); a board already
+  // open can be moved there.
+  function startDesignOnPage() {
+    togglePanel(false);
+    var board = targetWindow().__devtool_board;
+    if (!board || !board.startOnPage) {
+      console.error('[Indicator] Board module not loaded');
+      togglePanel(true);
+      return;
+    }
+    board.startOnPage();
   }
 
   // Inspect mode - open style editor for hover-to-select. Runs in the content

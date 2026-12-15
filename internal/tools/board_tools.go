@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -23,6 +24,9 @@ type BoardInput struct {
 	Template string `json:"template,omitempty" jsonschema:"For create: a template id from templates (omit for a blank board)"`
 	Name     string `json:"name,omitempty" jsonschema:"For create: the board's name"`
 	Fidelity string `json:"fidelity,omitempty" jsonschema:"For create: wireframe (default) or hifi"`
+	Path     string `json:"path,omitempty" jsonschema:"For create: the route the board is for, such as /dashboard. It then opens on that page, in the content area, instead of full screen"`
+	Selector string `json:"selector,omitempty" jsonschema:"For create with path: CSS selector of the element a component goes beside (with relation), or of the page's content area (without)"`
+	Relation string `json:"relation,omitempty" jsonschema:"For create with path and selector: before, after or inside. Makes the board a component rather than a page"`
 }
 
 // BoardOutput defines output for the board tool.
@@ -45,23 +49,25 @@ const maxBoardJSONBytes = 1 << 20
 func RegisterBoardTool(server *mcp.Server, dt *DaemonTools) {
 	addLenientTool(server, &mcp.Tool{
 		Name: "board",
-		Description: `Wireframe and hi-fi design boards, saved in the project as .agnt/designs/<slug>.json (the source), .html (a static export) and .png (a preview). The user draws them in the browser (agnt panel → Tools → Design board); you can create, check and open them too.
+		Description: `Wireframe and hi-fi design boards, saved in the project as .agnt/designs/<slug>.json (the source), .html (a static export) and .png (a preview). The user draws them in the browser (agnt panel → Tools → Design board, full screen, or Design on this page, in place); you can create, check and open them too.
 
 Use this tool only when the user asks for a board, wireframe, mockup or design, or sends you one to build. Do not create, open or restyle a board on your own initiative, and do not turn elements into components unless the user asks: offer it in words instead. create and open act in the user's browser.
 
 Actions:
 - list:      the project's boards (name, fidelity, pages, components, last change); no proxy needed
 - templates: the starting layouts create accepts
-- create:    a new board from a template (or blank), saved under slug
+- create:    a new board from a template (or blank), saved under slug. With path it belongs to that route's content area; with path, selector and relation it is a component before, after or inside that element
 - validate:  check .agnt/designs/<slug>.json after you edit it: unknown stencils, unsupported styles, missing components or pages
 - export:    rewrite the board's .html after you edit its .json (the JSON is normalized and saved back: anything validate reported is repaired or dropped)
-- open:      open the board in the user's browser, in the editor
+- open:      open the board in the user's browser, in the editor: on the page when it has a place and the browser is on that route, else full screen. The reply says which
 
 Board format: docs at site/docs/api/frontend/boards.md ("Board format"). An open board reloads within 2 s when its .json changes on disk.
 
 Examples:
   board {action: "list"}
   board {action: "create", proxy_id: "dev", slug: "checkout", template: "checkout", name: "Checkout"}
+  board {action: "create", proxy_id: "dev", slug: "dashboard", path: "/dashboard"}
+  board {action: "create", proxy_id: "dev", slug: "plan-card", path: "/billing", selector: "section.plans", relation: "after"}
   board {action: "validate", proxy_id: "dev", slug: "checkout"}
   board {action: "export", proxy_id: "dev", slug: "checkout"}
   board {action: "open", proxy_id: "dev", slug: "checkout"}`,
@@ -142,11 +148,15 @@ func buildBoardExec(input BoardInput, projectPath string) (string, error) {
 		if input.Fidelity != "" && input.Fidelity != "wireframe" && input.Fidelity != "hifi" {
 			return "", fmt.Errorf("fidelity must be wireframe or hifi, not %q", input.Fidelity)
 		}
-		opts, _ := json.Marshal(map[string]string{"template": input.Template, "name": input.Name, "fidelity": input.Fidelity})
+		target, err := boardTarget(input)
+		if err != nil {
+			return "", err
+		}
+		opts, _ := json.Marshal(map[string]any{"template": input.Template, "name": input.Name, "fidelity": input.Fidelity, "target": target})
 		return boardCall(`(function(o){` +
 			`var d=o.template?B.template(o.template):B.create({});` +
 			`if(!d)throw new Error("no template "+JSON.stringify(o.template)+"; see board {action: \"templates\"}");` +
-			`if(o.name)d.name=o.name;if(o.fidelity)d.fidelity=o.fidelity;` +
+			`if(o.name)d.name=o.name;if(o.fidelity)d.fidelity=o.fidelity;if(o.target)d.target=o.target;` +
 			`return B.list().then(function(l){if((l||[]).some(function(x){return x.slug===` + slug + `;}))throw new Error("a board named ` + input.Slug + ` already exists");` +
 			`return B.save(d,{slug:` + slug + `});});})(` + string(opts) + `)`), nil
 	case "validate":
@@ -169,11 +179,30 @@ func buildBoardExec(input BoardInput, projectPath string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return boardCall(`(B.open({slug:` + slug + `}),"opened")`), nil
+		return boardCall(`B.openSaved(` + slug + `)`), nil
 	case "list":
 		return "", fmt.Errorf("list does not run in the browser")
 	}
 	return "", fmt.Errorf("unknown action %q: want list, templates, create, validate, export or open", input.Action)
+}
+
+// boardTarget is the place named by path, selector and relation, or nil for a
+// standalone board.
+func boardTarget(input BoardInput) (*proxy.BoardTarget, error) {
+	if input.Path == "" {
+		if input.Selector != "" || input.Relation != "" {
+			return nil, fmt.Errorf("selector and relation need path: the route the element is on")
+		}
+		return nil, nil
+	}
+	t := &proxy.BoardTarget{Kind: "page", Path: input.Path, Selector: input.Selector, Relation: input.Relation}
+	if input.Relation != "" {
+		t.Kind = "component"
+	}
+	if err := t.Check(); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // readBoardJSON reads a board's source for validate, as compact JSON. It
@@ -241,7 +270,12 @@ func boardResultMessage(input BoardInput, resultStr string) (string, error) {
 		}
 		return fmt.Sprintf("%s board %s: %s", verb, input.Slug, strings.Join(saved.Files, ", ")), nil
 	case "open":
-		return fmt.Sprintf("Opened board %s in the browser.", input.Slug), nil
+		var where string
+		_ = json.Unmarshal(payload.OK, &where)
+		if where == "" {
+			return fmt.Sprintf("Opened board %s in the browser.", input.Slug), nil
+		}
+		return fmt.Sprintf("Opened board %s in the browser, %s.", input.Slug, where), nil
 	}
 	return string(payload.OK), nil
 }
@@ -281,16 +315,24 @@ func listBoards(projectPath string) (string, error) {
 		if info.Size() <= maxBoardJSONBytes {
 			if raw, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
 				var d struct {
-					Name       string            `json:"name"`
-					Fidelity   string            `json:"fidelity"`
-					Pages      []json.RawMessage `json:"pages"`
-					Components map[string]any    `json:"components"`
+					Name       string             `json:"name"`
+					Fidelity   string             `json:"fidelity"`
+					Pages      []json.RawMessage  `json:"pages"`
+					Components map[string]any     `json:"components"`
+					Target     *proxy.BoardTarget `json:"target"`
 				}
 				if json.Unmarshal(raw, &d) == nil {
 					if d.Fidelity == "" {
 						d.Fidelity = "wireframe"
 					}
 					line = fmt.Sprintf("%s: %q, %s, %d page(s), %d component(s)", slug, d.Name, d.Fidelity, 1+len(d.Pages), len(d.Components))
+					if d.Target != nil && d.Target.Check() == nil {
+						if d.Target.Kind == "page" {
+							line += fmt.Sprintf(", for the page %q", d.Target.Path)
+						} else {
+							line += fmt.Sprintf(", a component %s %q on %q", d.Target.Relation, d.Target.Selector, d.Target.Path)
+						}
+					}
 				}
 			}
 		}

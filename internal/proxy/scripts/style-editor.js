@@ -558,6 +558,31 @@
     attachBtn.onmouseleave = function() { attachBtn.style.background = TOKENS.colors.primary; };
     bottomBar.appendChild(attachBtn);
 
+    // Design a new component beside the selected element, on the page.
+    if (window.__devtool_board && window.__devtool_board.designBeside) {
+      var besideBtn = document.createElement('button');
+      besideBtn.id = '__devtool-style-design-btn';
+      besideBtn.style.cssText = [
+        'padding: 6px 12px',
+        'background: transparent',
+        'color: ' + TOKENS.colors.textMuted,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'font-size: 12px',
+        'font-weight: 500',
+        'cursor: pointer'
+      ].join(';');
+      besideBtn.textContent = 'Design here';
+      besideBtn.title = 'Draw a new component before, after or inside this element. Style changes you have not attached stay on the page.';
+      besideBtn.addEventListener('click', function() {
+        var chosen = state.selectedElement;
+        if (!chosen || !chosen.isConnected) return;
+        close();
+        window.__devtool_board.designBeside(chosen);
+      });
+      bottomBar.appendChild(besideBtn);
+    }
+
     // Reset All button
     var resetBtn = document.createElement('button');
     resetBtn.style.cssText = [

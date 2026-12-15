@@ -30,6 +30,19 @@ describe('Design board in the Tools menu', { timeout: 30_000 }, () => {
     expect(opened).toBe(1);
   });
 
+  it('Design on this page asks the board to start there, and nothing else does', async () => {
+    rt = await loadIndicator();
+    const { win, ind } = rt;
+    let started = 0, opened = 0;
+    win.__devtool_board = { open: () => { opened++; }, isOpen: () => false, startOnPage: () => { started++; } };
+    ind.togglePanel(true);
+    expect(started).toBe(0);
+    [...ind.state.panel.querySelectorAll('.__devtool-tool-btn')]
+      .find((b) => b.textContent.trim() === 'Design on this page').click();
+    expect([started, opened]).toEqual([1, 0]);
+    expect(ind.state.isExpanded).toBe(false);
+  });
+
   it('a page without the board module gets the panel back', async () => {
     rt = await loadIndicator();
     const { win, ind } = rt;
