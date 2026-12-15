@@ -124,6 +124,8 @@ the AI reads what you meant in the summary.
   empty, and what is drawn in it is the new page's content.`, and `toJSON().page` is
   `{mode: 'new-page', layout, content}` (`null` for This page). `__devtool_sketch.blankPage(on)`
   switches it from code and returns whether it took effect.
+  With it on, **More > Wireframe board** opens the [design board](./boards.md#design-on-this-page)
+  in that area instead of full screen, to lay the page out with blocks.
 
 ## Tools
 

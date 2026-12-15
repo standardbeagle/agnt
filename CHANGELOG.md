@@ -32,8 +32,19 @@
   and stacking context marked and their causes, and a summary of its
   children, flagging any that overflow it or overlap a sibling. Hover the
   chip to see the chain before you send. Also `__devtool.elementContext()`.
+- **Design on the live page.** **Tools → Design on this page** runs the design
+  board in place: in the empty content area of a new route, with your app's
+  header and navigation around it, or before, after or inside an element you
+  point at. The canvas has the real width of its place and shows the
+  breakpoint that width gets. It stays put through re-renders, route changes
+  and reloads, and closing it puts the page back. Full screen is one click
+  away and keeps your work. The board saves where it belongs (`target`), the
+  request to your AI says it, and the `board` tool's `create` takes `path`,
+  `selector` and `relation`.
 
 ### Fixed
+- **Draw on a design board.** The board's Draw button said sketch mode was not
+  available. It opens the sketch tools now.
 - **The Element picker on a zoomed page.** With CSS zoom on agnt's shell, the
   picker measured the pointer in the wrong units and picked whatever sat at
   the unscaled point (often the whole page). It divides by the zoom now.

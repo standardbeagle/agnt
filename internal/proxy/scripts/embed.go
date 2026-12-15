@@ -141,6 +141,9 @@ var (
 	//go:embed sketch.js
 	sketchJS string
 
+	//go:embed board-place.js
+	boardPlaceJS string
+
 	//go:embed board.js
 	boardJS string
 
@@ -390,7 +393,9 @@ var moduleOrder = []moduleEntry{
 	{"sketch", []string{"core", "voice", "page-dom"}},
 	// board: wireframe and hi-fi boards (docs/design/2026-12-07-boards-wireframe-and-hifi.md).
 	// Opens sketch mode over a board for ink, so it loads after sketch.
-	{"board", []string{"core", "sketch"}},
+	// board-place puts a board on the live page and keeps it there.
+	{"board-place", []string{"sketch"}},
+	{"board", []string{"core", "sketch", "board-place"}},
 	{"design", []string{"core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
 	// walkthrough-proxy installs the non-host forwarding surface
 	// (window.__devtool_walkthrough → parent host) in content/passive frames.
@@ -645,6 +650,7 @@ var moduleScript = map[string]string{
 	"voice":               voiceJS,
 	"sketch":              sketchJS,
 	"board":               boardJS,
+	"board-place":         boardPlaceJS,
 	"design":              designJS,
 	"walkthrough":         walkthroughJS,
 	"demo-indicator":      demoIndicatorJS,

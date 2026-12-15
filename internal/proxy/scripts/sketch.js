@@ -851,8 +851,15 @@
     // pointer; the board's Draw button brings these tools back over it.
     if (window.__devtool_board) {
       var boardBtn = k.button({ label: 'Wireframe board', icon: 'layers', variant: 'ghost', size: 'sm',
-        onClick: function() { hidePopovers(); close('api'); window.__devtool_board.open(); } });
+        onClick: function() {
+          var onPage = !!sketchState.blankPage;
+          hidePopovers();
+          close('api');
+          if (onPage && window.__devtool_board.newPageHere) window.__devtool_board.newPageHere();
+          else window.__devtool_board.open();
+        } });
       boardBtn.id = '__devtool-sketch-board';
+      boardBtn.title = 'Lay it out with blocks instead of ink: full screen, or in the empty content area when New page in this layout is on';
       grid.appendChild(boardBtn);
     }
     var voice = window.__devtool_voice;
@@ -4867,6 +4874,9 @@
     hideCompare: dismissCompare,
     edit: edit,
     lastSketch: function() { return readGhostRecord() || ghostState.record; },
+    // How sketch reads the page, shared with boards drawn on it (board-place.js).
+    page: { contentRegion: contentRegion, isFrame: isFrame, isOwnNode: isOwnNode, elementsAt: pageElementsAt,
+      selectorFor: selectorFor, targetName: targetName },
     onSave: null, // one-shot callback set by the indicator when opening sketch
     attachHandler: null // persistent callback the indicator keeps for edit()
   };

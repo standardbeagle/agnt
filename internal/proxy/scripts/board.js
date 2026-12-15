@@ -7,6 +7,10 @@
 // (source of truth), <slug>.html (static render the AI builds from) and
 // <slug>.png. docs/design/2026-12-07-boards-wireframe-and-hifi.md
 //
+// The editor runs full screen, or on the live page (board-place.js): the
+// canvas sits in the page's own flow, at the width of its place, and the
+// tools float over the page.
+//
 // Exposed as window.__devtool_board (and __devtool.board via api.js).
 
 (function() {
@@ -14,6 +18,7 @@
 
   var core = window.__devtool_core;
   var T = window.__devtoolTokens || null;
+  var Place = window.__devtool_board_place;
   var Z = (T && T.z) || { overlay: 2147483600, panel: 2147483644, toast: 2147483645 };
 
   // ==========================================================================
@@ -201,6 +206,7 @@
     if (!doc || typeof doc !== 'object') return ['board is not an object'];
     if (doc.version !== VERSION) errors.push('version must be ' + VERSION);
     if (!doc.root || typeof doc.root !== 'object') { errors.push('board has no root node'); return errors; }
+    Place.targetProblems(doc.target).forEach(function(x) { errors.push(x); });
     var count = 0;
     var seen = {};
     var pageIds = {}; pageList(doc).forEach(function(pg) { pageIds[pg.id] = 1; });
@@ -245,6 +251,9 @@
       if (!/^[a-z][a-z0-9.-]{0,40}$/.test(k) || typeof d.tokens[k] !== 'string' || BAD_VALUE.test(d.tokens[k])) delete d.tokens[k];
     });
     if (!d.root || typeof d.root !== 'object') d.root = create().root;
+    // Where the board belongs on the app's page. Absent on a standalone board.
+    var target = Place.normalizeTarget(d.target);
+    if (target) d.target = target; else delete d.target;
     var pageIds = {}; pageIds[HOME] = 1;
     d.pages = (Array.isArray(d.pages) ? d.pages : []).filter(function(pg) {
       if (!pg || typeof pg !== 'object' || !PAGE_ID_RE.test(pg.id) || pageIds[pg.id] || !pg.root || typeof pg.root !== 'object') return false;
@@ -1209,7 +1218,29 @@
     '.dlg .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }',
     '.dlg .grid button { border: 1px solid #e5e7eb; border-radius: 8px; background: #fafafa; padding: 12px; text-align: left; font: inherit; cursor: pointer; }',
     '.dlg .grid button:hover { border-color: #a5b4fc; background: #eef2ff; }',
-    '.dlg .meta { font-size: 11px; color: #6b7280; }'
+    '.dlg .meta { font-size: 11px; color: #6b7280; }',
+    '.dlg .grid button[disabled] { opacity: .6; cursor: default; }',
+    // On the page: the tools float, and only they take the pointer.
+    '.seg button[aria-disabled="true"] { color: #9ca3af; background: #f9fafb; }',
+    '.ed.onpage { display: contents; }',
+    '.fp { position: fixed; display: flex; flex-direction: column; width: 236px; max-height: calc(100vh - 150px); background: #fff; border: 1px solid #d9dde5; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.22); overflow: hidden; pointer-events: auto; }',
+    '.fp[hidden] { display: none; }',
+    '.fp .ph { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid #e5e7eb; font-weight: 600; cursor: grab; touch-action: none; user-select: none; flex: none; }',
+    '.fp .ph span { flex: 1; }',
+    '.fp .ph button { border: 0; background: none; font: 18px/1 system-ui; width: 28px; height: 28px; border-radius: 6px; cursor: pointer; color: #4b5563; }',
+    '.fp .ph button:hover { background: #f3f4f6; }',
+    '.fp .pal, .fp .insp, .fp .bar { border: 0; overflow: auto; min-height: 0; }',
+    '.fp .pal { padding-bottom: 12px; }',
+    '.fp.more { width: 400px; max-width: calc(100vw - 24px); }',
+    '.fp.more .sp { flex-basis: 100%; }',
+    '.away { position: fixed; left: 50%; bottom: var(--above-dock, 76px); transform: translateX(-50%); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; width: min(440px, calc(100vw - 32px)); box-sizing: border-box; background: #fff; border: 1px solid #f59e0b; border-radius: 10px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.22); pointer-events: auto; }',
+    '.away p { margin: 0 0 10px; }',
+    '.away .row { display: flex; gap: 8px; flex-wrap: wrap; }',
+    '.onpage ~ .toast { bottom: var(--above-dock, 76px); pointer-events: auto; }',
+    '.onpage ~ .dlg { pointer-events: auto; }',
+    '.spot-stage { display: block; }',
+    '.spot-stage .frame { margin: 0 auto; box-shadow: none; outline: 2px dashed #4f46e5; outline-offset: 0; min-height: 80px; }',
+    '@media (max-width: 720px) { .fp, .fp.more { left: 8px !important; right: 8px !important; top: auto !important; bottom: var(--above-dock, 76px) !important; width: auto; max-width: none; max-height: 42vh; } }'
   ].join('\n');
 
   function el(tag, attrs, children) {
@@ -1224,23 +1255,53 @@
     return e;
   }
 
-  function open(opts) {
-    opts = opts || {};
-    if (ed) close();
+  // startDoc is the document a new board opens with.
+  function startDoc(opts, target) {
     var doc;
     if (opts.doc) doc = normalize(opts.doc);
     else if (opts.template && TEMPLATES[opts.template]) doc = TEMPLATES[opts.template].build();
-    else doc = TEMPLATES.blank.build();
+    else if (target && target.kind === 'component') {
+      doc = create({ name: 'New component', root: node('frame', { name: 'Component',
+        style: { display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', minHeight: '120px' } }) });
+    } else doc = TEMPLATES.blank.build();
+    if (target && !opts.doc) {
+      if (target.kind === 'page' && !opts.template) doc.name = target.layoutOnly ? 'New page' : pathName(target.path);
+      var el = Place.resolve(target);
+      if (el) Object.assign(doc.tokens, safeTokens(Place.lookTokens(el)));
+    }
+    if (opts.name) doc.name = String(opts.name).slice(0, 120);
+    return doc;
+  }
+  function safeTokens(t) {
+    Object.keys(t).forEach(function(k) { if (typeof t[k] !== 'string' || t[k].length > 400 || BAD_VALUE.test(t[k])) delete t[k]; });
+    return t;
+  }
+  // pathName: "/team/new-report" reads "New report".
+  function pathName(path) {
+    var last = '';
+    try { last = decodeURIComponent(path.split('/').filter(Boolean).pop() || ''); } catch (e) { last = ''; }
+    last = last.replace(/[^\w]+/g, ' ').trim().slice(0, 60);
+    return last ? last.charAt(0).toUpperCase() + last.slice(1) : 'Home';
+  }
+
+  // open({ doc | slug | template, name, target, full }). With a target (given,
+  // or saved in the board) that is on this page, the board opens there;
+  // otherwise, and with full: true, it opens full screen.
+  function open(opts) {
+    opts = opts || {};
+    if (ed) close();
+    var target = Place.normalizeTarget(opts.target);
+    var doc = startDoc(opts, target);
+    if (!target) target = doc.target || null;
 
     var host = el('div', { 'data-agnt-board': '' });
-    host.style.cssText = 'position:fixed;inset:0;z-index:' + Z.overlay + ';';
     var shadow = host.attachShadow({ mode: 'open' });
-    shadow.appendChild(el('style', { text: EDITOR_CSS }));
     document.documentElement.appendChild(host);
 
     ed = {
-      host: host, shadow: shadow, doc: doc, slug: opts.slug || null,
-      bp: 'base', showAll: false, selected: null, history: [], future: [], dirty: false
+      host: host, shadow: shadow, doc: doc, slug: opts.slug || null, target: target, onPage: false,
+      bp: 'base', showAll: false, fit: true, selected: null, history: [], future: [], dirty: !!opts.dirty,
+      modified: opts.modified || 0
     };
     var sk = window.__devtool_sketch;
     var fontWait = sk && typeof sk.loadHandFont === 'function' ? sk.loadHandFont() : null;
@@ -1248,7 +1309,8 @@
       var board = ed;
       fontWait.then(function() { if (ed === board) paint(); });
     }
-    buildChrome();
+    ed.onPage = !opts.full && !!target && (!!opts.wait || Place.canPlace(target));
+    buildView();
     commit(true);
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('keyup', onKeyUp, true);
@@ -1257,18 +1319,40 @@
     document.addEventListener('cut', onCutEvent, true);
     if (opts.slug && !opts.doc) {
       var opening = ed;
-      Promise.all([load(opts.slug), request('stat', { slug: opts.slug })]).then(function(r) {
+      opening.opened = Promise.all([load(opts.slug), request('stat', { slug: opts.slug })]).then(function(r) {
         if (ed !== opening) return;
-        ed.doc = r[0]; ed.view = null; ed.slug = opts.slug; ed.modified = r[1] && r[1].modified || 0;
-        commit(true);
+        ed.slug = opts.slug; ed.modified = r[1] && r[1].modified || 0;
+        showDoc(r[0], opts.full);
         watchFile(ed);
-      }, function(e) { toast(e.message, true); });
-    }
+      }, function(e) { toast(e.message, true); throw e; });
+      opening.opened.catch(function() { /* the toast said it */ });
+    } else if (opts.slug) watchFile(ed);
     return api;
   }
 
-  function close() {
+  // showDoc puts a document just read from disk into the editor, on the page
+  // when it belongs to a place on this one.
+  function showDoc(doc, full) {
+    ed.doc = doc;
+    ed.view = null;
+    ed.selected = null;
+    ed.sent = false;
+    ed.target = doc.target || null;
+    var onPage = !full && Place.canPlace(ed.target);
+    if (onPage || ed.onPage) { ed.onPage = onPage; buildView(); }
+    commit(true);
+    ed.dirty = false;
+    storeDraft();
+    if (!onPage && !full && doc.target) {
+      toast(Place.samePath(doc.target) ? 'Shown full screen: ' + (doc.target.name || doc.target.selector || 'its place') + ' is not on this page now' :
+        'Shown full screen: this board belongs on ' + doc.target.path);
+    }
+  }
+
+  function close(reason) {
     if (!ed) return;
+    var was = ed;
+    storeDraft(true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('keyup', onKeyUp, true);
     document.removeEventListener('paste', onPaste, true);
@@ -1276,8 +1360,223 @@
     document.removeEventListener('cut', onCutEvent, true);
     clearInterval(ed.inkTimer);
     clearInterval(ed.watchTimer);
+    dropView();
     ed.host.remove();
     ed = null;
+    if (was.onPage && was.dirty && reason !== 'built') {
+      notice('Board closed with unsaved changes. Tools → Design on this page → Continue brings it back.');
+    }
+  }
+
+  // notice speaks on the page after the editor is gone.
+  function notice(msg) {
+    var t = window.__devtool_toast;
+    if (t && typeof t.info === 'function') t.info(msg, 'Design board');
+    else console.log('[DevTool] ' + msg);
+  }
+
+  // ---- full screen and on the page --------------------------------------------
+  // The same editor state in two views. Switching rebuilds only the view, so
+  // undo, the selection and unsaved work carry over.
+  function buildView() {
+    dropView();
+    ed.shadow.textContent = '';
+    ed.shadow.appendChild(el('style', { text: EDITOR_CSS }));
+    ed.host.style.cssText = 'position:fixed;inset:0;z-index:' + Z.overlay + ';' + (ed.onPage ? 'pointer-events:none;' : '');
+    if (ed.onPage) { ed.host.id = '__devtool-board'; ed.showAll = false; ed.fit = true; ed.zoom = null; buildOnPage(); }
+    else { ed.host.removeAttribute('id'); buildChrome(); }
+  }
+  function dropView() {
+    var spot = ed.spot, shell = ed.shell, fit = ed.dockFit;
+    ed.spot = ed.shell = ed.dockFit = null;
+    if (spot) spot.destroy();
+    if (fit) window.removeEventListener('resize', fit);
+    if (shell) shell.close('api');
+  }
+  // canvasRoot is the shadow root the board's elements are drawn in.
+  function canvasRoot() { return ed.spot ? ed.spot.root : ed.shadow; }
+
+  function goFull() {
+    if (!ed || !ed.onPage) return;
+    ed.onPage = false;
+    buildView();
+    paint();
+    storeDraft();
+  }
+  // goOnPage moves the open board to a place on this page; false when it
+  // cannot go there.
+  function goOnPage(target) {
+    if (!ed) return false;
+    target = Place.normalizeTarget(target || ed.target);
+    if (!Place.canPlace(target)) return false;
+    var moved = !Place.sameTarget(target, ed.target);
+    ed.target = target;
+    ed.onPage = true;
+    ed.sent = false;
+    buildView();
+    if (moved) commit(); else paint();
+    storeDraft();
+    return true;
+  }
+
+  // ---- starting on the page ---------------------------------------------------
+  // begin opens a new board at target, or moves the open one there.
+  function begin(target, opts) {
+    if (ed) { goOnPage(target); return; }
+    open(Object.assign({}, opts, { target: target }));
+    if (ed && ed.spot) ed.spot.reveal();
+  }
+  // newPageHere designs this route's content area. Returns '' or why it cannot.
+  function newPageHere(opts) {
+    var found = Place.pageTarget();
+    if (!found.target) { if (ed) toast(found.error, true); else notice(found.error); return found.error; }
+    begin(found.target, opts);
+    return '';
+  }
+  // pickComponent asks the user to point at the place.
+  function pickComponent(opts) {
+    var hidden = ed;
+    if (hidden) { hidden.host.style.display = 'none'; if (hidden.shell) hidden.shell.el.style.display = 'none'; }
+    var show = function() {
+      if (!hidden || ed !== hidden) return;
+      hidden.host.style.display = '';
+      if (hidden.shell) hidden.shell.el.style.display = '';
+    };
+    Place.pick(function(target, relation) {
+      var t = Place.componentTarget(target, relation);
+      show();
+      if (!t || !Place.canPlace(t)) {
+        var msg = 'A component cannot go there. Pick the element around it.';
+        if (ed) toast(msg, true); else notice(msg);
+        return;
+      }
+      begin(t, opts);
+    }, show);
+  }
+  // designBeside asks where a component goes around an element that is
+  // already chosen (Inspect's).
+  function designBeside(target) {
+    var make = function(relation, text, meta) {
+      var t = Place.componentTarget(target, relation);
+      var can = !!t && Place.canPlace(t);
+      return { text: text, meta: can ? meta : 'Not possible for this element', off: !can, go: function() { begin(t); } };
+    };
+    chooser('Design a component here', [
+      make('before', 'Before it', 'Above, or to the left in a row'),
+      make('after', 'After it', 'Below, or to the right in a row'),
+      make('inside', 'Inside it', 'At the end of its content')
+    ]);
+  }
+
+  // startOnPage is the panel's "Design on this page": what to design, and where.
+  function startOnPage() {
+    var found = Place.pageTarget();
+    var items = [];
+    var draft = ed ? null : readDraft();
+    if (draft && !draft.open && draft.dirty) {
+      items.push({ text: 'Continue “' + draft.doc.name + '”', meta: 'Closed with unsaved changes', go: function() { openDraft(draft); } });
+    }
+    items.push({ text: found.target && !found.target.layoutOnly ? 'This page' : 'A new page in this layout', off: !found.target,
+      meta: found.target ? (found.target.layoutOnly ? 'This page has content, so it is hidden while you draw and comes back after' :
+        'Draw in the empty content area of ' + found.target.path) : found.error, go: function() { newPageHere(); } });
+    items.push({ text: 'A component', meta: 'Point at the page: it goes before, after or inside an element', go: function() { pickComponent(); } });
+    if (!ed || ed.onPage) {
+      items.push({ text: 'Full screen', meta: 'A standalone page, such as a landing page', go: function() { if (ed) goFull(); else open(); } });
+    }
+    chooser('Design on this page', items);
+  }
+
+  // chooser shows a small dialog, in the editor or on its own.
+  function chooser(title, items) {
+    var old = document.getElementById('__devtool-board-start');
+    if (old) old.remove();
+    var grid = el('div', { class: 'grid' });
+    var done;
+    items.forEach(function(it) {
+      var b = el('button', { onclick: function() { done(); it.go(); } }, [el('div', { text: it.text, style: 'font-weight:600' }), el('div', { class: 'meta', text: it.meta })]);
+      if (it.off) b.disabled = true;
+      grid.appendChild(b);
+    });
+    if (ed) { var d = dialog(title, grid); done = function() { d.remove(); }; return; }
+    var host = el('div', { id: '__devtool-board-start' });
+    host.style.cssText = 'position:fixed;inset:0;z-index:' + Z.overlay + ';';
+    var shadow = host.attachShadow({ mode: 'open' });
+    shadow.appendChild(el('style', { text: EDITOR_CSS }));
+    var stack = window.__devtoolOverlayStack;
+    done = function() { if (stack) stack.pop('board-start'); host.remove(); };
+    shadow.appendChild(el('div', { class: 'dlg', onclick: function(e) { if (e.target === this) done(); } }, [
+      el('div', { role: 'dialog', 'aria-label': title }, [el('h3', { text: title }), grid,
+        el('div', { class: 'row', style: 'margin-top:12px;text-align:right' }, [el('button', { class: 'btn', text: 'Cancel', onclick: function() { done(); } })])])
+    ]));
+    document.documentElement.appendChild(host);
+    if (stack) stack.push('board-start', done);
+    var first = grid.querySelector('button:not([disabled])');
+    if (first) first.focus();
+  }
+
+  // ---- keeping a board through a reload ----------------------------------------
+  // A dev server reloads the page on every source change. A board open on the
+  // page is kept in this tab's sessionStorage and comes back where it was;
+  // one closed with unsaved changes is offered by "Design on this page".
+  var DRAFT_KEY = '__devtool_board_draft';
+  var DRAFT_MS = 30 * 60 * 1000;
+  function storeDraft(closing) {
+    if (!ed) return;
+    try {
+      if (!ed.onPage || (closing && !ed.dirty)) { window.sessionStorage.removeItem(DRAFT_KEY); return; }
+      window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, open: !closing, ts: Date.now(), doc: stamped(ed.doc), slug: ed.slug,
+        modified: ed.modified || 0, dirty: ed.dirty, sent: !!ed.sent }));
+    } catch (e) {
+      if (!ed.draftWarned) console.warn('[DevTool] board: this board will not survive a page reload until it is saved (' + (e && e.message || e) + ')');
+      ed.draftWarned = true;
+    }
+  }
+  function readDraft() {
+    try {
+      var d = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) || 'null');
+      if (!d || d.v !== 1 || !d.doc || typeof d.doc !== 'object' || !(Date.now() - d.ts < DRAFT_MS)) return null;
+      d.doc = normalize(d.doc);
+      return d.doc.target ? d : null;
+    } catch (e) { return null; }
+  }
+  function openDraft(d) {
+    var slug = /^[a-z0-9][a-z0-9-]{0,63}$/.test(d.slug || '') ? d.slug : null;
+    open({ doc: d.doc, slug: slug, modified: Number(d.modified) || 0, dirty: !!d.dirty, wait: Place.samePath(d.doc.target) });
+  }
+  function restoreAfterReload() {
+    var d = readDraft();
+    // Once the board went to the AI, a reload is the AI's work arriving.
+    if (!d || !d.open || d.sent || !Place.samePath(d.doc.target)) return;
+    var tries = 0;
+    (function wait() {
+      if (ed) return;
+      if (Place.canPlace(d.doc.target)) {
+        openDraft(d);
+        toast('The page reloaded. Your board is back where it was.');
+      } else if (++tries < 40) setTimeout(wait, 250);
+      else {
+        openDraft(d);
+      }
+    })();
+  }
+  // Not in the shell, and not in the app's own iframes: they share this
+  // tab's sessionStorage, but the board is the app page's.
+  var context = window.__devtool_context;
+  if (!context || !(context.isChrome() || context.isPassive())) {
+    // After load, so a framework has taken over its server-rendered markup
+    // before anything is added to it.
+    var later = function() { setTimeout(restoreAfterReload, 300); };
+    if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
+  }
+
+  // stamped is the document with its place in it.
+  function stamped(doc) {
+    if (ed && ed.target) {
+      doc.target = Object.assign({}, ed.target);
+      var w = ed.onPage && ed.spot && ed.spot.width();
+      if (w) doc.target.width = w;
+    } else delete doc.target;
+    return doc;
   }
 
   function buildChrome() {
@@ -1296,11 +1595,13 @@
       if (v.slice(0, 2) === 'p:') goPage(v.slice(2));
     } });
     ed.playBtn = el('button', { class: 'btn', text: 'Play', title: 'Click through the prototype links; Esc stops', 'aria-pressed': 'false', onclick: function() { setPlay(!ed.play); } });
+    var onPage = ed.onPage;
+    ed.zoomLabel = null;
     var bar = el('div', { class: 'bar' }, [
       name, ed.pageSel,
       el('button', { class: 'btn', text: 'Pages', title: 'Add, rename and remove pages', onclick: showPages }),
       ed.playBtn, bpSeg, fidSeg,
-      el('div', { class: 'seg', role: 'group', 'aria-label': 'Zoom' }, [
+      onPage ? null : el('div', { class: 'seg', role: 'group', 'aria-label': 'Zoom' }, [
         el('button', { text: '−', title: 'Zoom out (Ctrl+−)', 'aria-label': 'Zoom out', onclick: function() { stepZoom(-1); } }),
         ed.zoomLabel = el('button', { 'data-zoom': '', text: 'Fit', title: 'Fit to the canvas (Ctrl+0); Ctrl+1 for 100%', onclick: function() { setZoom(ed.zoom ? null : 1); } }),
         el('button', { text: '+', title: 'Zoom in (Ctrl+=)', 'aria-label': 'Zoom in', onclick: function() { stepZoom(1); } })
@@ -1311,10 +1612,11 @@
       el('button', { class: 'btn', text: 'Tokens', title: 'Colours, radii and fonts for the hi-fi look', onclick: showTokens }),
       el('button', { class: 'btn', text: 'Draw', title: 'Annotate with the sketch tools', onclick: drawOver }),
       el('button', { class: 'btn', text: 'Export HTML', onclick: exportHTML }),
+      onPage ? null : el('button', { class: 'btn', text: 'On the page', title: 'Design it where it goes: in this page\'s content area, or beside an element', onclick: function() { if (!goOnPage()) startOnPage(); } }),
       el('button', { class: 'btn', text: 'Save', onclick: function() { saveCurrent(false); } }),
       el('button', { class: 'btn', text: 'Share', title: 'Save, then ask your AI to publish a read-only link with comments', onclick: function() { saveCurrent('share'); } }),
-      el('button', { class: 'btn primary', text: 'Send to AI', title: 'Save, then put a build request in the agnt panel', onclick: function() { saveCurrent(true); } }),
-      el('button', { class: 'btn', text: 'Close', 'aria-label': 'Close board', onclick: close })
+      onPage ? null : el('button', { class: 'btn primary', text: 'Send to AI', title: 'Save, then put a build request in the agnt panel', onclick: function() { saveCurrent(true); } }),
+      onPage ? null : el('button', { class: 'btn', text: 'Close', 'aria-label': 'Close board', onclick: function() { close(); } })
     ]);
 
     var pal = el('div', { class: 'pal', 'aria-label': 'Stencils' });
@@ -1339,10 +1641,228 @@
       pal.appendChild(tiles);
     });
 
+    ed.insp = el('div', { class: 'insp', 'aria-label': 'Inspector' });
+    if (onPage) return { bar: bar, pal: pal };
     ed.stage = el('div', { class: 'stage' });
     wireStage(ed.stage);
-    ed.insp = el('div', { class: 'insp', 'aria-label': 'Inspector' });
     s.appendChild(el('div', { class: 'ed' }, [bar, pal, ed.stage, ed.insp]));
+    return null;
+  }
+
+  // ---- the editor on the page ---------------------------------------------------
+  // A small dock (the shared mode shell) at the foot of the window, and three
+  // floating panels: blocks, properties and the rest of the toolbar. Each can
+  // be moved by its header and closed.
+  function buildOnPage() {
+    var parts = buildChrome();
+    var board = ed;
+    ed.panels = {
+      blocks: floating('Blocks', parts.pal, 'left'),
+      props: floating('Properties', ed.insp, 'right'),
+      more: floating('Board', parts.bar, 'left', 'more')
+    };
+    ed.shadow.appendChild(el('div', { class: 'ed onpage' }, [ed.panels.blocks, ed.panels.more, ed.panels.props]));
+
+    ed.spot = Place.spot(ed.target, {
+      onState: function(state) { if (ed === board) onSpotState(state); },
+      onWidth: function(w) { if (ed === board) onSpotWidth(w); },
+      onPageContent: function() {
+        // The AI's page arrived while the board still covered it.
+        if (ed !== board || !board.sent || board.dirty || board.target.layoutOnly) return;
+        close('built');
+        notice('This page changed after you sent the board, so the board closed to show it. It is saved: Design board → Open.');
+      }
+    });
+    ed.spot.root.appendChild(el('style', { text: EDITOR_CSS }));
+    ed.stage = el('div', { class: 'spot-stage' });
+    wireStage(ed.stage);
+    ed.spot.root.appendChild(ed.stage);
+
+    buildDock();
+    ed.spot.start();
+  }
+
+  function floating(title, body, side, cls) {
+    var box = el('div', { class: 'fp' + (cls ? ' ' + cls : ''), role: 'region', 'aria-label': title });
+    var head = el('div', { class: 'ph', title: 'Drag to move' }, [el('span', { text: title }),
+      el('button', { text: '×', 'aria-label': 'Close ' + title, onclick: function() { togglePanel(box, false, true); } })]);
+    box.appendChild(head);
+    box.appendChild(body);
+    box.style.top = '72px';
+    box.style[side] = '12px';
+    box.hidden = true;
+    head.addEventListener('pointerdown', function(e) {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      var r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      box.setAttribute('data-moved', '');
+      function move(ev) {
+        box.style.right = 'auto';
+        box.style.left = Math.max(4, Math.min(ev.clientX - dx, window.innerWidth - r.width - 4)) + 'px';
+        box.style.top = Math.max(4, Math.min(ev.clientY - dy, window.innerHeight - 44)) + 'px';
+      }
+      function up() {
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', up, true);
+      }
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', up, true);
+    });
+    return box;
+  }
+
+  // togglePanel shows or hides one panel. On a narrow window they share one
+  // place, so opening one closes the others; blocks and the toolbar share a
+  // side at any width.
+  function togglePanel(box, show, byUser) {
+    var P = ed.panels;
+    if (!P) return;
+    if (show === undefined) show = box.hidden;
+    if (box === P.props && byUser) ed.propsOff = !show;
+    if (show) {
+      if (window.innerWidth <= 720) [P.blocks, P.props, P.more].forEach(function(x) { x.hidden = true; });
+      else if (box === P.blocks) P.more.hidden = true;
+      else if (box === P.more) P.blocks.hidden = true;
+    }
+    box.hidden = !show;
+    syncDock();
+  }
+
+  // clearOfSelection moves the properties to the other side when they would
+  // cover the selected element, unless the user put them where they are.
+  function clearOfSelection() {
+    var box = ed.panels && ed.panels.props;
+    var f = ed.frames[0], x = f && f.ids[ed.selected];
+    if (!box || box.hidden || box.hasAttribute('data-moved') || !x || window.innerWidth <= 720) return;
+    var r = x.getBoundingClientRect(), w = box.offsetWidth + 12, vw = window.innerWidth;
+    var rightClear = r.right <= vw - w, leftClear = r.left >= w;
+    var left = !rightClear && leftClear && ed.panels.blocks.hidden && ed.panels.more.hidden;
+    box.style.left = left ? '12px' : 'auto';
+    box.style.right = left ? 'auto' : '12px';
+  }
+
+  function buildDock() {
+    var K = window.__devtoolKit;
+    var board = ed;
+    var shell = ed.shell = K.modeShell({
+      mode: 'board', label: 'Board', icon: 'layers', id: '__devtool-board-dock', frame: false,
+      primary: { label: 'Send to AI', icon: 'send', onClick: function() { saveCurrent(true); } },
+      onClose: function(reason) {
+        // A switch of view closes the shell after letting go of it.
+        if (ed === board && board.shell === shell && reason !== 'api') close();
+      }
+    });
+    // Escape here is staged (a dialog, the selection, then the board), so the
+    // board's own key handler takes it, not the shared Escape stack.
+    if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('mode:board');
+    var d = ed.dock = {
+      add: K.button({ label: 'Add', icon: 'plus', variant: 'ghost', pressed: false, title: 'Blocks to add', onClick: function() { togglePanel(board.panels.blocks, undefined, true); } }),
+      props: K.button({ label: 'Properties', icon: 'palette', iconOnly: true, variant: 'ghost', pressed: false, onClick: function() { togglePanel(board.panels.props, undefined, true); } }),
+      undo: K.button({ label: 'Undo', icon: 'undo', iconOnly: true, variant: 'ghost', kbd: 'Mod+Z', onClick: undo }),
+      redo: K.button({ label: 'Redo', icon: 'redo', iconOnly: true, variant: 'ghost', kbd: 'Mod+Shift+Z', onClick: redo }),
+      size: K.button({ label: 'Fits', icon: 'devices', variant: 'ghost', onClick: function() { togglePanel(board.panels.more, undefined, true); } }),
+      more: K.button({ label: 'Name, widths, pages, templates and saving', icon: 'more', iconOnly: true, variant: 'ghost', pressed: false, onClick: function() { togglePanel(board.panels.more, undefined, true); } }),
+      move: K.button({ label: 'Move it to another place on the page', icon: 'target', iconOnly: true, variant: 'ghost', onClick: startOnPage }),
+      full: K.button({ label: 'Full screen', icon: 'square', iconOnly: true, variant: 'ghost', onClick: goFull })
+    };
+    d.size.id = '__devtool-board-size';
+    ['add', 'props', 'undo', 'redo', 'size', 'more', 'move', 'full'].forEach(function(k) { shell.tools.appendChild(d[k]); });
+    // At the foot of the window: a page's header and the top of the canvas
+    // stay clear. Dragging the grip moves it for good.
+    var fit = board.dockFit = function() {
+      if (board.shell !== shell) return;
+      var small = window.innerWidth <= 720;
+      [d.add, d.size].forEach(function(b) { b.querySelector('.agnt-btn-label').style.display = small && b === d.add ? 'none' : ''; });
+      shell.el.querySelector('.agnt-shell-mode').style.display = small ? 'none' : '';
+      [d.undo, d.redo, d.move].forEach(function(b) { b.style.display = small ? 'none' : ''; });
+      if (shell.el.style.left && shell.el.style.left !== '50%') return;
+      // agnt's own button sits in a bottom corner: a dock that reaches the
+      // corners goes above it.
+      var h = shell.el.offsetHeight || 48;
+      var gap = window.innerWidth - shell.el.offsetWidth < 160 ? 72 : 16;
+      shell.el.style.top = Math.max(8, window.innerHeight - h - gap) + 'px';
+      board.host.style.setProperty('--above-dock', gap + h + 12 + 'px');
+    };
+    window.addEventListener('resize', fit);
+    fit();
+  }
+
+  function syncDock() {
+    var d = ed.onPage && ed.dock, P = ed.panels;
+    if (!d || !P) return;
+    d.add.setAttribute('aria-pressed', String(!P.blocks.hidden));
+    d.props.setAttribute('aria-pressed', String(!P.props.hidden));
+    d.more.setAttribute('aria-pressed', String(!P.more.hidden));
+    var w = ed.spot.width(), bp = currentBreakpoint();
+    d.size.querySelector('.agnt-btn-label').textContent = bp.label + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
+    d.size.title = Place.label(ed.target) + '. ' + (ed.fit ? 'This place is ' + w + 'px wide, so the board shows its ' + bp.label + ' layout.' :
+      'Showing ' + bp.label + ' inside a place ' + w + 'px wide.') + ' Click for other widths.';
+  }
+
+  // What to say when the board's place is not on the screen.
+  var AWAY = {
+    route: function(t) { return 'This board belongs on ' + t.path + '. Go back there and it returns to its place.'; },
+    missing: function(t) { return (t.name || t.selector || 'The content area') + ' is not on the page now. The board returns when it does.'; },
+    evicted: function() { return 'The page keeps removing the board as it updates, so it cannot stay in place here.'; }
+  };
+  function onSpotState(state) {
+    if (ed.away) { ed.away.remove(); ed.away = null; }
+    if (state === 'placed') { syncDock(); return; }
+    ed.away = el('div', { class: 'away', role: 'status' }, [
+      el('p', { text: AWAY[state](ed.target) + ' Nothing is lost.' }),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn primary', text: 'Full screen', onclick: goFull }),
+        el('button', { class: 'btn', text: 'Choose another place', onclick: startOnPage }),
+        state === 'evicted' ? el('button', { class: 'btn', text: 'Try again', onclick: function() { ed.spot.retry(); } }) : null
+      ])
+    ]);
+    ed.shadow.appendChild(ed.away);
+  }
+
+  // layoutAt is the breakpoint a container that wide gets: the widest rule it
+  // reaches, exactly as the container query decides.
+  function layoutAt(w) {
+    var out = ed.doc.breakpoints[0];
+    ed.doc.breakpoints.forEach(function(bp, i) { if (i > 0 && (bp.minWidth || bp.width) <= w && (bp.minWidth || bp.width) >= (out.minWidth || 0)) out = bp; });
+    return out;
+  }
+  function onSpotWidth(w) {
+    // Taller content can add a scrollbar that takes the width back under a
+    // breakpoint. Do not chase that: one change back in half a second holds.
+    var next = layoutAt(w).id, now = Date.now();
+    if (ed.fit && next !== ed.bp && !(ed.lastFlip && ed.lastFlip.from === next && now - ed.lastFlip.at < 500)) {
+      ed.lastFlip = { from: ed.bp, at: now };
+      paint();
+    } else if (!ed.fit && (currentBreakpoint().minWidth || 0) > w) {
+      ed.fit = true;
+      paint();
+    } else { fillBreakpoints(); pressBreakpoint(); syncDock(); }
+  }
+
+  // chooseBreakpoint shows one width. On the page only widths that fit are
+  // possible: the canvas is as wide as its place.
+  function chooseBreakpoint(id) {
+    if (ed.onPage) {
+      var bp = ed.doc.breakpoints.filter(function(b) { return b.id === id; })[0];
+      var w = ed.spot.width();
+      if (id === '*') { toast('Every width side by side needs more room than this place has: use Full screen'); return; }
+      if (bp && (bp.minWidth || 0) > w) {
+        toast(bp.label + ' starts at ' + bp.minWidth + 'px and this place is ' + w + 'px wide, so it cannot be shown here. Use Full screen, or a wider window.');
+        return;
+      }
+      ed.fit = false;
+    }
+    ed.showAll = id === '*';
+    if (!ed.showAll) ed.bp = id;
+    paint();
+  }
+  function pressBreakpoint() {
+    ed.shadow.querySelectorAll('[data-bp]').forEach(function(b) {
+      var id = b.getAttribute('data-bp');
+      b.setAttribute('aria-pressed', String(ed.onPage && ed.fit ? id === 'fit' : ed.showAll ? id === '*' : id === ed.bp));
+    });
   }
 
   // fillBreakpoints (re)builds the breakpoint switcher from the document, so
@@ -1350,10 +1870,19 @@
   function fillBreakpoints() {
     var seg = ed.bpSeg;
     seg.textContent = '';
+    var room = ed.onPage && ed.spot ? ed.spot.width() : 0;
+    if (room) {
+      seg.appendChild(el('button', { 'data-bp': 'fit', text: 'Fits here ' + room, title: 'As wide as its place on the page: ' + layoutAt(room).label + ' layout',
+        onclick: function() { ed.fit = true; paint(); } }));
+    }
     ed.doc.breakpoints.forEach(function(bp) {
-      seg.appendChild(el('button', { 'data-bp': bp.id, text: bp.label + ' ' + bp.width, onclick: function() { ed.bp = bp.id; ed.showAll = false; paint(); } }));
+      var b = el('button', { 'data-bp': bp.id, text: bp.label + ' ' + bp.width, onclick: function() { chooseBreakpoint(bp.id); } });
+      if (room && (bp.minWidth || 0) > room) { b.setAttribute('aria-disabled', 'true'); b.title = 'This place is ' + room + 'px wide; ' + bp.label + ' starts at ' + bp.minWidth + 'px'; }
+      seg.appendChild(b);
     });
-    seg.appendChild(el('button', { 'data-bp': '*', text: 'All', onclick: function() { ed.showAll = true; paint(); } }));
+    var all = el('button', { 'data-bp': '*', text: 'All', onclick: function() { chooseBreakpoint('*'); } });
+    if (room) { all.setAttribute('aria-disabled', 'true'); all.title = 'Full screen only'; }
+    seg.appendChild(all);
     seg.appendChild(el('button', { 'data-bp-edit': '', text: '+', title: 'Edit breakpoints', 'aria-label': 'Edit breakpoints', onclick: showBreakpoints }));
   }
 
@@ -1429,6 +1958,7 @@
 
   // commit records an undo step (unless initial) and repaints.
   function commit(initial) {
+    stamped(ed.doc);
     var snap = JSON.stringify(ed.doc);
     if (!initial) {
       if (ed.history[ed.history.length - 1] !== snap) {
@@ -1437,17 +1967,21 @@
         ed.future = [];
       }
       ed.dirty = true;
+      ed.sent = false;
     } else {
       ed.history = [snap];
       ed.future = [];
     }
+    storeDraft();
     paint();
   }
 
   function undo() {
     if (ed.history.length < 2) return;
     ed.future.push(ed.history.pop());
-    ed.doc = JSON.parse(ed.history[ed.history.length - 1]);
+    ed.doc = stamped(JSON.parse(ed.history[ed.history.length - 1])); // undo edits the board, not its place
+    ed.dirty = true;
+    storeDraft();
     paint();
   }
 
@@ -1455,7 +1989,9 @@
     if (!ed.future.length) return;
     var snap = ed.future.pop();
     ed.history.push(snap);
-    ed.doc = JSON.parse(snap);
+    ed.doc = stamped(JSON.parse(snap));
+    ed.dirty = true;
+    storeDraft();
     paint();
   }
 
@@ -1467,10 +2003,9 @@
   function paint() {
     var s = ed.shadow;
     ed.nameInput.value = ed.doc.name;
+    if (ed.onPage && ed.fit) ed.bp = layoutAt(ed.spot.width()).id;
     if (ed.bpSeg) fillBreakpoints(); // undo can change the breakpoints too
-    s.querySelectorAll('[data-bp]').forEach(function(b) {
-      b.setAttribute('aria-pressed', String(ed.showAll ? b.getAttribute('data-bp') === '*' : b.getAttribute('data-bp') === ed.bp));
-    });
+    pressBreakpoint();
     s.querySelectorAll('[data-fid]').forEach(function(b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-fid') === ed.doc.fidelity)); });
     var tree = viewRoot();
     fillPages();
@@ -1484,6 +2019,16 @@
     bps.forEach(function(bp) {
       var r = render(ed.doc, 'container', tree);
       var frame = el('div', { class: 'frame' }, [r.style, r.root]);
+      if (ed.onPage) {
+        // The real width of its place, never scaled.
+        frame.agbScale = 1;
+        frame.style.width = ed.fit ? '100%' : Math.min(bp.width, ed.spot.width()) + 'px';
+        if (ed.target.kind === 'page') frame.style.minHeight = 'max(400px, calc(100vh - ' + Math.max(0, Math.round(ed.spot.top() + window.scrollY)) + 'px))';
+        ed.stage.appendChild(frame);
+        wireFrame(frame, r.ids, bp);
+        ed.frames.push({ frame: frame, ids: r.ids, bp: bp });
+        return;
+      }
       frame.style.width = bp.width + 'px';
       frame.style.minHeight = Math.round(bp.width * (bp.width < 600 ? 1.8 : 0.62)) + 'px';
       var label = el('div', { class: 'frame-label', text: (editingComp ? '◆ ' + editingComp.name + ' (component, every instance follows) · ' : '') + bp.label + ' · ' + bp.width + 'px' });
@@ -1508,12 +2053,14 @@
     if (ed.zoomLabel) ed.zoomLabel.textContent = ed.zoom ? Math.round(ed.zoom * 100) + '%' : 'Fit';
     markSelection();
     paintInspector();
+    syncDock();
   }
 
   // ---- zoom and pan ----------------------------------------------------------
   var ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3];
   // setZoom: a number from 0.1 to 4, or null to fit wide frames to the stage.
   function setZoom(z) {
+    if (ed.onPage) return; // the page's own zoom applies
     ed.zoom = z == null ? null : Math.min(4, Math.max(0.1, z));
     paint();
   }
@@ -1529,13 +2076,14 @@
   }
   function wireStage(stage) {
     stage.addEventListener('wheel', function(e) {
-      if (!e.ctrlKey && !e.metaKey) return; // plain wheel scrolls
+      if (ed.onPage || (!e.ctrlKey && !e.metaKey)) return; // plain wheel scrolls
       e.preventDefault();
       setZoom(currentZoom() * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
     }, { passive: false });
     // Pan: drag with the middle button, or with Space held.
     var pan = null;
     stage.addEventListener('pointerdown', function(e) {
+      if (ed.onPage) return;
       if (e.button !== 1 && !(e.button === 0 && ed.spaceDown)) return;
       e.preventDefault();
       pan = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
@@ -1636,7 +2184,7 @@
     var n = t && t.closest ? t.closest('[data-k="frame"]') : null;
     if (n && ed.dragId) {
       // A node cannot be dropped into itself or its own descendants.
-      var dragged = ed.shadow.querySelector('[data-b="' + ed.dragId + '"]');
+      var dragged = canvasRoot().querySelector('[data-b="' + ed.dragId + '"]');
       while (n && dragged && dragged.contains(n)) n = n.parentElement && n.parentElement.closest('[data-k="frame"]');
     }
     return n;
@@ -1659,6 +2207,10 @@
     ed.multi = [];
     markSelection();
     paintInspector();
+    if (ed.onPage && id) {
+      if (!ed.propsOff && ed.panels.props.hidden && window.innerWidth > 720) togglePanel(ed.panels.props, true);
+      clearOfSelection();
+    }
   }
 
   // toggleSelect adds or removes id from a multi-selection (Shift+click).
@@ -1691,8 +2243,9 @@
   }
 
   function markSelection() {
-    ed.shadow.querySelectorAll('.sel').forEach(function(x) { x.classList.remove('sel'); });
-    ed.shadow.querySelectorAll('.cols').forEach(function(x) { x.remove(); });
+    var root = canvasRoot();
+    root.querySelectorAll('.sel').forEach(function(x) { x.classList.remove('sel'); });
+    root.querySelectorAll('.cols').forEach(function(x) { x.remove(); });
     if (!ed.selected) return;
     var ids = selectedIds();
     ed.frames.forEach(function(f) {
@@ -2382,7 +2935,9 @@
     if (!ed) return;
     var path = e.composedPath ? e.composedPath() : [];
     var inField = path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA' || x.tagName === 'SELECT'); });
-    if (!path.some(function(x) { return x === ed.host; }) && !inField) {
+    if (Place.isPicking()) return;
+    var ours = function(x) { return x === ed.host || (ed.spot && x === ed.spot.host) || (ed.shell && x === ed.shell.el); };
+    if (!path.some(ours) && !inField) {
       // Keys typed elsewhere on the page are not ours (unless nothing has
       // focus, which is the board itself).
       if (document.activeElement && document.activeElement !== document.body) return;
@@ -2400,11 +2955,12 @@
     else if (mod && e.key === 'y') redo();
     else if (mod && e.key === 'd') duplicateSelected();
     else if (mod && (e.key === 'g' || e.key === 'G')) groupSelected(e.shiftKey ? 'row' : 'stack');
+    else if (ed.onPage && (e.key === ' ' || (mod && /^[=+\-01]$/.test(e.key)))) handled = false; // the page's scroll, the browser's zoom
+    else if (e.key === ' ' && !mod) { ed.spaceDown = true; if (ed.stage) ed.stage.classList.add('pan-ready'); }
     else if (mod && (e.key === '=' || e.key === '+')) stepZoom(1);
     else if (mod && e.key === '-') stepZoom(-1);
     else if (mod && e.key === '0') setZoom(null);
     else if (mod && e.key === '1') setZoom(1);
-    else if (e.key === ' ' && !mod) { ed.spaceDown = true; if (ed.stage) ed.stage.classList.add('pan-ready'); }
     else if (mod && e.key === 's') saveCurrent(false);
     else if (e.altKey && e.key === 'ArrowUp') nudge(-1);
     else if (e.altKey && e.key === 'ArrowDown') nudge(1);
@@ -2437,7 +2993,9 @@
     Object.keys(TEMPLATES).forEach(function(id) {
       grid.appendChild(el('button', { text: TEMPLATES[id].label, onclick: function() {
         d.remove();
+        var tokens = ed.target ? ed.doc.tokens : null; // the page's look, read when the board began
         ed.doc = TEMPLATES[id].build(); ed.view = null;
+        if (tokens) ed.doc.tokens = tokens;
         ed.doc.fidelity = ed.doc.fidelity || 'wireframe';
         ed.slug = null;
         ed.modified = 0;
@@ -2460,9 +3018,9 @@
           var board = ed;
           Promise.all([load(it.slug), request('stat', { slug: it.slug })]).then(function(r) {
             if (ed !== board) return;
-            ed.doc = r[0]; ed.view = null; ed.slug = it.slug; ed.selected = null; ed.modified = r[1] && r[1].modified || 0;
+            ed.slug = it.slug; ed.modified = r[1] && r[1].modified || 0;
             clearInterval(ed.watchTimer); ed.watchTimer = null;
-            commit(true);
+            showDoc(r[0]);
             watchFile(ed);
           }, function(e) { toast(e.message, true); });
         } }, [el('div', { text: it.name || it.slug }), el('div', { class: 'meta', text: it.slug + ' · ' + it.fidelity })]));
@@ -2482,6 +3040,8 @@
     doc = normalize(doc || (ed && ed.doc));
     var bps = doc.breakpoints;
     var bp = bps.filter(function(b) { return b.id === bpId; })[0] || bps[bps.length - 1];
+    // A board drawn on the page is pictured at the width it was drawn.
+    if (!bpId && doc.target && doc.target.width) bp = { width: doc.target.width };
     var ensure = typeof window.__devtool_ensureHtml2canvas === 'function' ? window.__devtool_ensureHtml2canvas() : Promise.resolve();
     return Promise.resolve(ensure).then(function() {
       var h2c = window.html2canvas;
@@ -2515,6 +3075,7 @@
       var ink = sk.toJSON();
       if (ink && ink.elements && ink.elements.length) ed.doc.ink = ink;
     }
+    stamped(ed.doc);
     var board = ed;
     return preview().then(function(png) {
       return save(board.doc, { slug: slug, png: png });
@@ -2522,6 +3083,7 @@
       board.slug = slug;
       board.dirty = false;
       board.modified = res.modified || 0;
+      if (ed === board) storeDraft();
       watchFile(board);
       toast('Saved ' + res.files.join(', '));
       if (sendToAI === 'share' && ed === board) {
@@ -2530,7 +3092,13 @@
       }
       if (sendToAI && ed === board) {
         return request('context').then(function(ctx) { return ctx && ctx.stack || ''; }, function() { return ''; })
-          .then(function(stack) { if (ed === board) handToAI(res, stack); return res; });
+          .then(function(stack) {
+            if (ed !== board) return res;
+            handToAI(res, stack);
+            board.sent = true;
+            storeDraft();
+            return res;
+          });
       }
       return res;
     }, function(e) { toast('Not saved: ' + e.message, true); throw e; });
@@ -2551,6 +3119,7 @@
     var json = pick(/\.json$/), html = pick(/\.html$/), png = pick(/\.png$/);
     return 'Build the ' + (doc.fidelity === 'hifi' ? 'design' : 'wireframe') + ' "' + doc.name + '" from ' + html +
       ' (source ' + json + (png ? ', preview image ' + png : '') + ').\n' +
+      (doc.target ? Place.request(doc.target) + '\n' : '') +
       'Match its layout at each breakpoint (' + doc.breakpoints.map(function(b) { return b.label + ' ' + b.width + 'px' + (b.minWidth ? ' from min-width ' + b.minWidth + 'px' : ''); }).join(', ') + ').\n' +
       (stack ? 'This project uses ' + stack + ': build it with those, reusing the project\'s existing components and styles where they fit.' :
         'Build it with this project\'s framework, reusing its existing components and styles where they fit.') +
@@ -2589,12 +3158,18 @@
   function reloadFromDisk(board, modified, msg) {
     return load(board.slug).then(function(d) {
       if (ed !== board) return;
-      board.doc = d;
+      var selected = board.selected && findNode(d, board.selected) ? board.selected : null;
       board.modified = modified;
-      board.dirty = false;
       board.conflict = false;
-      if (board.selected && !findNode(d, board.selected)) board.selected = null;
-      commit(true);
+      if (d.target && board.target && !Place.sameTarget(d.target, board.target)) showDoc(d);
+      else {
+        // A file rewritten without its place keeps the one it is open in.
+        if (d.target) board.target = d.target;
+        board.doc = d;
+        commit(true);
+      }
+      board.dirty = false;
+      if (selected) select(selected); else { board.selected = null; markSelection(); paintInspector(); }
       toast(msg);
     }, function(e) { board.conflict = false; toast('Could not reload ' + board.slug + ': ' + e.message, true); });
   }
@@ -2651,8 +3226,8 @@
   // it, and the ink is saved with the board.
   function drawOver() {
     var sk = window.__devtool_sketch;
-    if (!sk || typeof sk.open !== 'function') { toast('Sketch mode is not available on this page', true); return; }
-    sk.open();
+    if (!sk || typeof sk.init !== 'function') { toast('Sketch mode is not available on this page', true); return; }
+    if (!(sk.state && sk.state.isActive)) sk.init();
     if (ed.doc.ink && typeof sk.fromJSON === 'function') sk.fromJSON(ed.doc.ink);
     // Keep the board's copy of the ink current while sketch is open, so
     // closing sketch mode (which clears its canvas) does not lose it.
@@ -2678,13 +3253,32 @@
     // persistence
     list: list, load: load, save: save,
     // editor
-    open: open, close: close,
+    open: open, close: function() { close(); },
     isOpen: function() { return !!ed; },
+    // on the page
+    startOnPage: startOnPage, newPageHere: newPageHere, pickComponent: pickComponent, designBeside: designBeside,
+    fullScreen: goFull,
+    onPage: function(target) { return goOnPage(target); },
+    // where: {onPage, state, target, width, breakpoint} of the open board.
+    where: function() {
+      if (!ed) return null;
+      return { onPage: ed.onPage, state: ed.onPage ? ed.spot.state() : 'full', target: ed.target ? Object.assign({}, ed.target) : null,
+        width: ed.onPage ? ed.spot.width() : 0, breakpoint: ed.bp, fits: ed.onPage && ed.fit };
+    },
+    // openSaved resolves with where the saved board opened, in words.
+    openSaved: function(slug, opts) {
+      open({ slug: slug, full: !!(opts && opts.full) });
+      return ed.opened.then(function() {
+        if (!ed) return 'closed';
+        if (ed.onPage) return 'on the page: ' + Place.label(ed.target);
+        return 'full screen' + (ed.target ? ' (it belongs on ' + ed.target.path + ')' : '');
+      });
+    },
     current: function() { return ed ? JSON.parse(JSON.stringify(ed.doc)) : null; },
     select: function(id) { if (ed) select(id); },
     insert: function(n, parentId, index) { if (ed) insert(n, parentId, index); },
-    setBreakpoint: function(id) { if (ed) { ed.bp = id; ed.showAll = false; paint(); } },
-    showAll: function() { if (ed) { ed.showAll = true; paint(); } },
+    setBreakpoint: function(id) { if (ed) chooseBreakpoint(id); },
+    showAll: function() { if (ed) chooseBreakpoint('*'); },
     setFidelity: function(f) { if (ed) setFidelity(f); },
     showTokens: function() { if (ed) showTokens(); },
     showBreakpoints: function() { if (ed) showBreakpoints(); },
