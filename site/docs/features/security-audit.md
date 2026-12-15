@@ -33,9 +33,29 @@ Runs in the browser over your live page. It only reads. It checks for:
   XSS, `eval`, sensitive browser storage, mixed content, insecure forms,
   clickjacking protection in `<meta>`, redirect code, `postMessage` listeners
   without an origin check, third-party and inline scripts, missing SRI, `noopener`
+- a **service worker** that can cache and replay responses
+- scripts that merge input into objects by a key path (**prototype pollution**)
+- an untrusted DOM source (the URL, `window.name`, `postMessage`, storage)
+  flowing into an HTML or script sink in one statement (**DOM-XSS**, static read)
+- secrets or tokens in **bootstrap JSON** the page already ships to the browser
 
-It does not inject anything into the page to see what runs. The function behind
-it is [`auditSecurity()`](/api/frontend/security-validation).
+The last four are listed in the shared check registry, so they appear in the
+one coverage table above and can never claim a check the code does not run. By
+default the page half only reads; it does not inject anything to see what runs.
+The function behind it is [`auditSecurity()`](/api/frontend/security-validation).
+
+### The opt-in active in-page probe
+
+Off by default, and only when you start an **active** run, agnt can drive the
+page's **own** inputs, URL fragment, `window.name`, `postMessage` and storage
+with a single **inert marker** — a random token, never executable script — and
+watch whether that marker reaches an HTML or script sink (`innerHTML`,
+`insertAdjacentHTML`, `document.write`, `eval`, `Function`,
+`setTimeout(string)`). It proves a DOM-XSS path by observing the marker arrive,
+not by running a payload, so nothing it injects can run or deface the page. It
+makes no network call and writes nothing that outlives the run, and every hook,
+input value and storage key it touches is restored afterwards — even if a page
+handler throws.
 
 ## The API half
 
@@ -71,13 +91,16 @@ reason), and the report always lists what it did not cover.
 
 ## What it does not cover
 
-- Active probes inside the page. Nothing drives the URL, inputs, `postMessage`,
-  storage or `window.name` to see whether a value reaches a dangerous sink.
+- Deep taint analysis. The page DOM-XSS, prototype-pollution and
+  bootstrap-secret checks are **static heuristics** over the readable scripts:
+  they flag the shape and name the risk, they do not prove an exploit, and they
+  can miss a flow that spans files or is built at runtime. The active in-page
+  probe confirms a real flow, but only for the inputs it drives, and only when
+  you turn it on — it is off by default.
 - Anything behind sign-in. The probe sends no session, because agnt's traffic
   log redacts credentials. For the same reason `jwt` reports not tested.
 - One user reading another's data, stored XSS, header injection, GraphQL, form
   and multipart bodies, weak or expired JWTs, and double-submit races.
-- Prototype pollution, service workers and source-to-sink tracing in the page.
 - Business logic. Recommended tests are a list; agnt does not run them.
 - Endpoints agnt has not seen the app call.
 

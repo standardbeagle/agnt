@@ -16,6 +16,17 @@
   recommended mutation tests, which agnt does not run. This is a baseline for
   moving out of development, not a penetration test or a code review. What it
   leaves out: `docs/design/2026-12-15-security-audit-baseline.md`.
+- **Security audit: browser-engine page checks.** The page half now also flags
+  a service worker that can cache and replay responses, scripts that merge input
+  by key path (prototype pollution), an untrusted DOM source (URL, `window.name`,
+  `postMessage`, storage) flowing into an HTML or script sink, and secrets or
+  tokens in bootstrap JSON the page already ships. These four run in the page
+  (`audit-security-checks.js`) and are listed in the shared check registry, so
+  the coverage table can never claim a check the code does not run. An **opt-in,
+  off-by-default** active probe drives the page's own inputs with an inert
+  marker and observes whether it reaches a sink, proving a DOM-XSS path without
+  running a payload, contacting the network, or leaving the page instrumented —
+  every hook and value is restored even if a page handler throws.
 - **Page structure.** **Tools → Page structure** in the panel breaks the live
   page into its container boxes: an outline of the containers that matter,
   with wrapper runs folded, each tagged with what it starts and why
