@@ -10,6 +10,14 @@ import {state, until, devOutput, lineCount, sayOver, TTY} from './shared.mjs';
 const PROJECT = '/tmp/zc-world/home/trail-shop';
 const LANE = 840;
 const msgs = async () => (await state()).ai.filter((x) => x.msg);
+// What agnt types is one message per ping: "[agnt] …", then a pull: line. An
+// error it has told the AI about must never be in a second one.
+const toldOnce = async (what, re) => {
+  const hits = (await msgs()).filter((x) => /^\[agnt\]/.test(x.msg) && re.test(x.msg));
+  if (hits.length !== 1) throw new Error(`${what}: told ${hits.length} times, not once: ` + JSON.stringify(hits.map((x) => x.msg)));
+  return hits[0];
+};
+const CAUSE = {build: /Expected "\)" but found ";"/, server: /POST \/api\/checkout|reading 'zip'/, page: /reading 'off'/};
 const inFrame = (d, sel) => d.cf().locator(sel);
 
 // agnt's in-page incident cards sit over the form; close them between acts.
@@ -63,6 +71,7 @@ export default async function run(d) {
   if (!good.includes('l.price * l.qty, 0);')) throw new Error('cart.ts is not the planted source');
   fs.writeFileSync(cart, good.replace('l.price * l.qty, 0);', 'l.price * l.qty, 0;'));
   const build = await cutWait(d, 'w1', vo3, until('the build failure reached the AI', (s) => s.ai.find((x) => /Build failed: Expected "\)" but found ";".*src\/cart\.ts:10/.test(x.msg || '')), 15000));
+  console.log('  build msg:', JSON.stringify(build.msg));
   await d.cf().waitForSelector('vite-error-overlay', {timeout: 1500}).catch(() => console.log('  (no vite overlay)'));
   const rawBuild = lineCount((await devOutput()).slice(raw0.length));
   const gotBuild = (await msgs()).filter((x) => x.at <= build.at);
@@ -86,11 +95,13 @@ export default async function run(d) {
   await inFrame(d, '#status.bad').waitFor({timeout: 8000});
   await d.label('#status', 'the page names no cause', {tone: 'bad'});
   await vo5;
-  const srv = await until('the server error reached the AI', (s) => s.ai.filter((x) => x.msg).slice(n0).find((x) => /500 POST \/api\/checkout[\s\S]*reading 'zip'/.test(x.msg)), 15000);
+  const srv = await until('the server error reached the AI', (s) => s.ai.filter((x) => x.msg).slice(n0).find((x) => /^\[agnt\][^\n]*POST \/api\/checkout → 500[^\n]*reading 'zip'/.test(x.msg)), 15000);
   d.beat('server-told');
   const vo6 = sayOver(d, 'n6');
   await d.clearLabels();
   console.log('  server:', JSON.stringify(srv.msg));
+  // Only the checkout failed here; the build's failed request was read and fixed.
+  if (/other requests? failed too/.test(srv.msg)) throw new Error('the checkout message counts a failure the AI already read: ' + srv.msg);
   await until('the AI is at work on the server bug', (s) => s.ai.some((x) => x.working === 'server/checkout.ts'), 8000);
 
   // ---- browser, while the AI is busy ---------------------------------------
@@ -102,7 +113,10 @@ export default async function run(d) {
   for (let i = 0; i < 5; i++) { await d.click('#apply'); await d.sleep(90); }
   const thrown = st.pageErrors.slice(before).filter((e) => /reading 'off'/.test(e.message));
   if (thrown.length !== 5) throw new Error(`five clicks should throw five errors; the page threw ${thrown.length}`);
-  const told = await cutWait(d, 'w2', vo7, until('the page error reached the AI', (s) => s.ai.find((x) => /^\[browser error\][\s\S]*reading 'off'/.test(x.msg || '')), 30000));
+  const told = await cutWait(d, 'w2', vo7, until('the page error reached the AI', (s) => s.ai.find((x) => /^\[agnt\][\s\S]*reading 'off'/.test(x.msg || '')), 30000));
+  console.log('  page:', JSON.stringify(told.msg));
+  console.log('  thrown at:', JSON.stringify(thrown.map((e) => e.at)), 'told:', JSON.stringify((await state()).ai.map(({msg, ...x}) => (msg ? {...x, msg: msg.slice(0, 160)} : x))));
+  if (!/reading 'off'\)[^\n]*\(×5\)/.test(told.msg)) throw new Error('the message does not count the five errors: ' + told.msg);
   const ai = (await state()).ai;
   const done = ai.find((x) => x.fixed === 'server/checkout.ts');
   if (!done || done.at < thrown[0].at) throw new Error('the AI was not busy when the page errors were thrown');
@@ -111,7 +125,7 @@ export default async function run(d) {
   const vo8 = sayOver(d, 'n8');
   await d.badge('5 errors → 1 message', 'held until your AI was idle', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3200});
   await until('the page fix', (s) => s.ai.some((x) => x.fixed === 'src/main.ts'), 15000);
-  if ((await msgs()).filter((x) => /^\[browser error\]/.test(x.msg)).length !== 1) throw new Error('the five page errors took more than one browser-error message');
+  await toldOnce('the five page errors', CAUSE.page);
   await vo8;
 
   await closeCards(d);
@@ -149,6 +163,9 @@ export default async function run(d) {
   if (!got.msg.includes(grade)) throw new Error(`the panel says grade ${grade}; the AI's message does not`);
   await vo10;
   await d.sleep(600);
+  // The whole take: three layers broke, and each error was told exactly once.
+  for (const [layer, re] of Object.entries(CAUSE)) await toldOnce(`the ${layer} error`, re);
+  console.log('  messages in the take:', (await msgs()).length);
 
   await d.say('n11a', {breathMs: 0});
   d.mark('tagline');

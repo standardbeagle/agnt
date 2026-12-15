@@ -58,11 +58,6 @@ export function streamLines(args, {cwd, onLine}) {
   return p;
 }
 
-export async function incidentsRead(code) {
-  const {stdout} = await run('agnt', ['incidents', 'read', '--session', code, '--json']);
-  return JSON.parse(stdout);
-}
-
 export const waitFor = async (pred, ms, step = 100) => {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {

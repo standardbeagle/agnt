@@ -18,7 +18,7 @@ anyone pastes a log.
   poster="/img/incident-inbox-poster.webp"
   label="Demo: a Create customer click fails with Something went wrong; agnt monitor shows the real 500, agnt's incident card names POST /api/customers and api.mjs:4, the AI is pushed the incident and pulls it, fixes one line, reloads, and the same click turns the same card from 500 to 201, Verified fixed." />
 
-*Narrated, 0:52.*
+*Narrated, 0:51.*
 
 **At a glance**
 
@@ -40,9 +40,12 @@ page shows a vague red banner; a label says what should have happened
 server's error handler reported. agnt's own incident card names the request
 and the file and line. Its stepper reads *Sent*.
 
-**The push.** A quiet session (Claude's) is pushed a one-line digest, `1 new
-error · POST /api/customers → 500`, and pulls the incident with `agnt
-incidents read` (the CLI form of `get_incidents`): agnt's incident inbox. The card lights *Received*.
+**The push.** A quiet session (Claude's) is pushed one message, shown word for
+word as agnt delivered it: `[agnt] 1 new error · POST /api/customers → 500`,
+then the cause and where it was thrown. Claude pulls the incident from
+agnt's incident inbox with `get_incidents`, and the card lights *Received*. Only
+your AI's own read does that; reading the inbox yourself with `agnt incidents
+read` leaves the card as it was.
 
 **Root cause, one line.** Line 4 calls `body.website.replace(…)`, and
 Website is optional. The diff shown is the file's own before and after.

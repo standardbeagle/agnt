@@ -56,8 +56,8 @@ const worldEnv = {
   XDG_STATE_HOME: path.join(W, 'state'), XDG_CONFIG_HOME: path.join(W, 'config'), XDG_RUNTIME_DIR: path.join(W, 'run'),
   AGNT_SOCKET: SOCK, ZC_AI_LOG: AI_LOG, npm_config_update_notifier: 'false', npm_config_fund: 'false',
 };
-// The story is one coding tool on PATH. Anything else there would turn the
-// launch into a menu, so refuse to film that.
+// The story is one coding tool on PATH. agnt starts the first one it finds, so
+// another tool there could be started instead of the stand-in.
 for (const t of ['codex', 'opencode', 'cursor-agent', 'copilot', 'aider', 'auggie', 'qwen', 'crush', 'kimi']) {
   if (worldEnv.PATH.split(':').some((d) => fs.existsSync(path.join(d, t)))) throw new Error(`${t} is on the world's PATH; the take needs exactly one coding tool`);
 }

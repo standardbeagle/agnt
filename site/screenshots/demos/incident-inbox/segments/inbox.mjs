@@ -2,8 +2,8 @@
 // breaks (Website left blank): the form says "Something went wrong" and nothing else. agnt's proxy saw the real
 // 500 (`agnt monitor`, a real child process, streams it into the lane) and its
 // own incident card names the request. The AI session is pushed a real
-// incident digest and pulls the incident (`agnt incidents read`, the CLI form
-// of get_incidents): the card's stepper lights Received. It edits the handler
+// incident digest and pulls the incident (a real get_incidents call to the
+// real `agnt mcp` server): the card's stepper lights Received. It edits the handler
 // source the dev server serves, reloads the page over the proxy (Working), and
 // the same click on the same restored draft returns 201: the SAME card rolls
 // 500 → 201 and reads "Verified fixed", because the success came from a new
@@ -11,9 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {daemonConn, streamLines, incidentsRead, waitFor, camAll, camReset} from './session.mjs';
+import {daemonConn, streamLines, waitFor, camAll, camReset} from './session.mjs';
+import {startMCP} from './mcp.mjs';
 
 const demoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const apiFile = path.join(demoDir, 'app', 'api.mjs');
@@ -21,7 +20,6 @@ const BROKEN = "const domain = body.website.replace(/^https?:\\/\\//, '').split(
 const FIXED = "const domain = (body.website ?? '').replace(/^https?:\\/\\//, '').split('/')[0];";
 const TAIL = ".replace(/^https?:\\/\\//, '').split('/')[0];";
 const CARD = '#__devtool-agentloop .__dtal-card';
-const execP = promisify(execFile);
 
 const LANE = 640;
 const TERM_H = 300;
@@ -38,46 +36,23 @@ const waitAsync = async (pred, ms, step = 120) => {
 };
 const stageOf = async (d) => ((await cards(d))[0] || {}).stage || '';
 
-// pushBlock renders the pushed incident the way agnt types an HTTP error into
-// an `agnt run` session (formatHTTPErrorText in cmd/agnt/overlay_format.go):
-//   [http error] 500 POST /api/customers
-//     TypeError: Cannot read properties of undefined (reading 'replace')
-//   proxy: demo-inc
-// Every field comes from the real incident; nothing is typed in. The request
-// line is the digest's top incident; the message is what agnt's formatter takes
-// from the real response body (its message, then error, then detail field),
-// read from the incident preview (`agnt incidents list`, which marks nothing read).
-async function pushBlock(digest, proxyID, code) {
-  const top = (digest.payload?.top || [])[0];
-  if (!top) throw new Error('digest has no top incident: ' + JSON.stringify(digest.payload));
-  console.log('  digest top:', JSON.stringify(top).slice(0, 400));
-  let {method, path: url, status} = top;
-  if (!method || !url || !status) {
-    const m = /^([A-Z]+) (\S+) → (\d{3})$/.exec(top.title || '');
-    if (m) [, method, url, status] = [m[0], m[1], m[2], Number(m[3])];
-  }
-  if (!method || !url || !status) throw new Error('top incident has no HTTP request line: ' + JSON.stringify(top));
-  const proxy = top.proxy_id || proxyID;
-  if (proxy !== proxyID) throw new Error(`incident came through proxy ${proxy}, the demo uses ${proxyID}`);
-  const bodyMsg = (summary) => {
-    try {
-      const b = JSON.parse(String(summary || '').split('\n')[1] || '');
-      return b.message || b.error || b.detail || '';
-    } catch { return ''; }
-  };
-  let msg = bodyMsg(top.summary);
-  if (!msg) {
-    const {stdout} = await execP('agnt', ['incidents', 'list', '--session', code, '--json']);
-    const list = JSON.parse(stdout);
-    const inc = (list.incidents || []).find((x) => x.source === 'http_5xx') || (list.incidents || [])[0];
-    msg = bodyMsg(inc && inc.summary);
-  }
-  if (!/^TypeError: Cannot read properties of undefined/.test(msg)) throw new Error('narration says TypeError; incident body message is ' + JSON.stringify(msg));
-  return [
-    {t: 'err', s: `[http ${status >= 500 ? 'error' : 'warning'}] ${status} ${method} ${url}`},
-    {t: 'out', s: '  ' + msg},
-    {t: 'out', s: 'proxy: ' + proxy},
-  ];
+// pushedText is what agnt delivered to the session, verbatim: the digest's own
+// message, as `agnt incidents watch` printed it. It must name the request and
+// the cause, because the narration relies on both.
+function pushedText(digest) {
+  const text = String(digest.message || '').trim();
+  console.log('  pushed:', JSON.stringify(text));
+  if (!/^\[agnt\] 1 new error · POST \/api\/customers → 500/.test(text)) throw new Error('the push does not name the request: ' + JSON.stringify(text));
+  return text.split('\n');
+}
+
+// The AI's read: the shipped MCP tool. `changed` returns only unread incidents.
+async function getIncidents(st, args) {
+  const r = await st.mcp.call('get_incidents', {...args, session: st.code, raw: true});
+  if (r.isError) throw new Error('get_incidents: ' + r.text);
+  const out = r.structured || JSON.parse(r.text);
+  if (!out.pipeline_enabled) throw new Error('get_incidents read no session inbox: ' + r.text.slice(0, 300));
+  return out.incidents || [];
 }
 
 export async function setup(d) {
@@ -95,6 +70,8 @@ export async function setup(d) {
   }});
   await waitFor(() => st.code, 8000);
   if (!st.code) throw new Error('incidents watch --register never named a session');
+  st.mcp = startMCP({cwd: demoDir, env: {AGNT_SOCKET: sock, AGNT_SESSION_CODE: st.code}});
+  await st.mcp.init();
 
   // Re-create the demo proxy from a connection attached to that session, so
   // the proxy's incidents route to its inbox.
@@ -112,7 +89,7 @@ export async function setup(d) {
   await d.cf().dispatchEvent('#f-company', 'input');
   await d.sleep(1500);
   // Start from an empty inbox (page-load noise, if any, is not this story).
-  await incidentsRead(st.code).catch(() => {});
+  await getIncidents(st, {mark_read: true, profile: 'changed'});
   st.digests.length = 0;
 
   // The monitor runs from the start, off-screen until the lane opens.
@@ -185,25 +162,26 @@ export default async function run(d) {
     if (!digest) throw new Error('no incident digest pushed to the session');
     const s = digest.payload.summary;
     console.log('  digest:', digest.message, JSON.stringify(s));
-    const block = await pushBlock(digest, d.env.PROXY_ID, st.code);
+    const pushed = pushedText(digest);
     log.length = 0;
     d.sfx('tick');
     d.beat('pushed');
-    await show(d, ...block);
+    await show(d, ...pushed.map((s, i) => ({t: i ? 'out' : 'err', s})));
     await d.sleep(1300);
-    const inbox = await incidentsRead(st.code);
-    const inc = (inbox.incidents || []).find((x) => x.source === 'http_5xx') || (inbox.incidents || [])[0];
+    const inbox = await getIncidents(st, {mark_read: true});
+    const inc = inbox.find((x) => x.source === 'http_5xx');
     if (!inc) throw new Error('inbox empty: ' + JSON.stringify(inbox));
     const [head, bodyJSON] = inc.summary.split('\n');
     let body = {};
     try { body = JSON.parse(bodyJSON); } catch { /* raw */ }
     if (body.at !== 'api.mjs:4' || !/TypeError/.test(body.error || '')) throw new Error('narration says TypeError on line 4; incident says ' + bodyJSON);
-    await show(d, {t: 'call', s: 'agnt incidents read'},
+    await show(d, {t: 'call', s: 'get_incidents {mark_read: true}'},
       {t: 'err', s: head.replace(/^.*?(POST)/, '$1')},
       {t: 'out', s: body.error.replace('Cannot read properties of undefined', 'undefined')},
       {t: 'out', s: 'at ' + body.at});
-    await waitAsync(async () => /receiv|work|verif/i.test(await stageOf(d)), 4000);
+    const received = await waitAsync(async () => ((await cards(d))[0] || {}).pulled, 4000);
     console.log('  stage after read:', await stageOf(d));
+    if (!received) throw new Error('narration says the card reads received; it reads ' + (await stageOf(d)));
     await camAll(d, CARD, {scale: 1.3, ms: 500});
     await vo3;
     await camReset(d, {ms: 450});
@@ -259,10 +237,9 @@ export default async function run(d) {
     const vo7 = d.say('n7', {wait: false});
     d.sfx('chime');
     d.beat('verified');
-    const after = await incidentsRead(st.code);
-    const left = (after.incidents || []).length;
+    const left = (await getIncidents(st, {mark_read: true, profile: 'changed'})).length;
     if (left) throw new Error('expected no new incidents after the fix; got ' + left);
-    await show(d, {t: 'call', s: 'agnt incidents read'}, {t: 'ok', s: 'no new incidents'});
+    await show(d, {t: 'call', s: "get_incidents {profile: 'changed'}"}, {t: 'ok', s: 'no new incidents'});
     await d.sleep(500);
     await d.unterm();
     await d.unhud();
@@ -279,6 +256,7 @@ export default async function run(d) {
   } finally {
     st.monitor?.kill();
     st.watch?.kill();
+    st.mcp?.close();
     st.conn?.end();
   }
 }
