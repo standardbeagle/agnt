@@ -4,9 +4,9 @@
 
 ### Fixed
 - **Panel menus on a zoomed page.** On a page that sets CSS `zoom`, the Tools,
-  More and panel-position menus, and the Audit menu, opened off screen and
-  could not be clicked (new in 0.17.0). They are placed in the page's own
-  zoom now.
+  More and panel-position menus opened off screen and could not be clicked
+  (new in 0.17.0). They are placed in the page's own zoom now. Known gap: the
+  Audit menu is larger than a small window and can still run past its edge.
 
 ## [0.17.0] - 2026-12-14
 
