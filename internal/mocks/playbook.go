@@ -314,7 +314,7 @@ func (r *Run) execute(pb playbook) {
 	s := r.set
 	s.Reset(r.report.Seed)
 	s.hooks.hold(true)
-	err := pb.run(r)
+	err := r.guarded(pb)
 	for _, srv := range s.servers {
 		srv.faults.Clear()
 	}
@@ -349,6 +349,18 @@ func (r *Run) execute(pb playbook) {
 	s.runs.name = ""
 	s.mu.Unlock()
 	s.changed()
+}
+
+// guarded runs the playbook. A bug in it ends the run as could_not_run with
+// the reason, instead of taking the daemon down.
+func (r *Run) guarded(pb playbook) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("agnt bug: the playbook crashed: %v", p)
+			r.set.opts.Warn(r.report.Service, err.Error())
+		}
+	}()
+	return pb.run(r)
 }
 
 func (r *Run) snapshot() *Report {

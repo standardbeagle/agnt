@@ -117,7 +117,7 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		if e == nil {
 			return nil, fmt.Errorf("no event %q to send again: the mock keeps the newest %d", str(params["event_id"]), maxKept)
 		}
-		return s.hooks.Send(e, 1), nil
+		return s.hooks.attempt(e, 1), nil
 	}
 	st, _ := srv.prov.(*stripe)
 	if st == nil || event != "dispute" && event != "renew" {

@@ -177,7 +177,7 @@ func (h *Hooks) run(q chan *Event, gen int) {
 				return
 			}
 			for i := 0; ; i++ {
-				d := h.Send(e, i+1)
+				d := h.attempt(e, i+1)
 				if d.State == "delivered" || i >= len(h.retry) {
 					break
 				}
@@ -191,6 +191,19 @@ func (h *Hooks) run(q chan *Event, gen int) {
 			h.done()
 		}
 	}
+}
+
+// attempt is Send for the delivery workers: a bug in signing or sending is
+// reported and logged as a failed attempt, and the worker carries on.
+func (h *Hooks) attempt(e *Event, n int) (d Delivery) {
+	defer func() {
+		if p := recover(); p != nil {
+			d = Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL, Attempt: n, State: "failed", Error: fmt.Sprintf("agnt mock bug: the delivery crashed: %v", p)}
+			h.note(d)
+			h.set.opts.Warn(e.Service, d.Error)
+		}
+	}()
+	return h.Send(e, n)
 }
 
 // Send makes one attempt now and records it.

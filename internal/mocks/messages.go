@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"crypto/ecdsa"
@@ -136,13 +137,14 @@ func init() {
 
 type sendgrid struct {
 	sender
-	key *ecdsa.PrivateKey
+	once sync.Once
+	key  *ecdsa.PrivateKey
 }
 
+// signer makes the key the first time anything needs it: a delivery can come
+// before any script asked for the public key, and both can happen at once.
 func (p *sendgrid) signer() *ecdsa.PrivateKey {
-	if p.key == nil {
-		p.key, _ = ecdsa.GenerateKey(elliptic.P256(), crand.Reader)
-	}
+	p.once.Do(func() { p.key, _ = ecdsa.GenerateKey(elliptic.P256(), crand.Reader) })
 	return p.key
 }
 
@@ -288,7 +290,7 @@ func orAny(a, b any) any {
 func (p *sendgrid) sign(body []byte, at time.Time) map[string]string {
 	t := strconv.FormatInt(at.Unix(), 10)
 	sum := sha256.Sum256(append([]byte(t), body...))
-	sig, _ := ecdsa.SignASN1(crand.Reader, p.key, sum[:])
+	sig, _ := ecdsa.SignASN1(crand.Reader, p.signer(), sum[:])
 	return map[string]string{"X-Twilio-Email-Event-Webhook-Signature": base64.StdEncoding.EncodeToString(sig), "X-Twilio-Email-Event-Webhook-Timestamp": t}
 }
 
