@@ -5152,7 +5152,7 @@
   }
 
   // Export
-  window.__devtool_indicator = {
+  var fullIndicator = {
     init: init,
     show: show,
     hide: hide,
@@ -5188,4 +5188,24 @@
     },
     state: state
   };
+
+  // In a nested frame (the chrome shell's content iframe, or responsive mode's
+  // live frame) init() ran bridge-only: it built no panel, so this module's
+  // setMessage/togglePanel would act on a frame that has no visible chrome.
+  // indicator-bridge.js (shared, loads first in every frame) already installed
+  // a forwarding surface that reaches the TOP-FRAME panel; keep it, so any
+  // nested caller — board.js "Send to AI"/"Share", style-editor attachments —
+  // reaches the VISIBLE panel instead of this dead one. This also covers the
+  // case where the FULL bundle (which includes this module) is served into a
+  // content frame because an in-frame navigation dropped the URL marker: the
+  // frame is still nested and still the shell's content iframe, so frames.js
+  // resolves role 'content' and the bridge still forwards to the parent. The
+  // full implementation stays reachable on the internal namespace for any
+  // same-frame reader (e.g. responsive mode).
+  I.fullIndicator = fullIndicator;
+  if (isNestedFrame() && window.__devtool_indicator && window.__devtool_indicator.bridge) {
+    // Keep the forwarding bridge on window.
+  } else {
+    window.__devtool_indicator = fullIndicator;
+  }
 })();
