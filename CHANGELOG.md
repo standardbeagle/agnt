@@ -34,7 +34,13 @@
   re-exercises the gated view, and reports **found** if the page still renders
   authenticated content (fails open) or **passes** if it fails closed to an error
   or login, then removes the rule and restores the engine's prior state. Provenance
-  is `page_session`.
+  is `page_session`. The panel's **active in-page checks** opt-in runs it live: it
+  reads the session request from the api-tracker's recorded calls, drives chaos
+  over the real control channel, and re-exercises the gated view by booting the
+  page in an offscreen iframe under the fault — a best-effort, medium-confidence
+  read whose reasoning is carried into the finding. Proven end to end against
+  fail-open and fail-closed fixtures through the real proxy + chaos engine
+  (`chromee2e`).
 - **Security audit panel (preview → progress → report).** **Tools → Security:
   attack the dev API** now opens a three-state panel instead of a one-click run:
   a dry-run **preview** (target, skipped routes, data-changing opt-ins shown

@@ -65,7 +65,7 @@
     root.appendChild(container);
 
     var state = 'loading';
-    var activeConsent = { state_changing: false, delete: false };
+    var activeConsent = { state_changing: false, delete: false, in_page: false };
 
     function clear() { while (container.firstChild) container.removeChild(container.firstChild); }
     function heading(txt) {
@@ -150,6 +150,11 @@
       }
       optWrap.appendChild(optRow('state_changing', 'Send state-changing requests (POST/PUT/PATCH)', 'creates or changes test data'));
       optWrap.appendChild(optRow('delete', 'Send DELETE requests', 'may remove test data'));
+      // Active in-page checks drive THIS page (DOM-XSS sink probe + the sign-in
+      // fail-open chaos check). Only shown when the indicator wired api.runActive.
+      if (typeof api.runActive === 'function') {
+        optWrap.appendChild(optRow('in_page', 'Active in-page checks (drive this page)', 'DOM-XSS sink probe + sign-in fail-open; briefly faults your session'));
+      }
       container.appendChild(optWrap);
 
       var actions = elem('div', 'margin-top:10px;');
@@ -200,8 +205,38 @@
       showRunning();
       api.run(activeConsent, onProgress, function(report, err) {
         if (err) { showError(err); return; }
+        // If the user opted into active in-page checks, run them now and merge
+        // their findings into the API report before rendering. They drive the
+        // live page (sink probe + sign-in fail-open) and can only run here, in
+        // the browser.
+        if (activeConsent.in_page && typeof api.runActive === 'function') {
+          if (progressEls) progressEls.phase.textContent = 'Phase: active in-page checks…';
+          api.runActive(function(findings) {
+            report = mergeFindings(report, findings);
+            showReport(report);
+          });
+          return;
+        }
         showReport(report);
       });
+    }
+    // mergeFindings folds the in-page active findings into a report's findings
+    // array, de-duplicating by check id (the in-page result wins — it actually
+    // exercised the page). Non-found statuses still surface under checks[].
+    function mergeFindings(report, findings) {
+      report = report || {};
+      var out = (report.findings || []).slice();
+      var extraChecks = [];
+      for (var i = 0; i < (findings || []).length; i++) {
+        var f = findings[i];
+        if (!f || !f.check) continue;
+        for (var j = out.length - 1; j >= 0; j--) { if (out[j] && out[j].check === f.check) out.splice(j, 1); }
+        if (f.status === 'found') out.push(f);
+        else extraChecks.push(f);
+      }
+      report.findings = out;
+      if (extraChecks.length) report.checks = (report.checks || []).concat(extraChecks);
+      return report;
     }
 
     // ---- state: report (combined page + API) ----

@@ -64,7 +64,7 @@ describe('run with progress and cancel', () => {
     // click Run baseline
     [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toEqual({ state_changing: false, delete: true });
+    expect(run.mock.calls[0][0]).toEqual({ state_changing: false, delete: true, in_page: false });
     expect(ctl._state()).toBe('running');
 
     // push a progress frame
@@ -130,5 +130,53 @@ describe('already-running error', () => {
       api: { dryRun: (cb) => cb(null, 'already running') },
     });
     expect(text()).toContain('already in progress');
+  });
+});
+
+describe('active in-page checks opt-in', () => {
+  it('shows the in-page opt-in only when runActive is wired, and merges its findings', async () => {
+    const apiReport = { findings: [{ check: 'service-worker', status: 'found', severity: 'low', what: 'sw' }], checks: [], recommended: [] };
+    const activeFindings = [
+      { check: 'signin-fail-open', status: 'found', severity: 'high', confidence: 'medium', where: '/api/session', what: 'fails open' },
+      { check: 'dom-xss-sink', status: 'passed', confidence: 'medium', what: 'no sink reached' },
+    ];
+    let ranActive = false;
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, onP, onDone) => onDone(apiReport, null),
+        runActive: (cb) => { ranActive = true; cb(activeFindings); },
+      },
+    });
+    // the third opt-in appears now that runActive is wired
+    const boxes = root().querySelectorAll('input[type=checkbox]');
+    expect(boxes.length).toBe(3);
+    const inPage = [...boxes].find((b) => b.getAttribute('data-consent') === 'in_page');
+    expect(inPage).toBeTruthy();
+    inPage.checked = true;
+    inPage.dispatchEvent(new window.Event('change'));
+    [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ranActive).toBe(true);
+    // the found in-page finding is merged into the report; the passed one is not a finding
+    expect(text()).toContain('fails open');
+    expect(text()).toContain('/api/session');
+  });
+
+  it('does not run active checks when the in-page opt-in is left off', async () => {
+    const apiReport = { findings: [], checks: [], recommended: [] };
+    let ranActive = false;
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, onP, onDone) => onDone(apiReport, null),
+        runActive: (cb) => { ranActive = true; cb([]); },
+      },
+    });
+    [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ranActive).toBe(false);
   });
 });

@@ -132,3 +132,58 @@ describe('not-tested paths', () => {
     expect(url).toBe('/api/me');
   });
 });
+
+describe('live default heuristics', () => {
+  const S = () => window.__devtool_audit_security_signin;
+
+  it('liveObserveSession picks the newest session-ish recorded call', () => {
+    const w = { __devtool_api: { getCalls: () => [
+      { url: '/api/products', method: 'GET' },
+      { url: '/api/session', method: 'GET' }, // newest session-ish wins
+      { url: '/static/app.js', method: 'GET' },
+    ] } };
+    expect(S().liveObserveSession(w)).toBe('/api/session');
+  });
+
+  it('liveObserveSession returns null when nothing session-ish was recorded', () => {
+    const w = { __devtool_api: { getCalls: () => [{ url: '/api/products', method: 'GET' }] } };
+    expect(S().liveObserveSession(w)).toBe(null);
+  });
+
+  it('liveObserveSession is null when the api-tracker is absent', () => {
+    expect(S().liveObserveSession({})).toBe(null);
+  });
+
+  it('hasLoginForm is true for a password field (strong signal)', () => {
+    const d = document.implementation.createHTMLDocument('x');
+    d.body.innerHTML = '<form><input type="password"></form>';
+    expect(S()._hasLoginForm(d)).toBe(true);
+  });
+
+  it('hasLoginForm is true for a login-named form with no password field', () => {
+    const d = document.implementation.createHTMLDocument('x');
+    d.body.innerHTML = '<form id="signin-form"><input type="text"></form>';
+    expect(S()._hasLoginForm(d)).toBe(true);
+  });
+
+  it('hasLoginForm is false for an authenticated dashboard (near-miss negative)', () => {
+    const d = document.implementation.createHTMLDocument('x');
+    d.body.innerHTML = '<nav>Dashboard</nav><a href="/logout">Log out</a><div>Welcome back, Dana</div>';
+    expect(S()._hasLoginForm(d)).toBe(false);
+  });
+
+  it('hasLoginForm does not fire on "log in" text when a logout control is present', () => {
+    const d = document.implementation.createHTMLDocument('x');
+    // mutation-guard the text negative: the logout control must suppress it
+    d.body.innerHTML = '<p>You last did log in yesterday.</p><button>Sign out</button>';
+    expect(S()._hasLoginForm(d)).toBe(false);
+  });
+
+  it('authMarkers detects a logout affordance and content', () => {
+    const d = document.implementation.createHTMLDocument('x');
+    d.body.innerHTML = '<a href="/signout">Sign out</a><main>Protected content here</main>';
+    const m = S()._authMarkers(d);
+    expect(m.logout).toBe(true);
+    expect(m.hasContent).toBe(true);
+  });
+});

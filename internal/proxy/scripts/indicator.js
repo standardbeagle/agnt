@@ -3092,7 +3092,29 @@
           function(result, error) { onDone(result && (result.report || result), error); },
           onProgress);
       },
-      cancel: function(cb) { securityRequest('cancel', {}, cb || function() {}); }
+      cancel: function(cb) { securityRequest('cancel', {}, cb || function() {}); },
+      // runActive drives the live page: the DOM-XSS sink probe and the opt-in
+      // sign-in fail-open chaos check. It runs right after the API probe so the
+      // sign-in check's induced fault stays inside the run's attribution window
+      // (see audit-security-signin.js's window-discipline note). Resolves the
+      // collected findings; it never rejects (a failed sub-check becomes a
+      // not_tested finding).
+      runActive: function(cb) {
+        var found = [];
+        function collect(res) { if (res && res.findings) found = found.concat(res.findings); }
+        var sink = (w.__devtool_audit_security_active && w.__devtool_audit_security_active.runActive)
+          ? w.__devtool_audit_security_active.runActive({ window: w })
+          : Promise.resolve(null);
+        Promise.resolve(sink).then(collect, function() {}).then(function() {
+          var S = w.__devtool_audit_security_signin;
+          if (!S || typeof S.run !== 'function') return null;
+          return S.run({
+            chaos: I.securityChaosAdapter(),
+            observeSession: function() { return S.liveObserveSession(w); },
+            reExercise: S.defaultReExercise({ window: w, document: document })
+          }).then(function(f) { if (f) found.push(f); });
+        }).then(function() { cb(found); }, function() { cb(found); });
+      }
     };
     securityPanelCtl = w.__devtool_security_panel.open({
       root: wrap,

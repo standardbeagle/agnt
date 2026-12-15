@@ -69,6 +69,17 @@ if the page keeps showing authenticated, protected content it **fails open**
 so your own chaos setup is left untouched. It is off by default and runs only in
 active mode.
 
+Turn it on with the panel's **Active in-page checks** opt-in. agnt then picks the
+session request from the calls it has already seen the page make, and re-exercises
+the gated view by booting the same page in a hidden, offscreen frame under the
+fault — so the app's own code decides what to render. The read is **best-effort**:
+it reports a pass when the re-exercised view shows a login form, redirects to a
+login/auth URL, or renders empty or an error, and otherwise reports the page as
+still authenticated. Because that is a heuristic, the finding is marked
+**medium confidence** and spells out how it decided; confirm it against your app
+before acting. Apps that re-check the session only on a user action (not on load)
+may need you to reproduce the flow yourself.
+
 ## Running it from the panel
 
 **Tools → Security: attack the dev API** opens a panel that runs in three steps,
