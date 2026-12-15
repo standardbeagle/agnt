@@ -233,6 +233,7 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 		st.notTested("rate-limiting", "run stopped before the rate-limit burst")
 	}
 
+	rep.Created = cleanupCreated(runCtx, st)
 	rep.Findings = sortFindings(st.findings)
 	rep.Checks = rollup(st)
 	rep.RequestsSent = cl.requestsSent()
@@ -244,6 +245,41 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	}
 	prog.set(func(p *Progress) { p.Phase = "done" })
 	return rep
+}
+
+// cleanupCreated accounts for every record the write probes created. With
+// delete opted in, it tries a RESTful DELETE on each (which also tests whether
+// the API offers one); otherwise, or when the DELETE is refused or the id was
+// not readable, the record is listed as left behind, by id. It never leaves a
+// created record unaccounted for.
+func cleanupCreated(ctx context.Context, st *runState) []CreatedRecord {
+	recs := st.cl.createdRecords()
+	if len(recs) == 0 {
+		return nil
+	}
+	out := make([]CreatedRecord, 0, len(recs))
+	for _, r := range recs {
+		switch {
+		case r.ID == "":
+			r.Cleanup = "left_behind: the create response carried no id to delete"
+		case !st.cfg.Consent.Delete:
+			r.Cleanup = "left_behind: delete was not opted in"
+		default:
+			// DELETE is opted in: try the RESTful path. A 2xx means the API
+			// offered it and the record is gone; anything else leaves it.
+			resp, err := st.cl.send(ctx, "DELETE", r.Path+"/"+r.ID, nil, "")
+			switch {
+			case err != nil:
+				r.Cleanup = "left_behind: delete failed (" + err.Error() + ")"
+			case resp.Status >= 200 && resp.Status < 300:
+				r.Cleanup = "deleted"
+			default:
+				r.Cleanup = "left_behind: delete returned " + itoa(resp.Status)
+			}
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // probeEndpoint runs every applicable probe class against one endpoint.

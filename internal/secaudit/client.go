@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ type client struct {
 	firstOK  bool // a request has succeeded at least once
 	deadHost bool // connection refused seen after a prior success → server likely down
 	deadBy   string
+	created  []CreatedRecord // write requests that returned a 2xx, for cleanup/reporting
 
 	ticker *time.Ticker
 	sem    chan struct{}
@@ -248,7 +250,46 @@ func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
 	c.mu.Lock()
 	c.firstOK = true
 	c.mu.Unlock()
+	c.noteIfCreated(req, resp)
 	return resp, nil
+}
+
+// noteIfCreated records a probe-created record: a write (POST/PUT/PATCH) that
+// returned a 2xx. The id is read from the response body when it carries one;
+// an empty id means a record was created but its id could not be read. Cleanup
+// and the "left behind" list are built from this at the end of the run.
+func (c *client) noteIfCreated(req Request, resp *probeResponse) {
+	if resp == nil || resp.Status < 200 || resp.Status >= 300 {
+		return
+	}
+	switch req.Method {
+	case "POST", "PUT", "PATCH":
+	default:
+		return
+	}
+	c.mu.Lock()
+	c.created = append(c.created, CreatedRecord{Method: req.Method, Path: stripQuery(req.Path), ID: extractID(resp.Body)})
+	c.mu.Unlock()
+}
+
+// createdRecords returns a copy of the probe-created records seen so far.
+func (c *client) createdRecords() []CreatedRecord {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]CreatedRecord, len(c.created))
+	copy(out, c.created)
+	return out
+}
+
+// idFieldRe reads an id/_id field from a JSON response body.
+var idFieldRe = regexp.MustCompile(`"_?id"\s*:\s*"?([A-Za-z0-9_-]{1,64})"?`)
+
+func extractID(body string) string {
+	m := idFieldRe.FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return m[1]
 }
 
 // looksLikeHostDown reports whether err means the dev server is not accepting

@@ -78,6 +78,22 @@ type APIReport struct {
 	// ServerOutput is every server error line or exit tied to a probe request
 	// during the run. None of it was raised as an incident.
 	ServerOutput []ServerOutput `json:"server_output,omitempty"`
+	// Created is every record a write probe created, with what became of it:
+	// deleted when the API offered a DELETE and delete was opted in, otherwise
+	// left behind with the reason. The run never leaves a created record
+	// unaccounted for.
+	Created []CreatedRecord `json:"created,omitempty"`
+}
+
+// CreatedRecord is a record a write probe created on the server. Cleanup says
+// what happened to it: "deleted" when the API accepted a DELETE and delete was
+// opted in, otherwise "left_behind: <reason>". ID is empty when a record was
+// created but the response carried no id to clean up or name.
+type CreatedRecord struct {
+	Method  string `json:"method"`
+	Path    string `json:"path"`
+	ID      string `json:"id,omitempty"`
+	Cleanup string `json:"cleanup"`
 }
 
 // SkippedRoute records an endpoint the policy withheld, and why.

@@ -986,6 +986,13 @@ counts it under limits. Traffic that bypasses the proxy (a direct curl, a
 background job) is not visible, so an error it causes during a probe request
 is attributed to the probe.
 
+**Records the probe created**: every write probe that got a 2xx is listed in
+`created[]` (`method`, `path`, `id`, `cleanup`). With `allow_delete` set, the
+run sends `DELETE <path>/<id>` for each one and marks it `deleted` on a 2xx.
+Otherwise the record is `left_behind`, with the reason: delete not opted in,
+the API refused the delete (its status is given), or the create response
+carried no id. Records are never deleted without the delete opt-in.
+
 **Preview**: the dry run (`active:false`, or the panel's `dry-run`) returns
 `plan`: `plan.probe[]` (`method`, `path`, `changes_data`), `plan.skipped[]`
 (`method`, `path`, `reason`) and `plan.consent` (`state_changing`, `delete`,

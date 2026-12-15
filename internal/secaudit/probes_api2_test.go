@@ -410,3 +410,103 @@ func TestNoSQL_NonReproducedDifferentialIsNotAFinding(t *testing.T) {
 		t.Fatalf("a differential seen once but not reproduced must pass, got %+v", f)
 	}
 }
+
+func TestExtractID(t *testing.T) {
+	cases := map[string]string{
+		`{"id":42,"ok":true}`:      "42",
+		`{"ok":true,"_id":"ab_c"}`: "ab_c",
+		`{"created":1}`:            "",
+		`not json`:                 "",
+	}
+	for body, want := range cases {
+		if got := extractID(body); got != want {
+			t.Errorf("extractID(%q)=%q want %q", body, got, want)
+		}
+	}
+}
+
+// noteIfCreated records a write that returned 2xx with an id, and ignores a
+// read, a non-2xx, and a write with no id.
+func TestNoteIfCreated(t *testing.T) {
+	cl := &client{}
+	cl.noteIfCreated(Request{Method: "POST", Path: "/api/items?x=1"}, &probeResponse{Status: 201, Body: `{"id":"7"}`})
+	cl.noteIfCreated(Request{Method: "GET", Path: "/api/items"}, &probeResponse{Status: 200, Body: `{"id":"8"}`})  // read, ignored
+	cl.noteIfCreated(Request{Method: "POST", Path: "/api/items"}, &probeResponse{Status: 400, Body: `{"id":"9"}`}) // error, ignored
+	cl.noteIfCreated(Request{Method: "POST", Path: "/api/log"}, &probeResponse{Status: 201, Body: `{"ok":true}`})  // no id, still recorded
+	recs := cl.createdRecords()
+	if len(recs) != 2 {
+		t.Fatalf("want 2 created records, got %d: %+v", len(recs), recs)
+	}
+	if recs[0].Path != "/api/items" || recs[0].ID != "7" {
+		t.Errorf("first record wrong: %+v", recs[0])
+	}
+	if recs[1].ID != "" {
+		t.Errorf("a create with no id should record an empty id: %+v", recs[1])
+	}
+}
+
+func TestCleanupCreated(t *testing.T) {
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			deleted = append(deleted, r.URL.Path)
+			if strings.HasPrefix(r.URL.Path, "/api/nodelete/") {
+				w.WriteHeader(405) // the API does not offer a delete here
+				return
+			}
+			w.WriteHeader(204)
+			return
+		}
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	newRun := func(delete bool) *runState {
+		return &runState{runCtx: context.Background(),
+			cl:  newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{StateChanging: true, Delete: delete}),
+			cfg: Config{Consent: Consent{StateChanging: true, Delete: delete}}, checks: map[string]*checkState{}}
+	}
+
+	t.Run("deletes when opted in", func(t *testing.T) {
+		deleted = nil
+		st := newRun(true)
+		st.cl.created = []CreatedRecord{{Method: "POST", Path: "/api/comments", ID: "42"}}
+		out := cleanupCreated(context.Background(), st)
+		if len(out) != 1 || out[0].Cleanup != "deleted" {
+			t.Fatalf("want deleted, got %+v", out)
+		}
+		if len(deleted) != 1 || deleted[0] != "/api/comments/42" {
+			t.Fatalf("want a DELETE to /api/comments/42, got %v", deleted)
+		}
+	})
+
+	t.Run("left behind when delete not opted in", func(t *testing.T) {
+		deleted = nil
+		st := newRun(false)
+		st.cl.created = []CreatedRecord{{Method: "POST", Path: "/api/comments", ID: "42"}}
+		out := cleanupCreated(context.Background(), st)
+		if len(out) != 1 || out[0].Cleanup != "left_behind: delete was not opted in" {
+			t.Fatalf("want left_behind (not opted in), got %+v", out)
+		}
+		if len(deleted) != 0 {
+			t.Fatalf("no DELETE should be sent without the opt-in, got %v", deleted)
+		}
+	})
+
+	t.Run("left behind when the API refuses the delete", func(t *testing.T) {
+		st := newRun(true)
+		st.cl.created = []CreatedRecord{{Method: "POST", Path: "/api/nodelete", ID: "5"}}
+		out := cleanupCreated(context.Background(), st)
+		if len(out) != 1 || out[0].Cleanup != "left_behind: delete returned 405" {
+			t.Fatalf("want left_behind (405), got %+v", out)
+		}
+	})
+
+	t.Run("left behind when no id", func(t *testing.T) {
+		st := newRun(true)
+		st.cl.created = []CreatedRecord{{Method: "POST", Path: "/api/log", ID: ""}}
+		out := cleanupCreated(context.Background(), st)
+		if len(out) != 1 || !strings.Contains(out[0].Cleanup, "no id") {
+			t.Fatalf("want left_behind no-id, got %+v", out)
+		}
+	})
+}
