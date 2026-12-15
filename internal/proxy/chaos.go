@@ -21,6 +21,9 @@ const (
 	ChaosPacketLoss ChaosType = "packet_loss" // Drop random requests
 	ChaosDisconnect ChaosType = "disconnect"  // Drop connection mid-response
 	ChaosSlowClose  ChaosType = "slow_close"  // Delay TCP close
+	// ChaosLostResponse lets the request through and loses the answer: the
+	// server did the work and the caller cannot know it.
+	ChaosLostResponse ChaosType = "lost_response"
 
 	// Response timing
 	ChaosSlowDrip   ChaosType = "slow_drip"    // Trickle bytes slowly
@@ -63,6 +66,7 @@ type ChaosRule struct {
 	URLPattern  string   `json:"url_pattern,omitempty"` // Regex pattern for URL
 	Methods     []string `json:"methods,omitempty"`     // HTTP methods (empty = all)
 	Probability float64  `json:"probability,omitempty"` // 0.0-1.0, default 1.0
+	MaxHits     int64    `json:"max_hits,omitempty"`    // Stop after this many requests (0 = no limit)
 
 	// Latency config
 	MinLatencyMs int `json:"min_latency_ms,omitempty"`
@@ -674,8 +678,14 @@ func (ce *ChaosEngine) MatchingRules(req *http.Request) []*ChaosRule {
 				continue
 			}
 
+			// Count first, then compare: two requests at once cannot both take
+			// the last hit.
+			if n := state.applied.Add(1); rule.MaxHits > 0 && n > rule.MaxHits {
+				state.applied.Add(-1)
+				continue
+			}
+
 			matches = append(matches, rule)
-			state.applied.Add(1)
 		}
 	}
 
@@ -691,10 +701,10 @@ func (ce *ChaosEngine) MatchingRules(req *http.Request) []*ChaosRule {
 // chaosMatchKey carries handleProxy's MatchingRules result to ChaosTransport.
 type chaosMatchKey struct{}
 
-// withChaosMatch records the rules the handler matched for this request
+// WithChaosMatch records the rules the handler matched for this request
 // (possibly none), so the transport applies that one decision instead of
 // matching again.
-func withChaosMatch(ctx context.Context, rules []*ChaosRule) context.Context {
+func WithChaosMatch(ctx context.Context, rules []*ChaosRule) context.Context {
 	return context.WithValue(ctx, chaosMatchKey{}, rules)
 }
 

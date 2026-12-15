@@ -181,6 +181,8 @@ var (
 	}
 	scriptIntRules     = map[string]intRule{"ports": scriptPortRule}
 	automationIntRules = map[string]intRule{"max-sessions": countRule}
+	outboxIntRules     = map[string]intRule{"smtp-port": portRule}
+	mockIntRules       = map[string]intRule{"port": portRule}
 )
 
 // inspectAgntDocument walks the raw KDL document. It returns an error for a
@@ -217,6 +219,21 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 		case "automation":
 			if err := checkIntNodes(top.Children, automationIntRules, "automation"); err != nil {
 				return nil, err
+			}
+		case "outbox":
+			if err := checkTypedIntNodes(top.Children, outboxIntRules, "outbox"); err != nil {
+				return nil, err
+			}
+		case "mocks":
+			for _, c := range top.Children {
+				if nodeName(c) != "services" {
+					continue
+				}
+				for _, svc := range c.Children {
+					if err := checkTypedIntNodes(svc.Children, mockIntRules, "mocks.services."+nodeName(svc)); err != nil {
+						return nil, err
+					}
+				}
 			}
 		case "alerts":
 			if hasChild(top, "incident-pipeline") {
@@ -276,6 +293,25 @@ func checkIntNodes(children []*document.Node, rules map[string]intRule, where st
 		}
 	}
 	return nil
+}
+
+// checkTypedIntNodes is checkIntNodes for blocks whose zero means something:
+// the unmarshaller leaves a wrongly typed value at zero ("any free port"), so
+// that is an error here.
+func checkTypedIntNodes(children []*document.Node, rules map[string]intRule, where string) error {
+	for _, c := range children {
+		if _, isInt := rules[nodeName(c)]; !isInt {
+			continue
+		}
+		for _, arg := range c.Arguments {
+			switch arg.Value.(type) {
+			case int, int64, float64:
+			default:
+				return fmt.Errorf("%s.%s must be a number", where, nodeName(c))
+			}
+		}
+	}
+	return checkIntNodes(children, rules, where)
 }
 
 // checkIntValue accepts a whole number inside the rule's range. Non-numeric

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<body style="margin:0;background:#eef2fc;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#131a33">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff">
+    <tr><td style="background:#1d3fbb;color:#ffffff;padding:20px 32px;font-size:22px;font-weight:700">Chain &amp; Cobble</td></tr>
+    <tr><td style="padding:28px 32px 32px;font-size:17px;line-height:1.5">
+      <h1 id="greeting" style="margin:0 0 8px;font-size:26px;line-height:1.2">Thanks, {{first_name}}!</h1>
+      <p style="margin:0 0 20px">Order {{number}} is confirmed. We will pack it today.</p>
+      <table id="items" width="100%" cellpadding="8" cellspacing="0" style="font-size:17px;margin:0 0 24px;border-top:1px solid #cfd6ea">
+      {{#items}}
+      <tr><td id="total-label" style="border-top:2px solid #131a33;font-weight:700">Totl</td><td align="right" style="border-top:2px solid #131a33;font-weight:700">{{total}}</td></tr>
+      </table>
+      <a id="track" href="https://chainandcobble.example/orders/{{number}}" style="display:inline-block;background:#e0457b;color:#ffffff;padding:14px 26px;border-radius:4px;font-weight:700;text-decoration:none">Track your order</a>
+    </td></tr>
+  </table>
+  </td></tr></table>
+</body>
+</html>

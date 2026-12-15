@@ -1,0 +1,262 @@
+package mocks
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+
+	crand "crypto/rand"
+	"encoding/binary"
+)
+
+// maxLogged caps a logged body.
+const maxLogged = 8 << 10
+
+var (
+	liveKeyRe = regexp.MustCompile(`\b(sk|rk|pk)_live_`)
+	// secretRe finds credentials that can turn up in a body or a URL. The
+	// prefix stays, so the log still says which kind of key was used. Each
+	// prefix is specific enough not to eat ordinary words: a Resend key has
+	// an inner underscore that a Stripe refund id (re_...) does not, and a
+	// Mailgun key is 32 hex digits.
+	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b`)
+	// digitsRe finds runs of digits, with single spaces or dashes between.
+	digitsRe = regexp.MustCompile(`\d(?:[ -]?\d){12,60}`)
+	cvcRe    = regexp.MustCompile(`(?i)("?(?:cvc|cvv|security_code|card%5Bcvc%5D|card\[cvc\])"?\s*[:=]\s*"?)\d{3,4}`)
+)
+
+// liveKey returns the prefix of a live key found in a request, or "".
+func liveKey(h http.Header, query string, body []byte) string {
+	if user, pass, ok := (&http.Request{Header: h}).BasicAuth(); ok {
+		if m := liveKeyRe.FindString(user + " " + pass); m != "" {
+			return m
+		}
+	}
+	for _, s := range []string{h.Get("Authorization"), query, string(body)} {
+		if m := liveKeyRe.FindString(s); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
+func luhn(digits string) bool {
+	sum, alt := 0, false
+	for i := len(digits) - 1; i >= 0; i-- {
+		d := int(digits[i] - '0')
+		if alt {
+			if d *= 2; d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+		alt = !alt
+	}
+	return sum%10 == 0
+}
+
+func onlyDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// redact removes credentials, security codes, and anything that looks like a
+// card number and is not a published test card.
+func redact(s string) string {
+	s = digitsRe.ReplaceAllStringFunc(s, func(m string) string {
+		if cardIn(m) {
+			return "[card number removed]"
+		}
+		return m
+	})
+	s = cvcRe.ReplaceAllString(s, "${1}***")
+	return secretRe.ReplaceAllString(s, "${1}${2}${3}…")
+}
+
+// cardIn says whether a run of digits holds a card number that is not a
+// published test card. A run written in groups ("4111 1111 1111 1111 12")
+// is read group by group, so digits that follow the number, such as an
+// expiry, do not hide it. An unbroken run is one number or none: a long id
+// is not searched for a card inside it.
+func cardIn(run string) bool {
+	groups := strings.FieldsFunc(run, func(r rune) bool { return r == ' ' || r == '-' })
+	var found, test bool
+	for i := range groups {
+		d := ""
+		for j := i; j < len(groups); j++ {
+			if d += groups[j]; len(d) > 19 {
+				break
+			}
+			if len(d) < 13 {
+				continue
+			}
+			if _, ok := testCards[d]; ok {
+				test = true
+			} else if luhn(d) {
+				found = true
+			}
+		}
+	}
+	return found && !test
+}
+
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && s[max]&0xC0 == 0x80 {
+		max--
+	}
+	return s[:max] + "…"
+}
+
+// describe is the request body as the log keeps it.
+func describe(q *Req) string {
+	if len(q.Raw) == 0 {
+		return ""
+	}
+	if len(q.Form) == 0 && len(q.List) == 0 {
+		return clip(redact(string(q.Raw)), maxLogged)
+	}
+	var v any = q.Form
+	if len(q.List) > 0 {
+		v = q.List
+	}
+	return clip(redact(string(jsonBytes(v))), maxLogged)
+}
+
+// idSource makes ids. With a seed they are the same every time.
+type idSource struct {
+	mu   sync.Mutex
+	seed uint64
+	n    uint64
+}
+
+func newIDs(seed uint64) *idSource {
+	s := &idSource{}
+	s.reseed(seed)
+	return s
+}
+
+func (s *idSource) reseed(seed uint64) {
+	if seed == 0 {
+		var b [8]byte
+		crand.Read(b[:])
+		seed = binary.LittleEndian.Uint64(b[:])
+	}
+	s.mu.Lock()
+	s.seed, s.n = seed, 0
+	s.mu.Unlock()
+}
+
+// next is SplitMix64: a counter run through a mixer.
+func (s *idSource) next() uint64 {
+	s.mu.Lock()
+	s.n++
+	x := s.seed + s.n*0x9e3779b97f4a7c15
+	s.mu.Unlock()
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	return x ^ (x >> 31)
+}
+
+const (
+	alnum = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	upper = "0123456789ABCDEFGHJKLMNPRSTUVWXY"
+	hexes = "0123456789abcdef"
+)
+
+func (s *idSource) str(alphabet string, n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = alphabet[s.next()%uint64(len(alphabet))]
+	}
+	return string(b)
+}
+
+func (s *idSource) uuid() string {
+	h := s.str(hexes, 32)
+	return h[:8] + "-" + h[8:12] + "-4" + h[13:16] + "-a" + h[17:20] + "-" + h[20:]
+}
+
+// Small helpers for reading decoded bodies.
+
+func str(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case json.Number:
+		return t.String()
+	case float64:
+		return strings.TrimSuffix(strings.TrimRight(jsonNum(t), "0"), ".")
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	}
+	return ""
+}
+
+func jsonNum(f float64) string {
+	b, _ := json.Marshal(f)
+	if !strings.Contains(string(b), ".") {
+		return string(b) + ".0"
+	}
+	return string(b)
+}
+
+func asMap(v any) map[string]any { m, _ := v.(map[string]any); return m }
+func asList(v any) []any {
+	switch t := v.(type) {
+	case []any:
+		return t
+	case nil:
+		return nil
+	}
+	return []any{v}
+}
+
+// dig reads a path of keys.
+func dig(v any, keys ...string) any {
+	for _, k := range keys {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[k]
+	}
+	return v
+}
+
+// clone copies a JSON-shaped value.
+func clone(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(t))
+		for k, c := range t {
+			m[k] = clone(c)
+		}
+		return m
+	case []any:
+		l := make([]any, len(t))
+		for i, c := range t {
+			l[i] = clone(c)
+		}
+		return l
+	}
+	return v
+}
+
+func sameOrigin(a, b string) bool {
+	ua, ea := url.Parse(a)
+	ub, eb := url.Parse(b)
+	return ea == nil && eb == nil && ua.Scheme == ub.Scheme && strings.EqualFold(ua.Host, ub.Host)
+}

@@ -248,6 +248,8 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"board_request":      (*wsConnState).handleBoardRequestMsg,
 	"chaos_request":      (*wsConnState).handleChaosRequestMsg,
 	"security_request":   (*wsConnState).handleSecurityRequestMsg,
+	"outbox_request":     (*wsConnState).handleOutboxRequestMsg,
+	"mocks_request":      (*wsConnState).handleMocksRequestMsg,
 	"voice_start":        (*wsConnState).handleVoiceStart,
 	"voice_stop":         (*wsConnState).handleVoiceStop,
 }
@@ -850,6 +852,19 @@ func (c *wsConnState) handlePanelMessage(msg *wsMessage) {
 		}
 	}
 
+	c.deliverPanelMessage(panelMsg)
+
+	// Update audit folder summary after saving new files. Best-effort
+	// housekeeping: a stale SUMMARY.md index does not lose any data.
+	if err := UpdateAuditSummary(c.ps.Path); err != nil {
+		debug.Log("proxy", "failed to update audit summary: %v", err)
+	}
+}
+
+// deliverPanelMessage records a message from the panel, hands it to the AI and
+// tells the sender what became of it.
+func (c *wsConnState) deliverPanelMessage(panelMsg PanelMessage) {
+	clientID := panelMsg.ClientID
 	c.ps.logger.LogPanelMessage(panelMsg)
 
 	// Forward to the agent's terminal session if one is bound. Without one
@@ -864,12 +879,6 @@ func (c *wsConnState) handlePanelMessage(msg *wsMessage) {
 		c.sendPanelAck(clientID, panelFailed, "your AI session did not accept it")
 	default:
 		c.sendPanelAck(clientID, panelDelivered, "")
-	}
-
-	// Update audit folder summary after saving new files. Best-effort
-	// housekeeping: a stale SUMMARY.md index does not lose any data.
-	if err := UpdateAuditSummary(c.ps.Path); err != nil {
-		debug.Log("proxy", "failed to update audit summary: %v", err)
 	}
 }
 

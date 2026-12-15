@@ -521,6 +521,12 @@ func (d *Daemon) applyProjectProxySettings(server *proxy.ProxyServer) {
 	if err == nil {
 		d.applyAuthBreakout(server, cfg)
 	}
+	if o := d.outboxFor(server.Path); o != nil {
+		server.SetOutbox(o.box, o.notifications)
+	}
+	if m := d.mocksFor(server.Path); m != nil {
+		server.SetMocks(m)
+	}
 }
 
 // applyAuthBreakout installs the project's auth-breakout rules (top-level

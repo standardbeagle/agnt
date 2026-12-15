@@ -365,6 +365,10 @@ func (d *Daemon) Stop(ctx context.Context) error {
 		d.daemonStartupLog("info", "autostart_runs_cancelled", "in-flight autostart runs cancelled")
 	}
 
+	// The shutdown flag is set, so no outbox is opened after this.
+	d.closeMocks()
+	d.closeOutboxes()
+
 	// Stop Hub (handles listener, clients, connections, and ProcessManager)
 	d.daemonStartupLog("info", "hub_stopping", "stopping daemon hub")
 	if err := d.hub.Stop(ctx); err != nil {

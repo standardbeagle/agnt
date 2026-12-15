@@ -84,6 +84,13 @@ type AgntConfig struct {
 	// written.
 	Replaytest *ReplaytestConfig `kdl:"replaytest"`
 
+	// Outbox catches the email and notifications the project sends (see
+	// OutboxConfig).
+	Outbox *OutboxConfig `kdl:"outbox"`
+
+	// Mocks runs stand-ins for external services (see MocksConfig).
+	Mocks *MocksConfig `kdl:"mocks"`
+
 	// Warnings holds non-fatal configuration warnings collected at parse
 	// time (e.g. a script that depends-on a non-autostart script, which with
 	// the default dep timeout of 0 would hang autostart forever with no
@@ -1371,6 +1378,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 		}
 	}
 
+	if err := validateMocks(cfg.Mocks); err != nil {
+		return nil, err
+	}
+
 	// Validate channel config fields if present.
 	if err := validateChannelConfig(cfg.Channel); err != nil {
 		return nil, err
@@ -1778,6 +1789,25 @@ proxies {
     //     allow-external true
     // }
 }
+
+// Catch the email and notifications the app sends and show them in the panel.
+// Nothing is delivered. Scripts started here get SMTP_HOST, SMTP_PORT and so on.
+// outbox {
+//     // Pin the mail port for an app that reads it from a file
+//     // smtp-port 1025
+// }
+
+// Run stand-ins for payment, email and SMS services on this machine.
+// Scripts started here get each address, such as AGNT_MOCK_STRIPE_URL.
+// mocks {
+//     app "http://localhost:3000"
+//     services {
+//         stripe {
+//             webhook "http://localhost:3000/api/webhooks/stripe"
+//         }
+//         resend
+//     }
+// }
 
 // Process output alert monitoring
 // alerts {

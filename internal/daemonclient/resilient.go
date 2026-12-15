@@ -493,6 +493,26 @@ func (rc *ResilientClient) TunnelList(dirFilter protocol.DirectoryFilter) (map[s
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.TunnelList(dirFilter) })
 }
 
+// Mocks runs one MOCKS verb on the project's mock services.
+func (rc *ResilientClient) Mocks(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.Mocks(verb, dirFilter, params) })
+}
+
+// OutboxList lists the project's caught email and notifications.
+func (rc *ResilientClient) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxList(dirFilter, kind, limit) })
+}
+
+// OutboxShow returns one caught message.
+func (rc *ResilientClient) OutboxShow(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxShow(dirFilter, id) })
+}
+
+// OutboxClear drops the project's caught messages.
+func (rc *ResilientClient) OutboxClear(dirFilter protocol.DirectoryFilter) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxClear(dirFilter) })
+}
+
 // Browser methods
 
 // BrowserStart starts a browser instance.

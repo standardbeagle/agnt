@@ -1,0 +1,7 @@
+{
+  "name": "chain-and-cobble",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node server.mjs" },
+  "dependencies": { "nodemailer": "^7.0.0" }
+}
