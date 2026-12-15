@@ -356,6 +356,31 @@ outbox {
 | `smtp-port` | number | any free port | Port of the mail catcher on `127.0.0.1` |
 | `notifications` | boolean | `true` | Record browser and service worker notifications |
 
+## mocks
+
+Runs stand-ins for payment, email and SMS services on your machine. See
+[Mock services](/features/mocks).
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+        }
+        resend
+    }
+}
+```
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `enabled` | boolean | `true` | `false` keeps the block and turns the mocks off |
+| `app` | string | none | Your app's address; playbooks send requests there |
+| `services.<name>.port` | number | any free port | The mock's port on `127.0.0.1` |
+| `services.<name>.webhook` | string | none | Where the service's webhooks go; this machine only |
+| `services.<name>.file` | string | none | Your own mock, a JSON file in the project |
+
 ## hooks
 
 Controls what happens when the AI agent responds.

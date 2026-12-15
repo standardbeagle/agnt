@@ -122,6 +122,8 @@ const sidebars: SidebarsConfig = {
         'features/remote-sessions',
         'features/dev-auth',
         'features/outbox',
+        'features/mocks',
+        'features/mock-coverage',
       ],
     },
     {

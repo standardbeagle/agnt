@@ -941,6 +941,48 @@ config load. The block is read on each `stop` and `edit`, so a change needs no
 restart. If `.agnt.kdl` cannot be read at that moment, the built-in rules
 still run and the message says the project rules were skipped.
 
+## Mocks (`mocks` in `.agnt.kdl`; runtime: `internal/mocks/`, `internal/daemon/mocks.go`)
+
+Runs stand-ins for external services on loopback. User guide:
+`site/docs/features/mocks.md`; design: `docs/design/2026-12-15-mock-services.md`.
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+            // port 12111         // default: any free one
+        }
+        resend
+        inventory {
+            file ".agnt/mocks/inventory.json"
+        }
+    }
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | `false` keeps the block and turns the mocks off. |
+| `app` | none | The dev app's address. Playbooks send requests there. Loopback only. |
+| `services.<name>` | | `stripe`, `paypal`, `sendgrid`, `resend`, `postmark`, `mailgun`, `ses`, `twilio`, or your own name with a `file`. An unknown name is an error in the startup log (`mock_problem`); the other services run. |
+| `services.<name>.port` | `0` (any free port) | The mock's port on `127.0.0.1`. If it is taken, a free one is used and the log says so. |
+| `services.<name>.webhook` | none | Where the service's events are sent. Loopback only. Without it events are logged as not sent. |
+| `services.<name>.file` | none | A mock you describe, relative to the project. |
+
+**What scripts are given.** `AGNT_MOCK_<SERVICE>_URL` for every service, plus:
+`STRIPE_WEBHOOK_SECRET` and `AGNT_MOCK_STRIPE_WEBHOOK_SECRET`;
+`AGNT_MOCK_PAYPAL_WEBHOOK_ID`; `AGNT_MOCK_SENDGRID_WEBHOOK_PUBLIC_KEY`;
+`RESEND_BASE_URL`, `RESEND_API_URL` and `AGNT_MOCK_RESEND_WEBHOOK_SECRET`;
+`AGNT_MOCK_MAILGUN_WEBHOOK_SECRET`; `AWS_ENDPOINT_URL_SESV2`; and
+`AGNT_MOCK_<NAME>_WEBHOOK_SECRET` for your own. A variable the script's `env`
+block or a stored secret sets is left alone and logged (`mocks_env_overridden`).
+
+**Lifetime.** State is in memory until a reset, an edit to the block, or the end
+of the project's last session. A script already running needs a restart to get
+new addresses. When the outbox is on, email and texts sent to a mock are in it.
+
 ## Outbox (`outbox` in `.agnt.kdl`; runtime: `internal/outbox/`, `internal/daemon/outbox.go`)
 
 Catches the email and notifications the project's app sends and shows them in
