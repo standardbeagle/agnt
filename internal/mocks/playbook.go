@@ -576,7 +576,7 @@ func (r *Run) deliver(events []*Event) (b batch) {
 		if r.ctx.Err() != nil {
 			return b
 		}
-		d := r.set.hooks.Send(e, 1)
+		d := r.set.hooks.sendCtx(r.ctx, e, 1)
 		b.types = append(b.types, e.Type)
 		r.step("webhook %s: %s", e.Type, orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 		if d.State != "delivered" {

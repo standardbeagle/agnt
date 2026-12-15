@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -64,8 +65,9 @@ func TestMocks_ProblemsReachTheLog(t *testing.T) {
 		said += e.EventType + ": " + e.Message + "\n"
 	}
 	assert.Contains(t, said, `no mock called "strype"`)
-	assert.Contains(t, said, "stock")
-	assert.Contains(t, said, "mocks_empty")
+	// A file that cannot be read yet still runs, refusing calls until it can.
+	assert.Contains(t, said, "missing.json")
+	assert.Contains(t, said, "503 until the file is fixed")
 }
 
 func TestMocks_LaunchEnvironment(t *testing.T) {
@@ -173,4 +175,15 @@ func TestMocks_OverTheHub(t *testing.T) {
 	assert.ErrorContains(t, err, "`app` URL")
 	_, err = c.Mocks("EVENT", scope, map[string]interface{}{"service": "resend", "event": "dispute"})
 	assert.ErrorContains(t, err, "redeliver")
+}
+
+// An autostart called off before it reached the mocks does not start them:
+// its session has gone, and nothing would stop them again.
+func TestMocks_CancelledAutostartStartsNone(t *testing.T) {
+	d := newReviewBatchDaemon(t)
+	dir := normalizePath(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.False(t, d.applyMocksCtx(ctx, dir, outboxConfig(t, mocksKDL)))
+	assert.Nil(t, d.mocksFor(dir))
 }

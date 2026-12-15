@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -26,12 +27,22 @@ type projectMocks struct {
 // starts, and reports whether the addresses scripts are given changed. An
 // unchanged block keeps its mocks and their state; a changed one starts fresh.
 func (d *Daemon) applyMocks(projectPath string, cfg *config.AgntConfig) (changed bool) {
+	return d.applyMocksCtx(context.Background(), projectPath, cfg)
+}
+
+// applyMocksCtx is applyMocks for work that can be called off: an autostart
+// whose session has left. The check is made under the lock that retireMocks
+// takes, so mocks started for a session that is gone cannot outlive it.
+func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *config.AgntConfig) (changed bool) {
 	projectPath = normalizePath(projectPath)
 	if projectPath == "" || cfg == nil {
 		return false
 	}
 	d.mocksMu.Lock()
 	defer d.mocksMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
 	prev := d.mocks[projectPath]
 	if !cfg.Mocks.IsEnabled() || d.isShuttingDown() {
 		d.dropMocksLocked(projectPath, prev)

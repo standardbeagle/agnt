@@ -441,3 +441,39 @@ func TestPayPalRequestIDIsPerCallType(t *testing.T) {
 		t.Errorf("the capture was answered with the create's reply: %v", c)
 	}
 }
+
+// Closing the mocks while a playbook waits on a webhook the app does not
+// answer returns at once: the attempt ends with the run. It used to wait for
+// the delivery client's timeout while the daemon held its mocks lock.
+func TestCloseDoesNotWaitForAHangingWebhook(t *testing.T) {
+	saved := playbooks
+	t.Cleanup(func() { playbooks = saved })
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(hang.Close)
+	t.Cleanup(func() { close(release) })
+	sent := make(chan struct{}, 1)
+	playbooks = append(append([]playbook(nil), saved...), playbook{PlaybookInfo{ID: "hang", Title: "hang", Needs: []string{"payments"}}, func(r *Run) error {
+		sent <- struct{}{}
+		r.deliver([]*Event{{ID: "evt_h", Service: "stripe", Type: "x", URL: hang.URL}})
+		return nil
+	}})
+	set := openShop(t, false)
+	set.hooks.client.Timeout = 5 * time.Minute
+	if _, err := set.Start("hang", "", 1); err != nil {
+		t.Fatal(err)
+	}
+	<-sent
+	done := make(chan struct{})
+	go func() { set.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Close waited on the hanging webhook")
+	}
+}

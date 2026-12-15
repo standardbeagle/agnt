@@ -895,18 +895,20 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// The project's alerts settings go with it; the next session's
 		// connect applies them again from .agnt.kdl.
 		d.retireProjectAlertsConfig(projectPath)
-		d.retireMocks(projectPath)
-		d.retireOutbox(projectPath)
 
 		// Cancel any in-flight autostart run for this project, then drop the
 		// handle so the next session triggers a fresh autostart. Matching the
 		// "script registry is ephemeral" rule: autostart state does not carry
 		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
 		// looks the handle up by key and is a no-op once the entry is gone.
+		// It also precedes retireMocks: an autostart that has not yet started
+		// the mocks sees it is cancelled (applyMocksCtx) and does not.
 		if d.autostartManager != nil {
 			d.autostartManager.Cancel(projectPath)
 			d.autostartManager.Remove(projectPath)
 		}
+		d.retireMocks(projectPath)
+		d.retireOutbox(projectPath)
 	} else {
 		// Other sessions remain: only remove entries that were orphaned (no observers).
 		for _, pid := range orphanedProcessIDs {

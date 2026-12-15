@@ -215,14 +215,24 @@ func (h *Hooks) attempt(e *Event, n int) (d Delivery) {
 }
 
 // Send makes one attempt now and records it.
-func (h *Hooks) Send(e *Event, attempt int) Delivery {
+func (h *Hooks) Send(e *Event, attempt int) Delivery { return h.sendCtx(h.ctx, e, attempt) }
+
+// sendCtx is Send that also ends with ctx: a playbook's attempt stops when the
+// run is stopped, instead of holding Close for the client's whole timeout.
+func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
+	if ctx != h.ctx {
+		var stop context.CancelFunc
+		ctx, stop = context.WithCancel(ctx)
+		defer stop()
+		defer context.AfterFunc(h.ctx, stop)()
+	}
 	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL, Attempt: attempt}
 	if e.URL == "" {
 		d.State = "no_url"
 		h.note(d)
 		return d
 	}
-	req, err := http.NewRequestWithContext(h.ctx, http.MethodPost, e.URL, bytes.NewReader(e.Body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.URL, bytes.NewReader(e.Body))
 	if err == nil {
 		req.Header.Set("Content-Type", e.CType)
 		req.Header.Set("User-Agent", "agnt-mock/"+e.Service)
