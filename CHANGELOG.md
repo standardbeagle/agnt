@@ -1,6 +1,6 @@
 # Changelog - agnt
 
-## [Unreleased]
+## [0.17.0] - 2026-12-14
 
 Headline: **design boards, recorded tests, and a config nothing runs until you
 approve it.**
