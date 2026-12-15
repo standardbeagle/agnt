@@ -151,6 +151,7 @@ func TestChannelSink_ForwardsOnlyWhatThePipelineDoesNotCarry(t *testing.T) {
 		"panel message": {Type: proxy.LogTypePanelMessage, PanelMessage: &proxy.PanelMessage{Message: "make this button blue"}},
 		"interaction":   {Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{EventType: "click"}},
 		"responsive":    {Type: proxy.LogTypeResponsiveRequest, ResponsiveRequest: &proxy.ResponsiveRequest{Width: 390}},
+		"design edit":   {Type: proxy.LogTypeDesignEdit, DesignEdit: &proxy.DesignEdit{Selector: ".card", Deltas: map[string]string{"width": "400px"}}},
 		"custom log":    {Type: proxy.LogTypeCustom, Custom: &proxy.CustomLog{Level: "info", Message: "hello"}},
 		"info diagnostic": {Type: proxy.LogTypeDiagnostic,
 			Diagnostic: &proxy.ProxyDiagnostic{Level: proxy.DiagnosticInfo, Message: "connection established"}},
@@ -225,6 +226,7 @@ func TestChannelSink_DefaultConfigDeliversUserActionsNotInfoLogs(t *testing.T) {
 		"panel message": panel,
 		"interaction":   {Type: proxy.LogTypeInteraction, Interaction: &proxy.InteractionEvent{EventType: "click"}},
 		"responsive":    {Type: proxy.LogTypeResponsiveRequest, ResponsiveRequest: &proxy.ResponsiveRequest{Width: 390}},
+		"design edit":   {Type: proxy.LogTypeDesignEdit, DesignEdit: &proxy.DesignEdit{Selector: ".card", Deltas: map[string]string{"width": "400px"}}},
 	}
 	for name, entry := range userActions {
 		var tr transports

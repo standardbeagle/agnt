@@ -21,6 +21,7 @@ func TestDesignMessages_AckReportsDelivery(t *testing.T) {
 		"design_state":   (*wsConnState).handleDesignState,
 		"design_request": (*wsConnState).handleDesignRequest,
 		"design_chat":    (*wsConnState).handleDesignChat,
+		"design_edit":    (*wsConnState).handleDesignEdit,
 	}
 	cases := []struct {
 		name     string

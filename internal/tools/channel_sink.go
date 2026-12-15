@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -203,7 +204,8 @@ func isFeedbackArrival(entry proxy.LogEntry) bool {
 // browser, as opposed to something the page or proxy emitted on its own.
 func isUserAction(t proxy.LogEntryType) bool {
 	switch t {
-	case proxy.LogTypePanelMessage, proxy.LogTypeInteraction, proxy.LogTypeResponsiveRequest:
+	case proxy.LogTypePanelMessage, proxy.LogTypeInteraction, proxy.LogTypeResponsiveRequest,
+		proxy.LogTypeDesignEdit:
 		return true
 	default:
 		return false
@@ -358,9 +360,52 @@ func extractChannelFields(entry proxy.LogEntry) (string, map[string]string) {
 		return fmt.Sprintf("Responsive handoff at %dpx: %d layout shift(s)",
 			entry.ResponsiveRequest.Width, len(entry.ResponsiveRequest.Shifts)), meta
 
+	case proxy.LogTypeDesignEdit:
+		// A resize-handle release in Inspect: the developer dragged an
+		// element to a new size and asks for that size in the source. The
+		// page already wears it as a preview override; the agent writes it.
+		if entry.DesignEdit == nil {
+			return "", nil
+		}
+		meta["severity"] = "info"
+		if entry.DesignEdit.URL != "" {
+			meta["page"] = entry.DesignEdit.URL
+		}
+		return formatDesignEditChannel(entry.DesignEdit), meta
+
 	default:
 		return "", nil
 	}
+}
+
+// formatDesignEditChannel words a design_edit for the channel: the element,
+// the property values to write, and the measured size before and after.
+func formatDesignEditChannel(e *proxy.DesignEdit) string {
+	target := e.Selector
+	if target == "" {
+		target = e.XPath
+	}
+	if target == "" {
+		target = "the selected element"
+	}
+	keys := make([]string, 0, len(e.Deltas))
+	for k := range e.Deltas {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+": "+e.Deltas[k])
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Resized %s with the Inspect handles; make it so in the source: %s.", target, strings.Join(parts, "; "))
+	if w, h := e.ComputedBefore["width"], e.ComputedBefore["height"]; w != "" || h != "" {
+		fmt.Fprintf(&b, " Size before %s × %s, after %s × %s.", w, h, e.ComputedAfter["width"], e.ComputedAfter["height"])
+	}
+	if e.OID != "" {
+		fmt.Fprintf(&b, " The element carries data-devtool-oid=%q if the selector is weak; the page shows a preview override, not a source change.", e.OID)
+	}
+	return b.String()
 }
 
 // severityOrder defines the ordering of severity levels (lower index = lower severity).
