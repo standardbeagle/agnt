@@ -1,0 +1,395 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/secaudit"
+	"github.com/standardbeagle/go-sdk/mcp"
+)
+
+// SecurityAuditInput drives the security_audit tool.
+type SecurityAuditInput struct {
+	ProxyID string `json:"proxy_id,omitempty" jsonschema:"Proxy ID to audit (preferred)"`
+	ID      string `json:"id,omitempty" jsonschema:"Alias for proxy_id"`
+	// Action selects what to run. "page" (default) runs the passive page audit
+	// only. "recommend" adds mutation-test recommendations. "api" runs the
+	// active API baseline (needs active:true). "validate" validates AI-suggested
+	// mutation tests submitted in `suggestions`.
+	Action string `json:"action,omitempty" jsonschema:"page (default, passive page audit), recommend (page audit plus mutation-test recommendations), api (active API probe, requires active=true), or validate (check AI-suggested tests)"`
+	// Active is the separate, explicit opt-in that turns on the active API
+	// probe. Without it, action=api only lists what would run.
+	Active bool `json:"active,omitempty" jsonschema:"Explicit opt-in to SEND active probe requests to the dev API. Off = passive and dry-run only."`
+	// AllowStateChange opts in to POST/PUT/PATCH and destructive GETs. A plain
+	// warning: this creates or modifies test data.
+	AllowStateChange bool `json:"allow_state_change,omitempty" jsonschema:"Opt-in to send state-changing requests (POST/PUT/PATCH and destructive GETs). WARNING: creates or modifies test data."`
+	// AllowDelete additionally opts in to DELETE. Never implied.
+	AllowDelete bool `json:"allow_delete,omitempty" jsonschema:"Opt-in to send DELETE requests. Separate from allow_state_change; never implied by it."`
+	// Suggestions carries AI-generated mutation tests for action=validate.
+	Suggestions []secaudit.SuggestedMutation `json:"suggestions,omitempty" jsonschema:"AI-suggested mutation tests to validate against the observed endpoints (action=validate)"`
+	Raw         bool                         `json:"raw,omitempty" jsonschema:"Return full JSON instead of compact text"`
+}
+
+// SecurityAuditOutput is the tool result.
+type SecurityAuditOutput struct {
+	Summary string `json:"summary"`
+	Raw     any    `json:"raw,omitempty"`
+}
+
+const securityAuditToolDescription = `Run agnt's security baseline over a proxied dev app — page and API, cross-linked.
+
+This is a BASELINE to help move an app out of development. It finds common,
+obvious problems; it cannot prove an app is secure, and it is not a penetration
+test or a code review.
+
+Actions:
+  page       (default) passive page audit: headers/CSP, cookies, CORS, DOM XSS
+             sources→sinks, prototype pollution, open redirect, postMessage,
+             service workers, source maps, secrets in bundles/storage, verbose
+             errors. Read-only, same-origin.
+  recommend  page audit plus a procedural + AI-brief list of recommended
+             mutation tests derived from the endpoints agnt observed.
+  api        active API baseline against endpoints agnt saw the app call. This
+             SENDS requests and needs active=true. The target is always and
+             only the proxy's own loopback/private upstream — never a public
+             host, with no override. State-changing requests need
+             allow_state_change; DELETE needs allow_delete; logout/payment/
+             email routes are skipped. Hard caps on count, rate, concurrency,
+             body size and duration.
+  validate   validate AI-suggested mutation tests (in suggestions) against the
+             observed endpoints before any of them is run.
+
+Every check is reported found, passed, or not-tested (with the reason). The
+report always lists what it does not cover.
+
+Examples:
+  security_audit {proxy_id: "dev"}
+  security_audit {proxy_id: "dev", action: "recommend"}
+  security_audit {proxy_id: "dev", action: "api", active: true}
+  security_audit {proxy_id: "dev", action: "api", active: true, allow_state_change: true}`
+
+// RegisterSecurityAuditTool registers the security_audit tool.
+func RegisterSecurityAuditTool(server *mcp.Server, dt *DaemonTools) {
+	addLenientTool(server, &mcp.Tool{
+		Name:        "security_audit",
+		Description: securityAuditToolDescription,
+	}, dt.makeSecurityAuditHandler())
+}
+
+func (dt *DaemonTools) makeSecurityAuditHandler() func(context.Context, *mcp.CallToolRequest, SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest, input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+		input.ProxyID = pickProxyID(input.ID, input.ProxyID)
+		if input.ProxyID == "" {
+			return fail[SecurityAuditOutput]("proxy_id required (or `id` alias)")
+		}
+		if err := dt.ensureConnected(); err != nil {
+			return fail[SecurityAuditOutput](err.Error())
+		}
+
+		action := strings.ToLower(strings.TrimSpace(input.Action))
+		if action == "" {
+			action = "page"
+		}
+
+		switch action {
+		case "page":
+			return dt.runPageSecurityAudit(input)
+		case "recommend":
+			return dt.runSecurityRecommend(input)
+		case "api":
+			return dt.runAPISecurityAudit(input)
+		case "validate":
+			return dt.runSecurityValidate(input)
+		default:
+			return fail[SecurityAuditOutput]("unknown action " + action + " (use page, recommend, api, or validate)")
+		}
+	}
+}
+
+// observedEndpoints gathers the endpoints agnt saw this proxy serve, from the
+// traffic log. The proxy redacts Authorization/Cookie, so no credential is
+// read here; a bearer token is left empty (documented limit).
+func (dt *DaemonTools) observedEndpoints(proxyID string) ([]secaudit.Endpoint, error) {
+	entries, _, _, err := dt.currentClient().ProxyLogQueryFull(proxyID, protocol.LogQueryFilter{
+		Types: []string{"http"},
+		Limit: 1000,
+	})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []secaudit.Endpoint
+	for _, e := range entries {
+		if e.HTTP == nil {
+			continue
+		}
+		// Skip agnt's own control/metrics traffic and untrusted-visitor rows.
+		if e.Untrusted || e.HTTP.Chaos {
+			continue
+		}
+		path := pathOf(e.HTTP.URL)
+		if path == "" || strings.HasPrefix(path, "/__devtool") {
+			continue
+		}
+		method := strings.ToUpper(e.HTTP.Method)
+		key := method + " " + path
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, secaudit.Endpoint{
+			Method:      method,
+			Path:        path,
+			SampleBody:  e.HTTP.RequestBody,
+			ContentType: e.HTTP.RequestHeaders["content-type"],
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+func pathOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	p := u.Path
+	if u.RawQuery != "" {
+		p += "?" + u.RawQuery
+	}
+	return p
+}
+
+// runPageSecurityAudit executes the passive, in-page security audit via exec.
+func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	code := `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} return JSON.stringify(window.__devtool_audit.auditSecurity({active:` + boolStr(input.Active) + `})); })()`
+	result, err := dt.currentClient().ProxyExec(input.ProxyID, code)
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("failed to run page audit: %v", err))
+	}
+	if errMsg := getString(result, "error"); errMsg != "" {
+		return fail[SecurityAuditOutput]("page audit failed: " + errMsg)
+	}
+	var pageReport any
+	_ = json.Unmarshal([]byte(getString(result, "result")), &pageReport)
+
+	if input.Raw {
+		return nil, SecurityAuditOutput{Summary: "page security audit complete", Raw: map[string]any{
+			"page":     pageReport,
+			"baseline": secaudit.BaselineDisclaimer,
+		}}, nil
+	}
+	var b strings.Builder
+	b.WriteString("Page security audit (passive)\n")
+	writePageSummary(&b, pageReport)
+	b.WriteString("\nFor the API side, run: security_audit {proxy_id, action:\"api\", active:true}\n")
+	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+	return nil, SecurityAuditOutput{Summary: b.String()}, nil
+}
+
+// runSecurityRecommend returns procedural recommendations plus the AI brief.
+func (dt *DaemonTools) runSecurityRecommend(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	eps, err := dt.observedEndpoints(input.ProxyID)
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("failed to read observed traffic: %v", err))
+	}
+	if len(eps) == 0 {
+		return nil, SecurityAuditOutput{Summary: "No API calls observed yet. Browse the app so agnt can see its endpoints, then re-run."}, nil
+	}
+	procedural := secaudit.RecommendProcedural(eps, nil, false)
+	brief := secaudit.BuildAIBrief(eps)
+
+	if input.Raw {
+		return nil, SecurityAuditOutput{Summary: "mutation-test recommendations", Raw: map[string]any{
+			"procedural": procedural,
+			"ai_brief":   brief,
+			"baseline":   secaudit.BaselineDisclaimer,
+		}}, nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Mutation-test recommendations from %d observed endpoints\n\n", len(eps))
+	b.WriteString("PROCEDURAL (deterministic, derived from observed traffic):\n")
+	for _, mt := range procedural {
+		ran := "not run by agnt"
+		if mt.AgntRan {
+			ran = "agnt already ran this"
+		}
+		data := ""
+		if mt.ChangesData {
+			data = " [changes data]"
+		}
+		fmt.Fprintf(&b, "  • [%s] %s %s — %s\n      expect: %s (%s)%s\n", mt.Risk, mt.Method, mt.Path, mt.Mutation, mt.ExpectSafe, ran, data)
+	}
+	b.WriteString("\nAI-SUGGESTED (business-logic cases a rule can't derive):\n")
+	b.WriteString("  A redacted brief is in the raw output. Your coding assistant proposes\n")
+	b.WriteString("  suggestions, then submit them with action:\"validate\" to check them\n")
+	b.WriteString("  against the observed endpoints before any run. Suggestions are\n")
+	b.WriteString("  proposals until run; running one uses the same safety limits.\n")
+	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+	return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"ai_brief": brief}}, nil
+}
+
+// runAPISecurityAudit runs (or dry-runs) the active API baseline.
+func (dt *DaemonTools) runAPISecurityAudit(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	eps, err := dt.observedEndpoints(input.ProxyID)
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("failed to read observed traffic: %v", err))
+	}
+	if len(eps) == 0 {
+		return nil, SecurityAuditOutput{Summary: "No API calls observed yet. Browse the app so agnt can see its endpoints, then re-run."}, nil
+	}
+
+	if !input.Active {
+		// Dry run: say exactly what would be sent, and what is withheld.
+		var b strings.Builder
+		b.WriteString("DRY RUN — nothing was sent. Set active:true to run the active API baseline.\n\n")
+		fmt.Fprintf(&b, "Would probe %d observed endpoints on the proxy's own upstream.\n", len(eps))
+		if !input.AllowStateChange {
+			b.WriteString("State-changing requests (POST/PUT/PATCH, destructive GETs) WITHHELD — set allow_state_change to include them (creates/modifies test data).\n")
+		}
+		if !input.AllowDelete {
+			b.WriteString("DELETE requests WITHHELD — set allow_delete to include them.\n")
+		}
+		b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+		return nil, SecurityAuditOutput{Summary: b.String()}, nil
+	}
+
+	payload := secProbePayload{
+		Endpoints: eps,
+		Consent:   secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete},
+	}
+	report, err := dt.currentClient().ProxySecProbe(input.ProxyID, payload)
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("active probe failed: %v", err))
+	}
+
+	if input.Raw {
+		return nil, SecurityAuditOutput{Summary: "active API security baseline complete", Raw: map[string]any{
+			"api":      report,
+			"baseline": secaudit.BaselineDisclaimer,
+		}}, nil
+	}
+	return nil, SecurityAuditOutput{Summary: formatAPIReport(report)}, nil
+}
+
+// runSecurityValidate checks AI-suggested mutation tests.
+func (dt *DaemonTools) runSecurityValidate(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
+	eps, err := dt.observedEndpoints(input.ProxyID)
+	if err != nil {
+		return fail[SecurityAuditOutput](fmt.Sprintf("failed to read observed traffic: %v", err))
+	}
+	accepted, rejected := secaudit.ValidateSuggestions(input.Suggestions, eps)
+	if input.Raw {
+		return nil, SecurityAuditOutput{Summary: "validation complete", Raw: map[string]any{
+			"accepted": accepted, "rejected": rejected,
+		}}, nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Validated %d AI-suggested mutation tests: %d accepted, %d rejected.\n\n", len(input.Suggestions), len(accepted), len(rejected))
+	for _, mt := range accepted {
+		fmt.Fprintf(&b, "  ✓ [%s] %s %s — %s (not run)\n", mt.Risk, mt.Method, mt.Path, mt.Mutation)
+	}
+	for _, r := range rejected {
+		fmt.Fprintf(&b, "  ✗ %s %s — rejected: %s\n", r.Suggestion.Method, r.Suggestion.Path, r.Reason)
+	}
+	b.WriteString("\nAccepted suggestions are proposals until run; running one uses the same safety limits.\n")
+	return nil, SecurityAuditOutput{Summary: b.String(), Raw: map[string]any{"accepted": accepted, "rejected": rejected}}, nil
+}
+
+// secProbePayload mirrors the daemon's secProbeRequest.
+type secProbePayload struct {
+	Endpoints []secaudit.Endpoint `json:"endpoints"`
+	Consent   secaudit.Consent    `json:"consent"`
+	Budget    secaudit.Budget     `json:"budget,omitempty"`
+}
+
+func formatAPIReport(r *secaudit.APIReport) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Active API security baseline — %s\n", r.Target)
+	fmt.Fprintf(&b, "Probed %d/%d endpoints, %d requests, %s.\n", r.EndpointsProbed, r.EndpointsSeen, r.RequestsSent, r.Duration.Round(1e6))
+	if r.ServerDied != "" {
+		fmt.Fprintf(&b, "⚠ The dev server stopped responding after: %s. Stopped early.\n", r.ServerDied)
+	} else if r.Stopped != "" {
+		fmt.Fprintf(&b, "Stopped early: %s.\n", r.Stopped)
+	}
+	found := 0
+	for _, f := range r.Findings {
+		if f.Status == secaudit.StatusFound {
+			found++
+		}
+	}
+	fmt.Fprintf(&b, "\nFindings: %d\n", found)
+	for _, f := range r.Findings {
+		if f.Status != secaudit.StatusFound {
+			continue
+		}
+		fmt.Fprintf(&b, "  • [%s/%s] %s %s — %s\n      %s\n      fix: %s\n", f.Severity, f.Confidence, f.Method, f.Where, f.Check, f.What, f.Fix)
+	}
+	b.WriteString("\nChecks:\n")
+	for _, c := range r.Checks {
+		line := fmt.Sprintf("  %s: %s", c.Check, c.Status)
+		if c.Status == secaudit.StatusNotTested && c.Reason != "" {
+			line += " (" + c.Reason + ")"
+		}
+		b.WriteString(line + "\n")
+	}
+	if len(r.Skipped) > 0 {
+		b.WriteString("\nSkipped routes:\n")
+		for _, s := range r.Skipped {
+			fmt.Fprintf(&b, "  %s %s — %s\n", s.Method, s.Path, s.Reason)
+		}
+	}
+	b.WriteString("\nWhat this did NOT cover:\n")
+	for _, l := range r.Limits {
+		b.WriteString("  - " + l + "\n")
+	}
+	b.WriteString("\nFor the page side, run: security_audit {proxy_id, action:\"page\"}\n")
+	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
+	return b.String()
+}
+
+func writePageSummary(b *strings.Builder, report any) {
+	m, ok := report.(map[string]any)
+	if !ok {
+		b.WriteString("  (no structured result)\n")
+		return
+	}
+	if score, ok := m["score"].(float64); ok {
+		fmt.Fprintf(b, "  score: %d/100\n", int(score))
+	}
+	issues, _ := m["issues"].([]any)
+	if len(issues) == 0 {
+		b.WriteString("  No issues from the checks that ran (not a proof the page is secure).\n")
+		return
+	}
+	fmt.Fprintf(b, "  %d issue(s):\n", len(issues))
+	for _, raw := range issues {
+		im, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(b, "    • [%s] %s — %s\n", getAny(im, "severity"), getAny(im, "type"), getAny(im, "message"))
+	}
+}
+
+func getAny(m map[string]any, k string) string {
+	if v, ok := m[k]; ok {
+		return fmt.Sprintf("%v", v)
+	}
+	return ""
+}
+
+func boolStr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+var _ = proxy.LogEntry{}

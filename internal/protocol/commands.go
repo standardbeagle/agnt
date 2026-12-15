@@ -98,6 +98,7 @@ const (
 	SubVerbFlowStatus     = "FLOW-STATUS"
 	SubVerbReplayStart    = "REPLAY-START"
 	SubVerbReplayStop     = "REPLAY-STOP"
+	SubVerbSecProbe       = "SEC-PROBE" // Run the active API security baseline against the proxy's upstream
 	SubVerbQuery          = "QUERY"
 	SubVerbSetForwards    = "SET-FORWARDS"
 	SubVerbDeveloperEvent = "DEVELOPER-EVENT"

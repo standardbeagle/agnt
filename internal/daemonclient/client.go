@@ -17,6 +17,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/secaudit"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
 	"github.com/standardbeagle/go-cli-server/client"
 	"github.com/standardbeagle/go-cli-server/socket"
@@ -1481,4 +1482,19 @@ func (c *Client) ProxyReplayStop(id, name string) (*proxy.ReplayRecording, error
 // ProxyFlowStatus reports a proxy's running flow recording.
 func (c *Client) ProxyFlowStatus(id string) (map[string]interface{}, error) {
 	return c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStatus, id).JSON()
+}
+
+// ProxySecProbe runs the active API security baseline against a proxy's own
+// configured upstream and returns the report. The daemon enforces the target
+// guard, caps and consent gates; this method only carries the request.
+func (c *Client) ProxySecProbe(id string, payload any) (*secaudit.APIReport, error) {
+	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbSecProbe, id).WithJSON(payload).Bytes()
+	if err != nil {
+		return nil, err
+	}
+	var rep secaudit.APIReport
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		return nil, err
+	}
+	return &rep, nil
 }

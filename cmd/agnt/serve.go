@@ -97,6 +97,7 @@ Available tools:
 - responsive_audit: Responsive design audits across multiple viewport sizes
 - api_audit: API efficiency audit (waterfall, N+1, duplicate, chatty-load)
 - loading_audit: Loading-UX audit (spinner cascade, fragmentation)
+- security_audit: Security baseline (page + API, cross-linked); active API probe is a separate opt-in
 - snapshot: Visual regression testing (baseline/compare screenshots)
 - browser: Launch and manage a real browser against a URL or proxy
 - automation: Headless browser sessions (screenshot, navigate, evaluate)
@@ -133,6 +134,7 @@ Available tools:
 	tools.RegisterDiagnoseTool(server, dt)
 	tools.RegisterAPIAuditTool(server, dt)
 	tools.RegisterLoadingAuditTool(server, dt)
+	tools.RegisterSecurityAuditTool(server, dt)
 	tools.RegisterGetIncidentsTool(server, dt)
 	tools.RegisterVerifyChangeTool(server, dt)
 	tools.RegisterReleaseQATool(server, dt)

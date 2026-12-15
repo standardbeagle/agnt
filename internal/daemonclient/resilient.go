@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/secaudit"
 )
 
 var (
@@ -340,6 +341,11 @@ func (rc *ResilientClient) ProxyExec(id, code string, frameID ...string) (map[st
 // ProxyToast sends a toast notification to connected browsers.
 func (rc *ResilientClient) ProxyToast(id string, toast protocol.ToastConfig) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.ProxyToast(id, toast) })
+}
+
+// ProxySecProbe runs the active API security baseline against a proxy upstream.
+func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.APIReport, error) {
+	return withResult(rc, func(c *Client) (*secaudit.APIReport, error) { return c.ProxySecProbe(id, payload) })
 }
 
 // ProxyLogQuery queries proxy logs.

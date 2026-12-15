@@ -561,8 +561,10 @@
         type: 'clickjacking',
         severity: 'warning',
         impact: 6,
-        message: 'Page may be vulnerable to clickjacking (no X-Frame-Options or CSP frame-ancestors)',
-        fix: 'Add X-Frame-Options: DENY or Content-Security-Policy: frame-ancestors \'none\''
+        message: 'No clickjacking defence in a <meta> tag (no X-Frame-Options or CSP frame-ancestors). ' +
+          'This checks meta tags only — the real defence is a RESPONSE HEADER, which the API audit ' +
+          'inspects (security_audit action:"api").',
+        fix: 'Set the X-Frame-Options: DENY or Content-Security-Policy: frame-ancestors \'none\' response header (not a meta tag)'
       });
     }
 
@@ -581,18 +583,33 @@
       });
     }
 
-    // 9. Check for postMessage without origin check
+    // 9. Check for postMessage without origin check — PER SCAN UNIT. Counting
+    // listeners and origin checks across the whole page together let an origin
+    // check in one file mask a listener with no check in another (a false
+    // negative). Each unit is judged on its own: a unit with a message
+    // listener and no event.origin check in the same unit is the risk.
     checksRun.push('postmessage-security');
-    var postMessageListeners = (scriptTexts.match(/addEventListener\s*\(\s*["']message["']/g) || []).length;
-    var originChecks = (scriptTexts.match(/event\.origin|e\.origin|message\.origin/g) || []).length;
-    if (postMessageListeners > 0 && originChecks === 0) {
+    var pmListenerRe = /addEventListener\s*\(\s*["']message["']/g;
+    var pmOriginRe = /event\.origin|e\.origin|message\.origin|\borigin\s*(===|==|!==|!=)/;
+    var pmRiskyUnits = 0;
+    var pmRiskyListeners = 0;
+    for (var pm = 0; pm < scanUnits.length; pm++) {
+      var pmContent = scanUnits[pm].content || '';
+      var pmListeners = (pmContent.match(pmListenerRe) || []).length;
+      if (pmListeners > 0 && !pmOriginRe.test(pmContent)) {
+        pmRiskyUnits++;
+        pmRiskyListeners += pmListeners;
+      }
+    }
+    if (pmRiskyUnits > 0) {
       errors.push({
         id: generateId('postmessage-no-origin', 0),
         type: 'postmessage-no-origin',
         severity: 'error',
-        count: postMessageListeners,
+        count: pmRiskyListeners,
         impact: 8,
-        message: 'postMessage listeners without origin validation',
+        message: pmRiskyListeners + ' postMessage listener(s) in ' + pmRiskyUnits +
+          ' script(s) with no event.origin check in the same script',
         fix: 'Always validate event.origin in message event listeners'
       });
     }
@@ -708,11 +725,13 @@
     // Combine all issues
     var allIssues = critical.concat(errors).concat(warnings).concat(informational);
 
-    // Separate fixable issues (those with selectors or clear remediation)
+    // Separate fixable issues: anything that carries a concrete remediation
+    // (a `fix` string) or a selector to act on. The earlier allow-list of
+    // types left out xss-vector and eval-usage (which carry `sources`/`vector`
+    // and a fix, but no selector), so the highest-severity findings never
+    // counted as fixable — exactly the issues an agent most wants to act on.
     var fixable = allIssues.filter(function(issue) {
-      return issue.selector || issue.type === 'missing-noopener' ||
-             issue.type === 'missing-sri' || issue.type === 'mixed-content' ||
-             issue.type === 'insecure-form' || issue.type === 'password-autocomplete';
+      return !!issue.fix || !!issue.selector;
     });
 
     // Calculate stats
@@ -740,7 +759,7 @@
 
     var summary = summaryParts.length > 0 ?
       summaryParts.join(', ') + ' found' :
-      'No security issues detected';
+      'No issues from the checks that ran — a baseline pass, not a proof the page is secure';
 
     // Add top issues to summary
     if (critical.length > 0) {
