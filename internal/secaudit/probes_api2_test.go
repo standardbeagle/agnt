@@ -73,3 +73,51 @@ func TestExercisedAs_DirectSenderByDefault(t *testing.T) {
 		}
 	}
 }
+
+func gqlProbe(t *testing.T, path, respBody string, status int) (found, passed, tested bool) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(respBody))
+	}))
+	defer srv.Close()
+	st := &runState{runCtx: context.Background(), cl: newClient(loopbackTarget(t, srv), DefaultBudget(), Consent{StateChanging: true}), checks: map[string]*checkState{}}
+	defer st.cl.close()
+	if err := graphqlIntrospectionProbe(context.Background(), st, Endpoint{Method: "POST", Path: path, ContentType: "application/json"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range st.findings {
+		if f.Check != "graphql-introspection" {
+			continue
+		}
+		return f.Status == StatusFound, f.Status == StatusPassed, true
+	}
+	return false, false, false
+}
+
+// A 200 response whose body only reports that introspection is disabled is not
+// a finding (the "introspection" marker guard; the 400 twin can't exercise it).
+func TestGraphQL_Disabled200IsNotAFinding(t *testing.T) {
+	found, _, _ := gqlProbe(t, "/api/graphql", `{"data":{"queryType":null},"errors":[{"message":"introspection is disabled"}]}`, 200)
+	if found {
+		t.Error("a 200 'introspection disabled' response was reported as a finding")
+	}
+}
+
+// A 200 GraphQL response that returns no schema is not a finding (the
+// queryType marker guard).
+func TestGraphQL_NoSchemaIsNotAFinding(t *testing.T) {
+	found, passed, _ := gqlProbe(t, "/api/graphql", `{"data":{}}`, 200)
+	if found || !passed {
+		t.Errorf("a 200 no-schema response: want passed, got found=%v passed=%v", found, passed)
+	}
+}
+
+// A non-GraphQL endpoint is not probed for introspection (the looksGraphQL
+// scoping guard): the finding is not_tested, no request's shape is sent.
+func TestGraphQL_NonGraphQLEndpointNotTested(t *testing.T) {
+	found, passed, tested := gqlProbe(t, "/api/items", `{"queryType":"x"}`, 200)
+	if found || passed || tested {
+		t.Errorf("non-graphql endpoint: want not_tested, got found=%v passed=%v tested=%v", found, passed, tested)
+	}
+}

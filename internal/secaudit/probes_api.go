@@ -222,7 +222,10 @@ func bodyProbes(ctx context.Context, st *runState, ep Endpoint, base *probeRespo
 	if err := oversizedBodyProbe(ctx, st, ep, base); err != nil {
 		return err
 	}
-	return csrfOriginProbe(ctx, st, ep)
+	if err := csrfOriginProbe(ctx, st, ep); err != nil {
+		return err
+	}
+	return graphqlIntrospectionProbe(ctx, st, ep)
 }
 
 // massAssignmentProbe adds privileged fields the client was never offered and

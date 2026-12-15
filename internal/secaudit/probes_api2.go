@@ -153,3 +153,54 @@ func jsonWithStringField(sampleBody, canary string) string {
 	esc := strings.ReplaceAll(canary, `"`, `\"`)
 	return `{"name":"` + esc + `"}`
 }
+
+// graphqlIntrospectionProbe reports a GraphQL endpoint that answers an
+// introspection query. Introspection hands an attacker the whole schema and is
+// expected to be off in production. It only reads (a query, never a mutation),
+// but it is a POST, so it runs behind the state-change opt-in like the other
+// body probes. A non-GraphQL endpoint is recorded not tested.
+func graphqlIntrospectionProbe(ctx context.Context, st *runState, ep Endpoint) error {
+	const check = "graphql-introspection"
+	if !looksGraphQL(ep) {
+		st.notTested(check, stripQuery(ep.Path)+" is not a GraphQL endpoint")
+		return nil
+	}
+	body := `{"query":"{__schema{queryType{name}}}"}`
+	headers := map[string]string{"Content-Type": "application/json"}
+	if ep.BearerToken != "" {
+		headers["Authorization"] = "Bearer " + ep.BearerToken
+	}
+	introspected := func(r *probeResponse) bool {
+		return r != nil && r.Status >= 200 && r.Status < 300 &&
+			strings.Contains(r.Body, "queryType") &&
+			!strings.Contains(strings.ToLower(r.Body), "introspection")
+	}
+	resp, err := st.cl.send(ctx, ep.Method, stripQuery(ep.Path), headers, body)
+	if err != nil {
+		return err
+	}
+	if introspected(resp) {
+		again, cerr := confirm(ctx, st.cl, ep.Method, stripQuery(ep.Path), headers, body, introspected)
+		if cerr != nil {
+			return cerr
+		}
+		st.add(Finding{
+			Check: check, Status: StatusFound, Severity: SeverityMedium, Confidence: confOf(again),
+			Where: stripQuery(ep.Path), Method: ep.Method,
+			What:     "the GraphQL endpoint answered an introspection query — the full schema is exposed, which should be off in production",
+			Evidence: snippet(resp.Body, 160),
+			Fix:      "disable introspection in production (validation rule / server config), and allow-list operations",
+		})
+		return nil
+	}
+	st.add(Finding{Check: check, Status: StatusPassed, Where: stripQuery(ep.Path),
+		What: "the GraphQL endpoint did not answer an introspection query"})
+	return nil
+}
+
+// looksGraphQL reports whether an endpoint is a GraphQL endpoint by its path or
+// its declared content type.
+func looksGraphQL(ep Endpoint) bool {
+	return strings.Contains(strings.ToLower(stripQuery(ep.Path)), "graphql") ||
+		strings.Contains(strings.ToLower(ep.ContentType), "graphql")
+}

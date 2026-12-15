@@ -151,6 +151,17 @@ func vulnerableApp() http.Handler {
 		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // unescaped
 	})
 
+	// GraphQL: introspection is enabled, so the schema is handed out.
+	mux.HandleFunc("/api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(raw), "__schema") {
+			_, _ = w.Write([]byte(`{"data":{"__schema":{"queryType":{"name":"Query"}}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	})
+
 	// Weak JWT signing key: the server really verifies HS256, but the secret
 	// is a wordlist word ("secret"). alg:none and a wrong key are rejected.
 	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
@@ -256,6 +267,12 @@ func secureApp() http.Handler {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte("<ul><li>" + list + "</li></ul>")) // values already escaped
 	})
+	mux.HandleFunc("/api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		hardHeaders(w)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"errors":[{"message":"GraphQL introspection is disabled"}]}`))
+	})
 	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
 		hardHeaders(w)
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -352,6 +369,7 @@ func sampleEndpoints() []Endpoint {
 		{Method: "GET", Path: "/api/me", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
 		{Method: "POST", Path: "/api/comments", SampleBody: `{"name":"hi"}`, ContentType: "application/json"},
 		{Method: "GET", Path: "/api/session", BearerToken: strings.TrimPrefix("Bearer "+sampleJWT(), "Bearer ")},
+		{Method: "POST", Path: "/api/graphql", SampleBody: `{"query":"{ping}"}`, ContentType: "application/json"},
 	}
 }
 
@@ -374,7 +392,7 @@ func TestProbe_VulnerableAppFindsEveryHole(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection"} {
 		if len(findingsByCheck(rep, check)) == 0 {
 			t.Errorf("vulnerable app: expected a %q finding, got none. checks=%+v", check, rep.Checks)
 		}
@@ -392,7 +410,7 @@ func TestProbe_SecureTwinStaysQuiet(t *testing.T) {
 	cfg := Config{Consent: Consent{StateChanging: true}}
 	rep := Run(context.Background(), tgt, sampleEndpoints(), cfg)
 
-	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss"} {
+	for _, check := range []string{"missing-auth", "sql-injection", "path-traversal", "template-injection", "verbose-errors", "cors", "jwt", "jwt-weak-key", "stored-xss", "graphql-introspection"} {
 		if fs := findingsByCheck(rep, check); len(fs) != 0 {
 			t.Errorf("secure twin: expected no %q finding, got %d: %+v", check, len(fs), fs)
 		}

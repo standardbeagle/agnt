@@ -29,6 +29,7 @@ var Checks = []CheckInfo{
 	{"type-confusion", "api", "Wrong JSON types crashing the handler"},
 	{"oversized-body", "api", "No limit on request-body size"},
 	{"csrf-origin", "api", "State change from a cross-site Origin without a token"},
+	{"graphql-introspection", "api", "GraphQL introspection left enabled"},
 	{"sql-injection", "api", "Input reaching a SQL statement"},
 	{"path-traversal", "api", "Input reaching a file path"},
 	{"template-injection", "api", "Input evaluated by a server-side template"},
