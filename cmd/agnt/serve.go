@@ -89,6 +89,7 @@ Available tools:
 - proxylog: Query proxy traffic logs
 - tunnel: Expose a proxy through cloudflare/ngrok/tailscale
 - outbox: Read the email and notifications the app sent (caught by agnt, not delivered)
+- mocks: Stand-ins for Stripe, PayPal, email and SMS services, and failure playbooks (running a playbook is Pro)
 - currentpage: Inspect the current page (framework triage, layout diagnosis, sessions)
 - get_incidents: The error/incident surface across processes and proxies — pull this when pinged
 - error_queue: Queue an external (CI/deploy) failure so it appears in get_incidents
@@ -148,6 +149,7 @@ Available tools:
 		debug.Log("license", "license load failed, continuing on free tier: %v", err)
 	}
 	tools.RegisterReplaytestTool(server, licMgr, dt.ReplaytestLogClient)
+	tools.RegisterMocksTool(server, licMgr, dt)
 	// flow (Pro: whole_site) — multi-page flow recording and API-waste report.
 	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
 

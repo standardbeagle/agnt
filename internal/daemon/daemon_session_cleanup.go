@@ -895,6 +895,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// The project's alerts settings go with it; the next session's
 		// connect applies them again from .agnt.kdl.
 		d.retireProjectAlertsConfig(projectPath)
+		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)
 
 		// Cancel any in-flight autostart run for this project, then drop the

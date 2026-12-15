@@ -229,6 +229,9 @@ type ProxyServer struct {
 	// outbox is the project's caught mail and notifications (nil = off).
 	outbox atomic.Pointer[proxyOutbox]
 
+	// mocks are the project's stand-ins for external services (nil = off).
+	mocks atomic.Pointer[proxyMocks]
+
 	// secretSink receives secret values submitted from the browser's
 	// secret-entry field (ws_handler "secret_submit"). The daemon wires it to
 	// the project store at proxy creation. The sink is the ONLY place a
@@ -815,6 +818,7 @@ func (ps *ProxyServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/__devtool_impeccable", handleImpeccableDetect)
 	mux.HandleFunc("/__devtool/", handleInstrumentationAsset)
 	mux.HandleFunc(outboxPrefix, ps.serveOutbox)
+	mux.HandleFunc(mocksPrefix, ps.serveMocks)
 	mux.HandleFunc(devoidc.Prefix+"/", ps.serveDevOIDC)
 	mux.HandleFunc("/", ps.handleProxy)
 

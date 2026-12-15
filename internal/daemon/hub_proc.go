@@ -1010,6 +1010,7 @@ func (d *Daemon) scriptFromProjectConfig(ctx context.Context, projectPath, name 
 	// A declared script can be the first thing started in a project that has
 	// no session (an MCP client without agnt run), so its outbox starts here.
 	d.applyOutbox(projectPath, agntCfg)
+	d.applyMocks(projectPath, agntCfg)
 	declared, ok := agntCfg.Scripts[name]
 	if !ok {
 		return nil, nil, 0, fmt.Errorf("script %q is not declared in .agnt.kdl", name)

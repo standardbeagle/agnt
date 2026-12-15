@@ -138,6 +138,9 @@ var (
 	//go:embed outbox.js
 	outboxJS string
 
+	//go:embed mocks.js
+	mocksJS string
+
 	//go:embed agent-loop.js
 	agentLoopJS string
 
@@ -486,6 +489,8 @@ var moduleOrder = []moduleEntry{
 	// outbox is the panel's Outbox tab and message viewer.
 	{"outbox-recorder", nil},
 	{"outbox", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
+	// mocks is the panel's Mocks tab.
+	{"mocks", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
 	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "persona-chip"}},
 	// agent-loop renders the in-page read-out of the incident pipeline (the
 	// "caught by agnt · sent to agent" cards, the verified-fixed re-check) and
@@ -557,6 +562,7 @@ var moduleRole = map[string]Role{
 	"agent-loop":          RoleChrome,
 	"walkthrough":         RoleChrome,
 	"outbox":              RoleChrome,
+	"mocks":               RoleChrome,
 
 	// Content-only: page-operating/telemetry modules the shell never
 	// eval-requires.
@@ -692,6 +698,7 @@ var moduleScript = map[string]string{
 	"api":                 apiJS,
 	"outbox-recorder":     outboxRecorderJS,
 	"outbox":              outboxJS,
+	"mocks":               mocksJS,
 }
 
 // GetCombinedScript returns all JavaScript modules combined into a single script.

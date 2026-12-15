@@ -167,6 +167,7 @@ func registerAllTools(t *testing.T) *mcp.Server {
 	RegisterDaemonManagementTool(server, dt)
 	RegisterTunnelTool(server, dt)
 	RegisterOutboxTool(server, dt)
+	RegisterMocksTool(server, license.NewManager(), dt)
 	RegisterDevAuthTool(server, dt)
 	RegisterBrowserTool(server, dt)
 	RegisterAutomationTool(server, dt)

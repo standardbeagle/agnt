@@ -27,6 +27,7 @@ func TestGatedMCPTools_ExposeGlobalFlagUniformly(t *testing.T) {
 		{"ProcInput", reflect.TypeOf(ProcInput{})},
 		{"ProxyInput", reflect.TypeOf(ProxyInput{})},
 		{"TunnelInput", reflect.TypeOf(TunnelInput{})},
+		{"MocksInput", reflect.TypeOf(MocksInput{})},
 		{"OutboxInput", reflect.TypeOf(OutboxInput{})},
 		{"SessionInput", reflect.TypeOf(SessionInput{})},
 		{"DaemonInput", reflect.TypeOf(DaemonInput{})},

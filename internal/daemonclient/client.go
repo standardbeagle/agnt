@@ -521,6 +521,16 @@ func (c *Client) TunnelList(dirFilter protocol.DirectoryFilter) (map[string]inte
 	return req.JSON()
 }
 
+// Mocks runs one MOCKS verb on the project's mock services: STATUS, LOG, SHOW,
+// RESET, EVENT, RUN or REPORT.
+func (c *Client) Mocks(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	payload := outboxScope(dirFilter)
+	for k, v := range params {
+		payload[k] = v
+	}
+	return c.conn.Request(protocol.VerbMocks, verb).WithJSON(payload).JSON()
+}
+
 // OutboxList lists the project's caught email and notifications.
 func (c *Client) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
 	payload := outboxScope(dirFilter)

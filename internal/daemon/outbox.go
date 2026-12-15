@@ -220,7 +220,7 @@ func (d *Daemon) outboxEnv(projectPath, processID string, own []string) []string
 func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []string {
 	secrets := d.injectSecretEnv(projectPath, processID, nil)
 	own := append(append([]string(nil), env...), secrets...)
-	caught := d.outboxEnv(projectPath, processID, own)
+	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
 	if len(own)+len(caught) == 0 {
 		return nil
 	}

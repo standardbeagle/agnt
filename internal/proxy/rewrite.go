@@ -269,8 +269,12 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 			// as markerless (role resolved in-browser).
 			markerID = sanitizeFrameID(resp.Request.URL.Query().Get(frameMarkerParam))
 		}
+		headJS := ""
+		if m := ps.mocks.Load(); m != nil {
+			modifiedBody, headJS = m.RewriteHTML(modifiedBody), m.HeadJS()
+		}
 		if markerID != "" {
-			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS+ps.outboxConfigJS())
+			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS+ps.outboxConfigJS()+headJS)
 			stripFrameDenyHeaders(resp)
 		} else {
 			modifiedBody = InjectInstrumentationAndMeta(modifiedBody, ps.ID)

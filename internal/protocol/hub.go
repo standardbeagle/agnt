@@ -156,6 +156,7 @@ func init() {
 		VerbCurrentPage,
 		VerbTunnel,
 		VerbOutbox,
+		VerbMocks,
 		VerbChaos,
 		VerbDetect,
 		VerbOverlay,

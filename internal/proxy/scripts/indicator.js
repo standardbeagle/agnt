@@ -1769,6 +1769,8 @@
     { id: 'network', label: 'Network', title: 'Network requests', primary: true },
     // Shown only while the project's outbox is on (outbox.js).
     { id: 'outbox', label: 'Outbox', title: 'Email and notifications your app sent', primary: true, when: outboxActive },
+    // Shown only while the project has a mocks block (mocks.js).
+    { id: 'mocks', label: 'Mocks', title: 'Calls your app made to mock services', primary: true, when: mocksActive },
     { id: 'overview', label: 'Overview', title: 'Page overview' },
     { id: 'performance', label: 'Perf', title: 'Performance metrics' },
     { id: 'interactions', label: 'Interact', title: 'User interactions' },
@@ -1790,6 +1792,16 @@
     if (e && e.detail && e.detail.arrived && !state.isExpanded) showMicroToast('\u2709 Outbox: new message', TOKENS.colors.info);
   }
   document.addEventListener('devtool:outbox', syncOutboxTab);
+
+  function mocksActive() {
+    return !!(window.__devtool_mocks && window.__devtool_mocks.state().active);
+  }
+  document.addEventListener('devtool:mocks', function() {
+    var tab = getInMount('__devtool-tab-mocks');
+    if (tab) tab.hidden = !mocksActive();
+    if (state.activeTab === 'mocks' && !mocksActive()) switchTab('compose');
+    if (state.panel) updateTabBadges();
+  });
 
   var TAB_IDS = TABS.map(function(t) { return t.id; });
 
@@ -1852,6 +1864,7 @@
   function switchTab(tabId) {
     // A remembered Outbox tab is not there until the project's outbox is.
     if (tabId === 'outbox' && !outboxActive()) tabId = 'compose';
+    if (tabId === 'mocks' && !mocksActive()) tabId = 'compose';
     if (state.activeTab === 'structure' && tabId !== 'structure' && I.leaveStructureTab) I.leaveStructureTab();
     state.activeTab = tabId;
 
@@ -1874,6 +1887,7 @@
 
     content.innerHTML = '';
     if (window.__devtool_outbox) window.__devtool_outbox.unmountTab();
+    if (window.__devtool_mocks) window.__devtool_mocks.unmountTab();
     content.style.padding = TOKENS.spacing.lg; // the compose tab tightens it
 
     // Refresh data for the tab before rendering
@@ -1908,6 +1922,9 @@
         break;
       case 'outbox':
         window.__devtool_outbox.mountTab(content);
+        break;
+      case 'mocks':
+        window.__devtool_mocks.mountTab(content);
         break;
       case 'compose':
         renderComposeTab(content);
@@ -1997,6 +2014,9 @@
     }
 
     // Outbox: how many messages have not been opened
+    // Mocks: calls no mock could answer
+    var mocksTab = getInMount('__devtool-tab-mocks');
+    if (mocksTab) updateTabBadge(mocksTab, mocksActive() ? window.__devtool_mocks.state().unsupported || null : null, null);
     var outboxTab = getInMount('__devtool-tab-outbox');
     if (outboxTab) updateTabBadge(outboxTab, outboxActive() ? window.__devtool_outbox.state().unread : null, null);
 

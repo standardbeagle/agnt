@@ -366,6 +366,7 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	}
 
 	// The shutdown flag is set, so no outbox is opened after this.
+	d.closeMocks()
 	d.closeOutboxes()
 
 	// Stop Hub (handles listener, clients, connections, and ProcessManager)

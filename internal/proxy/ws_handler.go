@@ -488,6 +488,12 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			debug.Log("proxy", "failed to send outbox state to browser: %v", werr)
 		}
 	}
+	// Likewise the Mocks tab.
+	if trusted && ps.mocks.Load() != nil {
+		if werr := asyncConn.WriteSync(ps.mocksStateFrame()); werr != nil {
+			debug.Log("proxy", "failed to send mocks state to browser: %v", werr)
+		}
+	}
 
 	defer func() {
 		// By identity: this close must retire this connection's entry only.

@@ -248,6 +248,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"board_request":      (*wsConnState).handleBoardRequestMsg,
 	"chaos_request":      (*wsConnState).handleChaosRequestMsg,
 	"outbox_request":     (*wsConnState).handleOutboxRequestMsg,
+	"mocks_request":      (*wsConnState).handleMocksRequestMsg,
 	"voice_start":        (*wsConnState).handleVoiceStart,
 	"voice_stop":         (*wsConnState).handleVoiceStop,
 }
