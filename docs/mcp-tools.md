@@ -852,9 +852,9 @@ full list of what it does not cover.
   security headers and CSP quality, cookies, CORS as observed, DOM XSS
   sources→sinks, prototype-pollution patterns, open redirect, postMessage,
   service workers, source maps, secrets in bundles and storage, verbose errors.
-  Read-only, same-origin. `active:true` additionally runs inert in-page canary
-  probes (URL/hash/query, storage, window.name, prototype pollution) and reports
-  only what actually reached a sink.
+  Read-only, same-origin. `active:true` is acknowledged with a note: active
+  in-page canary probing needs the real-browser tier and is not run in this
+  pass — use `action:"api"` for active testing.
 - `recommend` — the page audit plus a two-part list of recommended mutation
   tests. **Procedural**: deterministic, derived from the endpoints agnt
   observed, each with request, mutation, expected-safe response, why, risk,

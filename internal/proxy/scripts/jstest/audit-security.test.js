@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHIPPED = ['utils.js', 'page-dom.js', 'audit-utils.js', 'audit-security.js'];
 
-function runSecurityAudit(html) {
+function runSecurityAudit(html, options) {
   delete window.__devtool;
   delete window.__devtool_audit_security;
   document.head.innerHTML = '';
@@ -23,7 +23,8 @@ function runSecurityAudit(html) {
   for (const file of SHIPPED) {
     new Function(readFileSync(join(SCRIPTS_DIR, file), 'utf8')).call(window);
   }
-  return window.__devtool_audit_security.auditSecurity({ raw: true, detailLevel: 'full' });
+  const opts = Object.assign({ raw: true, detailLevel: 'full' }, options || {});
+  return window.__devtool_audit_security.auditSecurity(opts);
 }
 
 function issuesOfType(result, type) {
@@ -68,6 +69,19 @@ describe('postMessage origin check is judged per script', () => {
       `<script>window.addEventListener("message", function(e){ if (e.origin !== "https://ok.example") return; handle(e.data); });</script>`
     );
     expect(issuesOfType(result, 'postmessage-no-origin')).toHaveLength(0);
+  });
+});
+
+describe('active flag is honest about the real-browser tier', () => {
+  it('notes that active in-page probing is not run in this pass', () => {
+    const result = runSecurityAudit(`<p>hi</p>`, { active: true });
+    expect(result.note || '').toContain('active in-page canary probing is not run');
+    expect(result.note || '').toContain('security_audit');
+  });
+
+  it('adds no such note when active is not requested (negative)', () => {
+    const result = runSecurityAudit(`<p>hi</p>`);
+    expect(result.note || '').not.toContain('active in-page canary probing');
   });
 });
 

@@ -52,7 +52,9 @@ Actions:
   page       (default) passive page audit: headers/CSP, cookies, CORS, DOM XSS
              sources→sinks, prototype pollution, open redirect, postMessage,
              service workers, source maps, secrets in bundles/storage, verbose
-             errors. Read-only, same-origin.
+             errors. Read-only, same-origin. (active=true is acknowledged with a
+             note: active in-page canary probing needs the real-browser tier and
+             is not run here — use action=api for active testing.)
   recommend  page audit plus a procedural + AI-brief list of recommended
              mutation tests derived from the endpoints agnt observed.
   api        active API baseline against endpoints agnt saw the app call. This
@@ -188,6 +190,11 @@ func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.Call
 	var b strings.Builder
 	b.WriteString("Page security audit (passive)\n")
 	writePageSummary(&b, pageReport)
+	if m, ok := pageReport.(map[string]any); ok {
+		if note := getAny(m, "note"); note != "" {
+			b.WriteString("  note: " + note + "\n")
+		}
+	}
 	b.WriteString("\nFor the API side, run: security_audit {proxy_id, action:\"api\", active:true}\n")
 	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
 	return nil, SecurityAuditOutput{Summary: b.String()}, nil

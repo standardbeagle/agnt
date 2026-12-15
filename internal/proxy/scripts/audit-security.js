@@ -120,6 +120,14 @@
     var maxIssues = options.maxIssues || 20;
     var maxUrlLength = options.maxUrlLength || 80;
     var raw = options.raw === true; // Default: false (AI-optimized format)
+    // Active in-page canary probing (driving sources → observing sinks) needs
+    // the real-browser tier: it is event-driven and asynchronous, and a
+    // synchronous audit cannot honestly observe whether a canary reached a
+    // sink. Rather than fake it, the flag is acknowledged with a note and the
+    // caller is pointed at the active API probe (security_audit action:"api").
+    var activeNote = options.active === true
+      ? 'active in-page canary probing is not run in this pass (it needs the real-browser tier); for active testing run the API probe: security_audit action:"api" active:true'
+      : '';
 
     var critical = [];
     var errors = [];
@@ -187,6 +195,7 @@
     // Reported via the top-level `note` field on every response shape (NOT as
     // an informational finding — audit-side coverage limits must not deduct
     // from the page's score).
+    if (activeNote) coverageParts.push(activeNote);
     var externalScanNote = coverageParts.join('; ');
 
     // 1. Check for exposed API keys and secrets

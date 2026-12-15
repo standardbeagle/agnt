@@ -7,13 +7,15 @@ Date: 2026-12-15
 agnt's security audit is a **baseline** that helps a developer move an app out
 of development. It has two halves that cross-link into one report:
 
-- **Page (passive + active)** — `internal/proxy/scripts/audit-security.js`, run
-  in the browser over the live page. Passive: response/meta security headers and
-  CSP quality, cookies, CORS as observed, DOM XSS sources→sinks, prototype
-  pollution patterns, open redirect, postMessage, service workers, source maps,
-  secrets in bundles and storage, verbose errors. Active (opt-in): inert canary
-  markers through URL/hash/query, inputs, storage, window.name and prototype
-  pollution, reporting only what actually reached a sink.
+- **Page (passive)** — `internal/proxy/scripts/audit-security.js`, run in the
+  browser over the live page. Response/meta security headers and CSP quality,
+  cookies, CORS as observed, DOM XSS sources→sinks, prototype pollution
+  patterns, open redirect, postMessage (per script), service workers, source
+  maps, secrets in bundles and storage, verbose errors. The `active:true` flag
+  is acknowledged with a note (see Deferred, below): active in-page canary
+  probing is event-driven and belongs to the real-browser tier, so the
+  synchronous audit does not run it — observing a sink honestly needs a real
+  browser.
 - **API (active)** — `internal/secaudit`, run in the daemon against the
   endpoints agnt observed the app call: missing auth, injection canaries
   (SQL/path-traversal/template, judged differentially), verbose errors, CORS
@@ -100,6 +102,19 @@ real session, covers access control the server-side heuristic cannot judge.
   the browser are invisible.
 - Timing/blind injection, second-order and stored attacks, and deep protocol
   fuzzing are out of scope.
+
+### Deferred
+
+- **Active in-page canary probing.** Driving a source (URL/hash/query, inputs,
+  postMessage, storage, window.name, prototype pollution) and observing whether
+  the canary reaches a sink is event-driven and asynchronous; a synchronous
+  jsdom-tier audit cannot observe a DOM-XSS sink honestly. This belongs to the
+  real-browser (`chromee2e`) tier and is not implemented in this pass. The
+  `active:true` flag on the page audit returns a note saying so and points at
+  the active API probe. The API-side active probing (the harder, higher-value
+  active surface) IS implemented.
+- **API-side authenticated IDOR/BOLA.** Needs two configured dev-OIDC personas;
+  reported as not-tested with the reason until personas are available.
 
 ## Files
 

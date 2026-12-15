@@ -39,9 +39,11 @@ and storage. Passively it checks:
 - service workers, source maps, secrets in bundles and browser storage, verbose
   errors
 
-An opt-in **active** pass adds inert canary markers through the URL/hash/query,
-inputs, storage, `window.name` and prototype pollution, and reports only what
-actually reached a sink. The page half is the API reference
+Active in-page canary probing (driving a source and observing whether a canary
+reaches a sink) is event-driven and belongs to agnt's real-browser test tier, so
+the synchronous page audit does not run it — it would not be able to observe a
+sink honestly. For active testing, the API half below drives real requests. The
+page half is the API reference
 [`auditSecurity()`](/api/frontend/security-validation).
 
 ## The API half
