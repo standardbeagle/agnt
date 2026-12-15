@@ -1484,17 +1484,29 @@ func (c *Client) ProxyFlowStatus(id string) (map[string]interface{}, error) {
 	return c.conn.Request(protocol.VerbProxy, protocol.SubVerbFlowStatus, id).JSON()
 }
 
-// ProxySecProbe runs the active API security baseline against a proxy's own
-// configured upstream and returns the report. The daemon enforces the target
-// guard, caps and consent gates; this method only carries the request.
-func (c *Client) ProxySecProbe(id string, payload any) (*secaudit.APIReport, error) {
-	raw, err := c.conn.Request(protocol.VerbProxy, protocol.SubVerbSecProbe, id).WithJSON(payload).Bytes()
+// ProxySecProbe starts the active API security baseline against a proxy's own
+// upstream and returns the run's status; follow it with ProxySecStatus.
+func (c *Client) ProxySecProbe(id string, payload any) (*secaudit.RunStatus, error) {
+	return c.secRun(c.conn.Request(protocol.VerbProxy, protocol.SubVerbSecProbe, id).WithJSON(payload).Bytes())
+}
+
+// ProxySecStatus reports the proxy's security probe: progress, then the report.
+func (c *Client) ProxySecStatus(id string) (*secaudit.RunStatus, error) {
+	return c.secRun(c.conn.Request(protocol.VerbProxy, protocol.SubVerbSecStatus, id).Bytes())
+}
+
+// ProxySecCancel cancels the proxy's security probe.
+func (c *Client) ProxySecCancel(id string) (*secaudit.RunStatus, error) {
+	return c.secRun(c.conn.Request(protocol.VerbProxy, protocol.SubVerbSecCancel, id).Bytes())
+}
+
+func (c *Client) secRun(raw []byte, err error) (*secaudit.RunStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rep secaudit.APIReport
-	if err := json.Unmarshal(raw, &rep); err != nil {
+	var st secaudit.RunStatus
+	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, err
 	}
-	return &rep, nil
+	return &st, nil
 }

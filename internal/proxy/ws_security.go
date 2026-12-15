@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/secaudit"
 )
@@ -64,15 +65,37 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			}, "")
 			return
 		}
-		runCtx, cancel := context.WithTimeout(context.Background(), secaudit.MaxDurationCeiling+15e9)
-		defer cancel()
-		report := secaudit.Run(runCtx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage()})
+		// Through the shared run registry, keyed by proxy id: one probe per
+		// proxy whatever started it, and cancellable from the panel or the
+		// MCP tool. Progress is pushed as security_progress frames.
+		done, err := secaudit.StartRun(ps.ID, func(ctx context.Context, progress func(secaudit.Progress)) *secaudit.APIReport {
+			return secaudit.Run(ctx, target, endpoints, secaudit.Config{Consent: consent, Page: ps.SecAuditPage(), Progress: progress})
+		}, func(p secaudit.Progress) {
+			writeControlResponse(conn, "security_progress", reqID, p, "")
+		})
+		if err != nil {
+			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
+			return
+		}
+		<-done
 		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
 			"mode":   "report",
-			"report": report,
+			"report": secaudit.RunStatusOf(ps.ID).Report,
+		}, "")
+	case "cancel":
+		found, ended := secaudit.CancelRun(ps.ID, 2*time.Second)
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode":        "cancelled",
+			"was_running": found,
+			"stopped":     ended,
+		}, "")
+	case "status":
+		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{
+			"mode":   "status",
+			"status": secaudit.RunStatusOf(ps.ID),
 		}, "")
 	default:
-		writeControlResponse(conn, "security_response", reqID, nil, "unknown security action "+action+" (use \"\"/\"dry-run\" or \"run\")")
+		writeControlResponse(conn, "security_response", reqID, nil, "unknown security action "+action+" (use \"\"/\"dry-run\", \"run\", \"status\" or \"cancel\")")
 	}
 }
 

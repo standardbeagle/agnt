@@ -18,7 +18,7 @@ import (
 func secProxyToBackend(t *testing.T, backend *httptest.Server) *ProxyServer {
 	t.Helper()
 	ps, err := NewProxyServer(ProxyConfig{
-		ID: "sec", TargetURL: backend.URL, ListenPort: 8124, MaxLogSize: 100, Path: t.TempDir(),
+		ID: "sec-" + t.Name(), TargetURL: backend.URL, ListenPort: 8124, MaxLogSize: 100, Path: t.TempDir(),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { ps.pageTracker.Stop(); ps.StopChaos() })
@@ -47,8 +47,8 @@ func TestSecurityRequest_RefusedForUntrustedCaller(t *testing.T) {
 			"request_id": "r1", "action": "run",
 		}})
 		frames := stub.frames(t)
-		require.Len(t, frames, 1)
-		require.Equal(t, "security_response", frames[0]["type"])
+		require.NotEmpty(t, frames)
+		require.Equal(t, "security_response", frames[len(frames)-1]["type"])
 	}
 
 	// Trusted: the probe sends requests to the dev server.
@@ -87,3 +87,57 @@ func TestSecurityRequest_DryRunSendsNothing(t *testing.T) {
 }
 
 var _ = websocket.TextMessage
+
+// Cancel from the panel stops a running probe within about a second; the
+// same frame from an untrusted connection does not.
+func TestSecurityRequest_CancelStopsTheRun(t *testing.T) {
+	release := make(chan struct{})
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() { close(release); backend.Close() }()
+	ps := secProxyToBackend(t, backend)
+
+	runner, runStub := newGateConn(t, ps, true)
+	finished := make(chan struct{})
+	go func() {
+		dispatch(runner, &wsMessage{Type: "security_request", Data: map[string]interface{}{"request_id": "run", "action": "run"}})
+		close(finished)
+	}()
+	require.Eventually(t, func() bool { return secaudit.RunStatusOf(ps.ID).State == secaudit.RunRunning }, 5*time.Second, 20*time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
+
+	visitor, visitorStub := newGateConn(t, ps, false)
+	dispatch(visitor, &wsMessage{Type: "security_request", Data: map[string]interface{}{"request_id": "c0", "action": "cancel"}})
+	require.Equal(t, privilegedRefusalMessage, visitorStub.frames(t)[0]["error"])
+	require.Equal(t, secaudit.RunRunning, secaudit.RunStatusOf(ps.ID).State, "an untrusted cancel stopped the probe")
+
+	op, opStub := newGateConn(t, ps, true)
+	begin := time.Now()
+	dispatch(op, &wsMessage{Type: "security_request", Data: map[string]interface{}{"request_id": "c1", "action": "cancel"}})
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the run did not end after cancel")
+	}
+	require.Less(t, time.Since(begin), 1500*time.Millisecond)
+	res, _ := opStub.frames(t)[0]["result"].(map[string]interface{})
+	require.Equal(t, true, res["was_running"])
+	require.Equal(t, true, res["stopped"])
+
+	frames := runStub.frames(t)
+	last := frames[len(frames)-1]
+	require.Equal(t, "security_response", last["type"])
+	report := last["result"].(map[string]interface{})["report"].(map[string]interface{})
+	require.Equal(t, "cancelled", report["stopped"])
+	sawProgress := false
+	for _, f := range frames {
+		if f["type"] == "security_progress" {
+			sawProgress = true
+		}
+	}
+	require.True(t, sawProgress, "no progress frame reached the panel")
+}

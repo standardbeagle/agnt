@@ -864,6 +864,12 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 - `api` — probes the endpoints agnt saw the app call, and the front page. SENDS
   requests, so it needs `active:true`; without it the call lists what would be
   sent and what is withheld. It sends no session.
+- `status` — progress of the probe running on this proxy (phase, endpoints
+  done of total, requests sent, findings so far), and its report once done. A
+  probe started from the panel can be followed here too.
+- `cancel` — stops the running probe within about a second, at every layer:
+  the open request, a request waiting in the page, the rate and concurrency
+  waits. The partial report is kept and says `stopped: cancelled`.
 - `validate` — validate AI-suggested mutation tests (in `suggestions`) against
   the observed endpoints. A suggestion is accepted only if its kind is in the
   closed schema and its path exactly matches an observed endpoint; it never
@@ -915,11 +921,19 @@ can still become an incident, because agnt reads process output. Secrets are red
 If the dev server stops responding mid-run, the probe stops and names the
 request that preceded it.
 
+**Running and cancelling**: one probe runs per proxy, whichever surface
+started it. `action:"api"` waits for the report and sends MCP progress
+notifications when the call carries a progress token; cancelling the tool call
+cancels the probe. IPC: `PROXY SEC-PROBE` starts a run and returns at once,
+`PROXY SEC-STATUS` reports it, `PROXY SEC-CANCEL` stops it. The panel's
+`security_request` frame takes `action` `run`, `status` or `cancel` and pushes
+`security_progress` frames while a run goes.
+
 **Parameters**:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `proxy_id` | string | required | Proxy ID (or `id` alias) |
-| `action` | string | `page` | `page`, `recommend`, `api`, or `validate` |
+| `action` | string | `page` | `page`, `recommend`, `api`, `status`, `cancel`, or `validate` |
 | `active` | bool | false | Opt-in to SEND the API probe requests |
 | `allow_state_change` | bool | false | Opt-in to state-changing requests; creates/modifies test data |
 | `allow_delete` | bool | false | Opt-in to DELETE; never implied by `allow_state_change` |

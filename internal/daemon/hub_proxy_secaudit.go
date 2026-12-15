@@ -50,20 +50,57 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 		return conn.WriteErr(hubproto.ErrInternal, "could not resolve upstream: "+err.Error())
 	}
 
-	// The run is bounded by secaudit's own clamped duration; give the context a
-	// matching ceiling so a hung dial cannot outlive it.
-	runCtx, cancel := context.WithTimeout(ctx, secaudit.MaxDurationCeiling+15*time.Second)
-	defer cancel()
-
-	report := secaudit.Run(runCtx, target, req.Endpoints, secaudit.Config{
-		Budget:  req.Budget,
-		Consent: req.Consent,
-		Page:    p.SecAuditPage(),
-	})
-
-	data, err := json.Marshal(report)
+	// The run is asynchronous, keyed by proxy id, so it can be followed with
+	// SEC-STATUS and stopped with SEC-CANCEL from any surface (the MCP tool,
+	// the panel). Its own budget bounds it; a cancel stops it within about a
+	// second.
+	endpoints, consent, budget, page := req.Endpoints, req.Consent, req.Budget, p.SecAuditPage()
+	_, err = secaudit.StartRun(p.ID, func(ctx context.Context, progress func(secaudit.Progress)) *secaudit.APIReport {
+		return secaudit.Run(ctx, target, endpoints, secaudit.Config{
+			Budget:   budget,
+			Consent:  consent,
+			Page:     page,
+			Progress: progress,
+		})
+	}, nil)
 	if err != nil {
-		return conn.WriteErr(hubproto.ErrInternal, "encode report: "+err.Error())
+		return conn.WriteErr(hubproto.ErrInvalidArgs, err.Error())
+	}
+	data, _ := json.Marshal(secaudit.RunStatusOf(p.ID))
+	return conn.WriteJSON(data)
+}
+
+// hubHandleProxySecStatus handles PROXY SEC-STATUS <id>: the run's progress,
+// and its report once done.
+func (d *Daemon) hubHandleProxySecStatus(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
+	if len(cmd.Args) < 1 {
+		return conn.WriteErr(hubproto.ErrInvalidArgs, "PROXY SEC-STATUS requires: <id>")
+	}
+	p, err := getSessionScoped(d, conn, cmd.Args[0], d.proxym.GetWithPathFilter)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrNotFound, err.Error())
+	}
+	data, err := json.Marshal(secaudit.RunStatusOf(p.ID))
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, "encode status: "+err.Error())
+	}
+	return conn.WriteJSON(data)
+}
+
+// hubHandleProxySecCancel handles PROXY SEC-CANCEL <id>. It waits up to two
+// seconds for the run to end and returns its status.
+func (d *Daemon) hubHandleProxySecCancel(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
+	if len(cmd.Args) < 1 {
+		return conn.WriteErr(hubproto.ErrInvalidArgs, "PROXY SEC-CANCEL requires: <id>")
+	}
+	p, err := getSessionScoped(d, conn, cmd.Args[0], d.proxym.GetWithPathFilter)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrNotFound, err.Error())
+	}
+	secaudit.CancelRun(p.ID, 2*time.Second)
+	data, err := json.Marshal(secaudit.RunStatusOf(p.ID))
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, "encode status: "+err.Error())
 	}
 	return conn.WriteJSON(data)
 }

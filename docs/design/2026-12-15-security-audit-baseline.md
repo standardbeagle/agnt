@@ -73,8 +73,11 @@ Other limits, all enforced and tested:
 - **Server-death detection**: once the dev server stops answering after it had
   answered, the run stops and names the request that preceded it, reported as a
   finding.
-- **Cancel / bounded run**: the whole run is bounded by the clamped duration and
-  the caller's context.
+- **Cancel / bounded run**: the run is bounded by the clamped duration. A run
+  is keyed by proxy id in `secaudit.StartRun`; `CancelRun` (IPC `SEC-CANCEL`,
+  the tool's `cancel` action and the panel frame) stops it within about a
+  second, including a request blocked in the page. Only the run's own context
+  ends a run: a single request that times out is one failed request.
 
 Mutation guards assert the controls are load-bearing: `isPrivateProbeIP` must
 never admit a public address, and a validated AI suggestion must target an

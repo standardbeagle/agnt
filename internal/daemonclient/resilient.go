@@ -343,9 +343,19 @@ func (rc *ResilientClient) ProxyToast(id string, toast protocol.ToastConfig) (ma
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.ProxyToast(id, toast) })
 }
 
-// ProxySecProbe runs the active API security baseline against a proxy upstream.
-func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.APIReport, error) {
-	return withResult(rc, func(c *Client) (*secaudit.APIReport, error) { return c.ProxySecProbe(id, payload) })
+// ProxySecProbe starts the active API security baseline against a proxy upstream.
+func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecProbe(id, payload) })
+}
+
+// ProxySecStatus reports a proxy's security probe.
+func (rc *ResilientClient) ProxySecStatus(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecStatus(id) })
+}
+
+// ProxySecCancel cancels a proxy's security probe.
+func (rc *ResilientClient) ProxySecCancel(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecCancel(id) })
 }
 
 // ProxyLogQuery queries proxy logs.

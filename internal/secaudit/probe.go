@@ -33,6 +33,9 @@ type Config struct {
 	// the app's own session (Request.ViaPage). Nil means no page: such
 	// requests are refused with ErrPageUnavailable and reported not tested.
 	Page PageExecutor
+	// Progress, when set, receives progress events: at every phase and
+	// endpoint, and at least every half second while the run is going.
+	Progress func(Progress)
 }
 
 // checkState accumulates a check's status across endpoints.
@@ -44,6 +47,8 @@ type checkState struct {
 
 // runState threads through the probe classes.
 type runState struct {
+	runCtx   context.Context
+	prog     *progressTracker
 	cl       *client
 	cfg      Config
 	findings []Finding
@@ -79,6 +84,9 @@ func (s *runState) add(f Finding) {
 	f.Where = redactString(f.Where)
 	f.Reason = redactString(f.Reason)
 	s.findings = append(s.findings, f)
+	if f.Status == StatusFound && s.prog != nil {
+		s.prog.findings.Add(1)
+	}
 	s.mark(f.Check, f.Status == StatusFound, f.Reason)
 }
 
@@ -112,7 +120,25 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	}
 	defer cl.close()
 
-	st := &runState{cl: cl, cfg: cfg, checks: map[string]*checkState{}}
+	prog := &progressTracker{start: start, cl: cl, emit: cfg.Progress}
+	st := &runState{runCtx: runCtx, cl: cl, cfg: cfg, checks: map[string]*checkState{}, prog: prog}
+	tickDone := make(chan struct{})
+	defer close(tickDone)
+	if cfg.Progress != nil {
+		go func() {
+			t := time.NewTicker(500 * time.Millisecond)
+			defer t.Stop()
+			for {
+				select {
+				case <-tickDone:
+					return
+				case <-t.C:
+					prog.publish()
+				}
+			}
+		}()
+	}
+	prog.set(func(p *Progress) { p.Phase = "documents" })
 
 	rep := &APIReport{
 		Target:  target.Origin(),
@@ -127,12 +153,14 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	if err := documentProbes(runCtx, st, cfg.Pages); err != nil {
 		stopped = stopReason(st, rep, err)
 	}
-	for _, ep := range deduped {
+	prog.set(func(p *Progress) { p.Phase, p.EndpointsTotal = "endpoints", len(deduped) })
+	for i, ep := range deduped {
+		prog.set(func(p *Progress) { p.EndpointsDone, p.Current = i, strings.ToUpper(ep.Method)+" "+stripQuery(ep.Path) })
 		if stopped != "" {
 			break
 		}
 		if runCtx.Err() != nil {
-			stopped = "time or request budget reached"
+			stopped = stopReason(st, rep, runCtx.Err())
 			break
 		}
 		path := ep.Path
@@ -160,7 +188,9 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	}
 
 	// Cross-endpoint probes that need the whole picture.
+	prog.set(func(p *Progress) { p.EndpointsDone, p.Current = len(deduped), "" })
 	if runCtx.Err() == nil && stopped == "" {
+		prog.set(func(p *Progress) { p.Phase = "rate-limit" })
 		cl.destructive = false
 		rateLimitProbe(runCtx, st, probed)
 	} else {
@@ -173,6 +203,10 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	rep.Duration = time.Since(start)
 	rep.Stopped = stopped
 	rep.Limits = limitsFor(cfg, deduped, endpoints)
+	if stopped == "" && runCtx.Err() != nil {
+		rep.Stopped = stopReason(st, rep, runCtx.Err())
+	}
+	prog.set(func(p *Progress) { p.Phase = "done" })
 	return rep
 }
 
@@ -375,9 +409,13 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 		return "the dev server stopped responding"
 	case errors.Is(err, ErrBudgetExhausted):
 		return "request budget reached"
-	case errors.Is(err, context.Canceled):
+	}
+	// Only the run's own context ends the run. A single request that timed
+	// out also reports a deadline error, and must not stop the others.
+	switch st.runCtx.Err() {
+	case context.Canceled:
 		return "cancelled"
-	case errors.Is(err, context.DeadlineExceeded):
+	case context.DeadlineExceeded:
 		return "time budget reached"
 	}
 	return ""
