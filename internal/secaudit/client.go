@@ -148,6 +148,9 @@ type probeResponse struct {
 // input. It enforces the rate limit, the concurrency cap and the request cap,
 // labels the request, and watches for the server dying.
 func (c *client) send(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
+	if int64(len(body)) > int64(c.budget.MaxBodyBytes) {
+		return nil, &PolicyError{Reason: "request body is over the size cap"}
+	}
 	if err := authorize(method, path, c.destructive, c.consent); err != nil {
 		return nil, err
 	}

@@ -128,3 +128,18 @@ func TestClient_RateAndConcurrencyCaps(t *testing.T) {
 		t.Errorf("10 requests at 20/s took %v", d)
 	}
 }
+
+func TestClient_RequestBodyCap(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	b := Budget{}.Clamp()
+	cl := newClient(loopbackTarget(t, srv), b, Consent{StateChanging: true})
+	defer cl.close()
+	if _, err := cl.send(context.Background(), "POST", "/", nil, strings.Repeat("A", int(b.MaxBodyBytes)+1)); err == nil || hits.Load() != 0 {
+		t.Fatalf("a body over the cap was sent (err %v, hits %d)", err, hits.Load())
+	}
+	if _, err := cl.send(context.Background(), "POST", "/", nil, "{}"); err != nil || hits.Load() != 1 {
+		t.Fatalf("a small body should be sent: %v", err)
+	}
+}

@@ -14,7 +14,7 @@ const (
 	MaxRequestsCeiling    = 600              // total probe requests in one run
 	MaxConcurrencyCeiling = 6                // simultaneous in-flight probes
 	MaxRatePerSecCeiling  = 20               // requests per second
-	MaxBodyBytesCeiling   = 64 * 1024        // bytes read from any probe response
+	MaxBodyBytesCeiling   = 64 * 1024        // bytes sent in a probe body, and read from a response
 	MaxDurationCeiling    = 90 * time.Second // whole-run wall-clock budget
 	MaxBurstCeiling       = 8                // concurrent requests in a rate-limit burst probe
 )

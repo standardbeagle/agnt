@@ -303,7 +303,7 @@ func oversizedBodyProbe(ctx context.Context, st *runState, ep Endpoint, base *pr
 		st.notTested(check, "the endpoint already 500s on a well-formed body")
 		return nil
 	}
-	body := `{"name":"` + strings.Repeat("A", 256*1024) + `"}`
+	body := `{"name":"` + strings.Repeat("A", int(st.cl.budget.MaxBodyBytes)-64) + `"}`
 	resp, err := st.cl.send(ctx, ep.Method, ep.Path, jsonHdr(ep), body)
 	if err != nil {
 		return err
@@ -319,7 +319,7 @@ func oversizedBodyProbe(ctx context.Context, st *runState, ep Endpoint, base *pr
 			Check: check, Status: StatusFound, Severity: SeverityLow, Confidence: confOf(again),
 			Where: stripQuery(ep.Path), Method: ep.Method,
 			What:     "a large request body crashed the handler (500) instead of being rejected — no body-size limit",
-			Evidence: "status " + itoa(resp.Status) + " for a 256 KB body",
+			Evidence: "status " + itoa(resp.Status) + " for a " + itoa(len(body)) + "-byte body",
 			Fix:      "set a maximum request-body size at the server or framework and answer 413 past it",
 		})
 		return nil

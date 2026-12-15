@@ -69,7 +69,7 @@ func vulnerableApp() http.Handler {
 			_, _ = w.Write([]byte("Traceback (most recent call last):\n  File \"app.py\", line 42, in handler\n"))
 			return
 		}
-		if len(raw) > 100*1024 { // oversized body: no limit, crashes
+		if len(raw) > 16*1024 { // oversized body: no limit, crashes
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte("panic: out of memory handling request\n"))
 			return
@@ -163,8 +163,8 @@ func secureApp() http.Handler {
 			_, _ = w.Write([]byte(`{"error":"forbidden origin"}`))
 			return
 		}
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
-		if len(raw) >= 64*1024 { // bounded body (oversized rejected cleanly)
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 16*1024))
+		if len(raw) >= 16*1024 { // bounded body (oversized rejected cleanly)
 			w.WriteHeader(413)
 			_, _ = w.Write([]byte(`{"error":"payload too large"}`))
 			return
