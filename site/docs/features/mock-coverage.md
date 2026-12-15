@@ -20,7 +20,7 @@ is not supported fails with HTTP 501 and a message that starts with
 | [Resend](#resend) | 3 of 145 | [the whole API](https://github.com/resend/resend-openapi) |
 | [SendGrid](#sendgrid) | 1 of 388 | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
-| [Stripe](#stripe) | 47 of 612 | [the whole API](https://github.com/stripe/openapi) |
+| [Stripe](#stripe) | 82 of 612 | [the whole API](https://github.com/stripe/openapi) |
 | [Twilio SMS](#twilio) | 2 of 196 | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
 
 ## Mailgun {#mailgun}
@@ -895,11 +895,14 @@ is not supported fails with HTTP 501 and a message that starts with
 **Different from the real service**
 
 - Objects have the shape of API version 2026-09-30.endive
-- Cards only, and only Stripe's published test cards. No taxes, coupons, Connect or proration
+- Cards, SEPA Direct Debit and iDEAL, and only Stripe's published test cards and German test IBANs. No wallets, taxes, Connect, metered or tiered prices
+- A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)
+- Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule
 - Radar, fees, payouts and the balance are not simulated
 
 | Supported operation | Note |
 |---|---|
+| `POST /v1/billing_portal/sessions` | Hosted page; the default configuration only. |
 | `GET /v1/charges` |  |
 | `GET /v1/charges/{charge}` |  |
 | `GET /v1/checkout/sessions` |  |
@@ -907,20 +910,39 @@ is not supported fails with HTTP 501 and a message that starts with
 | `GET /v1/checkout/sessions/{session}` |  |
 | `POST /v1/checkout/sessions/{session}/expire` |  |
 | `GET /v1/checkout/sessions/{session}/line_items` |  |
+| `GET /v1/coupons` |  |
+| `POST /v1/coupons` |  |
+| `DELETE /v1/coupons/{coupon}` |  |
+| `GET /v1/coupons/{coupon}` |  |
+| `POST /v1/coupons/{coupon}` | name and metadata only. |
 | `GET /v1/customers` |  |
 | `POST /v1/customers` |  |
 | `DELETE /v1/customers/{customer}` |  |
 | `GET /v1/customers/{customer}` | A deleted customer is not found; Stripe returns a deleted stub. |
 | `POST /v1/customers/{customer}` |  |
+| `GET /v1/customers/{customer}/payment_methods` |  |
+| `GET /v1/customers/{customer}/payment_methods/{payment_method}` |  |
 | `GET /v1/disputes` |  |
 | `GET /v1/disputes/{dispute}` |  |
 | `POST /v1/disputes/{dispute}` |  |
 | `POST /v1/disputes/{dispute}/close` |  |
 | `GET /v1/events` |  |
 | `GET /v1/events/{id}` |  |
+| `GET /v1/invoiceitems` |  |
+| `POST /v1/invoiceitems` |  |
+| `DELETE /v1/invoiceitems/{invoiceitem}` |  |
+| `GET /v1/invoiceitems/{invoiceitem}` |  |
 | `GET /v1/invoices` |  |
+| `POST /v1/invoices` | Draft; finalize to issue it. |
+| `DELETE /v1/invoices/{invoice}` |  |
 | `GET /v1/invoices/{invoice}` |  |
+| `POST /v1/invoices/{invoice}` |  |
+| `POST /v1/invoices/{invoice}/finalize` |  |
+| `GET /v1/invoices/{invoice}/lines` |  |
+| `POST /v1/invoices/{invoice}/mark_uncollectible` |  |
 | `POST /v1/invoices/{invoice}/pay` |  |
+| `POST /v1/invoices/{invoice}/send` | No email; the page is hosted_invoice_url. |
+| `POST /v1/invoices/{invoice}/void` |  |
 | `GET /v1/payment_intents` |  |
 | `POST /v1/payment_intents` | Cards only. |
 | `GET /v1/payment_intents/{intent}` |  |
@@ -931,17 +953,32 @@ is not supported fails with HTTP 501 and a message that starts with
 | `GET /v1/payment_methods` |  |
 | `POST /v1/payment_methods` | Published test cards only. |
 | `GET /v1/payment_methods/{payment_method}` |  |
+| `POST /v1/payment_methods/{payment_method}` |  |
 | `POST /v1/payment_methods/{payment_method}/attach` |  |
 | `POST /v1/payment_methods/{payment_method}/detach` |  |
 | `GET /v1/prices` |  |
 | `POST /v1/prices` | Fixed unit_amount only; no tiers. |
 | `GET /v1/prices/{price}` |  |
+| `POST /v1/prices/{price}` | active, nickname, metadata and lookup_key only. |
 | `GET /v1/products` |  |
 | `POST /v1/products` |  |
+| `DELETE /v1/products/{id}` |  |
 | `GET /v1/products/{id}` |  |
+| `POST /v1/products/{id}` |  |
+| `GET /v1/promotion_codes` |  |
+| `POST /v1/promotion_codes` |  |
+| `GET /v1/promotion_codes/{promotion_code}` |  |
+| `POST /v1/promotion_codes/{promotion_code}` | active and metadata only. |
 | `GET /v1/refunds` |  |
 | `POST /v1/refunds` |  |
 | `GET /v1/refunds/{refund}` |  |
+| `POST /v1/refunds/{refund}` | metadata only. |
+| `GET /v1/setup_intents` |  |
+| `POST /v1/setup_intents` | Cards, SEPA Direct Debit and iDEAL. |
+| `GET /v1/setup_intents/{intent}` |  |
+| `POST /v1/setup_intents/{intent}` |  |
+| `POST /v1/setup_intents/{intent}/cancel` |  |
+| `POST /v1/setup_intents/{intent}/confirm` | 3-D Secure is a mock page. |
 | `GET /v1/subscriptions` |  |
 | `POST /v1/subscriptions` | No proration, coupons, taxes or send_invoice. |
 | `DELETE /v1/subscriptions/{subscription_exposed_id}` |  |
@@ -949,7 +986,7 @@ is not supported fails with HTTP 501 and a message that starts with
 | `POST /v1/subscriptions/{subscription_exposed_id}` | Items cannot be changed. |
 
 <details>
-<summary>565 not supported</summary>
+<summary>530 not supported</summary>
 
 - `GET /v1/account`
 - `POST /v1/account_links`
@@ -1044,7 +1081,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `POST /v1/billing_portal/configurations`
 - `GET /v1/billing_portal/configurations/{configuration}`
 - `POST /v1/billing_portal/configurations/{configuration}`
-- `POST /v1/billing_portal/sessions`
 - `POST /v1/charges`
 - `GET /v1/charges/search`
 - `POST /v1/charges/{charge}`
@@ -1070,11 +1106,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/confirmation_tokens/{confirmation_token}`
 - `GET /v1/country_specs`
 - `GET /v1/country_specs/{country}`
-- `GET /v1/coupons`
-- `POST /v1/coupons`
-- `DELETE /v1/coupons/{coupon}`
-- `GET /v1/coupons/{coupon}`
-- `POST /v1/coupons/{coupon}`
 - `GET /v1/credit_notes`
 - `POST /v1/credit_notes`
 - `GET /v1/credit_notes/preview`
@@ -1107,8 +1138,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `DELETE /v1/customers/{customer}/discount`
 - `GET /v1/customers/{customer}/discount`
 - `POST /v1/customers/{customer}/funding_instructions`
-- `GET /v1/customers/{customer}/payment_methods`
-- `GET /v1/customers/{customer}/payment_methods/{payment_method}`
 - `GET /v1/customers/{customer}/sources`
 - `POST /v1/customers/{customer}/sources`
 - `DELETE /v1/customers/{customer}/sources/{id}`
@@ -1172,26 +1201,14 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/invoice_rendering_templates/{template}`
 - `POST /v1/invoice_rendering_templates/{template}/archive`
 - `POST /v1/invoice_rendering_templates/{template}/unarchive`
-- `GET /v1/invoiceitems`
-- `POST /v1/invoiceitems`
-- `DELETE /v1/invoiceitems/{invoiceitem}`
-- `GET /v1/invoiceitems/{invoiceitem}`
 - `POST /v1/invoiceitems/{invoiceitem}`
-- `POST /v1/invoices`
 - `POST /v1/invoices/create_preview`
 - `GET /v1/invoices/search`
-- `DELETE /v1/invoices/{invoice}`
-- `POST /v1/invoices/{invoice}`
 - `POST /v1/invoices/{invoice}/add_lines`
 - `POST /v1/invoices/{invoice}/attach_payment`
-- `POST /v1/invoices/{invoice}/finalize`
-- `GET /v1/invoices/{invoice}/lines`
 - `POST /v1/invoices/{invoice}/lines/{line_item_id}`
-- `POST /v1/invoices/{invoice}/mark_uncollectible`
 - `POST /v1/invoices/{invoice}/remove_lines`
-- `POST /v1/invoices/{invoice}/send`
 - `POST /v1/invoices/{invoice}/update_lines`
-- `POST /v1/invoices/{invoice}/void`
 - `GET /v1/issuing/authorizations`
 - `GET /v1/issuing/authorizations/{authorization}`
 - `POST /v1/issuing/authorizations/{authorization}`
@@ -1253,7 +1270,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/payment_method_domains/{payment_method_domain}`
 - `POST /v1/payment_method_domains/{payment_method_domain}`
 - `POST /v1/payment_method_domains/{payment_method_domain}/validate`
-- `POST /v1/payment_methods/{payment_method}`
 - `GET /v1/payment_records`
 - `POST /v1/payment_records/report_payment`
 - `GET /v1/payment_records/{id}`
@@ -1275,22 +1291,15 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/plans/{plan}`
 - `POST /v1/plans/{plan}`
 - `GET /v1/prices/search`
-- `POST /v1/prices/{price}`
 - `GET /v1/product_catalog/trial_offers`
 - `POST /v1/product_catalog/trial_offers`
 - `GET /v1/product_catalog/trial_offers/{id}`
 - `POST /v1/product_catalog/trial_offers/{id}`
 - `GET /v1/products/search`
-- `DELETE /v1/products/{id}`
-- `POST /v1/products/{id}`
 - `GET /v1/products/{product}/features`
 - `POST /v1/products/{product}/features`
 - `DELETE /v1/products/{product}/features/{id}`
 - `GET /v1/products/{product}/features/{id}`
-- `GET /v1/promotion_codes`
-- `POST /v1/promotion_codes`
-- `GET /v1/promotion_codes/{promotion_code}`
-- `POST /v1/promotion_codes/{promotion_code}`
 - `GET /v1/quotes`
 - `POST /v1/quotes`
 - `GET /v1/quotes/{quote}`
@@ -1313,7 +1322,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `DELETE /v1/radar/value_lists/{value_list}`
 - `GET /v1/radar/value_lists/{value_list}`
 - `POST /v1/radar/value_lists/{value_list}`
-- `POST /v1/refunds/{refund}`
 - `POST /v1/refunds/{refund}/cancel`
 - `GET /v1/reporting/report_runs`
 - `POST /v1/reporting/report_runs`
@@ -1324,12 +1332,6 @@ is not supported fails with HTTP 501 and a message that starts with
 - `GET /v1/reviews/{review}`
 - `POST /v1/reviews/{review}/approve`
 - `GET /v1/setup_attempts`
-- `GET /v1/setup_intents`
-- `POST /v1/setup_intents`
-- `GET /v1/setup_intents/{intent}`
-- `POST /v1/setup_intents/{intent}`
-- `POST /v1/setup_intents/{intent}/cancel`
-- `POST /v1/setup_intents/{intent}/confirm`
 - `POST /v1/setup_intents/{intent}/verify_microdeposits`
 - `GET /v1/shipping_rates`
 - `POST /v1/shipping_rates`

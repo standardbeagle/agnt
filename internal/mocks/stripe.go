@@ -30,6 +30,7 @@ type stripe struct {
 	objs   map[string]object
 	order  []string // creation order
 	events []string
+	gone   map[string]object // deleted coupons that discounts still name
 	secret string
 	// used collects the parameters the running operation acts on.
 	used map[string]bool
@@ -63,7 +64,9 @@ func (s *stripe) Info() Info {
 		Webhooks: "Stripe-Signature: t=<unix time>,v1=<HMAC-SHA256 of \"t.body\">, secret in STRIPE_WEBHOOK_SECRET",
 		Limits: []string{
 			"Objects have the shape of API version " + stripeVersion,
-			"Cards only, and only Stripe's published test cards. No taxes, coupons, Connect or proration",
+			"Cards, SEPA Direct Debit and iDEAL, and only Stripe's published test cards and German test IBANs. No wallets, taxes, Connect, metered or tiered prices",
+			"A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)",
+			"Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule",
 			"Radar, fees, payouts and the balance are not simulated",
 		},
 	}
@@ -74,7 +77,7 @@ func (s *stripe) Env() [][2]string {
 }
 
 func (s *stripe) Reset() {
-	s.objs, s.order, s.events = map[string]object{}, nil, nil
+	s.objs, s.order, s.events, s.gone = map[string]object{}, nil, nil, map[string]object{}
 	s.seed()
 }
 
@@ -90,6 +93,7 @@ var testKeyRe = regexp.MustCompile(`^(sk|rk|pk)_test_.`)
 // browserOps are what a publishable key may do, with the client secret.
 var browserOps = map[string]bool{
 	"GET /v1/payment_intents/{intent}": true, "POST /v1/payment_intents/{intent}/confirm": true, "POST /v1/payment_methods": true,
+	"GET /v1/setup_intents/{intent}": true, "POST /v1/setup_intents/{intent}/confirm": true,
 }
 
 func (s *stripe) size() int { return len(s.order) + len(s.events) }
@@ -125,7 +129,7 @@ func (s *stripe) Before(q *Req) *Reply {
 		if pi := s.objs[q.Path["intent"]]; pi != nil {
 			got := str(q.Form["client_secret"]) + q.Query.Get("client_secret")
 			if got != pi["client_secret"] {
-				r := s.err(400, "invalid_request_error", "payment_intent_invalid_parameter", "client_secret", "The client_secret provided does not match the client_secret associated with the PaymentIntent.")
+				r := s.err(400, "invalid_request_error", str(pi["object"])+"_invalid_parameter", "client_secret", "The client_secret provided does not match the client_secret associated with this intent.")
 				return &r
 			}
 		}
@@ -321,6 +325,14 @@ func (s *stripe) expand(v any, path []string) {
 		return
 	}
 	if l, ok := v.([]any); ok {
+		if path[0] == "" { // the list's own ids
+			for i, c := range l {
+				if o := s.objs[str(c)]; o != nil {
+					l[i] = clone(o)
+				}
+			}
+			path = path[1:]
+		}
 		for _, c := range l {
 			s.expand(c, path)
 		}
@@ -339,6 +351,10 @@ func (s *stripe) expand(v any, path []string) {
 		if o := s.objs[id]; o != nil {
 			m[key] = clone(o)
 		}
+	}
+	if l, ok := m[key].([]any); ok && len(l) > 0 && str(l[0]) != "" {
+		s.expand(m[key], append([]string{""}, path[1:]...)) // a list of ids
+		return
 	}
 	s.expand(m[key], path[1:])
 }

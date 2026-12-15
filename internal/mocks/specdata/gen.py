@@ -6,7 +6,7 @@ import json,re,sys
 M=sys.argv[1]; out='internal/mocks/specdata/'
 d=json.load(open(M+'/spec.json')); S=d['components']['schemas']
 ops=[];params={}
-PRE=('/v1/payment_intents','/v1/customers','/v1/refunds','/v1/checkout/sessions','/v1/subscriptions','/v1/products','/v1/prices','/v1/invoices','/v1/payment_methods','/v1/events','/v1/disputes','/v1/charges')
+PRE=('/v1/payment_intents','/v1/customers','/v1/refunds','/v1/checkout/sessions','/v1/subscriptions','/v1/products','/v1/prices','/v1/invoices','/v1/invoiceitems','/v1/payment_methods','/v1/setup_intents','/v1/coupons','/v1/promotion_codes','/v1/billing_portal/sessions','/v1/events','/v1/disputes','/v1/charges')
 for p,v in d['paths'].items():
     for m in ('get','post','delete'):
         if m not in v: continue
@@ -29,7 +29,7 @@ def prop(s,depth=0):
     if s.get('type')=='array' and depth<3: r['items']=prop(s['items'],depth+1)
     return r
 def obj(s,depth=0): return {'required':s.get('required',[]),'props':{k:prop(v,depth) for k,v in s.get('properties',{}).items()}}
-TOP=['payment_intent','charge','customer','refund','checkout.session','subscription','subscription_item','invoice','dispute','event','product','price','payment_method','line_item','item','invoice_payment']
+TOP=['payment_intent','charge','customer','refund','checkout.session','subscription','subscription_item','invoice','dispute','event','product','price','payment_method','line_item','item','invoice_payment','setup_intent','coupon','discount','promotion_code','invoiceitem','billing_portal.session','billing_portal.configuration']
 json.dump({t:obj(S[t]) for t in TOP if t in S},open('internal/mocks/testdata/stripe_schema.json','w'),separators=(',',':'))
 for f,n in (('pporders.json','paypal_orders'),('pppay.json','paypal_payments')):
     pass

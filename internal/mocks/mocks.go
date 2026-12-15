@@ -231,6 +231,25 @@ type Server struct {
 	idem     map[string]*idemEntry
 	keys     []string // idem's keys, oldest first
 	inflight map[string]bool
+	gen      int // bumped by reset: delayed work of an older state is dropped
+	shut     bool
+}
+
+// after runs f under the service's lock once d has passed: a bank that
+// answers later. A playbook makes such things happen itself, so nothing
+// moves on its own while one runs.
+func (srv *Server) after(d time.Duration, f func()) {
+	gen := srv.gen
+	time.AfterFunc(d, func() {
+		if srv.set.State().Running != "" {
+			return
+		}
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		if !srv.shut && srv.gen == gen {
+			f()
+		}
+	})
 }
 
 type idemEntry struct {
@@ -339,6 +358,11 @@ func (s *Set) start(c ServiceConfig) error {
 // Close stops every listener and pending delivery.
 func (s *Set) Close() {
 	s.stopRun()
+	for _, srv := range s.servers {
+		srv.mu.Lock()
+		srv.shut = true
+		srv.mu.Unlock()
+	}
 	s.hooks.close()
 	for _, srv := range s.servers {
 		if srv.srv != nil {
@@ -383,6 +407,7 @@ func (s *Set) Reset(seed uint64) {
 	for _, srv := range s.servers {
 		srv.mu.Lock()
 		srv.prov.Reset()
+		srv.gen++
 		srv.idem, srv.keys, srv.inflight = map[string]*idemEntry{}, nil, map[string]bool{}
 		srv.mu.Unlock()
 		srv.faults.Clear()

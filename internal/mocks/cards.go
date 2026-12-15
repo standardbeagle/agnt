@@ -14,6 +14,12 @@ type testCard struct {
 	attaches bool
 	// auth is when 3-D Secure is needed: "always", "unless_set_up" or "".
 	auth string
+	// refund is how a refund of this card ends: "pending" or "fails".
+	refund string
+	// kind is the payment method type when it is not a card; slow ones take
+	// minutes to settle.
+	kind string
+	slow bool
 	// dispute opens a dispute with this reason after the charge.
 	dispute string
 }
@@ -37,6 +43,8 @@ var specialCards = []testCard{
 	{number: "4000002500003155", pms: []string{"pm_card_authenticationRequiredOnSetup"}, auth: "unless_set_up"},
 	{number: "4000000000003220", pms: []string{"pm_card_threeDSecure2Required"}, auth: "always"},
 	{number: "4000008400001629", pms: []string{"pm_card_threeDSecureRequiredChargeDeclined"}, auth: "always", code: "card_declined", decline: "generic_decline", message: declinedMsg, attaches: true},
+	{number: "4000000000007726", pms: []string{"pm_card_pendingRefund"}, refund: "pending"},
+	{number: "4000000000005126", pms: []string{"pm_card_refundFail"}, refund: "fails"},
 	{number: "4000000000000259", pms: []string{"pm_card_createDispute"}, dispute: "fraudulent"},
 	{number: "4000000000002685", pms: []string{"pm_card_createDisputeProductNotReceived"}, dispute: "product_not_received"},
 }

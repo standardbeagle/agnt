@@ -53,8 +53,18 @@ func (s *stripe) Ops() []Op {
 		{Method: "POST", Path: "/v1/payment_methods", Do: s.createPM, Note: "Published test cards only."},
 		{Method: "GET", Path: "/v1/payment_methods", Do: s.listOp("payment_method", "/v1/payment_methods", "customer", "type")},
 		{Method: "GET", Path: "/v1/payment_methods/{payment_method}", Do: s.getOp("payment_method", "payment_method")},
+		{Method: "POST", Path: "/v1/payment_methods/{payment_method}", Do: s.updatePM},
 		{Method: "POST", Path: "/v1/payment_methods/{payment_method}/attach", Do: s.attach},
 		{Method: "POST", Path: "/v1/payment_methods/{payment_method}/detach", Do: s.detach},
+		{Method: "GET", Path: "/v1/customers/{customer}/payment_methods", Do: s.customerPMs},
+		{Method: "GET", Path: "/v1/customers/{customer}/payment_methods/{payment_method}", Do: s.customerPM},
+
+		{Method: "POST", Path: "/v1/setup_intents", Do: s.createSI, Note: "Cards, SEPA Direct Debit and iDEAL."},
+		{Method: "GET", Path: "/v1/setup_intents", Do: s.listOp("setup_intent", "/v1/setup_intents", "customer", "payment_method")},
+		{Method: "GET", Path: "/v1/setup_intents/{intent}", Do: s.getOp("setup_intent", "intent")},
+		{Method: "POST", Path: "/v1/setup_intents/{intent}", Do: s.inSI(s.updateSI)},
+		{Method: "POST", Path: "/v1/setup_intents/{intent}/confirm", Do: s.inSI(s.confirmSI), Note: "3-D Secure is a mock page."},
+		{Method: "POST", Path: "/v1/setup_intents/{intent}/cancel", Do: s.inSI(s.cancelSI)},
 
 		{Method: "GET", Path: "/v1/charges/{charge}", Do: s.getOp("charge", "charge")},
 		{Method: "GET", Path: "/v1/charges", Do: s.listOp("charge", "/v1/charges", "customer", "payment_intent")},
@@ -62,6 +72,17 @@ func (s *stripe) Ops() []Op {
 		{Method: "POST", Path: "/v1/refunds", Do: s.createRefund},
 		{Method: "GET", Path: "/v1/refunds", Do: s.listOp("refund", "/v1/refunds", "charge", "payment_intent")},
 		{Method: "GET", Path: "/v1/refunds/{refund}", Do: s.getOp("refund", "refund")},
+		{Method: "POST", Path: "/v1/refunds/{refund}", Do: s.updateRefund, Note: "metadata only."},
+
+		{Method: "POST", Path: "/v1/coupons", Do: s.createCoupon},
+		{Method: "GET", Path: "/v1/coupons", Do: s.listOp("coupon", "/v1/coupons")},
+		{Method: "GET", Path: "/v1/coupons/{coupon}", Do: s.getOp("coupon", "coupon")},
+		{Method: "POST", Path: "/v1/coupons/{coupon}", Do: s.updateCoupon, Note: "name and metadata only."},
+		{Method: "DELETE", Path: "/v1/coupons/{coupon}", Do: s.deleteCoupon},
+		{Method: "POST", Path: "/v1/promotion_codes", Do: s.createPromo},
+		{Method: "GET", Path: "/v1/promotion_codes", Do: s.listPromos},
+		{Method: "GET", Path: "/v1/promotion_codes/{promotion_code}", Do: s.getOp("promotion_code", "promotion_code")},
+		{Method: "POST", Path: "/v1/promotion_codes/{promotion_code}", Do: s.updatePromo, Note: "active and metadata only."},
 
 		{Method: "GET", Path: "/v1/disputes", Do: s.listOp("dispute", "/v1/disputes", "charge", "payment_intent")},
 		{Method: "GET", Path: "/v1/disputes/{dispute}", Do: s.getOp("dispute", "dispute")},
@@ -78,8 +99,11 @@ func (s *stripe) Ops() []Op {
 		{Method: "GET", Path: "/v1/products", Do: s.listOp("product", "/v1/products", "active")},
 		{Method: "GET", Path: "/v1/products/{id}", Do: s.getOp("product", "id")},
 		{Method: "POST", Path: "/v1/prices", Do: s.createPrice, Note: "Fixed unit_amount only; no tiers."},
-		{Method: "GET", Path: "/v1/prices", Do: s.listOp("price", "/v1/prices", "active", "product", "type", "currency")},
+		{Method: "GET", Path: "/v1/prices", Do: s.listPrices},
 		{Method: "GET", Path: "/v1/prices/{price}", Do: s.getOp("price", "price")},
+		{Method: "POST", Path: "/v1/prices/{price}", Do: s.updatePrice, Note: "active, nickname, metadata and lookup_key only."},
+		{Method: "POST", Path: "/v1/products/{id}", Do: s.updateProduct},
+		{Method: "DELETE", Path: "/v1/products/{id}", Do: s.deleteProduct},
 
 		{Method: "POST", Path: "/v1/checkout/sessions", Do: s.createSession, Note: "Hosted page, payment and subscription modes."},
 		{Method: "GET", Path: "/v1/checkout/sessions", Do: s.listOp("checkout.session", "/v1/checkout/sessions", "customer", "payment_intent", "subscription", "status")},
@@ -93,9 +117,24 @@ func (s *stripe) Ops() []Op {
 		{Method: "POST", Path: "/v1/subscriptions/{subscription_exposed_id}", Do: s.updateSub, Note: "Items cannot be changed."},
 		{Method: "DELETE", Path: "/v1/subscriptions/{subscription_exposed_id}", Do: s.cancelSub},
 
+		{Method: "POST", Path: "/v1/invoices", Do: s.createInvoice, Note: "Draft; finalize to issue it."},
 		{Method: "GET", Path: "/v1/invoices", Do: s.listOp("invoice", "/v1/invoices", "customer", "subscription", "status")},
 		{Method: "GET", Path: "/v1/invoices/{invoice}", Do: s.getOp("invoice", "invoice")},
+		{Method: "POST", Path: "/v1/invoices/{invoice}", Do: s.inInvoice("draft open uncollectible", s.updateInvoice)},
+		{Method: "DELETE", Path: "/v1/invoices/{invoice}", Do: s.deleteInvoice},
+		{Method: "GET", Path: "/v1/invoices/{invoice}/lines", Do: s.invoiceLines},
+		{Method: "POST", Path: "/v1/invoices/{invoice}/finalize", Do: s.inInvoice("draft", s.finalizeOp)},
 		{Method: "POST", Path: "/v1/invoices/{invoice}/pay", Do: s.payInvoiceOp},
+		{Method: "POST", Path: "/v1/invoices/{invoice}/send", Do: s.inInvoice("draft open", s.sendInvoice), Note: "No email; the page is hosted_invoice_url."},
+		{Method: "POST", Path: "/v1/invoices/{invoice}/void", Do: s.inInvoice("open", s.voidInvoice)},
+		{Method: "POST", Path: "/v1/invoices/{invoice}/mark_uncollectible", Do: s.inInvoice("open", s.writeOff)},
+
+		{Method: "POST", Path: "/v1/invoiceitems", Do: s.createItem},
+		{Method: "GET", Path: "/v1/invoiceitems", Do: s.listOp("invoiceitem", "/v1/invoiceitems", "customer", "invoice")},
+		{Method: "GET", Path: "/v1/invoiceitems/{invoiceitem}", Do: s.getOp("invoiceitem", "invoiceitem")},
+		{Method: "DELETE", Path: "/v1/invoiceitems/{invoiceitem}", Do: s.deleteItem},
+
+		{Method: "POST", Path: "/v1/billing_portal/sessions", Do: s.createPortal, Note: "Hosted page; the default configuration only."},
 
 		{Method: "GET", Path: "/v1/events", Do: s.listOp("event", "/v1/events", "type")},
 		{Method: "GET", Path: "/v1/events/{id}", Do: s.getOp("event", "id")},
@@ -104,6 +143,10 @@ func (s *stripe) Ops() []Op {
 		{Method: "POST", Path: "/pay/{session}", Own: true, Do: s.paySubmit},
 		{Method: "GET", Path: "/3ds/{intent}", Own: true, Do: s.authPage},
 		{Method: "POST", Path: "/3ds/{intent}", Own: true, Do: s.authSubmit},
+		{Method: "GET", Path: "/portal/{session}", Own: true, Do: s.portalPage},
+		{Method: "POST", Path: "/portal/{session}", Own: true, Do: s.portalSubmit},
+		{Method: "GET", Path: "/invoice/{invoice}", Own: true, Do: s.invoicePage},
+		{Method: "POST", Path: "/invoice/{invoice}", Own: true, Do: s.invoiceSubmit},
 	}
 }
 
@@ -233,22 +276,35 @@ func (s *stripe) paySubmit(q *Req) Reply {
 }
 
 func (s *stripe) authPage(q *Req) Reply {
-	pi := s.get(q.Path["intent"], "payment_intent")
-	if pi == nil || pi["status"] != "requires_action" {
-		return page{Title: "Nothing to approve", Provider: "your bank", Text: "This payment is not waiting for 3-D Secure."}.reply(200)
+	if pi := s.get(q.Path["intent"], "payment_intent"); pi != nil && pi["status"] == "requires_action" {
+		return page{Title: "3-D Secure", Provider: "your bank", Text: "Approve a payment of " + money(toInt(pi["amount"]), str(pi["currency"])) + "?",
+			Buttons: [][2]string{{"approve", "Approve"}, {"fail", "Fail authentication"}}}.reply(200)
 	}
-	return page{Title: "3-D Secure", Provider: "your bank", Text: "Approve a payment of " + money(toInt(pi["amount"]), str(pi["currency"])) + "?",
-		Buttons: [][2]string{{"approve", "Approve"}, {"fail", "Fail authentication"}}}.reply(200)
+	if si := s.get(q.Path["intent"], "setup_intent"); si != nil && si["status"] == "requires_action" {
+		return page{Title: "3-D Secure", Provider: "your bank", Text: "Approve saving this payment method?",
+			Buttons: [][2]string{{"approve", "Approve"}, {"fail", "Fail authentication"}}}.reply(200)
+	}
+	return page{Title: "Nothing to approve", Provider: "your bank", Text: "This payment is not waiting for 3-D Secure."}.reply(200)
 }
 
 func (s *stripe) authSubmit(q *Req) Reply {
-	pi := s.get(q.Path["intent"], "payment_intent")
-	if pi == nil || pi["status"] != "requires_action" {
-		return s.authPage(q)
-	}
-	back := str(dig(pi["next_action"], "redirect_to_url", "return_url"))
 	ok := str(q.Form["do"]) == "approve"
-	s.authenticate(pi, ok)
+	if pi := s.get(q.Path["intent"], "payment_intent"); pi != nil && pi["status"] == "requires_action" {
+		back := str(dig(pi["next_action"], "redirect_to_url", "return_url"))
+		s.authenticate(pi, ok)
+		return s.backFromAuth(back, "payment_intent", pi)
+	}
+	if si := s.get(q.Path["intent"], "setup_intent"); si != nil && si["status"] == "requires_action" {
+		back := str(dig(si["next_action"], "redirect_to_url", "return_url"))
+		s.authenticateSI(si, ok)
+		return s.backFromAuth(back, "setup_intent", si)
+	}
+	return s.authPage(q)
+}
+
+// backFromAuth returns to the app after 3-D Secure, as Stripe does: the
+// intent's id, its client secret and the result in the query.
+func (s *stripe) backFromAuth(back, kind string, o object) Reply {
 	if back == "" {
 		return page{Title: "Done", Provider: "your bank", Text: "You can close this page."}.reply(200)
 	}
@@ -257,10 +313,10 @@ func (s *stripe) authSubmit(q *Req) Reply {
 		return page{Title: "The return_url is not a URL", Provider: "your bank"}.reply(200)
 	}
 	v := u.Query()
-	v.Set("payment_intent", str(pi["id"]))
-	v.Set("payment_intent_client_secret", str(pi["client_secret"]))
+	v.Set(kind, str(o["id"]))
+	v.Set(kind+"_client_secret", str(o["client_secret"]))
 	result := "failed"
-	if pi["status"] == "succeeded" || pi["status"] == "requires_capture" {
+	if o["status"] == "succeeded" || o["status"] == "requires_capture" {
 		result = "succeeded"
 	}
 	v.Set("redirect_status", result)
