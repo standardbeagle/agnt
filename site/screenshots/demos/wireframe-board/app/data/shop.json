@@ -1,0 +1,6 @@
+{"name": "Tern Cycles", "about": "Pick up a city bike at the harbour, ride as long as you like, and leave it at any of our three stands.",
+ "menu": ["Bikes", "Prices", "Stands", "About"],
+ "stands": [{"name": "Pier", "x": 20, "y": 56, "free": 8}, {"name": "Market", "x": 50, "y": 28, "free": 5}, {"name": "Station", "x": 79, "y": 27, "free": 9}],
+ "whyTitle": "Why hire from us",
+ "why": [{"title": "Ready in two minutes", "text": "Book on your phone, unlock and ride."}, {"title": "Helmet included", "text": "In your size, with every bike."}, {"title": "Leave it anywhere", "text": "Return it to whichever stand is closest."}],
+ "legal": ["Privacy", "Terms", "Contact"]}

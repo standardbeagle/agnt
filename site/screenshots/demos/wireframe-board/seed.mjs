@@ -1,6 +1,7 @@
-// The demo app for wireframe-board: the staff site of an invented bike hire shop, whose bookings page is empty, written for this video. seed()
-// copies app/ into a working copy (out/.work/project/app), so the scripted AI's
-// source edits never touch the originals.
+// The demo app for wireframe-board: an invented bike shop that has no website
+// yet, only an empty index.html and its details in data/shop.json. seed() copies
+// app/ into a working copy (out/.work/project/app), so the scripted AI's source
+// edits never touch the originals.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';

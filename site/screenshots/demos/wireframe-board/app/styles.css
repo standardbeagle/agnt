@@ -1,6 +1,4 @@
-:root { --ink: #16213a; --page: #f4f6fb; --card: #fff; --line: #d5dcea; --blue: #2447d8; --coral: #f0603f; --soft: #56627e; }
+:root { --ink: #16213a; --page: #f7f8fc; --card: #fff; --line: #d5dcea; --blue: #2447d8; --coral: #f0603f; --soft: #4c5874; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 "Noto Sans", system-ui, sans-serif; }
-.brand { display: flex; align-items: baseline; gap: 14px; padding: 14px 24px; background: var(--blue); color: #fff; }
-.brand strong { font-size: 20px; }
 .empty { margin: 120px auto; text-align: center; color: var(--soft); font-size: 20px; }

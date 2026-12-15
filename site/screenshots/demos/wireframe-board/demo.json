@@ -76,7 +76,7 @@
       "kicker": "agnt · design board",
       "title": "Draw the plan. Get the page.",
       "footer": "Saved in your project as .agnt/designs, next to the code.",
-      "sub": "You lay it out. Your coding assistant builds it when you send it."
+      "sub": "For a page that doesn't exist yet: you lay it out, and your coding assistant builds it."
     }
   ],
   "narration": {
@@ -92,49 +92,53 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "You drew this wireframe in your browser. Your AI coding assistant built it into a real page."
+        "text": "You planned this landing page as a wireframe, in your browser. Then your AI coding assistant built it."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. This page was empty, so you open the design board from agnt's tools, and plan it yourself."
+        "text": "This bike shop has no website yet, so there is no page to draw on."
       },
       {
         "id": "n3",
-        "text": "Start from a template: Dashboard."
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. It also has a design board: a full screen to plan a page that doesn't exist yet."
       },
       {
         "id": "n4",
-        "text": "Every block is real page layout. Add a map, then drag it above the chart."
+        "text": "Start from the landing page template, and write your own headline."
       },
       {
         "id": "n5",
-        "text": "See the same board as a phone, a tablet and a desktop. On the phone, the numbers sit two by two. On the desktop, the menu moves to the side."
+        "text": "Every block is real page layout. Add a map, then drag it up under the picture."
       },
       {
         "id": "n6",
-        "text": "When you're happy, Send to AI saves the board in your project, and writes the request for you."
+        "text": "See it as a phone, a tablet and a desktop. On the phone, everything stacks. On wider screens, the picture sits beside the words, and the cards line up in a row."
       },
       {
         "id": "n7",
-        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
+        "text": "Send to AI saves the board in your project, and writes the request for you."
       },
       {
         "id": "n8",
-        "beat": "built",
-        "text": "And it builds the page, with your app's own look and today's bookings."
+        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
       },
       {
         "id": "n9",
-        "text": "Make the window narrower, and the page changes the way the board did. agnt checks all three widths."
-      },
-      {
-        "id": "n10a",
-        "text": "agnt. <#0.15#> Draw the plan. Get the..."
+        "beat": "built",
+        "text": "And it builds the page, with your headline and the shop's own details."
       },
       {
         "id": "n10",
+        "text": "Make the window narrower, and the page stacks the way the board did. agnt checks all three widths."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.15#> Draw the plan."
+      },
+      {
+        "id": "n11",
         "at": "card-outro+0.05",
-        "text": "page.",
+        "text": "Get the page.",
         "minimax": {
           "vol": 1.4
         }

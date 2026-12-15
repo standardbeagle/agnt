@@ -12,7 +12,7 @@ export async function setup(d) {
 }
 
 export default async function run(d) {
-  if (await d.cf().evaluate(() => !!document.querySelector('.desk') || window.__devtool_board.isOpen())) throw new Error('the page is already built');
+  if (await d.cf().evaluate(() => !!document.querySelector('.hero') || window.__devtool_board.isOpen())) throw new Error('the page is already built');
   await d.badge('Earlier', '', {mode: 'stamp', at: 'middle', holdMs: 1400, sfx: false});
   await d.sleep(1100);
   d.mark('cut');
