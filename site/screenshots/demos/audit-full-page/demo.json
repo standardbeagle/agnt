@@ -1,0 +1,46 @@
+{
+  "name": "audit-full-page",
+  "viewport": {"width": 1920, "height": 1080},
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {"strict": true},
+  "env": {"PROXY_ID": "demo-audit-full", "PROXY_PORT": 18511, "UPSTREAM_PORT": 18510, "PORT": "18510"},
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18510/",
+    "proxy": {"id": "demo-audit-full", "target": "http://127.0.0.1:18510", "port": 18511}
+  },
+  "brand": {"image": "../../assets/sb-logo-light.png", "position": "band", "width": 150, "opacity": 0.6},
+  "segments": [
+    {"id": "hook", "type": "coldopen", "from": "page", "at": "mark:beat:after-0.3", "dur": 2.2, "text": "Eight audits. One button.", "push": 1.06},
+    {"id": "page", "type": "browser", "script": "./segments/page.mjs", "endAt": "mark:tagline+0.08"},
+    {
+      "id": "card-outro", "type": "card", "dur": 3,
+      "kicker": "agnt · Full Page Audit",
+      "title": "Know what to fix first.",
+      "chip": "C → A",
+      "sub": "Eight audits of your live page, scored and sorted, sent to your AI from one button.",
+      "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
+    "segments": [
+      {"id": "n1", "text": "Your coding assistant built this bike hire page. It looks ready to launch. Is it?"},
+      {"id": "n2", "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. In its panel, open the Audit menu."},
+      {"id": "n3", "beat": "menu", "text": "Full Page Audit runs eight checks on the live page: security, accessibility, speed, API calls, loading, search, page structure, and CSS."},
+      {"id": "n4", "beat": "grade", "text": "The page gets a C. Press send, and the grade goes to Claude, with the area to fix first."},
+      {"id": "n5", "beat": "report", "text": "Claude runs the same audit to read the full report: eight scores, worst first."},
+      {"id": "n6", "beat": "fix", "text": "So it starts with accessibility: labels on the form, and text people can read."},
+      {"id": "n7", "text": "Then security: an API key was sitting in the page for anyone to copy. Then a real title and description for search."},
+      {"id": "n8", "text": "And ten requests, one after another, become three at the same time."},
+      {"id": "n9", "text": "Same page, same eight audits. The C is now an A."},
+      {"id": "n10a", "text": "agnt. <#0.15#> Your AI knows what to fix"},
+      {"id": "n10", "at": "card-outro+0.05", "text": "first.", "minimax": {"vol": 1.4}}
+    ]
+  }
+}

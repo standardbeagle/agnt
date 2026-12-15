@@ -1,0 +1,83 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:04.222
+Your coding assistant built this page
+
+00:00:04.222 --> 00:00:06.000
+for a bike shop. It looks great.
+
+00:00:06.000 --> 00:00:07.833
+But load it on a slow connection:
+
+00:00:07.833 --> 00:00:10.333
+a blank screen, and then one photo crawls in.
+
+00:00:12.193 --> 00:00:13.942
+agnt wraps your AI coding tools,
+
+00:00:13.942 --> 00:00:15.801
+and gives them a supercharged view
+
+00:00:15.801 --> 00:00:18.151
+of your live browser and your build output.
+
+00:00:18.151 --> 00:00:20.174
+Claude runs agnt's performance audit.
+
+00:00:20.716 --> 00:00:22.245
+The main picture takes over
+
+00:00:22.245 --> 00:00:23.603
+four seconds to show up.
+
+00:00:23.603 --> 00:00:25.132
+Google counts that as poor.
+
+00:00:25.681 --> 00:00:27.749
+agnt says why. Three scripts have to load
+
+00:00:27.749 --> 00:00:29.464
+before the page can draw anything,
+
+00:00:29.464 --> 00:00:31.583
+and two of them come from other companies.
+
+00:00:32.120 --> 00:00:33.919
+And the photos are enormous.
+
+00:00:33.919 --> 00:00:36.233
+The big one is almost six megabytes,
+
+00:00:36.233 --> 00:00:38.289
+four times wider than its space.
+
+00:00:38.851 --> 00:00:41.231
+Claude lets the page draw first and run
+
+00:00:41.231 --> 00:00:44.161
+the scripts after, and swaps in photos that fit.
+
+00:00:46.830 --> 00:00:48.959
+Same slow connection, same audit.
+
+00:00:48.959 --> 00:00:51.475
+The picture is there in under a second,
+
+00:00:51.475 --> 00:00:53.475
+and the grade goes from F to A.
+
+00:00:54.021 --> 00:00:55.886
+The chat button is still slow to arrive.
+
+00:00:55.886 --> 00:00:57.845
+It just doesn't hold up the page any more.
+
+00:00:59.472 --> 00:01:00.185
+agnt.
+
+00:01:00.435 --> 00:01:01.368
+Give your AI
+
+00:01:02.049 --> 00:01:02.680
+eyes.
+

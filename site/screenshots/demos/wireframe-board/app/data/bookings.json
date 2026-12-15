@@ -1,0 +1,4 @@
+{"stats": [{"name": "Out now", "value": 14}, {"name": "Due back today", "value": 9}, {"name": "Free", "value": 22}, {"name": "In repair", "value": 3}],
+ "hours": [{"h": "9", "n": 4}, {"h": "10", "n": 9}, {"h": "11", "n": 12}, {"h": "12", "n": 8}, {"h": "13", "n": 6}, {"h": "14", "n": 11}, {"h": "15", "n": 7}, {"h": "16", "n": 3}],
+ "stands": [{"name": "Pier", "x": 22, "y": 58, "free": 8}, {"name": "Market", "x": 49, "y": 30, "free": 5}, {"name": "Station", "x": 76, "y": 62, "free": 9}],
+ "rows": [{"who": "M. Okafor", "bike": "City 12", "due": "15:30"}, {"who": "L. Brandt", "bike": "Cargo 2", "due": "16:00"}, {"who": "S. Ruiz", "bike": "City 7", "due": "17:15"}]}

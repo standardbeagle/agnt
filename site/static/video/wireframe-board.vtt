@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:03.048
+You drew this wireframe in your browser. Your AI
+
+00:00:03.048 --> 00:00:05.420
+coding assistant built it into a real page.
+
+00:00:06.583 --> 00:00:08.358
+agnt wraps your AI coding tools,
+
+00:00:08.358 --> 00:00:10.742
+and gives them a live view of your browser.
+
+00:00:10.742 --> 00:00:13.127
+This page was empty, so you open the design
+
+00:00:13.127 --> 00:00:15.678
+board from agnt's tools, and plan it yourself.
+
+00:00:16.225 --> 00:00:18.610
+Start from a template: Dashboard.
+
+00:00:19.168 --> 00:00:21.249
+Every block is real page layout.
+
+00:00:21.249 --> 00:00:23.851
+Add a map, then drag it above the chart.
+
+00:00:25.107 --> 00:00:27.032
+See the same board as a phone,
+
+00:00:27.032 --> 00:00:28.509
+a tablet and a desktop.
+
+00:00:28.509 --> 00:00:31.140
+On the phone, the numbers sit two by two.
+
+00:00:31.140 --> 00:00:33.900
+On the desktop, the menu moves to the side.
+
+00:00:34.458 --> 00:00:36.954
+When you're happy, Send to AI saves the board
+
+00:00:36.954 --> 00:00:39.617
+in your project, and writes the request for you.
+
+00:00:41.191 --> 00:00:43.719
+Claude reads the board as a file: every block,
+
+00:00:43.719 --> 00:00:46.466
+its order, and the width where the layout changes.
+
+00:00:49.590 --> 00:00:50.694
+And it builds the page,
+
+00:00:50.694 --> 00:00:52.903
+with your app's own look and today's bookings.
+
+00:00:53.840 --> 00:00:55.227
+Make the window narrower,
+
+00:00:55.227 --> 00:00:57.612
+and the page changes the way the board did.
+
+00:00:57.612 --> 00:00:59.220
+agnt checks all three widths.
+
+00:00:59.772 --> 00:01:00.450
+agnt.
+
+00:01:00.700 --> 00:01:02.666
+Draw the plan. Get the
+
+00:01:03.249 --> 00:01:03.962
+page.
+

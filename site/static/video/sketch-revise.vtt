@@ -1,0 +1,80 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:01.969
+Your AI coding assistant built
+
+00:00:01.969 --> 00:00:03.276
+two panels from a sketch.
+
+00:00:03.276 --> 00:00:05.002
+They came out in the wrong place.
+
+00:00:06.149 --> 00:00:07.851
+agnt wraps your AI coding tools,
+
+00:00:07.851 --> 00:00:10.139
+and gives them a live view of your browser.
+
+00:00:10.139 --> 00:00:12.000
+You draw what you want on the page:
+
+00:00:12.000 --> 00:00:13.384
+a wide panel for watering,
+
+00:00:13.384 --> 00:00:14.873
+and a narrow one for alerts.
+
+00:00:15.432 --> 00:00:18.146
+Attach it. Forgot a label? Edit it from the panel,
+
+00:00:18.146 --> 00:00:20.371
+and the new version replaces the old one.
+
+00:00:20.896 --> 00:00:23.164
+Send, and Claude builds both panels.
+
+00:00:25.706 --> 00:00:27.542
+On reload, agnt lays your sketch
+
+00:00:27.542 --> 00:00:29.091
+over the page and measures.
+
+00:00:29.091 --> 00:00:30.869
+Watering came out far too wide.
+
+00:00:30.869 --> 00:00:33.164
+And in the Alerts box: nothing here yet.
+
+00:00:33.688 --> 00:00:34.889
+You don't start over.
+
+00:00:34.889 --> 00:00:37.005
+Edit sketch brings your drawing back.
+
+00:00:37.005 --> 00:00:39.521
+Add a note, side by side, and send it again.
+
+00:00:41.197 --> 00:00:43.196
+Claude finds the cause. The two columns
+
+00:00:43.196 --> 00:00:45.246
+only started at fourteen hundred pixels,
+
+00:00:45.246 --> 00:00:47.808
+and your window is narrower. One number to change.
+
+00:00:50.362 --> 00:00:51.478
+The same check again.
+
+00:00:51.478 --> 00:00:53.710
+Both panels are right where you drew them.
+
+00:00:54.245 --> 00:00:54.958
+agnt.
+
+00:00:55.208 --> 00:00:56.849
+Your sketch has the last
+
+00:00:57.215 --> 00:00:57.893
+word.
+

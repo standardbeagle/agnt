@@ -1,0 +1,127 @@
+{
+  "name": "audit-motion",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-motion",
+    "PROXY_PORT": 18632,
+    "UPSTREAM_PORT": 18630
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18630/",
+    "proxy": {
+      "id": "demo-motion",
+      "target": "http://127.0.0.1:18630",
+      "port": 18632
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "player",
+      "at": "mark:beat:busy+0.2",
+      "dur": 2.2,
+      "text": "Paused. Still working.",
+      "push": 1.03
+    },
+    {
+      "id": "player",
+      "type": "browser",
+      "script": "./segments/player.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · animation audit",
+      "title": "When it's paused, let it rest.",
+      "chip": "F → A",
+      "sub": "agnt finds the animations that keep your live page busy while nothing moves.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this player for sleep sounds. It's paused, and nothing seems to move."
+      },
+      {
+        "id": "n1b",
+        "beat": "busy",
+        "text": "But Chrome is redoing the page layout on every frame, over and over."
+      },
+      {
+        "id": "n2",
+        "beat": "agnt",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude runs agnt's animation audit, which checks every animation still running."
+      },
+      {
+        "id": "n3",
+        "beat": "pumps",
+        "text": "Two of them never stop. The glow behind the cover fades too little to notice. And the progress bar drifts by a hair, which forces a new layout on every frame."
+      },
+      {
+        "id": "n4",
+        "beat": "cost",
+        "text": "agnt also names what makes each frame cost more: a grain texture over the whole window, and a blur behind this panel."
+      },
+      {
+        "id": "n5",
+        "beat": "fix",
+        "text": "Claude lets the glow move only while sound is playing, keeps the bar still, paints the grain into the background, and drops the blur."
+      },
+      {
+        "id": "n6",
+        "beat": "after",
+        "text": "Paused again, the audit goes from F to A, and Chrome has almost nothing to do."
+      },
+      {
+        "id": "n7",
+        "beat": "play",
+        "text": "Press play, and the motion comes back, still with almost no layout work."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

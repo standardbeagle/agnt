@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "name": "Tickets",
+  "fidelity": "wireframe",
+  "breakpoints": [
+    {
+      "id": "base",
+      "label": "Mobile",
+      "width": 375
+    },
+    {
+      "id": "tablet",
+      "label": "Tablet",
+      "width": 768,
+      "minWidth": 768
+    },
+    {
+      "id": "desktop",
+      "label": "Desktop",
+      "width": 1280,
+      "minWidth": 1024
+    }
+  ],
+  "tokens": {},
+  "root": {
+    "id": "home1",
+    "kind": "frame",
+    "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "gap": "20px",
+      "padding": "24px",
+      "minHeight": "520px"
+    },
+    "name": "Timetable",
+    "children": [
+      {
+        "id": "nav",
+        "kind": "stencil",
+        "style": {},
+        "stencil": "navbar",
+        "text": "Skerry Line",
+        "items": "Timetable\nPorts\nHelp"
+      },
+      {
+        "id": "h",
+        "kind": "stencil",
+        "style": {},
+        "stencil": "heading",
+        "text": "Today from Halden"
+      },
+      {
+        "id": "grid",
+        "kind": "frame",
+        "style": {
+          "display": "grid",
+          "gridTemplateColumns": "1fr",
+          "gap": "16px"
+        },
+        "name": "Crossings",
+        "at": {
+          "tablet": {
+            "gridTemplateColumns": "repeat(3, 1fr)"
+          }
+        },
+        "children": [
+          {
+            "id": "cross",
+            "kind": "frame",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "8px",
+              "padding": "20px"
+            },
+            "name": "Crossing",
+            "boxed": true,
+            "children": [
+              {
+                "id": "time",
+                "kind": "stencil",
+                "style": {},
+                "stencil": "heading",
+                "text": "09:40"
+              },
+              {
+                "id": "route",
+                "kind": "stencil",
+                "style": {},
+                "stencil": "paragraph",
+                "text": "Halden to Skara, 35 min"
+              },
+              {
+                "id": "choose",
+                "kind": "stencil",
+                "style": {},
+                "stencil": "button",
+                "text": "Choose"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "pages": [
+    {
+      "id": "seats",
+      "name": "Seats",
+      "root": {
+        "id": "seats1",
+        "kind": "frame",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "gap": "20px",
+          "padding": "24px",
+          "minHeight": "520px"
+        },
+        "name": "Seats",
+        "children": [
+          {
+            "id": "nav2",
+            "kind": "stencil",
+            "style": {},
+            "stencil": "navbar",
+            "text": "Skerry Line",
+            "items": "Timetable\nPorts\nHelp"
+          },
+          {
+            "id": "h2",
+            "kind": "stencil",
+            "style": {},
+            "stencil": "heading",
+            "text": "Choose your seats"
+          },
+          {
+            "id": "map",
+            "kind": "stencil",
+            "style": {
+              "minHeight": "200px"
+            },
+            "stencil": "image",
+            "text": "Deck plan"
+          },
+          {
+            "id": "pay",
+            "kind": "stencil",
+            "style": {},
+            "stencil": "button",
+            "text": "Continue to payment",
+            "variant": "primary"
+          }
+        ]
+      }
+    }
+  ]
+}

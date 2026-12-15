@@ -1,0 +1,4 @@
+body { margin: 0; min-height: 100vh; background: #12324a; color: #f2f7fa; font: 18px/1.5 "Noto Sans", system-ui, sans-serif; }
+header { padding: 20px 56px; font-size: 22px; border-bottom: 1px solid #2d5068; }
+main { padding: 110px 56px; max-width: 760px; }
+h1 { margin: 0 0 12px; font-size: 52px; line-height: 1.1; letter-spacing: -.02em; }

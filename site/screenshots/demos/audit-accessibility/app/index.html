@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a visit | Larkspur Clinic</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <span class="brand">Larkspur Clinic</span>
+  <nav><a href="/visits">My visits</a><a href="/team">Our team</a><a href="/find">Find us</a></nav>
+</header>
+<main>
+  <section class="panel">
+    <h1>Book a visit</h1>
+    <p class="hint">Same-day visits open at 8 every morning.</p>
+    <form>
+      <div class="field"><span>Full name</span><input id="name" name="name"></div>
+      <div class="field"><span>Date of birth</span><input id="dob" name="dob"></div>
+      <div class="field"><span>Reason for visit</span><select id="reason" name="reason"><option>Check-up</option><option>Vaccination</option><option>Something else</option></select></div>
+      <div class="actions">
+        <button type="button" class="icon" id="prev"><svg viewBox="0 0 20 20"><path d="M12 4 6 10l6 6"/></svg></button>
+        <span class="month">Tuesday 14 April</span>
+        <button type="button" class="icon" id="next"><svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg></button>
+      </div>
+      <div class="slots"><button type="button">09:10</button><button type="button">10:40</button><button type="button">13:20</button><button type="button">15:50</button></div>
+      <button type="button" class="book" id="book">Book this visit</button>
+      <p class="hint" id="policy">Free to cancel up to two hours before.</p>
+    </form>
+  </section>
+  <aside>
+    <img id="doctor" src="/doctor.svg">
+    <h2>Dr. Imani Osei</h2>
+    <p class="hint">Family doctor, Tuesdays and Fridays</p>
+    <p>Sees adults and children. Speaks English, Twi and French.</p>
+  </aside>
+</main>
+</body>
+</html>

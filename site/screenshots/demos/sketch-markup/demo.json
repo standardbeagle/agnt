@@ -1,0 +1,130 @@
+{
+  "name": "sketch-markup",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-sketch-markup",
+    "PROXY_PORT": 18811,
+    "UPSTREAM_PORT": 18801
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18801/",
+    "proxy": {
+      "id": "demo-sketch-markup",
+      "target": "http://127.0.0.1:18801",
+      "port": 18811
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "take",
+      "push": 1.06,
+      "at": "mark:marked-1.2",
+      "dur": 2.4,
+      "text": "Mark it up. Like paper."
+    },
+    {
+      "id": "take",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "kicker": "agnt · sketch mode",
+      "title": "Don't write the ticket. Mark it up.",
+      "footer": "Pins, circles, arrows and notes, each tied to the part of the page it touches.",
+      "sub": "Your coding assistant gets every mark in words, with your note."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Your AI coding assistant built this theatre's season page. Four things are wrong, and pointing is faster than typing."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. In its sketch mode, you mark up the page like a printout."
+      },
+      {
+        "id": "n3",
+        "text": "A numbered pin on the typo. Another on the wrong price. Each gets a short note."
+      },
+      {
+        "id": "n4",
+        "text": "Switch to green, and circle the button nobody notices."
+      },
+      {
+        "id": "n5",
+        "text": "Blue, for an arrow: this notice belongs up here, under the title."
+      },
+      {
+        "id": "n6",
+        "text": "Slipped? Undo takes back the last mark, and the eraser lifts off an older one."
+      },
+      {
+        "id": "n7",
+        "text": "Attach it, and send. There's nothing else to explain."
+      },
+      {
+        "id": "n8",
+        "text": "Claude gets your four corrections in words: the mark, your note, and the exact part of the page it touches."
+      },
+      {
+        "id": "n9",
+        "text": "It makes all four in the page source, and reloads."
+      },
+      {
+        "id": "n10",
+        "beat": "fixed",
+        "text": "The title is spelled right. The price is twenty-four dollars. The button stands out. And the notice sits under the title."
+      },
+      {
+        "id": "n11a",
+        "text": "agnt. <#0.15#> Don't write the ticket. Mark it"
+      },
+      {
+        "id": "n11",
+        "at": "card-outro+0.05",
+        "text": "up.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

@@ -1,0 +1,20 @@
+:root { --ink: #0d2b2a; --page: #e8f0ee; --stage: #0b3a39; --green: #0f7a5f; --lamp: #ffd166; --line: #bccfcb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.5 "Noto Sans", system-ui, sans-serif; }
+.top { display: flex; align-items: center; gap: 40px; height: 64px; padding: 0 64px; background: var(--stage); color: #fff; }
+.logo { font-size: 20px; }
+.top nav { display: flex; gap: 28px; }
+.top a { color: #cfe3df; text-decoration: none; }
+main { padding: 68px 64px 64px; }
+.intro { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; }
+h1 { margin: 0; font-size: 44px; line-height: 1.15; letter-spacing: -.02em; }
+.lede { margin: 6px 0 0; font-size: 19px; }
+.book { color: #5d716e; font-size: 16px; text-decoration: none; padding: 12px 22px; border: 1px solid var(--line); border-radius: 4px; }
+.plays { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.play { position: relative; min-height: 190px; padding: 24px; border-radius: 6px; background: #fff; border-top: 10px solid var(--lamp); }
+.play.p2 { border-top-color: #ef7b5a; }
+.play.p3 { border-top-color: #6c8ef0; }
+.play h2 { margin: 0 0 4px; font-size: 24px; }
+.play p { margin: 0; }
+.price { position: absolute; left: 24px; bottom: 20px; font-size: 26px; font-weight: 700; }
+.notice { display: inline-block; margin: 32px 0 0; padding: 12px 18px; background: var(--lamp); border-radius: 4px; font-weight: 600; }

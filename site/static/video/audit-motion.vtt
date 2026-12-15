@@ -1,0 +1,83 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:03.657
+Your coding assistant built
+
+00:00:03.657 --> 00:00:05.256
+this player for sleep sounds.
+
+00:00:05.256 --> 00:00:07.408
+It's paused, and nothing seems to move.
+
+00:00:07.954 --> 00:00:09.817
+But Chrome is redoing the page
+
+00:00:09.817 --> 00:00:12.115
+layout on every frame, over and over.
+
+00:00:13.733 --> 00:00:15.417
+agnt wraps your AI coding tools,
+
+00:00:15.417 --> 00:00:17.205
+and gives them a supercharged view
+
+00:00:17.205 --> 00:00:19.467
+of your live browser and your build output.
+
+00:00:19.467 --> 00:00:21.309
+Claude runs agnt's animation audit,
+
+00:00:21.309 --> 00:00:23.571
+which checks every animation still running.
+
+00:00:24.128 --> 00:00:26.527
+Two of them never stop. The glow behind
+
+00:00:26.527 --> 00:00:28.804
+the cover fades too little to notice.
+
+00:00:28.804 --> 00:00:31.142
+And the progress bar drifts by a hair,
+
+00:00:31.142 --> 00:00:33.664
+which forces a new layout on every frame.
+
+00:00:34.205 --> 00:00:36.993
+agnt also names what makes each frame cost more:
+
+00:00:36.993 --> 00:00:39.200
+a grain texture over the whole window,
+
+00:00:39.200 --> 00:00:40.885
+and a blur behind this panel.
+
+00:00:41.447 --> 00:00:43.577
+Claude lets the glow move only while sound
+
+00:00:43.577 --> 00:00:46.063
+is playing, keeps the bar still, paints the grain
+
+00:00:46.063 --> 00:00:48.092
+into the background, and drops the blur.
+
+00:00:49.552 --> 00:00:51.749
+Paused again, the audit goes from F
+
+00:00:51.749 --> 00:00:54.386
+to A, and Chrome has almost nothing to do.
+
+00:00:54.944 --> 00:00:57.233
+Press play, and the motion comes back,
+
+00:00:57.233 --> 00:00:59.221
+still with almost no layout work.
+
+00:01:00.826 --> 00:01:01.539
+agnt.
+
+00:01:01.789 --> 00:01:02.722
+Give your AI
+
+00:01:03.449 --> 00:01:04.046
+eyes.
+

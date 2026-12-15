@@ -1,0 +1,86 @@
+WEBVTT
+
+00:00:02.166 --> 00:00:04.634
+Your coding assistant built this front desk
+
+00:00:04.634 --> 00:00:06.930
+for a vet clinic, and it looks finished.
+
+00:00:06.930 --> 00:00:08.997
+So click Phone, under Owner details.
+
+00:00:10.690 --> 00:00:12.297
+The cursor lands in the other form.
+
+00:00:13.992 --> 00:00:15.644
+agnt wraps your AI coding tools,
+
+00:00:15.644 --> 00:00:17.398
+and gives them a supercharged view
+
+00:00:17.398 --> 00:00:19.618
+of your live browser and your build output.
+
+00:00:19.618 --> 00:00:21.682
+Claude runs agnt's page structure audit.
+
+00:00:22.227 --> 00:00:24.825
+Both forms use the same ID for their phone field,
+
+00:00:24.825 --> 00:00:26.574
+so the label finds the first one.
+
+00:00:27.118 --> 00:00:28.685
+And all three hundred twenty
+
+00:00:28.685 --> 00:00:30.532
+patients are in the page at once,
+
+00:00:30.532 --> 00:00:31.987
+though you only see a few.
+
+00:00:32.555 --> 00:00:34.677
+agnt's CSS audit reads the styling:
+
+00:00:34.677 --> 00:00:36.981
+over a thousand styles pasted straight
+
+00:00:36.981 --> 00:00:39.345
+onto elements, colors typed in by hand,
+
+00:00:39.345 --> 00:00:41.952
+and twenty-two rules forced with important.
+
+00:00:42.485 --> 00:00:44.491
+Claude gives every field its own ID,
+
+00:00:44.491 --> 00:00:47.109
+shows one page of patients at a time, and moves
+
+00:00:47.109 --> 00:00:49.839
+the styles into one stylesheet with named colors.
+
+00:00:51.215 --> 00:00:53.783
+Both audits go from F to A, the forms look
+
+00:00:53.783 --> 00:00:56.595
+the same, and the label finds the right field.
+
+00:00:57.151 --> 00:01:00.291
+agnt also points out that newer CSS could replace
+
+00:01:00.291 --> 00:01:03.175
+seven of these rules with one. That's advice.
+
+00:01:03.175 --> 00:01:04.841
+It never lowers the score.
+
+00:01:06.827 --> 00:01:07.458
+agnt.
+
+00:01:07.708 --> 00:01:09.234
+Give your AI
+
+00:01:09.582 --> 00:01:10.213
+eyes.
+

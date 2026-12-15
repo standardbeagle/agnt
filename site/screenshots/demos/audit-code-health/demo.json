@@ -1,0 +1,132 @@
+{
+  "name": "audit-code-health",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-code",
+    "PROXY_PORT": 18612,
+    "UPSTREAM_PORT": 18610
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18610/",
+    "proxy": {
+      "id": "demo-code",
+      "target": "http://127.0.0.1:18610",
+      "port": 18612
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "desk",
+      "at": "mark:beat:wrong-1.0",
+      "dur": 2.2,
+      "text": "Click one form. Type in another.",
+      "push": 1.06
+    },
+    {
+      "id": "desk",
+      "type": "browser",
+      "script": "./segments/desk.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · DOM and CSS audits",
+      "title": "Looks the same. Easier to change.",
+      "chip": "F → A",
+      "sub": "agnt audits the structure and the styling behind your live page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this front desk for a vet clinic, and it looks finished. So click Phone, under Owner details."
+      },
+      {
+        "id": "n1b",
+        "beat": "wrong",
+        "text": "The cursor lands in the other form."
+      },
+      {
+        "id": "n2",
+        "beat": "dom",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude runs agnt's page structure audit."
+      },
+      {
+        "id": "n3",
+        "beat": "ids",
+        "text": "Both forms use the same ID for their phone field, so the label finds the first one."
+      },
+      {
+        "id": "n4",
+        "beat": "list",
+        "text": "And all three hundred twenty patients are in the page at once, though you only see a few."
+      },
+      {
+        "id": "n5",
+        "beat": "css",
+        "text": "agnt's CSS audit reads the styling: over a thousand styles pasted straight onto elements, colors typed in by hand, and twenty-two rules forced with important."
+      },
+      {
+        "id": "n6",
+        "beat": "fix",
+        "text": "Claude gives every field its own ID, shows one page of patients at a time, and moves the styles into one stylesheet with named colors."
+      },
+      {
+        "id": "n7",
+        "beat": "after",
+        "text": "Both audits go from F to A, the forms look the same, and the label finds the right field."
+      },
+      {
+        "id": "n8",
+        "beat": "advice",
+        "text": "agnt also points out that newer CSS could replace seven of these rules with one. That's advice. It never lowers the score."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

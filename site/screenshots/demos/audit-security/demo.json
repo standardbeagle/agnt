@@ -1,0 +1,129 @@
+{
+  "name": "audit-security",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-audit-sec",
+    "PROXY_PORT": 18531,
+    "UPSTREAM_PORT": 18530,
+    "PORT": "18530"
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18530/",
+    "proxy": {
+      "id": "demo-audit-sec",
+      "target": "http://127.0.0.1:18530",
+      "port": 18531
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:beat:typed+0.3",
+      "dur": 2.2,
+      "text": "A customer typed that button.",
+      "push": 1.06
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · security audit",
+      "title": "Find it before they do.",
+      "chip": "F → A",
+      "sub": "Exposed keys, unsafe scripts, stored tokens and more, found on your live page.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this order desk for a coffee roaster. See the refund button in the latest note? A customer typed that."
+      },
+      {
+        "id": "n2",
+        "text": "The page shows whatever it's given, even a working button. And there are problems you can't see.",
+        "beat": "typed"
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. Claude runs its security audit on the page."
+      },
+      {
+        "id": "n4",
+        "text": "It reads the page, its own scripts, and what they store. The grade is F, with two critical problems.",
+        "beat": "grade"
+      },
+      {
+        "id": "n5",
+        "text": "First, a payment key inside code that every visitor downloads. Then a discount formula that runs as code."
+      },
+      {
+        "id": "n6",
+        "text": "A sign-in token is left in browser storage. And the card reader takes messages from any website."
+      },
+      {
+        "id": "n7",
+        "text": "Claude moves the key to the server, and does the sum without running code. It checks who is sending, and shows notes as plain text.",
+        "beat": "fix"
+      },
+      {
+        "id": "n8",
+        "text": "Same page, same audit: F to A. The button is just text now.",
+        "beat": "after"
+      },
+      {
+        "id": "n9",
+        "text": "One warning is left, about other sites embedding this page. And this is a page check; it doesn't replace a full security test."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Find it before"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "they do.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

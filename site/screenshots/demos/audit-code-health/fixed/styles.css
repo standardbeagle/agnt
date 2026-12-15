@@ -1,0 +1,40 @@
+:root{
+  --ink:#2b2138;--muted:#5b4a6f;--soft:#77688a;--plum:#6d3fa0;--lilac:#8a6bb0;--night:#3a2453;--page:#f1ebf7;--panel:#fbf8ff;--line:#ddd2ea;--edge:#cfc3dd;
+  --ok:#dff3e4;--ok-ink:#1f6b3a;--wait:#eae3f3;--lab:#fdebc8;--lab-ink:#7a5205;--sun:#f2b544;--sun-ink:#3b2a06;
+  --z-help:10;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 "Noto Sans","Segoe UI",Arial,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 32px}
+header b{font-size:22px}
+.week{list-style:none;display:flex;gap:8px;margin:0 0 0 auto;padding:0}
+.week li{width:52px;text-align:center;border-radius:9px;padding:4px 0;background:rgba(255,255,255,calc(.22 - var(--i)*.022))}
+.week li b{display:block;font-size:12px;font-weight:500}.week li span{font-size:16px;font-weight:700}
+.week li:nth-child(1){--i:1}
+.week li:nth-child(2){--i:2}
+.week li:nth-child(3){--i:3}
+.week li:nth-child(4){--i:4}
+.week li:nth-child(5){--i:5}
+.week li:nth-child(6){--i:6}
+.week li:nth-child(7){--i:7}
+main{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:20px;padding:20px 32px;align-items:start}
+#list{overflow:hidden}#list h2{padding:16px 18px 10px}#list em{font-style:normal;font-weight:500;font-size:15px}
+#patients{list-style:none;margin:0;padding:0;}
+#help{border-radius:22px;padding:9px 20px;font-weight:700}
+header{background:var(--night);color:#fdf7ff}header span{color:#fdf7ff}header>span{color:#d7c3ee}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+#list{background:#fff}form.panel{padding:18px 20px}
+h2{font-size:19px;font-weight:700;line-height:1.3;color:var(--ink);margin:0 0 14px}#list h2{margin:0;line-height:1.45}
+#list em{color:var(--lilac);margin-left:6px}
+label{display:block;font-size:13px;font-weight:600;line-height:1.4;color:var(--muted);margin:0 0 5px}
+input{display:block;width:100%;font:inherit;line-height:1.4;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:8px;padding:9px 12px;margin:0 0 12px}
+input:focus{outline:3px solid #b48be0;outline-offset:1px}
+form button{background:var(--plum);color:#fff;border:0;border-radius:8px;padding:11px 18px;font-weight:700;font-size:15px;line-height:1.4}
+#patients li{display:grid;grid-template-columns:54px 1fr auto;align-items:center;gap:10px;padding:7px 18px;border-top:1px solid #eee6f5}
+#patients time{font-size:13px;font-weight:700;color:var(--lilac)}#patients b{color:var(--ink)}#patients small{font-size:13px;color:var(--soft)}
+#patients i{font-style:normal;font-size:12px;border-radius:10px;padding:2px 9px;background:var(--wait);color:var(--muted)}
+#patients i.ok{background:var(--ok);color:var(--ok-ink)}#patients i.lab{background:var(--lab);color:var(--lab-ink)}
+#pager{display:flex;align-items:center;justify-content:space-between;padding:9px 18px;border-top:1px solid #eee6f5;font-size:14px}
+#pager button{background:var(--wait);color:var(--muted);border:0;border-radius:7px;padding:6px 14px;font:600 14px "Noto Sans","Segoe UI",Arial,sans-serif}
+header b{letter-spacing:-.01em}.week{line-height:1.3}.week li span{color:inherit}
+#help{position:fixed;right:28px;bottom:22px;z-index:var(--z-help);background:var(--sun);color:var(--sun-ink);line-height:1.4}

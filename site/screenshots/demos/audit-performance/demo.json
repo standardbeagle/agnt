@@ -1,0 +1,128 @@
+{
+  "name": "audit-performance",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-perf",
+    "PROXY_PORT": 18602,
+    "UPSTREAM_PORT": 18600
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18600/",
+    "upstreamReadyMs": 40000,
+    "proxy": {
+      "id": "demo-perf",
+      "target": "http://127.0.0.1:18600",
+      "port": 18602
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "shop",
+      "at": "mark:beat:crawl",
+      "dur": 2.2,
+      "text": "One photo. Over four seconds.",
+      "push": 1.06
+    },
+    {
+      "id": "shop",
+      "type": "browser",
+      "script": "./segments/shop.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · performance audit",
+      "title": "Fast for everyone, not just you.",
+      "chip": "F → A",
+      "sub": "agnt measures how your live page loads, and names what holds it up.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this page for a bike shop. It looks great. But load it on a slow connection: a blank screen, and then one photo crawls in."
+      },
+      {
+        "id": "n2",
+        "beat": "audit",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude runs agnt's performance audit."
+      },
+      {
+        "id": "n3",
+        "beat": "lcp",
+        "text": "The main picture takes over four seconds to show up. Google counts that as poor."
+      },
+      {
+        "id": "n4",
+        "beat": "scripts",
+        "text": "agnt says why. Three scripts have to load before the page can draw anything, and two of them come from other companies."
+      },
+      {
+        "id": "n5",
+        "beat": "photos",
+        "text": "And the photos are enormous. The big one is almost six megabytes, four times wider than its space."
+      },
+      {
+        "id": "n6",
+        "beat": "fix",
+        "text": "Claude lets the page draw first and run the scripts after, and swaps in photos that fit."
+      },
+      {
+        "id": "n7",
+        "beat": "after",
+        "text": "Same slow connection, same audit. The picture is there in under a second, and the grade goes from F to A."
+      },
+      {
+        "id": "n8",
+        "beat": "widget",
+        "text": "The chat button is still slow to arrive. It just doesn't hold up the page any more."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

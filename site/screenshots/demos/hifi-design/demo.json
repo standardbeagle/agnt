@@ -1,0 +1,138 @@
+{
+  "name": "hifi-design",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-hifi-design",
+    "PROXY_PORT": 18814,
+    "UPSTREAM_PORT": 18804
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18804/",
+    "proxy": {
+      "id": "demo-hifi-design",
+      "target": "http://127.0.0.1:18804",
+      "port": 18814
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "take",
+      "push": 1.06,
+      "at": "mark:restyled-0.4",
+      "dur": 5,
+      "text": "One change. Every card."
+    },
+    {
+      "id": "earlier",
+      "type": "browser",
+      "script": "./segments/earlier.mjs",
+      "endAt": "mark:cut"
+    },
+    {
+      "id": "take",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "mark:say:n2-0.05",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "kicker": "agnt · design board",
+      "title": "Design it with your AI, in the browser.",
+      "footer": "One board, from wireframe to finished look. Saved in your project.",
+      "sub": "Components, colours and clickable pages. You make them; your AI helps when you ask."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Design a page right in your browser, and ask your AI coding assistant to help."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. This is its design board. You open it from the tools menu, with a ferry timetable you saved as a wireframe."
+      },
+      {
+        "id": "n3",
+        "text": "You turn one crossing into a component. Then you drop in copies, and give each its own time."
+      },
+      {
+        "id": "n4",
+        "text": "Link a card to the seats page, and press Play. It clicks through, like the real thing."
+      },
+      {
+        "id": "n5",
+        "text": "Then switch from wireframe to the finished look. Same board, same layout."
+      },
+      {
+        "id": "n6",
+        "text": "Save, and ask Claude to change the board: your navy, rounder corners, and a button that stands out."
+      },
+      {
+        "id": "n7",
+        "text": "Claude edits the board's file, and agnt's board tool checks it for mistakes."
+      },
+      {
+        "id": "n8",
+        "beat": "restyled",
+        "text": "Your open board picks up the change by itself. One edit, and all three crossings follow."
+      },
+      {
+        "id": "n9",
+        "text": "And the links still work."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Design it with your AI, in the"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "browser.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

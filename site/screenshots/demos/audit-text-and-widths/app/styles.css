@@ -1,0 +1,19 @@
+:root{--sea:#0d3b4f;--foam:#eaf3f4;--red:#c8372d;--ink:#10262f;--line:#c6d8db}
+*{box-sizing:border-box}
+body{margin:0;background:var(--foam);color:var(--ink);font:17px/1.5 "Noto Sans","Segoe UI",Arial,sans-serif}
+header{background:var(--sea);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 36px}
+header b{font-size:23px}
+nav{display:flex;gap:8px}nav button{height:44px;background:none;color:#fff;border:1.5px solid transparent;border-radius:8px;padding:0 12px;font:inherit}
+nav [aria-current]{border-color:#fff}
+main{display:flex;flex-wrap:wrap;gap:24px;padding:26px 36px}
+#trip{flex:1 1 300px;min-width:0}
+h1{font-size:38px;line-height:1.45;margin:0}.sub{margin:2px 0 18px}
+table{width:100%;min-width:720px;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:15px 14px;border-bottom:1px solid var(--line)}th{background:#d8e8ea;font-size:15px}
+#pay{flex:0 0 300px;background:#fff;border-radius:12px;border-top:6px solid var(--red);padding:18px 22px 24px}
+h2{font-size:22px;line-height:1.4;margin:0 0 8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row .what{width:150px;overflow:hidden;white-space:nowrap}
+.total{font-size:20px;border:0}
+.step{display:flex;gap:10px;align-items:center}.step button{width:26px;height:26px;border:1px solid var(--sea);border-radius:6px;background:#fff;color:var(--sea);font:700 16px/1 Arial,sans-serif;padding:0}
+#book{width:150px;height:48px;overflow:hidden;white-space:nowrap;background:var(--red);color:#fff;border:0;border-radius:9px;font:700 17px "Noto Sans","Segoe UI",Arial,sans-serif;padding:0 16px;margin-top:10px}

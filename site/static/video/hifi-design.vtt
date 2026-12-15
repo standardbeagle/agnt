@@ -1,0 +1,77 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:02.362
+Design a page right in your browser,
+
+00:00:02.362 --> 00:00:04.596
+and ask your AI coding assistant to help.
+
+00:00:06.149 --> 00:00:07.931
+agnt wraps your AI coding tools,
+
+00:00:07.931 --> 00:00:10.326
+and gives them a live view of your browser.
+
+00:00:10.326 --> 00:00:11.718
+This is its design board.
+
+00:00:11.718 --> 00:00:13.500
+You open it from the tools menu,
+
+00:00:13.500 --> 00:00:16.173
+with a ferry timetable you saved as a wireframe.
+
+00:00:16.728 --> 00:00:18.919
+You turn one crossing into a component.
+
+00:00:18.919 --> 00:00:20.267
+Then you drop in copies,
+
+00:00:20.267 --> 00:00:21.783
+and give each its own time.
+
+00:00:22.336 --> 00:00:24.952
+Link a card to the seats page, and press Play.
+
+00:00:24.952 --> 00:00:27.170
+It clicks through, like the real thing.
+
+00:00:28.730 --> 00:00:31.628
+Then switch from wireframe to the finished look.
+
+00:00:31.628 --> 00:00:33.077
+Same board, same layout.
+
+00:00:33.618 --> 00:00:35.740
+Save, and ask Claude to change the board:
+
+00:00:35.740 --> 00:00:37.137
+your navy, rounder corners,
+
+00:00:37.137 --> 00:00:38.638
+and a button that stands out.
+
+00:00:41.907 --> 00:00:43.423
+Claude edits the board's file,
+
+00:00:43.423 --> 00:00:45.696
+and agnt's board tool checks it for mistakes.
+
+00:00:47.173 --> 00:00:49.533
+Your open board picks up the change by itself.
+
+00:00:49.533 --> 00:00:51.636
+One edit, and all three crossings follow.
+
+00:00:52.575 --> 00:00:53.845
+And the links still work.
+
+00:00:54.877 --> 00:00:55.659
+agnt.
+
+00:00:55.909 --> 00:00:58.480
+Design it with your AI, in the
+
+00:00:58.815 --> 00:00:59.679
+browser.
+

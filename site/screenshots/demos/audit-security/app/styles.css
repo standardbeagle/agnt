@@ -1,0 +1,19 @@
+:root { --bg: #1a1310; --panel: #261c17; --line: #43332a; --text: #f3e7dc; --dim: #c4ab99; --copper: #e08a4f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 "Noto Sans", system-ui, sans-serif; }
+header { display: flex; align-items: baseline; gap: 18px; padding: 20px 44px; border-bottom: 1px solid var(--line); }
+.brand { letter-spacing: .22em; font-weight: 800; color: var(--copper); font-size: 20px; }
+.who { color: var(--dim); }
+main { display: grid; grid-template-columns: 1fr 360px; gap: 26px; padding: 28px 44px; }
+h1 { margin: 0 0 16px; font-size: 32px; }
+h2 { margin: 0 0 8px; font-size: 19px; }
+table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 14px; overflow: hidden; }
+th, td { text-align: left; padding: 17px 20px; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-size: 14px; font-weight: 600; }
+td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.side { display: grid; gap: 20px; align-content: start; padding-top: 58px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.card p { margin: 0 0 14px; color: var(--dim); }
+#note-body { overflow-wrap: anywhere; }
+#note-body button { margin-top: 12px; }
+.card button { font: inherit; font-weight: 700; width: 100%; padding: 13px; border: 0; border-radius: 10px; background: var(--copper); color: #1a1310; }

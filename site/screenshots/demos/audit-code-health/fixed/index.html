@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Juniper Vets · Front desk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header><b>Juniper Vets</b><span>Front desk</span><ul class="week"><li><b>Mon</b><span>14</span></li><li><b>Tue</b><span>15</span></li><li><b>Wed</b><span>16</span></li><li><b>Thu</b><span>17</span></li><li><b>Fri</b><span>18</span></li><li><b>Sat</b><span>19</span></li><li><b>Sun</b><span>20</span></li></ul></header>
+<main>
+<section id="list" class="panel"><h2>Patients <em id="count"></em></h2><ul id="patients"></ul><div id="pager"><button type="button" id="prev">Back</button><span id="page"></span><button type="button" id="next">Next</button></div></section>
+<form id="new" class="panel"><h2>New appointment</h2><label for="new-name">Owner</label><input id="new-name" value=""><label for="new-pet">Pet</label><input id="new-pet" value=""><label for="new-phone">Phone</label><input id="new-phone" value=""><button type="button">Book visit</button></form>
+<form id="owner" class="panel"><h2>Owner details</h2><label for="owner-name">Owner</label><input id="owner-name" value="Rosa Moreau"><label for="owner-email">Email</label><input id="owner-email" value="rosa@example.test"><label for="owner-phone">Phone</label><input id="owner-phone" value="555 0142"><button type="button">Save changes</button></form>
+</main>
+<div id="help">Help</div>
+<script src="/app.js"></script>
+</body>
+</html>

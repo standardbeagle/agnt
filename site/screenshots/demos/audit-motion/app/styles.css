@@ -1,0 +1,18 @@
+:root{--night:#07141d;--mist:#cfe3e8;--sand:#ffcf94}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(900px 600px at 25% 40%,#123a4b,#07141d);color:#eaf6f8;font:17px/1.5 "Noto Sans","Segoe UI",Arial,sans-serif}
+header{display:flex;align-items:center;gap:40px;padding:20px 48px}header b{font-size:25px;letter-spacing:-.02em}nav{display:flex;gap:26px;color:var(--mist)}
+main{display:flex;gap:44px;align-items:center;padding:24px 48px}
+#cover{position:relative;width:420px;height:500px;flex:none}#cover svg{position:relative;width:420px;height:500px;border-radius:26px;background:linear-gradient(#1d3b5c,#c9826b);display:block}
+#glow{position:absolute;inset:2px;border-radius:26px;box-shadow:0 0 44px 14px #ffb87a;opacity:.2;animation:breathe 4s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.2}to{opacity:.23}}
+#panel{flex:1;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:34px 38px;min-height:500px;display:flex;flex-direction:column;justify-content:center;backdrop-filter:blur(14px)}
+.kind{color:var(--sand);font-weight:700;margin:0}h1{font-size:46px;line-height:1.2;margin:6px 0}.by{color:var(--mist);margin:0 0 34px}
+#bar{height:8px;border-radius:4px;background:rgba(255,255,255,.16);overflow:hidden}
+#fill{display:block;height:8px;border-radius:4px;background:var(--sand);width:29%;animation:drift 3s linear infinite alternate}
+@keyframes drift{from{width:29%}to{width:29.2%}}
+.time{display:flex;justify-content:space-between;font-size:15px;color:var(--mist);margin:8px 0 26px}
+.ctl{display:flex;align-items:center;gap:18px}
+#play{background:var(--sand);color:#2a1a06;border:0;border-radius:30px;font:700 18px "Noto Sans","Segoe UI",Arial,sans-serif;padding:14px 34px}
+#meter{display:flex;gap:5px;align-items:flex-end;height:26px}#meter i{width:5px;height:26px;border-radius:3px;background:var(--sand);transform:scaleY(.15);transform-origin:bottom}
+#grain{position:fixed;inset:0;pointer-events:none;opacity:.06;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.8' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}

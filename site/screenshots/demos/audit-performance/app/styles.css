@@ -1,0 +1,19 @@
+:root{--ink:#1d2a22;--paper:#f5f1e8;--moss:#2f6b4f;--ember:#e8632c;--line:#ddd5c5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Noto Sans","Segoe UI",Arial,sans-serif}
+header{display:flex;align-items:center;gap:40px;padding:16px 40px}
+header b{font:800 26px/1 "Noto Sans",Arial,sans-serif;letter-spacing:-.03em}
+nav{display:flex;gap:26px;flex:1;font-size:15px}
+.bag{font-size:15px;border:1.5px solid var(--ink);border-radius:20px;padding:5px 14px}.bag i{font-style:normal;font-weight:700}
+.hero{display:flex;align-items:center;gap:36px;padding:4px 40px 18px}
+.copy{flex:1}
+.copy .tag{color:#b5430f;font-weight:700;margin:0}
+h1{font:800 46px/1.04 "Noto Sans",Arial,sans-serif;letter-spacing:-.035em;margin:8px 0 12px}
+.copy p{margin:0 0 18px;max-width:34ch}
+button{background:var(--moss);color:#fff;border:0;border-radius:8px;padding:13px 22px;font:700 16px "Noto Sans",Arial,sans-serif}
+.hero img{border-radius:14px;background:#e6dfd0;object-fit:cover}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:0 40px 30px}
+.cards article{display:flex;gap:16px;align-items:center;background:#fffdf8;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.cards img{width:190px;height:119px;object-fit:cover;background:#e6dfd0}
+.cards h2{margin:0;font-size:20px}.cards p{margin:0;font-size:14px}.stars{color:#a04a0c;min-height:21px}
+#chat{position:fixed;right:56px;bottom:148px;background:var(--ink);color:#fff;border-radius:24px;padding:10px 18px;font-size:14px}

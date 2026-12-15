@@ -1,0 +1,135 @@
+{
+  "name": "sketch-revise",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-sketch-revise",
+    "PROXY_PORT": 18812,
+    "UPSTREAM_PORT": 18802
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18802/",
+    "proxy": {
+      "id": "demo-sketch-revise",
+      "target": "http://127.0.0.1:18802",
+      "port": 18812
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "take",
+      "push": 1.06,
+      "at": "mark:missed-0.2",
+      "dur": 5,
+      "text": "Built. In the wrong place."
+    },
+    {
+      "id": "earlier",
+      "type": "browser",
+      "script": "./segments/earlier.mjs",
+      "endAt": "mark:cut"
+    },
+    {
+      "id": "take",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "mark:say:n2-0.05",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "kicker": "agnt · sketch mode",
+      "title": "Your sketch has the last word.",
+      "footer": "Compare, edit, send again. Measured on the live page each time.",
+      "sub": "agnt lays your drawing back over the build and checks every box."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "Your AI coding assistant built two panels from a sketch. They came out in the wrong place."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. You draw what you want on the page: a wide panel for watering, and a narrow one for alerts."
+      },
+      {
+        "id": "n3",
+        "text": "Attach it. Forgot a label? Edit it from the panel, and the new version replaces the old one."
+      },
+      {
+        "id": "n3b",
+        "text": "Send, and Claude builds both panels."
+      },
+      {
+        "id": "n4",
+        "beat": "missed",
+        "text": "On reload, agnt lays your sketch over the page and measures. Watering came out far too wide. And in the Alerts box: nothing here yet."
+      },
+      {
+        "id": "n5",
+        "text": "You don't start over. Edit sketch brings your drawing back. Add a note, side by side, and send it again."
+      },
+      {
+        "id": "n7",
+        "text": "Claude finds the cause. The two columns only started at fourteen hundred pixels, and your window is narrower. One number to change."
+      },
+      {
+        "id": "n8",
+        "beat": "landed",
+        "text": "The same check again. Both panels are right where you drew them."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Your sketch has the last"
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "word.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

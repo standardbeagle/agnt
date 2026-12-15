@@ -1,0 +1,26 @@
+:root { --ink: #1d2145; --violet: #5b4bc4; --mist: #f1effa; --hint: #a7a3c9; --book: #a99cf0; --line: #d9d5ef; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--mist); color: var(--ink); font: 17px/1.45 "Noto Sans", system-ui, sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 16px 48px; background: var(--ink); }
+.brand { color: white; font-size: 21px; font-weight: 700; }
+nav { display: flex; gap: 26px; }
+nav a { color: white; text-decoration: none; }
+main { display: grid; grid-template-columns: 1fr 330px; gap: 28px; padding: 26px 48px; align-items: start; }
+.panel, aside { background: white; border-radius: 18px; padding: 24px 28px; }
+h1 { margin: 0; font-size: 34px; }
+h2 { margin: 14px 0 0; font-size: 22px; }
+.hint { color: var(--hint); margin: 4px 0 16px; }
+form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+form > :not(.field) { grid-column: 1 / -1; }
+.field { display: grid; gap: 5px; font-weight: 600; }
+.field input, .field select { font: inherit; font-weight: 400; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; width: 100%; background: white; color: var(--ink); height: 48px; }
+.actions { display: flex; align-items: center; gap: 14px; }
+.month { font-weight: 600; }
+.icon { width: 42px; height: 42px; border-radius: 50%; border: 2px solid var(--line); background: white; padding: 8px; }
+.icon svg { width: 100%; fill: none; stroke: var(--violet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.slots { display: flex; gap: 12px; }
+.slots button { font: inherit; padding: 9px 20px; border-radius: 10px; border: 2px solid var(--line); background: white; color: var(--ink); }
+.book { font: inherit; font-size: 19px; font-weight: 700; padding: 14px; border: 0; border-radius: 12px; background: var(--book); color: white; }
+#policy { margin: 0; }
+aside img { width: 100%; display: block; border-radius: 12px; }
+:focus-visible { outline: 4px solid #f2a33c; outline-offset: 3px; }

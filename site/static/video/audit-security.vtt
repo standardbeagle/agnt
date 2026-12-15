@@ -1,0 +1,98 @@
+WEBVTT
+
+00:00:02.167 --> 00:00:03.587
+Your coding assistant built
+
+00:00:03.587 --> 00:00:05.533
+this order desk for a coffee roaster.
+
+00:00:05.533 --> 00:00:07.690
+See the refund button in the latest note?
+
+00:00:07.690 --> 00:00:08.847
+A customer typed that.
+
+00:00:09.396 --> 00:00:11.166
+The page shows whatever it's given,
+
+00:00:11.166 --> 00:00:12.278
+even a working button.
+
+00:00:12.278 --> 00:00:14.149
+And there are problems you can't see.
+
+00:00:14.686 --> 00:00:16.995
+agnt wraps your AI coding tools, and gives
+
+00:00:16.995 --> 00:00:19.525
+them a supercharged view of your live browser.
+
+00:00:19.525 --> 00:00:21.889
+Claude runs its security audit on the page.
+
+00:00:22.421 --> 00:00:24.570
+It reads the page, its own scripts,
+
+00:00:24.570 --> 00:00:26.781
+and what they store. The grade is F,
+
+00:00:26.781 --> 00:00:28.439
+with two critical problems.
+
+00:00:28.965 --> 00:00:30.882
+First, a payment key inside code
+
+00:00:30.882 --> 00:00:32.618
+that every visitor downloads.
+
+00:00:32.618 --> 00:00:35.134
+Then a discount formula that runs as code.
+
+00:00:35.688 --> 00:00:37.915
+A sign-in token is left in browser storage.
+
+00:00:37.915 --> 00:00:39.210
+And the card reader takes
+
+00:00:39.210 --> 00:00:40.557
+messages from any website.
+
+00:00:41.121 --> 00:00:42.767
+Claude moves the key to the server,
+
+00:00:42.767 --> 00:00:44.553
+and does the sum without running code.
+
+00:00:44.553 --> 00:00:45.729
+It checks who is sending,
+
+00:00:45.729 --> 00:00:47.139
+and shows notes as plain text.
+
+00:00:47.921 --> 00:00:49.473
+Same page, same audit:
+
+00:00:49.473 --> 00:00:52.012
+F to A. The button is just text now.
+
+00:00:52.557 --> 00:00:53.656
+One warning is left,
+
+00:00:53.656 --> 00:00:55.745
+about other sites embedding this page.
+
+00:00:55.745 --> 00:00:57.119
+And this is a page check;
+
+00:00:57.119 --> 00:00:59.318
+it doesn't replace a full security test.
+
+00:01:00.924 --> 00:01:01.602
+agnt.
+
+00:01:01.852 --> 00:01:02.715
+Find it before
+
+00:01:03.082 --> 00:01:03.760
+they do.
+

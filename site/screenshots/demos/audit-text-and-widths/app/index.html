@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halden Ferries</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header><b>Halden Ferries</b><nav aria-label="Language"><button type="button" id="en" lang="en">English</button><button type="button" id="de" lang="de">Deutsch</button></nav></header>
+<main>
+<section id="trip">
+  <h1 data-t="title">Book your crossing</h1>
+  <p class="sub" data-t="sub">Halden to Kragen Island, Saturday 18 July</p>
+  <div class="table"><table id="times">
+    <thead><tr><th data-t="leaves">Leaves</th><th data-t="arrives">Arrives</th><th data-t="ship">Ship</th><th data-t="deck">Car deck</th><th data-t="price">Price</th></tr></thead>
+    <tbody>
+      <tr><td>07:15</td><td>08:40</td><td>Nordlys</td><td data-t="open">Open</td><td>€24</td></tr>
+      <tr><td>10:30</td><td>11:55</td><td>Skarven</td><td data-t="few">Few left</td><td>€31</td></tr>
+      <tr><td>14:05</td><td>15:30</td><td>Nordlys</td><td data-t="open">Open</td><td>€31</td></tr>
+      <tr><td>18:45</td><td>20:10</td><td>Skarven</td><td data-t="full">Full</td><td>€28</td></tr>
+    </tbody>
+  </table></div>
+</section>
+<aside id="pay">
+  <h2 data-t="yours">Your booking</h2>
+  <div class="row"><span data-t="adults">Adults</span><span class="step"><button type="button" aria-label="Fewer">−</button><b>2</b><button type="button" aria-label="More">+</button></span></div>
+  <div class="row"><span class="what" data-t="vehicle">Car space</span><b>€18</b></div>
+  <div class="row total"><span data-t="total">Total</span><b>€80</b></div>
+  <button type="button" id="book" data-t="book">Book now</button>
+</aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

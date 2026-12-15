@@ -1,0 +1,127 @@
+{
+  "name": "audit-text-and-widths",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-text",
+    "PROXY_PORT": 18622,
+    "UPSTREAM_PORT": 18620
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18620/",
+    "proxy": {
+      "id": "demo-text",
+      "target": "http://127.0.0.1:18620",
+      "port": 18622
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "ferry",
+      "at": "mark:beat:phone+1.6",
+      "dur": 2.2,
+      "text": "Where did the prices go?",
+      "push": 1.06
+    },
+    {
+      "id": "ferry",
+      "type": "browser",
+      "script": "./segments/ferry.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt · text and width checks",
+      "title": "Find it before your customers do.",
+      "chip": "3 widths · 2 languages",
+      "sub": "agnt checks your live page for cut-off text and layouts that won't fit.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your coding assistant built this booking page for a ferry line. On your laptop, in English, it looks finished."
+      },
+      {
+        "id": "n2",
+        "beat": "agnt",
+        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. So Claude asks agnt what could break."
+      },
+      {
+        "id": "n3",
+        "beat": "risk",
+        "text": "agnt's responsive risk check finds two weak spots. The timetable won't go narrower than seven hundred twenty pixels, wider than any phone. And these buttons are too small for a thumb."
+      },
+      {
+        "id": "n4",
+        "beat": "phone",
+        "text": "The responsive audit proves it. It loads the page at phone, tablet and desktop width, and on the phone, the prices are off the screen."
+      },
+      {
+        "id": "n5",
+        "beat": "german",
+        "text": "Now the same page in German. The words are longer, and two of them are cut off."
+      },
+      {
+        "id": "n5b",
+        "beat": "clipped",
+        "text": "agnt's text check measures how much is hidden, even on the Book button."
+      },
+      {
+        "id": "n6",
+        "beat": "fix",
+        "text": "Claude stacks the timetable on narrow screens, makes the small buttons thumb-sized, and gives long words room."
+      },
+      {
+        "id": "n7",
+        "beat": "after",
+        "text": "Then agnt checks both languages at all three widths. Nothing is cut off, and nothing runs off the screen."
+      },
+      {
+        "id": "n8a",
+        "text": "agnt. <#0.15#> Give your AI"
+      },
+      {
+        "id": "n8",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

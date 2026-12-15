@@ -1,0 +1,147 @@
+{
+  "name": "wireframe-board",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "env": {
+    "PROXY_ID": "demo-wireframe-board",
+    "PROXY_PORT": 18813,
+    "UPSTREAM_PORT": 18803
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:18803/",
+    "proxy": {
+      "id": "demo-wireframe-board",
+      "target": "http://127.0.0.1:18803",
+      "port": 18813
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "take",
+      "push": 1.05,
+      "at": "mark:planned",
+      "dur": 2.5,
+      "text": "Wireframe in."
+    },
+    {
+      "id": "hook-page",
+      "type": "coldopen",
+      "from": "take",
+      "push": 1.05,
+      "at": "mark:built+0.1",
+      "dur": 2.9,
+      "text": "Page out."
+    },
+    {
+      "id": "earlier",
+      "type": "browser",
+      "script": "./segments/earlier.mjs",
+      "endAt": "mark:cut"
+    },
+    {
+      "id": "take",
+      "type": "browser",
+      "script": "./segments/take.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "mark:say:n2-0.05",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "kicker": "agnt · design board",
+      "title": "Draw the plan. Get the page.",
+      "footer": "Saved in your project as .agnt/designs, next to the code.",
+      "sub": "You lay it out. Your coding assistant builds it when you send it."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "at": "hook",
+        "text": "You drew this wireframe in your browser. Your AI coding assistant built it into a real page."
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. This page was empty, so you open the design board from agnt's tools, and plan it yourself."
+      },
+      {
+        "id": "n3",
+        "text": "Start from a template: Dashboard."
+      },
+      {
+        "id": "n4",
+        "text": "Every block is real page layout. Add a map, then drag it above the chart."
+      },
+      {
+        "id": "n5",
+        "text": "See the same board as a phone, a tablet and a desktop. On the phone, the numbers sit two by two. On the desktop, the menu moves to the side."
+      },
+      {
+        "id": "n6",
+        "text": "When you're happy, Send to AI saves the board in your project, and writes the request for you."
+      },
+      {
+        "id": "n7",
+        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
+      },
+      {
+        "id": "n8",
+        "beat": "built",
+        "text": "And it builds the page, with your app's own look and today's bookings."
+      },
+      {
+        "id": "n9",
+        "text": "Make the window narrower, and the page changes the way the board did. agnt checks all three widths."
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Draw the plan. Get the"
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "page.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  },
+  "lint": {
+    "strict": true
+  }
+}

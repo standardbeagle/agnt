@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+<script src="/dates.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="logo" href="/">Fernhill <b>Bike Hire</b></a>
+  <nav><a href="/bikes">Bikes</a><a href="/trails">Trails</a><a href="/prices">Prices</a></nav>
+  <p class="status" id="slot-shop"></p>
+</header>
+<main>
+  <section class="hero">
+    <div class="words">
+      <h2>Ride the valley today</h2>
+      <p class="lede">Pick a bike, pick a time, and collect it from the station yard.</p>
+      <form class="book" method="post" action="/book">
+        <input name="day" value="Saturday 20 June">
+        <input name="time" value="09:30">
+        <button type="button" class="go">Find a bike</button>
+        <button type="button" class="map"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 1a6 6 0 0 1 6 6c0 5-6 12-6 12S4 12 4 7a6 6 0 0 1 6-6Z" fill="currentColor"/></svg></button>
+      </form>
+    </div>
+    <img class="photo" src="/valley.svg">
+  </section>
+  <section class="row">
+    <div class="list">
+      <h3>Ready to ride</h3>
+      <div class="bikes" id="slot-bikes"></div>
+    </div>
+    <aside class="side">
+      <h3>On the trail</h3>
+      <div id="slot-weather"></div>
+      <p class="more"><a href="https://example.com/trails" target="_blank">Read more</a> <a href="#">More</a></p>
+    </aside>
+  </section>
+</main>
+<script>
+const API_KEY = 'fernhill-demo-not-a-real-key';
+const $ = (id) => document.getElementById(id);
+const get = (url) => fetch(url).then((r) => r.json());
+
+function loader(box, text) {
+  const el = document.createElement('div');
+  el.className = 'loader';
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  box.append(el);
+  return el;
+}
+
+async function step(box, text, url) {
+  const l = loader($(box), text);
+  const data = await get(url);
+  l.remove();
+  return data;
+}
+
+async function load() {
+  const shop = await step('slot-shop', 'Opening hours…', '/api/shop');
+  $('slot-shop').innerHTML = shop.text;
+  await get('/api/shop');
+  const bikes = await step('slot-bikes', 'Loading bikes…', '/api/bikes');
+  for (const b of bikes) {
+    $('slot-bikes').innerHTML += `<div class="bike" id="bike" style="box-shadow: 0 2px 6px #0001; border-top: 4px solid #1f6b41">
+      <strong>${b.name}</strong><span class="note">${b.note}</span><span class="price"></span></div>`;
+  }
+  const weather = await step('slot-weather', 'Trail weather…', '/api/weather?key=' + API_KEY);
+  $('slot-weather').innerHTML = `<strong>${weather.now}</strong><p class="note">${weather.later}</p>`;
+  const prices = document.querySelectorAll('.price');
+  for (let i = 0; i < bikes.length; i++) {
+    const p = await get(`/api/bikes/${bikes[i].id}/price`);
+    prices[i].textContent = p.text;
+  }
+  const tip = document.createElement('p');
+  tip.className = 'tip';
+  tip.textContent = 'Helmets are free with every hire this month.';
+  document.querySelector('main').prepend(tip);
+  document.body.dataset.ready = '1';
+}
+load();
+</script>
+</body>
+</html>
