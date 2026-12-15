@@ -1,5 +1,27 @@
 # Changelog - agnt
 
+## [Unreleased]
+
+### Added
+- **Page structure.** **Tools → Page structure** in the panel breaks the live
+  page into its container boxes: an outline of the containers that matter,
+  with wrapper runs folded, each tagged with what it starts and why
+  (`positioned: sticky`, `containing block for 1 fixed descendant · transform`,
+  `stacking context · opacity: 0.85`, `scroll container`, `grid 2 cols`).
+  Overlaps, containing-block traps, ineffective z-index, click interception
+  and clipped content are flagged in the outline. Hover an entry to outline
+  it on the page with its stacking root and containing block, turn on **Show
+  on page** to draw every context box colour-coded, and **Send to AI** to
+  attach the structure as compact text. The same reading is
+  `__devtool.pageStructure()` over `proxy exec`.
+- **Overlap check.** `__devtool.findOverlaps()` reports a box drawn over
+  another one's visible area, naming the box on top and what put it there.
+- **Element context.** An element you pick in the panel now tells your AI
+  where it sits: its parent chain up to `<body>`, with its containing block
+  and stacking context marked and their causes, and a summary of its
+  children, flagging any that overflow it or overlap a sibling. Hover the
+  chip to see the chain before you send. Also `__devtool.elementContext()`.
+
 ## [0.17.1] - 2026-12-14
 
 ### Fixed

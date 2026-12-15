@@ -1097,8 +1097,9 @@ per-connection frame-rate cap.
 
 **Diagnostics** (categories):
 - Element Inspection (9): getElementInfo, getPosition, getComputed, etc.
-- Layout Diagnostics (4): findOverflows, findStackingContexts, findOffscreen (all bounded:
-  4000-element scan, 100 results, `total`/`capped` reported), diagnoseLayoutIssues
+- Layout Diagnostics (7): findOverflows, findStackingContexts, findOffscreen (all bounded:
+  4000-element scan, 100 results, `total`/`capped` reported), diagnoseLayoutIssues,
+  findOverlaps, pageStructure, elementContext
 - Accessibility (5): getA11yInfo, auditAccessibility (3 modes), getContrast, etc.
 - Quality Auditing (10+): auditDOMComplexity, auditPageQuality, auditCSS, etc.
 
@@ -1231,6 +1232,67 @@ context. `getStackingChain` is not a `__devtool` method: it exists only as
   `ignored` counts the findings it suppressed. agnt's own injection is never
   a subject, a cause or an overlay (all reads go through
   `window.__devtool_page`, below).
+
+- **`findOverlaps()`** (= `window.__devtool_layout.findOverlaps()`) → boxes
+  drawn over another box's visible area, in diagnoseLayoutIssues' finding shape
+  with `check: 'overlap'`: `selector` is the covered box, `cause` the one on
+  top, `cause_property` what put it there (`position:relative`, `transform`,
+  `negative margin`, `flow`), plus `overlap: {width, height, percent, at}`.
+  Hit-test based, so it reports what is painted, in the visible viewport only
+  (`viewport_only: true`). One overlap is one finding: the covering element is
+  climbed to its outermost box and a covered child of an already-covered
+  parent is not repeated. Not reported: pinned fixed/sticky bars (scroll moves
+  content under them; click-interception decides those) and an absolute box
+  placed inside a positioned ancestor that also holds the covered box (a badge
+  on a card). Bounded: 600 candidate boxes, 15 findings, `total`/`capped`.
+  `data-agnt-ignore="overlap"` suppresses one, counted in `ignored`. It is a
+  separate call so diagnoseLayoutIssues keeps its five checks and `by_check`
+  keys.
+
+- **`pageStructure(opts?)`** (`page-structure.js`; the panel's **Tools → Page
+  structure**) → the whole page as its container box hierarchy. The outline
+  keeps the meaningful containers: positioned elements, containing blocks,
+  stacking contexts, scroll and clip containers, flex/grid containers,
+  sectioning elements, block containers holding two or more boxes, and any box
+  a problem names. Runs of trivial wrappers fold into the child (`wrappers: N`).
+  Each entry is `{id, label, selector, tag, rect, display, position, zIndex?,
+  tags:[{kind, label, cause}], problems, wrappers, stackingRootSelector,
+  children}`; tag kinds are `positioned` (`positioned: sticky`),
+  `containing-block` (`containing block for 1 fixed, 2 absolute descendants`,
+  cause e.g. `transform: matrix(…)` or `position: relative`), `stacking`
+  (cause from `utils.stackingContextTriggers`, the list getStacking and
+  findStackingContexts share), `scroll` / `clip` (`overflow-y: auto`), and
+  `layout` (`grid 2 cols (1fr 1fr)`, `flex column`). `problems[]` is
+  diagnoseLayoutIssues plus findOverlaps, each with `node` / `causeNode` ids
+  into the outline. `text` is the compact form the panel's Send to AI attaches
+  (outline lines like `section.trap 500×300 [containing block for 1 fixed
+  descendant (transform: …); stacking context (transform: …)]`, problems with
+  their cause). Options: `{format:'text'}` returns only the text,
+  `{selected:'n12'}` appends that entry's detail, `{maxNodes:N}` lowers the
+  outline limit. Bounded by the shared 4000-element scan budget and 500 outline
+  entries; `capped`, `walkCapped`, `nodesCapped` say which. Selectors only,
+  never DOM nodes; agnt's own UI is excluded.
+
+  ```
+  proxy {action:"exec", code:"return __devtool.pageStructure({format:'text'})"}
+  ```
+
+- **`elementContext(selector)`** → where one element sits: its ancestor chain
+  up to `<body>` (trivial wrappers folded and counted), each with display
+  (`grid 2 cols`, `flex column`), position, size and the same tags as
+  pageStructure; the element's actual `containingBlock` (`{selector, label,
+  cause, trap}`: for fixed, the nearest ancestor with a transform-like
+  property or the viewport; for absolute, the nearest positioned or trapping
+  ancestor; in flow, the nearest block container) and nearest
+  `stackingContext`, both also marked on their ancestor entry; and
+  `children: {count, items, more}` (first 8, plus any child that overflows
+  the element or overlaps a sibling, flagged `overflows` / `clipped` /
+  `overlaps`). `breadcrumb` is `body › main.layout(grid) ›
+  section.trap(transform → containing block) › div.toast`; `text` is the
+  indented form the AI receives. The panel's element picker attaches the
+  same reading to every Element attachment (`data.context`,
+  `data.breadcrumb`), and the composed message carries the text under the
+  element's line.
 
 - **`window.__devtool_page`** (`page-dom.js`) is the one way auditors and
   analyzers read the host page. Root: the host app's document, resolved

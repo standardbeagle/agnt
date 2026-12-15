@@ -1770,7 +1770,8 @@
     { id: 'performance', label: 'Perf', title: 'Performance metrics' },
     { id: 'interactions', label: 'Interact', title: 'User interactions' },
     { id: 'history', label: 'History', title: 'Event history' },
-    { id: 'chaos', label: 'Chaos', title: 'Chaos engineering — failure injection' }
+    { id: 'chaos', label: 'Chaos', title: 'Chaos engineering — failure injection' },
+    { id: 'structure', label: 'Structure', title: 'Page structure — container boxes, positioning and stacking contexts, overlaps' }
   ];
   var TAB_IDS = TABS.map(function(t) { return t.id; });
 
@@ -1830,6 +1831,7 @@
   }
 
   function switchTab(tabId) {
+    if (state.activeTab === 'structure' && tabId !== 'structure' && I.leaveStructureTab) I.leaveStructureTab();
     state.activeTab = tabId;
 
     // Save to localStorage
@@ -1884,6 +1886,9 @@
         break;
       case 'compose':
         renderComposeTab(content);
+        break;
+      case 'structure':
+        if (I.renderStructureTab) I.renderStructureTab(content);
         break;
     }
 
@@ -2263,7 +2268,7 @@
     btn.innerHTML = ICONS.actions + '<span>Tools</span>' + ICONS.chevronDown;
     btn.setAttribute('aria-haspopup', 'true');
     btn.setAttribute('aria-expanded', 'false');
-    btn.title = 'Tools: design, design board, inspect, responsive, audit, reload';
+    btn.title = 'Tools: design, design board, inspect, page structure, responsive, audit, reload';
     btn.style.padding = '0 6px';
     btn.style.gap = '2px';
     var menu = document.createElement('div');
@@ -2277,6 +2282,8 @@
     boardBtn.title = 'Design board — lay out a page yourself, as a wireframe or in hi-fi';
     state.inspectBtn = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
     state.inspectBtn.title = 'Live style editor — inspect and edit CSS';
+    var structureBtn = createToolBtn('Page structure', ICONS.structure, openPageStructure);
+    structureBtn.title = 'Page structure — the page as nested boxes: positioning, containing blocks, stacking contexts, overlaps';
     var responsiveBtn = createToolBtn('Responsive', ICONS.responsive, startResponsiveMode);
     responsiveBtn.title = 'Responsive mode — live iframe at controllable width';
     var refreshBtn = createToolBtn('Refresh', ICONS.refresh, refreshContent);
@@ -2291,7 +2298,7 @@
         state.inspectBtn.style.color = TOKENS.colors.textMuted;
       }
     };
-    [designBtn, boardBtn, state.inspectBtn, responsiveBtn, refreshBtn].forEach(function(b) {
+    [designBtn, boardBtn, state.inspectBtn, structureBtn, responsiveBtn, refreshBtn].forEach(function(b) {
       b.style.borderColor = 'transparent';
       b.addEventListener('click', function() { setHeaderMenu(menu, btn, false); });
       menu.appendChild(b);
@@ -3225,6 +3232,12 @@
       return '**' + label + '**: Error - ' + result.error;
     }
 
+    // Page structure (indicator-structure.js) arrives already as the compact
+    // text page-structure.js formats: the outline, its tags and problems.
+    if (auditType === 'pageStructure' && typeof result.text === 'string') {
+      return '**' + label + '**\n' + result.text;
+    }
+
     var lines = [];
     var grade = result.grade || '?';
     var score = result.score !== undefined ? result.score + '/100' : '';
@@ -3422,8 +3435,9 @@
       // tag / selector / text all come from the inspected page (text is the
       // element's raw textContent), so each is escaped before it is markup.
       info.innerHTML = '<strong>' + escapeHtml(attachment.data.tag || 'element') + '</strong>\n' +
-        escapeHtml(attachment.data.selector || '') + '\n\n' +
-        (attachment.data.text ? '"' + escapeHtml(String(attachment.data.text).substring(0, 100)) + '"' : '');
+        escapeHtml(attachment.data.selector || '') + '\n' +
+        (attachment.data.breadcrumb ? '\n<span class="__devtool-preview-crumbs">' + escapeHtml(attachment.data.breadcrumb) + '</span>\n' : '') +
+        (attachment.data.text ? '\n"' + escapeHtml(String(attachment.data.text).substring(0, 100)) + '"' : '');
       popup.appendChild(info);
 
       // Highlight the element on the page. The page is the content frame's
@@ -3669,6 +3683,11 @@
           parts.push(desc);
         } else if (att.type === 'element') {
           parts.push('- Element `' + att.id + '`: `' + att.data.selector + '` (' + att.data.tag + ')');
+          var ps = window.__devtool_page_structure;
+          if (att.data.context && ps && ps.formatElementContext) {
+            var ctxText = ps.formatElementContext(att.data.context, '  ');
+            if (ctxText) parts.push(ctxText);
+          }
         } else if (att.type === 'sketch') {
           parts.push('- Sketch `' + att.id + '`: ' + att.summary);
         } else if (att.type === 'style-edit') {
@@ -4141,6 +4160,20 @@
         if (computed.position !== 'static') meta.position = computed.position;
         if (computed.overflow !== 'visible') meta.overflow = computed.overflow;
 
+        // Where it sits: the ancestor chain (containing block and stacking
+        // context marked) and its children, from the page's own
+        // page-structure module (page-structure.js).
+        try {
+          var ps = pageWin.__devtool_page_structure;
+          if (ps && ps.elementContext) {
+            var ctx = ps.elementContext(hovered);
+            if (ctx && !ctx.error) {
+              meta.context = ctx;
+              meta.breadcrumb = ps.breadcrumb(ctx);
+            }
+          }
+        } catch (e) { /* the element context is extra; the pick still attaches */ }
+
         // Event listeners (Chrome DevTools API only)
         if (typeof getEventListeners === 'function') {
           try { var ls = getEventListeners(hovered); var lt = Object.keys(ls); if (lt.length) meta.listeners = lt; } catch (e) {}
@@ -4314,6 +4347,12 @@
     }
   }
 
+  // Page structure - the panel's Structure view (indicator-structure.js).
+  function openPageStructure() {
+    togglePanel(true);
+    switchTab('structure');
+  }
+
   // Responsive mode - open the live-iframe responsive workbench
   function startResponsiveMode() {
     togglePanel(false);
@@ -4386,6 +4425,7 @@
       }
       state.prevFocus = null;
       closeHeaderMenus(null);
+      if (state.activeTab === 'structure' && I.leaveStructureTab) I.leaveStructureTab();
       // The bug was held still as the popover's anchor; re-check it now.
       scheduleBugPlacement(400);
       state.panel.style.willChange = 'transform, opacity';
