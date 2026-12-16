@@ -127,7 +127,21 @@ func (s *stripe) createProduct(q *Req) Reply {
 		return s.err(400, "invalid_request_error", "resource_already_exists", "id", "Product already exists.")
 	}
 	p := s.newProduct(id, name)
-	p["description"] = orNil(s.text(q, "description"))
+	for _, k := range []string{"description", "statement_descriptor", "unit_label", "url"} {
+		p[k] = orNil(s.text(q, k))
+	}
+	if s.text(q, "active") == "false" {
+		p["active"] = false
+	}
+	if d := asMap(s.arg(q, "default_price_data")); d != nil {
+		d["product"] = id
+		pr, bad := s.priceFrom(q, d, "default_price_data")
+		if bad != nil {
+			s.forget(len(s.order) - 1)
+			return *bad
+		}
+		p["default_price"] = pr["id"]
+	}
 	if im := asList(s.arg(q, "images")); im != nil {
 		p["images"] = im
 	}
@@ -138,44 +152,54 @@ func (s *stripe) createProduct(q *Req) Reply {
 
 // priceFrom reads price fields, from a price call or inline price_data.
 func (s *stripe) priceFrom(q *Req, data object, at string) (object, *Reply) {
+	name := func(k string) string {
+		if at == "" {
+			return k
+		}
+		head, rest, _ := strings.Cut(k, "[")
+		if rest != "" {
+			rest = "[" + rest
+		}
+		return at + "[" + head + "]" + rest
+	}
 	cur := strings.ToLower(str(data["currency"]))
 	if cur == "" {
-		r := s.missing(at + "currency")
+		r := s.missing(name("currency"))
 		return nil, &r
 	}
 	if !currencyRe.MatchString(cur) {
-		r := s.err(400, "invalid_request_error", "", at+"currency", "Invalid currency: "+clip(cur, 20)+".")
+		r := s.err(400, "invalid_request_error", "", name("currency"), "Invalid currency: "+clip(cur, 20)+".")
 		return nil, &r
 	}
 	raw := str(data["unit_amount"])
 	if raw == "" {
-		r := s.err(400, "invalid_request_error", "parameter_missing", at+"unit_amount", "agnt mock: unit_amount is required; decimal, custom and tiered amounts are not supported")
+		r := s.err(400, "invalid_request_error", "parameter_missing", name("unit_amount"), "agnt mock: unit_amount is required; decimal, custom and tiered amounts are not supported")
 		return nil, &r
 	}
 	n := atoi(raw)
 	if str(float64(n)) != raw {
-		r := s.err(400, "invalid_request_error", "parameter_invalid_integer", at+"unit_amount", "Invalid integer: "+clip(raw, 60))
+		r := s.err(400, "invalid_request_error", "parameter_invalid_integer", name("unit_amount"), "Invalid integer: "+clip(raw, 60))
 		return nil, &r
 	}
 	product := str(data["product"])
 	if pd := asMap(data["product_data"]); pd != nil && product == "" {
 		if str(pd["name"]) == "" {
-			r := s.missing(at + "product_data[name]")
+			r := s.missing(name("product_data[name]"))
 			return nil, &r
 		}
 		product = str(s.newProduct(s.id("prod_"), str(pd["name"]))["id"])
 	} else if product == "" {
-		r := s.missing(at + "product")
+		r := s.missing(name("product"))
 		return nil, &r
 	} else if s.get(product, "product") == nil {
-		r := s.noSuch("product", product, at+"product")
+		r := s.noSuch("product", product, name("product"))
 		return nil, &r
 	}
 	var rec any
 	if rd := asMap(data["recurring"]); rd != nil {
 		iv := str(rd["interval"])
 		if !slices.Contains(intervals, iv) {
-			r := s.err(400, "invalid_request_error", "", at+"recurring[interval]", "Invalid recurring[interval]: must be one of day, week, month, or year")
+			r := s.err(400, "invalid_request_error", "", name("recurring[interval]"), "Invalid recurring[interval]: must be one of day, week, month, or year")
 			return nil, &r
 		}
 		rec = newRecurring(iv, int64(max(1, atoi(str(rd["interval_count"])))))
@@ -188,11 +212,19 @@ func (s *stripe) createPrice(q *Req) Reply {
 	for _, k := range []string{"currency", "unit_amount", "product", "product_data", "recurring"} {
 		data[k] = s.arg(q, k)
 	}
+	before := len(s.order)
 	p, bad := s.priceFrom(q, data, "")
 	if bad != nil {
 		return *bad
 	}
-	p["nickname"], p["lookup_key"] = orNil(s.text(q, "nickname")), orNil(s.text(q, "lookup_key"))
+	p["nickname"] = orNil(s.text(q, "nickname"))
+	if bad := s.setLookup(q, p, s.text(q, "lookup_key")); bad != nil {
+		s.forget(before)
+		return *bad
+	}
+	if s.text(q, "active") == "false" {
+		p["active"] = false
+	}
 	s.meta(q, p)
 	s.emit("price.created", p, nil)
 	return s.done(q, p)
@@ -207,6 +239,11 @@ func (s *stripe) createSession(q *Req) Reply {
 	}
 	if mode == "" {
 		return s.missing("mode")
+	}
+	// Payment-mode checkout is the free basic Stripe; subscription and setup
+	// mode are depth beyond a plain payment: Pro.
+	if mode != "payment" && !s.srv.advanced() {
+		return s.srv.proRefused(q, "checkout in "+mode+" mode")
 	}
 	ui, bad := s.oneOf(q, "ui_mode", "hosted_page", []string{"hosted_page", "hosted"}, "embedded_page", "embedded", "elements", "custom", "form")
 	if bad != nil {
@@ -502,24 +539,55 @@ func (s *stripe) createSub(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
-	before, events := len(s.order), len(s.events)
+	var first int64
+	cur := ""
+	for _, it := range items {
+		p := s.objs[str(dig(it, "price"))]
+		first += toInt(p["unit_amount"]) * max(1, toInt(dig(it, "quantity")))
+		if cur != "" && cur != p["currency"] {
+			return s.err(400, "invalid_request_error", "", "items", "All prices on a subscription must use the same currency.")
+		}
+		cur = str(p["currency"])
+	}
+	deals, bad := s.deals(q, purchaseOf{cus, cur, first})
+	if bad != nil {
+		return *bad
+	}
+	save, bad := s.saveDefault(q)
+	if bad != nil {
+		return *bad
+	}
+	before := len(s.order)
 	sub := s.newSub(cus, items, pm, int(trial))
 	s.meta(q, sub)
 	sub["description"] = orNil(s.text(q, "description"))
 	if s.text(q, "cancel_at_period_end") == "true" {
-		sub["cancel_at_period_end"] = true
+		s.endAtPeriod(sub, true)
+	}
+	if save != "" {
+		sub["payment_settings"].(object)["save_default_payment_method"] = save
 	}
 	if s.subPM(sub) == "" && behaviour != "default_incomplete" && trial == 0 {
 		s.forget(before)
 		return s.err(400, "invalid_request_error", "resource_missing", "", "This customer has no attached payment source or default payment method. Please consider adding a default payment method.")
 	}
-	if behaviour == "default_incomplete" && trial == 0 {
+	s.give(sub, deals, cus, "subscription")
+	if behaviour == "default_incomplete" {
+		if trial > 0 {
+			sub["status"] = "trialing"
+		}
 		s.emit("customer.subscription.created", sub, nil)
-		s.newInvoice(sub, "subscription_create")
+		// With nothing to pay now, the customer is asked for a card instead.
+		if inv := s.subInvoice(sub, "subscription_create", true); inv["status"] == "paid" && s.subPM(sub) == "" {
+			si := s.newSI(cus, "off_session")
+			si["_sub"] = sub["id"]
+			sub["pending_setup_intent"] = si["id"]
+			s.emit("setup_intent.created", si, nil)
+		}
 		return s.done(q, sub)
 	}
 	if bad := s.startSub(sub, false); bad != nil && behaviour == "error_if_incomplete" {
-		_ = events // the events already sent describe the failed attempt
+		// the events already sent describe the failed attempt
 		s.endSub(sub)
 		return *bad
 	}
@@ -530,60 +598,10 @@ func (s *stripe) createSub(q *Req) Reply {
 func (s *stripe) startSub(sub object, authed bool) *Reply {
 	if sub["trial_end"] != nil {
 		sub["status"] = "trialing"
-		s.emit("customer.subscription.created", sub, nil)
-		return nil
 	}
 	s.emit("customer.subscription.created", sub, nil)
-	inv := s.newInvoice(sub, "subscription_create")
+	inv := s.subInvoice(sub, "subscription_create", true)
 	return s.payInvoice(inv, s.subPM(sub), !authed, authed)
-}
-
-// newInvoice bills the subscription's current period with an open intent.
-func (s *stripe) newInvoice(sub object, why string) object {
-	id := s.id("in_")
-	now := s.now()
-	var lines []any
-	var total, start, end int64
-	for _, it := range asMap(sub["items"])["data"].([]any) {
-		m := asMap(it)
-		n := toInt(dig(m, "price", "unit_amount")) * toInt(m["quantity"])
-		total += n
-		start, end = toInt(m["current_period_start"]), toInt(m["current_period_end"])
-		lines = append(lines, object{"id": s.id("il_"), "object": "line_item", "amount": n, "currency": sub["currency"], "description": str(dig(s.objs[str(dig(m, "price", "product"))], "name")),
-			"discount_amounts": []any{}, "discountable": true, "discounts": []any{}, "invoice": id, "livemode": false, "metadata": object{},
-			"parent": object{"type": "subscription_item_details", "invoice_item_details": nil, "subscription_item_details": object{"invoice_item": nil, "proration": false, "proration_details": object{"credited_items": nil}, "subscription": sub["id"], "subscription_item": m["id"]}},
-			"period": object{"start": start, "end": end}, "pretax_credit_amounts": []any{}, "pricing": object{"type": "price_details", "price_details": object{"price": dig(m, "price", "id"), "product": dig(m, "price", "product")}, "unit_amount_decimal": dig(m, "price", "unit_amount_decimal")},
-			"quantity": m["quantity"], "subtotal": n, "taxes": []any{}})
-	}
-	cus := s.objs[str(sub["customer"])]
-	seq := toInt(cus["next_invoice_sequence"])
-	cus["next_invoice_sequence"] = seq + 1
-	pi := s.newPI(max(total, 1), str(sub["currency"]))
-	pi["customer"], pi["_invoice"], pi["setup_future_usage"] = sub["customer"], id, "off_session"
-	inv := s.keep(object{"id": id, "object": "invoice", "account_country": "US", "account_name": "agnt mock", "account_tax_ids": nil, "amount_due": total, "amount_overpaid": 0, "amount_paid": 0,
-		"amount_paid_off_stripe": 0, "amount_remaining": total, "amount_shipping": 0, "application": nil, "attempt_count": 0, "attempted": false, "auto_advance": true,
-		"automatic_tax": object{"disabled_reason": nil, "enabled": false, "liability": nil, "provider": nil, "status": nil}, "automatically_finalizes_at": nil, "billing_reason": why,
-		"collection_method": "charge_automatically", "created": now, "currency": sub["currency"], "custom_fields": nil, "customer": sub["customer"], "customer_address": nil,
-		"customer_email": cus["email"], "customer_name": cus["name"], "customer_phone": nil, "customer_shipping": nil, "customer_tax_exempt": "none", "customer_tax_ids": []any{},
-		"default_payment_method": nil, "default_source": nil, "default_tax_rates": []any{}, "description": nil, "discounts": []any{}, "due_date": nil, "effective_at": now, "ending_balance": 0,
-		"footer": nil, "from_invoice": nil, "hosted_invoice_url": nil, "invoice_pdf": nil, "issuer": object{"type": "self"}, "last_finalization_error": nil, "latest_revision": nil,
-		"lines": object{"object": "list", "data": lines, "has_more": false, "url": "/v1/invoices/" + id + "/lines"}, "livemode": false, "metadata": object{}, "next_payment_attempt": nil,
-		"number": str(cus["invoice_prefix"]) + "-" + pad4(seq), "on_behalf_of": nil,
-		"parent":           object{"type": "subscription_details", "quote_details": nil, "subscription_details": object{"metadata": clone(sub["metadata"]), "subscription": sub["id"]}},
-		"payment_settings": object{"default_mandate": nil, "payment_method_options": nil, "payment_method_types": nil}, "period_end": now, "period_start": now,
-		"post_payment_credit_notes_amount": 0, "pre_payment_credit_notes_amount": 0, "receipt_number": nil, "rendering": nil, "shipping_cost": nil, "shipping_details": nil,
-		"starting_balance": 0, "statement_descriptor": nil, "status": "open", "status_transitions": object{"finalized_at": now, "marked_uncollectible_at": nil, "paid_at": nil, "voided_at": nil},
-		"subtotal": total, "subtotal_excluding_tax": total, "test_clock": nil, "total": total, "total_discount_amounts": []any{}, "total_excluding_tax": total,
-		"total_pretax_credit_amounts": []any{}, "total_taxes": []any{}, "webhooks_delivered_at": now, "_pi": pi["id"], "_sub": sub["id"],
-		"_confirmation_secret": object{"client_secret": pi["client_secret"], "type": "payment_intent"},
-		"_payments": object{"object": "list", "has_more": false, "url": "/v1/invoice_payments", "data": []any{object{"id": s.id("inpay_"), "object": "invoice_payment", "amount_paid": nil,
-			"amount_requested": total, "created": now, "currency": sub["currency"], "invoice": id, "is_default": true, "livemode": false,
-			"payment": object{"type": "payment_intent", "payment_intent": pi["id"]}, "status": "open", "status_transitions": object{"canceled_at": nil, "paid_at": nil}}}}})
-	sub["latest_invoice"] = id
-	s.emit("invoice.created", inv, nil)
-	s.emit("invoice.finalized", inv, nil)
-	s.emit("payment_intent.created", pi, nil)
-	return inv
 }
 
 func pad4(n int64) string {
@@ -592,6 +610,9 @@ func pad4(n int64) string {
 }
 
 func (s *stripe) payInvoice(inv object, pm string, off, authed bool) *Reply {
+	if inv["status"] == "paid" {
+		return nil // nothing was due
+	}
 	if pm == "" {
 		r := s.err(400, "invalid_request_error", "", "", "There is no `default_payment_method` set on this Customer or Invoice. Please set either an `invoice.default_payment_method` or `customer.invoice_settings.default_payment_method`.")
 		return &r
@@ -599,26 +620,6 @@ func (s *stripe) payInvoice(inv object, pm string, off, authed bool) *Reply {
 	pi := s.objs[str(inv["_pi"])]
 	pi["payment_method"] = pm
 	return s.charge(pi, chargeOpts{offSession: off, authed: authed})
-}
-
-// invoicePaid settles the invoice an intent belongs to, and its subscription.
-func (s *stripe) invoicePaid(pi object) {
-	inv := s.objs[str(pi["_invoice"])]
-	if inv == nil || inv["status"] != "open" {
-		return
-	}
-	inv["status"], inv["amount_paid"], inv["amount_remaining"], inv["attempted"], inv["attempt_count"], inv["next_payment_attempt"] = "paid", inv["amount_due"], 0, true, toInt(inv["attempt_count"])+1, nil
-	inv["status_transitions"].(object)["paid_at"] = s.now()
-	p := asMap(asMap(inv["_payments"])["data"].([]any)[0])
-	p["status"], p["amount_paid"] = "paid", inv["amount_due"]
-	p["status_transitions"].(object)["paid_at"] = s.now()
-	s.emit("invoice.paid", inv, nil)
-	s.emit("invoice.payment_succeeded", inv, nil)
-	if sub := s.objs[str(inv["_sub"])]; sub != nil && sub["status"] != "active" && sub["status"] != "canceled" {
-		prev := sub["status"]
-		sub["status"] = "active"
-		s.emit("customer.subscription.updated", sub, object{"status": prev})
-	}
 }
 
 func (s *stripe) invoiceFailed(pi object) {
@@ -651,8 +652,11 @@ func (s *stripe) renew(sub object) *Reply {
 	if sub["status"] == "trialing" {
 		sub["status"] = "active"
 	}
+	if d := asList(sub["discounts"]); d == nil {
+		sub["discounts"] = []any{}
+	}
 	s.emit("customer.subscription.updated", sub, object{})
-	return s.payInvoice(s.newInvoice(sub, "subscription_cycle"), s.subPM(sub), true, false)
+	return s.payInvoice(s.subInvoice(sub, "subscription_cycle", true), s.subPM(sub), true, false)
 }
 
 func (s *stripe) endSub(sub object) {
@@ -670,13 +674,39 @@ func (s *stripe) updateSub(q *Req) Reply {
 	if sub["status"] == "canceled" {
 		return s.err(400, "invalid_request_error", "", "", "A canceled subscription can only update its cancellation_details and metadata.")
 	}
-	if s.arg(q, "items") != nil {
-		return s.Fail(q, FailUnsupported, 501, "agnt mock: changing a subscription's items (and the proration it causes) is not supported")
+	for _, k := range []string{"pause_collection", "cancel_at", "add_invoice_items", "transfer_data"} {
+		if v := s.arg(q, k); v != nil && str(v) != "" || asMap(v) != nil {
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: changing "+k+" on a subscription is not supported")
+		}
+	}
+	anchor, bad := s.oneOf(q, "billing_cycle_anchor", "unchanged", []string{"unchanged"}, "now")
+	if bad != nil {
+		return *bad
+	}
+	_ = anchor
+	trialEnd, bad := s.oneOf(q, "trial_end", "", []string{"now"})
+	if bad != nil {
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: trial_end can only be \"now\"")
+	}
+	save, bad := s.saveDefault(q)
+	if bad != nil {
+		return *bad
 	}
 	prev := object{}
+	if save != "" {
+		sub["payment_settings"].(object)["save_default_payment_method"] = save
+	}
+	if v := s.arg(q, "discounts"); v != nil {
+		deals, bad := s.deals(q, purchaseOf{str(sub["customer"]), str(sub["currency"]), maxAmount})
+		if bad != nil {
+			return *bad
+		}
+		prev["discounts"] = sub["discounts"]
+		s.give(sub, deals, str(sub["customer"]), "subscription")
+	}
 	if v := s.text(q, "cancel_at_period_end"); v != "" {
 		prev["cancel_at_period_end"] = sub["cancel_at_period_end"]
-		sub["cancel_at_period_end"] = v == "true"
+		s.endAtPeriod(sub, v == "true")
 	}
 	if v := s.text(q, "default_payment_method"); v != "" {
 		pm, bad := s.resolvePM(q, v, "default_payment_method")
@@ -689,9 +719,31 @@ func (s *stripe) updateSub(q *Req) Reply {
 		prev["default_payment_method"] = sub["default_payment_method"]
 		sub["default_payment_method"] = pm["id"]
 	}
+	if in := asList(s.arg(q, "items")); in != nil {
+		prev["items"] = clone(sub["items"])
+		if bad := s.changeItems(q, sub, in); bad != nil {
+			return *bad
+		}
+	}
 	s.meta(q, sub)
+	if trialEnd == "now" && sub["status"] == "trialing" {
+		prev["status"], prev["trial_end"] = "trialing", sub["trial_end"]
+		sub["status"], sub["trial_end"] = "active", s.now()
+		s.newPeriod(sub, s.now())
+		s.payInvoice(s.subInvoice(sub, "subscription_update", true), s.subPM(sub), true, false)
+	}
 	s.emit("customer.subscription.updated", sub, prev)
 	return s.done(q, sub)
+}
+
+// saveDefault reads payment_settings[save_default_payment_method].
+func (s *stripe) saveDefault(q *Req) (string, *Reply) {
+	v := str(dig(asMap(s.arg(q, "payment_settings")), "save_default_payment_method"))
+	if v != "" && v != "off" && v != "on_subscription" {
+		r := s.err(400, "invalid_request_error", "", "payment_settings[save_default_payment_method]", "Invalid save_default_payment_method: must be one of off or on_subscription")
+		return "", &r
+	}
+	return v, nil
 }
 
 func (s *stripe) cancelSub(q *Req) Reply {
@@ -700,8 +752,24 @@ func (s *stripe) cancelSub(q *Req) Reply {
 	if sub == nil || sub["status"] == "canceled" {
 		return s.noSuch("subscription", id, "")
 	}
+	for _, k := range []string{"prorate", "invoice_now"} {
+		if s.text(q, k) == "true" {
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: "+k+" when cancelling a subscription is not supported")
+		}
+	}
 	s.endSub(sub)
 	return s.done(q, sub)
+}
+
+// invoicePM is the payment method an invoice is charged to.
+func (s *stripe) invoicePM(inv object) string {
+	if pm := str(inv["default_payment_method"]); pm != "" {
+		return pm
+	}
+	if sub := s.objs[str(inv["_sub"])]; sub != nil {
+		return s.subPM(sub)
+	}
+	return str(dig(s.objs[str(inv["customer"])], "invoice_settings", "default_payment_method"))
 }
 
 func (s *stripe) payInvoiceOp(q *Req) Reply {
@@ -709,8 +777,16 @@ func (s *stripe) payInvoiceOp(q *Req) Reply {
 	if inv == nil {
 		return s.noSuch("invoice", q.Path["invoice"], "")
 	}
-	if inv["status"] != "open" {
-		return s.err(400, "invalid_request_error", "", "", "Invoice is already paid")
+	if inv["status"] == "draft" {
+		s.finalize(inv)
+	}
+	if inv["status"] != "open" && inv["status"] != "uncollectible" {
+		return s.err(400, "invalid_request_error", "", "", "Invoice is already "+str(inv["status"]))
+	}
+	if s.text(q, "paid_out_of_band") == "true" {
+		inv["amount_paid_off_stripe"] = inv["amount_due"]
+		s.settle(inv)
+		return s.done(q, inv)
 	}
 	pm := s.text(q, "payment_method")
 	if pm != "" {
@@ -720,7 +796,7 @@ func (s *stripe) payInvoiceOp(q *Req) Reply {
 		}
 		pm = str(o["id"])
 	} else {
-		pm = s.subPM(s.objs[str(inv["_sub"])])
+		pm = s.invoicePM(inv)
 	}
 	if bad := s.payInvoice(inv, pm, s.text(q, "off_session") != "false", false); bad != nil {
 		return *bad

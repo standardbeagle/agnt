@@ -16,6 +16,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/go-cli-server/process"
 
 	"github.com/spf13/cobra"
@@ -217,6 +218,16 @@ func runDaemonStart(cmd *cobra.Command, args []string) {
 	}
 
 	daemonCfg := newDaemonConfig(appCfg, socketPath, os.Getenv("AGNT_PUBLIC_ADDR"))
+	// Gate the Pro mocks (every prebuilt gateway but basic happy-path Stripe),
+	// Pro operations and failure/chaos modes on the advanced_testing capability.
+	// The manager re-reads the license on a cheap stat, so a license installed
+	// or removed while the daemon runs takes effect at the next mock request
+	// without a restart.
+	licMgr := license.NewManager()
+	daemonCfg.Advanced = func() bool {
+		_, err := licMgr.Check(license.CapAdvancedTesting)
+		return err == nil
+	}
 	// An isolated daemon (AGNT_SOCKET, --socket) exits once nothing uses it; see daemon.IdleExitFor.
 	if daemonCfg.IdleExit, err = daemon.IdleExitFor(socketPath, os.Getenv); err != nil {
 		log.Fatalf("%v", err)

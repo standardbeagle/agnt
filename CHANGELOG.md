@@ -24,6 +24,21 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Free and Pro mock tiers.** The free tier is the basic happy-path Stripe mock
+  (a successful charge, payment intent or payment-mode checkout), the mocks you
+  write yourself, and the mail/SMS catcher that captures what an app sends.
+  **agnt Pro** (`advanced_testing`) adds every other prebuilt gateway (PayPal,
+  SendGrid, Resend, Postmark, Mailgun, SES, Twilio), the Stripe depth beyond a
+  plain payment (subscriptions, invoices, coupons, setup intents, disputes, the
+  billing portal), and every failure or chaos mode on any mock — the
+  decline/3-D Secure/dispute test cards, SEPA and iDEAL, the provider
+  failure/bounce test addresses, Twilio's magic numbers, and the failure
+  playbooks. A Pro call on the free tier is refused with HTTP 402 and a message
+  that names what to use instead (the basic Stripe mock, or your own mock); it is
+  never treated as a success, so an app can never pass a failure test it did not
+  really run. The gate is live: installing or removing the licence takes effect
+  at the next request, with no daemon restart. The coverage table marks each
+  operation's tier.
 - **Failure playbooks (Pro).** `mocks run` takes your app through a late,
   repeated, reordered or lost webhook, a charge whose answer never arrives,
   abandoned 3-D Secure, a refund then a dispute, a declined renewal, email limits
