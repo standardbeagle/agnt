@@ -1,0 +1,89 @@
+// agnt's chaos rules on one proxy: the master switch, one lost_response rule with max_hits 1, and the
+// requests a browser sends through the proxy. Contract: models/README.md, "chaos". Rules: C-n there.
+//   statewalk check models/chaos.kdl
+model "chaos"
+fixture "proxy-up"      // a fresh daemon, project A with its app and proxy "px" running, chaos off, no rules
+
+actor "agent" role="client"      // an MCP client in project A: `proxy` action `chaos`
+actor "web" role="browser"       // an HTTP client sending requests through the proxy
+
+machine "Engine" {
+    state "Off" initial=#true observe="`chaos status` reports chaos_enabled false"
+    state "On" observe="`chaos status` reports chaos_enabled true"
+    instance "e" initial="Off"
+
+    action "enable" description="C-1: chaos_operation enable turns the master switch on" {
+        move from="Off" to="On"
+        move from="On" to="On"
+        roles "client"
+        no-route "browser"
+    }
+    action "disable" description="C-1: chaos_operation disable turns it off; rules stay" {
+        move from="On" to="Off"
+        move from="Off" to="Off"
+        roles "client"
+        no-route "browser"
+    }
+}
+
+machine "Rule" {
+    state "Absent" unborn=#true observe="`chaos list_rules` does not list r1"
+    state "Armed" initial=#true observe-as="Listed" description="hits left" observe="listed, enabled; times_applied below max_hits"
+    state "Spent" observe-as="Listed" description="C-4: max_hits reached" observe="listed; times_applied equals max_hits"
+    state "Cleared" observe-as="Absent" description="C-3" observe="as Absent"
+    field "hits" type="int" bound=3 observe="the rule's times_applied in `chaos list_rules`"
+    instance "r1" initial="Absent"
+
+    action "set" creates=#true description="C-2: chaos_operation set with enabled and the one rule {r1, lost_response, max_hits 1} replaces the rules and turns chaos on" {
+        move from="Absent" to="Armed"
+        roles "client"
+        no-route "browser"
+        set "hits" "0"
+        effect instance="e" from="Off" to="On"
+    }
+    action "setAgain" description="C-2: the same set on an existing rule set: a fresh rule, no hits yet" {
+        move from="Armed" to="Armed"
+        move from="Spent" to="Armed"
+        move from="Cleared" to="Armed"
+        roles "client"
+        no-route "browser"
+        set "hits" "0"
+        effect instance="e" from="Off" to="On"
+    }
+    action "clear" description="C-3: chaos_operation clear drops every rule, resets the stats and turns chaos off" {
+        move from="Armed" to="Cleared"
+        move from="Spent" to="Cleared"
+        move from="Cleared" to="Cleared"
+        roles "client"
+        no-route "browser"
+        effect instance="e" from="On" to="Off"
+    }
+}
+
+machine "Request" {
+    state "Unsent" unborn=#true observe="not sent yet"
+    state "Answered" observe="the client got the app's own answer (HTTP 200, the app's body)"
+    state "Lost" observe="the client got no HTTP response at all: the connection was reset or closed, as when an answer is lost on the network"
+    field "served" type="int" bound=1 observe="1 when the app received the request (the app's own request log)"
+    instance "q1" initial="Unsent"
+    instance "q2" initial="Unsent"
+
+    action "sendHit" creates=#true description="C-5: a request the armed rule matches: the app does the work and the answer is lost; C-4: it spends the rule" {
+        move from="Unsent" to="Lost"
+        roles "browser"
+        no-route "client"
+        requires "e is On and r1 is Armed" bound=#true
+        set "served" "1"
+        add "r1.hits" "1" cap=3
+        effect instance="r1" from="Armed" to="Spent"
+    }
+    action "send" creates=#true description="C-6: with chaos off, no rule, or the rule spent, the request goes through untouched" {
+        move from="Unsent" to="Answered"
+        roles "browser"
+        no-route "client"
+        requires "not (e is On and r1 is Armed)" bound=#true
+        set "served" "1"
+    }
+}
+
+invariant "a-spent-rule-was-hit" "r1 is Spent => r1.hits == 1"
