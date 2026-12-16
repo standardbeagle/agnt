@@ -88,6 +88,10 @@ func newBrowser(t *testing.T, timeout time.Duration) context.Context {
 			// Chrome's popup blocker would otherwise suppress the window.open
 			// that the whole flow hinges on.
 			cdp.Flag("disable-popup-blocking", true),
+			// The first Chrome start on a cold CI runner can take longer than
+			// chromedp's 20s default to print its DevTools URL ("websocket
+			// url timeout reached"). A ceiling on startup, not an assertion.
+			cdp.WSURLReadTimeout(60*time.Second),
 		)...)
 	t.Cleanup(allocCancel)
 	ctx, cancel := cdp.NewContext(allocCtx)
