@@ -139,7 +139,9 @@ func matchAny(s string, patterns []string) string {
 // when the endpoint the request derives from looked destructive as observed.
 func authorize(method, reqPath string, observedDestructive bool, consent Consent) error {
 	p := normalizeForPolicy(stripQuery(reqPath))
-	if m := matchAny(p, sensitiveRoutePatterns); m != "" {
+	// A read of a static file cannot sign out, pay or send anything, whatever
+	// its name: /assets/invoices-3f2a.js is a bundle, not a billing route.
+	if m := matchAny(p, sensitiveRoutePatterns); m != "" && !isStaticAsset(method, p) {
 		return &PolicyError{"a sensitive route (" + m + "): never probed, so the run cannot sign out, pay, or send messages"}
 	}
 	destructive := observedDestructive || matchAny(p, destructivePatterns) != ""
@@ -218,6 +220,7 @@ type Plan struct {
 // PlanRun applies the same route policy Run does, without sending anything.
 func PlanRun(endpoints []Endpoint, consent Consent) Plan {
 	p := Plan{Consent: consent, Probe: []PlannedRoute{}, Skipped: []SkippedRoute{}}
+	assets := 0
 	for _, ep := range endpoints {
 		path := ep.Path
 		if path == "" {
@@ -228,6 +231,13 @@ func PlanRun(endpoints []Endpoint, consent Consent) Plan {
 			method = "GET"
 		}
 		d := classifyRoute(method, path, consent)
+		if d.Probe && isStaticAsset(method, path) {
+			if assets++; assets > maxAssetsProbed {
+				p.Skipped = append(p.Skipped, SkippedRoute{Method: method, Path: stripQuery(path),
+					Reason: "static asset: " + itoa(maxAssetsProbed) + " assets were probed to stand for the class, so the request cap goes to data endpoints"})
+				continue
+			}
+		}
 		if !d.Probe {
 			p.Skipped = append(p.Skipped, SkippedRoute{Method: method, Path: stripQuery(path), Reason: d.Skipped})
 			continue

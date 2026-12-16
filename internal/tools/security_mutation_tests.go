@@ -114,10 +114,15 @@ func (dt *DaemonTools) runSecurityMutationTests(ctx context.Context, req *mcp.Ca
 	if err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("failed to read observed traffic: %v", err))
 	}
+	session, err := parseSessionHeader(input.SessionHeader)
+	if err != nil {
+		return fail[SecurityAuditOutput](err.Error())
+	}
 	payload := secProbePayload{
 		Endpoints: eps,
 		Consent:   secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete},
 		Mutations: tests,
+		Session:   session,
 	}
 	if _, err := dt.currentClient().ProxySecProbe(input.ProxyID, payload); err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("mutation tests failed to start: %v", err))

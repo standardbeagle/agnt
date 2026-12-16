@@ -63,6 +63,10 @@ type Finding struct {
 	// Source is the app source locations (file:line) named in the server
 	// output tied to this finding, library frames dropped.
 	Source []string `json:"source,omitempty"`
+	// Count is how many endpoints gave this same result when the report
+	// grouped them (more than one); AlsoAt names the others, Where the first.
+	Count  int      `json:"count,omitempty"`
+	AlsoAt []string `json:"also_at,omitempty"`
 }
 
 // APIReport is the server-side half of the combined security report.
@@ -133,6 +137,9 @@ const (
 	// ExercisedDirectNoSession: sent by the direct sender with no session;
 	// "passed unauthenticated".
 	ExercisedDirectNoSession = "direct_no_session"
+	// ExercisedSuppliedSession: sent by the direct sender carrying the
+	// credential the operator supplied (session_header); "passed signed in".
+	ExercisedSuppliedSession = "direct_supplied_session"
 	// ExercisedNone: the check needs a session it did not have, so it did not
 	// run; "couldn't test — needs a session".
 	ExercisedNone = "none"

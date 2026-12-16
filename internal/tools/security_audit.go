@@ -39,7 +39,27 @@ type SecurityAuditInput struct {
 	// Directory overrides the project directory the mutation tests are stored
 	// under. Default: the proxy's project directory.
 	Directory string `json:"directory,omitempty" jsonschema:"Absolute project directory for stored mutation tests (default: the proxy's project)"`
-	Raw       bool   `json:"raw,omitempty" jsonschema:"Return full JSON instead of compact text"`
+	// SessionHeader is a credential for the authenticated half of the active
+	// probe, "Name: value" (Authorization or Cookie, for a dev test account).
+	SessionHeader string `json:"session_header,omitempty" jsonschema:"Optional credential for the active probe (api, run-test, regress), as one header 'Name: value', e.g. 'Authorization: Bearer <test account JWT>' or 'Cookie: sid=...'. Sent on every probe request so checks reach code behind sign-in, and enables the jwt checks. Use a dev test account; it is held in memory for the run only and never logged, stored or echoed."`
+	Raw           bool   `json:"raw,omitempty" jsonschema:"Return full JSON instead of compact text"`
+}
+
+// parseSessionHeader reads "Name: value". "" means no session.
+func parseSessionHeader(raw string) (*secaudit.Session, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	i := strings.IndexByte(raw, ':')
+	if i <= 0 {
+		return nil, fmt.Errorf("session_header must be 'Name: value', e.g. 'Authorization: Bearer <token>'")
+	}
+	name, value := strings.TrimSpace(raw[:i]), strings.TrimSpace(raw[i+1:])
+	if value == "" || strings.ContainsAny(name, " \t\r\n") || strings.ContainsAny(value, "\r\n") {
+		return nil, fmt.Errorf("session_header must be 'Name: value' on one line, with a non-empty value")
+	}
+	return &secaudit.Session{Header: name, Value: value}, nil
 }
 
 // SecurityAuditOutput is the tool result.
@@ -301,9 +321,14 @@ func (dt *DaemonTools) runAPISecurityAudit(ctx context.Context, req *mcp.CallToo
 		return nil, SecurityAuditOutput{Summary: b.String()}, nil
 	}
 
+	session, err := parseSessionHeader(input.SessionHeader)
+	if err != nil {
+		return fail[SecurityAuditOutput](err.Error())
+	}
 	payload := secProbePayload{
 		Endpoints: eps,
 		Consent:   secaudit.Consent{StateChanging: input.AllowStateChange, Delete: input.AllowDelete},
+		Session:   session,
 	}
 	if _, err := dt.currentClient().ProxySecProbe(input.ProxyID, payload); err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("active probe failed to start: %v", err))
@@ -364,6 +389,7 @@ type secProbePayload struct {
 	Consent   secaudit.Consent        `json:"consent"`
 	Budget    secaudit.Budget         `json:"budget,omitempty"`
 	Mutations []secaudit.MutationTest `json:"mutations,omitempty"`
+	Session   *secaudit.Session       `json:"session,omitempty"`
 }
 
 func formatAPIReport(r *secaudit.APIReport) string {
