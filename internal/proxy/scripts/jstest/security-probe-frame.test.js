@@ -133,3 +133,67 @@ describe('api-tracker labels same-origin fetch/XHR in the probe frame', () => {
     expect(xhrs[1].headers['X-Agnt-Security-Probe']).toBeUndefined();
   });
 });
+
+// The tracker never changes an ordinary page's requests: the native fetch/XHR
+// receives the caller's exact objects (review_guards_test.go pins the code).
+describe('ordinary pages: the caller\'s exact objects reach the native call', () => {
+  function identityCase(name) {
+    const { win, fetches } = bootTracker(name);
+    // jsdom has no streams or Request; Node's are the real thing, and the
+    // tracker only needs to pass them through.
+    const ctl = new AbortController();
+    const body = new ReadableStream({ start(c) { c.close(); } });
+    const init = { method: 'POST', body, signal: ctl.signal, duplex: 'half', headers: { 'X-App': '1' } };
+    const req = new Request('http://proxy.test/api/upload', { method: 'PUT' });
+    win.fetch(req, init);
+    return { fetches, req, init };
+  }
+
+  it('forwards a Request and an init (signal, body stream) by identity on an ordinary page', () => {
+    const { fetches, req, init } = identityCase();
+    expect(fetches).toHaveLength(1);
+    expect(fetches[0]).toHaveLength(2);
+    expect(fetches[0][0]).toBe(req);
+    expect(fetches[0][1]).toBe(init);
+    expect(fetches[0][1].signal).toBe(init.signal);
+    expect(fetches[0][1].body).toBe(init.body);
+    expect(fetches[0][1].headers).toBe(init.headers);
+    expect(fetches[0][1].headers).toEqual({ 'X-App': '1' }); // no header added
+  });
+
+  it('near miss: in the probe frame a same-origin call gets a new init with the label (Request kept)', () => {
+    const { fetches, req, init } = identityCase('agnt-secaudit:' + NONCE);
+    expect(fetches[0][0]).toBe(req);
+    expect(fetches[0][1]).not.toBe(init);
+    expect(headerOf(fetches[0])).toBe(NONCE);
+    expect(fetches[0][1].signal).toBe(init.signal);
+    expect(fetches[0][1].body).toBe(init.body);
+  });
+
+  it('forwards an XHR\'s open/send arguments by identity and sets no header on an ordinary page', () => {
+    const calls = [];
+    rt = loadModules(['frames', 'core', 'api-tracker'], {
+      url: 'http://proxy.test/dashboard',
+      before: (win) => {
+        for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+        win.XMLHttpRequest = class {
+          constructor() { this.headers = {}; }
+          open(...a) { calls.push(['open', ...a]); }
+          setRequestHeader(k, v) { this.headers[k] = v; }
+          addEventListener() {}
+          send(...a) { calls.push(['send', ...a]); }
+        };
+      },
+    });
+    expect(rt.errors).toEqual({});
+    const win = rt.window;
+    const body = { sentinel: true };
+    const x = new win.XMLHttpRequest();
+    x.open('POST', '/api/upload', true);
+    x.send(body);
+    expect(calls).toEqual([['open', 'POST', '/api/upload', true], ['send', body]]);
+    expect(calls[1][1]).toBe(body);
+    expect(x.headers).toEqual({});
+  });
+});
+

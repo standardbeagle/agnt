@@ -27,6 +27,13 @@
   marker and observes whether it reaches a sink, proving a DOM-XSS path without
   running a payload, contacting the network, or leaving the page instrumented —
   every hook and value is restored even if a page handler throws.
+- **Security audit: findings name the control and the code that made the call
+  (page half).** The app's content frame now reports, once per method and path
+  per page load, which control the user last acted on before each of its own
+  same-origin fetch/XHR calls (selector and visible label, never an input's
+  value) and the first app stack frame that made it. It is never sent from
+  agnt's shell, for the audit's own labelled calls, for cross-origin calls or
+  for agnt's routes; the proxy keeps it only from a trusted connection.
 - **Security audit: the page audit's 17 issue types are in the check registry.**
   The passive page audit's issue types (exposed secrets, XSS vectors, `eval`,
   insecure storage, mixed content, insecure and HTTP login forms, missing CSRF
