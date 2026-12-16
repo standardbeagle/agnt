@@ -253,3 +253,63 @@ func TestChaosReportedError_CrashAfterFaultStaysADefect(t *testing.T) {
 		})
 	}
 }
+
+// chaosFeedbackEntry is the content frame's report that the page showed an
+// error on screen after an injected failure (api-tracker.js chaos_feedback).
+func chaosFeedbackEntry(untrusted bool) proxy.LogEntry {
+	return proxy.LogEntry{
+		Type:      proxy.LogTypeCustom,
+		Untrusted: untrusted,
+		Custom: &proxy.CustomLog{
+			Level:   "info",
+			Message: "chaos: the page showed error feedback for the injected 500 on /api/x: Couldn't save",
+			Data:    map[string]interface{}{"chaos_feedback": true, "fault_status": float64(500), "fault_url": "/api/x"},
+		},
+	}
+}
+
+func swallowedOn(t *testing.T, d *Daemon, sess string) bool {
+	t.Helper()
+	entries, _ := d.incidentBus.QuerySession(sess, incident.QueryFilter{})
+	for _, e := range entries {
+		if e.Sample != nil && e.Sample.Source == incident.SourceChaosSwallow {
+			return true
+		}
+	}
+	return false
+}
+
+// An app that shows its errors on screen and logs no console error was
+// reported as swallowing every injected fault. The page's on-screen error
+// feedback counts as handling it.
+func TestSwallowHeuristic_OnScreenFeedbackSuppressesIncident(t *testing.T) {
+	t.Parallel()
+	d := NewForTest(t, DaemonConfig{})
+	d.addIncidentSession("sess-feedback")
+	d.registerIncidentProxyOwner("px1", "sess-feedback")
+	d.swallowDetector = incident.NewSwallowDetector(200 * time.Millisecond)
+
+	d.fireToIncidentBus(chaosHTTPEntry(500, true, true), "px1")
+	d.fireToIncidentBus(chaosFeedbackEntry(false), "px1")
+
+	time.Sleep(900 * time.Millisecond)
+	if swallowedOn(t, d, "sess-feedback") {
+		t.Fatal("a fault the page showed on screen was raised as swallowed")
+	}
+}
+
+// Feedback from an untrusted connection is that sender's claim and must not
+// mask a swallowed fault.
+func TestSwallowHeuristic_UntrustedFeedbackDoesNotSuppress(t *testing.T) {
+	t.Parallel()
+	d := NewForTest(t, DaemonConfig{})
+	d.addIncidentSession("sess-fb-untrusted")
+	d.registerIncidentProxyOwner("px1", "sess-fb-untrusted")
+	d.swallowDetector = incident.NewSwallowDetector(200 * time.Millisecond)
+
+	d.fireToIncidentBus(chaosHTTPEntry(500, true, true), "px1")
+	d.fireToIncidentBus(chaosFeedbackEntry(true), "px1")
+
+	require.Eventually(t, func() bool { return swallowedOn(t, d, "sess-fb-untrusted") },
+		3*time.Second, 20*time.Millisecond, "untrusted feedback masked a swallowed fault")
+}

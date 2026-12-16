@@ -301,7 +301,7 @@ Clicking the rule opens a popover with every rule (on/off switch, hits, remove),
 
 ### Rule types
 
-`http_error` (`error_codes`, `error_message`), `latency` (`min_latency_ms`, `max_latency_ms`, `jitter_ms`), `out_of_order` (`reorder_min_requests`), `slow_drip` (`bytes_per_ms`, `chunk_size`), `disconnect` (`drop_after_percent`, `drop_after_bytes`), `truncate` (`truncate_percent`). Every rule takes `id`, `type`, `enabled`, and optional `url_pattern`, `methods` and `probability` (default 1.0).
+`http_error` (`error_codes`, `error_message`), `latency` (`min_latency_ms`, `max_latency_ms`, `jitter_ms`), `out_of_order` (`reorder_min_requests`), `slow_drip` (`bytes_per_ms`, `chunk_size`), `disconnect` (`drop_after_percent`, `drop_after_bytes`), `truncate` (`truncate_percent`). `lost_response` lets the server handle the request, then closes the client connection with no answer. Every rule takes `id`, `type`, `enabled`, and optional `url_pattern` (regex on path and query), `methods`, `probability` (default 1.0), `max_hits`, `body_pattern` (regex on the request body, read up to 256 KB) and `graphql_operation` (an operation name, from the body's `operationName` or its query document).
 
 Seen in demo: [It said LIVE.](/demos/chaos-testing) adds one `http_error` rule on `/api/telemetry` and catches the page that kept saying LIVE.
 

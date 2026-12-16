@@ -364,6 +364,9 @@ func copyRule(src *ChaosRule) *ChaosRule {
 		ReorderMinRequests: src.ReorderMinRequests,
 		ReorderMaxWaitMs:   src.ReorderMaxWaitMs,
 		StaleDelayMs:       src.StaleDelayMs,
+		MaxHits:            src.MaxHits,
+		BodyPattern:        src.BodyPattern,
+		GraphQLOperation:   src.GraphQLOperation,
 	}
 
 	if len(src.Methods) > 0 {

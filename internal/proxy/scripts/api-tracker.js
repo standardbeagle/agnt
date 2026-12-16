@@ -427,6 +427,75 @@
     }
   }
 
+  // ---------------------------------------------------------------------
+  // chaos_feedback: the page showed an error for an injected failure.
+  // ---------------------------------------------------------------------
+  // The swallowed-error heuristic (daemon) raised every injected error that
+  // no console error followed, so an app that shows its errors on screen and
+  // logs nothing read as swallowing all of them. When a response carries the
+  // proxy's X-Chaos-Injected header, the content frame watches the DOM for a
+  // short while; an alert/status/live region, or new text that reads as an
+  // error, is reported once as a custom_log frame marked chaos_feedback,
+  // which the daemon counts as the app handling the fault. Never from the
+  // chrome shell or the security audit's frame, and agnt's own UI is ignored.
+  var FEEDBACK_WINDOW_MS = 1500;
+  var FEEDBACK_TEXT = /\b(error|errors|failed|failure|fail|couldn['\u2019]?t|could not|cannot|can['\u2019]?t|unable|try again|went wrong|unavailable|denied|forbidden|not allowed|expired|timed out|offline|problem)\b/i;
+  var FEEDBACK_ROLE = '[role="alert"],[role="alertdialog"],[role="status"],[aria-live="assertive"],[aria-live="polite"],[aria-invalid="true"]';
+
+  function chaosInjected(get) {
+    try { return String(get('X-Chaos-Injected') || '').toLowerCase() === 'true'; } catch (e) { return false; }
+  }
+
+  function feedbackText(node) {
+    try {
+      var el = node && node.nodeType === 1 ? node : (node && node.parentElement);
+      if (!el || !el.closest) return '';
+      if (el.closest('[id^="__devtool"],[id^="__agnt"],[hidden],[aria-hidden="true"]')) return '';
+      var text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) return '';
+      if (el.closest(FEEDBACK_ROLE) || (el.querySelector && el.querySelector(FEEDBACK_ROLE))) return text;
+      return FEEDBACK_TEXT.test(text) ? text : '';
+    } catch (e) { return ''; }
+  }
+
+  function watchChaosFeedback(url, status) {
+    try {
+      if (frameContext.isChrome() || probeLabel()) return;
+      var body = document.body;
+      if (!body || typeof MutationObserver !== 'function') return;
+      var done = false;
+      var obs = null;
+      var stop = function() { done = true; if (obs) obs.disconnect(); };
+      obs = new MutationObserver(function(muts) {
+        if (done) return;
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          var nodes = m.type === 'childList' ? m.addedNodes : [m.target];
+          for (var j = 0; j < nodes.length; j++) {
+            var text = feedbackText(nodes[j]);
+            if (!text) continue;
+            stop();
+            var core = window.__devtool_core;
+            if (!core || typeof core.send !== 'function') return;
+            var path = url;
+            try { path = new URL(String(url), location.href).pathname; } catch (e) {}
+            core.send('custom_log', {
+              level: 'info',
+              message: 'chaos: the page showed error feedback for the injected ' + status + ' on ' + path + ': ' + text.slice(0, 160),
+              chaos_feedback: true,
+              fault_status: status,
+              fault_url: path
+            });
+            return;
+          }
+        }
+      });
+      obs.observe(body, { childList: true, subtree: true, characterData: true, attributes: true,
+        attributeFilter: ['role', 'aria-live', 'hidden', 'aria-hidden', 'class', 'style', 'aria-invalid'] });
+      setTimeout(stop, FEEDBACK_WINDOW_MS);
+    } catch (e) { /* detection is best-effort */ }
+  }
+
   /**
    * Intercept fetch API
    */
@@ -448,6 +517,12 @@
       // Observe on a side branch and return the ORIGINAL promise: the page
       // sees the native resolution/rejection, never one routed through us.
       result.then(function(response) {
+        try {
+          if (response && response.headers && typeof response.headers.get === 'function' &&
+              chaosInjected(function(n) { return response.headers.get(n); })) {
+            watchChaosFeedback(call.url, response.status);
+          }
+        } catch (e) { /* detection is best-effort */ }
         try {
           call.status = response.status;
           call.ok = response.ok;
@@ -518,6 +593,10 @@
                 error: xhr.status === 0 ? 'Network error' : null
               };
               meta.startTime = null;
+              if (xhr.status >= 400 && typeof xhr.getResponseHeader === 'function' &&
+                  chaosInjected(function(n) { return xhr.getResponseHeader(n); })) {
+                watchChaosFeedback(call.url, xhr.status);
+              }
               captureXHRResponse(xhr, call, meta.reqBody);
               // Capture error response body (first 1KB) for 4xx/5xx
               if (xhr.status >= 400) {

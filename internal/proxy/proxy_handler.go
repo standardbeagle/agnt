@@ -601,14 +601,23 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	// it would require buffering an unbounded stream — the same OOM vector the
 	// response recorder guards against), but the reason is recorded as a marker
 	// so the agent can tell "no body" apart from "body present but not captured".
+	//
+	// While a chaos rule matches on the body (body_pattern, graphql_operation)
+	// a body up to maxChaosMatchBody is read too, so the rule can see it; the
+	// log still keeps only a body under maxRecordedBody.
 	var reqBody string
+	var matchBody []byte
+	readLimit := int64(maxRecordedBody)
+	if ps.chaosEngine.NeedsBody() {
+		readLimit = maxChaosMatchBody
+	}
 	switch {
 	case isWebSocket || r.Body == nil || r.ContentLength == 0:
 		// No body to capture (or a genuinely empty one) — leave reqBody empty.
 	case r.ContentLength < 0:
 		reqBody = "[request body not captured: chunked or unknown length]"
 		r.Body = newIdleDeadlineBody(r.Body, w, requestBodyIdleTimeout)
-	case r.ContentLength >= maxRecordedBody:
+	case r.ContentLength >= readLimit:
 		reqBody = fmt.Sprintf("[request body not captured: %d bytes exceeds %dKB cap]",
 			r.ContentLength, maxRecordedBody/1024)
 		r.Body = newIdleDeadlineBody(r.Body, w, requestBodyIdleTimeout)
@@ -643,7 +652,13 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
-		reqBody = string(bodyBytes)
+		if len(bodyBytes) >= maxRecordedBody {
+			reqBody = fmt.Sprintf("[request body not captured: %d bytes exceeds %dKB cap]",
+				len(bodyBytes), maxRecordedBody/1024)
+		} else {
+			reqBody = string(bodyBytes)
+		}
+		matchBody = bodyBytes
 		// Restore body for proxy. GetBody lets a transport retry replay it
 		// (TLSFallbackTransport's insecure retry after a certificate error).
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -675,6 +690,9 @@ func (ps *ProxyServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	// Check for chaos rules that apply to this request. The match is made
 	// once, against the inbound path, and carried to ChaosTransport.
+	if matchBody != nil {
+		r = r.WithContext(WithChaosBody(r.Context(), matchBody))
+	}
 	chaosRules := ps.chaosEngine.MatchingRules(r)
 	r = r.WithContext(WithChaosMatch(r.Context(), chaosRules))
 

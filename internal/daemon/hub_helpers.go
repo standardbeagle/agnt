@@ -602,6 +602,18 @@ func classifyCascade(entry proxy.LogEntry, hb *health.HoldBuffer) bool {
 	}
 }
 
+// isChaosFeedback reports a custom log the content frame sent because the
+// page showed error feedback after a chaos-injected failure. The marker is a
+// top-level frame field; __devtool.log nests its data, so an app's own log
+// call does not set it.
+func isChaosFeedback(c *proxy.CustomLog) bool {
+	if c == nil {
+		return false
+	}
+	on, _ := c.Data["chaos_feedback"].(bool)
+	return on
+}
+
 // isSecurityProbeFrame reports a browser error or custom log the proxy marked
 // as raised in the security audit's in-page frame (trusted connection, open
 // window's nonce; see proxy.wsConnState.probeFrame).
@@ -698,6 +710,15 @@ func (d *Daemon) fireToIncidentBusForOwner(entry proxy.LogEntry, proxyID string,
 			// error as expected).
 			if !entry.Untrusted && (entry.Error == nil || !entry.Error.Untrusted) {
 				answered, reportsChaos = d.swallowDetector.RecordAppError(proxyID, time.Now())
+			}
+		case proxy.LogTypeCustom:
+			// The content frame saw the page show an error on screen after
+			// an injected failure (api-tracker.js chaos_feedback): an app
+			// that reports errors in the DOM and logs nothing has handled
+			// the fault. Only from a trusted connection, as above. It is
+			// not an app error, so nothing is re-filed.
+			if !entry.Untrusted && isChaosFeedback(entry.Custom) {
+				d.swallowDetector.RecordAppError(proxyID, time.Now())
 			}
 		}
 	}

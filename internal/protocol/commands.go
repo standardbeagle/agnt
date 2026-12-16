@@ -254,6 +254,10 @@ type ChaosRuleConfig struct {
 	URLPattern  string   `json:"url_pattern,omitempty"`
 	Methods     []string `json:"methods,omitempty"`
 	Probability float64  `json:"probability,omitempty"` // 0.0-1.0, default 1.0
+	// BodyPattern is a regex matched against the request body.
+	BodyPattern string `json:"body_pattern,omitempty"`
+	// GraphQLOperation matches a GraphQL request by operation name.
+	GraphQLOperation string `json:"graphql_operation,omitempty"`
 
 	// Latency config
 	MinLatencyMs int `json:"min_latency_ms,omitempty"`

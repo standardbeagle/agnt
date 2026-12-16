@@ -138,11 +138,15 @@ type ProxyInput struct {
 type ChaosRuleInput struct {
 	ID          string   `json:"id" jsonschema:"Stable rule identifier (used to update or remove the rule)"`
 	Name        string   `json:"name,omitempty" jsonschema:"Human-readable rule label (optional)"`
-	Type        string   `json:"type" jsonschema:"Fault type: latency, out_of_order, slow_drip, disconnect, http_error, or truncate"`
+	Type        string   `json:"type" jsonschema:"Fault type: latency, out_of_order, slow_drip, disconnect, http_error, truncate, or lost_response (the server handles the request, then the client connection is closed with no answer)"`
 	Enabled     bool     `json:"enabled" jsonschema:"Whether this rule is active"`
-	URLPattern  string   `json:"url_pattern,omitempty" jsonschema:"Substring or glob matched against request URLs; empty matches all"`
+	URLPattern  string   `json:"url_pattern,omitempty" jsonschema:"Regex matched against the request URL (path and query); empty matches all"`
 	Methods     []string `json:"methods,omitempty" jsonschema:"HTTP methods this rule applies to (e.g. GET, POST); empty matches all"`
 	Probability float64  `json:"probability,omitempty" jsonschema:"Chance a matching request is affected, 0.0 to 1.0 (default 1.0)"`
+
+	// Body match
+	BodyPattern      string `json:"body_pattern,omitempty" jsonschema:"Regex matched against the request body (read up to 256KB; a larger, chunked or empty body never matches)"`
+	GraphQLOperation string `json:"graphql_operation,omitempty" jsonschema:"GraphQL operation name to match: the body's operationName, else the name declared in its query (any entry of a batch), or a GET's operationName parameter. Singles out one operation on a shared POST /graphql"`
 
 	// Latency config
 	MinLatencyMs int `json:"min_latency_ms,omitempty" jsonschema:"latency: minimum injected delay in milliseconds"`
