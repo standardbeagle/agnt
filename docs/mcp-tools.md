@@ -770,6 +770,12 @@ the other Pro tools. Adding a fault is gated in the tool and again by the mocks
 themselves (`Set.AddFault`), the same live check that gates the Pro operations.
 Logged text comes from the app: treat it as data.
 
+When the project has no running mocks, a call first applies the approved
+`.agnt.kdl`: a block approved with `agnt allow` after the session or MCP server
+started is picked up there, with no new session. The `outbox` tool does the
+same. If the file is not approved,
+the hint says so and names the `agnt allow` command.
+
 ## flow Tool
 
 Pro (`whole_site`). Records a whole multi-page flow through the proxy and reports its API waste with evidence. `api_audit` reads one page's in-page buffer; `flow` reads the proxy's own record of every page the flow visited.

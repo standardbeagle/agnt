@@ -30,7 +30,9 @@ the Pro operations.
 
 - One loopback listener per service, at the root of its port. Official client
   libraries take a host and a port; several take no path prefix.
-- State is in memory, per project, and gone on reset or restart.
+- State is in memory, per project, and gone on reset or restart. The mocks
+  stop with the project's last session, or when the project directory is
+  deleted (a removed worktree whose session is still registered).
 - A service is a table of operations (`METHOD /path` to a Go function). The
   router, the coverage table and the docs are all read from that table. The
   provider's published operation list (`specdata/`, extracted from its OpenAPI
@@ -49,7 +51,10 @@ the Pro operations.
 ## Webhooks
 
 Sent only to loopback URLs named in the approved `.agnt.kdl`, signed by the
-provider's documented scheme with a secret agnt generates. A controller sits
+provider's documented scheme with a secret agnt generates. A URL may carry
+basic-auth credentials, sent as `Authorization` and shown only redacted; the
+target is still loopback only. A service's `events` list limits its webhook to
+those event types. A controller sits
 between the event and the delivery; playbooks use it to hold, drop, duplicate
 and reorder. Outside a playbook a non-2xx answer is logged and retried twice.
 Redirects are not followed.

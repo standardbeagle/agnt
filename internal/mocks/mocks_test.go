@@ -749,7 +749,7 @@ func TestCustomMockRefusals(t *testing.T) {
 }
 
 func TestWebhookTargetsAreLoopback(t *testing.T) {
-	for _, u := range []string{"http://example.com/hook", "http://10.0.0.5/hook", "ftp://localhost/", "http://user:pw@localhost/", "http://169.254.169.254/"} {
+	for _, u := range []string{"http://example.com/hook", "http://10.0.0.5/hook", "ftp://localhost/", "http://user:pw@example.com/", "http://169.254.169.254/"} {
 		warned := ""
 		set, err := Open(Options{NoListen: true, Services: []ServiceConfig{{Name: "stripe", Webhook: u}}, Warn: func(_, m string) { warned = m }})
 		if err != nil {
@@ -762,6 +762,9 @@ func TestWebhookTargetsAreLoopback(t *testing.T) {
 	}
 	if _, err := Open(Options{App: "https://shop.example.com"}); err == nil {
 		t.Error("an app on the internet was accepted")
+	}
+	if _, err := Open(Options{App: "http://user:pw@localhost:3000"}); err == nil {
+		t.Error("an app URL with credentials was accepted")
 	}
 }
 

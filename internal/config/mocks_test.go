@@ -33,15 +33,25 @@ func TestMocksConfig(t *testing.T) {
 		t.Errorf("%+v", m.Services["stock"])
 	}
 	for kdl, want := range map[string]string{
-		"mocks {\n app \"https://shop.example.com\"\n}":                                "mocks.app",
-		"mocks {\n services {\n stripe {\n webhook \"http://10.0.0.1/\"\n}\n}\n}":      "stripe.webhook",
-		"mocks {\n services {\n stripe {\n port 70000\n}\n}\n}":                        "stripe.port",
-		"mocks {\n services {\n stripe {\n port \"mail\"\n}\n}\n}":                     "stripe.port",
-		"mocks {\n services {\n stripe {\n webhook \"http://u:p@localhost/\"\n}\n}\n}": "stripe.webhook",
+		"mocks {\n app \"https://shop.example.com\"\n}":                                  "mocks.app",
+		"mocks {\n services {\n stripe {\n webhook \"http://10.0.0.1/\"\n}\n}\n}":        "stripe.webhook",
+		"mocks {\n services {\n stripe {\n port 70000\n}\n}\n}":                          "stripe.port",
+		"mocks {\n services {\n stripe {\n port \"mail\"\n}\n}\n}":                       "stripe.port",
+		"mocks {\n services {\n stripe {\n webhook \"http://u:p@example.com/\"\n}\n}\n}": "stripe.webhook",
+		"mocks {\n app \"http://u:p@localhost:3000\"\n}\n":                               "mocks.app",
 	} {
 		if _, err := ParseAgntConfig(kdl); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", kdl, err)
 		}
+	}
+	// A loopback webhook may carry basic-auth credentials; the events list
+	// names what it subscribes to.
+	auth, err := ParseAgntConfig("mocks {\n services {\n postmark {\n webhook \"http://hooks:s3cret@127.0.0.1:3000/hooks/postmark\"\n events \"Bounce\" \"SpamComplaint\"\n}\n}\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := auth.Mocks.Services["postmark"]; s.Webhook != "http://hooks:s3cret@127.0.0.1:3000/hooks/postmark" || strings.Join(s.Events, ",") != "Bounce,SpamComplaint" {
+		t.Errorf("%+v", s)
 	}
 	off, err := ParseAgntConfig("mocks {\n enabled false\n}")
 	if err != nil || off.Mocks.IsEnabled() {

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -115,9 +117,25 @@ func (h *Hooks) note(d Delivery) {
 	h.set.changed()
 }
 
+// subscribed reports whether the service's webhook takes events of this
+// type: a webhook that lists events gets only those, as a Postmark webhook
+// gets only the record types it subscribes to.
+func (h *Hooks) subscribed(e *Event) bool {
+	srv := h.set.servers[e.Service]
+	if srv == nil || len(srv.cfg.Events) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(srv.cfg.Events, func(t string) bool { return strings.EqualFold(t, e.Type) })
+}
+
 // Emit hands over an event. It never blocks on the app.
 func (h *Hooks) Emit(e *Event) {
-	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL}
+	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: redactedURL(e.URL)}
+	if e.URL != "" && !h.subscribed(e) {
+		d.State, d.Error = "not_subscribed", "the webhook's events list does not name "+e.Type
+		h.note(d)
+		return
+	}
 	h.mu.Lock()
 	h.kept = append(h.kept, e)
 	if len(h.kept) > maxKept {
@@ -206,7 +224,7 @@ func (h *Hooks) run(q chan *Event, gen int) {
 func (h *Hooks) attempt(e *Event, n int) (d Delivery) {
 	defer func() {
 		if p := recover(); p != nil {
-			d = Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL, Attempt: n, State: "failed", Error: fmt.Sprintf("agnt mock bug: the delivery crashed: %v", p)}
+			d = Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: redactedURL(e.URL), Attempt: n, State: "failed", Error: fmt.Sprintf("agnt mock bug: the delivery crashed: %v", p)}
 			h.note(d)
 			h.set.opts.Warn(e.Service, d.Error)
 		}
@@ -226,7 +244,7 @@ func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
 		defer stop()
 		defer context.AfterFunc(h.ctx, stop)()
 	}
-	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: e.URL, Attempt: attempt}
+	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: redactedURL(e.URL), Attempt: attempt}
 	if e.URL == "" {
 		d.State = "no_url"
 		h.note(d)

@@ -909,6 +909,7 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)
+		d.unwatchProject(projectPath)
 	} else {
 		// Other sessions remain: only remove entries that were orphaned (no observers).
 		for _, pid := range orphanedProcessIDs {

@@ -82,6 +82,7 @@ func (d *Daemon) applyOutbox(projectPath string, cfg *config.AgntConfig) (change
 	for _, p := range d.proxym.ListScoped(scope.Project(projectPath)) {
 		p.SetOutbox(next.box, next.notifications)
 	}
+	d.watchProjectGone(projectPath)
 	return changed
 }
 

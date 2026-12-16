@@ -11,6 +11,11 @@
   without it. It is held in memory for the run only, scrubbed from findings,
   and never logged or stored. Checks it exercised read
   `exercised_as: direct_supplied_session`.
+- **Mocks: webhooks with basic auth and an event list.** A loopback webhook
+  URL may carry credentials (`http://user:pass@localhost/...`); they are sent
+  as `Authorization` and the password never shows. A service's `events` list
+  limits its webhook to those types (`events "Bounce" "SpamComplaint"`), as a
+  Postmark webhook gets only the types it subscribes to.
 - **Security audit (page + API).** The `security_audit` tool runs a page audit,
   and, with `active: true`, probes the API endpoints agnt saw the app call. The
   probe covers document and API headers, CSP quality, session cookie flags,
@@ -245,6 +250,16 @@
   the app's frame now watches the page for 1.5 s and reports an alert, status
   or live region, or new text that reads as an error; from a trusted
   connection that counts as handled.
+- **Mocks outlived a deleted project.** A project's mocks and outbox kept
+  their ports after its directory was deleted (a removed worktree): nothing
+  retires them while a session stays registered, or when `agnt mcp` started
+  them with no session at all. agnt now watches the project directory and
+  stops both when it goes, saying so in the log (`mocks_stopped`).
+- **An open session did not see `agnt allow`.** After the user approved a
+  `mocks` or `outbox` block, the session kept answering that the project had
+  none until a new session. The next `mocks` or `outbox` call now applies the
+  approved file, and when the file is not approved the hint says so and names
+  the `agnt allow` command.
 - **Security audit: in-page checks ran in agnt's shell, not the app.** Under
   the always-wrap model the security panel's active in-page phase read the
   chrome shell's window: the sink probe drove the shell, and sign-in fail-open

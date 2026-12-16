@@ -293,6 +293,7 @@ type Daemon struct {
 	mocksMu              sync.Mutex                             // guards mocks
 	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)
 	outboxes             map[string]*projectOutbox              // normalized project path -> its outbox (outbox block)
+	projectWatches       sync.Map                               // normalized project path -> *fsnotify.Watcher: stops its listeners when the directory is deleted (project_gone.go)
 	incidentProcessOwner sync.Map                               // process ID -> *health.ResourceOwner for one lifetime
 	buildFails           sync.Map                               // process ID -> *buildFailState: open build failures (build_fail_cards.go)
 	hookRing             *hookRingBuffer                        // Claude Code hook event ring buffer (phase 1 scope)

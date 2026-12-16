@@ -74,7 +74,7 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 	for _, name := range slices.Sorted(maps.Keys(cfg.Mocks.Services)) {
 		c := mocks.ServiceConfig{Name: name}
 		if s := cfg.Mocks.Services[name]; s != nil {
-			c.Port, c.Webhook, c.File = s.Port, s.Webhook, s.File
+			c.Port, c.Webhook, c.File, c.Events = s.Port, s.Webhook, s.File, s.Events
 		}
 		o.Services = append(o.Services, c)
 	}
@@ -91,6 +91,7 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 	for _, p := range d.proxym.ListScoped(scope.Project(projectPath)) {
 		p.SetMocks(next)
 	}
+	d.watchProjectGone(projectPath)
 	if names := set.Services(); len(names) > 0 {
 		log.Info("", "mocks_started", "mocks: running "+strings.Join(names, ", "))
 	} else {
@@ -128,6 +129,10 @@ func (d *Daemon) closeMocks() {
 		m.Close()
 	}
 	d.mocks = nil
+	d.projectWatches.Range(func(k, _ any) bool {
+		d.unwatchProject(k.(string))
+		return true
+	})
 }
 
 // mocksFor returns the project's mocks, or nil when it has none.

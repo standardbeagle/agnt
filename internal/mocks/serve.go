@@ -22,18 +22,33 @@ import (
 )
 
 // loopbackURL refuses any URL that is not http(s) on this machine.
-func loopbackURL(raw string) error {
+func loopbackURL(raw string) error { return checkLoopback(raw, false) }
+
+// loopbackWebhook is loopbackURL for a webhook target, which may carry
+// basic-auth credentials: they are sent as the Authorization header (net/http
+// does that for a URL with userinfo) and shown only redacted.
+func loopbackWebhook(raw string) error { return checkLoopback(raw, true) }
+
+func checkLoopback(raw string, userinfo bool) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("%q is not an http URL", raw)
+		return fmt.Errorf("%q is not an http URL", redactedURL(raw))
 	}
-	if u.User != nil {
+	if u.User != nil && !userinfo {
 		return fmt.Errorf("%q has credentials in it", u.Redacted())
 	}
 	if !loopbackHost(u.Host) {
-		return fmt.Errorf("%q is not on this machine. Mocks only talk to localhost", raw)
+		return fmt.Errorf("%q is not on this machine. Mocks only talk to localhost", u.Redacted())
 	}
 	return nil
+}
+
+// redactedURL shows a URL with its password, if any, as xxxxx.
+func redactedURL(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.User != nil {
+		return u.Redacted()
+	}
+	return raw
 }
 
 func loopbackHost(hostport string) bool {

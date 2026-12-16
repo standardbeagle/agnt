@@ -3,11 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/mocks"
+	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -98,6 +101,37 @@ func (d *Daemon) mocksActions() map[string]handlerFn {
 	}
 }
 
+// pickUpApprovedListeners starts the mocks and outbox an approved .agnt.kdl
+// declares, when they are not running: the user ran `agnt allow` (or added the
+// block) after the session or MCP server started, and nothing else would apply
+// it until the next one. A config that is not approved is reported, naming
+// the command that approves it. What it starts stops like an autostart's: with
+// the project's last session, or when the project directory is deleted.
+func (d *Daemon) pickUpApprovedListeners(projectPath string) error {
+	projectPath = normalizePath(projectPath)
+	if projectPath == "" || projectPath == "." {
+		return nil
+	}
+	cfg, err := config.LoadAllowedConfig(projectPath)
+	if errors.Is(err, config.ErrConfigNew) || errors.Is(err, config.ErrConfigChanged) {
+		state := "has not been approved"
+		if errors.Is(err, config.ErrConfigChanged) {
+			state = "changed since it was approved"
+		}
+		return fmt.Errorf("this project's .agnt.kdl %s, so its mocks and outbox are not running. Ask the user to run `agnt allow %s`; the next mocks or outbox call starts them, with no new session needed. Then restart the scripts that use them", state, platform.ShellQuote(projectPath))
+	}
+	if err != nil || cfg == nil {
+		return nil
+	}
+	if cfg.Outbox.IsEnabled() && d.outboxFor(projectPath) == nil {
+		d.applyOutbox(projectPath, cfg)
+	}
+	if cfg.Mocks.IsEnabled() && d.mocksFor(projectPath) == nil {
+		d.applyMocks(projectPath, cfg)
+	}
+	return nil
+}
+
 // mocksCall resolves the one project a MOCKS verb works on. Ids and state are
 // per project, so no verb goes cross-project.
 func (d *Daemon) mocksCall(conn *hubpkg.Connection, cmd *hubproto.Command, f func(*projectMocks, mocksQuery) (any, error)) error {
@@ -118,12 +152,21 @@ func (d *Daemon) mocksCall(conn *hubpkg.Connection, cmd *hubproto.Command, f fun
 		return d.writeScopeErr(conn, err, "session_code")
 	}
 	m := d.mocksFor(projectPath)
+	hint := mocksOffHint
+	if m == nil {
+		// A block approved while the session is open: start it now rather
+		// than wait for a new session.
+		if err := d.pickUpApprovedListeners(projectPath); err != nil {
+			hint = err.Error()
+		}
+		m = d.mocksFor(projectPath)
+	}
 	if m == nil {
 		if cmd.SubVerb == "STATUS" {
-			data, _ := json.Marshal(map[string]any{"active": false, "hint": mocksOffHint})
+			data, _ := json.Marshal(map[string]any{"active": false, "hint": hint})
 			return conn.WriteJSON(data)
 		}
-		return conn.WriteErr(hubproto.ErrNotFound, mocksOffHint)
+		return conn.WriteErr(hubproto.ErrNotFound, hint)
 	}
 	v, err := f(m, q)
 	if err != nil {
