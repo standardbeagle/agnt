@@ -74,6 +74,15 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Mollie mock (Pro).** Payments API v2 one-off payments and refunds, in test
+  mode only: `test_` keys work, `live_` keys are refused. A payment's
+  `_links.checkout` opens the mock's own page (plainly labelled, no script)
+  where the outcome is picked (paid, failed, canceled or expired), as in
+  Mollie's test mode. The documented magic EUR amounts give their
+  `failureReason`. Webhooks are what Mollie sends: a form POST of the payment
+  `id` and nothing else, with no signature, so the app fetches the payment
+  back. Errors are Mollie's `application/hal+json` problem objects;
+  recurring payments, captures, orders and the rest of the API answer 501.
 - **Paddle mock (Pro).** Paddle Billing products, prices, customers,
   transactions and refund adjustments, with Paddle's error format and
   sortable Paddle IDs. Paddle's API takes no card details, so a transaction's

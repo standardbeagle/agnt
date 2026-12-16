@@ -32,6 +32,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Adyen (Checkout API v72)](#adyen) | 6 of 31 | Pro | [the Checkout API (CheckoutService-v72.json)](https://github.com/Adyen/adyen-openapi) |
 | [Braintree (GraphQL)](#braintree) | 7 of 143 | Pro | [the GraphQL API (Query and Mutation fields)](https://github.com/braintree/graphql-api) |
 | [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
+| [Mollie (Payments API v2)](#mollie) | 9 of 169 | Pro | [the Mollie API (specs.yaml)](https://github.com/mollie/openapi) |
 | [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
 | [Postmark](#postmark) | 2 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
@@ -298,6 +299,204 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /v3/domains/{name}/sending_queues`
 - `DELETE /v3/{domain_name}/envelopes`
 - `POST /v3/{domain_name}/messages.mime`
+
+</details>
+
+## Mollie (Payments API v2) {#mollie}
+
+**Point your app at it**
+
+- REST calls you write yourself: use AGNT_MOCK_MOLLIE_URL in place of https://api.mollie.com, with a test API key (test_…)
+- A Mollie API client: set its API endpoint to AGNT_MOCK_MOLLIE_URL, where your client version takes one
+- Paying: open the payment's _links.checkout, the mock's own page, and pick the outcome, as Mollie's test mode checkout does
+
+**Webhooks:** A form POST of id=&lt;payment id> and nothing else, as Mollie documents; the app fetches the payment to see what changed. Sent to the webhook named in .agnt.kdl, and only for payments created with a webhookUrl
+
+**Different from the real service**
+
+- One-off payments only: recurring and first sequenceType, customers, mandates, orders, captures and payment routes answer 501
+- No real methods are run: the checkout page sets the outcome (paid, failed, canceled, expired). A payment with no method is paid by creditcard
+- For a creditcard payment set to failed, the documented magic EUR amounts (1001.00 to 1011.00) give their failureReason
+- Open payments do not expire on their own. Refunds settle 2 seconds after they are made, not two hours
+- The webhook goes to the URL in .agnt.kdl, whatever webhookUrl the payment names
+
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `GET /v2/payments` | Pro | Newest first; from and limit. |
+| `POST /v2/payments` | Pro | One-off payments; the outcome is picked at the checkout page. |
+| `DELETE /v2/payments/{paymentId}` | Pro |  |
+| `GET /v2/payments/{paymentId}` | Pro |  |
+| `GET /v2/payments/{paymentId}/refunds` | Pro |  |
+| `POST /v2/payments/{paymentId}/refunds` | Pro | Settles 2 seconds later. |
+| `DELETE /v2/payments/{paymentId}/refunds/{refundId}` | Pro |  |
+| `GET /v2/payments/{paymentId}/refunds/{refundId}` | Pro |  |
+| `GET /v2/refunds` | Pro | Newest first; from and limit. |
+
+<details>
+<summary>160 not supported</summary>
+
+- `DELETE /oauth2/tokens`
+- `POST /oauth2/tokens`
+- `GET /v2/balances`
+- `GET /v2/balances/primary`
+- `GET /v2/balances/{balanceId}`
+- `GET /v2/balances/{balanceId}/report`
+- `GET /v2/balances/{balanceId}/transactions`
+- `GET /v2/business-accounts/accounts`
+- `POST /v2/business-accounts/accounts`
+- `GET /v2/business-accounts/accounts/{businessAccountId}`
+- `GET /v2/business-accounts/accounts/{businessAccountId}/transactions`
+- `GET /v2/business-accounts/accounts/{businessAccountId}/transactions/{transactionId}`
+- `GET /v2/business-accounts/draft-transfers`
+- `POST /v2/business-accounts/draft-transfers`
+- `DELETE /v2/business-accounts/draft-transfers/{draftTransferId}`
+- `GET /v2/business-accounts/draft-transfers/{draftTransferId}`
+- `POST /v2/business-accounts/payee-verifications`
+- `POST /v2/business-accounts/transfers`
+- `GET /v2/business-accounts/transfers/{businessAccountsTransferId}`
+- `GET /v2/capabilities`
+- `GET /v2/chargebacks`
+- `POST /v2/client-links`
+- `GET /v2/clients`
+- `GET /v2/clients/{organizationId}`
+- `GET /v2/clients/{organizationId}/billing-configuration`
+- `PATCH /v2/clients/{organizationId}/billing-configuration`
+- `GET /v2/connect/balance-transfers`
+- `POST /v2/connect/balance-transfers`
+- `GET /v2/connect/balance-transfers/{balanceTransferId}`
+- `GET /v2/connect/clients`
+- `GET /v2/connect/clients/{organizationId}`
+- `PATCH /v2/connect/clients/{organizationId}`
+- `GET /v2/connect/clients/{organizationId}/pricing-rates`
+- `GET /v2/connect/invoice-templates`
+- `POST /v2/connect/invoice-templates`
+- `DELETE /v2/connect/invoice-templates/{invoiceTemplateId}`
+- `GET /v2/connect/invoice-templates/{invoiceTemplateId}`
+- `PATCH /v2/connect/invoice-templates/{invoiceTemplateId}`
+- `DELETE /v2/connect/pricing-rates`
+- `GET /v2/connect/pricing-rates`
+- `PATCH /v2/connect/pricing-rates`
+- `GET /v2/connect/pricing-segments`
+- `POST /v2/connect/pricing-segments`
+- `DELETE /v2/connect/pricing-segments/{pricingSegmentId}`
+- `GET /v2/connect/pricing-segments/{pricingSegmentId}`
+- `PATCH /v2/connect/pricing-segments/{pricingSegmentId}`
+- `GET /v2/connect/pricing-segments/{pricingSegmentId}/clients`
+- `DELETE /v2/connect/pricing-segments/{pricingSegmentId}/rates`
+- `GET /v2/connect/pricing-segments/{pricingSegmentId}/rates`
+- `PATCH /v2/connect/pricing-segments/{pricingSegmentId}/rates`
+- `GET /v2/connect/tax-schemes`
+- `POST /v2/connect/tax-schemes`
+- `DELETE /v2/connect/tax-schemes/{taxSchemeId}`
+- `GET /v2/connect/tax-schemes/{taxSchemeId}`
+- `PATCH /v2/connect/tax-schemes/{taxSchemeId}`
+- `GET /v2/customers`
+- `POST /v2/customers`
+- `DELETE /v2/customers/{customerId}`
+- `GET /v2/customers/{customerId}`
+- `PATCH /v2/customers/{customerId}`
+- `GET /v2/customers/{customerId}/mandates`
+- `POST /v2/customers/{customerId}/mandates`
+- `DELETE /v2/customers/{customerId}/mandates/{mandateId}`
+- `GET /v2/customers/{customerId}/mandates/{mandateId}`
+- `GET /v2/customers/{customerId}/payments`
+- `POST /v2/customers/{customerId}/payments`
+- `GET /v2/customers/{customerId}/subscriptions`
+- `POST /v2/customers/{customerId}/subscriptions`
+- `DELETE /v2/customers/{customerId}/subscriptions/{subscriptionId}`
+- `GET /v2/customers/{customerId}/subscriptions/{subscriptionId}`
+- `PATCH /v2/customers/{customerId}/subscriptions/{subscriptionId}`
+- `GET /v2/customers/{customerId}/subscriptions/{subscriptionId}/payments`
+- `GET /v2/disputes`
+- `GET /v2/disputes/{disputeId}`
+- `GET /v2/disputes/{disputeId}/defenses`
+- `POST /v2/disputes/{disputeId}/defenses`
+- `GET /v2/disputes/{disputeId}/defenses/{defenseId}`
+- `POST /v2/disputes/{disputeId}/resolutions`
+- `GET /v2/events/{webhookEventId}`
+- `GET /v2/files`
+- `POST /v2/files`
+- `GET /v2/files/{fileId}`
+- `GET /v2/invoices`
+- `GET /v2/invoices/{invoiceId}`
+- `GET /v2/methods`
+- `GET /v2/methods/all`
+- `GET /v2/methods/{methodId}`
+- `GET /v2/onboarding/me`
+- `POST /v2/onboarding/me`
+- `GET /v2/organizations/me`
+- `GET /v2/organizations/me/partner`
+- `GET /v2/organizations/{organizationId}`
+- `GET /v2/payment-links`
+- `POST /v2/payment-links`
+- `DELETE /v2/payment-links/{paymentLinkId}`
+- `GET /v2/payment-links/{paymentLinkId}`
+- `PATCH /v2/payment-links/{paymentLinkId}`
+- `GET /v2/payment-links/{paymentLinkId}/payments`
+- `PATCH /v2/payments/{paymentId}`
+- `GET /v2/payments/{paymentId}/captures`
+- `POST /v2/payments/{paymentId}/captures`
+- `GET /v2/payments/{paymentId}/captures/{captureId}`
+- `GET /v2/payments/{paymentId}/chargebacks`
+- `GET /v2/payments/{paymentId}/chargebacks/{chargebackId}`
+- `GET /v2/payments/{paymentId}/disputes`
+- `POST /v2/payments/{paymentId}/release-authorization`
+- `GET /v2/payments/{paymentId}/routes`
+- `POST /v2/payments/{paymentId}/routes`
+- `GET /v2/payments/{paymentId}/routes/{routeId}`
+- `GET /v2/payouts`
+- `POST /v2/payouts`
+- `DELETE /v2/payouts/{payoutId}`
+- `GET /v2/payouts/{payoutId}`
+- `GET /v2/permissions`
+- `GET /v2/permissions/{permissionId}`
+- `GET /v2/profiles`
+- `POST /v2/profiles`
+- `GET /v2/profiles/me`
+- `DELETE /v2/profiles/{profileId}`
+- `GET /v2/profiles/{profileId}`
+- `PATCH /v2/profiles/{profileId}`
+- `DELETE /v2/profiles/{profileId}/methods/{methodId}`
+- `POST /v2/profiles/{profileId}/methods/{methodId}`
+- `DELETE /v2/profiles/{profileId}/methods/{methodId}/issuers/{issuerId}`
+- `POST /v2/profiles/{profileId}/methods/{methodId}/issuers/{issuerId}`
+- `POST /v2/reports`
+- `GET /v2/reports/{reportId}`
+- `GET /v2/sales-invoices`
+- `POST /v2/sales-invoices`
+- `DELETE /v2/sales-invoices/{salesInvoiceId}`
+- `GET /v2/sales-invoices/{salesInvoiceId}`
+- `PATCH /v2/sales-invoices/{salesInvoiceId}`
+- `POST /v2/sessions`
+- `GET /v2/sessions/{sessionId}`
+- `GET /v2/settlements`
+- `GET /v2/settlements/next`
+- `GET /v2/settlements/open`
+- `GET /v2/settlements/{settlementId}`
+- `GET /v2/settlements/{settlementId}/captures`
+- `GET /v2/settlements/{settlementId}/chargebacks`
+- `GET /v2/settlements/{settlementId}/payments`
+- `GET /v2/settlements/{settlementId}/refunds`
+- `GET /v2/subscriptions`
+- `GET /v2/terminals`
+- `GET /v2/terminals/pairing-codes`
+- `POST /v2/terminals/pairing-codes`
+- `DELETE /v2/terminals/pairing-codes/{pairingCodeId}`
+- `GET /v2/terminals/pairing-codes/{pairingCodeId}`
+- `GET /v2/terminals/{terminalId}`
+- `GET /v2/unmatched-credit-transfers`
+- `GET /v2/unmatched-credit-transfers/{unmatchedCreditTransferId}`
+- `POST /v2/unmatched-credit-transfers/{unmatchedCreditTransferId}/match`
+- `POST /v2/unmatched-credit-transfers/{unmatchedCreditTransferId}/return`
+- `POST /v2/wallets/applepay/sessions`
+- `GET /v2/webhooks`
+- `POST /v2/webhooks`
+- `DELETE /v2/webhooks/{webhookId}`
+- `GET /v2/webhooks/{webhookId}`
+- `PATCH /v2/webhooks/{webhookId}`
+- `POST /v2/webhooks/{webhookId}/ping`
 
 </details>
 
