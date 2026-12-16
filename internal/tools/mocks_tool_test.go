@@ -47,7 +47,7 @@ func TestMocksToolValidation(t *testing.T) {
 		"id required":     {Action: "show"},
 		"service":         {Action: "coverage"},
 		"current project": {Action: "log", Global: &yes},
-		"no mock called":  {Action: "coverage", Service: "braintree"},
+		"no mock called":  {Action: "coverage", Service: "no-such-service"},
 	} {
 		res, _, err := h(context.Background(), nil, in)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), want) {
