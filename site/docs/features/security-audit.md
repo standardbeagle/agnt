@@ -203,7 +203,7 @@ The active audit is designed to be safe to run against your own dev app:
 
 ## Running it
 
-From your AI with the [`security_audit`](/docs/mcp-tools#security_audit-tool)
+From your AI with the [`security_audit`](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#security_audit-tool)
 MCP tool:
 
 ```

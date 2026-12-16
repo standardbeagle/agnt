@@ -61,7 +61,7 @@ belongs in the server's settings.
   what it covers, and its safety limits
 - [`auditSecurity()` API](/api/frontend/security-validation) — the page half's
   structured report
-- [`security_audit` tool](/docs/mcp-tools#security_audit-tool) — run both halves
+- [`security_audit` tool](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#security_audit-tool) — run both halves
   from your AI
 
 The audit is a baseline to help move an app out of development — it doesn't

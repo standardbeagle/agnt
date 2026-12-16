@@ -209,7 +209,7 @@ audit.criticalIssues.forEach(i => {
   detects client-side patterns only. The **API half** actively probes response
   headers (clickjacking, HSTS), missing auth, injection, CORS and more against
   the proxy's upstream — see the [Security Audit feature](/features/security-audit)
-  and the [`security_audit` tool](/docs/mcp-tools#security_audit-tool).
+  and the [`security_audit` tool](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#security_audit-tool).
 - The whole thing is a **baseline**, not a proof of security, a penetration test
   or a code review.
 - Server-side headers (HSTS, X-Frame-Options) aren't visible to client JS; the
@@ -218,7 +218,7 @@ audit.criticalIssues.forEach(i => {
 ## See Also
 
 - [Security Audit feature](/features/security-audit) - the page + API baseline, cross-linked
-- [`security_audit` MCP tool](/docs/mcp-tools#security_audit-tool) - run both halves from your AI
+- [`security_audit` MCP tool](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#security_audit-tool) - run both halves from your AI
 - [A customer typed that button](/demos/audit-security) - the audit in a demo
 - [OWASP XSS Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)
 - [Content Security Policy - MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)
