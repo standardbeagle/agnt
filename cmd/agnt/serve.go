@@ -225,13 +225,16 @@ func runDaemonClient(socketPath string, noAttach ...bool) {
 	channelCancel := dt.StartChannelSink(server, agntCfg.Channel, cwd)
 	defer channelCancel()
 
-	// When channel mode is active, register a daemon session so the MCP
-	// process is tracked like an agnt run session. SessionPGID=0 because
-	// there is no PTY child (no pgid containment needed). Cleanup
-	// (unregister + heartbeat stop) runs when the handle is closed.
-	var channelSession *tools.ChannelSessionHandle
-	channelSession = dt.RegisterChannelSession(ctx, agntCfg.Channel, cwd)
-	defer channelSession.Close()
+	// Register a daemon session owned by this MCP process — in channel mode,
+	// and whenever it does not run under `agnt run` (whose wrapper owns the
+	// session). It is registered before server.Run, so before the autostart
+	// the initialized handler triggers: what that autostart starts (scripts,
+	// proxies, mocks) is retired by the last-session rule when this process
+	// exits, or is killed and its connection drops. SessionPGID=0 because
+	// there is no PTY child. Cleanup (unregister + heartbeat stop) runs when
+	// the handle is closed.
+	mcpSession := registerMCPSession(ctx, dt, agntCfg.Channel, cwd, os.Getenv)
+	defer mcpSession.Close()
 
 	// Handle context cancellation
 	go func() {
@@ -308,6 +311,15 @@ func loadMCPConfig(dir string, w io.Writer) *config.AgntConfig {
 		return config.DefaultAgntConfig()
 	}
 	return cfg
+}
+
+// registerMCPSession registers the session this MCP process owns, when it owns
+// one (tools.MCPOwnsSession). nil when it does not, or registration failed.
+func registerMCPSession(ctx context.Context, dt *tools.DaemonTools, cfg *config.ChannelConfig, cwd string, getenv func(string) string) *tools.ChannelSessionHandle {
+	if !tools.MCPOwnsSession(cfg, getenv) {
+		return nil
+	}
+	return dt.RegisterMCPSession(ctx, cwd)
 }
 
 func mcpAutostartHandler(runAutostart runAutostartFunc) func(context.Context, *mcp.InitializedRequest) {

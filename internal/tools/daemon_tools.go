@@ -13,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/debug"
+	"github.com/standardbeagle/agnt/internal/hookrules"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 
@@ -230,7 +231,7 @@ func (dt *DaemonTools) reregisterChannelSession(client *daemonclient.Client) {
 		return
 	}
 	if _, err := client.SessionRegisterWithPGID(code, "-", projectPath, "mcp", nil, 0); err != nil {
-		fmt.Fprintf(os.Stderr, "[agnt] channel session: re-registration failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agnt] mcp session: re-registration failed: %v\n", err)
 	}
 }
 
@@ -595,15 +596,35 @@ func (dt *DaemonTools) RegisterChannelSession(ctx context.Context, cfg *config.C
 	if cfg == nil || !cfg.IsEnabled() {
 		return nil
 	}
+	return dt.RegisterMCPSession(ctx, projectPath)
+}
 
+// MCPOwnsSession reports whether `agnt mcp` registers a daemon session of its
+// own: always in channel mode, and otherwise whenever it does not run under
+// `agnt run`, whose wrapper already owns the project's session. Without one,
+// what the MCP server's autostart starts (scripts, proxies, mocks) belongs to
+// no session, and nothing retires it when the MCP process exits.
+func MCPOwnsSession(cfg *config.ChannelConfig, getenv func(string) string) bool {
+	if cfg != nil && cfg.IsEnabled() {
+		return true
+	}
+	return getenv(hookrules.AgntRunEnv) == "" && getenv("AGNT_SESSION_CODE") == ""
+}
+
+// RegisterMCPSession registers a daemon session owned by this MCP process
+// (overlay "-", command "mcp", owner pid this process). Its project's
+// resources are retired by the last-session rule when it unregisters on exit,
+// or, if the process is killed, when its connection drops and the owner pid is
+// gone. Returns nil when registration fails.
+func (dt *DaemonTools) RegisterMCPSession(ctx context.Context, projectPath string) *ChannelSessionHandle {
 	if err := dt.ensureConnected(); err != nil {
-		fmt.Fprintf(os.Stderr, "[agnt] channel session: failed to connect to daemon: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agnt] mcp session: failed to connect to daemon: %v\n", err)
 		return nil
 	}
 
 	client := dt.currentClient()
 	if client == nil {
-		fmt.Fprintf(os.Stderr, "[agnt] channel session: daemon client was reset before registration\n")
+		fmt.Fprintf(os.Stderr, "[agnt] mcp session: daemon client was reset before registration\n")
 		return nil
 	}
 
@@ -612,7 +633,7 @@ func (dt *DaemonTools) RegisterChannelSession(ctx context.Context, cfg *config.C
 	// reconnect, so a colliding code would take over another session.
 	sessionCode, err := client.SessionGenerateCode("mcp")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[agnt] channel session: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agnt] mcp session: %v\n", err)
 		return nil
 	}
 
@@ -620,7 +641,7 @@ func (dt *DaemonTools) RegisterChannelSession(ctx context.Context, cfg *config.C
 	// Overlay path is "-" because there is no overlay socket in channel mode.
 	_, err = client.SessionRegisterWithPGID(sessionCode, "-", projectPath, "mcp", nil, 0)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[agnt] channel session: registration failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agnt] mcp session: registration failed: %v\n", err)
 		return nil
 	}
 

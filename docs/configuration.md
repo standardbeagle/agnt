@@ -983,6 +983,9 @@ block or a stored secret sets is left alone and logged (`mocks_env_overridden`).
 **Lifetime.** State is in memory until a reset, an edit to the block, the end
 of the project's last session, or the deletion of the project directory (the
 mocks and the outbox stop and their ports close; the log says `mocks_stopped`).
+A plain `agnt mcp` (no `channel` block, not under `agnt run`) counts as a
+session: it registers one for its project, so mocks its autostart started stop
+when it exits, or when it is killed and its connection drops.
 A block approved with `agnt allow` while a session is open starts at the next
 `mocks` or `outbox` call. A script already running needs a restart to get new
 addresses. When the outbox is on, email and texts sent to a mock are in it.

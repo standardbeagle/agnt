@@ -213,6 +213,12 @@
   larger, chunked or empty body never matches one.
 
 ### Fixed
+- **A plain `agnt mcp` no longer leaves mocks, scripts and proxies running
+  after it exits.** Without a `channel` block, and outside `agnt run`, the MCP
+  server registered no session, so what its autostart started belonged to none
+  and nothing retired it until the config changed or the daemon stopped. It now
+  registers a session for its project; the last-session rule stops them when it
+  exits, or when it is killed and its connection drops.
 - **Chaos `lost_response` through the dev proxy came back as a 502.** The app
   learned the request had arrived, which a lost response must hide. The proxy
   now drops the connection with no response; the traffic log records the
