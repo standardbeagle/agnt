@@ -51,14 +51,54 @@ func browserChecksFromJS(t *testing.T) []string {
 	return ids
 }
 
+// jsIssueTypeRe reads the issue types the passive audit (audit-security.js)
+// emits: every literal issue type follows its `id: generateId(...)` line.
+// jstest/audit-security-issues.test.js reads the file the same way and fails
+// when its case table drifts from it.
+var jsIssueTypeRe = regexp.MustCompile(`generateId\([^)]*\),\s*type:\s*'([a-z-]+)'`)
+
+func issueTypesFromJS(t *testing.T) []string {
+	t.Helper()
+	src, err := os.ReadFile("audit-security.js")
+	if err != nil {
+		t.Fatalf("read audit-security.js: %v", err)
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for _, m := range jsIssueTypeRe.FindAllStringSubmatch(string(src), -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			ids = append(ids, m[1])
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// TestBrowserChecks_RegistryMatchesShippedJS: the Engine:"browser" entries in
+// secaudit.Checks are exactly the registry checks (audit-security-checks.js
+// CHECKS) plus the passive audit's issue types (audit-security.js), and the two
+// shipped lists never share an id, so one registry entry speaks for one check.
 func TestBrowserChecks_RegistryMatchesShippedJS(t *testing.T) {
 	reg := browserChecksFromRegistry()
-	js := browserChecksFromJS(t)
-	if len(reg) == 0 {
-		t.Fatal("no Engine:\"browser\" checks in secaudit.Checks")
+	checks := browserChecksFromJS(t)
+	issues := issueTypesFromJS(t)
+	if len(reg) == 0 || len(checks) == 0 || len(issues) == 0 {
+		t.Fatalf("an empty list reads as agreement: registry %d, CHECKS %d, issue types %d", len(reg), len(checks), len(issues))
 	}
+	inChecks := map[string]bool{}
+	for _, id := range checks {
+		inChecks[id] = true
+	}
+	for _, id := range issues {
+		if inChecks[id] {
+			t.Errorf("%q is both a CHECKS id and an audit-security.js issue type; one registry entry cannot speak for both", id)
+		}
+	}
+	js := append(append([]string(nil), checks...), issues...)
+	sort.Strings(js)
 	if strings.Join(reg, ",") != strings.Join(js, ",") {
-		t.Fatalf("browser check registry drift:\n  secaudit.Checks: %v\n  audit-security-checks.js: %v", reg, js)
+		t.Fatalf("browser check registry drift:\n  secaudit.Checks (Engine browser): %v\n  shipped JS (CHECKS + issue types): %v", reg, js)
 	}
 }
 

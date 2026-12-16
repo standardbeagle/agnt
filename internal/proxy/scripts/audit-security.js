@@ -695,7 +695,9 @@
       var resourceSrc = resource.src || resource.href;
       try {
         var resourceUrl = new URL(resourceSrc);
-        if (resourceUrl.origin !== currentOrigin && !resource.integrity) {
+        // Read the attribute too: an environment without the integrity IDL
+        // property (jsdom) would otherwise flag a resource that carries SRI.
+        if (resourceUrl.origin !== currentOrigin && !(resource.integrity || resource.getAttribute('integrity'))) {
           resourcesWithoutSRI.push(resource);
         }
       } catch (e) {

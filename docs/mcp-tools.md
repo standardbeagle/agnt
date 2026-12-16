@@ -960,6 +960,23 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
 | `dom-xss-sink` | page | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
 | `sensitive-response-fields` | page | Secrets or tokens in bootstrap JSON the page already holds |
 | `signin-fail-open` | page | Auth that fails open when its session dependency is faulted |
+| `exposed-secret` | page | An API key, token or secret written into page script or an HTML attribute |
+| `xss-vector` | page | innerHTML, outerHTML or document.write in page script |
+| `eval-usage` | page | eval() or new Function() in page script |
+| `insecure-storage` | page | Tokens, passwords or credentials kept in localStorage or sessionStorage |
+| `mixed-content` | page | HTTP scripts, stylesheets or images on an HTTPS page |
+| `insecure-form` | page | A form that submits to an http: URL |
+| `password-autocomplete` | page | A password field without autocomplete=current-password or new-password |
+| `http-login` | page | A login form on a page served over plain HTTP |
+| `missing-csrf` | page | A POST form with no visible CSRF token field |
+| `sensitive-params` | page | A password, token, secret or API key in the page's query string |
+| `clickjacking` | page | No frame-ancestors or X-Frame-Options in the page's meta tags |
+| `redirect-pattern` | page | Script that assigns window.location (check the target is not user input) |
+| `postmessage-no-origin` | page | A message listener whose script never checks event.origin |
+| `third-party-scripts` | page | Scripts loaded from another origin |
+| `inline-no-nonce` | page | Inline scripts without a CSP nonce |
+| `missing-sri` | page | Cross-origin scripts or stylesheets without Subresource Integrity |
+| `missing-noopener` | page | target=_blank links without rel=noopener |
 <!-- secaudit-checks:end -->
 
 **Safety limits** (enforced in `internal/secaudit`, not just documented): the

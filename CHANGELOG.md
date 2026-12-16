@@ -27,6 +27,15 @@
   marker and observes whether it reaches a sink, proving a DOM-XSS path without
   running a payload, contacting the network, or leaving the page instrumented —
   every hook and value is restored even if a page handler throws.
+- **Security audit: the page audit's 17 issue types are in the check registry.**
+  The passive page audit's issue types (exposed secrets, XSS vectors, `eval`,
+  insecure storage, mixed content, insecure and HTTP login forms, missing CSRF
+  tokens, sensitive query parameters, clickjacking, redirects, unchecked
+  `postMessage`, third-party scripts, inline scripts without a nonce, missing
+  SRI, missing `noopener`) are listed in `secaudit.Checks` as browser checks, so
+  the coverage table names everything the page audit can report. A guard reads
+  the types straight from the shipped script and fails on drift, and each type
+  has a planted hole and a near-miss twin in the JS tier.
 - **Security audit: `signin-fail-open` (chaos).** A second opt-in, off-by-default
   browser check, run from the panel's **Active in-page checks** opt-in. On a
   signed-in page it faults the session/auth request the page made, re-exercises
