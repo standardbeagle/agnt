@@ -151,9 +151,13 @@ func TestDocsTableMatchesRegistry(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatal("docs/mcp-tools.md has no secaudit-checks table")
 	}
-	want := "| Check | Covers | What it looks for |\n|---|---|---|\n"
+	want := "| Check | Covers | Engine | What it looks for |\n|---|---|---|---|\n"
 	for _, c := range Checks {
-		want += fmt.Sprintf("| `%s` | %s | %s |\n", c.ID, c.Side, c.Title)
+		engine := c.Engine
+		if engine == "" {
+			engine = "go"
+		}
+		want += fmt.Sprintf("| `%s` | %s | %s | %s |\n", c.ID, c.Side, engine, c.Title)
 	}
 	if got != want {
 		t.Errorf("docs table differs from secaudit.Checks\ngot:\n%s\nwant:\n%s", got, want)

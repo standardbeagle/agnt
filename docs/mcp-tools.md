@@ -899,7 +899,11 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
   XSS, `eval`, sensitive browser storage, mixed content, insecure forms,
   clickjacking protection in `<meta>`, redirect code, `postMessage` listeners
   without an origin check, third-party and inline scripts, missing SRI, `noopener`. `active:true` adds only a note, because active probes
-  inside the page are not built.
+  inside the page are not built. The report lists every `browser`-engine
+  check in the registry as found, passed or not tested, with the reason.
+  `mixed-content` is not tested on an HTTP page. `signin-fail-open` needs the
+  panel's in-page phase. The `audit-security-checks.js` checks appear here
+  only when found; the panel's Security checks give their full status.
 - `recommend` — the page audit plus a two-part list of recommended mutation
   tests. **Procedural**: deterministic, derived from the endpoints agnt
   observed, each with request, mutation, expected-safe response, why, risk,
@@ -944,61 +948,66 @@ is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
   because replay serves recorded responses from an in-page mock, and a
   security regression has to reach the real backend.
 
-**Checks run by `api`** (a test compares this table with `secaudit.Checks`):
+**Every check** (a test compares this table with `secaudit.Checks`, the one
+registry). Engine `go` checks are sent by agnt's prober under `action:"api"`
+or the panel's run. Engine `browser` checks run in the page script, because
+they need the live DOM or JS runtime. They report under `action:"page"`, and
+the panel's in-page phase runs `signin-fail-open`. Each report lists every
+check of its engine as found, passed or not tested, with the reason:
 
 <!-- secaudit-checks:start -->
-| Check | Covers | What it looks for |
-|---|---|---|
-| `page-headers` | page | Framing, MIME-sniffing and referrer headers on documents |
-| `csp-quality` | page | A missing Content-Security-Policy, or one that still lets injected script run |
-| `cookie-flags` | page | Session cookies without HttpOnly or SameSite |
-| `source-maps` | page | Source maps that hand out original source |
-| `security-headers` | api | API responses without nosniff, or naming the server stack |
-| `cors` | api | Any origin allowed to read responses |
-| `method-tampering` | api | TRACE echoing requests back |
-| `missing-auth` | api | Account data served without signing in |
-| `other-users-objects` | api | Another user's object readable by changing an id |
-| `open-redirect` | api | A redirect target taken from input |
-| `reflected-xss` | api | Input reflected unescaped into HTML |
-| `nosql-injection` | api | Input reaching a NoSQL query as an operator |
-| `command-injection` | api | Input reaching a shell |
-| `mass-assignment` | api | Privileged fields accepted from the body |
-| `type-confusion` | api | Wrong JSON types crashing the handler |
-| `oversized-body` | api | No limit on request-body size |
-| `csrf-origin` | api | State change from a cross-site Origin without a token |
-| `double-submit` | api | A once-only action repeated under concurrency |
-| `graphql-introspection` | api | GraphQL introspection left enabled |
-| `sql-injection` | api | Input reaching a SQL statement |
-| `path-traversal` | api | Input reaching a file path |
-| `template-injection` | api | Input evaluated by a server-side template |
-| `verbose-errors` | api | Stack traces in error responses |
-| `jwt` | api | Unsigned tokens accepted |
-| `jwt-weak-key` | api | A JWT signing key guessable from a wordlist |
-| `stored-xss` | api | A written value reflected unescaped when read back |
-| `rate-limiting` | api | No limit on repeated requests |
-| `server-stability` | api | A request that takes the server down |
-| `service-worker` | page | A service worker that can cache and replay responses |
-| `prototype-pollution` | page | Script that merges input into objects by a key path (prototype pollution) |
-| `dom-xss-sink` | page | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
-| `sensitive-response-fields` | page | Secrets or tokens in bootstrap JSON the page already holds |
-| `signin-fail-open` | page | Auth that fails open when its session dependency is faulted |
-| `exposed-secret` | page | An API key, token or secret written into page script or an HTML attribute |
-| `xss-vector` | page | innerHTML, outerHTML or document.write in page script |
-| `eval-usage` | page | eval() or new Function() in page script |
-| `insecure-storage` | page | Tokens, passwords or credentials kept in localStorage or sessionStorage |
-| `mixed-content` | page | HTTP scripts, stylesheets or images on an HTTPS page |
-| `insecure-form` | page | A form that submits to an http: URL |
-| `password-autocomplete` | page | A password field without autocomplete=current-password or new-password |
-| `http-login` | page | A login form on a page served over plain HTTP |
-| `missing-csrf` | page | A POST form with no visible CSRF token field |
-| `sensitive-params` | page | A password, token, secret or API key in the page's query string |
-| `clickjacking` | page | No frame-ancestors or X-Frame-Options in the page's meta tags |
-| `redirect-pattern` | page | Script that assigns window.location (check the target is not user input) |
-| `postmessage-no-origin` | page | A message listener whose script never checks event.origin |
-| `third-party-scripts` | page | Scripts loaded from another origin |
-| `inline-no-nonce` | page | Inline scripts without a CSP nonce |
-| `missing-sri` | page | Cross-origin scripts or stylesheets without Subresource Integrity |
-| `missing-noopener` | page | target=_blank links without rel=noopener |
+| Check | Covers | Engine | What it looks for |
+|---|---|---|---|
+| `page-headers` | page | go | Framing, MIME-sniffing and referrer headers on documents |
+| `csp-quality` | page | go | A missing Content-Security-Policy, or one that still lets injected script run |
+| `cookie-flags` | page | go | Session cookies without HttpOnly or SameSite |
+| `source-maps` | page | go | Source maps that hand out original source |
+| `security-headers` | api | go | API responses without nosniff, or naming the server stack |
+| `cors` | api | go | Any origin allowed to read responses |
+| `method-tampering` | api | go | TRACE echoing requests back |
+| `missing-auth` | api | go | Account data served without signing in |
+| `other-users-objects` | api | go | Another user's object readable by changing an id |
+| `open-redirect` | api | go | A redirect target taken from input |
+| `reflected-xss` | api | go | Input reflected unescaped into HTML |
+| `nosql-injection` | api | go | Input reaching a NoSQL query as an operator |
+| `command-injection` | api | go | Input reaching a shell |
+| `mass-assignment` | api | go | Privileged fields accepted from the body |
+| `type-confusion` | api | go | Wrong JSON types crashing the handler |
+| `oversized-body` | api | go | No limit on request-body size |
+| `csrf-origin` | api | go | State change from a cross-site Origin without a token |
+| `double-submit` | api | go | A once-only action repeated under concurrency |
+| `graphql-introspection` | api | go | GraphQL introspection left enabled |
+| `sql-injection` | api | go | Input reaching a SQL statement |
+| `path-traversal` | api | go | Input reaching a file path |
+| `template-injection` | api | go | Input evaluated by a server-side template |
+| `verbose-errors` | api | go | Stack traces in error responses |
+| `jwt` | api | go | Unsigned tokens accepted |
+| `jwt-weak-key` | api | go | A JWT signing key guessable from a wordlist |
+| `stored-xss` | api | go | A written value reflected unescaped when read back |
+| `rate-limiting` | api | go | No limit on repeated requests |
+| `server-stability` | api | go | A request that takes the server down |
+| `service-worker` | page | browser | A service worker that can cache and replay responses |
+| `prototype-pollution` | page | browser | Script that merges input into objects by a key path (prototype pollution) |
+| `dom-xss-sink` | page | browser | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
+| `sensitive-response-fields` | page | browser | Secrets or tokens in bootstrap JSON the page already holds |
+| `signin-fail-open` | page | browser | Auth that fails open when its session dependency is faulted |
+| `exposed-secret` | page | browser | An API key, token or secret written into page script or an HTML attribute |
+| `xss-vector` | page | browser | innerHTML, outerHTML or document.write in page script |
+| `eval-usage` | page | browser | eval() or new Function() in page script |
+| `insecure-storage` | page | browser | Tokens, passwords or credentials kept in localStorage or sessionStorage |
+| `mixed-content` | page | browser | HTTP scripts, stylesheets or images on an HTTPS page |
+| `insecure-form` | page | browser | A form that submits to an http: URL |
+| `password-autocomplete` | page | browser | A password field without autocomplete=current-password or new-password |
+| `http-login` | page | browser | A login form on a page served over plain HTTP |
+| `missing-csrf` | page | browser | A POST form with no visible CSRF token field |
+| `sensitive-params` | page | browser | A password, token, secret or API key in the page's query string |
+| `clickjacking` | page | browser | No frame-ancestors or X-Frame-Options in the page's meta tags |
+| `redirect-pattern` | page | browser | Script that assigns window.location (check the target is not user input) |
+| `postmessage-no-origin` | page | browser | A message listener whose script never checks event.origin |
+| `third-party-scripts` | page | browser | Scripts loaded from another origin |
+| `inline-no-nonce` | page | browser | Inline scripts without a CSP nonce |
+| `missing-sri` | page | browser | Cross-origin scripts or stylesheets without Subresource Integrity |
+| `missing-noopener` | page | browser | target=_blank links without rel=noopener |
 <!-- secaudit-checks:end -->
 
 **Safety limits** (enforced in `internal/secaudit`, not just documented): the
@@ -1037,9 +1046,12 @@ on before the call, then its visible label), the app code that made the call
 (`server_output`), and the app source locations that output names (`source`,
 file:line, with frames from dependencies and the runtime dropped). The page
 reports `control` and `call_site` in an `api_initiator` frame for its own
-same-origin calls. The frame is kept only from a trusted connection, never
-for the audit's own labelled calls, length-capped, in a store of 500 entries
-per proxy. A finding without them was about a call the page did not report,
+same-origin calls, keyed by method and path without the query. The frame
+is kept only from a trusted connection, never for the audit's own labelled
+calls, length-capped, in a store of 500 entries per proxy. An `api_initiator`
+frame from an untrusted connection is dropped, not recorded and marked
+untrusted as other page telemetry is: nothing would ever read it, so keeping
+it would only give a visitor a store to fill. A finding without them was about a call the page did not report,
 or one made before the page loaded agnt.
 
 **Records the probe created**: every write probe that got a 2xx is listed in

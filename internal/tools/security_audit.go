@@ -192,7 +192,7 @@ func pathOf(raw string) string {
 
 // runPageSecurityAudit executes the passive, in-page security audit via exec.
 func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.CallToolResult, SecurityAuditOutput, error) {
-	code := `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} return JSON.stringify(window.__devtool_audit.auditSecurity({raw:true,detailLevel:"full",active:` + boolStr(input.Active) + `})); })()`
+	code := pageAuditCode(input.Active)
 	result, err := dt.currentClient().ProxyExec(input.ProxyID, code)
 	if err != nil {
 		return fail[SecurityAuditOutput](fmt.Sprintf("failed to run page audit: %v", err))
@@ -202,10 +202,12 @@ func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.Call
 	}
 	var pageReport any
 	_ = json.Unmarshal([]byte(getString(result, "result")), &pageReport)
+	checks := pageCheckOutcomes(pageReport)
 
 	if input.Raw {
 		return nil, SecurityAuditOutput{Summary: "page security audit complete", Raw: map[string]any{
 			"page":     pageReport,
+			"checks":   checks,
 			"baseline": secaudit.BaselineDisclaimer,
 		}}, nil
 	}
@@ -219,6 +221,7 @@ func (dt *DaemonTools) runPageSecurityAudit(input SecurityAuditInput) (*mcp.Call
 			b.WriteString("  note: " + note + "\n")
 		}
 	}
+	b.WriteString(formatCheckOutcomes(checks))
 	b.WriteString("\nFor the API side, run: security_audit {proxy_id, action:\"api\", active:true}\n")
 	b.WriteString("\n" + secaudit.BaselineDisclaimer + "\n")
 	return nil, SecurityAuditOutput{Summary: b.String()}, nil
@@ -386,7 +389,7 @@ func formatAPIReport(r *secaudit.APIReport) string {
 		fmt.Fprintf(&b, "  • [%s/%s] %s %s — %s\n      %s\n      fix: %s\n", f.Severity, f.Confidence, f.Method, f.Where, f.Check, f.What, f.Fix)
 		b.WriteString(findingLinks(f))
 	}
-	b.WriteString("\nChecks:\n")
+	b.WriteString("\nChecks (agnt prober):\n")
 	for _, c := range r.Checks {
 		line := fmt.Sprintf("  %s: %s", c.Check, c.Status)
 		if c.Status == secaudit.StatusNotTested && c.Reason != "" {
@@ -563,4 +566,54 @@ func findingLinks(f secaudit.Finding) string {
 		fmt.Fprintf(&b, "      source: %s\n", strings.Join(f.Source, ", "))
 	}
 	return b.String()
+}
+
+// pageCheckOutcomes reads the page audit's issue types, checksRun and protocol
+// into the registry's per-check outcomes for the browser engine.
+func pageCheckOutcomes(report any) []secaudit.CheckOutcome {
+	m, _ := report.(map[string]any)
+	var a secaudit.PageAudit
+	if issues, ok := m["allIssues"].([]any); ok {
+		for _, raw := range issues {
+			if im, ok := raw.(map[string]any); ok {
+				if t, _ := im["type"].(string); t != "" {
+					a.IssueTypes = append(a.IssueTypes, t)
+				}
+			}
+		}
+	}
+	if run, ok := m["checksRun"].([]any); ok {
+		for _, c := range run {
+			if s, ok := c.(string); ok {
+				a.ChecksRun = append(a.ChecksRun, s)
+			}
+		}
+	}
+	a.Protocol, _ = m["__page_protocol"].(string)
+	return secaudit.PageCheckOutcomes(a)
+}
+
+// formatCheckOutcomes lists every check of one engine with its status, and
+// the reason for each one not tested.
+func formatCheckOutcomes(checks []secaudit.CheckOutcome) string {
+	var b strings.Builder
+	b.WriteString("\nChecks (page script):\n")
+	for _, c := range checks {
+		line := fmt.Sprintf("  %s: %s", c.Check, c.Status)
+		if c.Found > 0 {
+			line += fmt.Sprintf(" (%d)", c.Found)
+		}
+		if c.Status == secaudit.StatusNotTested && c.Reason != "" {
+			line += " (" + c.Reason + ")"
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
+}
+
+// pageAuditCode is the page-side call for action=page. It adds the page's
+// protocol to the result, which the registry needs to judge mixed-content and
+// http-login.
+func pageAuditCode(active bool) string {
+	return `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} var r=window.__devtool_audit.auditSecurity({raw:true,detailLevel:"full",active:` + boolStr(active) + `}); if(r&&typeof r==='object'){r.__page_protocol=location.protocol;} return JSON.stringify(r); })()`
 }
