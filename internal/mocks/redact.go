@@ -107,6 +107,24 @@ func cardIn(run string) bool {
 	return found && !test
 }
 
+// redactMargin is how far past a log limit redactClip still redacts, so a
+// credential or card number that starts before the cut is matched whole. It
+// is far longer than any card number and than ordinary keys and tokens.
+const redactMargin = 4 << 10
+
+// redactClip is clip(redact(s), max) without running the redaction patterns
+// over text the log never keeps: a megabyte request body cost seconds of
+// regexp work per call to log 8 KB of it. s is cut at max+redactMargin first.
+func redactClip(s string, max int) string {
+	if cut := max + redactMargin; len(s) > cut {
+		for cut > 0 && s[cut]&0xC0 == 0x80 {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return clip(redact(s), max)
+}
+
 func clip(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -123,13 +141,13 @@ func describe(q *Req) string {
 		return ""
 	}
 	if len(q.Form) == 0 && len(q.List) == 0 {
-		return clip(redact(string(q.Raw)), maxLogged)
+		return redactClip(string(q.Raw), maxLogged)
 	}
 	var v any = q.Form
 	if len(q.List) > 0 {
 		v = q.List
 	}
-	return clip(redact(string(jsonBytes(v))), maxLogged)
+	return redactClip(string(jsonBytes(v)), maxLogged)
 }
 
 // idSource makes ids. With a seed they are the same every time.

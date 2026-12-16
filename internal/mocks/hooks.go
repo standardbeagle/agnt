@@ -247,7 +247,7 @@ func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
 		if resp, err = h.client.Do(req); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 			resp.Body.Close()
-			d.Status, d.Response = resp.StatusCode, clip(redact(string(b)), 500)
+			d.Status, d.Response = resp.StatusCode, redactClip(string(b), 500)
 			d.State = "refused"
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				d.State = "delivered"

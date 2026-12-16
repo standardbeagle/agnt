@@ -116,7 +116,7 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 	if body == nil && reply.Body != nil {
 		body, ctype = jsonBytes(reply.Body), "application/json"
 	}
-	call.Response = clip(redact(string(body)), maxLogged)
+	call.Response = redactClip(string(body), maxLogged)
 	if strings.HasPrefix(ctype, "text/html") {
 		call.Response = fmt.Sprintf("(a page, %d bytes)", len(body))
 	}
