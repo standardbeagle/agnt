@@ -330,6 +330,7 @@ func TestStripeRefusals(t *testing.T) {
 		{"publishable key", "POST", "/v1/customers", "", []string{"Authorization", "Bearer pk_test_x"}, 401, "secret_key_required"},
 		{"secret key from a page", "POST", "/v1/customers", "", []string{"Origin", "http://localhost:3000"}, 401, "sent from a web page"},
 		{"another site", "GET", "/v1/events", "", []string{"Origin", "https://evil.example"}, 403, "refused a request"},
+		{"a loopback origin that is not a web page", "GET", "/v1/events", "", []string{"Origin", "file://localhost"}, 403, "refused a request"},
 		{"a real card", "POST", "/v1/payment_methods", "type=card&card[number]=4111111111111111&card[exp_month]=1&card[exp_year]=2040", nil, 402, "test_mode_live_card"},
 		{"a card that is not reproduced", "POST", "/v1/payment_methods", "type=card&card[number]=4100000000000019", nil, 501, "not reproduced"},
 		{"declined", "POST", "/v1/payment_intents", "amount=1&currency=usd&confirm=true&payment_method=pm_card_visa_chargeDeclinedInsufficientFunds", nil, 402, "insufficient_funds"},

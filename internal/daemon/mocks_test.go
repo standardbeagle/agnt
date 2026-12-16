@@ -171,8 +171,9 @@ func TestMocks_OverTheHub(t *testing.T) {
 	r, err = c.Mocks("SHOW", scope, map[string]interface{}{"id": id})
 	require.NoError(t, err)
 	assert.Contains(t, r["notice"], "data")
+	// The daemon socket meets the Pro gate too, not only the MCP tool.
 	_, err = c.Mocks("RUN", scope, map[string]interface{}{"id": "webhook-late"})
-	assert.ErrorContains(t, err, "`app` URL")
+	assert.ErrorContains(t, err, "playbooks are part of agnt Pro")
 	_, err = c.Mocks("EVENT", scope, map[string]interface{}{"service": "resend", "event": "dispute"})
 	assert.ErrorContains(t, err, "redeliver")
 }

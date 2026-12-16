@@ -717,13 +717,14 @@ Pro operation; the free basic Stripe operations are unmarked.
 - Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
 - Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing
-- The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
-- Searches apply the filters Postmark documents (outbound: metadata_&lt;key>, subject and messagestream too); another query parameter is refused with 501 rather than ignored
+- The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each; message text and HTML are cut at 256 KB each and 32 MB in all, oldest first); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
+- Searches apply the filters Postmark documents, in Postmark's time zone (US Eastern), and like Postmark search only the outbound stream unless messagestream names another; another query parameter is refused with 501 rather than ignored. emailFilter matches the whole address
+- Errors carry Postmark's documented ErrorCode (10, 100, 101, 300, 402, 406, 410, 700, 701, 1000, 1001, 1101). A status Postmark documents no code for (an injected 429, 404 or other 4xx, and agnt's own 501 and 402 refusals) carries ErrorCode 0, so read the HTTP status first
 - An address at inactive.agnt.test hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/&#123;id&#125;/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)
 
 | Supported operation | Tier | Note |
 |---|---|---|
-| `GET /bounces` | free | Newest first. Filters: type, inactive, emailFilter, messageID, tag, fromdate, todate; any other is refused |
+| `GET /bounces` | free | Newest first. Filters: type, inactive, emailFilter, messageID, tag, messagestream, fromdate, todate; any other is refused |
 | `GET /bounces/{bounceid}` | free |  |
 | `PUT /bounces/{bounceid}/activate` | free |  |
 | `GET /deliverystats` | free |  |
@@ -731,7 +732,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `POST /email/batch` | free |  |
 | `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
 | `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
-| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, metadata_&lt;key>, fromdate, todate; any other is refused |
+| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, one metadata_&lt;key>, fromdate, todate; any other is refused |
 | `GET /messages/outbound/{messageid}/details` | free | No Body (the raw MIME source) |
 | `GET /templates` | free |  |
 | `POST /templates` | free |  |

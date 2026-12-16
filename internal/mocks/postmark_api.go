@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -13,7 +14,11 @@ import (
 // (https://postmarkapp.com/swagger/server.yml): OutboundSearchResponse,
 // OutboundMessageDetailsResponse, BounceSearchResponse, BounceInfoResponse,
 // BounceActivationResponse and DeliveryStatsResponse. Error codes are from
-// Postmark's API error-code list: 407 bounce not found, 701 message not found.
+// Postmark's published API error-code list
+// (https://postmarkapp.com/developer/api/overview#error-codes): 700 message
+// query validation, 701 message not found, 1000 bounce query validation, 1001
+// bounce not found. Filters and the Eastern time zone are from the Messages and
+// Bounce API pages.
 
 // pmMessage is one captured send as the Messages API reports it.
 type pmMessage struct {
@@ -33,12 +38,36 @@ type pmBounce struct {
 	info  object // BounceInfoResponse
 }
 
+// pmPairs lists addresses as Postmark does: the display name, or null, and the
+// address.
 func pmPairs(list []string) []any {
 	out := []any{}
 	for _, a := range list {
-		out = append(out, object{"Name": "", "Email": bare(a)})
+		var name any
+		if i := strings.Index(a, "<"); i > 0 {
+			if n := strings.Trim(strings.TrimSpace(a[:i]), `"`); n != "" {
+				name = redact(n)
+			}
+		}
+		out = append(out, object{"Name": name, "Email": bare(a)})
 	}
 	return out
+}
+
+const (
+	// pmBodyKeep is how much of a message's text and of its HTML the
+	// Messages API keeps; the rest is cut with a marker.
+	pmBodyKeep = 256 << 10
+	// pmOutboundBytes caps the text and HTML the outbound log holds in all;
+	// the oldest messages go first.
+	pmOutboundBytes = 32 << 20
+)
+
+func pmKeep(s string) string {
+	if len(s) <= pmBodyKeep {
+		return s
+	}
+	return s[:pmBodyKeep] + "\n[agnt mock: cut at 256 KB]"
 }
 
 // record keeps a captured send for the Messages API.
@@ -53,31 +82,65 @@ func (p *postmark) record(id string, m object, at time.Time) *pmMessage {
 		meta = object{}
 	}
 	trackLinks := orDefault(str(m["TrackLinks"]), "None")
-	msg := &pmMessage{id: id, at: at, text: redact(str(m["TextBody"])), html: redact(str(m["HtmlBody"])),
+	msg := &pmMessage{id: id, at: at, text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
 		view: object{"Tag": str(m["Tag"]), "MessageID": id, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
 			"To": pmPairs(to), "Cc": pmPairs(cc), "Bcc": pmPairs(bcc), "Recipients": recipients,
 			"ReceivedAt": pmTime(at), "From": redact(str(m["From"])), "Subject": redact(str(m["Subject"])),
-			"Attachments": []any{}, "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
+			"Attachments": pmAttachments(m["Attachments"]), "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
 			"Metadata": meta, "Sandboxed": false}}
-	if len(p.outbound) >= maxMessages {
+	p.outbound = append(p.outbound, msg)
+	p.outboundBytes += len(msg.text) + len(msg.html)
+	for len(p.outbound) > maxMessages || (p.outboundBytes > pmOutboundBytes && len(p.outbound) > 1) {
+		p.outboundBytes -= len(p.outbound[0].text) + len(p.outbound[0].html)
 		p.outbound = slices.Delete(p.outbound, 0, 1)
 	}
-	p.outbound = append(p.outbound, msg)
 	return msg
+}
+
+// pmAttachments lists a send's attachment names, as message details do.
+func pmAttachments(v any) []any {
+	out := []any{}
+	for _, a := range asList(v) {
+		if n := str(asMap(a)["Name"]); n != "" {
+			out = append(out, redact(clip(n, 200)))
+		}
+	}
+	return out
 }
 
 func (p *postmark) recordBounce(e object, at time.Time, deactivated bool) {
 	info := object{}
-	for _, k := range []string{"ID", "Type", "TypeCode", "Name", "Tag", "MessageID", "ServerID", "MessageStream", "Description", "Details", "Email", "From", "BouncedAt", "DumpAvailable", "Subject"} {
+	for _, k := range []string{"ID", "Type", "TypeCode", "Name", "Tag", "MessageID", "ServerID", "MessageStream", "Description", "Details", "Email", "BouncedAt", "DumpAvailable"} {
 		info[k] = e[k]
 	}
+	// Redacted as the outbound log is: the API is read back into tool output.
+	info["From"], info["Subject"] = redact(str(e["From"])), redact(str(e["Subject"]))
 	info["Inactive"], info["CanActivate"] = deactivated, deactivated
 	id, _ := e["ID"].(uint64)
 	b := &pmBounce{id: int64(id), at: at, email: strings.ToLower(bare(str(e["Email"]))), info: info}
-	if len(p.bounceLog) >= maxMessages {
-		p.bounceLog = slices.Delete(p.bounceLog, 0, 1)
-	}
 	p.bounceLog = append(p.bounceLog, b)
+	if len(p.bounceLog) > maxMessages {
+		p.evictBounce()
+	}
+}
+
+// evictBounce drops the oldest bounce, except one that is the last record of
+// an address still inactive: that bounce's ID is the only way to reactivate
+// the address, so dropping it would leave the address refused until a reset.
+func (p *postmark) evictBounce() {
+	last := map[string]int{}
+	for i, b := range p.bounceLog {
+		last[b.email] = i
+	}
+	for i, b := range p.bounceLog {
+		if !p.inactive[b.email] || last[b.email] != i {
+			p.bounceLog = slices.Delete(p.bounceLog, i, i+1)
+			return
+		}
+	}
+	// Every bounce kept is an inactive address's only record; size() makes
+	// sends refuse before this grows much further.
+	p.bounceLog = slices.Delete(p.bounceLog, 0, 1)
 }
 
 // pmInactiveDomain is agnt's documented address for a recipient that
@@ -110,7 +173,17 @@ func (p *postmark) gate(q *Req, to ...string) *Reply {
 	return nil
 }
 
-func pmTime(t time.Time) string { return t.Format("2006-01-02T15:04:05.0000000Z07:00") }
+// pmZone is the time zone Postmark's API uses for dates in queries and
+// answers: US Eastern. Without the zone database (Windows without Go's
+// embedded tzdata), fixed UTC-5 is used and daylight saving is ignored.
+var pmZone = sync.OnceValue(func() *time.Location {
+	if z, err := time.LoadLocation("America/New_York"); err == nil {
+		return z
+	}
+	return time.FixedZone("EST", -5*3600)
+})
+
+func pmTime(t time.Time) string { return t.In(pmZone()).Format("2006-01-02T15:04:05.0000000Z07:00") }
 
 // pmQuery reads the query case-insensitively, as Postmark does, and refuses a
 // parameter the mock does not apply: a filter silently ignored would hand the
@@ -138,26 +211,28 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 	return out, nil
 }
 
-// pmPage reads count and offset; Postmark requires both, count at most 500.
-func pmPage(f map[string]string) (count, offset int, bad *Reply) {
+// pmPage reads count and offset; Postmark requires both, count at most 500
+// and count+offset at most 10,000. code is the API's query-validation code.
+func pmPage(f map[string]string, code int) (count, offset int, bad *Reply) {
 	count, err1 := strconv.Atoi(f["count"])
 	offset, err2 := strconv.Atoi(f["offset"])
-	if err1 != nil || err2 != nil || count < 1 || count > 500 || offset < 0 {
-		r := pmErr(422, 1100, "The 'count' and 'offset' query parameters are required; count is 1 to 500.")
+	if err1 != nil || err2 != nil || count < 1 || count > 500 || offset < 0 || count+offset > 10000 {
+		r := pmErr(422, code, "The 'count' and 'offset' query parameters are required; count is 1 to 500, and count + offset at most 10,000.")
 		return 0, 0, &r
 	}
 	return count, offset, nil
 }
 
-// pmDates reads fromdate and todate (a date, or a date and time). A date-only
-// todate runs to the end of that day.
-func pmDates(f map[string]string) (from, to time.Time, bad *Reply) {
+// pmDates reads fromdate and todate (a date, or a date and time) in Postmark's
+// time zone, US Eastern, unless one carries its own offset. A date-only todate
+// runs to the end of that day. code is the API's query-validation code.
+func pmDates(f map[string]string, code int) (from, to time.Time, bad *Reply) {
 	parse := func(s string, end bool) (time.Time, bool) {
 		if s == "" {
 			return time.Time{}, true
 		}
 		for _, layout := range []string{"2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05", "2006-01-02"} {
-			if t, err := time.Parse(layout, s); err == nil {
+			if t, err := time.ParseInLocation(layout, s, pmZone()); err == nil {
 				if layout == "2006-01-02" && end {
 					t = t.Add(24*time.Hour - time.Nanosecond)
 				}
@@ -170,7 +245,7 @@ func pmDates(f map[string]string) (from, to time.Time, bad *Reply) {
 	from, ok1 = parse(f["fromdate"], false)
 	to, ok2 = parse(f["todate"], true)
 	if !ok1 || !ok2 {
-		r := pmErr(422, 0, "fromdate and todate take a date such as 2014-02-01, or a date and time.")
+		r := pmErr(422, code, "fromdate and todate take a date such as 2014-02-01, or a date and time.")
 		return from, to, &r
 	}
 	return from, to, nil
@@ -202,17 +277,28 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
-	count, offset, bad := pmPage(f)
+	count, offset, bad := pmPage(f, 700)
 	if bad != nil {
 		return *bad
 	}
-	from, to, bad := pmDates(f)
+	from, to, bad := pmDates(f, 700)
 	if bad != nil {
 		return *bad
 	}
-	if st := strings.ToLower(f["status"]); st != "" && st != "sent" && st != "queued" {
-		return pmErr(422, 0, "status is queued or sent.")
+	if st := strings.ToLower(f["status"]); st != "" && st != "sent" && st != "processed" && st != "queued" {
+		return pmErr(422, 700, "status is queued, or sent (processed is the same as sent).")
 	}
+	metas := 0
+	for k := range f {
+		if strings.HasPrefix(k, "metadata_") {
+			metas++
+		}
+	}
+	if metas > 1 {
+		// Postmark searches one metadata field at a time.
+		return pmErr(422, 700, "Only one metadata_ filter can be used in a search.")
+	}
+	stream := orDefault(f["messagestream"], "outbound")
 	match := []any{}
 	for _, m := range slices.Backward(p.outbound) {
 		v := m.view
@@ -223,7 +309,7 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 			f["fromemail"] != "" && !strings.EqualFold(bare(f["fromemail"]), bare(str(v["From"]))),
 			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }),
 			f["subject"] != "" && !strings.Contains(strings.ToLower(str(v["Subject"])), strings.ToLower(f["subject"])),
-			f["messagestream"] != "" && f["messagestream"] != str(v["MessageStream"]),
+			stream != str(v["MessageStream"]),
 			!pmMetadataMatches(f, v["Metadata"]):
 			continue
 		}
@@ -261,26 +347,30 @@ func (p *postmark) bounceByID(q *Req) (*pmBounce, *Reply) {
 			}
 		}
 	}
-	r := pmErr(422, 407, "This bounce was not found.")
+	r := pmErr(422, 1001, "This bounce was not found.")
 	return nil, &r
 }
 
 func (p *postmark) searchBounces(q *Req) Reply {
-	f, bad := p.pmQuery(q, "count", "offset", "type", "inactive", "emailFilter", "messageID", "tag", "fromdate", "todate")
+	f, bad := p.pmQuery(q, "count", "offset", "type", "inactive", "emailFilter", "messageID", "tag", "fromdate", "todate", "messagestream")
 	if bad != nil {
 		return *bad
 	}
-	count, offset, bad := pmPage(f)
+	count, offset, bad := pmPage(f, 1000)
 	if bad != nil {
 		return *bad
 	}
-	from, to, bad := pmDates(f)
+	from, to, bad := pmDates(f, 1000)
 	if bad != nil {
 		return *bad
 	}
 	if v := f["inactive"]; v != "" && v != "true" && v != "false" {
-		return pmErr(422, 0, "inactive is true or false.")
+		return pmErr(422, 1000, "inactive is true or false.")
 	}
+	if t := f["type"]; t != "" && !slices.Contains(pmBounceTypes, t) {
+		return pmErr(422, 1000, "type is not a bounce type: "+clip(redact(t), 60)+".")
+	}
+	stream := orDefault(f["messagestream"], "outbound")
 	match := []any{}
 	for _, b := range slices.Backward(p.bounceLog) {
 		switch {
@@ -289,7 +379,8 @@ func (p *postmark) searchBounces(q *Req) Reply {
 			f["inactive"] != "" && f["inactive"] != strconv.FormatBool(b.info["Inactive"] == true),
 			f["emailFilter"] != "" && !strings.EqualFold(bare(f["emailFilter"]), b.email),
 			f["messageID"] != "" && f["messageID"] != str(b.info["MessageID"]),
-			f["tag"] != "" && f["tag"] != str(b.info["Tag"]):
+			f["tag"] != "" && f["tag"] != str(b.info["Tag"]),
+			stream != str(b.info["MessageStream"]):
 			continue
 		}
 		match = append(match, b.info)
@@ -297,6 +388,10 @@ func (p *postmark) searchBounces(q *Req) Reply {
 	total := len(match)
 	return Reply{Status: 200, Body: object{"TotalCount": total, "Bounces": match[min(offset, total):min(offset+count, total)]}}
 }
+
+// pmBounceTypes are the bounce types the Bounce API's type filter takes.
+var pmBounceTypes = []string{"HardBounce", "Transient", "Unsubscribe", "Subscribe", "AutoResponder", "AddressChange", "DnsError", "SpamNotification", "OpenRelayTest", "Unknown", "SoftBounce", "VirusNotification",
+	"MailFrontier Matador.", "BadEmailAddress", "SpamComplaint", "ManuallyDeactivated", "Unconfirmed", "Blocked", "SMTPApiError", "InboundError", "DMARCPolicy", "TemplateRenderingFailed"}
 
 func (p *postmark) getBounce(q *Req) Reply {
 	b, bad := p.bounceByID(q)
@@ -315,7 +410,7 @@ func (p *postmark) activateBounce(q *Req) Reply {
 		return *bad
 	}
 	if b.info["Inactive"] == true {
-		p.inactive = slices.DeleteFunc(p.inactive, func(a string) bool { return a == b.email })
+		delete(p.inactive, b.email)
 		for _, o := range p.bounceLog {
 			if o.email == b.email {
 				o.info["Inactive"], o.info["CanActivate"] = false, false

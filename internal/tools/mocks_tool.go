@@ -16,14 +16,14 @@ import (
 type MocksInput struct {
 	Action      string                 `json:"action" jsonschema:"Action: status, log, show, coverage, event, fault, reset, playbooks, run, report"`
 	Service     string                 `json:"service,omitempty" jsonschema:"A service such as stripe, paypal, resend or the project's own. Filters log; required for coverage, event and fault; for run, picks one when the project has several; for fault with clear, omit it to clear every service"`
-	ID          string                 `json:"id,omitempty" jsonschema:"For show: the call, such as call-12. For run: the playbook, such as webhook-duplicate"`
+	ID          string                 `json:"id,omitempty" jsonschema:"For show: the call, such as call-12. For run: the playbook, such as webhook-duplicate. For fault with clear: the fault, such as fault-2"`
 	Limit       int                    `json:"limit,omitempty" jsonschema:"For log: at most this many, newest first (default 50)"`
 	Unsupported bool                   `json:"unsupported,omitempty" jsonschema:"For log: only calls the mock could not answer. For coverage: list what is not supported too"`
 	Event       string                 `json:"event,omitempty" jsonschema:"For event: redeliver (params.event_id), or for stripe dispute (params.charge, params.reason) and renew (params.subscription)"`
 	Params      map[string]interface{} `json:"params,omitempty" jsonschema:"For event: its parameters"`
 	Seed        uint64                 `json:"seed,omitempty" jsonschema:"For run and reset: makes ids and choices repeatable. A report names the seed it used"`
-	Fault       *mocks.Fault           `json:"fault,omitempty" jsonschema:"For fault: what to inject. type is http_error (status: [500]), latency (latency_ms), packet_loss (the connection is dropped before the mock acts) or lost_response (the mock acts, then drops the connection). path (a regular expression on the request path), methods, probability (0-1) and max_hits narrow it"`
-	Clear       bool                   `json:"clear,omitempty" jsonschema:"For fault: remove the faults of service, or of every service when service is omitted"`
+	Fault       *mocks.FaultSpec       `json:"fault,omitempty" jsonschema:"For fault: what to inject. type is http_error (status: [500], optional message), latency (latency_ms: the mock does the work, then holds the answer), packet_loss (the connection is dropped before the mock acts) or lost_response (the mock acts, then drops the connection). path (a regular expression on the request path), methods, probability (0 to 1; omitted means every matching request) and max_hits narrow it. On one request packet_loss beats http_error beats lost_response, and latency adds to any of them"`
+	Clear       bool                   `json:"clear,omitempty" jsonschema:"For fault: remove faults: the one named by id (such as fault-2), else every fault of service, else every fault of every service"`
 	Global      *bool                  `json:"global,omitempty" jsonschema:"Not used: mocks belong to the current project. true is refused"`
 }
 
@@ -65,6 +65,8 @@ Examples:
   mocks {action: "event", service: "stripe", event: "dispute", params: {charge: "ch_..."}}
   mocks {action: "fault", service: "postmark", fault: {type: "http_error", status: [429], path: "^/email", max_hits: 2}}
   mocks {action: "fault", service: "postmark", fault: {type: "lost_response", methods: ["POST"], max_hits: 1}}
+  mocks {action: "fault", service: "postmark", fault: {type: "latency", latency_ms: 8000, path: "^/email"}}
+  mocks {action: "fault", clear: true, id: "fault-2"}
   mocks {action: "fault", clear: true}
   mocks {action: "run", id: "webhook-duplicate"}, then mocks {action: "report"}
 
@@ -116,7 +118,7 @@ func mocksGateMessage(err error) string {
 	if !errors.As(err, &gate) {
 		return "mocks run: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
 	}
-	return fmt.Sprintf("Running a playbook is part of agnt Pro (%s). %s The mock services, your own mocks, `event` and `playbooks` stay free; `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
+	return fmt.Sprintf("Running a playbook is part of agnt Pro (%s). %s Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too. `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
 }
 
 func mocksFaultGateMessage(err error) string {
@@ -124,7 +126,7 @@ func mocksFaultGateMessage(err error) string {
 	if !errors.As(err, &gate) {
 		return "mocks fault: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
 	}
-	return fmt.Sprintf("Injecting faults into a mock is part of agnt Pro (%s). %s The mock services, your own mocks, `event` and `playbooks` stay free; `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
+	return fmt.Sprintf("Injecting faults into a mock is part of agnt Pro (%s). %s Free: the basic Stripe mock, the email and SMS mocks, your own mocks, `event` and `playbooks`; the other gateways and the simulated failures are Pro too. `agnt license status` shows what is installed.", mocks.PlaybookCapability, gate.Error())
 }
 
 func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
@@ -179,7 +181,7 @@ func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Contex
 		case "run":
 			params["id"], params["service"], params["seed"] = in.ID, in.Service, in.Seed
 		case "fault":
-			params["service"], params["clear"] = in.Service, in.Clear
+			params["service"], params["clear"], params["id"] = in.Service, in.Clear, in.ID
 			if in.Fault != nil {
 				params["fault"] = in.Fault
 			}

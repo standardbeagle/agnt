@@ -18,8 +18,10 @@ import (
 
 // hubHandleMocks serves the MOCKS verb: the project's mock services.
 //
-// RUN is not license-gated here: the gate is in the MCP tool, as for every Pro
-// feature, and the daemon socket belongs to the user.
+// The Pro gates for RUN and FAULT live in the mocks package (Set.Start,
+// Set.AddFault, and a per-request check before any fault acts), so a direct
+// call on the daemon socket meets them too; the MCP tool checks first only to
+// answer with the license message.
 func (d *Daemon) hubHandleMocks(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
 	return newCommandRouter("MOCKS").dispatch(ctx, conn, cmd, d.mocksActions())
 }
@@ -38,7 +40,7 @@ type mocksQuery struct {
 	Params      map[string]any `json:"params"`
 	Seed        uint64         `json:"seed"`
 	WaitMs      int            `json:"wait_ms"`
-	Fault       mocks.Fault    `json:"fault"`
+	Fault       mocks.FaultSpec `json:"fault"`
 	Clear       bool           `json:"clear"`
 }
 
@@ -76,7 +78,7 @@ func (d *Daemon) mocksActions() map[string]handlerFn {
 		// Set refuses it without advanced_testing.
 		"FAULT": on(func(m *projectMocks, q mocksQuery) (any, error) {
 			if q.Clear {
-				if err := m.ClearFaults(q.Service); err != nil {
+				if err := m.ClearFaults(q.Service, q.ID); err != nil {
 					return nil, err
 				}
 				return map[string]any{"cleared": true, "faults": m.Faults()}, nil

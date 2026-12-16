@@ -968,6 +968,24 @@ func (ce *ChaosEngine) GetLatencyDelay(rules []*ChaosRule) time.Duration {
 	return totalDelay
 }
 
+// Unapply gives back the hit MatchingRules counted for each of rules, for a
+// caller that matched a rule and then did not act it out (another fault took
+// precedence). A max_hits rule keeps its hit for a request it really fails.
+func (ce *ChaosEngine) Unapply(rules []*ChaosRule) {
+	if len(rules) == 0 {
+		return
+	}
+	ce.mu.RLock()
+	defer ce.mu.RUnlock()
+	for _, st := range ce.rules {
+		for _, r := range rules {
+			if st.rule == r {
+				st.applied.Add(-1)
+			}
+		}
+	}
+}
+
 // GetHTTPError returns an HTTP error code to inject, or 0 if none
 func (ce *ChaosEngine) GetHTTPError(rules []*ChaosRule) (int, string) {
 	for _, rule := range rules {

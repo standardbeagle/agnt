@@ -3,16 +3,18 @@ package mocks
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
-// Fault is a failure the mocks tool installs on one service until it is
-// cleared, the mocks are reset or a playbook runs. It is a chaos rule limited
-// to the kinds a mock can act out on its own listener.
-type Fault struct {
-	ID string `json:"id"`
+// FaultSpec is a failure to install on one service: what the mocks tool takes.
+// It is a chaos rule limited to the kinds a mock can act out on its own
+// listener. On one request they act in a fixed order (see Server.answer):
+// packet_loss, else http_error, else the work is done and lost_response loses
+// the answer; latency delays whatever answer there is, after the work.
+type FaultSpec struct {
 	// Type is http_error, latency, packet_loss or lost_response.
 	Type string `json:"type"`
 	// Path is a regular expression matched against the request path; empty
@@ -20,8 +22,8 @@ type Fault struct {
 	Path string `json:"path,omitempty"`
 	// Methods limits the fault to these HTTP methods; empty is all.
 	Methods []string `json:"methods,omitempty"`
-	// Probability is the chance a matching request is hit, 0 < p <= 1
-	// (0 means 1).
+	// Probability is the chance a matching request is hit, 0 < p <= 1;
+	// 0 or omitted means every matching request.
 	Probability float64 `json:"probability,omitempty"`
 	// MaxHits stops the fault after this many requests (0 = no limit).
 	MaxHits int64 `json:"max_hits,omitempty"`
@@ -30,21 +32,35 @@ type Fault struct {
 	Status []int `json:"status,omitempty"`
 	// Message replaces the error body's message for http_error.
 	Message string `json:"message,omitempty"`
-	// LatencyMs delays a latency fault's answer.
+	// LatencyMs is how long a latency fault holds the answer. The mock does
+	// the work first, so a caller that gives up waiting finds it done, as with
+	// a slow provider.
 	LatencyMs int `json:"latency_ms,omitempty"`
-	// Applied counts the requests the fault has hit.
+}
+
+// Fault is an installed fault: its spec, its id and how often it has acted.
+type Fault struct {
+	ID string `json:"id"`
+	FaultSpec
+	// Applied counts the requests the fault has acted on.
 	Applied int64 `json:"applied"`
 }
 
 // FaultTypes are the kinds AddFault accepts.
 var FaultTypes = []string{string(proxy.ChaosHTTPError), string(proxy.ChaosLatency), string(proxy.ChaosPacketLoss), string(proxy.ChaosLostResponse)}
 
-const maxFaults = 20
+const (
+	maxFaults = 20
+	// maxFaultPath bounds a fault's path pattern.
+	maxFaultPath = 512
+)
+
+var faultMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 
 // AddFault installs f on a service. It is Pro: failure modes on a mock are
 // part of agnt Pro, like the playbooks. While a playbook runs it owns the
 // faults, so none can be added.
-func (s *Set) AddFault(service string, f Fault) (Fault, error) {
+func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	if !s.advanced() {
 		return Fault{}, fmt.Errorf("injecting faults into a mock is part of agnt Pro (%s); `agnt license status` shows what is installed", PlaybookCapability)
 	}
@@ -76,11 +92,22 @@ func (s *Set) AddFault(service string, f Fault) (Fault, error) {
 	default:
 		return Fault{}, fmt.Errorf("fault type %q is not one a mock can act out; use one of %s", f.Type, strings.Join(FaultTypes, ", "))
 	}
+	// A field the type does not use is refused, not ignored: the caller meant
+	// something the fault would not do.
+	if rule.Type != proxy.ChaosHTTPError && (len(f.Status) > 0 || f.Message != "") {
+		return Fault{}, fmt.Errorf("status and message apply only to an http_error fault, not %s", f.Type)
+	}
+	if rule.Type != proxy.ChaosLatency && f.LatencyMs != 0 {
+		return Fault{}, fmt.Errorf("latency_ms applies only to a latency fault, not %s; add a latency fault beside it to slow it down", f.Type)
+	}
 	if f.Probability < 0 || f.Probability > 1 {
 		return Fault{}, fmt.Errorf("probability must be between 0 and 1")
 	}
 	if f.MaxHits < 0 {
 		return Fault{}, fmt.Errorf("max_hits must not be negative")
+	}
+	if len(f.Path) > maxFaultPath {
+		return Fault{}, fmt.Errorf("path is over %d characters", maxFaultPath)
 	}
 	if f.Path != "" {
 		if _, err := regexp.Compile(f.Path); err != nil {
@@ -88,36 +115,54 @@ func (s *Set) AddFault(service string, f Fault) (Fault, error) {
 		}
 	}
 	for _, m := range f.Methods {
-		rule.Methods = append(rule.Methods, strings.ToUpper(m))
+		m = strings.ToUpper(m)
+		if !slices.Contains(faultMethods, m) {
+			return Fault{}, fmt.Errorf("method %q is not one of %s", clip(m, 20), strings.Join(faultMethods, ", "))
+		}
+		rule.Methods = append(rule.Methods, m)
 	}
 	srv.mu.Lock()
-	defer srv.mu.Unlock()
 	if len(srv.faults.Snapshot().Rules) >= maxFaults {
+		srv.mu.Unlock()
 		return Fault{}, fmt.Errorf("%s already has %d faults; clear them first", service, maxFaults)
 	}
 	srv.faultSeq++
 	rule.ID = fmt.Sprintf("fault-%d", srv.faultSeq)
-	if err := srv.faults.AddRule(rule); err != nil {
+	err := srv.faults.AddRule(rule)
+	if err == nil {
+		srv.faults.Enable()
+	}
+	srv.mu.Unlock()
+	if err != nil {
 		return Fault{}, err
 	}
-	srv.faults.Enable()
+	// Outside srv.mu: OnChange reads the mocks' state back.
 	s.changed()
 	return faultOf(rule, 0), nil
 }
 
 // ClearFaults removes the faults the tool installed on a service, or on every
-// service when service is empty.
-func (s *Set) ClearFaults(service string) error {
+// service when service is empty. With an id it removes only that fault.
+func (s *Set) ClearFaults(service, id string) error {
 	if service != "" && s.servers[service] == nil {
 		return fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
 	}
 	if name := s.State().Running; name != "" {
 		return fmt.Errorf("the playbook %s is running and sets its own faults; wait for its report", name)
 	}
+	found := false
 	for _, n := range s.order {
-		if service == "" || n == service {
-			s.servers[n].faults.Clear()
+		if service != "" && n != service {
+			continue
 		}
+		if id == "" {
+			s.servers[n].faults.Clear()
+		} else if s.servers[n].faults.RemoveRule(id) {
+			found = true
+		}
+	}
+	if id != "" && !found {
+		return fmt.Errorf("there is no fault %q; status lists the faults", clip(id, 40))
 	}
 	s.changed()
 	return nil
@@ -139,8 +184,8 @@ func (s *Set) Faults() map[string][]Fault {
 }
 
 func faultOf(r *proxy.ChaosRule, applied int64) Fault {
-	f := Fault{ID: r.ID, Type: string(r.Type), Path: r.URLPattern, Methods: r.Methods, Probability: r.Probability, MaxHits: r.MaxHits,
-		Status: r.ErrorCodes, Message: r.ErrorMessage, Applied: applied}
+	f := Fault{ID: r.ID, FaultSpec: FaultSpec{Type: string(r.Type), Path: r.URLPattern, Methods: r.Methods, Probability: r.Probability, MaxHits: r.MaxHits,
+		Status: r.ErrorCodes, Message: r.ErrorMessage}, Applied: applied}
 	if r.Type == proxy.ChaosLatency {
 		f.LatencyMs = r.MinLatencyMs
 	}

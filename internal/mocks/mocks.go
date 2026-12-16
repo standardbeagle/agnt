@@ -248,7 +248,6 @@ type Server struct {
 	prov   Provider
 	routes []route
 	faults *proxy.ChaosEngine
-	rt     http.RoundTripper
 
 	ln  net.Listener
 	srv *http.Server
@@ -380,7 +379,6 @@ func (s *Set) start(c ServiceConfig) error {
 	}
 	srv.setRoutes(ops)
 	srv.faults = proxy.NewChaosEngine(nil)
-	srv.rt = proxy.NewChaosTransport(roundTrip(srv.execute), srv.faults)
 	if !s.opts.NoListen {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
 		if err != nil && c.Port != 0 {
@@ -655,10 +653,6 @@ func unsupported(name string, have []Op) (out []Op) {
 	}
 	return out
 }
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func jsonBytes(v any) []byte {
 	var b bytes.Buffer

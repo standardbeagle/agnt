@@ -83,7 +83,7 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "null" is a sandboxed frame, a file: page or a data: URL: nothing
 		// that is the app or a mock page, and anything can make it.
 		u, err := url.Parse(o)
-		if o == "null" || err != nil || !loopbackHost(u.Host) {
+		if o == "null" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || !loopbackHost(u.Host) {
 			http.Error(w, "agnt mock: refused a request from the web page "+o, http.StatusForbidden)
 			return
 		}
@@ -169,7 +169,10 @@ func customHeaderOK(k string) bool {
 	return true
 }
 
-// panicAfter drops the connection with no response.
+// panicAfter drops the connection with no response. A writer that cannot be
+// hijacked (the dev proxy's, or a test recorder) is aborted instead: net/http
+// closes the connection on http.ErrAbortHandler without logging it. Writing
+// any status would tell the caller the request arrived.
 func panicAfter(w http.ResponseWriter) {
 	if h, ok := w.(http.Hijacker); ok {
 		if conn, _, err := h.Hijack(); err == nil {
@@ -177,9 +180,7 @@ func panicAfter(w http.ResponseWriter) {
 			return
 		}
 	}
-	// No connection to drop (a recorder, or the proxy's writer): 502 is what
-	// a gateway says when the server behind it went away.
-	w.WriteHeader(http.StatusBadGateway)
+	panic(http.ErrAbortHandler)
 }
 
 // answer runs the request through refusal checks, faults and the operation.
@@ -255,30 +256,73 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 		}
 	}
 
-	// Faults are decided once, here, before anything happens.
+	// Faults are decided once, here, before anything happens. They act out
+	// in a fixed order, the way the provider would fail:
+	//   - packet_loss: the request never arrives, so nothing is done;
+	//   - http_error: the provider refuses, so nothing is done;
+	//   - otherwise the work is done, then lost_response loses the answer;
+	//   - latency delays whatever answer there is, after the work, so a caller
+	//     that times out on a slow provider still finds the work done.
+	// A matched rule that a stronger one pre-empts gets its hit back and is not
+	// named in the call's log.
 	ctx := context.WithValue(context.WithValue(q.Context(), ctxReq, q), ctxCall, op)
 	hr := q.Request.Clone(ctx)
 	hr.URL = &url.URL{Path: q.URL.Path, RawQuery: q.URL.RawQuery}
 	rules := srv.faults.MatchingRules(hr)
+	if len(rules) > 0 && !srv.advanced() {
+		// The license is checked per request, as for the Pro mocks: faults
+		// installed under Pro stop acting the moment it is removed.
+		srv.faults.Unapply(rules)
+		q.Note("an injected fault was not acted out: failure modes need agnt Pro (%s), which is not installed now", PlaybookCapability)
+		rules = nil
+	}
+	acted, unused := splitFaults(rules)
+	srv.faults.Unapply(unused)
 	var names []string
-	for _, r := range rules {
+	for _, r := range acted {
 		names = append(names, r.ID)
 	}
 	call.Fault = strings.Join(names, ", ")
-	if code, msg := srv.faults.GetHTTPError(rules); code != 0 {
+	delay := srv.faults.GetLatencyDelay(acted)
+	wait := func() bool {
+		if delay <= 0 {
+			return true
+		}
+		select {
+		case <-time.After(delay):
+			return true
+		case <-q.Context().Done():
+			return false
+		}
+	}
+	switch kind := faultKind(acted); kind {
+	case proxy.ChaosPacketLoss:
+		call.Fault += ": the request was dropped before the mock saw it"
+		return Reply{}, true
+	case proxy.ChaosHTTPError:
+		code, msg := srv.faults.GetHTTPError(acted)
 		if msg == "" {
 			msg = "agnt mock: an injected fault"
 		}
+		if !wait() {
+			return Reply{}, true
+		}
 		return srv.prov.Fail(q, FailFault, code, msg), false
 	}
-	resp, err := srv.rt.RoundTrip(hr.WithContext(proxy.WithChaosMatch(hr.Context(), rules)))
+	resp, err := srv.execute(hr)
 	if err != nil {
-		call.Fault = strings.TrimPrefix(call.Fault+": "+err.Error(), ": ")
-		return Reply{}, true
+		return srv.prov.Fail(q, FailFault, 500, err.Error()), false
 	}
 	holder, ok := resp.Body.(*replyBody)
 	if !ok {
 		return srv.prov.Fail(q, FailFault, 500, "agnt mock: no answer"), false
+	}
+	if faultKind(acted) == proxy.ChaosLostResponse {
+		call.Fault += ": the work was done and the answer lost"
+		return Reply{}, true
+	}
+	if !wait() {
+		return Reply{}, true
 	}
 	if holder.reply.Delay > 0 {
 		select {
@@ -291,7 +335,39 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	return holder.reply, false
 }
 
-// replyBody carries a Reply through the chaos transport unchanged.
+// faultKind is the strongest failure among rules: packet_loss, then
+// http_error, then lost_response. Latency combines with any of them.
+func faultKind(rules []*proxy.ChaosRule) proxy.ChaosType {
+	for _, t := range []proxy.ChaosType{proxy.ChaosPacketLoss, proxy.ChaosHTTPError, proxy.ChaosLostResponse} {
+		for _, r := range rules {
+			if r.Type == t {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+// splitFaults separates the rules that act on a request from the ones a
+// stronger failure pre-empts: one failure acts (the first rule of the
+// strongest kind), plus every latency rule.
+func splitFaults(rules []*proxy.ChaosRule) (acted, unused []*proxy.ChaosRule) {
+	kind := faultKind(rules)
+	took := false
+	for _, r := range rules {
+		switch {
+		case r.Type == proxy.ChaosLatency:
+			acted = append(acted, r)
+		case r.Type == kind && !took:
+			acted, took = append(acted, r), true
+		default:
+			unused = append(unused, r)
+		}
+	}
+	return acted, unused
+}
+
+// replyBody carries a Reply from execute to answer.
 type replyBody struct {
 	io.Reader
 	reply Reply
@@ -299,7 +375,7 @@ type replyBody struct {
 
 func (*replyBody) Close() error { return nil }
 
-// execute is the transport under the chaos engine: it does the work.
+// execute does the work.
 func (srv *Server) execute(r *http.Request) (*http.Response, error) {
 	q, _ := r.Context().Value(ctxReq).(*Req)
 	op, _ := r.Context().Value(ctxCall).(*Op)

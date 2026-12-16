@@ -155,6 +155,15 @@ func TestMocks_FaultOverTheHub(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, r["faults"].(map[string]interface{})["stripe"], 1)
 
+	// clear with an id removes that fault only.
+	r, err = c.Mocks("FAULT", scope, map[string]interface{}{"service": "stripe", "fault": map[string]interface{}{"type": "latency", "latency_ms": 1, "path": "^/v1/customers"}})
+	require.NoError(t, err)
+	_, err = c.Mocks("FAULT", scope, map[string]interface{}{"clear": true, "id": r["added"].(map[string]interface{})["id"]})
+	require.NoError(t, err)
+	r, err = c.Mocks("STATUS", scope, nil)
+	require.NoError(t, err)
+	assert.Len(t, r["faults"].(map[string]interface{})["stripe"], 1, "clearing one fault by id left the other")
+
 	_, err = c.Mocks("FAULT", scope, map[string]interface{}{"clear": true})
 	require.NoError(t, err)
 	code, body = pay()

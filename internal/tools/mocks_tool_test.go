@@ -25,7 +25,7 @@ func TestMocksToolGate(t *testing.T) {
 	if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), "agnt Pro") {
 		t.Fatalf("run without a license: %v %s", err, mocksText(res))
 	}
-	res, _, err = h(context.Background(), nil, MocksInput{Action: "fault", Service: "postmark", Fault: &mocks.Fault{Type: "http_error", Status: []int{500}}})
+	res, _, err = h(context.Background(), nil, MocksInput{Action: "fault", Service: "postmark", Fault: &mocks.FaultSpec{Type: "http_error", Status: []int{500}}})
 	if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), "Injecting faults into a mock is part of agnt Pro") {
 		t.Fatalf("fault without a license: %v %s", err, mocksText(res))
 	}
@@ -54,7 +54,7 @@ func TestMocksToolValidation(t *testing.T) {
 		"current project":            {Action: "log", Global: &yes},
 		"no mock called":             {Action: "coverage", Service: "no-such-service"},
 		"service and fault required": {Action: "fault", Service: "postmark"},
-		"not both":                   {Action: "fault", Clear: true, Fault: &mocks.Fault{Type: "latency"}},
+		"not both":                   {Action: "fault", Clear: true, Fault: &mocks.FaultSpec{Type: "latency"}},
 	} {
 		res, _, err := h(context.Background(), nil, in)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), want) {

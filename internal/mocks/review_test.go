@@ -96,7 +96,7 @@ func openApp(t *testing.T, h http.HandlerFunc) *Set {
 	write(t, dir, AppFile, shopAppJSON)
 	web := httptest.NewServer(h)
 	t.Cleanup(web.Close)
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}})
+	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}, Advanced: func() bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}

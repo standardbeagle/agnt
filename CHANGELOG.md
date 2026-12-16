@@ -218,6 +218,30 @@
   larger, chunked or empty body never matches one.
 
 ### Fixed
+- **Mocks: faults act the way a provider fails.** On one request
+  `packet_loss` beats `http_error`, which beats `lost_response`, and a latency
+  fault now delays any of them instead of being skipped. A latency fault holds
+  the answer after the work, so a caller that times out finds the send made. A
+  fault another one beat keeps its `max_hits` and is not named in the log. The
+  license is read per request, so faults stop when Pro is removed, and a
+  playbook started over the daemon socket meets the Pro gate too. A lost answer
+  on a writer that cannot be hijacked aborts the connection instead of
+  answering 502, and through the dev proxy the lost answer is read before its
+  connection closes. A fault refuses fields its type does not use, unknown
+  methods and paths over 512 characters, and `clear` with an `id` removes one
+  fault. The mock refuses an `Origin` that is not http or https.
+- **Mocks: the Postmark Messages and Bounce APIs follow Postmark's published
+  docs.** Error codes are 700 and 1000 for bad message and bounce queries and
+  1001 for a bounce not found (1100 and 407 were wrong); an injected 401 carries
+  ErrorCode 10 and an oversized body is 413. `status=processed` and
+  `messagestream` on `/bounces` are accepted, a bad bounce `type` and a second
+  `metadata_` filter are refused, searches cover the `outbound` stream unless
+  one is named, and dates are US Eastern. The Bounce webhook's `Inactive` and
+  `CanActivate` agree with the API. A batch body that is not a JSON array is
+  refused instead of answered 200 with nothing sent. Message bodies are capped
+  (256 KB each, 32 MB in all), inactive addresses count toward the mock's
+  object limit, and the last bounce of an inactive address is never evicted.
+  Messages list attachment names and display names.
 - **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
   The daemon never turned on its state file, and a graceful stop would have
   emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a

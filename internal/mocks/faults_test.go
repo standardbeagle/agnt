@@ -3,6 +3,7 @@ package mocks
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ const pmSend = `{"From":"a@example.com","To":"b@example.com","Subject":"s","Text
 // own listener, in the provider's error shape, until it is spent or cleared.
 func TestFaultHTTPErrorUntilSpent(t *testing.T) {
 	r := newRig(t, "postmark")
-	f, err := r.set.AddFault("postmark", Fault{Type: "http_error", Status: []int{429}, Path: "^/email$", MaxHits: 2})
+	f, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{429}, Path: "^/email$", MaxHits: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +37,14 @@ func TestFaultHTTPErrorUntilSpent(t *testing.T) {
 // A path or method that does not match is left alone; clear removes the rest.
 func TestFaultMatchAndClear(t *testing.T) {
 	r := newRig(t, "postmark")
-	if _, err := r.set.AddFault("postmark", Fault{Type: "http_error", Status: []int{503}, Methods: []string{"get"}}); err != nil {
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{503}, Methods: []string{"get"}}); err != nil {
 		t.Fatal(err)
 	}
 	pmCode(t, r.postmark("POST", "/email", pmSend), 200, 0)
 	if p := r.postmark("GET", "/templates?Count=10&Offset=0", ""); p.Code != 503 {
 		t.Fatalf("GET under a get fault: %d %s", p.Code, p.Raw)
 	}
-	if err := r.set.ClearFaults(""); err != nil {
+	if err := r.set.ClearFaults("", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.set.Faults()) != 0 {
@@ -58,7 +59,7 @@ func TestFaultMatchAndClear(t *testing.T) {
 // close with no answer. The send is captured all the same.
 func TestFaultLostResponseOnTheListener(t *testing.T) {
 	r := newRig(t, "postmark")
-	if _, err := r.set.AddFault("postmark", Fault{Type: "lost_response", MaxHits: 1}); err != nil {
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "lost_response", MaxHits: 1}); err != nil {
 		t.Fatal(err)
 	}
 	req, _ := http.NewRequest("POST", r.set.Server("postmark").URL()+"/email", strings.NewReader(pmSend))
@@ -87,23 +88,27 @@ func TestFaultLostResponseOnTheListener(t *testing.T) {
 
 func TestFaultRefusals(t *testing.T) {
 	r := newRig(t, "postmark")
-	for want, f := range map[string]Fault{
-		"needs status":           {Type: "http_error"},
-		"not an error status":    {Type: "http_error", Status: []int{200}},
-		"latency_ms":             {Type: "latency"},
-		"not one a mock can act": {Type: "truncate"},
-		"probability":            {Type: "packet_loss", Probability: 2},
-		"regular expression":     {Type: "packet_loss", Path: "("},
+	for want, f := range map[string]FaultSpec{
+		"needs status":                {Type: "http_error"},
+		"not an error status":         {Type: "http_error", Status: []int{200}},
+		"latency_ms":                  {Type: "latency"},
+		"not one a mock can act":      {Type: "truncate"},
+		"probability":                 {Type: "packet_loss", Probability: 2},
+		"regular expression":          {Type: "packet_loss", Path: "("},
+		"apply only to an http_error": {Type: "latency", LatencyMs: 10, Status: []int{500}},
+		"applies only to a latency":   {Type: "http_error", Status: []int{500}, LatencyMs: 10},
+		"is not one of":               {Type: "packet_loss", Methods: []string{"PSOT"}},
+		"over 512 characters":         {Type: "packet_loss", Path: strings.Repeat("a", 513)},
 	} {
 		if _, err := r.set.AddFault("postmark", f); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", f, err, want)
 		}
 	}
-	if _, err := r.set.AddFault("stripe", Fault{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "not in the mocks block") {
+	if _, err := r.set.AddFault("stripe", FaultSpec{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "not in the mocks block") {
 		t.Errorf("unknown service: %v", err)
 	}
 	free := newFreeRig(t, "postmark")
-	if _, err := free.set.AddFault("postmark", Fault{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "agnt Pro") {
+	if _, err := free.set.AddFault("postmark", FaultSpec{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "agnt Pro") {
 		t.Errorf("free tier: %v", err)
 	}
 	if len(free.set.Faults()) != 0 {
@@ -114,9 +119,178 @@ func TestFaultRefusals(t *testing.T) {
 // Reset clears the faults too.
 func TestFaultClearedByReset(t *testing.T) {
 	r := newRig(t, "postmark")
-	if _, err := r.set.AddFault("postmark", Fault{Type: "http_error", Status: []int{500}}); err != nil {
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{500}}); err != nil {
 		t.Fatal(err)
 	}
 	r.set.Reset(0)
 	pmCode(t, r.postmark("POST", "/email", pmSend), 200, 0)
+}
+
+// sendOnListener posts a Postmark send to the real listener with a client
+// timeout, and reports whether an answer came back.
+func sendOnListener(t *testing.T, r *rig, timeout time.Duration) (int, error) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", r.set.Server("postmark").URL()+"/email", strings.NewReader(pmSend))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(pmTok, "POSTMARK_API_TEST")
+	resp, err := (&http.Client{Timeout: timeout}).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+// sentCount is how many sends the mock captured, read through its own API.
+func sentCount(r *rig) float64 {
+	n, _ := r.postmark("GET", "/messages/outbound?count=10&offset=0", "").JSON["TotalCount"].(float64)
+	return n
+}
+
+// Faults that match one request act in a fixed order: an http_error beats a
+// lost_response, which gets its hit back and is not named in the log; a
+// latency fault still slows the error down.
+func TestFaultsActInOrder(t *testing.T) {
+	r := newRig(t, "postmark")
+	lost, err := r.set.AddFault("postmark", FaultSpec{Type: "lost_response", MaxHits: 1, Path: "^/email$"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{503}, MaxHits: 1, Path: "^/email$"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 150, Path: "^/email$"}); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	pmCode(t, r.postmark("POST", "/email", pmSend), 503, 100)
+	if took := time.Since(began); took < 150*time.Millisecond {
+		t.Errorf("the error came back in %s; the latency fault was skipped", took)
+	}
+	calls := r.set.Calls("postmark", false, 1)
+	if f := calls[0].Fault; !strings.Contains(f, fail.ID) || strings.Contains(f, lost.ID) {
+		t.Errorf("call names faults %q; want %s and not %s", f, fail.ID, lost.ID)
+	}
+	for _, f := range r.set.Faults()["postmark"] {
+		if f.ID == lost.ID && f.Applied != 0 {
+			t.Errorf("the pre-empted lost_response spent a hit: %+v", f)
+		}
+	}
+	if sentCount(r) != 0 {
+		t.Fatal("an http_error fault did the work")
+	}
+	// The http_error is spent; the lost_response still has its one hit.
+	if _, err := sendOnListener(t, r, 5*time.Second); err == nil {
+		t.Fatal("lost_response answered; its hit was spent by the request the http_error failed")
+	}
+}
+
+// A latency fault holds the answer after the work, as a slow provider does: a
+// caller that gives up waiting finds the send done, the case behind a retry
+// that mails twice.
+func TestFaultLatencyAfterTheWork(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/email$"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendOnListener(t, r, 300*time.Millisecond); err == nil {
+		t.Fatal("the caller got an answer inside the latency")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for sentCount(r) != 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the send was not done although the caller timed out on a slow answer")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// packet_loss: the request never reaches the provider, so nothing is done.
+func TestFaultPacketLossDoesNoWork(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss", MaxHits: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendOnListener(t, r, 5*time.Second); err == nil {
+		t.Fatal("packet_loss answered")
+	}
+	if code, err := sendOnListener(t, r, 5*time.Second); err != nil || code != 200 {
+		t.Fatalf("after the one dropped request: %d %v", code, err)
+	}
+	if n := sentCount(r); n != 1 {
+		t.Fatalf("%v sends captured; the dropped request must do nothing", n)
+	}
+}
+
+// Faults are Pro and the license is read per request: once it is removed an
+// installed fault stops acting, and the call says why.
+func TestFaultStopsWhenProIsRemoved(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{500}}); err != nil {
+		t.Fatal(err)
+	}
+	pmCode(t, r.postmark("POST", "/email", pmSend), 500, 101)
+	r.adv = false
+	pmCode(t, r.postmark("POST", "/email", pmSend), 200, 0)
+	if n := r.set.Calls("postmark", false, 1)[0].Notes; !strings.Contains(strings.Join(n, " "), "not acted out") {
+		t.Errorf("notes %q do not say the fault was skipped", n)
+	}
+	if f := r.set.Faults()["postmark"]; len(f) != 1 || f[0].Applied != 1 {
+		t.Errorf("faults %+v: the skipped request was counted", f)
+	}
+}
+
+// clear with an id removes that fault only; an unknown id is an error.
+func TestFaultClearOne(t *testing.T) {
+	r := newRig(t, "postmark")
+	a, _ := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{500}, Methods: []string{"GET"}})
+	b, _ := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{503}, Methods: []string{"POST"}})
+	if err := r.set.ClearFaults("", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f := r.set.Faults()["postmark"]; len(f) != 1 || f[0].ID != b.ID {
+		t.Fatalf("faults after clearing %s: %+v", a.ID, f)
+	}
+	if err := r.set.ClearFaults("postmark", "fault-99"); err == nil {
+		t.Error("clearing an unknown fault succeeded")
+	}
+}
+
+// An injected 401 carries Postmark's authentication code, 10.
+func TestFaultInjected401CarriesErrorCode10(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{401}}); err != nil {
+		t.Fatal(err)
+	}
+	pmCode(t, r.postmark("POST", "/email", pmSend), 401, 10)
+}
+
+// A writer that cannot be hijacked (the dev proxy's, which carries the
+// browser stand-ins' calls) is aborted, never answered: any status, even 502,
+// would tell the caller its request arrived.
+func TestFaultLostResponseAbortsAWriterThatCannotBeHijacked(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "lost_response", MaxHits: 1}); err != nil {
+		t.Fatal(err)
+	}
+	q := httptest.NewRequest("POST", "http://127.0.0.1/email", strings.NewReader(pmSend))
+	q.Header.Set("Content-Type", "application/json")
+	q.Header.Set(pmTok, "POSTMARK_API_TEST")
+	w := httptest.NewRecorder()
+	func() {
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler {
+				t.Errorf("recovered %v, want http.ErrAbortHandler", v)
+			}
+		}()
+		r.set.Server("postmark").Serve(w, q)
+	}()
+	if w.Code != 200 || w.Body.Len() != 0 || w.Result().Header.Get("X-Agnt-Mock") != "" {
+		t.Errorf("the lost answer wrote a response: %d %q", w.Code, w.Body)
+	}
+	if c := r.set.Calls("postmark", false, 1); len(c) != 1 || c[0].Status != 0 {
+		t.Errorf("call log: %+v, want one call with no status", c)
+	}
 }

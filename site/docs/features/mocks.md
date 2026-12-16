@@ -185,19 +185,41 @@ mocks {action: "fault", clear: true}
 ```
 
 `path` is a regular expression on the request path; `methods`, `probability`
-and `max_hits` narrow a fault further. `status` and `log` show each fault and
-the calls it hit. `reset` and `run` clear them.
+(omitted means every matching request) and `max_hits` narrow a fault further.
+A field the type does not use (`status` on a latency fault) is refused.
+`status` and `log` show each fault and the calls it hit. `clear: true` with an
+`id` (such as `fault-2`) removes that one fault; `reset` and `run` clear them
+all.
+
+A latency fault holds the answer after the mock has done the work, as a slow
+provider does, so an app that times out and retries finds the first send
+already made. When several faults match one request, `packet_loss` beats
+`http_error`, which beats `lost_response`; a latency fault adds its delay to
+any of them. A fault that another one beat keeps its `max_hits` for the next
+request and is not named in that call's log.
 
 A Postmark recipient at `inactive.agnt.test` (any name before the `@`)
 hard-bounces and becomes inactive, so the next send to it is 406 until the
 bounce is reactivated with `PUT /bounces/{id}/activate`. The app can look up
 what it sent with `GET /messages/outbound`, including a `metadata_<key>`
-search.
+search (one metadata field per search, as on Postmark). Dates in these APIs
+are US Eastern, as on Postmark, and searches cover the `outbound` stream unless
+`messagestream` names another.
 
 ## Free and Pro
 
-The mock services, the browser stand-ins, your own mocks, the log and the list of
-playbooks are free. Running a playbook and adding a fault need agnt Pro.
+Free: the basic Stripe mock (a plain successful payment), the email and SMS
+mocks, the browser stand-ins, your own mocks, the mail and SMS catcher, the log
+and the list of playbooks.
+
+agnt Pro (the `advanced_testing` capability): the other payment gateways
+(PayPal, Braintree, Adyen, Square, Mollie, Paddle), Stripe beyond a plain
+payment (setup intents, coupons, subscriptions, invoices, disputes and the
+other operations the coverage page marks Pro), the simulated failures
+(declining test cards, the bounce test addresses such as `inactive.agnt.test`),
+injecting faults and running playbooks. A Pro request on the free tier is
+refused with 402 and says so. The license is read on every request, so faults
+installed under Pro stop acting when it is removed.
 
 ## Not supported yet
 

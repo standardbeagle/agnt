@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -26,6 +27,10 @@ func NewChaosTransport(underlying http.RoundTripper, engine *ChaosEngine) *Chaos
 		engine:     engine,
 	}
 }
+
+// lostResponseDrain bounds how much of a lost answer is read before its
+// connection is closed.
+const lostResponseDrain = 4 << 20
 
 // RoundTrip implements http.RoundTripper with chaos injection
 func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -89,6 +94,10 @@ func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Read the answer (bounded) before closing: closing a body mid-stream
+		// resets the upstream connection, and a server that sent its headers
+		// early may still be working and give up.
+		io.Copy(io.Discard, io.LimitReader(resp.Body, lostResponseDrain))
 		resp.Body.Close()
 		ct.engine.stats.dropsInjected.Add(1)
 		return nil, ErrChaosLostResponse

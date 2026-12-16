@@ -194,6 +194,11 @@ func (s *Set) Start(id, service string, seed uint64) (*Report, error) {
 		return nil, fmt.Errorf("there is no playbook %q. There are: %s", id, strings.Join(ids, ", "))
 	}
 	pb := playbooks[i]
+	if !s.advanced() {
+		// Checked here as well as in the mocks tool: the daemon's MOCKS RUN
+		// reaches this directly, and a playbook's faults are Pro.
+		return nil, fmt.Errorf("playbooks are part of agnt Pro (%s); `agnt license status` shows what is installed", PlaybookCapability)
+	}
 	if s.opts.App == "" {
 		return nil, errors.New("the mocks block in .agnt.kdl has no `app` URL, so there is no app to run this against")
 	}
