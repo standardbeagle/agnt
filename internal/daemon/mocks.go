@@ -74,7 +74,7 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 	for _, name := range slices.Sorted(maps.Keys(cfg.Mocks.Services)) {
 		c := mocks.ServiceConfig{Name: name}
 		if s := cfg.Mocks.Services[name]; s != nil {
-			c.Port, c.Webhook, c.File, c.Events = s.Port, s.Webhook, s.File, s.Events
+			c.Port, c.Webhook, c.File, c.Events, c.Token = s.Port, s.Webhook, s.File, s.Events, s.Token
 		}
 		o.Services = append(o.Services, c)
 	}

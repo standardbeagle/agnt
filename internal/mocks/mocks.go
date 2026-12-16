@@ -192,7 +192,14 @@ type ServiceConfig struct {
 	// Events limits the webhook to these event types, compared without
 	// case; empty sends every event.
 	Events []string
+	// Token is the credential the app must send, for a provider that checks
+	// one (tokenChecker); empty accepts any token of the right shape.
+	Token string
 }
+
+// tokenChecker is a provider that refuses every token but ServiceConfig.Token
+// when one is given.
+type tokenChecker interface{ checksToken() }
 
 // Options configures a Set.
 type Options struct {
@@ -363,6 +370,9 @@ func (s *Set) start(c ServiceConfig) error {
 		srv.prov = builders[c.Name](srv)
 	default:
 		return fmt.Errorf("agnt has no mock called %q. It ships: %s. For your own, give it a file", c.Name, strings.Join(Names(), ", "))
+	}
+	if _, ok := srv.prov.(tokenChecker); c.Token != "" && !ok {
+		s.opts.Warn(c.Name, "token is set, but this mock does not check a token, so it is ignored")
 	}
 	ops := srv.prov.Ops()
 	if c.File == "" {

@@ -970,6 +970,7 @@ mocks {
 | `services.<name>.port` | `0` (any free port) | The mock's port on `127.0.0.1`. If it is taken, a free one is used and the log says so. |
 | `services.<name>.webhook` | none | Where the service's events are sent. Loopback only. Without it events are logged as not sent. It may carry basic-auth credentials (`http://hooks:secret@localhost:3000/hooks/postmark`): they are sent as the `Authorization` header, and the password is shown as `xxxxx` in the status and the delivery log. |
 | `services.<name>.events` | all | The event types the webhook subscribes to, compared without case, such as `events "Bounce" "SpamComplaint"` for Postmark. Others are not sent, and the log records them as `not_subscribed`. |
+| `services.<name>.token` | none | Postmark only: the server token the app sends. With it, any other token is refused (401, ErrorCode 10), a GUID-shaped one included; `POSTMARK_API_TEST` still works. Without it the mock cannot know which token is right, so it accepts any GUID-shaped token. Use the same made-up GUID here and in the app's dev settings, not a live token. Set on another service, it is reported in the startup log (`mock_problem`) and ignored. |
 | `services.<name>.file` | none | A mock you describe, relative to the project. |
 
 **What scripts are given.** `AGNT_MOCK_<SERVICE>_URL` for every service, plus:

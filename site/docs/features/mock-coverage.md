@@ -713,7 +713,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 **Different from the real service**
 
 - Any From address is accepted; Postmark requires a confirmed one
-- A server token is accepted when it is POSTMARK_API_TEST or shaped like a Postmark token (a GUID); any other is 401 with ErrorCode 10. Which GUID it is is not checked
+- A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)
 - Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
 - Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing

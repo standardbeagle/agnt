@@ -204,7 +204,44 @@ func TestPostmarkRefusesABadToken(t *testing.T) {
 	for _, tok := range []string{"x", "token", "POSTMARK_API_TEST ", "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8"} {
 		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 401, 10)
 	}
+	// With no token declared the mock cannot know which GUID is this server's.
 	for _, tok := range []string{"POSTMARK_API_TEST", "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f"} {
 		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 200, 0)
+	}
+}
+
+// With the server's token declared, a wrong token that happens to be shaped
+// like one is wrong like any other: 401, ErrorCode 10.
+func TestPostmarkRefusesAWrongGUIDWhenItKnowsTheRightOne(t *testing.T) {
+	const right = "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f"
+	set, err := Open(Options{ProjectDir: t.TempDir(), Seed: 1, NoListen: true,
+		Warn:     func(n, m string) { t.Errorf("%s: %s", n, m) },
+		Services: []ServiceConfig{{Name: "postmark", Token: right}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	r := &rig{t: t, set: set}
+	body := `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`
+	for _, tok := range []string{"1c2e4c2f-7dab-5e3f-ab54-2e6f1f8d3b9a", "x", right + " "} {
+		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 401, 10)
+	}
+	for _, tok := range []string{right, "POSTMARK_API_TEST"} {
+		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 200, 0)
+	}
+}
+
+// A token on a mock that checks none is reported, not silently ignored.
+func TestATokenOnAMockThatChecksNoneIsReported(t *testing.T) {
+	var warned []string
+	set, err := Open(Options{ProjectDir: t.TempDir(), Seed: 1, NoListen: true,
+		Warn:     func(n, m string) { warned = append(warned, n+": "+m) },
+		Services: []ServiceConfig{{Name: "stripe", Token: "sk_test_x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	if len(warned) != 1 || !strings.Contains(warned[0], "token") {
+		t.Fatalf("warnings %q, want one about the token", warned)
 	}
 }

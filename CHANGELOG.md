@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- **Mocks: the Postmark mock checks a declared server token.** With
+  `token "<guid>"` on `services.postmark`, a wrong token is refused (401,
+  ErrorCode 10) even when it is shaped like a GUID, so an app sending the wrong
+  server's token is caught. Without one the mock cannot know the right token
+  and accepts any GUID-shaped token, as before; the service's status says so.
 - **Security audit: `session_header` for the authenticated half.** The active
   probe (`api`, `run-test`, `regress`) takes a test account's credential as one
   header (`Authorization: Bearer ...` or `Cookie: ...`) and sends it on every

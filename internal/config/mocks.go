@@ -57,6 +57,13 @@ type MockServiceConfig struct {
 
 	// File is a mock the project describes itself, relative to the project.
 	File string `kdl:"file"`
+
+	// Token is the credential the app must send, for a service that takes a
+	// whole token (Postmark's server token). Without it the mock cannot know
+	// which token is right, and accepts any of the right shape. It is the
+	// app's dev setting, so any value both agree on works; a live token does
+	// not belong here.
+	Token string `kdl:"token"`
 }
 
 // IsEnabled reports whether the mocks are on. No block means off.
