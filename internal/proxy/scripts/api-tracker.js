@@ -14,6 +14,41 @@
   var originalXHROpen = XMLHttpRequest.prototype.open;
   var originalXHRSend = XMLHttpRequest.prototype.send;
 
+  // Security re-exercise frame labelling. In the offscreen frame the security
+  // baseline names "agnt-secaudit:<nonce>", every same-origin fetch/XHR carries
+  // the run's probe header, so the proxy faults only these requests and keeps
+  // their answers out of incidents. Cross-origin requests are never labelled:
+  // the nonce stays on this origin and a custom header must not force a CORS
+  // preflight on the app's third-party calls. Outside that frame the label is
+  // '' and nothing here runs.
+  var PROBE_HEADER = 'X-Agnt-Security-Probe';
+  function probeLabel() {
+    try {
+      var c = window.__devtool_core;
+      return (c && typeof c.probeLabel === 'function') ? c.probeLabel() : '';
+    } catch (e) { return ''; }
+  }
+  function sameOrigin(u) {
+    try { return new URL(String(u), location.href).origin === location.origin; }
+    catch (e) { return false; }
+  }
+  // labelFetch returns [resource, options] with the probe header added, or
+  // null to leave the call untouched.
+  function labelFetch(resource, options, label) {
+    try {
+      var target = (resource && typeof resource.url === 'string') ? resource.url : String(resource);
+      if (!sameOrigin(target)) return null;
+      var base = (options && options.headers) ? options.headers
+        : ((typeof Request !== 'undefined' && resource instanceof Request) ? resource.headers : undefined);
+      var h = new Headers(base);
+      h.set(PROBE_HEADER, label);
+      var opts = {};
+      if (options) { for (var k in options) { if (Object.prototype.hasOwnProperty.call(options, k)) opts[k] = options[k]; } }
+      opts.headers = h;
+      return [resource, opts];
+    } catch (e) { return null; }
+  }
+
   // Page-load identity. Every call is stamped with the document load it was
   // made from (loadId: new on every load, reload or navigation, because the
   // bundle evaluates afresh) and the code revision within that load (rev:
@@ -260,10 +295,13 @@
     window.fetch = function(resource, options) {
       var startTime = Date.now();
       var call = describeFetch(resource, options, startTime);
+      var args = arguments;
+      var label = probeLabel();
+      if (label) { var labelled = labelFetch(resource, options, label); if (labelled) args = labelled; }
 
       // The native call decides how a bad input fails (it rejects; it does
       // not throw), so it runs outside every try block of ours.
-      var result = originalFetch.apply(this, arguments);
+      var result = originalFetch.apply(this, args);
       if (!call || !result || typeof result.then !== 'function') { return result; }
 
       // Observe on a side branch and return the ORIGINAL promise: the page
@@ -295,6 +333,7 @@
    * Intercept XMLHttpRequest
    */
   XMLHttpRequest.prototype.open = function(method, url) {
+    try { this.__devtool_probe_target = url; } catch (e) {}
     try {
       this.__devtool_api = {
         method: String(method).toUpperCase(),
@@ -356,6 +395,11 @@
         }
       }
     } catch (e) { /* never let bookkeeping stop the request */ }
+
+    try {
+      var xlabel = probeLabel();
+      if (xlabel && sameOrigin(xhr.__devtool_probe_target)) xhr.setRequestHeader(PROBE_HEADER, xlabel);
+    } catch (e) { /* an unopened XHR throws in the native send below */ }
 
     return originalXHRSend.apply(this, arguments);
   };

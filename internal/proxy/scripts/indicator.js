@@ -36,6 +36,7 @@
   var store = I.store;
   var chaosPending = I.chaosPending;
   var securityPending = I.securityPending;
+  var securityProgress = I.securityProgress;
   var securityRequest = I.securityRequest;
   var applyChaosSnapshot = I.applyChaosSnapshot;
   var refreshChaosData = I.refreshChaosData;
@@ -2453,15 +2454,9 @@
       description: 'Actively probe the endpoints agnt saw this app call',
       fn: function() {
         if (!securityRequest) return { error: 'Security probe client not loaded' };
-        return new Promise(function(resolve) {
-          // Safe by default: no state-change consent, so only the
-          // non-state-changing checks are sent; the rest come back withheld.
-          // Enable them from the security_audit MCP tool with allow_state_change.
-          securityRequest('run', {}, function(result, error) {
-            if (error) { resolve({ error: error }); return; }
-            resolve(result || { error: 'no response' });
-          });
-        });
+        if (!window.__devtool_security_panel) return { error: 'Security panel not loaded' };
+        openSecurityPanel();
+        return { interactive: true };
       }
     },
     {
@@ -3122,8 +3117,86 @@
   }
 
   // Run an audit action and add result as attachment
+  // openSecurityPanel floats the three-state security baseline panel over the
+  // overlay. The transport is the trusted control WebSocket (securityRequest):
+  // dry-run for the preview, run for progress + report, cancel for the Cancel
+  // button. Only one panel at a time.
+  var securityPanelCtl = null;
+  function openSecurityPanel() {
+    if (securityPanelCtl) { try { securityPanelCtl.destroy(); } catch (e) {} securityPanelCtl = null; }
+    var wrap = document.createElement('div');
+    wrap.setAttribute('style', 'position:fixed;top:48px;right:16px;z-index:2147483646;max-width:560px;');
+    state.container.appendChild(wrap);
+    function removeWrap() { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); securityPanelCtl = null; }
+    var api = {
+      dryRun: function(cb) {
+        securityRequest('dry-run', {}, function(result, error) {
+          // Dry-run returns result.plan {consent, probe, skipped}.
+          cb(result && (result.plan || result), error);
+        });
+      },
+      run: function(consent, onProgress, onDone) {
+        securityRequest('run',
+          { allow_state_change: !!consent.state_changing, allow_delete: !!consent.delete, in_page: !!consent.in_page },
+          function(result, error) { onDone(result && (result.report || result), error); },
+          onProgress);
+      },
+      cancel: function(cb) { securityRequest('cancel', {}, cb || function() {}); },
+      pageDone: function(cb) { securityRequest('page-done', {}, cb || function() {}); },
+      // runActive drives the live page inside the run's page window (phase
+      // "page"): the DOM-XSS sink probe, then sign-in fail-open, whose fault
+      // the run adds (page-fault) and removes (page-fault-clear). The run
+      // removes it too on page-done, cancel, a closed tab or the 60s cap.
+      // Resolves the collected findings; never rejects.
+      runActive: function(cb) {
+        var found = [];
+        // The app's window: the shell's active content frame under always-wrap
+        // (the indicator lives in the shell), else this window.
+        var app = targetWindow();
+        function collect(res) { if (res && res.findings) found = found.concat(res.findings); }
+        var A = app.__devtool_audit_security_active || window.__devtool_audit_security_active;
+        var sink = (A && A.runActive) ? A.runActive({ window: app, settleMs: 400 }) : Promise.resolve(null);
+        Promise.resolve(sink).then(collect, function() {}).then(function() {
+          var S = window.__devtool_audit_security_signin;
+          if (!S || typeof S.run !== 'function') return null;
+          return S.run({
+            page: {
+              fault: function(path, done) {
+                securityRequest('page-fault', { path: path, methods: ['GET'] }, function(result, error) { done(result, error); });
+              },
+              clear: function(done) { securityRequest('page-fault-clear', {}, function(result, error) { done(result, error); }); }
+            },
+            location: app.location,
+            observeSession: function() { return S.liveObserveSession(app); },
+            // Boot the app's own URL inside the app's document. defaultReExercise
+            // drops the content-frame marker, so the hidden frame resolves to the
+            // passive role: no telemetry, no shell registration — only its
+            // labelled fetch/XHR, which carry the fault.
+            reExercise: S.defaultReExercise({ window: app, document: app.document })
+          }).then(function(f) { if (f) found.push(f); });
+        }).then(function() { cb(found); }, function() { cb(found); });
+      }
+    };
+    securityPanelCtl = window.__devtool_security_panel.open({
+      root: wrap,
+      api: api,
+      tokens: { colors: (typeof TOKENS !== 'undefined' && TOKENS.colors) || {} },
+      onClose: removeWrap
+    });
+    return wrap;
+  }
+  // Same-frame readers (and the chromee2e) open the real panel through this.
+  I.openSecurityPanel = openSecurityPanel;
+  // Exposed for the real-shell chromee2e, which drives the Security action the
+  // way the Tools menu does and reads the attachment it adds to the panel.
+  I.runAuditAction = runAuditAction;
+  I.auditActions = AUDIT_ACTIONS;
+
   function runAuditAction(action) {
     function handleResult(result) {
+      // An interactive action (e.g. the security baseline panel) owns its own
+      // UI and lifecycle; it must not become a one-shot attachment.
+      if (result && result.interactive) { togglePanel(true); return; }
       // Format summary based on result
       var summary = formatAuditSummary(action.id, result);
 
@@ -5043,8 +5116,14 @@
         delete chaosPending[message.request_id];
         cb(message.result || null, message.error || null);
       }
+    } else if (message.type === 'security_progress') {
+      // Pushed during a run (not a terminal response): drive the panel's
+      // progress bar and live findings count. Keep the pending callback intact.
+      var pcb = securityProgress[message.request_id];
+      if (pcb) pcb((message.result || message.progress) || null);
     } else if (message.type === 'security_response') {
       var scb = securityPending[message.request_id];
+      delete securityProgress[message.request_id];
       if (scb) {
         delete securityPending[message.request_id];
         scb(message.result || null, message.error || null);

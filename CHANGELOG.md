@@ -16,6 +16,49 @@
   recommended mutation tests, which agnt does not run. This is a baseline for
   moving out of development, not a penetration test or a code review. What it
   leaves out: `docs/design/2026-12-15-security-audit-baseline.md`.
+- **Security audit: browser-engine page checks.** The page half now also flags
+  a service worker that can cache and replay responses, scripts that merge input
+  by key path (prototype pollution), an untrusted DOM source (URL, `window.name`,
+  `postMessage`, storage) flowing into an HTML or script sink, and secrets or
+  tokens in bootstrap JSON the page already ships. These four run in the page
+  (`audit-security-checks.js`) and are listed in the shared check registry, so
+  the coverage table can never claim a check the code does not run. An **opt-in,
+  off-by-default** active probe drives the page's own inputs with an inert
+  marker and observes whether it reaches a sink, proving a DOM-XSS path without
+  running a payload, contacting the network, or leaving the page instrumented —
+  every hook and value is restored even if a page handler throws.
+- **Security audit: the page audit's 17 issue types are in the check registry.**
+  The passive page audit's issue types (exposed secrets, XSS vectors, `eval`,
+  insecure storage, mixed content, insecure and HTTP login forms, missing CSRF
+  tokens, sensitive query parameters, clickjacking, redirects, unchecked
+  `postMessage`, third-party scripts, inline scripts without a nonce, missing
+  SRI, missing `noopener`) are listed in `secaudit.Checks` as browser checks, so
+  the coverage table names everything the page audit can report. A guard reads
+  the types straight from the shipped script and fails on drift, and each type
+  has a planted hole and a near-miss twin in the JS tier.
+- **Security audit: `signin-fail-open` (chaos).** A second opt-in, off-by-default
+  browser check, run from the panel's **Active in-page checks** opt-in. On a
+  signed-in page it faults the session/auth request the page made, re-exercises
+  the gated view in a hidden frame, and reports **found** if the page still
+  renders authenticated content (fails open) or **passes** if it fails closed to
+  an error or login. It runs inside the security run's in-page phase: the run
+  owns the fault (a 503 on that one path, applied only to requests carrying the
+  run's random label) and removes it when the phase ends — done, Cancel, a
+  closed tab, or a 60s cap. The chaos engine's state and your own rules are never
+  touched, and the re-exercised frame's failed calls and errors stay off your
+  incidents, the agent and the overlay. It reports **not tested** unless the
+  fault demonstrably reached the page. Known limits: subresource loads in the
+  frame cannot be labelled, and app script in the frame can read the run's
+  label while the phase is open (at most 60s). Provenance is `page_session`.
+- **Security audit panel (preview → progress → report).** **Tools → Security:
+  attack the dev API** now opens a three-state panel instead of a one-click run:
+  a dry-run **preview** (target, skipped routes, data-changing opt-ins shown
+  unticked, honest-billing note), a **running** state with a progress bar, live
+  findings count and a **Cancel** button, and a combined page-and-API **report**
+  with fixes and the recommended mutation tests. It drives the daemon's
+  `dry-run`/`run`/`status`/`cancel` actions and `security_progress` frames,
+  refuses to run from an untrusted connection, and surfaces "already running"
+  rather than spinning.
 - **Mock services.** A `mocks` block in `.agnt.kdl` runs stand-ins for Stripe,
   PayPal, SendGrid, Resend, Postmark, Mailgun, Amazon SES and Twilio SMS on your
   machine: test cards, idempotency, signed webhooks, and browser stand-ins for
@@ -75,6 +118,20 @@
   `selector` and `relation`.
 
 ### Fixed
+- **Security audit: in-page checks ran in agnt's shell, not the app.** Under
+  the always-wrap model the security panel's active in-page phase read the
+  chrome shell's window: the sink probe drove the shell, and sign-in fail-open
+  booted the shell URL and read the shell's network log, so both reported a
+  pass on any app. They now target the app's content frame, and a real-shell
+  Chrome test plants one hole per browser check in the app frame and finds
+  each through the indicator and panel. The sink probe also waits 400ms for
+  the app's async handlers instead of 50ms.
+- **Security panel: the in-page opt-in never reached the server.** The panel's
+  request builder copied only the two data-changing opt-ins onto the frame, so
+  `in_page` (and a page fault's `path` and `methods`) were dropped and the run
+  never opened its page window. It now sends every parameter; the server reads
+  only the fields it knows and treats an opt-in as on only when it is exactly
+  `true`.
 - **Draw on a design board.** The board's Draw button said sketch mode was not
   available. It opens the sketch tools now.
 - **The Element picker on a zoomed page.** With CSS zoom on agnt's shell, the
