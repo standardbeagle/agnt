@@ -121,7 +121,10 @@ exists in the mock:
   `TemplateModel`), 1122 (a model that is not an object), 1123 (`Subject`,
   `HtmlBody` or `TextBody` beside a template), 300 (addresses), 406 (a recipient
   a playbook bounce made inactive, on `/email` as well). The published test
-  address never becomes inactive, so a bounce test can repeat.
+  address never becomes inactive, so a bounce test can repeat. An address at
+  `inactive.agnt.test` is the other way round: it hard-bounces and becomes
+  inactive, as a dead mailbox does, so a 406 needs no playbook; it is Pro, like
+  the test address.
 
 ## Next services
 

@@ -80,11 +80,42 @@ func (p *postmark) recordBounce(e object, at time.Time, deactivated bool) {
 	p.bounceLog = append(p.bounceLog, b)
 }
 
+// pmInactiveDomain is agnt's documented address for a recipient that
+// hard-bounces and becomes inactive, as a dead mailbox does, so an app's 406
+// path can be reached without a playbook. Postmark's own test address bounces
+// but never deactivates.
+const pmInactiveDomain = "inactive.agnt.test"
+
+// pmDeactivates reports whether an address is at the inactive domain.
+func pmDeactivates(addr string) bool {
+	_, domain, _ := strings.Cut(strings.ToLower(bare(addr)), "@")
+	return domain == pmInactiveDomain
+}
+
+// gate is gateFailAddr for every simulated bounce the Postmark mock has: the
+// published test address and the inactive domain are both Pro.
+func (p *postmark) gate(q *Req, to ...string) *Reply {
+	if bad := p.gateFailAddr(q, pmBounceAddr, to...); bad != nil {
+		return bad
+	}
+	if p.srv.advanced() {
+		return nil
+	}
+	for _, a := range to {
+		if pmDeactivates(a) {
+			r := p.srv.proRefused(q, "the simulated inactive-recipient address @"+pmInactiveDomain)
+			return &r
+		}
+	}
+	return nil
+}
+
 func pmTime(t time.Time) string { return t.Format("2006-01-02T15:04:05.0000000Z07:00") }
 
 // pmQuery reads the query case-insensitively, as Postmark does, and refuses a
 // parameter the mock does not apply: a filter silently ignored would hand the
-// app every record as if it matched.
+// app every record as if it matched. A known name ending in "_" is a prefix
+// (metadata_): the parameter keeps what follows it as written.
 func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) {
 	out := map[string]string{}
 	for k, v := range q.Query {
@@ -92,6 +123,8 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 		for _, n := range known {
 			if strings.EqualFold(k, n) {
 				name = n
+			} else if strings.HasSuffix(n, "_") && len(k) > len(n) && strings.EqualFold(k[:len(n)], n) {
+				name = n + k[len(n):]
 			}
 		}
 		if name == "" {
@@ -143,12 +176,29 @@ func pmDates(f map[string]string) (from, to time.Time, bad *Reply) {
 	return from, to, nil
 }
 
+// pmMetadataMatches applies every metadata_<key>=<value> filter: the message's
+// metadata must hold each key with exactly that value. This is how an app asks
+// whether it already sent a message before sending it again.
+func pmMetadataMatches(f map[string]string, meta any) bool {
+	for k, want := range f {
+		key, ok := strings.CutPrefix(k, "metadata_")
+		if !ok {
+			continue
+		}
+		got, present := asMap(meta)[key]
+		if !present || str(got) != want {
+			return false
+		}
+	}
+	return true
+}
+
 func inRange(t, from, to time.Time) bool {
 	return (from.IsZero() || !t.Before(from)) && (to.IsZero() || !t.After(to))
 }
 
 func (p *postmark) searchOutbound(q *Req) Reply {
-	f, bad := p.pmQuery(q, "count", "offset", "recipient", "fromemail", "tag", "status", "fromdate", "todate")
+	f, bad := p.pmQuery(q, "count", "offset", "recipient", "fromemail", "tag", "status", "fromdate", "todate", "subject", "messagestream", "metadata_")
 	if bad != nil {
 		return *bad
 	}
@@ -171,7 +221,10 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 			f["tag"] != "" && f["tag"] != str(v["Tag"]),
 			strings.EqualFold(f["status"], "queued"), // the mock sends at once
 			f["fromemail"] != "" && !strings.EqualFold(bare(f["fromemail"]), bare(str(v["From"]))),
-			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }):
+			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }),
+			f["subject"] != "" && !strings.Contains(strings.ToLower(str(v["Subject"])), strings.ToLower(f["subject"])),
+			f["messagestream"] != "" && f["messagestream"] != str(v["MessageStream"]),
+			!pmMetadataMatches(f, v["Metadata"]):
 			continue
 		}
 		match = append(match, v)

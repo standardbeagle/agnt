@@ -718,7 +718,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
 - Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing
 - The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
-- Searches apply the filters in Postmark's published server API; another query parameter (metadata_, subject, messagestream) is refused with 501 rather than ignored
+- Searches apply the filters Postmark documents (outbound: metadata_&lt;key>, subject and messagestream too); another query parameter is refused with 501 rather than ignored
+- An address at inactive.agnt.test hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/&#123;id&#125;/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)
 
 | Supported operation | Tier | Note |
 |---|---|---|
@@ -730,7 +731,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `POST /email/batch` | free |  |
 | `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
 | `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
-| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, fromdate, todate; any other is refused |
+| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, metadata_&lt;key>, fromdate, todate; any other is refused |
 | `GET /messages/outbound/{messageid}/details` | free | No Body (the raw MIME source) |
 | `GET /templates` | free |  |
 | `POST /templates` | free |  |

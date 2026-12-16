@@ -188,6 +188,12 @@ mocks {action: "fault", clear: true}
 and `max_hits` narrow a fault further. `status` and `log` show each fault and
 the calls it hit. `reset` and `run` clear them.
 
+A Postmark recipient at `inactive.agnt.test` (any name before the `@`)
+hard-bounces and becomes inactive, so the next send to it is 406 until the
+bounce is reactivated with `PUT /bounces/{id}/activate`. The app can look up
+what it sent with `GET /messages/outbound`, including a `metadata_<key>`
+search.
+
 ## Free and Pro
 
 The mock services, the browser stand-ins, your own mocks, the log and the list of

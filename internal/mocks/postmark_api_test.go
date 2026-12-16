@@ -58,7 +58,7 @@ func TestPostmarkSearchRefusals(t *testing.T) {
 	for _, path := range []string{"/messages/outbound", "/messages/outbound?count=0&offset=0", "/messages/outbound?count=501&offset=0", "/bounces?count=10"} {
 		pmCode(t, r.postmark("GET", path, ""), 422, 1100)
 	}
-	for _, path := range []string{"/messages/outbound?count=10&offset=0&subject=x", "/bounces?count=10&offset=0&messagestream=outbound"} {
+	for _, path := range []string{"/messages/outbound?count=10&offset=0&color=x", "/bounces?count=10&offset=0&messagestream=outbound"} {
 		if p := r.postmark("GET", path, ""); p.Code != 501 {
 			t.Errorf("%s: %d %s, want 501", path, p.Code, p.Raw)
 		}
@@ -111,4 +111,67 @@ func TestPostmarkBouncesAndActivation(t *testing.T) {
 	}
 	pmCode(t, r.postmark("GET", "/bounces/999999999999", ""), 422, 407)
 	pmCode(t, r.postmark("PUT", "/bounces/abc/activate", ""), 422, 407)
+}
+
+// metadata_<key> search finds a send by what the app tagged it with: an app
+// asks it whether a message already went out before it sends again, so a lost
+// answer does not mail twice. subject and messagestream narrow it too.
+func TestPostmarkOutboundMetadataSearch(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	for i, to := range []string{"ada@example.com", "bob@example.com", "ada@example.com"} {
+		r.must(r.postmark("POST", "/email", fmt.Sprintf(`{"From":"a@example.com","To":"%s","Subject":"Order %d","TextBody":"t","MessageStream":"outbound","Metadata":{"order":"o-%d","tenant":"t1"}}`, to, i, i)), 200)
+	}
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"cy@example.com","Subject":"News","TextBody":"t","MessageStream":"broadcast","Metadata":{"order":"o-9"}}`), 200)
+	for q, want := range map[string]int{
+		"metadata_order=o-1":                           1,
+		"Metadata_order=o-1":                           1,
+		"metadata_order=o-404":                         0,
+		"metadata_tenant=t1":                           3,
+		"metadata_tenant=t1&metadata_order=o-2":        1,
+		"metadata_tenant=t1&recipient=ada@example.com": 2,
+		"metadata_missing=x":                           0,
+		"subject=order":                                3,
+		"subject=Order%201":                            1,
+		"messagestream=broadcast":                      1,
+		"messagestream=outbound":                       3,
+	} {
+		got := r.postmark("GET", "/messages/outbound?count=50&offset=0&"+q, "")
+		if n := len(pmList(t, got, "Messages")); n != want || got.JSON["TotalCount"] != float64(want) {
+			t.Errorf("%s: %d messages (TotalCount %v), want %d", q, n, got.JSON["TotalCount"], want)
+		}
+	}
+	hit := pmList(t, r.postmark("GET", "/messages/outbound?count=50&offset=0&metadata_order=o-1", ""), "Messages")[0].(map[string]any)
+	if hit["Subject"] != "Order 1" || hit["Metadata"].(map[string]any)["tenant"] != "t1" {
+		t.Errorf("found: %v", hit)
+	}
+}
+
+// An address at the inactive domain hard-bounces and becomes inactive, so an
+// app's 406 path and an operator's reactivate-and-send-again step can be
+// tested without a playbook. It is a simulated bounce, so Pro.
+func TestPostmarkInactiveDomain(t *testing.T) {
+	r := newRig(t, "postmark")
+	send := `{"From":"a@example.com","To":"Rae <rae@` + pmInactiveDomain + `>","Subject":"s","TextBody":"t"}`
+	r.must(r.postmark("POST", "/email", send), 200)
+	pmCode(t, r.postmark("POST", "/email", send), 422, 406)
+	pmCode(t, r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","TemplateAlias":"w","TemplateModel":{}}`), 422, 406)
+
+	dead := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")
+	if len(dead) != 1 {
+		t.Fatalf("inactive bounces: %v", dead)
+	}
+	b := dead[0].(map[string]any)
+	if b["Email"] != "rae@"+pmInactiveDomain || b["CanActivate"] != true {
+		t.Errorf("bounce: %v", b)
+	}
+	act := r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%d/activate", int64(b["ID"].(float64))), ""), 200)
+	if act["Bounce"].(map[string]any)["Inactive"] != false {
+		t.Errorf("activate: %v", act)
+	}
+	r.must(r.postmark("POST", "/email", send), 200) // "send again" is accepted, and bounces again
+	pmCode(t, r.postmark("POST", "/email", send), 422, 406)
+
+	free := newFreeRig(t, "postmark")
+	free.proRefused(free.postmark("POST", "/email", send), "postmark inactive domain")
+	free.proRefused(free.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","TemplateAlias":"w","TemplateModel":{}}`), "postmark inactive domain template")
 }

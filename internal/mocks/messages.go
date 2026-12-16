@@ -534,7 +534,8 @@ func (p *postmark) Info() Info {
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader + "; with no made template, its subject is 'Template <alias>' and its text is the model",
 			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing",
 			"The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)",
-			"Searches apply the filters in Postmark's published server API; another query parameter (metadata_, subject, messagestream) is refused with 501 rather than ignored"}}
+			"Searches apply the filters Postmark documents (outbound: metadata_<key>, subject and messagestream too); another query parameter is refused with 501 rather than ignored",
+			"An address at " + pmInactiveDomain + " hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/{id}/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)"}}
 }
 func (p *postmark) Env() [][2]string { return nil }
 func (p *postmark) Ops() []Op {
@@ -546,7 +547,7 @@ func (p *postmark) Ops() []Op {
 		{Method: "GET", Path: "/templates/{templateIdOrAlias}", Do: p.getTemplate},
 		{Method: "PUT", Path: "/templates/{templateIdOrAlias}", Do: p.editTemplate},
 		{Method: "DELETE", Path: "/templates/{templateIdOrAlias}", Do: p.deleteTemplate},
-		{Method: "GET", Path: "/messages/outbound", Do: p.searchOutbound, Note: "Newest first. Filters: recipient, fromemail, tag, status, fromdate, todate; any other is refused"},
+		{Method: "GET", Path: "/messages/outbound", Do: p.searchOutbound, Note: "Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, metadata_<key>, fromdate, todate; any other is refused"},
 		{Method: "GET", Path: "/messages/outbound/{messageid}/details", Do: p.outboundDetails, Note: "No Body (the raw MIME source)"},
 		{Method: "GET", Path: "/bounces", Do: p.searchBounces, Note: "Newest first. Filters: type, inactive, emailFilter, messageID, tag, fromdate, todate; any other is refused"},
 		{Method: "GET", Path: "/bounces/{bounceid}", Do: p.getBounce},
@@ -636,14 +637,16 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	for _, a := range s.To {
 		e := object{"RecordType": "Delivery", "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"), "MessageID": id, "Recipient": a, "Tag": str(m["Tag"]), "DeliveredAt": now, "Details": "agnt mock", "Metadata": meta}
 		ev := object{"Recipient": a, "Type": "Delivered", "ReceivedAt": now, "Details": object{"DeliveryMessage": "agnt mock: delivered", "DestinationServer": "", "DestinationIP": ""}}
-		if p.bounced(a, pmBounceAddr) {
+		if p.bounced(a, pmBounceAddr) || pmDeactivates(a) {
 			s.Bounced = true
-			deactivated := slices.Contains(p.bounces, strings.ToLower(bare(a)))
-			if deactivated {
-				p.inactive = append(p.inactive, strings.ToLower(bare(a))) // a playbook bounce deactivates, the test address never does
+			// A playbook bounce and the inactive domain deactivate, as a real
+			// hard bounce does; the published test address never does.
+			deactivated := slices.Contains(p.bounces, strings.ToLower(bare(a))) || pmDeactivates(a)
+			if deactivated && !slices.Contains(p.inactive, strings.ToLower(bare(a))) {
+				p.inactive = append(p.inactive, strings.ToLower(bare(a)))
 			}
 			e = object{"RecordType": "Bounce", "ID": p.srv.set.ids.next() % 1e9, "Type": "HardBounce", "TypeCode": 1, "Name": "Hard bounce", "Tag": str(m["Tag"]), "MessageID": id, "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
-				"Description": "The server was unable to deliver your message (ex: unknown user, mailbox not found).", "Details": "agnt mock", "Email": a, "From": m["From"], "BouncedAt": now, "DumpAvailable": false, "Inactive": true, "CanActivate": true, "Subject": m["Subject"], "Metadata": meta}
+				"Description": "The server was unable to deliver your message (ex: unknown user, mailbox not found).", "Details": "agnt mock", "Email": bare(a), "From": m["From"], "BouncedAt": now, "DumpAvailable": false, "Inactive": true, "CanActivate": true, "Subject": m["Subject"], "Metadata": meta}
 			p.recordBounce(e, at, deactivated)
 			ev = object{"Recipient": a, "Type": "Bounced", "ReceivedAt": now, "Details": object{"Summary": "agnt mock: hard bounce", "BounceID": strconv.FormatUint(e["ID"].(uint64), 10)}}
 		}
@@ -659,7 +662,7 @@ func pmTo(m object) []string {
 }
 
 func (p *postmark) send(q *Req) Reply {
-	if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(q.Form)...); bad != nil {
+	if bad := p.gate(q, pmTo(q.Form)...); bad != nil {
 		return *bad
 	}
 	r, ok := p.one(q, q.Form)
@@ -674,7 +677,7 @@ func (p *postmark) batch(q *Req) Reply {
 		return pmErr(422, 410, "You may only send up to 500 messages in a single batched request.")
 	}
 	for _, m := range q.List {
-		if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(asMap(m))...); bad != nil {
+		if bad := p.gate(q, pmTo(asMap(m))...); bad != nil {
 			return *bad
 		}
 	}
