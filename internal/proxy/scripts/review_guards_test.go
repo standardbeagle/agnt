@@ -144,10 +144,13 @@ func TestAPITracker_NeverChangesRequestSemantics(t *testing.T) {
 		// (labelFetch; jstest/security-probe-frame.test.js).
 		"var result = labelled ? originalFetch.apply(this, labelled) : originalFetch.apply(this, arguments);",
 		// New args only with a live probe label (the agnt-secaudit:<nonce>
-		// frame) and only for a same-origin target.
-		"var labelled = label ? labelFetch(resource, options, label) : null;",
+		// frame) and only for a same-origin target; the GraphQL operation
+		// header rides only on a labelled call.
+		"var labelled = label ? labelFetch(resource, options, label, call && call.graphql ? call.graphql.operation : '') : null;",
 		"if (!sameOrigin(target)) return null;",
-		"if (xlabel && sameOrigin(xhr.__devtool_probe_target)) xhr.setRequestHeader(PROBE_HEADER, xlabel);",
+		"if (op) h.set(PROBE_OP_HEADER, op);",
+		"if (xlabel && sameOrigin(xhr.__devtool_probe_target)) {",
+		"xhr.setRequestHeader(PROBE_HEADER, xlabel);",
 		"return originalXHRSend.apply(this, arguments);",
 		"return result;",
 		"String(method).toUpperCase()",

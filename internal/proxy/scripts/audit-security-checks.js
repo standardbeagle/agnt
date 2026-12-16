@@ -50,9 +50,33 @@
     return content.indexOf('window.__devtool') !== -1 || content.indexOf('__devtool_audit') !== -1;
   }
 
-  // scanUnits returns the page's own script text: inline scripts, plus any
-  // external units the caller already fetched (ctx.scanUnits), so this module
-  // does not duplicate audit-security.js's same-origin fetch cache.
+  // sharedScripts is audit-security.js's same-origin external script cache
+  // (the one reader of script bodies), so this module and the page audit see
+  // the same scripts: {units, pending}. ctx.scanUnits, when given, wins.
+  function sharedScripts(ctx) {
+    if (ctx && ctx.scanUnits) return { units: ctx.scanUnits, pending: !!ctx.scriptsPending };
+    var w = win(ctx);
+    try {
+      var A = w && w.__devtool_audit_security;
+      if (A && typeof A.externalScripts === 'function') {
+        if (typeof A.startExternalScripts === 'function') A.startExternalScripts();
+        var x = A.externalScripts();
+        return { units: x.units || [], pending: !!x.pending };
+      }
+    } catch (e) { /* no shared cache: inline scripts only */ }
+    return { units: [], pending: false };
+  }
+  // unreadable is the not-tested reason when no script text could be read.
+  function unreadable(ctx) {
+    return sharedScripts(ctx).pending
+      ? 'the page\'s same-origin scripts are still being fetched; run again in a moment'
+      : 'no page scripts were readable';
+  }
+
+  // scanUnits returns the page's own script text: inline scripts, plus the
+  // same-origin external scripts audit-security.js fetched (sharedScripts), so
+  // this module never claims "no scripts" for a page whose bundle the page
+  // audit already read.
   function scanUnits(ctx) {
     var units = [];
     var d = doc(ctx);
@@ -69,11 +93,10 @@
         units.push({ content: content, source: src || 'inline script', selector: 'script' });
       }
     }
-    if (ctx && ctx.scanUnits) {
-      for (var j = 0; j < ctx.scanUnits.length; j++) {
-        var u = ctx.scanUnits[j];
-        if (u && u.content && !isDevtoolScript(u.content, u.source)) units.push(u);
-      }
+    var ext = sharedScripts(ctx).units;
+    for (var j = 0; j < ext.length; j++) {
+      var u = ext[j];
+      if (u && u.content && !isDevtoolScript(u.content, u.source)) units.push(u);
     }
     return units;
   }
@@ -99,7 +122,7 @@
 
     if (!registers.length && !controlled) {
       if (!canRead && !units.length) {
-        return [finding('service-worker', 'not_tested', { reason: 'no page scripts were readable and navigator.serviceWorker is unavailable here' })];
+        return [finding('service-worker', 'not_tested', { reason: unreadable(ctx) + ', and navigator.serviceWorker is unavailable here' })];
       }
       return [finding('service-worker', 'passed', { what: 'No service worker registration was found and none controls the page.' })];
     }
@@ -123,7 +146,7 @@
   // flags the shape and the missing guard, not a proven exploit.
   function checkPrototypePollution(ctx) {
     var units = scanUnits(ctx);
-    if (!units.length) return [finding('prototype-pollution', 'not_tested', { reason: 'no page scripts were readable' })];
+    if (!units.length) return [finding('prototype-pollution', 'not_tested', { reason: unreadable(ctx) })];
     var guard = /__proto__|constructor|prototype|Object\.create\(\s*null\s*\)/;
     // A recursive copy: target[k] = ... with a for-in / Object.keys loop and a
     // recursive call, or a known deep-merge/set call.
@@ -187,7 +210,7 @@
   }
   function checkDomXssSink(ctx) {
     var units = scanUnits(ctx);
-    if (!units.length) return [finding('dom-xss-sink', 'not_tested', { reason: 'no page scripts were readable' })];
+    if (!units.length) return [finding('dom-xss-sink', 'not_tested', { reason: unreadable(ctx) })];
     var sawSink = false;
     for (var i = 0; i < units.length; i++) {
       var stmts = statements(units[i].content);
@@ -289,9 +312,10 @@
   // do that safely, so it reports not_tested; the real run is in
   // audit-security-signin.js, driven only in active mode.
   function checkSigninFailOpen() {
+    // Not exercised_as 'none': that reads as "needs a signed-in session",
+    // and the reason it did not run is that it is opt-in.
     return [finding('signin-fail-open', 'not_tested', {
-      exercised_as: 'none',
-      reason: 'active check — enable active mode in the security panel to fault the session dependency and test whether auth fails open'
+      reason: 'active check — tick "Active in-page checks" in the security panel to fault the session dependency and test whether auth fails open'
     })];
   }
 

@@ -32,9 +32,40 @@
     try { return new URL(String(u), location.href).origin === location.origin; }
     catch (e) { return false; }
   }
+  // A GraphQL app sends every operation to one URL, so the in-page sign-in
+  // check cannot fault its session query by path alone. In the labelled frame
+  // a same-origin call whose body names a GraphQL operation also carries that
+  // name in PROBE_OP_HEADER, and the run's fault can match on it.
+  var PROBE_OP_HEADER = 'X-Agnt-Security-Probe-Op';
+  var GQL_NAME = /^[_A-Za-z][_0-9A-Za-z]{0,127}$/;
+  var GQL_HEAD = /(?:^|[\s{}])(query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)/;
+  var GQL_FIELD = /\{\s*(?:[_A-Za-z][_0-9A-Za-z]*\s*:\s*)?([_A-Za-z][_0-9A-Za-z]*)/;
+  // graphqlOf reads a request body as a single GraphQL operation:
+  // {operation: name or '', kind: 'query'|'mutation'|'subscription', field:
+  // the first root field}. null for anything else (not JSON, a batch, no
+  // query string, an oversized body).
+  function graphqlOf(body) {
+    try {
+      if (typeof body !== 'string' || body.length > 262144) return null;
+      var t = body.replace(/^\s+/, '');
+      if (t.charAt(0) !== '{') return null;
+      var j = JSON.parse(t);
+      if (!j || typeof j !== 'object' || typeof j.query !== 'string') return null;
+      var q = j.query.replace(/#[^\n]*/g, '');
+      var head = GQL_HEAD.exec(q);
+      var name = (typeof j.operationName === 'string' && GQL_NAME.test(j.operationName)) ? j.operationName
+        : (head ? head[2] : '');
+      var kind = head ? head[1] : (/^\s*\{/.test(q) ? 'query' : '');
+      if (!kind) return null;
+      var rest = head ? q.slice(head.index + head[0].length) : q;
+      var field = GQL_FIELD.exec(rest);
+      return { operation: name, kind: kind, field: field ? field[1] : '' };
+    } catch (e) { return null; }
+  }
+
   // labelFetch returns [resource, options] with the probe header added, or
   // null to leave the call untouched.
-  function labelFetch(resource, options, label) {
+  function labelFetch(resource, options, label, op) {
     try {
       var target = (resource && typeof resource.url === 'string') ? resource.url : String(resource);
       if (!sameOrigin(target)) return null;
@@ -42,6 +73,7 @@
         : ((typeof Request !== 'undefined' && resource instanceof Request) ? resource.headers : undefined);
       var h = new Headers(base);
       h.set(PROBE_HEADER, label);
+      if (op) h.set(PROBE_OP_HEADER, op);
       var opts = {};
       if (options) { for (var k in options) { if (Object.prototype.hasOwnProperty.call(options, k)) opts[k] = options[k]; } }
       opts.headers = h;
@@ -413,7 +445,7 @@
     try {
       // Request objects carry their own method; explicit options still win.
       var method = (options && options.method) || (resource && resource.method) || 'GET';
-      return {
+      var call = {
         timestamp: startTime,
         url: sanitizeUrl(fetchTarget(resource)),
         method: String(method).toUpperCase(),
@@ -422,6 +454,9 @@
         ok: null,
         error: null
       };
+      var gql = graphqlOf(options && options.body);
+      if (gql) call.graphql = gql;
+      return call;
     } catch (e) {
       return null;
     }
@@ -504,7 +539,7 @@
       var startTime = Date.now();
       var call = describeFetch(resource, options, startTime);
       var label = probeLabel();
-      var labelled = label ? labelFetch(resource, options, label) : null;
+      var labelled = label ? labelFetch(resource, options, label, call && call.graphql ? call.graphql.operation : '') : null;
       if (call) noteInitiator(call.method, fetchTarget(resource));
 
       // The native call decides how a bad input fails (it rejects; it does
@@ -592,6 +627,8 @@
                 ok: xhr.status >= 200 && xhr.status < 300,
                 error: xhr.status === 0 ? 'Network error' : null
               };
+              var xgql = graphqlOf(meta.reqBody);
+              if (xgql) call.graphql = xgql;
               meta.startTime = null;
               if (xhr.status >= 400 && typeof xhr.getResponseHeader === 'function' &&
                   chaosInjected(function(n) { return xhr.getResponseHeader(n); })) {
@@ -622,7 +659,11 @@
 
     try {
       var xlabel = probeLabel();
-      if (xlabel && sameOrigin(xhr.__devtool_probe_target)) xhr.setRequestHeader(PROBE_HEADER, xlabel);
+      if (xlabel && sameOrigin(xhr.__devtool_probe_target)) {
+        xhr.setRequestHeader(PROBE_HEADER, xlabel);
+        var xop = graphqlOf(arguments[0]);
+        if (xop && xop.operation) xhr.setRequestHeader(PROBE_OP_HEADER, xop.operation);
+      }
     } catch (e) { /* an unopened XHR throws in the native send below */ }
 
     return originalXHRSend.apply(this, arguments);
@@ -856,6 +897,7 @@
       return { on: replayCaptureOn(), sent: replayCaptureStats.sent, opaque: replayCaptureStats.opaque, unreadable: replayCaptureStats.unreadable };
     },
     clear: clear,
-    _callSiteFrom: callSiteFrom
+    _callSiteFrom: callSiteFrom,
+    _graphqlOf: graphqlOf
   };
 })();

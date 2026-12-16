@@ -134,6 +134,45 @@ describe('api-tracker labels same-origin fetch/XHR in the probe frame', () => {
   });
 });
 
+// A GraphQL app sends every operation to one URL; the frame names the
+// operation so the run's fault can single out the session query.
+describe('api-tracker names the GraphQL operation in the probe frame', () => {
+  const body = JSON.stringify({ operationName: 'Me', query: 'query Me { me { id } }' });
+  it('adds the operation header to a labelled same-origin GraphQL POST and records the operation', async () => {
+    const { win, fetches } = bootTracker('agnt-secaudit:' + NONCE);
+    await win.fetch('/graphql', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+    expect(fetches[0][1].headers.get('X-Agnt-Security-Probe-Op')).toBe('Me');
+    await new Promise((r) => setTimeout(r, 0));
+    const call = win.__devtool_api.getCalls().at(-1);
+    expect(call.graphql).toEqual({ operation: 'Me', kind: 'query', field: 'me' });
+  });
+
+  it('labels an XHR GraphQL body with the operation named in the query when operationName is absent', () => {
+    const { win, xhrs } = bootTracker('agnt-secaudit:' + NONCE);
+    const x = new win.XMLHttpRequest(); x.open('POST', '/graphql'); x.send(JSON.stringify({ query: 'query Viewer { viewer { id } }' }));
+    expect(xhrs[0].headers['X-Agnt-Security-Probe-Op']).toBe('Viewer');
+  });
+
+  it('near miss: no operation header outside the probe frame or for a non-GraphQL body', async () => {
+    const plain = bootTracker();
+    const init = { method: 'POST', body };
+    await plain.win.fetch('/graphql', init);
+    expect(plain.fetches[0][1]).toBe(init);
+    const framed = bootTracker('agnt-secaudit:' + NONCE);
+    await framed.win.fetch('/api/items', { method: 'POST', body: '{"name":"x"}' });
+    expect(framed.fetches[0][1].headers.get('X-Agnt-Security-Probe-Op')).toBeNull();
+  });
+
+  it('graphqlOf reads unnamed queries, refuses batches and non-JSON', () => {
+    const { win } = bootTracker();
+    const g = win.__devtool_api._graphqlOf;
+    expect(g(JSON.stringify({ query: '{ currentUser { id } }' }))).toEqual({ operation: '', kind: 'query', field: 'currentUser' });
+    expect(g(JSON.stringify([{ query: 'query A { a }' }]))).toBeNull();
+    expect(g('name=x')).toBeNull();
+    expect(g(JSON.stringify({ operationName: 'bad name!', query: 'mutation Save { save }' }))).toEqual({ operation: 'Save', kind: 'mutation', field: 'save' });
+  });
+});
+
 // The tracker never changes an ordinary page's requests: the native fetch/XHR
 // receives the caller's exact objects (review_guards_test.go pins the code).
 describe('ordinary pages: the caller\'s exact objects reach the native call', () => {

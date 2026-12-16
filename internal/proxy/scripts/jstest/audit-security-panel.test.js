@@ -227,3 +227,66 @@ describe('active in-page checks opt-in', () => {
     expect(started).toBe(false);
   });
 });
+
+// Every check's status reaches the report: what passed, and what was not
+// tested with its reason, for the page and the API alike. The in-page results
+// also go to Go with page-done, so status and the MCP tool carry them.
+describe('the report lists every check, page and API', () => {
+  function clickRun() { [...root().querySelectorAll('button')].find((b) => /Run baseline/.test(b.textContent)).click(); }
+
+  it('shows passed and not-tested checks with their reasons', () => {
+    const report = { findings: [], checks: [
+      { check: 'rate-limiting', status: 'passed' },
+      { check: 'graphql-introspection', status: 'not_tested', reason: 'every answer was 401 without a session' },
+    ] };
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: { dryRun: (cb) => cb(DRY, null), run: (c, onP, onDone) => onDone(report, null) },
+    });
+    clickRun();
+    const rows = [...root().querySelectorAll('[data-security-checks] li')];
+    expect(rows.map((r) => r.getAttribute('data-check'))).toEqual(['graphql-introspection', 'rate-limiting']);
+    expect(text()).toContain('graphql-introspection: not tested — every answer was 401 without a session');
+    expect(text()).toContain('1 passed');
+  });
+
+  it('includes the passive page checks even without the in-page opt-in', () => {
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, onP, onDone) => onDone({ findings: [], checks: [] }, null),
+        pageChecks: () => [
+          { check: 'service-worker', side: 'page', status: 'passed' },
+          { check: 'prototype-pollution', side: 'page', status: 'not_tested', reason: 'page scripts are still being fetched' },
+        ],
+      },
+    });
+    clickRun();
+    const statuses = Object.fromEntries([...root().querySelectorAll('[data-security-checks] li')].map((r) => [r.getAttribute('data-check'), r.getAttribute('data-status')]));
+    expect(statuses).toEqual({ 'service-worker': 'passed', 'prototype-pollution': 'not_tested' });
+  });
+
+  it('hands page-done the passive and active results, the active one winning', () => {
+    let sent = null, onP, onDone, activeCb;
+    window.__devtool_security_panel.open({
+      root: root(),
+      api: {
+        dryRun: (cb) => cb(DRY, null),
+        run: (c, p, d) => { onP = p; onDone = d; },
+        runActive: (cb) => { activeCb = cb; },
+        pageDone: (cb, findings) => { sent = findings; cb(); onDone({ findings: [], checks: [] }, null); },
+        pageChecks: () => [{ check: 'signin-fail-open', status: 'not_tested', reason: 'active check' }, { check: 'service-worker', status: 'passed' }],
+      },
+    });
+    const inPage = [...root().querySelectorAll('input[type=checkbox]')].find((b) => b.getAttribute('data-consent') === 'in_page');
+    inPage.checked = true; inPage.dispatchEvent(new window.Event('change'));
+    clickRun();
+    onP({ phase: 'page' });
+    activeCb([{ check: 'signin-fail-open', status: 'passed', what: 'fails closed' }]);
+    expect(sent.map((f) => f.check + ':' + f.status)).toEqual(['signin-fail-open:not_tested', 'service-worker:passed', 'signin-fail-open:passed']);
+    const row = root().querySelector('[data-security-checks] li[data-check="signin-fail-open"]');
+    expect(row.getAttribute('data-status')).toBe('passed');
+    expect(root().querySelectorAll('[data-security-checks] li[data-check="signin-fail-open"]').length).toBe(1);
+  });
+});

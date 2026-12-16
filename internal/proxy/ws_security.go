@@ -91,7 +91,7 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 				// Still RUNNING: the nonce stays live while the browser
 				// re-exercises the app in a frame labelled with it.
 				env.Progress(secaudit.Progress{Phase: "page", EndpointsTotal: rep.EndpointsSeen, EndpointsDone: rep.EndpointsSeen, Requests: rep.RequestsSent, Findings: countFound(rep)})
-				ps.runPageWindow(ctx, env.Nonce, connID, connDone)
+				mergePageResults(rep, ps.runPageWindow(ctx, env.Nonce, connID, connDone))
 				rep.Limits = append(rep.Limits, securityPageResidual)
 			}
 			return rep
@@ -126,7 +126,7 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
 			return
 		}
-		ruleID, err := ps.addPageFault(w, getStringField(data, "path"), getStringSliceField(data, "methods"))
+		ruleID, err := ps.addPageFault(w, getStringField(data, "path"), getStringSliceField(data, "methods"), getStringField(data, "operation"))
 		if err != nil {
 			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
 			return
@@ -149,6 +149,11 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 			writeControlResponse(conn, "security_response", reqID, nil, err.Error())
 			return
 		}
+		// The in-page checks' results ride on page-done, so the run's
+		// report (and status, and the MCP tool) carries them.
+		w.mu.Lock()
+		w.results = pageResults(data["findings"])
+		w.mu.Unlock()
 		w.finish()
 		writeControlResponse(conn, "security_response", reqID, map[string]interface{}{"mode": "page-done"}, "")
 	case "status":

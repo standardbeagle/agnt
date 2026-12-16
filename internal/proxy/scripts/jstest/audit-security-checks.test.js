@@ -101,3 +101,43 @@ describe('sensitive-response-fields', () => {
     expect(status(runOn(`<script type="application/json">{"user":{"token":"abcdef123456"}}</script>`), 'sensitive-response-fields')).toBe('found');
   });
 });
+
+// The page audit (audit-security.js) is the one reader of same-origin script
+// bodies. A page whose code is all in an external type=module bundle must be
+// scanned from that cache, never reported "no page scripts were readable".
+describe('shares the page audit\'s external-script reader', () => {
+  const BUNDLE = { source: '/assets/index-abc.js', selector: 'script', content: 'function merge(t,s){for(var k in s){if(typeof s[k]==="object"){merge(t[k],s[k]);}else{t[k]=s[k];}}}' };
+  function withShared(units, pending) {
+    window.__devtool_audit_security = { externalScripts: () => ({ units, pending }), startExternalScripts: () => {} };
+  }
+  function runBundleOnly() {
+    document.head.innerHTML = '';
+    document.body.innerHTML = '<script type="module" src="/assets/index-abc.js"></script>';
+    return window.__devtool_audit_security_checks.run({ document, window });
+  }
+  beforeEach(() => { delete window.__devtool_audit_security; });
+
+  it('scans the cached module bundle', () => {
+    withShared([BUNDLE], false);
+    const f = runBundleOnly();
+    expect(status(f, 'prototype-pollution')).toBe('found');
+    expect(status(f, 'dom-xss-sink')).toBe('passed');
+  });
+
+  it('says the fetch is in progress rather than "no scripts" while it runs', () => {
+    withShared([], true);
+    const pp = runBundleOnly().find((x) => x.check === 'prototype-pollution');
+    expect(pp.status).toBe('not_tested');
+    expect(pp.reason).toMatch(/still being fetched/);
+  });
+
+  it('near miss: with no cache and no inline script it is honestly not tested', () => {
+    const pp = runBundleOnly().find((x) => x.check === 'prototype-pollution');
+    expect(pp.reason).toBe('no page scripts were readable');
+  });
+
+  it('the passive signin placeholder does not claim a missing session', () => {
+    const s = runBundleOnly().find((x) => x.check === 'signin-fail-open');
+    expect(s.exercised_as).toBeUndefined();
+  });
+});

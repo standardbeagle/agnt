@@ -54,7 +54,8 @@
   //   api.run(consent, onProgress(progress), onDone(report, err))  // consent: {state_change, del}
   //   api.cancel(cb(result, err))
   //   api.runActive(cb(findings))   // optional: in-page checks, run in phase "page"
-  //   api.pageDone(cb)               // optional: ends the run's page window
+  //   api.pageDone(cb, findings)     // optional: ends the run's page window, handing Go the in-page results
+  //   api.pageChecks() -> findings   // optional: the passive browser-engine checks, run on the app
   // Returns a controller { el, destroy }. Pure DOM + injected transport, so the
   // jstest can drive every state with a mock api and assert on the document.
   function open(opts) {
@@ -212,10 +213,16 @@
       var wantActive = !!(activeConsent.in_page && typeof api.runActive === 'function');
       var activeStarted = false, activeDone = false, activeFindings = [];
       var pendingReport = null, reportArrived = false;
+      function passive() {
+        if (typeof api.pageChecks !== 'function') return [];
+        try { return api.pageChecks() || []; } catch (e) { return []; }
+      }
       function render() {
         if (!reportArrived) return;
         if (activeStarted && !activeDone) return; // the report waits for the page phase we are in
-        showReport(activeStarted ? mergeFindings(pendingReport, activeFindings) : pendingReport);
+        // Passive page checks first, then the active ones, which win: they
+        // actually exercised the page.
+        showReport(mergeFindings(pendingReport, passive().concat(activeStarted ? activeFindings : [])));
       }
       function progress(p) {
         onProgress(p);
@@ -225,7 +232,7 @@
           api.runActive(function(findings) {
             activeFindings = findings || [];
             activeDone = true;
-            if (typeof api.pageDone === 'function') api.pageDone(function() {});
+            if (typeof api.pageDone === 'function') api.pageDone(function() {}, passive().concat(activeFindings));
             render();
           });
         }
@@ -240,19 +247,27 @@
     // mergeFindings folds the in-page active findings into a report's findings
     // array, de-duplicating by check id (the in-page result wins — it actually
     // exercised the page). Non-found statuses still surface under checks[].
+    // A check's later result replaces an earlier one, so an active result
+    // passed after a passive one wins. Every result also lands in checks[]
+    // (Go may already have merged them from page-done; this de-duplicates).
     function mergeFindings(report, findings) {
       report = report || {};
       var out = (report.findings || []).slice();
-      var extraChecks = [];
+      var checks = (report.checks || []).slice();
+      var seen = {};
       for (var i = 0; i < (findings || []).length; i++) {
         var f = findings[i];
         if (!f || !f.check) continue;
-        for (var j = out.length - 1; j >= 0; j--) { if (out[j] && out[j].check === f.check) out.splice(j, 1); }
+        if (!seen[f.check]) {
+          seen[f.check] = true;
+          for (var j = out.length - 1; j >= 0; j--) { if (out[j] && out[j].check === f.check) out.splice(j, 1); }
+        }
+        for (var k = checks.length - 1; k >= 0; k--) { if (checks[k] && checks[k].check === f.check) checks.splice(k, 1); }
         if (f.status === 'found') out.push(f);
-        else extraChecks.push(f);
+        checks.push({ check: f.check, status: f.status, reason: f.reason, exercised_as: f.exercised_as });
       }
       report.findings = out;
-      if (extraChecks.length) report.checks = (report.checks || []).concat(extraChecks);
+      report.checks = checks;
       return report;
     }
 
@@ -324,6 +339,10 @@
           needsSession.map(function(c) { return c.check; }).join(', ') + '.'));
       }
 
+      // Every check's status, page and API alike: what passed, and what was
+      // not tested and why. Silence is never a pass.
+      if (checks.length) container.appendChild(checksTable(checks));
+
       // Recommended mutation tests (a list; agnt does not run them).
       var rec = report.recommended || report.mutations || [];
       if (rec.length) {
@@ -336,6 +355,28 @@
       actions.appendChild(button('Close', null, function() { destroy(); if (opts.onClose) opts.onClose(); }));
       container.appendChild(actions);
       container.appendChild(disclaimer());
+    }
+
+    function checksTable(checks) {
+      var passed = checks.filter(function(c) { return c.status === 'passed'; });
+      var notTested = checks.filter(function(c) { return c.status === 'not_tested'; });
+      var foundN = checks.filter(function(c) { return c.status === 'found'; }).length;
+      var wrap = elem('details', 'margin-top:8px;font-size:12px;');
+      wrap.setAttribute('data-security-checks', '1');
+      wrap.appendChild(elem('summary', 'cursor:pointer;color:' + t.dim + ';',
+        'Checks: ' + foundN + ' found · ' + passed.length + ' passed · ' + notTested.length + ' not tested'));
+      var ul = elem('ul', 'margin:4px 0 0 16px;padding:0;max-height:180px;overflow:auto;');
+      function row(c, color, label) {
+        var li = elem('li', 'color:' + color + ';');
+        li.setAttribute('data-check', c.check);
+        li.setAttribute('data-status', c.status);
+        li.textContent = c.check + ': ' + label + (c.status === 'not_tested' && c.reason ? ' — ' + c.reason : '');
+        ul.appendChild(li);
+      }
+      for (var i = 0; i < notTested.length; i++) row(notTested[i], t.warn, 'not tested');
+      for (var j = 0; j < passed.length; j++) row(passed[j], t.dim, 'passed');
+      wrap.appendChild(ul);
+      return wrap;
     }
 
     function showError(err) {

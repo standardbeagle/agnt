@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -453,7 +454,11 @@ func writePageSummary(b *strings.Builder, report any) error {
 		return fmt.Errorf("the page returned a result without an issue list; reload the page and run the audit again")
 	}
 	if score, ok := m["score"].(float64); ok {
-		fmt.Fprintf(b, "  score: %d/100 for the checks below\n", int(score))
+		if p, _ := m["provisional"].(bool); p {
+			fmt.Fprintf(b, "  score: %d/100, PROVISIONAL — the page's scripts were still being fetched; run again for the full score\n", int(score))
+		} else {
+			fmt.Fprintf(b, "  score: %d/100 for the checks below\n", int(score))
+		}
 	}
 	if len(issues) == 0 {
 		b.WriteString("  No issues from the checks that ran (not a proof the page is secure).\n")
@@ -463,6 +468,9 @@ func writePageSummary(b *strings.Builder, report any) error {
 	for _, raw := range issues {
 		if im, ok := raw.(map[string]any); ok {
 			fmt.Fprintf(b, "    • [%s] %s — %s\n", getAny(im, "severity"), getAny(im, "type"), getAny(im, "message"))
+			if at := issueLocations(im); at != "" {
+				b.WriteString("        at: " + at + "\n")
+			}
 		}
 	}
 	if checks, ok := m["checksRun"].([]any); ok {
@@ -473,6 +481,29 @@ func writePageSummary(b *strings.Builder, report any) error {
 		fmt.Fprintf(b, "  checks run: %s\n", strings.Join(names, ", "))
 	}
 	return nil
+}
+
+// issueLocations names where a script-pattern issue was found: each source
+// file with its line:col locations.
+func issueLocations(im map[string]any) string {
+	srcs, _ := im["sources"].([]any)
+	var parts []string
+	for _, raw := range srcs {
+		sm, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := getAny(sm, "source")
+		if locs, ok := sm["locations"].([]any); ok && len(locs) > 0 {
+			ls := make([]string, 0, len(locs))
+			for _, l := range locs {
+				ls = append(ls, fmt.Sprint(l))
+			}
+			p += " @ " + strings.Join(ls, ", ")
+		}
+		parts = append(parts, p)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func getAny(m map[string]any, k string) string {
@@ -616,7 +647,33 @@ func pageCheckOutcomes(report any) []secaudit.CheckOutcome {
 		}
 	}
 	a.Protocol, _ = m["__page_protocol"].(string)
-	return secaudit.PageCheckOutcomes(a)
+	out := secaudit.PageCheckOutcomes(a)
+	// The browser-engine checks report their own status (passed, or not
+	// tested with the reason) in registryChecks; that beats the registry's
+	// "reports only when it finds something" placeholder.
+	own := map[string]secaudit.CheckOutcome{}
+	if rc, ok := m["registryChecks"].([]any); ok {
+		for _, raw := range rc {
+			cm, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			st := secaudit.CheckStatus(getAny(cm, "status"))
+			if st != secaudit.StatusPassed && st != secaudit.StatusNotTested {
+				continue
+			}
+			own[getAny(cm, "check")] = secaudit.CheckOutcome{Check: getAny(cm, "check"), Status: st, Reason: getAny(cm, "reason")}
+		}
+	}
+	for i, o := range out {
+		if c, ok := own[o.Check]; ok && o.Status != secaudit.StatusFound {
+			if c.Status == secaudit.StatusPassed {
+				c.Reason = ""
+			}
+			out[i] = c
+		}
+	}
+	return out
 }
 
 // formatCheckOutcomes lists every check of one engine with its status, and
@@ -637,9 +694,16 @@ func formatCheckOutcomes(checks []secaudit.CheckOutcome) string {
 	return b.String()
 }
 
-// pageAuditCode is the page-side call for action=page. It adds the page's
-// protocol to the result, which the registry needs to judge mixed-content and
-// http-login.
+// pageAuditCode is the page-side call for action=page. It first waits (at
+// most pageScriptWaitMs, inside the exec bridge's own deadline) for the page's
+// same-origin scripts to be fetched, so the first audit of a page scans its
+// bundle; a result taken while the fetch still ran says provisional. It adds
+// the page's protocol to the result, which the registry needs to judge
+// mixed-content and http-login.
 func pageAuditCode(active bool) string {
-	return `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} var r=window.__devtool_audit.auditSecurity({raw:true,detailLevel:"full",active:` + boolStr(active) + `}); if(r&&typeof r==='object'){r.__page_protocol=location.protocol;} return JSON.stringify(r); })()`
+	return `(function(){ if(!window.__devtool_audit||!window.__devtool_audit.auditSecurity){return JSON.stringify({error:'audit-security module not loaded; reload the page'});} var go=function(){ var r=window.__devtool_audit.auditSecurity({raw:true,detailLevel:"full",active:` + boolStr(active) + `}); if(r&&typeof r==='object'){r.__page_protocol=location.protocol;} return JSON.stringify(r); }; var S=window.__devtool_audit_security; return (S&&typeof S.whenScriptsReady==='function') ? S.whenScriptsReady(` + strconv.Itoa(pageScriptWaitMs) + `).then(go) : go(); })()`
 }
+
+// pageScriptWaitMs bounds how long action=page waits for the page's scripts;
+// it sits well inside the daemon's 30s exec deadline.
+const pageScriptWaitMs = 10000
