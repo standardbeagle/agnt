@@ -215,7 +215,7 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	if op.Own {
 		srv.mu.Lock()
 		defer srv.mu.Unlock()
-		return op.Do(q), false
+		return detach(op.Do(q)), false
 	}
 
 	key := ""
@@ -293,7 +293,17 @@ func (srv *Server) execute(r *http.Request) (*http.Response, error) {
 	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	return &http.Response{StatusCode: 200, Body: &replyBody{Reader: http.NoBody, reply: srv.run(q, op)}}, nil
+	return &http.Response{StatusCode: 200, Body: &replyBody{Reader: http.NoBody, reply: detach(srv.run(q, op))}}, nil
+}
+
+// detach copies a reply's body while the lock is held. Handlers return live
+// state (a stored refund, a payment), and the body is encoded after the lock
+// is released, when a delayed settle (Server.after) may be changing it.
+func detach(r Reply) Reply {
+	if r.Body != nil {
+		r.Body = clone(r.Body)
+	}
+	return r
 }
 
 func (srv *Server) run(q *Req, op *Op) Reply {
