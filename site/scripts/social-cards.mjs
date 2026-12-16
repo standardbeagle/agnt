@@ -51,6 +51,7 @@ function frontMatter(src) {
     let v = kv[2].trim();
     if (v.startsWith('"') && v.endsWith('"')) v = JSON.parse(v);
     else if (v.startsWith("'") && v.endsWith("'")) v = v.slice(1, -1).replace(/''/g, "'");
+    else v = v.replace(/\s+#.*$/, ''); // a trailing YAML comment
     fm[kv[1]] = v;
   }
   return {fm, body: src.slice(m[0].length)};
