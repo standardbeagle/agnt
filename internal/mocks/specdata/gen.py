@@ -85,3 +85,6 @@ def gqlfields(t):
 w('braintree','https://github.com/braintree/graphql-api','',sorted(['query '+f for f in gqlfields('Query')]+['mutation '+f for f in gqlfields('Mutation')]),'the GraphQL API (Query and Mutation fields)')
 ad=json.load(open(M+'/adyen.json')); adv=re.sub(r'.*(/v\d+)$',r'\1',ad['servers'][0]['url'])
 w('adyen','https://github.com/Adyen/adyen-openapi',str(ad['info']['version']),sorted({m.upper()+' '+adv+p for p,v in ad['paths'].items() for m in v if m in('get','post','put','delete','patch')}),'the Checkout API (CheckoutService-v'+str(ad['info']['version'])+'.json)')
+import yaml
+pd=yaml.safe_load(open(M+'/paddle.yaml'))
+w('paddle','https://github.com/PaddleHQ/paddle-openapi',str(pd['info']['version']),sorted({m.upper()+' '+p for p,v in pd['paths'].items() for m in v if m in('get','post','put','delete','patch')}),'the Billing API')

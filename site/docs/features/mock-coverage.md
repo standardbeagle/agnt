@@ -32,6 +32,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Adyen (Checkout API v72)](#adyen) | 6 of 31 | Pro | [the Checkout API (CheckoutService-v72.json)](https://github.com/Adyen/adyen-openapi) |
 | [Braintree (GraphQL)](#braintree) | 7 of 143 | Pro | [the GraphQL API (Query and Mutation fields)](https://github.com/braintree/graphql-api) |
 | [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
+| [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
 | [Postmark](#postmark) | 2 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
@@ -297,6 +298,161 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /v3/domains/{name}/sending_queues`
 - `DELETE /v3/{domain_name}/envelopes`
 - `POST /v3/{domain_name}/messages.mime`
+
+</details>
+
+## Paddle Billing {#paddle}
+
+**Point your app at it**
+
+- REST calls you write yourself: use AGNT_MOCK_PADDLE_URL in place of https://sandbox-api.paddle.com, with a sandbox API key (pdl_sdbx_apikey_…)
+- A Paddle SDK: pass AGNT_MOCK_PADDLE_URL as the client's base URL, where your SDK version takes one
+- Paying: open the transaction's checkout.url, the mock's own page, and pick one of Paddle's published sandbox test cards. Paddle.js is not stood in for
+
+**Webhooks:** Paddle-Signature: ts=&lt;unix time>;h1=&lt;hex HMAC-SHA256 of "ts:raw body">, keyed with the secret in AGNT_MOCK_PADDLE_WEBHOOK_SECRET
+
+**Different from the real service**
+
+- Catalog prices only, one-time: a recurring price or a non-catalog item answers 501, as do manual (invoice) collection, subscriptions and discounts
+- No tax: tax is 0, total equals subtotal, and fees and earnings are null
+- A transaction is ready when it has a customer and draft otherwise; either can be paid at its checkout.url. A paid transaction is completed at once
+- The card with 3D Secure is approved without a challenge; the 'initial success, subsequent decline' card succeeds, since there are no renewals
+- Refund adjustments only. They are approved 2 seconds after they are made
+
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `GET /adjustments` | Pro |  |
+| `POST /adjustments` | Pro | Refunds only; approved 2 seconds later. |
+| `GET /customers` | Pro |  |
+| `POST /customers` | Pro |  |
+| `GET /customers/{customer_id}` | Pro |  |
+| `GET /prices` | Pro |  |
+| `POST /prices` | Pro |  |
+| `GET /prices/{price_id}` | Pro |  |
+| `GET /products` | Pro |  |
+| `POST /products` | Pro |  |
+| `GET /products/{product_id}` | Pro |  |
+| `GET /transactions` | Pro |  |
+| `POST /transactions` | Pro | Catalog one-time prices; automatic collection. |
+| `GET /transactions/{transaction_id}` | Pro |  |
+
+<details>
+<summary>112 not supported</summary>
+
+- `GET /`
+- `GET /account`
+- `PATCH /account`
+- `GET /adjustments/{adjustment_id}/credit-note`
+- `GET /checkout-domains`
+- `DELETE /checkout-domains/{domain_id}`
+- `GET /checkout-domains/{domain_id}`
+- `POST /checkout-domains/{domain_id}/verify-payment-method`
+- `GET /client-tokens`
+- `POST /client-tokens`
+- `GET /client-tokens/{client_token_id}`
+- `PATCH /client-tokens/{client_token_id}`
+- `GET /countries`
+- `GET /currencies`
+- `PATCH /customers/{customer_id}`
+- `GET /customers/{customer_id}/addresses`
+- `POST /customers/{customer_id}/addresses`
+- `GET /customers/{customer_id}/addresses/{address_id}`
+- `PATCH /customers/{customer_id}/addresses/{address_id}`
+- `POST /customers/{customer_id}/auth-token`
+- `GET /customers/{customer_id}/businesses`
+- `POST /customers/{customer_id}/businesses`
+- `GET /customers/{customer_id}/businesses/{business_id}`
+- `PATCH /customers/{customer_id}/businesses/{business_id}`
+- `GET /customers/{customer_id}/credit-balances`
+- `GET /customers/{customer_id}/payment-methods`
+- `DELETE /customers/{customer_id}/payment-methods/{payment_method_id}`
+- `GET /customers/{customer_id}/payment-methods/{payment_method_id}`
+- `POST /customers/{customer_id}/portal-sessions`
+- `GET /discount-groups`
+- `POST /discount-groups`
+- `GET /discount-groups/{discount_group_id}`
+- `PATCH /discount-groups/{discount_group_id}`
+- `GET /discounts`
+- `POST /discounts`
+- `GET /discounts/{discount_id}`
+- `PATCH /discounts/{discount_id}`
+- `GET /event-types`
+- `GET /events`
+- `GET /ips`
+- `GET /metrics/active-subscribers`
+- `GET /metrics/chargebacks`
+- `GET /metrics/checkout-conversion`
+- `POST /metrics/explore`
+- `GET /metrics/explore/entities`
+- `GET /metrics/monthly-recurring-revenue`
+- `GET /metrics/monthly-recurring-revenue-change`
+- `GET /metrics/refunds`
+- `GET /metrics/revenue`
+- `GET /notification-settings`
+- `POST /notification-settings`
+- `DELETE /notification-settings/{notification_setting_id}`
+- `GET /notification-settings/{notification_setting_id}`
+- `PATCH /notification-settings/{notification_setting_id}`
+- `GET /notifications`
+- `GET /notifications/{notification_id}`
+- `GET /notifications/{notification_id}/logs`
+- `POST /notifications/{notification_id}/replay`
+- `PATCH /prices/{price_id}`
+- `POST /pricing-preview`
+- `PATCH /products/{product_id}`
+- `GET /reports`
+- `POST /reports`
+- `GET /reports/{report_id}`
+- `GET /reports/{report_id}/download-url`
+- `GET /settings/balance-currency`
+- `PATCH /settings/balance-currency`
+- `GET /settings/checkout-features`
+- `PATCH /settings/checkout-features`
+- `GET /settings/checkout-payment-methods`
+- `PATCH /settings/checkout-payment-methods`
+- `GET /settings/checkout-recovery`
+- `PATCH /settings/checkout-recovery`
+- `GET /settings/checkout-styles-overlay`
+- `PATCH /settings/checkout-styles-overlay`
+- `GET /settings/checkout-url`
+- `PATCH /settings/checkout-url`
+- `GET /settings/currency-conversions`
+- `PATCH /settings/currency-conversions`
+- `GET /settings/statement-descriptor`
+- `PATCH /settings/statement-descriptor`
+- `GET /settings/tax`
+- `PATCH /settings/tax`
+- `GET /simulation-types`
+- `GET /simulations`
+- `POST /simulations`
+- `GET /simulations/{simulation_id}`
+- `PATCH /simulations/{simulation_id}`
+- `GET /simulations/{simulation_id}/runs`
+- `POST /simulations/{simulation_id}/runs`
+- `GET /simulations/{simulation_id}/runs/{simulation_run_id}`
+- `GET /simulations/{simulation_id}/runs/{simulation_run_id}/events`
+- `GET /simulations/{simulation_id}/runs/{simulation_run_id}/events/{simulation_event_id}`
+- `POST /simulations/{simulation_id}/runs/{simulation_run_id}/events/{simulation_event_id}/replay`
+- `GET /subscriptions`
+- `GET /subscriptions/{subscription_id}`
+- `PATCH /subscriptions/{subscription_id}`
+- `POST /subscriptions/{subscription_id}/activate`
+- `POST /subscriptions/{subscription_id}/cancel`
+- `POST /subscriptions/{subscription_id}/charge`
+- `POST /subscriptions/{subscription_id}/charge/preview`
+- `GET /subscriptions/{subscription_id}/history`
+- `POST /subscriptions/{subscription_id}/pause`
+- `PATCH /subscriptions/{subscription_id}/preview`
+- `POST /subscriptions/{subscription_id}/resume`
+- `GET /subscriptions/{subscription_id}/update-payment-method-transaction`
+- `POST /transactions/preview`
+- `PATCH /transactions/{transaction_id}`
+- `GET /transactions/{transaction_id}/invoice`
+- `POST /transactions/{transaction_id}/revise`
+- `GET /verifications`
+- `GET /verifications/{verification_id}`
 
 </details>
 

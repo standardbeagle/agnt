@@ -74,6 +74,17 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Paddle mock (Pro).** Paddle Billing products, prices, customers,
+  transactions and refund adjustments, with Paddle's error format and
+  sortable Paddle IDs. Paddle's API takes no card details, so a transaction's
+  `checkout.url` opens the mock's own page, where one of Paddle's published
+  sandbox test cards is picked: paid and completed, or declined
+  (`transaction.payment_failed`). Refunds are approved 2 seconds later.
+  Webhooks carry `Paddle-Signature` (`ts`, and an `h1` HMAC-SHA256 of
+  `ts:body`) as Paddle documents, with the secret in
+  `AGNT_MOCK_PADDLE_WEBHOOK_SECRET`. Live keys (`pdl_live_`) are refused.
+  Subscriptions, recurring prices, invoicing, discounts and the rest of the API
+  answer 501.
 - **Adyen mock (Pro).** Checkout API v72 card payments at `/v72/payments` with
   Adyen's published test card numbers (raw, or with the documented `test_`
   prefix on the encrypted fields), and captures, cancels (also by merchant
