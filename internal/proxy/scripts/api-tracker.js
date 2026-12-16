@@ -434,14 +434,15 @@
     window.fetch = function(resource, options) {
       var startTime = Date.now();
       var call = describeFetch(resource, options, startTime);
-      var args = arguments;
       var label = probeLabel();
-      if (label) { var labelled = labelFetch(resource, options, label); if (labelled) args = labelled; }
+      var labelled = label ? labelFetch(resource, options, label) : null;
       if (call) noteInitiator(call.method, fetchTarget(resource));
 
       // The native call decides how a bad input fails (it rejects; it does
-      // not throw), so it runs outside every try block of ours.
-      var result = originalFetch.apply(this, args);
+      // not throw), so it runs outside every try block of ours. Only a
+      // same-origin call in the security re-exercise frame gets new args (the
+      // probe header); every other call passes the caller's exact arguments.
+      var result = labelled ? originalFetch.apply(this, labelled) : originalFetch.apply(this, arguments);
       if (!call || !result || typeof result.then !== 'function') { return result; }
 
       // Observe on a side branch and return the ORIGINAL promise: the page
