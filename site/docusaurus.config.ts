@@ -5,7 +5,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 // Single source of truth for the description shown in search results and in
 // Slack/Discord/X link unfurls.
 const SITE_DESCRIPTION =
-  'agnt is an MCP server that gives your AI coding agent eyes into the browser: screenshots, DOM and layout inspection, live error capture, quality audits, sketch and design mode, and guided walkthroughs.';
+  'agnt is an MCP server that shows your AI coding assistant the live browser: screenshots, DOM and layout inspection, live error capture, quality audits, sketch and design mode, and guided walkthroughs.';
 
 const config: Config = {
   title: 'agnt',
@@ -90,16 +90,18 @@ const config: Config = {
   ],
 
   themeConfig: {
-    // Default social card for every page. Docusaurus expands this to absolute
-    // og:image + twitter:image URLs; per-page front matter `image:` overrides it.
-    // Regenerate with: npm run social-card (source: scripts/social-card.html).
+    // Site-wide social card, for pages that are not docs. Every doc gets its own
+    // card at img/social/<doc id>.png (src/theme/DocItem/Metadata); a doc's
+    // front-matter `image:` overrides both. Docusaurus expands these to absolute
+    // og:image + twitter:image URLs. Regenerate on a fleet runner with:
+    // npm run social-cards (source: scripts/social-cards.mjs).
     image: 'img/agnt-social-card.png',
     metadata: [
       // Google-only removal (2026-09-25): the whole dev host is disowned from
       // Google — frozen since 2026-08-18 and dragging the parent domain.
       // Bingbot ignores the googlebot name and indexes normally.
       {name: 'googlebot', content: 'noindex, follow'},
-      {name: 'keywords', content: 'MCP server, browser debugging, AI coding agent, Claude Code, Cursor, Windsurf, frontend debugging, error tracking, DOM inspection, screenshots'},
+      {name: 'keywords', content: 'MCP server, browser debugging, AI coding assistant, Claude Code, Codex, Cursor, frontend debugging, error tracking, DOM inspection, screenshots'},
       // Site-level tags only. og:title / og:description / og:url / og:image are
       // emitted per page by the theme (from the page title + front-matter
       // `description` + themeConfig.image) — do not duplicate them here or every
@@ -113,7 +115,9 @@ const config: Config = {
       {property: 'og:image:width', content: '1200'},
       {property: 'og:image:height', content: '630'},
       {property: 'og:image:type', content: 'image/png'},
-      {property: 'og:image:alt', content: 'agnt — browser superpowers for AI coding agents'},
+      // Docs replace this with their own page title (src/theme/DocItem/Metadata).
+      {property: 'og:image:alt', content: 'agnt: your AI coding assistant sees the live browser'},
+      {name: 'twitter:image:alt', content: 'agnt: your AI coding assistant sees the live browser'},
       {name: 'twitter:card', content: 'summary_large_image'},
     ],
     colorMode: {
