@@ -35,7 +35,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Mollie (Payments API v2)](#mollie) | 9 of 169 | Pro | [the Mollie API (specs.yaml)](https://github.com/mollie/openapi) |
 | [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
-| [Postmark](#postmark) | 2 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
+| [Postmark](#postmark) | 9 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
 | [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
@@ -713,23 +713,30 @@ Pro operation; the free basic Stripe operations are unmarked.
 **Different from the real service**
 
 - Any From address is accepted; Postmark requires a confirmed one
-- Templates are not supported
+- Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
+- A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
+- Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing
 
 | Supported operation | Tier | Note |
 |---|---|---|
 | `POST /email` | free |  |
 | `POST /email/batch` | free |  |
+| `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
+| `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
+| `GET /templates` | free |  |
+| `POST /templates` | free |  |
+| `DELETE /templates/{templateIdOrAlias}` | free |  |
+| `GET /templates/{templateIdOrAlias}` | free |  |
+| `PUT /templates/{templateIdOrAlias}` | free |  |
 
 <details>
-<summary>41 not supported</summary>
+<summary>34 not supported</summary>
 
 - `GET /bounces`
 - `GET /bounces/{bounceid}`
 - `PUT /bounces/{bounceid}/activate`
 - `GET /bounces/{bounceid}/dump`
 - `GET /deliverystats`
-- `POST /email/batchWithTemplates`
-- `POST /email/withTemplate`
 - `GET /messages/inbound`
 - `PUT /messages/inbound/{messageid}/bypass`
 - `GET /messages/inbound/{messageid}/details`
@@ -755,12 +762,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /stats/outbound/sends`
 - `GET /stats/outbound/spam`
 - `GET /stats/outbound/tracked`
-- `GET /templates`
-- `POST /templates`
 - `POST /templates/validate`
-- `DELETE /templates/{templateIdOrAlias}`
-- `GET /templates/{templateIdOrAlias}`
-- `PUT /templates/{templateIdOrAlias}`
 - `GET /triggers/inboundrules`
 - `POST /triggers/inboundrules`
 - `DELETE /triggers/inboundrules/{triggerid}`

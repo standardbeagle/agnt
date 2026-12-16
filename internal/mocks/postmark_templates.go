@@ -139,9 +139,8 @@ func (p *postmark) sendTemplate(q *Req) Reply {
 }
 
 func (p *postmark) batchTemplates(q *Req) Reply {
-	raw, ok := q.Form["Messages"]
-	msgs := asList(raw)
-	if !ok || msgs == nil {
+	msgs, ok := q.Form["Messages"].([]any)
+	if !ok {
 		return pmErr(422, 300, "The 'Messages' array is required.")
 	}
 	if len(msgs) > pmMaxBatch {
