@@ -29,6 +29,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 
 | Service | Supported | Tier | Published operations compared with |
 |---|---|---|---|
+| [Braintree (GraphQL)](#braintree) | 7 of 143 | Pro | [the GraphQL API (Query and Mutation fields)](https://github.com/braintree/graphql-api) |
 | [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
 | [Postmark](#postmark) | 2 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
@@ -38,6 +39,177 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Square](#square) | 9 of 332 | Pro | [the whole API](https://github.com/square/connect-api-specification) |
 | [Stripe](#stripe) | 82 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
 | [Twilio SMS](#twilio) | 2 of 196 | free + Pro | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
+
+## Braintree (GraphQL) {#braintree}
+
+**Point your app at it**
+
+- GraphQL calls you write yourself: POST to AGNT_MOCK_BRAINTREE_URL + /graphql in place of https://payments.sandbox.braintree-api.com/graphql, with Authorization: Basic base64(public_key:private_key) and a Braintree-Version header
+- The server SDKs (braintree-node, braintree_python, braintree-java and the rest) call an XML gateway Braintree does not document, so they cannot use the mock
+
+**Webhooks:** Not sent. Braintree documents that a notification is a form POST of bt_signature and bt_payload, but not how they are signed or encoded, so the mock cannot make one your SDK would accept
+
+**Different from the real service**
+
+- Card transactions from the published fake-valid-*-nonce values only; the sandbox test amounts decide the outcome (2000.00-2999.99 processor declined, 3000.00-3000.99 failed, 5001.00 gateway rejected). Other published nonces get a 501
+- A declined, failed or rejected charge returns the transaction with that status and no errors entry; Braintree documents the status, not the response shape
+- Submitted transactions and refunds settle 2 seconds later; the settlement-declined amounts settle like any other
+- A field the mock does not model is answered null, and the call log names it. An unsupported top-level field answers HTTP 501 and nothing is done, where Braintree always answers 200
+- The card's brand comes from the nonce's name; its last 4 digits and expiry are the mock's own
+
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `mutation authorizePaymentMethod` | Pro | Card nonces; the test amounts decide the outcome. |
+| `mutation captureTransaction` | Pro | Amount may be lower than authorized; no partial captures. |
+| `mutation chargePaymentMethod` | Pro | Card nonces; the test amounts decide the outcome. |
+| `query ping` | Pro |  |
+| `mutation refundTransaction` | Pro | Settled transactions; full or partial amount. |
+| `mutation reverseTransaction` | Pro | Voids an unsettled transaction, refunds a settled one in full. |
+| `mutation voidTransaction` | Pro |  |
+
+<details>
+<summary>136 not supported</summary>
+
+- `mutation acceptDispute`
+- `query applePayRegisteredDomains`
+- `mutation authorizeCreditCard`
+- `mutation authorizeInStoreCreditCard`
+- `mutation authorizePayPalAccount`
+- `mutation authorizeVenmoAccount`
+- `query businessAccountCreationRequests`
+- `mutation cancelRecurringBillingSubscription`
+- `mutation chargeCreditCard`
+- `mutation chargeInStoreCreditCard`
+- `mutation chargePayPalAccount`
+- `mutation chargeRecurringBillingSubscription`
+- `mutation chargeUsBankAccount`
+- `mutation chargeVenmoAccount`
+- `query clientConfiguration`
+- `mutation confirmMicroTransferAmounts`
+- `mutation createApplePayWebSession`
+- `mutation createBillingAgreementJwt`
+- `mutation createClientToken`
+- `mutation createCustomer`
+- `mutation createDisputeFileEvidence`
+- `mutation createDisputeTextEvidence`
+- `mutation createInStoreLocation`
+- `mutation createLocalPaymentContext`
+- `mutation createNonInstantLocalPaymentContext`
+- `mutation createOAuthClientSecret`
+- `mutation createOfflineDeclinedTransaction`
+- `mutation createPayPalBillingAgreement`
+- `mutation createPayPalOneTimePayment`
+- `mutation createRecurringBillingSubscription`
+- `mutation createRecurringBillingSubscriptionPlan`
+- `mutation createRecurringBillingSubscriptionPlanAddOnTemplate`
+- `mutation createRecurringBillingSubscriptionPlanDiscountTemplate`
+- `mutation createTransactionPackageTracking`
+- `mutation createTransactionRiskContext`
+- `mutation createUniversalAccessToken`
+- `mutation createVenmoPaymentContext`
+- `query customers`
+- `mutation deleteCustomer`
+- `mutation deleteDisputeEvidence`
+- `mutation deleteInStoreLocation`
+- `mutation deleteOAuthClientSecret`
+- `mutation deletePaymentMethodFromSingleUseToken`
+- `mutation deletePaymentMethodFromVault`
+- `mutation deleteRecurringBillingSubscriptionPlan`
+- `mutation deleteRecurringBillingSubscriptionPlanAddOnTemplate`
+- `mutation deleteRecurringBillingSubscriptionPlanDiscountTemplate`
+- `mutation disableOAuthClientSecret`
+- `query disputes`
+- `mutation evaluateTransactionRisk`
+- `mutation finalizeDispute`
+- `mutation generateEditFundingInstrumentUrl`
+- `mutation generateExchangeRateQuote`
+- `query idFromLegacyId`
+- `query idsFromLegacyIds`
+- `query inStoreLocations`
+- `query inStoreReaders`
+- `query node`
+- `mutation pairInStoreReader`
+- `mutation partialCaptureTransaction`
+- `query payments`
+- `query paypalBillingAgreementDetails`
+- `query paypalOrderDetails`
+- `mutation performThreeDSecureLookup`
+- `query pingInStoreReader`
+- `query recurringBillingSubscriptionPlanAddOns`
+- `query recurringBillingSubscriptionPlanDiscounts`
+- `query recurringBillingSubscriptionPlans`
+- `query recurringBillingSubscriptions`
+- `mutation refundCreditCard`
+- `mutation refundInStoreCreditCard`
+- `mutation refundUsBankAccount`
+- `query refunds`
+- `mutation registerApplePayDomains`
+- `query report`
+- `mutation requestAmountPromptFromInStoreReader`
+- `mutation requestAuthorizeFromInStoreReader`
+- `mutation requestCancelFromInStoreReader`
+- `mutation requestChargeFromInStoreReader`
+- `mutation requestConfirmationPromptFromInStoreReader`
+- `mutation requestFirmwareUpdateFromInStoreReader`
+- `mutation requestItemDisplayFromInStoreReader`
+- `mutation requestMultiChoiceSingleSelectPromptFromInStoreReader`
+- `mutation requestNonPciCardDataFromInStoreReader`
+- `mutation requestPrintFromInStoreReader`
+- `mutation requestRefundFromInStoreReader`
+- `mutation requestSignaturePromptFromInStoreReader`
+- `mutation requestTextDisplayFromInStoreReader`
+- `mutation requestTextPromptFromInStoreReader`
+- `mutation requestVaultFromInStoreReader`
+- `mutation reverseEmvTransaction`
+- `mutation reverseRefund`
+- `query roles`
+- `mutation sandboxSettleTransaction`
+- `query search`
+- `query searchInStoreLocations`
+- `mutation submitDisputeFeedback`
+- `mutation submitTransactionFeedback`
+- `mutation tokenizeApplePayCard`
+- `mutation tokenizeCreditCard`
+- `mutation tokenizeCustomActionsPaymentMethod`
+- `mutation tokenizeCvv`
+- `mutation tokenizeEmvCard`
+- `mutation tokenizeMagstripeCard`
+- `mutation tokenizeNetworkToken`
+- `mutation tokenizePayPalBillingAgreement`
+- `mutation tokenizePayPalOneTimePayment`
+- `mutation tokenizeSamsungPayCard`
+- `mutation tokenizeUsBankAccount`
+- `mutation tokenizeUsBankLogin`
+- `query transactions`
+- `mutation unregisterApplePayDomain`
+- `mutation updateCreditCardBillingAddress`
+- `mutation updateCreditCardCardholderName`
+- `mutation updateCreditCardExpirationDate`
+- `mutation updateCustomFields`
+- `mutation updateCustomer`
+- `mutation updateEmvCaptureData`
+- `mutation updateInStoreLocation`
+- `mutation updateInStoreReader`
+- `mutation updatePayPalOneTimePayment`
+- `mutation updateRecurringBillingSubscription`
+- `mutation updateRecurringBillingSubscriptionPlan`
+- `mutation updateRecurringBillingSubscriptionPlanAddOnTemplate`
+- `mutation updateRecurringBillingSubscriptionPlanDiscountTemplate`
+- `mutation updateTransactionAmount`
+- `mutation updateTransactionCustomFields`
+- `mutation vaultCreditCard`
+- `mutation vaultPayPalBillingAgreement`
+- `mutation vaultPaymentMethod`
+- `mutation vaultUsBankAccount`
+- `query verifications`
+- `mutation verifyCreditCard`
+- `mutation verifyPaymentMethod`
+- `mutation verifyUsBankAccount`
+- `query viewer`
+
+</details>
 
 ## Mailgun {#mailgun}
 
