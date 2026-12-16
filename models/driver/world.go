@@ -340,7 +340,8 @@ func (s *session) kill() {
 }
 
 func (w *world) sessionListed(ctx context.Context, project, code string) bool {
-	out, err := w.agnt(ctx, w.projects[project], "session", "list", "--global")
+	// From the world's root, not the project: the project directory may have been deleted.
+	out, err := w.agnt(ctx, "", "session", "list", "--global")
 	if err != nil {
 		return false
 	}
