@@ -23,4 +23,13 @@ jobs:
           go-version: '1.26'
       # The tests skip when Chrome is missing. Require the runner's Chrome.
       - run: google-chrome --version
+      # Ubuntu 24.04 runners restrict unprivileged user namespaces through
+      # AppArmor, and Chrome then exits with "No usable sandbox!". Lift the
+      # restriction so the tests run Chrome with its sandbox, as users do,
+      # rather than with --no-sandbox.
+      - name: Allow Chrome's sandbox (unprivileged user namespaces)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - run: make test-chrome-e2e
