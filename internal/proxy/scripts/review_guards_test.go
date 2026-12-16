@@ -130,13 +130,25 @@ func TestCore_ConsoleCaptureFormatsErrors(t *testing.T) {
 }
 
 // TestAPITracker_NeverChangesRequestSemantics — behaviour:
-// jstest/api-tracker.test.js.
+// jstest/api-tracker.test.js, and the identity cases in
+// jstest/security-probe-frame.test.js: an ordinary page's fetch/XHR reaches
+// the native call with the caller's exact objects; only the security
+// re-exercise frame adds its label header, to same-origin calls.
 func TestAPITracker_NeverChangesRequestSemantics(t *testing.T) {
 	mustContain(t, "api-tracker.js", apiTrackerJS,
 		"function fetchTarget(resource)",
 		"new URL(String(url), window.location.href)",
 		"if (typeof originalFetch === 'function') {",
-		"var result = originalFetch.apply(this, arguments);",
+		// The caller's exact arguments, except a same-origin call in the
+		// security re-exercise frame, which gets the probe header
+		// (labelFetch; jstest/security-probe-frame.test.js).
+		"var result = labelled ? originalFetch.apply(this, labelled) : originalFetch.apply(this, arguments);",
+		// New args only with a live probe label (the agnt-secaudit:<nonce>
+		// frame) and only for a same-origin target.
+		"var labelled = label ? labelFetch(resource, options, label) : null;",
+		"if (!sameOrigin(target)) return null;",
+		"if (xlabel && sameOrigin(xhr.__devtool_probe_target)) xhr.setRequestHeader(PROBE_HEADER, xlabel);",
+		"return originalXHRSend.apply(this, arguments);",
 		"return result;",
 		"String(method).toUpperCase()",
 	)

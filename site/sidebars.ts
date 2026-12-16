@@ -122,6 +122,7 @@ const sidebars: SidebarsConfig = {
         'features/replay-testing',
         'features/remote-sessions',
         'features/dev-auth',
+        'features/security-audit',
         'features/outbox',
         'features/mocks',
         'features/mock-coverage',

@@ -196,6 +196,57 @@
     }
   }
 
+  // ============================================
+  // Security baseline client (ws_security.go)
+  // security_request out, security_response back, keyed by request_id. "run"
+  // sends the active API probe; with no consent only the non-state-changing
+  // checks are sent and the rest are listed as withheld.
+  // ============================================
+  var securityPending = {};  // request_id -> callback(result, error), fired once on the terminal response
+  var securityProgress = {}; // request_id -> onProgress(result), fired on every security_progress frame
+
+  // action is "" / "dry-run" | "run" | "status" | "cancel", or, inside a
+  // run's page window (run with in_page, phase "page"), "page-fault" |
+  // "page-fault-clear" | "page-done". onProgress, when
+  // given, is called for each security_progress frame of this request_id until
+  // the terminal security_response arrives. Returns the request_id so a caller
+  // can correlate (the dispatch in indicator.js clears both maps on terminal).
+  function securityRequest(action, params, callback, onProgress) {
+    if (!core || !core.send) {
+      if (callback) callback(null, 'not connected');
+      return null;
+    }
+    var requestID = generateId();
+    if (callback) {
+      securityPending[requestID] = callback;
+      // The probe is bounded by secaudit's own duration ceiling; give the
+      // callback generous headroom before it is dropped.
+      setTimeout(function() { delete securityPending[requestID]; delete securityProgress[requestID]; }, 120000);
+    }
+    if (onProgress) securityProgress[requestID] = onProgress;
+    var payload = { request_id: requestID, action: action };
+    // Every param goes on the frame (in_page, page-fault's path/methods, …);
+    // an allow-list here once dropped in_page and path silently, so the run
+    // never opened its page window. The two data-changing opt-ins are sent
+    // only when true, and request_id/action cannot be overridden.
+    if (params) {
+      for (var k in params) {
+        if (!Object.prototype.hasOwnProperty.call(params, k) || k === 'request_id' || k === 'action') continue;
+        var v = params[k];
+        if (v === undefined || v === null) continue;
+        if ((k === 'allow_state_change' || k === 'allow_delete') && v !== true) continue;
+        payload[k] = v;
+      }
+    }
+    var sent = core.send('security_request', payload);
+    if (!sent && callback) {
+      delete securityPending[requestID];
+      delete securityProgress[requestID];
+      callback(null, 'not connected');
+    }
+    return requestID;
+  }
+
   function applyChaosSnapshot(snap) {
     if (!snap) return;
     var prev = store.chaos.val;
@@ -508,6 +559,9 @@
   I.state = state;
   I.store = store;
   I.chaosPending = chaosPending;
+  I.securityPending = securityPending;
+  I.securityProgress = securityProgress;
+  I.securityRequest = securityRequest;
   I.chaosRequest = chaosRequest;
   I.applyChaosSnapshot = applyChaosSnapshot;
   I.refreshChaosData = refreshChaosData;

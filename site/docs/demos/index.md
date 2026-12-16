@@ -118,6 +118,7 @@ it finds and the same audit measures the page again.
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Safe by default](./safe-by-default.md) | A cloned teammate's repo whose `.agnt.kdl` declares a dev server, a hook and hook-rules overrides runs none of them until you review it and run `agnt allow`; a pull that changes the file stops them again; your AI is told why, and everything agnt opens starts on 127.0.0.1 | 1:09 |
+| [A customer typed that button](./audit-security.md) | The page audit finds stored XSS in an order note; the feature page is [Security audit](../features/security-audit.md) | 1:24 |
 
 ## Demo videos
 

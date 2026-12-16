@@ -503,6 +503,11 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Per-connection dispatch state: captures map is written by the binary
 	// screenshot handler and sketch_capture, read by panel_message.
+	// Closed before handlerWG.Wait runs (defers run last-registered first), so
+	// a handler waiting on this connection (the security run's in-page phase)
+	// stops instead of holding the teardown.
+	connDone := make(chan struct{})
+	defer close(connDone)
 	connState := &wsConnState{
 		ps:           ps,
 		asyncConn:    asyncConn,
@@ -510,6 +515,7 @@ func (ps *ProxyServer) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		captures:     make(map[string]string),
 		spawnHandler: spawnHandler,
 		trusted:      trusted,
+		done:         connDone,
 	}
 	frames := newWSFrameLimiter(time.Now())
 

@@ -39,6 +39,7 @@ for an explicit audit request, not routine debugging.
 | `diagnose` | Dead-click triage in one call (`action:"click"`), or layout composite (`action:"layout"`: layout diagnose + current-viewport responsive risk + stacking/container causes, `screenshot_recommended` when a visual finding exists) |
 | `api_audit` | API efficiency audit (waterfall, N+1, duplicate, chatty-load) over the fetch/XHR buffer |
 | `loading_audit` | Loading-UX audit (spinner cascade + concurrent fragmentation) over the spinner timeline |
+| `security_audit` | Security baseline: a page audit and an API probe (`page`, `recommend`, `api`, `validate`, `tests`, `run-test`, `regress`). The API probe is a separate `active:true` opt-in; state-changing/DELETE requests need their own opt-ins; the target is always the proxy's own loopback/private upstream. A baseline, never a proof of security — see [security_audit](#security_audit-tool) |
 | `snapshot` | Visual regression testing (baseline, compare, list, delete, get, screenshot) |
 | `daemon` | Daemon management (status, info, start, stop, restart, stop_all, restart_all, startup_log, doctor) |
 | `session` | Agent sessions: list, send a message to one, schedule a delayed message, tasks, cancel, get |
@@ -883,6 +884,242 @@ spinner-cascade (1)
 ```
 
 **Key Files**: `internal/proxy/scripts/audit-loading.js` (`window.__devtool_audit_loading.auditLoading`), `internal/proxy/scripts/mutation.js` (spinner recorder), `internal/tools/loading_audit.go`
+
+## security_audit Tool
+
+A security **baseline** to help move an app out of development: a page audit and
+an API probe. It finds common, obvious problems; it cannot prove an app is
+secure, and it is **not** a penetration test or a code review. An "A" means these
+checks found nothing, not that there is nothing to find. What it does not cover
+is listed in `docs/design/2026-12-15-security-audit-baseline.md`.
+
+**Actions**:
+- `page` (default) — the passive audit in the page (`audit-security.js`):
+  secrets in page source, markup and scripts open to
+  XSS, `eval`, sensitive browser storage, mixed content, insecure forms,
+  clickjacking protection in `<meta>`, redirect code, `postMessage` listeners
+  without an origin check, third-party and inline scripts, missing SRI, `noopener`. `active:true` adds only a note, because active probes
+  inside the page are not built. The report lists every `browser`-engine
+  check in the registry as found, passed or not tested, with the reason.
+  `mixed-content` is not tested on an HTTP page. `signin-fail-open` needs the
+  panel's in-page phase. The `audit-security-checks.js` checks appear here
+  only when found; the panel's Security checks give their full status.
+- `recommend` — the page audit plus a two-part list of recommended mutation
+  tests. **Procedural**: deterministic, derived from the endpoints agnt
+  observed, each with request, mutation, expected-safe response, why, risk,
+  whether it changes data. agnt does not run them.
+  **AI-suggested**: a redacted, untrusted-marked brief your coding assistant
+  fills in with the business-logic cases a rule cannot derive (negative
+  quantity, coupon reuse, skipped step), submitted back through `validate`.
+- `api` — probes the endpoints agnt saw the app call, and the front page. SENDS
+  requests, so it needs `active:true`; without it the call lists what would be
+  sent and what is withheld. It sends no session.
+- `status` — progress of the probe running on this proxy (phase, endpoints
+  done of total, requests sent, findings so far), and its report once done. A
+  probe started from the panel can be followed here too.
+- `cancel` — stops the running probe within about a second, at every layer:
+  the open request, a request waiting in the page, the rate and concurrency
+  waits. The partial report is kept and says `stopped: cancelled`.
+- `validate` — validate AI-suggested mutation tests (in `suggestions`) against
+  the observed endpoints. A suggestion is accepted only if its kind is in the
+  closed schema and its path exactly matches an observed endpoint; it never
+  becomes a free-form URL or code. Accepted suggestions are stored for the
+  project in `.agnt/security/mutation-tests.json` (under the proxy's project
+  directory, or `directory`), deduplicated by id.
+- `tests` — lists the stored tests with each one's last outcome.
+- `run-test` — runs stored tests (`test_ids`). It needs `active:true` and goes
+  to the proxy as an ordinary probe run, so the same guards apply: the
+  proxy's own private upstream, the consent opt-ins, the skip list, caps,
+  rate, labelling, cancel, and the accounting of created records. agnt never
+  runs a suggestion's free-form wording. It runs the kind's own request
+  pattern on the suggestion's observed endpoint and parameter, and states the
+  rule it judged by. The kinds it runs are `remove-auth` (Authorization
+  header, or the page's session when a trusted page is connected),
+  `method-change`, `mass-assignment`, `force-state`, `type-confusion`,
+  `negative-value`, `injection-canary`, `oversized-body`, `malformed-body`
+  and `replay-token`. `other-user` (needs a second persona) and `skip-step`
+  (needs a flow) are reported not tested, with that reason. An answer that
+  cannot decide, for example a write accepted without echoing the record, is
+  not tested, never passed. Each result is stored on its test.
+- `regress` — re-runs every stored test that has passed at least once: the
+  project's regression set. A test stays in the set when it later fails,
+  because that failure is the regression. The set is exported in agnt's own
+  format, the store file. It is not exported as a `replaytest` scenario,
+  because replay serves recorded responses from an in-page mock, and a
+  security regression has to reach the real backend.
+
+**Every check** (a test compares this table with `secaudit.Checks`, the one
+registry). Engine `go` checks are sent by agnt's prober under `action:"api"`
+or the panel's run. Engine `browser` checks run in the page script, because
+they need the live DOM or JS runtime. They report under `action:"page"`, and
+the panel's in-page phase runs `signin-fail-open`. Each report lists every
+check of its engine as found, passed or not tested, with the reason:
+
+<!-- secaudit-checks:start -->
+| Check | Covers | Engine | What it looks for |
+|---|---|---|---|
+| `page-headers` | page | go | Framing, MIME-sniffing and referrer headers on documents |
+| `csp-quality` | page | go | A missing Content-Security-Policy, or one that still lets injected script run |
+| `cookie-flags` | page | go | Session cookies without HttpOnly or SameSite |
+| `source-maps` | page | go | Source maps that hand out original source |
+| `security-headers` | api | go | API responses without nosniff, or naming the server stack |
+| `cors` | api | go | Any origin allowed to read responses |
+| `method-tampering` | api | go | TRACE echoing requests back |
+| `missing-auth` | api | go | Account data served without signing in |
+| `other-users-objects` | api | go | Another user's object readable by changing an id |
+| `open-redirect` | api | go | A redirect target taken from input |
+| `reflected-xss` | api | go | Input reflected unescaped into HTML |
+| `nosql-injection` | api | go | Input reaching a NoSQL query as an operator |
+| `command-injection` | api | go | Input reaching a shell |
+| `mass-assignment` | api | go | Privileged fields accepted from the body |
+| `type-confusion` | api | go | Wrong JSON types crashing the handler |
+| `oversized-body` | api | go | No limit on request-body size |
+| `csrf-origin` | api | go | State change from a cross-site Origin without a token |
+| `double-submit` | api | go | A once-only action repeated under concurrency |
+| `graphql-introspection` | api | go | GraphQL introspection left enabled |
+| `sql-injection` | api | go | Input reaching a SQL statement |
+| `path-traversal` | api | go | Input reaching a file path |
+| `template-injection` | api | go | Input evaluated by a server-side template |
+| `verbose-errors` | api | go | Stack traces in error responses |
+| `jwt` | api | go | Unsigned tokens accepted |
+| `jwt-weak-key` | api | go | A JWT signing key guessable from a wordlist |
+| `stored-xss` | api | go | A written value reflected unescaped when read back |
+| `rate-limiting` | api | go | No limit on repeated requests |
+| `server-stability` | api | go | A request that takes the server down |
+| `service-worker` | page | browser | A service worker that can cache and replay responses |
+| `prototype-pollution` | page | browser | Script that merges input into objects by a key path (prototype pollution) |
+| `dom-xss-sink` | page | browser | Untrusted DOM input (URL, name, postMessage, storage) flowing to an HTML or script sink |
+| `sensitive-response-fields` | page | browser | Secrets or tokens in bootstrap JSON the page already holds |
+| `signin-fail-open` | page | browser | Auth that fails open when its session dependency is faulted |
+| `exposed-secret` | page | browser | An API key, token or secret written into page script or an HTML attribute |
+| `xss-vector` | page | browser | innerHTML, outerHTML or document.write in page script |
+| `eval-usage` | page | browser | eval() or new Function() in page script |
+| `insecure-storage` | page | browser | Tokens, passwords or credentials kept in localStorage or sessionStorage |
+| `mixed-content` | page | browser | HTTP scripts, stylesheets or images on an HTTPS page |
+| `insecure-form` | page | browser | A form that submits to an http: URL |
+| `password-autocomplete` | page | browser | A password field without autocomplete=current-password or new-password |
+| `http-login` | page | browser | A login form on a page served over plain HTTP |
+| `missing-csrf` | page | browser | A POST form with no visible CSRF token field |
+| `sensitive-params` | page | browser | A password, token, secret or API key in the page's query string |
+| `clickjacking` | page | browser | No frame-ancestors or X-Frame-Options in the page's meta tags |
+| `redirect-pattern` | page | browser | Script that assigns window.location (check the target is not user input) |
+| `postmessage-no-origin` | page | browser | A message listener whose script never checks event.origin |
+| `third-party-scripts` | page | browser | Scripts loaded from another origin |
+| `inline-no-nonce` | page | browser | Inline scripts without a CSP nonce |
+| `missing-sri` | page | browser | Cross-origin scripts or stylesheets without Subresource Integrity |
+| `missing-noopener` | page | browser | target=_blank links without rel=noopener |
+<!-- secaudit-checks:end -->
+
+**Safety limits** (enforced in `internal/secaudit`, not just documented): the
+active probe only ever touches the proxy's own configured upstream, and only
+when it resolves to a loopback or private address — public, link-local and tailnet targets, a
+DNS-rebinding mix, redirects off the target and non-http schemes are refused,
+with no agent-settable override. State-changing requests (POST/PUT/PATCH and
+destructive GETs) need `allow_state_change` (a plain warning: test data will be
+created or changed); DELETE needs its own `allow_delete`; logout/payment/
+email/SMS routes are skipped and listed. Hard caps bound request count, rate,
+concurrency, body size and duration. Every request is labelled
+`X-Agnt-Security-Probe` and sent straight to the upstream, so it stays out of the
+traffic log and flow history. An error the dev server prints while being probed
+can still become an incident, because agnt reads process output. Secrets are redacted from evidence.
+If the dev server stops responding mid-run, the probe stops and names the
+request that preceded it.
+
+**Probe traffic and incidents**: probe requests carry `X-Agnt-Security-Probe`
+set to the run's random nonce. A request through the proxy with the live
+run's value stays in the traffic log marked `security_probe`, but is not an
+incident, is not forwarded to the overlay, and is not recorded in flows or
+replay recordings; any other value is ordinary traffic. A dev-server error
+line or exit from the proxy's project while a probe request is open (or within
+2 s after one failed) is moved onto the report as `server_output`, linked to
+the finding for that path, and is no incident. If the proxy forwarded any
+other request in that window, the output cannot be told apart: it stays an
+incident, its summary labelled as possibly the probe's doing, and the report
+counts it under limits. Traffic that bypasses the proxy (a direct curl, a
+background job) is not visible, so an error it causes during a probe request
+is attributed to the probe.
+
+**Where a finding leads**: an API finding names, where known, the page
+control that sends its request (`control`: the selector the user last acted
+on before the call, then its visible label), the app code that made the call
+(`call_site`, file:line), the server output that request caused
+(`server_output`), and the app source locations that output names (`source`,
+file:line, with frames from dependencies and the runtime dropped). The page
+reports `control` and `call_site` in an `api_initiator` frame for its own
+same-origin calls, keyed by method and path without the query. The frame
+is kept only from a trusted connection, never for the audit's own labelled
+calls, length-capped, in a store of 500 entries per proxy. An `api_initiator`
+frame from an untrusted connection is dropped, not recorded and marked
+untrusted as other page telemetry is: nothing would ever read it, so keeping
+it would only give a visitor a store to fill. A finding without them was about a call the page did not report,
+or one made before the page loaded agnt.
+
+**Records the probe created**: every write probe that got a 2xx is listed in
+`created[]` (`method`, `path`, `id`, `cleanup`). With `allow_delete` set, the
+run sends `DELETE <path>/<id>` for each one and marks it `deleted` on a 2xx.
+Otherwise the record is `left_behind`, with the reason: delete not opted in,
+the API refused the delete (its status is given), or the create response
+carried no id. Records are never deleted without the delete opt-in.
+
+**Preview**: the dry run (`active:false`, or the panel's `dry-run`) returns
+`plan`: `plan.probe[]` (`method`, `path`, `changes_data`), `plan.skipped[]`
+(`method`, `path`, `reason`) and `plan.consent` (`state_changing`, `delete`,
+both false unless set). `status` echoes the plan of the running or last run.
+
+**Running and cancelling**: one probe runs per proxy, whichever surface
+started it. `action:"api"` waits for the report and sends MCP progress
+notifications when the call carries a progress token; cancelling the tool call
+cancels the probe. IPC: `PROXY SEC-PROBE` starts a run and returns at once,
+`PROXY SEC-STATUS` reports it, `PROXY SEC-CANCEL` stops it. The panel's
+`security_request` frame takes `action` `run`, `status` or `cancel` and pushes
+`security_progress` frames while a run goes.
+
+**In-page phase (panel only)**: `run` with `in_page: true` keeps the run open
+after the API phases, in progress phase `page`, so the panel can re-exercise
+the app in a frame and check that sign-in still refuses while a backend call
+fails. The phase ends at the first of `page-done`, `cancel`, the starting
+connection closing, or 60 s. Only that connection can drive it:
+`page-fault` (`path`, optional `methods`) adds one 503 fault on that exact
+path and returns `nonce` and `rule_id`; `page-fault-clear` removes it. The
+fault is a rule in the proxy's chaos engine, owned by the run. It hits only
+requests carrying the run's `X-Agnt-Security-Probe` value, so the user's own
+tab is never faulted. It works with chaos off and leaves the user's rules as
+they were. Every way the phase ends removes it. The fault is marked a probe and
+the swallowed-error detector never sees it. A browser `error` or `custom_log`
+frame whose `data.probe` is the run's value counts as the audit's own only on
+a trusted connection while the phase is open. It is then kept in the traffic
+log, marked `security_probe`, and reaches no incident, channel, overlay, page
+error list or detector. Residuals, also on the report's limits: subresource
+loads in that frame (images, scripts, styles, the document itself) cannot
+carry the label, so they are neither faulted nor kept out of incidents. App
+script running in that frame can read the run's value while the phase is
+open, for at most 60 s, and could use it to label its own errors or requests
+out of incidents for that time.
+
+**Parameters**:
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `proxy_id` | string | required | Proxy ID (or `id` alias) |
+| `action` | string | `page` | `page`, `recommend`, `api`, `status`, `cancel`, `validate`, `tests`, `run-test`, or `regress` |
+| `active` | bool | false | Opt-in to SEND the API probe requests |
+| `allow_state_change` | bool | false | Opt-in to state-changing requests; creates/modifies test data |
+| `allow_delete` | bool | false | Opt-in to DELETE; never implied by `allow_state_change` |
+| `suggestions` | object[] | — | AI-suggested mutation tests to validate (action=`validate`) |
+| `test_ids` | string[] | — | Stored tests to run (action=`run-test`) |
+| `directory` | string | proxy's project | Absolute project directory for stored tests |
+| `raw` | bool | false | Return full JSON instead of compact text |
+
+**Examples**:
+```
+security_audit {proxy_id: "dev"}
+security_audit {proxy_id: "dev", action: "recommend"}
+security_audit {proxy_id: "dev", action: "api", active: true}
+security_audit {proxy_id: "dev", action: "api", active: true, allow_state_change: true}
+security_audit {proxy_id: "dev", action: "run-test", test_ids: ["mt_7194d50b4654"], active: true, allow_state_change: true}
+security_audit {proxy_id: "dev", action: "regress", active: true, allow_state_change: true}
+```
+
+**Key Files**: `internal/secaudit/` (active prober, safety guard, recommendations), `internal/tools/security_audit.go`, `internal/proxy/scripts/audit-security.js` (passive + active page audit), daemon IPC `PROXY SEC-PROBE`.
 
 ## verify_change Tool
 

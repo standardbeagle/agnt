@@ -365,6 +365,7 @@ Memory and INP/LoAF signals within `auditPerformance` are Chromium-only and degr
 
 ## See Also
 
+- [Security audit](/features/security-audit) - Page and API security baseline
 - [Layout Robustness](/api/frontend/layout-robustness) - Text fragility and responsive risk detection
 - [Performance Monitoring](/use-cases/performance-monitoring) - Performance use cases
 - [Core Web Vitals](https://web.dev/vitals/) - Google's Web Vitals documentation

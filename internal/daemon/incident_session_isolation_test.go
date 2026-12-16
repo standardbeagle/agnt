@@ -184,7 +184,7 @@ func TestProcessScannerDelayedCallbackRejectsReusedIDLifetime(t *testing.T) {
 		BatchWindow: 200 * time.Millisecond,
 		OnAlert: func(batch *overlay.AlertBatch) {
 			for _, match := range batch.Matches {
-				d.ingestProcessIncident(match)
+				d.ingestProcessIncident(match, "")
 			}
 		},
 	})

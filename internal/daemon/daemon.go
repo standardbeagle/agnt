@@ -1362,6 +1362,18 @@ func (d *Daemon) ingestProcessAlert(m *overlay.AlertMatch, fallbackTS time.Time)
 	if mts.IsZero() {
 		mts = fallbackTS
 	}
+	// An error the security probe caused is evidence on its report, not an
+	// alert or incident (secaudit_attribution.go). Rebuild lines are health
+	// signals and are never attributed.
+	probeReq := ""
+	if incident.AlertMatchIsIncident(m) && m.ScriptID != "" {
+		switch outcome, req := d.attributeToProbe(m.ScriptID, "output", m.Line, mts); outcome {
+		case probeCaused:
+			return true
+		case probeAmbiguous:
+			probeReq = req
+		}
+	}
 	// Stamp the owning project path at ingest so the session-scope chokepoint
 	// can filter alerts by project. The scanner only fires for daemon-managed
 	// processes, so the script ID resolves to a managed process whose
@@ -1396,20 +1408,23 @@ func (d *Daemon) ingestProcessAlert(m *overlay.AlertMatch, fallbackTS time.Time)
 	// session inbox is registered, so this is safe to call unconditionally — it
 	// matches the dual-write pattern fireToIncidentBus uses for proxy signals.
 	if d.incidentBus != nil {
-		return d.ingestProcessIncident(m)
+		return d.ingestProcessIncident(m, probeReq)
 	}
 	return false
 }
 
 // ingestProcessIncident publishes a scanner match to the incident bus and
 // reports whether it was a build failure the project's pages show as a card.
-func (d *Daemon) ingestProcessIncident(m *overlay.AlertMatch) bool {
+func (d *Daemon) ingestProcessIncident(m *overlay.AlertMatch, probeReq string) bool {
 	// Rebuild-lifecycle lines (build succeeded, rebuilding, page reload) are
 	// health/retention signals handled by the caller, not incidents.
 	if !incident.AlertMatchIsIncident(m) {
 		return false
 	}
 	ev := incident.FromAlertMatch(m, m.ScriptID)
+	if probeReq != "" {
+		ev.Summary = probeLabel(ev.Summary, probeReq)
+	}
 	owner, _ := m.LifetimeToken.(*health.ResourceOwner)
 	if !d.stampIncidentOwner(&ev, &d.incidentProcessOwner, m.ScriptID, owner) {
 		return false

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	mrand "math/rand/v2"
 	"net/http"
 	"regexp"
@@ -97,6 +98,26 @@ type ChaosRule struct {
 
 	// Compiled regex (internal)
 	urlRegex *regexp.Regexp
+
+	// probe marks a rule owned by a running security audit (AddProbeRule).
+	// It cannot be set from JSON or the panel. A probe rule matches even while
+	// the engine is off (without waking the user's rules), and only requests
+	// probeGate admits — the audit's own labelled requests.
+	probe     bool
+	probeGate func(*http.Request) bool
+}
+
+// RunOwned reports whether r was added by a running security audit.
+func (r *ChaosRule) RunOwned() bool { return r != nil && r.probe }
+
+// AnyRunOwned reports whether any of rules was added by a security audit.
+func AnyRunOwned(rules []*ChaosRule) bool {
+	for _, r := range rules {
+		if r.RunOwned() {
+			return true
+		}
+	}
+	return false
 }
 
 // ChaosConfig defines chaos rules for a proxy
@@ -124,6 +145,9 @@ type ChaosStats struct {
 type ChaosEngine struct {
 	enabled     atomic.Bool
 	loggingMode atomic.Int32
+	// probeRules counts security-audit rules (AddProbeRule), so a disabled
+	// engine with none skips matching without taking the lock.
+	probeRules atomic.Int32
 
 	// swallowDetect toggles the daemon-side swallowed-error heuristic for this
 	// proxy. Controlled at runtime from the browser chaos panel (not config):
@@ -360,7 +384,10 @@ func (ce *ChaosEngine) SetConfig(config *ChaosConfig) error {
 	}
 
 	ce.config = config
-	ce.rules = rules
+	// A running security audit's rule survives a config replacement; the run
+	// removes it itself when its window closes.
+	ce.rules = append(rules, ce.probeStatesLocked()...)
+	ce.recountProbeLocked()
 	ce.enabled.Store(config.Enabled)
 	ce.loggingMode.Store(int32(config.LoggingMode))
 
@@ -531,7 +558,8 @@ func (ce *ChaosEngine) Clear() {
 	defer ce.mu.Unlock()
 
 	ce.config = nil
-	ce.rules = nil
+	ce.rules = ce.probeStatesLocked()
+	ce.recountProbeLocked()
 	ce.enabled.Store(false)
 
 	// Reset stats with atomic stores, not struct overwrite (races with the
@@ -562,9 +590,41 @@ func (ce *ChaosEngine) AddRule(rule *ChaosRule) error {
 	state := &chaosRuleState{rule: rule}
 	state.enabled.Store(rule.Enabled)
 	ce.rules = append(ce.rules, state)
+	ce.recountProbeLocked()
 
 	ce.notifyChange()
 	return nil
+}
+
+// probeStatesLocked returns the security audit's rules. ce.mu must be held.
+func (ce *ChaosEngine) probeStatesLocked() []*chaosRuleState {
+	var out []*chaosRuleState
+	for _, r := range ce.rules {
+		if r.rule.probe {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// recountProbeLocked refreshes probeRules after ce.rules changed. ce.mu must
+// be held for writing.
+func (ce *ChaosEngine) recountProbeLocked() {
+	ce.probeRules.Store(int32(len(ce.probeStatesLocked())))
+}
+
+// AddProbeRule adds a rule owned by a running security audit. It matches only
+// requests gate admits, whether or not the engine is enabled, and global odds
+// and probability do not apply to it. The caller removes it with RemoveRule.
+func (ce *ChaosEngine) AddProbeRule(rule *ChaosRule, gate func(*http.Request) bool) error {
+	if gate == nil {
+		return fmt.Errorf("a probe rule needs a request gate")
+	}
+	rule.probe = true
+	rule.probeGate = gate
+	rule.Enabled = true
+	rule.Probability = 1.0
+	return ce.AddRule(rule)
 }
 
 // RemoveRule removes a rule by ID
@@ -575,6 +635,7 @@ func (ce *ChaosEngine) RemoveRule(ruleID string) bool {
 	for i, r := range ce.rules {
 		if r.rule.ID == ruleID {
 			ce.rules = append(ce.rules[:i], ce.rules[i+1:]...)
+			ce.recountProbeLocked()
 			ce.notifyChange()
 			return true
 		}
@@ -649,20 +710,22 @@ func (ce *ChaosEngine) ResetStats() {
 
 // MatchingRules returns all rules that match the request
 func (ce *ChaosEngine) MatchingRules(req *http.Request) []*ChaosRule {
-	if !ce.enabled.Load() {
+	enabled := ce.enabled.Load()
+	if !enabled && ce.probeRules.Load() == 0 {
 		return nil
 	}
 
-	ce.stats.totalRequests.Add(1)
+	if enabled {
+		ce.stats.totalRequests.Add(1)
+	}
 
 	ce.mu.RLock()
 	defer ce.mu.RUnlock()
 
-	// Check global odds
+	// Global odds apply to the user's rules only, never to a probe rule.
+	oddsPass := true
 	if ce.config != nil && ce.config.GlobalOdds > 0 && ce.config.GlobalOdds < 1.0 {
-		if ce.rng.Float64() > ce.config.GlobalOdds {
-			return nil
-		}
+		oddsPass = ce.rng.Float64() <= ce.config.GlobalOdds
 	}
 
 	var matches []*ChaosRule
@@ -672,6 +735,17 @@ func (ce *ChaosEngine) MatchingRules(req *http.Request) []*ChaosRule {
 		}
 
 		rule := state.rule
+		if rule.probe {
+			// A security audit's rule: only its own labelled requests.
+			if rule.probeGate == nil || !rule.probeGate(req) || !ce.ruleMatches(rule, req) {
+				continue
+			}
+			matches = append(matches, rule)
+			continue
+		}
+		if !enabled || !oddsPass {
+			continue
+		}
 		if ce.ruleMatches(rule, req) {
 			// Check probability
 			if rule.Probability < 1.0 && ce.rng.Float64() > rule.Probability {

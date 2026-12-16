@@ -141,6 +141,11 @@ type HTTPLogEntry struct {
 	// 500 is not mistaken for a real backend error. The swallow detector also
 	// keys off this flag.
 	Chaos bool `json:"chaos,omitempty"`
+	// SecurityProbe marks a request sent by this proxy's running security
+	// probe (labelled with the run's nonce). It stays in the traffic log but
+	// is no incident, no overlay error, and is not recorded in flows or
+	// replay recordings.
+	SecurityProbe bool `json:"security_probe,omitempty"`
 	// ChaosSwallowWatch is set when this injected fault should be watched by
 	// the swallowed-error heuristic — i.e. chaos injected it AND the proxy's
 	// runtime swallow-detect toggle (browser panel) was on. The daemon records
@@ -198,6 +203,11 @@ type FrontendError struct {
 	// that receive the payload without its envelope (the page tracker behind
 	// currentpage, the incident adapter).
 	Untrusted bool `json:"untrusted,omitempty"`
+	// SecurityProbe marks an error raised in the security audit's in-page
+	// frame: it carried the open window's nonce on a trusted connection. It
+	// stays in the traffic log and goes nowhere else (no incident, channel,
+	// overlay, page tracker or swallow-detector signal).
+	SecurityProbe bool `json:"security_probe,omitempty"`
 }
 
 // PerformanceMetric represents frontend performance data.
@@ -238,6 +248,8 @@ type CustomLog struct {
 	Message   string                 `json:"message"`
 	Data      map[string]interface{} `json:"data,omitempty"`
 	URL       string                 `json:"url"`
+	// SecurityProbe: as FrontendError.SecurityProbe.
+	SecurityProbe bool `json:"security_probe,omitempty"`
 }
 
 // Screenshot represents a captured screenshot.

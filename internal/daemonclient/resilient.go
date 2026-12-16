@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/secaudit"
 )
 
 var (
@@ -340,6 +341,21 @@ func (rc *ResilientClient) ProxyExec(id, code string, frameID ...string) (map[st
 // ProxyToast sends a toast notification to connected browsers.
 func (rc *ResilientClient) ProxyToast(id string, toast protocol.ToastConfig) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.ProxyToast(id, toast) })
+}
+
+// ProxySecProbe starts the active API security baseline against a proxy upstream.
+func (rc *ResilientClient) ProxySecProbe(id string, payload any) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecProbe(id, payload) })
+}
+
+// ProxySecStatus reports a proxy's security probe.
+func (rc *ResilientClient) ProxySecStatus(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecStatus(id) })
+}
+
+// ProxySecCancel cancels a proxy's security probe.
+func (rc *ResilientClient) ProxySecCancel(id string) (*secaudit.RunStatus, error) {
+	return withResult(rc, func(c *Client) (*secaudit.RunStatus, error) { return c.ProxySecCancel(id) })
 }
 
 // ProxyLogQuery queries proxy logs.
