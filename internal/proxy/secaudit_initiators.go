@@ -13,8 +13,8 @@ import (
 // the oldest evicted when a new key arrives at the cap.
 const maxInitiators = 500
 
-// initiatorStore remembers, per observed request (method and path, query
-// included), the control and app code the page reported as sending it. The
+// initiatorStore remembers, per observed request (method and path, without
+// the query), the control and app code the page reported as sending it. The
 // security audit reads it to link a finding to its control and call site.
 // Only trusted connections write to it. Reader: the security run's endpoint
 // list (MCP report and panel); it is never shown on its own.
@@ -76,7 +76,7 @@ func (c *wsConnState) handleAPIInitiator(msg *wsMessage) {
 		return
 	}
 	method := strings.ToUpper(strings.TrimSpace(getStringField(msg.Data, "method")))
-	path := getStringField(msg.Data, "url")
+	path, _, _ := strings.Cut(getStringField(msg.Data, "url"), "?") // keyed by path alone; a query value is never kept
 	if !initiatorMethods[method] || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || len(path) > 2048 || strings.ContainsAny(path, "\r\n\\") {
 		return
 	}
@@ -101,7 +101,8 @@ func (ps *ProxyServer) WithInitiators(eps []secaudit.Endpoint) []secaudit.Endpoi
 		if m == "" {
 			m = "GET"
 		}
-		if in, ok := ps.initiators.get(m, ep.Path); ok {
+		p, _, _ := strings.Cut(ep.Path, "?")
+		if in, ok := ps.initiators.get(m, p); ok {
 			in := in
 			out[i].Initiator = &in
 		}

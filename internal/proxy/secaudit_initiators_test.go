@@ -44,7 +44,15 @@ func TestAPIInitiator_TrustedSameOriginOnly(t *testing.T) {
 	ps.initiators.mu.Unlock()
 	require.Equal(t, 1, n, "an untrusted, labelled, cross-origin, bad-method or empty report was kept")
 
-	eps := ps.WithInitiators([]secaudit.Endpoint{{Method: "POST", Path: "/api/login"}, {Method: "GET", Path: "/api/login"}})
+	// A report with a query is keyed by its path; the query value is dropped.
+	q := good("/api/search?q=secret-term")
+	q["method"] = "GET"
+	dispatch(trusted, initiatorFrame(q))
+	_, keptQuery := ps.initiators.get("GET", "/api/search?q=secret-term")
+	require.False(t, keptQuery, "a query value was kept in the store key")
+
+	eps := ps.WithInitiators([]secaudit.Endpoint{{Method: "POST", Path: "/api/login"}, {Method: "GET", Path: "/api/login"}, {Method: "GET", Path: "/api/search?q=phone"}})
+	require.NotNil(t, eps[2].Initiator, "an endpoint with a query did not find its path's initiator")
 	require.NotNil(t, eps[0].Initiator)
 	require.Equal(t, "src/api.ts:12:3", eps[0].Initiator.CallSite)
 	require.Nil(t, eps[1].Initiator, "another method's initiator was attached")
