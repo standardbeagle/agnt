@@ -17,7 +17,9 @@ func (r *rig) gql(query string, vars map[string]any) reply {
 	return r.do("braintree", "POST", "/graphql", string(b), "Authorization", btAuth, "Braintree-Version", "2019-01-01")
 }
 
-func btErrClass(p reply) string { return str(dig(asList(p.JSON["errors"])[0], "extensions", "errorClass")) }
+func btErrClass(p reply) string {
+	return str(dig(asList(p.JSON["errors"])[0], "extensions", "errorClass"))
+}
 
 const btTxFields = `transaction { id legacyId status amount { value currencyCode } paymentMethodSnapshot { __typename ... on CreditCardDetails { brandCode last4 } } statusHistory { __typename ... on PaymentStatusEvent { status } } processorAuthorizationResponse { legacyCode } }`
 

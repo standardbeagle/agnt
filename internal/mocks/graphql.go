@@ -11,6 +11,14 @@ import (
 // @skip and @include). Results are projected onto the request's selection
 // set, as the GraphQL spec requires.
 
+// Request-controlled work is bounded: a stack overflow is a fatal runtime
+// error that recover cannot catch, so unbounded recursion on a document would
+// take down the whole process, not just this mock.
+const (
+	gqlMaxDepth  = 64    // nesting of selection sets, values and type references, and of execution
+	gqlMaxFields = 10000 // fields and fragment spreads expanded for one request
+)
+
 type gqlField struct {
 	Alias, Name string
 	Args        map[string]any // values, with variables substituted
@@ -39,7 +47,17 @@ type gqlParser struct {
 	line, col int
 	frags     map[string]gqlSel
 	ops       []*gqlOp
+	depth     int
 }
+
+// enter guards one level of nesting in the document.
+func (p *gqlParser) enter() {
+	if p.depth++; p.depth > gqlMaxDepth {
+		p.fail("agnt mock: the document is nested more than %d levels deep", gqlMaxDepth)
+	}
+}
+
+func (p *gqlParser) leave() { p.depth-- }
 
 type gqlError struct {
 	msg       string
@@ -166,6 +184,9 @@ func parseGraphQL(src, opName string) (op *gqlOp, frags map[string]gqlSel, err e
 	if len(p.ops) == 0 {
 		return nil, nil, &gqlError{msg: "The document has no operation."}
 	}
+	if err := p.validateFragments(); err != nil {
+		return nil, nil, err
+	}
 	if opName == "" {
 		if len(p.ops) > 1 {
 			return nil, nil, &gqlError{msg: "Must provide operation name if query contains multiple operations."}
@@ -180,7 +201,95 @@ func parseGraphQL(src, opName string) (op *gqlOp, frags map[string]gqlSel, err e
 	return nil, nil, &gqlError{msg: fmt.Sprintf("Unknown operation named %q.", opName)}
 }
 
+// spreads lists the fragment names a selection set spreads, at any depth.
+func spreads(sel []gqlSel, out *[]string) {
+	for _, s := range sel {
+		if n, ok := strings.CutPrefix(s.OnType, "\x00spread:"); ok {
+			*out = append(*out, n)
+		}
+		if s.Field != nil {
+			spreads(s.Field.Sel, out)
+		}
+		spreads(s.Sel, out)
+	}
+}
+
+// validateFragments applies the spec's KnownFragmentNames and
+// NoFragmentCycles rules before anything runs.
+func (p *gqlParser) validateFragments() error {
+	for _, o := range p.ops {
+		var names []string
+		spreads(o.Sel, &names)
+		for _, n := range names {
+			if _, ok := p.frags[n]; !ok {
+				return &gqlError{msg: fmt.Sprintf("Unknown fragment %q.", n)}
+			}
+		}
+	}
+	edges := map[string][]string{}
+	for n, f := range p.frags {
+		var names []string
+		spreads(f.Sel, &names)
+		for _, m := range names {
+			if _, ok := p.frags[m]; !ok {
+				return &gqlError{msg: fmt.Sprintf("Unknown fragment %q.", m)}
+			}
+		}
+		edges[n] = names
+	}
+	// Depth-first search with an explicit stack: the chain of fragments is
+	// request input too, so the search itself must not recurse on it.
+	done := map[string]bool{}
+	for _, start := range sortedKeys(edges) {
+		if done[start] {
+			continue
+		}
+		type frame struct {
+			name string
+			next int
+		}
+		stack, onPath := []frame{{name: start}}, map[string]int{start: 0}
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+			if top.next == len(edges[top.name]) {
+				done[top.name] = true
+				delete(onPath, top.name)
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			m := edges[top.name][top.next]
+			top.next++
+			if i, cyc := onPath[m]; cyc {
+				var via []string
+				for _, f := range stack[i+1:] {
+					via = append(via, strconv.Quote(f.name))
+				}
+				msg := fmt.Sprintf("Cannot spread fragment %q within itself", m)
+				if len(via) > 0 {
+					msg += " via " + strings.Join(via, ", ")
+				}
+				return &gqlError{msg: msg + "."}
+			}
+			if !done[m] {
+				onPath[m] = len(stack)
+				stack = append(stack, frame{name: m})
+			}
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string][]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return sortedStrings(out)
+}
+
 func (p *gqlParser) typeRef() {
+	p.enter()
+	defer p.leave()
 	if p.eat('[') {
 		p.typeRef()
 		p.want(']')
@@ -221,6 +330,8 @@ func (p *gqlParser) args() map[string]any {
 }
 
 func (p *gqlParser) selections() []gqlSel {
+	p.enter()
+	defer p.leave()
 	var out []gqlSel
 	p.want('{')
 	for !p.eat('}') {
@@ -279,6 +390,8 @@ func (p *gqlParser) guard(ds []gqlDirective, sel []gqlSel) []gqlSel {
 }
 
 func (p *gqlParser) value(constant bool) any {
+	p.enter()
+	defer p.leave()
 	switch c := p.peek(); {
 	case c == '$':
 		if constant {
@@ -391,9 +504,25 @@ func (p *gqlParser) str() string {
 
 // gqlExec resolves variables and projects results onto selection sets.
 type gqlExec struct {
-	vars    map[string]any
-	frags   map[string]gqlSel
-	missing map[string]bool // Type.field asked for that the mock does not model
+	vars     map[string]any
+	frags    map[string]gqlSel
+	missing  map[string]bool // Type.field asked for that the mock does not model
+	expanded int             // fields and spreads expanded so far
+	depth    int
+}
+
+// grow counts expansion work and nesting, and stops a request that asks for
+// too much of either.
+func (x *gqlExec) grow(n int) {
+	if x.expanded += n; x.expanded > gqlMaxFields {
+		panic(&gqlError{msg: fmt.Sprintf("agnt mock: the query expands to more than %d fields and fragment spreads", gqlMaxFields)})
+	}
+}
+
+func (x *gqlExec) enter() {
+	if x.depth++; x.depth > gqlMaxDepth {
+		panic(&gqlError{msg: fmt.Sprintf("agnt mock: the query is nested more than %d levels deep once its fragments are expanded", gqlMaxDepth)})
+	}
 }
 
 func (x *gqlExec) resolve(v any) any {
@@ -432,11 +561,14 @@ func (x *gqlExec) included(sel []gqlSel) ([]gqlSel, bool) {
 
 // fields flattens a selection set for an object of the given type.
 func (x *gqlExec) fields(sel []gqlSel, typ string) []*gqlField {
+	x.enter()
+	defer func() { x.depth-- }()
 	var out []*gqlField
 	for _, s := range sel {
 		body, ok := x.included(s.Sel)
 		if s.Field != nil {
 			if ok {
+				x.grow(1)
 				f := *s.Field
 				f.Args = x.resolve(f.Args).(map[string]any)
 				out = append(out, &f)
@@ -446,6 +578,7 @@ func (x *gqlExec) fields(sel []gqlSel, typ string) []*gqlField {
 		if !ok {
 			continue
 		}
+		x.grow(1)
 		on := s.OnType
 		if n, spread := strings.CutPrefix(on, "\x00spread:"); spread {
 			fr, found := x.frags[n]
@@ -476,8 +609,11 @@ func (x *gqlExec) implements(typ, iface string) bool {
 
 // project returns the parts of v the selection asks for.
 func (x *gqlExec) project(v any, sel []gqlSel) any {
+	x.enter()
+	defer func() { x.depth-- }()
 	switch t := v.(type) {
 	case []any:
+		x.grow(len(t))
 		out := make([]any, len(t))
 		for i, e := range t {
 			out[i] = x.project(e, sel)
