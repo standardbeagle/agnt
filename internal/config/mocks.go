@@ -45,7 +45,15 @@ type MockServiceConfig struct {
 	Port int `kdl:"port"`
 
 	// Webhook is where the mock sends the service's events. Loopback only.
+	// It may carry basic-auth credentials (http://user:pass@localhost/...),
+	// sent as the Authorization header and never shown.
 	Webhook string `kdl:"webhook"`
+
+	// Events limits the webhook to these event types (Postmark: Delivery,
+	// Bounce, SpamComplaint, Open, Click, SubscriptionChange; Stripe:
+	// payment_intent.succeeded, ...), compared without case. Empty sends
+	// every event.
+	Events []string `kdl:"events"`
 
 	// File is a mock the project describes itself, relative to the project.
 	File string `kdl:"file"`
@@ -63,28 +71,38 @@ func validateMocks(m *MocksConfig) error {
 	if m == nil {
 		return nil
 	}
-	check := func(key, raw string) error {
+	// A webhook may carry basic-auth credentials: a receiver can check them,
+	// as a Postmark webhook's settings allow. It is still loopback only.
+	check := func(key, raw string, userinfo bool) error {
 		if raw == "" {
 			return nil
 		}
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil {
-			return fmt.Errorf("mocks.%s must be an http:// address (got %q)", key, raw)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil && !userinfo {
+			return fmt.Errorf("mocks.%s must be an http:// address (got %q)", key, redactURL(raw))
 		}
 		if h := u.Hostname(); h != "localhost" && !net.ParseIP(h).IsLoopback() {
-			return fmt.Errorf("mocks.%s must be on this machine, such as http://localhost:3000 (got %q)", key, raw)
+			return fmt.Errorf("mocks.%s must be on this machine, such as http://localhost:3000 (got %q)", key, redactURL(raw))
 		}
 		return nil
 	}
-	if err := check("app", m.App); err != nil {
+	if err := check("app", m.App, false); err != nil {
 		return err
 	}
 	for _, n := range slices.Sorted(maps.Keys(m.Services)) {
 		if s := m.Services[n]; s != nil {
-			if err := check("services."+n+".webhook", s.Webhook); err != nil {
+			if err := check("services."+n+".webhook", s.Webhook, true); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// redactURL hides a password in a URL quoted in an error.
+func redactURL(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		return u.Redacted()
+	}
+	return raw
 }

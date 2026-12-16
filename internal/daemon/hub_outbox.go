@@ -89,8 +89,15 @@ func (d *Daemon) hubHandleOutboxList(conn *hubpkg.Connection, cmd *hubproto.Comm
 			boxes[path] = o.box
 		}
 		d.outboxMu.Unlock()
-	} else if o := d.outboxFor(projectPath); o != nil {
-		boxes[projectPath] = o.box
+	} else {
+		if d.outboxFor(projectPath) == nil {
+			if err := d.pickUpApprovedListeners(projectPath); err != nil {
+				resp.Hint = err.Error()
+			}
+		}
+		if o := d.outboxFor(projectPath); o != nil {
+			boxes[projectPath] = o.box
+		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(boxes)) {
 		st := boxes[path].State()
@@ -113,7 +120,7 @@ func (d *Daemon) hubHandleOutboxList(conn *hubpkg.Connection, cmd *hubproto.Comm
 	if len(resp.Messages) > 0 {
 		resp.Notice = outboxContentNotice
 	}
-	if !resp.Active {
+	if !resp.Active && resp.Hint == "" {
 		resp.Hint = outboxOffHint
 	}
 	data, err := json.Marshal(resp)
@@ -141,7 +148,13 @@ func (d *Daemon) oneOutbox(conn *hubpkg.Connection, cmd *hubproto.Command) (o *p
 		return nil, true, d.writeScopeErr(conn, err, "session_code")
 	}
 	if o = d.outboxFor(projectPath); o == nil {
-		return nil, true, conn.WriteErr(hubproto.ErrNotFound, outboxOffHint)
+		hint := outboxOffHint
+		if err := d.pickUpApprovedListeners(projectPath); err != nil {
+			hint = err.Error()
+		}
+		if o = d.outboxFor(projectPath); o == nil {
+			return nil, true, conn.WriteErr(hubproto.ErrNotFound, hint)
+		}
 	}
 	return o, false, nil
 }

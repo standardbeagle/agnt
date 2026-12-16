@@ -84,6 +84,14 @@ in the [Outbox](/features/outbox) when it is on.
 Your AI reads the same log with the `mocks` tool, and can open a dispute, renew a
 subscription or send a webhook again.
 
+## Webhook options
+
+A webhook URL may carry basic-auth credentials, for a receiver that checks
+them: `webhook "http://hooks:secret@localhost:3000/hooks/postmark"`. The
+password never shows in the panel or the log. `events "Bounce" "SpamComplaint"`
+sends only those event types, as a Postmark webhook sends only the ones it
+subscribes to.
+
 ## Write your own
 
 Describe a service in `.agnt/mocks/inventory.json` and name the file in

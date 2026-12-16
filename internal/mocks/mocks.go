@@ -187,8 +187,11 @@ type sizer interface{ size() int }
 type ServiceConfig struct {
 	Name    string
 	Port    int    // 0 = any
-	Webhook string // where events go; loopback only
+	Webhook string // where events go; loopback only, may carry basic auth
 	File    string // a user-written mock: its JSON file
+	// Events limits the webhook to these event types, compared without
+	// case; empty sends every event.
+	Events []string
 }
 
 // Options configures a Set.
@@ -341,7 +344,7 @@ func (s *Set) start(c ServiceConfig) error {
 		return errors.New("declared twice")
 	}
 	if c.Webhook != "" {
-		if err := loopbackURL(c.Webhook); err != nil {
+		if err := loopbackWebhook(c.Webhook); err != nil {
 			return fmt.Errorf("webhook: %w", err)
 		}
 	}
@@ -531,7 +534,8 @@ func (s *Set) State() State {
 type ServiceStatus struct {
 	Info
 	URL     string            `json:"url"`
-	Webhook string            `json:"webhook,omitempty"`
+	Webhook string            `json:"webhook,omitempty"` // its password, if any, shown as xxxxx
+	Events  []string          `json:"events,omitempty"`  // the event types the webhook subscribes to; none = all
 	Env     map[string]string `json:"env"`
 }
 
@@ -540,7 +544,7 @@ func (s *Set) Status() []ServiceStatus {
 	var out []ServiceStatus
 	for _, n := range s.order {
 		srv := s.servers[n]
-		st := ServiceStatus{Info: srv.prov.Info(), URL: srv.URL(), Webhook: srv.cfg.Webhook, Env: map[string]string{}}
+		st := ServiceStatus{Info: srv.prov.Info(), URL: srv.URL(), Webhook: redactedURL(srv.cfg.Webhook), Events: srv.cfg.Events, Env: map[string]string{}}
 		for _, kv := range srv.env() {
 			st.Env[kv[0]] = kv[1]
 		}

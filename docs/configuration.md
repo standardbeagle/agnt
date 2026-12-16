@@ -968,7 +968,8 @@ mocks {
 | `app` | none | The dev app's address. Playbooks send requests there. Loopback only. |
 | `services.<name>` | | `stripe`, `paypal`, `sendgrid`, `resend`, `postmark`, `mailgun`, `ses`, `twilio`, or your own name with a `file`. An unknown name is an error in the startup log (`mock_problem`); the other services run. |
 | `services.<name>.port` | `0` (any free port) | The mock's port on `127.0.0.1`. If it is taken, a free one is used and the log says so. |
-| `services.<name>.webhook` | none | Where the service's events are sent. Loopback only. Without it events are logged as not sent. |
+| `services.<name>.webhook` | none | Where the service's events are sent. Loopback only. Without it events are logged as not sent. It may carry basic-auth credentials (`http://hooks:secret@localhost:3000/hooks/postmark`): they are sent as the `Authorization` header, and the password is shown as `xxxxx` in the status and the delivery log. |
+| `services.<name>.events` | all | The event types the webhook subscribes to, compared without case, such as `events "Bounce" "SpamComplaint"` for Postmark. Others are not sent, and the log records them as `not_subscribed`. |
 | `services.<name>.file` | none | A mock you describe, relative to the project. |
 
 **What scripts are given.** `AGNT_MOCK_<SERVICE>_URL` for every service, plus:
@@ -979,9 +980,12 @@ mocks {
 `AGNT_MOCK_<NAME>_WEBHOOK_SECRET` for your own. A variable the script's `env`
 block or a stored secret sets is left alone and logged (`mocks_env_overridden`).
 
-**Lifetime.** State is in memory until a reset, an edit to the block, or the end
-of the project's last session. A script already running needs a restart to get
-new addresses. When the outbox is on, email and texts sent to a mock are in it.
+**Lifetime.** State is in memory until a reset, an edit to the block, the end
+of the project's last session, or the deletion of the project directory (the
+mocks and the outbox stop and their ports close; the log says `mocks_stopped`).
+A block approved with `agnt allow` while a session is open starts at the next
+`mocks` or `outbox` call. A script already running needs a restart to get new
+addresses. When the outbox is on, email and texts sent to a mock are in it.
 
 ## Outbox (`outbox` in `.agnt.kdl`; runtime: `internal/outbox/`, `internal/daemon/outbox.go`)
 
