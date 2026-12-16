@@ -88,3 +88,5 @@ w('adyen','https://github.com/Adyen/adyen-openapi',str(ad['info']['version']),so
 import yaml
 pd=yaml.safe_load(open(M+'/paddle.yaml'))
 w('paddle','https://github.com/PaddleHQ/paddle-openapi',str(pd['info']['version']),sorted({m.upper()+' '+p for p,v in pd['paths'].items() for m in v if m in('get','post','put','delete','patch')}),'the Billing API')
+mo=yaml.load(open(M+'/mollie.yaml'),Loader=yaml.BaseLoader)  # BaseLoader: the spec has dates PyYAML cannot read
+w('mollie','https://github.com/mollie/openapi',str(mo['info']['version']),sorted({m.upper()+' '+p for p,v in mo['paths'].items() for m in v if m in('get','post','put','delete','patch')}),'the Mollie API (specs.yaml)')
