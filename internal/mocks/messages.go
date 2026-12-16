@@ -16,6 +16,7 @@ import (
 	crand "crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/hex"
 	"strconv"
@@ -529,7 +530,7 @@ func (p *postmark) Info() Info {
 		Override: []string{"postmark.js: new ServerClient(token, {requestHost: '127.0.0.1:<port>', useHttps: false})", "postmarker (Python) and the Ruby gem take a host setting; check the one you use"},
 		Webhooks: "Bounce and delivery webhooks. Postmark does not sign webhooks, so neither does the mock",
 		Limits: []string{"Any From address is accepted; Postmark requires a confirmed one",
-			"A server token is accepted when it is POSTMARK_API_TEST or shaped like a Postmark token (a GUID); any other is 401 with ErrorCode 10. Which GUID it is is not checked",
+			"A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)",
 			"Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template",
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader + "; with no made template, its subject is 'Template <alias>' and its text is the model",
 			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing",
@@ -538,6 +539,7 @@ func (p *postmark) Info() Info {
 			"An address at " + pmInactiveDomain + " hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/{id}/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)"}}
 }
 func (p *postmark) Env() [][2]string { return nil }
+func (p *postmark) checksToken()     {}
 func (p *postmark) Ops() []Op {
 	return []Op{{Method: "POST", Path: "/email", Do: p.send}, {Method: "POST", Path: "/email/batch", Do: p.batch},
 		{Method: "POST", Path: "/email/withTemplate", Do: p.sendTemplate, Note: "Any alias until a template is made; see the limits above."},
@@ -579,9 +581,17 @@ func (p *postmark) Before(q *Req) *Reply {
 		r := pmErr(401, 10, "No Account or Server API tokens were supplied in the HTTP headers. Please add a header for either X-Postmark-Server-Token or X-Postmark-Account-Token.")
 		return &r
 	}
-	switch tok := q.Header.Get("X-Postmark-Server-Token"); {
+	switch tok, want := q.Header.Get("X-Postmark-Server-Token"), p.srv.cfg.Token; {
 	case tok == "POSTMARK_API_TEST":
+	case want != "":
+		// The right token is known: any other is wrong, whatever its shape.
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(want)) != 1 {
+			r := pmErr(401, 10, "Bad or missing API token: the X-Postmark-Server-Token header holds neither POSTMARK_API_TEST nor this server's token (the one declared as mocks.services.postmark.token).")
+			return &r
+		}
+		q.Note(keyNote)
 	case pmTokenShape.MatchString(tok):
+		// No token declared: the mock cannot know which GUID is this server's.
 		q.Note(keyNote)
 	default:
 		// Postmark server tokens are GUIDs; anything else is a token

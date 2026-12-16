@@ -53,6 +53,11 @@ func TestMocksConfig(t *testing.T) {
 	if s := auth.Mocks.Services["postmark"]; s.Webhook != "http://hooks:s3cret@127.0.0.1:3000/hooks/postmark" || strings.Join(s.Events, ",") != "Bounce,SpamComplaint" {
 		t.Errorf("%+v", s)
 	}
+	// A declared token is what the Postmark mock checks the app's against.
+	tok, err := ParseAgntConfig("mocks {\n services {\n postmark {\n token \"0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f\"\n}\n}\n}")
+	if err != nil || tok.Mocks.Services["postmark"].Token != "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f" {
+		t.Errorf("token: %+v %v", tok.Mocks.Services["postmark"], err)
+	}
 	off, err := ParseAgntConfig("mocks {\n enabled false\n}")
 	if err != nil || off.Mocks.IsEnabled() {
 		t.Error("enabled false is on", err)
