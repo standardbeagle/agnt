@@ -167,6 +167,7 @@ func (r *activeRun) withLedger(rep *APIReport) *APIReport {
 				f.ServerOutput = append(f.ServerOutput, so)
 			}
 		}
+		f.Source = sourceRefs(f.ServerOutput)
 	}
 	if r.ledger.unattributed > 0 {
 		out.Limits = append(out.Limits, itoa(r.ledger.unattributed)+

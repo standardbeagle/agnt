@@ -1008,6 +1008,18 @@ counts it under limits. Traffic that bypasses the proxy (a direct curl, a
 background job) is not visible, so an error it causes during a probe request
 is attributed to the probe.
 
+**Where a finding leads**: an API finding names, where known, the page
+control that sends its request (`control`: the selector the user last acted
+on before the call, then its visible label), the app code that made the call
+(`call_site`, file:line), the server output that request caused
+(`server_output`), and the app source locations that output names (`source`,
+file:line, with frames from dependencies and the runtime dropped). The page
+reports `control` and `call_site` in an `api_initiator` frame for its own
+same-origin calls. The frame is kept only from a trusted connection, never
+for the audit's own labelled calls, length-capped, in a store of 500 entries
+per proxy. A finding without them was about a call the page did not report,
+or one made before the page loaded agnt.
+
 **Records the probe created**: every write probe that got a 2xx is listed in
 `created[]` (`method`, `path`, `id`, `cleanup`). With `allow_delete` set, the
 run sends `DELETE <path>/<id>` for each one and marks it `deleted` on a 2xx.

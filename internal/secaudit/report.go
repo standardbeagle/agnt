@@ -55,6 +55,14 @@ type Finding struct {
 	// ServerOutput is what the dev server printed (an error line, or its
 	// exit) because of a request this finding is about.
 	ServerOutput []ServerOutput `json:"server_output,omitempty"`
+	// Control is the page control the user last acted on before the app
+	// sent the request this finding is about (selector, then its label), and
+	// CallSite the app code that sent it, both as the page reported them.
+	Control  string `json:"control,omitempty"`
+	CallSite string `json:"call_site,omitempty"`
+	// Source is the app source locations (file:line) named in the server
+	// output tied to this finding, library frames dropped.
+	Source []string `json:"source,omitempty"`
 }
 
 // APIReport is the server-side half of the combined security report.

@@ -21,6 +21,9 @@ type Endpoint struct {
 	// BearerToken, when the app sent one in Authorization, lets the JWT probes
 	// run. It is never echoed into a finding (redacted).
 	BearerToken string `json:"bearer_token,omitempty"`
+	// Initiator, when the page reported it, names the control and the app
+	// code that sent this request; findings about the endpoint carry it.
+	Initiator *Initiator `json:"initiator,omitempty"`
 }
 
 // Config parameterises a run.
@@ -253,6 +256,7 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 
 	rep.Created = cleanupCreated(runCtx, st)
 	rep.Findings = sortFindings(st.findings)
+	linkInitiators(rep.Findings, endpoints)
 	rep.Checks = rollup(st)
 	rep.RequestsSent = cl.requestsSent()
 	rep.Duration = time.Since(start)

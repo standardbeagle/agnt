@@ -41,7 +41,7 @@ func (ps *ProxyServer) handleSecurityRequest(conn wsJSONWriter, data map[string]
 		return
 	}
 
-	endpoints := ps.observedAPIEndpoints()
+	endpoints := ps.WithInitiators(ps.observedAPIEndpoints())
 
 	consent := secaudit.Consent{
 		StateChanging: getBoolField(data, "allow_state_change"),
@@ -171,7 +171,7 @@ func (ps *ProxyServer) observedAPIEndpoints() []secaudit.Endpoint {
 	seen := map[string]bool{}
 	var out []secaudit.Endpoint
 	for _, e := range entries {
-		if e.HTTP == nil || e.Untrusted || e.HTTP.Chaos {
+		if e.HTTP == nil || e.Untrusted || e.HTTP.Chaos || e.HTTP.SecurityProbe {
 			continue
 		}
 		p := endpointPath(e.HTTP.URL)

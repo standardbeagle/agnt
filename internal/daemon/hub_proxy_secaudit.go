@@ -57,7 +57,7 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 	// SEC-STATUS and stopped with SEC-CANCEL from any surface (the MCP tool,
 	// the panel). Its own budget bounds it; a cancel stops it within about a
 	// second.
-	endpoints, consent, budget, page, mutations := req.Endpoints, req.Consent, req.Budget, p.SecAuditPage(), req.Mutations
+	endpoints, consent, budget, page, mutations := p.WithInitiators(req.Endpoints), req.Consent, req.Budget, p.SecAuditPage(), req.Mutations
 	plan := secaudit.PlanRun(endpoints, consent)
 	_, err = secaudit.StartRun(p.ID, secaudit.RunMeta{ProjectPath: p.Path, Plan: &plan}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
 		return secaudit.Run(ctx, target, endpoints, secaudit.Config{

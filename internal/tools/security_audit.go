@@ -384,6 +384,7 @@ func formatAPIReport(r *secaudit.APIReport) string {
 			continue
 		}
 		fmt.Fprintf(&b, "  • [%s/%s] %s %s — %s\n      %s\n      fix: %s\n", f.Severity, f.Confidence, f.Method, f.Where, f.Check, f.What, f.Fix)
+		b.WriteString(findingLinks(f))
 	}
 	b.WriteString("\nChecks:\n")
 	for _, c := range r.Checks {
@@ -538,4 +539,28 @@ func (dt *DaemonTools) runSecurityRunControl(action string, input SecurityAuditI
 		return nil, SecurityAuditOutput{Summary: "The last security probe left no report."}, nil
 	}
 	return nil, SecurityAuditOutput{Summary: formatAPIReport(st.Report)}, nil
+}
+
+// findingLinks names where a finding leads: the page control that sends the
+// request, the app code that makes the call, the server exception it caused,
+// and the app source that exception names. Each only when known.
+func findingLinks(f secaudit.Finding) string {
+	var b strings.Builder
+	if f.Control != "" {
+		fmt.Fprintf(&b, "      sent by: %s\n", f.Control)
+	}
+	if f.CallSite != "" {
+		fmt.Fprintf(&b, "      called from: %s\n", f.CallSite)
+	}
+	for i, so := range f.ServerOutput {
+		if i == 2 {
+			fmt.Fprintf(&b, "      server: …%d more line(s)\n", len(f.ServerOutput)-2)
+			break
+		}
+		fmt.Fprintf(&b, "      server: %s\n", so.Line)
+	}
+	if len(f.Source) > 0 {
+		fmt.Fprintf(&b, "      source: %s\n", strings.Join(f.Source, ", "))
+	}
+	return b.String()
 }

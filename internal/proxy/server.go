@@ -90,6 +90,7 @@ type ProxyServer struct {
 	// (secaudit_window.go). Read by the error/custom_log frame handlers and
 	// the run-owned chaos rule's gate.
 	secPage    atomic.Pointer[secPageWindow]
+	initiators initiatorStore // who sent each observed call (secaudit_initiators.go)
 	mu         sync.Mutex
 	cancelFunc context.CancelFunc
 	// started and stopAnnounced are guarded by mu: Start succeeded, and the

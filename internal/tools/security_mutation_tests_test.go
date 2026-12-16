@@ -33,3 +33,15 @@ func TestFormatMutationResults(t *testing.T) {
 		require.True(t, strings.Contains(out, want), "missing %q in:\n%s", want, out)
 	}
 }
+
+func TestFindingLinks(t *testing.T) {
+	out := findingLinks(secaudit.Finding{
+		Control: "form#search button (Search)", CallSite: "src/api.ts:12:3",
+		ServerOutput: []secaudit.ServerOutput{{Line: "TypeError: x"}, {Line: "at a (/srv/a.js:1:1)"}, {Line: "at b"}, {Line: "at c"}},
+		Source:       []string{"/srv/a.js:1"},
+	})
+	for _, want := range []string{"sent by: form#search button (Search)", "called from: src/api.ts:12:3", "server: TypeError: x", "…2 more line(s)", "source: /srv/a.js:1"} {
+		require.Contains(t, out, want)
+	}
+	require.Empty(t, findingLinks(secaudit.Finding{}), "a finding with no links printed empty labels")
+}

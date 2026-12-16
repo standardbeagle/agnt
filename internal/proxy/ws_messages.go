@@ -228,6 +228,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"performance":        (*wsConnState).handlePerformance,
 	"custom_log":         (*wsConnState).handleCustomLog,
 	"replay_capture":     (*wsConnState).handleReplayCapture,
+	"api_initiator":      (*wsConnState).handleAPIInitiator,
 	"screenshot":         (*wsConnState).handleScreenshot,
 	"execution":          (*wsConnState).handleExecution,
 	"interactions":       (*wsConnState).handleInteractions,
