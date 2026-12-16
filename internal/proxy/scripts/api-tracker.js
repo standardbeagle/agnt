@@ -49,6 +49,145 @@
     } catch (e) { return null; }
   }
 
+  // ---------------------------------------------------------------------
+  // api_initiator: who sent each of the app's own same-origin calls.
+  // ---------------------------------------------------------------------
+  // The security baseline names, beside an API finding, the control the user
+  // last acted on before the call and the app code that made it. Only the
+  // CONTENT frame (the app) reports: the chrome shell's calls are agnt's own,
+  // and a passive frame has no socket. One frame per method+path per page
+  // load, never for a probe-labelled call (the audit's own re-exercise), never
+  // for a cross-origin call or an agnt route. The page cannot judge trust: the
+  // proxy keeps a frame only from a trusted connection (decided at upgrade)
+  // and drops it otherwise, so a public visitor cannot attribute a finding.
+  //
+  // Frame: { method, url: pathname (no query, so it keys like the endpoint
+  // list), control: CSS selector, label: visible text or aria-label (never an
+  // input's value), call_site: "file:line:col" }. A frame with neither control
+  // nor call_site is not sent.
+  var INITIATOR_WINDOW_MS = 1500;
+  var INITIATOR_MAX = 500;
+  var initiatorSent = {};
+  var initiatorCount = 0;
+  var lastAction = null; // { el, at }
+
+  function initiatorOn() {
+    try { return !!(frameContext && frameContext.isContent && frameContext.isContent()); }
+    catch (e) { return false; }
+  }
+
+  function clip(s, n) {
+    s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n) : s;
+  }
+
+  // actionTarget climbs from the event target to the control a user means.
+  function actionTarget(el) {
+    var cur = el;
+    for (var i = 0; cur && i < 6; i++, cur = cur.parentElement) {
+      if (cur.nodeType !== 1) continue;
+      var tag = cur.tagName;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' ||
+          tag === 'SUMMARY' || tag === 'FORM' || (cur.getAttribute && cur.getAttribute('role') === 'button')) {
+        return cur;
+      }
+    }
+    return el && el.nodeType === 1 ? el : null;
+  }
+
+  function controlLabel(el) {
+    if (!el || !el.getAttribute) return '';
+    var aria = el.getAttribute('aria-label');
+    if (aria) return clip(aria, 120);
+    var tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      // Never the value: it is what the user typed.
+      return clip(el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || '', 120);
+    }
+    return clip(el.innerText != null && el.innerText !== '' ? el.innerText : el.textContent, 120);
+  }
+
+  function controlSelector(el) {
+    try {
+      var u = window.__devtool_utils;
+      if (u && typeof u.generateSelector === 'function') {
+        var s = u.generateSelector(el);
+        if (s) return clip(s, 300);
+      }
+    } catch (e) { /* fall back below */ }
+    var parts = [];
+    for (var cur = el, i = 0; cur && cur.nodeType === 1 && i < 4; cur = cur.parentElement, i++) {
+      var p = cur.tagName.toLowerCase();
+      if (cur.id) { parts.unshift(p + '#' + cur.id); break; }
+      var cls = (cur.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+      if (cls.length) p += '.' + cls.join('.');
+      parts.unshift(p);
+    }
+    return clip(parts.join(' > '), 300);
+  }
+
+  function noteAction(el) {
+    var t = actionTarget(el);
+    if (t) lastAction = { el: t, at: Date.now() };
+  }
+
+  if (initiatorOn()) {
+    try {
+      window.addEventListener('click', function(e) { noteAction(e.target); }, true);
+      window.addEventListener('submit', function(e) { noteAction(e.submitter || e.target); }, true);
+      window.addEventListener('keydown', function(e) { if (e.key === 'Enter') noteAction(e.target); }, true);
+    } catch (e) { /* no listeners: reports carry call_site only */ }
+  }
+
+  // callSiteFrom returns the first stack frame outside agnt's own scripts as
+  // "file:line:col": same-origin files as their path, others as origin+path,
+  // never with a query string.
+  function callSiteFrom(stack, origin) {
+    var lines = String(stack || '').split('\n');
+    var re = /((?:https?|file):\/\/[^\s()]+?):(\d+):(\d+)/;
+    for (var i = 0; i < lines.length; i++) {
+      var m = re.exec(lines[i]);
+      if (!m) continue;
+      var file = m[1];
+      if (file.indexOf('/__devtool') !== -1 || file.indexOf('/__agnt') !== -1) continue;
+      try {
+        var u = new URL(file);
+        // file: URLs have the opaque origin "null"; keep their scheme.
+        file = (u.origin === origin ? '' : (u.origin === 'null' ? u.protocol + '//' : u.origin)) + u.pathname;
+      } catch (e) {
+        file = file.split('?')[0];
+      }
+      return clip(file + ':' + m[2] + ':' + m[3], 300);
+    }
+    return '';
+  }
+
+  function noteInitiator(method, target) {
+    try {
+      if (!initiatorOn() || probeLabel()) return;
+      if (initiatorCount >= INITIATOR_MAX) return;
+      var u = new URL(String(target), location.href);
+      if (u.origin !== location.origin) return;
+      var path = u.pathname;
+      if (path.indexOf('/__devtool') === 0 || path.indexOf('/__agnt') === 0) return;
+      method = String(method || 'GET').toUpperCase();
+      var key = method + ' ' + path;
+      if (initiatorSent[key]) return;
+      var control = '', label = '';
+      if (lastAction && Date.now() - lastAction.at <= INITIATOR_WINDOW_MS && lastAction.el && lastAction.el.isConnected !== false) {
+        control = controlSelector(lastAction.el);
+        label = controlLabel(lastAction.el);
+      }
+      var callSite = callSiteFrom(new Error().stack, location.origin);
+      if (!control && !callSite) return;
+      var core = window.__devtool_core;
+      if (!core || typeof core.send !== 'function') return;
+      initiatorSent[key] = true;
+      initiatorCount++;
+      core.send('api_initiator', { method: method, url: path, control: control, label: label, call_site: callSite });
+    } catch (e) { /* attribution is best-effort; never touch the call */ }
+  }
+
   // Page-load identity. Every call is stamped with the document load it was
   // made from (loadId: new on every load, reload or navigation, because the
   // bundle evaluates afresh) and the code revision within that load (rev:
@@ -298,6 +437,7 @@
       var args = arguments;
       var label = probeLabel();
       if (label) { var labelled = labelFetch(resource, options, label); if (labelled) args = labelled; }
+      if (call) noteInitiator(call.method, fetchTarget(resource));
 
       // The native call decides how a bad input fails (it rejects; it does
       // not throw), so it runs outside every try block of ours.
@@ -395,6 +535,10 @@
         }
       }
     } catch (e) { /* never let bookkeeping stop the request */ }
+
+    try {
+      if (xhr.__devtool_api) noteInitiator(xhr.__devtool_api.method, xhr.__devtool_probe_target);
+    } catch (e) { /* attribution is best-effort */ }
 
     try {
       var xlabel = probeLabel();
@@ -631,6 +775,7 @@
     replayCaptureStats: function() {
       return { on: replayCaptureOn(), sent: replayCaptureStats.sent, opaque: replayCaptureStats.opaque, unreadable: replayCaptureStats.unreadable };
     },
-    clear: clear
+    clear: clear,
+    _callSiteFrom: callSiteFrom
   };
 })();
