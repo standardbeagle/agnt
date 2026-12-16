@@ -128,7 +128,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 }
 
 func (p *postmark) sendTemplate(q *Req) Reply {
-	if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(q.Form)...); bad != nil {
+	if bad := p.gate(q, pmTo(q.Form)...); bad != nil {
 		return *bad
 	}
 	r, ok := p.oneTemplated(q, q.Form)
@@ -147,7 +147,7 @@ func (p *postmark) batchTemplates(q *Req) Reply {
 		return pmErr(422, 410, "You may only send up to 500 messages in a single batched request.")
 	}
 	for _, m := range msgs {
-		if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(asMap(m))...); bad != nil {
+		if bad := p.gate(q, pmTo(asMap(m))...); bad != nil {
 			return *bad
 		}
 	}

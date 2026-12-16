@@ -100,9 +100,14 @@
   `GET /messages/outbound/{id}/details`, `GET /bounces`, `GET /bounces/{id}`,
   `PUT /bounces/{id}/activate` and `GET /deliverystats` report the sends and
   hard bounces the mock captured, so an app can look a send up before sending
-  again, or reactivate a bounced address. They apply the filters in Postmark's
-  published server API; any other query parameter is refused with 501 rather
-  than ignored.
+  again, or reactivate a bounced address. They apply the filters Postmark
+  documents, outbound `metadata_<key>`, `subject` and `messagestream` included,
+  so an app that checks for a send by its metadata before sending again can be
+  tested; any other query parameter is refused with 501 rather than ignored.
+- **Postmark mock: a 406 without a playbook.** An address at
+  `inactive.agnt.test` hard-bounces and becomes inactive, so the next send to it
+  is 406 until `PUT /bounces/{id}/activate` (Pro, like Postmark's own bounce
+  test address, which never deactivates).
 - **Mock faults (Pro).** `mocks {action: "fault"}` makes one service fail on its
   own listener until cleared, spent (`max_hits`), reset or a playbook runs: an
   error status in the provider's error format, a delay, a dropped connection, or
