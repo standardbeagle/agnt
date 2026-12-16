@@ -83,3 +83,33 @@ func TestMocks_AdvancedGateIsLiveAtTheDaemon(t *testing.T) {
 	code, body = post(t, stripe+"/v1/coupons", "percent_off=25&duration=once", sk...)
 	proRefused("coupon after the licence is removed", code, body)
 }
+
+// A hostile GraphQL document sent to the daemon's own Braintree listener gets
+// a clean error, and the daemon and the mock keep answering. (The
+// unrecoverable-crash cases run in a child process in internal/mocks.)
+func TestMocks_HostileGraphQLDoesNotTakeDownTheDaemon(t *testing.T) {
+	d := NewForTest(t, DaemonConfig{
+		SocketPath:            shortSockPath(t),
+		MaxClients:            4,
+		WriteTimeout:          2 * time.Second,
+		StartupMonitorTimeout: 150 * time.Millisecond,
+		Advanced:              func() bool { return true },
+	})
+	dir := normalizePath(t.TempDir())
+	require.True(t, d.applyMocks(dir, outboxConfig(t, "mocks {\n services {\n braintree\n}\n}")))
+	bt := d.mocksFor(dir).Server("braintree").URL() + "/graphql"
+	hdr := []string{"Authorization", "Basic cHViOnByaXY=", "Braintree-Version", "2019-01-01"}
+	for _, q := range []string{
+		`{"query":"query { ping ...A } fragment A on Query { ...A }"}`,
+		`{"query":"query { ping ...A } fragment A on Query { ...B } fragment B on Query { ...A }"}`,
+		`{"query":"query ` + strings.Repeat("{ ping ", 100000) + `"}`,
+	} {
+		code, body := post(t, bt, q, hdr...)
+		assert.Equal(t, 200, code)
+		assert.Contains(t, body, `"errorClass":"VALIDATION"`)
+		code, body = post(t, bt, `{"query":"query { ping }"}`, hdr...)
+		require.Equal(t, 200, code)
+		require.Contains(t, body, `"ping":"pong"`)
+	}
+	assert.NotNil(t, d.mocksFor(dir), "the daemon still holds the project's mocks")
+}

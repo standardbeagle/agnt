@@ -78,3 +78,8 @@ mg=sorted(set(a+' '+b for a,b in re.findall(r'\[(GET|POST|PUT|DELETE|PATCH) (/[^
 sq=json.load(open(M+'/square.json'))
 sqv=[h['type'] for h in sq.get('x-fern-global-headers',[]) if h.get('header')=='Square-Version']
 w('square','https://github.com/square/connect-api-specification',re.sub(r'literal<"(.*)">',r'\1',sqv[0]) if sqv else '',sorted({m.upper()+' '+p for p,v in sq['paths'].items() for m in v if m in('get','post','put','delete','patch')}))
+bt=open(M+'/braintree.graphql').read()
+def gqlfields(t):
+    b=re.search(r'\ntype '+t+r' \{([\s\S]*?)\n\}',bt).group(1); b=re.sub(r'"""[\s\S]*?"""','',b)
+    return re.findall(r'\n  (\w+)[\(:]',b)
+w('braintree','https://github.com/braintree/graphql-api','',sorted(['query '+f for f in gqlfields('Query')]+['mutation '+f for f in gqlfields('Mutation')]),'the GraphQL API (Query and Mutation fields)')

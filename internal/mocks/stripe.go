@@ -120,6 +120,15 @@ func (s *stripe) Before(q *Req) *Reply {
 		r := s.err(401, "invalid_request_error", "", "", "Invalid API Key provided. agnt mock: any key starting with sk_test_ or rk_test_ works")
 		return &r
 	}
+	// Stripe expands at most four levels (docs.stripe.com/expand). The path
+	// is request input and objects refer to each other, so a longer one would
+	// otherwise recurse and clone as deep as the body is long.
+	for _, path := range s.expands(q) {
+		if strings.Count(path, ".") >= 4 {
+			r := s.err(400, "invalid_request_error", "", "expand", "You cannot expand more than 4 levels of a property. Property: "+clip(path, 200))
+			return &r
+		}
+	}
 	_, op := s.op(q)
 	if strings.HasPrefix(key, "pk_") {
 		if !browserOps[op] {

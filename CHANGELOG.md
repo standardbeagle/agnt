@@ -74,6 +74,14 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Braintree mock (Pro).** Braintree's GraphQL API at `/graphql`: `ping`,
+  `chargePaymentMethod`, `authorizePaymentMethod`, `captureTransaction`,
+  `voidTransaction`, `refundTransaction` and `reverseTransaction`, with the
+  published `fake-valid-*-nonce` values and the sandbox test amounts (processor
+  declined, failed, gateway rejected). `apiRequestKey` returns the same
+  transaction. The server SDKs call an XML gateway Braintree does not document,
+  so they cannot use the mock; webhooks are not sent, because Braintree does not
+  document how `bt_signature` and `bt_payload` are made.
 - **Square mock (Pro).** Card payments from Square's published Sandbox card
   tokens: create, get, list, complete, cancel (also by idempotency key), and
   refunds that settle shortly after. The failure tokens (declined, bad CVV,

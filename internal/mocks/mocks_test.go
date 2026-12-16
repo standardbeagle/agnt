@@ -160,7 +160,12 @@ func TestUnsupportedNeverSucceeds(t *testing.T) {
 				continue
 			}
 			m, p, _ := strings.Cut(row.Operation, " ")
-			out := r.do(n, m, paramRe.ReplaceAllString(p, "x1"), "", "Authorization", sk)
+			var out reply
+			if m == "query" || m == "mutation" { // a GraphQL field: ask for it at the one endpoint
+				out = r.do(n, "POST", "/graphql", `{"query":"`+m+` { `+p+` }"}`, "Authorization", btAuth, "Braintree-Version", "2019-01-01")
+			} else {
+				out = r.do(n, m, paramRe.ReplaceAllString(p, "x1"), "", "Authorization", sk)
+			}
 			if out.Code != 501 {
 				t.Errorf("%s %s: %d %s", n, row.Operation, out.Code, out.Raw)
 			}
