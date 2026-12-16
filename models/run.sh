@@ -31,7 +31,7 @@ build() {
   mkdir -p "$out/bin"
   if [ -z "${AGNT_BIN:-}" ]; then
     (cd "$repo" && go build -o "$out/bin/agnt" ./cmd/agnt) || { note "agnt did not build"; exit 2; }
-    cp "$out/bin/agnt" "$out/bin/agnt-daemon"
+    rm -f "$out/bin/agnt-daemon" && cp "$out/bin/agnt" "$out/bin/agnt-daemon"
     export AGNT_BIN=$out/bin/agnt
   fi
   (cd "$repo" && go build -o "$out/bin/statewalk-driver" ./models/driver) || { note "the driver did not build"; exit 2; }

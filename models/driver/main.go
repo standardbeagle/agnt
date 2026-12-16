@@ -1,3 +1,5 @@
+//go:build linux
+
 // Command driver is agnt's statewalk driver: it speaks statewalk's JSON-lines driver protocol (v1)
 // on stdin and stdout and binds the models in models/*.kdl to agnt through its public surface only:
 // the agnt CLI (`agnt daemon`, `agnt run`, `agnt allow`, `agnt session list`), the MCP tools served by
@@ -5,7 +7,8 @@
 //
 // Every reset starts a fresh agnt world: its own daemon on its own socket, with HOME and the XDG
 // directories inside a temporary root, so it never touches the machine's shared daemon. The binary
-// under test is AGNT_BIN (default: agnt on PATH).
+// under test is AGNT_BIN (default: agnt on PATH). It builds on Linux only: it opens sessions on a
+// pseudo-terminal and reads /proc to find a world's daemon.
 //
 // The environment actions (a daemon crash, a project directory removed) are the one place the driver
 // reaches past the public surface, as the models' contracts name (models/README.md).
