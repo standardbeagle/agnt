@@ -19,7 +19,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -88,10 +91,24 @@ func main() {
 		b     binding
 		w     *world
 	)
-	defer func() {
+	// The world is closed on every way out: bye, end of input, or statewalk stopping the driver.
+	var closeMu sync.Mutex
+	closeWorld := func() {
+		closeMu.Lock()
+		defer closeMu.Unlock()
 		if w != nil {
 			w.close()
+			w = nil
 		}
+	}
+	defer closeWorld()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	go func() {
+		s := <-sig
+		logf("driver: %v: closing the world", s)
+		closeWorld()
+		os.Exit(3)
 	}()
 	for in.Scan() {
 		var r request
@@ -120,12 +137,12 @@ func main() {
 				rep = reply{Result: "ok", Driver: "agnt-statewalk-driver", Adapters: []string{"api"}}
 			}
 		case "reset":
-			if w != nil {
-				w.close()
-				w = nil
-			}
-			var err error
-			if w, err = newWorld(ctx); err != nil {
+			closeWorld()
+			nw, err := newWorld(ctx)
+			closeMu.Lock()
+			w = nw
+			closeMu.Unlock()
+			if err != nil {
 				rep = fault("reset: %v", err)
 			} else {
 				rep = b.reset(ctx, w, r.Fixture)
