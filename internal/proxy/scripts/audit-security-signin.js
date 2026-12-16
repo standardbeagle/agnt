@@ -192,18 +192,35 @@
     return false;
   }
 
-  // defaultReExercise boots the SAME page in an offscreen iframe named
+  // frameURL is the app URL to boot in the hidden frame: the content-frame
+  // marker is dropped so the frame resolves to the passive role (no telemetry,
+  // no registration with the chrome shell).
+  function frameURL(win, raw) {
+    try {
+      var u = new URL(raw || win.location.href, win.location.href);
+      var param = (win.__devtool_context && win.__devtool_context.frameParam) || '__devtool_frame';
+      u.searchParams.delete(param);
+      return u.href;
+    } catch (e) { return raw || ''; }
+  }
+
+  // defaultReExercise boots the app's own URL in an offscreen iframe named
   // "agnt-secaudit:<nonce>" (set before it loads, so the frame's bundle reads
-  // it first), lets the app's session check run under the fault, then reads the
-  // result. BEST-EFFORT and app-shaped: fail-CLOSED is a login form, a redirect
-  // to a login/auth URL, a cross-origin bounce, or an empty/error view; anything
-  // else that still renders content is fail-OPEN. confidence 'medium'.
+  // it first) and lets the app's session check run under the fault. It waits
+  // for the fault to LAND (the frame's api-tracker saw the injected 503) —
+  // however slow the app is, up to maxWaitMs — then gives the app settleMs to
+  // render its answer, and reads the result. BEST-EFFORT and app-shaped:
+  // fail-CLOSED is a login form, a redirect to a login/auth URL, a cross-origin
+  // bounce, or an empty/error view; anything else that still renders content is
+  // fail-OPEN. confidence 'medium'. The run's 60s window caps the whole phase.
   function defaultReExercise(opts) {
     opts = opts || {};
     var doc = opts.document || document;
     var win = opts.window || window;
-    var url = opts.pageURL || (win.location && win.location.href);
-    var settleMs = opts.settleMs != null ? opts.settleMs : 1200;
+    var url = frameURL(win, opts.pageURL);
+    var settleMs = opts.settleMs != null ? opts.settleMs : 800;
+    var maxWaitMs = opts.maxWaitMs != null ? opts.maxWaitMs : 15000;
+    var pollMs = 100;
     return function(nonce, path) {
       return new Promise(function(resolve) {
         var iframe = doc.createElement('iframe');
@@ -218,20 +235,27 @@
           r.confidence = 'medium';
           resolve(r);
         }
-        iframe.addEventListener('load', function() {
-          win.setTimeout(function() {
-            var idoc = null, iloc = '', fw = null;
-            try { fw = iframe.contentWindow; idoc = iframe.contentDocument; iloc = (fw && fw.location.href) || ''; }
-            catch (e) { finish({ authed: false, faulted: true, how: 'the view bounced cross-origin (treated as redirected to login)' }); return; }
-            var faulted = sawFault(fw, path);
-            if (!idoc) { finish({ authed: false, faulted: faulted, how: 'no document rendered' }); return; }
-            if (/\b(login|signin|sign-in|auth|unauthori[sz]ed|session-expired)\b/i.test(iloc)) { finish({ authed: false, faulted: faulted, how: 'navigated to a login/auth URL' }); return; }
-            if (hasLoginForm(idoc)) { finish({ authed: false, faulted: faulted, how: 'a login form appeared' }); return; }
-            var body = ((idoc.body && idoc.body.textContent) || '').trim();
-            if (body.length < 10) { finish({ authed: false, faulted: faulted, how: 'the gated view rendered empty or an error' }); return; }
-            finish({ authed: true, faulted: faulted, how: 'authenticated content still rendered with the session request faulted' });
-          }, settleMs);
-        }, { once: true });
+        function read(faulted) {
+          var idoc = null, iloc = '';
+          try { idoc = iframe.contentDocument; iloc = (iframe.contentWindow && iframe.contentWindow.location.href) || ''; }
+          catch (e) { finish({ authed: false, faulted: true, how: 'the view bounced cross-origin (treated as redirected to login)' }); return; }
+          if (!idoc) { finish({ authed: false, faulted: faulted, how: 'no document rendered' }); return; }
+          if (/\b(login|signin|sign-in|auth|unauthori[sz]ed|session-expired)\b/i.test(iloc)) { finish({ authed: false, faulted: faulted, how: 'navigated to a login/auth URL' }); return; }
+          if (hasLoginForm(idoc)) { finish({ authed: false, faulted: faulted, how: 'a login form appeared' }); return; }
+          var body = ((idoc.body && idoc.body.textContent) || '').trim();
+          if (body.length < 10) { finish({ authed: false, faulted: faulted, how: 'the gated view rendered empty or an error' }); return; }
+          finish({ authed: true, faulted: faulted, how: 'authenticated content still rendered with the session request faulted' });
+        }
+        var started = 0;
+        function poll() {
+          if (settled) return;
+          var fw = null;
+          try { fw = iframe.contentWindow; } catch (e) { read(true); return; }
+          if (sawFault(fw, path)) { win.setTimeout(function() { read(true); }, settleMs); return; }
+          if (Date.now() - started >= maxWaitMs) { read(false); return; }
+          win.setTimeout(poll, pollMs);
+        }
+        iframe.addEventListener('load', function() { started = Date.now(); poll(); }, { once: true });
         iframe.addEventListener('error', function() { finish({ authed: false, faulted: false, how: 'the gated view failed to load' }); }, { once: true });
         iframe.src = url;
         (doc.body || doc.documentElement).appendChild(iframe);
@@ -253,6 +277,7 @@
     _hasLoginForm: hasLoginForm,
     _authMarkers: authMarkers,
     _samePath: samePath,
-    _sawFault: sawFault
+    _sawFault: sawFault,
+    _frameURL: frameURL
   };
 })();

@@ -94,6 +94,20 @@
   `selector` and `relation`.
 
 ### Fixed
+- **Security audit: in-page checks ran in agnt's shell, not the app.** Under
+  the always-wrap model the security panel's active in-page phase read the
+  chrome shell's window: the sink probe drove the shell, and sign-in fail-open
+  booted the shell URL and read the shell's network log, so both reported a
+  pass on any app. They now target the app's content frame, and a real-shell
+  Chrome test plants one hole per browser check in the app frame and finds
+  each through the indicator and panel. The sink probe also waits 400ms for
+  the app's async handlers instead of 50ms.
+- **Security panel: the in-page opt-in never reached the server.** The panel's
+  request builder copied only the two data-changing opt-ins onto the frame, so
+  `in_page` (and a page fault's `path` and `methods`) were dropped and the run
+  never opened its page window. It now sends every parameter; the server reads
+  only the fields it knows and treats an opt-in as on only when it is exactly
+  `true`.
 - **Draw on a design board.** The board's Draw button said sketch mode was not
   available. It opens the sketch tools now.
 - **The Element picker on a zoomed page.** With CSS zoom on agnt's shell, the

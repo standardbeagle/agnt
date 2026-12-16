@@ -2454,7 +2454,7 @@
       description: 'Actively probe the endpoints agnt saw this app call',
       fn: function() {
         if (!securityRequest) return { error: 'Security probe client not loaded' };
-        if (!w.__devtool_security_panel) return { error: 'Security panel not loaded' };
+        if (!window.__devtool_security_panel) return { error: 'Security panel not loaded' };
         openSecurityPanel();
         return { interactive: true };
       }
@@ -3150,12 +3150,14 @@
       // Resolves the collected findings; never rejects.
       runActive: function(cb) {
         var found = [];
+        // The app's window: the shell's active content frame under always-wrap
+        // (the indicator lives in the shell), else this window.
+        var app = targetWindow();
         function collect(res) { if (res && res.findings) found = found.concat(res.findings); }
-        var sink = (w.__devtool_audit_security_active && w.__devtool_audit_security_active.runActive)
-          ? w.__devtool_audit_security_active.runActive({ window: w })
-          : Promise.resolve(null);
+        var A = app.__devtool_audit_security_active || window.__devtool_audit_security_active;
+        var sink = (A && A.runActive) ? A.runActive({ window: app, settleMs: 400 }) : Promise.resolve(null);
         Promise.resolve(sink).then(collect, function() {}).then(function() {
-          var S = w.__devtool_audit_security_signin;
+          var S = window.__devtool_audit_security_signin;
           if (!S || typeof S.run !== 'function') return null;
           return S.run({
             page: {
@@ -3164,19 +3166,31 @@
               },
               clear: function(done) { securityRequest('page-fault-clear', {}, function(result, error) { done(result, error); }); }
             },
-            observeSession: function() { return S.liveObserveSession(w); },
-            reExercise: S.defaultReExercise({ window: w, document: document })
+            location: app.location,
+            observeSession: function() { return S.liveObserveSession(app); },
+            // Boot the app's own URL inside the app's document. defaultReExercise
+            // drops the content-frame marker, so the hidden frame resolves to the
+            // passive role: no telemetry, no shell registration — only its
+            // labelled fetch/XHR, which carry the fault.
+            reExercise: S.defaultReExercise({ window: app, document: app.document })
           }).then(function(f) { if (f) found.push(f); });
         }).then(function() { cb(found); }, function() { cb(found); });
       }
     };
-    securityPanelCtl = w.__devtool_security_panel.open({
+    securityPanelCtl = window.__devtool_security_panel.open({
       root: wrap,
       api: api,
       tokens: { colors: (typeof TOKENS !== 'undefined' && TOKENS.colors) || {} },
       onClose: removeWrap
     });
+    return wrap;
   }
+  // Same-frame readers (and the chromee2e) open the real panel through this.
+  I.openSecurityPanel = openSecurityPanel;
+  // Exposed for the real-shell chromee2e, which drives the Security action the
+  // way the Tools menu does and reads the attachment it adds to the panel.
+  I.runAuditAction = runAuditAction;
+  I.auditActions = AUDIT_ACTIONS;
 
   function runAuditAction(action) {
     function handleResult(result) {

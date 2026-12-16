@@ -200,3 +200,16 @@ describe('live default heuristics', () => {
     expect(m.hasContent).toBe(true);
   });
 });
+
+describe('re-exercise frame URL', () => {
+  it('drops the content-frame marker so the hidden frame is passive', () => {
+    const S = window.__devtool_audit_security_signin;
+    const win = { location: { href: 'http://127.0.0.1:5173/dash?tab=2&__devtool_frame=f1' }, __devtool_context: { frameParam: '__devtool_frame' } };
+    expect(S._frameURL(win)).toBe('http://127.0.0.1:5173/dash?tab=2');
+  });
+  it('near miss: leaves an unmarked URL as it is', () => {
+    const S = window.__devtool_audit_security_signin;
+    const win = { location: { href: 'http://127.0.0.1:5173/dash?tab=2' } };
+    expect(S._frameURL(win)).toBe('http://127.0.0.1:5173/dash?tab=2');
+  });
+});

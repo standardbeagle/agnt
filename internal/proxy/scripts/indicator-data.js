@@ -225,9 +225,18 @@
     }
     if (onProgress) securityProgress[requestID] = onProgress;
     var payload = { request_id: requestID, action: action };
+    // Every param goes on the frame (in_page, page-fault's path/methods, …);
+    // an allow-list here once dropped in_page and path silently, so the run
+    // never opened its page window. The two data-changing opt-ins are sent
+    // only when true, and request_id/action cannot be overridden.
     if (params) {
-      if (params.allow_state_change) payload.allow_state_change = true;
-      if (params.allow_delete) payload.allow_delete = true;
+      for (var k in params) {
+        if (!Object.prototype.hasOwnProperty.call(params, k) || k === 'request_id' || k === 'action') continue;
+        var v = params[k];
+        if (v === undefined || v === null) continue;
+        if ((k === 'allow_state_change' || k === 'allow_delete') && v !== true) continue;
+        payload[k] = v;
+      }
     }
     var sent = core.send('security_request', payload);
     if (!sent && callback) {
