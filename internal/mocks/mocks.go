@@ -120,6 +120,9 @@ type Req struct {
 	List   []any // a JSON array body
 	notes  []string
 	replay bool
+	// unsupported marks a call the operation refused as unsupported (a
+	// filter it does not apply), so the log lists it with the unsupported.
+	unsupported bool
 }
 
 // Note adds a line to the request's log entry.

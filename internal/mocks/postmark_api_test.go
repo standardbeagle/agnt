@@ -303,3 +303,48 @@ func TestPostmarkTooLargeIs413(t *testing.T) {
 		t.Errorf("an oversized body: %d", p.Code)
 	}
 }
+
+// A bounce whose CanActivate is false is refused with Postmark's 1003, as is a
+// second activation; recovery code that skips the check is caught.
+func TestPostmarkActivateNeedsCanActivate(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`), 200)
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
+	for _, b := range pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces") {
+		bounce := b.(map[string]any)
+		path := fmt.Sprintf("/bounces/%d/activate", int64(bounce["ID"].(float64)))
+		if bounce["CanActivate"] == true {
+			r.must(r.postmark("PUT", path, ""), 200)
+		}
+		pmCode(t, r.postmark("PUT", path, ""), 422, 1003)
+	}
+}
+
+// Postmark's send checks: at most 50 recipients in all, and every Cc and Bcc
+// address must parse.
+func TestPostmarkRecipientChecks(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	many := strings.TrimSuffix(strings.Repeat("x@example.com,", 51), ",")
+	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+many+`","Subject":"s","TextBody":"t"}`), 422, 300)
+	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Cc":"not an address","Subject":"s","TextBody":"t"}`), 422, 300)
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+strings.TrimSuffix(strings.Repeat("x@example.com,", 50), ",")+`","Subject":"s","TextBody":"t"}`), 200)
+}
+
+// An offset near the integer limit is refused, not a panic in the slice.
+func TestPostmarkHugeOffset(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	pmCode(t, r.postmark("GET", "/messages/outbound?count=1&offset=9223372036854775807", ""), 422, 700)
+	pmCode(t, r.postmark("GET", "/bounces?count=1&offset=9223372036854775807", ""), 422, 1000)
+}
+
+// A search refused for a filter the mock does not apply is listed with the
+// unsupported calls, where an assistant looks for what the mock could not do.
+func TestPostmarkRefusedFilterIsLoggedUnsupported(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	if p := r.postmark("GET", "/messages/outbound?count=10&offset=0&color=x", ""); p.Code != 501 {
+		t.Fatalf("%d %s", p.Code, p.Raw)
+	}
+	if c := r.set.Calls("postmark", true, 10); len(c) != 1 {
+		t.Fatalf("unsupported calls: %+v", c)
+	}
+}

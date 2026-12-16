@@ -201,6 +201,7 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 			}
 		}
 		if name == "" {
+			q.unsupported = true
 			r := p.srv.prov.Fail(q, FailUnsupported, 501, fmt.Sprintf("agnt mock: the %s filter is not supported by the Postmark mock, so nothing was searched. It applies: %s", clip(redact(k), 60), strings.Join(known, ", ")))
 			return nil, &r
 		}
@@ -216,7 +217,7 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 func pmPage(f map[string]string, code int) (count, offset int, bad *Reply) {
 	count, err1 := strconv.Atoi(f["count"])
 	offset, err2 := strconv.Atoi(f["offset"])
-	if err1 != nil || err2 != nil || count < 1 || count > 500 || offset < 0 || count+offset > 10000 {
+	if err1 != nil || err2 != nil || count < 1 || count > 500 || offset < 0 || offset > 10000-count {
 		r := pmErr(422, code, "The 'count' and 'offset' query parameters are required; count is 1 to 500, and count + offset at most 10,000.")
 		return 0, 0, &r
 	}
@@ -402,12 +403,16 @@ func (p *postmark) getBounce(q *Req) Reply {
 }
 
 // activateBounce reactivates the bounced address, so sends to it are accepted
-// again. Activating a bounce that did not deactivate its address changes
-// nothing.
+// again. A bounce whose CanActivate is false (it did not deactivate its
+// address, or the address is active again) is refused with Postmark's 1003, so
+// recovery code that skips the CanActivate check is caught.
 func (p *postmark) activateBounce(q *Req) Reply {
 	b, bad := p.bounceByID(q)
 	if bad != nil {
 		return *bad
+	}
+	if b.info["CanActivate"] != true {
+		return pmErr(422, 1003, "Due to the type of bounce, this address cannot be reactivated.")
 	}
 	if b.info["Inactive"] == true {
 		delete(p.inactive, b.email)

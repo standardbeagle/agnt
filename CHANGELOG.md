@@ -242,6 +242,11 @@
   (256 KB each, 32 MB in all), inactive addresses count toward the mock's
   object limit, and the last bounce of an inactive address is never evicted.
   Messages list attachment names and display names.
+  Activating a bounce whose `CanActivate` is false is refused (ErrorCode 1003);
+  a send to more than 50 recipients or with a bad Cc or Bcc address is refused
+  (300); an offset near the integer limit is refused instead of panicking. A
+  search refused for an unknown filter is logged as unsupported, and a
+  `lost_response` call's log keeps the answer the caller never saw.
 - **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
   The daemon never turned on its state file, and a graceful stop would have
   emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a

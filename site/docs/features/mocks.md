@@ -75,6 +75,12 @@ Only Stripe's published test cards work: `4242 4242 4242 4242` pays,
 `4000 0000 0000 0002` is declined, `4000 0000 0000 3220` asks for 3-D Secure. Any
 other card number is refused. So is a live key. Neither is written to the log.
 
+Postmark takes `POSTMARK_API_TEST` or a server token. Declare the right one as
+`token "<guid>"` on `services.postmark` and any other is refused with 401
+(ErrorCode 10). Without it the mock cannot tell a wrong GUID from the right
+one: it refuses only tokens that are not GUID-shaped, so a test of a revoked
+or wrong token needs the declared token.
+
 ## See what happened
 
 The panel gets a **Mocks** tab with every call, its request and response, and
@@ -199,8 +205,10 @@ any of them. A fault that another one beat keeps its `max_hits` for the next
 request and is not named in that call's log.
 
 A Postmark recipient at `inactive.agnt.test` (any name before the `@`)
-hard-bounces and becomes inactive, so the next send to it is 406 until the
-bounce is reactivated with `PUT /bounces/{id}/activate`. The app can look up
+hard-bounces and becomes inactive, so the next send to it is refused (HTTP 422,
+ErrorCode 406) until the
+bounce is reactivated with `PUT /bounces/{id}/activate`. A bounce whose
+`CanActivate` is false is refused (ErrorCode 1003). The app can look up
 what it sent with `GET /messages/outbound`, including a `metadata_<key>`
 search (one metadata field per search, as on Postmark). Dates in these APIs
 are US Eastern, as on Postmark, and searches cover the `outbound` stream unless

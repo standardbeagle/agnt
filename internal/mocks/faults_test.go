@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -292,5 +293,47 @@ func TestFaultLostResponseAbortsAWriterThatCannotBeHijacked(t *testing.T) {
 	}
 	if c := r.set.Calls("postmark", false, 1); len(c) != 1 || c[0].Status != 0 {
 		t.Errorf("call log: %+v, want one call with no status", c)
+	}
+}
+
+// The log keeps the answer a lost_response hid: a lost 401 did no work.
+func TestFaultLostResponseLogsTheLostAnswer(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "lost_response", MaxHits: 1}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("POST", r.set.Server("postmark").URL()+"/email", strings.NewReader(pmSend))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(pmTok, "not-a-token")
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatal("lost_response answered")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if c := r.set.Calls("postmark", false, 1); len(c) == 1 {
+			full, _ := r.set.CallByID(c[0].ID)
+			if !strings.Contains(full.Fault, "would have been 401") || !strings.Contains(full.Response, "(lost)") || !strings.Contains(full.Response, `"ErrorCode":10`) {
+				t.Fatalf("call: fault %q response %q", full.Fault, full.Response)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no call logged")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A service holds at most 20 faults.
+func TestFaultCap(t *testing.T) {
+	r := newRig(t, "postmark")
+	for i := range maxFaults {
+		if _, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss", Path: fmt.Sprintf("^/nothing-%d$", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "clear them first") {
+		t.Fatalf("fault 21: %v", err)
 	}
 }

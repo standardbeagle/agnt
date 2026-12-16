@@ -121,6 +121,9 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 	}()
 	reply, lost := srv.answer(q, call)
 	call.Request = describe(q)
+	if q.unsupported {
+		call.Supported = false
+	}
 	if lost {
 		// The caller sees the connection close with no answer.
 		panicAfter(w)
@@ -318,7 +321,16 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 		return srv.prov.Fail(q, FailFault, 500, "agnt mock: no answer"), false
 	}
 	if faultKind(acted) == proxy.ChaosLostResponse {
-		call.Fault += ": the work was done and the answer lost"
+		// The answer the caller never saw is kept in the log: a lost 401 did
+		// no work, a lost 200 did.
+		lostReply := holder.reply
+		call.Fault += fmt.Sprintf(": the answer was lost; it would have been %d", lostReply.Status)
+		if b := lostReply.Raw; b != nil || lostReply.Body != nil {
+			if b == nil {
+				b = jsonBytes(lostReply.Body)
+			}
+			call.Response = "(lost) " + redactClip(string(b), maxLogged)
+		}
 		return Reply{}, true
 	}
 	if !wait() {

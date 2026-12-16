@@ -626,12 +626,19 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 		return fail(300, "Invalid 'From' address: '"+clip(redact(str(m["From"])), 100)+"'.")
 	}
 	to := addrs(m["To"])
-	if len(to)+len(addrs(m["Cc"]))+len(addrs(m["Bcc"])) == 0 {
+	n := len(to) + len(addrs(m["Cc"])) + len(addrs(m["Bcc"]))
+	if n == 0 {
 		return fail(300, "Zero recipients specified")
 	}
-	for _, a := range to {
-		if !validAddr(a) {
-			return fail(300, "Error parsing 'To': Illegal email address '"+clip(redact(a), 100)+"'.")
+	if n > 50 {
+		// Postmark documents at most 50 recipients, To, Cc and Bcc combined.
+		return fail(300, "Too many recipients: "+strconv.Itoa(n)+". A message may have at most 50, To, Cc and Bcc combined.")
+	}
+	for _, field := range []string{"To", "Cc", "Bcc"} {
+		for _, a := range addrs(m[field]) {
+			if !validAddr(a) {
+				return fail(300, "Error parsing '"+field+"': Illegal email address '"+clip(redact(a), 100)+"'.")
+			}
 		}
 	}
 	if needBody && str(m["HtmlBody"]) == "" && str(m["TextBody"]) == "" {
