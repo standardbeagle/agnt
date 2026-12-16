@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pmSend = `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`
@@ -69,8 +70,18 @@ func TestFaultLostResponseOnTheListener(t *testing.T) {
 		resp.Body.Close()
 		t.Fatalf("lost_response answered %d %s; want a dropped connection", resp.StatusCode, b)
 	}
-	if len(r.mail) != 1 {
-		t.Fatalf("the mock did the work %d times, want once", len(r.mail))
+	// The work is visible through the mock's own API (read under its lock);
+	// r.mail is written on the server's goroutine.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := r.postmark("GET", "/messages/outbound?count=10&offset=0", "")
+		if got.JSON["TotalCount"] == float64(1) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the mock did not do the work once: %s", got.Raw)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
