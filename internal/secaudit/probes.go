@@ -34,10 +34,13 @@ func securityHeaderProbe(st *runState, ep Endpoint, base *probeResponse) error {
 		missing = append(missing, "X-Content-Type-Options: nosniff")
 	}
 	// Server/X-Powered-By version disclosure.
-	disclosed := ""
-	if s := h.Get("X-Powered-By"); s != "" {
-		disclosed = "X-Powered-By: " + s
+	var named []string
+	for _, k := range []string{"Server", "X-Powered-By", "X-AspNet-Version", "X-AspNetMvc-Version"} {
+		if v := h.Get(k); v != "" {
+			named = append(named, k+": "+v)
+		}
 	}
+	disclosed := strings.Join(named, "; ")
 
 	if len(missing) == 0 && disclosed == "" {
 		st.add(Finding{Check: check, Side: "api", Status: StatusPassed, Where: stripQuery(ep.Path),
@@ -59,7 +62,7 @@ func securityHeaderProbe(st *runState, ep Endpoint, base *probeResponse) error {
 		st.add(Finding{
 			Check: check, Side: "api", Status: StatusFound, Severity: SeverityInfo, Confidence: ConfidenceHigh,
 			Where: stripQuery(ep.Path), What: "response discloses the server stack", Evidence: snippet(disclosed, 120),
-			Fix: "remove or blank X-Powered-By so the stack and version are not advertised",
+			Fix: "remove or blank the Server and X-Powered-By headers (for example Kestrel's AddServerHeader=false, Express's app.disable('x-powered-by')) so the stack and version are not advertised",
 		})
 	}
 	return nil
@@ -218,6 +221,36 @@ func missingAuthProbe(ctx context.Context, st *runState, ep Endpoint, base *prob
 		// werr: the page could not send (ErrPageUnavailable or refused) — fall
 		// through to the unauthenticated-only heuristic below.
 	}
+	// With a supplied session, base carried it: compare with the same
+	// request sent without it.
+	if st.cl.hasSession() {
+		without, err := st.cl.sendNoSession(ctx, "GET", ep.Path, nil, "")
+		if err != nil {
+			return err
+		}
+		switch {
+		case !leaks(base):
+			st.add(Finding{Check: check, Status: StatusPassed, Where: path,
+				What: "even with the supplied session the endpoint returned no data (status " + itoa(base.Status) + "), so missing-auth is not shown"})
+		case leaks(without):
+			re, cerr := st.cl.sendNoSession(ctx, "GET", ep.Path, nil, "")
+			if cerr != nil {
+				return cerr
+			}
+			again := leaks(re)
+			st.add(Finding{
+				Check: check, Status: StatusFound, Severity: SeverityHigh, Confidence: confOf(again),
+				Where: path, Method: ep.Method,
+				What:     "the endpoint returned the same data with the supplied session and with no session at all — authentication is not enforced",
+				Evidence: "status " + itoa(without.Status) + " with no session; body " + snippet(without.Body, 160),
+				Fix:      "require and verify an authenticated session on this endpoint before returning data",
+			})
+		default:
+			st.add(Finding{Check: check, Status: StatusPassed, Where: path,
+				What: "the endpoint returned data with the supplied session and refused the no-session request (status " + itoa(without.Status) + ")"})
+		}
+		return nil
+	}
 	if leaks(base) {
 		withGarbage, err := st.cl.send(ctx, ep.Method, ep.Path,
 			map[string]string{"Authorization": "Bearer agnt-invalid-credential"}, "")
@@ -336,6 +369,7 @@ func injectionProbe(ctx context.Context, st *runState, ep Endpoint, base *probeR
 	}
 
 	// Path traversal.
+	st.cl.resetWindow()
 	travProbe := cloneQuery(query)
 	travProbe.Set(key, "../../../../etc/passwd")
 	tr, err := st.cl.send(ctx, "GET", basePath+"?"+travProbe.Encode(), nil, "")
@@ -356,6 +390,7 @@ func injectionProbe(ctx context.Context, st *runState, ep Endpoint, base *probeR
 	}
 
 	// Template injection (reflected arithmetic).
+	st.cl.resetWindow()
 	tmplProbe := cloneQuery(query)
 	marker := "{{7*7}}" // if evaluated → 49
 	tmplProbe.Set(key, marker)
@@ -451,10 +486,15 @@ func looksLikeStackTrace(body string) bool {
 
 // ── JWT weaknesses ───────────────────────────────────────────────────────────
 
+// noJWTReason is why the JWT checks did not run. The proxy redacts
+// Authorization from the traffic agnt reads, so a token the app sent is never
+// on hand: these checks can only run on a token the operator supplies.
+const noJWTReason = "no bearer JWT to forge from: the proxy redacts Authorization from the traffic agnt reads, so the app's token is never seen; pass session_header \"Authorization: Bearer <a test account's JWT>\" to run it"
+
 func jwtProbe(ctx context.Context, st *runState, ep Endpoint) error {
 	const check = "jwt"
 	if ep.BearerToken == "" || !isJWT(ep.BearerToken) {
-		st.notTested(check, "no JWT bearer token was observed for "+stripQuery(ep.Path)+"; JWT weaknesses not tested")
+		st.notTested(check, noJWTReason)
 		return nil
 	}
 	// Forge an alg:none token keeping the original claims. If the server

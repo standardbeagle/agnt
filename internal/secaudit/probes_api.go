@@ -39,16 +39,18 @@ func queryInjectionProbes(ctx context.Context, st *runState, ep Endpoint, base *
 		}
 		return nil
 	}
-	if err := openRedirectProbe(ctx, st, basePath, query, key); err != nil {
-		return err
+	for _, fn := range []func() error{
+		func() error { return openRedirectProbe(ctx, st, basePath, query, key) },
+		func() error { return reflectedXSSProbe(ctx, st, basePath, query, key) },
+		func() error { return nosqlProbe(ctx, st, basePath, query, key, base) },
+		func() error { return commandInjectionProbe(ctx, st, basePath, query, key, base) },
+	} {
+		st.cl.resetWindow() // each check is judged on its own answers
+		if err := fn(); err != nil {
+			return err
+		}
 	}
-	if err := reflectedXSSProbe(ctx, st, basePath, query, key); err != nil {
-		return err
-	}
-	if err := nosqlProbe(ctx, st, basePath, query, key, base); err != nil {
-		return err
-	}
-	return commandInjectionProbe(ctx, st, basePath, query, key, base)
+	return nil
 }
 
 func withParam(q url.Values, key, val string) string {
@@ -248,22 +250,20 @@ func arithChallenge() (int, int) {
 // state-change opt-in. They send their own bodies; the caller has already
 // confirmed consent and that the method mutates.
 func bodyProbes(ctx context.Context, st *runState, ep Endpoint, base *probeResponse) error {
-	if err := massAssignmentProbe(ctx, st, ep); err != nil {
-		return err
+	for _, fn := range []func() error{
+		func() error { return massAssignmentProbe(ctx, st, ep) },
+		func() error { return typeConfusionProbe(ctx, st, ep, base) },
+		func() error { return oversizedBodyProbe(ctx, st, ep, base) },
+		func() error { return csrfOriginProbe(ctx, st, ep) },
+		func() error { return graphqlIntrospectionProbe(ctx, st, ep) },
+		func() error { return doubleSubmitProbe(ctx, st, ep) },
+	} {
+		st.cl.resetWindow() // each check is judged on its own answers
+		if err := fn(); err != nil {
+			return err
+		}
 	}
-	if err := typeConfusionProbe(ctx, st, ep, base); err != nil {
-		return err
-	}
-	if err := oversizedBodyProbe(ctx, st, ep, base); err != nil {
-		return err
-	}
-	if err := csrfOriginProbe(ctx, st, ep); err != nil {
-		return err
-	}
-	if err := graphqlIntrospectionProbe(ctx, st, ep); err != nil {
-		return err
-	}
-	return doubleSubmitProbe(ctx, st, ep)
+	return nil
 }
 
 // massAssignmentProbe adds privileged fields the client was never offered and

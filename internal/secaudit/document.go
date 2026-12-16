@@ -21,6 +21,9 @@ var (
 	sessionNameRe = regexp.MustCompile(`(?i)(sess|^sid$|\.sid$|auth|token|jwt|remember)`)
 )
 
+// documentChecks are the checks documentProbes runs on each HTML document.
+var documentChecks = []string{"page-headers", "csp-quality", "cookie-flags", "source-maps"}
+
 func documentProbes(ctx context.Context, st *runState, pages []string) error {
 	if len(pages) == 0 {
 		pages = []string{"/"}
@@ -38,7 +41,21 @@ func documentProbes(ctx context.Context, st *runState, pages []string) error {
 			}
 			return err
 		}
+		if resp.Status == 401 || resp.Status == 403 {
+			// The document is behind sign-in: say that, not "nothing observed".
+			why := "the document " + stripQuery(page) + " answered " + itoa(resp.Status) + " without a session; pass a test account's credential (session_header) to test it"
+			if st.cl.hasSession() {
+				why = "the document " + stripQuery(page) + " answered " + itoa(resp.Status) + " even with the supplied session"
+			}
+			for _, c := range documentChecks {
+				st.notTested(c, why)
+			}
+			continue
+		}
 		if resp.Status >= 400 || !strings.Contains(strings.ToLower(resp.Headers.Get("Content-Type")), "html") {
+			for _, c := range documentChecks {
+				st.notTested(c, strings.TrimSpace("the document "+stripQuery(page)+" answered "+itoa(resp.Status)+" "+resp.Headers.Get("Content-Type"))+", not an HTML page")
+			}
 			continue
 		}
 		where := stripQuery(page)

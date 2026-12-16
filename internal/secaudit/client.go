@@ -46,7 +46,49 @@ type client struct {
 
 	ticker *time.Ticker
 	sem    chan struct{}
+
+	// session, when the caller supplied one, is added to every direct
+	// request that does not set that header itself and is not marked
+	// NoSession. It is never logged, echoed or stored: runState.add scrubs
+	// its value out of every finding.
+	session *Session
+
+	// The answer window: statuses seen since the last resetWindow. A check
+	// whose window holds only 401/403 answers never reached the code it
+	// tests, so it is reported not tested rather than passed.
+	winAll, win401, win403 int
 }
+
+// Session is a credential the caller supplied for the authenticated half of
+// the probe: one request header (Authorization or Cookie, typically for a dev
+// test account). agnt never captures the app's own session; this is only ever
+// what the operator handed it, held in memory for the run.
+type Session struct {
+	Header string `json:"header"`
+	Value  string `json:"value"`
+}
+
+// resetWindow starts a new answer window (see winAll).
+func (c *client) resetWindow() {
+	c.mu.Lock()
+	c.winAll, c.win401, c.win403 = 0, 0, 0
+	c.mu.Unlock()
+}
+
+// windowAuthWalled reports whether every answer since resetWindow was a 401,
+// or with also403 a 401 or 403 (and there was at least one).
+func (c *client) windowAuthWalled(also403 bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	walled := c.win401
+	if also403 {
+		walled += c.win403
+	}
+	return c.winAll > 0 && c.winAll == walled
+}
+
+// hasSession reports whether the caller supplied a session.
+func (c *client) hasSession() bool { return c.session != nil && c.session.Value != "" }
 
 func newProbeNonce() string {
 	b := make([]byte, 8)
@@ -102,6 +144,12 @@ type probeResponse struct {
 // send issues one direct probe request (no session).
 func (c *client) send(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
 	return c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body})
+}
+
+// sendNoSession sends a direct request without the caller-supplied session,
+// for the signed-out leg of a comparison.
+func (c *client) sendNoSession(ctx context.Context, method, path string, headers map[string]string, body string) (*probeResponse, error) {
+	return c.do(ctx, Request{Method: method, Path: path, Headers: headers, Body: body, NoSession: true})
 }
 
 // sendPage sends from the page with the app's own session (same-origin fetch).
@@ -217,6 +265,9 @@ func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
 	h[ProbeLabelHeader] = c.nonce
 	if !req.ViaPage {
 		h["User-Agent"] = "agnt-security-baseline/" + c.nonce
+		if c.hasSession() && !req.NoSession && !hasHeader(h, c.session.Header) {
+			h[c.session.Header] = c.session.Value
+		}
 	}
 	req.Headers = h
 
@@ -249,9 +300,25 @@ func (c *client) do(ctx context.Context, req Request) (*probeResponse, error) {
 	}
 	c.mu.Lock()
 	c.firstOK = true
+	c.winAll++
+	switch resp.Status {
+	case 401:
+		c.win401++
+	case 403:
+		c.win403++
+	}
 	c.mu.Unlock()
 	c.noteIfCreated(req, resp)
 	return resp, nil
+}
+
+func hasHeader(h map[string]string, name string) bool {
+	for k := range h {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // noteIfCreated records a probe-created record: a write (POST/PUT/PATCH) that

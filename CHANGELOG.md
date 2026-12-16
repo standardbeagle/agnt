@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- **Security audit: `session_header` for the authenticated half.** The active
+  probe (`api`, `run-test`, `regress`) takes a test account's credential as one
+  header (`Authorization: Bearer ...` or `Cookie: ...`) and sends it on every
+  probe request, so the checks reach code behind sign-in; a bearer JWT also lets
+  `jwt` and `jwt-weak-key` run. `missing-auth` compares each request with and
+  without it. It is held in memory for the run only, scrubbed from findings,
+  and never logged or stored. Checks it exercised read
+  `exercised_as: direct_supplied_session`.
 - **Security audit (page + API).** The `security_audit` tool runs a page audit,
   and, with `active: true`, probes the API endpoints agnt saw the app call. The
   probe covers document and API headers, CSP quality, session cookie flags,
@@ -195,6 +203,26 @@
 - **The Postmark mock accepted any server token.** A token that is neither
   `POSTMARK_API_TEST` nor shaped like a Postmark server token (a GUID) is now
   401 with ErrorCode 10, so an app's bad-token handling can be tested.
+- **Security audit: a check that only ever got 401/403 no longer reads
+  "passed".** On an app where every call needs sign-in, CORS, method
+  tampering, injection, body checks and GraphQL introspection all passed on
+  refusals. Such a check is now `not_tested` with "needs a session"; checks for
+  which a refusal is the pass (`security-headers`, `missing-auth`, the JWT
+  checks, a 403 for `csrf-origin`) are unchanged. A document that answers 401
+  says so instead of "nothing observed gave this check something to test".
+- **Security audit: static assets no longer eat the request cap.** Endpoints
+  were probed in path order, so `/assets/*` came first and a run could spend all
+  300 requests on bundles. Data endpoints now go first, two static assets stand
+  for the class and the rest are listed as skipped. A bundle named like a
+  sensitive route (`/assets/invoices-3f2a.js`) is no longer skipped as one.
+- **Security audit: the report reads as one run, not one endpoint.** A
+  `not_tested` reason lists every distinct reason instead of the last
+  endpoint's; the same result on many endpoints of one class is one finding
+  with `count` and `also_at`; the `jwt` reason says the proxy redacts
+  `Authorization`, so the app's token is never on hand; and a run that saw a
+  GraphQL endpoint states in its limits that operations and variables are not
+  varied. `security-headers` now flags a `Server` header (and the ASP.NET
+  version headers) naming the stack, as it already did `X-Powered-By`.
 - **Security audit: in-page checks ran in agnt's shell, not the app.** Under
   the always-wrap model the security panel's active in-page phase read the
   chrome shell's window: the sink probe drove the shell, and sign-in fail-open

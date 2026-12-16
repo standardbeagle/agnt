@@ -98,7 +98,19 @@ widens the blast radius for no proportionate gain, and the proxy already redacts
 `Authorization`/`Cookie` out of the traffic log the engine reads — so the
 credential is not even on hand without new plumbing built only to hold a secret.
 
-So the API probe runs unauthenticated, and says so in every report. Where a
+So the API probe runs unauthenticated by default, and says so in every report.
+
+**Revised 2026-12-16: a credential the operator supplies.** On an app where
+every API call needs sign-in, the unauthenticated probe got 401 on everything
+and reported most checks as passed. Two changes follow. A check whose every
+answer was 401/403 now reads `not_tested` ("needs a session"). And the operator
+may hand the probe a test account's credential (`session_header`, one header).
+That is not the capture the paragraph above rules out: agnt still never reads,
+stores or replays the app's own session. The supplied value is the operator's
+deliberate choice of a dev account, travels in the SEC-PROBE payload, lives in
+the run's memory, is scrubbed from every finding, and is not in the run ledger
+or the report. `missing-auth` keeps its true comparison by sending its
+signed-out leg without it. Where a
 finding genuinely needs the session — authenticated access control, IDOR/BOLA
 between two real users — it is reported not-tested with that reason, and belongs
 to the page-side session (deferred with the active page probes) or to configured
@@ -117,8 +129,9 @@ missing-auth probe only flags clearly account/admin-scoped paths, because a bare
 
 - Active probes inside the page. Nothing drives the URL, inputs, `postMessage`,
   storage or `window.name` to see whether a value reaches a dangerous sink.
-- Anything behind sign-in. The probe sends no session, because agnt's traffic
-  log redacts credentials. For the same reason `jwt` reports not tested.
+- Anything behind sign-in, unless the operator supplies `session_header`.
+  agnt's traffic log redacts credentials, so without one `jwt` and
+  `jwt-weak-key` report not tested.
 - One user reading another's data, stored XSS, header injection, GraphQL, form
   and multipart bodies, weak or expired JWTs, and double-submit races.
 - Prototype pollution, service workers and source-to-sink tracing in the page.

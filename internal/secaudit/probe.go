@@ -48,15 +48,43 @@ type Config struct {
 	// recommended tests are sent, each through the same guarded client, and
 	// the baseline checks are not run.
 	Mutations []MutationTest
+	// Session, when set, is a credential the operator supplied (one header,
+	// for a dev test account). Direct requests carry it, so the checks reach
+	// the code behind sign-in; missing-auth sends its signed-out leg without
+	// it. It is never logged, stored or echoed into the report.
+	Session *Session
 }
 
 // checkState accumulates a check's status across endpoints.
 type checkState struct {
-	ran    bool
-	found  int
-	reason string
-	exerc  string // last non-empty ExercisedAs seen for this check
+	ran     bool
+	found   int
+	reasons []string // distinct not-tested reasons, in order seen
+	exerc   string   // last non-empty ExercisedAs seen for this check
+	walled  int      // endpoints where every answer was 401/403
 }
+
+func (cs *checkState) addReason(r string) {
+	if r == "" {
+		return
+	}
+	for _, have := range cs.reasons {
+		if have == r {
+			return
+		}
+	}
+	cs.reasons = append(cs.reasons, r)
+}
+
+// authWallExempt are checks whose verdict is still true when every answer was
+// a 401/403: response headers are on the 401 too, a refusal is exactly what
+// missing-auth wants, and a server that answers did not fall over.
+// The JWT checks are exempt too: a forged token answered 401 is their pass.
+var authWallExempt = map[string]bool{"security-headers": true, "missing-auth": true, "server-stability": true, "jwt": true, "jwt-weak-key": true}
+
+// refusedBy403 are checks for which a 403 is the control working (a CSRF
+// check is refused with 403), so only an all-401 window means no session.
+var refusedBy403 = map[string]bool{"csrf-origin": true}
 
 // runState threads through the probe classes.
 type runState struct {
@@ -69,23 +97,34 @@ type runState struct {
 	order    []string
 }
 
-func (s *runState) mark(check string, found bool, reason, exercisedAs string) {
+func (s *runState) state(check string) *checkState {
 	cs := s.checks[check]
 	if cs == nil {
 		cs = &checkState{}
 		s.checks[check] = cs
 		s.order = append(s.order, check)
 	}
+	return cs
+}
+
+func (s *runState) mark(check string, found bool, reason, exercisedAs string) {
+	cs := s.state(check)
 	cs.ran = true
 	if found {
 		cs.found++
 	}
-	if reason != "" {
-		cs.reason = reason
-	}
 	if exercisedAs != "" {
 		cs.exerc = exercisedAs
 	}
+}
+
+// authWalledReason is the not-tested reason for a check that only ever got a
+// 401/403. It names the way to test it.
+func (s *runState) authWalledReason() string {
+	if s.cl != nil && s.cl.hasSession() {
+		return "every answer was 401/403 even with the supplied session; check the session is valid for this app"
+	}
+	return "not tested: needs a session — every answer was 401/403 without one; pass a test account's credential (session_header) to test it"
 }
 
 // add is the only way into the report, so it is where secrets are masked.
@@ -101,11 +140,27 @@ func (s *runState) add(f Finding) {
 	// that ran but said nothing defaults to the direct sender.
 	if f.ExercisedAs == "" && f.Status != StatusNotTested {
 		f.ExercisedAs = ExercisedDirectNoSession
+		if s.cl != nil && s.cl.hasSession() {
+			f.ExercisedAs = ExercisedSuppliedSession
+		}
 	}
-	f.Evidence = redactBody(f.Evidence)
-	f.What = redactString(f.What)
-	f.Where = redactString(f.Where)
-	f.Reason = redactString(f.Reason)
+	f.Evidence = s.scrub(redactBody(f.Evidence))
+	f.What = s.scrub(redactString(f.What))
+	f.Where = s.scrub(redactString(f.Where))
+	f.Reason = s.scrub(redactString(f.Reason))
+	// A pass whose every answer was a 401/403 never reached the code the
+	// check tests: it is not tested, not passed.
+	if f.Status == StatusPassed && !authWallExempt[f.Check] && f.ExercisedAs != ExercisedPageSession && s.cl != nil && s.cl.windowAuthWalled(!refusedBy403[f.Check]) {
+		f.Status, f.Reason, f.ExercisedAs = StatusNotTested, s.authWalledReason(), ExercisedNone
+		s.findings = append(s.findings, f)
+		cs := s.state(f.Check)
+		cs.walled++
+		cs.addReason(f.Reason)
+		if cs.exerc == "" {
+			cs.exerc = ExercisedNone
+		}
+		return
+	}
 	s.findings = append(s.findings, f)
 	if f.Status == StatusFound && s.prog != nil {
 		s.prog.findings.Add(1)
@@ -113,32 +168,31 @@ func (s *runState) add(f Finding) {
 	s.mark(f.Check, f.Status == StatusFound, f.Reason, f.ExercisedAs)
 }
 
+// scrub removes a caller-supplied session value from report text.
+func (s *runState) scrub(v string) string {
+	if s.cl == nil || !s.cl.hasSession() || v == "" {
+		return v
+	}
+	sess := s.cl.session.Value
+	v = strings.ReplaceAll(v, sess, "[REDACTED]")
+	if i := strings.IndexByte(sess, ' '); i > 0 && len(sess)-i > 8 {
+		// "Bearer <token>": the token alone is a secret too.
+		v = strings.ReplaceAll(v, strings.TrimSpace(sess[i+1:]), "[REDACTED]")
+	}
+	return v
+}
+
 // notTested records a check that could not run for a stated reason.
 func (s *runState) notTested(check, reason string) {
-	cs := s.checks[check]
-	if cs == nil {
-		cs = &checkState{}
-		s.checks[check] = cs
-		s.order = append(s.order, check)
-	}
-	if cs.reason == "" {
-		cs.reason = reason
-	}
+	s.state(check).addReason(reason)
 }
 
 // needsSession records a check that could not run because it needs a signed-in
 // session (the page sender). It is not_tested with exercised_as "none", so the
 // report can say "couldn't test — needs a session" rather than just "passed".
 func (s *runState) needsSession(check, reason string) {
-	cs := s.checks[check]
-	if cs == nil {
-		cs = &checkState{}
-		s.checks[check] = cs
-		s.order = append(s.order, check)
-	}
-	if cs.reason == "" {
-		cs.reason = reason
-	}
+	cs := s.state(check)
+	cs.addReason(reason)
 	cs.exerc = ExercisedNone
 }
 
@@ -158,6 +212,10 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 		cl.page = &PageTransport{Exec: cfg.Page}
 	}
 	cl.track = cfg.Track
+	if cfg.Session != nil && cfg.Session.Value != "" && cfg.Session.Header != "" {
+		cl.session = cfg.Session
+		endpoints = withSessionBearer(endpoints, cfg.Session)
+	}
 	if cfg.Nonce != "" {
 		cl.nonce = cfg.Nonce
 	}
@@ -207,6 +265,11 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 
 	stopped := ""
 	var probed []Endpoint // endpoints the policy admitted; the burst picks only from these
+	// Data endpoints go first and static assets are one class: a couple
+	// stand for the rest, so the request cap is spent on the API.
+	deduped, assetSkips := prioritizeEndpoints(deduped)
+	rep.Skipped = append(rep.Skipped, assetSkips...)
+	cl.resetWindow()
 	if err := documentProbes(runCtx, st, cfg.Pages); err != nil {
 		stopped = stopReason(st, rep, err)
 	}
@@ -249,13 +312,15 @@ func Run(ctx context.Context, target *Target, endpoints []Endpoint, cfg Config) 
 	if runCtx.Err() == nil && stopped == "" {
 		prog.set(func(p *Progress) { p.Phase = "rate-limit" })
 		cl.destructive = false
+		cl.resetWindow()
 		rateLimitProbe(runCtx, st, probed)
 	} else {
 		st.notTested("rate-limiting", "run stopped before the rate-limit burst")
 	}
 
 	rep.Created = cleanupCreated(runCtx, st)
-	rep.Findings = sortFindings(st.findings)
+	rep.Findings = groupFindings(sortFindings(st.findings))
+	prog.findings.Store(int32(countFound(rep.Findings))) // grouped, as the report reads
 	linkInitiators(rep.Findings, endpoints)
 	rep.Checks = rollup(st)
 	rep.RequestsSent = cl.requestsSent()
@@ -328,64 +393,48 @@ func probeEndpoint(ctx context.Context, st *runState, ep Endpoint, d RouteDecisi
 		return err
 	}
 
-	// Checks that only read.
-	if err := securityHeaderProbe(st, ep, base); err != nil {
-		return err
+	// Checks that only read. Each starts a fresh answer window, so a check
+	// whose own requests were all refused 401/403 reads not tested.
+	type probeFn func() error
+	run := func(fns ...probeFn) error {
+		for _, fn := range fns {
+			st.cl.resetWindow()
+			if err := fn(); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	if err := corsProbe(ctx, st, ep); err != nil {
-		return err
-	}
-	if err := methodTamperProbe(ctx, st, ep); err != nil {
+	if err := run(
+		func() error { return securityHeaderProbe(st, ep, base) },
+		func() error { return corsProbe(ctx, st, ep) },
+		func() error { return methodTamperProbe(ctx, st, ep) },
+	); err != nil {
 		return err
 	}
 	if safe {
-		if err := missingAuthProbe(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := otherUsersObjectsProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := injectionProbe(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := queryInjectionProbes(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := verboseErrorProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := jwtProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := jwtWeakKeyProbe(ctx, st, ep); err != nil {
-			return err
-		}
+		return run(
+			func() error { return missingAuthProbe(ctx, st, ep, base) },
+			func() error { return otherUsersObjectsProbe(ctx, st, ep) },
+			func() error { return injectionProbe(ctx, st, ep, base) },
+			func() error { return queryInjectionProbes(ctx, st, ep, base) },
+			func() error { return verboseErrorProbe(ctx, st, ep) },
+			func() error { return jwtProbe(ctx, st, ep) },
+			func() error { return jwtWeakKeyProbe(ctx, st, ep) },
+		)
 	} else if d.Mutate {
-		if err := injectionProbe(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := queryInjectionProbes(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := bodyProbes(ctx, st, ep, base); err != nil {
-			return err
-		}
-		if err := verboseErrorProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := jwtProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := jwtWeakKeyProbe(ctx, st, ep); err != nil {
-			return err
-		}
-		if err := storedXSSProbe(ctx, st, ep); err != nil {
-			return err
-		}
-	} else {
-		for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin", "stored-xss", "graphql-introspection", "double-submit"} {
-			st.notTested(c, "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
-		}
+		return run(
+			func() error { return injectionProbe(ctx, st, ep, base) },
+			func() error { return queryInjectionProbes(ctx, st, ep, base) },
+			func() error { return bodyProbes(ctx, st, ep, base) },
+			func() error { return verboseErrorProbe(ctx, st, ep) },
+			func() error { return jwtProbe(ctx, st, ep) },
+			func() error { return jwtWeakKeyProbe(ctx, st, ep) },
+			func() error { return storedXSSProbe(ctx, st, ep) },
+		)
+	}
+	for _, c := range []string{"sql-injection", "mass-assignment", "type-confusion", "oversized-body", "csrf-origin", "stored-xss", "graphql-introspection", "double-submit"} {
+		st.notTested(c, "state-changing endpoint "+cleanPath+" not sent (no state-change consent)")
 	}
 	return nil
 }
@@ -495,8 +544,8 @@ func rollup(st *runState) []CheckOutcome {
 				o.Status, o.Reason = StatusFound, ""
 			case cs.ran:
 				o.Status, o.Reason = StatusPassed, ""
-			case cs.reason != "":
-				o.Reason = cs.reason
+			case len(cs.reasons) > 0:
+				o.Reason = summarizeReasons(cs.reasons)
 			}
 			o.ExercisedAs = cs.exerc
 		}
@@ -506,6 +555,16 @@ func rollup(st *runState) []CheckOutcome {
 		out = append(out, o)
 	}
 	return out
+}
+
+// summarizeReasons states every distinct reason a check was not tested, so the
+// table never speaks for one endpoint as if it were the whole run.
+func summarizeReasons(rs []string) string {
+	const show = 3
+	if len(rs) <= show {
+		return strings.Join(rs, "; ")
+	}
+	return strings.Join(rs[:show], "; ") + "; and " + itoa(len(rs)-show) + " more"
 }
 
 // stopReason reports an error that ends the run, recording a dead server as a
@@ -535,13 +594,23 @@ func stopReason(st *runState, rep *APIReport, err error) string {
 
 // limitsFor states, truthfully, everything the run did not cover.
 func limitsFor(cfg Config, probed, all []Endpoint) []string {
+	sessionLine := "Most API checks are sent WITHOUT the browser's session (the proxy redacts cookies and Authorization), so their findings are from an unauthenticated viewpoint, and a check whose every answer was 401/403 is reported not tested. Only checks whose exercised_as is page_session were sent from a trusted page with the app's own session; pass session_header with a test account's credential to run the rest signed in."
+	if cfg.Session != nil && cfg.Session.Value != "" {
+		sessionLine = "API checks were sent with the supplied session (exercised_as direct_supplied_session); missing-auth also sent each request without it to compare. The session is one account's: access control between two users is not tested."
+	}
 	lims := []string{
-		"Most API checks are sent WITHOUT the browser's session (the proxy redacts cookies), so their findings are from an unauthenticated viewpoint. Only checks whose exercised_as is page_session were sent from a trusted page with the app's own session; other access control that depends on who is signed in is not tested.",
+		sessionLine,
 		"Business-logic flaws, authorization between two real users (IDOR/BOLA) without configured personas, and anything needing a valid multi-step session are not tested.",
 		"Only endpoints agnt actually observed the app call are probed; routes never exercised in the browser are invisible to it.",
 		"This is a baseline, not a penetration test: timing/blind injection, second-order attacks other than the stored-XSS check, and deep protocol fuzzing are out of scope.",
 		"signin-fail-open is not probed from the API: it is covered page-side, by the panel's in-page phase, which faults the app's session dependency inside an audit frame.",
 		"header-injection (CR/LF reaching a response header) is not probed: Go's HTTP client strips CR/LF from header values, so a faithful test needs a raw connection, and the signal is low for that cost.",
+	}
+	for _, ep := range probed {
+		if looksGraphQL(ep) {
+			lims = append(lims, "GraphQL is not modelled: "+stripQuery(ep.Path)+" was probed as one HTTP endpoint. Operations and their variables are never varied, so injection, other-users-objects and mass-assignment do not reach the resolvers; only graphql-introspection is GraphQL-aware.")
+			break
+		}
 	}
 	if !cfg.Consent.StateChanging {
 		lims = append(lims, "State-changing requests (POST/PUT/PATCH and destructive GETs) were NOT sent — enable state-change consent to probe them, which will create or modify test data.")
@@ -578,4 +647,14 @@ func reflectionPoints(rawPath string) (base string, query url.Values, lastSeg st
 		seg = parts[len(parts)-1]
 	}
 	return p, q, seg
+}
+
+func countFound(fs []Finding) int {
+	n := 0
+	for _, f := range fs {
+		if f.Status == StatusFound {
+			n++
+		}
+	}
+	return n
 }

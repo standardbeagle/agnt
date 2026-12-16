@@ -71,7 +71,7 @@ func storedXSSProbe(ctx context.Context, st *runState, ep Endpoint) error {
 func jwtWeakKeyProbe(ctx context.Context, st *runState, ep Endpoint) error {
 	const check = "jwt-weak-key"
 	if ep.BearerToken == "" || !isJWT(ep.BearerToken) {
-		st.notTested(check, "no JWT bearer token was observed for "+stripQuery(ep.Path)+"; a weak signing key cannot be tested")
+		st.notTested(check, noJWTReason)
 		return nil
 	}
 	payload := jwtPayloadSegment(ep.BearerToken)

@@ -1028,6 +1028,19 @@ can still become an incident, because agnt reads process output. Secrets are red
 If the dev server stops responding mid-run, the probe stops and names the
 request that preceded it.
 
+**What the report counts**: a check whose every answer on an endpoint was 401
+or 403 is `not_tested` ("needs a session"), never `passed`, except where a
+refusal is the check's own pass (`security-headers`, `missing-auth`, the JWT
+checks, and a 403 for `csrf-origin`). Pass `session_header` to run them signed
+in. Static assets (`.js`, `.css`, images, fonts, ...) are one class: data
+endpoints are probed first, two assets stand for the rest, and the others are
+listed as skipped, so the request cap is spent on the API. A static file's name
+never makes it a sensitive route. One result repeated across endpoints of the
+same class is one finding with `count` and `also_at`. A `not_tested` reason
+lists every distinct reason across the endpoints. A GraphQL endpoint is probed
+as one HTTP endpoint; operations and variables are not varied, and the
+report's limits say so.
+
 **Probe traffic and incidents**: probe requests carry `X-Agnt-Security-Probe`
 set to the run's random nonce. A request through the proxy with the live
 run's value stays in the traffic log marked `security_probe`, but is not an
@@ -1107,6 +1120,7 @@ out of incidents for that time.
 | `active` | bool | false | Opt-in to SEND the API probe requests |
 | `allow_state_change` | bool | false | Opt-in to state-changing requests; creates/modifies test data |
 | `allow_delete` | bool | false | Opt-in to DELETE; never implied by `allow_state_change` |
+| `session_header` | string | — | A test account's credential for the active probe (`api`, `run-test`, `regress`), one header `Name: value` (`Authorization: Bearer <jwt>` or `Cookie: sid=...`). Every probe request carries it, so checks reach code behind sign-in, and a bearer JWT lets `jwt` and `jwt-weak-key` run. `missing-auth` sends each request with and without it. Held in memory for the run only; never logged, stored or echoed (it is scrubbed from findings) |
 | `suggestions` | object[] | — | AI-suggested mutation tests to validate (action=`validate`) |
 | `test_ids` | string[] | — | Stored tests to run (action=`run-test`) |
 | `directory` | string | proxy's project | Absolute project directory for stored tests |

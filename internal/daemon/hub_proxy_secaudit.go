@@ -20,6 +20,10 @@ type secProbeRequest struct {
 	// Mutations, when set, runs only these accepted mutation tests. Each must
 	// target one of Endpoints; the run refuses any other path.
 	Mutations []secaudit.MutationTest `json:"mutations,omitempty"`
+	// Session is a credential the operator supplied for the authenticated
+	// half (one header). It lives only in this run's memory: never logged,
+	// stored in the run ledger, or echoed into the report.
+	Session *secaudit.Session `json:"session,omitempty"`
 }
 
 // hubHandleProxySecProbe handles PROXY SEC-PROBE <id> {endpoints,consent,budget}.
@@ -57,7 +61,7 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 	// SEC-STATUS and stopped with SEC-CANCEL from any surface (the MCP tool,
 	// the panel). Its own budget bounds it; a cancel stops it within about a
 	// second.
-	endpoints, consent, budget, page, mutations := p.WithInitiators(req.Endpoints), req.Consent, req.Budget, p.SecAuditPage(), req.Mutations
+	endpoints, consent, budget, page, mutations, session := p.WithInitiators(req.Endpoints), req.Consent, req.Budget, p.SecAuditPage(), req.Mutations, req.Session
 	plan := secaudit.PlanRun(endpoints, consent)
 	_, err = secaudit.StartRun(p.ID, secaudit.RunMeta{ProjectPath: p.Path, Plan: &plan}, func(ctx context.Context, env secaudit.RunEnv) *secaudit.APIReport {
 		return secaudit.Run(ctx, target, endpoints, secaudit.Config{
@@ -68,6 +72,7 @@ func (d *Daemon) hubHandleProxySecProbe(ctx context.Context, conn *hubpkg.Connec
 			Track:     env.Track,
 			Nonce:     env.Nonce,
 			Mutations: mutations,
+			Session:   session,
 		})
 	}, nil)
 	if err != nil {

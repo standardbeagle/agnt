@@ -32,6 +32,10 @@ type Request struct {
 	// the daemon nor this package ever holds or sees the credential. Without
 	// it the request goes from Go, directly to the upstream, with no session.
 	ViaPage bool
+	// NoSession keeps a caller-supplied session off this request: a check
+	// that compares signed-in with signed-out (missing-auth) sends its
+	// signed-out leg this way.
+	NoSession bool
 }
 
 // Transport sends one already-approved request and returns its response. The
