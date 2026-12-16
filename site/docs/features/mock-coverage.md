@@ -29,6 +29,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 
 | Service | Supported | Tier | Published operations compared with |
 |---|---|---|---|
+| [Adyen (Checkout API v72)](#adyen) | 6 of 31 | Pro | [the Checkout API (CheckoutService-v72.json)](https://github.com/Adyen/adyen-openapi) |
 | [Braintree (GraphQL)](#braintree) | 7 of 143 | Pro | [the GraphQL API (Query and Mutation fields)](https://github.com/braintree/graphql-api) |
 | [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
@@ -39,6 +40,65 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Square](#square) | 9 of 332 | Pro | [the whole API](https://github.com/square/connect-api-specification) |
 | [Stripe](#stripe) | 82 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
 | [Twilio SMS](#twilio) | 2 of 196 | free + Pro | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
+
+## Adyen (Checkout API v72) {#adyen}
+
+**Point your app at it**
+
+- REST calls you write yourself: use AGNT_MOCK_ADYEN_URL + /v72 in place of https://checkout-test.adyen.com/v72
+- An Adyen library pinned to Checkout v72: set its Checkout endpoint to AGNT_MOCK_ADYEN_URL, where your library version takes one. Other API versions answer 501
+
+**Webhooks:** Standard webhooks, signed as Adyen documents: additionalData.hmacSignature is base64 HMAC-SHA256 over pspReference:originalReference:merchantAccountCode:merchantReference:value:currency:eventCode:success, keyed with the hex key in AGNT_MOCK_ADYEN_HMAC_KEY
+
+**Different from the real service**
+
+- Card payments (paymentMethod.type scheme) with the published test card numbers only, raw or with the documented test_ prefix on the encrypted fields. Other payment methods answer 501
+- No 3D Secure: every card is authorised without a challenge, or refused as the result-code testing table says (paymentMethod.holderName or additionalData.RequestedTestAcquirerResponseCode)
+- Payments are captured at once unless additionalData.manualCapture is "true" or captureDelayHours is set
+- Modifications answer 201 received and settle in the webhook 2 seconds later; an unknown paymentPspReference answers 422 here
+- The webhook's paymentMethod brand is worked out from the card number by the mock
+
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `POST /v72/cancels` | Pro | Cancels by the payment's merchant reference. |
+| `POST /v72/payments` | Pro | Card payments with the published test cards; no 3D Secure or redirects. |
+| `POST /v72/payments/{paymentPspReference}/cancels` | Pro |  |
+| `POST /v72/payments/{paymentPspReference}/captures` | Pro |  |
+| `POST /v72/payments/{paymentPspReference}/refunds` | Pro |  |
+| `POST /v72/payments/{paymentPspReference}/reversals` | Pro |  |
+
+<details>
+<summary>25 not supported</summary>
+
+- `POST /v72/applePay/sessions`
+- `POST /v72/calculateTax`
+- `POST /v72/cardDetails`
+- `POST /v72/donationCampaigns`
+- `POST /v72/donations`
+- `POST /v72/forward`
+- `POST /v72/orders`
+- `POST /v72/orders/cancel`
+- `POST /v72/originKeys`
+- `POST /v72/paymentLinks`
+- `GET /v72/paymentLinks/{linkId}`
+- `PATCH /v72/paymentLinks/{linkId}`
+- `POST /v72/paymentMethods`
+- `POST /v72/paymentMethods/balance`
+- `POST /v72/payments/details`
+- `POST /v72/payments/{paymentPspReference}/amountUpdates`
+- `POST /v72/paypal/updateOrder`
+- `POST /v72/sessions`
+- `GET /v72/sessions/{sessionId}`
+- `PATCH /v72/sessions/{sessionId}`
+- `GET /v72/storedPaymentMethods`
+- `POST /v72/storedPaymentMethods`
+- `DELETE /v72/storedPaymentMethods/{storedPaymentMethodId}`
+- `POST /v72/validateShopperId`
+- `POST /v72/verifyShopperTaxIdentification`
+
+</details>
 
 ## Braintree (GraphQL) {#braintree}
 

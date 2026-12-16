@@ -23,7 +23,7 @@ func (r *rig) proRefused(p reply, where string) {
 // custom mocks work; every other gateway, the Stripe depth, and every failure
 // or chaos mode are refused loudly. Nothing fails silently.
 func TestFreeTierGate(t *testing.T) {
-	r := newFreeRig(t, "stripe", "paypal", "square", "braintree", "resend", "postmark", "ses", "twilio")
+	r := newFreeRig(t, "stripe", "paypal", "square", "braintree", "adyen", "resend", "postmark", "ses", "twilio")
 
 	t.Run("basic Stripe payment works", func(t *testing.T) {
 		ok := r.must(r.stripe("POST", "/v1/payment_intents", "amount=2000&currency=usd&confirm=true&payment_method=pm_card_visa"), 200)
@@ -71,6 +71,8 @@ func TestFreeTierGate(t *testing.T) {
 			"Authorization", "Bearer EAAA"), "square payment")
 		r.proRefused(r.do("braintree", "POST", "/graphql", `{"query":"query { ping }"}`,
 			"Authorization", btAuth, "Braintree-Version", "2019-01-01"), "braintree ping")
+		r.proRefused(r.do("adyen", "POST", "/v72/payments", `{"merchantAccount":"M","reference":"r","amount":{"value":1,"currency":"EUR"},"paymentMethod":{"type":"scheme"}}`,
+			"X-API-Key", "agnt-mock-test"), "adyen payment")
 	})
 
 	t.Run("the mail and SMS catcher works, its failure addresses do not", func(t *testing.T) {

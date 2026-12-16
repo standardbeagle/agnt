@@ -74,6 +74,14 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Adyen mock (Pro).** Checkout API v72 card payments at `/v72/payments` with
+  Adyen's published test card numbers (raw, or with the documented `test_`
+  prefix on the encrypted fields), and captures, cancels (also by merchant
+  reference), refunds and reversals. The result-code testing values
+  (`holderName` or `RequestedTestAcquirerResponseCode`) trigger the documented
+  refusals. Standard webhooks are signed with `hmacSignature` exactly as Adyen
+  documents, with the key in `AGNT_MOCK_ADYEN_HMAC_KEY`. 3D Secure, other
+  payment methods and the rest of the API answer 501.
 - **Braintree mock (Pro).** Braintree's GraphQL API at `/graphql`: `ping`,
   `chargePaymentMethod`, `authorizePaymentMethod`, `captureTransaction`,
   `voidTransaction`, `refundTransaction` and `reverseTransaction`, with the
