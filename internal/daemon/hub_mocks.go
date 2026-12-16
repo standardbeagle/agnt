@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/mocks"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -33,6 +35,8 @@ type mocksQuery struct {
 	Params      map[string]any `json:"params"`
 	Seed        uint64         `json:"seed"`
 	WaitMs      int            `json:"wait_ms"`
+	Fault       mocks.Fault    `json:"fault"`
+	Clear       bool           `json:"clear"`
 }
 
 func (d *Daemon) mocksActions() map[string]handlerFn {
@@ -42,7 +46,7 @@ func (d *Daemon) mocksActions() map[string]handlerFn {
 	}
 	return map[string]handlerFn{
 		"STATUS": on(func(m *projectMocks, _ mocksQuery) (any, error) {
-			return map[string]any{"active": true, "services": m.Status(), "state": m.State(), "app": m.cfg.App}, nil
+			return map[string]any{"active": true, "services": m.Status(), "state": m.State(), "app": m.cfg.App, "faults": m.Faults()}, nil
 		}),
 		"LOG": on(func(m *projectMocks, q mocksQuery) (any, error) {
 			return map[string]any{"notice": mocksNotice, "calls": m.Calls(q.Service, q.Unsupported, q.Limit), "deliveries": m.Deliveries(q.Service, q.Limit)}, nil
@@ -63,6 +67,25 @@ func (d *Daemon) mocksActions() map[string]handlerFn {
 		}),
 		"EVENT": on(func(m *projectMocks, q mocksQuery) (any, error) {
 			return m.Trigger(q.Service, q.Event, q.Params)
+		}),
+		// FAULT installs one fault on a service, or with clear removes the
+		// faults of one service (or of all with no service). It is Pro: the
+		// Set refuses it without advanced_testing.
+		"FAULT": on(func(m *projectMocks, q mocksQuery) (any, error) {
+			if q.Clear {
+				if err := m.ClearFaults(q.Service); err != nil {
+					return nil, err
+				}
+				return map[string]any{"cleared": true, "faults": m.Faults()}, nil
+			}
+			if q.Service == "" {
+				return nil, fmt.Errorf("service required for fault: %s", strings.Join(m.Services(), ", "))
+			}
+			f, err := m.AddFault(q.Service, q.Fault)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"added": f, "faults": m.Faults()}, nil
 		}),
 		"RUN": on(func(m *projectMocks, q mocksQuery) (any, error) { return m.Start(q.ID, q.Service, q.Seed) }),
 		"REPORT": on(func(m *projectMocks, q mocksQuery) (any, error) {

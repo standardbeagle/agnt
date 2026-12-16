@@ -35,7 +35,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Mollie (Payments API v2)](#mollie) | 9 of 169 | Pro | [the Mollie API (specs.yaml)](https://github.com/mollie/openapi) |
 | [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
-| [Postmark](#postmark) | 9 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
+| [Postmark](#postmark) | 15 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
 | [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
@@ -713,16 +713,25 @@ Pro operation; the free basic Stripe operations are unmarked.
 **Different from the real service**
 
 - Any From address is accepted; Postmark requires a confirmed one
+- A server token is accepted when it is POSTMARK_API_TEST or shaped like a Postmark token (a GUID); any other is 401 with ErrorCode 10. Which GUID it is is not checked
 - Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
 - Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing
+- The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
+- Searches apply the filters in Postmark's published server API; another query parameter (metadata_, subject, messagestream) is refused with 501 rather than ignored
 
 | Supported operation | Tier | Note |
 |---|---|---|
+| `GET /bounces` | free | Newest first. Filters: type, inactive, emailFilter, messageID, tag, fromdate, todate; any other is refused |
+| `GET /bounces/{bounceid}` | free |  |
+| `PUT /bounces/{bounceid}/activate` | free |  |
+| `GET /deliverystats` | free |  |
 | `POST /email` | free |  |
 | `POST /email/batch` | free |  |
 | `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
 | `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
+| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, fromdate, todate; any other is refused |
+| `GET /messages/outbound/{messageid}/details` | free | No Body (the raw MIME source) |
 | `GET /templates` | free |  |
 | `POST /templates` | free |  |
 | `DELETE /templates/{templateIdOrAlias}` | free |  |
@@ -730,23 +739,17 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `PUT /templates/{templateIdOrAlias}` | free |  |
 
 <details>
-<summary>34 not supported</summary>
+<summary>28 not supported</summary>
 
-- `GET /bounces`
-- `GET /bounces/{bounceid}`
-- `PUT /bounces/{bounceid}/activate`
 - `GET /bounces/{bounceid}/dump`
-- `GET /deliverystats`
 - `GET /messages/inbound`
 - `PUT /messages/inbound/{messageid}/bypass`
 - `GET /messages/inbound/{messageid}/details`
 - `PUT /messages/inbound/{messageid}/retry`
-- `GET /messages/outbound`
 - `GET /messages/outbound/clicks`
 - `GET /messages/outbound/clicks/{messageid}`
 - `GET /messages/outbound/opens`
 - `GET /messages/outbound/opens/{messageid}`
-- `GET /messages/outbound/{messageid}/details`
 - `GET /messages/outbound/{messageid}/dump`
 - `GET /server`
 - `PUT /server`

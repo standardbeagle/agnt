@@ -163,10 +163,27 @@ Each check in the report passed, failed or was not checked, with what agnt saw
 and why it matters. The same `seed` gives the same ids and faults again. A run
 clears the mocks' state and makes real orders in your development database.
 
+## Faults: one failure, on demand {#faults}
+
+*Pro.* For a failure no playbook covers, make one service fail until you clear
+it: an error status in the provider's own error format, a delay, a connection
+that drops before the mock acts, or a lost response (the mock does the work,
+then the connection drops with no answer).
+
+```
+mocks {action: "fault", service: "postmark", fault: {type: "http_error", status: [429], max_hits: 2}}
+mocks {action: "fault", service: "postmark", fault: {type: "lost_response", path: "^/email", max_hits: 1}}
+mocks {action: "fault", clear: true}
+```
+
+`path` is a regular expression on the request path; `methods`, `probability`
+and `max_hits` narrow a fault further. `status` and `log` show each fault and
+the calls it hit. `reset` and `run` clear them.
+
 ## Free and Pro
 
 The mock services, the browser stand-ins, your own mocks, the log and the list of
-playbooks are free. Running a playbook needs agnt Pro.
+playbooks are free. Running a playbook and adding a fault need agnt Pro.
 
 ## Not supported yet
 

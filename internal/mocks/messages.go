@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -511,11 +512,16 @@ type postmark struct {
 	// with 406 until they are reactivated. The published test address never
 	// becomes inactive, so a bounce test can repeat.
 	inactive []string
+	// outbound and bounceLog back the Messages and Bounce APIs, oldest first,
+	// each capped at maxMessages.
+	outbound  []*pmMessage
+	bounceLog []*pmBounce
 }
 
 func (p *postmark) Reset() {
 	p.sender.Reset()
 	p.templates, p.nextTemplate, p.inactive = nil, 0, nil
+	p.outbound, p.bounceLog = nil, nil
 }
 
 func (p *postmark) Info() Info {
@@ -523,9 +529,12 @@ func (p *postmark) Info() Info {
 		Override: []string{"postmark.js: new ServerClient(token, {requestHost: '127.0.0.1:<port>', useHttps: false})", "postmarker (Python) and the Ruby gem take a host setting; check the one you use"},
 		Webhooks: "Bounce and delivery webhooks. Postmark does not sign webhooks, so neither does the mock",
 		Limits: []string{"Any From address is accepted; Postmark requires a confirmed one",
+			"A server token is accepted when it is POSTMARK_API_TEST or shaped like a Postmark token (a GUID); any other is 401 with ErrorCode 10. Which GUID it is is not checked",
 			"Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template",
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader + "; with no made template, its subject is 'Template <alias>' and its text is the model",
-			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing"}}
+			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing",
+			"The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)",
+			"Searches apply the filters in Postmark's published server API; another query parameter (metadata_, subject, messagestream) is refused with 501 rather than ignored"}}
 }
 func (p *postmark) Env() [][2]string { return nil }
 func (p *postmark) Ops() []Op {
@@ -536,7 +545,13 @@ func (p *postmark) Ops() []Op {
 		{Method: "GET", Path: "/templates", Do: p.listTemplates},
 		{Method: "GET", Path: "/templates/{templateIdOrAlias}", Do: p.getTemplate},
 		{Method: "PUT", Path: "/templates/{templateIdOrAlias}", Do: p.editTemplate},
-		{Method: "DELETE", Path: "/templates/{templateIdOrAlias}", Do: p.deleteTemplate}}
+		{Method: "DELETE", Path: "/templates/{templateIdOrAlias}", Do: p.deleteTemplate},
+		{Method: "GET", Path: "/messages/outbound", Do: p.searchOutbound, Note: "Newest first. Filters: recipient, fromemail, tag, status, fromdate, todate; any other is refused"},
+		{Method: "GET", Path: "/messages/outbound/{messageid}/details", Do: p.outboundDetails, Note: "No Body (the raw MIME source)"},
+		{Method: "GET", Path: "/bounces", Do: p.searchBounces, Note: "Newest first. Filters: type, inactive, emailFilter, messageID, tag, fromdate, todate; any other is refused"},
+		{Method: "GET", Path: "/bounces/{bounceid}", Do: p.getBounce},
+		{Method: "PUT", Path: "/bounces/{bounceid}/activate", Do: p.activateBounce},
+		{Method: "GET", Path: "/deliverystats", Do: p.deliveryStats}}
 }
 
 func pmErr(status, code int, msg string) Reply {
@@ -563,11 +578,21 @@ func (p *postmark) Before(q *Req) *Reply {
 		r := pmErr(401, 10, "No Account or Server API tokens were supplied in the HTTP headers. Please add a header for either X-Postmark-Server-Token or X-Postmark-Account-Token.")
 		return &r
 	}
-	if q.Header.Get("X-Postmark-Server-Token") != "POSTMARK_API_TEST" {
+	switch tok := q.Header.Get("X-Postmark-Server-Token"); {
+	case tok == "POSTMARK_API_TEST":
+	case pmTokenShape.MatchString(tok):
 		q.Note(keyNote)
+	default:
+		// Postmark server tokens are GUIDs; anything else is a token
+		// Postmark would refuse, so the app's 401 handling gets exercised.
+		r := pmErr(401, 10, "Bad or missing API token: the X-Postmark-Server-Token header holds neither POSTMARK_API_TEST nor a server token (a GUID).")
+		return &r
 	}
 	return nil
 }
+
+// pmTokenShape is a Postmark server token: a GUID.
+var pmTokenShape = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func (p *postmark) one(q *Req, m object) (object, bool) { return p.capture(q, m, true, nil) }
 
@@ -606,16 +631,23 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	if meta == nil {
 		meta = object{}
 	}
+	at := p.srv.set.Now()
+	msg := p.record(id, m, at)
 	for _, a := range s.To {
 		e := object{"RecordType": "Delivery", "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"), "MessageID": id, "Recipient": a, "Tag": str(m["Tag"]), "DeliveredAt": now, "Details": "agnt mock", "Metadata": meta}
+		ev := object{"Recipient": a, "Type": "Delivered", "ReceivedAt": now, "Details": object{"DeliveryMessage": "agnt mock: delivered", "DestinationServer": "", "DestinationIP": ""}}
 		if p.bounced(a, pmBounceAddr) {
 			s.Bounced = true
-			if slices.Contains(p.bounces, strings.ToLower(bare(a))) {
+			deactivated := slices.Contains(p.bounces, strings.ToLower(bare(a)))
+			if deactivated {
 				p.inactive = append(p.inactive, strings.ToLower(bare(a))) // a playbook bounce deactivates, the test address never does
 			}
 			e = object{"RecordType": "Bounce", "ID": p.srv.set.ids.next() % 1e9, "Type": "HardBounce", "TypeCode": 1, "Name": "Hard bounce", "Tag": str(m["Tag"]), "MessageID": id, "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
 				"Description": "The server was unable to deliver your message (ex: unknown user, mailbox not found).", "Details": "agnt mock", "Email": a, "From": m["From"], "BouncedAt": now, "DumpAvailable": false, "Inactive": true, "CanActivate": true, "Subject": m["Subject"], "Metadata": meta}
+			p.recordBounce(e, at, deactivated)
+			ev = object{"Recipient": a, "Type": "Bounced", "ReceivedAt": now, "Details": object{"Summary": "agnt mock: hard bounce", "BounceID": strconv.FormatUint(e["ID"].(uint64), 10)}}
 		}
+		msg.events = append(msg.events, ev)
 		p.emit(id, str(e["RecordType"]), "application/json", jsonBytes(e), nil)
 	}
 	return object{"To": m["To"], "SubmittedAt": now, "MessageID": id, "ErrorCode": 0, "Message": "OK"}, true

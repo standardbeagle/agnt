@@ -83,6 +83,17 @@
   Postmark. Errors 1101, 1109, 1122, 1123, 300 and 406 (a recipient a playbook
   bounce made inactive, now on `/email` too) follow Postmark. Design:
   `docs/design/2026-12-15-mock-services.md` § Postmark templates.
+- **Postmark mock: Messages and Bounce APIs.** `GET /messages/outbound`,
+  `GET /messages/outbound/{id}/details`, `GET /bounces`, `GET /bounces/{id}`,
+  `PUT /bounces/{id}/activate` and `GET /deliverystats` report the sends and
+  hard bounces the mock captured, so an app can look a send up before sending
+  again, or reactivate a bounced address. They apply the filters in Postmark's
+  published server API; any other query parameter is refused with 501 rather
+  than ignored.
+- **Mock faults (Pro).** `mocks {action: "fault"}` makes one service fail on its
+  own listener until cleared, spent (`max_hits`), reset or a playbook runs: an
+  error status in the provider's error format, a delay, a dropped connection, or
+  a lost response. No chaos proxy in front of the mock is needed.
 - **Mollie mock (Pro).** Payments API v2 one-off payments and refunds, in test
   mode only: `test_` keys work, `live_` keys are refused. A payment's
   `_links.checkout` opens the mock's own page (plainly labelled, no script)
@@ -177,6 +188,13 @@
   `selector` and `relation`.
 
 ### Fixed
+- **Chaos `lost_response` through the dev proxy came back as a 502.** The app
+  learned the request had arrived, which a lost response must hide. The proxy
+  now drops the connection with no response; the traffic log records the
+  request with status 0 and the error, and raises no incident.
+- **The Postmark mock accepted any server token.** A token that is neither
+  `POSTMARK_API_TEST` nor shaped like a Postmark server token (a GUID) is now
+  401 with ErrorCode 10, so an app's bad-token handling can be tested.
 - **Security audit: in-page checks ran in agnt's shell, not the app.** Under
   the always-wrap model the security panel's active in-page phase read the
   chrome shell's window: the sink probe drove the shell, and sign-in fail-open

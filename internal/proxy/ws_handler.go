@@ -266,6 +266,30 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 		inbound = r
 	}
 
+	// A lost_response rule: the upstream did the work and the caller must not
+	// hear back at all. Record the one entry, then abort the handler so the
+	// server closes the connection with nothing written. handleProxy's defer
+	// logs the request on this path; any other caller (a WebSocket upgrade)
+	// is logged here. It is an injected fault, not an upstream failure, so
+	// the pool is not flushed and the outage budget is not charged. Status 0
+	// records that no response was sent, and raises no incident.
+	if errors.Is(err, ErrChaosLostResponse) {
+		if rec != nil {
+			rec.proxyErr = errStr
+			rec.statusCode = 0
+		} else {
+			ps.logger.LogHTTP(HTTPLogEntry{
+				ID:        reqID,
+				Timestamp: timestamp,
+				Method:    r.Method,
+				URL:       publish.ScrubSharePath(r.URL.RequestURI()),
+				Untrusted: !ps.httpCallerTrusted(inbound),
+				Error:     errStr,
+			})
+		}
+		panic(http.ErrAbortHandler)
+	}
+
 	// r is the reverse proxy's outbound request, whose URL is the absolute
 	// target URL — ScrubSharePath only recognises a path, so scrub the
 	// request URI (path and query), as handleProxy does for the inbound one.

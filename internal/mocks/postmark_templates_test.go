@@ -195,3 +195,16 @@ func TestPostmarkInactiveRecipient(t *testing.T) {
 		r.must(r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"`+pmBounceAddr+`","TemplateAlias":"w","TemplateModel":{}}`), 200)
 	}
 }
+
+// A bad server token was accepted, so an app's 401 handling could not be
+// exercised. Postmark server tokens are GUIDs: anything else is refused.
+func TestPostmarkRefusesABadToken(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	body := `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`
+	for _, tok := range []string{"x", "token", "POSTMARK_API_TEST ", "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8"} {
+		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 401, 10)
+	}
+	for _, tok := range []string{"POSTMARK_API_TEST", "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f"} {
+		pmCode(t, r.do("postmark", "POST", "/email", body, pmTok, tok), 200, 0)
+	}
+}

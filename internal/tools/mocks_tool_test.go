@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/agnt/internal/mocks"
 	"github.com/standardbeagle/go-sdk/mcp"
 )
 
@@ -23,6 +24,10 @@ func TestMocksToolGate(t *testing.T) {
 	res, _, err := h(context.Background(), nil, MocksInput{Action: "run", ID: "webhook-late"})
 	if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), "agnt Pro") {
 		t.Fatalf("run without a license: %v %s", err, mocksText(res))
+	}
+	res, _, err = h(context.Background(), nil, MocksInput{Action: "fault", Service: "postmark", Fault: &mocks.Fault{Type: "http_error", Status: []int{500}}})
+	if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), "Injecting faults into a mock is part of agnt Pro") {
+		t.Fatalf("fault without a license: %v %s", err, mocksText(res))
 	}
 	res, out, err := h(context.Background(), nil, MocksInput{Action: "playbooks"})
 	if err != nil || res != nil || len(out.Playbooks) < 10 {
@@ -43,11 +48,13 @@ func TestMocksToolValidation(t *testing.T) {
 	yes := true
 	h := makeMocksHandler(license.NewManager(), nil)
 	for want, in := range map[string]MocksInput{
-		"unknown action":  {Action: "explode"},
-		"id required":     {Action: "show"},
-		"service":         {Action: "coverage"},
-		"current project": {Action: "log", Global: &yes},
-		"no mock called":  {Action: "coverage", Service: "no-such-service"},
+		"unknown action":             {Action: "explode"},
+		"id required":                {Action: "show"},
+		"service":                    {Action: "coverage"},
+		"current project":            {Action: "log", Global: &yes},
+		"no mock called":             {Action: "coverage", Service: "no-such-service"},
+		"service and fault required": {Action: "fault", Service: "postmark"},
+		"not both":                   {Action: "fault", Clear: true, Fault: &mocks.Fault{Type: "latency"}},
 	} {
 		res, _, err := h(context.Background(), nil, in)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), want) {

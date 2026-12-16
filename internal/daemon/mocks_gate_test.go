@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -112,4 +114,49 @@ func TestMocks_HostileGraphQLDoesNotTakeDownTheDaemon(t *testing.T) {
 		require.Contains(t, body, `"ping":"pong"`)
 	}
 	assert.NotNil(t, d.mocksFor(dir), "the daemon still holds the project's mocks")
+}
+
+// MOCKS FAULT installs a fault on a service, which then fails on its own
+// listener; clear removes it. Without advanced_testing it is refused at the
+// daemon too, not only in the MCP tool.
+func TestMocks_FaultOverTheHub(t *testing.T) {
+	var advanced atomic.Bool
+	d := NewForTest(t, DaemonConfig{
+		SocketPath:            shortSockPath(t),
+		MaxClients:            4,
+		WriteTimeout:          2 * time.Second,
+		StartupMonitorTimeout: 150 * time.Millisecond,
+		Advanced:              advanced.Load,
+	})
+	dir := normalizePath(t.TempDir())
+	require.True(t, d.applyMocks(dir, outboxConfig(t, "mocks {\n services {\n stripe\n}\n}")))
+	stripe := d.mocksFor(dir).Server("stripe").URL()
+	c := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath))
+	require.NoError(t, c.Connect())
+	defer c.Close()
+	scope := protocol.DirectoryFilter{Directory: dir}
+	fault := map[string]interface{}{"service": "stripe", "fault": map[string]interface{}{"type": "http_error", "status": []int{503}, "path": "^/v1/payment_intents"}}
+	pay := func() (int, string) {
+		return post(t, stripe+"/v1/payment_intents", "amount=2000&currency=usd&confirm=true&payment_method=pm_card_visa", "Authorization", "Bearer sk_test_abc")
+	}
+
+	_, err := c.Mocks("FAULT", scope, fault)
+	assert.ErrorContains(t, err, "agnt Pro")
+	code, body := pay()
+	require.Equal(t, 200, code, "a refused fault installs nothing: %s", body)
+
+	advanced.Store(true)
+	r, err := c.Mocks("FAULT", scope, fault)
+	require.NoError(t, err)
+	assert.NotEmpty(t, r["added"].(map[string]interface{})["id"])
+	code, _ = pay()
+	assert.Equal(t, 503, code)
+	r, err = c.Mocks("STATUS", scope, nil)
+	require.NoError(t, err)
+	assert.Len(t, r["faults"].(map[string]interface{})["stripe"], 1)
+
+	_, err = c.Mocks("FAULT", scope, map[string]interface{}{"clear": true})
+	require.NoError(t, err)
+	code, body = pay()
+	assert.Equal(t, 200, code, "cleared: %s", body)
 }

@@ -16,13 +16,15 @@ coverage table. The provider's own sandbox stays the last check before launch.
 
 | Free | Pro |
 |---|---|
-| Every mock server agnt ships, the browser stand-ins, webhooks, the log, coverage tables | Running a playbook: a prebuilt multi-step failure scenario with checks and a report |
+| Every mock server agnt ships, the browser stand-ins, webhooks, the log, coverage tables | Running a playbook: a prebuilt multi-step failure scenario with checks and a report; adding a fault (`mocks fault`) to one service |
 | Mocks a project writes itself (`.agnt/mocks/*.json`) | |
 | The list of playbooks and what each one does | |
 
 The gate is `mocks.PlaybookCapability`, one constant, checked in the `mocks`
 tool handler, where `replaytest` and `flow` are gated. The daemon's IPC is not
-gated, as with those tools.
+gated for `run`, as with those tools; a fault is also refused by the mocks
+themselves (`Set.AddFault`) without the capability, the live check that gates
+the Pro operations.
 
 ## Shape
 

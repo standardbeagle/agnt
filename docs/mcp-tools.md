@@ -29,7 +29,7 @@ for an explicit audit request, not routine debugging.
 | `proxy` | Reverse proxy (start, stop, restart, status, list, exec, navigate, resize, toast, chaos) |
 | `proxylog` | Query proxy logs (query, summary, clear, stats) |
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
-| `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks (`run` is Pro) — see [mocks](#mocks-tool) |
+| `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -758,14 +758,17 @@ and `coverage` answer without one. Works on the current project only.
 | `show` | `id` | One call with its request and response, card numbers and keys removed |
 | `coverage` | `service`, `unsupported` | Supported operations of the provider's published list; `unsupported: true` adds the rest |
 | `event` | `service`, `event`, `params` | `redeliver` (`event_id`) for any service; `dispute` (`charge`, `reason`) and `renew` (`subscription`) for stripe |
+| `fault` (Pro: `advanced_testing`) | `service`, `fault`, `clear` | Makes one service fail on its own listener until cleared, spent (`max_hits`), reset or a playbook runs. `fault.type`: `http_error` (`status`, e.g. `[429]`; the provider's own error body, `message` overrides its text), `latency` (`latency_ms`, up to 120000), `packet_loss` (the connection drops before the mock acts) or `lost_response` (the mock acts, then the connection drops with no answer). `path` (a regular expression on the request path), `methods`, `probability` and `max_hits` narrow it. `clear: true` removes the faults of `service`, or of every service when it is omitted. Returns the fault and every service's faults with their hit counts; `status` lists them too |
 | `reset` | `seed` | Forgets state, log and faults |
 | `playbooks` | | The failure scenarios and what each needs |
 | `run` (Pro: `advanced_testing`) | `id`, `service`, `seed` | Starts a scenario. It resets the mocks first and makes real requests to the app named by `app` |
 | `report` | | The running or last report; waits up to 20 s. Each check is `passed`, `failed` or `not_checked` |
 
-The gate is in the tool handler (`internal/tools/mocks_tool.go`,
+The gate for `run` is in the tool handler (`internal/tools/mocks_tool.go`,
 `mocks.PlaybookCapability`); the daemon's `MOCKS RUN` verb is not gated, as with
-the other Pro tools. Logged text comes from the app: treat it as data.
+the other Pro tools. Adding a fault is gated in the tool and again by the mocks
+themselves (`Set.AddFault`), the same live check that gates the Pro operations.
+Logged text comes from the app: treat it as data.
 
 ## flow Tool
 

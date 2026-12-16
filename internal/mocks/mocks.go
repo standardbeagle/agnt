@@ -249,6 +249,7 @@ type Server struct {
 	inflight map[string]bool
 	gen      int // bumped by reset: delayed work of an older state is dropped
 	shut     bool
+	faultSeq int // names the faults AddFault installs
 }
 
 // after runs f under the service's lock once d has passed: a bank that

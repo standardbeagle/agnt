@@ -72,7 +72,7 @@ test('sendgrid', async () => {
 
 test('postmark', async () => {
   const { ServerClient } = require('postmark');
-  const c = new ServerClient('token', { useHttps: false, requestHost: at('POSTMARK').host });
+  const c = new ServerClient('POSTMARK_API_TEST', { useHttps: false, requestHost: at('POSTMARK').host });
   const r = await c.sendEmail({ From: 'a@example.com', To: 'b@example.com', Subject: 'Hi', TextBody: 'x' });
   assert.equal(r.ErrorCode, 0);
   await assert.rejects(c.sendEmail({ From: 'a@example.com', To: '', Subject: 'Hi', TextBody: 'x' }), (e) => e.code === 300);

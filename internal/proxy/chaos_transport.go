@@ -91,7 +91,7 @@ func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		resp.Body.Close()
 		ct.engine.stats.dropsInjected.Add(1)
-		return nil, &chaosError{message: "chaos: response lost after the server handled the request"}
+		return nil, ErrChaosLostResponse
 	}
 
 	// Execute request normally
@@ -108,6 +108,12 @@ func isWebSocketUpgrade(req *http.Request) bool {
 	return req.Header.Get("Upgrade") == "websocket" ||
 		req.Header.Get("Connection") == "Upgrade"
 }
+
+// ErrChaosLostResponse is the lost_response rule's error: the upstream handled
+// the request and its answer was thrown away. The dev proxy's error handler
+// answers it by dropping the client's connection, never with a 502, since a
+// caller that gets any response knows the request arrived.
+var ErrChaosLostResponse error = &chaosError{message: "chaos: response lost after the server handled the request"}
 
 // chaosError represents a chaos-injected error
 type chaosError struct {
