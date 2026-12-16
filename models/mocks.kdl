@@ -1,0 +1,85 @@
+// agnt's mock services: one project's stripe mock, the sessions that hold it, an MCP client that starts a
+// declared script without a session, and the project directory itself. Contract: models/README.md,
+// "mocks". Rules: M-n there.
+//   statewalk check models/mocks.kdl
+model "mocks"
+fixture "approved-project"      // a fresh daemon; a project whose approved .agnt.kdl declares a stripe mock on a fixed port and one script
+
+actor "dev" role="developer"    // a person: `agnt run`, the shell
+actor "agent" role="client"     // an MCP client (`agnt mcp`) in the project, attached to no session
+
+machine "Mock" {
+    state "Off" initial=#true terminal=#true observe="nothing listens on the mock's port"
+    state "Listening" observe="the mock's port answers like the provider (stripe: 401 without a key)"
+    instance "m" initial="Off"
+}
+
+machine "Project" {
+    state "Present" initial=#true observe="the project directory exists"
+    state "Deleted" terminal=#true observe="the project directory is gone"
+    instance "dir" initial="Present"
+
+    action "delete" environment=#true description="M-4: the worktree is removed (rm -rf), with or without a session open" {
+        move from="Present" to="Deleted"
+        roles "developer"
+    }
+}
+
+machine "Session" {
+    state "Absent" unborn=#true observe="`agnt session list` does not list it"
+    state "Open" observe="`agnt session list` lists it active"
+    state "Ended" terminal=#true observe-as="Absent" observe="as Absent"
+    instance "s1" initial="Absent"
+    instance "s2" initial="Absent"
+
+    action "open" creates=#true description="M-1: `agnt run` in the project registers a session; its autostart starts the mocks" {
+        move from="Absent" to="Open"
+        roles "developer"
+        no-route "client"
+        requires "dir is Present" bound=#true
+        effect instance="m" from="Off" to="Listening"
+    }
+    action "end" description="M-2: a session that is not the project's last ends; the mocks stay" {
+        move from="Open" to="Ended"
+        roles "developer"
+        no-route "client"
+        requires "count(Session, Open) >= 2 or count(Client, Attached) >= 1" bound=#true
+    }
+    action "endLast" description="M-3: the project's last session ends and no client of it is left: the mocks stop" {
+        move from="Open" to="Ended"
+        roles "developer"
+        no-route "client"
+        requires "count(Session, Open) == 1 and count(Client, Attached) == 0" bound=#true
+        effect instance="m" from="Listening" to="Off"
+    }
+}
+
+machine "Client" {
+    state "Absent" unborn=#true observe="no MCP client runs in the project"
+    state "Attached" observe="the MCP client runs in the project"
+    state "Gone" terminal=#true observe-as="Absent" observe="as Absent"
+    instance "c1" initial="Absent"
+
+    action "runScript" creates=#true description="M-5: an MCP client runs a declared script (`run` with its script_name); with no session, this starts the mocks" {
+        move from="Absent" to="Attached"
+        roles "client"
+        no-route "developer"
+        requires "dir is Present" bound=#true
+        effect instance="m" from="Off" to="Listening"
+    }
+    action "quit" description="M-6: the MCP client exits while a session holds the project" {
+        move from="Attached" to="Gone"
+        roles "client"
+        no-route "developer"
+        requires "count(Session, Open) >= 1" bound=#true
+    }
+    action "quitLast" description="M-6: the MCP client exits and nothing else holds the project: its script and mocks stop" {
+        move from="Attached" to="Gone"
+        roles "client"
+        no-route "developer"
+        requires "count(Session, Open) == 0" bound=#true
+        effect instance="m" from="Listening" to="Off"
+    }
+}
+
+invariant "a-mock-has-a-holder" "m is Listening => count(Session, Open) + count(Client, Attached) >= 1"

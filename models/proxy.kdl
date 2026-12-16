@@ -1,0 +1,58 @@
+// agnt's reverse proxy: its lifecycle as two MCP clients see it, one per project, while the daemon
+// under them is restarted (what `agnt upgrade` and the installer do) or crashes.
+// Contract: models/README.md, "proxy". Rules cited as D-n are in that section.
+//   statewalk check models/proxy.kdl
+model "proxy"
+fixture "daemon-up"     // a fresh daemon on its own socket and state directory, projects A and B with an app each, no proxy
+
+actor "agent" role="client"      // an MCP client (`agnt mcp`) in the instance's project
+actor "ops" role="operator"      // a person at the shell: `agnt daemon restart`
+
+machine "Daemon" {
+    state "Up" initial=#true observe="`agnt daemon status` says it is running"
+    instance "d" initial="Up"
+
+    action "restart" description="D-4: a graceful stop and a fresh start, as `agnt daemon restart`, `agnt upgrade` and the installer do" {
+        move from="Up" to="Up"
+        roles "operator"
+        no-route "client"
+        control "agnt daemon restart" description="a CLI command, no screen"
+    }
+    action "crash" environment=#true description="D-5: the daemon process dies (SIGKILL) and the next command starts a new one" {
+        move from="Up" to="Up"
+        roles "operator"
+    }
+}
+
+machine "Proxy" {
+    state "Absent" unborn=#true observe="`proxy status` answers not found and nothing listens where it would"
+    state "Running" initial=#true observe="`proxy status` says running and a request to the listen address it was started on reaches the project's app"
+    state "Stopped" observe-as="Absent" description="D-2: stop removes the proxy" observe="as Absent"
+
+    instance "p1" initial="Absent"      // project A's proxy
+    instance "p2" initial="Absent"      // project B's proxy
+
+    action "start" creates=#true description="D-1: `proxy start` with an id and a target URL" {
+        move from="Absent" to="Running"
+        roles "client"
+        no-route "operator"
+    }
+    action "startAgain" description="D-1: start under an id that is running is idempotent (already_running); after a stop it starts afresh" {
+        move from="Running" to="Running"
+        move from="Stopped" to="Running"
+        roles "client"
+        no-route "operator"
+    }
+    action "stop" description="D-2: `proxy stop`; a proxy that does not exist is refused not_found" {
+        move from="Running" to="Stopped"
+        roles "client"
+        no-route "operator"
+        refusal "not_found" from="Stopped" reason="state" text="proxy not found"
+    }
+    action "restart" description="D-3: `proxy restart` keeps the proxy; one that does not exist is refused not_found" {
+        move from="Running" to="Running"
+        roles "client"
+        no-route "operator"
+        refusal "not_found" from="Stopped" reason="state" text="proxy not found"
+    }
+}

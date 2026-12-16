@@ -1,3 +1,6 @@
+# Lifecycle model runs (models/run.sh)
+/models/out/
+
 # Binaries (root level only)
 /agnt
 /agnt-daemon
