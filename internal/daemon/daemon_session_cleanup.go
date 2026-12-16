@@ -754,10 +754,8 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			}
 			if len(stoppedIDs) > 0 {
 				debug.Log("daemon", "stopped proxies: %v", stoppedIDs)
-				if d.stateMgr != nil {
-					for _, id := range stoppedIDs {
-						d.stateMgr.RemoveProxy(id)
-					}
+				for _, id := range stoppedIDs {
+					d.unpersistProxy(id)
 				}
 			}
 		}()

@@ -156,9 +156,7 @@ func (d *Daemon) ReconcileProjectConfig(ctx context.Context, projectPath string)
 			}
 		}
 		d.retireIncidentProxyOwner(p.ID)
-		if d.stateMgr != nil {
-			d.stateMgr.RemoveProxy(p.ID)
-		}
+		d.unpersistProxy(p.ID)
 		if d.proxyEntries != nil {
 			d.proxyEntries.Remove(projectPath, value.(configuredProxy).name)
 		}

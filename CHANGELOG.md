@@ -218,6 +218,25 @@
   larger, chunked or empty body never matches one.
 
 ### Fixed
+- **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
+  The daemon never turned on its state file, and a graceful stop would have
+  emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a
+  crash all dropped every proxy while its client still held the address. Each
+  running proxy is now written to the state file when it starts (one per
+  daemon socket), a graceful stop keeps the file, and the next daemon restores
+  every proxy on the address it had. A restored proxy whose project no session
+  claims within two minutes is stopped (`proxy_reaped` in the startup log). An
+  MCP client that reconnects checks the proxies it started and tells its agent
+  which did not come back, as a log notification and in `lost_proxies` on the
+  next `proxy` result. Stopping a proxy tells the project's other sessions,
+  through their incidents, since the proxy was theirs too.
+- **MCP `proxy` `status` reported `running` false for a running proxy.** The
+  daemon's reply had no `running` field; it now has one, matching `state`.
+- **An `agnt run` session ending no longer stops what an MCP client's agent
+  started.** An `agnt mcp` outside `agnt run` attached to an `agnt run` session
+  in the same directory, so the scripts and mocks its agent started belonged
+  to that session and stopped when it ended. It now works under its own
+  session only, before and after a reconnect.
 - **A plain `agnt mcp` no longer leaves mocks, scripts and proxies running
   after it exits.** Without a `channel` block, and outside `agnt run`, the MCP
   server registered no session, so what its autostart started belonged to none

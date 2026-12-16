@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"net/url"
+	"strings"
 
 	"fmt"
 
@@ -44,30 +45,49 @@ func (dt *DaemonTools) makeProxyHandler() func(context.Context, *mcp.CallToolReq
 			return fail[ProxyOutput](err.Error())
 		}
 
-		switch input.Action {
-		case "start":
-			return dt.handleProxyStart(input)
-		case "stop":
-			return dt.handleProxyStop(input)
-		case "restart":
-			return dt.handleProxyRestart(input)
-		case "status":
-			return dt.handleProxyStatus(input)
-		case "list":
-			return dt.handleProxyList(input)
-		case "exec":
-			return dt.handleProxyExec(input)
-		case "navigate":
-			return dt.handleProxyNavigate(input)
-		case "resize":
-			return dt.handleProxyResize(input)
-		case "toast":
-			return dt.handleProxyToast(input)
-		case "chaos":
-			return dt.handleProxyChaos(input)
-		default:
-			return fail[ProxyOutput](fmt.Sprintf("unknown action %q. Use: start, stop, restart, status, list, exec, navigate, resize, toast, chaos", input.Action))
+		res, out, err := dt.proxyAction(input)
+		if err != nil {
+			return res, out, err
 		}
+		// A proxy found gone after a reconnect is named on the next result,
+		// a refusal included (a status of the lost proxy is one).
+		if lost := dt.relied.takeLost(); len(lost) > 0 {
+			msg := lostProxiesMessage(lost)
+			if res != nil {
+				res.Content = append(res.Content, &mcp.TextContent{Text: msg})
+			} else {
+				out.LostProxies = lost
+				out.Message = strings.TrimSpace(out.Message + " " + msg)
+			}
+		}
+		return res, out, nil
+	}
+}
+
+func (dt *DaemonTools) proxyAction(input ProxyInput) (*mcp.CallToolResult, ProxyOutput, error) {
+	switch input.Action {
+	case "start":
+		return dt.handleProxyStart(input)
+	case "stop":
+		return dt.handleProxyStop(input)
+	case "restart":
+		return dt.handleProxyRestart(input)
+	case "status":
+		return dt.handleProxyStatus(input)
+	case "list":
+		return dt.handleProxyList(input)
+	case "exec":
+		return dt.handleProxyExec(input)
+	case "navigate":
+		return dt.handleProxyNavigate(input)
+	case "resize":
+		return dt.handleProxyResize(input)
+	case "toast":
+		return dt.handleProxyToast(input)
+	case "chaos":
+		return dt.handleProxyChaos(input)
+	default:
+		return fail[ProxyOutput](fmt.Sprintf("unknown action %q. Use: start, stop, restart, status, list, exec, navigate, resize, toast, chaos", input.Action))
 	}
 }
 
@@ -104,6 +124,7 @@ func (dt *DaemonTools) handleProxyStart(input ProxyInput) (*mcp.CallToolResult, 
 	publicURL := getString(result, "public_url")
 
 	accessURL := proxyAccessURL(getString(result, "url"), bindAddress, publicURL)
+	dt.relied.add(input.ID)
 
 	return nil, ProxyOutput{
 		ID:          getString(result, "id"),
@@ -122,8 +143,12 @@ func (dt *DaemonTools) handleProxyStop(input ProxyInput) (*mcp.CallToolResult, P
 
 	err := dt.currentClient().ProxyStop(input.ID)
 	if err != nil {
+		if isNotFound(err) {
+			dt.relied.remove(input.ID)
+		}
 		return formatDaemonError(err, "proxy"), ProxyOutput{}, nil
 	}
+	dt.relied.remove(input.ID)
 
 	return nil, ProxyOutput{
 		Success: true,
@@ -171,6 +196,11 @@ func (dt *DaemonTools) handleProxyStatus(input ProxyInput) (*mcp.CallToolResult,
 		WaitingOn:     getStringSlice(result, "waiting_for"),
 		Uptime:        getString(result, "uptime"),
 		TotalRequests: getInt64(result, "total_requests"),
+	}
+
+	// A daemon before the top-level `running` key only said so in `status`.
+	if !output.Running && output.State == "running" {
+		output.Running = true
 	}
 
 	// Fall back to the stats block for log-stats and readiness state

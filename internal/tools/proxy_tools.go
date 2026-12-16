@@ -217,6 +217,11 @@ type ProxyOutput struct {
 	SessionCode string       `json:"session_code,omitempty"`
 	Global      bool         `json:"global,omitempty"`
 
+	// LostProxies are proxies this session started that were found gone
+	// after the daemon restarted (they could not be restored). Named once,
+	// on the next proxy result after the reconnect that found them.
+	LostProxies []string `json:"lost_proxies,omitempty"`
+
 	// For stop/exec
 	Success     bool   `json:"success,omitempty"`
 	Message     string `json:"message,omitempty"`

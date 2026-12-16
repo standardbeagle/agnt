@@ -1,12 +1,14 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/hookrules"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -224,4 +226,32 @@ func TestDaemonTools_DedicatedClientUnboundWhenWrapperIs(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	assert.False(t, connectionIsBound(c))
+}
+
+// Outside `agnt run` the MCP server works under its own session, never one it
+// finds in the directory: attached to an `agnt run` session there, the scripts
+// and mocks its agent started stopped when that session ended while the agent
+// still used them (#15). A reconnect keeps the binding its own.
+func TestDaemonTools_OwnSessionIsNeverAnotherOne(t *testing.T) {
+	t.Setenv(hookrules.AgntRunEnv, "")
+	t.Setenv("AGNT_SESSION_CODE", "")
+	dt, _ := attachTestDaemon(t)
+
+	h := dt.RegisterMCPSession(context.Background(), mustGetwd(t))
+	require.NotNil(t, h)
+	t.Cleanup(h.Close)
+	own := dt.ChannelSessionCode()
+	require.NotEmpty(t, own)
+	assert.Equal(t, own, dt.SessionCode(), "bound to its own session, not attach-test")
+
+	dt.resetClient()
+	require.NoError(t, dt.ensureConnected())
+	assert.Equal(t, own, dt.SessionCode(), "a new connection is its own session again, not an attach")
+}
+
+func mustGetwd(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	return wd
 }

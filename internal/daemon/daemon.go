@@ -154,6 +154,11 @@ type DaemonConfig struct {
 	// If empty, uses default location.
 	StatePath string
 
+	// RestoreClaimGrace is how long a proxy restored from the state file waits
+	// for a session of its project before it is stopped as unclaimed.
+	// Default: 2m (defaultRestoreClaimGrace).
+	RestoreClaimGrace time.Duration
+
 	// PublishDir is the directory for the durable publish-share store (P6).
 	// If empty, production uses DefaultPublishDir(); tests inject a temp dir via
 	// NewForTest so publish state stays hermetic and never touches real state.
@@ -367,8 +372,14 @@ type Daemon struct {
 	sessionHosts *sessionhost.Registry
 
 	// State persistence
-	stateMgr   *StateManager
-	pidTracker *process.FilePIDTracker
+	stateMgr *StateManager
+	// restoreDone is closed once restoreProxies has run (nil when it never
+	// runs, as under NewForTest); PROXY commands wait for it.
+	restoreDone chan struct{}
+	// restoreReapTimer holds the *time.Timer that reaps unclaimed restored
+	// proxies (claimRestored), so Stop can cancel it.
+	restoreReapTimer atomic.Pointer[time.Timer]
+	pidTracker       *process.FilePIDTracker
 
 	// publishStore is the durable, authoritative store for public walkthrough
 	// shares + their token lifecycle (P6). Unlike every other daemon-side state
@@ -1121,6 +1132,11 @@ func (d *Daemon) Start() error {
 	// Before bootstrap: output and proxy callbacks read d.mem, so it must be set
 	// before anything can start producing output.
 	d.startMemoryGovernor()
+
+	// PROXY commands wait for the restore below: the hub accepts connections
+	// in bootstrap, and a client reconnecting before its proxy is back would
+	// read it as lost.
+	d.restoreDone = make(chan struct{})
 
 	// Shared wiring: commands, hub, scheduler, URL tracker, proxy events, hook drain.
 	if err := d.bootstrap(); err != nil {

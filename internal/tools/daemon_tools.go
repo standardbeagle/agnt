@@ -52,6 +52,13 @@ type DaemonTools struct {
 	// continues to go through sessionMu.
 	channelSessionCode string // Session code for the channel session (empty if not registered)
 	channelProjectPath string // Project the channel session registered under, for re-registration after a daemon restart
+
+	// ownBinding: the connection is bound to this process's own session, not
+	// attached to another (no `agnt run` wrapper owns one for it).
+	ownBinding bool
+
+	// relied are the proxies this server started, checked after a reconnect.
+	relied reliedProxies
 }
 
 // NewDaemonTools creates a new daemon tools wrapper with auto-start and version checking.
@@ -190,7 +197,13 @@ func (dt *DaemonTools) forgetAttachment() {
 	dt.sessionMu.Lock()
 	defer dt.sessionMu.Unlock()
 	dt.attachAttempted = false
-	dt.sessionCode = ""
+	// A session this process owns is still its own: the new connection is
+	// bound to it again by re-registration (reattach), never by an attach.
+	if dt.ownBinding {
+		dt.sessionCode = dt.channelSessionCode
+	} else {
+		dt.sessionCode = ""
+	}
 }
 
 // reattach restores the session binding on a connection the ResilientClient
@@ -208,13 +221,12 @@ func (dt *DaemonTools) reattach(client *daemonclient.Client) error {
 	dt.sessionMu.Lock()
 	skip := dt.noAutoAttach || !dt.attachAttempted
 	dt.sessionMu.Unlock()
-	if skip {
-		// Never attached on the old connection: the first tool call does it.
-		return nil
-	}
-	if !dt.attach(client.SessionAttach) {
+	if !skip && !dt.attach(client.SessionAttach) {
 		dt.forgetAttachment()
 	}
+	// The daemon may be a new one: tell the agent which of its proxies did not
+	// come back.
+	dt.checkReliedProxies(client)
 	return nil
 }
 
@@ -311,6 +323,7 @@ func (dt *DaemonTools) ensureClient() error {
 	// a bare "failed to connect" costs a round trip to find out where it even
 	// looked.
 	client := daemonclient.NewResilientClient(resilientConfig)
+	replacing := dt.client != nil
 	if err := client.Connect(); err != nil {
 		socketPath := dt.config.SocketPath
 		if socketPath == "" {
@@ -322,6 +335,14 @@ func (dt *DaemonTools) ensureClient() error {
 	}
 
 	dt.client = client
+	if replacing {
+		// A replacement is a reconnect the ResilientClient did not see (its
+		// OnReconnect fires only on its own redials): restore what reattach
+		// restores, on the new connection.
+		if c := client.Client(); c != nil {
+			_ = dt.reattach(c)
+		}
+	}
 	return nil
 }
 
@@ -617,6 +638,19 @@ func MCPOwnsSession(cfg *config.ChannelConfig, getenv func(string) string) bool 
 // or, if the process is killed, when its connection drops and the owner pid is
 // gone. Returns nil when registration fails.
 func (dt *DaemonTools) RegisterMCPSession(ctx context.Context, projectPath string) *ChannelSessionHandle {
+	// Outside `agnt run` this process's work belongs to its own session, never
+	// to another in the same directory: attached to an `agnt run` session
+	// there, its scripts and mocks would stop when that session ended while
+	// the MCP client still used them, and that session's incidents would be
+	// delivered here. (Under `agnt run`, in channel mode, the wrapper's
+	// session is this agent's, and the attach stays.)
+	own := MCPOwnsSession(nil, os.Getenv)
+	if own {
+		dt.sessionMu.Lock()
+		dt.noAutoAttach = true
+		dt.ownBinding = true
+		dt.sessionMu.Unlock()
+	}
 	if err := dt.ensureConnected(); err != nil {
 		fmt.Fprintf(os.Stderr, "[agnt] mcp session: failed to connect to daemon: %v\n", err)
 		return nil
@@ -648,6 +682,9 @@ func (dt *DaemonTools) RegisterMCPSession(ctx context.Context, projectPath strin
 	dt.sessionMu.Lock()
 	dt.channelSessionCode = sessionCode
 	dt.channelProjectPath = projectPath
+	if own {
+		dt.sessionCode = sessionCode
+	}
 	dt.sessionMu.Unlock()
 
 	// Child context owned by the returned handle. Close() cancels it;
@@ -689,6 +726,9 @@ func (dt *DaemonTools) closeChannelSession() {
 	code := dt.channelSessionCode
 	dt.channelSessionCode = ""
 	dt.channelProjectPath = ""
+	if dt.sessionCode == code {
+		dt.sessionCode = ""
+	}
 	dt.sessionMu.Unlock()
 
 	if code == "" {

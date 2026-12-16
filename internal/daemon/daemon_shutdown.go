@@ -20,7 +20,20 @@ import (
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
+// restoreProxies brings back every proxy the last daemon had running: a
+// graceful stop and a crash both leave them in the state file. Each comes
+// back on the port it had, since its clients hold that address. A restored
+// proxy no session of its project claims is reaped later (claimRestored).
 func (d *Daemon) restoreProxies() {
+	if done := d.restoreDone; done != nil {
+		defer func() {
+			select {
+			case <-done: // restored before (a test may restore twice)
+			default:
+				close(done)
+			}
+		}()
+	}
 	if d.stateMgr == nil {
 		return
 	}
@@ -30,7 +43,8 @@ func (d *Daemon) restoreProxies() {
 		return
 	}
 
-	// Removed startup log: restoring %d proxies from state
+	restored := make(map[string]string, len(proxies)) // id -> project
+	defer func() { d.claimRestored(restored) }()
 
 	for _, pc := range proxies {
 		if pc.ConfigName != "" {
@@ -45,6 +59,9 @@ func (d *Daemon) restoreProxies() {
 				continue
 			}
 			d.handleExplicitStart(ProxyEvent{Type: ExplicitStart, ProxyID: pc.ID, ProxyName: pc.ConfigName, Config: source, Path: pc.Path})
+			if p, err := d.proxym.Get(pc.ID); err == nil && p != nil {
+				restored[pc.ID] = pc.Path
+			}
 			continue
 		}
 		config := proxy.ProxyConfig{
@@ -84,8 +101,7 @@ func (d *Daemon) restoreProxies() {
 		// (handleExplicitStart → registerExplicitProxyEntry) and the restart
 		// path.
 		d.registerExplicitProxyEntry(pc.Path, pc.ID, proxyServer.ListenAddr)
-
-		// Removed startup log: restored proxy %s -> %s on port %d
+		restored[pc.ID] = pc.Path
 	}
 }
 
@@ -354,6 +370,9 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	// stopped hub. The shutdown flag is already set, so any timer that fired in
 	// the gap between that and here also short-circuits (see AfterFunc guard).
 	d.drainPendingCleanups()
+	if t := d.restoreReapTimer.Load(); t != nil {
+		t.Stop()
+	}
 
 	// Cancel all in-flight autostart runs before shutting down the Hub's
 	// ProcessManager. Without this, an autostart goroutine in the middle of
@@ -605,10 +624,8 @@ func (d *Daemon) StopAllResources(ctx context.Context) {
 			d.retireIncidentProxyOwner(id)
 		}
 		// Remove stopped proxies from persisted state
-		if d.stateMgr != nil {
-			for _, id := range stoppedIDs {
-				d.stateMgr.RemoveProxy(id)
-			}
+		for _, id := range stoppedIDs {
+			d.unpersistProxy(id)
 		}
 	}()
 
@@ -765,10 +782,8 @@ func (d *Daemon) StopProjectResources(ctx context.Context, projectPath string) {
 		for _, id := range stoppedIDs {
 			d.retireIncidentProxyOwner(id)
 		}
-		if d.stateMgr != nil {
-			for _, id := range stoppedIDs {
-				d.stateMgr.RemoveProxy(id)
-			}
+		for _, id := range stoppedIDs {
+			d.unpersistProxy(id)
 		}
 	}()
 
