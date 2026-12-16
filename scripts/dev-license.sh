@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up and tear down disposable agnt Pro dev licenses on dev machines.
 #
-#   scripts/dev-license.sh setup    [--fleet] [--force] [host...]
+#   scripts/dev-license.sh setup    [--fleet] [--force] [--forever] [host...]
 #   scripts/dev-license.sh teardown [--fleet] [host...]
 #   scripts/dev-license.sh status   [--fleet] [host...]
 #
@@ -13,6 +13,9 @@
 # (make build / make install-local, tag agntdev) trust it. Release builds
 # refuse dev licenses (internal/license TestReleaseBuildRejectsDevLicense).
 #
+# --forever issues a license that runs to the dev key's limit (2099-12-31)
+# instead of AGNT_DEV_LICENSE_DAYS (default 90).
+#
 # setup never replaces a real (non-dev) license unless --force is given;
 # teardown removes only dev licenses.
 set -euo pipefail
@@ -21,7 +24,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 key_file="$here/dev-license/dev-signing-key.b32"
 days=${AGNT_DEV_LICENSE_DAYS:-90}
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 1 ] || usage
 cmd=$1; shift
@@ -32,6 +35,7 @@ for a in "$@"; do
 	case "$a" in
 	--fleet) read -r -a fleet <<<"${AGNT_DEV_HOSTS:-build3 beagle-ab}"; hosts+=("${fleet[@]}") ;;
 	--force) force=1 ;;
+	--forever) days=$(( ($(date -u -d 2099-12-31 +%s) - $(date -u +%s)) / 86400 )) ;;
 	-h | --help) usage ;;
 	-*) echo "unknown flag: $a" >&2; usage ;;
 	*) hosts+=("$a") ;;

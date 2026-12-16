@@ -22,11 +22,25 @@ func TestDevBuildAcceptsDevLicense(t *testing.T) {
 	}
 }
 
-// Dev licenses are capped like online-key licenses: at most 400 days.
-func TestDevBuildCapsDevLicenseTerm(t *testing.T) {
+// Dev licenses have no 400-day term cap: they run to the dev key's limit,
+// and no further.
+func TestDevBuildDevLicenseRunsToKeyLimit(t *testing.T) {
 	at := time.Now()
-	_, _, err := ValidateKey(devLicense(t, at, at.Add(401*24*time.Hour)))
+	if _, _, err := ValidateKey(devLicense(t, at, devKeyNotAfter)); err != nil {
+		t.Fatalf("a dev license to %s was refused: %v", devKeyNotAfter.Format(time.DateOnly), err)
+	}
+	_, _, err := ValidateKey(devLicense(t, at, devKeyNotAfter.Add(24*time.Hour)))
 	if !errors.Is(err, ErrInvalidLicense) {
-		t.Fatalf("a 401-day dev license was accepted: %v", err)
+		t.Fatalf("a dev license past the key's limit was accepted: %v", err)
+	}
+}
+
+// The term cap still holds for every other capped key.
+func TestOnlineKeyTermCapUnchanged(t *testing.T) {
+	k := TrustedKey{Name: "online-x", NotAfter: time.Now().Add(1000 * 24 * time.Hour)}
+	at := time.Now()
+	p := &Payload{IssuedAt: at, Expiry: at.Add(401 * 24 * time.Hour)}
+	if err := checkOnlineCap(k, p); err == nil {
+		t.Fatal("a 401-day license from an online key passed the cap")
 	}
 }

@@ -94,7 +94,8 @@ func ValidateKey(blob string) (*Payload, string, error) {
 // checkOnlineCap enforces the bounds on a license signed by an online key
 // (docs/design/2026-12-09-license-service.md §3): it must say when it was
 // issued (not more than a day ahead of the clock), expire after that, by the
-// key's NotAfter, and run at most MaxOnlineTerm.
+// key's NotAfter, and run at most MaxOnlineTerm unless the key lifts that
+// (the dev key).
 func checkOnlineCap(k TrustedKey, p *Payload) error {
 	switch {
 	case p.IssuedAt.IsZero():
@@ -106,7 +107,7 @@ func checkOnlineCap(k TrustedKey, p *Payload) error {
 	case p.Expiry.After(k.NotAfter):
 		return fmt.Errorf("license from key %s expires %s, after the key's limit %s",
 			k.Name, p.Expiry.UTC().Format(time.DateOnly), k.NotAfter.UTC().Format(time.DateOnly))
-	case p.Expiry.Sub(p.IssuedAt) > MaxOnlineTerm:
+	case !k.NoTermCap && p.Expiry.Sub(p.IssuedAt) > MaxOnlineTerm:
 		return fmt.Errorf("license from key %s runs longer than %d days", k.Name, int(MaxOnlineTerm.Hours()/24))
 	}
 	return nil

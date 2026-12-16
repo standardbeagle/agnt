@@ -32,6 +32,9 @@ type TrustedKey struct {
 	Name     string
 	Pub      *lk.PublicKey
 	NotAfter time.Time // zero for the root key: uncapped
+	// NoTermCap lifts MaxOnlineTerm: licenses may run to NotAfter. Only the
+	// dev key sets it (devkey_on.go), and only dev builds trust that key.
+	NoTermCap bool
 }
 
 // capped reports whether licenses from this key are bounded (online keys).
