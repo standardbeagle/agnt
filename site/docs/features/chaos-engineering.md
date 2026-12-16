@@ -49,7 +49,9 @@ Two edge cases the demos use, and how to set them up:
 ### Catching a page that hides the failure
 
 With the Chaos tab's *Detect swallowed errors* switch on, an injected failure
-that draws no error from the page within 2 seconds is filed in the
+that draws no error from the page within 2 seconds (a console error, or
+error feedback the page shows: an alert, status or live region, or new text that
+reads as an error) is filed in the
 [incident inbox](/api/get_incidents) as `chaos_swallowed_error`, and an
 in-page [card](/api/frontend/agent-loop) says what failed. Your AI pulls it
 with `get_incidents`. After the fix, run the same chaos again: when the page
@@ -166,7 +168,7 @@ proxy {
 | `disconnect` | Drop connection mid-response | `drop_after_percent`, `drop_after_bytes` |
 | `slow_drip` | Trickle bytes slowly | `bytes_per_ms`, `chunk_size` |
 | `timeout` | Never respond (simulate timeout) | `probability` |
-| `lost_response` | The server handles the request; its answer never arrives | `max_hits` |
+| `lost_response` | The server handles the request; its answer never arrives: the client connection is closed with no response (a network error in the browser, not a 502) | `max_hits` |
 
 ### Response Timing
 
@@ -199,9 +201,18 @@ proxy {
   "url_pattern": "/api/users.*",  // Regex pattern for URLs
   "methods": ["POST", "PUT"],      // HTTP methods (empty = all)
   "probability": 0.3,              // 0.0-1.0, chance of applying
-  "max_hits": 1                    // Stop after this many requests (0 = no limit)
+  "max_hits": 1,                   // Stop after this many requests (0 = no limit)
+  "body_pattern": "\"kind\":\\s*\"invoice\"",  // Regex on the request body
+  "graphql_operation": "CreateEntry"  // One GraphQL operation on a shared endpoint
 }
 ```
+
+`body_pattern` and `graphql_operation` read the request body, up to 256 KB; a
+larger, chunked or empty body never matches them. `graphql_operation` takes the
+body's `operationName`, else the operation named in its `query` (any entry of a
+batch), or a GET's `operationName` parameter, so one mutation on a shared
+`POST /graphql` can be faulted without touching the others. A `set` replaces the
+rules and starts the stats from zero.
 
 ### Latency Configuration
 

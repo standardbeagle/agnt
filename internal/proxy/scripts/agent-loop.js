@@ -1440,9 +1440,13 @@
     var rules = (snap && snap.rules) || [];
     if (!rules.length) return null;
     var live = rules.filter(function(r) { return r.enabled !== false; });
+    // A rule that has used its max_hits injects nothing more: with only such
+    // rules left the HUD says so instead of "Injecting".
+    var unspent = live.filter(function(r) { return !(r.max_hits > 0 && (r.applied || 0) >= r.max_hits); });
     var stats = snap.stats || {};
     var hits = stats.affected_count || 0;
-    var firing = snap.enabled === true && live.length > 0;
+    var firing = snap.enabled === true && unspent.length > 0;
+    var spent = snap.enabled === true && live.length > 0 && unspent.length === 0;
     // Paused = injection off after this rule set already ran (the engine
     // keeps stats until Clear); staged = rules that never fired.
     var ran = hits > 0 || (stats.total_requests || 0) > 0;
@@ -1453,9 +1457,10 @@
     lead = lead || live[0] || rules[0];
     return {
       firing: firing,
-      armed: !firing && !ran,
-      paused: !firing && ran,
-      mode: firing ? 'firing' : ran ? 'paused' : 'armed',
+      spent: spent,
+      armed: !firing && !spent && !ran,
+      paused: !firing && !spent && ran,
+      mode: firing ? 'firing' : spent ? 'spent' : ran ? 'paused' : 'armed',
       rules: rules.length,
       label: rules.length > 1 ? rules.length + ' rules · ' + describeRule(lead) : describeRule(lead),
       hits: hits,
@@ -1634,7 +1639,7 @@
     var ic = el('span', '__dtal-hud-icon');
     ic.appendChild(kit.icon('bolt', 16));
     hud.appendChild(ic);
-    hud.appendChild(el('span', '__dtal-hud-state', s.firing ? 'Injecting' : s.paused ? 'Paused · rules kept' : 'Ready · not injecting'));
+    hud.appendChild(el('span', '__dtal-hud-state', s.firing ? 'Injecting' : s.spent ? 'Spent · max hits reached' : s.paused ? 'Paused · rules kept' : 'Ready · not injecting'));
 
     var rule = el('button', '__dtal-hud-rule');
     rule.type = 'button';
@@ -1647,7 +1652,7 @@
     rule.addEventListener('click', function() { togglePop(); });
     hud.appendChild(rule);
 
-    if (s.firing || s.paused) {
+    if (s.firing || s.spent || s.paused) {
       var count = el('span', '__dtal-hud-count', hitsText(s.hits));
       count.setAttribute('data-role', 'hits');
       count.setAttribute('aria-live', 'off');
@@ -1667,13 +1672,15 @@
     }
 
     // The primary control keeps its slot: Start injection / Pause / Resume.
-    var action = s.firing ? 'disable' : 'enable';
-    var label = state.ctl ? state.ctl.label : state.ctlError ? 'Retry' : s.firing ? 'Pause' : s.paused ? 'Resume' : 'Start injection';
-    var btn = kit.button({ label: label, icon: s.firing ? 'stop' : 'play', variant: s.firing ? 'secondary' : 'primary', size: 'sm',
-      title: s.firing ? 'Stop injecting (rules are kept)' : 'Start injecting these rules',
+    // Spent rules leave the engine on: the control still pauses it.
+    var on = s.firing || s.spent;
+    var action = on ? 'disable' : 'enable';
+    var label = state.ctl ? state.ctl.label : state.ctlError ? 'Retry' : on ? 'Pause' : s.paused ? 'Resume' : 'Start injection';
+    var btn = kit.button({ label: label, icon: on ? 'stop' : 'play', variant: on ? 'secondary' : 'primary', size: 'sm',
+      title: on ? 'Stop injecting (rules are kept)' : 'Start injecting these rules',
       onClick: function() { control(action); } });
     btn.setAttribute('data-role', 'primary');
-    if (!s.firing) btn.classList.add('__dtal-chaos-btn');
+    if (!on) btn.classList.add('__dtal-chaos-btn');
     if (state.ctl) btn.disabled = true;
     hud.appendChild(btn);
     var end = kit.button({ icon: 'x', iconOnly: true, label: 'End chaos and remove rules', variant: 'ghost', size: 'sm', onClick: endChaos });

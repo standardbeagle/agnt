@@ -194,6 +194,13 @@
   away and keeps your work. The board saves where it belongs (`target`), the
   request to your AI says it, and the `board` tool's `create` takes `path`,
   `selector` and `relation`.
+- **Chaos rules match the request body and one GraphQL operation.** A rule
+  takes `body_pattern` (a regex on the request body) and `graphql_operation`
+  (an operation name: the body's `operationName`, else the one its `query`
+  declares, any entry of a batch, or a GET's `operationName` parameter), so one
+  mutation on a shared `POST /graphql` can be faulted without touching the
+  rest. The proxy reads a body up to 256 KB only while such a rule exists; a
+  larger, chunked or empty body never matches one.
 
 ### Fixed
 - **Chaos `lost_response` through the dev proxy came back as a 502.** The app
@@ -223,6 +230,21 @@
   GraphQL endpoint states in its limits that operations and variables are not
   varied. `security-headers` now flags a `Server` header (and the ASP.NET
   version headers) naming the stack, as it already did `X-Powered-By`.
+- **The `proxy` tool's chaos rule schema left out `lost_response`.** The
+  proxy accepted it, but the rule's `type` description did not list it; it
+  does now, and `url_pattern` is described as the regex it is.
+- **Chaos stats carried across `set`.** A new rule set kept the old one's
+  `affected_count` and hit log while `rule_stats` started from zero; `set` now
+  starts a fresh run, as `clear` does. A rule's `max_hits` is in the state the
+  page reads, and the page's chaos HUD says "Spent · max hits reached" instead
+  of "Injecting" once every live rule has used its hits.
+- **Swallowed-error detection fired on apps that show errors on screen.** Only
+  a console error counted as the app handling an injected failure, so an app
+  that renders its errors in the page and logs nothing raised a
+  `chaos_swallowed_error` for every fault. After a response the proxy faulted,
+  the app's frame now watches the page for 1.5 s and reports an alert, status
+  or live region, or new text that reads as an error; from a trusted
+  connection that counts as handled.
 - **Security audit: in-page checks ran in agnt's shell, not the app.** Under
   the always-wrap model the security panel's active in-page phase read the
   chrome shell's window: the sink probe drove the shell, and sign-in fail-open

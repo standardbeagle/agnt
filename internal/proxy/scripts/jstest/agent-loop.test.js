@@ -531,6 +531,22 @@ describe('chaos HUD', () => {
     expect(hud(t).querySelector('[data-role="primary"]').textContent).toBe('Resume');
   });
 
+  // After a max_hits rule was used up the banner still read "Injecting lost
+  // response … · 1 request", as if the next request would be hit too.
+  it('a rule that used its max_hits reads spent, not injecting', () => {
+    const t = boot();
+    const once = { id: 'once', type: 'lost_response', enabled: true, url_pattern: 'chaos=x', max_hits: 1, applied: 0 };
+    t.send({ type: 'chaos_state', payload: { enabled: true, rules: [once], stats: { affected_count: 0, total_requests: 0 } } });
+    expect(hud(t).dataset.state).toBe('firing');
+    t.send({ type: 'chaos_state', payload: { enabled: true, rules: [{ ...once, applied: 1 }], stats: { affected_count: 1, total_requests: 1 } } });
+    expect(hud(t).dataset.state).toBe('spent');
+    expect(hud(t).textContent).not.toContain('Injecting');
+    expect(hud(t).textContent).toContain('Spent · max hits reached');
+    expect(hud(t).querySelector('[data-role="hits"]').textContent).toBe('1 request');
+    expect(hud(t).querySelector('[data-role="primary"]').textContent).toBe('Pause');
+    expect(t.root().getElementById('__devtool-chaos-line')).toBeNull();
+  });
+
   it('chaos has its own colour and a stroke icon, not an amber emoji', () => {
     const t = boot();
     t.send(st(true));

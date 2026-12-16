@@ -1,11 +1,14 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	mrand "math/rand/v2"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -68,6 +71,14 @@ type ChaosRule struct {
 	Methods     []string `json:"methods,omitempty"`     // HTTP methods (empty = all)
 	Probability float64  `json:"probability,omitempty"` // 0.0-1.0, default 1.0
 	MaxHits     int64    `json:"max_hits,omitempty"`    // Stop after this many requests (0 = no limit)
+	// BodyPattern is a regex matched against the request body. A rule with
+	// one never matches a request whose body the proxy could not read
+	// (none, chunked, or over maxChaosMatchBody).
+	BodyPattern string `json:"body_pattern,omitempty"`
+	// GraphQLOperation matches a GraphQL request by operation name: the
+	// body's operationName, else the name in its query document (any entry
+	// of a batch), else a GET's operationName query parameter.
+	GraphQLOperation string `json:"graphql_operation,omitempty"`
 
 	// Latency config
 	MinLatencyMs int `json:"min_latency_ms,omitempty"`
@@ -96,8 +107,9 @@ type ChaosRule struct {
 	// Stale config
 	StaleDelayMs int64 `json:"stale_delay_ms,omitempty"` // Delay in milliseconds
 
-	// Compiled regex (internal)
-	urlRegex *regexp.Regexp
+	// Compiled regexes (internal)
+	urlRegex  *regexp.Regexp
+	bodyRegex *regexp.Regexp
 
 	// probe marks a rule owned by a running security audit (AddProbeRule).
 	// It cannot be set from JSON or the panel. A probe rule matches even while
@@ -148,6 +160,8 @@ type ChaosEngine struct {
 	// probeRules counts security-audit rules (AddProbeRule), so a disabled
 	// engine with none skips matching without taking the lock.
 	probeRules atomic.Int32
+	// needsBody is set while any rule matches on the request body.
+	needsBody atomic.Bool
 
 	// swallowDetect toggles the daemon-side swallowed-error heuristic for this
 	// proxy. Controlled at runtime from the browser chaos panel (not config):
@@ -365,12 +379,8 @@ func (ce *ChaosEngine) SetConfig(config *ChaosConfig) error {
 	// Compile URL patterns
 	rules := make([]*chaosRuleState, 0, len(config.Rules))
 	for _, r := range config.Rules {
-		if r.URLPattern != "" {
-			regex, err := regexp.Compile(r.URLPattern)
-			if err != nil {
-				return err
-			}
-			r.urlRegex = regex
+		if err := r.compile(); err != nil {
+			return err
 		}
 
 		// Set defaults
@@ -388,6 +398,10 @@ func (ce *ChaosEngine) SetConfig(config *ChaosConfig) error {
 	// removes it itself when its window closes.
 	ce.rules = append(rules, ce.probeStatesLocked()...)
 	ce.recountProbeLocked()
+	// A new rule set is a new run: counters that kept the old set's hits
+	// made affected_count disagree with the new rules' rule_stats.
+	ce.stats.reset()
+	ce.clearHits()
 	ce.enabled.Store(config.Enabled)
 	ce.loggingMode.Store(int32(config.LoggingMode))
 
@@ -575,12 +589,8 @@ func (ce *ChaosEngine) AddRule(rule *ChaosRule) error {
 	ce.mu.Lock()
 	defer ce.mu.Unlock()
 
-	if rule.URLPattern != "" {
-		regex, err := regexp.Compile(rule.URLPattern)
-		if err != nil {
-			return err
-		}
-		rule.urlRegex = regex
+	if err := rule.compile(); err != nil {
+		return err
 	}
 
 	if rule.Probability == 0 {
@@ -607,11 +617,45 @@ func (ce *ChaosEngine) probeStatesLocked() []*chaosRuleState {
 	return out
 }
 
-// recountProbeLocked refreshes probeRules after ce.rules changed. ce.mu must
-// be held for writing.
+// recountProbeLocked refreshes probeRules and needsBody after ce.rules
+// changed. ce.mu must be held for writing.
 func (ce *ChaosEngine) recountProbeLocked() {
 	ce.probeRules.Store(int32(len(ce.probeStatesLocked())))
+	needs := false
+	for _, r := range ce.rules {
+		if r.rule.needsBody() {
+			needs = true
+			break
+		}
+	}
+	ce.needsBody.Store(needs)
 }
+
+// NeedsBody reports whether any rule matches on the request body, so the
+// proxy reads bodies up to maxChaosMatchBody for matching.
+func (ce *ChaosEngine) NeedsBody() bool { return ce.needsBody.Load() }
+
+// compile compiles the rule's URL and body patterns.
+func (r *ChaosRule) compile() error {
+	r.urlRegex, r.bodyRegex = nil, nil
+	if r.URLPattern != "" {
+		re, err := regexp.Compile(r.URLPattern)
+		if err != nil {
+			return err
+		}
+		r.urlRegex = re
+	}
+	if r.BodyPattern != "" {
+		re, err := regexp.Compile(r.BodyPattern)
+		if err != nil {
+			return fmt.Errorf("body_pattern: %w", err)
+		}
+		r.bodyRegex = re
+	}
+	return nil
+}
+
+func (r *ChaosRule) needsBody() bool { return r.BodyPattern != "" || r.GraphQLOperation != "" }
 
 // AddProbeRule adds a rule owned by a running security audit. It matches only
 // requests gate admits, whether or not the engine is enabled, and global odds
@@ -811,7 +855,81 @@ func (ce *ChaosEngine) ruleMatches(rule *ChaosRule, req *http.Request) bool {
 		}
 	}
 
+	if rule.needsBody() {
+		body, _ := chaosBodyFrom(req.Context())
+		if rule.bodyRegex != nil && (len(body) == 0 || !rule.bodyRegex.Match(body)) {
+			return false
+		}
+		if rule.GraphQLOperation != "" && !slices.Contains(graphQLOperations(req, body), rule.GraphQLOperation) {
+			return false
+		}
+	}
+
 	return true
+}
+
+// maxChaosMatchBody bounds the request body the proxy reads so a body or
+// GraphQL-operation rule can match it. A larger or chunked body is forwarded
+// unread and matches no such rule.
+const maxChaosMatchBody = 256 * 1024
+
+// chaosBodyKey carries the request body handleProxy read to rule matching.
+type chaosBodyKey struct{}
+
+// WithChaosBody records the request body for body-matching rules.
+func WithChaosBody(ctx context.Context, body []byte) context.Context {
+	return context.WithValue(ctx, chaosBodyKey{}, body)
+}
+
+func chaosBodyFrom(ctx context.Context) ([]byte, bool) {
+	b, ok := ctx.Value(chaosBodyKey{}).([]byte)
+	return b, ok
+}
+
+// gqlOperationRe finds the named operations in a GraphQL document.
+var gqlOperationRe = regexp.MustCompile(`\b(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)`)
+
+// graphQLOperations returns the operation names a GraphQL request carries:
+// each body entry's operationName (a batch is a JSON array), else the names
+// declared in its query document; for a GET, the operationName and query
+// parameters.
+func graphQLOperations(req *http.Request, body []byte) []string {
+	var names []string
+	fromDoc := func(op, doc string) {
+		if op != "" {
+			names = append(names, op)
+			return
+		}
+		for _, m := range gqlOperationRe.FindAllStringSubmatch(doc, -1) {
+			names = append(names, m[1])
+		}
+	}
+	if req.Method == http.MethodGet {
+		q := req.URL.Query()
+		fromDoc(q.Get("operationName"), q.Get("query"))
+		return names
+	}
+	type gqlRequest struct {
+		OperationName string `json:"operationName"`
+		Query         string `json:"query"`
+	}
+	trimmed := bytes.TrimSpace(body)
+	switch {
+	case len(trimmed) == 0:
+	case trimmed[0] == '[':
+		var batch []gqlRequest
+		if json.Unmarshal(trimmed, &batch) == nil {
+			for _, g := range batch {
+				fromDoc(g.OperationName, g.Query)
+			}
+		}
+	case trimmed[0] == '{':
+		var g gqlRequest
+		if json.Unmarshal(trimmed, &g) == nil {
+			fromDoc(g.OperationName, g.Query)
+		}
+	}
+	return names
 }
 
 // GetLatencyDelay calculates latency delay for matching rules

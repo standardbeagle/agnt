@@ -62,6 +62,8 @@ func inputRuleToProtocol(r ChaosRuleInput) protocol.ChaosRuleConfig {
 		URLPattern:         r.URLPattern,
 		Methods:            r.Methods,
 		Probability:        r.Probability,
+		BodyPattern:        r.BodyPattern,
+		GraphQLOperation:   r.GraphQLOperation,
 		MinLatencyMs:       r.MinLatencyMs,
 		MaxLatencyMs:       r.MaxLatencyMs,
 		JitterMs:           r.JitterMs,

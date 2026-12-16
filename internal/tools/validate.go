@@ -199,6 +199,8 @@ func validateChaosRuleInput(prefix string, rule ChaosRuleInput) error {
 		validateStringLen(prefix+".name", rule.Name, maxIDLength),
 		validateStringLen(prefix+".type", rule.Type, maxIDLength),
 		validateStringLen(prefix+".url_pattern", rule.URLPattern, maxURLLength),
+		validateStringLen(prefix+".body_pattern", rule.BodyPattern, maxURLLength),
+		validateStringLen(prefix+".graphql_operation", rule.GraphQLOperation, maxIDLength),
 		validateStringLen(prefix+".error_message", rule.ErrorMessage, maxStringField),
 		validateArrayLen(prefix+".methods", rule.Methods, maxArrayElements),
 		validateArrayLen(prefix+".error_codes", rule.ErrorCodes, maxArrayElements),
