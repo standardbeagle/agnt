@@ -74,6 +74,15 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Postmark mock: template sends.** `POST /email/withTemplate` and
+  `POST /email/batchWithTemplates` (free, like `/email`; the bounce test address
+  stays Pro), and the Templates API's create, get, list, edit and delete. Until a
+  template is made, any alias is accepted and the send is captured with its alias
+  and model in the outbox headers `X-Agnt-Mock-Template` and
+  `X-Agnt-Mock-Template-Model`; once one is made, an unknown alias is 1101 as on
+  Postmark. Errors 1101, 1109, 1122, 1123, 300 and 406 (a recipient a playbook
+  bounce made inactive, now on `/email` too) follow Postmark. Design:
+  `docs/design/2026-12-15-mock-services.md` § Postmark templates.
 - **Mollie mock (Pro).** Payments API v2 one-off payments and refunds, in test
   mode only: `test_` keys work, `live_` keys are refused. A payment's
   `_links.checkout` opens the mock's own page (plainly labelled, no script)

@@ -503,17 +503,40 @@ func (p *resend) get(q *Req) Reply {
 
 // --- Postmark ---------------------------------------------------------
 
-type postmark struct{ sender }
+type postmark struct {
+	sender
+	templates    []*pmTemplate
+	nextTemplate int
+	// inactive are addresses that hard-bounced here; Postmark refuses them
+	// with 406 until they are reactivated. The published test address never
+	// becomes inactive, so a bounce test can repeat.
+	inactive []string
+}
+
+func (p *postmark) Reset() {
+	p.sender.Reset()
+	p.templates, p.nextTemplate, p.inactive = nil, 0, nil
+}
 
 func (p *postmark) Info() Info {
 	return Info{Name: "postmark", Title: "Postmark", Kind: "email",
 		Override: []string{"postmark.js: new ServerClient(token, {requestHost: '127.0.0.1:<port>', useHttps: false})", "postmarker (Python) and the Ruby gem take a host setting; check the one you use"},
 		Webhooks: "Bounce and delivery webhooks. Postmark does not sign webhooks, so neither does the mock",
-		Limits:   []string{"Any From address is accepted; Postmark requires a confirmed one", "Templates are not supported"}}
+		Limits: []string{"Any From address is accepted; Postmark requires a confirmed one",
+			"Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template",
+			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader + "; with no made template, its subject is 'Template <alias>' and its text is the model",
+			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing"}}
 }
 func (p *postmark) Env() [][2]string { return nil }
 func (p *postmark) Ops() []Op {
-	return []Op{{Method: "POST", Path: "/email", Do: p.send}, {Method: "POST", Path: "/email/batch", Do: p.batch}}
+	return []Op{{Method: "POST", Path: "/email", Do: p.send}, {Method: "POST", Path: "/email/batch", Do: p.batch},
+		{Method: "POST", Path: "/email/withTemplate", Do: p.sendTemplate, Note: "Any alias until a template is made; see the limits above."},
+		{Method: "POST", Path: "/email/batchWithTemplates", Do: p.batchTemplates, Note: "Any alias until a template is made; see the limits above."},
+		{Method: "POST", Path: "/templates", Do: p.createTemplate},
+		{Method: "GET", Path: "/templates", Do: p.listTemplates},
+		{Method: "GET", Path: "/templates/{templateIdOrAlias}", Do: p.getTemplate},
+		{Method: "PUT", Path: "/templates/{templateIdOrAlias}", Do: p.editTemplate},
+		{Method: "DELETE", Path: "/templates/{templateIdOrAlias}", Do: p.deleteTemplate}}
 }
 
 func pmErr(status, code int, msg string) Reply {
@@ -546,8 +569,12 @@ func (p *postmark) Before(q *Req) *Reply {
 	return nil
 }
 
-func (p *postmark) one(q *Req, m object) (object, bool) {
-	fail := func(code int, msg string) (object, bool) { return object{"ErrorCode": code, "Message": msg}, false }
+func (p *postmark) one(q *Req, m object) (object, bool) { return p.capture(q, m, true, nil) }
+
+// capture checks a message and records it. A template send has no body of its
+// own to check (needBody false); hdrs go to the outbox.
+func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header) (object, bool) {
+	fail := pmFail
 	if !validAddr(str(m["From"])) {
 		return fail(300, "Invalid 'From' address: '"+clip(redact(str(m["From"])), 100)+"'.")
 	}
@@ -560,20 +587,32 @@ func (p *postmark) one(q *Req, m object) (object, bool) {
 			return fail(300, "Error parsing 'To': Illegal email address '"+clip(redact(a), 100)+"'.")
 		}
 	}
-	if str(m["HtmlBody"]) == "" && str(m["TextBody"]) == "" {
+	if needBody && str(m["HtmlBody"]) == "" && str(m["TextBody"]) == "" {
 		return fail(300, "Provide either email TextBody or HtmlBody or both.")
+	}
+	var inactive []string
+	for _, a := range pmTo(m) {
+		if slices.Contains(p.inactive, strings.ToLower(bare(a))) {
+			inactive = append(inactive, redact(bare(a)))
+		}
+	}
+	if len(inactive) > 0 {
+		return fail(406, "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: "+clip(strings.Join(inactive, ", "), 200)+". Inactive recipients are ones that have generated a hard bounce or a spam complaint.")
 	}
 	id := p.srv.set.ids.uuid()
 	now := p.srv.set.Now().Format("2006-01-02T15:04:05.0000000Z07:00")
-	s := p.deliver(q, id, outbox.KindEmail, outbox.Message{From: str(m["From"]), To: to, Cc: addrs(m["Cc"]), Bcc: addrs(m["Bcc"]), Subject: str(m["Subject"]), HTML: str(m["HtmlBody"]), Text: str(m["TextBody"]), ReplyTo: str(m["ReplyTo"])})
+	s := p.deliver(q, id, outbox.KindEmail, outbox.Message{From: str(m["From"]), To: to, Cc: addrs(m["Cc"]), Bcc: addrs(m["Bcc"]), Subject: str(m["Subject"]), HTML: str(m["HtmlBody"]), Text: str(m["TextBody"]), ReplyTo: str(m["ReplyTo"]), Headers: hdrs})
 	meta := m["Metadata"]
 	if meta == nil {
 		meta = object{}
 	}
 	for _, a := range s.To {
 		e := object{"RecordType": "Delivery", "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"), "MessageID": id, "Recipient": a, "Tag": str(m["Tag"]), "DeliveredAt": now, "Details": "agnt mock", "Metadata": meta}
-		if p.bounced(a, "hardbounce@bounce-testing.postmarkapp.com") {
+		if p.bounced(a, pmBounceAddr) {
 			s.Bounced = true
+			if slices.Contains(p.bounces, strings.ToLower(bare(a))) {
+				p.inactive = append(p.inactive, strings.ToLower(bare(a))) // a playbook bounce deactivates, the test address never does
+			}
 			e = object{"RecordType": "Bounce", "ID": p.srv.set.ids.next() % 1e9, "Type": "HardBounce", "TypeCode": 1, "Name": "Hard bounce", "Tag": str(m["Tag"]), "MessageID": id, "ServerID": 1, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
 				"Description": "The server was unable to deliver your message (ex: unknown user, mailbox not found).", "Details": "agnt mock", "Email": a, "From": m["From"], "BouncedAt": now, "DumpAvailable": false, "Inactive": true, "CanActivate": true, "Subject": m["Subject"], "Metadata": meta}
 		}
@@ -588,7 +627,7 @@ func pmTo(m object) []string {
 }
 
 func (p *postmark) send(q *Req) Reply {
-	if bad := p.gateFailAddr(q, "hardbounce@bounce-testing.postmarkapp.com", pmTo(q.Form)...); bad != nil {
+	if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(q.Form)...); bad != nil {
 		return *bad
 	}
 	r, ok := p.one(q, q.Form)
@@ -603,7 +642,7 @@ func (p *postmark) batch(q *Req) Reply {
 		return pmErr(422, 410, "You may only send up to 500 messages in a single batched request.")
 	}
 	for _, m := range q.List {
-		if bad := p.gateFailAddr(q, "hardbounce@bounce-testing.postmarkapp.com", pmTo(asMap(m))...); bad != nil {
+		if bad := p.gateFailAddr(q, pmBounceAddr, pmTo(asMap(m))...); bad != nil {
 			return *bad
 		}
 	}

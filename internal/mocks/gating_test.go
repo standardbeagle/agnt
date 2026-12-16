@@ -82,12 +82,17 @@ func TestFreeTierGate(t *testing.T) {
 		// Plain capture is free on every provider.
 		r.must(r.do("resend", "POST", "/emails", `{"from":"a@example.com","to":"b@example.com","subject":"s","text":"t"}`, "Authorization", "Bearer re_1"), 200)
 		r.must(r.do("postmark", "POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "x"), 200)
+		r.must(r.do("postmark", "POST", "/email/withTemplate", `{"From":"a@example.com","To":"b@example.com","TemplateAlias":"welcome","TemplateModel":{}}`, "X-Postmark-Server-Token", "x"), 200)
+		r.must(r.do("postmark", "POST", "/email/batchWithTemplates", `{"Messages":[{"From":"a@example.com","To":"b@example.com","TemplateAlias":"welcome","TemplateModel":{}}]}`, "X-Postmark-Server-Token", "x"), 200)
+		r.must(r.do("postmark", "POST", "/templates", `{"Name":"W","Alias":"welcome","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "x"), 200)
 		r.must(r.do("ses", "POST", "/v2/email/outbound-emails", `{"FromEmailAddress":"a@example.com","Destination":{"ToAddresses":["b@example.com"]},"Content":{"Simple":{"Subject":{"Data":"s"},"Body":{"Text":{"Data":"t"}}}}}`, "Authorization", "AWS4-HMAC-SHA256 x"), 200)
 		r.must(r.do("twilio", "POST", "/2010-04-01/Accounts/AC1/Messages.json", "To=%2B15551234567&From=%2B15005550006&Body=hi", "Authorization", basic), 201)
 
 		// The published failure test addresses and magic numbers are Pro.
 		r.proRefused(r.do("resend", "POST", "/emails", `{"from":"a@example.com","to":"bounced@resend.dev","subject":"s","text":"t"}`, "Authorization", "Bearer re_1"), "resend bounce address")
 		r.proRefused(r.do("postmark", "POST", "/email", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "x"), "postmark bounce address")
+		r.proRefused(r.do("postmark", "POST", "/email/withTemplate", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","TemplateAlias":"welcome","TemplateModel":{}}`, "X-Postmark-Server-Token", "x"), "postmark template bounce address")
+		r.proRefused(r.do("postmark", "POST", "/email/batchWithTemplates", `{"Messages":[{"From":"a@example.com","To":"b@example.com","TemplateAlias":"welcome","TemplateModel":{}},{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","TemplateAlias":"welcome","TemplateModel":{}}]}`, "X-Postmark-Server-Token", "x"), "postmark template batch bounce address")
 		r.proRefused(r.do("ses", "POST", "/v2/email/outbound-emails", `{"FromEmailAddress":"a@example.com","Destination":{"ToAddresses":["bounce@simulator.amazonses.com"]},"Content":{"Simple":{"Subject":{"Data":"s"},"Body":{"Text":{"Data":"t"}}}}}`, "Authorization", "AWS4-HMAC-SHA256 x"), "ses bounce address")
 		r.proRefused(r.do("twilio", "POST", "/2010-04-01/Accounts/AC1/Messages.json", "To=%2B15005550001&From=%2B15005550006&Body=hi", "Authorization", basic), "twilio magic number")
 	})

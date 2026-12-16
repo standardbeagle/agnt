@@ -91,6 +91,31 @@ the same ids, order and faults.
 - A Stripe.js `<script>` in HTML is replaced by the proxy. A PayPal script added
   by code needs `sdkBaseUrl`.
 
+## Postmark templates (decision, 2026-12-16)
+
+`POST /email/withTemplate` and `POST /email/batchWithTemplates` are free, like
+`/email`; Postmark's bounce test address stays Pro on them too. How a template
+exists in the mock:
+
+- Until a template is made with `POST /templates`, any `TemplateAlias` is
+  accepted and the send is captured with the alias and the `TemplateModel`
+  (outbox headers `X-Agnt-Mock-Template` and `X-Agnt-Mock-Template-Model`;
+  subject `Template <alias>`, text the model). An app that keeps its templates
+  in Postmark's dashboard is tested without copying them, and a test asserts on
+  what the app chose to send, not on rendered text.
+- Once any template is made, the mock answers as Postmark does: an alias or id
+  that names none is 1101. A `TemplateId` must always name a made template,
+  because Postmark assigns ids.
+- Made templates render `{{ name }}`, `{{ a.b }}`, `{{{ raw }}}` and a layout's
+  `{{{ @content }}}`. Mustachio sections and loops are left as written, and
+  `InlineCss` is accepted and does nothing. The Templates API's create, get,
+  list, edit and delete are served; `validate` and `push` are not.
+- Errors follow Postmark: 1101 (no id or alias, or not found), 1109 (no
+  `TemplateModel`), 1122 (a model that is not an object), 1123 (`Subject`,
+  `HtmlBody` or `TextBody` beside a template), 300 (addresses), 406 (a recipient
+  a playbook bounce made inactive, on `/email` as well). The published test
+  address never becomes inactive, so a bounce test can repeat.
+
 ## Next services
 
 Not supported yet, in rough order: Braintree, Adyen, Square, Paddle, Lemon
