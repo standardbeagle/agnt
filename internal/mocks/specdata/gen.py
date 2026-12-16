@@ -75,3 +75,6 @@ sg=sorted({o for f in glob.glob(M+'/sg/*.yaml') for o in yamlops(f)}); w('sendgr
 w('postmark','https://postmarkapp.com/swagger/server.yml','1.0.0',yamlops(M+'/pmsw.json'),'server API')
 s=json.load(open(M+'/ses.json')); w('ses','https://github.com/boto/botocore (sesv2)','2019-09-27',sorted(o['http']['method']+' '+o['http']['requestUri'] for o in s['operations'].values()))
 mg=sorted(set(a+' '+b for a,b in re.findall(r'\[(GET|POST|PUT|DELETE|PATCH) (/[^\]]+)\]',open(M+'/mailgun.md').read()))); w('mailgun','https://documentation.mailgun.com/docs/mailgun/api-reference','',mg,'the Messages section of the API reference')
+sq=json.load(open(M+'/square.json'))
+sqv=[h['type'] for h in sq.get('x-fern-global-headers',[]) if h.get('header')=='Square-Version']
+w('square','https://github.com/square/connect-api-specification',re.sub(r'literal<"(.*)">',r'\1',sqv[0]) if sqv else '',sorted({m.upper()+' '+p for p,v in sq['paths'].items() for m in v if m in('get','post','put','delete','patch')}))

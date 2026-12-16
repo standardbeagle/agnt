@@ -23,7 +23,7 @@ func (r *rig) proRefused(p reply, where string) {
 // custom mocks work; every other gateway, the Stripe depth, and every failure
 // or chaos mode are refused loudly. Nothing fails silently.
 func TestFreeTierGate(t *testing.T) {
-	r := newFreeRig(t, "stripe", "paypal", "resend", "postmark", "ses", "twilio")
+	r := newFreeRig(t, "stripe", "paypal", "square", "resend", "postmark", "ses", "twilio")
 
 	t.Run("basic Stripe payment works", func(t *testing.T) {
 		ok := r.must(r.stripe("POST", "/v1/payment_intents", "amount=2000&currency=usd&confirm=true&payment_method=pm_card_visa"), 200)
@@ -66,6 +66,9 @@ func TestFreeTierGate(t *testing.T) {
 		r.proRefused(r.do("paypal", "POST", "/v2/checkout/orders",
 			`{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"10.00"}}]}`,
 			"Authorization", "Bearer A", "Content-Type", "application/json"), "paypal order")
+		r.proRefused(r.do("square", "POST", "/v2/payments",
+			`{"idempotency_key":"k","source_id":"cnon:card-nonce-ok","amount_money":{"amount":100,"currency":"USD"}}`,
+			"Authorization", "Bearer EAAA"), "square payment")
 	})
 
 	t.Run("the mail and SMS catcher works, its failure addresses do not", func(t *testing.T) {

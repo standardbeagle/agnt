@@ -11,6 +11,13 @@
   `.agnt/mocks/<name>.json`. Calls show in the panel's **Mocks** tab and the
   `mocks` tool. They are not the real services: test in the provider's sandbox
   before launch.
+- **Square mock (Pro).** Card payments from Square's published Sandbox card
+  tokens: create, get, list, complete, cancel (also by idempotency key), and
+  refunds that settle shortly after. The failure tokens (declined, bad CVV,
+  postal code or expiry, token already used) answer with Square's error codes
+  and a FAILED payment. `payment.*` and `refund.*` webhooks are signed with
+  `x-square-hmacsha256-signature`. Other Sandbox sources and the rest of the API
+  answer 501.
 - **Free and Pro mock tiers.** The free tier is the basic happy-path Stripe mock
   (a successful charge, payment intent or payment-mode checkout), the mocks you
   write yourself, and the mail/SMS catcher that captures what an app sends.

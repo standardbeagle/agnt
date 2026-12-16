@@ -35,6 +35,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
 | [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
+| [Square](#square) | 9 of 332 | Pro | [the whole API](https://github.com/square/connect-api-specification) |
 | [Stripe](#stripe) | 82 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
 | [Twilio SMS](#twilio) | 2 of 196 | free + Pro | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
 
@@ -894,6 +895,365 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `POST /v2/email/tenants/resources/list`
 - `POST /v2/email/update-configuration-sets`
 - `POST /v2/email/vdm/recommendations`
+
+</details>
+
+## Square {#square}
+
+**Point your app at it**
+
+- REST calls you write yourself: use AGNT_MOCK_SQUARE_URL in place of https://connect.squareupsandbox.com
+- A Square SDK: pass AGNT_MOCK_SQUARE_URL as the client's base URL or environment, where your SDK version takes one
+
+**Webhooks:** x-square-hmacsha256-signature: base64 HMAC-SHA256 of the notification URL followed by the raw body, keyed with AGNT_MOCK_SQUARE_WEBHOOK_SIGNATURE_KEY; the notification URL is the webhook set for the mock
+
+**Different from the real service**
+
+- Card payments from the published Sandbox card tokens only (cnon:card-nonce-*). Gift cards, cards on file, ACH, Afterpay and Cash App tokens get a 501
+- Declines answer HTTP 400 with the FAILED payment; Square documents only that errors are 400 to 599
+- The card's brand and last 4 digits are the mock's own, not what the Sandbox returns
+- No orders, tips, app fees, delayed-capture timers or risk evaluation; a refund settles 2 seconds after it is made
+
+**Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
+
+| Supported operation | Tier | Note |
+|---|---|---|
+| `GET /v2/payments` | Pro | Newest first; filters location_id and limit; one page. |
+| `POST /v2/payments` | Pro | Card tokens only; no orders, tips or app fees. |
+| `POST /v2/payments/cancel` | Pro |  |
+| `GET /v2/payments/{payment_id}` | Pro |  |
+| `POST /v2/payments/{payment_id}/cancel` | Pro |  |
+| `POST /v2/payments/{payment_id}/complete` | Pro |  |
+| `GET /v2/refunds` | Pro | Newest first; filters location_id, status and limit; one page. |
+| `POST /v2/refunds` | Pro | Refunds of a payment only; no unlinked refunds. |
+| `GET /v2/refunds/{refund_id}` | Pro |  |
+
+<details>
+<summary>323 not supported</summary>
+
+- `POST /oauth2/revoke`
+- `POST /oauth2/token`
+- `POST /oauth2/token/status`
+- `GET /v1/{location_id}/orders`
+- `GET /v1/{location_id}/orders/{order_id}`
+- `PUT /v1/{location_id}/orders/{order_id}`
+- `POST /v2/apple-pay/domains`
+- `GET /v2/bank-accounts`
+- `POST /v2/bank-accounts`
+- `GET /v2/bank-accounts/by-v1-id/{v1_bank_account_id}`
+- `GET /v2/bank-accounts/{bank_account_id}`
+- `POST /v2/bank-accounts/{bank_account_id}/disable`
+- `GET /v2/bookings`
+- `POST /v2/bookings`
+- `POST /v2/bookings/availability/search`
+- `POST /v2/bookings/bulk-retrieve`
+- `GET /v2/bookings/business-booking-profile`
+- `GET /v2/bookings/custom-attribute-definitions`
+- `POST /v2/bookings/custom-attribute-definitions`
+- `DELETE /v2/bookings/custom-attribute-definitions/{key}`
+- `GET /v2/bookings/custom-attribute-definitions/{key}`
+- `PUT /v2/bookings/custom-attribute-definitions/{key}`
+- `POST /v2/bookings/custom-attributes/bulk-delete`
+- `POST /v2/bookings/custom-attributes/bulk-upsert`
+- `GET /v2/bookings/location-booking-profiles`
+- `GET /v2/bookings/location-booking-profiles/{location_id}`
+- `GET /v2/bookings/team-member-booking-profiles`
+- `POST /v2/bookings/team-member-booking-profiles/bulk-retrieve`
+- `GET /v2/bookings/team-member-booking-profiles/{team_member_id}`
+- `GET /v2/bookings/{booking_id}`
+- `PUT /v2/bookings/{booking_id}`
+- `POST /v2/bookings/{booking_id}/cancel`
+- `GET /v2/bookings/{booking_id}/custom-attributes`
+- `DELETE /v2/bookings/{booking_id}/custom-attributes/{key}`
+- `GET /v2/bookings/{booking_id}/custom-attributes/{key}`
+- `PUT /v2/bookings/{booking_id}/custom-attributes/{key}`
+- `GET /v2/cards`
+- `POST /v2/cards`
+- `GET /v2/cards/{card_id}`
+- `POST /v2/cards/{card_id}/disable`
+- `GET /v2/cash-drawers/shifts`
+- `GET /v2/cash-drawers/shifts/{shift_id}`
+- `GET /v2/cash-drawers/shifts/{shift_id}/events`
+- `POST /v2/catalog/batch-delete`
+- `POST /v2/catalog/batch-retrieve`
+- `POST /v2/catalog/batch-upsert`
+- `POST /v2/catalog/images`
+- `PUT /v2/catalog/images/{image_id}`
+- `GET /v2/catalog/info`
+- `GET /v2/catalog/list`
+- `POST /v2/catalog/object`
+- `DELETE /v2/catalog/object/{object_id}`
+- `GET /v2/catalog/object/{object_id}`
+- `POST /v2/catalog/search`
+- `POST /v2/catalog/search-catalog-items`
+- `POST /v2/catalog/update-item-modifier-lists`
+- `POST /v2/catalog/update-item-taxes`
+- `GET /v2/channels`
+- `POST /v2/channels/bulk-retrieve`
+- `GET /v2/channels/{channel_id}`
+- `GET /v2/customers`
+- `POST /v2/customers`
+- `POST /v2/customers/bulk-create`
+- `POST /v2/customers/bulk-delete`
+- `POST /v2/customers/bulk-retrieve`
+- `POST /v2/customers/bulk-update`
+- `GET /v2/customers/custom-attribute-definitions`
+- `POST /v2/customers/custom-attribute-definitions`
+- `DELETE /v2/customers/custom-attribute-definitions/{key}`
+- `GET /v2/customers/custom-attribute-definitions/{key}`
+- `PUT /v2/customers/custom-attribute-definitions/{key}`
+- `POST /v2/customers/custom-attributes/bulk-upsert`
+- `GET /v2/customers/groups`
+- `POST /v2/customers/groups`
+- `DELETE /v2/customers/groups/{group_id}`
+- `GET /v2/customers/groups/{group_id}`
+- `PUT /v2/customers/groups/{group_id}`
+- `POST /v2/customers/search`
+- `GET /v2/customers/segments`
+- `GET /v2/customers/segments/{segment_id}`
+- `DELETE /v2/customers/{customer_id}`
+- `GET /v2/customers/{customer_id}`
+- `PUT /v2/customers/{customer_id}`
+- `POST /v2/customers/{customer_id}/cards`
+- `DELETE /v2/customers/{customer_id}/cards/{card_id}`
+- `GET /v2/customers/{customer_id}/custom-attributes`
+- `DELETE /v2/customers/{customer_id}/custom-attributes/{key}`
+- `GET /v2/customers/{customer_id}/custom-attributes/{key}`
+- `POST /v2/customers/{customer_id}/custom-attributes/{key}`
+- `DELETE /v2/customers/{customer_id}/groups/{group_id}`
+- `PUT /v2/customers/{customer_id}/groups/{group_id}`
+- `GET /v2/devices`
+- `GET /v2/devices/codes`
+- `POST /v2/devices/codes`
+- `GET /v2/devices/codes/{id}`
+- `GET /v2/devices/{device_id}`
+- `GET /v2/disputes`
+- `GET /v2/disputes/{dispute_id}`
+- `POST /v2/disputes/{dispute_id}/accept`
+- `GET /v2/disputes/{dispute_id}/evidence`
+- `POST /v2/disputes/{dispute_id}/evidence-files`
+- `POST /v2/disputes/{dispute_id}/evidence-text`
+- `DELETE /v2/disputes/{dispute_id}/evidence/{evidence_id}`
+- `GET /v2/disputes/{dispute_id}/evidence/{evidence_id}`
+- `POST /v2/disputes/{dispute_id}/submit-evidence`
+- `GET /v2/employees`
+- `GET /v2/employees/{id}`
+- `POST /v2/events`
+- `PUT /v2/events/disable`
+- `PUT /v2/events/enable`
+- `GET /v2/events/types`
+- `GET /v2/gift-cards`
+- `POST /v2/gift-cards`
+- `GET /v2/gift-cards/activities`
+- `POST /v2/gift-cards/activities`
+- `POST /v2/gift-cards/from-gan`
+- `POST /v2/gift-cards/from-nonce`
+- `POST /v2/gift-cards/{gift_card_id}/link-customer`
+- `POST /v2/gift-cards/{gift_card_id}/unlink-customer`
+- `GET /v2/gift-cards/{id}`
+- `GET /v2/inventory/adjustment-reasons`
+- `POST /v2/inventory/adjustment-reasons/create`
+- `POST /v2/inventory/adjustment-reasons/delete`
+- `POST /v2/inventory/adjustment-reasons/restore`
+- `POST /v2/inventory/adjustment-reasons/retrieve`
+- `PUT /v2/inventory/adjustment-reasons/update`
+- `GET /v2/inventory/adjustment/{adjustment_id}`
+- `PUT /v2/inventory/adjustments/update`
+- `GET /v2/inventory/adjustments/{adjustment_id}`
+- `POST /v2/inventory/batch-change`
+- `POST /v2/inventory/batch-retrieve-changes`
+- `POST /v2/inventory/batch-retrieve-counts`
+- `POST /v2/inventory/changes/batch-create`
+- `POST /v2/inventory/changes/batch-retrieve`
+- `POST /v2/inventory/counts/batch-retrieve`
+- `GET /v2/inventory/physical-count/{physical_count_id}`
+- `GET /v2/inventory/physical-counts/{physical_count_id}`
+- `GET /v2/inventory/{catalog_object_id}`
+- `GET /v2/inventory/{catalog_object_id}/changes`
+- `GET /v2/invoices`
+- `POST /v2/invoices`
+- `POST /v2/invoices/search`
+- `DELETE /v2/invoices/{invoice_id}`
+- `GET /v2/invoices/{invoice_id}`
+- `PUT /v2/invoices/{invoice_id}`
+- `POST /v2/invoices/{invoice_id}/attachments`
+- `DELETE /v2/invoices/{invoice_id}/attachments/{attachment_id}`
+- `POST /v2/invoices/{invoice_id}/cancel`
+- `POST /v2/invoices/{invoice_id}/publish`
+- `GET /v2/labor/break-types`
+- `POST /v2/labor/break-types`
+- `DELETE /v2/labor/break-types/{id}`
+- `GET /v2/labor/break-types/{id}`
+- `PUT /v2/labor/break-types/{id}`
+- `GET /v2/labor/employee-wages`
+- `GET /v2/labor/employee-wages/{id}`
+- `POST /v2/labor/scheduled-shifts`
+- `POST /v2/labor/scheduled-shifts/bulk-publish`
+- `POST /v2/labor/scheduled-shifts/search`
+- `GET /v2/labor/scheduled-shifts/{id}`
+- `PUT /v2/labor/scheduled-shifts/{id}`
+- `POST /v2/labor/scheduled-shifts/{id}/publish`
+- `POST /v2/labor/shifts`
+- `POST /v2/labor/shifts/search`
+- `DELETE /v2/labor/shifts/{id}`
+- `GET /v2/labor/shifts/{id}`
+- `PUT /v2/labor/shifts/{id}`
+- `GET /v2/labor/team-member-wages`
+- `GET /v2/labor/team-member-wages/{id}`
+- `POST /v2/labor/timecards`
+- `POST /v2/labor/timecards/search`
+- `DELETE /v2/labor/timecards/{id}`
+- `GET /v2/labor/timecards/{id}`
+- `PUT /v2/labor/timecards/{id}`
+- `GET /v2/labor/workweek-configs`
+- `PUT /v2/labor/workweek-configs/{id}`
+- `GET /v2/locations`
+- `POST /v2/locations`
+- `GET /v2/locations/custom-attribute-definitions`
+- `POST /v2/locations/custom-attribute-definitions`
+- `DELETE /v2/locations/custom-attribute-definitions/{key}`
+- `GET /v2/locations/custom-attribute-definitions/{key}`
+- `PUT /v2/locations/custom-attribute-definitions/{key}`
+- `POST /v2/locations/custom-attributes/bulk-delete`
+- `POST /v2/locations/custom-attributes/bulk-upsert`
+- `GET /v2/locations/{location_id}`
+- `PUT /v2/locations/{location_id}`
+- `POST /v2/locations/{location_id}/checkouts`
+- `GET /v2/locations/{location_id}/custom-attributes`
+- `DELETE /v2/locations/{location_id}/custom-attributes/{key}`
+- `GET /v2/locations/{location_id}/custom-attributes/{key}`
+- `POST /v2/locations/{location_id}/custom-attributes/{key}`
+- `GET /v2/locations/{location_id}/transactions`
+- `GET /v2/locations/{location_id}/transactions/{transaction_id}`
+- `POST /v2/loyalty/accounts`
+- `POST /v2/loyalty/accounts/search`
+- `GET /v2/loyalty/accounts/{account_id}`
+- `POST /v2/loyalty/accounts/{account_id}/accumulate`
+- `POST /v2/loyalty/accounts/{account_id}/adjust`
+- `POST /v2/loyalty/events/search`
+- `GET /v2/loyalty/programs`
+- `GET /v2/loyalty/programs/{program_id}`
+- `POST /v2/loyalty/programs/{program_id}/calculate`
+- `GET /v2/loyalty/programs/{program_id}/promotions`
+- `POST /v2/loyalty/programs/{program_id}/promotions`
+- `GET /v2/loyalty/programs/{program_id}/promotions/{promotion_id}`
+- `POST /v2/loyalty/programs/{program_id}/promotions/{promotion_id}/cancel`
+- `POST /v2/loyalty/rewards`
+- `POST /v2/loyalty/rewards/search`
+- `DELETE /v2/loyalty/rewards/{reward_id}`
+- `GET /v2/loyalty/rewards/{reward_id}`
+- `POST /v2/loyalty/rewards/{reward_id}/redeem`
+- `GET /v2/merchants`
+- `GET /v2/merchants/custom-attribute-definitions`
+- `POST /v2/merchants/custom-attribute-definitions`
+- `DELETE /v2/merchants/custom-attribute-definitions/{key}`
+- `GET /v2/merchants/custom-attribute-definitions/{key}`
+- `PUT /v2/merchants/custom-attribute-definitions/{key}`
+- `POST /v2/merchants/custom-attributes/bulk-delete`
+- `POST /v2/merchants/custom-attributes/bulk-upsert`
+- `GET /v2/merchants/{merchant_id}`
+- `GET /v2/merchants/{merchant_id}/custom-attributes`
+- `DELETE /v2/merchants/{merchant_id}/custom-attributes/{key}`
+- `GET /v2/merchants/{merchant_id}/custom-attributes/{key}`
+- `POST /v2/merchants/{merchant_id}/custom-attributes/{key}`
+- `GET /v2/online-checkout/location-settings/{location_id}`
+- `PUT /v2/online-checkout/location-settings/{location_id}`
+- `GET /v2/online-checkout/merchant-settings`
+- `PUT /v2/online-checkout/merchant-settings`
+- `GET /v2/online-checkout/payment-links`
+- `POST /v2/online-checkout/payment-links`
+- `DELETE /v2/online-checkout/payment-links/{id}`
+- `GET /v2/online-checkout/payment-links/{id}`
+- `PUT /v2/online-checkout/payment-links/{id}`
+- `POST /v2/orders`
+- `POST /v2/orders/batch-retrieve`
+- `POST /v2/orders/calculate`
+- `POST /v2/orders/clone`
+- `GET /v2/orders/custom-attribute-definitions`
+- `POST /v2/orders/custom-attribute-definitions`
+- `DELETE /v2/orders/custom-attribute-definitions/{key}`
+- `GET /v2/orders/custom-attribute-definitions/{key}`
+- `PUT /v2/orders/custom-attribute-definitions/{key}`
+- `POST /v2/orders/custom-attributes/bulk-delete`
+- `POST /v2/orders/custom-attributes/bulk-upsert`
+- `POST /v2/orders/search`
+- `GET /v2/orders/{order_id}`
+- `PUT /v2/orders/{order_id}`
+- `GET /v2/orders/{order_id}/custom-attributes`
+- `DELETE /v2/orders/{order_id}/custom-attributes/{custom_attribute_key}`
+- `GET /v2/orders/{order_id}/custom-attributes/{custom_attribute_key}`
+- `POST /v2/orders/{order_id}/custom-attributes/{custom_attribute_key}`
+- `POST /v2/orders/{order_id}/pay`
+- `PUT /v2/payments/{payment_id}`
+- `GET /v2/payouts`
+- `GET /v2/payouts/{payout_id}`
+- `GET /v2/payouts/{payout_id}/payout-entries`
+- `GET /v2/sites`
+- `DELETE /v2/sites/{site_id}/snippet`
+- `GET /v2/sites/{site_id}/snippet`
+- `POST /v2/sites/{site_id}/snippet`
+- `POST /v2/subscriptions`
+- `POST /v2/subscriptions/bulk-swap-plan`
+- `POST /v2/subscriptions/search`
+- `GET /v2/subscriptions/{subscription_id}`
+- `PUT /v2/subscriptions/{subscription_id}`
+- `DELETE /v2/subscriptions/{subscription_id}/actions/{action_id}`
+- `POST /v2/subscriptions/{subscription_id}/billing-anchor`
+- `POST /v2/subscriptions/{subscription_id}/cancel`
+- `GET /v2/subscriptions/{subscription_id}/events`
+- `POST /v2/subscriptions/{subscription_id}/pause`
+- `POST /v2/subscriptions/{subscription_id}/resume`
+- `POST /v2/subscriptions/{subscription_id}/swap-plan`
+- `POST /v2/team-members`
+- `POST /v2/team-members/bulk-create`
+- `POST /v2/team-members/bulk-update`
+- `GET /v2/team-members/jobs`
+- `POST /v2/team-members/jobs`
+- `GET /v2/team-members/jobs/{job_id}`
+- `PUT /v2/team-members/jobs/{job_id}`
+- `POST /v2/team-members/search`
+- `GET /v2/team-members/{team_member_id}`
+- `PUT /v2/team-members/{team_member_id}`
+- `GET /v2/team-members/{team_member_id}/wage-setting`
+- `PUT /v2/team-members/{team_member_id}/wage-setting`
+- `POST /v2/terminals/actions`
+- `POST /v2/terminals/actions/search`
+- `GET /v2/terminals/actions/{action_id}`
+- `POST /v2/terminals/actions/{action_id}/cancel`
+- `POST /v2/terminals/actions/{action_id}/dismiss`
+- `POST /v2/terminals/checkouts`
+- `POST /v2/terminals/checkouts/search`
+- `GET /v2/terminals/checkouts/{checkout_id}`
+- `POST /v2/terminals/checkouts/{checkout_id}/cancel`
+- `POST /v2/terminals/checkouts/{checkout_id}/dismiss`
+- `POST /v2/terminals/refunds`
+- `POST /v2/terminals/refunds/search`
+- `GET /v2/terminals/refunds/{terminal_refund_id}`
+- `POST /v2/terminals/refunds/{terminal_refund_id}/cancel`
+- `POST /v2/terminals/refunds/{terminal_refund_id}/dismiss`
+- `POST /v2/transfer-orders`
+- `POST /v2/transfer-orders/search`
+- `DELETE /v2/transfer-orders/{transfer_order_id}`
+- `GET /v2/transfer-orders/{transfer_order_id}`
+- `PUT /v2/transfer-orders/{transfer_order_id}`
+- `POST /v2/transfer-orders/{transfer_order_id}/cancel`
+- `POST /v2/transfer-orders/{transfer_order_id}/receive`
+- `POST /v2/transfer-orders/{transfer_order_id}/start`
+- `POST /v2/vendors/bulk-create`
+- `POST /v2/vendors/bulk-retrieve`
+- `PUT /v2/vendors/bulk-update`
+- `POST /v2/vendors/create`
+- `POST /v2/vendors/search`
+- `GET /v2/vendors/{vendor_id}`
+- `PUT /v2/vendors/{vendor_id}`
+- `GET /v2/webhooks/event-types`
+- `GET /v2/webhooks/subscriptions`
+- `POST /v2/webhooks/subscriptions`
+- `DELETE /v2/webhooks/subscriptions/{subscription_id}`
+- `GET /v2/webhooks/subscriptions/{subscription_id}`
+- `PUT /v2/webhooks/subscriptions/{subscription_id}`
+- `POST /v2/webhooks/subscriptions/{subscription_id}/signature-key`
+- `POST /v2/webhooks/subscriptions/{subscription_id}/test`
 
 </details>
 
