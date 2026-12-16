@@ -2442,6 +2442,11 @@
       description: 'Mixed content, XSS risks, noopener',
       fn: function() {
         var w = targetWindow();
+        // Wait (bounded) for the page's same-origin scripts, so the first
+        // audit of a page scans its bundle instead of reporting it pending.
+        if (w.__devtool_audit_security && typeof w.__devtool_audit_security.auditSecurityWhenReady === 'function') {
+          return w.__devtool_audit_security.auditSecurityWhenReady(undefined, 10000);
+        }
         if (w.__devtool_audit) {
           return w.__devtool_audit.auditSecurity();
         }
@@ -3142,7 +3147,18 @@
           onProgress);
       },
       cancel: function(cb) { securityRequest('cancel', {}, cb || function() {}); },
-      pageDone: function(cb) { securityRequest('page-done', {}, cb || function() {}); },
+      // pageDone ends the run's page window and hands Go the in-page checks'
+      // results, so the run's report (status, the MCP tool) carries them.
+      pageDone: function(cb, findings) { securityRequest('page-done', { findings: findings || [] }, cb || function() {}); },
+      // pageChecks runs the passive browser-engine checks (service worker,
+      // prototype pollution, DOM source->sink, bootstrap secrets) on the app's
+      // window, so the report gives their passed or not-tested status too.
+      pageChecks: function() {
+        var app = targetWindow();
+        var C = app.__devtool_audit_security_checks || window.__devtool_audit_security_checks;
+        if (!C || typeof C.run !== 'function') return [];
+        try { return C.run({ document: app.document, window: app }) || []; } catch (e) { return []; }
+      },
       // runActive drives the live page inside the run's page window (phase
       // "page"): the DOM-XSS sink probe, then sign-in fail-open, whose fault
       // the run adds (page-fault) and removes (page-fault-clear). The run
@@ -3161,8 +3177,12 @@
           if (!S || typeof S.run !== 'function') return null;
           return S.run({
             page: {
-              fault: function(path, done) {
-                securityRequest('page-fault', { path: path, methods: ['GET'] }, function(result, error) { done(result, error); });
+              // scope: {methods, operation} — the method the page used for its
+              // session request, and for a GraphQL session query the one
+              // operation to fault on the URL every operation shares.
+              fault: function(path, done, scope) {
+                scope = scope || {};
+                securityRequest('page-fault', { path: path, methods: scope.methods || ['GET'], operation: scope.operation || '' }, function(result, error) { done(result, error); });
               },
               clear: function(done) { securityRequest('page-fault-clear', {}, function(result, error) { done(result, error); }); }
             },

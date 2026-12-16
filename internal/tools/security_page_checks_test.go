@@ -91,3 +91,34 @@ func TestPageAuditCode_ReportsTheProtocol(t *testing.T) {
 	require.Contains(t, code, "active:false")
 	require.Contains(t, pageAuditCode(true), "active:true")
 }
+
+// The browser-engine checks report their own passed or not-tested status in
+// registryChecks; the page action shows that, not a placeholder.
+func TestPageCheckOutcomes_UseTheChecksOwnStatus(t *testing.T) {
+	var report any
+	require.NoError(t, json.Unmarshal([]byte(`{"allIssues":[],"checksRun":["xss-vectors"],"registryChecks":[
+		{"check":"prototype-pollution","status":"passed"},
+		{"check":"dom-xss-sink","status":"not_tested","reason":"the page's same-origin scripts are still being fetched; run again in a moment"},
+		{"check":"service-worker","status":"found"}]}`), &report))
+	m := map[string]secaudit.CheckOutcome{}
+	for _, o := range pageCheckOutcomes(report) {
+		m[o.Check] = o
+	}
+	require.Equal(t, secaudit.StatusPassed, m["prototype-pollution"].Status)
+	require.Empty(t, m["prototype-pollution"].Reason)
+	require.Equal(t, secaudit.StatusNotTested, m["dom-xss-sink"].Status)
+	require.Contains(t, m["dom-xss-sink"].Reason, "still being fetched")
+	// A "found" there without an issue is not trusted over the issue list.
+	require.NotEqual(t, secaudit.StatusFound, m["service-worker"].Status)
+}
+
+func TestPageAuditCode_WaitsForThePageScripts(t *testing.T) {
+	require.Contains(t, pageAuditCode(false), "whenScriptsReady(10000).then(go)")
+}
+
+func TestPageSummary_ProvisionalAndLocations(t *testing.T) {
+	out, err := pageSummary(t, `{"score":90,"provisional":true,"checksRun":["xss-vectors"],"allIssues":[{"severity":"warning","type":"xss-vector","message":"Found 1 innerHTML assignments","sources":[{"source":"/assets/app.js","locations":["1:5123"]}]}]}`)
+	require.NoError(t, err)
+	require.Contains(t, out, "PROVISIONAL")
+	require.Contains(t, out, "at: /assets/app.js @ 1:5123")
+}

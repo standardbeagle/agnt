@@ -28,14 +28,17 @@
   }
 
   // === EXTERNAL SAME-ORIGIN SCRIPT PREFETCH ===
-  // auditSecurity() is synchronous (the exec bridge and auditAll() consume its
-  // return value directly), so external script bodies are fetched into a
-  // module-level cache in the background. The first audit call kicks the
-  // prefetch off and reports honestly that external coverage is pending;
-  // subsequent calls scan the cached contents. Same-origin only — cross-origin
-  // script bodies are unreadable from the page and are reported as a note.
-  var EXT_MAX_FILES = 20;          // cap number of external files fetched
-  var EXT_MAX_BYTES = 500 * 1024;  // cap bytes scanned per file
+  // auditSecurity() is synchronous (auditAll() consumes its return value
+  // directly), so external script bodies are fetched into a module-level
+  // cache in the background. A caller that can wait (the security_audit
+  // tool, the panel's Security action) waits for the cache with
+  // whenScriptsReady() first; a call made while the fetch is still running
+  // marks its result `provisional` and says so in its note. Same-origin only —
+  // cross-origin script bodies are unreadable from the page and are reported
+  // as a note. This cache is the one reader of script bodies:
+  // audit-security-checks.js reads it too (externalScripts()).
+  var EXT_MAX_FILES = 20;               // cap number of external files fetched
+  var EXT_MAX_BYTES = 4 * 1024 * 1024;  // cap bytes scanned per file (a production bundle is often 0.5-2 MB)
 
   var externalScan = {
     state: 'idle',   // idle | loading | done
@@ -104,10 +107,71 @@
         })
         .then(function() {
           remaining--;
-          if (remaining === 0) externalScan.state = 'done';
+          if (remaining === 0) scanDone();
         });
     });
   }
+
+  var readyWaiters = [];
+  function scanDone() {
+    externalScan.state = 'done';
+    var w = readyWaiters; readyWaiters = [];
+    for (var i = 0; i < w.length; i++) { try { w[i](); } catch (e) { /* a waiter's own fault */ } }
+  }
+
+  // whenScriptsReady starts the same-origin script fetch if needed and
+  // resolves once it is done, or after timeoutMs (default 10s) — whichever
+  // comes first. It never rejects.
+  function whenScriptsReady(timeoutMs) {
+    startExternalScriptPrefetch();
+    return new Promise(function(resolve) {
+      if (externalScan.state === 'done') { resolve(); return; }
+      var settled = false;
+      function go() { if (!settled) { settled = true; resolve(); } }
+      readyWaiters.push(go);
+      setTimeout(go, timeoutMs > 0 ? timeoutMs : 10000);
+    });
+  }
+
+  // externalScripts is the cache as other readers see it.
+  function externalScripts() {
+    return { units: externalScan.fetched.slice(), pending: externalScan.state === 'loading' };
+  }
+
+  // locate turns a character offset into "line:col" (1-based), so a finding
+  // in a minified one-line bundle still names where it is.
+  function locate(content, index) {
+    var line = 1, last = -1;
+    for (var i = content.indexOf('\n'); i !== -1 && i < index; i = content.indexOf('\n', i + 1)) { line++; last = i; }
+    return line + ':' + (index - last);
+  }
+
+  // constantMarkup: the right-hand side of an assignment at `from` is one
+  // string literal (no concatenation, no ${}), so no input reaches the sink.
+  function constantMarkup(content, from) {
+    var i = from;
+    while (i < content.length && /\s/.test(content.charAt(i))) i++;
+    var q = content.charAt(i);
+    if (q !== '"' && q !== "'" && q !== '`') return false;
+    for (var j = i + 1; j < content.length && j < i + 4096; j++) {
+      var c = content.charAt(j);
+      if (c === '\\') { j++; continue; }
+      if (q === '`' && c === '$' && content.charAt(j + 1) === '{') return false;
+      if (c === q) {
+        var k = j + 1;
+        while (k < content.length && /[ \t]/.test(content.charAt(k))) k++;
+        return k >= content.length || /[,;)}\r\n]/.test(content.charAt(k));
+      }
+    }
+    return false;
+  }
+
+  // FRAMEWORK_SINK names the framework code that owns an innerHTML write: a
+  // write within reach of this text is the framework applying markup the app
+  // passed it (React DOM's dangerouslySetInnerHTML), judged at the app's own
+  // dangerouslySetInnerHTML use instead.
+  var FRAMEWORK_SINK = /dangerouslySetInnerHTML/;
+  var FRAMEWORK_REACH = 800;
 
   // Options:
   //   detailLevel: 'summary' | 'compact' (default) | 'full'
@@ -174,10 +238,11 @@
 
     // Coverage note for external scripts (honest about what was NOT scanned).
     var coverageParts = [];
-    if (externalScan.state === 'loading') {
-      coverageParts.push('same-origin external script fetch in progress (' +
+    var provisional = externalScan.state === 'loading';
+    if (provisional) {
+      coverageParts.push('provisional: same-origin external script fetch in progress (' +
         externalScan.fetched.length + '/' + Math.min(externalScan.total, EXT_MAX_FILES) +
-        ' cached) — re-run audit for full coverage');
+        ' cached), so the score covers only what was read — re-run audit for full coverage');
     }
     if (externalScan.crossOrigin > 0) {
       coverageParts.push(externalScan.crossOrigin + ' cross-origin script' +
@@ -187,7 +252,7 @@
       coverageParts.push(externalScan.skipped + ' same-origin scripts skipped (cap ' + EXT_MAX_FILES + ' files)');
     }
     if (externalScan.truncated > 0) {
-      coverageParts.push(externalScan.truncated + ' files truncated at ' + (EXT_MAX_BYTES / 1024) + 'KB');
+      coverageParts.push(externalScan.truncated + ' files truncated at ' + (EXT_MAX_BYTES / (1024 * 1024)) + 'MB');
     }
     if (externalScan.errors > 0) {
       coverageParts.push(externalScan.errors + ' script fetches failed');
@@ -270,23 +335,48 @@
 
     // Helper to find pattern matches with source file info across all scan
     // units (inline + cached same-origin externals).
-    function findPatternInScripts(pattern, units) {
+    // Each result names the file and up to 5 locations ("line:col") in it.
+    // classify(unit, match) may return 'skip:<why>' to leave a match out of
+    // the count; skipped matches are tallied in `skipped`.
+    function findPatternInScripts(pattern, units, classify, skipped) {
       var results = [];
       for (var i = 0; i < units.length; i++) {
         var unit = units[i];
-        var matches = unit.content.match(pattern);
-        if (matches && matches.length > 0) {
+        var re = new RegExp(pattern.source, pattern.flags.indexOf('g') === -1 ? pattern.flags + 'g' : pattern.flags);
+        var count = 0, locations = [], m;
+        while ((m = re.exec(unit.content)) !== null) {
+          if (m[0] === '') { re.lastIndex++; continue; }
+          var why = classify ? classify(unit, m) : '';
+          if (why) { if (skipped) skipped[why] = (skipped[why] || 0) + 1; continue; }
+          count++;
+          if (locations.length < 5) locations.push(locate(unit.content, m.index));
+        }
+        if (count > 0) {
           results.push({
             source: unit.source,
             selector: unit.selector,
-            count: matches.length
+            count: count,
+            locations: locations
           });
         }
       }
       return results;
     }
+    function framedOrConstant(unit, m) {
+      if (constantMarkup(unit.content, m.index + m[0].length)) return 'constant markup';
+      var from = Math.max(0, m.index - FRAMEWORK_REACH);
+      if (FRAMEWORK_SINK.test(unit.content.slice(from, m.index + m[0].length + FRAMEWORK_REACH))) return 'framework internals (React DOM)';
+      return '';
+    }
+    function describeSkipped(what, skipped) {
+      var parts = [];
+      for (var k in skipped) if (Object.prototype.hasOwnProperty.call(skipped, k)) parts.push(skipped[k] + ' in ' + k);
+      if (parts.length) coverageParts.push(what + ' not counted: ' + parts.join(', '));
+    }
 
-    var innerHTMLResults = findPatternInScripts(/\.innerHTML\s*=/g, scanUnits);
+    var innerHTMLSkipped = {};
+    var innerHTMLResults = findPatternInScripts(/\.innerHTML\s*=(?!=)/g, scanUnits, framedOrConstant, innerHTMLSkipped);
+    describeSkipped('innerHTML assignments', innerHTMLSkipped);
     var innerHTMLUsage = innerHTMLResults.reduce(function(sum, r) { return sum + r.count; }, 0);
     if (innerHTMLUsage > 0) {
       // innerHTML assignment is only exploitable with unsanitized input, which
@@ -304,7 +394,27 @@
       });
     }
 
-    var outerHTMLResults = findPatternInScripts(/\.outerHTML\s*=/g, scanUnits);
+    // The app's own markup injection through React: the framework writes
+    // innerHTML on its behalf, so this is where that risk is judged.
+    var dangerousResults = findPatternInScripts(/dangerouslySetInnerHTML\s*:\s*\{\s*__html\s*:/g, scanUnits);
+    var dangerousUsage = dangerousResults.reduce(function(sum, r) { return sum + r.count; }, 0);
+    if (dangerousUsage > 0) {
+      warnings.push({
+        id: generateId('dangerously-set-inner-html', 0),
+        type: 'xss-vector',
+        severity: 'warning',
+        vector: 'dangerouslySetInnerHTML',
+        count: dangerousUsage,
+        sources: dangerousResults.slice(0, 5),
+        impact: 6,
+        message: 'Found ' + dangerousUsage + ' dangerouslySetInnerHTML uses (XSS risk if the markup is unsanitized)',
+        fix: 'Render text as children, or sanitize the markup (DOMPurify) before passing it to dangerouslySetInnerHTML'
+      });
+    }
+
+    var outerHTMLSkipped = {};
+    var outerHTMLResults = findPatternInScripts(/\.outerHTML\s*=(?!=)/g, scanUnits, framedOrConstant, outerHTMLSkipped);
+    describeSkipped('outerHTML assignments', outerHTMLSkipped);
     var outerHTMLUsage = outerHTMLResults.reduce(function(sum, r) { return sum + r.count; }, 0);
     if (outerHTMLUsage > 0) {
       errors.push({
@@ -739,12 +849,19 @@
     // Engine:"browser", so the panel's one Security action surfaces them with
     // the rest. A `not_tested` result adds nothing (it is a coverage note, not
     // a finding); a `found` lands in the right bucket by severity.
+    // registryChecks: each browser-engine check's own status (found, passed,
+    // not_tested with its reason), so a caller can report a pass, not only a
+    // finding.
+    var registryChecks = [];
     if (window.__devtool_audit_security_checks && typeof window.__devtool_audit_security_checks.run === 'function') {
       var regFindings;
-      try { regFindings = window.__devtool_audit_security_checks.run({ document: document, window: window }) || []; }
+      // The same external-script cache this audit scanned, so the two
+      // readers never disagree about whether the page's scripts were read.
+      try { regFindings = window.__devtool_audit_security_checks.run({ document: document, window: window, scanUnits: externalScan.fetched, scriptsPending: provisional }) || []; }
       catch (e) { regFindings = []; }
       for (var rf = 0; rf < regFindings.length; rf++) {
         var find = regFindings[rf];
+        if (find && find.check) registryChecks.push({ check: find.check, status: find.status, reason: find.reason || '' });
         if (!find || find.status !== 'found') continue;
         var issue = {
           type: find.check,
@@ -762,6 +879,8 @@
         if (checksRun.indexOf(find.check) === -1) checksRun.push(find.check);
       }
     }
+
+    externalScanNote = coverageParts.join('; ');
 
     // Combine all issues
     var allIssues = critical.concat(errors).concat(warnings).concat(informational);
@@ -918,6 +1037,8 @@
         }
       };
       if (externalScanNote) aiResponse.note = externalScanNote;
+      if (provisional) aiResponse.provisional = true;
+      aiResponse.registryChecks = registryChecks;
       return aiResponse;
     }
 
@@ -932,6 +1053,8 @@
       stats: stats
     };
     if (externalScanNote) response.note = externalScanNote;
+    if (provisional) response.provisional = true;
+    response.registryChecks = registryChecks;
 
     if (detailLevel === 'summary') {
       // Summary: just overview
@@ -955,6 +1078,14 @@
   }
 
   window.__devtool_audit_security = {
-    auditSecurity: auditSecurity
+    auditSecurity: auditSecurity,
+    // auditSecurityWhenReady waits (up to timeoutMs) for the same-origin
+    // script fetch, then audits, so the first audit of a page is complete.
+    auditSecurityWhenReady: function(options, timeoutMs) {
+      return whenScriptsReady(timeoutMs).then(function() { return auditSecurity(options); });
+    },
+    whenScriptsReady: whenScriptsReady,
+    externalScripts: externalScripts,
+    startExternalScripts: startExternalScriptPrefetch
   };
 })();

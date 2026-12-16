@@ -260,6 +260,38 @@
   none until a new session. The next `mocks` or `outbox` call now applies the
   approved file, and when the file is not approved the hint says so and names
   the `agnt allow` command.
+- **Security audit: `signin-fail-open` works on a GraphQL app.** The session
+  request was found by URL path only, and the fault was sent GET-only, so an
+  app whose session is a `POST /graphql` query could never be checked. The
+  page now records each call's GraphQL operation, finds a session query by its
+  name (`Me`, `Viewer`, `CurrentUser`, `Session`, …), and faults only that
+  operation, with the method the page used: the audit frame names the
+  operation in `X-Agnt-Security-Probe-Op` and the run's rule matches it. When
+  no session-like request was seen the check says so; it no longer reports
+  that it "could not run without a signed-in session" on a signed-in page.
+- **Security audit: the panel and `status` show every in-page result.** The
+  panel listed only findings. Its report now lists every check, page and API,
+  with passed or not tested and the reason, and includes the four passive
+  browser checks. The in-page results also go to the run with `page-done`, so
+  `security_audit {action:"status"}` reports them, and `action:"page"` gives
+  each browser check's own passed or not-tested status instead of a
+  placeholder.
+- **Security audit: the two page-script readers agree.** The browser checks
+  read only inline scripts, so a page whose code is all in a `type=module`
+  bundle got "no page scripts were readable" after the page audit had already
+  fetched and scanned that bundle. They now read the page audit's fetch cache,
+  and say the fetch is in progress when it is.
+- **Security audit: the first page audit is complete.** `security_audit
+  {action:"page"}` and the panel's Security action wait (up to 10 seconds) for
+  the page's same-origin scripts before scoring. A result taken while the fetch
+  still ran is marked `provisional` and the tool says so beside the score.
+- **Security audit: no xss-vector for React's own innerHTML.** innerHTML
+  writes inside React DOM (its `dangerouslySetInnerHTML` handling) and
+  writes of one constant string are no longer counted, and the note says how
+  many were left out; the app's own `dangerouslySetInnerHTML` use is flagged
+  instead. `innerHTML ==` comparisons are no longer read as writes. Script
+  findings name each file with `line:col` locations, and a bundle is scanned up
+  to 4 MB instead of being cut at 500 KB.
 - **Security audit: in-page checks ran in agnt's shell, not the app.** Under
   the always-wrap model the security panel's active in-page phase read the
   chrome shell's window: the sink probe drove the shell, and sign-in fail-open

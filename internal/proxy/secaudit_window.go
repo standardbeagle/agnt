@@ -37,6 +37,9 @@ type secPageWindow struct {
 
 	mu     sync.Mutex
 	ruleID string // the active fault's chaos rule, "" when none
+	// results is what the browser's in-page checks reported with page-done,
+	// already bounded and validated (see pageResults).
+	results []secaudit.Finding
 }
 
 func (w *secPageWindow) finish() { w.once.Do(func() { close(w.done) }) }
@@ -59,8 +62,10 @@ func (ps *ProxyServer) pageWindowLabel(value string) bool {
 // runPageWindow holds the run open in phase "page" until the first of: the
 // opening connection's page-done, cancellation, the opening connection
 // closing, or securityPageWindowCap. Every exit removes the run's fault and
-// closes the window, so a dead tab cannot leave a fault behind.
-func (ps *ProxyServer) runPageWindow(ctx context.Context, nonce, connID string, connDone <-chan struct{}) {
+// closes the window, so a dead tab cannot leave a fault behind. It returns
+// what the browser's in-page checks reported with page-done (nil on any other
+// exit).
+func (ps *ProxyServer) runPageWindow(ctx context.Context, nonce, connID string, connDone <-chan struct{}) []secaudit.Finding {
 	w := &secPageWindow{nonce: nonce, connID: connID, done: make(chan struct{})}
 	ps.secPage.Store(w)
 	defer func() {
@@ -74,6 +79,103 @@ func (ps *ProxyServer) runPageWindow(ctx context.Context, nonce, connID string, 
 	case <-w.done:
 	case <-connDone:
 	case <-t.C:
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.results
+}
+
+// Bounds on what page-done may carry: one result per browser check, a few
+// spare, each field clipped. The connection is trusted, but the record is
+// still bounded.
+const (
+	maxPageResults     = 64
+	maxPageResultField = 2048
+)
+
+// pageResults reads page-done's findings: only browser-engine checks the
+// registry lists, only the three statuses, every string clipped. Anything
+// else is dropped, never guessed into a report.
+func pageResults(raw interface{}) []secaudit.Finding {
+	list, _ := raw.([]interface{})
+	browser := map[string]bool{}
+	for _, c := range secaudit.Checks {
+		if c.Engine == "browser" {
+			browser[c.ID] = true
+		}
+	}
+	clip := func(m map[string]interface{}, k string) string {
+		v, _ := m[k].(string)
+		if len(v) > maxPageResultField {
+			v = v[:maxPageResultField]
+		}
+		return strings.ToValidUTF8(v, "")
+	}
+	var out []secaudit.Finding
+	for _, item := range list {
+		if len(out) == maxPageResults {
+			break
+		}
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		f := secaudit.Finding{Check: clip(m, "check"), Side: "page", Status: secaudit.CheckStatus(clip(m, "status"))}
+		if !browser[f.Check] {
+			continue
+		}
+		switch f.Status {
+		case secaudit.StatusFound, secaudit.StatusPassed, secaudit.StatusNotTested:
+		default:
+			continue
+		}
+		f.Severity = secaudit.Severity(clip(m, "severity"))
+		f.Confidence = secaudit.Confidence(clip(m, "confidence"))
+		f.Where, f.What, f.Evidence = clip(m, "where"), clip(m, "what"), clip(m, "evidence")
+		f.Fix, f.Reason = clip(m, "fix"), clip(m, "reason")
+		if e := clip(m, "exercised_as"); e == secaudit.ExercisedPageSession {
+			f.ExercisedAs = e
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// mergePageResults puts the in-page checks' results into the run's report,
+// so status and the MCP tool show them, not only the panel that ran them. A
+// check's in-page result replaces any outcome the report already had for it
+// (the browser actually exercised it).
+func mergePageResults(rep *secaudit.APIReport, results []secaudit.Finding) {
+	if len(results) == 0 {
+		return
+	}
+	byCheck := map[string]*secaudit.CheckOutcome{}
+	var order []string
+	for _, f := range results {
+		o := byCheck[f.Check]
+		if o == nil {
+			o = &secaudit.CheckOutcome{Check: f.Check, Status: f.Status, Reason: f.Reason, ExercisedAs: f.ExercisedAs}
+			byCheck[f.Check] = o
+			order = append(order, f.Check)
+		}
+		switch {
+		case f.Status == secaudit.StatusFound:
+			o.Found++
+			o.Status, o.Reason = secaudit.StatusFound, ""
+			rep.Findings = append(rep.Findings, f)
+		case f.Status == secaudit.StatusPassed && o.Status == secaudit.StatusNotTested:
+			o.Status, o.Reason = secaudit.StatusPassed, ""
+		}
+	}
+	kept := rep.Checks[:0]
+	for _, c := range rep.Checks {
+		if byCheck[c.Check] == nil {
+			kept = append(kept, c)
+		}
+	}
+	rep.Checks = kept
+	for _, id := range order {
+		rep.Checks = append(rep.Checks, *byCheck[id])
 	}
 }
 
@@ -91,14 +193,26 @@ func (ps *ProxyServer) pageWindowFor(connID string) (*secPageWindow, error) {
 
 var pageFaultMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "OPTIONS": true}
 
+// securityProbeOpHeader names the GraphQL operation of a labelled request. The
+// re-exercise frame's api-tracker sets it beside the probe label on a
+// same-origin call whose body is one named GraphQL operation, so a fault can
+// single out the session query on a URL every operation shares.
+const securityProbeOpHeader = "X-Agnt-Security-Probe-Op"
+
+var graphqlNameRe = regexp.MustCompile(`^[_A-Za-z][_0-9A-Za-z]{0,127}$`)
+
 // addPageFault adds the window's one fault: a 503 on an exact same-origin path,
-// matching only requests labelled with the open window's nonce.
-func (ps *ProxyServer) addPageFault(w *secPageWindow, path string, methods []string) (string, error) {
+// matching only requests labelled with the open window's nonce. A non-empty
+// operation narrows it to requests naming that GraphQL operation.
+func (ps *ProxyServer) addPageFault(w *secPageWindow, path string, methods []string, operation string) (string, error) {
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\r\n\\") || len(path) > 2048 {
 		return "", errors.New("path must be a same-origin path starting with a single /")
 	}
 	if i := strings.IndexByte(path, '?'); i >= 0 {
 		path = path[:i]
+	}
+	if operation != "" && !graphqlNameRe.MatchString(operation) {
+		return "", errors.New("operation must be a GraphQL operation name")
 	}
 	var ms []string
 	for _, m := range methods {
@@ -127,6 +241,9 @@ func (ps *ProxyServer) addPageFault(w *secPageWindow, path string, methods []str
 	nonce := w.nonce
 	gate := func(r *http.Request) bool {
 		v := r.Header.Get(secaudit.ProbeLabelHeader)
+		if operation != "" && r.Header.Get(securityProbeOpHeader) != operation {
+			return false
+		}
 		return v == nonce && ps.pageWindowLabel(v)
 	}
 	if err := ps.chaosEngine.AddProbeRule(rule, gate); err != nil {

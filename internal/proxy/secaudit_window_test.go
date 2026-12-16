@@ -339,3 +339,87 @@ func TestChaosEngine_ProbeRule(t *testing.T) {
 
 	require.Error(t, ce.AddProbeRule(&ChaosRule{ID: "x"}, nil), "a probe rule without a gate must be refused")
 }
+
+func sendGraphQLThrough(ps *ProxyServer, path, label, op string) int {
+	req := httptest.NewRequest("POST", path, strings.NewReader(`{"query":"query X { x }"}`))
+	req.Header.Set("Content-Type", "application/json")
+	if label != "" {
+		req.Header.Set(secaudit.ProbeLabelHeader, label)
+	}
+	if op != "" {
+		req.Header.Set(securityProbeOpHeader, op)
+	}
+	rec := httptest.NewRecorder()
+	ps.handleProxy(rec, req)
+	return rec.Code
+}
+
+// A GraphQL app sends every operation to one POST URL. The page fault for its
+// session query is scoped to that operation and method, so the frame's other
+// operations still answer and the check reads the app's reaction to its
+// session failing, not to everything failing.
+func TestSecurityPage_FaultScopedToOneGraphQLOperation(t *testing.T) {
+	ps := secProxyToBackend(t, pageBackend(t))
+	pr := startPageRun(t, ps)
+
+	bad := act(t, pr.c, pr.stub, "bad-op", map[string]interface{}{"action": "page-fault", "path": "/graphql", "methods": []interface{}{"POST"}, "operation": "Me { evil }"})
+	require.NotEmpty(t, bad["error"], "a non-name operation was accepted")
+
+	resp := act(t, pr.c, pr.stub, "f1", map[string]interface{}{"action": "page-fault", "path": "/graphql", "methods": []interface{}{"POST"}, "operation": "Me"})
+	require.Empty(t, resp["error"])
+	require.Equal(t, http.StatusServiceUnavailable, sendGraphQLThrough(ps, "/graphql", pr.nonce, "Me"), "the session operation was not faulted")
+	require.Equal(t, http.StatusOK, sendGraphQLThrough(ps, "/graphql", pr.nonce, "Projects"), "another operation on the same URL was faulted")
+	require.Equal(t, http.StatusOK, sendGraphQLThrough(ps, "/graphql", pr.nonce, ""), "an unnamed request was faulted")
+	require.Equal(t, http.StatusOK, sendGraphQLThrough(ps, "/graphql", "", "Me"), "the user's own request was faulted")
+
+	act(t, pr.c, pr.stub, "d1", map[string]interface{}{"action": "page-done"})
+	pr.waitEnded(t, 5*time.Second)
+	pr.assertClosed(t)
+}
+
+// The in-page checks' results ride on page-done into the run's report, so
+// status (and the MCP tool) show them, not only the panel. Unknown checks,
+// API checks and bad statuses are dropped.
+func TestSecurityPage_PageDoneResultsReachTheReport(t *testing.T) {
+	ps := secProxyToBackend(t, pageBackend(t))
+	pr := startPageRun(t, ps)
+	act(t, pr.c, pr.stub, "d1", map[string]interface{}{"action": "page-done", "findings": []interface{}{
+		map[string]interface{}{"check": "signin-fail-open", "status": "not_tested", "reason": "no session-like request was observed"},
+		map[string]interface{}{"check": "dom-xss-sink", "status": "found", "severity": "high", "confidence": "medium", "where": "/assets/app.js", "what": "location.hash flows into innerHTML"},
+		map[string]interface{}{"check": "service-worker", "status": "passed", "what": "no worker"},
+		map[string]interface{}{"check": "sql-injection", "status": "passed"},      // an API check: not the page's to report
+		map[string]interface{}{"check": "made-up", "status": "found"},             // not in the registry
+		map[string]interface{}{"check": "prototype-pollution", "status": "great"}, // not a status
+	}})
+	pr.waitEnded(t, 5*time.Second)
+
+	rep := secaudit.RunStatusOf(ps.ID).Report
+	require.NotNil(t, rep)
+	byCheck := map[string]secaudit.CheckOutcome{}
+	for _, c := range rep.Checks {
+		byCheck[c.Check] = c
+	}
+	require.Equal(t, secaudit.StatusNotTested, byCheck["signin-fail-open"].Status)
+	require.Contains(t, byCheck["signin-fail-open"].Reason, "no session-like request")
+	require.Equal(t, secaudit.StatusFound, byCheck["dom-xss-sink"].Status)
+	require.Equal(t, 1, byCheck["dom-xss-sink"].Found)
+	require.Equal(t, secaudit.StatusPassed, byCheck["service-worker"].Status)
+	_, hasMadeUp := byCheck["made-up"]
+	require.False(t, hasMadeUp)
+	_, hasPP := byCheck["prototype-pollution"]
+	require.False(t, hasPP, "a result with a bad status was kept")
+	n := 0
+	for _, c := range rep.Checks {
+		if c.Check == "sql-injection" {
+			n++
+		}
+	}
+	require.Equal(t, 1, n, "the page's result for an API check was merged")
+	found := false
+	for _, f := range rep.Findings {
+		if f.Check == "dom-xss-sink" && f.Status == secaudit.StatusFound && f.Side == "page" {
+			found = true
+		}
+	}
+	require.True(t, found, "the in-page finding is not in the report's findings")
+}

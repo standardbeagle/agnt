@@ -61,10 +61,16 @@ A second opt-in active check, **`signin-fail-open`**, uses agnt's own chaos
 engine — the honest way to test it, because the API probe dials the upstream
 directly and so bypasses the proxy and chaos. On a signed-in page it finds the
 session/auth request the page made (for example `GET /api/session` or
-`/api/me`), faults **just that path**, re-exercises the gated view and watches
-what happens: if the page keeps showing authenticated, protected content it
-**fails open** (the finding); if it shows an error or sends you to login it
-**fails closed** (a pass).
+`/api/me`, or on a GraphQL app a query named like `Me`, `Viewer`,
+`CurrentUser` or `Session` on the shared `POST /graphql`), faults **just that
+request** (that path and method, and for GraphQL that one operation),
+re-exercises the gated view and watches what happens: if the page keeps
+showing authenticated, protected content it **fails open** (the finding); if
+it shows an error or sends you to login it **fails closed** (a pass). An
+unnamed GraphQL session query cannot be singled out on a shared URL, so the
+check reports **not tested** and asks you to name the operation; if no
+session-like request was seen at all it says that, not that a session is
+missing.
 
 Turn it on with the panel's **Active in-page checks** opt-in. It then runs as
 part of the security run, not after it:
@@ -72,7 +78,7 @@ part of the security run, not after it:
 - After its API checks the run stays open in an **in-page phase** while the
   panel runs the in-page checks. The phase ends when they finish, when you press
   **Cancel**, when the tab closes, or after **60 seconds**, whichever comes first.
-- The run itself adds the fault — a 503 on that one path — and removes it on
+- The run itself adds the fault — a 503 on that one request — and removes it on
   every one of those exits, so a closed or crashed tab cannot leave it behind.
   Your chaos engine's on/off state and your own chaos rules are never touched.
 - The fault applies only to requests labelled with the run's random token. agnt
@@ -84,6 +90,11 @@ part of the security run, not after it:
 - The verdict needs proof the fault landed: if the frame never fetched that
   path (the session check is a page navigation, or runs only on a user action),
   the check reports **not tested** rather than guessing.
+- The in-page results — this check, the DOM-XSS sink probe and the four
+  passive browser checks, passed and not tested alike — go into the run's
+  report, so `security_audit {action:"status"}` lists them too, and the
+  panel's report lists every check's status with the reason for each one not
+  tested.
 - Reading the result is **best-effort**: a login form, a redirect to a
   login/auth URL, or an empty or error view counts as failing closed; anything
   else counts as still signed in. The finding is marked **medium confidence**
