@@ -216,6 +216,17 @@ func runDaemonClient(socketPath string, noAttach ...bool) {
 	digestCancel := dt.StartIncidentDigestSink(server, cwd, agntCfg.Channel)
 	defer digestCancel()
 
+	// A proxy this server started that does not come back after a daemon
+	// restart is told to the agent as it is found (and named again on the next
+	// proxy result), not left for it to find at a dead address.
+	dt.SetLossNotifier(func(ctx context.Context, message string) {
+		for session := range server.Sessions() {
+			if err := session.Log(ctx, &mcp.LoggingMessageParams{Level: "warning", Logger: "agnt-proxies", Data: message}); err != nil {
+				debug.Log("mcp", "lost-proxy notify failed: %v", err)
+			}
+		}
+	})
+
 	// When channel mode is active, subscribe a ChannelSink to the daemon's
 	// event stream. Non-error events (panel messages, interactions, responsive
 	// handoffs, custom logs) that pass type/severity filtering are forwarded as

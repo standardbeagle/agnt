@@ -59,6 +59,8 @@ for an explicit audit request, not routine debugging.
 
 **Session scoping & `global` flag**: query/list tools use the project's `scope.default-global` setting (default `false`; daemon-side session-scope chokepoint — see `.claude/rules/daemon-architecture.md` § Tool session-scoping). Every gated tool (`proc`, `proxy`, `tunnel`, `outbox`, `session`, `daemon` startup_log) accepts an optional `global`; explicit `true` or `false` overrides project config in either direction, while omission uses config. `get_incidents` (per-session isolated) and `watch` (monitor stream) intentionally omit it.
 
+**Proxies across a daemon restart**: a running proxy is kept in the daemon's state file, so `agnt daemon restart`, `agnt upgrade`, the installer and a crash bring it back on the address it had. A restored proxy whose project no session claims within two minutes is stopped (`proxy_reaped` in the startup log). After a reconnect the MCP server checks the proxies it started; one that did not come back is told to the agent as a log notification (logger `agnt-proxies`) and named in `lost_proxies` on the next `proxy` result. Stopping a proxy raises a `proxy_stopped` incident for the project's other sessions.
+
 **Handler pattern**:
 - Input/Output structs with JSON schema tags
 - Return `(*mcp.CallToolResult, OutputStruct, error)`

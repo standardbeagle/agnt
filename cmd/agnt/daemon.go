@@ -170,9 +170,14 @@ func newDaemonConfig(appCfg *config.Config, socketPath, publicAddr string) daemo
 			GracefulTimeout:   settings.GracefulTimeout,
 			HealthCheckPeriod: 10 * time.Second,
 		},
-		MaxClients:        100,
-		WriteTimeout:      30 * time.Second,
-		OrphanScanEnabled: true, // production: walk /proc on startup. Tests default to false.
+		MaxClients:   100,
+		WriteTimeout: 30 * time.Second,
+		// Proxies outlive the daemon: each running proxy is kept in a state
+		// file across a restart, an upgrade, the installer and a crash, and
+		// the next daemon restores it on the address its clients hold.
+		EnableStatePersistence: true,
+		StatePath:              daemon.StatePathForSocket(socketPath),
+		OrphanScanEnabled:      true, // production: walk /proc on startup. Tests default to false.
 		// production: spawn the detached shim cleanup watcher on SHIM
 		// REGISTER / startup sweep. Tests default to false (os.Executable
 		// under `go test` is the test binary).

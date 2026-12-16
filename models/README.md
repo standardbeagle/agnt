@@ -171,12 +171,20 @@ Four switches name the design choices; each configuration fixes them and states 
 | `no-reap` | yes | yes | yes | no | `NoOrphanListener` violated: clients that left while the daemon was down leave a restored proxy listening forever |
 | `design` | yes | yes | yes | yes | no error |
 
-`install` is agnt on main for a graceful stop: the stop empties the state file and nothing tells a
-reconnecting client. (The shipped daemon also never turns persistence on, so a crash restores nothing
-either; with persistence on, a crash keeps the file and `no-reap` applies, as main reaps nothing.)
-`TellOthersOnStop` is not verified on main. `design` is a design that passes every property: keep the
-state across a graceful stop, tell a reconnecting client what it lost, tell the other clients of a
-project when one of them stops a shared proxy, and reap a restored proxy no session claims.
+`design` is a design that passes every property: keep the state across a graceful stop, tell a
+reconnecting client what it lost, tell the other clients of a project when one of them stops a shared
+proxy, and reap a restored proxy no session claims. agnt builds `design`:
+
+| switch | where agnt does it |
+|---|---|
+| KeepStateOnStop | the production daemon keeps its state file (`daemon.StatePathForSocket`); each proxy is written when it starts, and a graceful stop leaves the file alone (`internal/daemon/proxy_persist.go`) |
+| TellOnReconnect | the MCP server checks the proxies it started after every reconnect and tells the agent which are gone (`internal/tools/proxy_relied.go`); the daemon answers PROXY commands only after its restore |
+| TellOthersOnStop | `PROXY STOP` raises a `proxy_stopped` incident for the project's other sessions (`tellProxyStopped`) |
+| ReapUnclaimed | a restored proxy whose project has no session two minutes after the restore is stopped (`reapUnclaimed`) |
+
+The other four configurations stay as the record of what goes wrong without each part. `install` was
+agnt before that: the daemon never turned persistence on, so a stop or a crash restored nothing, and
+nothing told a reconnecting client.
 
 ## Tools
 

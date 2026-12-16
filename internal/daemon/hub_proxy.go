@@ -18,6 +18,8 @@ import (
 )
 
 func (d *Daemon) hubHandleProxy(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
+	// Every PROXY command answers after the last daemon's proxies are back.
+	d.awaitRestore()
 	return newCommandRouter("PROXY").dispatch(ctx, conn, cmd, d.proxyActions())
 }
 
@@ -235,10 +237,10 @@ func (d *Daemon) hubHandleProxyStop(ctx context.Context, conn *hubpkg.Connection
 	d.retireIncidentProxyOwner(p.ID)
 	d.retireExplicitProxyEntry(p.Path, p.ID)
 
-	// Remove from persisted state
-	if d.stateMgr != nil {
-		d.stateMgr.RemoveProxy(p.ID)
-	}
+	// Remove from persisted state, and tell the project's other sessions: the
+	// proxy was theirs too.
+	d.unpersistProxy(p.ID)
+	d.tellProxyStopped(p.Path, p.ID, conn.SessionCode())
 
 	// Not found here means a concurrent stop retired it first: the stop
 	// intent is met.
@@ -269,6 +271,7 @@ func (d *Daemon) hubHandleProxyStatus(conn *hubpkg.Connection, cmd *hubproto.Com
 		"url":            p.URL(),
 		"target_url":     p.TargetURL.String(),
 		"status":         proxyRuntimeStatus(stats),
+		"running":        stats.Running,
 		"uptime":         formatProxyUptime(stats.Uptime),
 		"total_requests": stats.TotalRequests,
 		"log_stats":      stats.LoggerStats,
@@ -708,7 +711,7 @@ func (d *Daemon) restartProxy(ctx context.Context, p *proxy.ProxyServer, callerS
 		if configured {
 			configName = configSnapshot.(configuredProxy).name
 		}
-		d.stateMgr.AddProxy(PersistentProxyConfig{
+		d.persistProxy(PersistentProxyConfig{
 			ID:         proxyID,
 			ConfigName: configName,
 			TargetURL:  targetURL,

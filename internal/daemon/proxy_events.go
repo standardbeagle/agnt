@@ -298,7 +298,7 @@ func (d *Daemon) handleExplicitStart(event ProxyEvent) {
 		if port <= 0 {
 			port = proxyServerConfig.ListenPort
 		}
-		d.stateMgr.AddProxy(PersistentProxyConfig{
+		d.persistProxy(PersistentProxyConfig{
 			ID:         server.ID,
 			ConfigName: event.ProxyName,
 			TargetURL:  server.TargetURL.String(),
@@ -420,9 +420,7 @@ func (d *Daemon) replaceFallbackProxy(fallback *proxy.ProxyServer, cfg proxy.Pro
 	stopErr := d.proxym.Stop(d.ctx, oldID)
 	d.retireIncidentProxyOwner(oldID)
 	d.retireExplicitProxyEntry(fallback.Path, oldID)
-	if d.stateMgr != nil {
-		d.stateMgr.RemoveProxy(oldID)
-	}
+	d.unpersistProxy(oldID)
 	if stopErr != nil && !errors.Is(stopErr, proxy.ErrProxyNotFound) {
 		d.recordStartupEntry(scriptID, proxyName, "warning", "proxy_stop_failed",
 			fmt.Sprintf("replacing fallback proxy %s: its shutdown failed: %v", oldID, stopErr), port)

@@ -120,6 +120,9 @@ func (b *proxyBinding) observe(ctx context.Context, machine, instance string) re
 	} else if st, _ := tr.data["state"].(string); st != "running" {
 		// D-1: `state` is the documented readiness field ("running", "waiting_for_dependencies").
 		status = fmt.Sprintf("state %q", st)
+	} else if running, _ := tr.data["running"].(bool); !running {
+		// `running` is the field the tool documents "for status"; it must agree with `state`.
+		status = "state \"running\" but running is not true"
 	}
 	// The address the start reply named: a client holds on to it, so the proxy must answer there.
 	reach := "never started"
