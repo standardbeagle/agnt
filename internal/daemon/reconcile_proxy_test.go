@@ -18,7 +18,11 @@ import (
 )
 
 func TestReconcileKeepsScriptOnStopFailure(t *testing.T) {
-	d, dir := newFallbackTestDaemon(t)
+	d, raw := newFallbackTestDaemon(t)
+	// Key the entries as production does (StartScript normalizes): on Windows
+	// the raw temp dir is mixed-case and reconcile looks up the lowercased
+	// form, so a raw key is never found, nothing is stopped and err is nil.
+	dir := normalizePath(raw)
 	writeConfig(t, dir, "scripts {}\n") // RunAutostart prunes only with a config.
 	entry, err := d.scriptRegistry.Register("dev", dir, &script.Config{Run: "dev"})
 	require.NoError(t, err)
