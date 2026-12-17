@@ -348,3 +348,77 @@ func TestPostmarkRefusedFilterIsLoggedUnsupported(t *testing.T) {
 		t.Fatalf("unsupported calls: %+v", c)
 	}
 }
+
+// Webhooks and message events name the bare address, as Postmark does, and
+// the Messages API keeps each address's display name, also in a list.
+func TestPostmarkAddressesAndNames(t *testing.T) {
+	r := newRig(t, "postmark")
+	sent := r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"Rae <rae@example.com>","Cc":"Bo <bo@example.com>, cy@example.com","Subject":"s","TextBody":"t"}`), 200)
+	for range 3 {
+		_, b := r.hook()
+		var e map[string]any
+		json.Unmarshal(b, &e)
+		if rc := str(e["Recipient"]); strings.Contains(rc, "<") {
+			t.Errorf("webhook Recipient %q is not a bare address", rc)
+		}
+	}
+	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", sent["MessageID"]), ""), 200)
+	to := d["To"].([]any)[0].(map[string]any)
+	cc := d["Cc"].([]any)
+	if to["Name"] != "Rae" || to["Email"] != "rae@example.com" || len(cc) != 2 || cc[0].(map[string]any)["Name"] != "Bo" || cc[1].(map[string]any)["Name"] != nil {
+		t.Errorf("To %v Cc %v", to, cc)
+	}
+	for _, ev := range d["MessageEvents"].([]any) {
+		if rc := str(ev.(map[string]any)["Recipient"]); strings.Contains(rc, "<") {
+			t.Errorf("event Recipient %q is not a bare address", rc)
+		}
+	}
+}
+
+// Postmark needs a To address and a JSON body.
+func TestPostmarkNeedsToAndJSON(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","Cc":"b@example.com","Subject":"s","TextBody":"t"}`), 422, 300)
+	if p := r.postmark("POST", "/email", "From=a@example.com&To=b@example.com&TextBody=t"); p.Code != 415 {
+		t.Errorf("a form body: %d %s", p.Code, p.Raw)
+	}
+}
+
+// A filter given twice, or metadata_ with no key, is refused rather than
+// guessed; documented values are read as Postmark reads them.
+func TestPostmarkQueryEdges(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	for _, path := range []string{"/messages/outbound?count=10&offset=0&tag=a&Tag=b", "/messages/outbound?count=10&offset=0&tag=a&tag=b", "/messages/outbound?count=10&offset=0&metadata_=x"} {
+		if p := r.postmark("GET", path, ""); p.Code != 501 {
+			t.Errorf("%s: %d %s", path, p.Code, p.Raw)
+		}
+	}
+	for _, path := range []string{"/bounces?count=10&offset=0&inactive=True", "/bounces?count=10&offset=0&type=ChallengeVerification"} {
+		r.must(r.postmark("GET", path, ""), 200)
+	}
+}
+
+// A date-only todate runs to the next midnight, also on a clock-change day.
+func TestPostmarkToDateOnAClockChangeDay(t *testing.T) {
+	_, to, bad := pmDates(map[string]string{"todate": "2026-11-01"}, 700)
+	if bad != nil {
+		t.Fatal(bad)
+	}
+	want := time.Date(2026, 11, 2, 0, 0, 0, 0, pmZone()).Add(-time.Nanosecond)
+	if !to.Equal(want) {
+		t.Errorf("todate 2026-11-01 ends %s, want %s", to, want)
+	}
+}
+
+// Once maxMessages addresses are inactive, sends are refused: the bounce log
+// could not keep a way back for another.
+func TestPostmarkInactiveLimit(t *testing.T) {
+	old := maxMessages
+	maxMessages = 2
+	t.Cleanup(func() { maxMessages = old })
+	r := newRig(t, "postmark")
+	for i := range 2 {
+		r.must(r.postmark("POST", "/email", fmt.Sprintf(`{"From":"a@example.com","To":"r%d@%s","Subject":"s","TextBody":"t"}`, i, pmInactiveDomain)), 200)
+	}
+	pmCode(t, r.postmark("POST", "/email", pmSend), 422, 300)
+}

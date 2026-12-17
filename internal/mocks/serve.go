@@ -273,11 +273,12 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	hr.URL = &url.URL{Path: q.URL.Path, RawQuery: q.URL.RawQuery}
 	rules := srv.faults.MatchingRules(hr)
 	if len(rules) > 0 && !srv.advanced() {
-		// The license is checked per request, as for the Pro mocks: faults
-		// installed under Pro stop acting the moment it is removed.
+		// The license is checked per request, as for the Pro mocks. A request
+		// a fault would have hit is refused with the Pro message, not
+		// answered as if no fault were set: a failure test must not pass
+		// because the failure quietly stopped.
 		srv.faults.Unapply(rules)
-		q.Note("an injected fault was not acted out: failure modes need agnt Pro (%s), which is not installed now", PlaybookCapability)
-		rules = nil
+		return srv.proRefused(q, "an injected fault on this mock"), false
 	}
 	acted, unused := splitFaults(rules)
 	srv.faults.Unapply(unused)
@@ -301,6 +302,7 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	switch kind := faultKind(acted); kind {
 	case proxy.ChaosPacketLoss:
 		call.Fault += ": the request was dropped before the mock saw it"
+		wait() // a latency fault holds the drop too
 		return Reply{}, true
 	case proxy.ChaosHTTPError:
 		code, msg := srv.faults.GetHTTPError(acted)
@@ -325,6 +327,7 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 		// no work, a lost 200 did.
 		lostReply := holder.reply
 		call.Fault += fmt.Sprintf(": the answer was lost; it would have been %d", lostReply.Status)
+		wait() // a latency fault holds the drop too
 		if b := lostReply.Raw; b != nil || lostReply.Body != nil {
 			if b == nil {
 				b = jsonBytes(lostReply.Body)

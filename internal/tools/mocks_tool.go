@@ -52,7 +52,7 @@ Actions:
   show: One call with its request and response
   coverage: What a service supports (unsupported: true adds what it does not)
   event: Make something happen at the provider: a dispute, a renewal, a webhook sent again
-  fault: Make a service fail until cleared (Pro): an error status, a delay, a dropped connection, or a lost response. clear: true removes them; reset and run clear them too
+  fault: Make a service fail until cleared (Pro): an error status, a delay, a dropped connection, or a lost response. At most 20 per service; status lists them with their hit counts. clear: true removes them (with id: one); reset and run clear them too
   reset: Forget all state and calls
   playbooks: List the failure scenarios
   run: Run a scenario against the app and check what the app did (Pro). Resets the mocks first. Needs .agnt/mocks/app.json

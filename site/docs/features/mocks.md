@@ -201,8 +201,10 @@ A latency fault holds the answer after the mock has done the work, as a slow
 provider does, so an app that times out and retries finds the first send
 already made. When several faults match one request, `packet_loss` beats
 `http_error`, which beats `lost_response`; a latency fault adds its delay to
-any of them. A fault that another one beat keeps its `max_hits` for the next
-request and is not named in that call's log.
+any of them, a dropped request included. A fault that another one beat keeps
+its `max_hits` for the next request and is not named in that call's log. Fault
+ids are unique across services. A `lost_response` call's log keeps the answer
+the caller never saw.
 
 A Postmark recipient at `inactive.agnt.test` (any name before the `@`)
 hard-bounces and becomes inactive, so the next send to it is refused (HTTP 422,
@@ -226,12 +228,12 @@ payment (setup intents, coupons, subscriptions, invoices, disputes and the
 other operations the coverage page marks Pro), the simulated failures
 (declining test cards, the bounce test addresses such as `inactive.agnt.test`),
 injecting faults and running playbooks. A Pro request on the free tier is
-refused with 402 and says so. The license is read on every request, so faults
-installed under Pro stop acting when it is removed.
+refused with 402 and says so. The license is read on every request: once Pro
+is removed, a request an installed fault would hit is refused with 402 too,
+never answered as if the fault were gone.
 
 ## Not supported yet
 
-Next, in rough order: Braintree, Adyen, Square, Paddle and Lemon Squeezy;
-Mailchimp Transactional and Brevo; Vonage and MessageBird; Auth0 and Clerk;
+Next, in rough order: Lemon Squeezy; Mailchimp Transactional and Brevo; Vonage and MessageBird; Auth0 and Clerk;
 S3-compatible storage; Slack and Discord webhooks; Algolia. Until then, write
 your own.

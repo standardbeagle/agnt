@@ -92,3 +92,31 @@ func TestChaosMaxHitsAndLostResponse(t *testing.T) {
 	assert.Equal(t, []bool{true, true, false, false}, failed, "two answers are lost, then the rule is spent")
 	assert.Equal(t, 4, hits, "the server handled every request")
 }
+
+// A lost answer cannot also arrive late: lost_response wins over out_of_order,
+// and a streaming answer is cut rather than read to its end.
+func TestChaosLostResponseBeatsReorderAndCutsAStream(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		if r.URL.Path == "/stream" {
+			<-r.Context().Done() // an SSE stream that never ends
+		}
+	}))
+	defer up.Close()
+	e := NewChaosEngine(nil)
+	defer e.Stop()
+	require.NoError(t, e.SetConfig(&ChaosConfig{Enabled: true, Rules: []*ChaosRule{
+		{ID: "late", Type: ChaosOutOfOrder, Enabled: true, ReorderMinRequests: 5, ReorderMaxWaitMs: 5000},
+		{ID: "lost", Type: ChaosLostResponse, Enabled: true},
+	}}))
+	c := &http.Client{Transport: NewChaosTransport(http.DefaultTransport, e)}
+	began := time.Now()
+	_, err := c.Get(up.URL)
+	require.ErrorIs(t, err, ErrChaosLostResponse)
+	assert.Less(t, time.Since(began), 4*time.Second, "the request waited in the reorder queue")
+	began = time.Now()
+	_, err = c.Get(up.URL + "/stream")
+	require.ErrorIs(t, err, ErrChaosLostResponse)
+	assert.Less(t, time.Since(began), lostResponseDrainTime+3*time.Second, "a lost stream was read to its end")
+}

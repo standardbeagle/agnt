@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/netutil"
@@ -231,11 +232,13 @@ type Options struct {
 
 // Set is one project's mocks.
 type Set struct {
-	opts    Options
-	order   []string
-	servers map[string]*Server
-	hooks   *Hooks
-	ids     *idSource
+	// faultSeq names the faults AddFault installs, across every service.
+	faultSeq atomic.Int64
+	opts     Options
+	order    []string
+	servers  map[string]*Server
+	hooks    *Hooks
+	ids      *idSource
 
 	mu      sync.Mutex
 	calls   []*Call
@@ -261,7 +264,6 @@ type Server struct {
 	inflight map[string]bool
 	gen      int // bumped by reset: delayed work of an older state is dropped
 	shut     bool
-	faultSeq int // names the faults AddFault installs
 }
 
 // after runs f under the service's lock once d has passed: a bank that

@@ -126,8 +126,9 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 		srv.mu.Unlock()
 		return Fault{}, fmt.Errorf("%s already has %d faults; clear them first", service, maxFaults)
 	}
-	srv.faultSeq++
-	rule.ID = fmt.Sprintf("fault-%d", srv.faultSeq)
+	// Ids are numbered across the set, so one names one fault whatever the
+	// service: clear with an id and no service removes exactly that one.
+	rule.ID = fmt.Sprintf("fault-%d", s.faultSeq.Add(1))
 	err := srv.faults.AddRule(rule)
 	if err == nil {
 		srv.faults.Enable()

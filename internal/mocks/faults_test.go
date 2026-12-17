@@ -225,21 +225,22 @@ func TestFaultPacketLossDoesNoWork(t *testing.T) {
 	}
 }
 
-// Faults are Pro and the license is read per request: once it is removed an
-// installed fault stops acting, and the call says why.
+// Faults are Pro and the license is read per request: once it is removed a
+// request a fault would hit is refused with the Pro message, never answered as
+// if the fault were gone, so a failure test cannot pass by the fault vanishing.
 func TestFaultStopsWhenProIsRemoved(t *testing.T) {
 	r := newRig(t, "postmark")
-	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{500}}); err != nil {
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{500}, Path: "^/email$"}); err != nil {
 		t.Fatal(err)
 	}
 	pmCode(t, r.postmark("POST", "/email", pmSend), 500, 101)
 	r.adv = false
-	pmCode(t, r.postmark("POST", "/email", pmSend), 200, 0)
-	if n := r.set.Calls("postmark", false, 1)[0].Notes; !strings.Contains(strings.Join(n, " "), "not acted out") {
-		t.Errorf("notes %q do not say the fault was skipped", n)
-	}
+	r.proRefused(r.postmark("POST", "/email", pmSend), "fault after Pro is removed")
 	if f := r.set.Faults()["postmark"]; len(f) != 1 || f[0].Applied != 1 {
-		t.Errorf("faults %+v: the skipped request was counted", f)
+		t.Errorf("faults %+v: the refused request was counted", f)
+	}
+	if sentCount(r) != 0 {
+		t.Error("a refused request did the work")
 	}
 }
 
@@ -335,5 +336,48 @@ func TestFaultCap(t *testing.T) {
 	}
 	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss"}); err == nil || !strings.Contains(err.Error(), "clear them first") {
 		t.Fatalf("fault 21: %v", err)
+	}
+}
+
+// A latency fault holds a dropped request too, so "slow, then gone" is slow.
+func TestFaultLatencyHoldsADrop(t *testing.T) {
+	for _, kind := range []string{"packet_loss", "lost_response"} {
+		r := newRig(t, "postmark")
+		if _, err := r.set.AddFault("postmark", FaultSpec{Type: kind, Path: "^/email$"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 300, Path: "^/email$"}); err != nil {
+			t.Fatal(err)
+		}
+		began := time.Now()
+		if _, err := sendOnListener(t, r, 5*time.Second); err == nil {
+			t.Fatalf("%s answered", kind)
+		}
+		if took := time.Since(began); took < 300*time.Millisecond {
+			t.Errorf("%s dropped after %s; the latency fault did not hold it", kind, took)
+		}
+	}
+}
+
+// Fault ids are unique across services, so clear with an id and no service
+// removes one fault, never another service's fault with the same number.
+func TestFaultIDsAreUniqueAcrossServices(t *testing.T) {
+	r := newRig(t, "postmark", "resend")
+	a, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.set.AddFault("resend", FaultSpec{Type: "packet_loss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID == b.ID {
+		t.Fatalf("both services' first faults are %s", a.ID)
+	}
+	if err := r.set.ClearFaults("", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f := r.set.Faults(); len(f["postmark"]) != 0 || len(f["resend"]) != 1 {
+		t.Fatalf("after clearing %s: %+v", a.ID, f)
 	}
 }

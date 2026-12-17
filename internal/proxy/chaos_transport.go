@@ -32,6 +32,9 @@ func NewChaosTransport(underlying http.RoundTripper, engine *ChaosEngine) *Chaos
 // connection is closed.
 const lostResponseDrain = 4 << 20
 
+// lostResponseDrainTime bounds how long a lost answer is read for.
+const lostResponseDrainTime = 2 * time.Second
+
 // RoundTrip implements http.RoundTripper with chaos injection
 func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Skip chaos for devtool endpoints
@@ -83,24 +86,28 @@ func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	// Check for out-of-order responses
-	if ct.engine.ShouldReorder(rules) {
-		return ct.engine.reorderQueue.Submit(req, ct.underlying, rules)
-	}
-
-	// The server does the work; the caller never hears.
+	// The server does the work; the caller never hears. Checked before
+	// out_of_order: an answer that is lost cannot also arrive late.
 	if ct.engine.HasRuleType(rules, ChaosLostResponse) {
 		resp, err := ct.underlying.RoundTrip(req)
 		if err != nil {
 			return nil, err
 		}
-		// Read the answer (bounded) before closing: closing a body mid-stream
-		// resets the upstream connection, and a server that sent its headers
-		// early may still be working and give up.
+		// Read the answer before closing: closing a body mid-stream resets the
+		// upstream connection, and a server that sent its headers early may
+		// still be working and give up. Bounded in bytes and in time, so a
+		// stream (SSE, long poll) is cut rather than waited out.
+		stop := time.AfterFunc(lostResponseDrainTime, func() { resp.Body.Close() })
 		io.Copy(io.Discard, io.LimitReader(resp.Body, lostResponseDrain))
+		stop.Stop()
 		resp.Body.Close()
 		ct.engine.stats.dropsInjected.Add(1)
 		return nil, ErrChaosLostResponse
+	}
+
+	// Check for out-of-order responses
+	if ct.engine.ShouldReorder(rules) {
+		return ct.engine.reorderQueue.Submit(req, ct.underlying, rules)
 	}
 
 	// Execute request normally

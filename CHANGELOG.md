@@ -3,6 +3,17 @@
 ## [Unreleased]
 
 ### Added
+- **Design library (Pro).** `design_library {action: "crawl"}` crawls the app
+  through its agnt proxy in headless Chrome, one page per route, never
+  following a sign-out or delete link, and builds a library of what the pages
+  render: colours by role, text styles, spacing, radii, shadows and component
+  families with a screenshot of each variant and its contrast. Off-system
+  values (a near-twin of a value the site uses far more, such as `#2463eb`
+  beside `#2563eb` or 15px beside 16px) are listed with the page and selector
+  that use them. The library is a page at `/__agnt/design-library/` on the
+  project's proxy, JSON for the AI assistant (`summary`), and a `DESIGN.md`
+  in the google-labs-code format (`export`). Needs `component_extract`, and
+  `whole_site` to crawl.
 - **Mocks: the Postmark mock checks a declared server token.** With
   `token "<guid>"` on `services.postmark`, a wrong token is refused (401,
   ErrorCode 10) even when it is shaped like a GUID, so an app sending the wrong
@@ -247,6 +258,16 @@
   (300); an offset near the integer limit is refused instead of panicking. A
   search refused for an unknown filter is logged as unsupported, and a
   `lost_response` call's log keeps the answer the caller never saw.
+  Round 2: a latency fault also holds a dropped request; fault ids are unique
+  across services, so clearing by id removes one fault; once Pro is removed a
+  request a fault would hit is refused with 402 instead of succeeding. Postmark
+  webhooks and message events name the bare address and the Messages API keeps
+  display names; To is required, a non-JSON body is 415, a filter given twice
+  or an empty `metadata_` is refused, `inactive` reads any boolean spelling,
+  `ChallengeVerification` is a bounce type, a date-only `todate` ends at the
+  next midnight on clock-change days, and the logs' byte cap counts every
+  field. Through the dev proxy, `lost_response` beats `out_of_order` and a lost
+  stream is read for at most 2 seconds.
 - **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
   The daemon never turned on its state file, and a graceful stop would have
   emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a
