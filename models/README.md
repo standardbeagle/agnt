@@ -16,6 +16,7 @@ against the model after every step.
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
 | `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
+| `../testwalk.kdl` | The same tiers for testwalk, beside the Go tests (`make models` uses it when testwalk is installed) |
 | `out/` | Everything a run writes (git-ignored) |
 
 ## Running it
@@ -26,6 +27,13 @@ models/run.sh check tlc                       # only the model checks
 MODELS=chaos FEATURES=transitions models/run.sh run
 AGNT_BIN=/path/to/agnt models/run.sh run      # drive another build
 ```
+
+With [testwalk](#tools) on PATH, `make models` runs the `models` and `tla` tiers of
+`testwalk.kdl` at the repository root instead: the same checks, scenarios and TLA+ configurations,
+each failure reported the moment it is found with the command that reproduces it, and one verdict.
+`make testwalk` (or `testwalk`) adds the Go tests as a `unit` tier, scheduled failures first:
+tests that are new, failed recently or are related to the change run before the rest. CI keeps
+`go test -p 1 ./...`, since testwalk and statewalk are not published packages yet.
 
 `run.sh` needs `statewalk` 1.1 or later on PATH, docker for TLC, and Go. It re-enters itself under
 `tman run` when it is not inside one, so the TLC containers (`--rm`, labelled `tman.run`) and the
@@ -191,5 +199,8 @@ nothing told a reconnecting client.
 - statewalk: model checking, TLA+ export, scenario generation and the run against a driver
   (`statewalk check | tlc | gen | run | contract`). The driver protocol is JSON lines on stdin and
   stdout.
+- testwalk (optional): a test runner that reads `testwalk.kdl`, runs the Go tests through its Go
+  driver and the models through statewalk, orders tests by their chance of failing, and reports each
+  failure as it happens (`testwalk --tier unit|models|tla`, `--fail-fast`).
 - TLC (tla2tools 1.8.0) runs in `eclipse-temurin:21-jre`; `tla/tlc.sh` fetches the jar to
   `~/.cache/statewalk/` once, as `statewalk tlc` does.

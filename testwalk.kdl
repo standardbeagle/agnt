@@ -1,0 +1,46 @@
+// testwalk: agnt's unit tests and its lifecycle models in one run, failures first.
+//
+//   testwalk                      every tier: unit, models, tla
+//   testwalk --tier models,tla    the models only (what `make models` runs when testwalk is installed)
+//   testwalk --tier unit --fail-fast
+//
+// testwalk and statewalk are not published yet, so CI keeps `go test -p 1 ./...` (test-linux.yml)
+// and this file is the local and fleet runner. models/README.md says what each model is.
+
+// The builds run before any tier: agnt and the statewalk driver for the scenario runs, and the
+// scenarios each model generates. Everything lands under models/out/ (git-ignored).
+build "go" "build" "-o" "models/out/bin/agnt" "./cmd/agnt"
+build "cp" "models/out/bin/agnt" "models/out/bin/agnt-daemon"
+build "go" "build" "-o" "models/out/bin/statewalk-driver" "./models/driver"
+build "statewalk" "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
+build "statewalk" "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"
+build "statewalk" "gen" "models/mocks.kdl" "--out" "models/out/gen/mocks"
+
+// The Go tests, one package at a time (the driver runs each package's tests in its own
+// `go test`), so the cross-package port and socket contention -p 1 avoids does not arise.
+tier "unit" {
+  driver "go" "./..."
+}
+
+// statewalk: each model is checked, model-checked with TLC, then driven through its generated
+// transitions, pairs and refusals against the agnt built above. The driver starts its own daemon
+// on its own socket under a temporary HOME; it never touches the machine's agnt.
+tier "models" {
+  statewalk "check" "models/proxy.kdl"
+  statewalk "check" "models/chaos.kdl"
+  statewalk "check" "models/mocks.kdl"
+  statewalk "tlc" "models/proxy.kdl"
+  statewalk "tlc" "models/chaos.kdl"
+  statewalk "tlc" "models/mocks.kdl"
+  statewalk "run" "models/proxy.kdl" "models/out/gen/proxy/transitions.feature" "models/out/gen/proxy/pairs.feature" "models/out/gen/proxy/refusals.feature" "--refusals" "--driver" "AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/chaos.kdl" "models/out/gen/chaos/transitions.feature" "models/out/gen/chaos/pairs.feature" "models/out/gen/chaos/refusals.feature" "--refusals" "--driver" "AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+}
+
+// The hand-written TLA+ module (models/tla/DaemonProtocol.tla) is plain TLA+, not a statewalk
+// model, so it stays on its own runner: tlc.sh checks every configuration against the verdict
+// it names and exits non-zero on any that came out otherwise.
+tier "tla" {
+  run "models/tla/tlc.sh"
+  reports "none"
+}
