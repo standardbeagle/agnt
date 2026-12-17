@@ -3,6 +3,7 @@ package mocks
 import (
 	"html/template"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -260,6 +261,9 @@ func (s *stripe) payPage(q *Req) Reply {
 	if cs["status"] != "open" {
 		return page{Title: "This checkout session is " + str(cs["status"]), Provider: "Stripe", Link: s.successURL(cs)}.reply(200)
 	}
+	if !slices.Contains(strs(asList(cs["payment_method_types"])), "card") {
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: the hosted Checkout page takes test cards only. This session requires a non-card payment method.")
+	}
 	return s.sessionPage(cs, "").reply(200)
 }
 
@@ -277,6 +281,9 @@ func (s *stripe) paySubmit(q *Req) Reply {
 			return redirect(u)
 		}
 		return s.sessionPage(cs, "This session has no cancel_url, so there is nowhere to go back to.").reply(200)
+	}
+	if !slices.Contains(strs(asList(cs["payment_method_types"])), "card") {
+		return s.payPage(q)
 	}
 	c := testCards[str(q.Form["card"])]
 	if c == nil {

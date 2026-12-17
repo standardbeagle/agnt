@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -74,7 +75,18 @@ func (s *stripe) achFrom(q *Req, data object, at string) (object, *Reply) {
 		r := s.err(400, "invalid_request_error", "parameter_missing", at+"billing_details[name]", "Missing required param: billing_details[name].")
 		return nil, &r
 	}
-	pm := s.keep(s.newBankPM(b))
+	pm := s.newBankPM(b)
+	details := asMap(pm["us_bank_account"])
+	for key, alternate := range map[string]string{"account_holder_type": "company", "account_type": "savings"} {
+		if value := dig(data, "us_bank_account", key); value != nil {
+			if value != details[key] && value != alternate {
+				r := s.err(400, "invalid_request_error", "", at+"us_bank_account["+key+"]", fmt.Sprintf("Invalid %s: expected %s or %s.", key, details[key], alternate))
+				return nil, &r
+			}
+			details[key] = value
+		}
+	}
+	s.keep(pm)
 	pm["_unverified"] = true
 	return pm, nil
 }
@@ -90,7 +102,9 @@ func (s *stripe) achDebit(pi, pm object, c *testCard) {
 		pi["status"] = "requires_action"
 		pi["next_action"] = object{"type": "verify_with_microdeposits", "verify_with_microdeposits": object{
 			"arrival_date": s.now() + 2*86400, "hosted_verification_url": s.srv.URL() + "/verify/" + str(pi["id"]), "microdeposit_type": "descriptor_code"}}
-		pm["_tries"] = int64(0)
+		id, method := str(pi["id"]), str(pm["id"])
+		line := s.lineOf(str(pi["customer"]))
+		s.scheduleFor(object{"customer": pi["customer"], "test_clock": line}, s.now()+10*86400, "microdeposit deadline "+id, s.microTimeout(id, method))
 		s.emit("payment_intent.requires_action", pi, nil)
 		return
 	}
@@ -103,6 +117,20 @@ func (s *stripe) achFailed(pi, pm object, code, msg string) {
 	pi["status"], pi["payment_method"], pi["next_action"] = "requires_payment_method", nil, nil
 	pi["last_payment_error"] = object{"type": "invalid_request_error", "code": code, "message": msg, "payment_method": s.out(pm, nil)}
 	s.emit("payment_intent.payment_failed", pi, nil)
+	defer s.resumeDebit(pi)()
+	s.invoiceFailed(pi)
+}
+
+// Both the published timeout values and the scheduled deadline apply only
+// to the verification that was pending when the timeout was requested.
+func (s *stripe) microTimeout(id, method string) func() {
+	return func() {
+		pi := s.objs[id]
+		if pi["status"] == "requires_action" && pi["payment_method"] == method && dig(pi, "next_action", "type") == "verify_with_microdeposits" {
+			defer s.on(s.lineOf(str(pi["customer"])))()
+			s.achFailed(pi, s.objs[method], "payment_method_microdeposit_verification_timeout", "Microdeposit timeout. Customer hasn't verified their bank account within the required 10 day period.")
+		}
+	}
 }
 
 // verifyMicrodeposits checks a descriptor code or two amounts. The published
@@ -116,18 +144,23 @@ func (s *stripe) verifyMicrodeposits(q *Req) Reply {
 	if pi["status"] != "requires_action" || dig(pi, "next_action", "type") != "verify_with_microdeposits" {
 		return *s.wrongState(pi, "verified with microdeposits")
 	}
+	defer s.on(s.lineOf(str(pi["customer"])))()
 	pm := s.objs[str(pi["payment_method"])]
 	code := strings.ToUpper(strings.TrimSpace(s.text(q, "descriptor_code")))
 	var amounts []string
 	for _, a := range asList(s.arg(q, "amounts")) {
-		amounts = append(amounts, onlyDigits(str(a)))
+		n, err := strconv.ParseUint(str(a), 10, 64)
+		if err != nil {
+			return s.err(400, "invalid_request_error", "payment_method_microdeposit_verification_amounts_invalid", "amounts", "Amounts must be whole numbers of cents.")
+		}
+		amounts = append(amounts, strconv.FormatUint(n, 10))
 	}
 	if (code == "") == (len(amounts) == 0) {
 		return s.err(400, "invalid_request_error", "", "", "Provide either descriptor_code or amounts.")
 	}
-	limit, what := int64(10), microVerify[code]
+	counter, limit, what := "_descriptor_tries", int64(10), microVerify[code]
 	if code == "" {
-		limit = 3
+		counter, limit = "_amount_tries", 3
 		if len(amounts) != 2 {
 			return s.err(400, "invalid_request_error", "", "amounts", "Provide two amounts.")
 		}
@@ -144,17 +177,11 @@ func (s *stripe) verifyMicrodeposits(q *Req) Reply {
 		r := s.err(400, "invalid_request_error", "payment_method_microdeposit_verification_attempts_exceeded", "", "You have exceeded the number of allowed verification attempts.")
 		return r
 	case "timeout":
-		// The customer did not verify within ten days.
-		id, method := str(pi["id"]), pi["payment_method"]
-		s.srv.after(asyncDelay, func() {
-			if p := s.objs[id]; p != nil && p["status"] == "requires_action" && p["payment_method"] == method && dig(p, "next_action", "type") == "verify_with_microdeposits" {
-				s.achFailed(p, s.objs[str(p["payment_method"])], "payment_method_microdeposit_verification_timeout", "Microdeposit timeout. Customer hasn't verified their bank account within the required 10 day period.")
-			}
-		})
+		s.srv.after(asyncDelay, s.microTimeout(str(pi["id"]), str(pm["id"])))
 		return s.done(q, pi)
 	}
-	pm["_tries"] = toInt(pm["_tries"]) + 1
-	left := limit - toInt(pm["_tries"])
+	pi[counter] = toInt(pi[counter]) + 1
+	left := limit - toInt(pi[counter])
 	if left <= 0 {
 		s.achFailed(pi, pm, "payment_method_microdeposit_verification_attempts_exceeded", "You have exceeded the number of allowed verification attempts.")
 		return s.err(400, "invalid_request_error", "payment_method_microdeposit_verification_attempts_exceeded", "", "You have exceeded the number of allowed verification attempts.")

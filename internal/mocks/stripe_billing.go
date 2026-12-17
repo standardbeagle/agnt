@@ -81,6 +81,7 @@ func (s *stripe) updateCustomer(q *Req) Reply {
 	if c == nil {
 		return s.noSuch("customer", q.Path["customer"], "")
 	}
+	defer s.on(str(c["test_clock"]))()
 	if bad := s.setCustomer(q, c); bad != nil {
 		return *bad
 	}
@@ -94,6 +95,7 @@ func (s *stripe) deleteCustomer(q *Req) Reply {
 	if c == nil {
 		return s.noSuch("customer", id, "")
 	}
+	defer s.on(str(c["test_clock"]))()
 	for _, sid := range s.order {
 		if sub := s.get(sid, "subscription"); sub != nil && sub["customer"] == id && sub["status"] != "canceled" {
 			s.endSub(sub)
@@ -278,7 +280,9 @@ func (s *stripe) createSession(q *Req) Reply {
 	before := len(s.order)
 	var lines []any
 	var total int64
-	cur, recurring := "", false
+	cur := ""
+	recurring := 0
+	var interval object
 	for i, it := range items {
 		at := "line_items[" + str(float64(i)) + "]"
 		m := asMap(it)
@@ -306,19 +310,30 @@ func (s *stripe) createSession(q *Req) Reply {
 			return s.err(400, "invalid_request_error", "", "line_items", "All prices on a Checkout Session must use the same currency.")
 		}
 		cur = str(price["currency"])
-		recurring = recurring || price["recurring"] != nil
+		if rec := asMap(price["recurring"]); rec != nil {
+			if mode == "subscription" && mixedIntervals(interval, rec) {
+				s.forget(before)
+				return s.Fail(q, FailUnsupported, 501, "agnt mock: a subscription whose prices bill on different intervals is not supported")
+			}
+			interval = rec
+			recurring++
+		}
 		sum := toInt(price["unit_amount"]) * qty
 		total += sum
 		lines = append(lines, object{"id": s.id("li_"), "object": "item", "amount_discount": 0, "amount_subtotal": sum, "amount_tax": 0, "amount_total": sum, "currency": cur,
 			"description": dig(s.objs[str(price["product"])], "name"), "price": clone(price), "quantity": qty})
 	}
-	if recurring && mode == "payment" {
+	if recurring > 0 && mode == "payment" {
 		s.forget(before)
 		return s.err(400, "invalid_request_error", "", "mode", "You specified `payment` mode but passed a recurring price. Either switch to `subscription` mode or use only one-time prices.")
 	}
-	if !recurring && mode == "subscription" {
+	if recurring == 0 && mode == "subscription" {
 		s.forget(before)
 		return s.err(400, "invalid_request_error", "", "mode", "You must provide at least one recurring price in `subscription` mode when using prices.")
+	}
+	if mode == "subscription" && recurring != len(items) {
+		s.forget(before)
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: Checkout subscriptions with both one-time and recurring prices are not supported")
 	}
 	// A discount changes what the customer pays, so it is applied, never
 	// noted and ignored: an app that passes one must see Stripe's total.
@@ -387,16 +402,20 @@ func (s *stripe) createSession(q *Req) Reply {
 	// In this API version a session's payment methods are computed for its
 	// currency, and allowed_payment_method_types filters them (spec3). Of
 	// what the mock simulates, a euro session offers card, sepa_debit and
-	// ideal, and any other currency card only.
+	// ideal. Dollar sessions offer ACH on request.
 	offered := []string{"card"}
 	if cur == "eur" {
 		offered = []string{"card", "sepa_debit", "ideal"}
 	}
 	if allowed := strs(asList(s.arg(q, "allowed_payment_method_types"))); len(allowed) > 0 {
+		if cur == "usd" && slices.Contains(allowed, "us_bank_account") {
+			offered = append(offered, "us_bank_account")
+		}
 		offered = slices.DeleteFunc(offered, func(t string) bool { return !slices.Contains(allowed, t) })
 		for _, t := range allowed {
 			if !slices.Contains(payTypes, t) {
-				q.Note("payment method type %s is not simulated; only %s are", clip(t, 40), strings.Join(payTypes, ", "))
+				s.forget(before)
+				return s.Fail(q, FailUnsupported, 501, "agnt mock: Checkout does not simulate payment method type "+clip(t, 40))
 			}
 		}
 	}
@@ -529,12 +548,19 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 		}
 		s.planSub(sub)
 		cs["subscription"], cs["invoice"] = sub["id"], sub["latest_invoice"]
+		inv := s.objs[str(cs["invoice"])]
+		pi = s.objs[str(inv["_pi"])]
+		if pi != nil {
+			pi["_session"] = cs["id"]
+		}
 	}
 	cs["customer"], cs["status"], cs["url"], cs["payment_status"] = orNil(cus), "complete", nil, "paid"
 	// A capture still to come, or a bank debit still processing, completes
 	// the session unpaid; settleDebit sends async_payment_succeeded or
 	// async_payment_failed when the bank answers.
-	if pi != nil && pi["status"] != "succeeded" {
+	if pi == nil && cs["mode"] == "subscription" {
+		cs["payment_status"] = "no_payment_required"
+	} else if pi != nil && pi["status"] != "succeeded" {
 		cs["payment_status"] = "unpaid"
 	}
 	cs["customer_details"] = object{"address": nil, "business_name": nil, "email": email, "individual_name": nil, "name": nil, "phone": nil, "tax_exempt": "none", "tax_ids": []any{}}
@@ -617,6 +643,10 @@ func clockSubLimit() string {
 	return fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs)
 }
 
+func mixedIntervals(first, rec object) bool {
+	return first != nil && (rec["interval"] != first["interval"] || toInt(rec["interval_count"]) != toInt(first["interval_count"]))
+}
+
 func (s *stripe) createSub(q *Req) Reply {
 	cus, bad := s.customer(q)
 	if bad != nil {
@@ -662,7 +692,7 @@ func (s *stripe) createSub(q *Req) Reply {
 			return s.err(400, "invalid_request_error", "", at, "The price specified is set to `type=one_time` but this field only accepts prices with `type=recurring`.")
 		}
 		rec := asMap(p["recurring"])
-		if recurring != nil && (rec["interval"] != recurring["interval"] || toInt(rec["interval_count"]) != toInt(recurring["interval_count"])) {
+		if mixedIntervals(recurring, rec) {
 			return s.Fail(q, FailUnsupported, 501, "agnt mock: a subscription whose prices bill on different intervals is not supported")
 		}
 		recurring = rec
@@ -837,7 +867,9 @@ func (s *stripe) invoiceFailed(pi object) {
 	}
 	if sub != nil && sub["status"] == "active" {
 		sub["status"] = "past_due"
-		s.emit("customer.subscription.updated", sub, object{"status": "active"})
+		if s.trialEvents == nil {
+			s.emit("customer.subscription.updated", sub, object{"status": "active"})
+		}
 	}
 	if exhausted && sub != nil {
 		s.exhausted(sub)
@@ -980,9 +1012,22 @@ func (s *stripe) updateSub(q *Req) Reply {
 		prev["status"], prev["trial_end"] = "trialing", sub["trial_end"]
 		sub["status"], sub["trial_end"] = "active", s.now()
 		s.newPeriod(sub, s.now())
-		s.autoPay(s.subInvoice(sub, "subscription_update", true))
+		// A synchronous failure ends the trial directly in past_due.
+		// A delayed debit reports its own outcome later.
+		var events []object
+		func() {
+			// Never leave events buffered, even if the payment panics.
+			s.trialEvents = []object{}
+			defer func() { events, s.trialEvents = s.trialEvents, nil }()
+			s.autoPay(s.subInvoice(sub, "subscription_update", true))
+		}()
+		s.emit("customer.subscription.updated", sub, prev)
+		for _, ev := range events {
+			s.publishEvent(ev)
+		}
+	} else {
+		s.emit("customer.subscription.updated", sub, prev)
 	}
-	s.emit("customer.subscription.updated", sub, prev)
 	s.planSub(sub)
 	return s.done(q, sub)
 }

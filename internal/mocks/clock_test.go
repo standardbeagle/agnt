@@ -118,9 +118,20 @@ func TestAdvanceTimeConcurrentMoves(t *testing.T) {
 	go func() { defer moves.Done(); set.moveClock(24 * time.Hour) }()
 	<-entered
 	from := make(chan time.Time, 1)
-	go func() { f, _, _, _ := set.moveClock(time.Hour); from <- f }()
-	// Give the second move time to read a stale pin if moves can overlap.
-	time.Sleep(50 * time.Millisecond)
+	// Verify the first move holds the serialization lock while its job runs.
+	blocked := make(chan bool)
+	go func() {
+		acquired := set.moveMu.TryLock()
+		if acquired {
+			set.moveMu.Unlock()
+		}
+		blocked <- !acquired
+		f, _, _, _ := set.moveClock(time.Hour)
+		from <- f
+	}()
+	if !<-blocked {
+		t.Error("first move released the clock during a scheduled job")
+	}
 	close(release)
 	moves.Wait()
 	if got := <-from; got.Before(start.Add(24 * time.Hour)) {

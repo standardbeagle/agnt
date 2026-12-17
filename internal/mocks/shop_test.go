@@ -443,6 +443,15 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 	case !handled && s.bugs["unknown_500"]:
 		reply(500, map[string]any{"error": "unhandled event " + typ})
 		return
+	case typ == "invoice.created" && obj["billing_reason"] == "subscription_cycle" && s.bugs["grants_at_period_end"]:
+		s.periods++
+	case typ == "invoice.payment_failed" && s.bugs["grants_on_retry"] && toInt(obj["attempt_count"]) > 1:
+		s.periods++
+	case typ == "invoice.payment_action_required":
+		s.plan = "action_required"
+		if s.bugs["action_is_decline"] {
+			s.plan = "past_due"
+		}
 	case typ == "customer.subscription.updated" && s.bugs["grants_on_period_change"] && dig(ev, "data", "previous_attributes", "items", "data") != nil:
 		s.periods++
 	case typ == "invoice.paid" || typ == "invoice.payment_succeeded":
@@ -520,7 +529,7 @@ const shopAppJSON = `{
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
   "account_id": "id",
-  "account": {"path": "/account/{account}", "field": "plan", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"]}},
+  "account": {"path": "/account/{account}", "field": "plan", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"], "action_required": ["action_required"]}},
   "subscribe_trial": {"method": "POST", "path": "/subscribe_trial"},
   "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
   "wait_seconds": 1
@@ -646,13 +655,17 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"refund-fails-later", "no_refund_state", "The order shows the refund"},
 		{"unknown-event", "unknown_500", "The app accepts an event type it does not handle"},
 		{"refund-fails-later", "ignore_refund_failed", "The order is not left refunded when the refund fails"},
-		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
+		{"renewal-lost", "ignore_cancel", "The app shows the subscription as canceled"},
+		{"renewal-retry-recovers", "grants_at_period_end", "Nothing is granted before the renewal is paid"},
+		{"dunning-unpaid", "grants_on_retry", "Nothing is granted during failed retries"},
+		{"renewal-needs-auth", "action_is_decline", "The app shows that authentication is required"},
+		{"renewal-needs-auth", "grants_at_period_end", "Nothing is granted while authentication is required"},
 		{"renewal-retry-recovers", "ignore_failed_renewal", "The app shows the failed renewal"},
 		{"renewal-retry-recovers", "grants_on_period_change", "Nothing is granted for a failed renewal"},
 		{"trial-ends-no-card", "always_ended", "The app shows the trial before it ends"},
 		{"renewal-retry-recovers", "double_provisions", "The recovered period is granted once"},
 		{"dunning-unpaid", "grants_on_period_change", "Nothing is granted for the failed renewal"},
-		{"dunning-unpaid", "keeps_access_after_unpaid", "Access ends when the subscription is unpaid"},
+		{"dunning-unpaid", "keeps_access_after_unpaid", "The app shows the subscription as unpaid"},
 		{"trial-ends-no-card", "ignores_trial_end", "The app no longer treats the trial as running"},
 		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
 		{"discount-total", "pre_discount_total", "The order's total is Stripe's total"},
@@ -787,4 +800,30 @@ func TestScheduleRecoveryRequiresOneChargeOnFailedInvoice(t *testing.T) {
 	inv["attempt_count"] = 2
 	s.objs["ch_two"] = clone(s.objs["ch_one"]).(object)
 	check(false)
+}
+
+func TestScheduleUnpaidRequiresFourAttempts(t *testing.T) {
+	inv := object{"object": "invoice", "billing_reason": "subscription_cycle", "attempt_count": 3}
+	s := &stripe{objs: map[string]object{"in_renewal": inv}}
+	sub := object{"status": "unpaid"}
+	if err := s.checkUnpaid(sub, "in_renewal"); err == nil || !strings.Contains(err.Error(), "agnt mock:") {
+		t.Fatalf("expected mock error, got %v", err)
+	}
+	inv["attempt_count"] = 4
+	if err := s.checkUnpaid(sub, "in_renewal"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduleAuthWithoutReading(t *testing.T) {
+	set := openShop(t, false)
+	write(t, set.opts.ProjectDir, AppFile, strings.Replace(shopAppJSON, `, "action_required": ["action_required"]`, "", 1))
+	rep := play(t, set, "renewal-needs-auth", 42)
+	results := map[string]string{}
+	for _, c := range rep.Checks {
+		results[c.Name] = c.Result
+	}
+	if results["The app shows that authentication is required"] != "not_checked" || results["Nothing is granted while authentication is required"] != "passed" {
+		t.Fatal(dump(rep))
+	}
 }

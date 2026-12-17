@@ -387,6 +387,7 @@ func (s *stripe) createPI(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
+	defer s.on(s.lineOf(cus))()
 	confirm := s.text(q, "confirm") == "true"
 	if !confirm && s.text(q, "off_session") != "" {
 		return s.err(400, "invalid_request_error", "", "off_session", "The parameter `off_session` can only be used when `confirm` is true.")
@@ -509,6 +510,7 @@ func (s *stripe) confirmOp(q *Req) Reply {
 
 // confirmPI tries to take the payment.
 func (s *stripe) confirmPI(q *Req, pi object) *Reply {
+	defer s.on(s.lineOf(str(pi["customer"])))()
 	if pi["payment_method"] == nil {
 		r := s.err(400, "invalid_request_error", "parameter_missing", "payment_method", "You cannot confirm this PaymentIntent because it's missing a payment method. You can either update the PaymentIntent with a payment method and then confirm it again, or confirm it again directly with a payment method or ConfirmationToken.")
 		return &r
@@ -533,6 +535,8 @@ func (s *stripe) charge(pi object, o chargeOpts) *Reply {
 	pm := s.objs[str(pi["payment_method"])]
 	c := source(pm)
 	if c.kind == "sepa_debit" || c.kind == "us_bank_account" {
+		// Verification may defer processing beyond the lifetime of autoPay.
+		pi["_automatic"] = s.objs[str(pi["_invoice"])]["_automatic"] == true
 		if cus := str(pi["customer"]); cus != "" && pi["setup_future_usage"] != nil && pm["customer"] == nil {
 			s.attachTo(pm, cus)
 		}

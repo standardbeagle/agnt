@@ -12,6 +12,7 @@ import (
 // (clock.go, stripe_clock.go), in the order Stripe would run them.
 
 var clockPlaybooks = []playbook{
+	{PlaybookInfo{"renewal-needs-auth", "A renewal needs authentication", "The card requires authentication off-session. The app should ask the customer to authenticate and grant no paid period.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalNeedsAuth},
 	{PlaybookInfo{"renewal-retry-recovers", "A renewal fails, and a retry pays after the card is changed", "A month passes and the renewal is declined. The customer adds a working card; Stripe's next scheduled retry pays the invoice. The paid period is granted once.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalRetryRecovers},
 	{PlaybookInfo{"dunning-unpaid", "Every retry fails and the subscription becomes unpaid", "The account is set to mark subscriptions unpaid when the retries run out (Stripe's other setting besides cancel). The renewal and three retries fail: the subscription is unpaid, not deleted.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, dunningUnpaid},
 	{PlaybookInfo{"trial-ends-no-card", "A free trial ends with no card", "A trial started without a payment method reaches its end. Stripe cancels it, pauses it or leaves an unpaid invoice, as the subscription's trial_settings say; the app must stop treating it as a trial.", []string{"stripe", "webhook", "trial"}, "stripe"}, trialEndsNoCard},
@@ -80,6 +81,51 @@ func (r *Run) periods(vars map[string]string, name string) (int64, bool) {
 	return n, true
 }
 
+func (r *Run) unchangedPeriods(vars map[string]string, name string, before int64, known bool) {
+	if !known {
+		r.skip(name, "The initial period count is unavailable.")
+		return
+	}
+	if n, ok := r.periods(vars, name); ok {
+		r.check(name, n == before, fmt.Sprintf("%d periods before, %d after", before, n), "The paid period count changed before payment.")
+	}
+}
+
+func renewalNeedsAuth(r *Run) error {
+	sub, vars, err := r.subscribeActive()
+	if err != nil || sub == nil {
+		return err
+	}
+	const granted = "Nothing is granted while authentication is required"
+	const action = "The app shows that authentication is required"
+	before, known := r.periods(vars, granted)
+	r.cardFor(sub, "4000002760003184")
+	if err := r.pass(r.untilRenewal(sub), "the renewal requires off-session authentication"); err != nil {
+		return err
+	}
+	s := r.pay.stripe()
+	r.pay.with(func() {
+		inv := s.objs[str(sub["latest_invoice"])]
+		pi := s.objs[str(inv["_pi"])]
+		if inv["billing_reason"] != "subscription_cycle" || dig(pi, "last_payment_error", "code") != "authentication_required" {
+			err = fmt.Errorf("agnt mock: expected a renewal requiring authentication")
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if len(r.app.Account.Values["action_required"]) == 0 {
+		r.skip(action, "account.values.action_required is not set in "+AppFile+".")
+	} else {
+		got := r.until(r.app.Account, vars, "action_required")
+		r.check(action, got == "action_required", got, "The customer needs to authenticate the renewal payment.")
+	}
+	if known {
+		r.unchangedPeriods(vars, granted, before, known)
+	}
+	return nil
+}
+
 func renewalRetryRecovers(r *Run) error {
 	sub, vars, err := r.subscribeActive()
 	if err != nil || sub == nil {
@@ -93,7 +139,12 @@ func renewalRetryRecovers(r *Run) error {
 		r.skip(recovered, "The initial period count is unavailable.")
 	}
 	r.cardFor(sub, "4000000000000341")
-	if err := r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined"); err != nil {
+	const remaining = 50 * time.Minute
+	if err := r.pass(r.untilRenewal(sub)-remaining, "ten minutes after the period ends, the renewal invoice is still a draft"); err != nil {
+		return err
+	}
+	r.unchangedPeriods(vars, "Nothing is granted before the renewal is paid", before, known)
+	if err := r.pass(remaining, "the draft hour ends and the renewal is declined"); err != nil {
 		return err
 	}
 	var failedID string
@@ -163,26 +214,34 @@ func dunningUnpaid(r *Run) error {
 	if err := r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined"); err != nil {
 		return err
 	}
+	var renewal string
+	r.pay.with(func() { renewal = str(sub["latest_invoice"]) })
 	if known {
-		if n, ok := r.periods(vars, failed); ok {
-			r.check(failed, n <= before, fmt.Sprintf("%d periods before, %d after", before, n), "The app granted a period for an unpaid renewal.")
-		}
+		r.unchangedPeriods(vars, failed, before, known)
 	}
 	if err := r.pass(7*24*time.Hour, "a week of retries (1, 2 and 3 days apart) all fail; the account marks the subscription unpaid"); err != nil {
 		return err
 	}
-	var status any
-	r.pay.with(func() { status = sub["status"] })
-	if status != "unpaid" {
-		return fmt.Errorf("the subscription is %v at the mock after the retries, not unpaid", status)
+	r.pay.with(func() { err = r.pay.stripe().checkUnpaid(sub, renewal) })
+	if err != nil {
+		return err
 	}
+	r.unchangedPeriods(vars, "Nothing is granted during failed retries", before, known)
 	if len(r.app.Account.Values["unpaid"]) == 0 {
-		r.skip("Access ends when the subscription is unpaid", "account.values.unpaid is not set in "+AppFile+": name the values the app shows for a subscription that is unpaid (or ended).")
+		r.skip("The app shows the subscription as unpaid", "account.values.unpaid is not set in "+AppFile+": name the values the app shows for a subscription that is unpaid (or ended).")
 		return nil
 	}
 	got := r.until(r.app.Account, vars, "unpaid")
-	r.check("Access ends when the subscription is unpaid", got == "unpaid", got,
-		"Stripe does not delete an unpaid subscription, so no customer.subscription.deleted comes; an app that only ends access on deletion keeps serving a customer who stopped paying.")
+	r.check("The app shows the subscription as unpaid", got == "unpaid", got,
+		"The subscription became unpaid without a customer.subscription.deleted event. The app did not show the new status.")
+	return nil
+}
+
+func (s *stripe) checkUnpaid(sub object, renewal string) error {
+	inv := s.get(renewal, "invoice")
+	if inv["billing_reason"] != "subscription_cycle" || toInt(inv["attempt_count"]) != 4 || sub["status"] != "unpaid" {
+		return fmt.Errorf("agnt mock: expected an unpaid subscription after 4 renewal attempts, got status %v and %v attempts on %s", sub["status"], inv["attempt_count"], renewal)
+	}
 	return nil
 }
 

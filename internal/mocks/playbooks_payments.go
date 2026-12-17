@@ -438,11 +438,11 @@ func renewalLost(r *Run) error {
 	r.pay.with(func() { s.giveUp(sub, "cancel") })
 	r.tookAll(r.flush())
 	if len(r.app.Account.Values["canceled"]) == 0 {
-		r.skip("Access ends when the retries run out", "account.values.canceled is not set in "+AppFile+": name the values the app shows for a subscription that has ended.")
+		r.skip("The app shows the subscription as canceled", "account.values.canceled is not set in "+AppFile+": name the values the app shows for a subscription that has ended.")
 		return nil
 	}
 	got := r.until(r.app.Account, vars, "canceled")
-	r.check("Access ends when the retries run out", got == "canceled", got,
+	r.check("The app shows the subscription as canceled", got == "canceled", got,
 		"The subscription is canceled and nobody pays for it, and the customer keeps the paid plan, or stays past due forever.")
 	return nil
 }

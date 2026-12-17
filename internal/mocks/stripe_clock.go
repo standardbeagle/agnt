@@ -95,7 +95,7 @@ func (s *stripe) planSub(sub object) {
 	switch sub["status"] {
 	case "incomplete":
 		inv := s.get(str(sub["latest_invoice"]), "invoice")
-		if inv == nil || inv["billing_reason"] != "subscription_create" || toInt(inv["attempt_count"]) == 0 || sub["_planned"] == "expiry" {
+		if inv == nil || inv["billing_reason"] != "subscription_create" || sub["_planned"] == "expiry" {
 			return
 		}
 		if s.scheduleFor(sub, toInt(sub["created"])+23*3600, "incomplete expires "+id, func() {
@@ -196,12 +196,14 @@ func (s *stripe) trialEnds(sub object, end int64) {
 		return
 	}
 	delete(sub, "_planned")
+	if sub["cancel_at_period_end"] == true {
+		s.endSub(sub)
+		return
+	}
 	if s.subPM(sub) == "" {
 		switch dig(sub, "trial_settings", "end_behavior", "missing_payment_method") {
 		case "cancel":
-			sub["status"], sub["canceled_at"], sub["ended_at"] = "canceled", s.now(), s.now()
-			sub["cancellation_details"].(object)["reason"] = "cancellation_requested"
-			s.emit("customer.subscription.deleted", sub, nil)
+			s.endSub(sub)
 			return
 		case "pause":
 			sub["status"] = "paused"
@@ -217,7 +219,7 @@ func (s *stripe) trialEnds(sub object, end int64) {
 // available when the draft window closes.
 func (s *stripe) planFinalization(inv object) {
 	at := toInt(inv["automatically_finalizes_at"])
-	s.scheduleFor(inv, at, "finalize "+str(inv["id"]), func() {
+	if !s.scheduleFor(inv, at, "finalize "+str(inv["id"]), func() {
 		sub := s.get(str(inv["_sub"]), "subscription")
 		if sub == nil || inv["status"] != "draft" || inv["automatically_finalizes_at"] != at {
 			return
@@ -228,7 +230,11 @@ func (s *stripe) planFinalization(inv object) {
 		}
 		s.finalize(inv)
 		s.autoPay(inv)
-	})
+	}) {
+		inv["automatically_finalizes_at"], inv["_unscheduled"] = nil, true
+	} else {
+		delete(inv, "_unscheduled")
+	}
 }
 
 // dunning plans what follows a failed renewal payment: the next retry on the
@@ -342,6 +348,7 @@ func (s *stripe) createClock(q *Req) Reply {
 		}
 	}
 	c := s.newClock(frozen, s.text(q, "name"))
+	defer s.on(str(c["id"]))()
 	s.emit("test_helpers.test_clock.created", c, nil)
 	if cus != nil {
 		cus["test_clock"] = c["id"]
@@ -457,6 +464,7 @@ func (s *stripe) advanceClock(q *Req) Reply {
 		return s.err(400, "invalid_request_error", "", "frozen_time", fmt.Sprintf("frozen_time can be at most %d: %s.", limit, why))
 	}
 	c["status"], c["status_details"] = "advancing", object{"advancing": object{"target_frozen_time": to}}
+	defer s.on(str(c["id"]))()
 	s.emit("test_helpers.test_clock.advancing", c, nil)
 	srv, gen := s.srv, s.srv.gen
 	time.AfterFunc(clockLag, func() {
@@ -510,6 +518,7 @@ func (s *stripe) deleteClock(q *Req) Reply {
 		}
 	}
 	s.srv.dropLine(id)
+	defer s.on(str(c["id"]))()
 	delete(s.objs, id)
 	s.emit("test_helpers.test_clock.deleted", c, nil)
 	return s.done(q, object{"id": id, "object": clockKind, "deleted": true})

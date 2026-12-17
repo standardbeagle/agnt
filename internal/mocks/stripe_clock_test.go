@@ -857,3 +857,148 @@ func TestScheduleCustomRetryAlwaysFuture(t *testing.T) {
 		t.Fatal("custom retry was not in the future")
 	}
 }
+
+func TestTestClockUnattemptedExpiry(t *testing.T) {
+	r := newClockRig(t)
+	sub := r.subscribe(r.customer(""), "&payment_behavior=default_incomplete")
+	id := str(sub["id"])
+	r.runTo(r.start + 23*3600)
+	got := r.sub(id)
+	if got["status"] != "incomplete_expired" || dig(got, "latest_invoice", "status") != "void" || toInt(dig(got, "latest_invoice", "attempt_count")) != 0 {
+		t.Fatalf("%v %v", got["status"], dig(got, "latest_invoice", "status"))
+	}
+}
+
+func TestTestClockTrialCancelBeforePause(t *testing.T) {
+	r := newClockRig(t)
+	sub := r.subscribe(r.customer(""), "&trial_period_days=1&cancel_at_period_end=true&trial_settings[end_behavior][missing_payment_method]=pause")
+	r.runTo(r.start + oneDay)
+	if got := r.sub(str(sub["id"])); got["status"] != "canceled" || slices.Contains(r.events(), "customer.subscription.paused") {
+		t.Fatal(got["status"])
+	}
+}
+
+func TestScheduleDraftFull(t *testing.T) {
+	r := newClockRig(t)
+	sub := r.subscribe(r.customer("pm_card_visa"), "")
+	r.set.opts.Warn = func(n, m string) { t.Log(n, m) }
+	old := maxJobs
+	maxJobs = 0
+	defer func() { maxJobs = old }()
+	r.runTo(periodEnd(sub))
+	inv := asMap(r.sub(str(sub["id"]))["latest_invoice"])
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if inv["automatically_finalizes_at"] != nil || srv.prov.(*stripe).objs[str(inv["id"])]["_unscheduled"] != true {
+		t.Fatal("draft promises an unscheduled finalization")
+	}
+}
+
+func TestTestClockCustomerEventTimes(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	r.subscribe(cus, "")
+	r.advance(r.start + oneDay)
+	r.must(r.stripe("DELETE", "/v1/customers/"+cus, ""), 200)
+	r.must(r.stripe("DELETE", "/v1/test_helpers/test_clocks/"+r.clock, ""), 200)
+	want := map[string]int64{"test_helpers.test_clock.created": r.start, "test_helpers.test_clock.advancing": r.start, "test_helpers.test_clock.deleted": r.start + oneDay, "customer.updated": r.start, "customer.deleted": r.start + oneDay, "customer.subscription.deleted": r.start + oneDay}
+	for _, e := range asList(r.must(r.stripe("GET", "/v1/events?limit=100", ""), 200)["data"]) {
+		typ := str(dig(e, "type"))
+		if at, ok := want[typ]; ok {
+			if toInt(dig(e, "created")) != at || typ == "customer.subscription.deleted" && toInt(dig(e, "data", "object", "ended_at")) != at {
+				t.Errorf("%s created %v want %d", typ, dig(e, "created"), at)
+			}
+			delete(want, typ)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}
+
+func TestTestClockTrialEndNowEvents(t *testing.T) {
+	for _, tc := range []struct{ pm, status, event string }{{"pm_card_chargeCustomerFail", "past_due", "invoice.payment_failed"}, {"pm_card_visa", "active", "invoice.paid"}} {
+		r := newClockRig(t)
+		id := str(r.subscribe(r.customer(tc.pm), "&trial_period_days=5")["id"])
+		r.must(r.stripe("POST", "/v1/subscriptions/"+id, "trial_end=now"), 200)
+		events := asList(r.must(r.stripe("GET", "/v1/events?limit=100", ""), 200)["data"])
+		slices.Reverse(events)
+		updates := 0
+		payment := false
+		for _, e := range events {
+			if dig(e, "type") == tc.event && dig(e, "data", "object", "billing_reason") == "subscription_update" {
+				payment = true
+				if updates != 1 {
+					t.Error("payment preceded trial update")
+				}
+			}
+			if dig(e, "type") == "customer.subscription.updated" {
+				updates++
+				if dig(e, "data", "previous_attributes", "status") != "trialing" || dig(e, "data", "object", "status") != tc.status {
+					t.Errorf("transition %v -> %v", dig(e, "data", "previous_attributes", "status"), dig(e, "data", "object", "status"))
+				}
+			}
+		}
+		if updates != 1 || !payment {
+			t.Fatal(r.events())
+		}
+	}
+}
+
+func TestCheckoutSessionSubscriptionIntervals(t *testing.T) {
+	r := newClockRig(t)
+	base := "mode=subscription&success_url=http://shop.example/ok&line_items[0][quantity]=1&line_items[0][price]=" + r.price
+	extra := "&line_items[1][quantity]=1&line_items[1][price_data][currency]=usd&line_items[1][price_data][unit_amount]=200&line_items[1][price_data][product_data][name]=Extra"
+	for _, body := range []string{base + extra + "&line_items[1][price_data][recurring][interval]=year", base + extra, base + "&allowed_payment_method_types[0]=unsupported"} {
+		if p := r.stripe("POST", "/v1/checkout/sessions", body); p.Code != 501 || !strings.Contains(p.Raw, "agnt mock:") {
+			t.Errorf("got %d for %s", p.Code, body)
+		}
+	}
+}
+
+func TestCheckoutSessionSubscriptionStatus(t *testing.T) {
+	for _, kind := range []string{"trial", "us_bank_account"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newClockRig(t)
+			form := "mode=subscription&success_url=http://shop.example/ok&line_items[0][quantity]=1&line_items[0][price]=" + r.price
+			if kind == "trial" {
+				form += "&subscription_data[trial_period_days]=7"
+			} else {
+				form += "&allowed_payment_method_types[0]=us_bank_account"
+			}
+			cs := r.must(r.stripe("POST", "/v1/checkout/sessions", form), 200)
+			id := str(cs["id"])
+			get := func() object { return r.must(r.stripe("GET", "/v1/checkout/sessions/"+id, ""), 200) }
+			if kind == "trial" {
+				r.must(r.do("stripe", "POST", "/pay/"+id, "do=pay&card=4242424242424242"), 303)
+				if got := get()["payment_status"]; got != "no_payment_required" {
+					t.Fatal(got)
+				}
+				return
+			}
+			if !slices.Equal(strs(asList(cs["payment_method_types"])), []string{kind}) {
+				t.Fatal(cs["payment_method_types"])
+			}
+			for _, method := range []string{"GET", "POST"} {
+				if p := r.do("stripe", method, "/pay/"+id, ""); p.Code != 501 || !strings.Contains(p.Raw, "agnt mock:") {
+					t.Errorf("hosted %s: %d", method, p.Code)
+				}
+			}
+			srv := r.set.Server("stripe")
+			srv.mu.Lock()
+			s := srv.prov.(*stripe)
+			o := s.objs[id]
+			why := s.paySession(o, achAccounts["000123456789"], "", false)
+			pi := str(s.objs[str(o["invoice"])]["_pi"])
+			srv.mu.Unlock()
+			if why != "" || get()["payment_status"] != "unpaid" {
+				t.Fatalf("processing: %s %v", why, get()["payment_status"])
+			}
+			r.waitPI(pi, "succeeded")
+			if get()["payment_status"] != "paid" || !slices.Contains(r.events(), "checkout.session.async_payment_succeeded") {
+				t.Fatal(r.events())
+			}
+		})
+	}
+}
