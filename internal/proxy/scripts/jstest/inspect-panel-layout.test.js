@@ -203,19 +203,19 @@ describe('Inspect panel layout: narrow mode & long text', () => {
     expect(num).not.toBeNull();
 
     // '8' -> len 1 + 2 = 3 -> clamped to 5ch
-    expect(num.style.width).toBe('5ch');
+    expect(num.style.width).toBe('calc(5ch + 10px)');
     expect(num.title).toBe('8');
 
     // '12345' -> len 5 + 2 = 7ch
     num.value = '12345';
     num.dispatchEvent(new t.win.Event('input', { bubbles: true }));
-    expect(num.style.width).toBe('7ch');
+    expect(num.style.width).toBe('calc(7ch + 10px)');
     expect(num.title).toBe('12345');
 
     // '123456789012' -> len 12 + 2 = 14 -> clamped to 10ch, title holds full value
     num.value = '123456789012';
     num.dispatchEvent(new t.win.Event('input', { bubbles: true }));
-    expect(num.style.width).toBe('10ch');
+    expect(num.style.width).toBe('calc(10ch + 10px)');
     expect(num.title).toBe('123456789012');
   });
 

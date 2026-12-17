@@ -562,6 +562,10 @@
     layoutStyle.setAttribute('data-panel-layout', '1');
     layoutStyle.textContent = [
       '#__devtool-style-panel [data-row-break] { display: none; }',
+      // Number fields show no spin buttons: they would take the space the
+      // value needs. Arrow keys and the scrubber step instead.
+      '#__devtool-style-panel input[type=number]::-webkit-inner-spin-button, #__devtool-style-panel input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }',
+      '#__devtool-style-panel input[type=number] { -moz-appearance: textfield; appearance: textfield; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] { flex-wrap: wrap; row-gap: 4px; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] { display: block; flex-basis: 100%; height: 0; margin: 0; padding: 0; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] + [data-row-aux] { margin-left: auto; }'
@@ -4707,7 +4711,9 @@
     function sizeNumberInput() {
       var text = String(numberInput.value || '');
       var ch = Math.max(5, Math.min(10, text.length + 2));
-      numberInput.style.width = ch + 'ch';
+      // The text's own width plus the field's padding and border (border-box),
+      // so a 5-10 character value is never clipped.
+      numberInput.style.width = 'calc(' + ch + 'ch + 10px)';
       numberInput.title = text;
     }
     sizeNumberInput();
