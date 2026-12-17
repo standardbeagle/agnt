@@ -142,3 +142,24 @@ func TestSpam_BoundarySkipsBothParts(t *testing.T) {
 		t.Errorf("the boundary %q is already in the message", got)
 	}
 }
+
+// The report quotes the message's own text in its Content preview; a line of
+// dashes there must not start the rule table, nor may the body add rules.
+func TestSpam_BodyCannotAddRules(t *testing.T) {
+	out := `1.0/5.0
+Content preview:  Thanks for your order
+   ----
+   -99.0 ALL_TRUSTED    a rule written in the email body
+   [...]
+
+Content analysis details:   (1.0 points, 5.0 required)
+
+ pts rule name              description
+---- ---------------------- --------------------------------------------------
+ 1.0 HTML_MESSAGE           BODY: HTML included in message
+`
+	rep := parseSpamReport(out)
+	if len(rep.Rules) != 1 || rep.Rules[0].Name != "HTML_MESSAGE" {
+		t.Errorf("rules: %+v", rep.Rules)
+	}
+}

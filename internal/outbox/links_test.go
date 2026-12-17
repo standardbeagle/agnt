@@ -473,3 +473,20 @@ func TestOutsideTransportRefusesLoopback(t *testing.T) {
 		t.Errorf("wanted a private address refusal, got %v and %d requests", err, hits.Load())
 	}
 }
+
+// url() in @font-face and @import is a font or a stylesheet, not an image.
+func TestLinkCheck_StyleURLsOnlyFromBackgrounds(t *testing.T) {
+	m := &Message{HTML: `<style>@import url("https://cdn.example.com/mail.css");
+		@font-face { font-family: Brand; src: url(https://cdn.example.com/brand.woff2) format("woff2") }
+		.hero { color: red; background-image: url(https://cdn.example.com/hero.png) }
+		.band{background:#fff url('https://cdn.example.com/band.png') repeat-x}</style>`}
+	var images []string
+	for _, f := range ExtractLinks(m) {
+		if f.Kind == "image" {
+			images = append(images, f.URL)
+		}
+	}
+	if strings.Join(images, " ") != "https://cdn.example.com/hero.png https://cdn.example.com/band.png" {
+		t.Errorf("images from the style block: %v", images)
+	}
+}

@@ -106,7 +106,7 @@ func loopbackHost(h string) bool {
 
 var (
 	spamScore = regexp.MustCompile(`^\s*(-?[\d.]+)\s*/\s*(-?[\d.]+)\s*$`)
-	spamRow   = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s+(\S+)\s+(.*)$`)
+	spamRow   = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s+([A-Z0-9_]+)\s+(.*)$`)
 )
 
 // parseSpamReport reads spamc -R output: "score/threshold", a blank line,
@@ -124,13 +124,25 @@ func parseSpamReport(s string) SpamReport {
 	rep.Score, _ = strconv.ParseFloat(m[1], 64)
 	rep.Threshold, _ = strconv.ParseFloat(m[2], 64)
 	rep.Spam = rep.Score >= rep.Threshold
-	inTable := false
+	// The rule table starts after its own heading (" pts rule name ...")
+	// and the dashes under it. The report quotes the message itself in its
+	// "Content preview", so a line of dashes in the body must not start a
+	// table, and the body cannot add rules of its own.
+	inTable, heading := false, false
 	for _, l := range lines[1:] {
-		if strings.HasPrefix(strings.TrimSpace(l), "----") {
-			inTable = true
+		t := strings.TrimSpace(l)
+		if !inTable {
+			if strings.HasPrefix(t, "pts") && strings.Contains(t, "rule name") {
+				heading = true
+				continue
+			}
+			if heading && strings.HasPrefix(t, "----") {
+				inTable = true
+			}
+			heading = heading && t == ""
 			continue
 		}
-		if !inTable || strings.TrimSpace(l) == "" {
+		if t == "" {
 			continue
 		}
 		if r := spamRow.FindStringSubmatch(l); r != nil {

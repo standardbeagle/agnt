@@ -105,6 +105,10 @@ var trackingHosts = map[string]string{
 // (internal/mocks/postmark_tracking.go trackPrefix).
 const mockTrackPrefix = "/__agnt/click/"
 
+// styleBackground finds background and background-image declarations in a
+// style block, up to the end of the declaration.
+var styleBackground = regexp.MustCompile(`(?i)(?:^|[;{\s])background(?:-image)?\s*:([^;}]*)`)
+
 var textURL = regexp.MustCompile(`https?://[^\s<>"'()\[\]{}]+`)
 
 // ExtractLinks lists the links and images of a message, HTML first, then the
@@ -135,7 +139,11 @@ func ExtractLinks(m *Message) []LinkFinding {
 					}
 					switch n.DataAtom {
 					case atom.Style:
-						cssImages(cssComment.ReplaceAllString(nodeText(n), " "))
+						// Only background images: url() in @font-face and
+						// @import names fonts and stylesheets, not images.
+						for _, decl := range styleBackground.FindAllStringSubmatch(cssComment.ReplaceAllString(nodeText(n), " "), -1) {
+							cssImages(decl[1])
+						}
 					case atom.Table, atom.Td, atom.Body:
 						if v, ok := attr(n, "background"); ok {
 							image(v)
