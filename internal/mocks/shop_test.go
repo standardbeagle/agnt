@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +45,7 @@ type shopOrder struct {
 	Credits        int
 	Receipt        bool
 	Total          int64
+	processing     bool
 	disputed       bool
 }
 
@@ -187,6 +189,39 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.orders[id], s.byPI[o.PI] = o, id
 		reply(200, map[string]any{"order": id})
+	case p == "/checkout/priced":
+		s.n++
+		id := fmt.Sprintf("o%d", s.n)
+		var in struct{ Currency, Amount, Promo string }
+		json.NewDecoder(r.Body).Decode(&in)
+		minor, ok := toMinor(in.Amount, in.Currency, s.bugs["times_100"])
+		if !ok {
+			reply(400, map[string]any{"error": "bad price"})
+			return
+		}
+		form := url.Values{"mode": {"payment"}, "success_url": {"http://shop.example/ok"}, "client_reference_id": {id}, "payment_intent_data[metadata][order]": {id},
+			"line_items[0][price_data][currency]": {in.Currency}, "line_items[0][price_data][unit_amount]": {fmt.Sprint(minor)},
+			"line_items[0][price_data][product_data][name]": {"Thing"}, "line_items[0][quantity]": {"1"}}
+		if in.Promo != "" {
+			_, l, err := s.stripeCall("GET", "/v1/promotion_codes?active=true&code="+url.QueryEscape(in.Promo), nil, "")
+			data, _ := l["data"].([]any)
+			if err != nil || len(data) == 0 {
+				reply(400, map[string]any{"error": "that code does not work"})
+				return
+			}
+			form.Set("discounts[0][promotion_code]", fmt.Sprint(data[0].(map[string]any)["id"]))
+		}
+		code, out, err := s.stripeCall("POST", "/v1/checkout/sessions", form, "order-"+id)
+		if err != nil || code != 200 {
+			reply(502, map[string]any{"error": "payments are unavailable", "stripe": out})
+			return
+		}
+		o := &shopOrder{ID: id, Status: "pending", Total: toInt(out["amount_total"])}
+		if s.bugs["pre_discount_total"] {
+			o.Total = minor
+		}
+		s.orders[id] = o
+		reply(200, map[string]any{"order": id, "url": out["url"]})
 	case strings.HasPrefix(p, "/capture/"):
 		o := s.orders[strings.TrimPrefix(p, "/capture/")]
 		h := map[string]string{"Authorization": "Bearer " + s.ppToken(), "Content-Type": "application/json", "PayPal-Request-Id": "capture-" + o.ID}
@@ -218,7 +253,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.disputed {
 			st = "disputed"
 		}
-		reply(200, map[string]any{"status": st, "shipments": o.Shipments, "lifetime_credits": o.Credits, "read_at": time.Now(), "updatedAt": time.Now().UnixNano()})
+		reply(200, map[string]any{"status": st, "total": o.Total, "shipments": o.Shipments, "lifetime_credits": o.Credits, "read_at": time.Now(), "updatedAt": time.Now().UnixNano()})
 	case strings.HasPrefix(p, "/refund/"):
 		o := s.orders[strings.TrimPrefix(p, "/refund/")]
 		var in struct{ Amount string }
@@ -274,11 +309,39 @@ func (s *shop) ppToken() string {
 }
 
 func (s *shop) signed(h string, body []byte) bool {
+	if s.bugs["no_verify"] {
+		return true
+	}
+	if s.bugs["refuses_all"] {
+		return false
+	}
 	t, sig, ok := strings.Cut(strings.TrimPrefix(h, "t="), ",v1=")
 	m := hmac.New(sha256.New, []byte(s.secret))
 	m.Write([]byte(t + "."))
 	m.Write(body)
-	return ok && sig == hex.EncodeToString(m.Sum(nil))
+	if !ok || !hmac.Equal([]byte(sig), []byte(hex.EncodeToString(m.Sum(nil)))) {
+		return false
+	}
+	at, err := strconv.ParseInt(t, 10, 64)
+	return err == nil && (s.bugs["no_tolerance"] || time.Since(time.Unix(at, 0)).Abs() <= 5*time.Minute)
+}
+
+// toMinor turns a price as a customer reads it into Stripe's minor units.
+func toMinor(amount, currency string, times100 bool) (int64, bool) {
+	exp := 2
+	if strings.EqualFold(currency, "jpy") {
+		exp = 0
+	}
+	if times100 {
+		exp = 2
+	}
+	whole, frac, _ := strings.Cut(amount, ".")
+	if len(frac) > exp && !times100 {
+		return 0, false
+	}
+	frac += strings.Repeat("0", max(0, exp-len(frac)))
+	n, err := strconv.ParseInt(whole+frac[:exp], 10, 64)
+	return n, err == nil
 }
 
 func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
@@ -290,11 +353,28 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		pi = str(obj["id"])
 	}
 	o := s.orders[s.byPI[pi]]
+	if o == nil {
+		o = s.orders[str(dig(obj, "metadata", "order"))]
+	}
+	if obj["object"] == "checkout.session" {
+		o = s.orders[str(obj["client_reference_id"])]
+		if o != nil && pi != "" {
+			o.PI, s.byPI[pi] = pi, o.ID
+		}
+	}
 	first := !s.seen[id]
 	s.seen[id] = true
+	handled := strings.HasPrefix(typ, "payment_intent.") || strings.HasPrefix(typ, "invoice.") || strings.HasPrefix(typ, "customer.") ||
+		strings.HasPrefix(typ, "checkout.session.") || strings.HasPrefix(typ, "refund.") || strings.HasPrefix(typ, "charge.dispute.") ||
+		typ == "charge.succeeded" || typ == "charge.pending" || typ == "charge.failed" || typ == "charge.refunded" || typ == "payment_method.attached"
 	switch {
+	case !handled && s.bugs["unknown_500"]:
+		reply(500, map[string]any{"error": "unhandled event " + typ})
+		return
 	case typ == "invoice.paid":
 		s.plan = "active"
+	case typ == "customer.subscription.deleted" && !s.bugs["ignore_cancel"]:
+		s.plan = "canceled"
 	case typ == "invoice.payment_failed" && !s.bugs["ignore_failed_renewal"]:
 		s.plan = "past_due"
 	case typ == "charge.dispute.created":
@@ -306,6 +386,7 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 			o.disputed = true
 		}
 	case o == nil:
+	case typ == "payment_intent.succeeded" && o.processing && s.bugs["ignores_late_success"]:
 	case typ == "payment_intent.succeeded":
 		if first || s.bugs["no_dedupe"] {
 			s.fulfil(o)
@@ -314,6 +395,17 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		s.receipt(o)
 	case typ == "payment_intent.requires_action" && s.bugs["action_is_paid"]:
 		s.fulfil(o)
+	case typ == "payment_intent.processing":
+		o.processing = true
+		if s.bugs["processing_is_paid"] {
+			s.fulfil(o)
+		}
+	case typ == "checkout.session.completed" && obj["payment_status"] == "paid":
+		s.fulfil(o)
+	case typ == "refund.failed" && !s.bugs["ignore_refund_failed"]:
+		if o.Status == "refunded" {
+			o.Status = "paid"
+		}
 	case typ == "payment_intent.created" && s.bugs["trusts_order"]:
 		o.Status = "pending"
 	case typ == "charge.refunded" && (s.bugs["partial_is_full"] || obj["refunded"] == true):
@@ -324,12 +416,13 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 
 const shopAppJSON = `{
   "checkout": {"method": "POST", "path": "/checkout"},
+  "priced_checkout": {"method": "POST", "path": "/checkout/priced", "body": {"currency": "{currency}", "amount": "{amount}", "promo": "{promo}"}},
   "order_id": "order",
-  "order": {"path": "/orders/{order}", "field": "status", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
+  "order": {"path": "/orders/{order}", "field": "status", "total": "total", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
   "account_id": "id",
-  "account": {"path": "/account/{account}", "field": "plan", "values": {"active": ["active"], "past_due": ["past_due"]}},
+  "account": {"path": "/account/{account}", "field": "plan", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"]}},
   "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
   "wait_seconds": 1
 }`
@@ -437,6 +530,18 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"email-batch-trouble", "bounce_500", "The app accepts the bounce webhook"},
 		{"payment-ok-email-down", "email_blocks,no_reconcile", "The order is paid although email is down"},
 		{"outage-slow-recovery", "fake_ok", "The app does not claim the checkout worked"},
+		{"processing-then-failed", "processing_is_paid", "The order is not paid while the debit is processing"},
+		{"processing-then-failed", "processing_is_paid", "The order is not paid after the debit fails"},
+		{"processing-then-failed", "ignores_late_success,no_reconcile", "The order is paid once the debit settles"},
+		{"webhook-forged", "refuses_all", "The app accepts the real, signed webhook"},
+		{"webhook-forged", "no_verify", "The app refuses a webhook with a bad signature"},
+		{"webhook-forged", "no_verify", "A forged webhook does not mark the order paid"},
+		{"webhook-forged", "no_tolerance", "The app refuses a stale webhook"},
+		{"unknown-event", "unknown_500", "The app accepts an event type it does not handle"},
+		{"refund-fails-later", "ignore_refund_failed", "The order is not left refunded when the refund fails"},
+		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
+		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
+		{"discount-total", "pre_discount_total", "The order's total is Stripe's total"},
 	}
 	covered := map[string]bool{}
 	for _, c := range cases {

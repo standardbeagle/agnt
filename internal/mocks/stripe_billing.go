@@ -309,8 +309,42 @@ func (s *stripe) createSession(q *Req) Reply {
 		s.forget(before)
 		return s.err(400, "invalid_request_error", "", "mode", "You must provide at least one recurring price in `subscription` mode when using prices.")
 	}
+	// A discount changes what the customer pays, so it is applied, never
+	// noted and ignored: an app that passes one must see Stripe's total.
+	var deals []deal
+	if v := s.arg(q, "discounts"); v != nil {
+		if !s.srv.advanced() {
+			s.forget(before)
+			return s.srv.proRefused(q, "discounts on a Checkout Session")
+		}
+		if mode != "payment" {
+			s.forget(before)
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: discounts on a Checkout Session in "+mode+" mode are not supported; payment mode is")
+		}
+		if deals, bad = s.deals(q, purchaseOf{cus, cur, total}); bad != nil {
+			s.forget(before)
+			return *bad
+		}
+		if len(deals) > 1 {
+			s.forget(before)
+			return s.err(400, "invalid_request_error", "", "discounts", "Only up to one discount may be specified on a Checkout Session.")
+		}
+	}
+	subtotal, discount := total, int64(0)
+	if len(deals) == 1 {
+		discount = off(deals[0].coupon, total)
+		var amounts []int64
+		for _, l := range lines {
+			amounts = append(amounts, toInt(asMap(l)["amount_subtotal"]))
+		}
+		for i, part := range spread(discount, amounts) {
+			l := asMap(lines[i])
+			l["amount_discount"], l["amount_total"] = part, toInt(l["amount_subtotal"])-part
+		}
+		total -= discount
+	}
 	id := "cs_test_" + s.srv.set.ids.str(alnum, 48)
-	cs := s.keep(object{"id": id, "object": "checkout.session", "adaptive_pricing": nil, "after_expiration": nil, "allow_promotion_codes": nil, "amount_subtotal": total, "amount_total": total,
+	cs := s.keep(object{"id": id, "object": "checkout.session", "adaptive_pricing": nil, "after_expiration": nil, "allow_promotion_codes": nil, "amount_subtotal": subtotal, "amount_total": total,
 		"automatic_tax": object{"enabled": false, "liability": nil, "provider": nil, "status": nil}, "billing_address_collection": nil, "cancel_url": orNil(s.text(q, "cancel_url")),
 		"client_reference_id": orNil(s.text(q, "client_reference_id")), "client_secret": nil, "consent": nil, "consent_collection": nil, "created": s.now(), "currency": cur,
 		"custom_fields": []any{}, "custom_text": object{"after_submit": nil, "shipping_address": nil, "submit": nil, "terms_of_service_acceptance": nil}, "customer": orNil(cus),
@@ -318,7 +352,7 @@ func (s *stripe) createSession(q *Req) Reply {
 		"invoice_creation": nil, "livemode": false, "locale": nil, "metadata": object{}, "mode": mode, "payment_intent": nil, "payment_link": nil, "payment_method_collection": nil,
 		"payment_method_options": object{}, "payment_method_types": []any{"card"}, "payment_status": "unpaid", "phone_number_collection": object{"enabled": false}, "recovered_from": nil,
 		"setup_intent": nil, "shipping_address_collection": nil, "shipping_cost": nil, "shipping_options": []any{}, "status": "open", "submit_type": nil, "subscription": nil, "success_url": success,
-		"total_details": object{"amount_discount": 0, "amount_shipping": 0, "amount_tax": 0}, "ui_mode": ui, "url": s.srv.URL() + "/pay/" + id,
+		"total_details": object{"amount_discount": discount, "amount_shipping": 0, "amount_tax": 0}, "ui_mode": ui, "url": s.srv.URL() + "/pay/" + id,
 		"_line_items": object{"object": "list", "data": lines, "has_more": false, "url": "/v1/checkout/sessions/" + id + "/line_items"},
 		"_pi_data":    s.arg(q, "payment_intent_data"), "_sub_data": s.arg(q, "subscription_data")})
 	for k, does := range map[string][]string{"_pi_data": {"metadata", "description", "capture_method", "setup_future_usage", "receipt_email"}, "_sub_data": {"metadata", "trial_period_days"}} {
@@ -330,6 +364,15 @@ func (s *stripe) createSession(q *Req) Reply {
 	}
 	if mode == "payment" && cus == "" {
 		cs["customer_creation"] = orDefault(s.text(q, "customer_creation"), "if_required")
+	}
+	if len(deals) == 1 {
+		// Redeemed when the session is paid (paySession), so an abandoned
+		// checkout does not use up a coupon's max_redemptions.
+		var promo any
+		if deals[0].promo != nil {
+			promo = deals[0].promo["id"]
+		}
+		cs["discounts"], cs["_coupon"], cs["_promo"] = []any{object{"coupon": deals[0].coupon["id"], "promotion_code": promo}}, deals[0].coupon["id"], promo
 	}
 	s.meta(q, cs)
 	return s.done(q, cs)
@@ -391,6 +434,14 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 			return str(dig(bad.Body, "error", "message"))
 		}
 		cs["payment_intent"] = pi["id"]
+		if c := s.get(str(cs["_coupon"]), "coupon"); c != nil && cs["_redeemed"] == nil {
+			d := s.discount(deal{coupon: c, promo: s.get(str(cs["_promo"]), "promotion_code")}, cus, "checkout_session", str(cs["id"]))
+			cs["_redeemed"] = d["id"]
+			for _, l := range asList(asMap(cs["_line_items"])["data"]) {
+				l := asMap(l)
+				l["discounts"] = []any{object{"amount": l["amount_discount"], "discount": clone(d)}}
+			}
+		}
 	} else {
 		if c.auth != "" && !authed {
 			return "auth"
@@ -657,6 +708,22 @@ func (s *stripe) renew(sub object) *Reply {
 	}
 	s.emit("customer.subscription.updated", sub, object{})
 	return s.payInvoice(s.subInvoice(sub, "subscription_cycle", true), s.subPM(sub), true, false)
+}
+
+// giveUp is the end of dunning, when every retry of a past_due subscription's
+// invoice has failed. The account's settings say what happens then
+// (billing/revenue-recovery/smart-retries): cancel the subscription, mark it
+// unpaid, or leave it past_due. The invoice stays open.
+func (s *stripe) giveUp(sub object, outcome string) {
+	switch outcome {
+	case "cancel":
+		sub["status"], sub["canceled_at"], sub["ended_at"] = "canceled", s.now(), s.now()
+		sub["cancellation_details"].(object)["reason"] = "payment_failed"
+		s.emit("customer.subscription.deleted", sub, nil)
+	case "unpaid":
+		sub["status"] = "unpaid"
+		s.emit("customer.subscription.updated", sub, object{"status": "past_due"})
+	}
 }
 
 func (s *stripe) endSub(sub object) {

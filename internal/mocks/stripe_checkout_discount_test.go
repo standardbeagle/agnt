@@ -1,0 +1,106 @@
+package mocks
+
+import (
+	"strings"
+	"testing"
+)
+
+// A discount on a Checkout Session changes what the customer pays. The mock
+// applies it (it used to accept it and note that it had no effect, so an app
+// saw the full price) and redeems it only when the session is paid.
+func TestCheckoutSessionDiscount(t *testing.T) {
+	r := newRig(t, "stripe")
+	coupon := str(r.must(r.stripe("POST", "/v1/coupons", "percent_off=15&duration=once&max_redemptions=1"), 200)["id"])
+	promo := r.must(r.stripe("POST", "/v1/promotion_codes", "promotion[type]=coupon&promotion[coupon]="+coupon+"&code=SAVE15"), 200)
+	line := "&line_items[0][price_data][currency]=usd&line_items[0][price_data][unit_amount]=2000&line_items[0][price_data][product_data][name]=Thing&line_items[0][quantity]=1"
+	base := "mode=payment&success_url=http://shop.example/ok" + line
+
+	cs := r.must(r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][promotion_code]="+str(promo["id"])), 200)
+	if toInt(cs["amount_subtotal"]) != 2000 || toInt(cs["amount_total"]) != 1700 || toInt(dig(cs, "total_details", "amount_discount")) != 300 {
+		t.Fatalf("15%% off 2000: subtotal=%v total=%v discount=%v", cs["amount_subtotal"], cs["amount_total"], dig(cs, "total_details", "amount_discount"))
+	}
+	if d := asList(cs["discounts"]); len(d) != 1 || dig(d[0], "coupon") != coupon || dig(d[0], "promotion_code") != promo["id"] {
+		t.Errorf("discounts: %v", cs["discounts"])
+	}
+	lines := r.must(r.stripe("GET", "/v1/checkout/sessions/"+str(cs["id"])+"/line_items", ""), 200)
+	if l := asList(lines["data"]); len(l) != 1 || toInt(dig(l[0], "amount_discount")) != 300 || toInt(dig(l[0], "amount_total")) != 1700 {
+		t.Errorf("line items: %v", lines["data"])
+	}
+	// Not redeemed by creating the session: an abandoned checkout must not
+	// use up max_redemptions.
+	if c := r.must(r.stripe("GET", "/v1/coupons/"+coupon, ""), 200); toInt(c["times_redeemed"]) != 0 {
+		t.Fatalf("redeemed before payment: %v", c["times_redeemed"])
+	}
+	r.must(r.do("stripe", "POST", "/pay/"+str(cs["id"]), "do=pay&card=4242424242424242&email=b@example.com"), 303)
+	paid := r.must(r.stripe("GET", "/v1/checkout/sessions/"+str(cs["id"])+"?expand[]=payment_intent", ""), 200)
+	if toInt(dig(paid, "payment_intent", "amount")) != 1700 || dig(paid, "payment_intent", "status") != "succeeded" {
+		t.Errorf("charged %v (%v), want 1700", dig(paid, "payment_intent", "amount"), dig(paid, "payment_intent", "status"))
+	}
+	if c := r.must(r.stripe("GET", "/v1/coupons/"+coupon, ""), 200); toInt(c["times_redeemed"]) != 1 || c["valid"] != false {
+		t.Errorf("after payment: times_redeemed=%v valid=%v", c["times_redeemed"], c["valid"])
+	}
+	// The coupon's one redemption is used: the next session is refused.
+	if out := r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][coupon]="+coupon); out.Code != 400 || !strings.Contains(out.Raw, "coupon") {
+		t.Errorf("a used-up coupon was accepted: %d %s", out.Code, out.Raw)
+	}
+
+	t.Run("only one discount", func(t *testing.T) {
+		a := str(r.must(r.stripe("POST", "/v1/coupons", "percent_off=10&duration=once"), 200)["id"])
+		b := str(r.must(r.stripe("POST", "/v1/coupons", "amount_off=100&currency=usd&duration=once"), 200)["id"])
+		if out := r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][coupon]="+a+"&discounts[1][coupon]="+b); out.Code != 400 {
+			t.Errorf("two discounts were accepted: %d %s", out.Code, out.Raw)
+		}
+	})
+	t.Run("an amount off larger than the price", func(t *testing.T) {
+		big := str(r.must(r.stripe("POST", "/v1/coupons", "amount_off=5000&currency=usd&duration=once"), 200)["id"])
+		cs := r.must(r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][coupon]="+big), 200)
+		if toInt(cs["amount_total"]) != 0 || toInt(dig(cs, "total_details", "amount_discount")) != 2000 {
+			t.Errorf("total=%v discount=%v, want 0 and 2000", cs["amount_total"], dig(cs, "total_details", "amount_discount"))
+		}
+	})
+	t.Run("subscription mode is refused, not ignored", func(t *testing.T) {
+		price := str(r.must(r.stripe("POST", "/v1/prices", "currency=usd&unit_amount=900&recurring[interval]=month&product_data[name]=Plan"), 200)["id"])
+		a := str(r.must(r.stripe("POST", "/v1/coupons", "percent_off=10&duration=once"), 200)["id"])
+		out := r.stripe("POST", "/v1/checkout/sessions", "mode=subscription&success_url=http://shop.example/ok&line_items[0][price]="+price+"&line_items[0][quantity]=1&discounts[0][coupon]="+a)
+		if out.Code != 501 {
+			t.Errorf("subscription-mode discount: %d %s", out.Code, out.Raw)
+		}
+	})
+}
+
+// Without agnt Pro a discount is refused, not dropped.
+func TestCheckoutSessionDiscountIsPro(t *testing.T) {
+	r := newRigWith(t, false, "stripe")
+	out := r.stripe("POST", "/v1/checkout/sessions", "mode=payment&success_url=http://shop.example/ok&line_items[0][price_data][currency]=usd&line_items[0][price_data][unit_amount]=2000&line_items[0][price_data][product_data][name]=Thing&line_items[0][quantity]=1&discounts[0][coupon]=X")
+	r.proRefused(out, "discounts")
+}
+
+// When dunning ends, renew with retries_exhausted cancels a past_due
+// subscription the way Stripe's default setting does.
+func TestRenewRetriesExhausted(t *testing.T) {
+	r := newRig(t, "stripe")
+	price := str(r.must(r.stripe("POST", "/v1/prices", "currency=usd&unit_amount=900&recurring[interval]=month&product_data[name]=Plan"), 200)["id"])
+	cus := str(r.must(r.stripe("POST", "/v1/customers", "email=s@example.com&payment_method=pm_card_visa"), 200)["id"])
+	pms := r.must(r.stripe("GET", "/v1/customers/"+cus+"/payment_methods", ""), 200)
+	pm := str(dig(asList(pms["data"])[0], "id"))
+	sub := r.must(r.stripe("POST", "/v1/subscriptions", "customer="+cus+"&items[0][price]="+price+"&default_payment_method="+pm), 200)
+	id := str(sub["id"])
+	if _, err := r.set.Trigger("stripe", "renew", map[string]any{"subscription": id, "retries_exhausted": true}); err == nil || !strings.Contains(err.Error(), "past_due") {
+		t.Fatalf("an active subscription was given up on: %v", err)
+	}
+	declining := str(r.must(r.stripe("POST", "/v1/payment_methods/pm_card_chargeCustomerFail/attach", "customer="+cus), 200)["id"])
+	r.must(r.stripe("POST", "/v1/subscriptions/"+id, "default_payment_method="+declining), 200)
+	if _, err := r.set.Trigger("stripe", "renew", map[string]any{"subscription": id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.must(r.stripe("GET", "/v1/subscriptions/"+id, ""), 200); got["status"] != "past_due" {
+		t.Fatalf("after a declined renewal: %v", got["status"])
+	}
+	if _, err := r.set.Trigger("stripe", "renew", map[string]any{"subscription": id, "retries_exhausted": true}); err != nil {
+		t.Fatal(err)
+	}
+	got := r.must(r.stripe("GET", "/v1/subscriptions/"+id, ""), 200)
+	if got["status"] != "canceled" || dig(got, "cancellation_details", "reason") != "payment_failed" {
+		t.Errorf("status=%v reason=%v", got["status"], dig(got, "cancellation_details", "reason"))
+	}
+}

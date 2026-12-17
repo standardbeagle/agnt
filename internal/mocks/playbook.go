@@ -41,18 +41,27 @@ type appState struct {
 	appRequest
 	Field  string              `json:"field"`
 	Values map[string][]string `json:"values"` // paid: ["paid","complete"], ...
+	// Total is where the order's reading has the total the app recorded, in
+	// the currency's minor units. The pricing playbooks compare it with the
+	// gateway's.
+	Total string `json:"total"`
 }
 
 type appSpec struct {
-	Checkout  *appRequest `json:"checkout"`
-	OrderID   string      `json:"order_id"` // where the checkout answer has the order's id
-	Complete  *appRequest `json:"complete"`
-	Refund    *appRequest `json:"refund"`
-	Order     *appState   `json:"order"`
-	Subscribe *appRequest `json:"subscribe"`
-	AccountID string      `json:"account_id"`
-	Account   *appState   `json:"account"`
-	Notify    *struct {
+	Checkout *appRequest `json:"checkout"`
+	// PricedCheckout starts a checkout at a price the playbook picks: its
+	// path and body may use {currency}, {amount} (in major units, as a
+	// customer reads a price: "500" for 500 JPY, "20.00" for 20 USD) and
+	// {promo} (a promotion code, or "").
+	PricedCheckout *appRequest `json:"priced_checkout"`
+	OrderID        string      `json:"order_id"` // where the checkout answer has the order's id
+	Complete       *appRequest `json:"complete"`
+	Refund         *appRequest `json:"refund"`
+	Order          *appState   `json:"order"`
+	Subscribe      *appRequest `json:"subscribe"`
+	AccountID      string      `json:"account_id"`
+	Account        *appState   `json:"account"`
+	Notify         *struct {
 		appRequest
 		Recipients []string `json:"recipients"`
 	} `json:"notify"`
@@ -87,7 +96,7 @@ func loadApp(dir string) (*appSpec, error) {
 		}
 		return nil
 	}
-	reqs := map[string]*appRequest{"checkout": a.Checkout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe}
+	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe}
 	if a.Order != nil {
 		reqs["order"] = &a.Order.appRequest
 	}
@@ -293,6 +302,14 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "checkout":
 			if r.app.Checkout == nil {
 				missing = "checkout"
+			}
+		case "priced":
+			if r.app.PricedCheckout == nil || r.app.Order == nil || r.app.Order.Total == "" {
+				missing = "priced_checkout and order.total"
+			}
+		case "refund":
+			if r.app.Refund == nil {
+				missing = "refund"
 			}
 		case "order":
 			if r.app.Order == nil || r.app.OrderID == "" {
@@ -646,11 +663,14 @@ func (r *Run) buy() (*purchase, error) {
 }
 
 // start is buy without insisting that it works.
-func (r *Run) start() (*purchase, error) {
+func (r *Run) start() (*purchase, error) { return r.startWith(r.app.Checkout, nil) }
+
+// startWith starts a checkout with the request and values given.
+func (r *Run) startWith(req *appRequest, vars map[string]string) (*purchase, error) {
 	if r.pay.seen == nil {
 		r.pay.seen = map[string]bool{}
 	}
-	a := r.ask(r.app.Checkout, nil)
+	a := r.ask(req, vars)
 	if r.ctx.Err() != nil {
 		return nil, r.ctx.Err()
 	}

@@ -149,6 +149,18 @@ finish, then checks what the app did about it.
 | `email-batch-trouble` | The email provider answers 429 mid-batch and one address bounces |
 | `payment-ok-email-down` | The payment works while email is down |
 | `outage-slow-recovery` | The payment provider is down, then slow, then well |
+| `processing-then-failed` | A SEPA debit is processing; one settles, the next fails. Processing is not paid |
+| `webhook-forged` | Webhooks with a bad signature, a 10-minute-old one and a changed body, then the real payment |
+| `unknown-event` | A signed event type the app has no handler for (`charge.updated`) |
+| `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
+| `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
+| `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
+| `discount-total` | A promotion code takes 15% off 20.00 USD; the order must record Stripe's 17.00 |
+
+Each payment playbook checks the app's own state afterwards: the order's
+status, the total it recorded against what Stripe charged, and that it charged
+and fulfilled at most once. Each edge case and the Stripe page behind it is
+listed in [the Stripe coverage contract](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/stripe-coverage.md).
 
 Tell agnt how to use your app in `.agnt/mocks/app.json`:
 
@@ -167,6 +179,23 @@ Tell agnt how to use your app in `.agnt/mocks/app.json`:
 PayPal also needs `complete`, the request on which your app captures the order.
 Refunds, subscriptions and batches use `refund`, `subscribe` with `account`, and
 `notify`. If one is missing, the playbook says which.
+
+`zero-decimal` and `discount-total` need two more entries. `priced_checkout`
+starts a checkout at a price the playbook picks: its path and body may use
+`{currency}`, `{amount}` (in major units, as a customer reads a price: `"500"`
+for 500 JPY, `"20.00"` for 20 USD) and `{promo}` (a promotion code, or empty).
+`order.total` is where your order reading has the total your app recorded, in
+the currency's minor units:
+
+```json
+{
+  "priced_checkout": { "path": "/api/checkout", "body": { "currency": "{currency}", "price": "{amount}", "code": "{promo}" } },
+  "order": { "path": "/api/orders/{order}", "field": "status", "total": "total_cents", "values": { "paid": ["paid"] } }
+}
+```
+
+`renewal-lost` reads the account as `canceled` once access has ended, so list
+what your app shows then under `account.values.canceled`.
 
 Then ask your AI to run one:
 

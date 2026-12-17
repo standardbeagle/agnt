@@ -121,7 +121,7 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 	}
 	st, _ := srv.prov.(*stripe)
 	if st == nil || event != "dispute" && event != "renew" {
-		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id); stripe also has dispute (charge, reason) and renew (subscription)", service, event)
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id); stripe also has dispute (charge, reason) and renew (subscription; retries_exhausted: true ends a past_due one's dunning with outcome cancel, unpaid or past_due, the three settings Stripe offers)", service, event)
 	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
@@ -136,6 +136,17 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 	sub := st.get(str(params["subscription"]), "subscription")
 	if sub == nil {
 		return nil, fmt.Errorf("there is no subscription %q", str(params["subscription"]))
+	}
+	if params["retries_exhausted"] == true {
+		if sub["status"] != "past_due" {
+			return nil, fmt.Errorf("retries_exhausted ends dunning, and the subscription %q is %v, not past_due. Renew it with a card that declines first", str(sub["id"]), sub["status"])
+		}
+		outcome := orDefault(str(params["outcome"]), "cancel")
+		if outcome != "cancel" && outcome != "unpaid" && outcome != "past_due" {
+			return nil, fmt.Errorf("outcome is what the account's settings do when the retries run out: cancel (the mock's default), unpaid or past_due, not %q", outcome)
+		}
+		st.giveUp(sub, outcome)
+		return map[string]any{"subscription": st.out(sub, nil)}, nil
 	}
 	// The subscription's own period moves on; the mock's clock does not.
 	if bad := st.renew(sub); bad != nil {

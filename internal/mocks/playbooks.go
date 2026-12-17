@@ -373,11 +373,14 @@ func refundThenDispute(r *Run) error {
 	return nil
 }
 
-func renewalRecovered(r *Run) error {
+// subscribeActive has the customer subscribe through the app and pay. It
+// returns the subscription once the app shows it active, or nil when it never
+// does (that check is recorded).
+func (r *Run) subscribeActive() (object, map[string]string, error) {
 	a := r.ask(r.app.Subscribe, nil)
 	r.step("customer subscribes: %s", a)
 	if !a.ok() {
-		return fmt.Errorf("the app's subscribe request failed before any fault: %s", a)
+		return nil, nil, fmt.Errorf("the app's subscribe request failed before any fault: %s", a)
 	}
 	s := r.pay.stripe()
 	var sub object
@@ -410,14 +413,24 @@ func renewalRecovered(r *Run) error {
 		}
 	})
 	if fail != "" || sub == nil {
-		return fmt.Errorf("no subscription was started at the mock. %s", fail)
+		return nil, nil, fmt.Errorf("no subscription was started at the mock. %s", fail)
 	}
 	vars := map[string]string{"account": str(dig(a.body, strings.Split(orDefault(r.app.AccountID, "id"), ".")...))}
 	r.tookAll(r.flush())
 	got := r.until(r.app.Account, vars, "active")
 	if !r.check("The subscription starts active", got == "active", got, "The customer paid and has no access.") {
-		return nil
+		return nil, vars, nil
 	}
+	return sub, vars, nil
+}
+
+func renewalRecovered(r *Run) error {
+	sub, vars, err := r.subscribeActive()
+	if err != nil || sub == nil {
+		return err
+	}
+	s := r.pay.stripe()
+	var got string
 	renew := func(card string) {
 		r.pay.with(func() {
 			pm := s.keep(s.newPM(testCards[card]))

@@ -687,6 +687,11 @@ func (s *stripe) updateRefund(q *Req) Reply {
 // finishRefund is the bank's later answer to a refund: the two published
 // cards whose refunds do not settle at once.
 func (s *stripe) finishRefund(re, ch object, fails bool) {
+	// Once only: a playbook may answer for the bank before the timer does.
+	if re["_finished"] == true {
+		return
+	}
+	re["_finished"] = true
 	if fails {
 		re["status"], re["failure_reason"] = "failed", "unknown"
 		ch["amount_refunded"] = toInt(ch["amount_refunded"]) - toInt(re["amount"])

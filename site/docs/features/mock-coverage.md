@@ -1872,6 +1872,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 - A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)
 - Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule
 - Radar, fees, payouts and the balance are not simulated
+- A Checkout Session takes one discount (payment mode only; subscription mode refuses it with 501), redeemed when the session is paid. Stripe does not document how a percentage discount's fraction of a minor unit is rounded; the mock rounds half away from zero on the total and gives the remainder to the last line
+- Dunning does not run by itself: the renew event with retries_exhausted ends it as cancel, unpaid or past_due, the three settings Stripe offers
 
 | Supported operation | Tier | Note |
 |---|---|---|

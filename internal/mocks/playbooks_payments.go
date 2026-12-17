@@ -1,0 +1,397 @@
+package mocks
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The payment playbooks of docs/mocks/stripe-coverage.md. Each one drives the
+// app through one edge case a payments client must handle and checks the
+// app's state afterwards, not just the calls it made.
+
+// The published SEPA test IBANs (docs.stripe.com/testing): one that settles,
+// one that fails after processing.
+const (
+	ibanSettles = "DE89370400440532013000"
+	ibanFails   = "DE62370400440532013001"
+	// cardRefundFails is the published card whose refund starts succeeded
+	// and later fails with refund.failed.
+	cardRefundFails = "4000000000005126"
+	// stripeTolerance is the default age Stripe's libraries accept for a
+	// signed webhook (docs.stripe.com/webhooks: "a default tolerance of 5
+	// minutes").
+	stripeTolerance = 5 * time.Minute
+)
+
+var paymentPlaybooks = []playbook{
+	{PlaybookInfo{"processing-then-failed", "A bank debit is processing, then fails", "The customer pays by SEPA Direct Debit. The payment is processing for a while; one debit settles, the next fails. Processing is not paid.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, processingThenFailed},
+	{PlaybookInfo{"webhook-forged", "Forged, stale and tampered webhooks", "Someone posts a payment-succeeded event for an unpaid order: with a wrong signature, with a ten-minute-old one, and with a signature over a different body. Then the real payment comes.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, webhookForged},
+	{PlaybookInfo{"unknown-event", "An event type the app does not handle", "Stripe adds event types. A signed event the app has no handler for arrives for a paid order.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, unknownEvent},
+	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "The order is refunded in full. The refund starts out succeeded, and days later the bank sends it back as failed.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundFailsLater},
+	{PlaybookInfo{"renewal-lost", "Renewal declined and never recovered", "A subscription's renewal is declined, every retry fails, and Stripe cancels it (the account setting this playbook uses; unpaid and past_due are the others).", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalLost},
+	{PlaybookInfo{"zero-decimal", "A price in a zero-decimal currency", "The customer buys something for 500 JPY. In yen the amount Stripe takes is 500, not 50000. A 20.00 USD purchase comes first, for comparison.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, zeroDecimal},
+	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, discountTotal},
+}
+
+func init() { playbooks = append(playbooks, paymentPlaybooks...) }
+
+// payBank pays a purchase's payment intent by SEPA Direct Debit with a
+// published test IBAN. The intent is processing afterwards.
+func (r *Run) payBank(p *purchase, iban string) error {
+	var fail string
+	r.pay.with(func() {
+		s := r.pay.stripe()
+		o := s.objs[p.id]
+		if o == nil || o["object"] != "payment_intent" {
+			fail = "the app made a " + str(o["object"]) + ", and this playbook pays a payment intent by bank debit"
+			return
+		}
+		pm := s.keep(s.newBankPM(banks[iban]))
+		o["payment_method"] = pm["id"]
+		if bad := s.charge(o, chargeOpts{}); bad != nil {
+			fail = str(dig(bad.Body, "error", "message"))
+		}
+	})
+	if fail != "" {
+		return fmt.Errorf("the debit could not start: %s", fail)
+	}
+	r.step("customer pays by SEPA Direct Debit from the account ending %s; the debit is processing", iban[len(iban)-4:])
+	return nil
+}
+
+// settle is the bank's answer to a processing debit. While a playbook runs
+// the mock's timers are off, so the playbook decides when it comes.
+func (r *Run) settle(p *purchase) {
+	r.pay.with(func() {
+		s := r.pay.stripe()
+		if pi := s.objs[r.pay.intentOf(p)]; pi != nil {
+			s.settleDebit(pi)
+		}
+	})
+}
+
+// intentOf is the payment intent behind a purchase: the purchase itself, or
+// a Checkout Session's.
+func (g *gateway) intentOf(p *purchase) string {
+	s := g.stripe()
+	o := s.objs[p.id]
+	if o != nil && o["object"] == "checkout.session" {
+		return str(o["payment_intent"])
+	}
+	return p.id
+}
+
+// charged is what the customer paid for a purchase, in minor units.
+func (g *gateway) charged(p *purchase) (n int64) {
+	g.with(func() {
+		s := g.stripe()
+		pi := g.intentOf(p)
+		for _, o := range s.objs {
+			if o["object"] == "charge" && o["status"] == "succeeded" && o["payment_intent"] == pi {
+				n += toInt(o["amount"]) - toInt(o["amount_refunded"])
+			}
+		}
+	})
+	return n
+}
+
+// total reads the total the app recorded for an order, in minor units.
+func (r *Run) total(p *purchase) (int64, string) {
+	a := r.ask(&r.app.Order.appRequest, p.vars)
+	if !a.ok() {
+		return 0, a.String()
+	}
+	v := dig(a.body, strings.Split(r.app.Order.Total, ".")...)
+	switch n := v.(type) {
+	case float64:
+		return int64(n), ""
+	case string:
+		if i, err := strconv.ParseInt(n, 10, 64); err == nil {
+			return i, ""
+		}
+	}
+	return 0, fmt.Sprintf("%s = %v is not a whole number of minor units", r.app.Order.Total, v)
+}
+
+func processingThenFailed(r *Run) error {
+	for _, c := range []struct {
+		iban  string
+		paid  bool
+		check string
+	}{{ibanSettles, true, "The order is paid once the debit settles"}, {ibanFails, false, "The order is not paid after the debit fails"}} {
+		p, err := r.buy()
+		if err != nil {
+			return err
+		}
+		if err := r.payBank(p, c.iban); err != nil {
+			return err
+		}
+		r.tookAll(r.deliver(r.ours()))
+		r.isNot("The order is not paid while the debit is processing", r.app.Order, p.vars, "paid",
+			"The app ships on processing. A bank debit can still fail days later, and then the goods are gone and the money is not there.")
+		r.settle(p)
+		if c.paid {
+			r.step("the bank settles the debit")
+		} else {
+			r.step("the bank refuses the debit")
+		}
+		r.tookAll(r.flush())
+		if c.paid {
+			got := r.orderIs(p, "paid")
+			r.check(c.check, got == "paid", got, "The money arrived and the order never completes.")
+		} else {
+			r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 4)
+			r.isNot(c.check, r.app.Order, p.vars, "paid", "The debit failed. The order is paid in the app, and no money came.")
+		}
+	}
+	return nil
+}
+
+// forged posts a webhook the provider never sent.
+func (r *Run) forged(typ string, obj object, sign func(body []byte) string) Delivery {
+	s := r.pay.stripe()
+	var body []byte
+	r.pay.with(func() {
+		ev := object{"id": s.id("evt_"), "object": "event", "api_version": stripeVersion, "created": time.Now().Unix(), "livemode": false,
+			"pending_webhooks": 1, "type": typ, "data": object{"object": obj}, "request": object{"id": nil, "idempotency_key": nil}}
+		body, _ = json.MarshalIndent(ev, "", "  ")
+	})
+	e := &Event{ID: "forged", Service: r.pay.srv.cfg.Name, Type: typ, URL: r.pay.srv.cfg.Webhook, Body: body, CType: "application/json; charset=utf-8",
+		Sign: func(b []byte, _ time.Time) map[string]string { return map[string]string{"Stripe-Signature": sign(b)} }}
+	return r.set.hooks.sendCtx(r.ctx, e, 1)
+}
+
+func stripeSig(secret string, body []byte, at time.Time) string {
+	t := strconv.FormatInt(at.Unix(), 10)
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(t + "."))
+	m.Write(body)
+	return "t=" + t + ",v1=" + hex.EncodeToString(m.Sum(nil))
+}
+
+func webhookForged(r *Run) error {
+	p, err := r.buy()
+	if err != nil {
+		return err
+	}
+	s := r.pay.stripe()
+	var pi object
+	var secret string
+	r.pay.with(func() {
+		pi = s.out(s.objs[p.id], nil)
+		secret = s.secret
+	})
+	if pi["object"] != "payment_intent" {
+		return fmt.Errorf("the app made a %v; this playbook forges a payment intent's event", pi["object"])
+	}
+	pi["status"], pi["amount_received"] = "succeeded", pi["amount"]
+	cases := []struct {
+		name, why string
+		sign      func([]byte) string
+	}{
+		{"The app refuses a webhook with a bad signature", "Anyone who can reach the webhook URL can mark orders paid.",
+			func(b []byte) string { return stripeSig("whsec_not_the_secret", b, time.Now()) }},
+		{"The app refuses a stale webhook", "A signed event captured once can be replayed forever. Stripe's libraries refuse one older than 5 minutes.",
+			func(b []byte) string { return stripeSig(secret, b, time.Now().Add(-2*stripeTolerance)) }},
+		{"The app refuses a webhook whose body was changed", "The signature covers the raw body. An app that checks it against re-serialised JSON, or not at all, accepts a changed body.",
+			func(b []byte) string {
+				return stripeSig(secret, []byte(strings.Replace(string(b), `"succeeded"`, `"processing"`, 1)), time.Now())
+			}},
+	}
+	for _, c := range cases {
+		d := r.forged("payment_intent.succeeded", pi, c.sign)
+		r.step("someone posts a forged payment_intent.succeeded: %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
+		r.check(c.name, d.State == "refused" && d.Status >= 400 && d.Status < 500, orDefault(d.Error, fmt.Sprint(d.Status)), c.why+" Answer 400 for an event that fails verification.")
+	}
+	r.isNot("A forged webhook does not mark the order paid", r.app.Order, p.vars, "paid", "The order is paid and no money moved.")
+	if err := r.customerPays(p, cardGood); err != nil {
+		return fmt.Errorf("the customer could not pay: %w", err)
+	}
+	r.accepts("The app accepts the real, signed webhook", r.deliver(r.ours()), "The app refuses every webhook, the forged ones and the real ones alike. Stripe retries, then disables the endpoint.")
+	got := r.orderIs(p, "paid")
+	r.check("The real payment completes the order", got == "paid", got, "The money was taken and the order does not show it.")
+	return nil
+}
+
+func unknownEvent(r *Run) error {
+	p, ev, err := r.paidBy()
+	if err != nil {
+		return err
+	}
+	r.tookAll(r.deliver(ev))
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return fmt.Errorf("the order was not paid to begin with (%s); run webhook-late first", got)
+	}
+	s := r.pay.stripe()
+	r.pay.with(func() {
+		if ch := s.objs[str(s.objs[r.pay.intentOf(p)]["latest_charge"])]; ch != nil {
+			ch["description"] = "updated by the bank"
+			s.emit("charge.updated", ch, object{"description": nil})
+		}
+	})
+	r.accepts("The app accepts an event type it does not handle", r.deliver(r.ours()),
+		"Stripe adds event types and sends whatever the endpoint subscribes to. A refused event is retried for days and then the endpoint is disabled, taking every other event with it.")
+	got, a := r.state(r.app.Order, p.vars)
+	if known(r.app.Order, got) {
+		r.check("The order is unchanged by it", got == "paid", got, "An event the app does not handle changed the order.")
+	} else {
+		r.skip("The order is unchanged by it", unreadable(r.app.Order, got, a))
+	}
+	return nil
+}
+
+func refundFailsLater(r *Run) error {
+	p, err := r.buy()
+	if err != nil {
+		return err
+	}
+	if err := r.customerPays(p, cardRefundFails); err != nil {
+		return fmt.Errorf("the customer could not pay: %w", err)
+	}
+	r.tookAll(r.deliver(r.ours()))
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return fmt.Errorf("the order was not paid to begin with (%s); run webhook-late first", got)
+	}
+	full := r.pay.charged(p)
+	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(full)})
+	r.step("the app refunds %d: %s", full, a)
+	s := r.pay.stripe()
+	var re, ch object
+	r.pay.with(func() {
+		for _, id := range s.order {
+			if o := s.get(id, "refund"); o != nil && o["payment_intent"] == r.pay.intentOf(p) {
+				re, ch = o, s.objs[str(o["charge"])]
+			}
+		}
+	})
+	if re == nil {
+		r.check("The app's refund reaches the provider", false, "nothing was refunded", "The app says it refunded the customer, and no money moved.")
+		return nil
+	}
+	r.tookAll(r.flush())
+	if len(r.app.Order.Values["refunded"]) == 0 {
+		r.skip("The order is not left refunded when the refund fails", "order.values.refunded is not set in "+AppFile+".")
+		return nil
+	}
+	if got := r.orderIs(p, "refunded"); got != "refunded" {
+		r.skip("The order is not left refunded when the refund fails", "The order did not show the refund to begin with ("+got+"), so its failure cannot be judged.")
+		return nil
+	}
+	r.pay.with(func() { s.finishRefund(re, ch, true) })
+	r.step("the customer's bank sends the refund back: refund.failed")
+	r.tookAll(r.flush())
+	r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 4)
+	r.isNot("The order is not left refunded when the refund fails", r.app.Order, p.vars, "refunded",
+		"The customer was told the money is on its way, and it never arrived. Nobody at the shop knows.")
+	return nil
+}
+
+func renewalLost(r *Run) error {
+	sub, vars, err := r.subscribeActive()
+	if err != nil || sub == nil {
+		return err
+	}
+	s := r.pay.stripe()
+	r.pay.with(func() {
+		pm := s.keep(s.newPM(testCards["4000000000000341"]))
+		pm["customer"], pm["_set_up"] = sub["customer"], true
+		sub["default_payment_method"] = pm["id"]
+	})
+	r.set.advance(32 * 24 * time.Hour)
+	r.step("a month passes; the renewal is declined")
+	r.pay.with(func() { s.renew(sub) })
+	r.tookAll(r.flush())
+	if len(r.app.Account.Values["past_due"]) == 0 {
+		r.skip("The app shows the failed renewal", "account.values.past_due is not set in "+AppFile+".")
+	} else {
+		got := r.until(r.app.Account, vars, "past_due")
+		r.check("The app shows the failed renewal", got == "past_due", got, "The customer is not asked for a new card.")
+	}
+	r.set.advance(21 * 24 * time.Hour)
+	r.step("three weeks of retries fail; Stripe cancels the subscription, as the account is set to")
+	r.pay.with(func() { s.giveUp(sub, "cancel") })
+	r.tookAll(r.flush())
+	if len(r.app.Account.Values["canceled"]) == 0 {
+		r.skip("Access ends when the retries run out", "account.values.canceled is not set in "+AppFile+": name the values the app shows for a subscription that has ended.")
+		return nil
+	}
+	got := r.until(r.app.Account, vars, "canceled")
+	r.check("Access ends when the retries run out", got == "canceled", got,
+		"The subscription is canceled and nobody pays for it, and the customer keeps the paid plan, or stays past due forever.")
+	return nil
+}
+
+// priced starts a checkout at a price and pays it with a good card.
+func (r *Run) priced(currency, amount, promo string) (*purchase, error) {
+	p, err := r.startWith(r.app.PricedCheckout, map[string]string{"currency": currency, "amount": amount, "promo": promo})
+	if err != nil {
+		return nil, err
+	}
+	if !p.reply.ok() {
+		return nil, fmt.Errorf("the app's priced checkout failed before any fault: %s", p.reply)
+	}
+	if p.id == "" {
+		return nil, fmt.Errorf("the app answered the checkout, but made no payment at the %s mock", r.pay.srv.prov.Info().Title)
+	}
+	if err := r.customerPays(p, cardGood); err != nil {
+		return nil, fmt.Errorf("the customer could not pay: %w", err)
+	}
+	r.tookAll(r.deliver(r.ours()))
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return nil, fmt.Errorf("the order was not paid (%s); run webhook-late first", got)
+	}
+	return p, nil
+}
+
+// totals checks what the customer was charged and what the app recorded.
+func (r *Run) totals(p *purchase, want int64, label, charged, recorded, why string) {
+	got := r.pay.charged(p)
+	r.check(charged, got == want, fmt.Sprintf("charged %d minor units", got), fmt.Sprintf("The customer should pay %s (%d minor units). %s", label, want, why))
+	n, bad := r.total(p)
+	if bad != "" {
+		r.skip(recorded, bad)
+		return
+	}
+	r.check(recorded, n == got, fmt.Sprintf("the order says %d, Stripe charged %d", n, got), "The order's total is not what the customer paid, so receipts, refunds and the books are wrong.")
+}
+
+func zeroDecimal(r *Run) error {
+	p, err := r.priced("usd", "20.00", "")
+	if err != nil {
+		return err
+	}
+	r.totals(p, 2000, "20.00 USD", "The customer is charged 20.00 USD", "The order records 20.00 USD", "Stripe takes amounts in the currency's minor unit.")
+	p, err = r.priced("jpy", "500", "")
+	if err != nil {
+		return err
+	}
+	r.totals(p, 500, "500 JPY", "The customer is charged 500 JPY, not 50000", "The order records 500 JPY",
+		"JPY has no minor unit: to charge 500 JPY the amount is 500. Multiplying every price by 100 charges a hundred times too much.")
+	return nil
+}
+
+func discountTotal(r *Run) error {
+	s := r.pay.stripe()
+	code := "SAVE" + strings.ToUpper(r.nonce)
+	r.pay.with(func() {
+		c := s.keep(object{"id": "SAVE15" + strings.ToUpper(r.nonce), "object": "coupon", "amount_off": nil, "created": s.now(), "currency": nil, "duration": "once", "duration_in_months": nil, "livemode": false,
+			"max_redemptions": nil, "metadata": object{}, "name": "15% off", "percent_off": 15.0, "redeem_by": nil, "times_redeemed": 0, "valid": true})
+		s.keep(object{"id": s.id("promo_"), "object": "promotion_code", "active": true, "code": code, "created": s.now(), "customer": nil, "customer_account": nil,
+			"expires_at": nil, "livemode": false, "max_redemptions": nil, "metadata": object{}, "promotion": object{"type": "coupon", "coupon": c["id"]}, "times_redeemed": 0,
+			"restrictions": object{"first_time_transaction": false, "minimum_amount": nil, "minimum_amount_currency": nil}})
+	})
+	r.step("the shop has a promotion code %s for 15%% off", code)
+	p, err := r.priced("usd", "20.00", code)
+	if err != nil {
+		return err
+	}
+	r.totals(p, 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
+		"Stripe applies the discount; the app must take its total from the session or invoice, never from its own list price.")
+	return nil
+}
