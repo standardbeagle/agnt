@@ -974,3 +974,28 @@ func TestExistingAlternatives_SeparatesInstantFromAgent(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Inspect's handles queue resizes and moves with the style edits; the one
+// attachment says which changes came from a drag, how to place a move, where
+// a nested rule sits, and when the element left the page before Attach.
+func TestFormatPanelMessageBody_StyleEditResizeMoveNestingGone(t *testing.T) {
+	data := map[string]interface{}{
+		"elementGone": true,
+		"element":     map[string]interface{}{"tag": "img", "classes": []interface{}{"plan-photo"}},
+		"changes": []interface{}{
+			map[string]interface{}{"property": "padding", "scope": "inline", "original": "4px", "current": "20px"},
+			map[string]interface{}{"property": "width", "scope": "inline", "original": "236px", "current": "256px", "resize": "resize",
+				"source": map[string]interface{}{"selector": "&.wide", "nestedIn": ".plan", "sheet": "/styles.css", "value": "236px"}},
+			map[string]interface{}{"property": "transform", "scope": "inline", "original": "none", "current": "translate(40px, 0px)", "resize": "move"},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "img.plan-photo"}
+	extractStyleEditData(&info, data)
+	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
+	assertContains(t, result, "  note: the element left the page after these edits")
+	assertContains(t, result, "  padding: 4px → 20px (inline)\n")
+	assertContains(t, result, "  width: 236px → 256px (inline), resized with the handles\n")
+	assertContains(t, result, "    rule: &.wide (nested inside .plan) in /styles.css sets width: 236px\n")
+	assertContains(t, result, "  transform: none → translate(40px, 0px) (inline), moved with the drag handle\n")
+	assertContains(t, result, "    move: the offset is how far the user dragged the element")
+}

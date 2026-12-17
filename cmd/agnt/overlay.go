@@ -674,6 +674,9 @@ type styleChange struct {
 	// Source is the authored declaration the edit replaces, when the page's
 	// stylesheets could be read.
 	Source *styleSource `json:"source"`
+	// Resize is "resize" or "move" when the change came from Inspect's
+	// handles rather than a typed value (it waits in the same Attach queue).
+	Resize string `json:"resize"`
 }
 
 // styleSource is where a value was authored: the rule's selector, the
@@ -696,6 +699,9 @@ type styleSource struct {
 	None bool
 	// Shared is how many other elements the rule also styles.
 	Shared int
+	// NestedIn is the enclosing rule's selector when the rule is written
+	// with CSS nesting (Selector is then as written, "&.wide").
+	NestedIn string
 }
 
 // styleElement is what the element is, for finding it in the source.
@@ -720,8 +726,11 @@ type attachmentInfo struct {
 	RawData  map[string]interface{}
 
 	// Style-edit fields
-	StyleElement     *styleElement
-	StyleChanges     []styleChange
+	StyleElement *styleElement
+	StyleChanges []styleChange
+	// StyleElementGone: the element left the page after the edits (a
+	// navigation or re-render) and the changes were attached anyway.
+	StyleElementGone bool
 	ReactComponent   string // e.g. "Button"
 	ReactSource      string // e.g. "src/Button.tsx:42"
 	ScreenshotBefore string
@@ -750,6 +759,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				Original: getStr(cm, "original"),
 				Current:  getStr(cm, "current"),
 				Token:    getStr(cm, "token"),
+				Resize:   getStr(cm, "resize"),
 			}
 			if src, ok := cm["source"].(map[string]interface{}); ok {
 				ss := &styleSource{
@@ -760,6 +770,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				}
 				ss.Important, _ = src["important"].(bool)
 				ss.Via = getStr(src, "via")
+				ss.NestedIn = getStr(src, "nestedIn")
 				ss.Base, _ = src["base"].(bool)
 				ss.None, _ = src["none"].(bool)
 				if n, ok := src["shared"].(float64); ok {
@@ -773,6 +784,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 			info.StyleChanges = append(info.StyleChanges, sc)
 		}
 	}
+	info.StyleElementGone, _ = data["elementGone"].(bool)
 	if el, ok := data["element"].(map[string]interface{}); ok {
 		se := &styleElement{Tag: getStr(el, "tag"), ID: getStr(el, "id"), Text: getStr(el, "text")}
 		if cl, ok := el["classes"].([]interface{}); ok {

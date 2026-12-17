@@ -80,7 +80,7 @@
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools and shows them your browser. In agnt's panel, open Tools, pick Inspect, and click the headline."
+        "text": "agnt wraps your AI coding tools and shows them your browser. In agnt's panel, pick Inspect, and click the headline."
       },
       {
         "id": "n3",
@@ -98,12 +98,12 @@
       },
       {
         "id": "n6",
-        "beat": "sent",
-        "text": "Let go, and agnt sends the new size to Claude. The page confirms it: sent to your AI."
+        "beat": "queued",
+        "text": "Let go, and the new size waits beside the headline change, in the same queue, with the same undo. Attach it."
       },
       {
         "id": "n7",
-        "text": "The headline change is still attached in agnt's panel. Add one line to go with it, and send."
+        "text": "Both changes are attached in agnt's panel. Add one line to go with them, and send."
       },
       {
         "id": "n8",

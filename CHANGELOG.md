@@ -3,6 +3,22 @@
 ## [Unreleased]
 
 ### Added
+- **Inspect: one queue for resizes, moves and style edits.** Letting go of a
+  resize or move handle no longer sends the new size on release: it joins the
+  element's changes, for the state or width being edited, and goes out with
+  them on **Attach Changes**, in the order made and marked `resized with the
+  handles` (or `moved with the drag handle`). Ctrl+Z and the new Ctrl+Shift+Z
+  (redo) work across every kind of edit; a redo that no longer applies (another
+  element selected, another state or width) is skipped and says why. Changes
+  not attached are attached before the page unloads, and an element that left
+  the page (a client-side navigation) still has its changes attached, marked,
+  with a warning. Without agnt's shell around the page, the browser asks
+  before a reload discards unattached changes. A scripted resize made without
+  Inspect open is still sent on release.
+- **Inspect is one click or one key away.** An **Inspect** button sits in the
+  panel's composer bar (it stays under **Tools** too), Alt+Shift+I (⌥⇧I)
+  toggles Inspect from the page or the panel, and the panel names it once on
+  first open.
 - **Mocks: Postmark edge cases on demand, matched to a Postmark sandbox.**
   Every bounce-testing address produces its bounce type; a hard bounce
   suppresses the address per stream; a send with some inactive recipients is
@@ -244,6 +260,20 @@
   larger, chunked or empty body never matches one.
 
 ### Fixed
+- **Inspect: undoing or resetting a resize made in a state or width** took
+  it out of the message but left it on the page; the scoped preview rule now
+  goes back too.
+- **Inspect: rules written with CSS nesting** were not found, so the AI could
+  be told no rule set a value that one did. Nested rules (`&.wide`, a nested
+  descendant selector, declarations after a nested rule) are found and named
+  as written, with the rule they sit in.
+- **Inspect: a resize names the rule for the state or width being edited**
+  (the `:hover` rule, the `@media` rule) and says how many other elements
+  that rule styles, as typed edits already did.
+- **Inspect: undoing a state, width or token edit already attached** now
+  warns that the attachment still carries it, as other edits did.
+- **Inspect: Reset All no longer removes the page's own inline size** when it
+  resets a resize.
 - **Mocks: faults act the way a provider fails.** On one request
   `packet_loss` beats `http_error`, which beats `lost_response`, and a latency
   fault now delays any of them instead of being skipped. A latency fault holds

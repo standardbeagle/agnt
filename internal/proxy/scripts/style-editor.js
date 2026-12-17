@@ -86,6 +86,10 @@
     // {element, property, prevInline, at}.
     history: [],
     undoing: false,
+    // Steps Ctrl+Z took back, newest last, for Ctrl+Shift+Z. A new edit
+    // clears it. Entries: {kind, element, ...what to apply again}.
+    redo: [],
+    redoing: false,
     // Where an edit applies: 'base' writes the element's inline style; a
     // state (':hover', ':focus-visible', ':active') or a breakpoint
     // ('max' / 'min' at scopeWidth) writes a scoped preview rule instead.
@@ -2013,6 +2017,37 @@
     return found || { selector: '', none: true };
   }
 
+  // splitSelectorList splits a selector list at its top-level commas (not
+  // those inside :is(), :not() or attribute values).
+  function splitSelectorList(sel) {
+    var out = [];
+    var depth = 0;
+    var quote = '';
+    var start = 0;
+    for (var i = 0; i < sel.length; i++) {
+      var c = sel.charAt(i);
+      if (quote) { if (c === quote) quote = ''; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (c === ',' && depth === 0) { out.push(sel.slice(start, i)); start = i + 1; }
+    }
+    out.push(sel.slice(start));
+    return out;
+  }
+
+  // resolveNested turns a nested selector into the one it means: "&"
+  // stands for the parent, and a selector without "&" is a descendant of
+  // it (CSS Nesting). A parent list becomes :is(...).
+  function resolveNested(written, parentSel) {
+    var parent = splitSelectorList(parentSel).length > 1 ? ':is(' + parentSel + ')' : parentSel;
+    return splitSelectorList(written).map(function(part) {
+      part = part.trim();
+      if (part.indexOf('&') >= 0) return part.split('&').join(parent);
+      return parent + ' ' + part;
+    }).join(', ');
+  }
+
   // findAuthored is the stylesheet search behind authoredSource. With a
   // state, only selectors carrying that pseudo-class count, matched with it
   // removed.
@@ -2023,7 +2058,9 @@
     var best = null;
     var order = 0;
     var unreadable = 0;
-    function visit(rules, media, sheet, inTarget) {
+    // parentSel: with CSS nesting, the resolved selector of the style rule
+    // these rules sit inside ("" at the top level).
+    function visit(rules, media, sheet, inTarget, parentSel) {
       for (var i = 0; i < rules.length; i++) {
         var r = rules[i];
         order++;
@@ -2033,14 +2070,22 @@
           if (!here && r.media && typeof window.matchMedia === 'function') {
             try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
           }
-          if (ok || here) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet, inTarget || here);
+          if (ok || here) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet, inTarget || here, parentSel);
           continue;
         }
         if (r.cssRules && !r.selectorText) {
-          visit(r.cssRules, media, sheet, inTarget);
+          visit(r.cssRules, media, sheet, inTarget, parentSel);
           continue;
         }
-        if (!r.selectorText || !r.style) continue;
+        // Declarations after a nested rule (CSSNestedDeclarations) belong
+        // to the enclosing style rule.
+        var written = r.selectorText || (parentSel && r.style ? '&' : '');
+        if (!written || !r.style) continue;
+        var resolved = parentSel ? resolveNested(written, parentSel) : written;
+        // A nested rule's own children resolve against this rule.
+        if (r.selectorText && r.cssRules && r.cssRules.length) {
+          visit(r.cssRules, media, sheet, inTarget, resolved);
+        }
         if (mediaCond && !inTarget) continue;
         var value = r.style.getPropertyValue(property);
         var via = '';
@@ -2052,7 +2097,8 @@
           }
         }
         if (!value) continue;
-        var parts = r.selectorText.split(',');
+        var parts = splitSelectorList(resolved);
+        var writtenParts = parentSel ? splitSelectorList(written) : parts;
         for (var p = 0; p < parts.length; p++) {
           var part = parts[p].trim();
           var test = part;
@@ -2075,6 +2121,13 @@
             order: order
           };
           if (via) cand.via = via;
+          // Name the rule as the stylesheet writes it, and where it nests,
+          // so the AI finds it in the source.
+          if (parentSel) {
+            cand.selector = (writtenParts.length === parts.length ? writtenParts[p] : written).trim();
+            cand.nestedIn = parentSel;
+            cand.resolved = part;
+          }
           if (!best ||
               (cand.important !== best.important ? cand.important :
                 (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
@@ -2089,17 +2142,20 @@
       if (isAgntSheet(sheet)) continue;
       var rules = null;
       try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
-      if (rules) visit(rules, '', sheet, false);
+      if (rules) visit(rules, '', sheet, false, '');
     }
     if (!best) {
       return unreadable ? { selector: '', sheet: '', media: '', value: '', important: false, unreadable: unreadable } : null;
     }
     delete best.spec;
     delete best.order;
+    var resolvedSel = best.resolved;
+    delete best.resolved;
     // How many other elements the same rule styles: editing a shared rule
     // changes them too, which the page preview (one element) does not show.
     try {
-      var countSel = stateScope ? best.selector.split(stateScope).join('') : best.selector;
+      var full = resolvedSel || best.selector;
+      var countSel = stateScope ? full.split(stateScope).join('') : full;
       var n = document.querySelectorAll(countSel || '*').length;
       if (n > 1) best.shared = n - 1;
     } catch (e) { /* a selector querySelectorAll cannot take */ }
@@ -2399,9 +2455,152 @@
   // that scoped preview rule (transform.js calls it on release).
   function scopeResize(element, props) {
     var label = editScopeLabel();
-    if (label === 'inline' || !element || !props) return;
+    if (label === 'inline' || !element || !props) return null;
+    // What the scoped rule held before, per property, so undo and reset can
+    // put exactly that back.
+    var prev = {};
     for (var k in props) {
-      if (Object.prototype.hasOwnProperty.call(props, k)) setScopedValue(element, label, k, props[k]);
+      if (Object.prototype.hasOwnProperty.call(props, k)) prev[k] = setScopedValue(element, label, k, props[k]) || '';
+    }
+    return prev;
+  }
+
+  // queueResize takes a finished resize or move from the handles
+  // (transform.js) into the change queue: it is attached with the style
+  // edits, in order, and undone like one. info: {element, oid, kind, props,
+  // before, prevRule, scope, scopedPrev, tokens}. Returns false when the
+  // editor is not editing that element (the caller then sends it itself).
+  function queueResize(info) {
+    if (!state.isOpen || !info || !info.element || info.element !== state.selectedElement || !info.props) return false;
+    var el = info.element;
+    var label = info.scope && info.scope !== 'inline' ? info.scope : 'inline';
+    var keys = Object.keys(info.props);
+    // The ledger as it was, so undo puts back exactly this.
+    var snap = snapshotLedger(keys, label);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var key = k + '|' + label;
+      if (!state.originalValues[key]) {
+        var orig;
+        if (k === 'transform') orig = (info.prevRule && info.prevRule.transform) || 'none';
+        else orig = info.before && info.before[k] ? info.before[k] : getComputedStyle(el).getPropertyValue(k).trim();
+        // Where the value is authored, for the scope being edited: a
+        // :hover or @media resize names that rule (or the base one, marked).
+        var src = null;
+        if (k !== 'transform') {
+          try { src = label === 'inline' ? authoredSourceFor(el, k) : authoredSource(el, k, '', label); } catch (e) { src = null; }
+          if (src && src.selector && !src.base && src.value && label !== 'inline') orig = src.value;
+        }
+        state.originalValues[key] = {
+          value: orig, scopeElement: el, inline: '', source: src, resize: true,
+          oid: info.oid, prevRuleValue: info.prevRule && info.prevRule[k] ? info.prevRule[k] : '',
+          scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
+        };
+      }
+      var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k));
+      var found = false;
+      for (var c = 0; c < state.changes.length; c++) {
+        if (state.changes[c].property === k && state.changes[c].scope === label) {
+          state.changes[c].current = info.props[k];
+          state.changes[c].token = token;
+          state.changes[c].resize = info.kind || 'resize';
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        state.changes.push({
+          property: k, scope: label, original: state.originalValues[key].value,
+          current: info.props[k], token: token, source: state.originalValues[key].source,
+          resize: info.kind || 'resize'
+        });
+      }
+    }
+    if (!state.redoing) state.redo = [];
+    state.history.push({ element: el, resize: true, queued: true, kind: info.kind || 'resize', oid: info.oid,
+      prevRule: info.prevRule, before: info.before, props: info.props, scope: label,
+      scopedPrev: info.scopedPrev || null, ledger: snap, at: Date.now() });
+    if (state.history.length > 200) state.history.shift();
+    updateAttachButton();
+    refreshRowForProperty('width');
+    refreshRowForProperty('height');
+    if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+    return true;
+  }
+
+  // snapshotLedger copies the changes and original values for these
+  // properties in one scope, with each change's position.
+  function snapshotLedger(props, label) {
+    var snap = { changes: [], originals: {} };
+    for (var i = 0; i < state.changes.length; i++) {
+      var ch = state.changes[i];
+      if (ch.scope === label && props.indexOf(ch.property) >= 0) {
+        snap.changes.push({ at: i, change: JSON.parse(JSON.stringify(ch)) });
+      }
+    }
+    for (var j = 0; j < props.length; j++) {
+      var key = props[j] + '|' + label;
+      if (state.originalValues[key]) {
+        var o = state.originalValues[key];
+        snap.originals[key] = { value: o.value, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
+          resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
+      }
+    }
+    return snap;
+  }
+
+  // restoreLedger puts a snapshot back: the changes for those properties
+  // return to what (and where) they were, or leave the queue.
+  function restoreLedger(props, label, snap) {
+    for (var i = state.changes.length - 1; i >= 0; i--) {
+      var ch = state.changes[i];
+      if (ch.scope === label && props.indexOf(ch.property) >= 0) state.changes.splice(i, 1);
+    }
+    for (var j = 0; j < snap.changes.length; j++) {
+      var at = Math.min(snap.changes[j].at, state.changes.length);
+      state.changes.splice(at, 0, snap.changes[j].change);
+    }
+    for (var p = 0; p < props.length; p++) {
+      var key = props[p] + '|' + label;
+      if (snap.originals[key]) state.originalValues[key] = snap.originals[key];
+      else delete state.originalValues[key];
+    }
+  }
+
+  // dropQueuedResizeHistory removes a property from the unattached queued
+  // resize steps a reset has just undone, so a later Ctrl+Z does not
+  // re-apply or re-revert it.
+  function dropQueuedResizeHistory(element, property, label) {
+    for (var i = state.history.length - 1; i >= 0; i--) {
+      var h = state.history[i];
+      if (!h.resize || !h.queued || h.attached || h.element !== element || (h.scope || 'inline') !== label) continue;
+      if (h.props && Object.prototype.hasOwnProperty.call(h.props, property)) {
+        var np = {};
+        for (var k in h.props) if (k !== property && Object.prototype.hasOwnProperty.call(h.props, k)) np[k] = h.props[k];
+        if (Object.keys(np).length) h.props = np; else state.history.splice(i, 1);
+      }
+    }
+  }
+
+  // notifyTransformMoved: the handles and palette follow a size the editor
+  // changed (undo, reset).
+  function notifyTransformMoved(element) {
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:design-state', {
+        detail: { source: 'panel', kind: 'edit', element: element, change: null }
+      }));
+    } catch (e) { /* handles follow on the next scroll */ }
+  }
+
+  // warnUndoneOnPageOnly: an undo of a change the AI already has (it was
+  // attached) changes the page, not the attachment. Say so every time.
+  function warnUndoneOnPageOnly(what) {
+    var toast = window.__devtool_toast;
+    var msg = what + ' was already attached. Remove that attachment in agnt\'s message panel, or tell your AI to drop the change.';
+    if (toast && typeof toast.show === 'function') {
+      toast.show({ type: 'warning', title: 'Undone on the page only', message: msg });
+    } else {
+      console.warn('[StyleEditor] Undone on the page only: ' + msg);
     }
   }
 
@@ -2532,6 +2731,19 @@
     }
     recordHistory(element, property, inlineNow);
 
+    // A typed value over a queued resize of the same property: the change
+    // becomes an ordinary inline one (the preview below goes), keeping the
+    // original value from before the resize.
+    var ov = state.originalValues[key];
+    if (ov && ov.resize) {
+      ov.resize = false;
+      ov.inline = inlineNow ? String(inlineNow).trim() : '';
+      rememberWritten(element, property, ov.inline, ov.source);
+      for (var rc = 0; rc < state.changes.length; rc++) {
+        if (state.changes[rc].property === property && state.changes[rc].scope === 'inline') delete state.changes[rc].resize;
+      }
+    }
+
     // Capture original on first edit
     if (!state.originalValues[key]) {
       var rec0 = writtenRecord(element, property);
@@ -2627,6 +2839,7 @@
       var now = Date.now();
       var top = state.history[state.history.length - 1];
       if (!(top && top.element === element && top.property === property && top.scope === label && now - top.at < 800)) {
+        if (!state.redoing) state.redo = [];
         state.history.push({ element: element, property: property, scope: label, prevScoped: prev, at: now });
       } else {
         top.at = now;
@@ -2665,6 +2878,7 @@
       top.at = now;
       return;
     }
+    if (!state.redoing) state.redo = [];
     state.history.push({ element: element, property: property, prevInline: prevInline || '', at: now });
     if (state.history.length > 200) state.history.shift();
   }
@@ -2678,6 +2892,10 @@
     if (!entry) return false;
     var el = entry.element;
     if (!el || !el.isConnected) return undo();
+    // What to apply again on Ctrl+Shift+Z: the value the step set, read
+    // before it is taken back. An attached step redoes as a new edit.
+    var again = redoRecordFor(entry);
+    if (again) { state.redo.push(again); if (state.redo.length > 200) state.redo.shift(); }
     state.undoing = true;
     try {
       if (entry.variable) {
@@ -2698,6 +2916,32 @@
         updateAttachButton();
         for (var ss = 0; ss < state.sections.length; ss++) {
           if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
+        }
+        if (entry.attached) warnUndoneOnPageOnly('The token ' + entry.property);
+        return true;
+      }
+      if (entry.resize && entry.queued) {
+        // A queued resize or move: the page goes back (the scoped rule, or
+        // the base preview); the queue goes back unless it was attached.
+        var rprops = Object.keys(entry.props || {});
+        if (entry.scope && entry.scope !== 'inline') {
+          for (var rk = 0; rk < rprops.length; rk++) {
+            setScopedValue(el, entry.scope, rprops[rk], entry.scopedPrev && entry.scopedPrev[rprops[rk]] ? entry.scopedPrev[rprops[rk]] : '');
+          }
+        } else {
+          var trq = window.__devtool_transform;
+          if (trq && typeof trq.restorePreview === 'function') trq.restorePreview(el, entry.oid, entry.prevRule, entry.props);
+        }
+        if (!entry.attached && el === state.selectedElement && entry.ledger) {
+          restoreLedger(rprops, entry.scope || 'inline', entry.ledger);
+          updateAttachButton();
+        }
+        refreshRowForProperty('width');
+        refreshRowForProperty('height');
+        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+        notifyTransformMoved(el);
+        if (entry.attached || el !== state.selectedElement) {
+          warnUndoneOnPageOnly('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''));
         }
         return true;
       }
@@ -2723,6 +2967,7 @@
           }
           updateAttachButton();
         }
+        if (entry.attached || el !== state.selectedElement) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
         return true;
       }
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
@@ -2746,15 +2991,81 @@
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         dispatchDesignStateEdit(entry.property, entry.prevInline || '');
       }
-      if (el !== state.selectedElement || entry.attached) {
-        var toast = window.__devtool_toast;
-        if (toast && typeof toast.show === 'function') {
-          toast.show({ type: 'warning', title: 'Undone on the page only',
-            message: entry.property + ' was already attached. Remove that attachment in agnt\'s message panel, or tell your AI to drop the change.' });
-        }
-      }
+      if (el !== state.selectedElement || entry.attached) warnUndoneOnPageOnly(entry.property);
     } finally {
       state.undoing = false;
+    }
+    return true;
+  }
+
+  // redoRecordFor reads what an undo step is about to take back.
+  function redoRecordFor(entry) {
+    var el = entry.element;
+    if (entry.resize && entry.queued) {
+      return { kind: 'resize', element: el, info: { element: el, oid: entry.oid, kind: entry.kind, props: entry.props,
+        before: entry.before, prevRule: entry.prevRule, scope: entry.scope, scopedPrev: entry.scopedPrev } };
+    }
+    if (entry.resize) return null; // a resize sent without Inspect is not Inspect's to redo
+    if (entry.variable) {
+      return { kind: 'variable', element: el, property: entry.property, scopeSelector: entry.scopeSelector,
+        value: el.style.getPropertyValue(entry.property).trim() };
+    }
+    if (entry.scope) {
+      var oid = el.getAttribute(SCOPE_OID_ATTR);
+      var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
+      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '' };
+    }
+    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim() };
+  }
+
+  // redo applies the last undone step again, through the same path as the
+  // original edit, so the queue, the page and the next undo agree. A step
+  // for an element that is no longer selected (or a scope no longer being
+  // edited) cannot be applied the same way: it is dropped, and says so.
+  function redo() {
+    var r = state.redo.pop();
+    if (!r) return false;
+    var el = r.element;
+    var why = '';
+    if (!el || !el.isConnected) why = 'the element has left the page';
+    else if (r.kind !== 'variable' && el !== state.selectedElement) why = 'another element is selected now';
+    else if (r.kind === 'scope' && editScopeLabel() !== r.scope) why = 'Edit is set to ' + editScopeLabel() + ', not ' + r.scope;
+    else if (r.kind === 'inline' && state.scope !== 'base') why = 'Edit is set to ' + editScopeLabel() + ', not the base style';
+    else if (r.kind === 'resize' && (r.info.scope || 'inline') !== editScopeLabel()) why = 'Edit is set to ' + editScopeLabel() + ', not ' + (r.info.scope || 'the base style');
+    if (why) {
+      var toast = window.__devtool_toast;
+      var msg = 'Redo skipped: ' + why + '.';
+      if (toast && typeof toast.show === 'function') toast.show({ type: 'warning', title: 'Nothing redone', message: msg });
+      else console.warn('[StyleEditor] ' + msg);
+      return true;
+    }
+    state.redoing = true;
+    try {
+      if (r.kind === 'inline') {
+        applyInlineStyleEdit(r.property, r.value);
+        refreshRowForProperty(r.property);
+      } else if (r.kind === 'scope') {
+        applyScopedEdit(el, r.property, r.value);
+        refreshRowForProperty(r.property);
+      } else if (r.kind === 'variable') {
+        applyVariableEdit(r.property, r.value, el, r.scopeSelector);
+        for (var ss = 0; ss < state.sections.length; ss++) {
+          if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
+        }
+      } else if (r.kind === 'resize') {
+        var info = r.info;
+        if (info.scope && info.scope !== 'inline') {
+          info.scopedPrev = scopeResize(el, info.props) || {};
+        } else {
+          var store = window.__devtool_override_store;
+          if (store && info.oid) store.upsert(info.oid, info.props);
+        }
+        queueResize(info);
+        notifyTransformMoved(el);
+      }
+      if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+    } finally {
+      state.redoing = false;
     }
     return true;
   }
@@ -2763,19 +3074,32 @@
   // focus is in a text field (that field's own undo runs).
   function onUndoKey(e) {
     if (!state.isOpen) return;
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     if (!(e.key === 'z' || e.key === 'Z')) return;
     var path = typeof e.composedPath === 'function' ? e.composedPath() : [];
     var t = path && path.length ? path[0] : e.target;
     var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
     var type = t && t.type ? String(t.type).toLowerCase() : '';
     if (tag === 'textarea' || (t && t.isContentEditable) || (tag === 'input' && (type === 'text' || type === 'search' || type === 'number'))) return;
-    if (undo()) {
+    if (e.shiftKey ? redo() : undo()) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }
   }
   document.addEventListener('keydown', onUndoKey, true);
+
+  // Alt+Shift+I toggles Inspect from the page (matched by key position, so
+  // a Mac's Option character does not matter). A text field keeps the key.
+  function onInspectKey(e) {
+    if (!(e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyI')) return;
+    var t = e.target;
+    var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+    if (tag === 'textarea' || tag === 'input' || (t && t.isContentEditable)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggle();
+  }
+  window.addEventListener('keydown', onInspectKey, true);
 
   // Check whether an inline style property has been edited.
   function isInlineStyleEdited(property) {
@@ -2796,7 +3120,10 @@
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
     if (scope !== 'inline') {
-      setScopedValue(element, scope, property, '');
+      var sorig = state.originalValues[property + '|' + scope];
+      setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
+      if (sorig && sorig.resize) dropQueuedResizeHistory(element, property, scope);
+      notifyTransformMoved(element);
       delete state.originalValues[property + '|' + scope];
       for (var si = state.changes.length - 1; si >= 0; si--) {
         if (state.changes[si].property === property && state.changes[si].scope === scope) { state.changes.splice(si, 1); break; }
@@ -2807,6 +3134,23 @@
 
     var key = property + '|inline';
     var orig = state.originalValues[key];
+    if (orig && orig.resize) {
+      // A queued resize of this property: the base preview goes back to
+      // what it held before the first queued one; nothing was sent.
+      var trr = window.__devtool_transform;
+      var one = {}; one[property] = 1;
+      var pr = {}; if (orig.prevRuleValue) pr[property] = orig.prevRuleValue;
+      if (trr && typeof trr.restorePreview === 'function') trr.restorePreview(element, orig.oid, pr, one);
+      delete state.originalValues[key];
+      for (var ri2 = state.changes.length - 1; ri2 >= 0; ri2--) {
+        if (state.changes[ri2].property === property && state.changes[ri2].scope === 'inline') { state.changes.splice(ri2, 1); break; }
+      }
+      dropQueuedResizeHistory(element, property, 'inline');
+      updateAttachButton();
+      if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+      notifyTransformMoved(element);
+      return;
+    }
     var rec = writtenRecord(element, property);
     if (orig) {
       delete state.originalValues[key];
@@ -4710,6 +5054,7 @@
       var now = Date.now();
       var top = state.history[state.history.length - 1];
       if (!(top && top.variable && top.element === scopeElement && top.property === name && now - top.at < 800)) {
+        if (!state.redoing) state.redo = [];
         state.history.push({ element: scopeElement, property: name, variable: true, scopeSelector: scopeSelector,
           prevInline: scopeElement.style.getPropertyValue(name), at: now });
       } else {
@@ -4780,6 +5125,7 @@
       var orig = state.originalValues[keys[i]];
       var parts = keys[i].split('|');
       var name = parts[0], scope = parts.slice(1).join('|');
+      if (orig.resize && scope === 'inline') continue; // the base preview: below
       if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
         if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
         else orig.scopeElement.style.removeProperty(name);
@@ -4790,28 +5136,29 @@
         orig.scopeElement.style.removeProperty(name);
       }
     }
-    // A resize preview on the selected element goes too. Resizes were sent
-    // when they were made, so the AI gets the size from before the first of
-    // them, marked as an undo.
+    // Queued resizes and moves not yet attached go too: the base preview
+    // returns to the rule from before the first of them (the scoped ones
+    // left with their originals above). Nothing was sent, so nothing is
+    // sent now. Attached ones are the AI's and stay, as attached style
+    // edits do.
     try {
       var rel = state.selectedElement;
       var first = null, props = {};
       for (var ri = state.history.length - 1; ri >= 0; ri--) {
         var he = state.history[ri];
-        if (!he.resize || he.element !== rel) continue;
-        first = he;
-        for (var pk in (he.props || {})) props[pk] = he.props[pk];
+        if (!he.resize || !he.queued || he.attached || he.element !== rel) continue;
+        if (!he.scope || he.scope === 'inline') {
+          first = he;
+          for (var pk in (he.props || {})) props[pk] = he.props[pk];
+        }
         state.history.splice(ri, 1);
       }
       var tr = window.__devtool_transform;
-      if (first && tr && typeof tr.revert === 'function') {
-        tr.revert(rel, first.oid, first.prevRule, first.before, props);
-      } else {
-        var rstore = window.__devtool_override_store;
-        var roid = rel && rel.getAttribute('data-devtool-oid');
-        if (rstore && roid && rstore.read(roid)) rstore.pop(roid);
+      if (first && tr && typeof tr.restorePreview === 'function') {
+        tr.restorePreview(rel, first.oid, first.prevRule, props);
       }
-    } catch (e) { /* no store */ }
+      if (rel) notifyTransformMoved(rel);
+    } catch (e) { console.error('[StyleEditor] Reset All could not restore the resize preview', e); }
     state.originalValues = {};
     state.changes = [];
     updateAttachButton();
@@ -5479,6 +5826,7 @@
     state.changes = [];
     state.originalValues = {};
     state.history = [];
+    state.redo = [];
     state.pinned = false;
     state.scope = 'base';
     applyForcedState();
@@ -5558,13 +5906,17 @@
   }
 
   // Capture an "after" screenshot and add a style-edit attachment to the indicator
-  function attachStyleEdits() {
+  function attachStyleEdits(gone) {
     if (!state.selectedElement || state.changes.length === 0) return;
 
     var indicator = window.__devtool_indicator;
-    if (!indicator || !indicator.addAttachment) return;
+    if (!indicator || !indicator.addAttachment) {
+      // Nowhere to attach to: say so rather than drop the changes.
+      console.error('[StyleEditor] agnt\'s message panel is not loaded; ' + state.changes.length + ' change(s) were not attached');
+      return;
+    }
 
-    var afterScreenshotId = captureElementScreenshot(state.selectedElement);
+    var afterScreenshotId = gone === true ? null : captureElementScreenshot(state.selectedElement);
     var changeCount = state.changes.length;
     var selectorLabel = state.selector || 'element';
 
@@ -5575,11 +5927,15 @@
       element: elementContext(state.selectedElement),
       reactProps: reactContext(state.selectedElement),
       changes: state.changes.slice(),
+      elementGone: gone === true ? true : undefined,
       screenshots: { before: state.beforeScreenshotId, after: afterScreenshotId }
     });
     // Undoing one of these later changes the page but not the attachment.
+    // That covers queued resizes and moves, state and width edits, and
+    // token edits (whose element is the token's scope, not this one).
     for (var hi = 0; hi < state.history.length; hi++) {
-      if (state.history[hi].element === state.selectedElement && !state.history[hi].resize) state.history[hi].attached = true;
+      var he = state.history[hi];
+      if ((he.element === state.selectedElement && (!he.resize || he.queued)) || he.variable) he.attached = true;
     }
     // Attached changes are the AI's now: start a fresh ledger, so a second
     // attach sends only what changed since (from the value the first one set)
@@ -5611,13 +5967,46 @@
   // attachPending: changes not attached when the editor moves to another
   // element or closes go into the message panel rather than vanish (the
   // page would still show them, with nothing on its way to the AI).
+  // An element that left the page (a client-side navigation re-rendered
+  // it, or the palette deleted it) still has its changes attached: the user
+  // made them, and the page alone no longer shows them. The attachment says
+  // the element is gone, and a toast says what happened.
   function attachPending() {
     if (!state.selectedElement || state.changes.length === 0) return;
-    if (!state.selectedElement.isConnected) return; // deleted: nothing to send
-    // No toast: it would cover the page being edited. The Attach button
-    // reads "Attached N" and the message panel shows the attachment.
-    attachStyleEdits();
+    var gone = !state.selectedElement.isConnected;
+    var n = state.changes.length;
+    // No toast for a connected element: it would cover the page being
+    // edited. The Attach button reads "Attached N" and the message panel
+    // shows the attachment.
+    attachStyleEdits(gone);
+    if (gone) {
+      var toast = window.__devtool_toast;
+      var msg = n + ' change' + (n === 1 ? '' : 's') + ' to ' + (state.selector || 'the element') +
+        ' were attached, though the element has left the page. Check the attachment before you send it.';
+      if (toast && typeof toast.show === 'function') toast.show({ type: 'warning', title: 'Element left the page', message: msg });
+      else console.warn('[StyleEditor] ' + msg);
+    }
   }
+
+  // Changes not yet attached would vanish with the page. Before it unloads
+  // (a reload, a navigation, closing the tab) they go into the message
+  // panel; when the panel itself unloads with the page (no agnt shell
+  // around it), the browser is asked to confirm leaving.
+  window.addEventListener('beforeunload', function(e) {
+    if (!state.selectedElement || state.changes.length === 0) return;
+    try { attachPending(); } catch (err) { console.error('[StyleEditor] attaching before unload failed', err); }
+    // No agnt shell around this page: the panel holding the attachment
+    // unloads with it.
+    var sameWindowPanel = false;
+    try {
+      var fc = window.__devtool_context;
+      sameWindowPanel = !fc || typeof fc.shell !== 'function' || !fc.shell() || fc.isChrome();
+    } catch (err2) { sameWindowPanel = false; }
+    if (sameWindowPanel) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
 
   // Check whether the editor is currently open
   function isOpen() {
@@ -5731,7 +6120,12 @@
     authoredSource: authoredSource,
     authoredSourceFor: authoredSourceFor,
     undo: undo,
+    redo: redo,
+    // editVariable(name, value, scopeElement, scopeSelector): a token edit,
+    // as the CSS Variables rows make it (for scripted callers and tests).
+    editVariable: applyVariableEdit,
     scopeResize: scopeResize,
+    queueResize: queueResize,
     setScope: setScope,
     editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,

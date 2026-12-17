@@ -102,6 +102,7 @@
     tabUpdateInterval: null, // Update interval for active tab
     lastAuditResults: null, // Cache audit results
     inspectBtn: null, // Inspect toolbar button (for active state tracking)
+    inspectQuickBtn: null, // Inspect pill in the composer bar (same state)
     microToast: null, // Micro toast element (compact pill near bug)
     microToastTimeout: null, // Auto-hide timer for micro toast
     expandedErrorKeys: {},   // Stable keys of expanded error items
