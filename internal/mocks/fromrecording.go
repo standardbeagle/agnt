@@ -194,6 +194,9 @@ func FromRecording(in FromRecordingInput) (*FromRecordingResult, error) {
 	// same each time. JSON never escapes '@', and the replacement holds no
 	// character JSON would.
 	data = []byte(emailMapper(res.Redacted).text(string(data)))
+	if len(data)+1 > maxBody {
+		return nil, fmt.Errorf("the mock would be %d bytes, over the %d a mock file may be; record less, or pick one origin's calls", len(data)+1, maxBody)
+	}
 	// The file must load as it is written: check it the way the mock will.
 	var back customFile
 	if err := strictJSON(data, &back); err != nil {
@@ -300,6 +303,7 @@ func flowExchanges(s *flowhistory.Saved, rules replaytest.RedactRules, counts ma
 	if rec.BodiesDropped > 0 {
 		incomplete = append(incomplete, fmt.Sprintf("the recording dropped %d response bodies over its budget", rec.BodiesDropped))
 	}
+	incomplete = append(incomplete, "a flow recording keeps no response headers but Content-Type, so answers carry no Location, Cache-Control or other headers the API sent")
 	sc := replaytest.Scenario{Blobs: map[string]string{}}
 	raw := map[int]string{}
 	for i, c := range rec.Calls {
@@ -376,8 +380,10 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 	var order []string
 	groups := map[string]*group{}
 	dropped := map[string]bool{}
+	leftIn := map[string]int{}
 	for _, e := range calls {
 		what := e.method + " " + e.path
+		leftIn[strings.ToUpper(e.method)+" "+pathParams(e.path)]++
 		switch {
 		case e.broken != "":
 			left = append(left, what+": "+e.broken)
@@ -401,9 +407,13 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 			order = append(order, k)
 		}
 		groups[k].calls = append(groups[k].calls, e)
+		leftIn[k]--
 	}
 	for _, k := range order {
 		g := groups[k]
+		if n := leftIn[k]; n > 0 {
+			guesses = append(guesses, fmt.Sprintf("%s %s: %d recorded call%s on this path were left out (see left_out); a request like %s gets what was recorded for the others", g.method, g.path, n, plural(n), map[bool]string{true: "them", false: "it"}[n > 1]))
+		}
 		answers := make([]customAnswer, len(g.calls))
 		keys := make([]answerKey, len(g.calls))
 		for i, e := range g.calls {
@@ -463,6 +473,9 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 		guesses = append(guesses, fmt.Sprintf("%s %s: %d different answers come in recorded order, whatever is asked: %s", g.method, g.path, len(distinct), why))
 		r := base
 		for i, a := range answers {
+			if g.calls[i].hits > 20 {
+				guesses = append(guesses, fmt.Sprintf("%s %s: an answer recorded %d times in a row is given 20 times before the next", g.method, g.path, g.calls[i].hits))
+			}
 			for range min(g.calls[i].hits, 20) {
 				r.Responses = append(r.Responses, a)
 			}

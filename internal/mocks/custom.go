@@ -119,6 +119,8 @@ type custom struct {
 	seq    int
 	// states is each scenario's state; a scenario not in it is in "start".
 	states map[string]string
+	// gone is set once the file could not be read, so that is said once.
+	gone bool
 }
 
 // readConfined reads a file that must be inside dir once links are followed.
@@ -434,7 +436,15 @@ func (c *custom) Fail(q *Req, why Failure, status int, msg string) Reply {
 // working version and says so; a file that never worked is tried again.
 func (c *custom) refresh() {
 	st, err := os.Stat(filepath.Join(c.dir, c.rel))
-	if err != nil || st.ModTime().Equal(c.mtime) && st.Size() == c.size {
+	if err != nil {
+		if !c.gone {
+			c.gone = true
+			c.srv.set.opts.Warn(c.srv.cfg.Name, c.rel+" cannot be read ("+err.Error()+"), so the version read last still answers")
+		}
+		return
+	}
+	c.gone = false
+	if st.ModTime().Equal(c.mtime) && st.Size() == c.size {
 		return
 	}
 	c.mtime, c.size = st.ModTime(), st.Size()
@@ -691,12 +701,14 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 		}
 	}
 	for k, v := range r.When.Query {
-		if q.Query.Get(k) != v {
+		got, ok := q.Query[k]
+		if !ok || len(got) == 0 || got[0] != v {
 			return false
 		}
 	}
 	for k, v := range r.When.Header {
-		if q.Header.Get(k) != v {
+		got := q.Header.Values(k)
+		if len(got) == 0 || got[0] != v {
 			return false
 		}
 	}
@@ -831,13 +843,23 @@ func (c *custom) value(q *Req, name string) any {
 		return "}}"
 	}
 	src, rest, _ := strings.Cut(name, ".")
+	var v any
+	var ok bool
 	switch src {
 	case "path":
-		return q.Path[rest]
+		v, ok = q.Path[rest]
 	case "query":
-		return q.Query.Get(rest)
+		_, ok = q.Query[rest]
+		v = q.Query.Get(rest)
 	case "header":
-		return q.Header.Get(rest)
+		_, ok = q.Header[http.CanonicalHeaderKey(rest)]
+		v = q.Header.Get(rest)
+	default:
+		v, ok = digOK(q.Form, strings.Split(rest, ".")...)
 	}
-	return dig(q.Form, strings.Split(rest, ".")...)
+	if !ok {
+		// Left empty, but said: a misspelt placeholder must not pass unseen.
+		q.Note("{{%s}} has no value in this request, so it was left empty", clip(name, 60))
+	}
+	return v
 }
