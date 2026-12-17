@@ -96,7 +96,7 @@ Sign-up verification, magic-link sign-in, password reset, double opt-in and invi
 
 The app's entry points for these flows (sign-up, reset, verify, magic link) go in `.agnt/mocks/app.json`.
 
-**Status (2026-12-17): not built.** Sections R–Q are built; E needs the `open_link` playbook steps and the app.json entries.
+**Status (2026-12-17): built.** Playbooks `link-scanner` (E2), `link-superseded` (E1), `link-bad-token` (E4), `link-other-device` (E3), `link-undeliverable` (E5) and `link-resend-abuse` (E6) in `internal/mocks/playbook_links.go`; the flows go under `links` in `.agnt/mocks/app.json` (`site/docs/features/mocks.md` § Flows that finish from an emailed link). They take the link from the message any email mock captured. With `TrackLinks` on, the Postmark mock wraps links in tracking redirects through itself (Postmark uses `click.pstmrk.it`), so E4's tracking wrap is exercised as in production. Expiry (E4) needs the app's own test-only `expire` request: the mock cannot move the app's clock. E3's "logged in as a different user" is judged as: the link acts for the address it was sent to, and leaves the signed-in account unchanged. Each check is proved by a buggy variant of the made-up app in `internal/mocks/linkapp_test.go`. SMS codes (Twilio) are not yet a link flow: a code has to be typed into the app, which needs an entry point the playbooks do not have.
 
 ## 3. Malformed requests (loud refusal only)
 

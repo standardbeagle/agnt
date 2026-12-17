@@ -158,6 +158,12 @@ finish, then checks what the app did about it.
 | `discount-total` | Promotion codes for 15% and 4.50 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
 | `card-declined` | The card is declined for insufficient funds; the order stays payable and the next card works |
 | `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe refuses the second |
+| `link-scanner` | A mail scanner fetches the emailed link (HEAD, then GET, no cookies) before the person clicks it |
+| `link-superseded` | The person asks for the email again; the older link must stop working |
+| `link-bad-token` | The link arrives cut short, is used twice, or has expired |
+| `link-other-device` | The link is opened on a phone with no session, and on a computer where someone else is signed in |
+| `link-undeliverable` | The address bounces, so the link never arrives |
+| `link-resend-abuse` | Eight requests in a row for one address, and probing which addresses have accounts |
 
 Each payment playbook checks the app's own state afterwards: the order's
 status, the total it recorded against what Stripe charged, and that it charged
@@ -210,6 +216,56 @@ reported as not checked, with the field it needs:
 
 `renewal-lost` reads the account as `canceled` once access has ended, so list
 what your app shows then under `account.values.canceled`.
+
+### Flows that finish from an emailed link {#link-flows}
+
+Sign-up verification, password reset, sign-in links and invites finish in the
+person's inbox. The `link-*` playbooks start the flow the way your page does,
+take the link out of the email the mock captured (from any email mock), and
+open it the ways links really get opened. A link goes through Postmark's link
+tracking when the email asked for it (`TrackLinks`), as it would in production.
+The playbooks open only links that lead back to your app on this machine; an
+email whose link points at another host, such as a hard-coded production
+domain, fails the check and says so.
+
+List each flow under `links`:
+
+```json
+{
+  "links": [{
+    "name": "signup",
+    "start": { "method": "POST", "path": "/api/signup", "body": { "email": "{email}" } },
+    "state": {
+      "path": "/api/test/account?email={email}",
+      "field": "status",
+      "values": { "done": ["verified"], "pending": ["pending"], "undeliverable": ["bounced"] }
+    },
+    "session": { "path": "/api/me", "field": "email" },
+    "expire": { "method": "POST", "path": "/api/test/expire-link", "body": { "email": "{email}" } },
+    "link": "/verify"
+  }]
+}
+```
+
+- `start` asks your app to send the email; `{email}` is an address the
+  playbook makes up for the run.
+- `state` reads the flow for that address. `done` and `pending` are required;
+  `undeliverable` is what your app shows after the provider bounced the email,
+  and `link-undeliverable` needs it.
+- After opening the link, the playbook finishes the way your page's form
+  would: a POST to the page's own address. If your page does something else,
+  give `confirm` (`{link}` is the page's path and query, `{token}` the token in
+  it).
+- `session` is optional: who is signed in on a device, read from `field`, or a
+  401. With it, a link used twice is judged by whether it signed anyone in.
+- `expire` is optional: a test-only request that expires an address's
+  outstanding link. Without it, the expired-link check reports not checked.
+- `link` picks the flow's link out of an email that has others, by path
+  prefix. `token` names the query parameter that holds the token (default
+  `token`).
+
+Each check needs evidence: a check whose email never arrived, or whose state
+your app's answer does not name, is reported as not checked rather than passed.
 
 Then ask your AI to run one:
 
@@ -273,7 +329,9 @@ demand; the right column says what a correct app does.
 
 | Case | How to make it happen | What the app should do |
 |---|---|---|
-| Hard bounce | Send to `hardbounce@bounce-testing.postmarkapp.com` (or any name `@inactive.agnt.test`). A Bounce webhook arrives, the address is suppressed on that stream, the next send to it alone is 422 ErrorCode 406 | Mark the address undeliverable; stop sending to it |
+| Hard bounce | Send to `hardbounce@bounce-testing.postmarkapp.com` (or any name `@inactive.agnt.test`). The send is accepted; 3 seconds later (Postmark: about a minute) a Bounce webhook arrives, the address is suppressed on that stream, and the next send to it alone is 422 ErrorCode 406 | Mark the address undeliverable when the bounce comes, not at send time; stop sending to it |
+| Delivered, then bounced | `event: "bounce"` with `message_id` (and `recipient`, `type`): a message already delivered bounces later, so the app sees Delivery, then Bounce | Let the later bounce win |
+| Link tracking | Send with `TrackLinks`: the links in the email go through the mock and redirect to yours, and each visit is a Click | Don't assume the link in the email is your own host |
 | Other bounce types | Send to `<type>@bounce-testing.postmarkapp.com` (`softbounce`, `transient`, `blocked`, ...) or `test@` with header `X-PM-Bounce-Type`. Only a hard bounce deactivates | Keep the address on a soft or transient bounce |
 | Some recipients inactive | Send to an active and an inactive address together: 200, `Message` "Message OK, but will not deliver to these inactive addresses: ..." | Record the skipped addresses; the rest were delivered |
 | Spam complaint | `mocks {action: "event", service: "postmark", event: "spam_complaint", params: {message_id: "..."}}`: SpamComplaint and SubscriptionChange webhooks; the address can never be reactivated | Stop sending; honour the complaint |

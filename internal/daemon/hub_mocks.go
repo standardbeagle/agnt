@@ -32,16 +32,16 @@ const mocksOffHint = "this project has no mocks: add a mocks block with the serv
 
 // mocksQuery is every MOCKS payload besides the scope.
 type mocksQuery struct {
-	Service     string         `json:"service"`
-	Unsupported bool           `json:"unsupported"`
-	Limit       int            `json:"limit"`
-	ID          string         `json:"id"`
-	Event       string         `json:"event"`
-	Params      map[string]any `json:"params"`
-	Seed        uint64         `json:"seed"`
-	WaitMs      int            `json:"wait_ms"`
+	Service     string          `json:"service"`
+	Unsupported bool            `json:"unsupported"`
+	Limit       int             `json:"limit"`
+	ID          string          `json:"id"`
+	Event       string          `json:"event"`
+	Params      map[string]any  `json:"params"`
+	Seed        uint64          `json:"seed"`
+	WaitMs      int             `json:"wait_ms"`
 	Fault       mocks.FaultSpec `json:"fault"`
-	Clear       bool           `json:"clear"`
+	Clear       bool            `json:"clear"`
 }
 
 func (d *Daemon) mocksActions() map[string]handlerFn {

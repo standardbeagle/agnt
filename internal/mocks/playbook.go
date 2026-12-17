@@ -70,7 +70,10 @@ type appSpec struct {
 		appRequest
 		Recipients []string `json:"recipients"`
 	} `json:"notify"`
-	WaitSeconds int `json:"wait_seconds"`
+	// Links are the app's flows that finish from a link in an email:
+	// sign-up, password reset, sign-in links (playbook_links.go).
+	Links       []*linkFlow `json:"links"`
+	WaitSeconds int         `json:"wait_seconds"`
 }
 
 func loadApp(dir string) (*appSpec, error) {
@@ -117,6 +120,9 @@ func loadApp(dir string) (*appSpec, error) {
 				return nil, err
 			}
 		}
+	}
+	if err := a.checkLinks(check); err != nil {
+		return nil, err
 	}
 	for n, st := range map[string]*appState{"order": a.Order, "account": a.Account} {
 		if st != nil && (st.Field == "" || len(st.Values) == 0) {
@@ -334,6 +340,14 @@ func (r *Run) choose(pb playbook, service string) error {
 			if r.app.Notify == nil || len(r.app.Notify.Recipients) < 3 {
 				missing = "notify with at least 3 recipients"
 			}
+		case "links":
+			if len(r.app.Links) == 0 {
+				missing = "links (the flows that finish from an emailed link)"
+			}
+		case "mailhook":
+			if r.mail == nil || r.mail.cfg.Webhook == "" {
+				return fmt.Errorf("%s needs to know where the app takes the email provider's webhooks (bounces): set services { <email mock> { webhook \"http://localhost:…\" } } in .agnt.kdl", pb.ID)
+			}
 		}
 		if missing != "" {
 			return fmt.Errorf("%s needs %s in %s", pb.ID, missing, AppFile)
@@ -505,6 +519,12 @@ func (a answered) String() string {
 
 // ask makes a request to the app, filling {order}, {account} and {run}.
 func (r *Run) ask(req *appRequest, vars map[string]string) answered {
+	return r.askOn(r.client, "", req, vars)
+}
+
+// askOn is ask from a given client (a device with its own cookies) and
+// User-Agent ("" leaves Go's).
+func (r *Run) askOn(client *http.Client, ua string, req *appRequest, vars map[string]string) answered {
 	sub := func(s string) string {
 		s = strings.ReplaceAll(s, "{run}", r.nonce)
 		for k, v := range vars {
@@ -532,10 +552,13 @@ func (r *Run) ask(req *appRequest, vars map[string]string) answered {
 	if body != nil {
 		hr.Header.Set("Content-Type", "application/json")
 	}
+	if ua != "" {
+		hr.Header.Set("User-Agent", ua)
+	}
 	for k, v := range req.Headers {
 		hr.Header.Set(k, sub(v))
 	}
-	resp, err := r.client.Do(hr)
+	resp, err := client.Do(hr)
 	if err != nil {
 		return answered{err: err, took: time.Since(begin)}
 	}
