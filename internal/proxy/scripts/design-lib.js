@@ -19,14 +19,16 @@
 // Page text is not collected: no element text, only the document title.
 //
 // Budgets: at most MAX_NODES elements are styled (document order, so the top
-// of a long page wins), MAX_COMPONENTS variants, MAX_LINKS links. A frame that
-// hit a budget says so in `truncated`.
+// of a long page wins), MAX_COMPONENTS variants, MAX_LINKS links. A reading
+// that hit one says so in `truncated` and carries the true totals
+// (elements_total, components_total, links_total), so the library can say
+// "read 15,000 of 23,410 elements" instead of passing a sample off as the page.
 (function() {
   'use strict';
 
-  var MAX_NODES = 4000;
+  var MAX_NODES = 15000;
   var MAX_COMPONENTS = 80;
-  var MAX_LINKS = 300;
+  var MAX_LINKS = 1000;
   var MAX_VARS = 80;
   var MAX_EXAMPLES = 2;
 
@@ -227,7 +229,7 @@
     var tokens = { font_family: {}, text_style: {}, font_size: {}, font_weight: {}, spacing: {}, radius: {}, shadow: {} };
     var comps = {};
     var compOrder = [];
-    var styled = 0, truncated = [];
+    var styled = 0, truncated = [], variantsSeen = 0;
 
     pd.walk(function(el) {
       if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
@@ -270,6 +272,7 @@
       var fp = fnv(vkey);
       var c = comps[fp];
       if (!c) {
+        variantsSeen++;
         if (compOrder.length >= MAX_COMPONENTS * 4) { truncated.push('components'); return; }
         c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind), style: st, n: 0, el: el,
           rect: opts.ignoreLayout ? null : { x: Math.round(rect.left + sx), y: Math.round(rect.top + sy), w: Math.round(rect.width), h: Math.round(rect.height) } };
@@ -300,6 +303,7 @@
     Object.keys(tokens).forEach(function(k) { outTokens[k] = finish(tokens[k]); });
 
     var links = [];
+    var linksTotal = 0;
     var seen = {};
     var anchors = pd.queryAll('a[href]');
     var origin = '';
@@ -312,7 +316,8 @@
       var p = u.pathname + u.search;
       if (seen[p]) continue;
       seen[p] = true;
-      if (links.length >= MAX_LINKS) { truncated.push('links'); break; }
+      linksTotal++;
+      if (links.length >= MAX_LINKS) { truncated.push('links'); continue; }
       links.push(p.slice(0, 512));
     }
 
@@ -341,6 +346,11 @@
       w: vw, h: vh,
       doc_h: Math.round((doc.documentElement && doc.documentElement.scrollHeight) || 0),
       nodes: styled,
+      // Every element of the page (agnt's excluded), styled or not: the
+      // denominator of a "read N of M elements" note.
+      elements_total: pd.queryAll('*').length,
+      components_total: variantsSeen,
+      links_total: linksTotal,
       truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),
       tokens: outTokens,
       vars: vars,

@@ -47,8 +47,8 @@ func TestRun_BreadthFirstOneVisitPerRoute(t *testing.T) {
 	if r.Skipped["not_same_origin_path"] != 2 {
 		t.Errorf("cross-origin skips = %d, want 2", r.Skipped["not_same_origin_path"])
 	}
-	if r.Stopped != "done" {
-		t.Errorf("stopped %q", r.Stopped)
+	if r.Stopped != "done" || r.UnvisitedCount != 0 {
+		t.Errorf("stopped %q, unvisited %v: a route read once is not unvisited", r.Stopped, r.Unvisited)
 	}
 }
 
@@ -80,6 +80,10 @@ func TestRun_SiblingCapBoundsSlugRoutes(t *testing.T) {
 	if r.Skipped["sibling_cap"] != 3 {
 		t.Errorf("sibling_cap = %d", r.Skipped["sibling_cap"])
 	}
+	// Those three posts are routes the budget kept the walk from: said so.
+	if r.UnvisitedCount != 3 || !reflect.DeepEqual(r.Unvisited, []string{"/blog/delta", "/blog/epsilon", "/blog/zeta"}) {
+		t.Errorf("unvisited %d %v", r.UnvisitedCount, r.Unvisited)
+	}
 }
 
 func TestRun_MaxPagesAndDepth(t *testing.T) {
@@ -88,9 +92,15 @@ func TestRun_MaxPagesAndDepth(t *testing.T) {
 	if got := paths(r); !reflect.DeepEqual(got, []string{"/", "/a", "/b"}) || r.Skipped["max_depth"] != 1 {
 		t.Fatalf("depth: visits %v skipped %v", got, r.Skipped)
 	}
+	if r.UnvisitedCount != 1 || r.Unvisited[0] != "/c" {
+		t.Errorf("depth: unvisited %v", r.Unvisited)
+	}
 	r = Run(context.Background(), []string{"/"}, Budget{MaxPages: 2}, s, nil)
 	if len(r.Visits) != 2 || r.Stopped != "max_pages" {
 		t.Fatalf("max pages: %v %q", paths(r), r.Stopped)
+	}
+	if r.UnvisitedCount != 1 || r.Unvisited[0] != "/b" {
+		t.Errorf("max pages: unvisited %v", r.Unvisited)
 	}
 }
 

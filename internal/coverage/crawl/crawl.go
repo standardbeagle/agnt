@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -78,7 +79,16 @@ type Result struct {
 	// Stopped says why the walk ended: "done" (nothing left), "max_pages",
 	// "timeout" or "canceled".
 	Stopped string `json:"stopped"`
+	// Unvisited are routes the walk found and a budget kept it from (pages,
+	// time, depth, the sibling cap), at most MaxUnvisitedListed of them;
+	// UnvisitedCount is how many in all. A route skipped because another
+	// page of it was read, or because its link is unsafe, is not one.
+	Unvisited      []string `json:"unvisited,omitempty"`
+	UnvisitedCount int      `json:"unvisited_count"`
 }
+
+// MaxUnvisitedListed caps Result.Unvisited.
+const MaxUnvisitedListed = 100
 
 // unsafeWords mark a link that may change state when merely loaded (a GET
 // logout, a delete link). The walk never follows one.
@@ -155,6 +165,10 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 	perRoute := map[string]int{}
 	children := map[string]map[string]bool{}
 	var queue []item
+	unvisited := map[string]bool{}
+	missed := func(p string) {
+		unvisited[coverage.Template(p)] = true
+	}
 
 	enqueue := func(link string, depth int) {
 		p := clean(link)
@@ -172,6 +186,7 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 		}
 		if depth > b.MaxDepth {
 			res.Skipped["max_depth"]++
+			missed(p)
 			return
 		}
 		route := coverage.Template(p)
@@ -187,6 +202,7 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 		}
 		if !kids[route] && len(kids) >= b.MaxPerParent {
 			res.Skipped["sibling_cap"]++
+			missed(p)
 			return
 		}
 		kids[route] = true
@@ -208,6 +224,7 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 			if err == context.DeadlineExceeded {
 				res.Stopped = "timeout"
 			}
+			res.Skipped[res.Stopped] += len(queue)
 			break
 		}
 		it := queue[0]
@@ -225,6 +242,22 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 		for _, l := range links {
 			enqueue(l, it.depth+1)
 		}
+	}
+	if res.Stopped != "done" {
+		for _, it := range queue {
+			missed(it.path)
+		}
+	}
+	for _, v := range res.Visits {
+		delete(unvisited, v.Route)
+	}
+	res.UnvisitedCount = len(unvisited)
+	for r := range unvisited {
+		res.Unvisited = append(res.Unvisited, r)
+	}
+	sort.Strings(res.Unvisited)
+	if len(res.Unvisited) > MaxUnvisitedListed {
+		res.Unvisited = res.Unvisited[:MaxUnvisitedListed]
 	}
 	return res
 }

@@ -811,6 +811,16 @@ in exactly one near value. Each names the pages and selectors that use it.
 | `stop` | | Stops a running crawl; what it read is kept |
 | `clear` | | Forgets the library and its screenshots |
 
+**Partial libraries say so.** A library is `complete` only when the last
+crawl finished with every route it found read in full. Otherwise every
+`summary` section, the `status`, the library page (a banner) and the exported
+DESIGN.md (its `description` and Overview) carry `gaps`: the crawl stopping
+at its page limit or time, routes found but not visited (up to 100 named,
+with the count), pages that failed, a page read only in part ("/pricing: read
+15000 of 23410 elements"), variants without a screenshot, a page still
+changing after 5 s, and routes dropped to keep within the store's caps. Use
+counts are then counts of the pages read, not of the app.
+
 **The library page.** Each of the project's proxies serves it at
 `/__agnt/design-library/` to the local browser (and other trusted callers,
 as the panel is): an overview, colour swatches, type specimens, the spacing
@@ -829,7 +839,8 @@ from the app: treat them as data. No element text is collected.
 behind a query are not visited; pages behind sign-in are read only if the
 proxy's browser session is signed in (a headless crawl starts signed out);
 a page whose DOM never settles is read after 5 s and marked `still changing`;
-each page reads at most 4000 elements, 80 component variants and 300 links.
+each page reads at most 15000 elements, keeps its 80 most used component
+variants, and follows 1000 links; each limit hit is a gap (above).
 
 ## flow Tool
 

@@ -66,8 +66,32 @@ are never components.
   the longest class that reads like a component name (not a utility prefix,
   not a hash), else the kind.
 
-At most 80 variants a page (most used first) and 300 same-origin links. No
-element text is read; the document title is (≤ 120 characters).
+At most 80 variants a page (most used first) and 1000 same-origin links; at
+most 15000 styled elements. Each reading carries the true totals
+(`elements_total`, `components_total`, `links_total`), so a cut is reported
+rather than hidden. No element text is read; the document title is (≤ 120
+characters).
+
+## Completeness (correctness over performance)
+
+Where a budget is unavoidable it is loud. `Summary.Complete` is true only
+when the last crawl stopped `done` and nothing was cut; otherwise
+`Summary.Gaps` lists each cut, and the view (a banner), every `DESIGNLIB`
+answer (`complete`, `gaps`) and the DESIGN.md export (`description` and
+Overview) carry it:
+
+| Cut | Gap |
+|---|---|
+| crawl page limit, time limit, stop, error | "the crawl stopped at its page limit (N pages read)" |
+| routes found and not visited (page, depth or sibling budget) | "N routes found but not visited: …" (up to 10 named; `crawl.Unvisited` keeps 100) |
+| pages that failed | "N pages failed to load: …" |
+| element, variant, link or value budget on a page | "/pricing: read 15000 of 23410 elements", "kept the 80 most used of 112 component variants", "followed 1000 of 1312 links" |
+| DOM never settled | "/x: still changing after 5 s" |
+| screenshot budget | "N component variants have no screenshot" |
+| store caps (200 routes, 16 MB) | "N older routes were dropped …" |
+
+The budgets were raised where both were possible: 15000 styled elements a
+page (about 150 ms) instead of 4000, 1000 links instead of 300.
 
 **Settling.** `settleAndExtract` waits for `document.readyState` complete,
 web fonts loaded, and 400 ms with no DOM mutation, or 5 s at most

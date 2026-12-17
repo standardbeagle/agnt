@@ -126,6 +126,9 @@ func TestDesignLib_SummarySectionsAndClear(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, r["pages"])
 	assert.EqualValues(t, 1, r["counts"].(map[string]interface{})["off_system"])
+	// No crawl has finished: every answer says the library is partial.
+	assert.Equal(t, false, r["complete"])
+	assert.Contains(t, r["gaps"].([]interface{})[0], "no crawl has finished")
 	_, err = c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "bogus"})
 	assert.ErrorContains(t, err, "unknown section")
 	_, err = c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "components", "name": "nope"})

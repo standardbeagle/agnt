@@ -128,6 +128,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	}
 	require.NotNil(t, s.Crawl)
 	require.Equal(t, "done", s.Crawl.Stopped, "crawl errors: %v", s.Crawl.Errors)
+	assert.True(t, s.Complete, "a finished crawl of whole pages is complete; gaps: %v", s.Gaps)
 	assert.Zero(t, s.Crawl.Failed, "%v", s.Crawl.Errors)
 	assert.Positive(t, s.Crawl.Skipped["unsafe"])
 
@@ -203,6 +204,33 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	for _, want := range []string{"#2463eb", "brand", "Off-system values", designlib.ShotsPath} {
 		assert.Contains(t, page, want)
 	}
+
+	// A crawl cut short by its page budget says so, with the routes it left.
+	_, err = c.DesignLibrary("CLEAR", scope, nil)
+	require.NoError(t, err)
+	_, err = c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 3, "no_shots": true})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		st, err := c.DesignLibrary("STATUS", scope, nil)
+		require.NoError(t, err)
+		return !st["crawl"].(map[string]interface{})["running"].(bool)
+	}, 2*time.Minute, 300*time.Millisecond)
+	part, err := c.DesignLibrary("SUMMARY", scope, nil)
+	require.NoError(t, err)
+	assert.Equal(t, false, part["complete"])
+	gaps := fmt.Sprint(part["gaps"])
+	assert.Contains(t, gaps, "page limit (3 pages read)")
+	assert.Contains(t, gaps, "routes found but not visited")
+	assert.Contains(t, fetchLocal(t, view), "Partial library.")
+
+	// Re-crawl in full for the screenshots and the export below.
+	_, err = c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 30})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		st, err := c.DesignLibrary("STATUS", scope, nil)
+		require.NoError(t, err)
+		return !st["crawl"].(map[string]interface{})["running"].(bool)
+	}, 3*time.Minute, 500*time.Millisecond)
 
 	// Screenshots of the library page, for review (AGNT_DESIGNLIB_SHOTS=dir).
 	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {

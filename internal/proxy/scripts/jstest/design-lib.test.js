@@ -150,6 +150,9 @@ describe('design-lib extract', () => {
     const obs = win.__devtool_designlib.extract({ ignoreLayout: true, maxNodes: 5 });
     expect(obs.nodes).toBe(5);
     expect(obs.truncated).toContain('nodes');
+    // The true size of the page travels with the sample.
+    expect(obs.elements_total).toBeGreaterThan(20);
+    expect(obs.links_total).toBe(obs.links.length);
   });
 
   it('normalises colours to hex and drops transparent ones', () => {

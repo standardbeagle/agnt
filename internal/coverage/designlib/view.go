@@ -86,6 +86,7 @@ type viewVariant struct {
 	BGClass string
 	FGClass string
 	AA      string // "AA", "AA large", "fails AA", ""
+	Off     string // why this variant is off-system, or ""
 }
 
 type viewComponent struct {
@@ -129,9 +130,13 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 	css := &cssSheet{}
 	d := viewData{S: s, Name: name, Nonce: nonce, OffSystem: len(s.Outliers)}
 	near := map[string]string{}
+	offVariant := map[string]string{}
 	for _, o := range s.Outliers {
-		if o.Kind == "color" {
+		switch o.Kind {
+		case "color":
 			near[o.Value] = o.Nearest
+		case "variant":
+			offVariant[o.FP] = o.Why
 		}
 	}
 	colorClass := map[string]string{}
@@ -201,7 +206,7 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 				border = "border:" + st.Border
 			}
 			css.rule(cls, decl("background", st.BG, safeVal), decl("color", st.Color, safeVal), decl("border-radius", st.Radius, safeLen), border)
-			vv := viewVariant{Variant: v, Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color]}
+			vv := viewVariant{Variant: v, Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color], Off: offVariant[v.FP]}
 			if v.Shot {
 				vv.ShotURL = ShotsPath + v.FP + ".png"
 			}
@@ -314,6 +319,9 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 .pair{display:inline-flex;gap:4px;align-items:center}
 .pair .dot{width:16px;height:16px}
 .fix{margin-top:4px;color:var(--ok);font-weight:600}
+.partial{margin:16px 28px 0;padding:12px 16px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;color:#78350f}
+.partial ul{margin:6px 0 0;padding-left:20px}
+.complete{color:var(--ok);font-weight:600}
 .empty{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
 @media (max-width:800px){.wrap{grid-template-columns:1fr}.side{display:none}.type .row{grid-template-columns:1fr}}
 `
@@ -324,6 +332,7 @@ const viewHTML = `<!DOCTYPE html>
 <style nonce="{{.Nonce}}">{{.CSS}}</style></head>
 <body>
 <div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{if .S.Crawl}} · last crawl {{.S.Crawl.Visited}} visited{{if .S.Crawl.Failed}}, {{.S.Crawl.Failed}} failed{{end}}, stopped: {{.S.Crawl.Stopped}}{{end}}</div></div>
+{{if and .S.Gaps (gt .S.Pages 0)}}<div class="partial"><b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
 <div class="wrap">
 <nav class="side">
@@ -340,7 +349,7 @@ const viewHTML = `<!DOCTYPE html>
 <section id="overview"><h2>Overview</h2>
 <p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
 <div class="stats">
-<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read</div></div>
+<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read{{if .S.Complete}} · <span class="complete">complete</span>{{else}} · partial{{end}}</div></div>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
@@ -383,7 +392,7 @@ const viewHTML = `<!DOCTYPE html>
 {{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 <div class="variants">{{range .Variants}}<div class="var">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{else}}<span class="fallback {{.Class}}">{{.Name}}</span>{{end}}</div>
-<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
+{{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
 {{if .Style.Color}}<dt>text</dt><dd class="mono"><span class="dot {{.FGClass}}"></span>{{.Style.Color}}</dd>{{end}}

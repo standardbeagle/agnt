@@ -282,7 +282,10 @@ func designSection(s *designlib.Summary, section string, limit int, name string)
 	}
 	limit = min(limit, 500)
 	capList := func(n int) int { return min(n, limit) }
-	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt}
+	// Every section says whether the library is whole, so no count is read
+	// as the app's when it is only the pages that were reached.
+	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt,
+		"complete": s.Complete, "gaps": s.Gaps}
 	switch section {
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
@@ -414,6 +417,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 
 func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, base string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
+	var v *designVisitor
 	sess := chromedp.NewSession(chromedp.SessionConfig{
 		ID: "design-library", URL: "about:blank", Headless: true,
 		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
@@ -421,7 +425,11 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		Timeout:    designNavTimeout,
 	})
 	finish := func(res crawl.Result, errText string) {
-		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped}
+		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
+			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
+		if v != nil {
+			rec.ShotsSkipped = v.skipped
+		}
 		for _, v := range res.Visits {
 			if v.Error == "" {
 				rec.Visited++
@@ -450,7 +458,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	}
 	defer sess.Stop(context.Background())
 
-	v := &designVisitor{sess: sess, base: base, store: st, shots: shots, state: c}
+	v = &designVisitor{sess: sess, base: base, store: st, shots: shots, state: c}
 	res := crawl.Run(ctx, start, budget, v, func(vis crawl.Visit) {
 		c.mu.Lock()
 		if vis.Error == "" {
@@ -481,6 +489,8 @@ type designVisitor struct {
 	shots bool
 	state *designCrawlState
 	taken int
+	// skipped counts new variants left without a screenshot by a budget.
+	skipped int
 }
 
 // hideAgntChrome hides agnt's own floating UI in the shell so it never
@@ -547,12 +557,18 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 	comps := append([]designlib.PageComponent(nil), obs.Components...)
 	sort.SliceStable(comps, func(i, j int) bool { return comps[i].N > comps[j].N })
 	n := 0
-	for _, c := range comps {
-		if n >= designShotsPerPage || v.taken >= designShotsPerCrawl || ctx.Err() != nil {
-			return
-		}
+	for i, c := range comps {
 		if c.Sel == "" || v.store.HasShot(c.FP) || c.Kind == "header" || c.Kind == "footer" {
 			continue
+		}
+		if n >= designShotsPerPage || v.taken >= designShotsPerCrawl || ctx.Err() != nil {
+			// Count what the budget leaves out, so the library says so.
+			for _, rest := range comps[i:] {
+				if rest.Sel != "" && !v.store.HasShot(rest.FP) && rest.Kind != "header" && rest.Kind != "footer" {
+					v.skipped++
+				}
+			}
+			return
 		}
 		var rect struct {
 			X, Y, W, H float64
@@ -584,7 +600,7 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 		}
 		if err := v.store.PutShot(c.FP, png); err != nil {
 			if errors.Is(err, designlib.ErrShotBudget) {
-				return
+				v.skipped++
 			}
 			continue
 		}

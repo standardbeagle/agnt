@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,6 +165,13 @@ func TestSummarize_FindsEachPlantedDrift(t *testing.T) {
 	}
 	if variant == nil || !strings.Contains(variant.Why, "#2463eb instead of #2563eb") {
 		t.Fatalf("variant outlier %+v", variant)
+	}
+	if variant.FP != "b0000002" {
+		t.Errorf("variant outlier names fp %q", variant.FP)
+	}
+	html, _ := RenderView(s, "Shop", "n")
+	if !strings.Contains(string(html), `<div class="flag">off-system</div><div class="dim">this button differs`) {
+		t.Error("the drifted variant is not marked on its component card")
 	}
 }
 
@@ -463,5 +471,61 @@ func TestSummary_JSONRoundTrip(t *testing.T) {
 	var back Summary
 	if err := json.Unmarshal(raw, &back); err != nil || back.Pages != 3 {
 		t.Fatalf("%v %+v", err, back.Pages)
+	}
+}
+
+// A library is complete only when the crawl finished with nothing left out;
+// otherwise every surface says what is missing (the user's rule: never pass
+// partial data off as complete).
+func TestSummary_PartialIsSaidEverywhere(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range shop(t) {
+		st.Add(p.Obs, p.VisitedAt)
+	}
+	st.SetCrawl(Crawl{Stopped: "done", Visited: 3})
+	if s := st.Summary(); !s.Complete || len(s.Gaps) != 0 {
+		t.Fatalf("a finished crawl with whole pages is complete: %v %v", s.Complete, s.Gaps)
+	}
+
+	st.SetCrawl(Crawl{Stopped: "max_pages", Visited: 3, Unvisited: []string{"/about", "/blog"}, UnvisitedCount: 2, ShotsSkipped: 4})
+	big := page(t, "/pricing", map[string]map[string]TokenUse{"spacing": {"8px": use(3)}})
+	big.Nodes, big.Elements, big.Truncated = 15000, 23410, []string{"nodes"}
+	big.CompTotal = 120
+	big.Settle = "low"
+	st.Add(big, time.Now())
+	s := st.Summary()
+	if s.Complete {
+		t.Fatal("a crawl stopped at its page limit is reported complete")
+	}
+	all := strings.Join(s.Gaps, "\n")
+	for _, want := range []string{"page limit (3 pages read)", "2 routes found but not visited", "/about, /blog",
+		"/pricing: read 15000 of 23410 elements", "4 component variants have no screenshot", "/pricing: still changing"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("gaps lack %q:\n%s", want, all)
+		}
+	}
+	md := string(DesignMD(s, "Shop"))
+	if !strings.Contains(md, "PARTIAL: read from part of the app only") || !strings.Contains(md, "**This system is partial.**") {
+		t.Error("DESIGN.md does not say it is partial")
+	}
+	html, _ := RenderView(s, "Shop", "n")
+	if !strings.Contains(string(html), "Partial library.") || !strings.Contains(string(html), "2 routes found but not visited") {
+		t.Error("the library page does not say it is partial")
+	}
+}
+
+func TestSummary_EvictionIsAGap(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	at := time.Now()
+	for i := 0; i < MaxPages+2; i++ {
+		st.Add(page(t, fmt.Sprintf("/p%d/x", i), nil), at.Add(time.Duration(i)*time.Second))
+	}
+	st.SetCrawl(Crawl{Stopped: "done"})
+	s := st.Summary()
+	if s.Complete || !strings.Contains(strings.Join(s.Gaps, " "), "2 older routes were dropped") {
+		t.Errorf("eviction not reported: %v", s.Gaps)
 	}
 }

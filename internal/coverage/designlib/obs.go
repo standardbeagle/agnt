@@ -89,7 +89,10 @@ type PageObs struct {
 	W          int                            `json:"w"`
 	H          int                            `json:"h"`
 	DocH       int                            `json:"doc_h"`
-	Nodes      int                            `json:"nodes"`
+	Nodes      int                            `json:"nodes"`            // elements read (styled)
+	Elements   int                            `json:"elements_total"`   // every element of the page
+	CompTotal  int                            `json:"components_total"` // component variants seen, kept or not
+	LinksTotal int                            `json:"links_total"`      // same-origin links on the page, kept or not
 	Truncated  []string                       `json:"truncated,omitempty"`
 	Settle     string                         `json:"settle,omitempty"`
 	SettleMs   int                            `json:"settle_ms,omitempty"`
@@ -143,15 +146,20 @@ func (o *PageObs) Validate() error {
 		return fmt.Errorf("observation url %q is not a same-origin path", o.URL)
 	}
 	o.Title = clean(o.Title, MaxTitleLen)
-	if o.W < 0 || o.W > 10000 || o.H < 0 || o.H > 10000 || o.Nodes < 0 || o.DocH < 0 {
+	if o.W < 0 || o.W > 10000 || o.H < 0 || o.H > 10000 || o.Nodes < 0 || o.DocH < 0 ||
+		o.Elements < 0 || o.CompTotal < 0 || o.LinksTotal < 0 {
 		return fmt.Errorf("observation geometry out of range")
 	}
+	// A total below what was kept is not a total.
+	o.Elements = max(o.Elements, o.Nodes)
+	o.CompTotal = max(o.CompTotal, len(o.Components))
+	o.LinksTotal = max(o.LinksTotal, len(o.Links))
 	if !settleVals[o.Settle] {
 		o.Settle = ""
 	}
 	var trunc []string
 	for _, t := range o.Truncated {
-		if t == "nodes" || t == "components" || t == "links" {
+		if t == "nodes" || t == "components" || t == "links" || t == "values" {
 			trunc = append(trunc, t)
 		}
 	}
@@ -233,6 +241,8 @@ func (o *PageObs) Validate() error {
 		}
 	}
 	o.Links = links
+	o.CompTotal = max(o.CompTotal, len(o.Components))
+	o.LinksTotal = max(o.LinksTotal, len(o.Links))
 	return nil
 }
 

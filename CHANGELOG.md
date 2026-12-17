@@ -13,7 +13,9 @@
   that use them. The library is a page at `/__agnt/design-library/` on the
   project's proxy, JSON for the AI assistant (`summary`), and a `DESIGN.md`
   in the google-labs-code format (`export`). Needs `component_extract`, and
-  `whole_site` to crawl.
+  `whole_site` to crawl. A library cut short by any budget (pages, time, elements
+  read, screenshots) says so on the page, in every answer and in the export,
+  naming what is missing; it is called complete only when nothing is.
 - **Mocks: the Postmark mock checks a declared server token.** With
   `token "<guid>"` on `services.postmark`, a wrong token is refused (401,
   ErrorCode 10) even when it is shaped like a GUID, so an app sending the wrong

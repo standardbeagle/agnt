@@ -46,6 +46,11 @@ type Crawl struct {
 	Stopped   string         `json:"stopped"`
 	Skipped   map[string]int `json:"skipped,omitempty"`
 	Errors    []string       `json:"errors,omitempty"` // first few page errors, "path: error"
+	// Routes a budget kept the crawl from (up to 100), and how many in all.
+	Unvisited      []string `json:"unvisited,omitempty"`
+	UnvisitedCount int      `json:"unvisited_count,omitempty"`
+	// Component variants left without a screenshot by the shot budget.
+	ShotsSkipped int `json:"shots_skipped,omitempty"`
 }
 
 type file struct {
@@ -53,6 +58,10 @@ type file struct {
 	Pages   map[string]*Page `json:"pages"`
 	Shots   map[string]int   `json:"shots"` // variant fp -> bytes on disk
 	Crawl   *Crawl           `json:"crawl,omitempty"`
+	// Evicted counts routes dropped to keep within MaxPages or
+	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
+	Evicted       int      `json:"evicted,omitempty"`
+	EvictedRoutes []string `json:"evicted_routes,omitempty"`
 }
 
 // Store is one project's library, held in memory and saved to
@@ -116,6 +125,11 @@ func (s *Store) dropOldestLocked() {
 	}
 	if oldest != nil {
 		delete(s.data.Pages, oldest.Route)
+		s.data.Evicted++
+		s.data.EvictedRoutes = append(s.data.EvictedRoutes, oldest.Route)
+		if len(s.data.EvictedRoutes) > 20 {
+			s.data.EvictedRoutes = s.data.EvictedRoutes[len(s.data.EvictedRoutes)-20:]
+		}
 	}
 }
 
@@ -278,9 +292,11 @@ func (s *Store) Summary() *Summary {
 		c := *s.data.Crawl
 		crawl = &c
 	}
+	evicted, evictedRoutes := s.data.Evicted, append([]string(nil), s.data.EvictedRoutes...)
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Crawl = crawl
+	sum.addLibraryGaps(crawl, evicted, evictedRoutes)
 	return sum
 }
 

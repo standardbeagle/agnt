@@ -90,7 +90,15 @@ replaces a DESIGN.md it did not write unless you pass `overwrite: true`.
 - The crawl starts signed out: pages behind sign-in are not read.
 - A page whose content never stops changing is read after 5 seconds and marked
   as still changing.
-- Each page reads at most 4,000 elements, 80 component variants and 300 links.
+- Each page reads at most 15,000 elements, keeps its 80 most used component
+  variants and follows 1,000 links.
+
+Whenever a limit cuts something out, the library says so: the page shows a
+"Partial library" banner listing what is missing ("the crawl stopped at its
+page limit", "37 routes found but not visited", "/pricing: read 15,000 of
+23,410 elements"), the AI assistant gets the same list with every answer,
+and the exported DESIGN.md is marked partial. A library is called complete
+only when the crawl read every route it found, in full.
 
 The library is stored in `.agnt/design-library/` (git-ignored). It keeps
 selectors, paths and page titles from your app, never element text.

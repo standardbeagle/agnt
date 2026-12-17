@@ -70,8 +70,9 @@ type Component struct {
 // Outlier is a value that is almost, but not quite, a system value: the
 // drift a design library exists to catch.
 type Outlier struct {
-	Kind        string    `json:"kind"`  // color, spacing, radius, font_size, font_family, variant
-	Value       string    `json:"value"` // the off-system value (for a variant: its name)
+	Kind        string    `json:"kind"`         // color, spacing, radius, font_size, font_family, variant
+	FP          string    `json:"fp,omitempty"` // for a variant: its fingerprint (summary section components)
+	Value       string    `json:"value"`        // the off-system value (for a variant: its name)
 	Nearest     string    `json:"nearest"`
 	NearestName string    `json:"nearest_name,omitempty"`
 	Uses        int       `json:"uses"`
@@ -92,6 +93,9 @@ type RouteInfo struct {
 	Components int       `json:"components"`
 	Truncated  []string  `json:"truncated,omitempty"`
 	Settle     string    `json:"settle,omitempty"`
+	// Notes say what of this page was not read: "read 15000 of 23410
+	// elements", "still changing after 5 s".
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Scale describes a spacing grid the site mostly keeps to.
@@ -102,7 +106,12 @@ type Scale struct {
 
 // Summary is the library across pages.
 type Summary struct {
-	GeneratedAt time.Time   `json:"generated_at"`
+	GeneratedAt time.Time `json:"generated_at"`
+	// Complete is true only when the last crawl finished with nothing left
+	// out: every route it found was read, in full. Otherwise Gaps says what
+	// is missing, and every count below is a count of what was read.
+	Complete    bool        `json:"complete"`
+	Gaps        []string    `json:"gaps,omitempty"`
 	Pages       int         `json:"pages"`
 	Routes      []RouteInfo `json:"routes"`
 	Colors      []Token     `json:"colors"`
@@ -202,8 +211,12 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 		for range p.Obs.Components {
 			comps++
 		}
-		s.Routes = append(s.Routes, RouteInfo{Route: p.Route, Path: p.Path, Title: p.Obs.Title, VisitedAt: p.VisitedAt,
-			Components: comps, Truncated: p.Obs.Truncated, Settle: p.Obs.Settle})
+		ri := RouteInfo{Route: p.Route, Path: p.Path, Title: p.Obs.Title, VisitedAt: p.VisitedAt,
+			Components: comps, Truncated: p.Obs.Truncated, Settle: p.Obs.Settle, Notes: pageNotes(p.Obs)}
+		for _, n := range ri.Notes {
+			s.Gaps = append(s.Gaps, p.Path+": "+n)
+		}
+		s.Routes = append(s.Routes, ri)
 		names := make([]string, 0, len(p.Obs.Vars))
 		for k := range p.Obs.Vars {
 			names = append(names, k)
@@ -309,6 +322,79 @@ func slicesContains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// pageNotes says what of one page's reading is partial.
+func pageNotes(o PageObs) []string {
+	var notes []string
+	if o.Elements > o.Nodes && contains(o.Truncated, "nodes") {
+		notes = append(notes, fmt.Sprintf("read %d of %d elements (the rest of the page is not in the library)", o.Nodes, o.Elements))
+	}
+	if o.CompTotal > len(o.Components) {
+		notes = append(notes, fmt.Sprintf("kept the %d most used of %d component variants", len(o.Components), o.CompTotal))
+	}
+	if o.LinksTotal > len(o.Links) {
+		notes = append(notes, fmt.Sprintf("followed %d of %d links", len(o.Links), o.LinksTotal))
+	}
+	if contains(o.Truncated, "values") {
+		notes = append(notes, fmt.Sprintf("kept %d values per token kind; more were in use", MaxValuesPerKind))
+	}
+	if o.Settle == "low" {
+		notes = append(notes, "still changing after 5 s; read as it stood")
+	}
+	return notes
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// addLibraryGaps adds what the crawl and the store left out, and decides
+// Complete.
+func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string) {
+	var gaps []string
+	switch {
+	case c == nil:
+		if s.Pages > 0 {
+			gaps = append(gaps, "no crawl has finished: these pages were read some other way, and the rest of the app was not")
+		}
+	default:
+		switch c.Stopped {
+		case "done":
+		case "max_pages":
+			gaps = append(gaps, fmt.Sprintf("the crawl stopped at its page limit (%d pages read)", c.Visited))
+		case "timeout":
+			gaps = append(gaps, "the crawl ran out of time")
+		case "canceled":
+			gaps = append(gaps, "the crawl was stopped before it finished")
+		default:
+			gaps = append(gaps, "the crawl ended with an error: "+strings.Join(c.Errors, "; "))
+		}
+		if c.UnvisitedCount > 0 {
+			list := c.Unvisited
+			more := ""
+			if len(list) > 10 {
+				list, more = list[:10], fmt.Sprintf(" and %d more", c.UnvisitedCount-10)
+			}
+			gaps = append(gaps, fmt.Sprintf("%d routes found but not visited (page, depth or sibling budget): %s%s", c.UnvisitedCount, strings.Join(list, ", "), more))
+		}
+		if c.Failed > 0 {
+			gaps = append(gaps, fmt.Sprintf("%d pages failed to load: %s", c.Failed, strings.Join(c.Errors, "; ")))
+		}
+		if c.ShotsSkipped > 0 {
+			gaps = append(gaps, fmt.Sprintf("%d component variants have no screenshot (screenshot budget)", c.ShotsSkipped))
+		}
+	}
+	if evicted > 0 {
+		gaps = append(gaps, fmt.Sprintf("%d older routes were dropped to keep the library within %d routes and %d MB: %s", evicted, MaxPages, MaxFileBytes>>20, strings.Join(evictedRoutes, ", ")))
+	}
+	s.Gaps = append(gaps, s.Gaps...)
+	s.Complete = s.Pages > 0 && len(s.Gaps) == 0
 }
 
 // normalizeVarValue renders a custom property's value the way the tokens
@@ -671,7 +757,7 @@ func outliers(s *Summary) []Outlier {
 			if !found {
 				continue
 			}
-			out = append(out, Outlier{Kind: "variant", Value: c.Name + " (" + v.FP + ")", Nearest: c.Name + " (" + main.FP + ")",
+			out = append(out, Outlier{Kind: "variant", FP: v.FP, Value: c.Name + " (" + v.FP + ")", Nearest: c.Name + " (" + main.FP + ")",
 				Uses: v.Uses, NearestUses: main.Uses,
 				Why:    fmt.Sprintf("this %s differs from the %s variant %s only in %s: %s instead of %s", c.Kind, c.Name, main.FP, field, b, a),
 				Routes: v.Routes, Examples: []Example{v.Example}})
