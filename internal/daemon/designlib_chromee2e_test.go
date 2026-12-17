@@ -113,7 +113,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 
 	sumAny, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "all"})
 	require.NoError(t, err)
-	raw, _ := json.Marshal(sumAny)
+	raw, _ := json.Marshal(sumAny["library"])
 	var s designlib.Summary
 	require.NoError(t, json.Unmarshal(raw, &s))
 
