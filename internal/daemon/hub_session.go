@@ -16,6 +16,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
 
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -206,6 +207,9 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 		}
 	}()
 
+	if seams.Enabled {
+		seams.At("session.register.begin")
+	}
 	if err := d.sessionRegistry.Register(session); err != nil {
 		// Only an already-exists collision is a legitimate re-registration
 		// (reconnect). Any other Register failure (e.g. empty code) is a real

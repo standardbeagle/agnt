@@ -1,0 +1,56 @@
+// UNPROTECTED VARIANT of ../idle-exit-race.kdl: no admission gate. A client accepted between the idle
+// decision and the listener closing is served, and its process is killed by the shutdown.
+// `statewalk check` must report `served-work-survives` broken (models/races/expect-violations.sh):
+// decide, connect, run, stop.
+model "unprotected-idle-exit-race"
+fixture "isolated-daemon-idle"
+
+actor "daemon" role="daemon"
+
+machine "Daemon" {
+    state "Serving" initial=#true terminal=#true observe="answers PING; the idle watcher has not decided"
+    state "Exiting" observe="decided to exit idle, parked at daemon.idle.decided; the listener is still open"
+    state "Gone" terminal=#true observe="Stop returned: the listener is closed"
+    instance "d"
+
+    action "decide" environment=#true description="the watcher sees no client, nothing in flight and nothing running" {
+        move from="Serving" to="Exiting"
+        roles "daemon"
+        requires "c1 is Away and w is None" bound=#true
+    }
+    action "stop" environment=#true description="Daemon.Stop: the listener closes, connections close, managed processes are stopped" {
+        move from="Exiting" to="Gone"
+        roles "daemon"
+        effect instance="w" from="Running" to="Killed"
+        effect instance="c1" from="Connected" to="Dropped"
+    }
+}
+
+machine "Client" {
+    state "Away" initial=#true terminal=#true observe="not connected"
+    state "Connected" observe="accepted by the hub, no command sent"
+    state "Served" terminal=#true observe="its RUN was answered with the started process"
+    state "Dropped" terminal=#true observe="its connection was closed before it sent anything"
+    instance "c1"
+
+    action "connect" environment=#true description="the hub accepts the connection (the listener is open until Stop)" {
+        move from="Away" to="Connected"
+        roles "daemon"
+        requires "d in (Serving, Exiting)" bound=#true
+    }
+    action "run" environment=#true description="the RUN is handled: it starts the process" {
+        move from="Connected" to="Served"
+        roles "daemon"
+        requires "d in (Serving, Exiting)" bound=#true
+        effect instance="w" from="None" to="Running"
+    }
+}
+
+machine "Work" {
+    state "None" initial=#true terminal=#true observe="no process"
+    state "Running" terminal=#true observe="the process runs"
+    state "Killed" terminal=#true observe="the process was killed by the daemon's shutdown"
+    instance "w"
+}
+
+invariant "served-work-survives" "count(Work, Killed) == 0"

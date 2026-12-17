@@ -13,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
@@ -650,6 +651,9 @@ func (d *Daemon) hubHandleProcRestart(ctx context.Context, conn *hubpkg.Connecti
 // kept, so a restart from an unbound connection does not cut the process off
 // from its session's incident inbox.
 func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProcess, callerSession string) (*goprocess.ManagedProcess, error) {
+	if seams.Enabled {
+		seams.At("proc.restart.begin")
+	}
 	pm := d.hub.ProcessManager()
 	processID := proc.ID
 
@@ -706,6 +710,9 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 		d.autoRestarter.Register(processID, restartConfig, command, args, restartEnv, expectedPorts, projectPath, restartDir)
 	}
 
+	if seams.Enabled {
+		seams.At("proc.restart.stopping")
+	}
 	// Stop the process if running
 	if proc.State().String() == "running" {
 		// Mark this stop as daemon-initiated so the health.OutageClassifier
@@ -746,8 +753,14 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	// the timestamp boundary.
 	d.maybeRetireOnProcStop(processID)
 
+	if seams.Enabled {
+		seams.At("proc.restart.removing")
+	}
 	// Remove the old process registration
 	pm.RemoveByPath(processID, projectPath)
+	if seams.Enabled {
+		seams.At("proc.restart.spawning")
+	}
 	d.retireIncidentProcessOwner(processID)
 	d.registerIncidentProcessOwner(processID, ownerSession)
 

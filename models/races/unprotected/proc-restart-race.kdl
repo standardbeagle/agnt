@@ -1,0 +1,79 @@
+// UNPROTECTED VARIANT of ../proc-restart-race.kdl: restartProcess as it was before the per-process
+// gate. Each restart acts on the process it resolved, with nothing ordering it against the other.
+// `statewalk check` on it must report `one-live` and `live-is-registered` broken, and TLC must find the
+// same; models/races/expect-violations.sh checks both. The driver runs its scenarios against a build
+// without the gate (AGNT_RACE_UNFIXED=1) to show the counterexample in the code.
+//
+// The counterexample: resolve r1, resolve r2, stop r1, remove r1, spawnB r1, stop r2 (old is already
+// stopped), remove r2 (deletes b's key: b runs on, unregistered), spawnC r2.
+model "unprotected-proc-restart-race"
+fixture "proc-dev-running"
+
+actor "daemon" role="daemon"
+
+machine "Key" {
+    state "Old" initial=#true terminal=#true observe="GetByPath(dev) is the original process"
+    state "Empty" terminal=#true observe="GetByPath(dev) finds nothing"
+    state "B" terminal=#true observe="GetByPath(dev) is r1's new process"
+    state "C" terminal=#true observe="GetByPath(dev) is r2's new process"
+    instance "key"
+}
+
+machine "Proc" {
+    state "Unspawned" terminal=#true observe="not started yet"
+    state "Running" terminal=#true observe="its pid is alive"
+    state "Stopped" terminal=#true observe="its pid is gone"
+    instance "old" initial="Running"
+    instance "b" initial="Unspawned"
+    instance "c" initial="Unspawned"
+}
+
+machine "Restart" {
+    state "Asked" initial=#true observe="in restartProcess, parked at proc.restart.begin"
+    state "Resolved" observe="holds the process it resolved, parked at proc.restart.stopping"
+    state "Stopped" observe="stopped it, parked at proc.restart.removing"
+    state "Removed" observe="deleted the key, parked at proc.restart.spawning"
+    state "Done" terminal=#true observe="returned the process it started"
+    state "Reused" terminal=#true observe="StartOrReuse found the key running and returned that process"
+    instance "r1"
+    instance "r2"
+
+    action "resolve" environment=#true description="restartProcess begins with the process its handler resolved" {
+        move from="Asked" to="Resolved"
+        roles "daemon"
+    }
+    action "stop" environment=#true {
+        move from="Resolved" to="Stopped"
+        roles "daemon"
+        effect instance="old" from="Running" to="Stopped"
+    }
+    action "remove" environment=#true description="RemoveByPath: deletes whatever the key holds" {
+        move from="Stopped" to="Removed"
+        roles "daemon"
+        effect instance="key" from="Old" to="Empty"
+        effect instance="key" from="B" to="Empty"
+        effect instance="key" from="C" to="Empty"
+    }
+    action "spawnB" environment=#true {
+        move from="Removed" to="Done"
+        roles "daemon"
+        requires "self == r1 and key is Empty" bound=#true
+        effect instance="key" from="Empty" to="B"
+        effect instance="b" from="Unspawned" to="Running"
+    }
+    action "spawnC" environment=#true {
+        move from="Removed" to="Done"
+        roles "daemon"
+        requires "self == r2 and key is Empty" bound=#true
+        effect instance="key" from="Empty" to="C"
+        effect instance="c" from="Unspawned" to="Running"
+    }
+    action "reuse" environment=#true description="StartOrReuse finds the other restart's process Running and returns it" {
+        move from="Removed" to="Reused"
+        roles "daemon"
+        requires "key in (B, C)" bound=#true
+    }
+}
+
+invariant "one-live" "count(Proc, Running) <= 1"
+invariant "live-is-registered" "(old is Running => key is Old) and (b is Running => key is B) and (c is Running => key is C)"

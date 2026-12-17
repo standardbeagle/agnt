@@ -12,6 +12,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/tunnel"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -229,6 +230,20 @@ func (d *Daemon) hubHandleProxyStop(ctx context.Context, conn *hubpkg.Connection
 		return conn.WriteErr(hubproto.ErrNotFound, err.Error())
 	}
 
+	if stopErr := d.stopProxyResolved(ctx, p, conn.SessionCode()); stopErr != nil {
+		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("proxy %s removed, but its shutdown failed: %v", p.ID, stopErr))
+	}
+	return conn.WriteOK("proxy stopped")
+}
+
+// stopProxyResolved stops the proxy PROXY STOP resolved and retires its
+// bookkeeping: incident owner, admin entry, persisted state. The other
+// sessions of its project are told. A not-found stop (a concurrent stop
+// retired it first) meets the stop intent and is no error.
+func (d *Daemon) stopProxyResolved(ctx context.Context, p *proxy.ProxyServer, callerSession string) error {
+	if seams.Enabled {
+		seams.At("proxy.stop.begin")
+	}
 	// Stop using the resolved full ID. The manager deregisters the proxy even
 	// when its shutdown reports an error, so the rest of the cleanup runs
 	// either way: skipping it left the proxy in persisted state (back on the
@@ -240,14 +255,12 @@ func (d *Daemon) hubHandleProxyStop(ctx context.Context, conn *hubpkg.Connection
 	// Remove from persisted state, and tell the project's other sessions: the
 	// proxy was theirs too.
 	d.unpersistProxy(p.ID)
-	d.tellProxyStopped(p.Path, p.ID, conn.SessionCode())
+	d.tellProxyStopped(p.Path, p.ID, callerSession)
 
-	// Not found here means a concurrent stop retired it first: the stop
-	// intent is met.
 	if stopErr != nil && !errors.Is(stopErr, proxy.ErrProxyNotFound) {
-		return conn.WriteErr(hubproto.ErrInternal, fmt.Sprintf("proxy %s removed, but its shutdown failed: %v", p.ID, stopErr))
+		return stopErr
 	}
-	return conn.WriteOK("proxy stopped")
+	return nil
 }
 
 // hubHandleProxyStatus handles PROXY STATUS command.
@@ -569,6 +582,9 @@ func (d *Daemon) hubHandleProxyRestart(ctx context.Context, conn *hubpkg.Connect
 // callerSession becomes the new server's incident owner; when the caller has
 // none, the previous owner is kept.
 func (d *Daemon) restartProxy(ctx context.Context, p *proxy.ProxyServer, callerSession string) (*proxy.ProxyServer, error) {
+	if seams.Enabled {
+		seams.At("proxy.restart.begin")
+	}
 	// The proxy's own id is the only one that may be used. A caller's argument
 	// may be a single component of a compound id -- "dev" for
 	// "myapp-abc1:dev:localhost-3000" -- and carrying that through would
@@ -609,6 +625,9 @@ func (d *Daemon) restartProxy(ctx context.Context, p *proxy.ProxyServer, callerS
 	// script↔proxy index along with the rest of the per-proxy tracking.
 	linkedScript := d.linkedScriptForProxy(p.ID)
 
+	if seams.Enabled {
+		seams.At("proxy.restart.replacing")
+	}
 	// The admin entry belongs to the server that is going away. It is retired
 	// here and registered again below against the new one, because a restart
 	// need not come back on the same port: the entry would otherwise keep
@@ -672,6 +691,9 @@ func (d *Daemon) restartProxy(ctx context.Context, p *proxy.ProxyServer, callerS
 		return nil, err
 	}
 
+	if seams.Enabled {
+		seams.At("proxy.restart.replaced")
+	}
 	d.registerIncidentProxyOwner(newProxy.ID, ownerSession)
 	if linkedScript != "" {
 		// Untrack first: a failed Stop above leaves the old link in place,

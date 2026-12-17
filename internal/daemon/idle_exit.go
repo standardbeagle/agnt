@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 )
 
 // DefaultIsolatedIdleExit is how long an isolated daemon (one on a socket other than the
@@ -92,6 +93,9 @@ func (d *Daemon) watchIdle(after, interval time.Duration) {
 		case now := <-ticker.C:
 			if !clock.observe(now, d.busyReason() != "") {
 				continue
+			}
+			if seams.Enabled {
+				seams.At("daemon.idle.decided")
 			}
 			msg := fmt.Sprintf("no client and nothing running for %s on isolated socket %s; exiting (%s to change)", after, d.hub.SocketPath(), IdleExitEnv)
 			d.daemonStartupLog("info", "idle_exit", msg)

@@ -1,0 +1,57 @@
+// UNPROTECTED VARIANT of ../daemon-replace-race.kdl: the restart waits only for the socket to stop
+// answering (daemonLifecycle.waitForExit, DaemonUpgrader.waitForDaemonExit before the fix).
+// `statewalk check` must report both invariants broken (models/races/expect-violations.sh): send,
+// seesGone (the listener is closed, the old daemon is still stopping), start.
+model "unprotected-daemon-replace-race"
+fixture "daemon-running-with-work"
+
+actor "daemon" role="daemon"
+
+machine "Old" {
+    state "Serving" initial=#true observe="answers on the socket"
+    state "Stopping" observe="listener closed (nothing answers on the socket); its pid is alive"
+    state "Exited" terminal=#true observe="its pid is gone; it stopped its own work"
+    state "Killed" terminal=#true observe="killed by the new daemon's start while stopping"
+    instance "od"
+
+    action "finish" environment=#true description="stops its process groups, writes its final state, exits" {
+        move from="Stopping" to="Exited"
+        roles "daemon"
+        effect instance="w" from="Running" to="Stopped"
+    }
+}
+
+machine "Work" {
+    state "Running" initial=#true observe="a managed process of the old daemon runs"
+    state "Stopped" terminal=#true observe="stopped by the old daemon's shutdown"
+    state "Orphaned" terminal=#true observe="runs with no daemon tracking it"
+    instance "w"
+}
+
+machine "Restart" {
+    state "Asked" initial=#true observe="agnt daemon restart has started"
+    state "Sent" observe="SHUTDOWN sent; waiting for the old daemon"
+    state "Starting" observe="decided the old daemon is gone; starting the new one"
+    state "Done" terminal=#true observe="the new daemon answers"
+    instance "r"
+
+    action "send" environment=#true description="reads the old pid, sends SHUTDOWN" {
+        move from="Asked" to="Sent"
+        roles "daemon"
+        effect instance="od" from="Serving" to="Stopping"
+    }
+    action "seesGone" environment=#true description="nothing answers on the socket" {
+        move from="Sent" to="Starting"
+        roles "daemon"
+        requires "od in (Stopping, Exited, Killed)" bound=#true
+    }
+    action "start" environment=#true description="the new daemon starts: its zombie cleanup kills an agnt daemon still on the socket" {
+        move from="Starting" to="Done"
+        roles "daemon"
+        effect instance="od" from="Stopping" to="Killed"
+        effect instance="w" from="Running" to="Orphaned"
+    }
+}
+
+invariant "old-stops-itself" "count(Old, Killed) == 0"
+invariant "no-orphaned-work" "count(Work, Orphaned) == 0"

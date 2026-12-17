@@ -10,6 +10,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/selflog"
 	"github.com/standardbeagle/go-cli-server/script"
 )
@@ -672,6 +673,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		return
 	}
 
+	if seams.Enabled {
+		seams.At("session.cleanup.begin")
+	}
 	debug.Log("daemon", "cleaning up resources for session %s (project: %s)", sessionCode, projectPath)
 
 	// Reap every process in the PTY child's session pgid BEFORE we touch
@@ -723,6 +727,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			hasOtherSessions = true
 			break
 		}
+	}
+
+	if seams.Enabled {
+		seams.At("session.cleanup.decided")
 	}
 
 	// Detach the ending session from the project's shim manifest entry.
@@ -921,6 +929,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 	}
 
+	if seams.Enabled {
+		seams.At("session.cleanup.unregistering")
+	}
 	d.finalizeSessionRetirement(sessionCode, session)
 
 	debug.Log("daemon", "session %s cleanup complete", sessionCode)

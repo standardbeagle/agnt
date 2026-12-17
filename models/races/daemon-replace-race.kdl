@@ -1,0 +1,76 @@
+// `agnt daemon restart` (and `daemon stop`, `agnt upgrade`'s DaemonUpgrader, `make install-local`)
+// replacing a running daemon, against the old daemon's own shutdown and the new daemon's start.
+//
+// The old daemon closes its listener first (hub.Stop) and then keeps running for seconds: it stops its
+// managed process groups (a graceful window of up to 5s each), its browsers and proxies, and writes its
+// final state. A restart that decides "the old daemon is gone" when nothing answers on the socket starts
+// the new daemon inside that window. The new daemon's start kills what it takes for a zombie daemon on
+// its socket (go-cli-server's CleanupZombieDaemons: the pid file's process, or any `daemon start --socket`
+// process whose socket does not answer): the old daemon, mid-stop, by SIGKILL. Its managed processes,
+// in their own process groups, are left running with nothing tracking them.
+//
+// The protection: the restarting command reads the old daemon's pid (the `<socket>.pid` file) before it
+// asks it to stop, and starts the new daemon only once that process has exited, not merely once its socket
+// stops answering (daemonclient.WaitForDaemonExit, used by `daemon stop`, `daemon restart` and the
+// upgrader).
+//
+// Checked by statewalk and TLC only, never driven: the actors are three separate processes, and the step
+// that breaks the invariant (the new daemon's zombie kill) is in vendored go-cli-server, where no pause
+// point can go. cmd/agnt's TestDaemonRestartWaitsForTheOldProcess drives the restart command's side of
+// it through daemonLifecycle's injected probes.
+//
+// Safety: the old daemon is never killed while it stops (`old-stops-itself`), so the work it was stopping
+// is never orphaned (`no-orphaned-work`).
+model "daemon-replace-race"
+fixture "daemon-running-with-work"
+
+actor "daemon" role="daemon"
+
+machine "Old" {
+    state "Serving" initial=#true observe="answers on the socket"
+    state "Stopping" observe="listener closed (nothing answers on the socket); its pid is alive"
+    state "Exited" terminal=#true observe="its pid is gone; it stopped its own work"
+    state "Killed" terminal=#true observe="killed by the new daemon's start while stopping"
+    instance "od"
+
+    action "finish" environment=#true description="stops its process groups, writes its final state, exits" {
+        move from="Stopping" to="Exited"
+        roles "daemon"
+        effect instance="w" from="Running" to="Stopped"
+    }
+}
+
+machine "Work" {
+    state "Running" initial=#true observe="a managed process of the old daemon runs"
+    state "Stopped" terminal=#true observe="stopped by the old daemon's shutdown"
+    state "Orphaned" terminal=#true observe="runs with no daemon tracking it"
+    instance "w"
+}
+
+machine "Restart" {
+    state "Asked" initial=#true observe="agnt daemon restart has started"
+    state "Sent" observe="SHUTDOWN sent; waiting for the old daemon"
+    state "Starting" observe="decided the old daemon is gone; starting the new one"
+    state "Done" terminal=#true observe="the new daemon answers"
+    instance "r"
+
+    action "send" environment=#true description="reads the old pid, sends SHUTDOWN" {
+        move from="Asked" to="Sent"
+        roles "daemon"
+        effect instance="od" from="Serving" to="Stopping"
+    }
+    action "seesGone" environment=#true description="the old daemon's process has exited" {
+        move from="Sent" to="Starting"
+        roles "daemon"
+        requires "od in (Exited, Killed)" bound=#true
+    }
+    action "start" environment=#true description="the new daemon starts: its zombie cleanup kills an agnt daemon still on the socket" {
+        move from="Starting" to="Done"
+        roles "daemon"
+        effect instance="od" from="Stopping" to="Killed"
+        effect instance="w" from="Running" to="Orphaned"
+    }
+}
+
+invariant "old-stops-itself" "count(Old, Killed) == 0"
+invariant "no-orphaned-work" "count(Work, Orphaned) == 0"
