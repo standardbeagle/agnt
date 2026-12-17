@@ -330,6 +330,10 @@ func (s *stripe) createSession(q *Req) Reply {
 			return s.err(400, "invalid_request_error", "", "discounts", "Only up to one discount may be specified on a Checkout Session.")
 		}
 	}
+	if s.text(q, "allow_promotion_codes") == "true" {
+		s.forget(before)
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: allow_promotion_codes is not supported: the mock's checkout page has no field for a code. Pass the code with discounts[0][promotion_code]")
+	}
 	subtotal, discount := total, int64(0)
 	if len(deals) == 1 {
 		discount = off(deals[0].coupon, total)
@@ -342,6 +346,10 @@ func (s *stripe) createSession(q *Req) Reply {
 			l["amount_discount"], l["amount_total"] = part, toInt(l["amount_subtotal"])-part
 		}
 		total -= discount
+		if total == 0 {
+			s.forget(before)
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: a Checkout Session whose discount brings the total to 0 is not supported; what Stripe reports for it (payment_status, a PaymentIntent or none) is not documented in the pages the mock follows")
+		}
 	}
 	id := "cs_test_" + s.srv.set.ids.str(alnum, 48)
 	cs := s.keep(object{"id": id, "object": "checkout.session", "adaptive_pricing": nil, "after_expiration": nil, "allow_promotion_codes": nil, "amount_subtotal": subtotal, "amount_total": total,
@@ -365,6 +373,34 @@ func (s *stripe) createSession(q *Req) Reply {
 	if mode == "payment" && cus == "" {
 		cs["customer_creation"] = orDefault(s.text(q, "customer_creation"), "if_required")
 	}
+	// In this API version a session's payment methods are computed for its
+	// currency, and allowed_payment_method_types filters them (spec3). Of
+	// what the mock simulates, a euro session offers card, sepa_debit and
+	// ideal, and any other currency card only.
+	offered := []string{"card"}
+	if cur == "eur" {
+		offered = []string{"card", "sepa_debit", "ideal"}
+	}
+	if allowed := strs(asList(s.arg(q, "allowed_payment_method_types"))); len(allowed) > 0 {
+		offered = slices.DeleteFunc(offered, func(t string) bool { return !slices.Contains(allowed, t) })
+		for _, t := range allowed {
+			if !slices.Contains(payTypes, t) {
+				q.Note("payment method type %s is not simulated; only %s are", clip(t, 40), strings.Join(payTypes, ", "))
+			}
+		}
+	}
+	for _, t := range strs(asList(s.arg(q, "excluded_payment_method_types"))) {
+		offered = slices.DeleteFunc(offered, func(x string) bool { return x == t })
+	}
+	if len(offered) == 0 {
+		s.forget(before)
+		return s.err(400, "invalid_request_error", "", "allowed_payment_method_types", "No payment method this Checkout Session allows can take "+cur+".")
+	}
+	types := make([]any, len(offered))
+	for i, t := range offered {
+		types[i] = t
+	}
+	cs["payment_method_types"] = types
 	if len(deals) == 1 {
 		// Redeemed when the session is paid (paySession), so an abandoned
 		// checkout does not use up a coupon's max_redemptions.
@@ -398,7 +434,16 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 	if cs["status"] != "open" {
 		return "This checkout session is no longer open."
 	}
-	pm := s.keep(s.newPM(c))
+	kind := orDefault(c.kind, "card")
+	if !slices.Contains(strs(asList(cs["payment_method_types"])), kind) {
+		return "This checkout session does not take " + kind + "; its payment_method_types are " + strings.Join(strs(asList(cs["payment_method_types"])), ", ") + "."
+	}
+	var pm object
+	if c.kind != "" {
+		pm = s.keep(s.newBankPM(c))
+	} else {
+		pm = s.keep(s.newPM(c))
+	}
 	if email == "" {
 		email = orDefault(str(cs["customer_email"]), "customer@example.com")
 	}
@@ -414,7 +459,7 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 	if cs["mode"] == "payment" {
 		if pi = s.objs[str(cs["_pi"])]; pi == nil {
 			pi = s.newPI(toInt(cs["amount_total"]), str(cs["currency"]))
-			cs["_pi"] = pi["id"]
+			cs["_pi"], pi["_session"], pi["payment_method_types"] = pi["id"], cs["id"], cs["payment_method_types"]
 			d := asMap(cs["_pi_data"])
 			for _, k := range []string{"description", "capture_method", "setup_future_usage", "receipt_email"} {
 				if v := str(d[k]); v != "" {
@@ -465,7 +510,10 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 		cs["subscription"], cs["invoice"] = sub["id"], sub["latest_invoice"]
 	}
 	cs["customer"], cs["status"], cs["url"], cs["payment_status"] = orNil(cus), "complete", nil, "paid"
-	if pi != nil && pi["status"] == "requires_capture" {
+	// A capture still to come, or a bank debit still processing, completes
+	// the session unpaid; settleDebit sends async_payment_succeeded or
+	// async_payment_failed when the bank answers.
+	if pi != nil && pi["status"] != "succeeded" {
 		cs["payment_status"] = "unpaid"
 	}
 	cs["customer_details"] = object{"address": nil, "business_name": nil, "email": email, "individual_name": nil, "name": nil, "phone": nil, "tax_exempt": "none", "tax_ids": []any{}}

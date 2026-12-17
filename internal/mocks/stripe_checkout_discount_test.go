@@ -51,11 +51,20 @@ func TestCheckoutSessionDiscount(t *testing.T) {
 			t.Errorf("two discounts were accepted: %d %s", out.Code, out.Raw)
 		}
 	})
-	t.Run("an amount off larger than the price", func(t *testing.T) {
+	t.Run("a discount that makes the total 0 is refused, not guessed", func(t *testing.T) {
 		big := str(r.must(r.stripe("POST", "/v1/coupons", "amount_off=5000&currency=usd&duration=once"), 200)["id"])
-		cs := r.must(r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][coupon]="+big), 200)
-		if toInt(cs["amount_total"]) != 0 || toInt(dig(cs, "total_details", "amount_discount")) != 2000 {
-			t.Errorf("total=%v discount=%v, want 0 and 2000", cs["amount_total"], dig(cs, "total_details", "amount_discount"))
+		if out := r.stripe("POST", "/v1/checkout/sessions", base+"&discounts[0][coupon]="+big); out.Code != 501 {
+			t.Errorf("a 0 total: %d %s", out.Code, out.Raw)
+		}
+	})
+	t.Run("allow_promotion_codes is refused: the page has no code field", func(t *testing.T) {
+		if out := r.stripe("POST", "/v1/checkout/sessions", base+"&allow_promotion_codes=true"); out.Code != 501 {
+			t.Errorf("allow_promotion_codes: %d %s", out.Code, out.Raw)
+		}
+	})
+	t.Run("SEPA only in euros", func(t *testing.T) {
+		if out := r.stripe("POST", "/v1/checkout/sessions", base+"&allowed_payment_method_types[0]=sepa_debit"); out.Code != 400 {
+			t.Errorf("only sepa_debit, in usd: %d %s", out.Code, out.Raw)
 		}
 	})
 	t.Run("subscription mode is refused, not ignored", func(t *testing.T) {
@@ -132,5 +141,47 @@ func TestSEPATestIBANsMatchStripeDocs(t *testing.T) {
 	}
 	if banks["DE35370400440000222227"] != nil {
 		t.Error("DE35370400440000222227 is not one of Stripe's test numbers")
+	}
+}
+
+// A Checkout Session paid by bank debit completes unpaid and is settled by
+// checkout.session.async_payment_succeeded or _failed
+// (docs.stripe.com/checkout/fulfillment).
+func TestCheckoutSessionPaidByDebit(t *testing.T) {
+	r := newRig(t, "stripe")
+	for iban, want := range map[string]string{"DE89370400440532013000": "checkout.session.async_payment_succeeded", "DE62370400440532013001": "checkout.session.async_payment_failed"} {
+		cs := r.must(r.stripe("POST", "/v1/checkout/sessions", "mode=payment&success_url=http://shop.example/ok"+
+			"&line_items[0][price_data][currency]=eur&line_items[0][price_data][unit_amount]=2000&line_items[0][price_data][product_data][name]=Thing&line_items[0][quantity]=1"), 200)
+		srv := r.set.Server("stripe")
+		s := srv.prov.(*stripe)
+		srv.mu.Lock()
+		o := s.objs[str(cs["id"])]
+		if why := s.paySession(o, banks[iban], "b@example.com", false); why != "" {
+			srv.mu.Unlock()
+			t.Fatalf("%s: %s", iban, why)
+		}
+		if o["status"] != "complete" || o["payment_status"] != "unpaid" {
+			t.Errorf("%s: status %v payment_status %v, want complete and unpaid while processing", iban, o["status"], o["payment_status"])
+		}
+		pi := s.objs[str(o["payment_intent"])]
+		s.settleDebit(pi)
+		got := false
+		for _, id := range s.events {
+			if ev := s.objs[id]; ev["type"] == want && dig(ev, "data", "object", "id") == cs["id"] {
+				got = true
+			}
+		}
+		srv.mu.Unlock()
+		if !got {
+			t.Errorf("%s: no %s for the session", iban, want)
+		}
+	}
+	out := r.stripe("POST", "/v1/checkout/sessions", "mode=payment&success_url=http://shop.example/ok&allowed_payment_method_types[0]=card&line_items[0][price_data][currency]=eur&line_items[0][price_data][unit_amount]=2000&line_items[0][price_data][product_data][name]=Thing&line_items[0][quantity]=1")
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	s := srv.prov.(*stripe)
+	if why := s.paySession(s.objs[str(r.must(out, 200)["id"])], banks["DE89370400440532013000"], "", false); why == "" {
+		t.Error("a card-only session was paid by bank debit")
 	}
 }

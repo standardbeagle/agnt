@@ -149,13 +149,13 @@ finish, then checks what the app did about it.
 | `email-batch-trouble` | The email provider answers 429 mid-batch and one address bounces |
 | `payment-ok-email-down` | The payment works while email is down |
 | `outage-slow-recovery` | The payment provider is down, then slow, then well |
-| `processing-then-failed` | A SEPA debit is processing; one settles, the next fails. Processing is not paid |
+| `processing-then-failed` | 20.00 EUR by SEPA Direct Debit through the app's priced checkout (a Checkout Session completes unpaid); one debit settles, the next fails. Processing is not paid |
 | `webhook-forged` | Webhooks with a bad signature, a 10-minute-old one and a changed body, then the real payment |
 | `unknown-event` | A signed event type the app has no handler for (`charge.updated`) |
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
-| `discount-total` | Promotion codes for 15% and 3.00 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
+| `discount-total` | Promotion codes for 15% and 4.50 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
 | `card-declined` | The card is declined for insufficient funds; the order stays payable and the next card works |
 | `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe refuses the second |
 
@@ -182,7 +182,7 @@ PayPal also needs `complete`, the request on which your app captures the order.
 Refunds, subscriptions and batches use `refund`, `subscribe` with `account`, and
 `notify`. If one is missing, the playbook says which.
 
-`zero-decimal` and `discount-total` need two more entries. `priced_checkout`
+`zero-decimal`, `discount-total` and `processing-then-failed` need two more entries. `priced_checkout`
 starts a checkout at a price the playbook picks: its path and body may use
 `{currency}`, `{amount}` (in major units, as a customer reads a price: `"500"`
 for 500 JPY, `"20.00"` for 20 USD) and `{promo}` (a promotion code, or empty).
@@ -210,7 +210,12 @@ mocks {action: "report"}
 ```
 
 Each check in the report passed, failed or was not checked, with what agnt saw
-and why it matters. The same `seed` gives the same ids and faults again. A run
+and why it matters. A run is `passed` only when every check was made and
+passed; when some could not be made (a reading app.json does not give, an
+answer that could not be read) it is `incomplete`, and each such check says
+what it needs. The same `seed` makes the same faults and choices again; ids
+are new on every run, so an app that remembers the events it handled sees new
+ones. A run
 clears the mocks' state and makes real orders in your development database.
 
 ## Faults: one failure, on demand {#faults}

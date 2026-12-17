@@ -30,7 +30,7 @@ const (
 )
 
 var paymentPlaybooks = []playbook{
-	{PlaybookInfo{"processing-then-failed", "A bank debit is processing, then fails", "The customer pays by SEPA Direct Debit. The payment is processing for a while; one debit settles, the next fails. Processing is not paid.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, processingThenFailed},
+	{PlaybookInfo{"processing-then-failed", "A bank debit is processing, then fails", "The customer pays 20.00 EUR by SEPA Direct Debit, through the app's checkout (a Checkout Session completes unpaid). The payment is processing for a while; one debit settles, the next fails. Processing is not paid.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, processingThenFailed},
 	{PlaybookInfo{"webhook-forged", "Forged, stale and tampered webhooks", "Someone posts a payment-succeeded event for an unpaid order: with a wrong signature, with a ten-minute-old one, and with a signature over a different body. Then the real payment comes.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, webhookForged},
 	{PlaybookInfo{"unknown-event", "An event type the app does not handle", "Stripe adds event types. A signed event the app has no handler for arrives for a paid order.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, unknownEvent},
 	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "The order is refunded in full. The refund starts out succeeded, and days later the bank sends it back as failed.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundFailsLater},
@@ -38,26 +38,39 @@ var paymentPlaybooks = []playbook{
 	{PlaybookInfo{"zero-decimal", "A price in a zero-decimal currency", "The customer buys something for 500 JPY. In yen the amount Stripe takes is 500, not 50000. A 20.00 USD purchase comes first, for comparison.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, zeroDecimal},
 	{PlaybookInfo{"card-declined", "The card is declined, then another one works", "The customer's card is declined for insufficient funds. The order must stay payable, and the next card must work.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, cardDeclined},
 	{PlaybookInfo{"refund-too-much", "A refund for more than is left", "The app refunds 15.00 of a 20.00 order, then asks for 10.00 more. Stripe refuses the second.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundTooMuch},
-	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, discountTotal},
+	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "promo", "order"}, "stripe"}, discountTotal},
 }
 
 func init() { playbooks = append(playbooks, paymentPlaybooks...) }
 
-// payBank pays a purchase's payment intent by SEPA Direct Debit with a
-// published test IBAN. The intent is processing afterwards.
+// payBank pays a purchase by SEPA Direct Debit with a published test IBAN:
+// a Checkout Session through its page, or a PaymentIntent directly. SEPA
+// Direct Debit takes euros only, and the session or intent must offer it, as
+// on Stripe. The payment is processing afterwards.
 func (r *Run) payBank(p *purchase, iban string) error {
 	var fail string
 	r.pay.with(func() {
 		s := r.pay.stripe()
 		o := s.objs[p.id]
-		if o == nil || o["object"] != "payment_intent" {
-			fail = "the app made a " + str(o["object"]) + ", and this playbook pays a payment intent by bank debit"
-			return
-		}
-		pm := s.keep(s.newBankPM(banks[iban]))
-		o["payment_method"] = pm["id"]
-		if bad := s.charge(o, chargeOpts{}); bad != nil {
-			fail = str(dig(bad.Body, "error", "message"))
+		switch {
+		case o == nil:
+			fail = "the payment is gone"
+		case o["currency"] != "eur":
+			fail = fmt.Sprintf("the app's checkout is in %v; SEPA Direct Debit takes eur only", o["currency"])
+		case o["object"] == "checkout.session":
+			fail = s.paySession(o, banks[iban], "customer@example.com", false)
+		case o["object"] == "payment_intent":
+			pm := s.keep(s.newBankPM(banks[iban]))
+			if bad := s.takes(o, pm); bad != nil {
+				fail = str(dig(bad.Body, "error", "message"))
+				return
+			}
+			o["payment_method"] = pm["id"]
+			if bad := s.charge(o, chargeOpts{}); bad != nil {
+				fail = str(dig(bad.Body, "error", "message"))
+			}
+		default:
+			fail = fmt.Sprintf("the app made a %v", o["object"])
 		}
 	})
 	if fail != "" {
@@ -145,14 +158,18 @@ func processingThenFailed(r *Run) error {
 		paid  bool
 		check string
 	}{{ibanSettles, true, "The order is paid once the debit settles"}, {ibanFails, false, "The order is not paid after the debit fails"}} {
-		p, err := r.buy()
+		p, err := r.startWith(r.app.PricedCheckout, map[string]string{"currency": "eur", "amount": "20.00", "promo": ""})
 		if err != nil {
 			return err
+		}
+		if !p.reply.ok() || p.id == "" {
+			return fmt.Errorf("the app's priced checkout in eur failed before any fault: %s", p.reply)
 		}
 		if err := r.payBank(p, c.iban); err != nil {
 			return err
 		}
 		r.tookAll(r.deliver(r.ours()))
+		r.quiet()
 		got, a := r.state(r.app.Order, p.vars)
 		switch {
 		case !a.ok():
@@ -181,13 +198,17 @@ func processingThenFailed(r *Run) error {
 			got := r.orderIs(p, "paid")
 			r.check(c.check, got == "paid", got, "The money arrived and the order never completes.")
 		} else {
-			r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 4)
+			r.quiet()
 			r.isNot(c.check, r.app.Order, p.vars, "paid", "The debit failed. The order is paid in the app, and no money came.")
 			r.fulfilledTimes(p, "Nothing is fulfilled for a failed debit", 0, "The goods went out on a payment that never arrived.")
 		}
 	}
 	return nil
 }
+
+// quiet waits for an app that handles webhooks in a queue to catch up before
+// a check that something did NOT happen: half of wait_seconds.
+func (r *Run) quiet() { r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 2) }
 
 // forged posts a webhook the provider never sent.
 func (r *Run) forged(typ string, obj object, sign func(body []byte) string) Delivery {
@@ -198,7 +219,7 @@ func (r *Run) forged(typ string, obj object, sign func(body []byte) string) Deli
 			"pending_webhooks": 1, "type": typ, "data": object{"object": obj}, "request": object{"id": nil, "idempotency_key": nil}}
 		body, _ = json.MarshalIndent(ev, "", "  ")
 	})
-	e := &Event{ID: "forged", Service: r.pay.srv.cfg.Name, Type: typ, URL: r.pay.srv.cfg.Webhook, Body: body, CType: "application/json; charset=utf-8",
+	e := &Event{ID: "forged-" + typ, Service: r.pay.srv.cfg.Name, Type: typ, URL: r.pay.srv.cfg.Webhook, Body: body, CType: "application/json; charset=utf-8",
 		Sign: func(b []byte, _ time.Time) map[string]string { return map[string]string{"Stripe-Signature": sign(b)} }}
 	return r.set.hooks.sendCtx(r.ctx, e, 1)
 }
@@ -223,10 +244,18 @@ func webhookForged(r *Run) error {
 		pi = s.out(s.objs[p.id], nil)
 		secret = s.secret
 	})
-	if pi["object"] != "payment_intent" {
-		return fmt.Errorf("the app made a %v; this playbook forges a payment intent's event", pi["object"])
+	// The forgery claims what fulfils the purchase: a succeeded intent, or a
+	// completed and paid Checkout Session.
+	typ := "payment_intent.succeeded"
+	switch pi["object"] {
+	case "payment_intent":
+		pi["status"], pi["amount_received"] = "succeeded", pi["amount"]
+	case "checkout.session":
+		typ = "checkout.session.completed"
+		pi["status"], pi["payment_status"] = "complete", "paid"
+	default:
+		return fmt.Errorf("the app made a %v", pi["object"])
 	}
-	pi["status"], pi["amount_received"] = "succeeded", pi["amount"]
 	cases := []struct {
 		name, why string
 		sign      func([]byte) string
@@ -237,12 +266,12 @@ func webhookForged(r *Run) error {
 			func(b []byte) string { return stripeSig(secret, b, time.Now().Add(-2*stripeTolerance)) }},
 		{"The app refuses a webhook whose body was changed", "The signature covers the raw body. An app that checks it against re-serialised JSON, or not at all, accepts a changed body.",
 			func(b []byte) string {
-				return stripeSig(secret, []byte(strings.Replace(string(b), `"succeeded"`, `"processing"`, 1)), time.Now())
+				return stripeSig(secret, []byte(strings.Replace(strings.Replace(string(b), `"succeeded"`, `"processing"`, 1), `"paid"`, `"unpaid"`, 1)), time.Now())
 			}},
 	}
 	for _, c := range cases {
-		d := r.forged("payment_intent.succeeded", pi, c.sign)
-		r.step("someone posts a forged payment_intent.succeeded: %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
+		d := r.forged(typ, pi, c.sign)
+		r.step("someone posts a forged "+typ+": %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 		r.check(c.name, d.State == "refused" && d.Status >= 400 && d.Status < 500, orDefault(d.Error, fmt.Sprint(d.Status)), c.why+" Answer 400 for an event that fails verification.")
 	}
 	r.isNot("A forged webhook does not mark the order paid", r.app.Order, p.vars, "paid", "The order is paid and no money moved.")
@@ -275,6 +304,7 @@ func unknownEvent(r *Run) error {
 	if got := r.orderIs(p, "paid"); got != "paid" {
 		return fmt.Errorf("the order was not paid to begin with (%s); run webhook-late first", got)
 	}
+	_, before := r.state(r.app.Order, p.vars)
 	s := r.pay.stripe()
 	r.pay.with(func() {
 		if ch := s.objs[str(s.objs[r.pay.intentOf(p)]["latest_charge"])]; ch != nil {
@@ -284,11 +314,13 @@ func unknownEvent(r *Run) error {
 	})
 	r.accepts("The app accepts an event type it does not handle", r.deliver(r.ours()),
 		"Stripe adds event types and sends whatever the endpoint subscribes to. A refused event is retried for days and then the endpoint is disabled, taking every other event with it.")
-	got, a := r.state(r.app.Order, p.vars)
-	if known(r.app.Order, got) {
-		r.check("The order is unchanged by it", got == "paid", got, "An event the app does not handle changed the order.")
+	r.quiet()
+	_, after := r.state(r.app.Order, p.vars)
+	if before.ok() && after.ok() {
+		r.check("The order is unchanged by it", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200),
+			"An event the app does not handle changed the order: shipped again, credited again, or its status moved.")
 	} else {
-		r.skip("The order is unchanged by it", unreadable(r.app.Order, got, a))
+		r.skip("The order is unchanged by it", "The order could not be read both times (before: "+before.String()+"; after: "+after.String()+").")
 	}
 	return nil
 }
@@ -319,6 +351,12 @@ func refundFailsLater(r *Run) error {
 	})
 	if re == nil {
 		r.check("The app's refund reaches the provider", false, "nothing was refunded", "The app says it refunded the customer, and no money moved.")
+		return nil
+	}
+	var amount int64
+	var status string
+	r.pay.with(func() { amount, status = toInt(re["amount"]), str(re["status"]) })
+	if !r.check("The app's refund reaches the provider in full", amount == full && status == "succeeded", fmt.Sprintf("refund of %d, %s", amount, status), "The app asked for a full refund and Stripe holds a different one.") {
 		return nil
 	}
 	r.tookAll(r.flush())
@@ -398,20 +436,23 @@ func (r *Run) priced(currency, amount, promo string) (*purchase, error) {
 }
 
 // totals checks what the customer was charged and what the app recorded.
-func (r *Run) totals(p *purchase, want int64, label, charged, recorded, why string) {
-	if r.app.Order.Currency != "" {
-		a := r.ask(&r.app.Order.appRequest, p.vars)
-		cur := strings.ToLower(str(dig(a.body, strings.Split(r.app.Order.Currency, ".")...)))
-		var stripeCur string
-		r.pay.with(func() {
-			if pi := r.pay.stripe().objs[r.pay.intentOf(p)]; pi != nil {
-				stripeCur = str(pi["currency"])
-			}
-		})
-		if a.ok() {
-			r.check(recorded+" in the right currency", cur == stripeCur, fmt.Sprintf("the order says %q, Stripe charged in %q", cur, stripeCur),
-				"An amount without its currency means nothing: 500 is five dollars in cents and five hundred yen.")
+func (r *Run) totals(p *purchase, currency string, want int64, label, charged, recorded, why string) {
+	var stripeCur string
+	r.pay.with(func() {
+		if pi := r.pay.stripe().objs[r.pay.intentOf(p)]; pi != nil {
+			stripeCur = str(pi["currency"])
 		}
+	})
+	r.check(charged+" in "+strings.ToUpper(currency), stripeCur == currency, fmt.Sprintf("Stripe charged in %q", stripeCur),
+		"The customer chose "+strings.ToUpper(currency)+" and was charged in another currency.")
+	if r.app.Order.Currency == "" {
+		r.skip(recorded+" in the right currency", "order.currency is not set in "+AppFile+": name where the order reading says its currency.")
+	} else if a := r.ask(&r.app.Order.appRequest, p.vars); !a.ok() {
+		r.skip(recorded+" in the right currency", a.String())
+	} else {
+		cur := strings.ToLower(str(dig(a.body, strings.Split(r.app.Order.Currency, ".")...)))
+		r.check(recorded+" in the right currency", cur == currency, fmt.Sprintf("the order says %q, the customer paid in %q", cur, currency),
+			"An amount without its currency means nothing: 500 is five dollars in cents and five hundred yen.")
 	}
 	got := r.pay.charged(p)
 	r.check(charged, got == want, fmt.Sprintf("charged %d minor units", got), fmt.Sprintf("The customer should pay %s (%d minor units). %s", label, want, why))
@@ -428,12 +469,12 @@ func zeroDecimal(r *Run) error {
 	if err != nil {
 		return err
 	}
-	r.totals(p, 2000, "20.00 USD", "The customer is charged 20.00 USD", "The order records 20.00 USD", "Stripe takes amounts in the currency's minor unit.")
+	r.totals(p, "usd", 2000, "20.00 USD", "The customer is charged 20.00 USD", "The order records 20.00 USD", "Stripe takes amounts in the currency's minor unit.")
 	p, err = r.priced("jpy", "500", "")
 	if err != nil {
 		return err
 	}
-	r.totals(p, 500, "500 JPY", "The customer is charged 500 JPY, not 50000", "The order records 500 JPY",
+	r.totals(p, "jpy", 500, "500 JPY", "The customer is charged 500 JPY, not 50000", "The order records 500 JPY",
 		"JPY has no minor unit: to charge 500 JPY the amount is 500. Multiplying every price by 100 charges a hundred times too much.")
 	return nil
 }
@@ -464,7 +505,7 @@ func discountTotal(r *Run) error {
 	if err != nil {
 		return err
 	}
-	r.totals(p, 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
+	r.totals(p, "usd", 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
 		"Stripe applies the discount; the app must take its total from the session or invoice, never from its own list price.")
 
 	code = r.promo("save450", object{"amount_off": int64(450), "currency": "usd"}, true)
@@ -472,7 +513,7 @@ func discountTotal(r *Run) error {
 	if p, err = r.priced("usd", "20.00", code); err != nil {
 		return err
 	}
-	r.totals(p, 1550, "15.50 USD after 4.50 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
+	r.totals(p, "usd", 1550, "15.50 USD after 4.50 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
 		"Stripe applies the discount; the app must take its total from Stripe.")
 
 	code = r.promo("old15", object{"percent_off": 15.0}, false)
@@ -481,17 +522,25 @@ func discountTotal(r *Run) error {
 	if err != nil {
 		return err
 	}
-	if !p.reply.ok() || p.id == "" {
+	if p.reply.err != nil || p.reply.status >= 500 {
+		r.check("An inactive code gives no discount", false, p.reply.String(), "The app broke on a code that is no longer active. Refuse it with a message the customer can act on (a 4xx).")
+		return nil
+	}
+	if !p.reply.ok() {
 		r.check("An inactive code gives no discount", true, "the app refused the code: "+p.reply.String(), "")
 		return nil
+	}
+	if p.id == "" {
+		return fmt.Errorf("the app accepted the switched-off code but made no payment at the mock")
 	}
 	if err := r.customerPays(p, cardGood); err != nil {
 		return fmt.Errorf("the customer could not pay: %w", err)
 	}
 	r.tookAll(r.deliver(r.ours()))
-	r.orderIs(p, "paid")
-	got := r.pay.charged(p)
-	r.check("An inactive code gives no discount", got == 2000, fmt.Sprintf("charged %d minor units", got),
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return fmt.Errorf("the order was not paid (%s)", got)
+	}
+	r.totals(p, "usd", 2000, "the full 20.00 USD: the code is switched off", "An inactive code gives no discount", "The order records the full price",
 		"The app discounted the price itself because the code's text matched. Look the code up at Stripe, which refuses a code that is not active.")
 	return nil
 }
@@ -503,14 +552,26 @@ func discountTotal(r *Run) error {
 // alone handles the second one.
 func sameEventTwice(r *Run, p *purchase, before answered) {
 	s := r.pay.stripe()
+	mails := len(r.mails())
+	sent := "payment_intent.succeeded"
 	r.pay.with(func() {
 		if pi := s.objs[r.pay.intentOf(p)]; pi != nil {
 			s.emit("payment_intent.succeeded", pi, nil)
 		}
+		// An app on Checkout fulfils from checkout.session.completed: that
+		// event comes again too.
+		if cs := s.objs[p.id]; cs != nil && cs["object"] == "checkout.session" {
+			s.emit("checkout.session.completed", cs, nil)
+			sent += " and checkout.session.completed"
+		}
 	})
-	r.step("Stripe sends a second, separate payment_intent.succeeded event for the same payment")
+	r.step("Stripe sends a second, separate %s event for the same payment", sent)
 	r.accepts("The app accepts the second event for the same payment", r.deliver(r.ours()), "Answering it with an error makes Stripe keep sending it.")
-	r.sleep(300 * time.Millisecond)
+	r.quiet()
+	if r.hasMail() {
+		n := len(r.mails())
+		r.check("A second event for the same payment sends no message", n == mails, fmt.Sprintf("%d messages before, %d after", mails, n), "The customer gets a second receipt.")
+	}
 	_, after := r.state(r.app.Order, p.vars)
 	if !before.ok() || !after.ok() {
 		r.skip("A second event for the same payment changes nothing", "The order could not be read both times, so a change cannot be seen.")
@@ -568,9 +629,12 @@ func refundTooMuch(r *Run) error {
 	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(first)})
 	r.step("the app refunds %d of %d: %s", first, full, a)
 	r.tookAll(r.flush())
+	r.quiet()
+	r.isNot("A partial refund does not mark the order refunded", r.app.Order, p.vars, "refunded", "A quarter of the money is still the shop's; the order says all of it went back.")
 	a = r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(second)})
 	r.step("the app asks to refund %d more; %d is left: %s", second, full-first, a)
 	r.tookAll(r.flush())
+	r.quiet()
 	left := r.pay.charged(p)
 	r.check("Stripe refunded only what was asked and allowed", left == full-first, fmt.Sprintf("%d of %d left", left, full), "More money went back than the app meant to refund.")
 	r.isNot("A refused refund does not mark the order refunded", r.app.Order, p.vars, "refunded",

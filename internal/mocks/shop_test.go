@@ -196,6 +196,9 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Currency, Amount, Promo string }
 		json.NewDecoder(r.Body).Decode(&in)
 		minor, ok := toMinor(in.Amount, in.Currency, s.bugs["times_100"])
+		if s.bugs["charges_usd"] {
+			in.Currency = "usd"
+		}
 		if !ok {
 			reply(400, map[string]any{"error": "bad price"})
 			return
@@ -305,6 +308,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(b, &ev)
 		if o := s.orders[s.byPI[fmt.Sprint(dig(ev, "resource", "supplementary_data", "related_ids", "order_id"))]]; o != nil && ev["event_type"] == "PAYMENT.CAPTURE.COMPLETED" {
 			s.fulfil(o)
+			s.receipt(o)
 		}
 		reply(200, map[string]any{})
 	case p == "/hook/stripe":
@@ -452,7 +456,9 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		if s.bugs["processing_is_paid"] {
 			s.fulfil(o)
 		}
-	case typ == "checkout.session.completed" && obj["payment_status"] == "paid":
+	case typ == "checkout.session.completed" && (obj["payment_status"] == "paid" || s.bugs["completed_is_paid"]):
+		s.fulfil(o)
+	case typ == "checkout.session.async_payment_succeeded" && !s.bugs["ignores_late_success"]:
 		s.fulfil(o)
 	case typ == "refund.failed" && !s.bugs["ignore_refund_failed"]:
 		if o.Status == "refunded" {
@@ -603,6 +609,9 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"refund-too-much", "records_refused_refund", "A refused refund does not mark the order refunded"},
 		{"discount-total", "pre_discount_total", "A fixed discount's total is Stripe's"},
 		{"zero-decimal", "records_usd", "The order records 500 JPY in the right currency"},
+		{"zero-decimal", "charges_usd", "The customer is charged 500 JPY, not 50000 in JPY"},
+		{"processing-then-failed", "completed_is_paid", "The order is not paid while the debit is processing"},
+		{"refund-too-much", "partial_is_full", "A partial refund does not mark the order refunded"},
 		{"processing-then-failed", "processing_is_paid", "Nothing is fulfilled for a failed debit"},
 		{"webhook-duplicate", "no_dedupe", "The order is fulfilled once"},
 		{"discount-total", "local_discount", "An inactive code gives no discount"},

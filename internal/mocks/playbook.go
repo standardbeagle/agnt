@@ -156,7 +156,7 @@ type Report struct {
 	Seed     uint64   `json:"seed"`
 	Started  string   `json:"started"`
 	Millis   int64    `json:"ms"`
-	Result   string   `json:"result"` // running, passed, failed, could_not_run, stopped
+	Result   string   `json:"result"` // running, passed, incomplete, failed, could_not_run, stopped
 	Reason   string   `json:"reason,omitempty"`
 	Checks   []Check  `json:"checks"`
 	Steps    []string `json:"steps"`
@@ -311,6 +311,12 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "priced":
 			if r.app.PricedCheckout == nil || r.app.Order == nil || r.app.Order.Total == "" {
 				missing = "priced_checkout and order.total"
+			} else if b, _ := json.Marshal(r.app.PricedCheckout); !strings.Contains(string(b), "{currency}") || !strings.Contains(string(b), "{amount}") {
+				missing = "{currency} and {amount} in priced_checkout's path or body"
+			}
+		case "promo":
+			if b, _ := json.Marshal(r.app.PricedCheckout); !strings.Contains(string(b), "{promo}") {
+				missing = "{promo} in priced_checkout's path or body"
 			}
 		case "refund":
 			if r.app.Refund == nil {
@@ -358,15 +364,24 @@ func (r *Run) execute(pb playbook) {
 	r.mu.Lock()
 	rep := r.report
 	rep.Millis = time.Since(r.began).Milliseconds()
+	// passed means every check was made and passed. A check that could not be
+	// made (a reading app.json does not give, an answer that could not be
+	// read) leaves the run incomplete, never passed: the edge case it stands
+	// for is not covered.
 	rep.Result = "passed"
-	made := 0
+	made, skipped := 0, 0
 	for _, c := range rep.Checks {
 		if c.Result == "failed" {
 			rep.Result = "failed"
 		}
 		if c.Result != "not_checked" {
 			made++
+		} else {
+			skipped++
 		}
+	}
+	if rep.Result == "passed" && skipped > 0 {
+		rep.Result, rep.Reason = "incomplete", fmt.Sprintf("%d check(s) could not be made; see their why", skipped)
 	}
 	switch {
 	case r.ctx.Err() == context.Canceled:
@@ -631,7 +646,8 @@ func (r *Run) flush() (b batch) {
 // there is nothing to judge.
 func (r *Run) accepts(name string, b batch, why string) {
 	if len(b.types) == 0 {
-		r.skip(name, "No webhook was sent at this point, so there was nothing for the app to accept.")
+		// Nothing was sent, so nothing is judged; this is not an edge case
+		// left uncovered, and it is not recorded as one.
 		return
 	}
 	r.check(name, len(b.refused) == 0, strings.Join(b.refused, "; "), why)
@@ -704,7 +720,7 @@ func (g *gateway) newest() (id string) {
 		if s := g.stripe(); s != nil {
 			for i := len(s.order) - 1; i >= 0 && id == ""; i-- {
 				o := s.objs[s.order[i]]
-				if k := o["object"]; (k == "checkout.session" || k == "payment_intent" && o["_invoice"] == nil) && !g.seen[s.order[i]] {
+				if k := o["object"]; (k == "checkout.session" || k == "payment_intent" && o["_invoice"] == nil && o["_session"] == nil) && !g.seen[s.order[i]] {
 					id = s.order[i]
 				}
 			}
