@@ -90,13 +90,22 @@ func TestAPlaybookThatCrashesIsReported(t *testing.T) {
 
 // openApp runs the mocks against an app that is only a handler, for the
 // apps that do everything wrong.
-func openApp(t *testing.T, h http.HandlerFunc) *Set {
+func openApp(t *testing.T, h http.HandlerFunc) *Set { return openAppOn(t, h, "stripe") }
+
+// openAppOn is openApp with another payment mock in place of Stripe. The
+// app.json names a return page, which the PayPal, Paddle and Mollie
+// playbooks need.
+func openAppOn(t *testing.T, h http.HandlerFunc, gw string) *Set {
 	t.Helper()
 	dir := t.TempDir()
-	write(t, dir, AppFile, shopAppJSON)
+	app := shopAppJSON
+	if gw != "stripe" {
+		app = strings.Replace(app, `"refund":`, `"complete": {"method": "POST", "path": "/success/{order}"}, "refund":`, 1)
+	}
+	write(t, dir, AppFile, app)
 	web := httptest.NewServer(h)
 	t.Cleanup(web.Close)
-	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: "stripe", Webhook: web.URL + "/hook/stripe"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}, Advanced: func() bool { return true }})
+	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: []ServiceConfig{{Name: gw, Webhook: web.URL + "/hook/" + gw}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}, Advanced: func() bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +125,12 @@ func TestNoCheckPassesWithoutEvidence(t *testing.T) {
 	}
 	for name, h := range apps {
 		for _, p := range Playbooks() {
+			gw := "stripe"
+			if gws := (playbook{PlaybookInfo: p}).gateways(); gws != nil && !slices.Contains(gws, "stripe") && slices.Contains([]string{"paypal", "paddle", "mollie", "square", "adyen", "braintree"}, gws[0]) {
+				gw = gws[0]
+			}
 			t.Run(name+"/"+p.ID, func(t *testing.T) {
-				rep := play(t, openApp(t, h), p.ID, 3)
+				rep := play(t, openAppOn(t, h, gw), p.ID, 3)
 				for _, c := range rep.Checks {
 					if c.Result == "passed" {
 						t.Errorf("%q passed for an app that does nothing right:\n%s", c.Name, dump(rep))

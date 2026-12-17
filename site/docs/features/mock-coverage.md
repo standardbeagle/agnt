@@ -315,7 +315,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 **Different from the real service**
 
 - One-off payments only: recurring and first sequenceType, customers, mandates, orders, captures and payment routes answer 501
-- No real methods are run: the checkout page sets the outcome (paid, failed, canceled, expired). A payment with no method is paid by creditcard
+- No real methods are run: the checkout page sets the outcome (paid, failed, canceled, expired). A payment with no method is paid by creditcard; one given a list of methods is paid by the first
+- method must be one the create-payment reference lists; iDEAL and Bancontact take EUR only, as their pages say. Other per-method limits (amounts, countries) are not checked
 - For a creditcard payment set to failed, the documented magic EUR amounts (1001.00 to 1011.00) give their failureReason
 - Open payments do not expire on their own. Refunds settle 2 seconds after they are made, not two hours
 - The webhook goes to the URL in .agnt.kdl, whatever webhookUrl the payment names
@@ -517,6 +518,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 - A transaction is ready when it has a customer and draft otherwise; either can be paid at its checkout.url. A paid transaction is completed at once
 - The card with 3D Secure is approved without a challenge; the 'initial success, subsequent decline' card succeeds, since there are no renewals
 - Refund adjustments only. They are approved 2 seconds after they are made
+- A webhook the app refuses or doesn't answer is tried 3 times in all, as Paddle's sandbox does (developer.paddle.com/webhooks/respond-to-webhooks), but 1 and 5 seconds apart instead of within about two minutes. Live accounts retry up to 60 times over about two days
+- Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that
 
 **Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
 
@@ -670,6 +673,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - Orders paid with a PayPal account. No card fields, vaulting, subscriptions, payouts or disputes
 - The certificate is made by agnt, not signed by PayPal's authority, so a library that checks the chain refuses it
 - A repeated PayPal-Request-Id gets the first answer again; PayPal documents that it answers with the request's current status
+- A PENDING capture happens only inside the capture-pending playbook: PayPal documents the status and its webhook but publishes no sandbox value that causes one
 
 **Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
 
