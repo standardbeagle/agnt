@@ -504,7 +504,9 @@
         var entry = { raw: raw.slice(0, 200) };
         // A var() that is invalid for a property makes it inherit, so only
         // a value that is a colour (or a length) is resolved as one.
-        if (supports('color', raw)) {
+        // A reference to another property (var(--x)) is resolved through
+        // that property; probing it here would read an inherited colour.
+        if (!/var\(/.test(raw) && supports('color', raw)) {
           probe.style.color = 'var(' + name + ')';
           var cc = pd.computed(probe).color;
           // An engine that does not resolve var() in computed values (jsdom)
@@ -513,7 +515,7 @@
           if (col) entry.color = col;
           probe.style.color = '';
         }
-        if (supports('width', raw)) {
+        if (!/var\(/.test(raw) && supports('width', raw)) {
           probe.style.width = 'var(' + name + ')';
           var cw = pd.computed(probe).width;
           var w = pxNum(/var\(/.test(cw) ? raw : cw);

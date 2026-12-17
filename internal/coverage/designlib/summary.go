@@ -871,7 +871,8 @@ func nearestAnchor(list []Token, v Token, dist func(a, b Token) float64) (Token,
 	var best Token
 	bestD := math.Inf(1)
 	for _, a := range list {
-		if a.Value == v.Value || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses {
+		// An anchor that is itself off-system is no fix.
+		if a.Value == v.Value || a.Outlier || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses {
 			continue
 		}
 		d := dist(v, a)

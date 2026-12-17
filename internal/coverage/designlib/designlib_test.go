@@ -721,3 +721,34 @@ func TestSummary_VarCapIsAGap(t *testing.T) {
 		t.Errorf("gaps %v", s.Gaps)
 	}
 }
+
+// Summary is read while a crawl writes screenshots (status polling):
+// under -race this fails if the summary reads the store's maps unlocked.
+func TestStore_SummaryWhileShotsAreWritten(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	st.BeginCrawl([]string{"/"}, false)
+	st.Add(page(t, "/", nil, btn("0000cccc", "#2563eb", 1)), time.Now())
+	png := append([]byte("\x89PNG\r\n\x1a\n"), 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			st.PutShot(fmt.Sprintf("%08x", i), png)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		_ = st.Summary()
+	}
+	<-done
+}
+
+// The fix for a drifted value is never another drifted value.
+func TestSummarize_AnchorIsNeverOffSystem(t *testing.T) {
+	o := page(t, "/", map[string]map[string]TokenUse{"font_size": {"14px": use(100), "14.5px": use(30), "14.75px": use(8)}})
+	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: time.Now(), Obs: o}}, nil)
+	for _, x := range s.Outliers {
+		if x.Nearest == "14.5px" {
+			t.Errorf("%s is told to become %s, itself off-system", x.Value, x.Nearest)
+		}
+	}
+}

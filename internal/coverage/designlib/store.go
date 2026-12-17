@@ -424,11 +424,11 @@ func (s *Store) Summary() *Summary {
 		crawl = &c
 	}
 	evicted, evictedRoutes := s.data.Evicted, append([]string(nil), s.data.EvictedRoutes...)
-	s.mu.Unlock()
 	shotGen := make(map[string]int, len(s.data.ShotGen))
 	for fp, g := range s.data.ShotGen {
 		shotGen[fp] = g
 	}
+	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {
