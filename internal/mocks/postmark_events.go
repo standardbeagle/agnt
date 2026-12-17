@@ -131,6 +131,22 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		m.opens = append(m.opens, o)
 		p.emitPM(p.srv.set.ids.uuid(), "Open", o)
 		return o, nil
+	case "bounce":
+		// A message the receiving server accepted can still bounce later
+		// (an asynchronous bounce): the Delivery webhook has gone, and the
+		// Bounce follows for the same recipient.
+		r, err := recipient()
+		if err != nil {
+			return nil, err
+		}
+		kind := pmKindOf(orDefault(str(params["type"]), "HardBounce"))
+		if kind == nil {
+			return nil, fmt.Errorf("type %q is not a Postmark bounce type; see GET /bounces' Type values (HardBounce, SoftBounce, Transient, …)", str(params["type"]))
+		}
+		if p.size() >= maxObjects {
+			return nil, fmt.Errorf("the Postmark mock holds %d bounces, suppressions and templates, its limit; reset the mocks", maxObjects)
+		}
+		return p.bounce(kind, object{"Tag": m.tag, "From": m.from, "Subject": m.subject}, m, r, m.stream, p.srv.set.ids.uuid(), m.meta), nil
 	case "click":
 		r, err := recipient()
 		if err != nil {
@@ -143,25 +159,46 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		if link == "" {
 			return nil, fmt.Errorf("click needs link: the address that was clicked")
 		}
-		if !strings.Contains(m.html, link) && !strings.Contains(m.text, link) && m.html != pmBodyDropped {
-			return nil, fmt.Errorf("%q is not a link in message %s", link, msgID)
+		where, err := m.clickLocation(link)
+		if err != nil {
+			return nil, err
 		}
-		where := "HTML"
-		if m.trackLinks == "TextOnly" {
-			where = "Text"
-		}
-		c := pmClient()
-		maps.Copy(c, object{"RecordType": "Click", "MessageStream": m.stream, "ClickLocation": where, "Platform": "Desktop", "OriginalLink": link,
-			"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": r})
-		m.clicks = append(m.clicks, c)
-		p.emitPM(p.srv.set.ids.uuid(), "Click", c)
+		c := p.recordClick(m, r, link, where, now)
 		return c, nil
 	}
 	return nil, errNoEvent
 }
 
+// clickLocation is the body part a click on link is recorded from, as
+// Postmark tracks it: TrackLinks decides which parts' links are replaced
+// (documented, "Link Tracking Options"), and a link in a part that is not
+// tracked records no click.
+func (m *pmMessage) clickLocation(link string) (string, error) {
+	inHTML := strings.Contains(m.html, link) || m.html == pmBodyDropped
+	inText := strings.Contains(m.text, link) || m.text == pmBodyDropped
+	switch {
+	case m.trackLinks == "HtmlOnly" && inHTML, m.trackLinks == "HtmlAndText" && inHTML:
+		return "HTML", nil
+	case m.trackLinks == "TextOnly" && inText, m.trackLinks == "HtmlAndText" && inText:
+		return "Text", nil
+	case !inHTML && !inText:
+		return "", fmt.Errorf("%q is not a link in message %s", link, m.id)
+	}
+	return "", fmt.Errorf("%q is only in the part of message %s that TrackLinks %s leaves untracked, so Postmark records no click for it", link, m.id, m.trackLinks)
+}
+
+// recordClick records a click and sends its webhook.
+func (p *postmark) recordClick(m *pmMessage, recipient, link, where string, now time.Time) object {
+	c := pmClient()
+	maps.Copy(c, object{"RecordType": "Click", "MessageStream": m.stream, "ClickLocation": where, "Platform": "Desktop", "OriginalLink": link,
+		"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": recipient})
+	m.clicks = append(m.clicks, c)
+	p.emitPM(p.srv.set.ids.uuid(), "Click", c)
+	return c
+}
+
 // pmEvents names the Postmark events for error messages.
-const pmEvents = "spam_complaint (message_id, recipient), unsubscribe (message_id or email and stream), open (message_id, recipient), click (message_id, link, recipient)"
+const pmEvents = "bounce (message_id, recipient, type: a delivered message bounces later), spam_complaint (message_id, recipient), unsubscribe (message_id or email and stream), open (message_id, recipient), click (message_id, link, recipient)"
 
 // --- opens and clicks API ---
 
@@ -200,12 +237,30 @@ func (p *postmark) trackingSearch(q *Req, kind string, msgID string) Reply {
 		}
 		for _, x := range slices.Backward(list) {
 			if recipient == "" || strings.EqualFold(str(x["Recipient"]), recipient) {
-				match = append(match, x)
+				match = append(match, pmTrackingView(x, kind))
 			}
 		}
 	}
 	total := len(match)
 	return Reply{Status: 200, Body: object{"TotalCount": total, kind: match[min(offset, total):min(offset+count, total)]}}
+}
+
+// pmTrackingView is an open or click as the opens and clicks API lists it:
+// the documented example's fields, which leave out the webhook's FirstOpen,
+// ReadSeconds and Metadata (Messages API, "Message opens" and "Message
+// clicks").
+func pmTrackingView(x object, kind string) object {
+	keys := []string{"RecordType", "Client", "OS", "Platform", "UserAgent", "Geo", "MessageID", "MessageStream", "ReceivedAt", "Tag", "Recipient"}
+	if kind == "Clicks" {
+		keys = append(keys, "ClickLocation", "OriginalLink")
+	}
+	v := object{}
+	for _, k := range keys {
+		if val, ok := x[k]; ok {
+			v[k] = val
+		}
+	}
+	return v
 }
 
 func (p *postmark) searchOpens(q *Req) Reply  { return p.trackingSearch(q, "Opens", "") }

@@ -715,7 +715,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 - Evidence for every behaviour is in docs/mocks/postmark-observed.md: observed on a Postmark sandbox server, or documented
 - Any From address is accepted unless mocks.services.postmark.senders lists the confirmed ones; then any other From is 422 ErrorCode 400, as Postmark answers an unconfirmed sender
 - A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)
-- Bounces happen at once; on Postmark they arrive about a minute after the send, after Transient delivery events. Hold and release the webhooks (mocks events webhooks_hold, webhooks_release) to test a late bounce
+- A bounce is reported 3 seconds after the send (Postmark took about a minute, observed); until then the message is Sent and the address still takes mail. A delivered message can bounce later with the bounce mocks event. Hold and release the webhooks (webhooks_hold, webhooks_release) for a longer wait
+- With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it); each visit records a click for the message's first recipient
 - inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event
 - Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams
 - A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup

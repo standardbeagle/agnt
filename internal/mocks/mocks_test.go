@@ -60,6 +60,13 @@ func newRigWith(t *testing.T, advanced bool, names ...string) *rig {
 	}
 	t.Cleanup(set.Close)
 	r.set = set
+	// Postmark reports a bounce seconds after the send, as it does in real
+	// life; tests that are not about that wait see it at once.
+	if srv := set.Server("postmark"); srv != nil {
+		srv.mu.Lock()
+		srv.prov.(*postmark).bounceAfter = 0
+		srv.mu.Unlock()
+	}
 	return r
 }
 

@@ -105,7 +105,7 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Serve answers a request whose caller has already been checked: the proxy
 // hands the browser stand-ins' calls straight here.
 func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
-	if srv.serveScript(w, r) {
+	if srv.serveScript(w, r) || srv.serveTracked(w, r) {
 		return
 	}
 	began := time.Now()

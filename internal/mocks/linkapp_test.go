@@ -82,7 +82,11 @@ func (a *accounts) mail(to, subject, body, link string) {
 		html += `<p><a href="` + u + `">Confirm your address</a></p>`
 		text += "\n\n" + u + "\n"
 	}
-	b, _ := json.Marshal(map[string]any{"From": "hello@example.com", "To": to, "Subject": subject, "HtmlBody": html, "TextBody": text, "MessageStream": "outbound"})
+	msg := map[string]any{"From": "hello@example.com", "To": to, "Subject": subject, "HtmlBody": html, "TextBody": text, "MessageStream": "outbound"}
+	if a.bugs["tracked"] { // not a bug: Postmark's link tracking, which wraps every link in a redirect
+		msg["TrackLinks"] = "HtmlAndText"
+	}
+	b, _ := json.Marshal(msg)
 	req, _ := http.NewRequest("POST", a.mailURL+"/email", bytes.NewReader(b))
 	req.Header.Set("X-Postmark-Server-Token", "POSTMARK_API_TEST")
 	req.Header.Set("Content-Type", "application/json")
@@ -317,4 +321,28 @@ func TestMessageLinks(t *testing.T) {
 	if n := len(messageLinks(strings.Repeat(`<a href="http://a.test/`+randHex(2)+`">`, 200), "")); n > maxLinks {
 		t.Fatalf("kept %d links, more than %d", n, maxLinks)
 	}
+}
+
+// With Postmark's link tracking on, the links in the email are redirects
+// through Postmark: the playbooks follow them and still judge the app.
+func TestLinkPlaybooksFollowTrackingLinks(t *testing.T) {
+	for _, id := range []string{"link-scanner", "link-bad-token", "link-superseded"} {
+		t.Run(id, func(t *testing.T) {
+			rep := play(t, openAccounts(t, "tracked"), id, 5)
+			for _, c := range rep.Checks {
+				if c.Result != "passed" {
+					t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+				}
+			}
+		})
+	}
+	t.Run("bug still caught", func(t *testing.T) {
+		rep := play(t, openAccounts(t, "tracked", "consume_on_get"), "link-scanner", 5)
+		for _, k := range rep.Checks {
+			if k.Name == "A scanner opening the link does not finish the flow" && k.Result == "failed" {
+				return
+			}
+		}
+		t.Errorf("a scanner through a tracking link was not caught:\n%s", dump(rep))
+	})
 }

@@ -3,7 +3,6 @@ package mocks
 import (
 	"encoding/base64"
 	"fmt"
-	"maps"
 	"mime"
 	"net/mail"
 	"net/url"
@@ -159,7 +158,11 @@ func init() {
 		p.Reset()
 		return p
 	}
-	builders["postmark"] = func(s *Server) Provider { p := &postmark{sender: sender{srv: s}}; p.Reset(); return p }
+	builders["postmark"] = func(s *Server) Provider {
+		p := &postmark{sender: sender{srv: s}, bounceAfter: pmBounceAfter}
+		p.Reset()
+		return p
+	}
 	builders["mailgun"] = func(s *Server) Provider {
 		p := &mailgun{sender: sender{srv: s}, secret: stableSecret(s, "")}
 		p.Reset()
@@ -526,6 +529,12 @@ type postmark struct {
 	bounceLog     []*pmBounce
 	nextBounce    int64
 	outboundBytes int
+	// tracked maps a click-tracking path the mock wrote into a message
+	// (TrackLinks) to the link it replaced (postmark_tracking.go).
+	tracked map[string]pmTracked
+	// bounceAfter is how long after the send a bounce is reported
+	// (pmBounceAfter; tests that do not test the wait set 0).
+	bounceAfter time.Duration
 }
 
 // size counts what the mock keeps without a cap of its own, so a long run
@@ -536,6 +545,7 @@ func (p *postmark) Reset() {
 	p.sender.Reset()
 	p.templates, p.nextTemplate, p.supp = nil, 0, nil
 	p.outbound, p.bounceLog, p.outboundBytes, p.nextBounce = nil, nil, 0, 0
+	p.tracked = nil
 }
 
 func (p *postmark) Info() Info {
@@ -546,7 +556,8 @@ func (p *postmark) Info() Info {
 			"Evidence for every behaviour is in docs/mocks/postmark-observed.md: observed on a Postmark sandbox server, or documented",
 			"Any From address is accepted unless mocks.services.postmark.senders lists the confirmed ones; then any other From is 422 ErrorCode 400, as Postmark answers an unconfirmed sender",
 			"A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)",
-			"Bounces happen at once; on Postmark they arrive about a minute after the send, after Transient delivery events. Hold and release the webhooks (mocks events webhooks_hold, webhooks_release) to test a late bounce",
+			"A bounce is reported 3 seconds after the send (Postmark took about a minute, observed); until then the message is Sent and the address still takes mail. A delivered message can bounce later with the bounce mocks event. Hold and release the webhooks (webhooks_hold, webhooks_release) for a longer wait",
+			"With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it); each visit records a click for the message's first recipient",
 			"inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event",
 			"Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams",
 			"A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup",
@@ -730,47 +741,41 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	activeOf := func(l []string) []string {
 		return slices.DeleteFunc(slices.Clone(l), func(a string) bool { return !slices.Contains(active, a) })
 	}
-	s := p.deliver(q, id, outbox.KindEmail, outbox.Message{From: str(m["From"]), To: activeOf(to), Cc: activeOf(cc), Bcc: activeOf(bcc), Subject: str(m["Subject"]), HTML: str(m["HtmlBody"]), Text: str(m["TextBody"]), ReplyTo: str(m["ReplyTo"]), Headers: hdrs})
+	// The recipient sees links replaced by tracking links (TrackLinks); the
+	// message the APIs report keeps the original.
+	seenHTML, seenText := p.trackLinks(id, orDefault(str(m["TrackLinks"]), "None"), str(m["HtmlBody"]), str(m["TextBody"]))
+	s := p.deliver(q, id, outbox.KindEmail, outbox.Message{From: str(m["From"]), To: activeOf(to), Cc: activeOf(cc), Bcc: activeOf(bcc), Subject: str(m["Subject"]), HTML: seenHTML, Text: seenText, ReplyTo: str(m["ReplyTo"]), Headers: hdrs})
 	meta := m["Metadata"]
 	if meta == nil {
 		meta = object{}
 	}
 	msg := p.record(id, m, at, to, cc, bcc)
 	for i, a := range active {
-		var e object
-		ev := object{"Recipient": bare(a), "Type": "Delivered", "ReceivedAt": pmTime(at), "Details": object{"DeliveryMessage": "smtp;250 2.0.0 OK (agnt mock)", "DestinationServer": "", "DestinationIP": ""}}
 		kind := pmTestBounce(a, m["Headers"])
 		if kind == nil && p.bounced(a) {
 			kind = pmKindOf("HardBounce") // a playbook's chosen bounce
 		}
-		if kind != nil {
-			s.Bounced = true
-			deactivates := kind.Type == "HardBounce"
-			if deactivates {
-				p.suppress(stream, a, "HardBounce", "Recipient", at)
-			}
-			b := p.recordBounce(kind, m, id, a, stream, at, deactivates)
-			e = object{}
-			maps.Copy(e, b.info)
-			e["BouncedAt"], e["Metadata"], e["Content"] = pmSubmitted(at), meta, pmBounceDump(b)
-			ev = object{"Recipient": bare(a), "Type": "Bounced", "ReceivedAt": pmTime(at), "Details": object{"Summary": kind.Desc, "BounceID": pmBounceIDText(b.id)}}
-			if deactivates {
-				// Documented: a hard bounce is also a SubscriptionChange
-				// (the documented example is one, Origin Recipient).
-				defer p.subscriptionChange(stream, a, id, true, "HardBounce", "Recipient")
-			}
-		} else {
-			msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
-			e = object{"RecordType": "Delivery", "MessageStream": stream, "ServerID": 1, "MessageID": id, "Recipient": bare(a), "Tag": str(m["Tag"]), "DeliveredAt": pmSubmitted(at), "Details": "smtp;250 2.0.0 OK (agnt mock)", "Metadata": meta}
-		}
-		msg.events = append(msg.events, ev)
 		// One webhook per recipient, each with its own event id, so a
 		// redeliver names one of them.
 		eventID := id
 		if i > 0 {
 			eventID = id + "-" + strconv.Itoa(i+1)
 		}
-		p.emitPM(eventID, str(e["RecordType"]), e)
+		if kind != nil {
+			// Postmark reports a bounce when the receiving server gives up,
+			// after the send was accepted (observed: about a minute for its
+			// bounce-testing addresses). Until then the message is Sent and
+			// the address still takes mail.
+			s.Bounced = true
+			raw := object{"Tag": m["Tag"], "From": m["From"], "Subject": m["Subject"]}
+			p.bounceLater(func() { p.bounce(kind, raw, msg, a, stream, eventID, meta) })
+			continue
+		}
+		msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
+		ev := object{"Recipient": bare(a), "Type": "Delivered", "ReceivedAt": pmTime(at), "Details": object{"DeliveryMessage": "smtp;250 2.0.0 OK (agnt mock)", "DestinationServer": "", "DestinationIP": ""}}
+		e := object{"RecordType": "Delivery", "MessageStream": stream, "ServerID": 1, "MessageID": id, "Recipient": bare(a), "Tag": str(m["Tag"]), "DeliveredAt": pmSubmitted(at), "Details": "smtp;250 2.0.0 OK (agnt mock)", "Metadata": meta}
+		msg.events = append(msg.events, ev)
+		p.emitPM(eventID, "Delivery", e)
 	}
 	out := object{"ErrorCode": 0, "Message": "OK", "MessageID": id, "SubmittedAt": pmSubmitted(at)}
 	if q.Header.Get("X-Postmark-Server-Token") == "POSTMARK_API_TEST" {
