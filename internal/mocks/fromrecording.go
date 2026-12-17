@@ -440,13 +440,26 @@ func conditional(base customRoute, calls []exchange, answers []customAnswer, val
 	return out
 }
 
+// volatileField names fields whose values change on every call (a cache
+// buster, a time, a request id, a nonce): they would split recorded calls
+// into routes no later request ever matches.
+var volatileField = regexp.MustCompile(`(?i)^(_|t|ts|cb|v|ver|version|rev|time|timestamp|date|now|nonce|.*nonce|id|.*[_-]id|.*Id|.*ID|request.?id|trace.?id|idempotency.?key|.*_at|.*At)$`)
+
 // splitBy finds a field whose value, in every call, decides the answer: each
-// value always gets the same answer. Redacted values never decide.
+// value always gets the same answer and each answer comes from one value, so
+// the routes it writes are the recording's answers, one each. Redacted values
+// and volatile fields never decide.
 func splitBy(calls []exchange, keys []answerKey, value func(exchange, string) (string, bool)) (string, []string) {
+	answers := map[answerKey]bool{}
+	for _, k := range keys {
+		answers[k] = true
+	}
 	cands := map[string]bool{}
 	for _, e := range calls {
 		for _, f := range fieldsOf(e, value) {
-			cands[f] = true
+			if !volatileField.MatchString(f) {
+				cands[f] = true
+			}
 		}
 	}
 	names := make([]string, 0, len(cands))
@@ -470,7 +483,7 @@ func splitBy(calls []exchange, keys []answerKey, value func(exchange, string) (s
 			}
 			byVal[v], vals[i] = keys[i], v
 		}
-		if ok && len(byVal) > 1 {
+		if ok && len(byVal) == len(answers) {
 			return f, vals
 		}
 	}

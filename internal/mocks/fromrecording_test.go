@@ -272,3 +272,29 @@ func TestCustomMockRouteFaults(t *testing.T) {
 		t.Errorf("status does not list the route's fault: %s", b)
 	}
 }
+
+// A cache-buster or time in the query never splits calls into routes no later
+// request matches: with nothing stable to tell answers apart, they come in order.
+func TestFromRecordingIgnoresVolatileFields(t *testing.T) {
+	dir := t.TempDir()
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	rec(sc, weather, "GET", "/v1/jobs", "ts=1700000001", "", 200, nil, `{"state":"queued"}`)
+	rec(sc, weather, "GET", "/v1/jobs", "ts=1700000002", "", 200, nil, `{"state":"done"}`)
+	saveScenario(t, dir, sc)
+	res, err := FromRecording(FromRecordingInput{Dir: dir, Scenario: "rec", Name: "jobs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := Open(Options{ProjectDir: dir, Services: []ServiceConfig{{Name: "jobs", File: res.File}}, Warn: func(_, m string) { t.Error(m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	r := &rig{t: t, set: set}
+	if got := r.must(r.do("jobs", "GET", "/v1/jobs?ts=1800000000", ""), 200); got["state"] != "queued" {
+		t.Error(got)
+	}
+	if got := r.must(r.do("jobs", "GET", "/v1/jobs?ts=1800000001", ""), 200); got["state"] != "done" {
+		t.Error(got)
+	}
+}
