@@ -7,7 +7,7 @@ Status: spec, 2026-12-17. It revises the crawl sections of [the coverage map des
 The user's direction (2026-12-17), in three parts:
 
 1. **App-centric.** The crawl drives the app's flows and states, not only the links a page happens to show. It reaches the screens that matter and that a link walk never sees: the OIDC handoff, a declined card, a 3-D Secure challenge, a late webhook, the page an emailed link lands on.
-2. **Breakable environments only.** It runs against a local or dev app that can be broken freely. Where agnt can prove that nothing real can happen, it may click, submit, sign out and delete. Proof means every outbound provider the app uses is an agnt mock, sign-in is dev-oidc, and the target is loopback. Where it cannot prove that, it falls back to the cautious defaults that ship today and says why.
+2. **Breakable environments only.** It runs against a local or dev app that can be broken freely. It may click, submit, sign out and delete only when the operator has declared the environment disposable **and** agnt's checks pass: the target and every backend are loopback processes agnt launched, no live credential reaches them, every declared provider points at its mock, and sign-in is dev-oidc. These checks are evidence, not proof. They cannot see a provider the operator did not declare, or show that a database is disposable. So breakable rests on the operator's declaration, backed by checks that refuse loudly when they fail. Where the checks fail, the crawl uses the cautious defaults and says why.
 3. **Procedural in CI, AI at authoring time.** CI runs deterministic scripts and never calls a model. In development, QA and crawl setup, the AI exercises the live app and reads its code. It writes the scripts and state setups, so that the sample of routes, test users and error states is representative. It writes more scripts when CI reports a gap. Exercising the app live with a model is too expensive per CI run; the scripts are the hand-off.
 
 ## What exists today (verified)
@@ -34,27 +34,41 @@ What does **not** exist: a breakable-environment check; state setup inside a cra
 
 ### Run states and what each may do
 
-A run moves through fixed states. It never moves back, and any failure goes to **stopping**. A run never falls back from breakable to guarded mid-run.
+```
+preflight ──fail──► guarded (link walk only) ──► done (exit as § 5)
+    │pass
+    ▼
+verifying ──fail──► guarded (link walk only) ──► done
+    │pass
+    ▼
+breakable ──any in-run failure──► stopping (reset, publish nothing more) ──► done (exit 1)
+```
 
-```
-preflight ─► guarded            (link walk only)
-          └► verifying ─► breakable ─► stopping ─► done
-                     └──────────────► stopping
-```
+- **Preflight and verify failures** are about the environment. The run continues as a guarded link walk. Every script is `needs breakable`, and the failed check is named.
+- **A failure once breakable** stops the run: an in-run check, a receipt change, or a failed reset. Stopping runs the reset hook with its own deadline of 120 s, and the run exits 1.
+- **A script failure** is not a run failure. The script is `failed`, the reset runs, and the next script starts.
 
 | Action | preflight | guarded | verifying | breakable | stopping |
 |---|---|---|---|---|---|
-| Read config, OS socket table, process env, `.env*` files | yes | — | — | — | — |
-| Browser GET navigations (link walk) | no | yes, through the guards below | no | yes | no |
-| Browser writes (submit, non-GET, sign-out, delete) | no | **no** | no | yes | no |
-| Seed and reset hooks (declared scripts) | no | **no** | no | yes | reset only |
-| Mock state (fault, event, playbook, time, `Set.Reset`) | no | no | read-only probe | yes | `Set.Reset` |
+| Read config, OS socket table, the process env record, `.env*` files | yes | — | — | — | — |
+| Browser GET/HEAD/OPTIONS | no | yes (paths filtered by `SkipReason`) | canary only | yes | no |
+| Any other browser method (submit, fetch POST, sign-out, delete) | no | **blocked, every resource type** | no | yes | no |
+| Seed and reset hooks (declared scripts) | no | no | no | yes | reset only |
+| Mock state (fault, event, playbook, time, `Set.Reset`) | no | no | `Set.Reset` only | yes | `Set.Reset` |
 | Persona sign-in | no | no | no | yes | no |
-| Canary (§ B7) | no | no | yes | — | no |
 
-**Guarded** is today's design-library crawl: `SkipReason` plus `guardNavigation`, which only intercepts document navigations (`designlib.go:832-847`). Scripted runs need writes and setup, so **scripts never run guarded**. A script in a guarded run is reported `needs breakable` without running a single step. The coverage map's full write guard (browser `Fetch` on every resource type plus the proxy layer, coverage map § Write guard) is what guarded mode would need before it could run scripts. It is out of scope here, and this spec does not depend on it.
+**Guarded** extends today's design-library crawl.
 
-### Breakable: verified before any write
+- **Today:** `guardNavigation` intercepts document navigations only (`designlib.go:832-847`).
+- **C1 extends the same `Fetch` handler to:**
+  - every resource type, using `Target.setAutoAttach` with `waitForDebuggerOnStart` so iframes and workers get it too;
+  - refuse every method except GET, HEAD and OPTIONS.
+- **Result:** in an unknown environment, a page that POSTs on load is refused in the browser.
+- **Remaining risk, stated in every guarded report:** a GET handler that writes on the server.
+
+Scripts never run guarded.
+
+### Breakable: checked before any write
 
 Breakable is reached only if every preflight check passes (all passive: no request leaves agnt) and then the verify step passes. Each failure is a loud refusal that names the check and the evidence, and the run ends in guarded.
 
@@ -62,33 +76,39 @@ Breakable is reached only if every preflight check passes (all passive: no reque
 |---|---|---|---|
 | B1 | Operator opted in | `crawl { breakable }` in `.agnt.kdl`, loaded through `LoadAllowedConfig` (`trust.go:96`), so it is bound to `agnt allow`. | "breakable is not declared in the approved .agnt.kdl" |
 | B2 | Every backend is loopback | The proxy target **and every declared `api-origin`** resolve only to loopback addresses (127.0.0.0/8, ::1). The resolved address is pinned for the run; the browser's host resolver is mapped to it (Chrome `--host-resolver-rules`), so DNS cannot change mid-run. | "api-origin api.dev.example resolves to 10.0.0.4, not loopback" |
-| B3 | Every backend is agnt's | Each loopback port in B2 is held by a process agnt manages for this project, or a descendant of one (`managedTreeChecker`, `port_preflight.go:151`, the same check the port-kill guard uses). Wrappers like `npm run` and nodemon are covered by the descendant rule. | "port 4000 is held by pid 812, not an agnt-managed script or its child" |
-| B4 | No live credential reaches the app | The app's effective env is the one the daemon itself built in `launchEnviron` (`outbox.go:223`: `os.Environ()`, secrets, the script's env, the mocks env). For each declared provider, the credential variables named in the provider table below must hold a value that provider documents as test-only, or the value the mock is configured with (`mocks.services.<svc>.token`, `config/mocks.go:66`). The same variables are also read from the project's `.env`, `.env.local` and `.env.development` files, because apps load those themselves. A live-shaped value anywhere fails. | "STRIPE_SECRET_KEY in .env.local is a live key (sk_live_…)" / "POSTMARK_SERVER_TOKEN is not POSTMARK_API_TEST or the mock's token" |
-| B5 | Every declared provider points at its mock | Each declared provider's base-URL variable (provider table) in the effective env equals that mock's URL, and there is no `mocks_env_overridden` warning for the process (`daemon/mocks.go:174`). A provider with no base-URL variable (SDKs that hard-code the host) must be routed some other documented way (`Info.Override` on the mock), or it is `unverified`, and breakable is refused. | "the app's env overrides AGNT_MOCK_STRIPE_URL" |
-| B6 | Sign-in is dev-oidc | `crawl { issuer-env "OIDC_ISSUER" }` names the variable the app reads its issuer from. Its effective value must equal the dev-oidc issuer URL. During verify, starting the app's login must redirect the browser to the dev-oidc origin and nowhere else (the in-run origin allowlist blocks any other). An app without sign-in declares `crawl { no-sign-in }`. | "OIDC_ISSUER is https://login.example.com, not dev-oidc" |
+| B3 | Every backend is this project's | Each loopback port in B2 is held by a process agnt manages **for this project**, or by a descendant of one. Today's `managedTreeChecker` (`port_preflight.go:151`) answers "managed by agnt", not "by which project". C1 adds a project-scoped variant: it walks the listener's ancestors to a managed PID, then maps that PID through the process registry to its `ProjectPath` and process id. The ancestor walk covers wrappers such as `npm run` and nodemon. Remedy when refused: start the server through `agnt run` or a declared script. | "port 4000 is held by pid 812, which no script of this project started; start it with a declared script" |
+| B4 | No live credential reaches the app | **Env record (new in C1):** for each process id, the exact env that `launchEnviron` (`outbox.go:223`) produced at launch. Secret values are kept as hashes with their names, never in clear. Today's `launchEnv` (`daemon.go:345`) holds only the env before secrets are injected. **Check:** for each declared provider, read the credential variables named in the provider table from that record **and** from every `.env*` file in the project, except `*.example` and `*.sample`. Each must hold a value the provider documents as test-only, or the mock's configured token (`mocks.services.<svc>.token`, `config/mocks.go:66`). A live-shaped value anywhere fails. | "STRIPE_SECRET_KEY in .env.local is a live key (sk_live_…)" / "POSTMARK_SERVER_TOKEN is not POSTMARK_API_TEST or the mock's token" |
+| B5 | Every declared provider points at its mock | Each declared provider's base-URL variable (provider table) must equal that mock's URL. The value is resolved from the env record and the `.env*` files, with the app's own precedence: a `.env*` file wins over the process env, unless `crawl { env-precedence "process" }` says otherwise. A provider with no base-URL variable (an SDK that hard-codes its host) needs a documented route to the mock (`Info.Override`). Otherwise it is `unverified` and breakable is refused. | "AGNT_MOCK_STRIPE_URL is overridden in .env.development" |
+| B6 | Sign-in is dev-oidc | `crawl { issuer-env "OIDC_ISSUER" }` names where the app reads its issuer. Its value, resolved by B5's rules, must equal the dev-oidc issuer URL. An app without sign-in declares `crawl { no-sign-in }`. In-run, any redirect to an origin off the allowlist stops the run, so a login that still goes to a real IdP is caught on its first use. | "OIDC_ISSUER is https://login.example.com, not dev-oidc" |
 
-**Verify (active, read-only).** It runs only after B1–B6 pass.
+**Verify** runs only after B1–B6 pass.
 
-- **B7 canary.** Each declared provider names a canary: an app request from `app.json` (`playbook.go:55`) that **only reads** from the provider (list products, retrieve the account, fetch a template). The crawl sends it, then requires a new call on that provider's mock (`Set.Calls`, `mocks.go:513`), attributed by the call's time window. A mutating canary is refused at config load. B4 and B5 are the gate that stops real effects. B7 only shows the app is really wired to the mock, so it is safe even if wrong: a read against the real provider with a test credential has no effect.
-- **Run receipt.** On success the crawl records:
+- **B7 canary.**
+  - **Declared:** each declared provider names a canary in `.agnt.kdl`, so it is bound to `agnt allow`. It is not declared in `app.json`, which is unbound by design (AGENTS.md rule 9). The form is `canary "stripe" path="/api/products"`.
+  - **GET only:** the method is always GET. A canary with any other method is refused at load.
+  - **The check:** verify calls `Set.Reset(run_seed)`, sends the canary through the proxy, then requires at least one new call on that provider's mock (`Set.Calls`, `mocks.go:513`).
+  - **Attribution:** nothing else uses the mocks during verify, and runs are serial, so any call after the reset is the canary's.
+  - **What it proves:** B7 only shows the app is wired to the mock. A GET against the real provider with a test credential (B4) has no effect, so even a wrong result is safe.
+- **Run receipt.** On success, the run records:
   - the approved config hash;
   - the pinned addresses;
-  - each backend PID and its start time;
-  - the mocks `Set` generation;
+  - each backend's PID and process start time;
+  - the identity of the project's `projectMocks` instance, which a config change replaces and nothing mutates (`daemon/mocks.go:16-22`), so `Set.Reset` leaves it unchanged;
   - the dev-oidc config generation.
 
-  The crawl rechecks the receipt before every script. Any change (a restart, a config edit, mocks rebuilt) stops the run.
+  The receipt is rechecked before every script, and by a watcher every 2 s during one. A change stops the run.
+- **`run_seed`** is nonzero. It comes from `--seed`, or is derived from the run id, and is printed in the report so a run can be replayed.
 
 **In-run checks (breakable).**
 
-- **Live-key hit.** A live-key hit on any mock (`redact.go:32`, Stripe-shaped keys) stops the run. Providers whose live and test keys look the same rely on B4 instead, and the report says so per provider.
-- **Origin allowlist.** The crawl's browser enables `Fetch` for **every** resource type and blocks every origin except:
+- **Live-key hit.** A live-key hit on any mock stops the run. Today the in-request detector (`redact.go:19`, `(sk|rk|pk)_live_`) knows Stripe's shapes only. C1 extends it from the provider table, one regex per provider whose live keys have a shape. Providers whose live and test keys look the same rely on B4, and the report says so per provider.
+- **Origin allowlist.** The crawl's browser enables `Fetch` for every resource type (with `Target.setAutoAttach` for iframes, popups and workers) and fails every request to an origin other than:
   - the proxy origin;
   - the dev-oidc issuer;
   - mock origins (`Set.Origins`, `mocks.go:452`);
   - B2-verified `api-origin`s.
   
-  WebSockets to other origins are blocked with `Network.setBlockedURLs`.
+  WebSockets cannot be filtered by `Fetch`. The crawl watches `Network.webSocketCreated`, and a socket to any origin off the allowlist stops the run.
 - **Expected provider calls.** A script that lists a provider in `needs.providers` must cause at least one call on that mock, or it fails: "expected a call on <provider>; none came".
 
 **Provider table.** This ships with agnt and is extended per mock. Each row is checked against the provider's docs.
@@ -98,6 +118,8 @@ Breakable is reached only if every preflight check passes (all passive: no reque
 | Stripe | `STRIPE_SECRET_KEY`, `STRIPE_API_KEY` | `sk_test_…`, `rk_test_…` | `STRIPE_API_BASE` or the mock override in `Info.Override` |
 | Postmark | `POSTMARK_SERVER_TOKEN`, `POSTMARK_API_TOKEN` | `POSTMARK_API_TEST`, or the mock's `token` | per `Info.Override` |
 | Others | from each mock's `Info()` | the documented test credential, or the mock's configured one | from each mock's `Info()` |
+
+**C1 ships rows for all 13 mocks.** Each row cites the provider's docs.
 
 A provider with no documented way to tell a test credential from a live one, and no mock token configured, is `unverified`, and breakable is refused.
 
@@ -111,30 +133,56 @@ B1 is the operator's statement that the environment is disposable and isolated. 
 
 **Unknown environments** never reach breakable, because without B1 the run is guarded.
 
-## 2. The script format
+## 2. Configuration and script format
+
+### The `crawl` block (`.agnt.kdl`, bound to `agnt allow`)
+
+```kdl
+crawl {
+    breakable                              // B1; omit for guarded only
+    providers "stripe" "postmark"          // B4/B5: the providers this app uses
+    issuer-env "OIDC_ISSUER"               // B6; or: no-sign-in
+    env-precedence "file"                  // B5: "file" (default) or "process"
+    api-origin "http://127.0.0.1:4000"     // B2/B3 apply; repeatable
+    canary "stripe" path="/api/products"   // B7: GET only; one per provider
+    canary "postmark" path="/api/mail/templates"
+    seed "one-cart-item" script="seed-cart"  // a declared script under scripts { }
+    reset script="db-reset"                // required with breakable
+    seed-timeout 60                        // seconds, per seed run
+    persona-check url="/api/me" json="$.email"   // or: selector="[data-user-email]"
+    persona-login-click "button[data-login]"     // when the login page shows a button
+    credentials "stripe" env="STRIPE_SECRET_KEY" "STRIPE_API_KEY"   // optional overrides of the provider table
+}
+```
+
+Every name a script uses is resolved against this block, and an unknown name fails when the script loads. This covers seeds, providers and personas. Personas come from `dev-oidc`.
+
+### Scripts
 
 **Reuse `replaytest` scenarios.** They already provide:
 
-- the step kinds the AI needs (`navigate`, `click`, `input`, `submit`, `scenario.go:13-16`);
+- the browser step kinds (`navigate`, `click`, `input`, `submit`, `scenario.go:13-16`);
 - submitters;
-- the `navigation` and `expects` wait hints (`scenario.go:57`, `:64`);
+- the `navigation` and `expects` hints (`scenario.go:57`, `:64`; today replay waits on `expects` being served, `scenario.go:58-63`);
 - DOM signatures and assertions;
-- the volatile-value controls (`IgnoreBodyFields`, `IgnoreQuery`, `IgnoreErrors`).
+- volatile-value controls.
 
-A crawl script is a scenario file saved under `.agnt/crawl/<name>.json`, with these **schema additions** to `Scenario` and `Step`:
+A crawl script is a scenario saved under `.agnt/crawl/<name>.json`. In crawl mode the driver runs live (`Driver.Live`, `driver.go:36`). An `expects` entry is matched against the requests the proxy logs during that step, not against a recording.
 
-| Field | On | Meaning |
+**Additions to `Scenario`:** an object `crawl {persona, seed, providers, covers[], timeout_s}`, where `timeout_s` defaults to 60 and may be at most 300. Reset and seed run outside it.
+
+**Additions to `Step`:** new `kind`s. Each one validates its payload when the script loads.
+
+| `kind` | Payload | Completes when |
 |---|---|---|
-| `crawl` | Scenario | `persona`, `seed`, `providers`, `covers`, `reset_seed` (below) |
-| `kind: "persona"` | Step | Switch the browser to a persona mid-script, for handoffs. Signs in through the app's login (§ 3). |
-| `kind: "mock"` | Step | One mock operation now: `fault`, `event`, `playbook`, `advance_time`. A late webhook is an `event` step placed after the order exists. |
-| `kind: "wait"` | Step | Wait for a selector, a URL template, a named API call, a mock call, or an outbox message, with a timeout (default 10 s, max 60 s). A timeout fails the step by name. |
-| `kind: "open_link"` | Step | Open a link from the outbox (§ 3). |
-| `kind: "capture"` | Step | Capture the page now, as state `state` (an id from `states.json`). |
-| `kind: "assert"` | Step | Existing `Assertion`s, plus `mock_call` (service, method, path, count) and `url` (template). |
-| `name` | `expects` entry | Names an API call so placeholders can read it. |
+| `persona` | `{"persona": "admin"}` | Signed in and `persona-check` matches that persona's `email` claim (§ 3). |
+| `mock` | One of:<br>`{"fault": FaultSpec}` (the `mocks fault` input)<br>`{"event": {"service", "name", "params"}}`<br>`{"playbook": {"id", "service"}}`<br>`{"advance_time": {"service", "by": "72h"}}` | The mock call returns. Its result is stored as `{{mock.<index>.$...}}`. |
+| `wait` | `{"for": "selector"\|"url"\|"call"\|"mock_call"\|"message", ...the matching fields, "timeout_s": 10}` (`timeout_s` at most 60) | The condition holds. A timeout fails the step and names the condition. |
+| `open_link` | `{"to": "{{persona.member.email}}", "subject": "regex", "link": "regex", "as": "member"\|"scanner"\|"anon"}` | The page has loaded (§ 3). |
+| `assert` | `{"checks": [...]}`. Each check is an existing `Assertion` (`text`, `present`), or `{"type": "url", "template"}`, or `{"type": "mock_call", "service", "method", "path", "count"}` | Immediately. A failed check fails the step. |
+| `capture` | `{"state": "<states.json id>"}`, or `{}` for the natural state | Staged (§ 6). The current route template must equal the state's `route`, the signed-in persona must be one of its `personas`, and its `evidence` must match. Otherwise the step fails with "capture does not match state <id>". |
 
-Example:
+**Example:**
 
 ```json
 {
@@ -148,128 +196,163 @@ Example:
      "expects": [{"name": "order", "method": "POST", "path": "/api/orders", "count": 1}]},
     {"index": 3, "kind": "input", "selector": "#card", "value": "{{test.stripe.card_declined}}"},
     {"index": 4, "kind": "submit", "selector": "form#pay", "submitter": "button[type=submit]"},
-    {"index": 5, "kind": "wait", "selector": "[role=alert]"},
-    {"index": 6, "kind": "assert", "assertions": [
-      {"type": "mock_call", "service": "stripe", "method": "POST", "path": "/v1/payment_intents/:id/confirm", "count": 1},
-      {"type": "url", "expect": "/orders/{{call.order.$.id}}/pay"}]},
+    {"index": 5, "kind": "wait", "for": "selector", "selector": "[role=alert][data-reason=declined]"},
+    {"index": 6, "kind": "assert", "checks": [
+      {"type": "url", "template": "/checkout"},
+      {"type": "mock_call", "service": "stripe", "method": "POST", "path": "/v1/payment_intents/:id/confirm", "count": 1}]},
     {"index": 7, "kind": "capture", "state": "checkout.payment-declined"}
   ]
 }
 ```
 
-**Placeholders** are resolved when the step runs. A missing value fails the step and names the placeholder; it is never sent empty.
+**Placeholders** are resolved when the step runs. A missing value fails the step and names the placeholder.
 
 | Form | Value |
 |---|---|
-| `{{test.<provider>.<name>}}` | From a registry in agnt of each provider's published test values (cards, IBANs, bounce addresses), the same data the mocks accept. |
-| `{{call.<name>.<jsonpath>}}` | From the response of the `expects` entry with that `name`. The entry must have matched **exactly one** call during its step, read through the proxy's per-request log. Zero or several matches fail. |
-| `{{url.<param>}}` | From the current URL, matched against the route template the coverage normaliser gives (`internal/coverage/template.go`). |
+| `{{test.<provider>.<name>}}` | From agnt's registry of each provider's published test values (cards, IBANs, bounce addresses): the same data the mocks accept. |
+| `{{call.<name>.<jsonpath>}}` | From the response body of the `expects` entry with that `name`, as logged by the proxy. The entry must have matched **exactly one** request during its step; zero or several fail. |
+| `{{mock.<index>.<jsonpath>}}` | From the result of the `mock` step with that index. |
+| `{{mockcall.<service>.<method> <path>.<jsonpath>}}` | From the `Response` of the newest matching mock call in this script (`Call.Response`, `mocks.go:169`). This is how a late-webhook step reads a provider id the browser never sees, such as a Stripe `pi_…`. |
+| `{{url.<param>}}` | From the current URL, matched against its route template (`internal/coverage/template.go`). |
 | `{{persona.<name>.<claim>}}` | From the dev-oidc persona's claims (`issuer.go:40`). |
-| `{{run.<name>}}` | A per-run unique value (email local part, slug), from the run's seed. |
+| `{{run.<name>}}` | A per-run unique value derived from `run_seed`. |
 
-**Selectors** are `data-testid`, `id`, role plus accessible name, or `nth-of-type`, never text that varies (coverage map § UI targets).
+**Selectors** are `data-testid`, `id`, role plus accessible name, or `nth-of-type`. Never text that varies.
 
-**Versioning and review.** Scripts live in the repo under `.agnt/crawl/`, reviewed like code. A script holds no secrets: personas come from dev-oidc, and test values come from the registry.
+**Versioning and approval.** Scripts and `states.json` live in the repo under `.agnt/crawl/` and are reviewed like code. They hold no secrets. They are data: a script can only name seeds, providers, personas and states declared elsewhere, and cannot define a command. Everything that runs on the host is a declared `.agnt.kdl` script bound by `agnt allow` (AGENTS.md rule 9). `try` and `record` (§ 4) follow the same rules and run states.
 
-**Approval.** Scripts and `states.json` are data. A script can only **name** a seed or reset hook, a persona, a playbook, or a canary. All of those are resolved against the approved `.agnt.kdl` and the approved `app.json`, and an unknown name fails at load. Anything that runs on the host is a declared `.agnt.kdl` script, bound by `agnt allow` (AGENTS.md rule 9). A script cannot define a command. `try` and `record` (§ 4) follow the same rules and the same run states, and need breakable for every write.
-
-**Why not playbooks or flows.** Playbooks are Go code (`playbooks.go`) that call the app's `app.json` requests without a browser. Scripts must drive real pages so they can be captured. Playbooks are still reachable from a `mock` step. Flow recordings hold API calls only, with no UI steps.
+**Why not playbooks or flows.** Playbooks are Go code (`playbooks.go`) that call the app's `app.json` requests without a browser. Scripts must drive real pages so the pages can be captured. Playbooks stay reachable from a `mock` step. Flow recordings hold API calls only.
 
 ## 3. State setup and isolation
 
-| Primitive | Declared by | Set up | Restored |
-|---|---|---|---|
-| Persona | `crawl.persona`, or a `persona` step | Per script, a fresh Chrome profile. The crawler POSTs `persona=<name>&client=<id>` to dev-oidc's switch endpoint on the proxy origin. dev-oidc's routes are mounted on the proxy (`internal/proxy/devoidc.go:98` builds the `devoidc.Mount`; `handler.go:34`), so `SameOrigin` holds (`handler.go:391`). It then follows the 303 to the client's `login-path`. If that page shows a sign-in button instead of redirecting, the script's next step clicks it; `crawl { persona-login-click "<selector>" }` sets it once per project. The browser then passes dev-oidc's authorize to the app's callback. Success is asserted, not assumed: the script's first assertion after sign-in should check the app shows that persona, and `plan` warns when a script lacks one. | A new profile for each script. |
-| Seed | `crawl.seed` → `crawl { seed "<name>" script="<declared script>" }` | The declared script runs through the process manager and must exit 0 within `seed-timeout` (default 60 s). | — |
-| Reset | `crawl { reset script="<declared script>" }`, **required for breakable**: B1 fails without it | — | Before the first script and after every script, including failed, cancelled and timed-out ones. A reset that fails stops the run (`stopping`), and nothing more is captured. |
-| Mock state | `mock` steps | `Set.AddFault`, `Set.Trigger`, `Set.Start`, and `advance_time` once it lands. Until then a script with an `advance_time` step is `not_run: needs advance_time`, never silently skipped. The decline itself comes from a published test value, not a fault, as on the provider's sandbox. | `Set.Reset(run_seed)` after every script (`mocks.go:485`). That clears faults, calls, idempotency state and the clock offset, and reseeds ids, so every script starts from the same mock state. |
-| Outbox | `open_link` steps | The outbox's message count is recorded at script start. `open_link` picks the newest message **after** that cursor, addressed to the step's persona email (or `to`), matching `subject~`. It waits up to the step timeout for one to arrive, using the link capture of `playbook_links.go`. | Messages from earlier scripts are never matched. |
+**Persona sign-in.** The script's persona signs in at the start, and so does each `persona` step. Each sign-in does this:
+
+1. **Clear state.** For the proxy origin: storage (`Storage.clearDataForOrigin`: cookies, localStorage, sessionStorage, IndexedDB) and the dev-oidc persona cookie. A fresh profile is already clear for the first sign-in.
+2. **Get same-origin.** Load the proxy origin's dev-oidc page (`/__agnt/oidc/…`, `issuer.go:27`, served on the proxy by `internal/proxy/devoidc.go:98`). The next POST is then same-origin, as `switchPersona` requires (`handler.go:391`).
+3. **Switch persona.** Submit `persona=<name>&client=<id>` to the switch endpoint from that page. The crawl's caller is local, so every declared persona is allowed (`issuer.go:96-100`). dev-oidc sets its persona cookie, clears the app's session cookies, and sends a 303 to the client's `login-path` (`handler.go:405-409`).
+4. **Follow the login.** If the login page shows a button rather than redirecting, the crawler clicks `persona-login-click`. The browser then goes through dev-oidc's authorize to the app's callback, waiting on `wait for=url` for the callback, with a 15 s limit.
+5. **Prove the identity.** `persona-check` must return that persona's `email` claim. Anything else is `setup_failed: signed in as <got>, expected <persona>`. A script never runs as an unproven persona. `anon` skips steps 3–5, and its check must return no identity.
+
+**Seed.** `crawl.seed` names a `seed` entry. The declared script runs through the process manager and must exit 0 within `seed-timeout`.
+
+**Reset.** This is required in breakable mode: B1 refuses `breakable` without a `reset`. It runs before the first script and after every script, whether it passed, failed, timed out or was cancelled. Cancellation waits for the reset, up to a 120 s deadline. A reset that fails or overruns stops the run.
+
+**Mock state.** `mock` steps call `Set.AddFault`, `Set.Trigger` and `Set.Start`, and `advance_time` once that lands.
+
+- **Before `advance_time` lands:** a script with an `advance_time` step is `not_run: needs advance_time` and is listed as a gap.
+- **Between scripts:** `Set.Reset(run_seed)` runs after every script (`mocks.go:485`). It clears faults, the call log and idempotency state, sets the clock offset to 0, and reseeds ids. Every script therefore starts from the same mock state.
+- **Declines:** a decline comes from a published test value, as on the provider's sandbox, not from a fault.
+
+**Outbox.** Mail the mocks accept is added to the project's outbox (`daemon/mocks.go:61-65`). At script start the crawler records the outbox's message count. `open_link` then works like this:
+
+- **Which message:** it takes the newest message **after** that cursor, addressed to `to`, whose subject matches. It waits for one up to the step timeout.
+- **Which link:** the link must match `link`. Zero or several matching links fail the step.
+- **How it opens:** it uses `playbook_links.go`'s link capture and opens the link as the given device:
+  - `scanner`: no cookies, HEAD then GET, as in the link playbooks;
+  - `anon`: a fresh context;
+  - a persona: that persona's signed-in context.
 
 **Order for one script:**
-1. receipt check;
-2. reset (from the previous script);
-3. seed;
-4. persona;
-5. the steps, with their mock steps, waits and captures;
-6. a staged capture commit (§ 6);
-7. reset.
 
-A failure at any stage is recorded with its stage (`setup_failed: seed one-cart-item exited 2`). Captures from a failed script are discarded.
+1. Check the receipt.
+2. Seed.
+3. Sign in the persona.
+4. Run the steps.
+5. Publish the staged captures if every step passed (§ 6).
+6. Reset: the hook, then `Set.Reset`.
 
-**Serial execution.** A breakable run executes one script at a time. The app's database, the mocks `Set` and the outbox are shared state, so there is no parallel breakable session. Guarded link walks may use two sessions, as today.
+A failure is recorded with its stage. A failed script publishes nothing.
+
+**Serial execution.** A breakable run executes one script at a time. The app's database, the mocks `Set` and the outbox are shared, so a breakable run never runs sessions in parallel. Guarded link walks keep today's two sessions.
 
 ## 4. Authoring: the AI in development and QA
 
 agnt never calls a model. The AI the user runs uses these actions of a new `crawl` MCP tool:
 
-| Action | Runs in state | Does |
+| Action | Run state | Does |
 |---|---|---|
-| `check` | preflight | B1–B6 and their evidence. Passive. |
-| `verify` | verifying | B7 canaries and the run receipt. |
-| `plan` | — | The coverage grid (below), with gaps. |
-| `try {script}` | breakable | Runs one unsaved script with full setup and reset. Returns step results, captures, mock calls and the reached state ids. |
-| `save {script}` | — | Writes `.agnt/crawl/<name>.json` only if a `try` of the byte-identical script (canonical JSON, sorted keys) passed in this project within 10 minutes. |
-| `record {persona, seed}` | breakable | Opens a crawl browser that the AI drives with the browser tools (`proxy exec`, `snapshot`). It records steps in the format above and returns a draft for `try`. Built on the replaytest recorder. |
-| `run {names \| all}` | breakable | The procedural run (§ 5). |
-| `gaps` | — | The last run's `gaps.json`. |
+| `check` | preflight | Runs B1–B6 and returns their evidence. Sends nothing. |
+| `verify` | verifying | Runs the B7 canaries and writes the run receipt. |
+| `plan` | — | Shows the coverage grid with its gaps (below). |
+| `try {script}` | breakable | Runs one unsaved script with full setup and reset. Returns step results, the captures it would publish, mock calls and the states it reached. |
+| `save {script}` | — | Writes `.agnt/crawl/<name>.json`, but only if a `try` of the byte-identical script passed in this project within the last 10 minutes. Byte-identical means canonical JSON with sorted keys. |
+| `record {persona, seed}` | breakable | Opens a crawl browser that the AI drives with the browser tools (`proxy exec`, `snapshot`). Steps are assembled from the proxy's interaction log by the replaytest recorder (`replaytest/recorder.go:44` `Assemble`), and the result is returned as a draft for `try`. |
+| `run {names \| all}` | per § 1 | The procedural run (§ 5). |
+| `gaps` | — | Returns the last run's `gaps.json`. |
 
-**`states.json`** is the denominator. It is written by the AI from the code, reviewed in the diff, and versioned:
+**`states.json`** (schema in C2) is written by the AI from the code and reviewed in the diff:
 
 ```json
 {"version": 1,
- "personas": ["anon", "member", "admin"],
  "routes": [{"template": "/checkout", "personas": ["member", "admin"], "anchor": "src/routes/checkout.tsx:CheckoutPage"}],
  "states": [{"id": "checkout.payment-declined", "route": "/checkout", "personas": ["member"],
              "evidence": {"selector": "[role=alert][data-reason=declined]"},
-             "anchor": "src/checkout/pay.ts:handleDeclined"}],
- "exclusions": [{"route": "/admin/export", "reason": "downloads a file; nothing to render"}]}
+             "anchor": "src/checkout/pay.ts:handleDeclined",
+             "catalog": "stripe:C-decline"}],
+ "exclusions": [{"route": "/admin/export", "reason": "downloads a file; nothing to render", "until": "2027-03-01"}]}
 ```
 
-- **Anchors are verifiable.** An anchor is `file:symbol`. CI greps the symbol in the file, so a renamed handler is flagged ("anchor src/checkout/pay.ts:handleDeclined not found").
-- **Applicable cells** are the listed pairs, not a Cartesian product. Each route names its personas, and each state names its route and personas.
-- **Observed, not claimed.** A state counts as covered only when a script **reached** it at run time: its `evidence` matched at a `capture` step naming that state. `covers` is intent; reached is fact.
-- **The denominator comes from several sources**, so the AI's list is not the only input. It is the union of `states.json` routes, the routes the map saw (passive observation and link walks), and the routes CI flags as new. A route the map saw that `states.json` omits is shown as `undeclared`, a gap.
+- **Applicable cells.** The grid has one cell per route and persona pair listed in `routes`, and one cell per state and persona listed in `states`. It is not a Cartesian product.
+- **Observed, not claimed.** A cell is **reached** only when a script's `capture` for it passed its route, persona and evidence checks at run time. `covers` is intent, and counts nothing.
+- **An independent denominator.** The AI's list is checked against inputs it does not write:
+  - **Routes:** every route the coverage map knows from passive observation and the link walk (§ 5).
+  - **Personas:** every persona declared in `dev-oidc`.
+  - **Provider edge cases:** every edge case in the declared providers' coverage contracts (`docs/mocks/<provider>-coverage.md`, `payments-edge-cases.md`), wherever the app has a matching client path.
+  
+  An item missing from `states.json` is **undeclared**, and that is a gap. An edge case the app does not handle is declared as an exclusion with a reason. Exclusions carry an `until` date. After that date the exclusion becomes a gap again.
+- **Anchors.** An anchor is `file:symbol`, and CI greps the symbol in the file. A missing anchor is a gap, so a renamed handler is flagged. An anchor proves only that the text is present; whether the state is reachable is what **reached** shows.
 
-`plan` reports each dimension (routes × personas, states) as:
+`plan` reports each dimension as:
 
 - **declared**;
-- **attempted**: a script ran for it;
-- **reached**: its evidence matched;
-- **excluded**: with a reason;
+- **attempted**: a script ran;
+- **reached**;
+- **excluded**: with a reason and an expiry;
 - **undeclared**.
 
-A crawl setup is complete when every declared cell is reached or excluded and nothing is undeclared. Driving `plan` to complete is the AI's QA job.
+A crawl setup is complete when every declared cell is reached or excluded and nothing is undeclared. The AI's QA job is to drive `plan` to complete.
 
 ## 5. CI replay
 
-`agnt crawl run --ci` runs every saved script, procedurally.
+`agnt crawl run --ci` runs in this order:
 
-- **No model is ever called.** No code path reaches one, and a test pins that.
-- **Breakable only if the § 1 checks pass in CI too.** CI normally starts the app with `agnt run` or a declared script, so B3–B5 hold. Otherwise every script is `needs breakable`.
-- **Budgets:** 60 s per script, 30 min per run, one breakable session. A script the budget cuts is `not_run: budget`.
+1. Preflight and verify (§ 1).
+2. A discovery link walk, GET-only in every posture (`crawl.Run`, `crawl.go:198`), which feeds new routes to the coverage map.
+3. Every saved script, serially.
+4. The coverage reconciliation (§ 4).
+
+- **No model.** No code path reaches a model, and a test pins this.
+- **Budgets.** Per script, its `timeout_s`: default 60, at most 300, not counting seed and reset. Per run, 30 minutes. A script that runs out is `not_run: budget`.
 
 **Script outcomes and exit codes:**
 
 | Outcome | Class | Exit |
 |---|---|---|
 | `passed` | ok | 0 |
-| `failed: step <n> <reason>` (assertion, timeout, placeholder) | failure | 1 |
-| `setup_failed` (seed, persona, mock step) | failure | 1 |
-| `stopped: <check>` (in-run check, receipt changed, reset failed) | failure | 1 |
+| `failed: step <n> <reason>` | failure | 1 |
+| `setup_failed: <stage>` | failure | 1 |
+| `stopped: <check>`, which ends the run | failure | 1 |
 | `needs breakable` (the run was guarded) | gap | 3 |
 | `not_run: budget` / `not_run: needs advance_time` | gap | 3 |
-| Coverage: undeclared route, unreached declared state, missing anchor, a cell that lost its only script | gap | 3 |
-| No scripts, or no `states.json` | config error | 2 |
+| Coverage: any of the following | gap | 3 |
+| No `crawl` block, no scripts, or no `states.json` | config error | 2 |
 
-When several apply, the run exits with the highest-precedence code: 1, then 2, then 3, then 0. A team chooses whether 3 fails its build.
+The coverage gaps are:
 
-CI writes `.agnt/crawl/gaps.json` with every non-pass, using the same reasons. The `crawl` tool's `gaps` action hands it to the next AI session. CI never edits a script.
+- an undeclared route, persona or edge case;
+- a declared cell that was not reached;
+- a missing anchor;
+- an expired exclusion.
+
+When several outcomes apply, the run exits with the highest precedence: 1, then 2, then 3, then 0. A team chooses whether exit 3 fails its build.
+
+CI writes `.agnt/crawl/gaps.json` (schema in C4: `{run_id, run_seed, items: [{kind, id, reason, script?, step?}]}`). The `crawl` tool's `gaps` action returns it to the next AI session. CI never edits a script.
 
 ## 6. Consumers: one crawler, captures per state
 
 The link walker (`crawl.Run`, `crawl.go:198`) stays the discovery pass for guarded runs and for finding routes. Scripts are the state pass.
 
-**Captures are staged.** A `capture` step stores the page under the run and script id. Captures are published to the design library and the coverage map only after the script's final assertions pass and its reset succeeds. A failed or stopped script publishes nothing.
+**Captures are staged.** A `capture` step stores the page under the run and script id. Captures are published to the design library and the coverage map only after every step of the script has passed. A failed or stopped script publishes nothing.
 
 **Capture keys.** Each capture is keyed by the coverage map's `TargetKey` (Phase 1 § Keys):
 
@@ -301,15 +384,13 @@ All tests run against a synthetic fixture app, `testdata/webapps/crawl`, with:
 | Phase | Scope | Done when |
 |---|---|---|
 | C1. Run states and safety | Run states, B1–B7, receipt, in-run checks, provider table, `crawl {}` block, `crawl check`/`verify`, report paragraph | Each named test passes, and fails with its check removed (mutation-checked): `TestCrawlSafety_RefusesUndeclared`, `_RefusesNonLoopbackAPIOrigin`, `_PinsResolvedAddress`, `_RefusesUnmanagedPort`, `_AcceptsWrapperChild`, `_RefusesLiveKeyInEnvFile`, `_RefusesUnknownPostmarkToken`, `_RefusesOverriddenMockURL`, `_RefusesForeignIssuer`, `_RefusesMutatingCanary`, `_PreflightSendsNothing` (a counting proxy sees zero requests), `_StopsOnReceiptChange` (restart the app mid-run), `_StopsOnLiveKey`, `_BlocksUnknownOriginAllResourceTypes`, `_GuardedRunsNoScripts`. |
-| C2. Scripts and state | Schema additions, placeholders, persona switch and login click, seed/reset, `mock` and `wait` steps, `open_link` with cursor, `try`/`save`/`run`, staged captures | On the fixture, `run` reaches and captures:<ul><li>the dev-oidc persona picker and the app as two personas, with a mid-script `persona` step for the handoff;</li><li>a declined card;</li><li>a late-webhook state (event step after the order exists);</li><li>the email-verify landing page;</li><li>a delete confirmation.</li></ul>After every script, the fixture's database checksum equals the reset baseline. Named tests:<ul><li>`TestCrawlScript_PlaceholderMissingFails`</li><li>`_CallPlaceholderNeedsExactlyOne`</li><li>`_OpenLinkIgnoresEarlierMessages`</li><li>`_SaveNeedsByteIdenticalPassingTry`</li><li>`_MockResetBetweenScripts`</li><li>`_FailedScriptPublishesNothing`</li></ul> |
-| C3. Authoring loop | `record`, `plan`, `states.json` schema and anchors, undeclared routes | In a scripted test (tool calls only), `plan` goes from gaps to complete on the fixture, and its counts match a hand count. A renamed handler gives `missing anchor`. A route the link walk finds that `states.json` omits gives `undeclared`. |
+| C2. Scripts and state | `crawl {}` block, step kinds and payload validation, placeholders, persona sign-in with `persona-check`, seed/reset, `mock` and `wait` steps, `open_link` with cursor, `states.json` schema and capture matching, `try`/`save`/`run`, staged captures | On the fixture, `run` reaches and captures:<ul><li>the dev-oidc persona picker and the app as two personas, with a mid-script `persona` step for the handoff;</li><li>a declined card;</li><li>a late-webhook state (event step after the order exists);</li><li>the email-verify landing page;</li><li>a delete confirmation.</li></ul>After every script, the fixture's database checksum equals the reset baseline. Named tests:<ul><li>`TestCrawlScript_PlaceholderMissingFails`</li><li>`_CallPlaceholderNeedsExactlyOne`</li><li>`_OpenLinkIgnoresEarlierMessages`</li><li>`_SaveNeedsByteIdenticalPassingTry`</li><li>`_MockResetBetweenScripts`</li><li>`_FailedScriptPublishesNothing`</li></ul> |
+| C3. Authoring loop | `record`, `plan`, the independent denominator (routes, personas, provider edge cases), anchors, exclusion expiry | In a scripted test (tool calls only), `plan` goes from gaps to complete on the fixture, and its counts match a hand count. A renamed handler gives `missing anchor`. A route the link walk finds that `states.json` omits gives `undeclared`. |
 | C4. CI and consumers | `--ci`, the outcome table, `gaps.json`, publishing to the design library and the coverage map | `TestCrawlCI_NoModelPath`. Exit codes on planted cases: a broken selector gives 1; an undeclared route gives 3; no `states.json` gives 2; clean gives 0; several at once give the highest precedence. The design library shows `checkout.payment-declined` as its own entry. |
 
 Every phase also passes the AGENTS.md gate on a runner. C1 must ship before any breakable write is possible.
 
 ## Open questions for the user
 
-1. **The provider table.** It ships covering only Stripe and Postmark in C1, and other providers are `unverified` until their rows are added and checked against the providers' docs. Should C1 wait for all 13 mocks' rows instead?
-2. **The `.env*` scan.** It reads `.env`, `.env.local` and `.env.development`. Should it read every `.env*` file, which includes `.env.production` (more likely to hold live keys, so a refusal is more likely), or only the development set?
-3. **`states.json` review.** It runs nothing, so ordinary code review is recommended over binding it to `agnt allow`. Confirm.
-4. **No built-in model.** `try` and `record` are driven by whatever AI the user runs, and agnt ships none. Confirm.
+1. **`states.json` review.** It runs nothing, so ordinary code review is recommended over binding it to `agnt allow`. Please confirm.
+2. **No built-in model.** `try` and `record` are driven by whatever AI the user runs, and agnt ships none. Please confirm.
