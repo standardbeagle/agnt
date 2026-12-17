@@ -244,7 +244,7 @@ Rules:
 
   | Kind | Does | Waits |
   |---|---|---|
-  | `control` | Clicks the element named by role and accessible name (below). | Until the element is enabled, at most 10 s. |
+  | `control` | Clicks the element named by role and accessible name (below). | Until the element is enabled, at most 10 s. If it is still disabled at the limit, the step ends there and the perform answers `refused {uncoded: true}` (§ 3); it is never a fault. |
   | `fill` | `{"fill": "<selector or label>", "value": "<text>"}`: finds a field by selector, or by its accessible label. It clears the field, then types the value with real key events so app handlers run. Placeholders resolve first. | Until the field is enabled and editable, at most 10 s. |
   | `select` | `{"select": "<selector or label>", "option": "<visible text or value>"}`. | As `fill`. |
   | `check` / `uncheck` | `{"check": "<selector or label>"}`. | As `fill`. |
