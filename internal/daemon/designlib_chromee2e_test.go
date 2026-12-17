@@ -229,7 +229,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, false, part["complete"])
 	gaps := fmt.Sprint(part["gaps"])
-	assert.Contains(t, gaps, "page limit (3 pages read)")
+	assert.Contains(t, gaps, "the crawl stopped at its page limit")
 	assert.Contains(t, gaps, "routes found but not visited")
 	// A 404 is a failed visit, never part of the library.
 	assert.Contains(t, gaps, "1 pages failed to load: /missing: HTTP 404")

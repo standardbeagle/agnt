@@ -577,7 +577,11 @@ func (v *designVisitor) missShot(fp string) {
 // lands in a component screenshot.
 const hideAgntChrome = `(function(){if(document.getElementById('__agnt_dl_hide'))return true;var s=document.createElement('style');s.id='__agnt_dl_hide';s.setAttribute('data-devtool-ui','');s.textContent='#__devtool-root,[data-agnt-ui],[id^="__devtool"]:not(#__devtool_content_frame){display:none!important}';(document.head||document.documentElement).appendChild(s);return true;})()`
 
-const designReadyJS = `(function(){var d=window.__devtool_designlib,p=window.__devtool_page;if(!d||!p)return false;var doc=p.doc();try{return !!(doc&&doc.body&&doc.location&&doc.location.href!=='about:blank');}catch(e){return false;}})()`
+// designReadyJS answers 1 when the content frame is ready to read, 0 while
+// it loads, and the HTTP status (or -1) when the top document finished
+// loading without agnt's runtime: a page the proxy served as-is (a plain
+// text 404, a file), which will never become readable.
+const designReadyJS = `(function(){var d=window.__devtool_designlib,p=window.__devtool_page;if(!d||!p){if(document.readyState!=='complete')return 0;var n=performance.getEntriesByType('navigation')[0];return (n&&n.responseStatus)||-1;}var doc=p.doc();try{return (doc&&doc.body&&doc.location&&doc.location.href!=='about:blank')?1:0;}catch(e){return 0;}})()`
 
 func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error) {
 	v.state.mu.Lock()
@@ -597,9 +601,17 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	}
 	deadline := time.Now().Add(designReadyTimeout)
 	for {
-		var ready bool
-		if err := cdp.Run(navCtx, cdp.Evaluate(designReadyJS, &ready)); err == nil && ready {
+		var ready int
+		err := cdp.Run(navCtx, cdp.Evaluate(designReadyJS, &ready))
+		if err == nil && ready == 1 {
 			break
+		}
+		if err == nil && ready >= 400 {
+			return nil, fmt.Errorf("HTTP %d: not added to the library", ready)
+		}
+		if err == nil && ready != 0 && time.Since(deadline.Add(-designReadyTimeout)) > 2*time.Second {
+			// Loaded, but not as a page agnt can read (not HTML).
+			return nil, errors.New("not an HTML page: not added to the library")
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			return nil, errors.New("the page never became ready (no agnt instrumentation in the content frame)")
