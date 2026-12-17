@@ -1,0 +1,557 @@
+package mocks
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	pdGood   = "4242424242424242"
+	pdLater  = "4000002760003184"
+	pdUpdate = "/update-payment-method-transaction"
+)
+
+func (r *rig) pdData(method, path, body string) object {
+	r.t.Helper()
+	code := 200
+	if method == "POST" && !strings.HasPrefix(path, "/subscriptions/") {
+		code = 201
+	}
+	res := r.paddle(method, path, body)
+	if strings.Contains(res.Raw, `"_`) || strings.Contains(res.Raw, pdGood) || strings.Contains(res.Raw, pdLater) {
+		r.t.Fatalf("private data in %s", res.Raw)
+	}
+	return asMap(r.must(res, code)["data"])
+}
+
+func (r *rig) pdPrice(amount, mode, interval string) string {
+	r.t.Helper()
+	product := r.pdData("POST", "/products", `{"name":"Plan","tax_category":"saas"}`)
+	price := object{"description": "Plan", "product_id": product["id"], "tax_mode": mode, "unit_price": object{"amount": amount, "currency_code": "USD"}}
+	if interval != "" {
+		price["billing_cycle"] = object{"interval": interval, "frequency": 1}
+	}
+	return str(r.pdData("POST", "/prices", string(jsonBytes(price)))["id"])
+}
+
+func (r *rig) pdPay(id, card string) {
+	r.t.Helper()
+	r.must(r.do("paddle", "POST", "/checkout/"+id, "card="+card+"&email=buyer%40example.com"), 200)
+}
+
+func (r *rig) pdStart(card, interval string) (string, object) {
+	r.t.Helper()
+	price := r.pdPrice("1000", "account_setting", interval)
+	once := r.pdPrice("250", "external", "")
+	tx := r.pdData("POST", "/transactions", fmt.Sprintf(`{"custom_data":{"ref":"order"},"items":[{"price_id":%q},{"price_id":%q}]}`, price, once))
+	id := str(tx["id"])
+	r.pdPay(id, card)
+	tx = r.pdData("GET", "/transactions/"+id, "")
+	if tx["status"] != "completed" || !strings.HasPrefix(str(tx["subscription_id"]), "sub_") {
+		r.t.Fatal(tx)
+	}
+	return "/subscriptions/" + str(tx["subscription_id"]), tx
+}
+
+func (r *rig) pdAdvance(by string) {
+	r.t.Helper()
+	if _, err := r.set.Trigger("paddle", "advance_time", object{"by": by}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) pdTxns() []any {
+	return asList(r.must(r.paddle("GET", "/transactions", ""), 200)["data"])
+}
+
+func (r *rig) pdCheckTx(count int, amount, status string) object {
+	r.t.Helper()
+	all := r.pdTxns()
+	if len(all) != count {
+		r.t.Fatalf("%d transactions, expected %d", len(all), count)
+	}
+	tx := asMap(all[count-1])
+	if tx["status"] != status || dig(tx, "details", "totals", "grand_total") != amount || dig(asList(tx["payments"])[0], "amount") != amount {
+		r.t.Fatalf("unexpected charge %v", tx)
+	}
+	return tx
+}
+
+func (r *rig) pdEvents(types ...string) {
+	r.t.Helper()
+	secret := r.set.Server("paddle").prov.(*paddle).secret
+	for _, typ := range types {
+		ev := r.pdHook(secret)
+		if ev["event_type"] != typ {
+			r.t.Fatalf("got %v, want %s", ev["event_type"], typ)
+		}
+		if strings.HasPrefix(typ, "subscription.") && dig(ev, "data", "management_urls") != nil {
+			r.t.Fatal("management links leaked")
+		}
+	}
+}
+
+func (r *rig) pdCard(id, card string) {
+	srv := r.set.Server("paddle")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if err := srv.prov.(*paddle).setSubCard(id, card); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestPaddleSubscription(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, tx := r.pdStart(pdGood, "week")
+	r.pdCheckTx(1, "1250", "completed")
+	sub := r.pdData("GET", path, "")
+	if len(sub) != 24 || sub["status"] != "active" || len(asList(sub["items"])) != 1 || dig(sub, "custom_data", "ref") != "order" || !reflect.DeepEqual(tx["billing_period"], sub["current_billing_period"]) {
+		t.Fatal(sub)
+	}
+	list := r.must(r.paddle("GET", "/subscriptions?customer_id="+str(sub["customer_id"])+"&status=active", ""), 200)
+	if len(asList(list["data"])) != 1 {
+		t.Fatal(list)
+	}
+	r.must(r.do("paddle", "GET", "/portal/"+str(sub["id"]), ""), 501)
+	ev := r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.paid")
+	if dig(ev, "data", "subscription_id") != nil {
+		t.Fatal(ev)
+	}
+	created := r.pdHook(r.set.Server("paddle").prov.(*paddle).secret)
+	if created["event_type"] != "subscription.created" || dig(created, "data", "transaction_id") != tx["id"] || dig(created, "data", "management_urls") != nil {
+		t.Fatal(created)
+	}
+	r.pdEvents("subscription.activated", "transaction.updated", "transaction.updated", "transaction.completed")
+	r.pdAdvance("7d")
+	r.pdEvents("subscription.updated", "transaction.created", "transaction.billed", "transaction.updated", "transaction.paid", "transaction.updated", "transaction.completed")
+	renewal := r.pdCheckTx(2, "1000", "completed")
+	if renewal["origin"] != "subscription_recurring" || renewal["subscription_id"] != sub["id"] || dig(renewal, "billing_period", "starts_at") != sub["next_billed_at"] {
+		t.Fatal(renewal)
+	}
+}
+
+func TestPaddleCalendar(t *testing.T) {
+	for _, tc := range []struct{ interval, start, first, second string }{{"month", "2027-01-31", "2027-02-28", "2027-03-31"}, {"year", "2028-02-29", "2029-02-28", "2030-02-28"}} {
+		start, _ := time.Parse(time.DateOnly, tc.start)
+		s := pdSub{anchor: start.Day(), data: object{"billing_cycle": object{"interval": tc.interval, "frequency": 1}}}
+		first := s.next(start)
+		if first.Format(time.DateOnly) != tc.first || s.next(first).Format(time.DateOnly) != tc.second {
+			t.Fatal(first, s.next(first))
+		}
+	}
+}
+
+func TestPaddleRecovery(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdLater, "week")
+	r.pdAdvance("7d")
+	tx := r.pdCheckTx(2, "1000", "past_due")
+	if dig(asList(tx["payments"])[0], "status") != "error" {
+		t.Fatal(tx)
+	}
+	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.payment_failed")
+	r.pdEvents("transaction.past_due", "subscription.past_due", "subscription.updated")
+	before := r.pdData("GET", path, "")
+	if before["status"] != "past_due" {
+		t.Fatal(before)
+	}
+	r.must(r.paddle("POST", path+"/pause", `{"on_resume":"continue_existing_billing_period"}`), 400)
+	r.pdAdvance("3d")
+	r.pdEvents("transaction.payment_failed", "transaction.payment_failed")
+	update := r.pdData("GET", path+pdUpdate, "")
+	if update["id"] != tx["id"] || len(asList(update["payments"])) != 3 || dig(update, "checkout", "url") == nil {
+		t.Fatal(update)
+	}
+	r.pdPay(str(update["id"]), pdGood)
+	r.pdCheckTx(2, "1000", "completed")
+	after := r.pdData("GET", path, "")
+	if after["status"] != "active" || after["next_billed_at"] != before["next_billed_at"] {
+		t.Fatal(after)
+	}
+	r.pdAdvance("4d")
+	r.pdCheckTx(3, "1000", "completed")
+	update = r.pdData("GET", path+pdUpdate, "")
+	if update["origin"] != "subscription_payment_method_change" || dig(update, "details", "totals", "grand_total") != "0" {
+		t.Fatal(update)
+	}
+	r.pdPay(str(update["id"]), pdLater)
+	r.pdAdvance("7d")
+	r.pdCheckTx(5, "1000", "past_due")
+	r.pdCard(str(after["id"]), pdGood)
+	r.pdAdvance("1d")
+	r.pdCheckTx(5, "1000", "completed")
+	if r.pdData("GET", path, "")["status"] != "active" {
+		t.Fatal("retry failed")
+	}
+}
+
+func TestPaddleDunning(t *testing.T) {
+	for action, status := range map[string]string{"cancel": "canceled", "pause": "paused", "stay": "past_due"} {
+		t.Run(action, func(t *testing.T) {
+			r := newRig(t, "paddle")
+			if action != "cancel" {
+				if _, err := r.set.Trigger("paddle", "settings", object{"dunning_end": action}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path, _ := r.pdStart(pdLater, "week")
+			r.pdAdvance("12d")
+			if r.pdData("GET", path, "")["status"] != "past_due" {
+				t.Fatal("ended early")
+			}
+			r.pdAdvance("1d")
+			if r.pdData("GET", path, "")["status"] != status {
+				t.Fatal("wrong end action")
+			}
+			if len(asList(r.pdCheckTx(2, "1000", "past_due")["payments"])) != 4 {
+				t.Fatal("wrong retry count")
+			}
+		})
+	}
+}
+
+func TestPaddlePauseResume(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, tx := r.pdStart(pdGood, "week")
+	sub := r.pdData("POST", path+"/pause", `{"effective_from":"immediately"}`)
+	if sub["status"] != "paused" || sub["current_billing_period"] != nil || dig(asList(sub["items"])[0], "status") != "inactive" {
+		t.Fatal(sub)
+	}
+	r.pdAdvance("1d")
+	sub = r.pdData("POST", path+"/resume", `{"on_resume":"continue_existing_billing_period"}`)
+	if !reflect.DeepEqual(tx["billing_period"], sub["current_billing_period"]) {
+		t.Fatal(sub)
+	}
+	r.pdCheckTx(1, "1250", "completed")
+	resume := pdTime(r.set.Now().Add(8 * 24 * time.Hour))
+	sub = r.pdData("POST", path+"/pause", `{"resume_at":"`+resume+`"}`)
+	if dig(sub, "scheduled_change", "action") != "pause" || sub["status"] != "active" {
+		t.Fatal(sub)
+	}
+	r.pdAdvance("6d")
+	if r.pdData("GET", path, "")["status"] != "paused" {
+		t.Fatal("missed pause")
+	}
+	r.must(r.paddle("POST", path+"/resume", `{"on_resume":"continue_existing_billing_period"}`), 400)
+	r.pdAdvance("2d")
+	if dig(r.pdCheckTx(2, "1000", "completed"), "billing_period", "starts_at") != resume {
+		t.Fatal("wrong anchor")
+	}
+	r.pdAdvance("7d")
+	r.pdCheckTx(3, "1000", "completed")
+}
+
+func TestPaddleCancel(t *testing.T) {
+	for _, when := range []string{"immediately", "next_billing_period"} {
+		t.Run(when, func(t *testing.T) {
+			r := newRig(t, "paddle")
+			path, _ := r.pdStart(pdGood, "day")
+			sub := r.pdData("POST", path+"/cancel", `{"effective_from":"`+when+`"}`)
+			if when == "next_billing_period" {
+				if dig(sub, "scheduled_change", "action") != "cancel" || sub["next_billed_at"] != nil {
+					t.Fatal(sub)
+				}
+				sub = r.pdData("PATCH", path, `{"scheduled_change":null}`)
+				if sub["next_billed_at"] == nil {
+					t.Fatal(sub)
+				}
+				r.pdData("POST", path+"/cancel", "")
+			} else if sub["status"] != "canceled" {
+				t.Fatal(sub)
+			}
+			r.pdAdvance("2d")
+			if r.pdData("GET", path, "")["status"] != "canceled" {
+				t.Fatal("not canceled")
+			}
+			r.must(r.paddle("PATCH", path, `{"custom_data":null}`), 400)
+			r.must(r.paddle("POST", path+"/resume", "{}"), 400)
+			r.pdCheckTx(1, "1250", "completed")
+		})
+	}
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdGood, "day")
+	r.pdAdvance("23h31m")
+	for _, action := range []string{"pause", "cancel"} {
+		out := r.paddle("POST", path+"/"+action, "{}")
+		if out.Code != 400 || !strings.Contains(out.Raw, "30 minutes") {
+			t.Fatal(out)
+		}
+	}
+}
+
+func pdReplace(price, mode string) string {
+	return fmt.Sprintf(`{"items":[{"price_id":%q,"quantity":1}],"proration_billing_mode":%q}`, price, mode)
+}
+
+func TestPaddleProration(t *testing.T) {
+	for _, tc := range []struct{ mode, now, next string }{
+		{"prorated_immediately", "500", "2000"}, {"full_immediately", "2000", "2000"},
+		{"prorated_next_billing_period", "", "2500"}, {"full_next_billing_period", "", "2000"}, {"do_not_bill", "", "2000"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r := newRig(t, "paddle")
+			path, _ := r.pdStart(pdGood, "week")
+			price := r.pdPrice("2000", "external", "week")
+			r.pdAdvance("84h")
+			body := pdReplace(price, tc.mode)
+			before := r.pdData("GET", path, "")
+			hooks := r.set.hooks
+			hooks.mu.Lock()
+			count := len(hooks.kept)
+			hooks.mu.Unlock()
+			prev := r.pdData("PATCH", path+"/preview", body)
+			hooks.mu.Lock()
+			after := len(hooks.kept)
+			hooks.mu.Unlock()
+			if count != after || !reflect.DeepEqual(before, r.pdData("GET", path, "")) || len(r.pdTxns()) != 1 {
+				t.Fatal("preview changed state")
+			}
+			if str(dig(prev, "immediate_transaction", "details", "totals", "grand_total")) != tc.now || dig(prev, "next_transaction", "details", "totals", "grand_total") != tc.next || dig(prev, "recurring_transaction_details", "totals", "grand_total") != "2000" {
+				t.Fatal(prev)
+			}
+			if strings.HasPrefix(tc.mode, "prorated") && (dig(prev, "update_summary", "credit", "amount") != "-500" || dig(prev, "update_summary", "charge", "amount") != "1000") {
+				t.Fatal(prev["update_summary"])
+			}
+			sub := r.pdData("PATCH", path, body)
+			if dig(asList(sub["items"])[0], "price", "id") != price {
+				t.Fatal(sub)
+			}
+			n := 1
+			if tc.now != "" {
+				n++
+				tx := r.pdCheckTx(n, tc.now, "completed")
+				if tx["origin"] != "subscription_update" {
+					t.Fatal(tx)
+				}
+				if tc.mode == "prorated_immediately" {
+					lines := asList(dig(tx, "details", "line_items"))
+					if dig(lines[0], "quantity") != float64(-1) || dig(lines[0], "totals", "total") != "-500" || dig(lines[1], "totals", "total") != "1000" || dig(lines[1], "proration", "billing_period") == nil || dig(lines[0], "proration", "rate") != dig(lines[1], "proration", "rate") {
+						t.Fatal(tx)
+					}
+				}
+			}
+			r.pdAdvance("84h")
+			r.pdCheckTx(n+1, tc.next, "completed")
+			r.pdAdvance("7d")
+			r.pdCheckTx(n+2, "2000", "completed")
+		})
+	}
+}
+
+func TestPaddleChangeFailureAndCredit(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, tx := r.pdStart(pdGood, "week")
+	r.pdCard(str(tx["subscription_id"]), "4000000000000002")
+	before := r.pdData("GET", path, "")
+	change := pdReplace(r.pdPrice("2000", "external", "week"), "full_immediately")
+	r.must(r.paddle("PATCH", path, change), 400)
+	if !reflect.DeepEqual(before, r.pdData("GET", path, "")) {
+		t.Fatal("failed change applied")
+	}
+	r.pdCheckTx(2, "2000", "canceled")
+	sub := r.pdData("PATCH", path, strings.TrimSuffix(change, "}")+`,"on_payment_failure":"apply_change"}`)
+	if sub["status"] != "past_due" {
+		t.Fatal(sub)
+	}
+	r.pdCheckTx(3, "2000", "past_due")
+	r.pdCard(str(sub["id"]), pdGood)
+	r.pdAdvance("84h")
+	r.pdData("PATCH", path, pdReplace(r.pdPrice("1000", "external", "week"), "prorated_immediately"))
+	if dig(r.pdCheckTx(4, "0", "completed"), "details", "totals", "credit_to_balance") != "500" {
+		t.Fatal("missing credit")
+	}
+	r.pdAdvance("84h")
+	if dig(r.pdCheckTx(5, "500", "completed"), "details", "totals", "credit") != "500" {
+		t.Fatal("credit unused")
+	}
+}
+
+func TestPaddleTax(t *testing.T) {
+	r := newRig(t, "paddle")
+	for _, v := range []object{{"tax_rate": 0.2}, {"tax_rate": "-0.1"}, {"account_tax_mode": "bad"}, {"dunning_end": "bad"}, {"other": "setting"}} {
+		if _, err := r.set.Trigger("paddle", "settings", v); err == nil {
+			t.Fatal(v)
+		}
+	}
+	if _, err := r.set.Trigger("paddle", "settings", object{"account_tax_mode": "internal", "tax_rate": "0.2"}); err != nil {
+		t.Fatal(err)
+	}
+	_, tx := r.pdStart(pdGood, "week")
+	tot := asMap(dig(tx, "details", "totals"))
+	if tot["subtotal"] != "1083" || tot["tax"] != "217" || tot["grand_total_tax"] != "217" || tot["grand_total"] != "1300" || tot["balance"] != "0" {
+		t.Fatal(tot)
+	}
+	lines := asList(dig(tx, "details", "line_items"))
+	if dig(lines[0], "totals", "tax") != "167" || dig(lines[1], "totals", "tax") != "50" || dig(asList(dig(tx, "details", "tax_rates_used"))[0], "tax_rate") != "0.2" {
+		t.Fatal(lines)
+	}
+	r.pdAdvance("7d")
+	if dig(r.pdCheckTx(2, "1000", "completed"), "details", "adjusted_totals", "tax") != "167" {
+		t.Fatal("renewal tax")
+	}
+	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.completed")
+	adj := r.pdData("POST", "/adjustments", fmt.Sprintf(`{"action":"refund","type":"full","reason":"test","transaction_id":%q}`, tx["id"]))
+	if dig(adj, "totals", "tax") != "217" || dig(adj, "totals", "total") != "1300" {
+		t.Fatal(adj)
+	}
+	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "adjustment.updated")
+	if dig(r.pdData("GET", "/transactions/"+str(tx["id"]), ""), "details", "adjusted_totals", "tax") != "0" {
+		t.Fatal("tax still due")
+	}
+	r.set.Reset(1)
+	r.pdStart(pdGood, "week")
+	r.pdCheckTx(1, "1250", "completed")
+}
+
+func TestPaddlePriceValidation(t *testing.T) {
+	r := newRig(t, "paddle")
+	for _, cycle := range []string{`{"interval":"month","frequency":0}`, `{"interval":"week","frequency":1.2}`, `{"interval":"hour","frequency":1}`} {
+		out := r.paddle("POST", "/prices", `{"billing_cycle":`+cycle+"}")
+		if out.Code != 400 || dig(out.JSON, "error", "code") != "invalid_field" {
+			t.Fatal(out)
+		}
+	}
+	r.must(r.paddle("POST", "/prices", `{"trial_period":{"frequency":1,"interval":"day"}}`), 501)
+	a, b := r.pdPrice("200", "internal", "year"), r.pdPrice("100", "external", "month")
+	r.must(r.paddle("POST", "/transactions", fmt.Sprintf(`{"items":[{"price_id":%q},{"price_id":%q}]}`, a, b)), 400)
+}
+
+func TestPaddleDeadline(t *testing.T) {
+	var calls atomic.Int32
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			time.Sleep(5500 * time.Millisecond)
+		case 2:
+			w.WriteHeader(204)
+		}
+	}))
+	defer web.Close()
+	r := newRig(t, "paddle")
+	srv := r.set.Server("paddle")
+	srv.cfg.Webhook = web.URL
+	h := r.set.hooks
+	h.retry = []time.Duration{time.Millisecond, time.Millisecond}
+	r.pdData("POST", "/products", `{"name":"test","tax_category":"saas"}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := h.settle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d := h.Deliveries("paddle", 3)
+	if len(d) != 3 || d[2].State != "failed" || d[2].AnswerMS < 4900 || d[2].AnswerMS > 5500 || d[1].State != "refused" || d[0].State != "delivered" || d[0].AnswerMS <= 0 {
+		t.Fatal(d)
+	}
+}
+
+func TestPaddleScheduledResumeAndRemoval(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdGood, "week")
+	r.pdData("POST", path+"/pause", `{"effective_from":"immediately"}`)
+	r.must(r.paddle("POST", path+"/cancel", "{}"), 400)
+	at := pdTime(r.set.Now().Add(2 * 24 * time.Hour))
+	body := `{"effective_from":"` + at + `"}`
+	sub := r.pdData("POST", path+"/resume", body)
+	if sub["status"] != "paused" || dig(sub, "scheduled_change", "effective_at") != at {
+		t.Fatal(sub)
+	}
+	r.pdData("PATCH", path, `{"scheduled_change":null}`)
+	r.pdAdvance("2d")
+	if r.pdData("GET", path, "")["status"] != "paused" {
+		t.Fatal("removed resume ran")
+	}
+	r.pdCheckTx(1, "1250", "completed")
+	r.pdData("POST", path+"/resume", `{"effective_from":"immediately"}`)
+	r.pdCheckTx(2, "1000", "completed")
+	r.pdAdvance("5d")
+	r.pdCheckTx(2, "1000", "completed")
+	r.pdAdvance("2d")
+	r.pdCheckTx(3, "1000", "completed")
+}
+
+func TestPaddleDunningThirtyDays(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, tx := r.pdStart(pdLater, "year")
+	end, _ := time.Parse(time.RFC3339, str(dig(tx, "billing_period", "ends_at")))
+	r.pdAdvance(fmt.Sprintf("%ds", end.Unix()-r.set.Now().Unix()+29*86400))
+	if r.pdData("GET", path, "")["status"] != "past_due" {
+		t.Fatal("expired before day 30")
+	}
+	attempts := asList(r.pdCheckTx(2, "1000", "past_due")["payments"])
+	if len(attempts) != 8 {
+		t.Fatal(attempts)
+	}
+	for i, day := range []int{28, 21, 14, 7, 5, 3, 1, 0} {
+		at, err := time.Parse(time.RFC3339, str(dig(attempts[i], "created_at")))
+		if err != nil || at.Unix() != end.AddDate(0, 0, day).Unix() || dig(attempts[i], "amount") != "1000" {
+			t.Fatal(attempts[i])
+		}
+	}
+	r.pdAdvance("1d")
+	if r.pdData("GET", path, "")["status"] != "canceled" {
+		t.Fatal("missed day 30")
+	}
+}
+
+func TestPaddleMultipleOverdue(t *testing.T) {
+	r := newRig(t, "paddle")
+	if _, err := r.set.Trigger("paddle", "settings", object{"dunning_end": "stay"}); err != nil {
+		t.Fatal(err)
+	}
+	path, tx := r.pdStart(pdLater, "week")
+	r.pdAdvance("14d")
+	recent := r.pdCheckTx(3, "1000", "past_due")
+	if r.pdData("GET", path+pdUpdate, "")["id"] != recent["id"] {
+		t.Fatal("checkout must return the newest unpaid transaction")
+	}
+	r.pdCard(str(tx["subscription_id"]), pdGood)
+	r.pdAdvance("1d")
+	r.pdCheckTx(3, "1000", "completed")
+	if r.pdData("GET", path, "")["status"] != "past_due" {
+		t.Fatal("older balance still unpaid")
+	}
+	r.pdPay(str(r.pdData("GET", path+pdUpdate, "")["id"]), pdGood)
+	if r.pdData("GET", path, "")["status"] != "active" {
+		t.Fatal("all periods paid")
+	}
+}
+
+func TestPaddleSettingsGateAndUnsupported(t *testing.T) {
+	free := newFreeRig(t, "paddle")
+	if _, err := free.set.Trigger("paddle", "settings", object{"tax_rate": "0.2"}); err == nil {
+		t.Fatal("settings accepted without Pro")
+	}
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdGood, "week")
+	for _, suffix := range []string{"", "/preview"} {
+		out := r.paddle("PATCH", path+suffix, `{"next_billed_at":"2030-01-01T00:00:00Z"}`)
+		if out.Code != 501 || !strings.Contains(out.Raw, "next_billed_at") {
+			t.Fatal(out)
+		}
+	}
+	r.must(r.paddle("PATCH", path, `{"items":[]}`), 400)
+	r.must(r.paddle("POST", path+"/pause", `{"resume_at":"bad"}`), 400)
+	r.pdCheckTx(1, "1250", "completed")
+}
+
+func TestPaddleLifecycleEvents(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdGood, "week")
+	r.pdHookFor(r.set.Server("paddle").prov.(*paddle).secret, "transaction.completed")
+	r.pdData("POST", path+"/pause", "{}")
+	r.pdAdvance("7d")
+	r.pdEvents("subscription.updated", "subscription.paused")
+	r.pdData("POST", path+"/resume", "{}")
+	r.pdEvents("subscription.updated", "subscription.resumed", "transaction.created", "transaction.billed", "transaction.updated", "transaction.paid", "transaction.updated", "transaction.completed")
+	r.pdData("POST", path+"/cancel", "{}")
+	r.pdAdvance("7d")
+	r.pdEvents("subscription.updated", "subscription.canceled")
+	r.pdCheckTx(2, "1000", "completed")
+}

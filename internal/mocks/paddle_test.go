@@ -156,8 +156,8 @@ func TestPaddle(t *testing.T) {
 	})
 
 	t.Run("unsupported answers 501, never success", func(t *testing.T) {
-		if out := r.paddle("POST", "/subscriptions/x/cancel", `{}`); out.Code != 501 {
-			t.Fatalf("subscriptions: %d %s", out.Code, out.Raw)
+		if out := r.paddle("POST", "/subscriptions/x/activate", `{}`); out.Code != 501 {
+			t.Fatalf("trial activation: %d %s", out.Code, out.Raw)
 		}
 		if out := r.paddle("POST", "/transactions", `{"collection_mode":"manual","items":[{"price_id":"pri_x"}]}`); out.Code != 501 {
 			t.Fatalf("manual collection: %d %s", out.Code, out.Raw)

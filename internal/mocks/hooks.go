@@ -22,6 +22,9 @@ type Event struct {
 	URL     string // "" = nowhere to send it
 	Body    []byte
 	CType   string
+	// AnswerDeadline limits a single attempt. Zero uses the client timeout.
+	AnswerDeadline time.Duration
+	SuccessStatus  int // zero accepts any 2xx
 	// Sign returns the headers of one attempt. It runs per attempt, because
 	// signatures carry a timestamp.
 	Sign func(body []byte, at time.Time) map[string]string
@@ -48,16 +51,17 @@ func (h *Hooks) delays(e *Event) []time.Duration {
 
 // Delivery is one attempt, or the reason there was none.
 type Delivery struct {
-	At       string `json:"at"`
-	Service  string `json:"service"`
-	EventID  string `json:"event_id"`
-	Type     string `json:"type"`
-	URL      string `json:"url,omitempty"`
-	State    string `json:"state"` // delivered, refused, failed, held, dropped, no_url
-	Status   int    `json:"status,omitempty"`
-	Attempt  int    `json:"attempt,omitempty"`
-	Response string `json:"response,omitempty"`
-	Error    string `json:"error,omitempty"`
+	At       string  `json:"at"`
+	Service  string  `json:"service"`
+	EventID  string  `json:"event_id"`
+	Type     string  `json:"type"`
+	URL      string  `json:"url,omitempty"`
+	State    string  `json:"state"` // delivered, refused, failed, held, dropped, no_url
+	Status   int     `json:"status,omitempty"`
+	Attempt  int     `json:"attempt,omitempty"`
+	AnswerMS float64 `json:"answer_ms,omitempty"`
+	Response string  `json:"response,omitempty"`
+	Error    string  `json:"error,omitempty"`
 }
 
 // Hooks delivers events. Outside a playbook each service's events go out in
@@ -346,15 +350,26 @@ func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
 				}
 			}
 		}
+		start := time.Now()
+		if e.AnswerDeadline > 0 {
+			attemptCtx, cancel := context.WithDeadline(ctx, start.Add(e.AnswerDeadline))
+			defer cancel()
+			req = req.WithContext(attemptCtx)
+		}
 		var resp *http.Response
 		if resp, err = h.client.Do(req); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 			resp.Body.Close()
 			d.Status, d.Response = resp.StatusCode, redactClip(string(b), 500)
 			d.State = "refused"
-			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			if resp.StatusCode == e.SuccessStatus || (e.SuccessStatus == 0 && resp.StatusCode >= 200 && resp.StatusCode < 300) {
 				d.State = "delivered"
 			}
+		}
+		elapsed := time.Since(start)
+		d.AnswerMS = float64(elapsed) / float64(time.Millisecond)
+		if e.AnswerDeadline > 0 && elapsed > e.AnswerDeadline {
+			err = context.DeadlineExceeded
 		}
 	}
 	if err != nil {
