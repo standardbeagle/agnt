@@ -549,7 +549,7 @@ func (p *postmark) Info() Info {
 			"InlineCss is accepted and does nothing",
 			"The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message",
 			"A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second",
-			"Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 20,000 messages a send is refused until a reset, rather than forgetting old sends",
+			"Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends",
 		}}
 }
 func (p *postmark) Env() [][2]string { return nil }
@@ -730,9 +730,6 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 		meta = object{}
 	}
 	msg := p.record(id, m, at, to, cc, bcc)
-	for _, a := range active {
-		msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
-	}
 	for i, a := range active {
 		var e object
 		ev := object{"Recipient": bare(a), "Type": "Delivered", "ReceivedAt": pmTime(at), "Details": object{"DeliveryMessage": "smtp;250 2.0.0 OK (agnt mock)", "DestinationServer": "", "DestinationIP": ""}}
@@ -751,7 +748,13 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 			maps.Copy(e, b.info)
 			e["BouncedAt"], e["Metadata"], e["Content"] = pmSubmitted(at), meta, pmBounceDump(b)
 			ev = object{"Recipient": bare(a), "Type": "Bounced", "ReceivedAt": pmTime(at), "Details": object{"Summary": kind.Desc, "BounceID": pmBounceIDText(b.id)}}
+			if deactivates {
+				// Documented: a hard bounce is also a SubscriptionChange
+				// (the documented example is one, Origin Recipient).
+				defer p.subscriptionChange(stream, a, id, true, "HardBounce", "Recipient")
+			}
 		} else {
+			msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
 			e = object{"RecordType": "Delivery", "MessageStream": stream, "ServerID": 1, "MessageID": id, "Recipient": bare(a), "Tag": str(m["Tag"]), "DeliveredAt": pmSubmitted(at), "Details": "smtp;250 2.0.0 OK (agnt mock)", "Metadata": meta}
 		}
 		msg.events = append(msg.events, ev)

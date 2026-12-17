@@ -114,6 +114,9 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		if !m.trackOpens {
 			return nil, fmt.Errorf("message %s was sent with TrackOpens off, so Postmark records no open for it", msgID)
 		}
+		if m.html == "" {
+			return nil, fmt.Errorf("message %s has no HtmlBody: open tracking is a pixel in the HTML part, so Postmark records no open for a text-only message", msgID)
+		}
 		o := pmClient()
 		maps.Copy(o, object{"RecordType": "Open", "MessageStream": m.stream, "FirstOpen": len(m.opens) == 0, "Platform": "WebMail", "ReadSeconds": 5,
 			"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": r})
@@ -131,6 +134,9 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		}
 		if link == "" {
 			return nil, fmt.Errorf("click needs link: the address that was clicked")
+		}
+		if !strings.Contains(m.html, link) && !strings.Contains(m.text, link) && m.html != pmBodyDropped {
+			return nil, fmt.Errorf("%q is not a link in message %s", link, msgID)
 		}
 		where := "HTML"
 		if m.trackLinks == "TextOnly" {

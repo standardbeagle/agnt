@@ -311,6 +311,7 @@ func (p *postmark) suppressionCreate(q *Req) Reply {
 		default:
 			if _, already := p.suppressedOn(stream, e); !already {
 				p.suppress(stream, e, "ManualSuppression", "Customer", p.srv.set.Now())
+				p.subscriptionChange(stream, e, "", true, "ManualSuppression", "Customer")
 			}
 			out = append(out, object{"EmailAddress": e, "Status": "Suppressed", "Message": nil})
 		}
@@ -331,6 +332,8 @@ func (p *postmark) suppressionDelete(q *Req) Reply {
 	for _, e := range list {
 		s, ok := p.suppressedOn(stream, e)
 		switch {
+		case !validAddr(e):
+			out = append(out, object{"EmailAddress": e, "Status": "Failed", "Message": "An invalid email address was provided."})
 		case ok && s.Reason == "SpamComplaint":
 			// "SpamComplaint suppressions cannot be deleted" (Suppressions API).
 			out = append(out, object{"EmailAddress": e, "Status": "Failed", "Message": "You do not have the required authority to change this suppression."})
@@ -339,6 +342,7 @@ func (p *postmark) suppressionDelete(q *Req) Reply {
 			// documented example does for not.suppressed@.
 			if ok {
 				p.unsuppress(stream, e)
+				p.subscriptionChange(stream, e, "", false, "", "Customer")
 			}
 			out = append(out, object{"EmailAddress": e, "Status": "Deleted", "Message": nil})
 		}

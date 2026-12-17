@@ -488,7 +488,7 @@
 - **Mocks: Postmark answers as a sandbox server did.** Error texts and codes
   for search, bounces, templates, tokens and sends are Postmark's own; Cc-only
   sends are accepted; search never forgets a send it accepted (old bodies are
-  replaced by a marker instead, and past 20,000 messages a send is refused);
+  replaced by a marker instead, and past 10,000 messages a send is refused);
   request limits are Postmark's 10 MB per message and 50 MB per batch.
 
 ## [0.17.1] - 2026-12-14

@@ -277,7 +277,7 @@ demand; the right column says what a correct app does.
 
 The send that answered nothing is still findable: `GET /messages/outbound`
 never misses a send the mock accepted. Message bodies past 64 MB in all are
-replaced by a marker, and past 20,000 messages a send is refused until a reset,
+replaced by a marker, and past 10,000 messages (all a search can page through) a send is refused until a reset,
 rather than forgetting old ones. Search follows Postmark's rules: `recipient`
 and `fromemail` take a whole address, `tag` and `metadata_<key>` are exact and
 case-sensitive, `subject` is the whole subject in any case, dates are US

@@ -279,9 +279,9 @@ func (h *Hooks) tryScheduled(e *Event, gen int) {
 		return
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.busy++
-	h.mu.Unlock()
-	time.AfterFunc(e.Retry[e.tries-1], func() {
+	h.timers = append(h.timers, time.AfterFunc(e.Retry[e.tries-1], func() {
 		h.mu.Lock()
 		stale := gen != h.gen || h.ctx.Err() != nil
 		h.mu.Unlock()
@@ -289,7 +289,7 @@ func (h *Hooks) tryScheduled(e *Event, gen int) {
 			h.tryScheduled(e, gen)
 		}
 		h.done()
-	})
+	}))
 }
 
 // attempt is Send for the delivery workers: a bug in signing or sending is
@@ -409,7 +409,9 @@ func (h *Hooks) reset() {
 	h.log, h.kept, h.held, h.holding = nil, nil, nil, false
 	h.gen++
 	for _, t := range h.timers {
-		t.Stop()
+		if t.Stop() {
+			h.busy-- // its callback, which would have balanced it, never runs
+		}
 	}
 	h.timers = nil
 	for _, q := range h.queues {

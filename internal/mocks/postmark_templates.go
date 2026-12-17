@@ -69,11 +69,14 @@ func pmFail(code int, msg string) (object, bool) {
 // oneTemplated checks and captures one template send.
 func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 	for _, k := range []string{"Subject", "HtmlBody", "TextBody"} {
-		if _, ok := m[k]; ok {
+		if v, ok := m[k]; ok && v != nil {
 			return pmFail(1123, "The '"+k+"' field is not allowed when sending with a template; the template supplies it.")
 		}
 	}
 	id, alias := str(m["TemplateId"]), str(m["TemplateAlias"])
+	if id == "0" {
+		id = "" // a typed client's zero value: no id
+	}
 	if id == "" && alias == "" {
 		return pmFail(1101, "The 'TemplateId' or 'TemplateAlias' is required.")
 	}
@@ -85,7 +88,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 	if vars == nil {
 		return pmFail(1122, "The 'TemplateModel' must be a JSON object.")
 	}
-	if v, ok := m["InlineCss"]; ok {
+	if v, ok := m["InlineCss"]; ok && v != nil {
 		if _, isBool := v.(bool); !isBool {
 			return pmFail(300, "The 'InlineCss' field must be true or false.")
 		}
@@ -148,6 +151,10 @@ func (p *postmark) batchTemplates(q *Req) Reply {
 	}
 	out := []any{}
 	for _, m := range msgs {
+		if len(jsonBytes(asMap(m))) > 10<<20 {
+			out = append(out, object{"ErrorCode": 300, "Message": "agnt mock: this message is over 10 MB, Postmark's limit per message."})
+			continue
+		}
 		r, _ := p.oneTemplated(q, asMap(m))
 		out = append(out, r)
 	}
@@ -429,7 +436,14 @@ func pmEval(nodes []*pmNode, scopes []any, escape bool, b *strings.Builder) {
 			b.WriteString(s)
 		case '#':
 			if v := pmResolve(scopes, n.path); pmTruthy(v) {
-				pmEval(n.children, append(scopes, v), escape, b)
+				// An object or list becomes the scope (observed for a
+				// list); a plain true value keeps the scope it is in.
+				switch v.(type) {
+				case map[string]any, []any:
+					pmEval(n.children, append(scopes, v), escape, b)
+				default:
+					pmEval(n.children, scopes, escape, b)
+				}
 			}
 		case '^':
 			if !pmTruthy(pmResolve(scopes, n.path)) {
@@ -532,11 +546,9 @@ func (p *postmark) validateTemplate(q *Req) Reply {
 			return nil
 		}
 		src := str(v)
+		// An unclosed tag ("Hi {{name") is text, not a tag, so it renders as
+		// written (observed); an unclosed or mismatched block is an error.
 		nodes, bad := pmParse(src)
-		if bad != nil && k == "Subject" {
-			// Observed: an unclosed tag in the Subject renders as written.
-			return object{"ContentIsValid": true, "ValidationErrors": []any{}, "RenderedContent": src}
-		}
 		if bad != nil {
 			all = false
 			return object{"ContentIsValid": false, "ValidationErrors": []any{object{"Message": bad.msg, "Line": bad.line, "CharacterPosition": bad.char}}, "RenderedContent": nil}

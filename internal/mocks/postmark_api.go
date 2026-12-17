@@ -94,7 +94,7 @@ const (
 // pmMaxOutbound is how many messages the outbound log holds. A send past it is
 // refused loudly (pmLogFull): dropping an old message would make a search miss
 // a send the mock accepted. A variable so tests can lower it.
-var pmMaxOutbound = 20000
+var pmMaxOutbound = 10000
 
 func pmLogFull() (object, bool) {
 	return pmFail(300, fmt.Sprintf("agnt mock: the Postmark mock has recorded %d messages, its limit, so this send was refused rather than forgetting older ones (a lost-response check must be able to find every send). Reset the mocks to go on.", pmMaxOutbound))
@@ -592,7 +592,7 @@ func (p *postmark) activateBounce(q *Req) Reply {
 	// Only the hard bounce's own suppression is lifted: an unsubscribe or a
 	// complaint on the same address stays (documented: deleting a HardBounce
 	// suppression is the equivalent of reactivating the bounce).
-	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason == "HardBounce" {
+	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason == "HardBounce" && b.info["Type"] == "HardBounce" && b.info["Inactive"] == true {
 		p.unsuppress(stream, b.email)
 		p.subscriptionChange(stream, b.email, "", false, "", "Customer")
 	}

@@ -551,24 +551,28 @@ func TestPostmarkW3W4HoldAndRelease(t *testing.T) {
 	if _, err := r.set.Trigger("postmark", "webhooks_hold", nil); err != nil {
 		t.Fatal(err)
 	}
-	r.pmSend("a@example.com")
-	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	r.pmSend("a@example.com,hardbounce@bounce-testing.postmarkapp.com") // one message: a Delivery and a Bounce
 	select {
 	case <-r.got:
 		t.Fatal("a held webhook was sent")
 	case <-time.After(100 * time.Millisecond):
 	}
 	out, err := r.set.Trigger("postmark", "webhooks_release", map[string]any{"order": "reverse", "delay_seconds": 0.05})
-	if ids, _ := asMap(out)["released"].([]string); err != nil || len(ids) != 2 {
+	if ids, _ := asMap(out)["released"].([]string); err != nil || len(ids) < 2 {
 		t.Fatalf("release: %v %v", out, err)
 	}
-	_, b1 := r.hook()
-	_, b2 := r.hook()
-	var e1, e2 map[string]any
-	json.Unmarshal(b1, &e1)
-	json.Unmarshal(b2, &e2)
-	if e1["RecordType"] != "Bounce" || e2["RecordType"] != "Delivery" {
-		t.Fatalf("reversed order: %v then %v", e1["RecordType"], e2["RecordType"])
+	var types []string
+	var ids []any
+	for range 3 {
+		_, b := r.hook()
+		var e map[string]any
+		json.Unmarshal(b, &e)
+		types, ids = append(types, str(e["RecordType"])), append(ids, e["MessageID"])
+	}
+	// Sent in the order Delivery, Bounce, SubscriptionChange; released in
+	// reverse, the Delivery of the same message arrives after its Bounce.
+	if !slices.Equal(types, []string{"SubscriptionChange", "Bounce", "Delivery"}) || ids[1] != ids[2] {
+		t.Fatalf("reversed order: %v %v", types, ids)
 	}
 }
 
@@ -580,7 +584,14 @@ func TestPostmarkW6OpensAndClicks(t *testing.T) {
 	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": off["MessageID"]}); err == nil {
 		t.Fatal("an open on a message sent with TrackOpens off is refused")
 	}
+	text := r.pmSend("c@example.com", `"TrackOpens":true`)
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": text["MessageID"]}); err == nil {
+		t.Fatal("an open on a text-only message is refused: the pixel is in the HTML part")
+	}
 	on := r.pmSend("b@example.com", `"TrackOpens":true,"TrackLinks":"HtmlAndText","HtmlBody":"<a href='https://example.org/x'>x</a>"`)
+	if _, err := r.set.Trigger("postmark", "click", map[string]any{"message_id": on["MessageID"], "link": "https://example.org/not-in-it"}); err == nil {
+		t.Fatal("a click on a link the message does not have is refused")
+	}
 	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": on["MessageID"]}); err != nil {
 		t.Fatal(err)
 	}
@@ -788,7 +799,14 @@ func TestPostmarkRetryDoesNotBlockLaterEvents(t *testing.T) {
 func TestPostmarkEventEdges(t *testing.T) {
 	r := newRig(t, "postmark")
 	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
-	mixed := r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com,hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t","TrackOpens":true}`), 200)
+	mixed := r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com,hardbounce@bounce-testing.postmarkapp.com","Subject":"s","HtmlBody":"<p>t</p>","TrackOpens":true}`), 200)
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": mixed["MessageID"]}); err != nil {
+		t.Fatalf("the delivered recipient can open: %v", err)
+	}
+	fresh := r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","To":"softbounce@bounce-testing.postmarkapp.com","Subject":"s","HtmlBody":"<p>t</p>","TrackOpens":true}`), 200)
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": fresh["MessageID"]}); err == nil {
+		t.Fatal("a recipient whose message bounced opened it")
+	}
 	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": mixed["MessageID"], "recipient": "hardbounce@bounce-testing.postmarkapp.com"}); err == nil {
 		t.Fatal("a skipped recipient opened the message")
 	}
@@ -796,5 +814,34 @@ func TestPostmarkEventEdges(t *testing.T) {
 	free := newFreeRig(t, "postmark")
 	if _, err := free.set.Trigger("postmark", "redeliver", map[string]any{"event_id": "x"}); err == nil || !strings.Contains(err.Error(), "agnt Pro") {
 		t.Fatalf("redeliver is Pro: %v", err)
+	}
+}
+
+// R1, R7: a hard bounce and the app's own suppression changes send
+// SubscriptionChange webhooks, as documented.
+func TestPostmarkSubscriptionChangeWebhooks(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	sc := r.pmHook("SubscriptionChange")
+	if sc["SuppressionReason"] != "HardBounce" || sc["Origin"] != "Recipient" || sc["SuppressSending"] != true {
+		t.Fatalf("hard bounce: %v", sc)
+	}
+	r.must(r.postmark("POST", "/message-streams/outbound/suppressions", `{"Suppressions":[{"EmailAddress":"x@example.com"}]}`), 200)
+	if sc := r.pmHook("SubscriptionChange"); sc["Origin"] != "Customer" || sc["MessageID"] != nil {
+		t.Fatalf("app suppression: %v", sc)
+	}
+	r.must(r.postmark("POST", "/message-streams/outbound/suppressions/delete", `{"Suppressions":[{"EmailAddress":"x@example.com"},{"EmailAddress":"nope"}]}`), 200)
+	if sc := r.pmHook("SubscriptionChange"); sc["SuppressSending"] != false || sc["SuppressionReason"] != nil {
+		t.Fatalf("reactivation: %v", sc)
+	}
+}
+
+// L4: a section over a plain true value keeps the outer scope.
+func TestPostmarkSectionOverABool(t *testing.T) {
+	if got := pmRender("{{#flag}}Hi {{name}}{{/flag}}", map[string]any{"flag": true, "name": "Ann"}, false); got != "Hi Ann" {
+		t.Fatalf("got %q", got)
+	}
+	if _, bad := pmParse("{{#a}}x{{/b}}"); bad == nil {
+		t.Fatal("a mismatched closing tag parses")
 	}
 }
