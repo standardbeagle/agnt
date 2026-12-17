@@ -54,6 +54,7 @@ func (s *stripe) Ops() []Op {
 		{Method: "GET", Path: "/v1/payment_intents/{intent}", Do: s.getOp("payment_intent", "intent")},
 		{Method: "POST", Path: "/v1/payment_intents/{intent}", Do: s.updatePI},
 		{Method: "POST", Path: "/v1/payment_intents/{intent}/confirm", Do: s.confirmOp, Note: "3-D Secure is a mock page."},
+		{Method: "POST", Path: "/v1/payment_intents/{intent}/verify_microdeposits", Do: s.verifyMicrodeposits, Pro: true, Note: "The published descriptor codes and amounts: SM11AA or 32 and 45 verify."},
 		{Method: "POST", Path: "/v1/payment_intents/{intent}/capture", Do: s.capturePI},
 		{Method: "POST", Path: "/v1/payment_intents/{intent}/cancel", Do: s.cancelPI},
 

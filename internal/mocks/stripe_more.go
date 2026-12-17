@@ -63,6 +63,8 @@ func (s *stripe) newBankPM(b *testCard) object {
 	pm["type"], pm["_card"] = b.kind, b.number
 	if b.kind == "ideal" {
 		pm["ideal"] = object{"bank": nil, "bic": nil}
+	} else if b.kind == "us_bank_account" {
+		pm["us_bank_account"] = achDetails(b)
 	} else {
 		pm["sepa_debit"] = object{"bank_code": b.number[4:12], "branch_code": "", "country": b.number[:2], "fingerprint": "mock" + b.number[len(b.number)-4:], "generated_from": object{"charge": nil, "setup_attempt": nil}, "last4": b.number[len(b.number)-4:]}
 	}
@@ -73,6 +75,9 @@ func (s *stripe) newBankPM(b *testCard) object {
 func (s *stripe) bankFrom(q *Req, data object, at string) (object, *Reply) {
 	if data["ideal"] != nil || data["type"] == "ideal" {
 		return s.keep(s.newBankPM(banks["ideal"])), nil
+	}
+	if data["us_bank_account"] != nil || data["type"] == "us_bank_account" {
+		return s.achFrom(q, data, at)
 	}
 	iban := strings.ToUpper(strings.ReplaceAll(str(dig(data["sepa_debit"], "iban")), " ", ""))
 	if iban == "" {
@@ -91,15 +96,15 @@ func (s *stripe) bankFrom(q *Req, data object, at string) (object, *Reply) {
 	return s.keep(s.newBankPM(b)), nil
 }
 
-var payTypes = []string{"card", "sepa_debit", "ideal"}
+var payTypes = []string{"card", "sepa_debit", "ideal", "us_bank_account"}
 
 // takes checks that an intent accepts a kind of payment method.
 func (s *stripe) takes(intent, pm object) *Reply {
 	t := str(pm["type"])
 	for _, x := range asList(intent["payment_method_types"]) {
 		if x == t {
-			if t != "card" && intent["object"] == "payment_intent" && intent["currency"] != "eur" {
-				r := s.err(400, "invalid_request_error", "payment_intent_invalid_currency", "currency", "The payment method `"+t+"` only supports the currency: `eur`.")
+			if cur := bankCurrency(t); t != "card" && intent["object"] == "payment_intent" && intent["currency"] != cur {
+				r := s.err(400, "invalid_request_error", "payment_intent_invalid_currency", "currency", "The payment method `"+t+"` only supports the currency: `"+cur+"`.")
 				return &r
 			}
 			return nil
@@ -121,7 +126,13 @@ func strs(l []any) []string {
 // methods offer everything the mock has for the currency.
 func (s *stripe) setTypes(q *Req, intent object, cur string) *Reply {
 	var types []any
-	for _, t := range asList(s.arg(q, "payment_method_types")) {
+	// This API version names them allowed_payment_method_types; older ones
+	// payment_method_types.
+	asked := asList(s.arg(q, "allowed_payment_method_types"))
+	if asked == nil {
+		asked = asList(s.arg(q, "payment_method_types"))
+	}
+	for _, t := range asked {
 		if slices.Contains(payTypes, str(t)) {
 			types = append(types, t)
 		} else {
@@ -149,6 +160,9 @@ func (s *stripe) processing(pi, pm object, c *testCard) {
 	d := asyncDelay
 	if c.slow {
 		d = slowDelay
+	}
+	if c.stall {
+		return // the published "processing" account never settles
 	}
 	s.srv.after(d, func() { s.settleDebit(pi) })
 }

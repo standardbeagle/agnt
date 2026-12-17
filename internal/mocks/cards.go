@@ -20,6 +20,9 @@ type testCard struct {
 	// minutes to settle.
 	kind string
 	slow bool
+	// stall: the debit stays processing; microFail: microdeposits can't be
+	// sent to the account.
+	stall, microFail bool
 	// dispute opens a dispute with this reason after the charge.
 	dispute string
 }

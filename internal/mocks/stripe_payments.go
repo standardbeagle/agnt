@@ -129,6 +129,13 @@ func (s *stripe) resolvePM(q *Req, id, param string) (object, *Reply) {
 		}
 		return s.keep(s.newBankPM(b)), nil
 	}
+	if n := achTokens[strings.TrimPrefix(id, "pm_usBankAccount_")]; strings.HasPrefix(id, "pm_usBankAccount_") && n != "" {
+		b := banks[n]
+		if bad := s.gateFreeCard(q, b); bad != nil {
+			return nil, bad
+		}
+		return s.keep(s.newBankPM(b)), nil
+	}
 	if strings.HasPrefix(id, "pm_card_") || strings.HasPrefix(id, "pm_sepaDebit_") || strings.HasPrefix(id, "pm_usBankAccount_") {
 		r := s.Fail(q, FailUnsupported, 501, "agnt mock: the test payment method "+clip(id, 80)+" is not reproduced here")
 		return nil, &r
@@ -146,7 +153,7 @@ func (s *stripe) createPM(q *Req) Reply {
 	} else if !slices.Contains(payTypes, t) {
 		return s.Fail(q, FailUnsupported, 501, "agnt mock: payment method type "+clip(t, 40)+" is not supported; only "+strings.Join(payTypes, ", ")+" are")
 	}
-	pm, bad := s.pmFromData(q, object{"type": s.arg(q, "type"), "card": s.arg(q, "card"), "sepa_debit": s.arg(q, "sepa_debit"), "ideal": s.arg(q, "ideal"), "billing_details": s.arg(q, "billing_details")}, "card")
+	pm, bad := s.pmFromData(q, object{"type": s.arg(q, "type"), "card": s.arg(q, "card"), "sepa_debit": s.arg(q, "sepa_debit"), "ideal": s.arg(q, "ideal"), "us_bank_account": s.arg(q, "us_bank_account"), "billing_details": s.arg(q, "billing_details")}, "card")
 	if bad != nil {
 		return *bad
 	}
@@ -525,11 +532,15 @@ type chargeOpts struct {
 func (s *stripe) charge(pi object, o chargeOpts) *Reply {
 	pm := s.objs[str(pi["payment_method"])]
 	c := source(pm)
-	if c.kind == "sepa_debit" {
+	if c.kind == "sepa_debit" || c.kind == "us_bank_account" {
 		if cus := str(pi["customer"]); cus != "" && pi["setup_future_usage"] != nil && pm["customer"] == nil {
 			s.attachTo(pm, cus)
 		}
-		s.processing(pi, pm, c)
+		if c.kind == "us_bank_account" {
+			s.achDebit(pi, pm, c)
+		} else {
+			s.processing(pi, pm, c)
+		}
 		return nil
 	}
 	needs := c.auth == "always" || c.auth == "unless_set_up" && pm["_set_up"] != true
@@ -609,6 +620,10 @@ func (s *stripe) newCharge(pi, pm object, ok bool) object {
 			"funding": card["funding"], "last4": card["last4"], "network": card["brand"], "fingerprint": card["fingerprint"], "checks": card["checks"], "three_d_secure": nil, "wallet": nil}
 	case "ideal":
 		how["ideal"] = object{"bank": nil, "bic": nil, "generated_sepa_debit": nil, "generated_sepa_debit_mandate": nil, "iban_last4": nil, "verified_name": nil}
+	case "us_bank_account":
+		d, _ := clone(pm["us_bank_account"]).(object)
+		how["us_bank_account"] = object{"account_holder_type": d["account_holder_type"], "account_type": d["account_type"], "bank_name": d["bank_name"],
+			"fingerprint": d["fingerprint"], "last4": d["last4"], "mandate": nil, "payment_reference": nil, "routing_number": d["routing_number"]}
 	case "sepa_debit":
 		d, _ := clone(pm["sepa_debit"]).(object)
 		delete(d, "generated_from")
