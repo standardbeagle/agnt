@@ -272,13 +272,13 @@ mockagent:
 # Lifecycle models: statewalk check + TLC per model, TLC on the hand-written
 # TLA+ module, then the driver runs agnt through every generated scenario.
 # Needs statewalk and docker; models/README.md. Steps: MODEL_STEPS="check tlc".
-# With testwalk on PATH and no MODEL_STEPS, the models and tla tiers of
-# testwalk.kdl run instead (failures reported as they happen, one verdict);
+# With testwalk on PATH and no MODEL_STEPS, the models tier of
+# testwalk.kdl runs instead (failures reported as they happen, one verdict);
 # otherwise models/run.sh runs the same checks.
 MODEL_STEPS ?=
 models:
 	@if [ -z "$(MODEL_STEPS)" ] && command -v testwalk >/dev/null 2>&1; then \
-		testwalk --tier models,tla; \
+		testwalk --tier models; \
 	else \
 		models/run.sh $(MODEL_STEPS); \
 	fi

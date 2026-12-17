@@ -16,7 +16,7 @@ against the model after every step.
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
 | `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
-| `../testwalk.kdl` | The same tiers for testwalk, beside the Go tests (`make models` uses it when testwalk is installed) |
+| `../testwalk.kdl` | The same checks as testwalk tiers, beside the Go tests (`make models` uses it when testwalk is installed) |
 | `out/` | Everything a run writes (git-ignored) |
 
 ## Running it
@@ -28,12 +28,21 @@ MODELS=chaos FEATURES=transitions models/run.sh run
 AGNT_BIN=/path/to/agnt models/run.sh run      # drive another build
 ```
 
-With [testwalk](#tools) on PATH, `make models` runs the `models` and `tla` tiers of
-`testwalk.kdl` at the repository root instead: the same checks, scenarios and TLA+ configurations,
-each failure reported the moment it is found with the command that reproduces it, and one verdict.
-`make testwalk` (or `testwalk`) adds the Go tests as a `unit` tier, scheduled failures first:
-tests that are new, failed recently or are related to the change run before the rest. CI keeps
-`go test -p 1 ./...`, since testwalk and statewalk are not published packages yet.
+With [testwalk](#tools) 0.2.0 or later on PATH, `make models` runs the `models` tier of
+`testwalk.kdl` at the repository root instead: the same model checks, the TLA+ configurations as
+`tlc` nodes (each one a test; the four rejected designs are `--expect-violation`, so a change that
+stops them breaking is noticed) and the scenarios, each failure reported the moment it is found
+with the command that reproduces it, and one verdict. `make testwalk` (or `testwalk`) adds the Go
+tests as a `unit` tier, scheduled failures first: tests that are new, failed recently or are
+related to the change run before the rest. CI keeps `go test -p 1 ./...`, since testwalk and
+statewalk are not published packages yet.
+
+`testwalk fast` runs only the static checks (statewalk check and tlc, the TLA+ configurations) a
+change reaches, with no build, in seconds. To run it before every commit:
+
+```bash
+testwalk hook install      # .git/hooks/pre-commit runs `testwalk fast --staged`; uninstall removes it
+```
 
 `run.sh` needs `statewalk` 1.1 or later on PATH, docker for TLC, and Go. It re-enters itself under
 `tman run` when it is not inside one, so the TLC containers (`--rm`, labelled `tman.run`) and the
