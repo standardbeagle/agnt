@@ -35,6 +35,10 @@ type Sent struct {
 	To                []string
 	Key               string // idempotency key, when the provider has one
 	Bounced           bool
+	// Links are the http(s) links in the message as the recipient sees them
+	// (after any click-tracking wrapper), in order. Playbooks open them; the
+	// outbox shows the message itself.
+	Links []string
 }
 
 // maxMessages is how many messages a mock keeps for lookups and playbooks.
@@ -57,11 +61,12 @@ func (b *sender) Idempotency() *Idempotency { return nil }
 // deliver records a message and shows it in the outbox.
 func (b *sender) deliver(q *Req, id, kind string, m outbox.Message) *Sent {
 	m.Kind, m.Source = kind, outbox.SourceHook
+	links := messageLinks(m.HTML, m.Text)
 	m.From, m.Subject, m.HTML, m.Text = redact(m.From), redact(m.Subject), redact(m.HTML), redact(m.Text)
 	m.MessageID = id
 	m.ReceivedAt = time.Now()
 	m.Size = len(m.HTML) + len(m.Text)
-	s := &Sent{ID: id, Service: b.srv.cfg.Name, Kind: kind, From: m.From, Subject: m.Subject, To: slices.Concat(m.To, m.Cc, m.Bcc), Key: q.Header.Get("Idempotency-Key")}
+	s := &Sent{ID: id, Service: b.srv.cfg.Name, Kind: kind, From: m.From, Subject: m.Subject, To: slices.Concat(m.To, m.Cc, m.Bcc), Key: q.Header.Get("Idempotency-Key"), Links: links}
 	if len(b.sent) >= maxMessages {
 		old := b.sent[0]
 		b.sent = slices.Delete(b.sent, 0, 1)

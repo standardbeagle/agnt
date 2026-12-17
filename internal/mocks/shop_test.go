@@ -476,6 +476,9 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 }
 
 const shopAppJSON = `{
+  "links": [{"name": "signup", "start": {"method": "POST", "path": "/signup", "body": {"email": "{email}"}},
+             "state": {"method": "GET", "path": "/test/account?email={email}", "field": "status",
+                       "values": {"done": ["verified"], "pending": ["pending"], "undeliverable": ["bounced"]}}}],
   "checkout": {"method": "POST", "path": "/checkout"},
   "priced_checkout": {"method": "POST", "path": "/checkout/priced", "body": {"currency": "{currency}", "amount": "{amount}", "promo": "{promo}"}},
   "order_id": "order",
@@ -557,6 +560,9 @@ func dump(r *Report) string { b, _ := json.MarshalIndent(r, "", " "); return str
 
 func TestPlaybooksPassAGoodShop(t *testing.T) {
 	for _, p := range Playbooks() {
+		if linkPlaybook(p) {
+			continue // the shop has no emailed links: linkapp_test.go
+		}
 		t.Run(p.ID, func(t *testing.T) {
 			if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
 				t.Errorf("%s", dump(rep))
@@ -637,7 +643,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		})
 	}
 	for _, p := range Playbooks() {
-		if !covered[p.ID] {
+		if !covered[p.ID] && !linkPlaybook(p) {
 			t.Errorf("no buggy shop proves that %s catches anything", p.ID)
 		}
 	}
