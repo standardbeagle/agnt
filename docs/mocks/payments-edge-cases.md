@@ -142,15 +142,15 @@ These are links **the app itself** emails (its own "pay this order", "update you
 | EL2 | **The app's payment-update link during dunning** opened on another device, without a session, as another user, or after the invoice was paid another way. | Show the current state, and never charge an invoice that is already paid. | Charged once; account active. | Open-link step after a dunning email. | ✓ | ✓ | — | ? | — | — | — |
 | EL3 | **An expired or superseded payment link** (a new invoice or session replaced it). | Refuse it and point to the current one. | No charge through the old link. | Open an old link after a new one is issued. | ✓ | ✓ | ✓ | ? | ? | ✓ | — |
 | EL4 | **The same link completed in two tabs.** | Charge once. | Charged once. | Open-link step twice concurrently. | ✓ | ✓ | ✓ | ? | ? | ✓ | — |
+| EL6 | **The link's token is expired, malformed or truncated** (wrapped by the mail client, or by a tracking redirect such as Postmark's `TrackLinks`), **or reused after success.** | Refuse it with a way forward (a new link); never act on a partial token. | No charge, no state change; a reused token does nothing. | Open-link step with the token cut, aged past expiry, and opened again after paying. | ✓ | ✓ | ✓ | ? | ? | ✓ | — |
+| EL7 | **Resend abuse and enumeration:** "send me a new pay link" asked for repeatedly, or for an order or address that does not exist. | Rate-limit resends; answer the same way whether or not the order exists. | No more than the limit of emails; the answers for a real and a made-up order are alike. | Playbook asks for many resends and one for a made-up order. | ✓ | ✓ | ✓ | ? | ? | ✓ | — |
 | EL5 | **The receipt email bounces or is suppressed.** | The order stays paid; surface the undelivered receipt. | Paid; receipt marked undelivered. | Email mock bounce (exists: `payment-ok-email-down`, extend). | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 ## VA: seeded "don't assume" variation
 
 Within what each gateway documents, every playbook run varies these by seed. The seed is in the report, so a failure replays.
 
-| ID | What varies | An app breaks if it assumes | Evidence needed |
-|---|---|---|---|
-Each row has a check that fails a named buggy-shop variant, and two replay seeds listed in the gateway's contract.
+Each row has a check that fails a named buggy-shop variant, and two replay seeds listed in the gateway's contract once it is built.
 
 | ID | What varies | An app breaks if it assumes | Check and mistake | Evidence needed |
 |---|---|---|---|---|

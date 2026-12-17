@@ -45,6 +45,11 @@ type appState struct {
 	// the currency's minor units. The pricing playbooks compare it with the
 	// gateway's.
 	Total string `json:"total"`
+	// Currency is where the reading has the order's currency (an ISO code,
+	// any case), and Fulfilled how many times it was fulfilled (shipped,
+	// granted). Both are optional; checks that need them say so.
+	Currency  string `json:"currency"`
+	Fulfilled string `json:"fulfilled"`
 }
 
 type appSpec struct {

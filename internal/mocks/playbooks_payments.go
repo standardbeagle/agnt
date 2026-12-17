@@ -104,12 +104,15 @@ func (g *gateway) charged(p *purchase) (n int64) {
 }
 
 // total reads the total the app recorded for an order, in minor units.
-func (r *Run) total(p *purchase) (int64, string) {
+func (r *Run) total(p *purchase) (int64, string) { return r.count(p, r.app.Order.Total) }
+
+// count reads a whole number from the order at a path.
+func (r *Run) count(p *purchase, path string) (int64, string) {
 	a := r.ask(&r.app.Order.appRequest, p.vars)
 	if !a.ok() {
 		return 0, a.String()
 	}
-	v := dig(a.body, strings.Split(r.app.Order.Total, ".")...)
+	v := dig(a.body, strings.Split(path, ".")...)
 	switch n := v.(type) {
 	case float64:
 		return int64(n), ""
@@ -118,7 +121,22 @@ func (r *Run) total(p *purchase) (int64, string) {
 			return i, ""
 		}
 	}
-	return 0, fmt.Sprintf("%s = %v is not a whole number of minor units", r.app.Order.Total, v)
+	return 0, fmt.Sprintf("%s = %v is not a whole number", path, v)
+}
+
+// fulfilledTimes checks how many times the app fulfilled an order, when
+// app.json says where to read it.
+func (r *Run) fulfilledTimes(p *purchase, name string, want int64, why string) {
+	if r.app.Order.Fulfilled == "" {
+		r.skip(name, "order.fulfilled is not set in "+AppFile+": name where the order reading says how many times it was shipped or granted.")
+		return
+	}
+	n, bad := r.count(p, r.app.Order.Fulfilled)
+	if bad != "" {
+		r.skip(name, bad)
+		return
+	}
+	r.check(name, n == want, fmt.Sprintf("fulfilled %d times", n), why)
 }
 
 func processingThenFailed(r *Run) error {
@@ -165,6 +183,7 @@ func processingThenFailed(r *Run) error {
 		} else {
 			r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 4)
 			r.isNot(c.check, r.app.Order, p.vars, "paid", "The debit failed. The order is paid in the app, and no money came.")
+			r.fulfilledTimes(p, "Nothing is fulfilled for a failed debit", 0, "The goods went out on a payment that never arrived.")
 		}
 	}
 	return nil
@@ -380,6 +399,20 @@ func (r *Run) priced(currency, amount, promo string) (*purchase, error) {
 
 // totals checks what the customer was charged and what the app recorded.
 func (r *Run) totals(p *purchase, want int64, label, charged, recorded, why string) {
+	if r.app.Order.Currency != "" {
+		a := r.ask(&r.app.Order.appRequest, p.vars)
+		cur := strings.ToLower(str(dig(a.body, strings.Split(r.app.Order.Currency, ".")...)))
+		var stripeCur string
+		r.pay.with(func() {
+			if pi := r.pay.stripe().objs[r.pay.intentOf(p)]; pi != nil {
+				stripeCur = str(pi["currency"])
+			}
+		})
+		if a.ok() {
+			r.check(recorded+" in the right currency", cur == stripeCur, fmt.Sprintf("the order says %q, Stripe charged in %q", cur, stripeCur),
+				"An amount without its currency means nothing: 500 is five dollars in cents and five hundred yen.")
+		}
+	}
 	got := r.pay.charged(p)
 	r.check(charged, got == want, fmt.Sprintf("charged %d minor units", got), fmt.Sprintf("The customer should pay %s (%d minor units). %s", label, want, why))
 	n, bad := r.total(p)
@@ -434,12 +467,12 @@ func discountTotal(r *Run) error {
 	r.totals(p, 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
 		"Stripe applies the discount; the app must take its total from the session or invoice, never from its own list price.")
 
-	code = r.promo("save3", object{"amount_off": int64(300), "currency": "usd"}, true)
-	r.step("the shop has a promotion code %s for 3.00 USD off", code)
+	code = r.promo("save450", object{"amount_off": int64(450), "currency": "usd"}, true)
+	r.step("the shop has a promotion code %s for 4.50 USD off", code)
 	if p, err = r.priced("usd", "20.00", code); err != nil {
 		return err
 	}
-	r.totals(p, 1700, "17.00 USD after 3.00 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
+	r.totals(p, 1550, "15.50 USD after 4.50 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
 		"Stripe applies the discount; the app must take its total from Stripe.")
 
 	code = r.promo("old15", object{"percent_off": 15.0}, false)
@@ -485,6 +518,7 @@ func sameEventTwice(r *Run, p *purchase, before answered) {
 	}
 	r.check("A second event for the same payment changes nothing", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200),
 		"The app dedupes on the event id only. Stripe can send two events for one payment; dedupe on the payment and the event type, or make fulfilment idempotent.")
+	r.fulfilledTimes(p, "The order is fulfilled once", 1, "The order shipped twice for one payment.")
 }
 
 const cardInsufficientFunds = "4000000000009995"

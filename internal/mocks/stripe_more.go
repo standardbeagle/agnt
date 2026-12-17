@@ -29,7 +29,7 @@ var banks = map[string]*testCard{
 	"DE65370400440000343434": {kind: "sepa_debit", code: "charge_exceeds_source_limit", message: "The payment is over the account's weekly volume limit."},
 	"DE27370400440000121212": {kind: "sepa_debit", code: "charge_exceeds_weekly_limit", message: "The payment is over the account's weekly transaction limit."},
 	"DE35370400440532013002": {kind: "sepa_debit", dispute: "general"},
-	"DE35370400440000222227": {kind: "sepa_debit", code: "insufficient_funds", message: "The customer's account has insufficient funds."},
+	"DE65370400440002222227": {kind: "sepa_debit", code: "insufficient_funds", message: "The customer's account has insufficient funds."},
 	"ideal":                  {kind: "ideal", auth: "always"},
 }
 
@@ -37,7 +37,7 @@ const sepaFailed = "The customer's bank refused the debit."
 
 var sepaTokens = map[string]string{
 	"success": "DE89370400440532013000", "successDelayed": "DE08370400440532013003", "failed": "DE62370400440532013001", "failedDelayed": "DE78370400440532013004",
-	"exceedsWeeklyVolumeLimit": "DE65370400440000343434", "exceedsWeeklyTransactionLimit": "DE27370400440000121212", "disputed": "DE35370400440532013002", "insufficientFunds": "DE35370400440000222227",
+	"exceedsWeeklyVolumeLimit": "DE65370400440000343434", "exceedsWeeklyTransactionLimit": "DE27370400440000121212", "disputed": "DE35370400440532013002", "insufficientFunds": "DE65370400440002222227",
 }
 
 var sepaTokenRe = regexp.MustCompile(`^pm_sepaDebit_([A-Za-z]+)_(at|be|hr|ee|fi|fr|de|gi|ie|li|lt|lu|nl|no|pt|es|se|ch|gb)$`)

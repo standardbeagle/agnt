@@ -104,3 +104,33 @@ func TestRenewRetriesExhausted(t *testing.T) {
 		t.Errorf("status=%v reason=%v", got["status"], dig(got, "cancellation_details", "reason"))
 	}
 }
+
+// The German SEPA test numbers, as docs.stripe.com/payments/sepa-debit/
+// accept-a-payment lists them (read 2026-12-16), and whether each fails.
+// Spelled out, not taken from the mock's own table, so a wrong number there
+// fails here. The docs name the outcomes, not the API's decline codes, so
+// only success or failure is pinned.
+func TestSEPATestIBANsMatchStripeDocs(t *testing.T) {
+	for iban, fails := range map[string]bool{
+		"DE89370400440532013000": false, // immediate_success
+		"DE08370400440532013003": false, // delayed_success
+		"DE62370400440532013001": true,  // immediate_failure
+		"DE78370400440532013004": true,  // delayed_failure
+		"DE35370400440532013002": false, // dispute (the debit succeeds first)
+		"DE65370400440000343434": true,  // charge_exceeds_weekly_limit
+		"DE27370400440000121212": true,  // charge_exceeds_transaction_limit
+		"DE65370400440002222227": true,  // insufficient_funds
+	} {
+		b := banks[iban]
+		if b == nil {
+			t.Errorf("%s is not a test IBAN in the mock", iban)
+			continue
+		}
+		if (b.code != "") != fails {
+			t.Errorf("%s: fails=%v in the mock, want %v", iban, b.code != "", fails)
+		}
+	}
+	if banks["DE35370400440000222227"] != nil {
+		t.Error("DE35370400440000222227 is not one of Stripe's test numbers")
+	}
+}

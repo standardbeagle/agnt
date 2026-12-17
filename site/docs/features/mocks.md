@@ -187,12 +187,15 @@ starts a checkout at a price the playbook picks: its path and body may use
 `{currency}`, `{amount}` (in major units, as a customer reads a price: `"500"`
 for 500 JPY, `"20.00"` for 20 USD) and `{promo}` (a promotion code, or empty).
 `order.total` is where your order reading has the total your app recorded, in
-the currency's minor units:
+the currency's minor units. Two more readings are optional and make more checks
+run: `order.currency` (the order's currency code) and `order.fulfilled` (how many
+times the order was shipped or granted). A check whose reading is missing is
+reported as not checked, with the field it needs:
 
 ```json
 {
   "priced_checkout": { "path": "/api/checkout", "body": { "currency": "{currency}", "price": "{amount}", "code": "{promo}" } },
-  "order": { "path": "/api/orders/{order}", "field": "status", "total": "total_cents", "values": { "paid": ["paid"] } }
+  "order": { "path": "/api/orders/{order}", "field": "status", "total": "total_cents", "currency": "currency", "fulfilled": "shipments", "values": { "paid": ["paid"] } }
 }
 ```
 

@@ -45,6 +45,7 @@ type shopOrder struct {
 	Credits        int
 	Receipt        bool
 	Total          int64
+	Currency       string
 	processing     bool
 	disputed       bool
 }
@@ -228,7 +229,10 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(502, map[string]any{"error": "payments are unavailable", "stripe": out})
 			return
 		}
-		o := &shopOrder{ID: id, Status: "pending", Total: toInt(out["amount_total"])}
+		o := &shopOrder{ID: id, Status: "pending", Total: toInt(out["amount_total"]), Currency: strings.ToUpper(in.Currency)}
+		if s.bugs["records_usd"] {
+			o.Currency = "USD"
+		}
 		if s.bugs["pre_discount_total"] {
 			o.Total = minor
 		}
@@ -265,7 +269,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.disputed {
 			st = "disputed"
 		}
-		reply(200, map[string]any{"status": st, "total": o.Total, "shipments": o.Shipments, "lifetime_credits": o.Credits, "read_at": time.Now(), "updatedAt": time.Now().UnixNano()})
+		reply(200, map[string]any{"status": st, "total": o.Total, "currency": o.Currency, "shipments": o.Shipments, "lifetime_credits": o.Credits, "read_at": time.Now(), "updatedAt": time.Now().UnixNano()})
 	case strings.HasPrefix(p, "/refund/"):
 		o := s.orders[strings.TrimPrefix(p, "/refund/")]
 		var in struct{ Amount string }
@@ -466,7 +470,7 @@ const shopAppJSON = `{
   "checkout": {"method": "POST", "path": "/checkout"},
   "priced_checkout": {"method": "POST", "path": "/checkout/priced", "body": {"currency": "{currency}", "amount": "{amount}", "promo": "{promo}"}},
   "order_id": "order",
-  "order": {"path": "/orders/{order}", "field": "status", "total": "total", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
+  "order": {"path": "/orders/{order}", "field": "status", "total": "total", "currency": "currency", "fulfilled": "shipments", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
   "account_id": "id",
@@ -598,6 +602,9 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"card-declined", "decline_fails_order", "The order stays payable after a decline"},
 		{"refund-too-much", "records_refused_refund", "A refused refund does not mark the order refunded"},
 		{"discount-total", "pre_discount_total", "A fixed discount's total is Stripe's"},
+		{"zero-decimal", "records_usd", "The order records 500 JPY in the right currency"},
+		{"processing-then-failed", "processing_is_paid", "Nothing is fulfilled for a failed debit"},
+		{"webhook-duplicate", "no_dedupe", "The order is fulfilled once"},
 		{"discount-total", "local_discount", "An inactive code gives no discount"},
 	}
 	covered := map[string]bool{}
