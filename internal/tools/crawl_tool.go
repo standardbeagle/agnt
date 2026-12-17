@@ -9,6 +9,7 @@ import (
 )
 
 type CrawlInput struct {
+	Seed    uint64 `json:"seed,omitempty" jsonschema:"Mock reset seed for verify. Zero or omitted generates a nonzero seed reported as run_seed"`
 	Action  string `json:"action" jsonschema:"check for passive preflight or verify for Pro mock canaries"`
 	ProxyID string `json:"proxy_id,omitempty" jsonschema:"Project proxy to check when several are running"`
 	Global  *bool  `json:"global,omitempty" jsonschema:"Must be false because a crawl belongs to one project"`
@@ -42,7 +43,7 @@ func makeCrawlHandler(lic *license.Manager, dt *DaemonTools) func(context.Contex
 		if err := dt.ensureConnected(); err != nil {
 			return errorResult(err.Error()), out, nil
 		}
-		result, err := dt.currentClient().Crawl(strings.ToUpper(in.Action), dt.scopeFilter(in.Global), in.ProxyID)
+		result, err := dt.currentClient().Crawl(strings.ToUpper(in.Action), dt.scopeFilter(in.Global), in.ProxyID, in.Seed)
 		if err != nil {
 			return formatDaemonError(err, "crawl "+in.Action), out, nil
 		}

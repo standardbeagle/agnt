@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ type scriptedGuardSocket struct {
 	sent   []string
 }
 
+func (*scriptedGuardSocket) Close() error { return nil }
 func (s *scriptedGuardSocket) ReadJSON(v any) error {
 	if len(s.events) == 0 {
 		return io.EOF
@@ -72,11 +74,12 @@ func TestCrawlFailBeforeStop(t *testing.T) {
 	require.Contains(t, stopped, "other.test")
 }
 
-func TestCrawlWebSocketStops(t *testing.T) {
+func TestCrawlWebSocketOrigins(t *testing.T) {
 	for _, mode := range []crawlsafe.State{crawlsafe.Guarded, crawlsafe.Breakable} {
 		socket := &scriptedGuardSocket{events: []string{
 			`{"method":"Network.webSocketCreated","params":{"url":"ws://app.test/socket"}}`,
 			`{"method":"Network.webSocketCreated","params":{"url":"ws://other.test/socket"}}`,
+			`{"method":"Network.webSocketCreated","params":{"url":"ws://foreign.test/socket"}}`,
 		}}
 		var stopped string
 		g := guardedCrawl("http://app.test", func(string) {}, func(reason string) { stopped = reason })
@@ -84,7 +87,11 @@ func TestCrawlWebSocketStops(t *testing.T) {
 			g = breakableCrawl("http://app.test", "", nil, []string{"http://other.test"}, g.blocked, g.stop)
 		}
 		require.ErrorContains(t, g.serve(socket, "root", make(chan struct{})), "WebSocket")
-		require.Contains(t, stopped, "other.test")
+		if mode == crawlsafe.Breakable {
+			require.Contains(t, stopped, "foreign.test")
+		} else {
+			require.Contains(t, stopped, "other.test")
+		}
 	}
 }
 
@@ -123,4 +130,99 @@ func TestCrawlBrowserLaunchPins(t *testing.T) {
 	require.Empty(t, newCrawlBrowser("", nil).Config().ExtraFlags)
 	s := newCrawlBrowser("", crawlsafe.Pins{"app.test": {"::1", "127.0.0.2"}})
 	require.Equal(t, "MAP app.test 127.0.0.2", s.Config().ExtraFlags["host-resolver-rules"])
+}
+
+func TestCrawlLocalSchemes(t *testing.T) {
+	g := guardedCrawl("http://app.test", func(string) {}, nil)
+	for _, mode := range []crawlsafe.State{crawlsafe.Guarded, crawlsafe.Breakable} {
+		g.mode = mode
+		for _, raw := range []string{"data:text/plain,hi", "blob:http://app.test/id", "about:blank"} {
+			ok, reason := g.allow(raw, "GET", true)
+			require.True(t, ok, raw)
+			require.Empty(t, reason)
+		}
+		ok, reason := g.allow("file:///tmp/private", "GET", false)
+		require.False(t, ok)
+		require.Contains(t, reason, "file:")
+		require.NotContains(t, reason, "private")
+	}
+}
+
+func TestCrawlTargetSetupErrors(t *testing.T) {
+	for _, id := range []string{"child", "root"} {
+		for step := 2; step <= 5; step++ {
+			for _, failure := range []struct {
+				code  int
+				msg   string
+				stale bool
+			}{
+				{-32000, "Session detached", true},
+				{-32001, "Session with given id not found.", true},
+				{-32602, "Invalid InterceptionId", false},
+				{-32000, "unexpected failure", false},
+			} {
+				socket := &scriptedGuardSocket{events: []string{fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"type":"iframe","targetId":%q},"waitingForDebugger":true}}`, id)}}
+				for i := 2; i < step; i++ {
+					socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+				}
+				socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"error":{"code":%d,"message":%q}}`, step, failure.code, failure.msg))
+				err := (&crawlGuard{}).serve(socket, "root", make(chan struct{}))
+				if id == "child" && failure.stale {
+					require.ErrorIs(t, err, io.EOF)
+				} else {
+					require.ErrorContains(t, err, "failed")
+				}
+				require.Len(t, socket.sent, step)
+			}
+		}
+	}
+}
+
+func TestCrawlWorkerFetchUnavailable(t *testing.T) {
+	for _, kind := range []string{"worker", "shared_worker", "service_worker"} {
+		socket := &scriptedGuardSocket{events: []string{
+			fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"type":%q,"targetId":"w"}}}`, kind),
+			`{"id":2,"error":{"code":-32601,"message":"missing"}}`,
+		}}
+		var stopped string
+		g := &crawlGuard{stop: func(s string) { stopped = s }}
+		err := g.serve(socket, "root", make(chan struct{}))
+		if kind == "worker" {
+			require.ErrorIs(t, err, io.EOF)
+			require.Contains(t, socket.sent[2], "Network.enable")
+			continue
+		}
+		want := "a " + kind + " started, which the crawl guard cannot intercept"
+		require.EqualError(t, err, want)
+		require.Equal(t, want, stopped)
+		require.Len(t, socket.sent, 2)
+	}
+}
+
+func TestCrawlGuardedWebSocketRisk(t *testing.T) {
+	r := crawlsafe.Report{State: crawlsafe.StatePreflight}
+	require.NoError(t, r.Transition(crawlsafe.Guarded))
+	require.Contains(t, r.ResidualRisk, "a same-origin WebSocket that writes")
+}
+
+type idleGuardSocket struct {
+	scriptedGuardSocket
+	closed chan struct{}
+}
+
+func (s *idleGuardSocket) Close() error { close(s.closed); return nil }
+func (s *idleGuardSocket) ReadJSON(any) error {
+	select {
+	case <-s.closed:
+		return io.EOF
+	case <-time.After(time.Second):
+		return context.DeadlineExceeded
+	}
+}
+
+func TestCrawlGuardSessionClose(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	socket := &idleGuardSocket{closed: make(chan struct{})}
+	require.ErrorIs(t, (&crawlGuard{}).serveSession(ctx, socket, "root", make(chan struct{})), io.EOF)
 }

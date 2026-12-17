@@ -988,9 +988,13 @@ crawl {
 - List mock services under `providers`. Optional `credentials` and
   `base-url-env` entries name the variables the app reads. The generic
   `AGNT_MOCK_<SERVICE>_URL` remains checked. Supply documented test credentials
-  or a configured mock token. agnt checks launch records and root-level
-  `.env*` files except `*.example` and `*.sample`. Files take precedence for
-  URLs unless you set `env-precedence "process"`. A live key fails either way.
+  or a configured mock token. agnt checks every assignment in
+  backend launch records and project `.env*` files, including nested files
+  except `*.example` and `*.sample`. Every provider URL must match its mock
+  and every issuer value must match dev-oidc when sign-in is enabled.
+  A live key or conflicting URL fails verification even if another source
+  has a safe value. `env-precedence` only controls which source is reported
+  first for a variable, either `"file"` (default) or `"process"`.
 - Declare one read-only GET path per provider in `canaries`. The app should
   forward `X-Agnt-Crawl-Run` to the corresponding mock for attribution.
   `reset` must name a declared script. Verification resets only the mocks.

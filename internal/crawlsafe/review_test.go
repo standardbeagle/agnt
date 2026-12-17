@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/stretchr/testify/require"
@@ -26,17 +27,15 @@ func TestCrawlLiveKeyRedaction(t *testing.T) {
 				value = prefix + strings.Repeat("x", 26) + "_" + strings.Repeat("y", 12)
 			}
 			for _, launch := range []bool{false, true} {
-				want := prefix
 				if launch {
 					in.FS = fstest.MapFS{}
 					in.Record["812"][key] = LaunchCredential(provider, value)
-					want = value[:6]
 				} else {
 					in.FS = fstest.MapFS{".env": {Data: []byte(key + "=" + value)}}
 				}
 				report := Preflight(t.Context(), in)
 				require.Equal(t, Guarded, report.State)
-				require.Contains(t, report.Results[3].Refusal, "("+want+"…)")
+				require.Contains(t, report.Results[3].Refusal, "("+prefix+"…)")
 				for _, r := range report.Results {
 					for _, field := range []string{r.ID, r.Status, r.Evidence, r.Refusal} {
 						require.NotContains(t, field, value)
@@ -81,7 +80,9 @@ func TestCrawlOnlyBackendRecords(t *testing.T) {
 func TestCrawlPinSet(t *testing.T) {
 	in := fixture()
 	in.Resolver.(lookup)["localhost"] = []net.IP{net.ParseIP("::1"), net.ParseIP("127.0.0.2"), net.ParseIP("127.0.0.2")}
-	r := Receipt{Pins: Preflight(t.Context(), in).Pins}
+	report := Preflight(t.Context(), in)
+	require.Equal(t, []Endpoint{{Host: "localhost", Port: 80}, {Host: "api.dev.example", Port: 4000}}, report.Endpoints)
+	r := Receipt{Pins: report.Pins}
 	require.ElementsMatch(t, []string{"::1", "127.0.0.2"}, r.Pins["localhost"])
 	require.Equal(t, "127.0.0.2", r.Pins.Preferred()["localhost"])
 	now := Receipt{Pins: Pins{"localhost": {"127.0.0.2", "::1", "::1"}, "api.dev.example": {"127.1.2.3"}}}
@@ -105,7 +106,7 @@ func TestCrawlEnvDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "app/.env.local", files["NESTED"][0].source)
 	require.Equal(t, "ok", files["LINKED"][0].value)
-	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "outside")))
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, ".env.outside")))
 	_, err = ReadEnvFiles(os.DirFS(dir))
 	require.ErrorContains(t, err, "outside")
 }
@@ -155,4 +156,80 @@ func TestCrawlEmptyCanaries(t *testing.T) {
 	require.NoError(t, r.Verify(&config.CrawlConfig{}, "", nil, nil, nil))
 	require.Equal(t, Breakable, r.State)
 	require.Equal(t, []Result{pass("B7", "no providers declared")}, r.Results)
+}
+
+func TestCrawlPreflightOpensNoConnection(t *testing.T) {
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer ln.Close()
+	in := fixture()
+	in.ProxyTarget = "http://" + ln.Addr().String()
+	in.Owner.(owners)[ln.Addr().(*net.TCPAddr).Port] = in.Project
+	require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	require.NoError(t, ln.SetDeadline(time.Now().Add(50*time.Millisecond)))
+	conn, err := ln.Accept()
+	if conn != nil {
+		conn.Close()
+		t.Fatal("preflight connected to backend")
+	}
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+}
+
+func TestCrawlLaunchPrefixes(t *testing.T) {
+	table := ProviderTable(fixture().Config)
+	for name, prefix := range map[string]string{"stripe": "rk_test_", "mollie": "test_", "paddle": "pdl_sdbx_apikey_", "paypal": ""} {
+		class := Test
+		if prefix == "" {
+			class = Unknown
+		}
+		require.Equal(t, "\x00"+name+"\x00"+string(class)+"\x00"+prefix, LaunchCredential(table[name], prefix+strings.Repeat("z", 25)))
+	}
+}
+
+func TestCrawlCandidateSources(t *testing.T) {
+	for _, key := range []string{"STRIPE_API_BASE", "AGNT_MOCK_STRIPE_URL", "OIDC_ISSUER"} {
+		t.Run(key, func(t *testing.T) {
+			in := fixture()
+			id, safe := "B5", in.MockURL("stripe")
+			if key == "OIDC_ISSUER" {
+				id, safe = "B6", in.IssuerURL
+			}
+			in.Record["812"][key] = "wrong"
+			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=" + safe)}}
+			refuse(t, in, id, "fail", "812")
+			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=wrong")}}
+			for precedence, first := range map[string]string{"file": ".env", "process": "812"} {
+				in.Config.Crawl.EnvPrecedence = precedence
+				r := Preflight(t.Context(), in)
+				require.Contains(t, strings.Split(r.Results[len(r.Results)-1].Refusal, "\n")[0], first)
+			}
+			in.Record["812"][key] = safe
+			refuse(t, in, id, "fail", ".env")
+		})
+	}
+}
+
+func TestCrawlEnvUnrelatedLinks(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink("missing", filepath.Join(dir, "broken")))
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "outside")))
+	_, err := ReadEnvFiles(os.DirFS(dir))
+	require.NoError(t, err)
+}
+
+func TestCrawlEnvSkippedDirs(t *testing.T) {
+	fs := fstest.MapFS{}
+	for _, dir := range strings.Fields(".venv .cache __pycache__ .tox coverage") {
+		fs[dir+"/.env"] = &fstest.MapFile{Data: []byte("IGNORE=1")}
+	}
+	files, err := ReadEnvFiles(fs)
+	require.NoError(t, err)
+	require.Empty(t, files)
+}
+
+func TestCrawlEnvBareKey(t *testing.T) {
+	files, err := ReadEnvFiles(fstest.MapFS{".env": {Data: []byte("KEY\nEMPTY=")}})
+	require.NoError(t, err)
+	require.NotContains(t, files, "KEY")
+	require.Len(t, files["EMPTY"], 1)
 }

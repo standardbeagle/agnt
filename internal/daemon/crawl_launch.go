@@ -29,6 +29,9 @@ func classifyLaunch(project string, env []string) *crawlLaunch {
 	urls := map[string]bool{}
 	if cfg.Crawl != nil {
 		urls[cfg.Crawl.IssuerEnv] = true
+		for _, name := range cfg.Crawl.Providers {
+			urls["AGNT_MOCK_"+strings.ToUpper(name)+"_URL"] = true
+		}
 	}
 	for _, p := range crawlsafe.ProviderTable(cfg) {
 		for _, k := range p.CredentialVars {

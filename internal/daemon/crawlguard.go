@@ -28,7 +28,6 @@ import (
 
 type crawlGuard struct {
 	mode            crawlsafe.State
-	proxyOrigin     string
 	origins         map[string]bool
 	blocked         func(string)
 	stop            func(string)
@@ -61,7 +60,7 @@ func crawlOrigin(raw string) string {
 
 func guardedCrawl(base string, blocked, stop func(string)) *crawlGuard {
 	origin := crawlOrigin(base)
-	return &crawlGuard{mode: crawlsafe.Guarded, proxyOrigin: origin, origins: map[string]bool{origin: true}, blocked: blocked, stop: stop}
+	return &crawlGuard{mode: crawlsafe.Guarded, origins: map[string]bool{origin: true}, blocked: blocked, stop: stop}
 }
 
 // Only construct this mode after verification, with B2's API origins.
@@ -80,8 +79,26 @@ func breakableCrawl(base, issuer string, m *projectMocks, verifiedAPIs []string,
 	return g
 }
 
+func crawlScheme(raw string) string {
+	scheme, _, ok := strings.Cut(raw, ":")
+	if ok {
+		if u, err := url.Parse(scheme + ":"); err == nil && u.Scheme != "" {
+			return u.Scheme + ":"
+		}
+	}
+	return "unknown scheme"
+}
+
 func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 	origin := crawlOrigin(raw)
+	var scheme string
+	if origin == "" {
+		scheme = crawlScheme(raw)
+		switch scheme {
+		case "data:", "blob:", "about:":
+			return true, ""
+		}
+	}
 	allowed := origin != "" && g.origins[origin]
 	if allowed && g.mode == crawlsafe.Guarded {
 		allowed = method == "GET" || method == "HEAD" || method == "OPTIONS"
@@ -102,6 +119,9 @@ func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 		}
 		if document && g.documentRefused != nil {
 			g.documentRefused()
+		}
+		if origin == "" {
+			return false, "off-allowlist request to " + scheme
 		}
 		if g.mode == crawlsafe.Breakable {
 			return false, "off-allowlist request to " + origin
@@ -163,7 +183,7 @@ func (g *crawlGuard) install(sess *chromedp.AutomationSession) error {
 	failed := make(chan error, 1)
 	root := cdp.FromContext(ctx).Target.TargetID
 	go func() {
-		err := g.serve(ws, root, ready)
+		err := g.serveSession(ctx, ws, root, ready)
 		failed <- err
 		if ctx.Err() == nil {
 			g.stop("crawl guard stopped: " + err.Error())
@@ -184,6 +204,7 @@ func (g *crawlGuard) install(sess *chromedp.AutomationSession) error {
 }
 
 type guardSocket interface {
+	Close() error
 	ReadJSON(any) error
 	WriteJSON(any) error
 	SetWriteDeadline(time.Time) error
@@ -200,8 +221,7 @@ type guardEvent struct {
 	} `json:"error"`
 }
 
-// Only a reply to a request disposition can race a navigation or detach.
-// The same error during guard setup still leaves a target unprotected.
+// Invalid interception IDs are benign only for request dispositions.
 func staleDisposition(code int, message string) bool {
 	message = strings.TrimSuffix(message, ".")
 	switch code {
@@ -218,31 +238,36 @@ func staleDisposition(code int, message string) bool {
 	return false
 }
 
+func (g *crawlGuard) serveSession(ctx context.Context, ws guardSocket, root target.ID, ready chan struct{}) error {
+	// Cancellation must also interrupt an idle ReadJSON.
+	stopClose := context.AfterFunc(ctx, func() { ws.Close() })
+	defer stopClose()
+	return g.serve(ws, root, ready)
+}
+
 // A single reader/writer owns command IDs. Advance each target's setup
 // only on success, so no child can resume ahead of its own Fetch guard.
 func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) error {
+	type command struct {
+		method string
+		setup  *target.Info
+		then   func() error
+	}
 	next := 0
-	pending := map[int]func() error{}
-	dispositions := map[int]bool{}
-	unfetchable := map[int]func() error{}
-	send := func(session, method string, params any, then func() error) error {
+	pending := map[int]command{}
+	send := func(session, method string, params any, setup *target.Info, then func() error) error {
 		next++
-		if method == "Fetch.continueRequest" || method == "Fetch.failRequest" {
-			dispositions[next] = true
-		}
+		pending[next] = command{method, setup, then}
 		msg := map[string]any{"id": next, "method": method, "params": params}
 		if session != "" {
 			msg["sessionId"] = session
-		}
-		if then != nil {
-			pending[next] = then
 		}
 		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		return ws.WriteJSON(msg)
 	}
 	attach := target.SetAutoAttach(true, true).WithFlatten(true)
 	patterns := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}})
-	if err := send("", "Target.setAutoAttach", attach, nil); err != nil {
+	if err := send("", "Target.setAutoAttach", attach, nil, nil); err != nil {
 		return err
 	}
 	for {
@@ -250,29 +275,33 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 		if err := ws.ReadJSON(&e); err != nil {
 			return err
 		}
-		disposition := dispositions[e.ID]
-		delete(dispositions, e.ID)
+		cmd := pending[e.ID]
+		delete(pending, e.ID)
 		if e.Error != nil {
-			if disposition && staleDisposition(e.Error.Code, e.Error.Message) {
+			code := e.Error.Code
+			disposition := cmd.method == "Fetch.continueRequest" || cmd.method == "Fetch.failRequest"
+			child := cmd.setup != nil && cmd.setup.TargetID != root
+			childGone := child && (code == -32000 || code == -32001)
+			if (disposition || childGone) && staleDisposition(code, e.Error.Message) {
 				continue
 			}
-			// A worker target has no Fetch domain of its own (-32601). Its
-			// requests go through the page that started it, whose Fetch
-			// handler still sees them, so the worker may run. Any other
-			// failure ends the guard: an unguarded target must not run.
-			if fallback := unfetchable[e.ID]; fallback != nil && e.Error.Code == -32601 {
-				delete(unfetchable, e.ID)
-				delete(pending, e.ID)
-				if err := fallback(); err != nil {
-					return err
+			if code == -32601 && cmd.method == "Fetch.enable" {
+				switch cmd.setup.Type {
+				case "worker":
+					// Dedicated workers inherit interception from the parent page.
+					if err := cmd.then(); err != nil {
+						return err
+					}
+					continue
+				case "shared_worker", "service_worker":
+					reason := "a " + cmd.setup.Type + " started, which the crawl guard cannot intercept"
+					g.stop(reason)
+					return errors.New(reason)
 				}
-				continue
 			}
-			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, e.Error.Code, e.Error.Message)
+			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, code, e.Error.Message)
 		}
-		delete(unfetchable, e.ID)
-		if then := pending[e.ID]; then != nil {
-			delete(pending, e.ID)
+		if then := cmd.then; then != nil {
 			if err := then(); err != nil {
 				return err
 			}
@@ -298,18 +327,15 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					}
 				}
 				if a.WaitingForDebugger {
-					return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, nil)
+					return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, nil)
 				}
 				return nil
 			}
-			children := func() error { return send(session, "Target.setAutoAttach", attach, resume) }
+			children := func() error { return send(session, "Target.setAutoAttach", attach, a.TargetInfo, resume) }
 			enable := func() error {
-				return send(session, "Network.enable", struct{}{}, children)
+				return send(session, "Network.enable", struct{}{}, a.TargetInfo, children)
 			}
-			err = send(session, "Fetch.enable", patterns, enable)
-			if err == nil && isWorkerTarget(a.TargetInfo.Type) {
-				unfetchable[next] = enable
-			}
+			err = send(session, "Fetch.enable", patterns, a.TargetInfo, enable)
 		case "Fetch.requestPaused":
 			var req fetch.EventRequestPaused
 			if err = json.Unmarshal(e.Params, &req); err != nil {
@@ -319,9 +345,9 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				return errors.New("missing paused request")
 			}
 			if allowed, reason := g.allow(req.Request.URL, req.Request.Method, req.ResourceType == network.ResourceTypeDocument); allowed {
-				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID), nil)
+				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID), nil, nil)
 			} else {
-				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil)
+				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)
 				if err == nil && reason != "" {
 					g.stop(reason)
 					return errors.New(reason)
@@ -332,8 +358,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			if err = json.Unmarshal(e.Params, &socket); err != nil {
 				return err
 			}
-			// Fetch cannot intercept a socket. Only the proxy origin is safe.
-			if origin := crawlOrigin(socket.URL); origin == "" || origin != g.proxyOrigin {
+			// Fetch cannot intercept sockets. Apply the same origin set here.
+			if origin := crawlOrigin(socket.URL); origin == "" || !g.origins[origin] {
+				if origin == "" {
+					origin = crawlScheme(socket.URL)
+				}
 				clean, _, _ := strings.Cut(socket.URL, "?")
 				clean, _, _ = strings.Cut(clean, "#")
 				g.blocked(clean)
@@ -346,11 +375,4 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			return err
 		}
 	}
-}
-
-// isWorkerTarget is a dedicated worker. Its requests go through the page
-// that started it. A shared or service worker belongs to no one page, so it
-// has no such fallback: without its own Fetch guard it stops the crawl.
-func isWorkerTarget(t string) bool {
-	return t == "worker"
 }

@@ -1,9 +1,11 @@
 package tools
 
 import (
+	"encoding/json"
+	"testing"
+
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestCrawlToolGate(t *testing.T) {
@@ -16,4 +18,10 @@ func TestCrawlToolGate(t *testing.T) {
 		require.True(t, res.IsError)
 		require.Contains(t, mocksText(res), reason)
 	}
+}
+
+func TestCrawlToolSeed(t *testing.T) {
+	var in CrawlInput
+	require.NoError(t, json.Unmarshal([]byte(`{"action":"verify","seed":42}`), &in))
+	require.Equal(t, uint64(42), in.Seed)
 }

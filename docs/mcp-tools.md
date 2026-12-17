@@ -798,8 +798,13 @@ loopback addresses, B3 checks listener ownership, B4 checks credentials,
 B5 checks mock URLs and B6 checks the sign-in issuer.
 
 `crawl {action: "verify"}` requires Pro `whole_site`. After a successful
-preflight it leases the project's mocks, resets them with the reported
-nonzero seed and sends B7 GET canaries through the loopback project proxy.
+preflight it opens a TCP connection without sending HTTP to find a listening
+loopback address for each backend, trying IPv4 first. It pins the proxy
+upstream even when there are no providers. With providers, verification
+leases the project's mocks, resets them and sends B7 GET canaries through
+the loopback project proxy. Pass a nonzero integer `seed` to replay a reset.
+Zero or omission generates a seed. The report gives the seed used as a
+decimal string in `run_seed`.
 Redirects are refused. Each provider must receive a new call. A matching
 `X-Agnt-Crawl-Run` nonce verifies attribution. A missing header leaves
 attribution unverified because a background job could have made the call.
@@ -810,8 +815,8 @@ config digest, pinned addresses, backend PIDs and start times, mock instance
 identity and dev-oidc generation. A live key at a mock or a changed receipt
 stops verification. The run releases the lease and pins before returning.
 Breakable writes are unavailable until a later phase. Neither action runs
-scripts or walks pages. Even a guarded walk can reach a GET handler that
-writes on the server.
+scripts or walks pages. A guarded walk can still change server state
+through a GET handler or a same-origin WebSocket.
 
 agnt cannot verify
 
@@ -911,7 +916,8 @@ intercepts requests for every resource type, including those from frames,
 workers and popups. It allows only GET, HEAD and OPTIONS to the proxy origin,
 and refuses documents with unsafe paths. The `blocked` list omits query
 strings. WebSocket handshakes are outside Chrome's Fetch interception.
-A GET handler can still write on the server.
+The guard allows same-origin WebSockets for hot reload. A GET handler or
+a same-origin WebSocket can still write on the server.
 
 **Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory
 with its own `.gitignore`) keeps the latest reading of up to 200 routes, at

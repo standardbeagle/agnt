@@ -67,11 +67,16 @@ func Preflight(ctx context.Context, in Inputs) Report {
 		return r
 	}
 	c := in.Config.Crawl
-	b2, pins, ports := B2(ctx, c, in.ProxyTarget, in.Resolver)
+	b2, pins, endpoints := B2(ctx, c, in.ProxyTarget, in.Resolver)
 	if !check(b2) {
 		return r
 	}
 	r.Pins = pins
+	r.Endpoints = endpoints
+	ports := make([]int, len(endpoints))
+	for i, ep := range endpoints {
+		ports[i] = ep.Port
+	}
 	b3, ids := backendOwners(in.Project, ports, in.Owner)
 	if !check(b3) {
 		return r
@@ -107,9 +112,9 @@ func B1(cfg *config.AgntConfig, approved bool) Result {
 
 // B2 validates every answer and retains the complete answer set. A hostname shared
 // across ports is resolved once. No partial pins escape a refusal.
-func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Resolver) (Result, Pins, []int) {
+func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Resolver) (Result, Pins, []Endpoint) {
 	pins := Pins{}
-	var ports []int
+	var endpoints []Endpoint
 	for i, raw := range append([]string{target}, c.APIOrigins...) {
 		kind := "api-origin"
 		if i == 0 {
@@ -130,7 +135,7 @@ func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Reso
 		if err != nil || port < 1 || port > 65535 || strings.HasSuffix(u.Host, ":") {
 			return fail("B2", "invalid port for "+kind+" "+host), nil, nil
 		}
-		ports = append(ports, port)
+		endpoints = append(endpoints, Endpoint{host, port})
 		if _, ok := pins[host]; ok {
 			continue
 		}
@@ -155,7 +160,7 @@ func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Reso
 			}
 		}
 	}
-	return pass("B2", fmt.Sprint(pins)), pins, ports
+	return pass("B2", fmt.Sprint(pins)), pins, endpoints
 }
 
 func B3(project string, ports []int, owner Owner) Result {

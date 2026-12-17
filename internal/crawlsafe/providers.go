@@ -24,6 +24,7 @@ type Provider struct {
 	CredentialVars []string
 	Classify       func(string) Class
 	LiveRe         *regexp.Regexp
+	testPrefix     *regexp.Regexp
 	BaseURLVars    []string
 	Doc            string
 }
@@ -55,6 +56,10 @@ func ProviderTable(cfg *config.AgntConfig) Table {
 		var safe *regexp.Regexp
 		if test != "" {
 			safe = regexp.MustCompile(test)
+			// Postmark uses a fixed sentinel, with no prefix to retain.
+			if name != "postmark" {
+				p.testPrefix = safe
+			}
 		}
 		p.Classify = func(v string) Class {
 			switch {

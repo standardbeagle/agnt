@@ -51,7 +51,14 @@ func Allowed(s State, a Action) bool {
 
 const ResidualRisk = "- server-to-server calls to services that are **not** declared providers;\n- credentials the app reads from places other than its env and `.env*` files, such as a secrets manager or a config file;\n- a database that is not disposable."
 
+// Endpoint pairs a B2 hostname with its port, proxy target first.
+type Endpoint struct {
+	Host string
+	Port int
+}
+
 type Report struct {
+	Endpoints    []Endpoint `json:"-"`
 	State        State
 	Results      []Result
 	Pins         Pins
@@ -73,7 +80,7 @@ func (r *Report) Transition(next State) error {
 		r.ResidualRisk = ResidualRisk
 	}
 	if next == Guarded {
-		r.ResidualRisk = "a GET handler that writes on the server"
+		r.ResidualRisk = "a GET handler that writes on the server or a same-origin WebSocket that writes"
 	}
 	return nil
 }

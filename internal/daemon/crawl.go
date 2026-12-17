@@ -42,6 +42,7 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 	}
 	q, err := unmarshalCommand[struct {
 		ProxyID string `json:"proxy_id"`
+		Seed    uint64 `json:"seed"`
 	}](cmd)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "invalid crawl parameters")
@@ -73,7 +74,7 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 			px = list[0]
 		}
 	}
-	out := d.checkCrawl(ctx, project, px, verify)
+	out := d.checkCrawl(ctx, project, px, verify, q.Seed)
 	data, err := json.Marshal(out)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
@@ -165,7 +166,7 @@ func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *pr
 	return r
 }
 
-func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.ProxyServer, verify bool) crawlResult {
+func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.ProxyServer, verify bool, seed uint64) crawlResult {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	cfg, hash, err := config.LoadAllowedConfigHash(project)
@@ -193,8 +194,13 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 	receipt.Pins = report.Pins
 	out := crawlResult{ResidualRisk: crawlsafe.ResidualRisk}
 	if verify && report.State == crawlsafe.Verifying {
-		seed, err := d.verifyCrawl(ctx, project, px, m, cfg.Crawl, receipt, &report)
-		out.Seed = seed
+		dialer := net.Dialer{Timeout: 2 * time.Second}
+		run := crawlVerification{
+			proxy: px, dial: dialer.DialContext,
+			current: func(ctx context.Context) crawlsafe.Receipt { return d.currentCrawlReceipt(ctx, project, px, receipt) },
+		}
+		used, err := run.verify(ctx, m, cfg.Crawl, receipt, &report, seed)
+		out.Seed = used
 		if err != nil {
 			report.Results = append(report.Results, crawlsafe.Result{ID: "B7", Status: "fail", Refusal: err.Error()})
 			if report.State == crawlsafe.Verifying {
@@ -235,10 +241,60 @@ func watchCrawlReceipt(ctx context.Context, receipt crawlsafe.Receipt, interval 
 	return func() { cancel(); <-done }
 }
 
-func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.ProxyServer, m *projectMocks, cfg *config.CrawlConfig, receipt crawlsafe.Receipt, report *crawlsafe.Report) (string, error) {
+type crawlVerification struct {
+	proxy interface {
+		SetDialPin(map[string]string)
+		ClearDialPin()
+		URL() string
+	}
+	dial    func(context.Context, string, string) (net.Conn, error)
+	current func(context.Context) crawlsafe.Receipt
+}
+
+// Probe only the numeric addresses approved by B2. Leave the full DNS
+// answer set in the receipt for the duration of the watch.
+func (run crawlVerification) dialPins(ctx context.Context, report *crawlsafe.Report) (map[string]string, error) {
+	pins := make(map[string]string)
+	for _, ep := range report.Endpoints {
+		selected, err := run.listeningAddress(ctx, ep, report.Pins[ep.Host])
+		if err != nil {
+			return nil, err
+		}
+		// A separate API port sharing the proxy's hostname must not replace
+		// the address selected for the proxy upstream.
+		if pins[ep.Host] == "" {
+			pins[ep.Host] = selected
+		}
+	}
+	return pins, nil
+}
+
+func (run crawlVerification) listeningAddress(ctx context.Context, ep crawlsafe.Endpoint, ips []string) (string, error) {
+	for _, ipv4 := range []bool{true, false} {
+		for _, ip := range ips {
+			addr, err := netip.ParseAddr(ip)
+			if err != nil || !addr.IsLoopback() || addr.Is4() != ipv4 {
+				continue
+			}
+			conn, err := run.dial(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(ep.Port)))
+			if err == nil {
+				conn.Close()
+				return ip, nil
+			}
+			if ctx.Err() != nil {
+				return "", context.Cause(ctx)
+			}
+		}
+	}
+	return "", fmt.Errorf("no loopback address of %s accepts connections on %d", ep.Host, ep.Port)
+}
+
+func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg *config.CrawlConfig, receipt crawlsafe.Receipt, report *crawlsafe.Report, seed uint64) (string, error) {
 	nonce := rand.Text()
-	digest := sha256.Sum256([]byte(nonce))
-	seed := binary.BigEndian.Uint64(digest[:8]) | 1
+	if seed == 0 {
+		digest := sha256.Sum256([]byte(nonce))
+		seed = binary.BigEndian.Uint64(digest[:8]) | 1
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	stop := func(reason string) { cancel(errors.New(reason)) }
@@ -251,10 +307,16 @@ func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.P
 			return "", err
 		}
 		defer release()
-		px.SetDialPin(receipt.Pins.Preferred())
-		defer px.ClearDialPin()
 	}
-	current := func() crawlsafe.Receipt { return d.currentCrawlReceipt(ctx, project, px, receipt) }
+	pins, err := run.dialPins(ctx, report)
+	if err != nil {
+		return "", err
+	}
+	if len(pins) > 0 {
+		run.proxy.SetDialPin(pins)
+		defer run.proxy.ClearDialPin()
+	}
+	current := func() crawlsafe.Receipt { return run.current(ctx) }
 	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, current, stop)
 	defer join()
 	check := func() error {
@@ -275,7 +337,7 @@ func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.P
 		if err := check(); err != nil {
 			return err
 		}
-		if err := crawlCanary(ctx, px.URL(), path, nonce); err != nil {
+		if err := crawlCanary(ctx, run.proxy.URL(), path, nonce); err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				return cause
 			}
@@ -292,7 +354,7 @@ func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.P
 		}
 		return out
 	}
-	err := report.Verify(cfg, nonce, reset, get, calls)
+	err = report.Verify(cfg, nonce, reset, get, calls)
 	if err == nil && report.State == crawlsafe.Breakable {
 		if cause := check(); cause != nil {
 			report.Transition(crawlsafe.Stopping)

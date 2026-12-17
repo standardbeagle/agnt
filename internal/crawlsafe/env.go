@@ -25,7 +25,7 @@ type assignment struct {
 	launch        bool
 }
 
-// LaunchCredential encodes only a verdict and a short diagnostic prefix.
+// LaunchCredential encodes only a verdict and a public credential prefix.
 // NUL cannot occur in a process environment. Dotenv assignments are always
 // classified as raw input, even when they contain this sentinel.
 func LaunchCredential(p Provider, value string) string {
@@ -34,8 +34,10 @@ func LaunchCredential(p Provider, value string) string {
 		class = Live
 	}
 	prefix := ""
-	if len(value) > 6 {
-		prefix = value[:6]
+	if class == Live {
+		prefix = mocks.LiveKeyPrefix(value)
+	} else if class == Test && p.testPrefix != nil {
+		prefix = p.testPrefix.FindString(value)
 	}
 	return "\x00" + p.Name + "\x00" + string(class) + "\x00" + prefix
 }
@@ -78,7 +80,7 @@ func ReadEnvFiles(root fs.FS) (EnvFiles, error) {
 
 func skipEnvDir(name string) bool {
 	switch name {
-	case ".git", "node_modules", "vendor", "dist", "build", ".next", ".agnt", "target":
+	case ".git", "node_modules", "vendor", "dist", "build", ".next", ".agnt", "target", ".venv", ".cache", "__pycache__", ".tox", "coverage":
 		return true
 	}
 	return false
@@ -124,7 +126,7 @@ func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
 			return nil, fmt.Errorf("cannot list .env* in %s: %w", current, err)
 		}
 		for _, e := range entries {
-			if skipEnvDir(e.Name()) {
+			if skipEnvDir(e.Name()) || (!e.IsDir() && !strings.HasPrefix(e.Name(), ".env")) {
 				continue
 			}
 			name := path.Join(current, e.Name())
@@ -150,7 +152,7 @@ func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
 				}
 				continue
 			}
-			if !strings.HasPrefix(e.Name(), ".env") || strings.HasSuffix(name, ".example") || strings.HasSuffix(name, ".sample") {
+			if strings.HasSuffix(name, ".example") || strings.HasSuffix(name, ".sample") {
 				continue
 			}
 			if !mode.IsRegular() {
@@ -184,9 +186,12 @@ func scanEnv(out EnvFiles, name string, s *bufio.Scanner) error {
 			raw = strings.TrimLeftFunc(raw[6:], unicode.IsSpace)
 		}
 		key, v, ok := strings.Cut(raw, "=")
+		if !ok {
+			continue
+		}
 		key = strings.TrimSpace(key)
 		invalid := fmt.Errorf("cannot verify %s line %d", name, line)
-		if !ok || key == "" || strings.ContainsAny(key, " \t'\"") {
+		if key == "" || strings.ContainsAny(key, " \t'\"") {
 			return invalid
 		}
 		value := strings.TrimSpace(v)
@@ -253,18 +258,15 @@ func quotedEnv(raw string, next func() (string, bool)) (string, bool) {
 
 func (rec EnvRecord) values(key string, files EnvFiles, precedence string) []assignment {
 	file := files[key]
-	if precedence == "file" && len(file) > 0 {
-		return file
-	}
 	var process []assignment
 	for _, id := range slices.Sorted(maps.Keys(rec)) {
 		if v, ok := rec[id][key]; ok {
 			process = append(process, assignment{id, v, true})
 		}
 	}
-	// Each process missing this variable falls back to the files.
-	if precedence == "process" && len(process) > 0 && len(process) == len(rec) {
-		return process
+	// Precedence orders diagnostics only. A dotenv loader may keep either source.
+	if precedence == "" || precedence == "file" {
+		return slices.Concat(file, process)
 	}
 	return append(process, file...)
 }
@@ -287,7 +289,7 @@ func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
 					class = Unknown
 					if rest, ok := strings.CutPrefix(a.value, "\x00"+name+"\x00"); ok {
 						verdict, stored, _ := strings.Cut(rest, "\x00")
-						if len(stored) == 6 {
+						if stored != "" {
 							prefix = " (" + stored + "…)"
 						}
 						class = Class(verdict)
@@ -340,7 +342,7 @@ func mockOrigin(raw string) string {
 
 // B5 checks every possible application setting regardless of precedence.
 // An injected URL cannot demonstrate that the application uses it.
-func B5(names []string, table Table, mockURL func(string) string, record EnvRecord, files EnvFiles, _ string) Result {
+func B5(names []string, table Table, mockURL func(string) string, record EnvRecord, files EnvFiles, precedence string) Result {
 	var missing, failures []string
 	for _, name := range names {
 		expected := mockOrigin(mockURL(name))
@@ -350,7 +352,7 @@ func B5(names []string, table Table, mockURL func(string) string, record EnvReco
 				failures = append(failures, key+" is overridden in "+a.source)
 			}
 		}
-		for _, a := range files[injected] {
+		for _, a := range record.values(injected, files, precedence) {
 			check(injected, a)
 		}
 		found := false
@@ -358,7 +360,7 @@ func B5(names []string, table Table, mockURL func(string) string, record EnvReco
 			if strings.HasPrefix(key, "AGNT_MOCK_") && strings.HasSuffix(key, "_URL") {
 				continue
 			}
-			for _, a := range record.values(key, files, "all") {
+			for _, a := range record.values(key, files, precedence) {
 				found = true
 				check(key, a)
 			}
@@ -382,22 +384,22 @@ func B6(c *config.CrawlConfig, record EnvRecord, files EnvFiles, issuerURL strin
 	if c.NoSignIn {
 		return pass("B6", "no sign-in declared")
 	}
-	precedence := c.EnvPrecedence
-	if precedence == "" {
-		precedence = "file"
-	}
-	values := record.values(c.IssuerEnv, files, precedence)
+	values := record.values(c.IssuerEnv, files, c.EnvPrecedence)
 	if issuerURL == "" || len(values) == 0 {
 		return unverified("B6", c.IssuerEnv+" cannot be verified against dev-oidc")
 	}
+	var failures []string
 	for _, a := range values {
 		if a.value != issuerURL {
 			origin := "unknown"
 			if u, err := url.Parse(a.value); err == nil && u.Host != "" {
 				origin = u.Scheme + "://" + u.Host
 			}
-			return fail("B6", c.IssuerEnv+" is "+origin+", not dev-oidc")
+			failures = append(failures, c.IssuerEnv+" is "+origin+", not dev-oidc (source "+a.source+")")
 		}
+	}
+	if len(failures) > 0 {
+		return fail("B6", strings.Join(failures, "\n"))
 	}
 	return pass("B6", c.IssuerEnv+" matches dev-oidc")
 }

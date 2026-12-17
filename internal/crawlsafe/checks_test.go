@@ -96,11 +96,11 @@ func TestCrawlSafety_AcceptsWrapperChild(t *testing.T) {
 
 func TestCrawlSafety_RefusesLiveKeyInEnvFile(t *testing.T) {
 	in := fixture()
-	in.FS = fstest.MapFS{".env.local": {Data: []byte("export STRIPE_SECRET_KEY = 'sk_live_secret' # comment\nSTRIPE_SECRET_KEY=sk_test_y")}}
+	in.FS = fstest.MapFS{".env.local": {Data: []byte("export STRIPE_SECRET_KEY = 'sk_live_" + strings.Repeat("secret", 4) + "' # comment\nSTRIPE_SECRET_KEY=sk_test_" + strings.Repeat("y", 4))}}
 	in.Record["812"]["STRIPE_API_KEY"] = "unknown"
 	refuse(t, in, "B4", "fail", "STRIPE_SECRET_KEY in .env.local is a live key (sk_live_…)")
-	in.FS = fstest.MapFS{".env.example": {Data: []byte("STRIPE_SECRET_KEY=sk_live_x")}, ".env.dev.sample": {Data: []byte("STRIPE_SECRET_KEY=sk_live_x")}}
-	in.Record["812"]["STRIPE_API_KEY"] = "rk_test_y"
+	in.FS = fstest.MapFS{".env.example": {Data: []byte("STRIPE_SECRET_KEY=sk_live_" + strings.Repeat("x", 4))}, ".env.dev.sample": {Data: []byte("STRIPE_SECRET_KEY=sk_live_" + strings.Repeat("x", 4))}}
+	in.Record["812"]["STRIPE_API_KEY"] = "rk_test_" + strings.Repeat("y", 4)
 	in.Record["812"]["STRIPE_WEBHOOK_SECRET"] = "not-checked"
 	if r := Preflight(t.Context(), in); r.State != "verifying" {
 		t.Fatal(r)
@@ -141,9 +141,7 @@ func TestCrawlSafety_RefusesForeignIssuer(t *testing.T) {
 	in.FS = fstest.MapFS{".env": {Data: []byte("OIDC_ISSUER=https://login.example.com")}}
 	refuse(t, in, "B6", "fail", "OIDC_ISSUER is https://login.example.com, not dev-oidc")
 	in.Config.Crawl.EnvPrecedence = "process"
-	if r := Preflight(t.Context(), in); r.State != "verifying" {
-		t.Fatal(r)
-	}
+	refuse(t, in, "B6", "fail", ".env")
 	in.Config.Crawl.NoSignIn = true
 	in.Config.Crawl.IssuerEnv = ""
 	if r := Preflight(t.Context(), in); r.State != "verifying" {
@@ -228,9 +226,9 @@ func TestCrawlOverrides(t *testing.T) {
 	in := fixture()
 	in.Config.Crawl.Credentials = map[string][]string{"stripe": {"CUSTOM_KEY"}}
 	in.Config.Crawl.BaseURLEnv = map[string][]string{"stripe": {"CUSTOM_URL"}}
-	in.Record["812"]["CUSTOM_KEY"] = "sk_live_bad"
+	in.Record["812"]["CUSTOM_KEY"] = "sk_live_" + strings.Repeat("bad", 4)
 	refuse(t, in, "B4", "fail", "CUSTOM_KEY")
-	in.Record["812"]["CUSTOM_KEY"] = "sk_test_ok"
+	in.Record["812"]["CUSTOM_KEY"] = "sk_test_" + strings.Repeat("ok", 4)
 	in.Record["812"]["CUSTOM_URL"] = "wrong"
 	refuse(t, in, "B5", "fail", "CUSTOM_URL")
 	in.Record["812"]["CUSTOM_URL"] = "http://localhost:3001"
@@ -282,6 +280,6 @@ func TestCrawlVerify(t *testing.T) {
 func TestCrawlMissingLaunchRecord(t *testing.T) {
 	in := fixture()
 	delete(in.Record, "812")
-	in.FS = fstest.MapFS{".env": {Data: []byte("STRIPE_SECRET_KEY=sk_test_x\nAGNT_MOCK_STRIPE_URL=mock\nOIDC_ISSUER=issuer")}}
+	in.FS = fstest.MapFS{".env": {Data: []byte("STRIPE_SECRET_KEY=sk_test_" + strings.Repeat("x", 4) + "\nAGNT_MOCK_STRIPE_URL=mock\nOIDC_ISSUER=issuer")}}
 	refuse(t, in, "B4", "unverified", "812")
 }
