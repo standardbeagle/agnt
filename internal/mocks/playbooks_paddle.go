@@ -25,8 +25,8 @@ const paddleTolerance = 5 * time.Second
 
 func init() {
 	playbooks = append(playbooks, playbook{PlaybookInfo{"return-unpaid", "The customer reaches the success page without paying",
-		"The customer opens the app's return or success page before paying, or without paying at all. Paddle and PayPal finish a payment at the provider, so the page proves nothing.",
-		[]string{"payments", "webhook", "checkout", "complete", "order"}, "paypal, paddle"}, returnUnpaid})
+		"The customer opens the app's return or success page before paying, or without paying at all. Paddle, PayPal and Mollie finish a payment at the provider, so the page proves nothing.",
+		[]string{"payments", "webhook", "checkout", "complete", "order"}, "paypal, paddle, mollie"}, returnUnpaid})
 }
 
 // paddleForged posts forged transaction.completed events for an unpaid

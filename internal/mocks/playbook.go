@@ -771,6 +771,7 @@ func (g *gateway) with(f func()) { g.srv.mu.Lock(); defer g.srv.mu.Unlock(); f()
 func (g *gateway) stripe() *stripe { s, _ := g.srv.prov.(*stripe); return s }
 func (g *gateway) paypal() *paypal { p, _ := g.srv.prov.(*paypal); return p }
 func (g *gateway) paddle() *paddle { p, _ := g.srv.prov.(*paddle); return p }
+func (g *gateway) mollie() *mollie { p, _ := g.srv.prov.(*mollie); return p }
 
 // newest is the last session, intent or order the app made that no earlier
 // purchase used.
@@ -781,6 +782,14 @@ func (g *gateway) newest() (id string) {
 				o := s.objs[s.order[i]]
 				if k := o["object"]; (k == "checkout.session" || k == "payment_intent" && o["_invoice"] == nil && o["_session"] == nil) && !g.seen[s.order[i]] {
 					id = s.order[i]
+				}
+			}
+			return
+		}
+		if m := g.mollie(); m != nil {
+			for i := len(m.order) - 1; i >= 0 && id == ""; i-- {
+				if !g.seen[m.order[i]] {
+					id = m.order[i]
 				}
 			}
 			return
@@ -833,6 +842,17 @@ func (r *Run) customerPays(p *purchase, card string) error {
 			}
 			return
 		}
+		if m := g.mollie(); m != nil {
+			switch pay := m.payments[p.id]; {
+			case pay == nil:
+				fail = "the payment is gone"
+			case pay["status"] != "open":
+				fail = "the payment is " + str(pay["status"]) + ", not open"
+			default:
+				m.settle(pay, "paid")
+			}
+			return
+		}
 		if pd := g.paddle(); pd != nil {
 			t, c := pd.ents[p.id], paddleCards[1]
 			if pc, ok := paddleCardFor(card); ok {
@@ -873,6 +893,14 @@ func (g *gateway) paid() (n int) {
 		if s := g.stripe(); s != nil {
 			for _, o := range s.objs {
 				if o["object"] == "charge" && o["status"] == "succeeded" {
+					n++
+				}
+			}
+			return
+		}
+		if m := g.mollie(); m != nil {
+			for _, pay := range m.payments {
+				if pay["status"] == "paid" {
 					n++
 				}
 			}

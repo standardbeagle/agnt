@@ -223,11 +223,13 @@ not detected, so read the file before you commit it.
 finish, then checks what the app did about it.
 
 Each playbook runs on the payment mocks it names:
-- on Stripe, PayPal and Paddle: `webhook-late`, `webhook-duplicate`,
-  `webhook-out-of-order`, `webhook-never` and `outage-slow-recovery`;
+- on Stripe, PayPal, Paddle and Mollie: `webhook-late`, `webhook-duplicate`,
+  `webhook-never` and `outage-slow-recovery`;
+- on Stripe, PayPal and Paddle: `webhook-out-of-order`;
 - on Stripe and PayPal: `charge-timeout-retry`;
 - on Stripe and Paddle: `webhook-forged`, `unknown-event` and `card-declined`;
-- on PayPal and Paddle: `return-unpaid`;
+- on PayPal, Paddle and Mollie: `return-unpaid`;
+- on Mollie: `payment-expired` and `webhook-id-only`;
 - on Stripe: the rest of the payment playbooks.
 
 Pick the mock with `service` when the project has more than one.
@@ -249,6 +251,8 @@ Pick the mock with `service` when the project has more than one.
 | `webhook-forged` | Webhooks with a bad signature, a 10-minute-old one and a changed body, then the real payment |
 | `unknown-event` | A signed event type the app has no handler for (`charge.updated` on Stripe, `customer.updated` on Paddle) |
 | `return-unpaid` | The customer opens the app's return or success page before paying. The order must stay unpaid until the provider says otherwise |
+| `payment-expired` | The customer picks iDEAL and never comes back from the bank; Mollie expires the payment. The order must not be paid, and must say so (`order.values.expired`) |
+| `webhook-id-only` | Someone posts the id of an open, unpaid payment to the Mollie webhook. The app must fetch the payment, not take the call as news of a payment |
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `renewal-retry-recovers` | A month passes on the mock's clock and the renewal is declined; the customer adds a card and Stripe's next scheduled retry pays. The paid period must be granted once |

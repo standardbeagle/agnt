@@ -52,7 +52,8 @@ func (p *mollie) Info() Info {
 		Webhooks: "A form POST of id=<payment id> and nothing else, as Mollie documents; the app fetches the payment to see what changed. Sent to the webhook named in .agnt.kdl, and only for payments created with a webhookUrl",
 		Limits: []string{
 			"One-off payments only: recurring and first sequenceType, customers, mandates, orders, captures and payment routes answer 501",
-			"No real methods are run: the checkout page sets the outcome (paid, failed, canceled, expired). A payment with no method is paid by creditcard",
+			"No real methods are run: the checkout page sets the outcome (paid, failed, canceled, expired). A payment with no method is paid by creditcard; one given a list of methods is paid by the first",
+			"method must be one the create-payment reference lists; iDEAL and Bancontact take EUR only, as their pages say. Other per-method limits (amounts, countries) are not checked",
 			"For a creditcard payment set to failed, the documented magic EUR amounts (1001.00 to 1011.00) give their failureReason",
 			"Open payments do not expire on their own. Refunds settle 2 seconds after they are made, not two hours",
 			"The webhook goes to the URL in .agnt.kdl, whatever webhookUrl the payment names",
@@ -184,6 +185,9 @@ func (p *mollie) create(q *Req) Reply {
 			return p.Fail(q, FailUnsupported, 501, "agnt mock: "+k+" is not supported by the Mollie mock. Nothing was done")
 		}
 	}
+	if bad := p.checkMethod(q.Form["method"], str(amt["currency"])); bad != nil {
+		return *bad
+	}
 	redirect := str(q.Form["redirectUrl"])
 	if redirect == "" {
 		return p.invalid("redirectUrl", "The redirect URL is required")
@@ -210,6 +214,46 @@ func (p *mollie) create(q *Req) Reply {
 	p.payments[id] = pay
 	p.order = append(p.order, id)
 	return p.hal(201, pay)
+}
+
+// mollieMethods are the method values the published create-payment reference
+// lists (docs.mollie.com/reference/create-payment).
+var mollieMethods = []string{"alma", "applepay", "bacs", "bancomatpay", "bancontact", "banktransfer", "belfius", "billie", "billink", "bizum", "blik",
+	"creditcard", "directdebit", "eps", "giftcard", "ideal", "in3", "kbc", "klarna", "mbway", "mobilepay", "multibanco", "mybank", "paybybank",
+	"paypal", "paysafecard", "pointofsale", "przelewy24", "riverty", "satispay", "swish", "trustly", "twint", "vipps", "voucher", "wero"}
+
+// mollieEUROnly are the methods whose Mollie pages list EUR as the only
+// currency (docs.mollie.com/docs/ideal, /docs/bancontact).
+var mollieEUROnly = []string{"ideal", "bancontact"}
+
+// checkMethod refuses a method Mollie doesn't list, and iDEAL or Bancontact
+// in another currency than EUR, loudly.
+func (p *mollie) checkMethod(m any, currency string) *Reply {
+	var ms []string
+	switch v := m.(type) {
+	case nil:
+		return nil
+	case string:
+		ms = []string{v}
+	case []any:
+		for _, x := range v {
+			ms = append(ms, str(x))
+		}
+	default:
+		r := p.invalid("method", "The method must be a string or a list of strings")
+		return &r
+	}
+	for _, x := range ms {
+		if !slices.Contains(mollieMethods, x) {
+			r := p.invalid("method", "The payment method "+clip(x, 30)+" is invalid")
+			return &r
+		}
+		if slices.Contains(mollieEUROnly, x) && currency != "EUR" {
+			r := p.invalid("method", "agnt mock: "+x+" takes EUR only, as its Mollie page lists; this payment is in "+clip(currency, 5))
+			return &r
+		}
+	}
+	return nil
 }
 
 // webURL accepts only http and https URLs, so a page link cannot run script.
@@ -332,6 +376,9 @@ var mollieMagic = map[string]string{
 // settle moves an open payment to a final status and calls the webhook.
 func (p *mollie) settle(pay object, status string) {
 	now := p.ts(p.srv.set.Now())
+	if l, ok := pay["method"].([]any); ok && (status == "paid" || status == "failed") {
+		pay["method"] = l[0] // a list limits the choice; the customer used the first
+	}
 	if pay["method"] == nil && (status == "paid" || status == "failed") {
 		pay["method"] = "creditcard"
 	}

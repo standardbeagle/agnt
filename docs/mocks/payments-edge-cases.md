@@ -191,7 +191,7 @@ These come from each provider's integration, going-live and webhook docs. Each i
   - HMAC on every notification item, with notifications batched.
   - `AUTHORISATION` with `success=false`.
   - Capture and refund modifications are asynchronous.
-- **Mollie:**
+- **Mollie** (the first two confirmed against docs.mollie.com on 2026-12-17: `docs/webhooks`, `reference/get-payment`; built as `webhook-id-only` and `payment-expired`):
   - The webhook carries only an id: fetch the status and never trust the body.
   - The statuses are `open`, `pending`, `authorized`, `expired` and `canceled`.
   - There is no signature.

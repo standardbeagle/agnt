@@ -35,6 +35,7 @@ type shop struct {
 	pdURL     string
 	pdSecret  string
 	pdPrice   string
+	appURL    string
 	orders    map[string]*shopOrder
 	byPI      map[string]string
 	seen      map[string]bool
@@ -169,7 +170,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(v)
 	}
-	if s.gw == "paddle" && s.paddleServe(r, reply) {
+	if s.gw == "paddle" && s.paddleServe(r, reply) || s.gw == "mollie" && s.mollieServe(r, reply) {
 		return
 	}
 	switch p := r.URL.Path; {
@@ -278,7 +279,10 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.Status == "pending" && !s.bugs["no_reconcile"] && s.gw == "paddle" {
 			s.paddleReconcile(o)
 		}
-		if o.Status == "pending" && !s.bugs["no_reconcile"] && !s.paypal && s.gw != "paddle" {
+		if o.Status == "pending" && !s.bugs["no_reconcile"] && s.gw == "mollie" {
+			s.mollieReconcile(o)
+		}
+		if o.Status == "pending" && !s.bugs["no_reconcile"] && !s.paypal && s.gw != "paddle" && s.gw != "mollie" {
 			if _, pi, err := s.stripeCall("GET", "/v1/payment_intents/"+o.PI, nil, ""); err == nil && pi["status"] == "succeeded" {
 				s.fulfil(o)
 				s.receipt(o)
@@ -561,8 +565,8 @@ func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
 // openShopOn is openShop for one gateway: stripe, paypal or paddle.
 func openShopOn(t *testing.T, gw string, bugs ...string) *Set {
 	t.Helper()
-	if gw == "paddle" {
-		return openPaddleShop(t, bugs...)
+	if gw == "paddle" || gw == "mollie" {
+		return openGatewayShop(t, gw, bugs...)
 	}
 	paypal := gw == "paypal"
 	dir := t.TempDir()
@@ -642,12 +646,14 @@ func TestPlaybooksPassAGoodShop(t *testing.T) {
 				}
 			})
 		}
-		if slices.Contains(pb.gateways(), "paddle") {
-			t.Run(p.ID+"/paddle", func(t *testing.T) {
-				if rep := play(t, openShopOn(t, "paddle"), p.ID, 42); rep.Result != "passed" {
-					t.Errorf("%s", dump(rep))
-				}
-			})
+		for _, gw := range []string{"paddle", "mollie"} {
+			if slices.Contains(pb.gateways(), gw) {
+				t.Run(p.ID+"/"+gw, func(t *testing.T) {
+					if rep := play(t, openShopOn(t, gw), p.ID, 42); rep.Result != "passed" {
+						t.Errorf("%s", dump(rep))
+					}
+				})
+			}
 		}
 		if strings.Contains(p.Services, "paypal") {
 			t.Run(p.ID+"/paypal", func(t *testing.T) {
@@ -722,7 +728,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"discount-total", "local_discount", "An inactive code gives no discount"},
 	}
 	covered := map[string]bool{}
-	for _, c := range append(cases, paddleBugCases...) {
+	for _, c := range append(append(cases, paddleBugCases...), mollieBugCases...) {
 		id, gw, _ := strings.Cut(c.playbook, "@")
 		if gw == "" {
 			gw = "stripe"

@@ -40,23 +40,30 @@ var paddleBugCases = []struct{ playbook, bug, check string }{
 	{"card-declined@paddle", "decline_fails_order", "The order stays payable after a decline"},
 }
 
-func openPaddleShop(t *testing.T, bugs ...string) *Set {
+// openGatewayShop opens the shop on Paddle or Mollie. The order may read
+// "expired" (Mollie's expired and canceled payments).
+func openGatewayShop(t *testing.T, gw string, bugs ...string) *Set {
 	t.Helper()
 	dir := t.TempDir()
 	app := strings.Replace(shopAppJSON, `"refund":`, `"complete": {"method": "POST", "path": "/success/{order}"}, "refund":`, 1)
+	app = strings.Replace(app, `"disputed": ["disputed"]`, `"disputed": ["disputed"], "expired": ["expired"]`, 1)
 	write(t, dir, ".agnt/mocks/app.json", app)
 	s := newShop(bugs...)
-	s.gw = "paddle"
+	s.gw = gw
 	web := httptest.NewServer(s)
 	t.Cleanup(web.Close)
-	services := []ServiceConfig{{Name: "paddle", Webhook: web.URL + "/hook/paddle"}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
+	services := []ServiceConfig{{Name: gw, Webhook: web.URL + "/hook/" + gw}, {Name: "resend", Webhook: web.URL + "/hook/resend"}}
 	set, err := Open(Options{ProjectDir: dir, App: web.URL, Services: services, Advanced: func() bool { return true }, Warn: func(n, m string) { t.Errorf("%s: %s", n, m) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(set.Close)
 	s.mailURL = set.Server("resend").URL()
-	s.pdURL = set.Server("paddle").URL()
+	s.pdURL = set.Server(gw).URL()
+	s.appURL = web.URL
+	if gw == "mollie" {
+		return set
+	}
 	for _, kv := range set.Env() {
 		if kv[0] == "AGNT_MOCK_PADDLE_WEBHOOK_SECRET" {
 			s.pdSecret = kv[1]
@@ -73,7 +80,7 @@ func (s *shop) pdCall(method, path string, body any) (int, map[string]any, error
 	if body != nil {
 		b, _ = json.Marshal(body)
 	}
-	return s.call(method, s.pdURL+path, strings.NewReader(string(b)), map[string]string{"Authorization": "Bearer pdl_sdbx_apikey_shop", "Content-Type": "application/json"})
+	return s.call(method, s.pdURL+path, strings.NewReader(string(b)), map[string]string{"Authorization": pdKey, "Content-Type": "application/json"})
 }
 
 // paddleServe handles the routes that differ for a Paddle shop. It reports
