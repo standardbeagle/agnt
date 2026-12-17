@@ -117,7 +117,15 @@ func (p *postmark) suppressedOn(stream, email string) (pmSupp, bool) {
 	return s, ok
 }
 
+// pmSuppRank orders suppression reasons: a weaker one never replaces a
+// stronger one, so an unsubscribe after a spam complaint keeps the complaint
+// (which can never be lifted).
+var pmSuppRank = map[string]int{"ManualSuppression": 1, "HardBounce": 2, "SpamComplaint": 3}
+
 func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) {
+	if have, ok := p.suppressedOn(stream, email); ok && pmSuppRank[have.Reason] >= pmSuppRank[reason] {
+		return
+	}
 	if p.supp == nil {
 		p.supp = map[string]map[string]pmSupp{}
 	}

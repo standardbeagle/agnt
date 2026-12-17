@@ -12,13 +12,10 @@ import (
 
 // Postmark templates.
 //
-// How a template exists in the mock: a template made through the Templates API
-// (POST /templates) is stored and rendered; until the first one is made, every
-// TemplateAlias is accepted as is and the send is captured with its alias and
-// model, so an app that keeps its templates in Postmark's dashboard can be
-// tested without copying them. Once any template exists the mock answers like
-// Postmark: an alias or id that names none is 1101. A TemplateId always has to
-// name a made template, because Postmark assigns the ids.
+// A template made through the Templates API (POST /templates) is stored and
+// rendered. A send naming a template that was not made is 1101, as on Postmark
+// (observed): an app that keeps its templates in Postmark's dashboard makes
+// them through the API in its test setup.
 //
 // The captured message carries the template and its model as outbox headers
 // (pmTemplateHeader, pmModelHeader), so a test can assert on them.
@@ -102,7 +99,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 		if t = p.template(id); t == nil || strconv.Itoa(t.ID) != id {
 			return pmFail(1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 		}
-	} else if t = p.template(alias); t == nil && len(p.templates) > 0 {
+	} else if t = p.template(alias); t == nil {
 		return pmFail(1101, "The Template's 'Alias' associated with this request is not valid or was not found.")
 	}
 	if t != nil && t.Typ == "Layout" {
@@ -114,9 +111,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 	for k, v := range m {
 		msg[k] = v
 	}
-	if t == nil {
-		msg["Subject"], msg["TextBody"] = "Template "+alias, modelJSON
-	} else {
+	{
 		subject, htmlBody, text := pmRender(t.Subject, vars, false), pmRender(t.HTML, vars, true), pmRender(t.Text, vars, false)
 		if lay := p.template(t.Layout); lay != nil && t.Layout != "" {
 			htmlBody, text = pmLayout(lay.HTML, htmlBody, vars, true), pmLayout(lay.Text, text, vars, false)
@@ -251,7 +246,7 @@ func (p *postmark) deleteTemplate(q *Req) Reply {
 	if t == nil {
 		return pmErr(422, 1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 	}
-	if t.Typ == "Layout" && slices.ContainsFunc(p.templates, func(o *pmTemplate) bool { return o.Layout == t.Alias }) {
+	if t.Typ == "Layout" && t.Alias != "" && slices.ContainsFunc(p.templates, func(o *pmTemplate) bool { return o.Layout == t.Alias }) {
 		return pmErr(422, 1130, "The layout template cannot be deleted because other templates use it.")
 	}
 	p.templates = slices.DeleteFunc(p.templates, func(o *pmTemplate) bool { return o == t })
@@ -259,15 +254,22 @@ func (p *postmark) deleteTemplate(q *Req) Reply {
 }
 
 func (p *postmark) listTemplates(q *Req) Reply {
-	count, err1 := strconv.Atoi(q.Query.Get("Count"))
-	offset, err2 := strconv.Atoi(q.Query.Get("Offset"))
+	f, bad := p.pmQuery(q, "Count", "Offset", "TemplateType", "LayoutTemplate")
+	if bad != nil {
+		return *bad
+	}
+	count, err1 := strconv.Atoi(f["Count"])
+	offset, err2 := strconv.Atoi(f["Offset"])
 	if err1 != nil || err2 != nil || count < 1 || offset < 0 {
 		return pmErr(422, 1100, "The 'Count' and 'Offset' query parameters are required.")
 	}
-	typ := orDefault(q.Query.Get("TemplateType"), "All")
+	typ := orDefault(f["TemplateType"], "All")
+	if typ != "All" && typ != "Standard" && typ != "Layout" {
+		return pmErr(422, 1100, "TemplateType is All, Standard or Layout.")
+	}
 	var match []any
 	for _, t := range p.templates {
-		if (typ == "All" || typ == t.Typ) && (q.Query.Get("LayoutTemplate") == "" || q.Query.Get("LayoutTemplate") == t.Layout) {
+		if (typ == "All" || typ == t.Typ) && (f["LayoutTemplate"] == "" || f["LayoutTemplate"] == t.Layout) {
 			match = append(match, t.summary())
 		}
 	}
@@ -338,6 +340,10 @@ func pmParse(src string) ([]*pmNode, *pmParseError) {
 			if len(stack) == 1 {
 				line, char := pmPos(src, m[0])
 				return nil, &pmParseError{"A scope block was closed with '" + path + "' but none is open.", line, char}
+			}
+			if open := stack[len(stack)-1].node.path; strings.TrimSpace(path) != open && !(stack[len(stack)-1].node.kind == 'e' && strings.TrimSpace(path) == "each") {
+				line, char := pmPos(src, m[0])
+				return nil, &pmParseError{"A scope block to the following path was opened but not closed: '" + open + "', please close it using the appropriate syntax.", line, char}
 			}
 			stack = stack[:len(stack)-1]
 		default:

@@ -704,3 +704,97 @@ func TestPostmarkMalformedRequestsAreRefused(t *testing.T) {
 		t.Fatalf("a malformed request was delivered: %d", len(r.mail))
 	}
 }
+
+// R4, R5, R6: a weaker suppression never replaces a stronger one, and
+// reactivating a bounce lifts only its own hard-bounce suppression.
+func TestPostmarkSuppressionPrecedence(t *testing.T) {
+	r := newRig(t, "postmark")
+	sent := r.pmSend("ann@example.com")
+	if _, err := r.set.Trigger("postmark", "spam_complaint", map[string]any{"message_id": sent["MessageID"]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.set.Trigger("postmark", "unsubscribe", map[string]any{"email": "ann@example.com", "stream": "outbound"}); err != nil {
+		t.Fatal(err)
+	}
+	r.must(r.postmark("POST", "/message-streams/outbound/suppressions/delete", `{"Suppressions":[{"EmailAddress":"ann@example.com"}]}`), 200)
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":"ann@example.com","Subject":"s","TextBody":"t"}`), 422, 406)
+
+	r.pmSend("softbounce@bounce-testing.postmarkapp.com")
+	if _, err := r.set.Trigger("postmark", "unsubscribe", map[string]any{"email": "softbounce@bounce-testing.postmarkapp.com", "stream": "outbound"}); err != nil {
+		t.Fatal(err)
+	}
+	r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%v/activate", pmBounceByEmail(t, r, "softbounce@")["ID"]), ""), 200)
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":"softbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`), 422, 406)
+}
+
+// W3, W4: a delayed release does not outlive a reset.
+func TestPostmarkDelayedReleaseEndsWithReset(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.set.Trigger("postmark", "webhooks_hold", nil)
+	r.pmSend("a@example.com")
+	if _, err := r.set.Trigger("postmark", "webhooks_release", map[string]any{"delay_seconds": 0.2}); err != nil {
+		t.Fatal(err)
+	}
+	r.set.Reset(0)
+	select {
+	case <-r.got:
+		t.Fatal("a webhook released after a reset was sent")
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+// W5: an event being retried does not hold back the next one.
+func TestPostmarkRetryDoesNotBlockLaterEvents(t *testing.T) {
+	old := pmRetry
+	pmRetry = []time.Duration{2 * time.Second}
+	t.Cleanup(func() { pmRetry = old })
+	var mu sync.Mutex
+	var order []string
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		var e map[string]any
+		json.NewDecoder(q.Body).Decode(&e)
+		mu.Lock()
+		order = append(order, str(e["Recipient"]))
+		n := len(order)
+		mu.Unlock()
+		if n == 1 {
+			w.WriteHeader(500)
+		}
+	}))
+	t.Cleanup(web.Close)
+	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL})
+	pmSendTo(t, set, "first@example.com")
+	pmSendTo(t, set, "second@example.com")
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(order)
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) < 2 || order[1] != "second@example.com" {
+		t.Fatalf("the second event waited behind the first one's retry: %v", order)
+	}
+}
+
+// A recipient the send skipped as inactive cannot open, click or complain;
+// To as a JSON list is refused (Postmark takes a comma-separated string);
+// redeliver is Pro.
+func TestPostmarkEventEdges(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	mixed := r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com,hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t","TrackOpens":true}`), 200)
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": mixed["MessageID"], "recipient": "hardbounce@bounce-testing.postmarkapp.com"}); err == nil {
+		t.Fatal("a skipped recipient opened the message")
+	}
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":["a@example.com"],"Subject":"s","TextBody":"t"}`), 422, 403)
+	free := newFreeRig(t, "postmark")
+	if _, err := free.set.Trigger("postmark", "redeliver", map[string]any{"event_id": "x"}); err == nil || !strings.Contains(err.Error(), "agnt Pro") {
+		t.Fatalf("redeliver is Pro: %v", err)
+	}
+}

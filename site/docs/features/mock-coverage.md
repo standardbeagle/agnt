@@ -718,7 +718,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - Bounces happen at once; on Postmark they arrive about a minute after the send, after Transient delivery events. Hold and release the webhooks (mocks events webhooks_hold, webhooks_release) to test a late bounce
 - inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event
 - Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams
-- Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
+- A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model
 - InlineCss is accepted and does nothing
 - The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message
@@ -734,8 +734,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `GET /deliverystats` | free |  |
 | `POST /email` | free |  |
 | `POST /email/batch` | free |  |
-| `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
-| `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
+| `POST /email/batchWithTemplates` | free |  |
+| `POST /email/withTemplate` | free |  |
 | `GET /message-streams` | free |  |
 | `GET /message-streams/{stream_ID}` | free |  |
 | `POST /message-streams/{stream_id}/suppressions` | free |  |

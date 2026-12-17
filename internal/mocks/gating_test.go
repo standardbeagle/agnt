@@ -82,9 +82,9 @@ func TestFreeTierGate(t *testing.T) {
 		// Plain capture is free on every provider.
 		r.must(r.do("resend", "POST", "/emails", `{"from":"a@example.com","to":"b@example.com","subject":"s","text":"t"}`, "Authorization", "Bearer re_1"), 200)
 		r.must(r.do("postmark", "POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "POSTMARK_API_TEST"), 200)
+		r.must(r.do("postmark", "POST", "/templates", `{"Name":"W","Alias":"welcome","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "POSTMARK_API_TEST"), 200)
 		r.must(r.do("postmark", "POST", "/email/withTemplate", `{"From":"a@example.com","To":"b@example.com","TemplateAlias":"welcome","TemplateModel":{}}`, "X-Postmark-Server-Token", "POSTMARK_API_TEST"), 200)
 		r.must(r.do("postmark", "POST", "/email/batchWithTemplates", `{"Messages":[{"From":"a@example.com","To":"b@example.com","TemplateAlias":"welcome","TemplateModel":{}}]}`, "X-Postmark-Server-Token", "POSTMARK_API_TEST"), 200)
-		r.must(r.do("postmark", "POST", "/templates", `{"Name":"W","Alias":"welcome","Subject":"s","TextBody":"t"}`, "X-Postmark-Server-Token", "POSTMARK_API_TEST"), 200)
 		r.must(r.do("ses", "POST", "/v2/email/outbound-emails", `{"FromEmailAddress":"a@example.com","Destination":{"ToAddresses":["b@example.com"]},"Content":{"Simple":{"Subject":{"Data":"s"},"Body":{"Text":{"Data":"t"}}}}}`, "Authorization", "AWS4-HMAC-SHA256 x"), 200)
 		r.must(r.do("twilio", "POST", "/2010-04-01/Accounts/AC1/Messages.json", "To=%2B15551234567&From=%2B15005550006&Body=hi", "Authorization", basic), 201)
 

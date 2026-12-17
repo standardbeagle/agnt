@@ -34,6 +34,9 @@ type Event struct {
 	RetryOn func(status int) bool
 	// Headers adds headers to an attempt, given how many retries remain.
 	Headers func(remaining int) map[string]string
+	// tries counts the attempts made, for an event whose retries are
+	// scheduled (Retry set) rather than waited out by the worker.
+	tries int
 }
 
 func (h *Hooks) delays(e *Event) []time.Duration {
@@ -74,6 +77,7 @@ type Hooks struct {
 	held    []*Event
 	kept    []*Event
 	gen     int // bumped by reset: older events are not sent
+	timers  []*time.Timer
 	idle    *sync.Cond
 	busy    int
 }
@@ -175,8 +179,9 @@ func (h *Hooks) Emit(e *Event) {
 	h.enqueue(e)
 }
 
-// enqueue puts an event on its service's delivery queue.
-func (h *Hooks) enqueue(e *Event) {
+// enqueue puts an event on its service's delivery queue, and reports false
+// when the queue was full and the event was dropped (logged).
+func (h *Hooks) enqueue(e *Event) (queued bool) {
 	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: redactedURL(e.URL)}
 	h.mu.Lock()
 	q := h.queues[e.Service]
@@ -190,10 +195,12 @@ func (h *Hooks) enqueue(e *Event) {
 	h.mu.Unlock()
 	select {
 	case q <- e:
+		return true
 	default:
 		h.done()
 		d.State, d.Error = "dropped", "1000 deliveries are already waiting"
 		h.note(d)
+		return false
 	}
 }
 
@@ -217,6 +224,14 @@ func (h *Hooks) run(q chan *Event, gen int) {
 			if stale {
 				h.done()
 				return
+			}
+			if e.Retry != nil {
+				// A provider schedule: one attempt now, the retry later, so
+				// newer events are not held behind a failing one (as on the
+				// provider, which retries each event on its own).
+				h.tryScheduled(e, gen)
+				h.done()
+				continue
 			}
 			delays := h.delays(e)
 			for i := 0; ; i++ {
@@ -247,6 +262,34 @@ func (h *Hooks) run(q chan *Event, gen int) {
 			h.done()
 		}
 	}
+}
+
+// tryScheduled makes one attempt at an event with a provider retry schedule
+// and, if it is to be retried, schedules the retry. A reset in between means
+// the event belongs to state that is gone: it is not sent again.
+func (h *Hooks) tryScheduled(e *Event, gen int) {
+	e.tries++
+	d := h.attempt(e, e.tries)
+	if d.State == "delivered" || e.tries > len(e.Retry) {
+		return
+	}
+	if d.State == "refused" && e.RetryOn != nil && !e.RetryOn(d.Status) {
+		d.State, d.Error = "dropped", "not retried: the provider drops an event the app answers with this status"
+		h.note(d)
+		return
+	}
+	h.mu.Lock()
+	h.busy++
+	h.mu.Unlock()
+	time.AfterFunc(e.Retry[e.tries-1], func() {
+		h.mu.Lock()
+		stale := gen != h.gen || h.ctx.Err() != nil
+		h.mu.Unlock()
+		if !stale {
+			h.tryScheduled(e, gen)
+		}
+		h.done()
+	})
 }
 
 // attempt is Send for the delivery workers: a bug in signing or sending is
@@ -365,6 +408,10 @@ func (h *Hooks) reset() {
 	h.mu.Lock()
 	h.log, h.kept, h.held, h.holding = nil, nil, nil, false
 	h.gen++
+	for _, t := range h.timers {
+		t.Stop()
+	}
+	h.timers = nil
 	for _, q := range h.queues {
 		for drained := false; !drained; {
 			select {
@@ -386,4 +433,40 @@ func (h *Hooks) reset() {
 func (h *Hooks) close() {
 	h.cancel()
 	h.wg.Wait()
+}
+
+// release sends held events, now or after delay, and returns the ids that
+// were queued and those dropped because the queue was full. A reset before a
+// delayed release cancels it.
+func (h *Hooks) release(events []*Event, delay time.Duration) (queued, dropped []string) {
+	send := func() (q, d []string) {
+		for _, e := range events {
+			if h.enqueue(e) {
+				q = append(q, e.Service+":"+e.ID)
+			} else {
+				d = append(d, e.Service+":"+e.ID)
+			}
+		}
+		return q, d
+	}
+	if delay == 0 {
+		return send()
+	}
+	h.mu.Lock()
+	gen := h.gen
+	h.busy++ // settle waits for a scheduled release
+	h.timers = append(h.timers, time.AfterFunc(delay, func() {
+		h.mu.Lock()
+		stale := gen != h.gen
+		h.mu.Unlock()
+		if !stale {
+			send()
+		}
+		h.done()
+	}))
+	h.mu.Unlock()
+	for _, e := range events {
+		queued = append(queued, e.Service+":"+e.ID)
+	}
+	return queued, nil
 }
