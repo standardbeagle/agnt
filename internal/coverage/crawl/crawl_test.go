@@ -142,3 +142,18 @@ func TestBudget_Ceilings(t *testing.T) {
 		t.Fatalf("not clamped: %+v", b)
 	}
 }
+
+func TestSkipReason_StateChangingLinks(t *testing.T) {
+	for _, p := range []string{"/logout", "/%6cogout", "/account/sign_out", "/users/logOut", "/deleteAccount",
+		"/items/delete_item", "/cart/add/3", "/orders/5/cancel", "/posts/7/approve", "/me/unsubscribe.html", "/log-off", "/%zz"} {
+		if SkipReason(p) != "unsafe" {
+			t.Errorf("%s would be followed", p)
+		}
+	}
+	// Near misses: words that only contain an unsafe word.
+	for _, p := range []string{"/address", "/payments", "/clearance", "/blog/likes-and-dislikes", "/checkout", "/settings/logs", "/cancellation-policy"} {
+		if why := SkipReason(p); why != "" {
+			t.Errorf("%s skipped as %s", p, why)
+		}
+	}
+}

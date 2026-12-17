@@ -38,15 +38,51 @@
 
   function hex2(n) { var s = Math.max(0, Math.min(255, Math.round(n))).toString(16); return s.length === 1 ? '0' + s : s; }
 
-  // colorHex turns a computed colour into #rrggbb (#rrggbbaa when translucent).
-  // Fully transparent answers ''. Computed colours are rgb()/rgba(); anything
-  // else (color(), oklch() in a newer engine) is kept verbatim, lower-cased.
+  // viaCanvas converts any CSS colour the engine understands (oklch(),
+  // color(display-p3 ...), lab()) to sRGB by painting one pixel: the same
+  // conversion the browser makes to show it. '' when the engine cannot.
+  var canvasCtx = null, colorMemo = {};
+  function viaCanvas(v) {
+    if (Object.prototype.hasOwnProperty.call(colorMemo, v)) return colorMemo[v];
+    var out = '';
+    try {
+      if (canvasCtx === null) {
+        var cv = document.createElement('canvas');
+        cv.width = cv.height = 1;
+        canvasCtx = (cv.getContext && cv.getContext('2d', { willReadFrequently: true })) || false;
+      }
+      if (canvasCtx) {
+        canvasCtx.fillStyle = '#010203';
+        canvasCtx.fillStyle = v;
+        if (canvasCtx.fillStyle !== '#010203') { // the engine took the value
+          canvasCtx.clearRect(0, 0, 1, 1);
+          canvasCtx.fillRect(0, 0, 1, 1);
+          var d = canvasCtx.getImageData(0, 0, 1, 1).data;
+          if (d[3] > 0) out = '#' + hex2(d[0]) + hex2(d[1]) + hex2(d[2]) + (d[3] < 255 ? hex2(d[3]) : '');
+        }
+      }
+    } catch (e) { out = ''; }
+    colorMemo[v] = out;
+    return out;
+  }
+
+  // colorHex turns a computed colour into #rrggbb (#rrggbbaa when
+  // translucent). Fully transparent answers ''. rgb()/rgba() are read
+  // directly; any other notation goes through viaCanvas. A colour neither
+  // can read is kept verbatim and counted (unparsed), never dropped silently.
+  var unparsed = {};
   function colorHex(v) {
     if (!v) return '';
     v = ('' + v).trim().toLowerCase();
     if (v === 'transparent' || v === 'none' || v === 'currentcolor') return '';
     var m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v);
-    if (!m) return v.length <= 48 ? v : '';
+    if (!m) {
+      var c = viaCanvas(v);
+      if (c) return c;
+      if (v.length > 48) return '';
+      unparsed[v] = true;
+      return v;
+    }
     var a = m[4] === undefined ? 1 : (m[4].slice(-1) === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
     if (!(a > 0)) return '';
     var out = '#' + hex2(+m[1]) + hex2(+m[2]) + hex2(+m[3]);
@@ -71,13 +107,61 @@
     return w;
   }
 
-  // radiusOf reads the top-left corner radius (the shorthand when an engine
-  // leaves the longhand empty).
+  // corners reads the four corner radii (top-left, top-right, bottom-right,
+  // bottom-left). jsdom answers "0" for a longhand set through the
+  // shorthand, so the shorthand fills in there.
+  function corners(cs) {
+    var out = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius];
+    var allZero = out.every(function(r) { return !r || r === '0' || r === '0px'; });
+    if (allZero && cs.borderRadius) {
+      var sh = ('' + cs.borderRadius).split('/')[0].trim().split(/\s+/);
+      out = [sh[0], sh[1] || sh[0], sh[2] || sh[0], sh[3] || sh[1] || sh[0]];
+    }
+    return out.map(function(r) {
+      r = ('' + (r || '0px')).split(/\s+/)[0];
+      var n = pxNum(r);
+      return n !== null ? pxToken(n) : (r === '0' ? '0px' : r.slice(0, 16));
+    });
+  }
+
+  // radiusOf is the element's radius as one token: the value when the
+  // corners agree, else the four corners.
   function radiusOf(cs) {
-    var r = cs.borderTopLeftRadius;
-    // jsdom answers "0" for a longhand set through the shorthand.
-    if ((!r || r === '0' || r === '0px') && cs.borderRadius) r = ('' + cs.borderRadius).split(/\s+/)[0];
-    return r || '0px';
+    var c = corners(cs);
+    return c[0] === c[1] && c[1] === c[2] && c[2] === c[3] ? c[0] : c.join(' ');
+  }
+
+  // borderOf is the first drawn side's border, {w, style, color}, or null.
+  var SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  function borderOf(cs) {
+    for (var i = 0; i < 4; i++) {
+      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
+      var st = cs['border' + SIDES[i] + 'Style'];
+      if (w > 0 && st && st !== 'none' && st !== 'hidden') {
+        return { w: w, style: st, color: colorHex(cs['border' + SIDES[i] + 'Color']), side: i };
+      }
+    }
+    return null;
+  }
+
+  // bordersAll describes every drawn side, for a component's style.
+  function bordersAll(cs) {
+    var parts = [];
+    var drawn = 0;
+    for (var i = 0; i < 4; i++) {
+      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
+      var st = cs['border' + SIDES[i] + 'Style'];
+      if (w > 0 && st && st !== 'none' && st !== 'hidden') {
+        drawn++;
+        parts.push(SIDES[i].toLowerCase() + ' ' + pxToken(w) + ' ' + st + ' ' + colorHex(cs['border' + SIDES[i] + 'Color']));
+      }
+    }
+    if (drawn === 4) {
+      var b = borderOf(cs);
+      var same = parts.every(function(p) { return p.slice(p.indexOf(' ') + 1) === parts[0].slice(parts[0].indexOf(' ') + 1); });
+      if (same) return pxToken(b.w) + ' ' + b.style + ' ' + b.color;
+    }
+    return parts.join(', ');
   }
 
   function family(ff) {
@@ -86,10 +170,15 @@
     return first.slice(0, 60);
   }
 
+  // bump counts one element using a value. An element counts once per
+  // value however many of its properties use it (four sides of 16px padding
+  // is one use), so counts are elements, not declarations.
   function bump(map, key, el) {
     if (!key) return;
     var t = map[key];
-    if (!t) { t = map[key] = { n: 0, ex: [] }; }
+    if (!t) { t = map[key] = { n: 0, ex: [], last: null }; }
+    if (el && t.last === el) return;
+    t.last = el;
     t.n++;
     if (t.ex.length < MAX_EXAMPLES && el) t.ex.push(el);
   }
@@ -125,8 +214,8 @@
   var SEMANTIC = { nav: 'nav', header: 'header', footer: 'footer', aside: 'sidebar', table: 'table', dialog: 'dialog', form: 'form' };
 
   function boxed(cs) {
-    return !!(colorHex(cs.backgroundColor) || (pxNum(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none') ||
-      (cs.boxShadow && cs.boxShadow !== 'none'));
+    var b = borderOf(cs);
+    return !!(colorHex(cs.backgroundColor) || (b && b.color) || (cs.boxShadow && cs.boxShadow !== 'none'));
   }
 
   // kindOf classifies a candidate, or returns '' for an element that is not a
@@ -157,16 +246,36 @@
   }
 
   // CONTAINERS hold content that differs from one use to the next (a card's
-  // text, a table's rows): their family is the box itself, so three cards
-  // with different contents are one card. Controls keep their inner shape
-  // (a button with an icon is not a plain button).
+  // text, a table's rows), so their contents are not their identity. A
+  // container's family is its component name (data-component, or a class that
+  // reads as one: "card", "alert", "panel"); an unnamed one is grouped by the
+  // shape of its box (background, border sides, shadow, rounded or not), so
+  // an alert with a left border and a shadowed card stay apart. Controls keep
+  // their inner shape (a button with an icon is not a plain button), and
+  // their tag does not matter: <a class="btn"> and <button class="btn"> that
+  // look alike are one button.
   var CONTAINERS = { card: 1, 'list-item': 1, table: 1, form: 1, dialog: 1, sidebar: 1, header: 1, footer: 1, nav: 1 };
 
-  // structure is a component's shape without its text: its tag, role, and
-  // for a control the tags of its children and grandchildren in order (capped).
-  function structure(el, kind) {
-    var parts = [el.localName + (el.getAttribute('role') ? '[' + el.getAttribute('role') + ']' : '')];
-    if (CONTAINERS[kind]) return parts[0];
+  function boxShape(cs) {
+    var sides = '';
+    for (var i = 0; i < 4; i++) {
+      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
+      var st = cs['border' + SIDES[i] + 'Style'];
+      sides += w > 0 && st && st !== 'none' ? '1' : '0';
+    }
+    return (colorHex(cs.backgroundColor) ? 'bg' : '') + '|' + sides + '|' + (cs.boxShadow && cs.boxShadow !== 'none' ? 'sh' : '') +
+      '|' + (pxNum(corners(cs)[0]) > 0 ? 'r' : '');
+  }
+
+  // structure is a component's shape without its text.
+  function structure(el, kind, cs) {
+    if (CONTAINERS[kind]) {
+      var name = nameOf(el, kind);
+      if (name !== kind) return 'named:' + name;
+      return (el.getAttribute('role') || '') + '|' + boxShape(cs);
+    }
+    var head = kind === 'button' || kind === 'link' ? kind : el.localName;
+    var parts = [head + (el.getAttribute('role') && el.getAttribute('role') !== 'button' ? '[' + el.getAttribute('role') + ']' : '')];
     var kids = el.children;
     for (var i = 0; i < kids.length && i < 8; i++) {
       var k = kids[i];
@@ -180,12 +289,11 @@
   }
 
   function styleOf(cs) {
-    var radius = radiusOf(cs);
     return {
       bg: colorHex(cs.backgroundColor),
       color: colorHex(cs.color),
-      border: pxNum(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' ? pxToken(pxNum(cs.borderTopWidth)) + ' ' + cs.borderTopStyle + ' ' + colorHex(cs.borderTopColor) : '',
-      radius: pxNum(radius) !== null ? pxToken(pxNum(radius)) : ('' + radius).slice(0, 16),
+      border: bordersAll(cs),
+      radius: radiusOf(cs),
       padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(function(v) { var n = pxNum(v); return n === null ? '0px' : pxToken(n); }).join(' '),
       font: family(cs.fontFamily) + ' ' + (pxNum(cs.fontSize) !== null ? pxToken(pxNum(cs.fontSize)) : '') + ' ' + weight(cs.fontWeight),
       shadow: cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow.slice(0, 120) : ''
@@ -253,19 +361,24 @@
         bump(tokens.text_style, fam + ' ' + (size !== null ? pxToken(size) : '?') + '/' + (lh !== null ? pxToken(lh) : 'normal') + ' ' + weight(cs.fontWeight), el);
       }
       bump(colors.background, colorHex(cs.backgroundColor), el);
-      if (pxNum(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none') bump(colors.border, colorHex(cs.borderTopColor), el);
-      ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginBottom', 'rowGap', 'columnGap'].forEach(function(p) {
+      for (var bi = 0; bi < 4; bi++) {
+        var bw = pxNum(cs['border' + SIDES[bi] + 'Width']);
+        var bs = cs['border' + SIDES[bi] + 'Style'];
+        if (bw > 0 && bs && bs !== 'none' && bs !== 'hidden') bump(colors.border, colorHex(cs['border' + SIDES[bi] + 'Color']), el);
+      }
+      ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'rowGap', 'columnGap'].forEach(function(p) {
         var n = pxNum(cs[p]);
         if (n !== null && n > 0) bump(tokens.spacing, pxToken(n), el);
       });
-      var r = radiusOf(cs);
-      var rn = pxNum(r);
-      if (rn !== null ? rn > 0 : (r && r !== '0px' && /%$/.test(r))) bump(tokens.radius, rn !== null ? pxToken(rn) : r, el);
+      corners(cs).forEach(function(r) {
+        var rn = pxNum(r);
+        if (rn !== null ? rn > 0 : (r && r !== '0px' && /%$/.test(r))) bump(tokens.radius, r, el);
+      });
       if (cs.boxShadow && cs.boxShadow !== 'none') bump(tokens.shadow, cs.boxShadow.slice(0, 160), el);
 
       var kind = kindOf(el, cs, rect, vw, vh, opts);
       if (!kind) return;
-      var fam2 = fnv(kind + '|' + structure(el, kind));
+      var fam2 = fnv(kind + '|' + structure(el, kind, cs));
       var st = styleOf(cs);
       var height = opts.ignoreLayout ? 0 : Math.round(rect.height / 2) * 2;
       var vkey = fam2 + '|' + st.bg + '|' + st.color + '|' + st.border + '|' + st.radius + '|' + st.padding + '|' + st.font + '|' + st.shadow + '|' + (kind === 'button' || kind === 'input' || kind === 'badge' ? height : '');
@@ -308,9 +421,15 @@
     var anchors = pd.queryAll('a[href]');
     var origin = '';
     try { origin = win.location.origin; } catch (e) { origin = ''; }
+    var linksUnsafe = 0;
     for (var i = 0; i < anchors.length; i++) {
       var u;
-      try { u = new URL(anchors[i].getAttribute('href'), win.location.href); } catch (e) { continue; }
+      var a = anchors[i];
+      // A link that says it is not a plain page load (Rails/Laravel
+      // data-method, a download) is never followed.
+      var dm = (a.getAttribute('data-method') || '').toLowerCase();
+      if ((dm && dm !== 'get') || a.hasAttribute('download')) { linksUnsafe++; continue; }
+      try { u = new URL(a.getAttribute('href'), win.location.href); } catch (e) { continue; }
       if (u.origin !== origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
       u.searchParams.delete('__devtool_frame');
       var p = u.pathname + u.search;
@@ -351,12 +470,24 @@
       elements_total: pd.queryAll('*').length,
       components_total: variantsSeen,
       links_total: linksTotal,
+      links_unsafe: linksUnsafe,
+      unparsed_colors: Object.keys(unparsed).length,
+      status: docStatus(win),
       truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),
       tokens: outTokens,
       vars: vars,
       components: components,
       links: links
     };
+  }
+
+  // docStatus is the HTTP status the page's document was served with
+  // (Navigation Timing responseStatus), or 0 when the engine does not say.
+  function docStatus(win) {
+    try {
+      var nav = win.performance.getEntriesByType('navigation')[0];
+      return (nav && nav.responseStatus) || 0;
+    } catch (e) { return 0; }
   }
 
   // settle resolves once the page document has loaded, its web fonts are in,
@@ -406,6 +537,18 @@
   // shotRect scrolls a component into view and returns its viewport rect for
   // a screenshot clip, clamped to the viewport, or null when it is gone or
   // hidden. The crawl calls it once per new component variant.
+  // shotRectPainted is shotRect after two animation frames, so the scroll
+  // has painted before the crawl captures it.
+  function shotRectPainted(sel) {
+    var r = shotRect(sel);
+    if (!r) return Promise.resolve(null);
+    var win = pageDom().win();
+    var raf = win.requestAnimationFrame ? win.requestAnimationFrame.bind(win) : function(f) { return setTimeout(f, 16); };
+    return new Promise(function(resolve) {
+      raf(function() { raf(function() { resolve(shotRect(sel)); }); });
+    });
+  }
+
   function shotRect(sel) {
     var pd = pageDom();
     var el = sel ? pd.query(sel) : null;
@@ -425,6 +568,7 @@
     settle: settle,
     settleAndExtract: settleAndExtract,
     shotRect: shotRect,
+    shotRectPainted: shotRectPainted,
     _colorHex: colorHex
   };
 })();

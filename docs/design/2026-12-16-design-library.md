@@ -111,18 +111,20 @@ clamped):
 | whole crawl | 5 min | 30 min |
 
 A link is never followed when it is not a same-origin path, is an agnt route,
-has a state-changing word as a path segment (logout, log-out, signout,
-sign-out, logoff, delete, destroy, remove, unsubscribe, deactivate, revoke,
-cancel-subscription, also as a `-` prefix or suffix), or has a non-page file
-extension. Query strings and fragments are dropped. Skipped links are counted
+looks state-changing (its percent-decoded path, split into words on `/ - _ .`
+and camelCase, has a word such as logout, sign out, delete, remove, cancel,
+add, approve, confirm, reset, pay or unsubscribe; or the anchor carries
+`data-method` other than `get`, or `download`), or has a non-page file
+extension. It is a heuristic and the docs say so. Query strings and fragments are dropped. Skipped links are counted
 by reason and reported.
 
 The daemon's visitor runs one headless Chrome (1280×800, `--no-sandbox` only
 with `AGNT_CHROME_NO_SANDBOX=1`) and, per page: navigates to the proxy URL
 (30 s), waits for the content frame's instrumentation (15 s), hides agnt's
 own floating UI in the shell, runs `settleAndExtract`, refuses a reading over
-512 KB, validates it, stores it under its route (the page it ended on, so a
-redirect is recorded where it landed), then screenshots new component
+512 KB, validates it, refuses a page served with a 4xx or 5xx (a failed visit,
+never stored), stores it under its route (the page it ended on; the redirect
+is listed in the crawl record), then screenshots new component
 variants: up to 16 a page and 160 a crawl, each scrolled into view and
 clipped to the viewport with 4px around it.
 
@@ -134,16 +136,24 @@ its own `.gitignore`): the latest reading per route, at most 200 routes
 `shots/<fp>.png`: PNG only, 512 KB each, 400 files, 48 MB in all. A library
 of another schema version is started over.
 
-**Off-system values.** A value is off-system when a near-twin is used at
-least 3× as often and at least 3 times:
+**Off-system values.** A value is off-system when a near-twin is used by at
+least 3× as many elements and by at least 3. Counts are elements: one element
+counts once per value whatever number of its properties use it. A value held
+by one of the site's custom properties is declared and never drift.
 
-| Kind | Near |
-|---|---|
-| colour | CIE76 ΔE ≤ 5, both opaque |
-| spacing, radius, font size | within 1px, or 7% |
-| spacing | off the 4px or 8px grid that ≥ 85% of spacing uses keep to (values ≤ 2px exempt) |
-| font family | the same name in another case |
-| component variant | differs from its family's main variant in exactly one property, by a near value (colour, radius, padding) |
+| Kind | Near | Confidence |
+|---|---|---|
+| colour | CIEDE2000 ≤ 2.0, same opacity, sharing a role | `high` at ≤ 1.0, else `review` |
+| spacing, radius | 1px off a value of 8px or more | `high` at a 10× usage gap, else `review` |
+| font size | ≤ 0.5px off | `high` |
+| spacing | off the 4px grid that ≥ 85% of spacing keeps to, used on < 5% of elements (values ≤ 2px exempt) | `review` |
+| font family | the same name in another case | `high` at a 3× gap |
+| component variant | another variant of its family with exactly one property a near value off (colour, radius, padding) | `high` |
+
+CIEDE2000 is checked against Sharma, Wu and Dalal's reference pairs.
+Each outlier carries a `fix`: the site's own property when it holds the right
+value (`use var(--brand) (#2563eb) instead of #2463eb`), and for a variant the
+variant to match, by name, with its example.
 
 **Names.** A token held by one of the site's custom properties takes its
 name (`--brand` → `brand`, `--color-` and similar prefixes dropped). Else
@@ -158,6 +168,11 @@ when the scale is short, else by value; text styles by size band
 2+ uses only; components reference tokens), then the sections in the
 format's order, ending with Do's and Don'ts listing off-system values. It
 carries a generated marker and never replaces a file without one unless asked.
+
+**Generations.** Each crawl is a generation; each page records the one that
+read it. A crawl that finishes (`done`) drops routes it did not read (they are
+gone from the app, or fail now), and screenshots only they used; after a
+partial crawl they stay and are a gap ("N routes are from an earlier crawl").
 
 ## Security
 

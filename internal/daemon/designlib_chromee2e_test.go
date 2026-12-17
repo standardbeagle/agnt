@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -163,9 +164,18 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 			require.NotEmpty(t, o.Examples, want.key)
 		}
 	}
+	// Nothing else is flagged: the fixture's deliberate values (white beside
+	// the surface grey, the 12-14-16 type steps, 4px and 8px spacing) are
+	// system values.
+	var got []string
+	for _, o := range s.Outliers {
+		got = append(got, o.Kind+" "+o.Value)
+	}
+	sort.Strings(got)
+	assert.Equal(t, []string{"color #2463eb", "radius 11px", "spacing 15px", "variant pay-btn"}, got, "outliers: %+v", s.Outliers)
 	var variantDrift bool
 	for _, o := range s.Outliers {
-		variantDrift = variantDrift || (o.Kind == "variant" && strings.Contains(o.Why, "#2463eb instead of #2563eb"))
+		variantDrift = variantDrift || (o.Kind == "variant" && o.Nearest == "btn-primary" && strings.Contains(o.Why, "#2463eb instead of #2563eb"))
 	}
 	assert.True(t, variantDrift, "the pay button is not reported as a drifted button variant: %v", s.Outliers)
 
@@ -208,7 +218,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	// A crawl cut short by its page budget says so, with the routes it left.
 	_, err = c.DesignLibrary("CLEAR", scope, nil)
 	require.NoError(t, err)
-	_, err = c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 3, "no_shots": true})
+	_, err = c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 3, "no_shots": true, "start": []string{"/missing", "/"}})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		st, err := c.DesignLibrary("STATUS", scope, nil)
@@ -221,6 +231,11 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	gaps := fmt.Sprint(part["gaps"])
 	assert.Contains(t, gaps, "page limit (3 pages read)")
 	assert.Contains(t, gaps, "routes found but not visited")
+	// A 404 is a failed visit, never part of the library.
+	assert.Contains(t, gaps, "1 pages failed to load: /missing: HTTP 404")
+	pr, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "pages"})
+	require.NoError(t, err)
+	assert.NotContains(t, fmt.Sprint(pr["routes"]), "/missing")
 	assert.Contains(t, fetchLocal(t, view), "Partial library.")
 
 	// Re-crawl in full for the screenshots and the export below.
@@ -250,8 +265,8 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	require.NoError(t, err)
 	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
 	require.NoError(t, err)
-	assert.Contains(t, string(md), `brand: "#2563eb"`)
-	assert.Contains(t, string(md), "Don't use #2463eb")
+	assert.Contains(t, string(md), `"brand": "#2563eb"`)
+	assert.Contains(t, string(md), "Don't (colour, high): #2463eb")
 	front := string(md)[:strings.Index(string(md)[4:], "---\n")+4]
 	assert.NotContains(t, front, "#2463eb")
 	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {

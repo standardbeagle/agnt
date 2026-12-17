@@ -146,6 +146,10 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			crawl, _ := st["crawl"].(map[string]interface{})
 			if running, _ := crawl["running"].(bool); !running {
 				out.Result = st
+				// A crawl that could not run is a failure, not an empty library.
+				if msg, _ := crawl["error"].(string); msg != "" {
+					return errorResult("design_library crawl failed: " + msg), out, nil
+				}
 				sum, err := client.DesignLibrary("SUMMARY", dt.scopeFilter(nil), map[string]interface{}{"section": "overview"})
 				if err == nil {
 					out.Summary = sum

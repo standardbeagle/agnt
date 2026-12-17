@@ -24,9 +24,12 @@ browser computed it, and builds one library across all of them:
   (buttons, inputs, cards, badges, tables, navigation), each with its variants
   (primary, ghost), a screenshot of each variant as it rendered, its padding,
   radius and font, and its text contrast against WCAG AA.
-- **Off-system values:** the drift. A value used rarely that is a near-twin of
-  one the site uses far more often, each with the page and the selector that
-  uses it, so your AI assistant can go straight to the fix.
+- **Off-system values:** the drift. A value that is a near-twin of one the site
+  uses far more often, such as `#2463eb` beside your `--brand` `#2563eb`, each
+  with the page and selector that use it, a fix that names your own custom
+  property, and a confidence: `high` when no one could see the difference,
+  `review` when a person should confirm it. Values your CSS declares as custom
+  properties are never called drift.
 
 It is part of agnt Pro.
 
@@ -38,8 +41,9 @@ With your dev server running behind an agnt proxy, ask your AI assistant:
 
 It calls `design_library {action: "crawl"}`. The crawl starts at `/`, follows
 the app's own links, and reads one page per route: `/orders/17` stands for
-every order page. It never follows a sign-out, delete or unsubscribe link,
-never leaves your app's origin, and stops at 40 pages unless you ask for more
+every order page. It skips links that look state-changing (sign out, delete,
+add to cart, unsubscribe, and links marked `data-method` or `download`),
+never leaves your app's origin, never adds an error page to the library, and stops at 40 pages unless you ask for more
 (up to 200). A 20-page app takes about a minute.
 
 ## Look at it
@@ -101,4 +105,7 @@ and the exported DESIGN.md is marked partial. A library is called complete
 only when the crawl read every route it found, in full.
 
 The library is stored in `.agnt/design-library/` (git-ignored). It keeps
-selectors, paths and page titles from your app, never element text.
+selectors, paths (with their query strings) and page titles from your app, and
+screenshots of components, which show whatever the page rendered. Crawl with
+`no_shots: true` to keep no images. A crawl that finishes drops pages your app
+no longer links to.

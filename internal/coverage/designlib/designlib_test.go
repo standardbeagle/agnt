@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func use(n int, ex ...string) TokenUse { return TokenUse{N: n, Ex: ex} }
@@ -43,7 +48,7 @@ func shop(t *testing.T) []Page {
 			"text_style":       {"Inter 16px/24px 400": use(12, "p"), "Inter 32px/40px 700": use(2, "h1")},
 			"font_size":        {"16px": use(12, "p"), "32px": use(2, "h1"), "14px": use(4, "button")},
 			"spacing":          {"8px": use(20, "button"), "16px": use(30, ".card"), "24px": use(6, "section")},
-			"radius":           {"6px": use(8, "button"), "9999px": use(2, ".badge")},
+			"radius":           {"6px": use(8, "button"), "12px": use(8, ".card"), "9999px": use(2, ".badge")},
 			"shadow":           {"0px 1px 2px rgba(0, 0, 0, 0.05)": use(3, ".card")},
 		}
 		for k, m := range extra {
@@ -60,7 +65,7 @@ func shop(t *testing.T) []Page {
 		mk("/checkout", page(t, "/checkout", common(map[string]map[string]TokenUse{
 			"color_background": {"#2463eb": use(1, "#pay")},
 			"spacing":          {"15px": use(2, ".summary")},
-			"radius":           {"5px": use(1, "#pay")},
+			"radius":           {"11px": use(1, ".summary")},
 			"font_family":      {"inter": use(1, ".legal")},
 		}), btn("b0000001", "#2563eb", 2), btn("b0000002", "#2463eb", 1))),
 	}
@@ -141,7 +146,7 @@ func TestSummarize_FindsEachPlantedDrift(t *testing.T) {
 	for _, c := range []struct{ kind, value, nearest string }{
 		{"color", "#2463eb", "#2563eb"},
 		{"spacing", "15px", "16px"},
-		{"radius", "5px", "6px"},
+		{"radius", "11px", "12px"},
 		{"font_family", "inter", "Inter"},
 	} {
 		o := outlierFor(s, c.kind, c.value)
@@ -170,7 +175,7 @@ func TestSummarize_FindsEachPlantedDrift(t *testing.T) {
 		t.Errorf("variant outlier names fp %q", variant.FP)
 	}
 	html, _ := RenderView(s, "Shop", "n")
-	if !strings.Contains(string(html), `<div class="flag">off-system</div><div class="dim">this button differs`) {
+	if !strings.Contains(string(html), `<div class="flag">off-system</div><div class="dim">button `) {
 		t.Error("the drifted variant is not marked on its component card")
 	}
 }
@@ -257,7 +262,7 @@ func TestSummarize_SiteVarNamesWin(t *testing.T) {
 	if o == nil || o.NearestVar != "--brand-blue" || o.Fix != "use var(--brand-blue) (#2563eb) instead of #2463eb" {
 		t.Errorf("fix %+v", o)
 	}
-	if o := outlierFor(s, "radius", "5px"); o == nil || o.Fix != "use 6px instead of 5px" {
+	if o := outlierFor(s, "radius", "11px"); o == nil || o.Fix != "use 12px instead of 11px" {
 		t.Errorf("radius fix %+v", o)
 	}
 }
@@ -365,10 +370,10 @@ func TestDesignMD_FrontMatterAndSections(t *testing.T) {
 		t.Fatalf("front matter start:\n%s", md[:120])
 	}
 	for _, want := range []string{
-		"colors:\n", "  primary: \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "rounded:\n", "spacing:\n",
+		"colors:\n", "  \"primary\": \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "rounded:\n", "spacing:\n",
 		"components:\n", "backgroundColor: \"{colors.primary}\"", "rounded: \"{rounded.",
 		"## Overview", "## Colors", "## Typography", "## Layout", "## Shapes", "## Components", "## Do's and Don'ts",
-		"Don't use #2463eb", GeneratedMarker,
+		"Don't (colour, high): #2463eb is a near-duplicate", GeneratedMarker,
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("DESIGN.md lacks %q", want)
@@ -376,7 +381,7 @@ func TestDesignMD_FrontMatterAndSections(t *testing.T) {
 	}
 	// Off-system values never become tokens.
 	front := md[:strings.Index(md[4:], "---\n")+4]
-	for _, off := range []string{"#2463eb", "15px", "5px"} {
+	for _, off := range []string{"#2463eb", "15px", "11px"} {
 		if strings.Contains(front, off) {
 			t.Errorf("off-system %s is in the token block", off)
 		}
@@ -390,6 +395,40 @@ func TestDesignMD_FrontMatterAndSections(t *testing.T) {
 			t.Errorf("%s out of order", h)
 		}
 		last = i
+	}
+}
+
+// The front matter is valid YAML, every token reference resolves, and
+// selectors are copyable (no HTML entities in code spans).
+func TestDesignMD_ParsesAndResolves(t *testing.T) {
+	s := Summarize(shop(t), nil)
+	md := string(DesignMD(s, "Shop"))
+	end := strings.Index(md[4:], "\n---\n") + 4
+	var fm map[string]any
+	if err := yaml.Unmarshal([]byte(md[4:end]), &fm); err != nil {
+		t.Fatalf("front matter is not YAML: %v\n%s", err, md[:end])
+	}
+	for _, sec := range []string{"colors", "typography", "rounded", "spacing", "components"} {
+		if _, ok := fm[sec].(map[string]any); !ok {
+			t.Errorf("section %s missing or not a map", sec)
+		}
+	}
+	refRe := regexp.MustCompile(`^\{(colors|rounded|spacing|typography)\.([^}]+)\}$`)
+	for name, c := range fm["components"].(map[string]any) {
+		for prop, v := range c.(map[string]any) {
+			str, _ := v.(string)
+			if m := refRe.FindStringSubmatch(str); m != nil {
+				if _, ok := fm[m[1]].(map[string]any)[m[2]]; !ok {
+					t.Errorf("components.%s.%s refers to missing %s", name, prop, str)
+				}
+			}
+		}
+	}
+	if strings.Contains(md, "&gt;") || strings.Contains(md, "\\_") {
+		t.Error("selectors are escaped inside code spans")
+	}
+	if !strings.Contains(md, "`main > button`") {
+		t.Error("a selector is not written verbatim")
 	}
 }
 
@@ -527,5 +566,109 @@ func TestSummary_EvictionIsAGap(t *testing.T) {
 	s := st.Summary()
 	if s.Complete || !strings.Contains(strings.Join(s.Gaps, " "), "2 older routes were dropped") {
 		t.Errorf("eviction not reported: %v", s.Gaps)
+	}
+}
+
+// Reference pairs from Sharma, Wu and Dalal, "The CIEDE2000 colour-difference
+// formula" (2005), table 1.
+func TestCIEDE2000_ReferenceData(t *testing.T) {
+	for _, c := range []struct{ l1, a1, b1, l2, a2, b2, want float64 }{
+		{50, 2.6772, -79.7751, 50, 0, -82.7485, 2.0425},
+		{50, 3.1571, -77.2803, 50, 0, -82.7485, 2.8615},
+		{50, 2.5, 0, 50, 0, -2.5, 4.3065},
+		{60.2574, -34.0099, 36.2677, 60.4626, -34.1751, 39.4387, 1.2644},
+		{90.8027, -2.0831, 1.441, 91.1528, -1.6435, 0.0447, 1.4441},
+	} {
+		if got := ciede2000(c.l1, c.a1, c.b1, c.l2, c.a2, c.b2); math.Abs(got-c.want) > 0.0001 {
+			t.Errorf("ΔE00 = %.4f, want %.4f", got, c.want)
+		}
+	}
+}
+
+// Near misses that a design system makes on purpose are not drift: a
+// declared token, a type scale step, a small radius scale, a colour used
+// in another role.
+func TestSummarize_NoFalseDrift(t *testing.T) {
+	at := time.Now()
+	o := page(t, "/", map[string]map[string]TokenUse{
+		"color_background": {"#ffffff": use(40), "#f8fafc": use(5)},
+		"color_text":       {"#111827": use(30), "#121928": use(2)},
+		"color_border":     {"#e5e7eb": use(20)},
+		"font_size":        {"14px": use(40), "13px": use(4), "12px": use(3)},
+		"radius":           {"4px": use(20), "3px": use(2)},
+		"spacing":          {"16px": use(50), "8px": use(40)},
+	})
+	o.Vars = map[string]string{"--surface": "#f8fafc"}
+	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: at, Obs: o}}, nil)
+	for _, c := range []struct{ kind, value string }{{"color", "#f8fafc"}, {"font_size", "13px"}, {"radius", "3px"}} {
+		if o := outlierFor(s, c.kind, c.value); o != nil {
+			t.Errorf("%s %s flagged: %s", c.kind, c.value, o.Why)
+		}
+	}
+	// #121928 beside #111827 in the same role is drift, high confidence.
+	if o := outlierFor(s, "color", "#121928"); o == nil || o.Confidence != "high" {
+		t.Errorf("text #121928: %+v", o)
+	}
+	// The same pair in different roles is not compared.
+	o2 := page(t, "/", map[string]map[string]TokenUse{
+		"color_text": {"#111827": use(30)}, "color_border": {"#121928": use(2)},
+	})
+	if got := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: at, Obs: o2}}, nil).Outliers; len(got) != 0 {
+		t.Errorf("colours in different roles compared: %+v", got)
+	}
+}
+
+// A finished crawl holds only what the app is now: a route it no longer
+// reached is dropped, with the screenshots only it used. A partial crawl
+// keeps older routes and says they are older.
+func TestStore_CrawlGenerations(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	png := append([]byte("\x89PNG\r\n\x1a\n"), 1)
+	old := page(t, "/old", nil, btn("0000aaaa", "#2563eb", 1))
+	keep := page(t, "/keep", nil, btn("0000bbbb", "#2563eb", 1))
+	st.BeginCrawl()
+	st.Add(old, time.Now())
+	st.Add(keep, time.Now())
+	st.PutShot("0000aaaa", png)
+	st.PutShot("0000bbbb", png)
+	st.EndCrawl(Crawl{Stopped: "done", Visited: 2})
+
+	st.BeginCrawl()
+	st.Add(keep, time.Now())
+	st.EndCrawl(Crawl{Stopped: "max_pages", Visited: 1})
+	s := st.Summary()
+	if s.Pages != 2 || !strings.Contains(strings.Join(s.Gaps, " "), "1 routes are from an earlier crawl") {
+		t.Fatalf("partial crawl: pages %d gaps %v", s.Pages, s.Gaps)
+	}
+
+	st.BeginCrawl()
+	st.Add(keep, time.Now())
+	st.EndCrawl(Crawl{Stopped: "done", Visited: 1})
+	s = st.Summary()
+	if s.Pages != 1 || s.Routes[0].Route != "/keep" || !s.Complete {
+		t.Fatalf("finished crawl kept a route the app no longer has: %+v %v", s.Routes, s.Gaps)
+	}
+	if !reflect.DeepEqual(s.Crawl.Pruned, []string{"/old"}) {
+		t.Errorf("pruned %v", s.Crawl.Pruned)
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if st.HasShot("0000aaaa") || !st.HasShot("0000bbbb") {
+		t.Error("the dropped route's screenshot was kept, or the live one lost")
+	}
+}
+
+// The summary is cached until the library changes, and only until then.
+func TestStore_SummaryCache(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	st.Add(page(t, "/", nil), time.Now())
+	a := st.Summary()
+	if b := st.Summary(); a != b {
+		t.Error("an unchanged library was summarised twice")
+	}
+	st.Add(page(t, "/two", nil), time.Now())
+	if c := st.Summary(); c == a || c.Pages != 2 {
+		t.Errorf("a changed library returned the old summary (pages %d)", c.Pages)
 	}
 }

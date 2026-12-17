@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/pathutil"
@@ -32,6 +33,17 @@ func yq(s string) string {
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return `"` + s + `"`
 }
+
+// code renders a value as a markdown code span: verbatim (a selector such
+// as `main > div` must stay copyable), backticks and line breaks removed.
+func code(s string) string {
+	s = clean(s, 300)
+	s = strings.NewReplacer("`", "'", "\n", " ", "\r", " ").Replace(s)
+	return "`" + s + "`"
+}
+
+// yk quotes a YAML key, so a name such as 500 or "on" stays a string.
+func yk(s string) string { return yq(s) }
 
 // md escapes text for a markdown line.
 func md(s string) string {
@@ -84,13 +96,13 @@ func DesignMD(s *Summary, name string) []byte {
 	if len(colors) > 0 {
 		b.WriteString("colors:\n")
 		for _, c := range colors {
-			fmt.Fprintf(&b, "  %s: %s\n", c.Name, yq(c.Value))
+			fmt.Fprintf(&b, "  %s: %s\n", yk(c.Name), yq(c.Value))
 		}
 	}
 	if len(styles) > 0 {
 		b.WriteString("typography:\n")
 		for _, t := range styles {
-			fmt.Fprintf(&b, "  %s:\n    fontFamily: %s\n    fontSize: %s\n    fontWeight: %s\n", t.Name, yq(t.Family), yq(t.Size), yq(t.Weight))
+			fmt.Fprintf(&b, "  %s:\n    fontFamily: %s\n    fontSize: %s\n    fontWeight: %s\n", yk(t.Name), yq(t.Family), yq(t.Size), yq(t.Weight))
 			if t.LineHeight != "" && t.LineHeight != "normal" {
 				fmt.Fprintf(&b, "    lineHeight: %s\n", yq(t.LineHeight))
 			}
@@ -99,13 +111,13 @@ func DesignMD(s *Summary, name string) []byte {
 	if len(radii) > 0 {
 		b.WriteString("rounded:\n")
 		for _, r := range radii {
-			fmt.Fprintf(&b, "  %s: %s\n", r.Name, yq(r.Value))
+			fmt.Fprintf(&b, "  %s: %s\n", yk(r.Name), yq(r.Value))
 		}
 	}
 	if len(spacing) > 0 {
 		b.WriteString("spacing:\n")
 		for _, sp := range sortedByPx(spacing) {
-			fmt.Fprintf(&b, "  %s: %s\n", sp.Name, yq(sp.Value))
+			fmt.Fprintf(&b, "  %s: %s\n", yk(sp.Name), yq(sp.Value))
 		}
 	}
 	var comps []Component
@@ -114,14 +126,22 @@ func DesignMD(s *Summary, name string) []byte {
 			comps = append(comps, c)
 		}
 	}
+	drifted := map[string]bool{}
+	for _, o := range s.Outliers {
+		if o.Kind == "variant" {
+			drifted[o.FP] = true
+		}
+	}
 	if len(comps) > 0 {
 		b.WriteString("components:\n")
+		keys := map[string]bool{}
 		for _, c := range comps {
 			for i, v := range c.Variants {
-				if i > 0 && v.Uses < 2 {
+				// Only system variants: a drifted one is a Don't, not a token.
+				if (i > 0 && v.Uses < 2) || drifted[v.FP] {
 					continue
 				}
-				fmt.Fprintf(&b, "  %s:\n", sanitizeName(v.Name))
+				fmt.Fprintf(&b, "  %s:\n", yk(uniq(keys, sanitizeName(v.Name))))
 				if v.Style.BG != "" {
 					fmt.Fprintf(&b, "    backgroundColor: %s\n", yq(orRef(ref, v.Style.BG)))
 				}
@@ -181,7 +201,7 @@ func DesignMD(s *Summary, name string) []byte {
 	if sh := system(s.Shadows, 6); len(sh) > 0 {
 		b.WriteString("## Elevation & Depth\n\n")
 		for _, x := range sh {
-			fmt.Fprintf(&b, "- **%s:** `%s`, used %d×.\n", md(x.Name), md(x.Value), x.Uses)
+			fmt.Fprintf(&b, "- **%s:** %s, used %d×.\n", md(x.Name), code(x.Value), x.Uses)
 		}
 		b.WriteString("\n")
 	}
@@ -194,8 +214,14 @@ func DesignMD(s *Summary, name string) []byte {
 	}
 	b.WriteString("## Components\n\n")
 	for _, c := range comps {
-		fmt.Fprintf(&b, "- **%s** (%s): %d variant(s), used %d× on %d pages; example `%s` on %s.\n",
-			md(c.Name), c.Kind, len(c.Variants), c.Uses, c.Pages, md(c.Variants[0].Example.Sel), md(c.Variants[0].Example.Path))
+		var vn []string
+		for _, v := range c.Variants {
+			if !drifted[v.FP] {
+				vn = append(vn, code(v.Name))
+			}
+		}
+		fmt.Fprintf(&b, "- **%s** (%s): %s; used %d× on %d pages; example %s on %s.\n",
+			md(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))
 	}
 	b.WriteString("\n## Do's and Don'ts\n\n")
 	b.WriteString("- Do use the tokens above; they are what most of the app already renders.\n")
@@ -206,11 +232,23 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		where := ""
 		if len(o.Examples) > 0 {
-			where = fmt.Sprintf(" (e.g. `%s` on %s)", md(o.Examples[0].Sel), md(o.Examples[0].Path))
+			where = fmt.Sprintf(" Seen at %s on %s.", code(o.Examples[0].Sel), code(o.Examples[0].Path))
 		}
-		fmt.Fprintf(&b, "- Don't use %s: %s%s. Instead, %s.\n", md(o.Value), md(o.Why), where, md(o.Fix))
+		fmt.Fprintf(&b, "- Don't (%s, %s): %s. Do: %s.%s\n", kindLabel(o.Kind), o.Confidence, md(o.Why), md(o.Fix), where)
 	}
 	return b.Bytes()
+}
+
+func kindLabel(k string) string {
+	switch k {
+	case "font_size":
+		return "font size"
+	case "font_family":
+		return "font family"
+	case "color":
+		return "colour"
+	}
+	return k
 }
 
 func orRef(ref map[string]string, v string) string {
@@ -248,11 +286,7 @@ func roleText(roles map[string]int) string {
 
 func sortedByPx(list []Token) []Token {
 	out := append([]Token(nil), list...)
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && px(out[j].Value) < px(out[j-1].Value); j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	sort.SliceStable(out, func(i, j int) bool { return px(out[i].Value) < px(out[j].Value) })
 	return out
 }
 

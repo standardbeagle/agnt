@@ -34,7 +34,18 @@ var (
 )
 
 func safeVal(v string) bool {
-	return cssValueRe.MatchString(v) && !strings.Contains(v, "url") && !strings.Contains(v, "expression")
+	if !cssValueRe.MatchString(v) {
+		return false
+	}
+	// Functions that fetch or compute: none belongs in a computed colour,
+	// length or shadow, so any of them, in any case, is refused.
+	l := strings.ToLower(v)
+	for _, bad := range []string{"url", "image", "expression", "var(", "attr(", "env(", "src("} {
+		if strings.Contains(l, bad) {
+			return false
+		}
+	}
+	return true
 }
 func safeFamily(v string) bool { return cssFamilyRe.MatchString(v) }
 func safeLen(v string) bool    { return cssLenRe.MatchString(v) }
@@ -98,22 +109,24 @@ type viewOutlier struct {
 	Outlier
 	Class  string
 	NClass string
+	Anchor string
 }
 
 type viewData struct {
-	S          *Summary
-	Name       string
-	CSS        template.CSS
-	Nonce      string
-	Colors     []viewSwatch
-	Styles     []viewStyle
-	Spacing    []viewLen
-	Radii      []viewLen
-	Shadows    []viewLen
-	Components []viewComponent
-	Outliers   []viewOutlier
-	OffSystem  int
-	Repeated   int
+	S           *Summary
+	Name        string
+	CSS         template.CSS
+	Nonce       string
+	Colors      []viewSwatch
+	Styles      []viewStyle
+	Spacing     []viewLen
+	Radii       []viewLen
+	Shadows     []viewLen
+	Components  []viewComponent
+	Outliers    []viewOutlier
+	TopOutliers []viewOutlier
+	OffSystem   int
+	Repeated    int
 }
 
 // NewNonce returns a fresh CSP nonce.
@@ -223,13 +236,14 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 		}
 		d.Components = append(d.Components, vc)
 	}
-	for _, o := range s.Outliers {
-		vo := viewOutlier{Outlier: o}
+	for i, o := range s.Outliers {
+		vo := viewOutlier{Outlier: o, Anchor: fmt.Sprint(i)}
 		if o.Kind == "color" {
 			vo.Class, vo.NClass = colorClass[o.Value], colorClass[o.Nearest]
 		}
 		d.Outliers = append(d.Outliers, vo)
 	}
+	d.TopOutliers = d.Outliers[:min(len(d.Outliers), 5)]
 	d.CSS = template.CSS(baseCSS + css.b.String())
 	var b bytes.Buffer
 	if err := viewTmpl.Execute(&b, d); err != nil {
@@ -261,7 +275,7 @@ const baseCSS = `
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
 a{color:var(--accent)}
-.top{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.95)}
+.top{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:#fff}
 .brand{font-weight:700;font-size:16px}.brand b{color:var(--accent)}
 .meta{color:var(--muted)}
 .wrap{display:grid;grid-template-columns:190px 1fr;gap:28px;padding:0 28px 60px}
@@ -308,6 +322,13 @@ h2{font-size:20px;margin:0 0 4px}
 .stage{display:flex;align-items:center;justify-content:center;min-height:96px;background:repeating-conic-gradient(#f3f4f6 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:10px;overflow:hidden}
 .stage img{max-width:100%;max-height:160px;display:block}
 .fallback{padding:8px 16px;font-size:13px}
+.stage{position:relative}
+.recon{position:absolute;bottom:4px;right:6px;font-size:10px;color:var(--muted)}
+.conf{font-size:11px;font-weight:600;border-radius:999px;padding:0 7px;margin-left:4px}
+.conf.high{color:var(--bad);background:var(--badbg)}.conf.review{color:#92400e;background:#fef3c7}
+.drift{display:grid;gap:8px;margin-top:14px}
+.drift a{display:flex;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}
+.drift a:hover{background:var(--soft)}
 .kv{display:grid;grid-template-columns:78px 1fr;gap:2px 8px;font-size:12px}
 .kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
@@ -355,12 +376,14 @@ const viewHTML = `<!DOCTYPE html>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
 <div class="stat"><div class="v">{{if .S.SpacingGrid.Base}}{{.S.SpacingGrid.Base}}px{{else}}none{{end}}</div><div class="l">spacing grid{{if .S.SpacingGrid.Base}} ({{pct .S.SpacingGrid.OnGrid}} on it){{end}}</div></div>
 <div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
-</div></section>
+</div>
+{{if .Outliers}}<div class="drift">{{range .TopOutliers}}<a href="#o-{{.Anchor}}">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span><span class="dot {{.NClass}}"></span></span>{{end}}<span class="conf {{.Confidence}}">{{.Confidence}}</span> <span>{{.Why}}</span></a>{{end}}</div>{{end}}
+</section>
 
 <section id="colors"><h2>Colours</h2>
 <p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
 <div class="swatches">{{range .Colors}}
-<div class="sw{{if .Light}} light{{end}}{{if .Outlier}} off{{end}}"><div class="chip {{.Class}}"></div><div class="info">
+<div class="sw{{if .Light}} light{{end}}{{if .Outlier}} off{{end}}" id="c-{{.Class}}"><div class="chip {{.Class}}"></div><div class="info">
 <div class="name">{{.Name}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div>
 <div class="mono">{{.Value}}{{if .Var}} · {{.Var}}{{end}}</div>
 <div class="dim">{{roles .Roles}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</div>
@@ -390,8 +413,8 @@ const viewHTML = `<!DOCTYPE html>
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
 {{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
-<div class="variants">{{range .Variants}}<div class="var">
-<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{else}}<span class="fallback {{.Class}}">{{.Name}}</span>{{end}}</div>
+<div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
+<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
@@ -408,10 +431,10 @@ const viewHTML = `<!DOCTYPE html>
 <section id="offsystem"><h2>Off-system values</h2>
 <p class="lede">Values that are almost, but not quite, one the site uses far more often: the drift to fix. Each names where it is used.</p>
 {{if .Outliers}}<table><thead><tr><th>Kind</th><th>Value</th><th>Instead of</th><th>Why</th><th>Where</th></tr></thead><tbody>
-{{range .Outliers}}<tr><td>{{.Kind}}</td>
+{{range .Outliers}}<tr id="o-{{.Anchor}}"><td>{{.Kind}}<div><span class="conf {{.Confidence}}">{{.Confidence}}</span></div></td>
 <td class="mono">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span></span>{{end}}{{.Value}}<div class="dim">{{.Uses}}×</div></td>
 <td class="mono">{{if .NClass}}<span class="pair"><span class="dot {{.NClass}}"></span></span>{{end}}{{.Nearest}}{{if .NearestVar}} <span class="dim">{{.NearestVar}}</span>{{end}}{{if .NearestUses}}<div class="dim">{{.NearestUses}}×</div>{{end}}</td>
-<td>{{.Why}}<div class="fix">Fix: {{.Fix}}</div></td>
+<td>{{.Why}}<div class="fix">Fix: {{.Fix}}</div>{{if .FP}}<div><a href="#v-{{.FP}}">see this variant</a>{{if .TargetFP}} · <a href="#v-{{.TargetFP}}">see {{.Nearest}}</a>{{end}}</div>{{end}}</td>
 <td class="mono">{{range .Examples}}<div>{{.Path}} · {{short .Sel 70}}</div>{{else}}{{range .Routes}}<div>{{.}}</div>{{end}}{{end}}</td></tr>{{end}}
 </tbody></table>{{else}}<p class="empty">No off-system values: every colour, spacing, radius and font size is either a system value or used on its own.</p>{{end}}
 </section>

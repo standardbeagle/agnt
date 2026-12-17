@@ -89,3 +89,12 @@ func TestDesignLibrary_NotMounted(t *testing.T) {
 	ps := newGateProxy(t)
 	assert.Equal(t, http.StatusNotFound, serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", localHost(t, ps)).Code)
 }
+
+// A library mounted without a licence check is closed, not open.
+func TestDesignLibrary_NoLicenceCheckIsClosed(t *testing.T) {
+	ps := newGateProxy(t)
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	ps.SetDesignLibrary(func() (*designlib.Store, error) { return st, nil }, nil, "Shop")
+	assert.Equal(t, http.StatusPaymentRequired, serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", localHost(t, ps)).Code)
+}

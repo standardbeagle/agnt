@@ -76,7 +76,8 @@ describe('design-lib extract', () => {
     expect(t.font_size['14px'].n).toBe(3);
     expect(t.text_style['Inter 16px/24px 400']).toBeDefined();
     expect(t.spacing['16px'].n).toBeGreaterThan(3);
-    expect(t.spacing['15px'].n).toBe(4); // .off padding, four sides
+    expect(t.spacing['15px'].n).toBe(1); // .off: one element, however many sides
+    expect(t.spacing['15px'].ex).toHaveLength(1);
     expect(t.radius['6px'].n).toBe(3);
     expect(t.radius['9999px'].n).toBe(1);
     expect(Object.keys(t.shadow)).toHaveLength(1);
@@ -113,6 +114,51 @@ describe('design-lib extract', () => {
     const primaries = comps.filter((c) => c.kind === 'button' && c.style.bg === '#2563eb');
     expect(primaries).toHaveLength(2);
     expect(primaries[0].family).not.toBe(primaries[1].family);
+  });
+
+  it('a link and a button that look alike are one button family', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend', '<a class="btn btn-primary" href="/buy">Buy</a>');
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
+    const primary = comps.filter((c) => c.kind === 'button' && c.style.bg === '#2563eb');
+    expect(primary).toHaveLength(1);
+    expect(primary[0].n).toBe(3);
+  });
+
+  it('unnamed boxes of different shapes are different families', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<div style="border-left:4px solid #dc2626;padding:8px">The first alert has a long message</div>' +
+      '<div style="border-left:4px solid #dc2626;padding:8px">The second alert has a long message</div>' +
+      '<div style="box-shadow:0 2px 4px #0003;border-radius:8px;background:#fff;padding:8px">A panel with a long message in it</div>');
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components.filter((c) => c.kind === 'card');
+    const alert = comps.find((c) => c.style.border.includes('#dc2626'));
+    const panel = comps.find((c) => c.style.shadow);
+    expect(alert.n).toBe(2);
+    expect(alert.family).not.toBe(panel.family);
+    expect(alert.style.border).toBe('left 4px solid #dc2626');
+  });
+
+  it('reads every border side and corner', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<div class="tab" style="border-bottom:2px solid #9333ea;border-radius:8px 8px 0 0;background:#eee">t</div>');
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.tokens.color_border['#9333ea'].n).toBe(1);
+    expect(obs.tokens.radius['8px'].n).toBeGreaterThanOrEqual(1);
+    const tab = obs.components.find((c) => c.name === 'tab');
+    expect(tab.style.radius).toBe('8px 8px 0px 0px');
+  });
+
+  it('never offers a data-method or download link to the crawl', () => {
+    const win = boot();
+    win.document.querySelector('nav').insertAdjacentHTML('beforeend',
+      '<a href="/session" data-method="delete">Sign out</a><a href="/report.csv" download>Export</a><a href="/ok" data-method="get">Ok</a>');
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.links).toContain('/ok');
+    expect(obs.links).not.toContain('/session');
+    expect(obs.links).not.toContain('/report.csv');
+    expect(obs.links_unsafe).toBe(2);
   });
 
   it('a near-miss: a plain paragraph is not a component', () => {

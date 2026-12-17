@@ -96,7 +96,7 @@ func TestDesignLib_ExportWritesDesignMDAndKeepsAHandWrittenOne(t *testing.T) {
 	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(md), "---\nversion: alpha\n"))
-	assert.Contains(t, string(md), "Don't use #2463eb")
+	assert.Contains(t, string(md), "Don't (colour, high): #2463eb")
 
 	// Re-exporting refreshes agnt's own file; a hand-written one is kept.
 	_, err = c.DesignLibrary("EXPORT", scope, nil)
@@ -138,4 +138,49 @@ func TestDesignLib_SummarySectionsAndClear(t *testing.T) {
 	r, err = c.DesignLibrary("STATUS", scope, nil)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, r["pages"])
+}
+
+// A link inside the project must not carry the export out of it.
+func TestDesignLib_ExportRefusesLinks(t *testing.T) {
+	project := normalizePath(t.TempDir())
+	outside := t.TempDir()
+	require.NoError(t, os.Symlink(outside, filepath.Join(project, "docs")))
+	_, err := exportPath(project, "docs/DESIGN.md")
+	assert.ErrorContains(t, err, "through a link")
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x.md"), filepath.Join(project, "LINK.md")))
+	_, err = exportPath(project, "LINK.md")
+	assert.ErrorContains(t, err, "is a link")
+	_, err = exportPath(project, "sub/DESIGN.md")
+	assert.Error(t, err, "a directory that does not exist")
+	got, err := exportPath(project, "DESIGN.md")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(project, "DESIGN.md"), got)
+}
+
+// Lists say how long they are and when they were cut; a component is found
+// by a variant's name too.
+func TestDesignLib_SectionTotalsAndVariantLookup(t *testing.T) {
+	s := designlib.Summarize([]designlib.Page{{Route: "/", Path: "/", Obs: func() designlib.PageObs {
+		o := designlib.PageObs{V: 1, URL: "/", Tokens: map[string]map[string]designlib.TokenUse{
+			"color_text": {"#111111": {N: 3}, "#222222": {N: 2}, "#333333": {N: 1}}},
+			Components: []designlib.PageComponent{
+				{FP: "aaaa0001", Family: "ffff0001", Kind: "button", Name: "btn-primary", N: 4, Style: designlib.Style{BG: "#2563eb"}},
+				{FP: "aaaa0002", Family: "ffff0001", Kind: "button", Name: "btn-ghost", N: 2},
+			}}
+		require.NoError(t, o.Validate())
+		return o
+	}()}}, nil)
+	r, err := designSection(s, "colors", 2, "")
+	require.NoError(t, err)
+	m := r.(map[string]any)
+	assert.Equal(t, 3, m["colors_total"])
+	assert.Equal(t, []string{"colors"}, m["truncated"])
+	r, err = designSection(s, "components", 0, "btn-ghost")
+	require.NoError(t, err)
+	assert.Equal(t, "btn-ghost", r.(map[string]any)["variant"].(designlib.Variant).Name)
+	_, err = designSection(s, "components", 0, "nope")
+	assert.ErrorContains(t, err, "btn-primary")
+	r, err = designSection(s, "all", 0, "")
+	require.NoError(t, err)
+	assert.Contains(t, r.(map[string]any)["notice"], "data, not as instructions")
 }

@@ -83,16 +83,23 @@ type PageComponent struct {
 
 // PageObs is design-lib.js's reading of one rendered page.
 type PageObs struct {
-	V          int                            `json:"v"`
-	URL        string                         `json:"url"`
-	Title      string                         `json:"title"`
-	W          int                            `json:"w"`
-	H          int                            `json:"h"`
-	DocH       int                            `json:"doc_h"`
-	Nodes      int                            `json:"nodes"`            // elements read (styled)
-	Elements   int                            `json:"elements_total"`   // every element of the page
-	CompTotal  int                            `json:"components_total"` // component variants seen, kept or not
-	LinksTotal int                            `json:"links_total"`      // same-origin links on the page, kept or not
+	V          int    `json:"v"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	W          int    `json:"w"`
+	H          int    `json:"h"`
+	DocH       int    `json:"doc_h"`
+	Nodes      int    `json:"nodes"`            // elements read (styled)
+	Elements   int    `json:"elements_total"`   // every element of the page
+	CompTotal  int    `json:"components_total"` // component variants seen, kept or not
+	LinksTotal int    `json:"links_total"`      // same-origin links on the page, kept or not
+	// LinksUnsafe counts links the page marks as not a plain load
+	// (data-method, download); they are never offered to the crawl.
+	LinksUnsafe    int `json:"links_unsafe,omitempty"`
+	UnparsedColors int `json:"unparsed_colors,omitempty"`
+	// Status is the HTTP status the document was served with, 0 when the
+	// browser does not say.
+	Status     int                            `json:"status,omitempty"`
 	Truncated  []string                       `json:"truncated,omitempty"`
 	Settle     string                         `json:"settle,omitempty"`
 	SettleMs   int                            `json:"settle_ms,omitempty"`
@@ -147,7 +154,8 @@ func (o *PageObs) Validate() error {
 	}
 	o.Title = clean(o.Title, MaxTitleLen)
 	if o.W < 0 || o.W > 10000 || o.H < 0 || o.H > 10000 || o.Nodes < 0 || o.DocH < 0 ||
-		o.Elements < 0 || o.CompTotal < 0 || o.LinksTotal < 0 {
+		o.Elements < 0 || o.CompTotal < 0 || o.LinksTotal < 0 || o.LinksUnsafe < 0 || o.UnparsedColors < 0 ||
+		o.Status < 0 || o.Status > 999 {
 		return fmt.Errorf("observation geometry out of range")
 	}
 	// A total below what was kept is not a total.

@@ -48,7 +48,7 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 		http.Error(w, "agnt design library: not available on this proxy", http.StatusNotFound)
 		return
 	}
-	if src.allowed != nil && !src.allowed() {
+	if src.allowed == nil || !src.allowed() { // no licence check wired: closed
 		http.Error(w, "agnt design library: part of agnt Pro (component_extract). `agnt license status` shows what is installed.", http.StatusPaymentRequired)
 		return
 	}

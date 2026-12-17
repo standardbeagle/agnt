@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -91,9 +92,33 @@ type Result struct {
 const MaxUnvisitedListed = 100
 
 // unsafeWords mark a link that may change state when merely loaded (a GET
-// logout, a delete link). The walk never follows one.
-var unsafeWords = []string{"logout", "log-out", "signout", "sign-out", "logoff", "log-off",
-	"delete", "destroy", "remove", "unsubscribe", "deactivate", "revoke", "cancel-subscription"}
+// logout, a delete link, an add-to-cart). A path is split into words (on
+// "/", "-", "_", ".", and lowerCamel boundaries, after percent-decoding),
+// and a link with any of these words is skipped. It is a heuristic: it
+// skips links that look state-changing; it cannot know an app's intent.
+var unsafeWords = map[string]bool{
+	"logout": true, "signout": true, "logoff": true, "delete": true, "destroy": true, "remove": true,
+	"unsubscribe": true, "deactivate": true, "revoke": true, "cancel": true, "archive": true,
+	"approve": true, "reject": true, "confirm": true, "disable": true, "ban": true, "purge": true,
+	"add": true, "checkout": false, "reset": true, "unlink": true, "disconnect": true, "erase": true,
+	"empty": true, "clear": true, "void": true, "refund": true, "pay": true, "buy": true, "purchase": true,
+	"subscribe": true, "upvote": true, "downvote": true, "like": true, "unlike": true, "follow": true,
+	"unfollow": true, "kick": true, "block": true, "unblock": true, "trash": true, "restore": true,
+}
+
+// unsafePairs are two-word phrases that mean the same once joined:
+// log-out, sign_out, logOff.
+var unsafePairs = map[string]bool{"log out": true, "sign out": true, "log off": true}
+
+var camelRe = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+// words splits a decoded path into lower-case words.
+func words(p string) []string {
+	p = camelRe.ReplaceAllString(p, "$1 $2")
+	return strings.FieldsFunc(strings.ToLower(p), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+}
 
 // skipExt are paths that are not pages.
 var skipExt = map[string]bool{".pdf": true, ".zip": true, ".png": true, ".jpg": true, ".jpeg": true,
@@ -105,15 +130,21 @@ func SkipReason(p string) string {
 	if p == "" || p[0] != '/' || strings.HasPrefix(p, "//") {
 		return "not_same_origin_path"
 	}
-	lower := strings.ToLower(p)
+	decoded, err := url.PathUnescape(p)
+	if err != nil {
+		return "unsafe" // a path that does not decode is not followed
+	}
+	lower := strings.ToLower(decoded)
 	if strings.HasPrefix(lower, "/__agnt") || strings.HasPrefix(lower, "/__devtool") {
 		return "agnt_route"
 	}
-	for _, seg := range strings.Split(lower, "/") {
-		for _, w := range unsafeWords {
-			if seg == w || strings.HasPrefix(seg, w+"-") || strings.HasSuffix(seg, "-"+w) || strings.HasPrefix(seg, w+".") {
-				return "unsafe"
-			}
+	ws := words(decoded)
+	for i, w := range ws {
+		if unsafeWords[w] {
+			return "unsafe"
+		}
+		if i+1 < len(ws) && unsafePairs[w+" "+ws[i+1]] {
+			return "unsafe"
 		}
 	}
 	if skipExt[path.Ext(lower)] {

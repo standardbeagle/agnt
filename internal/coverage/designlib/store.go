@@ -34,7 +34,10 @@ type Page struct {
 	Route     string    `json:"route"`
 	Path      string    `json:"path"`
 	VisitedAt time.Time `json:"visited_at"`
-	Obs       PageObs   `json:"obs"`
+	// Gen is the crawl that read it (Store.BeginCrawl); 0 for a page added
+	// outside a crawl.
+	Gen int     `json:"gen"`
+	Obs PageObs `json:"obs"`
 }
 
 // Crawl records the last crawl's outcome for the view and status.
@@ -51,6 +54,10 @@ type Crawl struct {
 	UnvisitedCount int      `json:"unvisited_count,omitempty"`
 	// Component variants left without a screenshot by the shot budget.
 	ShotsSkipped int `json:"shots_skipped,omitempty"`
+	// Pruned are routes a finished crawl no longer reached, dropped.
+	Pruned []string `json:"pruned,omitempty"`
+	// Redirects are pages that landed elsewhere ("/admin -> /login"), up to 20.
+	Redirects []string `json:"redirects,omitempty"`
 }
 
 type file struct {
@@ -62,6 +69,8 @@ type file struct {
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
 	EvictedRoutes []string `json:"evicted_routes,omitempty"`
+	// Gen counts crawls; each page records the one that read it.
+	Gen int `json:"gen"`
 }
 
 // Store is one project's library, held in memory and saved to
@@ -71,6 +80,11 @@ type Store struct {
 	mu   sync.Mutex
 	dir  string
 	data file
+	// rev counts changes; sum caches the summary of rev, so status polling
+	// and page views do not recompute an unchanged library.
+	rev    int
+	sum    *Summary
+	sumRev int
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -110,10 +124,43 @@ func (s *Store) Add(obs PageObs, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	route := coverage.Template(obs.URL)
-	s.data.Pages[route] = &Page{Route: route, Path: obs.URL, VisitedAt: at, Obs: obs}
+	s.data.Pages[route] = &Page{Route: route, Path: obs.URL, VisitedAt: at, Gen: s.data.Gen, Obs: obs}
 	for len(s.data.Pages) > MaxPages {
 		s.dropOldestLocked()
 	}
+	s.rev++
+}
+
+// BeginCrawl starts a crawl generation: pages it reads carry its number.
+func (s *Store) BeginCrawl() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Gen++
+	s.rev++
+	return s.data.Gen
+}
+
+// EndCrawl records a crawl. A crawl that finished ("done") has read every
+// route the app still links to, so routes it did not read this time are
+// gone from the app (or now fail) and are dropped: the library holds only
+// what the app is now. After a partial crawl they are kept and reported as
+// from an earlier crawl (Summary.Gaps).
+func (s *Store) EndCrawl(c Crawl) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.Stopped == "done" {
+		for r, p := range s.data.Pages {
+			if p.Gen < s.data.Gen {
+				delete(s.data.Pages, r)
+				c.Pruned = append(c.Pruned, r)
+			}
+		}
+		sort.Strings(c.Pruned)
+		// A finished crawl also starts eviction accounting afresh.
+		s.data.Evicted, s.data.EvictedRoutes = 0, nil
+	}
+	s.data.Crawl = &c
+	s.rev++
 }
 
 func (s *Store) dropOldestLocked() {
@@ -125,6 +172,7 @@ func (s *Store) dropOldestLocked() {
 	}
 	if oldest != nil {
 		delete(s.data.Pages, oldest.Route)
+		s.rev++
 		s.data.Evicted++
 		s.data.EvictedRoutes = append(s.data.EvictedRoutes, oldest.Route)
 		if len(s.data.EvictedRoutes) > 20 {
@@ -138,6 +186,7 @@ func (s *Store) SetCrawl(c Crawl) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Crawl = &c
+	s.rev++
 }
 
 // Pages returns a copy of the stored pages, sorted by route.
@@ -212,6 +261,7 @@ func (s *Store) PutShot(fp string, png []byte) error {
 		return err
 	}
 	s.data.Shots[fp] = len(png)
+	s.rev++
 	return nil
 }
 
@@ -250,6 +300,7 @@ func (s *Store) Save() error {
 	if err := s.ensureDirLocked(); err != nil {
 		return err
 	}
+	s.gcShotsLocked()
 	for {
 		raw, err := json.Marshal(s.data)
 		if err != nil {
@@ -262,11 +313,30 @@ func (s *Store) Save() error {
 	}
 }
 
+// gcShotsLocked deletes screenshots no stored page's variant uses any more
+// (a page re-read or dropped), so they cannot fill the shot budget.
+func (s *Store) gcShotsLocked() {
+	used := map[string]bool{}
+	for _, p := range s.data.Pages {
+		for _, c := range p.Obs.Components {
+			used[c.FP] = true
+		}
+	}
+	for fp := range s.data.Shots {
+		if !used[fp] {
+			delete(s.data.Shots, fp)
+			_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+			s.rev++
+		}
+	}
+}
+
 // Clear forgets every page, shot and crawl, on disk too.
 func (s *Store) Clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
+	s.rev++
 	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
 		return err
 	}
@@ -276,9 +346,23 @@ func (s *Store) Clear() error {
 	return nil
 }
 
-// Summary summarises the stored pages (see Summarize).
+// Summary summarises the stored pages (see Summarize). The result is cached
+// until the library changes; callers must not modify it.
 func (s *Store) Summary() *Summary {
 	s.mu.Lock()
+	if s.sum != nil && s.sumRev == s.rev {
+		sum := s.sum
+		s.mu.Unlock()
+		return sum
+	}
+	rev := s.rev
+	gen := s.data.Gen
+	stale := 0
+	for _, p := range s.data.Pages {
+		if gen > 0 && p.Gen < gen {
+			stale++
+		}
+	}
 	pages := make([]Page, 0, len(s.data.Pages))
 	for _, p := range s.data.Pages {
 		pages = append(pages, *p)
@@ -296,7 +380,12 @@ func (s *Store) Summary() *Summary {
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Crawl = crawl
-	sum.addLibraryGaps(crawl, evicted, evictedRoutes)
+	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
+	s.mu.Lock()
+	if s.rev == rev {
+		s.sum, s.sumRev = sum, rev
+	}
+	s.mu.Unlock()
 	return sum
 }
 

@@ -70,18 +70,25 @@ type Component struct {
 // Outlier is a value that is almost, but not quite, a system value: the
 // drift a design library exists to catch.
 type Outlier struct {
-	Kind        string    `json:"kind"`         // color, spacing, radius, font_size, font_family, variant
-	FP          string    `json:"fp,omitempty"` // for a variant: its fingerprint (summary section components)
-	Value       string    `json:"value"`        // the off-system value (for a variant: its name)
-	Nearest     string    `json:"nearest"`
-	NearestName string    `json:"nearest_name,omitempty"`
-	Uses        int       `json:"uses"`
-	NearestUses int       `json:"nearest_uses"`
-	NearestVar  string    `json:"nearest_var,omitempty"` // the site's custom property holding the nearest value
-	Fix         string    `json:"fix"`                   // what to write instead, for the AI assistant
-	Why         string    `json:"why"`
-	Routes      []string  `json:"routes"`
-	Examples    []Example `json:"examples,omitempty"`
+	Kind        string `json:"kind"`         // color, spacing, radius, font_size, font_family, variant
+	FP          string `json:"fp,omitempty"` // for a variant: its fingerprint (summary section components)
+	Value       string `json:"value"`        // the off-system value (for a variant: its name)
+	Nearest     string `json:"nearest"`
+	NearestName string `json:"nearest_name,omitempty"`
+	Uses        int    `json:"uses"`
+	NearestUses int    `json:"nearest_uses"`
+	NearestVar  string `json:"nearest_var,omitempty"` // the site's custom property holding the nearest value
+	// Confidence is "high" when the value is all but certainly drift (an
+	// imperceptible colour difference, a sub-pixel size, a variant one near
+	// value off), else "review": likely drift a person should confirm.
+	Confidence string `json:"confidence"`
+	// For a variant: the variant it nearly is, and where to see it.
+	TargetFP      string    `json:"target_fp,omitempty"`
+	TargetExample *Example  `json:"target_example,omitempty"`
+	Fix           string    `json:"fix"` // what to write instead, for the AI assistant
+	Why           string    `json:"why"`
+	Routes        []string  `json:"routes"`
+	Examples      []Example `json:"examples,omitempty"`
 }
 
 // RouteInfo is one page in the library.
@@ -260,11 +267,47 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	nameColors(s.Colors, s.Components)
 	nameScale(s.Spacing, []string{"xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl"}, "space")
 	nameScale(s.Radii, []string{"sm", "md", "lg", "xl"}, "radius")
-	nameScale(s.Shadows, []string{"sm", "md", "lg", "xl"}, "shadow")
+	nameShadows(s.Shadows)
 	nameFamilies(s.Families)
 	nameVariants(s.Components, s.Colors)
 	fixes(s)
+	s.Outliers = append(s.Outliers, variantOutliers(s)...)
+	sortOutliers(s.Outliers)
+	s.Gaps = append(s.Gaps, unparsedColorGaps(s.Colors)...)
 	return s
+}
+
+// sortOutliers puts certain drift first, then the widest gap in use.
+func sortOutliers(out []Outlier) {
+	sort.SliceStable(out, func(i, j int) bool {
+		if (out[i].Confidence == "high") != (out[j].Confidence == "high") {
+			return out[i].Confidence == "high"
+		}
+		if out[i].NearestUses-out[i].Uses != out[j].NearestUses-out[j].Uses {
+			return out[i].NearestUses-out[i].Uses > out[j].NearestUses-out[j].Uses
+		}
+		return out[i].Value < out[j].Value
+	})
+}
+
+// unparsedColorGaps names colours the page kept in a notation the browser
+// could not convert to sRGB: they are listed, but no drift or contrast check
+// ran on them.
+func unparsedColorGaps(colors []Token) []string {
+	var odd []string
+	for _, c := range colors {
+		if _, ok := parseHex(c.Value); !ok {
+			odd = append(odd, c.Value)
+		}
+	}
+	if len(odd) == 0 {
+		return nil
+	}
+	more := ""
+	if len(odd) > 5 {
+		odd, more = odd[:5], fmt.Sprintf(" and %d more", len(odd)-5)
+	}
+	return []string{fmt.Sprintf("%d colours are in a notation agnt could not convert, so no drift or contrast check ran on them: %s%s", len(odd), strings.Join(odd, ", "), more)}
 }
 
 // fixes names each outlier's nearest token and says what to write instead:
@@ -290,7 +333,6 @@ func fixes(s *Summary) {
 		}
 		switch {
 		case o.Kind == "variant":
-			o.Fix = "give this element the same styles as the main variant (see its example)"
 		case o.NearestVar != "":
 			o.Fix = fmt.Sprintf("use var(%s) (%s) instead of %s", o.NearestVar, o.Nearest, o.Value)
 		default:
@@ -356,7 +398,7 @@ func contains(list []string, s string) bool {
 
 // addLibraryGaps adds what the crawl and the store left out, and decides
 // Complete.
-func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string) {
+func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string, stale int) {
 	var gaps []string
 	switch {
 	case c == nil:
@@ -387,8 +429,11 @@ func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string) 
 			gaps = append(gaps, fmt.Sprintf("%d pages failed to load: %s", c.Failed, strings.Join(c.Errors, "; ")))
 		}
 		if c.ShotsSkipped > 0 {
-			gaps = append(gaps, fmt.Sprintf("%d component variants have no screenshot (screenshot budget)", c.ShotsSkipped))
+			gaps = append(gaps, fmt.Sprintf("%d component variants have no screenshot (budget, hidden or failed capture); the page draws them from their styles", c.ShotsSkipped))
 		}
+	}
+	if stale > 0 {
+		gaps = append(gaps, fmt.Sprintf("%d routes are from an earlier crawl: the last crawl did not re-read them, so they may no longer match the app", stale))
 	}
 	if evicted > 0 {
 		gaps = append(gaps, fmt.Sprintf("%d older routes were dropped to keep the library within %d routes and %d MB: %s", evicted, MaxPages, MaxFileBytes>>20, strings.Join(evictedRoutes, ", ")))
@@ -628,16 +673,75 @@ func toLab(c rgb) (float64, float64, float64) {
 	return 116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)
 }
 
-// DeltaE is the CIE76 distance of two opaque hex colours, or +Inf.
+// DeltaE is the CIEDE2000 colour difference of two hex colours with the
+// same opacity (alpha within 2%), or +Inf. CIEDE2000 weighs lightness,
+// chroma and hue the way people see them, so near-white neutrals and
+// saturated blues are judged on one scale.
 func DeltaE(a, b string) float64 {
 	ca, ok1 := parseHex(a)
 	cb, ok2 := parseHex(b)
-	if !ok1 || !ok2 || ca.a < 1 || cb.a < 1 {
+	if !ok1 || !ok2 || math.Abs(ca.a-cb.a) > 0.02 {
 		return math.Inf(1)
 	}
 	l1, a1, b1 := toLab(ca)
 	l2, a2, b2 := toLab(cb)
-	return math.Sqrt((l1-l2)*(l1-l2) + (a1-a2)*(a1-a2) + (b1-b2)*(b1-b2))
+	return ciede2000(l1, a1, b1, l2, a2, b2)
+}
+
+func ciede2000(l1, a1, b1, l2, a2, b2 float64) float64 {
+	rad := math.Pi / 180
+	c1 := math.Hypot(a1, b1)
+	c2 := math.Hypot(a2, b2)
+	cm := (c1 + c2) / 2
+	g := 0.5 * (1 - math.Sqrt(math.Pow(cm, 7)/(math.Pow(cm, 7)+math.Pow(25, 7))))
+	a1p, a2p := (1+g)*a1, (1+g)*a2
+	c1p, c2p := math.Hypot(a1p, b1), math.Hypot(a2p, b2)
+	hp := func(b, ap float64) float64 {
+		if b == 0 && ap == 0 {
+			return 0
+		}
+		h := math.Atan2(b, ap) / rad
+		if h < 0 {
+			h += 360
+		}
+		return h
+	}
+	h1p, h2p := hp(b1, a1p), hp(b2, a2p)
+	dl := l2 - l1
+	dc := c2p - c1p
+	var dh float64
+	switch {
+	case c1p*c2p == 0:
+		dh = 0
+	case math.Abs(h2p-h1p) <= 180:
+		dh = h2p - h1p
+	case h2p-h1p > 180:
+		dh = h2p - h1p - 360
+	default:
+		dh = h2p - h1p + 360
+	}
+	dH := 2 * math.Sqrt(c1p*c2p) * math.Sin(dh/2*rad)
+	lm := (l1 + l2) / 2
+	cmp := (c1p + c2p) / 2
+	var hm float64
+	switch {
+	case c1p*c2p == 0:
+		hm = h1p + h2p
+	case math.Abs(h1p-h2p) <= 180:
+		hm = (h1p + h2p) / 2
+	case h1p+h2p < 360:
+		hm = (h1p + h2p + 360) / 2
+	default:
+		hm = (h1p + h2p - 360) / 2
+	}
+	t := 1 - 0.17*math.Cos((hm-30)*rad) + 0.24*math.Cos(2*hm*rad) + 0.32*math.Cos((3*hm+6)*rad) - 0.20*math.Cos((4*hm-63)*rad)
+	dTheta := 30 * math.Exp(-math.Pow((hm-275)/25, 2))
+	rc := 2 * math.Sqrt(math.Pow(cmp, 7)/(math.Pow(cmp, 7)+math.Pow(25, 7)))
+	sl := 1 + 0.015*math.Pow(lm-50, 2)/math.Sqrt(20+math.Pow(lm-50, 2))
+	sc := 1 + 0.045*cmp
+	sh := 1 + 0.015*cmp*t
+	rt := -math.Sin(2*dTheta*rad) * rc
+	return math.Sqrt(math.Pow(dl/sl, 2) + math.Pow(dc/sc, 2) + math.Pow(dH/sh, 2) + rt*(dc/sc)*(dH/sh))
 }
 
 func saturation(c rgb) float64 {
@@ -652,67 +756,146 @@ func saturation(c rgb) float64 {
 // --- outliers -------------------------------------------------------------
 
 // Outlier rules (P1.4 § Off-system values). A value is off-system when a
-// near-identical value is used at least nearRatio times as often, and that
-// one is used at least minAnchorUses times.
+// near-identical value is used by at least nearRatio times as many elements,
+// and by at least minAnchorUses. A value held by one of the site's own custom
+// properties is a declared token, never drift. Colours must share a role
+// (text, background or border) to be compared.
 const (
-	nearColorDeltaE = 5.0
-	nearRatio       = 3
-	minAnchorUses   = 3
+	nearColorDE00 = 2.0 // CIEDE2000: 2 is "just noticeable" side by side
+	highColorDE00 = 1.0 // below 1 no one sees the difference: certainly drift
+	nearRatio     = 3
+	minAnchorUses = 3
+	highRatio     = 10
 )
 
-func nearLength(v, anchor float64) bool {
-	return v != anchor && math.Abs(v-anchor) <= math.Max(1, 0.07*anchor)
+// lengthDistance is how far a length is from an anchor when it is near
+// enough to be drift, else +Inf: a font size off by half a pixel or less
+// (12px and 13px are both type steps), spacing or a radius 1px off a value
+// of 8px or more (4px beside 3px is a scale, 15px beside 16px is a slip).
+func lengthDistance(kind string, v, anchor float64) float64 {
+	d := math.Abs(v - anchor)
+	if math.IsNaN(d) || d == 0 {
+		return math.Inf(1)
+	}
+	switch kind {
+	case "font_size":
+		if d <= 0.5 {
+			return d
+		}
+	default:
+		if anchor >= 8 && d <= 1 {
+			return d
+		}
+	}
+	return math.Inf(1)
+}
+
+func sharesRole(a, b Token) bool {
+	if len(a.Roles) == 0 || len(b.Roles) == 0 {
+		return true
+	}
+	for r := range a.Roles {
+		if b.Roles[r] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// nearestAnchor is the closest qualifying anchor for v (ties: the more used).
+func nearestAnchor(list []Token, v Token, dist func(a, b Token) float64) (Token, float64, bool) {
+	var best Token
+	bestD := math.Inf(1)
+	for _, a := range list {
+		if a.Value == v.Value || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses {
+			continue
+		}
+		d := dist(v, a)
+		if math.IsInf(d, 1) {
+			continue
+		}
+		if d < bestD || (d == bestD && a.Uses > best.Uses) {
+			best, bestD = a, d
+		}
+	}
+	return best, bestD, !math.IsInf(bestD, 1)
+}
+
+func ratioConfidence(anchorUses, uses int) string {
+	if anchorUses >= highRatio*uses {
+		return "high"
+	}
+	return "review"
 }
 
 func outliers(s *Summary) []Outlier {
 	var out []Outlier
-	colorIdx := map[string]int{}
-	for i, t := range s.Colors {
-		colorIdx[t.Value] = i
-	}
 	for i := range s.Colors {
 		v := &s.Colors[i]
-		if best, ok := nearest(s.Colors, v, func(a, b string) bool { return DeltaE(a, b) <= nearColorDeltaE }); ok {
-			v.Outlier = true
-			out = append(out, Outlier{Kind: "color", Value: v.Value, Nearest: best.Value, Uses: v.Uses, NearestUses: best.Uses,
-				Why:    fmt.Sprintf("%s is a near-duplicate of %s (ΔE %.1f), which is used %d× to its %d×", v.Value, best.Value, DeltaE(v.Value, best.Value), best.Uses, v.Uses),
-				Routes: v.Routes, Examples: v.Examples})
+		if v.Var != "" {
+			continue // a declared token, not drift
 		}
+		best, d, ok := nearestAnchor(s.Colors, *v, func(a, b Token) float64 {
+			if !sharesRole(a, b) {
+				return math.Inf(1)
+			}
+			if de := DeltaE(a.Value, b.Value); de <= nearColorDE00 {
+				return de
+			}
+			return math.Inf(1)
+		})
+		if !ok {
+			continue
+		}
+		v.Outlier = true
+		conf := "review"
+		if d <= highColorDE00 {
+			conf = "high"
+		}
+		out = append(out, Outlier{Kind: "color", Value: v.Value, Nearest: best.Value, Uses: v.Uses, NearestUses: best.Uses, Confidence: conf,
+			Why:    fmt.Sprintf("%s is a near-duplicate of %s (ΔE00 %.1f), which %d elements use to its %d", v.Value, best.Value, d, best.Uses, v.Uses),
+			Routes: v.Routes, Examples: v.Examples})
 	}
 	for _, kind := range []struct {
-		name string
-		list []Token
-	}{{"spacing", s.Spacing}, {"radius", s.Radii}, {"font_size", s.FontSizes}} {
+		name, label string
+		list        []Token
+	}{{"spacing", "spacing", s.Spacing}, {"radius", "radius", s.Radii}, {"font_size", "font size", s.FontSizes}} {
 		for i := range kind.list {
 			v := &kind.list[i]
-			fv := px(v.Value)
-			if math.IsNaN(fv) {
+			if v.Var != "" || math.IsNaN(px(v.Value)) {
 				continue
 			}
-			if best, ok := nearest(kind.list, v, func(a, b string) bool { return nearLength(px(a), px(b)) }); ok {
-				v.Outlier = true
-				out = append(out, Outlier{Kind: kind.name, Value: v.Value, Nearest: best.Value, Uses: v.Uses, NearestUses: best.Uses,
-					Why:    fmt.Sprintf("%s is %s off %s, which is used %d× to its %d×", v.Value, trimFloat(math.Abs(fv-px(best.Value)))+"px", best.Value, best.Uses, v.Uses),
-					Routes: v.Routes, Examples: v.Examples})
+			best, d, ok := nearestAnchor(kind.list, *v, func(a, b Token) float64 { return lengthDistance(kind.name, px(a.Value), px(b.Value)) })
+			if !ok {
+				continue
 			}
+			v.Outlier = true
+			conf := ratioConfidence(best.Uses, v.Uses)
+			if kind.name == "font_size" {
+				conf = "high" // a sub-pixel size step is never a design decision
+			}
+			out = append(out, Outlier{Kind: kind.name, Value: v.Value, Nearest: best.Value, Uses: v.Uses, NearestUses: best.Uses, Confidence: conf,
+				Why:    fmt.Sprintf("%s %s is %spx off %s, which %d elements use to its %d", kind.label, v.Value, trimFloat(d), best.Value, best.Uses, v.Uses),
+				Routes: v.Routes, Examples: v.Examples})
 		}
 	}
 	// Spacing off the site's own grid.
 	if g := s.SpacingGrid; g.Base > 0 {
+		total := spacingUses(s.Spacing)
 		for i := range s.Spacing {
 			v := &s.Spacing[i]
 			f := px(v.Value)
-			if v.Outlier || math.IsNaN(f) || f <= 2 || math.Mod(f, float64(g.Base)) == 0 {
+			if v.Outlier || v.Var != "" || math.IsNaN(f) || f <= 2 || math.Mod(f, float64(g.Base)) == 0 {
 				continue
 			}
 			// A value the site uses a lot is a decision, not drift.
-			if float64(v.Uses) >= 0.05*float64(spacingUses(s.Spacing)) {
+			if float64(v.Uses) >= 0.05*float64(total) {
 				continue
 			}
 			near := math.Round(f/float64(g.Base)) * float64(g.Base)
 			v.Outlier = true
-			out = append(out, Outlier{Kind: "spacing", Value: v.Value, Nearest: trimFloat(near) + "px", Uses: v.Uses,
-				Why:    fmt.Sprintf("%s is off the %dpx grid that %.0f%% of spacing keeps to", v.Value, g.Base, g.OnGrid*100),
+			out = append(out, Outlier{Kind: "spacing", Value: v.Value, Nearest: trimFloat(near) + "px", Uses: v.Uses, Confidence: "review",
+				Why:    fmt.Sprintf("spacing %s is off the %dpx grid that %.0f%% of spacing keeps to", v.Value, g.Base, g.OnGrid*100),
 				Routes: v.Routes, Examples: v.Examples})
 		}
 	}
@@ -727,48 +910,54 @@ func outliers(s *Summary) []Outlier {
 				minor, major = prev, f
 			}
 			minor.Outlier = true
-			out = append(out, Outlier{Kind: "font_family", Value: minor.Value, Nearest: major.Value, Uses: minor.Uses, NearestUses: major.Uses,
-				Why: fmt.Sprintf("%q and %q name the same family; one spelling is drift", minor.Value, major.Value), Routes: minor.Routes, Examples: minor.Examples})
+			conf := "review"
+			if major.Uses >= nearRatio*minor.Uses {
+				conf = "high"
+			}
+			out = append(out, Outlier{Kind: "font_family", Value: minor.Value, Nearest: major.Value, Uses: minor.Uses, NearestUses: major.Uses, Confidence: conf,
+				Why: fmt.Sprintf("font family %q and %q name the same family; one spelling is drift", minor.Value, major.Value), Routes: minor.Routes, Examples: minor.Examples})
 			continue
 		}
 		byLower[k] = f
 	}
-	// Component variants that differ from the family's main variant in one
-	// property, by a near value: a button whose blue is #2463eb.
-	for _, c := range s.Components {
-		if len(c.Variants) < 2 {
-			continue
+	return out
+}
+
+// variantOutliers finds component variants that are another variant of the
+// same family with one property a near value off: a button whose blue is
+// #2463eb. It runs after naming, so each says, by name, which variant it
+// nearly is, what differs, and where to see the right one.
+func variantOutliers(s *Summary) []Outlier {
+	varOf := map[string]string{}
+	for _, c := range s.Colors {
+		if c.Var != "" {
+			varOf[c.Value] = c.Var
 		}
+	}
+	var out []Outlier
+	for _, c := range s.Components {
 		for vi, v := range c.Variants {
-			// The variant it nearly is: any more-used variant of the family
-			// (variants are sorted by uses) that differs in one near value.
-			var main Variant
-			var field, a, b string
-			found := false
-			for _, m := range c.Variants[:vi] {
+			for _, m := range c.Variants[:vi] { // variants are sorted by uses
 				if m.Uses < nearRatio*v.Uses || m.Uses < minAnchorUses {
 					continue
 				}
-				if field, a, b, found = oneNearDifference(m.Style, v.Style); found {
-					main = m
-					break
+				field, want, got, ok := oneNearDifference(m.Style, v.Style)
+				if !ok {
+					continue
 				}
+				fix := fmt.Sprintf("give it %s's %s: %s instead of %s", m.Name, field, want, got)
+				if vr := varOf[want]; vr != "" {
+					fix = fmt.Sprintf("give it %s's %s: var(%s) (%s) instead of %s", m.Name, field, vr, want, got)
+				}
+				ex := m.Example
+				out = append(out, Outlier{Kind: "variant", FP: v.FP, Value: v.Name, Nearest: m.Name, TargetFP: m.FP, TargetExample: &ex,
+					Uses: v.Uses, NearestUses: m.Uses, Confidence: "high", Fix: fix,
+					Why:    fmt.Sprintf("%s %s is %s with one change: its %s is %s instead of %s", c.Kind, v.Name, m.Name, field, got, want),
+					Routes: v.Routes, Examples: []Example{v.Example}})
+				break
 			}
-			if !found {
-				continue
-			}
-			out = append(out, Outlier{Kind: "variant", FP: v.FP, Value: c.Name + " (" + v.FP + ")", Nearest: c.Name + " (" + main.FP + ")",
-				Uses: v.Uses, NearestUses: main.Uses,
-				Why:    fmt.Sprintf("this %s differs from the %s variant %s only in %s: %s instead of %s", c.Kind, c.Name, main.FP, field, b, a),
-				Routes: v.Routes, Examples: []Example{v.Example}})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].NearestUses-out[i].Uses != out[j].NearestUses-out[j].Uses {
-			return out[i].NearestUses-out[i].Uses > out[j].NearestUses-out[j].Uses
-		}
-		return out[i].Value < out[j].Value
-	})
 	return out
 }
 
@@ -782,20 +971,8 @@ func spacingUses(list []Token) int {
 
 func trimFloat(f float64) string { return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64) }
 
-func nearest(list []Token, v *Token, near func(a, b string) bool) (Token, bool) {
-	var best Token
-	found := false
-	for _, a := range list {
-		if a.Value == v.Value || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses || !near(v.Value, a.Value) {
-			continue
-		}
-		if !found || a.Uses > best.Uses {
-			best, found = a, true
-		}
-	}
-	return best, found
-}
-
+// oneNearDifference reports the one property in which b differs from a,
+// when it differs in exactly one and by a near value.
 func oneNearDifference(a, b Style) (field, va, vb string, ok bool) {
 	type f struct{ name, a, b string }
 	fields := []f{{"background", a.BG, b.BG}, {"text colour", a.Color, b.Color}, {"border", a.Border, b.Border},
@@ -810,20 +987,21 @@ func oneNearDifference(a, b Style) (field, va, vb string, ok bool) {
 		return "", "", "", false
 	}
 	d := diff[0]
+	near := func(x, y string) bool { return !math.IsInf(lengthDistance("spacing", px(x), px(y)), 1) }
 	switch d.name {
 	case "background", "text colour":
-		if DeltaE(d.a, d.b) <= nearColorDeltaE {
+		if DeltaE(d.a, d.b) <= nearColorDE00 {
 			return d.name, d.a, d.b, true
 		}
 	case "radius":
-		if nearLength(px(d.b), px(d.a)) {
+		if near(d.b, d.a) {
 			return d.name, d.a, d.b, true
 		}
 	case "padding":
 		pa, pb := strings.Fields(d.a), strings.Fields(d.b)
 		if len(pa) == len(pb) {
 			for i := range pa {
-				if pa[i] != pb[i] && !nearLength(px(pb[i]), px(pa[i])) {
+				if pa[i] != pb[i] && !near(pb[i], pa[i]) {
 					return "", "", "", false
 				}
 			}
@@ -982,6 +1160,52 @@ func nameScale(list []Token, steps []string, prefix string) {
 			}
 		}
 	}
+}
+
+// nameShadows names shadows by how far they lift: their largest blur,
+// smallest first (shadow-sm ... shadow-xl, or shadow-1 ... when there are
+// more than four).
+func nameShadows(list []Token) {
+	type idx struct {
+		i    int
+		blur float64
+	}
+	var xs []idx
+	for i, t := range list {
+		xs = append(xs, idx{i, shadowBlur(t.Value)})
+	}
+	sort.SliceStable(xs, func(a, b int) bool { return xs[a].blur < xs[b].blur })
+	steps := []string{"sm", "md", "lg", "xl"}
+	used := map[string]bool{}
+	for k, x := range xs {
+		name := fmt.Sprintf("shadow-%d", k+1)
+		if len(xs) <= len(steps) {
+			name = "shadow-" + steps[k]
+		}
+		if list[x.i].Var != "" {
+			name = strings.TrimPrefix(list[x.i].Var, "--")
+		}
+		list[x.i].Name = uniq(used, name)
+	}
+}
+
+var shadowLenRe = regexp.MustCompile(`(-?[\d.]+)px`)
+
+// shadowBlur is the largest blur radius in a computed box-shadow (the third
+// length of each layer).
+func shadowBlur(v string) float64 {
+	best := 0.0
+	for _, layer := range strings.Split(v, "),") {
+		// drop the colour so its numbers are not read as lengths
+		layer = regexp.MustCompile(`rgba?\([^)]*\)?`).ReplaceAllString(layer, "")
+		m := shadowLenRe.FindAllStringSubmatch(layer, -1)
+		if len(m) >= 3 {
+			if f, err := strconv.ParseFloat(m[2][1], 64); err == nil && f > best {
+				best = f
+			}
+		}
+	}
+	return best
 }
 
 var nameCharRe = regexp.MustCompile(`[^a-z0-9]+`)

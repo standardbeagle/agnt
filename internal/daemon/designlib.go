@@ -147,6 +147,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			}
 			sum := st.Summary()
 			out := map[string]any{"crawl": d.designCrawl(project).snapshot(), "pages": sum.Pages,
+				"complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project)}
 			return out, nil
@@ -191,7 +192,8 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			if err := designlib.WriteDesignMD(target, content, q.Overwrite); err != nil {
 				return nil, err
 			}
-			return map[string]any{"path": target, "bytes": len(content), "pages": sum.Pages, "off_system": len(sum.Outliers)}, nil
+			return map[string]any{"path": target, "bytes": len(content), "pages": sum.Pages, "off_system": len(sum.Outliers),
+				"complete": sum.Complete, "gaps": sum.Gaps}, nil
 		}),
 		"CLEAR": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
 			c := d.designCrawl(project)
@@ -229,6 +231,23 @@ func exportPath(project, p string) (string, error) {
 	}
 	if !strings.EqualFold(filepath.Ext(target), ".md") {
 		return "", errors.New("export path must end in .md")
+	}
+	// The lexical check above is not enough: a symlink inside the project
+	// can point out of it. Resolve the directory that will hold the file,
+	// and refuse a target that is itself a link.
+	root, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return "", fmt.Errorf("export directory %s: %w", filepath.Dir(p), err)
+	}
+	if r, err := filepath.Rel(root, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q leaves the project through a link", p)
+	}
+	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%s is a link; agnt does not write through links", p)
 	}
 	return target, nil
 }
@@ -275,66 +294,104 @@ func (d *Daemon) designViewURLs(project string) []string {
 	return out
 }
 
-// designSection returns one part of the summary, lists capped at limit.
+// designSection returns one part of the summary. Every list is capped at
+// limit and says so: "<list>_total" is its full length and "truncated" lists
+// the lists cut, so a capped answer is never read as the whole library.
 func designSection(s *designlib.Summary, section string, limit int, name string) (any, error) {
 	if limit <= 0 {
 		limit = 40
 	}
 	limit = min(limit, 500)
-	capList := func(n int) int { return min(n, limit) }
 	// Every section says whether the library is whole, so no count is read
 	// as the app's when it is only the pages that were reached.
 	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt,
 		"complete": s.Complete, "gaps": s.Gaps}
+	var truncated []string
+	put := func(key string, n int, cut func(int) any) {
+		head[key+"_total"] = n
+		if n > limit {
+			truncated = append(truncated, key)
+			head[key] = cut(limit)
+			return
+		}
+		head[key] = cut(n)
+	}
 	switch section {
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
 			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "components": len(s.Components), "off_system": len(s.Outliers)}
 		head["spacing_grid"] = s.SpacingGrid
-		head["top_outliers"] = s.Outliers[:capList(min(len(s.Outliers), 10))]
+		n := min(len(s.Outliers), 10)
+		head["top_outliers"] = s.Outliers[:n]
+		head["top_outliers_note"] = fmt.Sprintf("%d of %d off-system values; section outliers lists them all", n, len(s.Outliers))
 		head["crawl"] = s.Crawl
 		var comps []map[string]any
-		for _, c := range s.Components[:capList(min(len(s.Components), 12))] {
-			comps = append(comps, map[string]any{"name": c.Name, "kind": c.Kind, "variants": len(c.Variants), "uses": c.Uses, "pages": c.Pages})
+		for _, c := range s.Components[:min(len(s.Components), 12)] {
+			var vs []string
+			for _, v := range c.Variants {
+				vs = append(vs, v.Name)
+			}
+			comps = append(comps, map[string]any{"name": c.Name, "kind": c.Kind, "variants": vs, "uses": c.Uses, "pages": c.Pages})
 		}
 		head["top_components"] = comps
+		head["top_components_note"] = fmt.Sprintf("%d of %d components; section components lists them all", len(comps), len(s.Components))
 	case "colors":
-		head["colors"] = s.Colors[:capList(len(s.Colors))]
+		put("colors", len(s.Colors), func(n int) any { return s.Colors[:n] })
 	case "typography":
-		head["text_styles"] = s.TextStyles[:capList(len(s.TextStyles))]
-		head["font_families"] = s.Families
-		head["font_sizes"] = s.FontSizes[:capList(len(s.FontSizes))]
-		head["font_weights"] = s.FontWeights
+		put("text_styles", len(s.TextStyles), func(n int) any { return s.TextStyles[:n] })
+		put("font_families", len(s.Families), func(n int) any { return s.Families[:n] })
+		put("font_sizes", len(s.FontSizes), func(n int) any { return s.FontSizes[:n] })
+		put("font_weights", len(s.FontWeights), func(n int) any { return s.FontWeights[:n] })
 	case "spacing":
-		head["spacing"] = s.Spacing[:capList(len(s.Spacing))]
+		put("spacing", len(s.Spacing), func(n int) any { return s.Spacing[:n] })
 		head["spacing_grid"] = s.SpacingGrid
 	case "shapes":
-		head["radii"] = s.Radii[:capList(len(s.Radii))]
-		head["shadows"] = s.Shadows[:capList(len(s.Shadows))]
+		put("radii", len(s.Radii), func(n int) any { return s.Radii[:n] })
+		put("shadows", len(s.Shadows), func(n int) any { return s.Shadows[:n] })
 	case "components":
 		if name != "" {
+			// A family by name or fingerprint, or the family holding a
+			// variant of that name or fingerprint (the names the page and
+			// the outliers show).
 			for _, c := range s.Components {
 				if c.Name == name || c.Family == name {
 					head["component"] = c
 					return head, nil
 				}
 			}
+			for _, c := range s.Components {
+				for _, v := range c.Variants {
+					if v.Name == name || v.FP == name {
+						head["component"] = c
+						head["variant"] = v
+						return head, nil
+					}
+				}
+			}
 			var names []string
 			for _, c := range s.Components {
-				names = append(names, c.Name)
+				var vs []string
+				for _, v := range c.Variants {
+					vs = append(vs, v.Name)
+				}
+				names = append(names, c.Name+" ("+strings.Join(vs, ", ")+")")
 			}
-			return nil, fmt.Errorf("no component %q; the library has: %s", name, strings.Join(names, ", "))
+			return nil, fmt.Errorf("no component or variant %q; the library has: %s", name, strings.Join(names, "; "))
 		}
-		head["components"] = s.Components[:capList(len(s.Components))]
+		put("components", len(s.Components), func(n int) any { return s.Components[:n] })
 	case "outliers":
-		head["outliers"] = s.Outliers[:capList(len(s.Outliers))]
+		put("outliers", len(s.Outliers), func(n int) any { return s.Outliers[:n] })
 	case "pages":
-		head["routes"] = s.Routes[:capList(len(s.Routes))]
+		put("routes", len(s.Routes), func(n int) any { return s.Routes[:n] })
 		head["crawl"] = s.Crawl
 	case "all":
-		return s, nil
+		head["library"] = s
 	default:
 		return nil, fmt.Errorf("unknown section %q (overview, colors, typography, spacing, shapes, components, outliers, pages, all)", section)
+	}
+	if len(truncated) > 0 {
+		head["truncated"] = truncated
+		head["truncated_note"] = fmt.Sprintf("lists cut at limit %d: %s; ask with a larger limit (up to 500)", limit, strings.Join(truncated, ", "))
 	}
 	return head, nil
 }
@@ -417,6 +474,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 
 func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, base string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
+	st.BeginCrawl()
 	var v *designVisitor
 	sess := chromedp.NewSession(chromedp.SessionConfig{
 		ID: "design-library", URL: "about:blank", Headless: true,
@@ -428,7 +486,8 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
 		if v != nil {
-			rec.ShotsSkipped = v.skipped
+			rec.ShotsSkipped = v.shotsMissing()
+			rec.Redirects = v.redirects
 		}
 		for _, v := range res.Visits {
 			if v.Error == "" {
@@ -444,7 +503,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			rec.Stopped = "error"
 			rec.Errors = append(rec.Errors, errText)
 		}
-		st.SetCrawl(rec)
+		st.EndCrawl(rec)
 		if err := st.Save(); err != nil && errText == "" {
 			errText = "saving the library: " + err.Error()
 		}
@@ -489,8 +548,29 @@ type designVisitor struct {
 	shots bool
 	state *designCrawlState
 	taken int
-	// skipped counts new variants left without a screenshot by a budget.
-	skipped int
+	// unshot holds variants a budget or a failed capture left without a
+	// screenshot, by fingerprint, so one variant on many pages counts once.
+	unshot    map[string]bool
+	redirects []string
+}
+
+// shotsMissing counts variants left without a screenshot that still have
+// none (a later page may have supplied it).
+func (v *designVisitor) shotsMissing() int {
+	n := 0
+	for fp := range v.unshot {
+		if !v.store.HasShot(fp) {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *designVisitor) missShot(fp string) {
+	if v.unshot == nil {
+		v.unshot = map[string]bool{}
+	}
+	v.unshot[fp] = true
 }
 
 // hideAgntChrome hides agnt's own floating UI in the shell so it never
@@ -544,6 +624,14 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	if err := obs.Validate(); err != nil {
 		return nil, err
 	}
+	// An error page is not part of the design system: a themed 404 or a
+	// dev-server error overlay would add its colours and components.
+	if obs.Status >= 400 {
+		return nil, fmt.Errorf("HTTP %d: not added to the library", obs.Status)
+	}
+	if landed := strings.SplitN(obs.URL, "?", 2)[0]; landed != strings.SplitN(path, "?", 2)[0] && len(v.redirects) < 20 {
+		v.redirects = append(v.redirects, path+" -> "+landed)
+	}
 	v.store.Add(obs, time.Now())
 	if v.shots {
 		v.shoot(navCtx, obs)
@@ -565,7 +653,7 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 			// Count what the budget leaves out, so the library says so.
 			for _, rest := range comps[i:] {
 				if rest.Sel != "" && !v.store.HasShot(rest.FP) && rest.Kind != "header" && rest.Kind != "footer" {
-					v.skipped++
+					v.missShot(rest.FP)
 				}
 			}
 			return
@@ -576,18 +664,22 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 		}
 		var raw []byte
 		sel, _ := json.Marshal(c.Sel)
-		if err := cdp.Run(ctx, cdp.Evaluate(`JSON.stringify(window.__devtool_designlib.shotRect(`+string(sel)+`))`, &raw)); err != nil {
+		// shotRectPainted scrolls it into view and answers after two frames,
+		// so the capture sees the scrolled page.
+		if err := cdp.Run(ctx, cdp.Evaluate(`window.__devtool_designlib.shotRectPainted(`+string(sel)+`).then(function(r){return JSON.stringify(r)})`, &raw,
+			func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
+			v.missShot(c.FP)
 			continue
 		}
 		var s string
 		if json.Unmarshal(raw, &s) != nil || s == "null" || json.Unmarshal([]byte(s), &rect) != nil {
+			v.missShot(c.FP)
 			continue
 		}
 		if rect.W < designMinShotPx || rect.H < designMinShotPx {
+			v.missShot(c.FP)
 			continue
 		}
-		// Let the scroll paint before the capture.
-		time.Sleep(120 * time.Millisecond)
 		pad := 4.0
 		vp := &page.Viewport{X: max(0, rect.X-pad), Y: max(0, rect.Y-pad), Width: rect.W + 2*pad, Height: rect.H + 2*pad, Scale: 1}
 		var png []byte
@@ -596,12 +688,11 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 			png, err = page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithClip(vp).Do(ctx)
 			return err
 		})); err != nil {
+			v.missShot(c.FP)
 			continue
 		}
 		if err := v.store.PutShot(c.FP, png); err != nil {
-			if errors.Is(err, designlib.ErrShotBudget) {
-				v.skipped++
-			}
+			v.missShot(c.FP)
 			continue
 		}
 		n++
