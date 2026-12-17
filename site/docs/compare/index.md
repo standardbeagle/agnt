@@ -31,7 +31,7 @@ It says what each is best at.
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Check a timed-out charge, a lost webhook, a lost email answer or a scanned sign-in link | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [link playbooks](/compare/email-testing#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
+| Check a timed-out charge, a lost webhook, a lost email answer or a scanned sign-in link | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [link playbooks](/compare/email-testing#what-agnt-adds), [worked example](#worked-example) |
 
 agnt is one of these tools: an open-source local tool that your AI coding assistant
 (Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
@@ -89,36 +89,40 @@ What sets it apart:
 What it is not: a replacement for the provider's own sandbox. Its mocks cover
 part of each API, so test in the provider's sandbox before you launch.
 
-## A worked example: the answer that never came
+## A worked example: Stripe's events arrive out of order {#worked-example}
 
-Your app sends a receipt through Postmark. Postmark sends it, but the
-connection drops before your app hears back. Postmark has no idempotency key,
-so an app that simply retries can send the receipt twice. One recovery path is
-to look for the original send before retrying. Here is how to test that path
-with agnt Pro. Your AI makes this `mocks` tool call:
+Stripe's webhook docs say it plainly: "Stripe doesn't guarantee the delivery
+of events in the order that they're generated"
+([event ordering](https://docs.stripe.com/webhooks#event-ordering)). In test
+mode, though, the events for one payment almost always arrive in the order they
+happened, and there is no setting that makes them arrive any other way. So an app
+that stores each event's status as it arrives passes every sandbox test. In
+production it can mark a paid order as unpaid when an older event lands after a
+newer one.
 
-```text
-mocks {action: "fault", service: "postmark", fault: {type: "lost_response", path: "^/email", max_hits: 1}}
-```
-
-Trigger the send. Your app gets a dropped connection, while the mock has
-captured the message. If the app tagged the send with `Metadata` such as
-`{"order": "o-17"}`, it can ask whether the message already went:
+agnt Pro can make that happen on demand. With your app's checkout and order
+status described in `.agnt/mocks/app.json`, your AI runs the playbook:
 
 ```text
-GET /messages/outbound?count=1&offset=0&metadata_order=o-17
+mocks {action: "run", id: "webhook-out-of-order"}
+mocks {action: "report"}
 ```
 
-The mock answers with the message it captured, as Postmark would. Your AI
-reads the call log with `mocks {action: "log"}`:
+The playbook drives a real checkout through your app against the Stripe mock,
+holds back that payment's webhooks, and delivers them newest first. Then it asks
+your app for the order's status:
 
-- **Pass:** one `POST /email`, then a `GET /messages/outbound` that finds it,
-  and no second send.
-- **Fail:** a second `POST /email` for the same receipt.
+- **Pass:** the order ends up `paid`.
+- **Fail:** "An older event overwrote a newer one." The report says to read the
+  payment's current state from Stripe instead of trusting the order the events
+  arrived in.
 
-With a general mock you would script both the dropped connection and the stored
-message; we found no documented way to make a provider's sandbox drop the
-connection on request.
+Neighbouring playbooks cover the other ways Stripe's delivery can break an app:
+the same event twice (`webhook-duplicate`), the customer back before the
+webhook (`webhook-late`), and a webhook that never arrives (`webhook-never`).
+None of these can be triggered on request in the sandbox. A general-purpose mock could
+replay events in any order, but you would script the events, the order and the
+check yourself.
 
 ## Pricing
 
