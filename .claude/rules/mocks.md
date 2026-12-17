@@ -39,6 +39,31 @@ A mistake a correct app can still make at run time is an edge case, not malforme
 
 Where they truly conflict, correctness wins. A memory or size cap must fail loudly, with a refusal or an explicit truncation marker. It must never return plausible but wrong data. For example, a message search must never silently miss a message the mock accepted.
 
+## Payment gateways: make the client jump every hoop
+
+Payment gateways matter most. A payments client fails in production because of something it assumed, so the gateway mocks must make each assumption false on demand, and the playbooks must check that the app ends in the correct state after each case.
+
+- **Callbacks that never arrive.** Webhooks get dropped, delayed past the redirect, duplicated, reordered, or retried after a non-2xx answer. The app must not mark an order paid on the redirect or the client-side result alone. It must confirm through a verified webhook or an API read, and it must reconcile when no webhook arrives.
+- **Asynchronous and multi-step payments.** Cover 3-D Secure and `requires_action`, processing and pending states that settle later, authorisation then capture (including expired authorisations), and partial capture. Also cover payment methods that fail days later (bank debits) and refunds that fail after they were accepted.
+- **Complicated pricing.** Amounts are in minor units, and zero-decimal and three-decimal currencies are where this breaks. Cover tax that is inclusive or exclusive, rounding per line versus per total, multiple currencies, proration on plan changes, metered and tiered prices, quantities, and minimum or maximum amounts.
+- **Discounts.** Cover coupons and promo codes that are percentage or fixed, once, repeating or forever, and expired or redeemed to their limit. Also cover codes restricted to some products, stacking order, a discount bigger than the subtotal, and a discount applied to tax or not. The amount the app charges must equal the gateway's computed total.
+- **Subscription lifecycle.** Cover trials that end with or without a payment method, renewal failures with dunning and `past_due`, cancelling now or at period end, pausing, plan upgrades and downgrades, and invoices that need action.
+- **Money moving backwards.** Cover partial and full refunds, disputes with their evidence deadline and outcome, chargebacks after a refund, and refunds over the remaining amount.
+- **Retries and idempotency.** Cover a lost response on create, with an idempotency key reused, reused with different parameters, or expired. The app must never charge twice.
+- **Don't-assume variation.** Within what the provider documents, a seeded mock varies the following:
+  - id formats and lengths;
+  - nullable or absent optional fields;
+  - list pagination (there is always a next page at some size);
+  - event order;
+  - timestamps across time zones;
+  - amounts at the edges.
+  
+  An app that hard-codes any of these fails under some seed. The seed is reported, so the failure replays.
+
+The client's state is checked, not just its calls: the playbooks (`internal/mocks/playbook*.go`, with the app's entry points in `.agnt/mocks/app.json`) drive the app through each case and assert where it ends up. That means the order status the app reports, what it charged, what it refunded, and that it charged at most once.
+
+Each gateway gets a coverage contract (`docs/mocks/<gateway>-coverage.md`) listing these cases with their triggers, evidence and tests, in the shape of the Postmark one.
+
 ## Reference
 
 `docs/mocks/postmark-coverage.md` is the worked example of a coverage contract. Write one in the same shape for each mock as its edge-case coverage is brought up to this standard.
