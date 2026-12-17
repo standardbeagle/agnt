@@ -298,6 +298,14 @@ type daemonLifecycle struct {
 	isRunning func(socketPath string) bool
 	// startDetached starts (or connects to) a detached daemon on socketPath.
 	startDetached func(socketPath string) error
+	// daemonPID reads the running daemon's pid (its <socket>.pid file), 0 when
+	// unknown; pidAlive reports whether that process still runs. The old
+	// daemon closes its listener first and goes on stopping its processes,
+	// browsers and proxies for seconds after: "nothing answers on the socket"
+	// is not "gone", and a new daemon started then killed the old one mid-stop
+	// (models/races/daemon-replace-race.kdl).
+	daemonPID func(socketPath string) int
+	pidAlive  func(pid int) bool
 
 	exitTimeout  time.Duration
 	pollInterval time.Duration
@@ -310,7 +318,9 @@ func defaultDaemonLifecycle() daemonLifecycle {
 		shutdown:      shutdownDaemonAt,
 		isRunning:     daemonclient.IsRunning,
 		startDetached: startDetachedDaemon,
-		exitTimeout:   5 * time.Second,
+		daemonPID:     daemonclient.DaemonPID,
+		pidAlive:      daemonclient.ProcessAlive,
+		exitTimeout:   daemonclient.DaemonStopBound,
 		pollInterval:  100 * time.Millisecond,
 		now:           time.Now,
 		sleep:         time.Sleep,
@@ -341,12 +351,22 @@ func startDetachedDaemon(socketPath string) error {
 	return nil
 }
 
-// waitForExit polls the socket until nothing accepts on it or exitTimeout
-// elapses. It returns true only when the daemon is verifiably gone.
-func (l daemonLifecycle) waitForExit(socketPath string) bool {
+// pidOf is the daemon's pid as daemonPID reads it, 0 when unknown.
+func (l daemonLifecycle) pidOf(socketPath string) int {
+	if l.daemonPID == nil {
+		return 0
+	}
+	return l.daemonPID(socketPath)
+}
+
+// waitForExit polls until nothing accepts on the socket and the daemon's
+// process (pid, read before the shutdown was sent; 0 when unknown) has
+// exited, or exitTimeout elapses. It returns true only when the daemon is
+// verifiably gone.
+func (l daemonLifecycle) waitForExit(socketPath string, pid int) bool {
 	deadline := l.now().Add(l.exitTimeout)
 	for l.now().Before(deadline) {
-		if !l.isRunning(socketPath) {
+		if !l.isRunning(socketPath) && (pid <= 0 || l.pidAlive == nil || !l.pidAlive(pid)) {
 			return true
 		}
 		l.sleep(l.pollInterval)
@@ -355,6 +375,7 @@ func (l daemonLifecycle) waitForExit(socketPath string) bool {
 }
 
 func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
+	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)
 	if !connected {
 		fmt.Fprintf(stderr, "Daemon is not running: %v\n", err)
@@ -368,7 +389,7 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 	// Verify the daemon actually stopped by checking the socket is no longer
 	// accepting connections.  This is important on Windows where Unix signals
 	// are not delivered and the process could linger.
-	if l.waitForExit(socketPath) {
+	if l.waitForExit(socketPath, pid) {
 		fmt.Fprintln(stdout, "Daemon stopped")
 		return 0
 	}
@@ -381,10 +402,12 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 func (l daemonLifecycle) restart(socketPath string, stdout, stderr io.Writer) int {
 	// Stop the existing daemon, and do not start until it is verifiably gone:
 	// the auto-start client connects to whatever answers on the socket, so
-	// starting while the old daemon is still dying "restarts" onto it.
+	// starting while the old daemon is still dying "restarts" onto it, or
+	// has the new daemon's start kill it mid-stop.
+	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)
 	switch {
-	case connected && !l.waitForExit(socketPath):
+	case connected && !l.waitForExit(socketPath, pid):
 		if err != nil {
 			fmt.Fprintf(stderr, "Error: shutdown request failed (%v) and ", err)
 		} else {
