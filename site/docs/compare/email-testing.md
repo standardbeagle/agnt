@@ -50,6 +50,11 @@ vendor's site.*
   only sees what your app sends to it locally.
 - **Mailtrap** adds device previews and HTML and spam checkers to its hosted
   sandbox.
+- **Sign-in and reset links.** MailSlurp's
+  [magic-link guide](https://www.mailslurp.com/blog/what-is-an-email-magic-link/)
+  covers expiry, resend and corporate mail scanners. agnt's Outbox shows each
+  link's address for your AI to follow through the dev proxy, but agnt has no
+  built-in scanner simulation.
 - **Deliverability.** Whether your mail lands in the inbox depends on DNS,
   reputation and content. A local mock cannot tell you that.
 
@@ -77,17 +82,6 @@ these paths locally:
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and
   your AI gets the correction with where the text sits in the template.
-
-## Sign-in and reset links
-
-A link in mail can expire, be opened twice or on another device, or be visited
-by a corporate mail scanner before the person clicks. MailSlurp's
-[magic-link guide](https://www.mailslurp.com/blog/what-is-an-email-magic-link/)
-covers expiry, resend and scanners, and auth providers such as
-[Stytch](https://stytch.com/products/email-magic-links) and
-[Descope](https://docs.descope.com/conditions/email-scanner) handle scanners in
-their own links. agnt's Outbox shows each link's address, and your AI can drive
-the flow through the dev proxy; agnt has no built-in scanner simulation.
 
 ## Using them together
 
@@ -122,6 +116,6 @@ with `mocks {action: "log"}`.
 
 The Outbox and the email mocks are free; bounce test addresses, faults and
 playbooks are agnt Pro at $19 per seat per month. See
-[Outbox](/features/outbox) and [Mock services](/features/mocks). Back to the
-[comparison overview](/compare), or see
-[agnt vs webhook tools](/compare/webhook-tools).
+[Outbox](/features/outbox) and [Mock services](/features/mocks).
+
+Other comparisons: [WireMock and Mockoon](/compare/wiremock-mockoon), [Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes), [webhook tools](/compare/webhook-tools); or back to the [overview](/compare).

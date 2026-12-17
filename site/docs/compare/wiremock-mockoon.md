@@ -43,8 +43,9 @@ WireMock beside it for everything else.
 
 - **The API is yours, or one agnt does not ship.** WireMock and Mockoon mock
   anything with an HTTP interface, and WireMock also does gRPC, GraphQL and
-  WebSockets. agnt's own-mock format covers collections, routes, sequenced
-  responses and delays, which is less than WireMock's matching and templating.
+  WebSockets. agnt's [own-mock format](/features/mocks#write-your-own), a JSON file of
+  collections, routes, sequenced responses and delays, is far less than
+  WireMock's matching and templating.
 - **You want to record a real API and replay it.** Both record and play back.
   agnt does not.
 - **Your team shares mocks.** WireMock Cloud and Mockoon Pro sync mocks across
@@ -54,7 +55,7 @@ WireMock beside it for everything else.
   to click a mock together.
 - **Your tests run on the JVM.** WireMock's JUnit integration is hard to beat.
 
-WireMock Cloud also offers an [MCP integration](https://www.wiremock.io/templates),
+WireMock Cloud also offers an [MCP server](https://docs.wiremock.io/ai-mcp/mcp-installation),
 so a coding assistant can drive it too.
 
 ## When agnt is the better choice
@@ -68,10 +69,13 @@ so a coding assistant can drive it too.
   recipient at `inactive.agnt.test` hard-bounces, and the next send to that
   address is refused with Postmark's ErrorCode 406 until the bounce is
   reactivated *(Pro)*. Writing that as stubs means modelling the bounce list yourself.
-- **You want to lose an answer, not just fail a request** *(Pro)*. A
-  `lost_response` fault lets the mock do the work and then drops the connection, so your app
-  sees a failure while the charge or email really happened. A stub that returns
-  an error does not reproduce that, because nothing was done.
+
+- **You want to lose an answer** *(Pro)*. A `lost_response` fault lets the
+  mock do the work, then drops the connection: the charge or email really
+  happened, and your app sees only a failure. WireMock can reset a connection
+  and keep scenario state, so you can build this, but you script both halves
+  yourself: the stored result and the dropped reply.
+
 - **The page loads Stripe.js or the PayPal SDK.** Opened through agnt's proxy,
   the page gets agnt's stand-in for the Payment Element and PayPal's
   buttons, talking to the same mock as your server.
@@ -110,6 +114,6 @@ your app received with `mocks {action: "log"}`.
 
 The basic Stripe mock is free; faults, playbooks, the other gateways and the
 rest of Stripe are agnt Pro at $19 per seat per month.
-[Coverage](/features/mock-coverage) lists every supported operation. Back to
-the [comparison overview](/compare), or see
-[agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes).
+[Coverage](/features/mock-coverage) lists every supported operation.
+
+Other comparisons: [Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes), [email testing tools](/compare/email-testing), [webhook tools](/compare/webhook-tools); or back to the [overview](/compare).

@@ -17,18 +17,19 @@ cases during development, and says what each is best at.
 agnt is one of them: an open-source local tool that your AI coding assistant
 (Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
 stand-ins for payment, email and SMS providers on your machine, and with agnt
-Pro it can make them fail on demand. Where another tool is the better choice,
-the pages below say so.
+Pro it can make them fail on demand. Its mocks cover part of each provider's
+API, so you still test in the provider's sandbox before launch. Where another
+tool is the better choice, the pages below say so.
 
 ## Which tool does what
 
 | You want to | Good fits | Compare page |
 |---|---|---|
-| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
+| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox, Adyen test | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Reproduce a provider failure and check the resulting order or email | WireMock Cloud's chaos mode and Mailpit's SMTP chaos for parts of it; agnt Pro for provider failures with checks | [Worked example](#a-worked-example-the-answer-that-never-came) |
+| Reproduce a provider failure and check the resulting order | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Worked example](#a-worked-example-the-answer-that-never-came) |
 
 ## Four kinds of tool
 
@@ -98,9 +99,13 @@ captured the message. If the app tagged the send with `Metadata` such as
 GET /messages/outbound?count=1&offset=0&metadata_order=o-17
 ```
 
-The mock answers with the message it captured, as Postmark would, so a correct
-app finds it and does not send again. Your AI reads the call log with
-`mocks {action: "log"}` and sees whether the app looked before it retried.
+The mock answers with the message it captured, as Postmark would. Your AI
+reads the call log with `mocks {action: "log"}`:
+
+- **Pass:** one `POST /email`, then a `GET /messages/outbound` that finds it,
+  and no second send.
+- **Fail:** a second `POST /email` for the same receipt.
+
 With a general mock you would script both the dropped connection and the stored
 message; we found no documented way to make a provider's sandbox drop the
 connection on request.

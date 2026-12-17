@@ -21,12 +21,13 @@ playbooks test.
 
 | | Hookdeck | ngrok | webhook.site | Svix Play | agnt |
 |---|---|---|---|---|---|
-| Receives real provider webhooks | Yes, then forwards to localhost (`hookdeck listen`) | Yes, through a public URL | Yes, at a unique URL | Yes, at a unique URL | Only through a [tunnel](/features/reverse-proxy) to your dev proxy |
+| Receives real provider webhooks | Yes, forwarded to localhost (`hookdeck listen`) | Yes, through a public URL | Yes, at a unique URL | Yes, at a unique URL | Only through a [tunnel](/features/reverse-proxy) to your dev proxy |
 | Inspect requests | Yes | Yes, at `localhost:4040` | Yes | Yes | Yes, for webhooks its mocks send, with your app's answer |
-| Replay | Yes | Yes, including modified requests | Not checked | Not checked | `mocks {action: "event"}` sends one again |
-| Production delivery (queues, retries, rate control) | Yes, as a gateway | No | No | No | No |
-| Duplicates, delays, wrong order or a lost webhook, as a scenario | Manual replay | Manual replay | No scenario found | No scenario found | Playbooks *(Pro)* |
-| Checks your app's resulting state | No | No | No | No | Playbooks *(Pro)* |
+| Replay a captured real request | Yes | Yes, including edited requests | Not found in docs | Not found in docs | No |
+| Send a mock event again | No (not a mock) | No (not a mock) | No (not a mock) | No (not a mock) | `mocks {action: "event"}` |
+| Production delivery (queues, retries, rate control) | Yes, as a gateway | Not its job | Not its job | Not its job | No; development only |
+| Duplicate, late, out-of-order or lost webhook as a scenario | Replay by hand | Replay by hand | Not found in docs | Not found in docs | Playbooks *(Pro)* |
+| Checks your app's resulting state | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
 | Needs an account | Optional (guest account) | Yes, for an authtoken | No | No | No |
 
 *Checked against each vendor's documentation in December 2026:
@@ -34,8 +35,8 @@ playbooks test.
 [Hookdeck retries](https://hookdeck.com/docs/retries),
 [ngrok inspection](https://ngrok.com/docs/agent/web-inspection-interface/),
 [webhook.site](https://docs.webhook.site/),
-[Svix Play](https://www.svix.com/play/). "Not checked" means we did not
-confirm it in their docs.*
+[Svix Play](https://www.svix.com/play/). "Not found in docs" means we looked
+and did not find it, not that it cannot be done.*
 
 ## What webhook tools do better
 
@@ -48,7 +49,7 @@ confirm it in their docs.*
 - **ngrok's replay of modified requests** lets you edit a captured webhook and
   send it again, which is quick for poking at one handler.
 
-Hookdeck also offers an [MCP integration](https://hookdeck.com/docs/retries),
+Hookdeck also offers an [MCP server](https://hookdeck.com/docs/mcp),
 so a coding assistant can query it.
 
 ## What agnt adds
@@ -73,10 +74,12 @@ handler that fails before its retry.
 
 ## Using them together
 
-During development, agnt for the failure cases and a webhook tool when you
-want to look at a real provider event. Many teams then put a gateway such as
-Hookdeck in front of production. The tools do not overlap much: one checks
-your handler's logic against bad delivery, the other delivers.
+Both inspect webhooks, so for a quick look either will do. They part ways
+after that: a webhook tool shows and replays what a real provider sent, while
+agnt's playbooks produce bad delivery on purpose and check your handler's
+result. During development, use agnt for the failure cases and a webhook tool
+when you want to see a real provider event. In production, a gateway such as
+Hookdeck delivers; agnt has no part there.
 
 ## Try it
 
@@ -109,5 +112,8 @@ mocks {action: "report"}
 ```
 
 The webhook log and the basic Stripe mock are free; playbooks are agnt Pro at
-$19 per seat per month. Back to the [comparison overview](/compare), or see
-[agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes).
+$19 per seat per month. **Free first run:** after step 2, pay with
+`4242 4242 4242 4242` and ask your AI for `mocks {action: "log"}` to see the
+webhook and your handler's answer.
+
+Other comparisons: [WireMock and Mockoon](/compare/wiremock-mockoon), [Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes), [email testing tools](/compare/email-testing); or back to the [overview](/compare).
