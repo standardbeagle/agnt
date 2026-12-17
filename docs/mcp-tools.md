@@ -773,6 +773,7 @@ and `coverage` answer without one. Works on the current project only.
 | `playbooks` | | The failure scenarios and what each needs |
 | `run` (Pro: `advanced_testing`) | `id`, `service`, `seed` | Starts a scenario. It resets the mocks first and makes real requests to the app named by `app` |
 | `report` | | The running or last report; waits up to 20 s. Each check is `passed`, `failed` or `not_checked` |
+| `from_recording` | `service` (the new mock's name), `scenario` or `flow`, `origin`, `directory`, `overwrite` | Writes `.agnt/mocks/<service>.json` from a replaytest scenario or saved flow recording: one origin's calls (`origin`: a third-party origin the page called, or `app`; omitted: the only other origin, else `app`), grouped by method and templated path, told apart by a query value, a body field or their order, request values echoed as placeholders. Redacted again with the built-in rules on whatever the project set, emails replaced by `userN@example.com`. Returns the file, route and call counts, redaction counts, the calls left out and why (binary, cut, unreplayable), the response headers dropped, the recording's own gaps, and how to activate it (name it in `.agnt.kdl`, then `agnt allow`). Free; runs in the MCP server with no daemon; `directory` defaults to `AGNT_PROJECT_PATH`, never the working directory |
 
 The gate for `run` is in the tool handler (`internal/tools/mocks_tool.go`,
 `mocks.PlaybookCapability`); the daemon's `MOCKS RUN` verb is not gated, as with

@@ -22,13 +22,13 @@ WireMock beside it for everything else.
 
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
-| Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
+| Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file (exact, regex and presence matching, templates), or written from a recording; plus 13 built-in providers |
 | Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless ([stripe-mock compared](/compare/stripe-cli-sandboxes#stripe-mock)) | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
-| State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
+| State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider; scenarios (state machines) and CRUD collections in your own mocks |
 | Webhooks and callbacks | Yes | Yes | OpenAPI callbacks | Not found in docs | Provider webhooks, signed where the provider signs them |
-| Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses *(Pro)* |
+| Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses, on demand or per route in your own mocks *(Pro)* |
 | What you can verify | Requests made to the mock | Request log | Requests and responses against the OpenAPI document | No | Call and webhook log with your app's answers; playbooks also check your app's resulting state *(Pro)* |
-| Record and playback | Yes | Yes | No | No | No |
+| Record and playback | Yes, as a proxy in front of the real API | Yes, as a proxy | No | No | A mock file written from what agnt's proxy recorded: the app's own API and the page's calls to other origins. Calls your server makes are not recorded |
 | GUI | WireMock Cloud | Desktop app | No | No | Panel tab in the browser, plus your AI via MCP |
 | Licence | Open source; Cloud has paid plans | Open source; Pro has paid plans | Open source | Open source | Open source; Pro is paid |
 
@@ -44,13 +44,17 @@ WireMock beside it for everything else.
 
 ## When WireMock or Mockoon is the better choice {#when-wiremock-or-mockoon-is-the-better-choice}
 
-- **The API is yours, or one agnt does not ship.** WireMock and Mockoon mock
+- **You need gRPC, WebSockets or deep matching.** WireMock and Mockoon mock
   anything with an HTTP interface, and WireMock also does gRPC, GraphQL and
-  WebSockets. agnt's [own-mock format](/features/mocks#write-your-own), a JSON file of
-  collections, routes, sequenced responses and delays, is far less than
-  WireMock's matching and templating.
-- **You want to record a real API and replay it.** Both record and play back.
-  agnt does not.
+  WebSockets. agnt's [own-mock format](/features/mocks#write-your-own) matches
+  on exact values, regular expressions and presence, with stateful scenarios,
+  sequenced responses, templates and per-route faults, but WireMock's JSONPath
+  and XPath matchers and Handlebars helpers go further.
+- **You want to record what your server sends a real API.** WireMock and
+  Mockoon record as a proxy in front of the API, so they see your server's
+  calls. agnt [writes a mock from a recording](/features/mocks#from-recording)
+  of what its own proxy saw, the app's API and the page's calls to other
+  origins, and never forwards to a real provider.
 - **Your team shares mocks.** WireMock Cloud and Mockoon Pro sync mocks across
   a team and host them. agnt runs on each developer's machine, on loopback
   only.
