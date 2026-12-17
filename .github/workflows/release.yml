@@ -90,6 +90,10 @@ jobs:
           AGNT_OUTPUT="agnt-${GOOS}-${GOARCH}${EXT}"
           go build -ldflags="${LDFLAGS}" -o "${AGNT_OUTPUT}" ./cmd/agnt/
 
+          # Pause points exist only in a -tags statewalk build (internal/seams);
+          # refuse to ship a binary that carries one.
+          GOOS= GOARCH= go run ./scripts/check.go seams "${AGNT_OUTPUT}"
+
           # Create copies for other binaries (all are copies of agnt)
           cp "${AGNT_OUTPUT}" "devtool-mcp-${GOOS}-${GOARCH}${EXT}"
           cp "${AGNT_OUTPUT}" "agnt-daemon-${GOOS}-${GOARCH}${EXT}"

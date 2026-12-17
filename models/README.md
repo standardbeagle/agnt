@@ -14,6 +14,9 @@ against the model after every step.
 | `tla/DaemonProtocol.tla` | A hand-written TLA+ module: several clients sharing one daemon, its restart or replacement, reconnection and who owns a proxy |
 | `tla/DaemonProtocol_*.cfg` | One TLC configuration per design choice, each naming the verdict it expects |
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
+| `races/*.kdl` | Race models: the daemon's concurrency protections, one atomic step per action (see "Race models") |
+| `races/unprotected/*.kdl` | Each race model with its protection removed; each must break |
+| `races/expect-violations.sh`, `races/drive.sh` | Check that the unprotected variants break; drive the race models through the real code |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
 | `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
 | `../testwalk.kdl` | The same checks as testwalk tiers, beside the Go tests (`make models` uses it when testwalk is installed) |
@@ -164,6 +167,74 @@ attached to no session).
 M-1 to M-3 are docs/configuration.md § Mocks ("state is in memory until … the end of the project's
 last session"). M-5 and M-6 read "session" as a person or agent does: an MCP client working in the
 project holds it as `agnt run` does. The invariant `a-mock-has-a-holder` states that reading.
+
+## Race models (`races/`)
+
+The lifecycle models above see agnt from outside, one step at a time. A race model looks inside: its
+actors are goroutines and processes, and each action is one atomic step of the real code (a lock taken, a
+map load or store, a process spawned, a listener accepting). Each model states the protection that keeps
+an invariant, and `races/unprotected/` holds the same model without it, which must break. Each was written
+from a race found in a review of the daemon, and each protection was added with it.
+
+| model | actors | protection | invariant | the unprotected counterexample |
+|---|---|---|---|---|
+| `proc-restart-race` | two PROC RESTARTs of one id | the per-process gate (`Daemon.resourceOps`, `lockProc`): restart, stop and start of an id take it and look the id up again under it | one live process per id, and it is the registered one | both resolve `old`; r1 restarts it to `b`; r2 stops nothing, deletes `b`'s key, starts `c`: two run, `b` unreachable |
+| `proxy-restart-race` | two PROXY RESTARTs and a PROXY STOP of one proxy | the per-proxy gate, the same way | the incident owner and the persisted entry exist exactly when the registry holds a proxy | r2's Replace finds `old` stopped, retires r1's new owner and loses the swap: the proxy's incidents are dropped. Or a stop between r1's swap and its bookkeeping: a stopped proxy is persisted again |
+| `session-end-race` | two cleanups of a project's sessions, one SESSION REGISTER | the project gate (`Daemon.projectLifecycle`), held from the "last session?" scan to the session's removal, and taken by a registration | the project's work runs exactly when a session is registered; a joined session's work survives | each cleanup sees the other and neither retires the project; or the last one retires it under a session that just joined |
+| `idle-exit-race` | the idle watcher, a client | the command admission gate (`commandAdmission`): the decision is taken with no command in flight, and refuses every later one | work a client was told was started is never killed by an idle exit | decide, connect, RUN answered, shutdown kills it |
+| `daemon-replace-race` | `agnt daemon restart`, the old daemon, the new one | wait for the old daemon's process (`daemonclient.DaemonPID`, `ProcessAlive`), not its socket | the old daemon is never killed while it stops; its work is never orphaned | the socket closes, the new daemon starts and kills the old one mid-stop as a zombie |
+
+### Pause points
+
+To drive one interleaving through the real code, a step must stop exactly between two atomic steps.
+`internal/seams` provides that: a call site is
+
+```go
+if seams.Enabled {
+    seams.At("proc.restart.removing")
+}
+```
+
+and `Enabled` is a constant: `true` only in a `go build -tags statewalk` (`seams_on.go`), `false` in every
+other build (`seams_off.go`), so the compiler deletes the branch and a normal binary carries no call, no
+point name and no symbol of the package. Nothing shipped sets the tag: `make build`/`install-local` use
+`DEV_TAGS` (the Makefile refuses one that contains `statewalk`), `make release`, `release.yml` and
+`go install` use none. Three checks hold that:
+
+- `internal/seams/absence`'s `TestNormalBuildHasNoSeams` builds agnt as `make build`, `make release`
+  and `go install` do and finds no point name and no seams symbol in any of them (`go tool nm` and the
+  binary's bytes), and finds all of them in a statewalk build, so the check cannot pass by looking in the
+  wrong place;
+- `release.yml` runs `go run ./scripts/check.go seams <binary>` on every release binary, and
+  `make seams-absent` does it for a `make release`-style build;
+- CI (`test-linux.yml`) vets the statewalk build and runs its race tests.
+
+### The race driver
+
+The driver is `internal/daemon`'s test binary built with `-tags statewalk`
+(`statewalk_race_driver_test.go`, which skips unless `AGNT_RACE_DRIVER=1`). It speaks the statewalk
+driver protocol and runs every actor as a goroutine calling the daemon function the model names
+(`restartProcess`, `restartProxy`, `stopProxyResolved`, `doCleanupExact`, SESSION REGISTER over the
+daemon's socket, `watchIdle`) on a daemon from `NewForTest`, with real `sleep` processes and a real HTTP
+app behind the proxy. Every point is armed; a step releases one actor and lets it run to the point that
+ends the step (or its return). Only one actor runs at a time, so each arrival is that actor's.
+
+```bash
+models/races/drive.sh                                   # every driven model, against this tree
+models/races/drive.sh unprotected/proc-restart-race     # an unprotected variant (against a build without its fix)
+models/races/expect-violations.sh                       # each unprotected variant breaks under check and TLC
+go test -tags statewalk -run '^TestRace' ./internal/daemon   # each race's interleaving as a plain test
+```
+
+`internal/daemon/race_seams_test.go` forces each race's counterexample interleaving as a test, using only
+points that existed before the fixes: each one failed before its fix. `daemon-replace-race` is checked and
+model-checked but not driven: its actors are three processes, and the step that breaks it (the new
+daemon's zombie kill) is in vendored go-cli-server, where no point can go; cmd/agnt's
+`TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket` drives the restart command's side through
+`daemonLifecycle`'s injected probes.
+
+In `testwalk.kdl`: each race model's `check` and `tlc` are in the `models` tier, the unprotected variants in
+`models-races-unprotected`, and the driven runs in the named-only `models-races` tier.
 
 ## The TLA+ module (`tla/`)
 

@@ -48,6 +48,14 @@ jobs:
       - name: Test (serial packages)
         run: go test -p 1 -count=1 ./...
 
+      # The race models' pause points exist only under -tags statewalk
+      # (internal/seams). Vet that build, and run the tests that force each
+      # modelled interleaving through the real code (models/races/).
+      - name: Race interleavings (statewalk build)
+        run: |
+          go vet -tags statewalk ./internal/seams/... ./internal/daemon
+          go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon
+
   test-js:
     name: Injected-script DOM tests (vitest + jsdom)
     runs-on: ubuntu-latest
