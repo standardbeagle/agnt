@@ -65,10 +65,10 @@ func (p *paddle) Info() Info {
 			"Catalog prices and automatic collection only. Trials, discounts, invoices, non-catalog items, item changes while paused, changes of currency or billing cycle and the customer portal answer 501",
 			"Tax uses agnt's test rate (settings.tax_rate, decimal 0 to 1, default 0), never local rates. account_tax_mode defaults to external. Location pricing answers 501. Tax and minute proration round half-up per line. Fees and earnings are null",
 			"Up to 100 items, 10^13 minor units per line before tax, 1000 deferred lines and cycles up to 100 years. Calendar renewals clamp to month end and return to the anchor day. Billing uses UTC seconds",
-			"A customer makes a transaction ready. Checkout supplies missing subscription address IDs. Supplied address and business IDs are passed through without lookup. Payment completes in the same step. The 3DS card skips the challenge. 4000002760003184 declines every subsequent automatic charge, including retries",
-			"The mock sends no dunning email. Dunning retries on days 1, 3, 5, 7, 14, 21 and 28 up to the window end. settings.dunning_end defaults to cancel. Dunning leaves unpaid transactions past_due even on pause or cancellation. Stay continues renewals. Updating the card pays other outstanding transactions immediately",
-			"A specified pause policy carries over unless overridden on resume. Resume charges use subscription_recurring. Recovery emits subscription.updated. Immediate changes use the renewal payment sequence. Failed prevent_change transactions are canceled, apply_change enters dunning. Where the references give no subscription error code the mock uses 400 invalid_field",
-			"Proration uses remaining whole minutes divided by period minutes and negative quantities for old items, with no separate credit adjustments (empty preview adjustments). Credit results show an unsigned amount with action credit. Net credits carry by customer and currency, applied at billing or checkout. Deferred lines use the tax setting when billed. Pausing forgives a net deferred credit. Full next period and do not bill both charge only new recurring items at renewal. Refunds on credited or prorated transactions answer 501",
+			"A customer makes a transaction ready. Checkout creates missing subscription addresses using US postal code 10021 from the OpenAPI example. Supplied address and business IDs are passed through without lookup. Payment completes in the same step. The 3DS card skips the challenge. 4000002760003184 declines every subsequent automatic charge, including retries",
+			"The mock sends no dunning email. Dunning retries on days 1, 3, 5, 7, 14, 21 and 28 up to the window end. If the cutoff has passed or is now, the end action runs immediately. settings.dunning_end defaults to cancel. Dunning leaves unpaid transactions past_due even on pause or cancellation. Stay continues renewals. Updating the card pays other outstanding transactions immediately",
+			"A specified pause policy carries over unless overridden on resume. Resume charges use subscription_recurring. Recovery emits subscription.updated. Immediate changes use the renewal payment sequence. Successful prevent_change emits subscription.updated just after transaction.paid. Scheduling failures return 503 without rolling back earlier events. Failed prevent_change transactions are canceled, apply_change enters dunning. Where the references give no subscription error code the mock uses 400 invalid_field",
+			"Proration uses remaining whole minutes divided by period minutes and negative quantities for old items, with no separate credit adjustments (empty preview adjustments). Credit results show an unsigned amount with action credit. Net credits carry by customer and currency, applied at billing or checkout. Deferred lines use the tax setting when billed. Pausing forgives a net deferred credit. Full next period adds full changes at renewal. Full immediate charges increases only. Unbilled units have no credit. Reductions remove unbilled units first, then the last billed units. Credits use billed tax and the unused fraction of the billed minutes. Duplicate recurring prices answer 501. Refunds on credited or prorated transactions answer 501",
 			"Refund amounts must include tax. Refund adjustments are approved after 2 seconds except when refund-fails-later forces rejection. Partial refunds allocate tax proportionally with cumulative half-up rounding",
 			"Webhooks require HTTP 200 within five seconds. Sandbox attempts at 0s, 20s and about 1m 3s are compressed to waits of 1s and 5s after failures",
 			"Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that",
@@ -136,13 +136,9 @@ func (p *paddle) Before(q *Req) *Reply {
 		r := p.fail(403, "shared", "invalid_token", "Invalid or revoked API key. agnt mock: any sandbox key (pdl_sdbx_apikey_…) works")
 		return &r
 	}
-	if strings.HasPrefix(q.URL.Path, "/subscriptions") {
-		for key, values := range q.Query {
-			if q.URL.Path != "/subscriptions" || !slices.Contains([]string{"per_page", "after", "status", "customer_id"}, key) || len(values) != 1 {
-				bad := p.Fail(q, FailUnsupported, 501, "unsupported subscription query parameter "+key)
-				return &bad
-			}
-		}
+	if strings.HasPrefix(q.URL.Path, "/subscriptions/") && len(q.Query) > 0 {
+		bad := p.Fail(q, FailUnsupported, 501, "unsupported subscription query parameters")
+		return &bad
 	}
 	return nil
 }
@@ -228,6 +224,11 @@ func prefixOf(kind string) string {
 // (comma-separated values), paged by per_page and after.
 func (p *paddle) list(prefix string, filters []string) func(q *Req) Reply {
 	return func(q *Req) Reply {
+		for key, values := range q.Query {
+			if len(values) != 1 || key != "per_page" && key != "after" && !slices.Contains(filters, key) {
+				return p.Fail(q, FailUnsupported, 501, "unsupported query parameter "+clip(key, 80))
+			}
+		}
 		per := int(toInt(jsonNumber(q.Query.Get("per_page"))))
 		if per <= 0 || per > 200 {
 			per = 50
@@ -274,6 +275,9 @@ func (p *paddle) list(prefix string, filters []string) func(q *Req) Reply {
 var paddleTaxCategories = []string{"digital-goods", "ebooks", "implementation-services", "professional-services", "saas", "software-programming-services", "standard", "training-services", "website-hosting"}
 
 func (p *paddle) createProduct(q *Req) Reply {
+	if bad := p.fields(q, "name", "description", "type", "tax_category", "image_url", "custom_data"); bad.Status != 0 {
+		return bad
+	}
 	name := str(q.Form["name"])
 	if name == "" {
 		return p.invalid("name", "must be provided as part of the request")
@@ -324,6 +328,9 @@ func (p *paddle) createPrice(q *Req) Reply {
 }
 
 func (p *paddle) createCustomer(q *Req) Reply {
+	if bad := p.fields(q, "email", "name"); bad.Status != 0 {
+		return bad
+	}
 	email := str(q.Form["email"])
 	if !validAddr(email) {
 		return p.invalid("email", "must be a valid email address")
@@ -473,6 +480,8 @@ func (p *paddle) checkoutPay(q *Req) Reply {
 		return p.page(400, "Not a test card", "<h1>Only Paddle's published sandbox test cards are accepted</h1>")
 	}
 	switch p.pay(t, paddleCards[i], str(q.Form["email"])) {
+	case payScheduleFailed:
+		return p.scheduleFailure()
 	case payNeedsEmail:
 		return p.page(400, "Email needed", "<h1>Enter a valid email address</h1>")
 	case payDeclined:
@@ -488,6 +497,7 @@ const (
 	payDone payResult = iota
 	payDeclined
 	payNeedsEmail
+	payScheduleFailed
 )
 
 // pay is one payment attempt on a draft or ready transaction with a published
@@ -506,10 +516,10 @@ func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 		}
 		t["customer_id"] = c["id"]
 	}
-	return p.collect(t, card, true)
+	return p.collect(t, card, true, nil)
 }
 
-func (p *paddle) collect(t object, card paddleCard, checkout bool) payResult {
+func (p *paddle) collect(t object, card paddleCard, checkout bool, commit func()) payResult {
 	wasDue := t["status"] == "past_due"
 	if checkout && t["origin"] == "api" {
 		p.applyCredit(t, false)
@@ -541,8 +551,13 @@ func (p *paddle) collect(t object, card paddleCard, checkout bool) payResult {
 		tot["balance"] = "0" // nothing is due once the payment is captured
 	}
 	p.emit("transaction.paid", t)
+	if commit != nil {
+		commit()
+	}
 	if t["subscription_id"] == nil {
-		p.subscribe(t, card)
+		if err := p.subscribe(t, card); err != nil {
+			return payScheduleFailed
+		}
 	}
 	if t["subscription_id"] != nil {
 		t["updated_at"] = p.now()
@@ -557,6 +572,9 @@ func (p *paddle) collect(t object, card paddleCard, checkout bool) payResult {
 }
 
 func (p *paddle) createAdjustment(q *Req) Reply {
+	if bad := p.fields(q, "action", "transaction_id", "reason", "tax_mode", "type", "items"); bad.Status != 0 {
+		return bad
+	}
 	if a := str(q.Form["action"]); a != "refund" {
 		if a == "" {
 			return p.invalid("action", "must be provided as part of the request")
@@ -688,6 +706,7 @@ func (p *paddle) finishAdjustment(a object, reject bool) {
 // emit sends a webhook in Paddle's event shape, signed as Paddle documents
 // (developer.paddle.com/webhooks/signature-verification).
 func (p *paddle) emit(typ string, data object) {
+	// OpenAPI webhooks.subscription.updated and siblings explicitly exclude temporary management links.
 	if strings.HasPrefix(typ, "subscription.") {
 		data = maps.Clone(data)
 		delete(data, "management_urls")

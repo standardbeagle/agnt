@@ -13,7 +13,7 @@ import (
 
 var clockPlaybooks = []playbook{
 	{PlaybookInfo{"renewal-needs-auth", "A renewal needs authentication", "The card requires authentication off-session. The app should ask the customer to authenticate and grant no paid period.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalNeedsAuth},
-	{PlaybookInfo{"renewal-retry-recovers", "A failed renewal is paid after the card is changed", "The renewal declines. A new card pays at Stripe’s next retry or in Paddle’s payment update checkout. The paid period is granted once.", []string{"payments", "webhook", "subscribe"}, "stripe, paddle"}, renewalRetryRecovers},
+	{PlaybookInfo{"renewal-retry-recovers", "A failed renewal is paid after the card is changed", "Recover a decline on Stripe’s next retry or through Paddle’s payment update checkout. Paddle also tests automatic recovery and the following renewal. Grant each period once.", []string{"payments", "webhook", "subscribe"}, "stripe, paddle"}, renewalRetryRecovers},
 	{PlaybookInfo{"dunning-unpaid", "Every retry fails and the subscription becomes unpaid", "The account is set to mark subscriptions unpaid when the retries run out (Stripe's other setting besides cancel). The renewal and three retries fail: the subscription is unpaid, not deleted.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, dunningUnpaid},
 	{PlaybookInfo{"trial-ends-no-card", "A free trial ends with no card", "A trial started without a payment method reaches its end. Stripe cancels it, pauses it or leaves an unpaid invoice, as the subscription's trial_settings say; the app must stop treating it as a trial.", []string{"stripe", "webhook", "trial"}, "stripe"}, trialEndsNoCard},
 }

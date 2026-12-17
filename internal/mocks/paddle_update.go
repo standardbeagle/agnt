@@ -24,21 +24,82 @@ func pdProrationRate(pro object) *big.Rat {
 	return new(big.Rat) // zero-value payment method change
 }
 
-// The OpenAPI preview example has a negative quantity for the old
-// item, a positive unit price and rate, and a negative summary credit.
-func pdProrate(s *pdSub, items []any, period object, now time.Time) []any {
+// Keep the actual rounded charge for each batch of units. A later increase
+// may have a different tax rate or cover fewer minutes than the original.
+type pdBasis struct {
+	qty, total, tax, minutes int64
+	rate                     string
+}
+
+func pdBilled(line object, minutes int64) pdBasis {
+	return pdBasis{toInt(line["quantity"]), pdAmount(dig(line, "totals", "total")), pdAmount(dig(line, "totals", "tax")), minutes, str(line["tax_rate"])}
+}
+
+func (s *pdSub) resetBilled(lines []any) {
+	s.billed = make(map[string][]pdBasis)
+	for _, v := range lines {
+		line := asMap(v)
+		id := str(line["price_id"])
+		for _, item := range asList(s.data["items"]) {
+			if dig(item, "price", "id") == id {
+				s.billed[id] = []pdBasis{pdBilled(line, int64(s.end.Sub(s.start)/time.Minute))}
+			}
+		}
+	}
+}
+
+// A credit carries its original tax and amounts until details builds the
+// public line. Only the embedded item goes into transaction.items.
+type pdCreditItem struct {
+	item  object
+	basis pdBasis
+}
+
+func (s *pdSub) changes(items []any, mode string, period object, now time.Time) ([]any, map[string][]pdBasis) {
 	remaining := int64(s.end.Sub(now) / time.Minute)
 	duration := int64(s.end.Sub(s.start) / time.Minute)
-	pro := object{"rate": pdRate{big.NewRat(remaining, duration)}, "billing_period": period}
-	old := pdTxItems(s.data)
-	for _, it := range old {
-		asMap(it)["quantity"] = -toInt(asMap(it)["quantity"])
+	proration := func(minutes int64) any {
+		if !strings.HasPrefix(mode, "prorated_") {
+			return nil
+		}
+		return object{"rate": pdRate{big.NewRat(remaining, minutes)}, "billing_period": period}
 	}
-	lines := append(old, items...)
-	for _, it := range lines {
-		asMap(it)["proration"] = pro
+	old, next := map[string]int64{}, map[string]int64{}
+	for _, it := range items {
+		next[str(dig(it, "price", "id"))] = toInt(dig(it, "quantity"))
 	}
-	return lines
+	billed := make(map[string][]pdBasis)
+	var lines []any
+	for _, it := range pdTxItems(s.data) {
+		id := str(dig(it, "price", "id"))
+		old[id] = toInt(dig(it, "quantity"))
+		keep := next[id]
+		for _, b := range s.billed[id] {
+			n := min(keep, b.qty)
+			keep -= n
+			if n > 0 {
+				fraction := big.NewRat(n, b.qty)
+				kept := pdBasis{n, pdRound(b.total, fraction), pdRound(b.tax, fraction), b.minutes, b.rate}
+				billed[id] = append(billed[id], kept)
+				b.qty -= n
+				b.total -= kept.total
+				b.tax -= kept.tax
+			}
+			if b.qty > 0 && mode != "do_not_bill" && mode != "full_immediately" {
+				credit := object{"price": dig(it, "price"), "quantity": -b.qty, "proration": proration(b.minutes)}
+				lines = append(lines, pdCreditItem{credit, b})
+			}
+		}
+	}
+	if mode != "do_not_bill" {
+		for _, it := range items {
+			id := str(dig(it, "price", "id"))
+			if delta := next[id] - old[id]; delta > 0 {
+				lines = append(lines, object{"price": dig(it, "price"), "quantity": delta, "proration": proration(duration)})
+			}
+		}
+	}
+	return lines, billed
 }
 
 func pdSummary(details object, cur string) object {
@@ -133,6 +194,7 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 		now := p.billingTime()
 		period := pdPeriod(now, s.end)
 		var immediate, deferred []any
+		billed := s.billed
 		if _, replace := q.Form["items"]; replace {
 			if sub["status"] != "active" {
 				return p.Fail(q, FailUnsupported, 501, "item changes require an active subscription")
@@ -147,14 +209,14 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 			if bad.Status != 0 {
 				return bad
 			}
+			lines, basis := s.changes(items, str(mode), period, now)
+			billed = basis
 			switch mode {
-			case "prorated_immediately":
-				immediate = pdProrate(s, items, period, now)
-			case "full_immediately":
-				immediate = items
-			case "prorated_next_billing_period":
-				deferred = pdProrate(s, items, period, now)
-			case "full_next_billing_period", "do_not_bill": // only the new recurring items are due at renewal
+			case "prorated_immediately", "full_immediately":
+				immediate = lines
+			case "prorated_next_billing_period", "full_next_billing_period":
+				deferred = lines
+			case "do_not_bill":
 			default:
 				return p.invalid("proration_billing_mode", "a supported proration billing mode is required with items")
 			}
@@ -162,7 +224,7 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 		} else if hasMode {
 			return p.invalid("proration_billing_mode", "requires items")
 		}
-		if hasFailure && immediate == nil {
+		if hasFailure && !strings.HasSuffix(str(mode), "_immediately") {
 			return p.invalid("on_payment_failure", "requires an immediate charge")
 		}
 		if len(s.pending)+len(deferred) > 1000 {
@@ -172,26 +234,30 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 		if preview {
 			return p.preview(s, sub, period, immediate, deferred, pending)
 		}
-		// With prevent_change, keep all proposed fields private until collection
-		// succeeds. A failed attempt is still a real, canceled transaction.
+		commit := func() {
+			if remove && sub["status"] == "paused" {
+				p.unplan(str(sub["id"]))
+			}
+			maps.Copy(s.data, sub)
+			s.pending, s.billed = pending, billed
+			if hasMode {
+				s.updateMode = str(mode)
+			}
+			p.updated(s)
+		}
 		if immediate != nil && failure != "apply_change" {
 			proposed := *s
-			proposed.data = sub
-			if !p.bill(&proposed, "subscription_update", period, immediate, true) {
+			proposed.data, proposed.billed = sub, billed
+			if ok, _ := p.bill(&proposed, "subscription_update", period, immediate, commit); !ok {
 				return p.invalid("on_payment_failure", "payment declined, subscription change prevented")
 			}
-		}
-		if remove && sub["status"] == "paused" {
-			p.unplan(str(sub["id"]))
-		}
-		maps.Copy(s.data, sub)
-		s.pending = pending
-		if hasMode {
-			s.updateMode = str(mode)
-		}
-		p.updated(s)
-		if immediate != nil && failure == "apply_change" {
-			p.bill(s, "subscription_update", period, immediate, false)
+		} else {
+			commit()
+			if immediate != nil {
+				if _, err := p.bill(s, "subscription_update", period, immediate, nil); err != nil {
+					return p.scheduleFailure()
+				}
+			}
 		}
 		return p.done(200, s.data)
 	}

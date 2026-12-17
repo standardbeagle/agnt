@@ -257,7 +257,7 @@ Each playbook runs on the payment mocks it names:
 - on Stripe, PayPal and Paddle: `webhook-out-of-order` and `charge-timeout-retry`;
 - on Stripe and Paddle: `webhook-forged`, `unknown-event`, `card-declined`,
   `renewal-retry-recovers`, `refund-too-much` and `refund-fails-later`;
-- on Paddle: `dunning-canceled`, `upgrade-prorated` and `tax-total`;
+- on Paddle: `cancel-at-period-end`, `dunning-canceled`, `upgrade-prorated` and `tax-total`;
 - on PayPal, Paddle and Mollie: `return-unpaid`;
 - on Mollie: `payment-expired` and `webhook-id-only`;
 - on PayPal: `capture-pending`;
@@ -285,11 +285,12 @@ Pick the mock with `service` when the project has more than one.
 | `payment-expired` | The customer picks iDEAL and never comes back from the bank; Mollie expires the payment. The order must not be paid, and must say so (`order.values.expired`) |
 | `webhook-id-only` | Someone posts the id of an open, unpaid payment to the Mollie webhook. The app must fetch the payment, not take the call as news of a payment |
 | `capture-pending` | PayPal's order is COMPLETED but its capture comes back PENDING for review. The first capture completes later, the second is declined; the order is paid only when the money really moves |
-| `refund-fails-later` | A bank returns a Stripe refund or Paddle rejects a pending adjustment. The order must no longer show a full refund |
+| `refund-fails-later` | A bank returns a Stripe refund or Paddle rejects a pending adjustment. On Paddle the request must succeed and the order must stay unrefunded during review and after rejection |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
-| `renewal-retry-recovers` | A renewal declines. The customer adds a card and pays on Stripe's next retry or through Paddle's payment update checkout. Grant the period once |
-| `dunning-canceled` | Paddle retries the declined renewal. The account stays `past_due` without gaining a paid period, then becomes `canceled` |
-| `upgrade-prorated` | Halfway through a period the customer upgrades. Compare the single charge with `account.total` |
+| `renewal-retry-recovers` | A renewal declines. The customer adds a card and pays on Stripe's next retry or through Paddle's payment update checkout. Paddle also retries a later decline on the existing card. Grant one period for each recovery and one for the next normal renewal |
+| `dunning-canceled` | Paddle retries the declined renewal. Keep access while `past_due` without granting another period. Remove access when Paddle cancels |
+| `cancel-at-period-end` | Request cancellation through the app. Keep the plan active and paid features available until the scheduled date, then show cancellation and remove access |
+| `upgrade-prorated` | Halfway through a period the customer upgrades. Check for a 2xx response and a higher price. Compare the single positive prorated charge with `account.total` |
 | `tax-total` | Two checkouts use agnt's 20% test rate. Compare `order.total` with Paddle's `grand_total` with tax added and with tax included |
 | `dunning-unpaid` | Every retry fails and the account marks the subscription unpaid, which sends no deletion event |
 | `trial-ends-no-card` | A free trial started with no card ends as its `trial_settings` say: canceled, paused or past due. Needs `subscribe_trial` in `app.json` |
@@ -358,7 +359,7 @@ what your app shows then under `account.values.canceled`.
 For `tax-total`, use a price with `tax_mode` set to `account_setting` so both
 settings take effect. Set `order.total` to the field holding the grand total.
 
-For Paddle subscriptions, `subscribe` starts checkout with a recurring price.
+For Paddle subscriptions, `subscribe` must create exactly one transaction with a recurring price.
 The playbook pays at the mock and uses the response field named by `account_id`
 (default `id`) as `{account}`. Map `account.fulfilled` to the count of paid
 periods. Keep access while the account is `past_due`.
@@ -368,19 +369,27 @@ periods. Keep access while the account is `past_due`.
   "subscribe": { "method": "POST", "path": "/subscribe" },
   "account_id": "id",
   "upgrade": { "method": "POST", "path": "/upgrade/{account}" },
+  "cancel": { "method": "POST", "path": "/cancel/{account}" },
   "account": {
     "path": "/account/{account}", "field": "plan",
-    "fulfilled": "periods", "total": "total",
+    "fulfilled": "periods", "total": "total", "access": "paid_features",
     "values": { "active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"] }
   }
 }
 ```
 
+The optional `account.access` path points to a boolean in the account response.
+For example, `"paid_features": true` means paid features are available.
+Without this mapping, access checks are skipped with a reason and status
+checks still run. Only `cancel-at-period-end` needs the optional `cancel`
+request. It should schedule cancellation for the end of the billing period.
+
 The optional `upgrade` request moves the account to its higher plan.
 `account.total` names the upgrade amount in minor units. For immediate billing
 use the completed subscription update's `details.totals.grand_total`. For
 next-period billing use the extra amount on the next renewal, excluding the
-regular plan price. A missing request or reading leaves its checks incomplete.
+regular plan price. Both `tax-total` and `upgrade-prorated` poll for the expected
+amount for up to `wait_seconds` while the app processes its webhooks. A missing request or reading leaves its checks incomplete.
 
 Every Paddle playbook checks the five-second answer time for webhooks it sends.
 For `charge-timeout-retry`, reconcile a lost `POST /transactions` answer before

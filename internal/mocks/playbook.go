@@ -44,7 +44,8 @@ type appState struct {
 	// Total is where the order or account reading has the total the app recorded, in
 	// the currency's minor units. The pricing playbooks compare it with the
 	// gateway's.
-	Total string `json:"total"`
+	Total  string `json:"total"`
+	Access string `json:"access"`
 	// Currency is where the reading has the order's currency (an ISO code,
 	// any case), and Fulfilled how many times it was fulfilled (shipped,
 	// granted). Both are optional; checks that need them say so.
@@ -63,6 +64,7 @@ type appSpec struct {
 	Complete       *appRequest `json:"complete"`
 	Refund         *appRequest `json:"refund"`
 	Order          *appState   `json:"order"`
+	Cancel         *appRequest `json:"cancel"`
 	Upgrade        *appRequest `json:"upgrade"`
 	Subscribe      *appRequest `json:"subscribe"`
 	// SubscribeTrial starts a free trial without a payment method; its answer
@@ -108,7 +110,7 @@ func loadApp(dir string) (*appSpec, error) {
 		}
 		return nil
 	}
-	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "upgrade": a.Upgrade, "subscribe_trial": a.SubscribeTrial}
+	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "upgrade": a.Upgrade, "cancel": a.Cancel, "subscribe_trial": a.SubscribeTrial}
 	if a.Order != nil {
 		reqs["order"] = &a.Order.appRequest
 	}
@@ -364,6 +366,10 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "order":
 			if r.app.Order == nil || r.app.OrderID == "" {
 				missing = "order and order_id"
+			}
+		case "cancel":
+			if r.app.Cancel == nil {
+				missing = "cancel"
 			}
 		case "subscribe":
 			if r.app.Subscribe == nil || r.app.Account == nil {
@@ -876,8 +882,13 @@ func (r *Run) customerPays(p *purchase, card string) error {
 				fail = "the transaction is gone"
 			case t["status"] != "draft" && t["status"] != "ready":
 				fail = "the transaction is " + str(t["status"]) + ", not payable"
-			case pd.pay(t, c, "customer@example.com") == payDeclined:
-				fail = "the card was declined"
+			default:
+				switch pd.pay(t, c, "customer@example.com") {
+				case payDeclined:
+					fail = "the card was declined"
+				case payScheduleFailed:
+					fail = "could not schedule subscription work"
+				}
 			}
 			return
 		}

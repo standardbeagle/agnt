@@ -98,6 +98,7 @@ func (p *paddle) catalogItems(q *Req, sub object) ([]any, string, Reply) {
 		return nil, "", p.invalid("items", "provide 1 to 100 items")
 	}
 	var result []any
+	seen := map[string]bool{}
 	cur := str(sub["currency_code"])
 	cycle := asMap(sub["billing_cycle"])
 	for i, v := range items {
@@ -117,6 +118,10 @@ func (p *paddle) catalogItems(q *Req, sub object) ([]any, string, Reply) {
 			return nil, "", p.invalid("items", "subscription items must be recurring")
 		}
 		if c != nil {
+			if seen[id] {
+				return nil, "", p.Fail(q, FailUnsupported, 501, "duplicate recurring price")
+			}
+			seen[id] = true
 			if cycle != nil && !maps.Equal(c, cycle) {
 				if sub != nil {
 					return nil, "", p.Fail(q, FailUnsupported, 501, "changing the billing cycle is not supported")
@@ -230,25 +235,57 @@ func (p *paddle) applyCredit(t object, commit bool) {
 // details is shared by previews and real transactions. Only real transactions
 // allocate line IDs or commit customer credit.
 func (p *paddle) details(items []any, cur string, available int64) (object, int64) {
-	var lines []any
+	var lines, rates []any
 	var total, tax int64
+	byRate := map[string]object{}
 	for _, v := range items {
 		it := asMap(v)
+		credit, isCredit := v.(pdCreditItem)
+		if isCredit {
+			it = credit.item
+		}
 		pr, qty, pro := asMap(it["price"]), toInt(it["quantity"]), asMap(it["proration"])
-		amounts := p.lineTotals(pr, qty, pro)
-		total += pdAmount(amounts["total"])
-		tax += pdAmount(amounts["tax"])
-		lines = append(lines, object{"price_id": pr["id"], "quantity": qty, "proration": it["proration"], "tax_rate": p.settings.rate,
-			"unit_totals": p.lineTotals(pr, 1, pro), "totals": amounts, "product": p.ents[str(pr["product_id"])]})
+		rate := p.settings.rate
+		var amounts, unit object
+		if isCredit {
+			b := credit.basis
+			rate = b.rate
+			amount, tax := -b.total, -b.tax
+			if pro != nil {
+				amount, tax = pdRound(amount, pdProrationRate(pro)), pdRound(tax, pdProrationRate(pro))
+			}
+			amounts = pdTotals(amount, tax)
+			per := big.NewRat(1, qty)
+			unit = pdTotals(pdRound(amount, per), pdRound(tax, per))
+		} else {
+			amounts, unit = p.lineTotals(pr, qty, pro), p.lineTotals(pr, 1, pro)
+		}
+		a, t := pdAmount(amounts["total"]), pdAmount(amounts["tax"])
+		total += a
+		tax += t
+		group := byRate[rate]
+		if group == nil {
+			group = object{"tax_rate": rate}
+			byRate[rate] = group
+			rates = append(rates, group)
+		}
+		group["totals"] = pdTotals(a+pdAmount(dig(group, "totals", "total")), t+pdAmount(dig(group, "totals", "tax")))
+		lines = append(lines, object{"price_id": pr["id"], "quantity": qty, "proration": it["proration"], "tax_rate": rate, "unit_totals": unit, "totals": amounts, "product": p.ents[str(pr["product_id"])]})
 	}
 	tot := pdTotals(total, tax)
 	tot["currency_code"], tot["fee"], tot["earnings"] = cur, nil, nil
 	left := pdCredit(tot, available)
-	return object{"tax_rates_used": []any{object{"tax_rate": p.settings.rate, "totals": pdTotals(total, tax)}}, "line_items": lines, "totals": tot}, left
+	return object{"tax_rates_used": rates, "line_items": lines, "totals": tot}, left
 }
 
 func (p *paddle) transaction(src object, origin string, period object, items []any) object {
 	details, _ := p.details(items, str(src["currency_code"]), p.credits[pdKeyFor(src)])
+	items = slices.Clone(items)
+	for i, v := range items {
+		if credit, ok := v.(pdCreditItem); ok {
+			items[i] = credit.item
+		}
+	}
 	for _, l := range asList(details["line_items"]) {
 		asMap(l)["id"] = p.id("txnitm_")
 	}

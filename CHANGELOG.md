@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- Paddle's `cancel-at-period-end` playbook uses the new `cancel` request and
+  optional `account.access` reading. Paddle checks now cover access during
+  dunning, automatic recovery, the following renewal, pending refunds and
+  asynchronous totals. Plan changes credit billed units and defer full
+  changes to renewal when requested.
 - **Paddle Billing mocks and playbooks.** Advance subscriptions through renewals,
   payment recovery and cancellation. Check prorated upgrades, totals with tax
   added or included, lost checkout responses, refused or rejected refunds and

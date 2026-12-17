@@ -21,6 +21,22 @@ import (
 // paddleBugCases are the Paddle (and PayPal return-page) mistakes each
 // playbook must catch, in the check that names it. "id@gw" picks the shop.
 var paddleBugCases = []struct{ playbook, bug, check string }{
+	{"dunning-canceled@paddle", "revokes_on_past_due", "The app keeps access while past due"},
+	{"dunning-canceled@paddle", "access_after_cancel", "The app removes access when the subscription is canceled"},
+	{"cancel-at-period-end@paddle", "immediate_cancel", "Paddle schedules cancellation at period end"},
+	{"cancel-at-period-end@paddle", "revokes_on_scheduled_cancel", "The app keeps access until the cancellation takes effect"},
+	{"cancel-at-period-end@paddle", "ignores_cancel", "The app shows the subscription canceled"},
+	{"cancel-at-period-end@paddle", "access_after_cancel", "The app removes access"},
+	{"renewal-retry-recovers@paddle", "ignores_retry_success", "The subscription is active after automatic retry"},
+	{"renewal-retry-recovers@paddle", "misses_retry_grant", "The automatic retry grants one period"},
+	{"renewal-retry-recovers@paddle", "double_on_next_renewal", "The next renewal grants one more period"},
+	{"upgrade-prorated@paddle", "upgrade_noop", "Paddle has a higher-priced plan"},
+	{"upgrade-prorated@paddle", "upgrade_500", "The upgrade request succeeds"},
+	{"upgrade-prorated@paddle", "upgrade_redirect", "The upgrade request succeeds"},
+	{"upgrade-prorated@paddle", "upgrade_zero", "The prorated charge is positive"},
+	{"refund-fails-later@paddle", "refund_500", "The app accepts the refund request"},
+	{"refund-fails-later@paddle", "refund_redirect", "The app accepts the refund request"},
+	{"refund-fails-later@paddle", "refunded_while_pending", "The order is not shown refunded while Paddle reviews the refund"},
 	{"renewal-retry-recovers@paddle", "never_activates", "The subscription starts active"},
 	{"renewal-retry-recovers@paddle", "ignore_past_due", "The app shows the failed renewal"},
 	{"renewal-retry-recovers@paddle", "grants_on_renewal_created", "Nothing is granted for a failed renewal"},
@@ -28,7 +44,7 @@ var paddleBugCases = []struct{ playbook, bug, check string }{
 	{"renewal-retry-recovers@paddle", "double_provisions", "The recovered period is granted once"},
 	{"dunning-canceled@paddle", "grants_on_retry", "Nothing is granted during failed retries"},
 	{"dunning-canceled@paddle", "cancels_on_first_failure", "The subscription stays past due during dunning"},
-	{"dunning-canceled@paddle", "keeps_access_after_canceled", "The app revokes access when dunning cancels the subscription"},
+	{"dunning-canceled@paddle", "ignores_dunning_cancel", "The app shows the cancellation after dunning"},
 	{"upgrade-prorated@paddle", "own_math", "The app records Paddle's prorated amount"},
 	{"upgrade-prorated@paddle", "upgrade_twice", "The upgrade is charged once"},
 	{"tax-total@paddle", "rejects_prices", "The app accepts every webhook"},
@@ -38,7 +54,7 @@ var paddleBugCases = []struct{ playbook, bug, check string }{
 	{"charge-timeout-retry@paddle", "loses_payment,no_reconcile", "The order ends up paid"},
 	{"charge-timeout-retry@paddle", "two_checkouts", "Only one transaction for the order is paid"},
 	{"charge-timeout-retry@paddle", "slow_hook", "The app answers Paddle's webhooks within five seconds"},
-	{"refund-fails-later@paddle", "shows_refund_before_approval", "The order is not left refunded when the refund fails"},
+	{"refund-fails-later@paddle", "refunds_rejection", "The order is not left refunded when the refund fails"},
 	{"refund-too-much@paddle", "partial_is_full", "A partial refund does not mark the order refunded"},
 	{"refund-too-much@paddle", "swallows_refund_error", "The app reports the refused refund as failed"},
 	{"refund-too-much@paddle", "records_refused_refund", "A refused refund does not mark the order refunded"},
@@ -71,8 +87,11 @@ func openGatewayShop(t *testing.T, gw string, bugs ...string) *Set {
 	dir := t.TempDir()
 	app := strings.Replace(shopAppJSON, `"refund":`, `"complete": {"method": "POST", "path": "/success/{order}"}, "refund":`, 1)
 	app = strings.Replace(app, `"disputed": ["disputed"]`, `"disputed": ["disputed"], "expired": ["expired"]`, 1)
-	write(t, dir, ".agnt/mocks/app.json", app)
 	s := newShop(bugs...)
+	if s.bugs["async_totals"] {
+		app = strings.Replace(app, `"wait_seconds": 1`, `"wait_seconds": 3`, 1)
+	}
+	write(t, dir, ".agnt/mocks/app.json", app)
 	s.gw = gw
 	web := httptest.NewServer(s)
 	t.Cleanup(web.Close)
@@ -113,24 +132,59 @@ func (s *shop) paddleServe(r *http.Request, reply func(int, any)) bool {
 	switch p := r.URL.Path; {
 	case p == "/subscribe":
 		if s.pdBasic == "" {
-			s.pdBasic = s.paddlePrice("Plan", "900", true)
+			amount := "900"
+			if s.bugs["upgrade_zero"] {
+				amount = "899"
+			}
+			s.pdBasic = s.paddlePrice("Plan", amount, true)
 		}
 		if s.pdPro == "" {
-			s.pdPro = s.paddlePrice("Pro plan", "1900", true)
+			amount := "1900"
+			if s.bugs["upgrade_zero"] {
+				amount = "900"
+			}
+			s.pdPro = s.paddlePrice("Pro plan", amount, true)
 		}
 		code, c, _ := s.pdCall("POST", "/customers", object{"email": "sub@example.com"})
 		if code != 201 || s.pdBasic == "" || s.pdPro == "" {
 			reply(502, c)
 			return true
 		}
-		code, _, _ = s.pdCall("POST", "/transactions", object{"customer_id": dig(c, "data", "id"), "items": pdShopItems(s.pdBasic), "custom_data": object{"account": "acct1"}})
+		body := object{"customer_id": dig(c, "data", "id"), "items": pdShopItems(s.pdBasic), "custom_data": object{"account": "acct1"}}
+		if s.bugs["no_recurring"] {
+			reply(200, object{"id": "acct1"})
+			return true
+		}
+		if s.bugs["two_recurring"] {
+			s.pdCall("POST", "/transactions", body)
+		}
+		code, _, _ = s.pdCall("POST", "/transactions", body)
 		if code != 201 {
 			reply(502, object{})
 			return true
 		}
 		reply(200, object{"id": "acct1"})
 		return true
+	case p == "/cancel/acct1":
+		body := object{}
+		if s.bugs["immediate_cancel"] {
+			body["effective_from"] = "immediately"
+		}
+		code, out, _ := s.pdCall("POST", "/subscriptions/"+s.planID+"/cancel", body)
+		reply(code, out)
+		return true
 	case p == "/upgrade/acct1":
+		if s.bugs["upgrade_redirect"] {
+			reply(302, object{})
+			return true
+		}
+		if s.bugs["upgrade_500"] {
+			reply(500, object{})
+			return true
+		}
+		if s.bugs["upgrade_noop"] {
+			s.pdPro = s.pdBasic
+		}
 		mode := "prorated_immediately"
 		if s.bugs["deferred"] {
 			mode = "prorated_next_billing_period"
@@ -138,6 +192,7 @@ func (s *shop) paddleServe(r *http.Request, reply func(int, any)) bool {
 		patch := object{"items": pdShopItems(s.pdPro), "proration_billing_mode": mode}
 		code, out, _ := s.pdCall("PATCH", "/subscriptions/"+s.planID, patch)
 		if s.bugs["upgrade_twice"] {
+			patch["items"] = pdShopItems(s.paddlePrice("Premium", "2900", true))
 			code, out, _ = s.pdCall("PATCH", "/subscriptions/"+s.planID, patch)
 		}
 		if s.bugs["own_math"] {
@@ -146,9 +201,17 @@ func (s *shop) paddleServe(r *http.Request, reply func(int, any)) bool {
 		reply(code, out)
 		return true
 	case p == "/account/acct1":
-		reply(200, object{"plan": s.plan, "periods": s.periods, "total": s.pdTotal})
+		reply(200, object{"access": s.pdAccess, "plan": s.plan, "periods": s.periods, "total": s.pdTotal})
 		return true
 	case strings.HasPrefix(p, "/refund/"):
+		if s.bugs["refund_redirect"] {
+			reply(302, object{})
+			return true
+		}
+		if s.bugs["refund_500"] {
+			reply(500, object{})
+			return true
+		}
 		o := s.orders[strings.TrimPrefix(p, "/refund/")]
 		var in struct{ Amount string }
 		json.NewDecoder(r.Body).Decode(&in)
@@ -200,6 +263,7 @@ func (s *shop) paddleServe(r *http.Request, reply func(int, any)) bool {
 				if dig(t, "custom_data", "order") == id {
 					code, out, err = 201, object{"data": t}, nil
 					if s.bugs["two_checkouts"] {
+						body["custom_data"] = object{"reference": id}
 						// Both checkout links reach the customer, who pays both.
 						code, out, err = s.pdCall("POST", "/transactions", body)
 						for _, txn := range []any{t, out["data"]} {
@@ -318,7 +382,10 @@ func (s *shop) paddleEvent(ev map[string]any, reply func(int, any)) {
 	if first && strings.HasPrefix(typ, "adjustment.") {
 		order := s.orders[s.byPI[str(data["transaction_id"])]]
 		if order != nil {
-			premature := typ == "adjustment.created" && s.bugs["shows_refund_before_approval"]
+			if data["status"] == "rejected" && s.bugs["refunded_while_pending"] {
+				order.Status = "paid"
+			}
+			premature := typ == "adjustment.created" && s.bugs["refunded_while_pending"] || data["status"] == "rejected" && s.bugs["refunds_rejection"]
 			full := pdAmount(dig(data, "totals", "total")) == order.Total || s.bugs["partial_is_full"]
 			if premature || data["status"] == "approved" && full {
 				order.Status = "refunded"
@@ -430,7 +497,7 @@ func (s *shop) paddlePrice(name, amount string, monthly bool) string {
 }
 
 func (s *shop) paddleRecord(o *shopOrder, t object) {
-	o.Total = pdAmount(dig(t, "details", "totals", "grand_total"))
+	s.pdRecordTotal(&o.Total, t)
 	if s.bugs["records_price"] {
 		o.Total = 2000
 	}
@@ -443,12 +510,19 @@ func (s *shop) paddleAccountEvent(typ string, data object) {
 	id := str(data["id"])
 	if strings.HasPrefix(typ, "subscription.") {
 		s.planID = id
+		scheduled := dig(data, "scheduled_change", "action") == "cancel"
 		status := str(data["status"])
+		s.pdAccess = status == "active" && !(scheduled && s.bugs["revokes_on_scheduled_cancel"]) ||
+			status == "past_due" && !s.bugs["revokes_on_past_due"] ||
+			status == "canceled" && s.bugs["access_after_cancel"]
 		// A broken status handler can miss the change on both the
 		// dedicated event and subscription.updated.
 		switch status {
 		case "active":
-			if s.bugs["never_activates"] || s.plan == "past_due" && s.bugs["ignores_recovery"] {
+			if s.bugs["ignores_retry_success"] && s.pdRenewals == 2 && s.plan == "past_due" {
+				return
+			}
+			if s.bugs["never_activates"] || s.plan == "past_due" && s.pdRenewals == 1 && s.bugs["ignores_recovery"] {
 				return
 			}
 		case "past_due":
@@ -456,7 +530,7 @@ func (s *shop) paddleAccountEvent(typ string, data object) {
 				return
 			}
 		case "canceled":
-			if s.bugs["keeps_access_after_canceled"] {
+			if s.bugs["ignores_cancel"] || s.bugs["ignores_dunning_cancel"] {
 				return
 			}
 		}
@@ -468,6 +542,9 @@ func (s *shop) paddleAccountEvent(typ string, data object) {
 	}
 	switch typ {
 	case "transaction.created":
+		if data["origin"] == "subscription_recurring" {
+			s.pdRenewals++
+		}
 		if s.bugs["grants_on_renewal_created"] && data["origin"] == "subscription_recurring" {
 			s.periods++
 			s.paidInv[id] = true
@@ -480,16 +557,24 @@ func (s *shop) paddleAccountEvent(typ string, data object) {
 			s.periods++
 		}
 	case "transaction.paid":
-		if s.bugs["double_provisions"] {
+		if s.bugs["double_provisions"] && s.pdRenewals == 1 {
 			s.periods++
 		}
 	case "transaction.completed":
+		if data["origin"] == "subscription_recurring" {
+			if s.pdRenewals == 2 && s.bugs["misses_retry_grant"] {
+				return
+			}
+			if s.pdRenewals == 3 && s.bugs["double_on_next_renewal"] {
+				s.periods++
+			}
+		}
 		if !s.paidInv[id] {
 			s.periods++
 			s.paidInv[id] = true
 		}
 		if data["origin"] == "subscription_update" && !s.bugs["own_math"] {
-			s.pdTotal = pdAmount(dig(data, "details", "totals", "grand_total"))
+			s.pdRecordTotal(&s.pdTotal, data)
 		}
 		if data["origin"] == "subscription_recurring" && s.bugs["deferred"] {
 			s.pdTotal = pdAmount(dig(data, "details", "totals", "grand_total")) - 1900
@@ -548,5 +633,47 @@ func TestPaddleReviewAndSettings(t *testing.T) {
 	srv.mu.Unlock()
 	if rep.Result != "passed" || settings != (pdSettings{"0", "external", "cancel"}) {
 		t.Errorf("settings %v: %s", settings, dump(rep))
+	}
+}
+
+func (s *shop) pdRecordTotal(dst *int64, t object) {
+	amount := pdAmount(dig(t, "details", "totals", "grand_total"))
+	if !s.bugs["async_totals"] {
+		*dst = amount
+		return
+	}
+	time.AfterFunc(1500*time.Millisecond, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		*dst = amount
+	})
+}
+
+func TestPaddleAsyncTotals(t *testing.T) {
+	for _, id := range []string{"tax-total", "upgrade-prorated"} {
+		if rep := play(t, openShopOn(t, "paddle", "async_totals"), id, 42); rep.Result != "passed" {
+			t.Error(dump(rep))
+		}
+	}
+}
+
+func TestPaddleSubscriptionSetup(t *testing.T) {
+	for _, bug := range []string{"no_recurring", "two_recurring"} {
+		rep := play(t, openShopOn(t, "paddle", bug), "dunning-canceled", 42)
+		if rep.Result != "could_not_run" || !strings.Contains(rep.Reason, "exactly one recurring") {
+			t.Error(dump(rep))
+		}
+	}
+	set := openShopOn(t, "paddle")
+	write(t, set.opts.ProjectDir, AppFile, strings.Replace(shopAppJSON, `"access":"access",`, "", 1))
+	rep := play(t, set, "dunning-canceled", 42)
+	skipped := 0
+	for _, c := range rep.Checks {
+		if c.Result == "not_checked" && !c.NotApplicable && strings.Contains(c.Why, "account.access") {
+			skipped++
+		}
+	}
+	if rep.Result != "incomplete" || skipped != 2 {
+		t.Fatal(dump(rep))
 	}
 }

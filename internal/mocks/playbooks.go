@@ -233,6 +233,10 @@ func chargeTimeout(r *Run) error {
 		return err
 	}
 	r.step("the provider's answer to the first payment call will be lost")
+	from := 0
+	if pd := r.pay.paddle(); pd != nil {
+		r.pay.with(func() { from = len(pd.order) })
+	}
 	p, err := r.start()
 	if err != nil {
 		return err
@@ -255,7 +259,7 @@ func chargeTimeout(r *Run) error {
 	if p.id == "" {
 		return fmt.Errorf("the app made no payment at the mock")
 	}
-	if r.pay.paid() == 0 {
+	if (r.pay.paddle() != nil && r.paddleCompleted(from) == 0) || (r.pay.paddle() == nil && r.pay.paid() == 0) {
 		if err := r.customerPays(p, cardGood); err != nil {
 			return fmt.Errorf("the customer could not pay: %w", err)
 		}
@@ -272,7 +276,7 @@ func chargeTimeout(r *Run) error {
 	for _, c := range calls {
 		if lost == "" && strings.Contains(c.Fault, "answer-lost") {
 			if r.pay.paddle() != nil {
-				return r.paddleRetryChecks(p)
+				return r.paddleRetryChecks(p, from)
 			}
 			lost, key, shown = c.Operation+" "+c.Path, c.keyHash, c.IdempotencyKey
 			continue

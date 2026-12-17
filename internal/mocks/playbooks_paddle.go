@@ -219,18 +219,23 @@ func (r *Run) paddleAnswerTime() {
 	r.check(name, !failed && slowest <= 5000, fmt.Sprintf("slowest attempt %.2f ms", slowest), "Paddle retries unanswered webhooks. Acknowledge within five seconds and process asynchronously.")
 }
 
-func (r *Run) paddleRetryChecks(p *purchase) error {
-	r.notApplicable("The retry carries the same idempotency key", "Paddle documents no idempotency key for POST /transactions")
+func (r *Run) paddleCompleted(from int) int {
 	pd := r.pay.paddle()
 	n := 0
 	r.pay.with(func() {
-		for _, id := range pd.order {
+		for _, id := range pd.order[from:] {
 			t := pd.ents[id]
-			if strings.HasPrefix(id, "txn_") && t["status"] == "completed" && (id == p.id || dig(t, "custom_data", "order") == p.order) {
+			if strings.HasPrefix(id, "txn_") && t["status"] == "completed" && t["origin"] == "api" {
 				n++
 			}
 		}
 	})
+	return n
+}
+
+func (r *Run) paddleRetryChecks(p *purchase, from int) error {
+	r.notApplicable("The retry carries the same idempotency key", "Paddle documents no idempotency key for POST /transactions")
+	n := r.paddleCompleted(from)
 	r.check("Only one transaction for the order is paid", n == 1, fmt.Sprintf("%d completed transactions", n), "Reconcile a lost answer before collecting payment again.")
 	got := r.orderIs(p, "paid")
 	r.check("The order ends up paid", got == "paid", got, "The money was taken and the order does not show it.")
@@ -316,6 +321,17 @@ func paddleRefundRejected(r *Run) error {
 	full := r.pay.charged(p)
 	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(full)})
 	r.step("the app requests a full refund of %d: %s", full, a)
+	if !r.check("The app accepts the refund request", a.ok() && a.status < 300, a.String(), "Return a successful response when the refund enters review.") {
+		return nil
+	}
+	r.tookAll(r.flush())
+	r.quiet()
+	const pending = "The order is not shown refunded while Paddle reviews the refund"
+	if len(r.app.Order.Values["refunded"]) == 0 {
+		r.skip(pending, "Set order.values.refunded in "+AppFile+".")
+	} else {
+		r.isNot(pending, r.app.Order, p.vars, "refunded", "Wait for approval before recording the refund.")
+	}
 	if err := r.paddleReview(p, true); err != nil {
 		return err
 	}

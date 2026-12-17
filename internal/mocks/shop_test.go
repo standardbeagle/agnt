@@ -24,31 +24,33 @@ import (
 // shop is a small made-up store: the app under test for every playbook. With
 // no bugs it does everything right. Each bug is one common mistake.
 type shop struct {
-	mu        sync.Mutex
-	bugs      map[string]bool
-	stripeURL string
-	mailURL   string
-	paypalURL string
-	secret    string
-	paypal    bool
-	gw        string // "paddle" for a Paddle shop; stripe or paypal otherwise
-	pdURL     string
-	pdSecret  string
-	pdPrice   string
-	pdBasic   string
-	pdPro     string
-	pdTotal   int64
-	pdBlocked bool
-	appURL    string
-	orders    map[string]*shopOrder
-	byPI      map[string]string
-	seen      map[string]bool
-	plan      string
-	planID    string
-	periods   int
-	paidInv   map[string]bool
-	n         int
-	client    *http.Client
+	mu         sync.Mutex
+	bugs       map[string]bool
+	stripeURL  string
+	mailURL    string
+	paypalURL  string
+	secret     string
+	paypal     bool
+	gw         string // "paddle" for a Paddle shop; stripe or paypal otherwise
+	pdURL      string
+	pdSecret   string
+	pdPrice    string
+	pdBasic    string
+	pdPro      string
+	pdTotal    int64
+	pdAccess   bool
+	pdRenewals int
+	pdBlocked  bool
+	appURL     string
+	orders     map[string]*shopOrder
+	byPI       map[string]string
+	seen       map[string]bool
+	plan       string
+	planID     string
+	periods    int
+	paidInv    map[string]bool
+	n          int
+	client     *http.Client
 }
 
 type shopOrder struct {
@@ -567,9 +569,10 @@ const shopAppJSON = `{
   "order": {"path": "/orders/{order}", "field": "status", "total": "total", "currency": "currency", "fulfilled": "shipments", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
+  "cancel": {"method":"POST","path":"/cancel/{account}"},
   "upgrade": {"method":"POST", "path":"/upgrade/{account}"},
   "account_id": "id",
-  "account": {"path": "/account/{account}", "field": "plan", "total":"total", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"], "action_required": ["action_required"]}},
+  "account": {"path": "/account/{account}", "field": "plan", "access":"access", "total":"total", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"], "action_required": ["action_required"]}},
   "subscribe_trial": {"method": "POST", "path": "/subscribe_trial"},
   "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
   "wait_seconds": 1
@@ -759,7 +762,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		covered[id] = true
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
 			rep := play(t, openShopOn(t, gw, strings.Split(c.bug, ",")...), id, 7)
-			if gw == "paddle" && slices.Contains([]string{"renewal-retry-recovers", "dunning-canceled", "upgrade-prorated", "tax-total", "charge-timeout-retry", "refund-too-much", "refund-fails-later"}, id) {
+			if gw == "paddle" && slices.Contains([]string{"renewal-retry-recovers", "dunning-canceled", "cancel-at-period-end", "upgrade-prorated", "tax-total", "charge-timeout-retry", "refund-too-much", "refund-fails-later"}, id) {
 				if rep.Result != "failed" {
 					t.Fatalf("expected a failed run: %s", dump(rep))
 				}

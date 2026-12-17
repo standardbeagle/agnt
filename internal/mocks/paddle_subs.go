@@ -16,6 +16,7 @@ type pdSub struct {
 	anchor                    int
 	start, end                time.Time
 	pending                   []any
+	billed                    map[string][]pdBasis
 	updateMode                string // last committed item change, for the upgrade playbook
 	continuePeriod, pausedDue bool
 }
@@ -61,15 +62,19 @@ func (p *paddle) subItems(items []any, sub object, now string, billed bool) []an
 	for _, v := range items {
 		it := asMap(v)
 		price := asMap(it["price"])
+		itemBilled := billed
 		item := object{"status": "active", "quantity": it["quantity"], "recurring": true, "created_at": now, "updated_at": now,
 			"previously_billed_at": nil, "next_billed_at": sub["next_billed_at"], "trial_dates": nil, "price": price, "product": p.ents[str(price["product_id"])]}
 		for _, old := range asList(sub["items"]) {
 			if dig(old, "price", "id") == price["id"] {
 				item["created_at"], item["previously_billed_at"] = asMap(old)["created_at"], asMap(old)["previously_billed_at"]
+				if toInt(it["quantity"]) <= toInt(dig(old, "quantity")) {
+					itemBilled = false
+				}
 				break
 			}
 		}
-		if billed {
+		if itemBilled {
 			item["previously_billed_at"] = now
 		}
 		out = append(out, item)
@@ -83,6 +88,8 @@ func (p *paddle) readyRecurring(t object) {
 	}
 	if t["address_id"] == nil {
 		t["address_id"] = p.id("add_")
+		now := p.now()
+		p.emit("address.created", object{"id": t["address_id"], "customer_id": t["customer_id"], "description": nil, "first_line": nil, "second_line": nil, "city": nil, "postal_code": "10021", "region": nil, "country_code": "US", "status": "active", "custom_data": nil, "import_meta": nil, "created_at": now, "updated_at": now})
 	}
 	p.emit("transaction.updated", t)
 	if t["status"] == "draft" {
@@ -92,10 +99,10 @@ func (p *paddle) readyRecurring(t object) {
 	}
 }
 
-func (p *paddle) subscribe(t object, card paddleCard) {
+func (p *paddle) subscribe(t object, card paddleCard) error {
 	items := pdRecurring(asList(t["items"]))
 	if len(items) == 0 {
-		return
+		return nil
 	}
 	now := p.billingTime()
 	id := p.id("sub_")
@@ -109,6 +116,7 @@ func (p *paddle) subscribe(t object, card paddleCard) {
 	p.subs[id] = s
 	s.period(now)
 	sub["items"] = p.subItems(items, sub, pdTime(now), true)
+	s.resetBilled(asList(dig(t, "details", "line_items")))
 	p.keep(sub)
 	t["subscription_id"] = id
 	created := maps.Clone(sub)
@@ -117,7 +125,7 @@ func (p *paddle) subscribe(t object, card paddleCard) {
 	p.emit("subscription.activated", sub)
 	p.emit("transaction.updated", t)
 	t["billing_period"] = sub["current_billing_period"]
-	p.planRenewal(s)
+	return p.planRenewal(s)
 }
 
 func (s *pdSub) period(start time.Time) {
@@ -153,7 +161,7 @@ func (p *paddle) unplan(id string) {
 	p.srv.jobs = slices.DeleteFunc(p.srv.jobs, func(j *job) bool { return j.owner == id })
 }
 
-func (p *paddle) plan(id string, at time.Time, name string, run func()) {
+func (p *paddle) plan(id string, at time.Time, name string, run func()) error {
 	srv := p.srv
 	p.unplan(id)
 	if err := srv.plan("", at.Unix(), name+" "+id, run); err != nil {
@@ -161,18 +169,23 @@ func (p *paddle) plan(id string, at time.Time, name string, run func()) {
 		if srv.request != nil {
 			srv.request.Note("%s", msg)
 		}
-		srv.set.record(&Call{At: pdTime(p.billingTime()), Service: srv.cfg.Name, Method: "SCHEDULE", Path: name, Status: 501, Notes: []string{msg}})
+		srv.set.record(&Call{At: pdTime(p.billingTime()), Service: srv.cfg.Name, Method: "SCHEDULE", Path: name, Status: 503, Notes: []string{msg}})
 		if warn := srv.set.opts.Warn; warn != nil {
 			warn(srv.cfg.Name, msg)
 		}
-		return
+		return err
 	}
 	srv.jobs[len(srv.jobs)-1].owner = id
+	return nil
 }
 
-func (p *paddle) planRenewal(s *pdSub) {
+func (p *paddle) scheduleFailure() Reply {
+	return p.fail(503, "shared", "service_unavailable", "Paddle mock could not schedule subscription work.")
+}
+
+func (p *paddle) planRenewal(s *pdSub) error {
 	sub := s.data
-	p.plan(str(sub["id"]), s.end, "renewal", func() {
+	return p.plan(str(sub["id"]), s.end, "renewal", func() {
 		if sub["status"] != "active" && sub["status"] != "past_due" {
 			return
 		}
@@ -186,11 +199,18 @@ func (p *paddle) planRenewal(s *pdSub) {
 	})
 }
 
-func (p *paddle) renew(s *pdSub) {
+func (p *paddle) renew(s *pdSub) error {
 	items := append(pdTxItems(s.data), s.pending...)
 	s.pending = nil
-	p.bill(s, "subscription_recurring", asMap(s.data["current_billing_period"]), items, false)
-	p.planRenewal(s)
+	_, err := p.bill(s, "subscription_recurring", asMap(s.data["current_billing_period"]), items, nil)
+	if s.data["status"] == "paused" || s.data["status"] == "canceled" {
+		return err
+	}
+	nextErr := p.planRenewal(s)
+	if err != nil {
+		return err
+	}
+	return nextErr
 }
 
 // setSubCard lets playbooks force a decline or recovery without changing
@@ -216,19 +236,35 @@ func (s *pdSub) automaticCard() paddleCard {
 
 // bill follows GET /simulation-types, subscription_renewal, up through
 // transaction.updated. collect supplies the payment and completion events.
-func (p *paddle) bill(s *pdSub, origin string, period object, items []any, prevent bool) bool {
+func (p *paddle) bill(s *pdSub, origin string, period object, items []any, commit func()) (bool, error) {
 	t := p.transaction(s.data, origin, period, items)
+	if origin == "subscription_update" {
+		for _, v := range asList(dig(t, "details", "line_items")) {
+			line := asMap(v)
+			if toInt(line["quantity"]) <= 0 {
+				continue
+			}
+			minutes := int64(s.end.Sub(s.start) / time.Minute)
+			if line["proration"] != nil {
+				minutes = int64(s.end.Sub(p.billingTime()) / time.Minute)
+			}
+			id := str(line["price_id"])
+			s.billed[id] = append(s.billed[id], pdBilled(line, minutes))
+		}
+	} else if origin == "subscription_recurring" {
+		s.resetBilled(asList(dig(t, "details", "line_items"))[:len(asList(s.data["items"]))])
+	}
 	p.applyCredit(t, true)
 	t["status"], t["billed_at"] = "billed", p.now()
 	p.emit("transaction.billed", t)
 	t["updated_at"] = t["billed_at"]
 	p.emit("transaction.updated", t)
-	if p.collect(t, s.automaticCard(), false) == payDone {
-		return true
+	if p.collect(t, s.automaticCard(), false, commit) == payDone {
+		return true, nil
 	}
-	if prevent {
+	if commit != nil {
 		p.cancelTxn(t)
-		return false
+		return false, nil
 	}
 	t["status"] = "past_due"
 	p.emit("transaction.past_due", t)
@@ -243,28 +279,31 @@ func (p *paddle) bill(s *pdSub, origin string, period object, items []any, preve
 	if cut := s.end.AddDate(0, 0, -1); cut.Before(end) {
 		end = cut
 	}
-	p.dunning(s, t, first, end, 0)
-	return false
+	return false, p.dunning(s, t, first, end, 0)
 }
 
-func (p *paddle) dunning(s *pdSub, t object, first, end time.Time, index int) {
+func (p *paddle) dunning(s *pdSub, t object, first, end time.Time, index int) error {
 	days := [...]int{1, 3, 5, 7, 14, 21, 28}
 	if index < len(days) {
 		at := first.AddDate(0, 0, days[index])
 		if !at.After(end) {
-			p.plan(str(t["id"]), at, "retry", func() {
-				if s.data["status"] == "past_due" && t["status"] == "past_due" && p.collect(t, s.automaticCard(), false) == payDeclined {
+			return p.plan(str(t["id"]), at, "retry", func() {
+				if s.data["status"] == "past_due" && t["status"] == "past_due" && p.collect(t, s.automaticCard(), false, nil) == payDeclined {
 					p.dunning(s, t, first, end, index+1)
 				}
 			})
-			return
 		}
 	}
-	p.plan(str(t["id"]), end, "end dunning", func() {
+	finish := func() {
 		if t["status"] == "past_due" && s.data["status"] == "past_due" && p.settings.end != "stay" {
 			p.stopSub(s, p.settings.end, "", pdDunning)
 		}
-	})
+	}
+	if !end.After(p.billingTime()) {
+		finish()
+		return nil
+	}
+	return p.plan(str(t["id"]), end, "end dunning", finish)
 }
 
 func (p *paddle) overdue(s *pdSub) []object {
@@ -283,7 +322,7 @@ func (p *paddle) recoverPayment(t object, card paddleCard, checkout bool) {
 	if checkout {
 		s.card = card
 		for _, other := range p.overdue(s) {
-			p.collect(other, s.automaticCard(), false)
+			p.collect(other, s.automaticCard(), false, nil)
 		}
 	}
 	if s.data["status"] == "past_due" && len(p.overdue(s)) == 0 {
@@ -311,6 +350,8 @@ func (p *paddle) paymentTxn(q *Req) Reply {
 	if s.data["status"] != "active" {
 		return p.invalid("subscription_id", "only active and past_due subscriptions can update payment details")
 	}
+	// OpenAPI GET update-payment-method-transaction uses a zero-length transaction
+	// period and rate zero over the full current period on each item.
 	items := pdTxItems(s.data)
 	for _, it := range items {
 		asMap(it)["proration"] = object{"rate": "0", "billing_period": s.data["current_billing_period"]}
@@ -341,7 +382,8 @@ const (
 	pdDunning
 )
 
-func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) {
+func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) error {
+	var err error
 	sub := s.data
 	p.unplan(str(sub["id"]))
 	s.pausedDue = sub["status"] == "past_due"
@@ -356,6 +398,7 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) {
 	}
 	sub["next_billed_at"], sub["current_billing_period"], sub["scheduled_change"] = nil, nil, nil
 	if action == "cancel" {
+		sub["paused_at"] = nil
 		sub["status"], sub["canceled_at"] = "canceled", p.now()
 		s.pending = nil
 	} else {
@@ -368,7 +411,7 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) {
 			}
 		}
 		if resume != "" {
-			p.planResume(s, resume)
+			err = p.planResume(s, resume)
 		}
 	}
 	// For a scheduled pause or cancel, subscription.updated was emitted
@@ -379,19 +422,21 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) {
 		p.updated(s)
 	}
 	p.emit("subscription."+str(sub["status"]), sub)
+	return err
 }
 
-func (p *paddle) planResume(s *pdSub, at string) {
+func (p *paddle) planResume(s *pdSub, at string) error {
 	when, _ := time.Parse(time.RFC3339, at)
 	s.data["scheduled_change"] = pdChange("resume", at, "")
 	s.data["next_billed_at"] = at
 	if s.continuePeriod {
 		s.data["next_billed_at"] = pdTime(s.end)
 	}
-	p.plan(str(s.data["id"]), when, "resume", func() { p.resume(s) })
+	return p.plan(str(s.data["id"]), when, "resume", func() { p.resume(s) })
 }
 
-func (p *paddle) resume(s *pdSub) {
+func (p *paddle) resume(s *pdSub) error {
+	var err error
 	sub := s.data
 	sub["status"], sub["paused_at"], sub["scheduled_change"] = "active", nil, nil
 	if s.continuePeriod {
@@ -404,15 +449,16 @@ func (p *paddle) resume(s *pdSub) {
 	p.updated(s)
 	p.emit("subscription.resumed", sub)
 	if s.continuePeriod {
-		p.planRenewal(s)
+		err = p.planRenewal(s)
 	} else {
-		p.renew(s)
+		err = p.renew(s)
 	}
 	if sub["status"] == "active" && len(p.overdue(s)) > 0 {
 		sub["status"] = "past_due"
 		p.emit("subscription.past_due", sub)
 		p.updated(s)
 	}
+	return err
 }
 
 func (p *paddle) fields(q *Req, allowed ...string) Reply {
@@ -483,10 +529,14 @@ func (p *paddle) changeSub(action string) func(*Req) Reply {
 			}
 			s.continuePeriod = cont
 			if immediate {
-				p.resume(s)
+				if err := p.resume(s); err != nil {
+					return p.scheduleFailure()
+				}
 			} else {
 				if paused {
-					p.planResume(s, pdTime(at))
+					if err := p.planResume(s, pdTime(at)); err != nil {
+						return p.scheduleFailure()
+					}
 				} else {
 					asMap(sub["scheduled_change"])["resume_at"] = pdTime(at)
 				}
@@ -520,7 +570,9 @@ func (p *paddle) changeSub(action string) func(*Req) Reply {
 		}
 		s.continuePeriod = cont
 		if from == "immediately" {
-			p.stopSub(s, action, resume, pdImmediate)
+			if err := p.stopSub(s, action, resume, pdImmediate); err != nil {
+				return p.scheduleFailure()
+			}
 		} else {
 			sub["scheduled_change"] = pdChange(action, pdTime(s.end), resume)
 			sub["next_billed_at"] = nil
