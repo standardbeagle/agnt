@@ -399,6 +399,7 @@ func (s *Set) start(c ServiceConfig) error {
 	}
 	srv.setRoutes(ops)
 	srv.faults = proxy.NewChaosEngine(nil)
+	srv.routeFaults()
 	if !s.opts.NoListen {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
 		if err != nil && c.Port != 0 {
@@ -489,8 +490,9 @@ func (s *Set) Reset(seed uint64) {
 		srv.prov.Reset()
 		srv.gen++
 		srv.idem, srv.keys, srv.inflight = map[string]*idemEntry{}, nil, map[string]bool{}
-		srv.mu.Unlock()
 		srv.faults.Clear()
+		srv.routeFaults()
+		srv.mu.Unlock()
 	}
 	s.faultWarnings.Clear()
 	s.mu.Lock()

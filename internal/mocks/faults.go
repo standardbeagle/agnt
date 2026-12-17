@@ -76,58 +76,9 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	if name := s.State().Running; name != "" {
 		return Fault{}, fmt.Errorf("the playbook %s is running and sets its own faults; wait for its report", name)
 	}
-	rule := &proxy.ChaosRule{Type: proxy.ChaosType(f.Type), Enabled: true, URLPattern: f.Path, MaxHits: f.MaxHits, Probability: f.Probability}
-	switch rule.Type {
-	case proxy.ChaosHTTPError:
-		if len(f.Status) == 0 {
-			return Fault{}, fmt.Errorf("an http_error fault needs status, such as [500] or [429, 503]")
-		}
-		for _, c := range f.Status {
-			if c < 400 || c > 599 {
-				return Fault{}, fmt.Errorf("status %d is not an error status (400-599)", c)
-			}
-		}
-		rule.ErrorCodes, rule.ErrorMessage = f.Status, f.Message
-	case proxy.ChaosLatency:
-		if f.LatencyMs <= 0 || f.LatencyMs > maxDelayMS {
-			return Fault{}, fmt.Errorf("a latency fault needs latency_ms between 1 and %d", maxDelayMS)
-		}
-		rule.MinLatencyMs, rule.MaxLatencyMs = f.LatencyMs, f.LatencyMs
-	case proxy.ChaosPacketLoss, proxy.ChaosLostResponse:
-	default:
-		return Fault{}, fmt.Errorf("fault type %q is not one a mock can act out; use one of %s", f.Type, strings.Join(FaultTypes, ", "))
-	}
-	// A field the type does not use is refused, not ignored: the caller meant
-	// something the fault would not do.
-	if rule.Type != proxy.ChaosHTTPError && (len(f.Status) > 0 || f.Message != "") {
-		return Fault{}, fmt.Errorf("status and message apply only to an http_error fault, not %s", f.Type)
-	}
-	if rule.Type != proxy.ChaosLatency && f.LatencyMs != 0 {
-		return Fault{}, fmt.Errorf("latency_ms applies only to a latency fault, not %s; add a latency fault beside it to slow it down", f.Type)
-	}
-	if f.Probability < 0 || f.Probability > 1 {
-		return Fault{}, fmt.Errorf("probability must be between 0 and 1")
-	}
-	if f.MaxHits < 0 {
-		return Fault{}, fmt.Errorf("max_hits must not be negative")
-	}
-	if len(f.Message) > 500 || len(f.Status) > 10 || len(f.Methods) > len(faultMethods) {
-		return Fault{}, fmt.Errorf("message is at most 500 characters, status at most 10 codes, methods at most %d", len(faultMethods))
-	}
-	if len(f.Path) > maxFaultPath {
-		return Fault{}, fmt.Errorf("path is over %d characters", maxFaultPath)
-	}
-	if f.Path != "" {
-		if _, err := regexp.Compile(f.Path); err != nil {
-			return Fault{}, fmt.Errorf("path is not a regular expression: %v", err)
-		}
-	}
-	for _, m := range f.Methods {
-		m = strings.ToUpper(m)
-		if !slices.Contains(faultMethods, m) {
-			return Fault{}, fmt.Errorf("method %q is not one of %s", clip(m, 20), strings.Join(faultMethods, ", "))
-		}
-		rule.Methods = append(rule.Methods, m)
+	rule, err := faultRule(f)
+	if err != nil {
+		return Fault{}, err
 	}
 	srv.mu.Lock()
 	if len(srv.faults.Snapshot().Rules) >= maxFaults {
@@ -137,7 +88,7 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	// Ids are numbered across the set, so one names one fault whatever the
 	// service: clear with an id and no service removes exactly that one.
 	rule.ID = fmt.Sprintf("fault-%d", s.faultSeq.Add(1))
-	err := srv.faults.AddRule(rule)
+	err = srv.faults.AddRule(rule)
 	if err == nil {
 		srv.faults.Enable()
 	}
@@ -156,6 +107,80 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 		s.faultWarnings.Store(rule.ID, out.Warning)
 	}
 	return out, nil
+}
+
+// faultRule checks a fault and turns it into the engine's rule. A field the
+// type does not use is refused, not ignored.
+func faultRule(f FaultSpec) (*proxy.ChaosRule, error) {
+	rule := &proxy.ChaosRule{Type: proxy.ChaosType(f.Type), Enabled: true, URLPattern: f.Path, MaxHits: f.MaxHits, Probability: f.Probability}
+	switch rule.Type {
+	case proxy.ChaosHTTPError:
+		if len(f.Status) == 0 {
+			return nil, fmt.Errorf("an http_error fault needs status, such as [500] or [429, 503]")
+		}
+		for _, c := range f.Status {
+			if c < 400 || c > 599 {
+				return nil, fmt.Errorf("status %d is not an error status (400-599)", c)
+			}
+		}
+		rule.ErrorCodes, rule.ErrorMessage = f.Status, f.Message
+	case proxy.ChaosLatency:
+		if f.LatencyMs <= 0 || f.LatencyMs > maxDelayMS {
+			return nil, fmt.Errorf("a latency fault needs latency_ms between 1 and %d", maxDelayMS)
+		}
+		rule.MinLatencyMs, rule.MaxLatencyMs = f.LatencyMs, f.LatencyMs
+	case proxy.ChaosPacketLoss, proxy.ChaosLostResponse:
+	default:
+		return nil, fmt.Errorf("fault type %q is not one a mock can act out; use one of %s", f.Type, strings.Join(FaultTypes, ", "))
+	}
+	// A field the type does not use is refused, not ignored: the caller meant
+	// something the fault would not do.
+	if rule.Type != proxy.ChaosHTTPError && (len(f.Status) > 0 || f.Message != "") {
+		return nil, fmt.Errorf("status and message apply only to an http_error fault, not %s", f.Type)
+	}
+	if rule.Type != proxy.ChaosLatency && f.LatencyMs != 0 {
+		return nil, fmt.Errorf("latency_ms applies only to a latency fault, not %s; add a latency fault beside it to slow it down", f.Type)
+	}
+	if f.Probability < 0 || f.Probability > 1 {
+		return nil, fmt.Errorf("probability must be between 0 and 1")
+	}
+	if f.MaxHits < 0 {
+		return nil, fmt.Errorf("max_hits must not be negative")
+	}
+	if len(f.Message) > 500 || len(f.Status) > 10 || len(f.Methods) > len(faultMethods) {
+		return nil, fmt.Errorf("message is at most 500 characters, status at most 10 codes, methods at most %d", len(faultMethods))
+	}
+	if len(f.Path) > maxFaultPath {
+		return nil, fmt.Errorf("path is over %d characters", maxFaultPath)
+	}
+	if f.Path != "" {
+		if _, err := regexp.Compile(f.Path); err != nil {
+			return nil, fmt.Errorf("path is not a regular expression: %v", err)
+		}
+	}
+	for _, m := range f.Methods {
+		m = strings.ToUpper(m)
+		if !slices.Contains(faultMethods, m) {
+			return nil, fmt.Errorf("method %q is not one of %s", clip(m, 20), strings.Join(faultMethods, ", "))
+		}
+		rule.Methods = append(rule.Methods, m)
+	}
+	return rule, nil
+}
+
+// forRoute is a route's fault (custom mock files): it acts on the route's
+// method and path, its :params matching any one segment.
+func (f FaultSpec) forRoute(method, path string) FaultSpec {
+	segs := strings.Split(path, "/")
+	for i, s := range segs {
+		if strings.HasPrefix(s, ":") {
+			segs[i] = "[^/]+"
+		} else {
+			segs[i] = regexp.QuoteMeta(s)
+		}
+	}
+	f.Path, f.Methods = "^"+strings.Join(segs, "/")+"$", []string{method}
+	return f
 }
 
 // reachesAnOp reports whether a fault's path and methods match one of the
@@ -202,7 +227,15 @@ func (s *Set) ClearFaults(service, id string) error {
 			for _, r := range s.servers[n].faults.Snapshot().Rules {
 				s.faultWarnings.Delete(r.ID)
 			}
-			s.servers[n].faults.Clear()
+			// A route's fault comes from the project's mock file and stays
+			// while the file declares it.
+			srv := s.servers[n]
+			srv.mu.Lock()
+			srv.faults.Clear()
+			srv.routeFaults()
+			srv.mu.Unlock()
+		} else if strings.HasPrefix(id, routeFaultPrefix) {
+			return fmt.Errorf("%s is declared on a route in the mock's file; remove it there", clip(id, 40))
 		} else if s.servers[n].faults.RemoveRule(id) {
 			s.faultWarnings.Delete(id)
 			found = true
