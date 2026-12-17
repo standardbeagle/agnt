@@ -288,6 +288,13 @@
   larger, chunked or empty body never matches one.
 
 ### Fixed
+- **Daemon races (#21).** Each fix has a statewalk race model and a test that fails without it:
+  - **Restarts of one process:** two restarts of the same process, or a restart beside a stop or start, no longer leave a second process running that nothing can reach.
+  - **Proxy restarts:** two proxy restarts, or a stop during a restart, keep the proxy's incident owner, and a stopped proxy no longer comes back on the next daemon start.
+  - **Sessions ending together:** a project's last two sessions ending together now retire its processes, proxies and mocks. A session that joins as the last one ends, whether by register, reconnect or session-host, keeps its work.
+  - **Idle exit:** it no longer kills work it has just served.
+  - **Stop, restart, upgrade and overlay reconnect:** `agnt daemon stop`, `restart`, `agnt upgrade` and the overlay's reconnect wait for the old daemon's process to exit, not only its socket. So agnt's own commands no longer kill a daemon that is still stopping and orphan its processes.
+  - **Still open:** a new daemon auto-starting during another's stop can still kill it, through go-cli-server's start-up check. That fix is upstream (standardbeagle/go-cli-server#4).
 - **Inspect: undoing or resetting a resize made in a state or width** took
   it out of the message but left it on the page; the scoped preview rule now
   goes back too.
