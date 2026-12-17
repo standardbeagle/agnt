@@ -15,23 +15,23 @@ const (
 )
 
 // creates matches the calls that make or take a payment.
-const creates = `^/v1/(payment_intents|checkout/sessions)(/[^/]+/(confirm|capture))?$|^/v2/checkout/orders(/[^/]+/(capture|authorize))?$`
+const creates = `^/v1/(payment_intents|checkout/sessions)(/[^/]+/(confirm|capture))?$|^/v2/checkout/orders(/[^/]+/(capture|authorize))?$|^/transactions$`
 
 // sends matches the email mocks' send calls.
 const sends = `/mail/send$|^/emails|^/email|/messages$|outbound-emails$`
 
 var playbooks = []playbook{
-	{PlaybookInfo{"webhook-late", "Payment succeeds, the webhook is late", "The customer pays and comes back before the provider's webhook does.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal"}, webhookLate},
-	{PlaybookInfo{"webhook-duplicate", "The same webhook arrives twice", "Providers deliver at least once. Every event of one payment is sent twice.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal"}, webhookDuplicate},
-	{PlaybookInfo{"webhook-out-of-order", "Webhooks arrive in the wrong order", "The events of one payment arrive newest first.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal"}, webhookOutOfOrder},
-	{PlaybookInfo{"webhook-never", "The webhook never comes", "The customer pays. The webhook is lost. Does the app find out by asking?", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal"}, webhookNever},
+	{PlaybookInfo{"webhook-late", "Payment succeeds, the webhook is late", "The customer pays and comes back before the provider's webhook does.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, webhookLate},
+	{PlaybookInfo{"webhook-duplicate", "The same webhook arrives twice", "Providers deliver at least once. Every event of one payment is sent twice.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, webhookDuplicate},
+	{PlaybookInfo{"webhook-out-of-order", "Webhooks arrive in the wrong order", "The events of one payment arrive newest first.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, webhookOutOfOrder},
+	{PlaybookInfo{"webhook-never", "The webhook never comes", "The customer pays. The webhook is lost. Does the app find out by asking?", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, webhookNever},
 	{PlaybookInfo{"charge-timeout-retry", "The charge went through, the answer did not", "The provider does the work and the connection drops before it answers. The app or the customer tries again.", []string{"payments", "checkout", "order"}, "stripe, paypal"}, chargeTimeout},
 	{PlaybookInfo{"3ds-abandoned", "3-D Secure abandoned, then retried", "The customer closes the bank's page, then comes back with another card.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, threeDSAbandoned},
 	{PlaybookInfo{"refund-then-dispute", "Partial refund, then a dispute", "Half the order is refunded. Later the customer disputes the rest with the bank.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, refundThenDispute},
 	{PlaybookInfo{"renewal-recovered", "Renewal declined, then recovered", "A subscription's card fails at renewal. The customer fixes it some days later.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalRecovered},
 	{PlaybookInfo{"email-batch-trouble", "Email provider limits and bounces mid-batch", "While the app sends a batch, the provider answers 429 twice and one address bounces.", []string{"email", "notify"}, "sendgrid, resend, postmark, mailgun, ses"}, emailBatch},
 	{PlaybookInfo{"payment-ok-email-down", "Payment works, email is down", "Two services at once: the payment succeeds while the email provider answers 503.", []string{"payments", "webhook", "email", "checkout", "order"}, "a payment and an email mock"}, emailDown},
-	{PlaybookInfo{"outage-slow-recovery", "Regional outage with a slow recovery", "The payment provider answers 503, then comes back slowly, then is well.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal"}, outage},
+	{PlaybookInfo{"outage-slow-recovery", "Regional outage with a slow recovery", "The payment provider answers 503, then comes back slowly, then is well.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, outage},
 }
 
 func (r *Run) orderIs(p *purchase, want string) string { return r.until(r.app.Order, p.vars, want) }
@@ -580,7 +580,10 @@ func emailDown(r *Run) error {
 }
 
 func outage(r *Run) error {
-	all := func(c *proxy.ChaosRule) *proxy.ChaosRule { c.URLPattern = `^/v`; return c }
+	all := func(c *proxy.ChaosRule) *proxy.ChaosRule {
+		c.URLPattern = `^/(v[0-9]|transactions|customers|prices|products|adjustments)`
+		return c
+	}
 	if err := r.fault(r.pay.srv, all(&proxy.ChaosRule{ID: "region-down", Type: proxy.ChaosHTTPError, ErrorCodes: []int{503}})); err != nil {
 		return err
 	}

@@ -149,6 +149,19 @@ type playbook struct {
 	run func(*Run) error
 }
 
+// gateways is the payment mocks a playbook runs on, from its Services line,
+// or nil when the line names none ("a payment and an email mock").
+func (pb playbook) gateways() []string {
+	var out []string
+	for _, n := range strings.Split(pb.Services, ",") {
+		n = strings.TrimSpace(n)
+		if b := builders[n]; b != nil && n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // Check is one thing the app should have done.
 type Check struct {
 	Name   string `json:"name"`
@@ -285,6 +298,17 @@ func (r *Run) choose(pb playbook, service string) error {
 	if service != "" && !slices.Contains(pay, service) && !slices.Contains(mail, service) {
 		return fmt.Errorf("%q is not a payment or email mock of this project", service)
 	}
+	// A playbook drives only the gateways it names: run against another, it
+	// would read the wrong mock's records.
+	if runs := pb.gateways(); runs != nil {
+		if service != "" && slices.Contains(pay, service) && !slices.Contains(runs, service) {
+			return fmt.Errorf("%s runs on %s, not %s", pb.ID, pb.Services, service)
+		}
+		pay = slices.DeleteFunc(pay, func(n string) bool { return !slices.Contains(runs, n) })
+		if len(pay) == 0 && (slices.Contains(pb.Needs, "payments") || slices.Contains(pb.Needs, "stripe")) {
+			return fmt.Errorf("%s needs one of these mocks in the mocks block of .agnt.kdl: %s", pb.ID, pb.Services)
+		}
+	}
 	for _, need := range pb.Needs {
 		missing := ""
 		switch need {
@@ -316,6 +340,10 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "checkout":
 			if r.app.Checkout == nil {
 				missing = "checkout"
+			}
+		case "complete":
+			if r.app.Complete == nil {
+				missing = "complete (the request the customer's return or success page makes)"
 			}
 		case "priced":
 			if r.app.PricedCheckout == nil || r.app.Order == nil || r.app.Order.Total == "" {
@@ -742,6 +770,7 @@ func (g *gateway) with(f func()) { g.srv.mu.Lock(); defer g.srv.mu.Unlock(); f()
 
 func (g *gateway) stripe() *stripe { s, _ := g.srv.prov.(*stripe); return s }
 func (g *gateway) paypal() *paypal { p, _ := g.srv.prov.(*paypal); return p }
+func (g *gateway) paddle() *paddle { p, _ := g.srv.prov.(*paddle); return p }
 
 // newest is the last session, intent or order the app made that no earlier
 // purchase used.
@@ -752,6 +781,15 @@ func (g *gateway) newest() (id string) {
 				o := s.objs[s.order[i]]
 				if k := o["object"]; (k == "checkout.session" || k == "payment_intent" && o["_invoice"] == nil && o["_session"] == nil) && !g.seen[s.order[i]] {
 					id = s.order[i]
+				}
+			}
+			return
+		}
+		if pd := g.paddle(); pd != nil {
+			for i := len(pd.order) - 1; i >= 0 && id == ""; i-- {
+				k := pd.order[i]
+				if t := pd.ents[k]; strings.HasPrefix(k, "txn_") && t["subscription_id"] == nil && !g.seen[k] {
+					id = k
 				}
 			}
 			return
@@ -795,6 +833,21 @@ func (r *Run) customerPays(p *purchase, card string) error {
 			}
 			return
 		}
+		if pd := g.paddle(); pd != nil {
+			t, c := pd.ents[p.id], paddleCards[1]
+			if pc, ok := paddleCardFor(card); ok {
+				c = pc
+			}
+			switch {
+			case t == nil:
+				fail = "the transaction is gone"
+			case t["status"] != "draft" && t["status"] != "ready":
+				fail = "the transaction is " + str(t["status"]) + ", not payable"
+			case pd.pay(t, c, "customer@example.com") == payDeclined:
+				fail = "the card was declined"
+			}
+			return
+		}
 		if o := g.paypal().orders[p.id]; o == nil || !g.paypal().approve(o) {
 			fail = "the order could not be approved"
 		}
@@ -821,6 +874,16 @@ func (g *gateway) paid() (n int) {
 			for _, o := range s.objs {
 				if o["object"] == "charge" && o["status"] == "succeeded" {
 					n++
+				}
+			}
+			return
+		}
+		if pd := g.paddle(); pd != nil {
+			for _, k := range pd.order {
+				for _, pay := range asList(pd.ents[k]["payments"]) {
+					if strings.HasPrefix(k, "txn_") && asMap(pay)["status"] == "captured" {
+						n++
+					}
 				}
 			}
 			return

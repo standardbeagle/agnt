@@ -172,7 +172,7 @@ These come from each provider's integration, going-live and webhook docs. Each i
   - The proration preview.
   - Coupon versus promotion code.
   - Idempotency key expiry (24 h) and parameter comparison.
-- **Paddle Billing:**
+- **Paddle Billing** (confirmed against developer.paddle.com in `docs/mocks/paddle-coverage.md` §1, 2026-12-17):
   - The checkout is client-side, so fulfilment must come from the `transaction.completed` webhook.
   - The order of subscription events.
   - Proration on plan changes.

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,10 @@ type shop struct {
 	paypalURL string
 	secret    string
 	paypal    bool
+	gw        string // "paddle" for a Paddle shop; stripe or paypal otherwise
+	pdURL     string
+	pdSecret  string
+	pdPrice   string
 	orders    map[string]*shopOrder
 	byPI      map[string]string
 	seen      map[string]bool
@@ -164,6 +169,9 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(v)
 	}
+	if s.gw == "paddle" && s.paddleServe(r, reply) {
+		return
+	}
 	switch p := r.URL.Path; {
 	case p == "/checkout":
 		s.n++
@@ -248,6 +256,9 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h := map[string]string{"Authorization": "Bearer " + s.ppToken(), "Content-Type": "application/json", "PayPal-Request-Id": "capture-" + o.ID}
 		code, out, err := s.call("POST", s.paypalURL+"/v2/checkout/orders/"+o.PI+"/capture", strings.NewReader("{}"), h)
 		if err != nil || code >= 300 {
+			if s.bugs["trusts_success_url"] {
+				s.fulfil(o) // the mistake: the customer came back, so it must be paid
+			}
 			reply(502, out)
 			return
 		}
@@ -264,7 +275,10 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.Status == "pending" && s.bugs["late_failed"] {
 			o.Status = "failed"
 		}
-		if o.Status == "pending" && !s.bugs["no_reconcile"] && !s.paypal {
+		if o.Status == "pending" && !s.bugs["no_reconcile"] && s.gw == "paddle" {
+			s.paddleReconcile(o)
+		}
+		if o.Status == "pending" && !s.bugs["no_reconcile"] && !s.paypal && s.gw != "paddle" {
 			if _, pi, err := s.stripeCall("GET", "/v1/payment_intents/"+o.PI, nil, ""); err == nil && pi["status"] == "succeeded" {
 				s.fulfil(o)
 				s.receipt(o)
@@ -538,6 +552,19 @@ const shopAppJSON = `{
 // openShop starts the mocks and the shop, joined the way a project joins them.
 func openShop(t *testing.T, paypal bool, bugs ...string) *Set {
 	t.Helper()
+	if paypal {
+		return openShopOn(t, "paypal", bugs...)
+	}
+	return openShopOn(t, "stripe", bugs...)
+}
+
+// openShopOn is openShop for one gateway: stripe, paypal or paddle.
+func openShopOn(t *testing.T, gw string, bugs ...string) *Set {
+	t.Helper()
+	if gw == "paddle" {
+		return openPaddleShop(t, bugs...)
+	}
+	paypal := gw == "paypal"
 	dir := t.TempDir()
 	app := shopAppJSON
 	if paypal {
@@ -607,11 +634,21 @@ func TestPlaybooksPassAGoodShop(t *testing.T) {
 		if linkPlaybook(p) {
 			continue // the shop has no emailed links: linkapp_test.go
 		}
-		t.Run(p.ID, func(t *testing.T) {
-			if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
-				t.Errorf("%s", dump(rep))
-			}
-		})
+		pb := playbook{PlaybookInfo: p}
+		if gws := pb.gateways(); gws == nil || slices.Contains(gws, "stripe") {
+			t.Run(p.ID, func(t *testing.T) {
+				if rep := play(t, openShop(t, false), p.ID, 42); rep.Result != "passed" {
+					t.Errorf("%s", dump(rep))
+				}
+			})
+		}
+		if slices.Contains(pb.gateways(), "paddle") {
+			t.Run(p.ID+"/paddle", func(t *testing.T) {
+				if rep := play(t, openShopOn(t, "paddle"), p.ID, 42); rep.Result != "passed" {
+					t.Errorf("%s", dump(rep))
+				}
+			})
+		}
 		if strings.Contains(p.Services, "paypal") {
 			t.Run(p.ID+"/paypal", func(t *testing.T) {
 				rep := play(t, openShop(t, true), p.ID, 42)
@@ -685,10 +722,14 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"discount-total", "local_discount", "An inactive code gives no discount"},
 	}
 	covered := map[string]bool{}
-	for _, c := range cases {
-		covered[c.playbook] = true
+	for _, c := range append(cases, paddleBugCases...) {
+		id, gw, _ := strings.Cut(c.playbook, "@")
+		if gw == "" {
+			gw = "stripe"
+		}
+		covered[id] = true
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
-			rep := play(t, openShop(t, false, strings.Split(c.bug, ",")...), c.playbook, 7)
+			rep := play(t, openShopOn(t, gw, strings.Split(c.bug, ",")...), id, 7)
 			for _, k := range rep.Checks {
 				if k.Name == c.check && k.Result == "failed" && k.Why != "" {
 					return

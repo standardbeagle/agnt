@@ -55,6 +55,8 @@ func (p *paddle) Info() Info {
 			"A transaction is ready when it has a customer and draft otherwise; either can be paid at its checkout.url. A paid transaction is completed at once",
 			"The card with 3D Secure is approved without a challenge; the 'initial success, subsequent decline' card succeeds, since there are no renewals",
 			"Refund adjustments only. They are approved 2 seconds after they are made",
+			"A webhook the app refuses or doesn't answer is tried 3 times in all, as Paddle's sandbox does (developer.paddle.com/webhooks/respond-to-webhooks), but 1 and 5 seconds apart instead of within about two minutes. Live accounts retry up to 60 times over about two days",
+			"Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that",
 		},
 	}
 }
@@ -382,6 +384,14 @@ var paddleCards = []paddleCard{
 	{"4000002760003184", "Initial success, subsequent decline", false},
 }
 
+func paddleCardFor(number string) (paddleCard, bool) {
+	i := slices.IndexFunc(paddleCards, func(c paddleCard) bool { return c.number == number })
+	if i < 0 {
+		return paddleCard{}, false
+	}
+	return paddleCards[i], true
+}
+
 func (p *paddle) txnOf(q *Req) object {
 	id := q.Path["transaction_id"]
 	if !strings.HasPrefix(id, "txn_") {
@@ -431,11 +441,33 @@ func (p *paddle) checkoutPay(q *Req) Reply {
 		q.Note("checkout card is not one of Paddle's published test cards; refused and not recorded")
 		return p.page(400, "Not a test card", "<h1>Only Paddle's published sandbox test cards are accepted</h1>")
 	}
-	card := paddleCards[i]
+	switch p.pay(t, paddleCards[i], str(q.Form["email"])) {
+	case payNeedsEmail:
+		return p.page(400, "Email needed", "<h1>Enter a valid email address</h1>")
+	case payDeclined:
+		q.Note("%s: the published declined card", num)
+		return p.page(402, "Declined", "<h1>Payment declined</h1><p>The published declined test card was used. <a href=\"\">Try again</a></p>")
+	}
+	return p.page(200, "Paid", "<h1>Payment complete</h1><p>Transaction "+html.EscapeString(str(t["id"]))+" is completed.</p>")
+}
+
+type payResult int
+
+const (
+	payDone payResult = iota
+	payDeclined
+	payNeedsEmail
+)
+
+// pay is one payment attempt on a draft or ready transaction with a published
+// test card: the checkout page's work, and the playbooks' customer. A decline
+// leaves the transaction ready to pay again and sends
+// transaction.payment_failed; a success sends transaction.paid and then
+// transaction.completed.
+func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 	if t["customer_id"] == nil {
-		email := str(q.Form["email"])
 		if !validAddr(email) {
-			return p.page(400, "Email needed", "<h1>Enter a valid email address</h1>")
+			return payNeedsEmail
 		}
 		t["customer_id"] = p.customer(email, nil)["id"]
 	}
@@ -450,14 +482,13 @@ func (p *paddle) checkoutPay(q *Req) Reply {
 		pay["status"], pay["error_code"], pay["captured_at"] = "error", "declined", nil
 		t["status"] = "ready"
 		p.emit("transaction.payment_failed", t)
-		q.Note("%s: the published declined card", card.number)
-		return p.page(402, "Declined", "<h1>Payment declined</h1><p>The published declined test card was used. <a href=\"\">Try again</a></p>")
+		return payDeclined
 	}
 	t["status"], t["billed_at"] = "paid", now
 	p.emit("transaction.paid", t)
 	t["status"] = "completed"
 	p.emit("transaction.completed", t)
-	return p.page(200, "Paid", "<h1>Payment complete</h1><p>Transaction "+html.EscapeString(str(t["id"]))+" is completed.</p>")
+	return payDone
 }
 
 func (p *paddle) createAdjustment(q *Req) Reply {

@@ -31,12 +31,12 @@ const (
 
 var paymentPlaybooks = []playbook{
 	{PlaybookInfo{"processing-then-failed", "A bank debit is processing, then fails", "The customer pays 20.00 EUR by SEPA Direct Debit, through the app's checkout (a Checkout Session completes unpaid). The payment is processing for a while; one debit settles, the next fails. Processing is not paid.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, processingThenFailed},
-	{PlaybookInfo{"webhook-forged", "Forged, stale and tampered webhooks", "Someone posts a payment-succeeded event for an unpaid order: with a wrong signature, with a ten-minute-old one, and with a signature over a different body. Then the real payment comes.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, webhookForged},
-	{PlaybookInfo{"unknown-event", "An event type the app does not handle", "Stripe adds event types. A signed event the app has no handler for arrives for a paid order.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, unknownEvent},
+	{PlaybookInfo{"webhook-forged", "Forged, stale and tampered webhooks", "Someone posts a payment-succeeded event for an unpaid order: with a wrong signature, with a ten-minute-old one, and with a signature over a different body. Then the real payment comes.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, webhookForged},
+	{PlaybookInfo{"unknown-event", "An event type the app does not handle", "Providers add event types. A signed event the app has no handler for arrives for a paid order.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, unknownEvent},
 	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "The order is refunded in full. The refund starts out succeeded, and days later the bank sends it back as failed.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundFailsLater},
 	{PlaybookInfo{"renewal-lost", "Renewal declined and never recovered", "A subscription's renewal is declined, every retry fails, and Stripe cancels it (the account setting this playbook uses; unpaid and past_due are the others).", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalLost},
 	{PlaybookInfo{"zero-decimal", "A price in a zero-decimal currency", "The customer buys something for 500 JPY. In yen the amount Stripe takes is 500, not 50000. A 20.00 USD purchase comes first, for comparison.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, zeroDecimal},
-	{PlaybookInfo{"card-declined", "The card is declined, then another one works", "The customer's card is declined for insufficient funds. The order must stay payable, and the next card must work.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, cardDeclined},
+	{PlaybookInfo{"card-declined", "The card is declined, then another one works", "The customer's card is declined (insufficient funds on Stripe; Paddle's published declined card). The order must stay payable, and the next card must work.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, cardDeclined},
 	{PlaybookInfo{"refund-too-much", "A refund for more than is left", "The app refunds 15.00 of a 20.00 order, then asks for 10.00 more. Stripe refuses the second.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundTooMuch},
 	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "promo", "order"}, "stripe"}, discountTotal},
 }
@@ -257,6 +257,9 @@ func stripeSig(secret string, body []byte, at time.Time) string {
 }
 
 func webhookForged(r *Run) error {
+	if r.pay.paddle() != nil {
+		return paddleForged(r)
+	}
 	p, err := r.buy()
 	if err != nil {
 		return err
@@ -333,6 +336,9 @@ func unknownEvent(r *Run) error {
 		return fmt.Errorf("the order was not paid to begin with (%s); run webhook-late first", got)
 	}
 	_, before := r.state(r.app.Order, p.vars)
+	if pd := r.pay.paddle(); pd != nil {
+		return paddleUnknownEvent(r, p, before)
+	}
 	s := r.pay.stripe()
 	var made bool
 	r.pay.with(func() {
@@ -643,10 +649,14 @@ func cardDeclined(r *Run) error {
 	if err != nil {
 		return err
 	}
-	if err := r.customerPays(p, cardInsufficientFunds); err == nil {
-		return fmt.Errorf("the published insufficient-funds card %s was not declined", cardInsufficientFunds)
+	declined := cardInsufficientFunds
+	if r.pay.paddle() != nil {
+		declined = paddleDeclinedCard
 	}
-	r.step("the customer's card is declined: insufficient funds")
+	if err := r.customerPays(p, declined); err == nil {
+		return fmt.Errorf("the published declined card %s was not declined", declined)
+	}
+	r.step("the customer's card %s is declined", declined)
 	r.tookAll(r.deliver(r.ours()))
 	r.quiet()
 	got, a := r.state(r.app.Order, p.vars)

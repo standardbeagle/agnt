@@ -222,6 +222,16 @@ not detected, so read the file before you commit it.
 *Pro.* A playbook takes your running app through one failure, from start to
 finish, then checks what the app did about it.
 
+Each playbook runs on the payment mocks it names:
+- on Stripe, PayPal and Paddle: `webhook-late`, `webhook-duplicate`,
+  `webhook-out-of-order`, `webhook-never` and `outage-slow-recovery`;
+- on Stripe and PayPal: `charge-timeout-retry`;
+- on Stripe and Paddle: `webhook-forged`, `unknown-event` and `card-declined`;
+- on PayPal and Paddle: `return-unpaid`;
+- on Stripe: the rest of the payment playbooks.
+
+Pick the mock with `service` when the project has more than one.
+
 | Playbook | What happens |
 |---|---|
 | `webhook-late` | The customer is back before the webhook |
@@ -237,7 +247,8 @@ finish, then checks what the app did about it.
 | `outage-slow-recovery` | The payment provider is down, then slow, then well |
 | `processing-then-failed` | 20.00 EUR by SEPA Direct Debit through the app's priced checkout (a Checkout Session completes unpaid); one debit settles, the next fails. Processing is not paid |
 | `webhook-forged` | Webhooks with a bad signature, a 10-minute-old one and a changed body, then the real payment |
-| `unknown-event` | A signed event type the app has no handler for (`charge.updated`) |
+| `unknown-event` | A signed event type the app has no handler for (`charge.updated` on Stripe, `customer.updated` on Paddle) |
+| `return-unpaid` | The customer opens the app's return or success page before paying. The order must stay unpaid until the provider says otherwise |
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `renewal-retry-recovers` | A month passes on the mock's clock and the renewal is declined; the customer adds a card and Stripe's next scheduled retry pays. The paid period must be granted once |
@@ -245,7 +256,7 @@ finish, then checks what the app did about it.
 | `trial-ends-no-card` | A free trial started with no card ends as its `trial_settings` say: canceled, paused or past due. Needs `subscribe_trial` in `app.json` |
 | `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
 | `discount-total` | Promotion codes for 15% and 4.50 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
-| `card-declined` | The card is declined for insufficient funds; the order stays payable and the next card works |
+| `card-declined` | The card is declined (Stripe's insufficient-funds card, Paddle's published declined card); the order stays payable and the next card works |
 | `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe refuses the second |
 | `link-scanner` | A mail scanner fetches the emailed link (HEAD, then GET, no cookies) before the person clicks it |
 | `link-superseded` | The person asks for the email again; the older link must stop working |
@@ -257,7 +268,8 @@ finish, then checks what the app did about it.
 Each payment playbook checks the app's own state afterwards: the order's
 status, the total it recorded against what Stripe charged, and that it charged
 and fulfilled at most once. Each edge case and the Stripe page behind it is
-listed in [the Stripe coverage contract](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/stripe-coverage.md).
+listed in [the Stripe coverage contract](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/stripe-coverage.md)
+and [the Paddle one](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/paddle-coverage.md).
 
 Tell agnt how to use your app in `.agnt/mocks/app.json`:
 
