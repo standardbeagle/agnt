@@ -257,3 +257,30 @@ func TestPaddleCustomerConflictAndRefundTotal(t *testing.T) {
 		t.Errorf("3000 of 2000 in one request: %d %s", out.Code, out.Raw)
 	}
 }
+
+func TestPaddleTransactionLimits(t *testing.T) {
+	r := newRig(t, "paddle")
+	prod := r.paddle("POST", "/products", `{"name":"Thing","tax_category":"standard"}`)
+	price := func(amount string) string {
+		out := r.paddle("POST", "/prices", `{"product_id":"`+str(dig(prod.JSON, "data", "id"))+`","description":"x","unit_price":{"amount":"`+amount+`","currency_code":"USD"},"quantity":{"minimum":2,"maximum":3}}`)
+		if out.Code != 201 {
+			t.Fatalf("price: %d %s", out.Code, out.Raw)
+		}
+		return str(dig(out.JSON, "data", "id"))
+	}
+	regular := price("2000")
+	for _, tc := range []struct {
+		id        string
+		qty, want int
+	}{
+		{price("5000000000000000000"), 2, 400},
+		{regular, 1, 400},
+		{regular, 4, 400},
+		{regular, 2, 201},
+	} {
+		out := r.paddle("POST", "/transactions", fmt.Sprintf(`{"items":[{"price_id":"%s","quantity":%d}]}`, tc.id, tc.qty))
+		if out.Code != tc.want {
+			t.Errorf("price %s quantity %d: got %d, want %d: %s", tc.id, tc.qty, out.Code, tc.want, out.Raw)
+		}
+	}
+}

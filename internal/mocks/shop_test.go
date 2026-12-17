@@ -685,6 +685,7 @@ func TestPlaybooksPassAGoodShop(t *testing.T) {
 func TestPlaybooksCatchTheirBug(t *testing.T) {
 	cases := []struct{ playbook, bug, check string }{
 		{"webhook-late", "late_failed", "The order is not marked failed while the webhook is missing"},
+		{"webhook-duplicate", "no_dedupe", "The second delivery fulfils nothing more"},
 		{"webhook-duplicate", "no_dedupe", "The second delivery changes nothing in the order"},
 		{"webhook-duplicate", "no_dedupe", "No message is sent twice"},
 		{"webhook-duplicate", "dedupes_event_id_only", "A second event for the same payment changes nothing"},

@@ -174,7 +174,12 @@ func returnUnpaid(r *Run) error {
 	r.quiet()
 	// A return page that isn't there, crashed or can't be reached proves
 	// nothing about how the app treats an unpaid return.
-	if reached := a.err == nil && a.status != 404 && a.status != 405 && a.status < 500; !reached {
+	reached := a.err == nil && a.status < 500
+	switch a.status {
+	case 401, 403, 404, 405, 407, 429:
+		reached = false
+	}
+	if !reached {
 		why := "The app's complete request (" + a.String() + ") did not reach a working return page, so how it treats an unpaid return is not known. Check complete in " + AppFile + "."
 		r.skip("The order is not paid when the customer returns without paying", why)
 		r.skip("Nothing is fulfilled for an unpaid return", why)

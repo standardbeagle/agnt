@@ -68,11 +68,24 @@ func webhookIDOnly(r *Run) error {
 	}
 	e := &Event{ID: "posted-" + p.id, Service: r.pay.srv.cfg.Name, Type: "payment open", URL: r.pay.srv.cfg.Webhook,
 		Body: []byte(url.Values{"id": {p.id}}.Encode()), CType: "application/x-www-form-urlencoded", Sign: func([]byte, time.Time) map[string]string { return nil }}
+	before := r.set.Calls(e.Service, false, 1)
 	d := r.set.hooks.sendCtx(r.ctx, e, 1)
 	r.step("someone posts the id of the open, unpaid payment to the webhook: %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 	r.check("The app answers the webhook call", d.State == "delivered", orDefault(d.Error, fmt.Sprint(d.Status)),
 		"Mollie calls the webhook for real status changes too; an error answer is retried and then given up, and the app never learns of the payment. Fetch the payment and answer 200.")
 	r.quiet()
+	path := "/v2/payments/" + p.id
+	gets := 0
+	for _, c := range r.set.Calls(e.Service, false, maxCalls) {
+		if len(before) > 0 && c.ID == before[0].ID {
+			break
+		}
+		if c.Method == "GET" && c.Path == path {
+			gets++
+		}
+	}
+	r.check("The app fetches the payment after the webhook call", gets > 0, fmt.Sprintf("%d GET requests to %s", gets, path),
+		"Mollie's webhook carries only the payment id. Fetch the payment and act on its status; without the fetch the app cannot know what changed.")
 	r.isNot("A webhook for an unpaid payment does not mark the order paid", r.app.Order, p.vars, "paid",
 		"The app took the webhook call itself as news of a payment. Mollie's webhook says only that something changed: fetch the payment and act on its status.")
 	r.fulfilledTimes(p, "A webhook for an unpaid payment fulfils nothing", 0, "Goods went out for a payment that never happened.")

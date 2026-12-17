@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -366,7 +367,25 @@ func (p *paddle) createTxn(q *Req) Reply {
 			return p.invalid(fmt.Sprintf("items[%d].price_id", i), "all prices in a transaction must use the same currency")
 		}
 		unit, _ := strconv.ParseInt(str(up["amount"]), 10, 64)
+		if unit > 0 && qty > math.MaxInt64/unit {
+			return p.invalid(fmt.Sprintf("items[%d].quantity", i), "the total is too large")
+		}
 		total := unit * qty
+		if sub > math.MaxInt64-total {
+			return p.invalid(fmt.Sprintf("items[%d].quantity", i), "the total is too large")
+		}
+		if limits := asMap(pr["quantity"]); limits != nil {
+			min, max := int64(1), int64(math.MaxInt64)
+			if limits["minimum"] != nil {
+				min = toInt(limits["minimum"])
+			}
+			if limits["maximum"] != nil {
+				max = toInt(limits["maximum"])
+			}
+			if qty < min || qty > max {
+				return p.invalid(fmt.Sprintf("items[%d].quantity", i), fmt.Sprintf("must be between %d and %d for this price", min, max))
+			}
+		}
 		sub += total
 		zero := func(n int64) object {
 			return object{"subtotal": pdMoney(n), "discount": "0", "tax": "0", "total": pdMoney(n)}

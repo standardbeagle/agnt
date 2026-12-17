@@ -176,6 +176,7 @@ func webhookDuplicate(r *Run) error {
 	r.step("every webhook is delivered a second time")
 	r.accepts("The app accepts a webhook it has already handled", r.deliver(ev), "Answering a repeat with an error makes the provider keep sending it.")
 	r.sleep(500 * time.Millisecond)
+	r.fulfilledTimes(p, "The second delivery fulfils nothing more", 1, "The repeated events shipped the order again. Store each event id and ignore repeats.")
 	_, after := r.state(r.app.Order, p.vars)
 	if before.ok() && after.ok() {
 		r.check("The second delivery changes nothing in the order", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200), "The event was handled twice: stock, credit or shipments are doubled. Store the event id and ignore repeats.")
