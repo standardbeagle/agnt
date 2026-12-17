@@ -1,13 +1,19 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/seams"
+
+	hubpkg "github.com/standardbeagle/go-cli-server/hub"
+	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 )
 
 // DefaultIsolatedIdleExit is how long an isolated daemon (one on a socket other than the
@@ -94,6 +100,15 @@ func (d *Daemon) watchIdle(after, interval time.Duration) {
 			if !clock.observe(now, d.busyReason() != "") {
 				continue
 			}
+			// Decide under the admission gate, so no command is admitted between
+			// the decision and the shutdown it starts. A client accepted in that
+			// window used to be served (a RUN answered with its process) and then
+			// lose the process to the shutdown, told nothing. Now its commands are
+			// refused and its connection closed, and it reconnects to a new daemon.
+			if !d.admission.decide(d.busyReason) {
+				clock.observe(now, true)
+				continue
+			}
 			if seams.Enabled {
 				seams.At("daemon.idle.decided")
 			}
@@ -105,6 +120,61 @@ func (d *Daemon) watchIdle(after, interval time.Duration) {
 			}
 			return
 		}
+	}
+}
+
+// commandAdmission orders every agnt command against the idle-exit decision
+// (models/races/idle-exit-race.kdl). A command enters before its handler runs
+// and leaves when it returns; the decision is taken only with no command in
+// flight and nothing busy, and once taken no command enters again.
+type commandAdmission struct {
+	mu       sync.Mutex
+	inFlight int
+	exiting  bool
+}
+
+// enter admits a command, or refuses it once the daemon has decided to exit.
+func (a *commandAdmission) enter() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.exiting {
+		return false
+	}
+	a.inFlight++
+	return true
+}
+
+func (a *commandAdmission) leave() {
+	a.mu.Lock()
+	a.inFlight--
+	a.mu.Unlock()
+}
+
+// decide commits to exiting when no command is in flight and busy reports
+// nothing, and reports whether it did.
+func (a *commandAdmission) decide(busy func() string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.inFlight > 0 || busy() != "" {
+		return false
+	}
+	a.exiting = true
+	return true
+}
+
+// errExitingIdle ends the connection of a command refused after the idle-exit
+// decision, so its client reconnects (and starts a fresh daemon).
+var errExitingIdle = errors.New("daemon is exiting after being idle")
+
+// admitted wraps an agnt command handler in the admission gate.
+func (d *Daemon) admitted(h hubpkg.CommandHandler) hubpkg.CommandHandler {
+	return func(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
+		if !d.admission.enter() {
+			_ = conn.WriteErr(hubproto.ErrShuttingDown, "the daemon is exiting after being idle; reconnect to start a fresh one")
+			return errExitingIdle
+		}
+		defer d.admission.leave()
+		return h(ctx, conn, cmd)
 	}
 }
 

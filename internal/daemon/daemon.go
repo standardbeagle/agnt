@@ -557,6 +557,9 @@ type Daemon struct {
 	// what is registered now. See models/races/proc-restart-race.kdl and
 	// proxy-restart-race.kdl.
 	resourceOps sessionLifecycleGates
+	// admission orders every agnt command against the idle-exit decision
+	// (idle_exit.go).
+	admission commandAdmission
 	// sessionControlConns records the connection that registered each classic
 	// session (code -> *hub.Connection). SESSION ATTACH binds further
 	// connections to the same code for scoping, and the hub reports every bound
