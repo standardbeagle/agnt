@@ -70,6 +70,8 @@ func webhookIDOnly(r *Run) error {
 		Body: []byte(url.Values{"id": {p.id}}.Encode()), CType: "application/x-www-form-urlencoded", Sign: func([]byte, time.Time) map[string]string { return nil }}
 	d := r.set.hooks.sendCtx(r.ctx, e, 1)
 	r.step("someone posts the id of the open, unpaid payment to the webhook: %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
+	r.check("The app answers the webhook call", d.State == "delivered", orDefault(d.Error, fmt.Sprint(d.Status)),
+		"Mollie calls the webhook for real status changes too; an error answer is retried and then given up, and the app never learns of the payment. Fetch the payment and answer 200.")
 	r.quiet()
 	r.isNot("A webhook for an unpaid payment does not mark the order paid", r.app.Order, p.vars, "paid",
 		"The app took the webhook call itself as news of a payment. Mollie's webhook says only that something changed: fetch the payment and act on its status.")
@@ -104,6 +106,7 @@ func capturePending(r *Run) error {
 		r.quiet()
 		r.isNot("The order is not paid while the capture is pending", r.app.Order, p.vars, "paid",
 			"A PENDING capture has not moved the money; it may still be declined. Fulfil on PAYMENT.CAPTURE.COMPLETED, or when the capture reads COMPLETED.")
+		r.fulfilledTimes(p, "Nothing is fulfilled while the capture is pending", 0, "Goods went out for money that has not moved and may never arrive.")
 		var capture object
 		r.pay.with(func() {
 			for _, c := range pp.captures {
@@ -123,6 +126,8 @@ func capturePending(r *Run) error {
 		if end == "COMPLETED" {
 			got := r.orderIs(p, "paid")
 			r.check("The order is paid once the capture completes", got == "paid", got, "The money arrived and the order does not show it.")
+			r.fulfilledTimes(p, "The completed capture is fulfilled once", 1, "The order shipped twice, or not at all, for one capture.")
+			r.onePayment()
 			continue
 		}
 		r.quiet()

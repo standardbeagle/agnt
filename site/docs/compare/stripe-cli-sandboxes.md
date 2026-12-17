@@ -126,11 +126,16 @@ That is what agnt's playbooks do *(Pro)*:
 | `renewal-recovered` | A renewal is declined and paid days later | The app shows the failed renewal, then the subscription is active again |
 | `outage-slow-recovery` | The provider is down, then slow, then well | The app does not claim the checkout worked, and sells again once the provider is up |
 
-Stripe-only playbooks go further into the cases that trip integrations:
+More playbooks go further into the cases that trip integrations:
 
-- `webhook-forged`: a bad signature, a 10-minute-old event and a changed body
-  before the real one. The app must refuse the first three.
-- `unknown-event`: a signed event type the app has no handler for.
+- `webhook-forged` (Stripe, Paddle): a bad signature, a stale event and a
+  changed body before the real one. The app must refuse them all. On Paddle
+  the stale event is 30 seconds old, past the five-second tolerance Paddle's
+  SDKs apply, and one forgery is caught only by checking the raw body.
+- `unknown-event` (Stripe, Paddle): a signed event type the app has no handler for.
+- `return-unpaid` (PayPal, Paddle, Mollie): the customer opens the app's return
+  page without paying. The order must stay unpaid.
+- `capture-pending` (PayPal): see the example below.
 - `processing-then-failed`: a SEPA debit that is processing, then settles or
   fails. Processing is not paid.
 - `refund-fails-later` and `refund-too-much`: a refund that bounces back, and
@@ -141,10 +146,49 @@ Stripe-only playbooks go further into the cases that trip integrations:
 - `card-declined`: the order stays payable after a decline.
 
 Each run reports every check as passed, failed or not checked, with what agnt
-saw and why it matters. The same `seed` replays the same ids and faults. The
-payment playbooks run against the Stripe mock; the webhook, timeout and
-outage ones also run against PayPal. [Mock services](/features/mocks#playbooks)
-lists them all.
+saw and why it matters. The same `seed` replays the same ids and faults. Most
+payment playbooks run against the Stripe mock; the webhook and outage ones also
+run against PayPal, Paddle and Mollie. [Mock services](/features/mocks#playbooks)
+lists which runs where.
+
+### Example: a PayPal capture that comes back pending {#paypal-capture-pending}
+
+PayPal documents that a capture can come back `PENDING` rather than
+`COMPLETED`: `PENDING` is a value of the capture status, with a reason such as
+`PENDING_REVIEW` (`capture_status` and `capture_status_details` in PayPal's
+published [Orders v2 specification](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json)),
+and PayPal sends
+[`PAYMENT.CAPTURE.PENDING`](https://developer.paypal.com/api/rest/webhooks/event-names/)
+for it, then `PAYMENT.CAPTURE.COMPLETED` or `PAYMENT.CAPTURE.DECLINED` later.
+The order itself already reads `COMPLETED`. An app that fulfils on a
+successful capture call ships goods for money that hasn't moved and may never
+arrive.
+
+The sandbox can't be made to do this on request. PayPal's
+[negative testing](https://developer.paypal.com/api/rest/sandbox/negative-testing/request-headers)
+returns named errors, not a pending capture, and the
+[webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator/)
+posts sample events whose "details do not correspond to any real event or
+transaction", so none of them is about your order.
+
+With your app's checkout, return page and order status in
+`.agnt/mocks/app.json`, your AI runs:
+
+```text
+mocks {action: "run", id: "capture-pending", service: "paypal"}
+mocks {action: "report"}
+```
+
+The playbook buys twice through your app. Each capture comes back `PENDING`;
+the first then completes and the second is declined. It reads your order after
+each step:
+
+- **Pass:** the order is not `paid` and nothing ships while the capture is
+  pending; it is paid and shipped once when the capture completes; and it stays
+  unpaid with nothing shipped when the capture is declined.
+- **Fail:** for example "The order is not paid while the capture is pending":
+  "A PENDING capture has not moved the money; it may still be declined. Fulfil
+  on PAYMENT.CAPTURE.COMPLETED, or when the capture reads COMPLETED."
 
 ## Using the Stripe CLI and agnt together {#using-both}
 

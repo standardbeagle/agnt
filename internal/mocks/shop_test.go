@@ -260,6 +260,10 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if s.bugs["trusts_success_url"] {
 				s.fulfil(o) // the mistake: the customer came back, so it must be paid
 			}
+			if err == nil && code < 500 {
+				reply(409, map[string]any{"error": "the payment is not approved yet", "paypal": out})
+				return
+			}
 			reply(502, out)
 			return
 		}
@@ -271,6 +275,8 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if st == "COMPLETED" || s.bugs["pending_is_paid"] {
 			s.fulfil(o)
+		} else if s.bugs["ships_pending"] {
+			o.Shipments++ // the mistake: the order waits, the goods don't
 		}
 		reply(200, map[string]any{"order": o.ID})
 	case s.bugs["read_500"] && (strings.HasPrefix(p, "/orders/") || strings.HasPrefix(p, "/account/")):

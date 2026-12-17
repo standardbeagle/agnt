@@ -169,6 +169,7 @@ func webhookDuplicate(r *Run) error {
 	if !r.check("The order is paid after the first delivery", got == "paid", got, "The order stays open although the money was taken.") {
 		return nil
 	}
+	r.fulfilledTimes(p, "The first delivery fulfils the order once", 1, "One payment's events fulfilled the order more than once: each event that reports the payment (paid, completed, succeeded) shipped it again. Fulfil once per order, whichever event comes first.")
 	r.sleep(300 * time.Millisecond)
 	_, before := r.state(r.app.Order, p.vars)
 	mails := len(r.mails())

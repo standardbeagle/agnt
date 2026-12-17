@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type paddle struct {
 	order  []string          // ids, oldest first
 	secret string
 	seq    uint64 // makes ids sort by creation; never reset, so ids stay unique
+	last   time.Time
 }
 
 func newPaddle(srv *Server) Provider {
@@ -145,7 +147,17 @@ func (p *paddle) Ops() []Op {
 	}
 }
 
-func (p *paddle) now() string { return p.srv.set.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }
+// now is the time in Paddle's format. It never repeats or goes back, so
+// events made in one call still order by occurred_at, as Paddle tells apps
+// to rely on.
+func (p *paddle) now() string {
+	t := p.srv.set.Now().UTC().Truncate(time.Microsecond)
+	if !t.After(p.last) {
+		t = p.last.Add(time.Microsecond)
+	}
+	p.last = t
+	return t.Format("2006-01-02T15:04:05.000000Z")
+}
 
 // id is a Paddle ID: a prefix and 26 lowercase alphanumerics, sortable by
 // creation as Paddle documents.
@@ -205,18 +217,24 @@ func (p *paddle) list(prefix string, filters []string) func(q *Req) Reply {
 				hits = append(hits, o)
 			}
 		}
-		more := len(hits) > per
+		total := len(hits)
+		more := total > per
 		if more {
 			hits = hits[:per]
 		}
 		data := []any{}
 		data = append(data, hits...)
 		next := p.srv.URL() + q.URL.Path + "?per_page=" + strconv.Itoa(per)
+		for _, f := range filters {
+			if v := q.Query.Get(f); v != "" {
+				next += "&" + f + "=" + url.QueryEscape(v)
+			}
+		}
 		if len(data) > 0 {
 			next += "&after=" + str(asMap(data[len(data)-1])["id"])
 		}
 		m := p.meta()
-		m["pagination"] = object{"per_page": per, "next": next, "has_more": more, "estimated_total": len(data)}
+		m["pagination"] = object{"per_page": per, "next": next, "has_more": more, "estimated_total": total}
 		return Reply{Status: 200, Body: object{"data": data, "meta": m}}
 	}
 }
@@ -275,7 +293,22 @@ func (p *paddle) createCustomer(q *Req) Reply {
 	if !validAddr(email) {
 		return p.invalid("email", "must be a valid email address")
 	}
+	if c := p.customerByEmail(email); c != nil {
+		// developer.paddle.com/errors/customers/customer_already_exists
+		return p.fail(409, "customers", "customer_already_exists", "Customer email conflicts with existing customer ID "+str(c["id"])+".")
+	}
 	return p.done(201, p.customer(email, q.Form["name"]))
+}
+
+// customerByEmail is the customer with this email, if any. Emails compare
+// case-insensitively.
+func (p *paddle) customerByEmail(email string) object {
+	for _, id := range p.order {
+		if c := p.ents[id]; strings.HasPrefix(id, "ctm_") && strings.EqualFold(str(c["email"]), email) {
+			return c
+		}
+	}
+	return nil
 }
 
 func (p *paddle) customer(email string, name any) object {
@@ -469,7 +502,11 @@ func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 		if !validAddr(email) {
 			return payNeedsEmail
 		}
-		t["customer_id"] = p.customer(email, nil)["id"]
+		c := p.customerByEmail(email)
+		if c == nil {
+			c = p.customer(email, nil)
+		}
+		t["customer_id"] = c["id"]
 	}
 	now := p.now()
 	pay := object{"payment_attempt_id": p.srv.set.ids.uuid(), "stored_payment_method_id": p.srv.set.ids.uuid(), "payment_method_id": p.id("paymtd_"),
@@ -485,6 +522,9 @@ func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 		return payDeclined
 	}
 	t["status"], t["billed_at"] = "paid", now
+	if tot := asMap(dig(t, "details", "totals")); tot != nil {
+		tot["balance"] = "0" // nothing is due once the payment is captured
+	}
 	p.emit("transaction.paid", t)
 	t["status"] = "completed"
 	p.emit("transaction.completed", t)
@@ -550,13 +590,14 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 	}
 	var items []any
 	sum := int64(0)
+	asked := map[string]int64{} // earlier entries of this request, per item
 	for _, w := range want {
 		m := asMap(w)
 		iid := str(m["item_id"])
 		if lines[iid] == nil {
 			return p.fail(400, "adjustments", "adjustment_transaction_item_invalid", "One or more adjustment items can't be processed.")
 		}
-		left := remaining(iid)
+		left := remaining(iid) - asked[iid]
 		amt := left
 		if str(m["type"]) != "full" {
 			if str(m["type"]) != "partial" {
@@ -572,6 +613,7 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 			return p.fail(400, "adjustments", "adjustment_amount_above_remaining_allowed", fmt.Sprintf("Adjustment amount for transaction item exceeds the remaining allowed. Item ID: %s, amount remaining: %d.", iid, left))
 		}
 		sum += amt
+		asked[iid] += amt
 		items = append(items, object{"id": p.id("adjitm_"), "item_id": iid, "type": m["type"], "amount": pdMoney(amt), "proration": nil,
 			"totals": object{"subtotal": pdMoney(amt), "tax": "0", "total": pdMoney(amt)}})
 	}

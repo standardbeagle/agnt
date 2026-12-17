@@ -25,6 +25,8 @@ var mollieBugCases = []struct{ playbook, bug, check string }{
 	{"capture-pending@paypal", "pending_is_paid", "The order is not paid while the capture is pending"},
 	{"capture-pending@paypal", "pending_is_paid", "The order is not paid after the capture is declined"},
 	{"capture-pending@paypal", "ignores_capture_completed", "The order is paid once the capture completes"},
+	{"capture-pending@paypal", "ships_pending", "Nothing is fulfilled while the capture is pending"},
+	{"webhook-id-only@mollie", "webhook_500", "The app answers the webhook call"},
 }
 
 func (s *shop) moCall(method, path string, body any) (int, map[string]any, error) {
@@ -73,6 +75,10 @@ func (s *shop) mollieServe(r *http.Request, reply func(int, any)) bool {
 		b, _ := io.ReadAll(r.Body)
 		v, _ := url.ParseQuery(string(b))
 		o := s.orders[s.byPI[v.Get("id")]]
+		if s.bugs["webhook_500"] {
+			reply(500, map[string]any{"error": "boom"})
+			return true
+		}
 		if o != nil && s.bugs["webhook_means_paid"] {
 			s.fulfil(o) // the mistake: any call is taken as "paid"
 		} else if o != nil {

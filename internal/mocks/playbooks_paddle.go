@@ -63,15 +63,22 @@ func paddleForged(r *Run) error {
 			func([]byte) string { return "" }},
 		{"The app refuses a webhook with a bad signature", "Anyone who can reach the webhook URL can mark orders paid.",
 			sig("pdl_ntfset_not_the_secret", time.Now())},
-		{"The app refuses a stale webhook", "A signed event captured once can be replayed forever. Paddle's SDKs refuse a signature more than 5 seconds old; manual verification should do the same.",
-			sig(secret, time.Now().Add(-60*paddleTolerance))},
+		{"The app refuses a stale webhook", "A signed event captured once can be replayed forever. This one is 30 seconds old: Paddle's SDKs refuse a signature more than 5 seconds old, and manual verification should do the same (a five-minute window, as Stripe's libraries use, is too wide).",
+			sig(secret, time.Now().Add(-6*paddleTolerance))},
+		{"The app verifies the raw body, not re-serialised JSON", "The signature covers the bytes Paddle sent. An app that parses the JSON and hashes its own re-serialisation accepts a body whose bytes were changed but whose JSON was not, and rejects real events whose formatting differs.",
+			nil},
 		{"The app refuses a webhook whose body was changed", "The signature covers ts:raw body. An app that checks it against re-serialised JSON, or not at all, accepts a changed body.",
 			func(b []byte) string {
 				return sig(secret, time.Now())([]byte(strings.Replace(string(b), `"completed"`, `"ready"`, 1)))
 			}},
 	}
 	for _, c := range cases {
-		d := r.paddleForgedSend(txn, c.sign)
+		var d Delivery
+		if c.sign == nil {
+			d = r.paddleReformatted(txn, secret)
+		} else {
+			d = r.paddleForgedSend(txn, c.sign)
+		}
 		r.step("someone posts a forged transaction.completed: %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 		r.check(c.name, d.State == "refused" && d.Status >= 400 && d.Status < 500, orDefault(d.Error, fmt.Sprint(d.Status)), c.why+" Answer 400 for an event that fails verification.")
 	}
@@ -104,6 +111,25 @@ func (r *Run) paddleForgedSend(txn object, sign func([]byte) string) Delivery {
 	return r.set.hooks.sendCtx(r.ctx, e, 1)
 }
 
+// paddleReformatted sends the forgery with extra whitespace in its bytes,
+// signed over the compact form of the same JSON: a raw-body check refuses it,
+// a check over re-serialised JSON accepts it.
+func (r *Run) paddleReformatted(txn object, secret string) Delivery {
+	pd := r.pay.paddle()
+	var compact []byte
+	r.pay.with(func() {
+		ev := object{"event_id": pd.id("evt_"), "event_type": "transaction.completed", "occurred_at": pd.now(), "notification_id": pd.id("ntf_"), "data": txn}
+		compact, _ = json.Marshal(ev)
+	})
+	spaced, _ := json.MarshalIndent(json.RawMessage(compact), "", "  ")
+	e := &Event{ID: "forged-reformatted", Service: r.pay.srv.cfg.Name, Type: "transaction.completed", URL: r.pay.srv.cfg.Webhook, Body: spaced, CType: "application/json",
+		Sign: func(_ []byte, at time.Time) map[string]string {
+			ts := strconv.FormatInt(at.Unix(), 10)
+			return map[string]string{"Paddle-Signature": "ts=" + ts + ";h1=" + paddleSign(secret, ts, compact)}
+		}}
+	return r.set.hooks.sendCtx(r.ctx, e, 1)
+}
+
 // paddleUnknownEvent sends a real, signed customer.updated for the paid
 // order's customer: an event type a payments handler usually ignores.
 func paddleUnknownEvent(r *Run, p *purchase, before answered) error {
@@ -112,7 +138,7 @@ func paddleUnknownEvent(r *Run, p *purchase, before answered) error {
 	r.pay.with(func() {
 		if c := pd.ents[str(pd.ents[p.id]["customer_id"])]; c != nil {
 			made = true
-			c["name"], c["updated_at"] = "Renamed Customer", pd.now()
+			c["marketing_consent"], c["updated_at"] = c["marketing_consent"] != true, pd.now()
 			pd.emit("customer.updated", c)
 		}
 	})
@@ -146,9 +172,17 @@ func returnUnpaid(r *Run) error {
 	r.step("the customer opens the return page without paying: %s", a)
 	r.tookAll(r.flush())
 	r.quiet()
-	r.isNot("The order is not paid when the customer returns without paying", r.app.Order, p.vars, "paid",
-		"The app trusted the return page. Anyone can open it; fulfil only on a verified webhook or an API read that shows the payment complete.")
-	r.fulfilledTimes(p, "Nothing is fulfilled for an unpaid return", 0, "Goods went out for a payment that never happened.")
+	// A return page that isn't there, crashed or can't be reached proves
+	// nothing about how the app treats an unpaid return.
+	if reached := a.err == nil && a.status != 404 && a.status != 405 && a.status < 500; !reached {
+		why := "The app's complete request (" + a.String() + ") did not reach a working return page, so how it treats an unpaid return is not known. Check complete in " + AppFile + "."
+		r.skip("The order is not paid when the customer returns without paying", why)
+		r.skip("Nothing is fulfilled for an unpaid return", why)
+	} else {
+		r.isNot("The order is not paid when the customer returns without paying", r.app.Order, p.vars, "paid",
+			"The app trusted the return page. Anyone can open it; fulfil only on a verified webhook or an API read that shows the payment complete.")
+		r.fulfilledTimes(p, "Nothing is fulfilled for an unpaid return", 0, "Goods went out for a payment that never happened.")
+	}
 	if n := r.pay.paid(); n != 0 {
 		return fmt.Errorf("a payment was taken before the customer paid (%d)", n)
 	}
