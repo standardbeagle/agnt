@@ -56,15 +56,29 @@ type Crawl struct {
 	ShotsSkipped int `json:"shots_skipped,omitempty"`
 	// Pruned are routes a finished crawl no longer reached, dropped.
 	Pruned []string `json:"pruned,omitempty"`
+	// Start is where the crawl began; only a crawl from "/" can prune.
+	Start []string `json:"start,omitempty"`
+	// FailedRoutes are routes this crawl could not read; their earlier
+	// readings are kept, and are a gap (older).
+	FailedRoutes []string `json:"failed_routes,omitempty"`
+	// UnsafeSkipped are routes not visited because their links look
+	// state-changing (by design; listed, not a gap), up to 50.
+	UnsafeSkipped []string `json:"unsafe_skipped,omitempty"`
 	// Redirects are pages that landed elsewhere ("/admin -> /login"), up to 20.
 	Redirects []string `json:"redirects,omitempty"`
+	// Blocked are navigations the browser refused because they left the
+	// app's origin or looked state-changing (a redirect to /logout), up to 20.
+	Blocked []string `json:"blocked,omitempty"`
 }
 
 type file struct {
 	Version int              `json:"version"`
 	Pages   map[string]*Page `json:"pages"`
 	Shots   map[string]int   `json:"shots"` // variant fp -> bytes on disk
-	Crawl   *Crawl           `json:"crawl,omitempty"`
+	// ShotGen is the crawl that took each screenshot: one from an earlier
+	// crawl is retaken when its variant is seen again, and shown as older.
+	ShotGen map[string]int `json:"shot_gen,omitempty"`
+	Crawl   *Crawl         `json:"crawl,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
@@ -132,10 +146,21 @@ func (s *Store) Add(obs PageObs, at time.Time) {
 }
 
 // BeginCrawl starts a crawl generation: pages it reads carry its number.
-func (s *Store) BeginCrawl() int {
+// Until it ends the library reports a crawl is running (never complete),
+// and eviction is counted afresh for it. A crawl without screenshots
+// removes the ones kept, so no_shots keeps no images.
+func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
+	s.data.Crawl = &Crawl{StartedAt: time.Now(), Stopped: "running", Start: start}
+	s.data.Evicted, s.data.EvictedRoutes = 0, nil
+	if noShots {
+		for fp := range s.data.Shots {
+			_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+		}
+		s.data.Shots, s.data.ShotGen = map[string]int{}, map[string]int{}
+	}
 	s.rev++
 	return s.data.Gen
 }
@@ -148,16 +173,24 @@ func (s *Store) BeginCrawl() int {
 func (s *Store) EndCrawl(c Crawl) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c.Stopped == "done" {
+	if c.Start == nil && s.data.Crawl != nil {
+		c.Start = s.data.Crawl.Start
+	}
+	// Only a whole-app crawl (from "/") that finished can tell a route is
+	// gone; a route that failed this time keeps its last good reading.
+	whole := len(c.Start) == 1 && c.Start[0] == "/"
+	if c.Stopped == "done" && whole {
+		failed := map[string]bool{}
+		for _, r := range c.FailedRoutes {
+			failed[r] = true
+		}
 		for r, p := range s.data.Pages {
-			if p.Gen < s.data.Gen {
+			if p.Gen < s.data.Gen && !failed[r] {
 				delete(s.data.Pages, r)
 				c.Pruned = append(c.Pruned, r)
 			}
 		}
 		sort.Strings(c.Pruned)
-		// A finished crawl also starts eviction accounting afresh.
-		s.data.Evicted, s.data.EvictedRoutes = 0, nil
 	}
 	s.data.Crawl = &c
 	s.rev++
@@ -261,8 +294,21 @@ func (s *Store) PutShot(fp string, png []byte) error {
 		return err
 	}
 	s.data.Shots[fp] = len(png)
+	if s.data.ShotGen == nil {
+		s.data.ShotGen = map[string]int{}
+	}
+	s.data.ShotGen[fp] = s.data.Gen
 	s.rev++
 	return nil
+}
+
+// HasCurrentShot reports whether a variant has a screenshot taken by the
+// running (or last) crawl.
+func (s *Store) HasCurrentShot(fp string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.data.Shots[fp]
+	return ok && s.data.ShotGen[fp] == s.data.Gen
 }
 
 // ShotPath is the file of a variant's screenshot, or "" when it has none.
@@ -325,6 +371,7 @@ func (s *Store) gcShotsLocked() {
 	for fp := range s.data.Shots {
 		if !used[fp] {
 			delete(s.data.Shots, fp)
+			delete(s.data.ShotGen, fp)
 			_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
 			s.rev++
 		}
@@ -378,7 +425,19 @@ func (s *Store) Summary() *Summary {
 	}
 	evicted, evictedRoutes := s.data.Evicted, append([]string(nil), s.data.EvictedRoutes...)
 	s.mu.Unlock()
+	shotGen := make(map[string]int, len(s.data.ShotGen))
+	for fp, g := range s.data.ShotGen {
+		shotGen[fp] = g
+	}
 	sum := Summarize(pages, shots)
+	for ci := range sum.Components {
+		for vi := range sum.Components[ci].Variants {
+			v := &sum.Components[ci].Variants[vi]
+			if v.Shot && gen > 0 && shotGen[v.FP] < gen {
+				v.ShotStale = true
+			}
+		}
+	}
 	sum.Crawl = crawl
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
 	s.mu.Lock()

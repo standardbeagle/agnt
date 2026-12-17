@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -184,8 +185,9 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 		cls := fmt.Sprintf("sp%d", i)
 		f := px(t.Value)
 		bar := 0
-		if !math.IsNaN(f) {
-			bar = int(math.Min(f*4, 260)) // 4 screen px per px, so 2px still shows
+		if !math.IsNaN(f) && f > 0 {
+			// √ scale: 2px still shows and 120px still fits, in order.
+			bar = int(math.Min(24*math.Sqrt(f), 300))
 		}
 		css.rule(cls, fmt.Sprintf("width:%dpx", bar))
 		d.Spacing = append(d.Spacing, viewLen{Token: t, Class: cls, Px: f, Bar: bar})
@@ -253,7 +255,13 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 }
 
 var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
-	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", f*100) },
+	// pct floors, so 99.6% is never shown as 100% beside an off-grid value.
+	"pct": func(f float64) string {
+		if f >= 1 {
+			return "100%"
+		}
+		return strconv.FormatFloat(math.Floor(f*1000)/10, 'f', -1, 64) + "%"
+	},
 	"roles": roleText,
 	"short": func(s string, n int) string {
 		if len(s) <= n {
@@ -268,6 +276,7 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		return many
 	},
 	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"join": func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML))
 
 const baseCSS = `
@@ -361,7 +370,7 @@ const viewHTML = `<!DOCTYPE html>
 <a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
 <a href="#spacing">Spacing <span class="n">{{len .Spacing}}</span></a>
-<a href="#shapes">Radii &amp; shadows <span class="n">{{len .Radii}}</span></a>
+<a href="#shapes">Radii &amp; shadows <span class="n">{{len .Radii}} · {{len .Shadows}}</span></a>
 <a href="#components">Components <span class="n">{{len .Components}}</span></a>
 <a href="#offsystem">Off-system <span class="{{if .OffSystem}}warn{{else}}n{{end}}">{{.OffSystem}}</span></a>
 <a href="#pages">Pages <span class="n">{{.S.Pages}}</span></a>
@@ -374,7 +383,7 @@ const viewHTML = `<!DOCTYPE html>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
-<div class="stat"><div class="v">{{if .S.SpacingGrid.Base}}{{.S.SpacingGrid.Base}}px{{else}}none{{end}}</div><div class="l">spacing grid{{if .S.SpacingGrid.Base}} ({{pct .S.SpacingGrid.OnGrid}} on it){{end}}</div></div>
+<div class="stat"><div class="v">{{if .S.SpacingGrid.Base}}{{.S.SpacingGrid.Base}}px{{else}}none{{end}}</div><div class="l">spacing grid{{if .S.SpacingGrid.Base}} ({{pct .S.SpacingGrid.OnGrid}} of uses on it){{end}}</div></div>
 <div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
 </div>
 {{if .Outliers}}<div class="drift">{{range .TopOutliers}}<a href="#o-{{.Anchor}}">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span><span class="dot {{.NClass}}"></span></span>{{end}}<span class="conf {{.Confidence}}">{{.Confidence}}</span> <span>{{.Why}}</span></a>{{end}}</div>{{end}}
@@ -388,6 +397,7 @@ const viewHTML = `<!DOCTYPE html>
 <div class="mono">{{.Value}}{{if .Var}} · {{.Var}}{{end}}</div>
 <div class="dim">{{roles .Roles}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</div>
 {{if .Near}}<div class="dim">≈ <span class="mono">{{.Near}}</span></div>{{end}}
+<details><summary class="dim">where</summary>{{range .Examples}}<div class="mono">{{.Path}} · {{.Sel}}</div>{{end}}{{if .Props}}<div class="dim">{{join .Props}}</div>{{end}}</details>
 </div></div>{{end}}
 </div></section>
 
@@ -400,21 +410,21 @@ const viewHTML = `<!DOCTYPE html>
 </div></section>
 
 <section id="spacing"><h2>Spacing</h2>
-<p class="lede">Padding, margin and gap values in use, smallest first.{{if .S.SpacingGrid.Base}} {{pct .S.SpacingGrid.OnGrid}} of uses sit on a {{.S.SpacingGrid.Base}}px grid; values off it are red.{{end}}</p>
+<p class="lede">Padding, vertical margin and gap values in use, smallest first; bar length grows with the square root of the value.{{if .S.SpacingGrid.Base}} {{pct .S.SpacingGrid.OnGrid}} of uses sit on a {{.S.SpacingGrid.Base}}px grid; values off it are red.{{end}}</p>
 <div class="bars">{{range .Spacing}}
 <div class="row"><div><b>{{.Name}}</b> <span class="mono dim">{{.Value}}</span></div><div><div class="bar {{.Class}}{{if .Outlier}} off{{end}}"></div></div><div class="dim">{{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div></div>{{end}}
 </div></section>
 
 <section id="shapes"><h2>Radii &amp; shadows</h2>
 <div class="shapes">{{range .Radii}}<div class="shape"><div class="box {{.Class}}"></div><b>{{.Name}}</b><div class="mono dim">{{.Value}} · {{.Uses}}×</div>{{if .Outlier}}<span class="flag">off-system</span>{{end}}</div>{{end}}</div>
-{{if .Shadows}}<div class="shapes">{{range .Shadows}}<div class="shape"><div class="shadow {{.Class}}"></div><b>{{.Name}}</b><div class="dim">{{.Uses}}×</div></div>{{end}}</div>{{end}}
+{{if .Shadows}}<div class="shapes">{{range .Shadows}}<div class="shape"><div class="shadow {{.Class}}"></div><b>{{.Name}}</b><div class="dim">{{.Uses}}×</div><div class="mono dim">{{short .Value 90}}</div></div>{{end}}</div>{{end}}
 </section>
 
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
 {{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
-<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
+<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
@@ -424,7 +434,7 @@ const viewHTML = `<!DOCTYPE html>
 <dt>padding</dt><dd class="mono">{{.Style.Padding}}</dd>
 <dt>font</dt><dd class="mono">{{.Style.Font}}</dd>
 {{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
-<dt>example</dt><dd class="mono">{{.Example.Path}} · {{short .Example.Sel 80}}</dd>
+<dt>example</dt><dd class="mono">{{.Example.Path}} · {{.Example.Sel}}</dd>
 </dl></div>{{end}}</div></div>{{end}}
 </section>
 
@@ -440,6 +450,7 @@ const viewHTML = `<!DOCTYPE html>
 </section>
 
 <section id="pages"><h2>Pages</h2>
+{{with .S.Crawl}}{{if or .UnsafeSkipped .Blocked .Redirects}}<div class="lede">{{if .UnsafeSkipped}}<div>Not visited, because the link looks state-changing: <span class="mono">{{join .UnsafeSkipped}}</span></div>{{end}}{{if .Blocked}}<div>Refused by the crawl's browser (left the app or looked state-changing): <span class="mono">{{join .Blocked}}</span></div>{{end}}{{if .Redirects}}<div>Redirected: <span class="mono">{{join .Redirects}}</span></div>{{end}}</div>{{end}}{{end}}
 <table><thead><tr><th>Route</th><th>Title</th><th>Components</th><th>Read</th></tr></thead><tbody>
 {{range .S.Routes}}<tr><td class="mono">{{.Route}}{{if ne .Route .Path}}<div class="dim">{{.Path}}</div>{{end}}</td><td>{{.Title}}</td><td>{{.Components}}</td><td class="dim">{{.VisitedAt.Format "2 Jan 15:04"}}{{if eq .Settle "low"}} · still changing{{end}}{{range .Truncated}} · {{.}} capped{{end}}</td></tr>{{end}}
 </tbody></table></section>

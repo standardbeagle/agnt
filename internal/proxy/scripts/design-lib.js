@@ -29,7 +29,7 @@
   var MAX_NODES = 15000;
   var MAX_COMPONENTS = 80;
   var MAX_LINKS = 1000;
-  var MAX_VARS = 80;
+  var MAX_VARS = 400;
   var MAX_EXAMPLES = 2;
 
   function pageDom() { return window.__devtool_page; }
@@ -79,6 +79,8 @@
     if (!m) {
       var c = viaCanvas(v);
       if (c) return c;
+      // A colour with a zero alpha in any notation is transparent.
+      if (/\/\s*0(?:\.0+)?%?\s*\)$/.test(v) || /,\s*0(?:\.0+)?\s*\)$/.test(v)) return '';
       if (v.length > 48) return '';
       unparsed[v] = true;
       return v;
@@ -133,12 +135,18 @@
 
   // borderOf is the first drawn side's border, {w, style, color}, or null.
   var SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  // drawn reports whether a border side shows: a width, a style, a colour
+  // that is not transparent.
+  function drawn(cs, i) {
+    var w = pxNum(cs['border' + SIDES[i] + 'Width']);
+    var st = cs['border' + SIDES[i] + 'Style'];
+    return w > 0 && st && st !== 'none' && st !== 'hidden' && !!colorHex(cs['border' + SIDES[i] + 'Color']);
+  }
+
   function borderOf(cs) {
     for (var i = 0; i < 4; i++) {
-      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
-      var st = cs['border' + SIDES[i] + 'Style'];
-      if (w > 0 && st && st !== 'none' && st !== 'hidden') {
-        return { w: w, style: st, color: colorHex(cs['border' + SIDES[i] + 'Color']), side: i };
+      if (drawn(cs, i)) {
+        return { w: pxNum(cs['border' + SIDES[i] + 'Width']), style: cs['border' + SIDES[i] + 'Style'], color: colorHex(cs['border' + SIDES[i] + 'Color']), side: i };
       }
     }
     return null;
@@ -147,16 +155,14 @@
   // bordersAll describes every drawn side, for a component's style.
   function bordersAll(cs) {
     var parts = [];
-    var drawn = 0;
+    var count = 0;
     for (var i = 0; i < 4; i++) {
-      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
-      var st = cs['border' + SIDES[i] + 'Style'];
-      if (w > 0 && st && st !== 'none' && st !== 'hidden') {
-        drawn++;
-        parts.push(SIDES[i].toLowerCase() + ' ' + pxToken(w) + ' ' + st + ' ' + colorHex(cs['border' + SIDES[i] + 'Color']));
+      if (drawn(cs, i)) {
+        count++;
+        parts.push(SIDES[i].toLowerCase() + ' ' + pxToken(pxNum(cs['border' + SIDES[i] + 'Width'])) + ' ' + cs['border' + SIDES[i] + 'Style'] + ' ' + colorHex(cs['border' + SIDES[i] + 'Color']));
       }
     }
-    if (drawn === 4) {
+    if (count === 4) {
       var b = borderOf(cs);
       var same = parts.every(function(p) { return p.slice(p.indexOf(' ') + 1) === parts[0].slice(parts[0].indexOf(' ') + 1); });
       if (same) return pxToken(b.w) + ' ' + b.style + ' ' + b.color;
@@ -173,10 +179,11 @@
   // bump counts one element using a value. An element counts once per
   // value however many of its properties use it (four sides of 16px padding
   // is one use), so counts are elements, not declarations.
-  function bump(map, key, el) {
+  function bump(map, key, el, prop) {
     if (!key) return;
     var t = map[key];
-    if (!t) { t = map[key] = { n: 0, ex: [], last: null }; }
+    if (!t) { t = map[key] = { n: 0, ex: [], last: null, props: {} }; }
+    if (prop) t.props[prop] = true; // which CSS property used the value
     if (el && t.last === el) return;
     t.last = el;
     t.n++;
@@ -233,6 +240,8 @@
     if (role === 'navigation') return 'nav';
     if (role === 'dialog') return 'dialog';
     if (tag === 'body' || tag === 'html' || tag === 'main') return '';
+    // Table parts are the table's, not components of their own.
+    if (/^(?:td|th|tr|thead|tbody|tfoot|caption|col|colgroup)$/.test(tag)) return '';
     if (!boxed(cs) && !(pxNum(radiusOf(cs)) > 0 && colorHex(cs.backgroundColor))) return '';
     // Without layout (jsdom) a box is taken as small: the size rules below
     // are proven in real Chrome.
@@ -258,11 +267,7 @@
 
   function boxShape(cs) {
     var sides = '';
-    for (var i = 0; i < 4; i++) {
-      var w = pxNum(cs['border' + SIDES[i] + 'Width']);
-      var st = cs['border' + SIDES[i] + 'Style'];
-      sides += w > 0 && st && st !== 'none' ? '1' : '0';
-    }
+    for (var i = 0; i < 4; i++) sides += drawn(cs, i) ? '1' : '0';
     return (colorHex(cs.backgroundColor) ? 'bg' : '') + '|' + sides + '|' + (cs.boxShadow && cs.boxShadow !== 'none' ? 'sh' : '') +
       '|' + (pxNum(corners(cs)[0]) > 0 ? 'r' : '');
   }
@@ -302,20 +307,48 @@
 
   // nameOf picks a readable name from the element's own classes: the longest
   // class that reads like a component name (not a utility or a hash).
+  // UTILITY matches utility-class names (Tailwind, Bootstrap helpers): they
+  // describe a style, not a component.
+  var UTILITY = /^(?:-?(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|w|h|min|max|flex|grid|gap|space|divide|text|font|leading|tracking|bg|from|via|to|border|rounded|shadow|ring|outline|items|justify|content|self|place|col|row|order|z|top|left|right|bottom|inset|overflow|whitespace|break|truncate|transition|duration|ease|delay|animate|opacity|cursor|select|pointer|sr|not|d|align|float|clear|object|aspect|fill|stroke|underline|uppercase|lowercase|capitalize|italic|antialiased|visible|invisible|static|fixed|absolute|relative|sticky|hidden|block|inline|table|contents|list|decoration|indent|backdrop|blur|filter|transform|scale|rotate|translate|skew|origin|appearance|resize|snap|scroll|touch|will|container|columns|basis|grow|shrink|position|display|mw|mh|vw|vh|fs|fw|lh|ms|me|ps|pe|rounded|lg|md|sm|xl)(?:-|$))/;
+
+  // componentName is the component a class names: the BEM block of
+  // "card card--featured" is card, of "card__title" card__title.
+  function componentName(c) {
+    return c.replace(/--[a-z0-9-]+$/i, '');
+  }
+
+  // nameOf picks a readable name: data-component, else a data-testid with
+  // its per-item number removed (product-card-17 is product-card), else a
+  // class that reads like a component name (not a utility, not a hash).
   function nameOf(el, kind) {
-    var aria = (el.getAttribute('data-component') || el.getAttribute('data-testid') || '').trim();
-    if (aria && /^[a-z][\w-]{1,39}$/i.test(aria)) return aria.toLowerCase();
+    var given = (el.getAttribute('data-component') || el.getAttribute('data-testid') || '').trim().toLowerCase();
+    given = given.replace(/[-_](?:\d+|[0-9a-f]{6,})$/, '');
+    if (given && /^[a-z][\w-]{1,39}$/.test(given)) return given;
+    // The most specific (longest) such class names it: "btn btn-primary" is
+    // btn-primary; a BEM modifier names its block ("card card--featured" is
+    // card).
     var best = '';
     var list = (el.getAttribute('class') || '').split(/\s+/);
     for (var i = 0; i < list.length; i++) {
-      var c = list[i];
-      if (!/^[a-z][a-z0-9]*(?:[-_]{1,2}[a-z0-9]+)*$/i.test(c)) continue; // hashes, tailwind arbitrary values
-      if (c.length < 3 || c.length > 40) continue;
-      if (/^(?:p|px|py|m|mx|my|w|h|flex|grid|gap|text|font|bg|border|rounded|shadow|items|justify|col|row)-/.test(c)) continue;
-      if (/\d{3,}/.test(c)) continue;
+      var c = list[i].toLowerCase();
+      if (c.indexOf(':') >= 0 || !/^[a-z][a-z0-9]*(?:[-_]{1,2}[a-z0-9]+)*$/.test(c)) continue; // variants, hashes, arbitrary values
+      if (c.length < 3 || c.length > 40 || /\d{3,}/.test(c) || UTILITY.test(c)) continue;
+      c = componentName(c);
       if (c.length > best.length) best = c;
     }
-    return (best || kind).toLowerCase();
+    return best || kind;
+  }
+
+  // supports asks the engine whether value is valid for prop; without
+  // CSS.supports (jsdom) a colour must look like one and a length must be
+  // a number with a unit.
+  function supports(prop, value) {
+    if (!value) return false;
+    try {
+      if (window.CSS && typeof window.CSS.supports === 'function') return window.CSS.supports(prop, value);
+    } catch (e) { /* fall through */ }
+    if (prop === 'color') return /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\(|oklab\(|lab\(|lch\(|color\(|[a-z]+$)/i.test(value);
+    return /^-?[\d.]+(px|rem|em|%|vh|vw|ch)$/.test(value);
   }
 
   // --- extraction -----------------------------------------------------------
@@ -333,7 +366,7 @@
     var sx = win.scrollX || 0, sy = win.scrollY || 0;
     var maxNodes = opts.maxNodes || MAX_NODES;
 
-    var colors = { text: {}, background: {}, border: {} };
+    var colors = { text: {}, background: {}, border: {}, all: {} };
     var tokens = { font_family: {}, text_style: {}, font_size: {}, font_weight: {}, spacing: {}, radius: {}, shadow: {} };
     var comps = {};
     var compOrder = [];
@@ -351,7 +384,9 @@
       var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
       var text = hasDirectText(el);
       if (text) {
-        bump(colors.text, colorHex(cs.color), el);
+        var tc = colorHex(cs.color);
+        bump(colors.text, tc, el, 'color');
+        bump(colors.all, tc, el);
         var fam = family(cs.fontFamily);
         var size = pxNum(cs.fontSize);
         bump(tokens.font_family, fam, el);
@@ -360,21 +395,27 @@
         var lh = pxNum(cs.lineHeight);
         bump(tokens.text_style, fam + ' ' + (size !== null ? pxToken(size) : '?') + '/' + (lh !== null ? pxToken(lh) : 'normal') + ' ' + weight(cs.fontWeight), el);
       }
-      bump(colors.background, colorHex(cs.backgroundColor), el);
+      var bgc = colorHex(cs.backgroundColor);
+      bump(colors.background, bgc, el, 'background-color');
+      bump(colors.all, bgc, el);
       for (var bi = 0; bi < 4; bi++) {
-        var bw = pxNum(cs['border' + SIDES[bi] + 'Width']);
-        var bs = cs['border' + SIDES[bi] + 'Style'];
-        if (bw > 0 && bs && bs !== 'none' && bs !== 'hidden') bump(colors.border, colorHex(cs['border' + SIDES[bi] + 'Color']), el);
+        if (drawn(cs, bi)) {
+          var bc = colorHex(cs['border' + SIDES[bi] + 'Color']);
+          bump(colors.border, bc, el, 'border-' + SIDES[bi].toLowerCase() + '-color');
+          bump(colors.all, bc, el);
+        }
       }
-      ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'rowGap', 'columnGap'].forEach(function(p) {
+      // Horizontal margins are left out: "margin: 0 auto" computes to
+      // whatever centres the box, which is layout, not a spacing token.
+      ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginBottom', 'rowGap', 'columnGap'].forEach(function(p) {
         var n = pxNum(cs[p]);
-        if (n !== null && n > 0) bump(tokens.spacing, pxToken(n), el);
+        if (n !== null && n > 0) bump(tokens.spacing, pxToken(n), el, p.replace(/[A-Z]/g, function(m) { return '-' + m.toLowerCase(); }));
       });
       corners(cs).forEach(function(r) {
         var rn = pxNum(r);
-        if (rn !== null ? rn > 0 : (r && r !== '0px' && /%$/.test(r))) bump(tokens.radius, r, el);
+        if (rn !== null ? rn > 0 : (r && r !== '0px' && /%$/.test(r))) bump(tokens.radius, r, el, 'border-radius');
       });
-      if (cs.boxShadow && cs.boxShadow !== 'none') bump(tokens.shadow, cs.boxShadow.slice(0, 160), el);
+      if (cs.boxShadow && cs.boxShadow !== 'none') bump(tokens.shadow, cs.boxShadow.slice(0, 300), el, 'box-shadow');
 
       var kind = kindOf(el, cs, rect, vw, vh, opts);
       if (!kind) return;
@@ -386,7 +427,6 @@
       var c = comps[fp];
       if (!c) {
         variantsSeen++;
-        if (compOrder.length >= MAX_COMPONENTS * 4) { truncated.push('components'); return; }
         c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind), style: st, n: 0, el: el,
           rect: opts.ignoreLayout ? null : { x: Math.round(rect.left + sx), y: Math.round(rect.top + sy), w: Math.round(rect.width), h: Math.round(rect.height) } };
         compOrder.push(fp);
@@ -406,13 +446,17 @@
     var finish = function(map) {
       var out = {};
       Object.keys(map).forEach(function(k) {
-        out[k] = { n: map[k].n, ex: map[k].ex.map(selectorOf).filter(Boolean) };
+        out[k] = { n: map[k].n, ex: map[k].ex.map(selectorOf).filter(Boolean), props: Object.keys(map[k].props || {}) };
       });
       return out;
     };
     outTokens.color_text = finish(colors.text);
     outTokens.color_background = finish(colors.background);
     outTokens.color_border = finish(colors.border);
+    // color_all counts each element once per colour, whatever its roles: the
+    // colour's use count (an element with text and border in one colour is
+    // one use).
+    outTokens.color_all = finish(colors.all);
     Object.keys(tokens).forEach(function(k) { outTokens[k] = finish(tokens[k]); });
 
     var links = [];
@@ -427,8 +471,10 @@
       var a = anchors[i];
       // A link that says it is not a plain page load (Rails/Laravel
       // data-method, a download) is never followed.
-      var dm = (a.getAttribute('data-method') || '').toLowerCase();
-      if ((dm && dm !== 'get') || a.hasAttribute('download')) { linksUnsafe++; continue; }
+      var dm = (a.getAttribute('data-method') || a.getAttribute('data-turbo-method') || '').toLowerCase();
+      if ((dm && dm !== 'get') || a.hasAttribute('download') ||
+          a.hasAttribute('hx-post') || a.hasAttribute('hx-put') || a.hasAttribute('hx-patch') || a.hasAttribute('hx-delete') ||
+          a.hasAttribute('data-confirm') || a.hasAttribute('data-turbo-confirm')) { linksUnsafe++; continue; }
       try { u = new URL(a.getAttribute('href'), win.location.href); } catch (e) { continue; }
       if (u.origin !== origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
       u.searchParams.delete('__devtool_frame');
@@ -440,16 +486,44 @@
       links.push(p.slice(0, 512));
     }
 
-    var vars = {};
+    // Each custom property is resolved where the page resolves it (on the
+    // root) through a probe element, so "1rem", "hsl(...)" and "oklch(...)"
+    // come back as the px and #hex the tokens are keyed by.
+    var vars = {}, varsTotal = 0;
     try {
       var declared = pd.customProperties();
-      var rootCS = pd.computed(pd.html());
-      var names = Object.keys(declared).slice(0, MAX_VARS);
-      names.forEach(function(name) {
-        var v = (rootCS.getPropertyValue(name) || declared[name] || '').trim();
-        if (v && v.length <= 64) vars[name.slice(0, 64)] = v;
+      var names = Object.keys(declared).sort();
+      varsTotal = names.length;
+      if (names.length > MAX_VARS) truncated.push('vars');
+      var probe = doc.createElement('span');
+      probe.setAttribute('data-agnt-ui', '');
+      probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0';
+      (doc.body || doc.documentElement).appendChild(probe);
+      names.slice(0, MAX_VARS).forEach(function(name) {
+        var raw = ('' + (pd.computed(pd.html()).getPropertyValue(name) || declared[name] || '')).trim();
+        var entry = { raw: raw.slice(0, 200) };
+        // A var() that is invalid for a property makes it inherit, so only
+        // a value that is a colour (or a length) is resolved as one.
+        if (supports('color', raw)) {
+          probe.style.color = 'var(' + name + ')';
+          var cc = pd.computed(probe).color;
+          // An engine that does not resolve var() in computed values (jsdom)
+          // answers the raw value instead.
+          var col = colorHex(/var\(/.test(cc) ? raw : cc);
+          if (col) entry.color = col;
+          probe.style.color = '';
+        }
+        if (supports('width', raw)) {
+          probe.style.width = 'var(' + name + ')';
+          var cw = pd.computed(probe).width;
+          var w = pxNum(/var\(/.test(cw) ? raw : cw);
+          if (w !== null) entry.length = pxToken(w);
+          probe.style.width = '0';
+        }
+        vars[name.slice(0, 64)] = entry;
       });
-    } catch (e) { /* cross-origin sheets */ }
+      probe.remove();
+    } catch (e) { truncated.push('vars'); }
 
     var path = '';
     // The content frame's URL carries agnt's frame marker; it is not the app's.
@@ -471,6 +545,7 @@
       components_total: variantsSeen,
       links_total: linksTotal,
       links_unsafe: linksUnsafe,
+      vars_total: varsTotal,
       unparsed_colors: Object.keys(unparsed).length,
       status: docStatus(win),
       truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),

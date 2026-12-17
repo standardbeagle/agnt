@@ -8,6 +8,7 @@ package crawl
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"path"
 	"regexp"
@@ -19,7 +20,12 @@ import (
 )
 
 // Visitor loads one same-origin path and reports the same-origin links on it.
-// A returned error is recorded for that page and the walk goes on.
+// A returned error is recorded for that page and the walk goes on. An error
+// wrapping ErrSkipped means the visitor declined the page on purpose (its
+// navigation was refused as unsafe): it is counted under Skipped["blocked"],
+// not as a page read or a failure.
+var ErrSkipped = errors.New("page skipped by the visitor")
+
 type Visitor interface {
 	Visit(ctx context.Context, path string) (links []string, err error)
 }
@@ -86,6 +92,8 @@ type Result struct {
 	// page of it was read, or because its link is unsafe, is not one.
 	Unvisited      []string `json:"unvisited,omitempty"`
 	UnvisitedCount int      `json:"unvisited_count"`
+	// Unsafe are links skipped because they look state-changing, up to 50.
+	Unsafe []string `json:"unsafe,omitempty"`
 }
 
 // MaxUnvisitedListed caps Result.Unvisited.
@@ -213,6 +221,9 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 		seenPath[p] = true
 		if why := SkipReason(p); why != "" {
 			res.Skipped[why]++
+			if why == "unsafe" && len(res.Unsafe) < 50 {
+				res.Unsafe = append(res.Unsafe, p)
+			}
 			return
 		}
 		if depth > b.MaxDepth {
@@ -231,7 +242,9 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 			kids = map[string]bool{}
 			children[par] = kids
 		}
-		if !kids[route] && len(kids) >= b.MaxPerParent {
+		// The sibling cap bounds slug collections (/blog/<post>); the app's
+		// top-level pages are never capped.
+		if par != "/" && !kids[route] && len(kids) >= b.MaxPerParent {
 			res.Skipped["sibling_cap"]++
 			missed(p)
 			return
@@ -262,6 +275,10 @@ func Run(ctx context.Context, start []string, b Budget, v Visitor, progress func
 		queue = queue[1:]
 		t0 := time.Now()
 		links, err := v.Visit(ctx, it.path)
+		if errors.Is(err, ErrSkipped) {
+			res.Skipped["blocked"]++
+			continue
+		}
 		vis := Visit{Path: it.path, Route: coverage.Template(it.path), Depth: it.depth, Took: time.Since(t0)}
 		if err != nil {
 			vis.Error = err.Error()

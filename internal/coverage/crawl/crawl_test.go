@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
 	"testing"
@@ -155,5 +156,22 @@ func TestSkipReason_StateChangingLinks(t *testing.T) {
 		if why := SkipReason(p); why != "" {
 			t.Errorf("%s skipped as %s", p, why)
 		}
+	}
+}
+
+type declining struct{ site }
+
+func (d declining) Visit(ctx context.Context, p string) ([]string, error) {
+	if p == "/members" {
+		return nil, fmt.Errorf("%w: refused", ErrSkipped)
+	}
+	return d.site.Visit(ctx, p)
+}
+
+// A page the visitor declines for safety is neither read nor failed.
+func TestRun_SkippedVisitIsNotAFailure(t *testing.T) {
+	r := Run(context.Background(), []string{"/"}, Budget{}, declining{site{"/": {"/members", "/ok"}, "/ok": {}}}, nil)
+	if len(r.Visits) != 2 || r.Skipped["blocked"] != 1 {
+		t.Fatalf("visits %v skipped %v", paths(r), r.Skipped)
 	}
 }

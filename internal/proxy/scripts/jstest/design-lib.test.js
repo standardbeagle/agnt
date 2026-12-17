@@ -161,6 +161,28 @@ describe('design-lib extract', () => {
     expect(obs.links_unsafe).toBe(2);
   });
 
+  it('table cells are not cards; a card modifier names its block; utilities never name', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<table><tr><td style="border-bottom:1px solid #e5e7eb;background:#fff;padding:12px">cell</td></tr></table>' +
+      '<div class="card card--featured">A featured card with a long message</div>' +
+      '<div class="overflow-hidden transition-colors whitespace-nowrap rounded-lg" style="background:#fef3c7;padding:8px">A utility box with a long message</div>' +
+      '<div data-testid="product-card-17" style="background:#eef;padding:8px">Product seventeen with a long message</div>');
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
+    expect(comps.some((c) => c.sel.includes('td'))).toBe(false);
+    // three .card, the featured one, and the utility box (named for its kind)
+    expect(comps.filter((c) => c.name === 'card').reduce((n, c) => n + c.n, 0)).toBe(5);
+    expect(comps.find((c) => c.style.bg === '#fef3c7').name).toBe('card');
+    expect(comps.find((c) => c.style.bg === '#eeeeff').name).toBe('product-card');
+  });
+
+  it('a transparent border is not a border', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    const primary = obs.components.find((c) => c.kind === 'button' && c.style.bg === '#2563eb');
+    expect(primary.style.border).toBe('');
+  });
+
   it('a near-miss: a plain paragraph is not a component', () => {
     const win = boot();
     const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
@@ -187,8 +209,11 @@ describe('design-lib extract', () => {
   it('keeps the site’s own custom property names', () => {
     const win = boot();
     const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
-    expect(obs.vars['--brand']).toBe('#2563eb');
-    expect(obs.vars['--space-2']).toBe('8px');
+    expect(obs.vars['--brand'].color).toBe('#2563eb');
+    expect(obs.vars['--brand'].length).toBeUndefined();
+    expect(obs.vars['--space-2'].raw).toBe('8px');
+    expect(obs.vars['--space-2'].color).toBeUndefined();
+    expect(obs.vars_total).toBe(2);
   });
 
   it('stops at the node budget and says so', () => {

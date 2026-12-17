@@ -10,6 +10,7 @@ package designlib
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,7 +18,7 @@ import (
 
 // TokenKinds are the token maps a page observation may carry.
 var TokenKinds = []string{
-	"color_text", "color_background", "color_border",
+	"color_text", "color_background", "color_border", "color_all",
 	"font_family", "text_style", "font_size", "font_weight",
 	"spacing", "radius", "shadow",
 }
@@ -35,19 +36,28 @@ const (
 	MaxExamples      = 2
 	MaxSelectorLen   = 300
 	MaxComponents    = 80
-	MaxLinks         = 300
-	MaxVars          = 80
+	MaxLinks         = 1000
+	MaxVars          = 400
 	MaxTitleLen      = 120
 	MaxObsBytes      = 512 << 10 // a raw observation over this is refused
 	maxPathLen       = 2048
 	maxNameLen       = 40
-	maxStyleFieldLen = 120
+	maxStyleFieldLen = 300
 )
 
 // TokenUse is how often one value is used on a page, with example selectors.
 type TokenUse struct {
-	N  int      `json:"n"`
-	Ex []string `json:"ex,omitempty"`
+	N     int      `json:"n"`
+	Ex    []string `json:"ex,omitempty"`
+	Props []string `json:"props,omitempty"` // the CSS properties that used it: padding-top, border-left-color
+}
+
+// VarValue is one custom property as the page resolves it: its raw value,
+// and the colour or length it computes to when it is one.
+type VarValue struct {
+	Raw    string `json:"raw"`
+	Color  string `json:"color,omitempty"`
+	Length string `json:"length,omitempty"`
 }
 
 // Style is a component variant's visual signature.
@@ -104,7 +114,8 @@ type PageObs struct {
 	Settle     string                         `json:"settle,omitempty"`
 	SettleMs   int                            `json:"settle_ms,omitempty"`
 	Tokens     map[string]map[string]TokenUse `json:"tokens"`
-	Vars       map[string]string              `json:"vars,omitempty"`
+	Vars       map[string]VarValue            `json:"vars,omitempty"`
+	VarsTotal  int                            `json:"vars_total,omitempty"`
 	Components []PageComponent                `json:"components"`
 	Links      []string                       `json:"links,omitempty"`
 }
@@ -113,6 +124,9 @@ var (
 	fpRe       = regexp.MustCompile(`^[0-9a-f]{8}$`)
 	varNameRe  = regexp.MustCompile(`^--[A-Za-z0-9_-]{1,62}$`)
 	nameRe     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+	propRe     = regexp.MustCompile(`^[a-z][a-z-]{1,40}$`)
+	hexRe      = regexp.MustCompile(`^#[0-9a-f]{6}(?:[0-9a-f]{2})?$`)
+	lenRe      = regexp.MustCompile(`^-?[0-9]{1,6}(?:\.[0-9]{1,2})?px$`)
 	settleVals = map[string]bool{"": true, "high": true, "low": true}
 )
 
@@ -148,7 +162,9 @@ func (o *PageObs) Validate() error {
 	if o.V != 1 {
 		return fmt.Errorf("unsupported observation version %d", o.V)
 	}
-	o.URL = stripAgntParams(clean(o.URL, maxPathLen))
+	// The path is kept without its query: a query can carry a token or an
+	// email, and the library keys pages by path anyway.
+	o.URL = strings.SplitN(stripAgntParams(clean(o.URL, maxPathLen)), "?", 2)[0]
 	if o.URL == "" || o.URL[0] != '/' || strings.HasPrefix(o.URL, "//") {
 		return fmt.Errorf("observation url %q is not a same-origin path", o.URL)
 	}
@@ -167,7 +183,7 @@ func (o *PageObs) Validate() error {
 	}
 	var trunc []string
 	for _, t := range o.Truncated {
-		if t == "nodes" || t == "components" || t == "links" || t == "values" {
+		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" {
 			trunc = append(trunc, t)
 		}
 	}
@@ -183,8 +199,21 @@ func (o *PageObs) Validate() error {
 			continue
 		}
 		out := map[string]TokenUse{}
-		for v, use := range vals {
-			v = clean(v, MaxValueLen)
+		// Most used first, so a cap keeps the values that matter (map order
+		// is random).
+		keys := make([]string, 0, len(vals))
+		for v := range vals {
+			keys = append(keys, v)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if vals[keys[i]].N != vals[keys[j]].N {
+				return vals[keys[i]].N > vals[keys[j]].N
+			}
+			return keys[i] < keys[j]
+		})
+		for _, raw := range keys {
+			use := vals[raw]
+			v := clean(raw, MaxValueLen)
 			if v == "" || use.N <= 0 {
 				continue
 			}
@@ -198,22 +227,38 @@ func (o *PageObs) Validate() error {
 					ex = append(ex, e)
 				}
 			}
+			var props []string
+			for _, p := range use.Props {
+				if propRe.MatchString(p) && len(props) < 12 {
+					props = append(props, p)
+				}
+			}
 			prev := out[v]
-			out[v] = TokenUse{N: prev.N + min(use.N, 1_000_000), Ex: append(prev.Ex, ex...)}
+			out[v] = TokenUse{N: prev.N + min(use.N, 1_000_000), Ex: append(prev.Ex, ex...), Props: append(prev.Props, props...)}
 		}
 		tokens[kind] = out
 	}
 	o.Tokens = tokens
 
-	vars := map[string]string{}
+	vars := map[string]VarValue{}
 	for k, v := range o.Vars {
-		if !varNameRe.MatchString(k) || len(vars) >= MaxVars {
+		if !varNameRe.MatchString(k) {
 			continue
 		}
-		if v = clean(v, 64); v != "" {
-			vars[k] = v
+		if len(vars) >= MaxVars {
+			o.Truncated = appendOnce(o.Truncated, "vars")
+			break
 		}
+		v.Raw = clean(v.Raw, 200)
+		if v.Color = strings.ToLower(clean(v.Color, 9)); !hexRe.MatchString(v.Color) {
+			v.Color = ""
+		}
+		if v.Length = clean(v.Length, 16); !lenRe.MatchString(v.Length) {
+			v.Length = ""
+		}
+		vars[k] = v
 	}
+	o.VarsTotal = max(o.VarsTotal, len(vars))
 	o.Vars = vars
 
 	var comps []PageComponent
@@ -231,8 +276,8 @@ func (o *PageObs) Validate() error {
 		}
 		c.Sel = clean(c.Sel, MaxSelectorLen)
 		c.Style = Style{
-			BG: clean(c.Style.BG, 48), Color: clean(c.Style.Color, 48), Border: clean(c.Style.Border, 80),
-			Radius: clean(c.Style.Radius, 16), Padding: clean(c.Style.Padding, 48),
+			BG: clean(c.Style.BG, 48), Color: clean(c.Style.Color, 48), Border: clean(c.Style.Border, 200),
+			Radius: clean(c.Style.Radius, 48), Padding: clean(c.Style.Padding, 64),
 			Font: clean(c.Style.Font, 90), Shadow: clean(c.Style.Shadow, maxStyleFieldLen),
 		}
 		if c.Rect != nil && (c.Rect.W <= 0 || c.Rect.H <= 0 || c.Rect.W > 20000 || c.Rect.H > 100000) {

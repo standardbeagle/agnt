@@ -169,10 +169,25 @@ when the scale is short, else by value; text styles by size band
 format's order, ending with Do's and Don'ts listing off-system values. It
 carries a generated marker and never replaces a file without one unless asked.
 
-**Generations.** Each crawl is a generation; each page records the one that
-read it. A crawl that finishes (`done`) drops routes it did not read (they are
-gone from the app, or fail now), and screenshots only they used; after a
-partial crawl they stay and are a gap ("N routes are from an earlier crawl").
+**Generations.** Each crawl is a generation; each page and screenshot
+records the one that made it. While a crawl runs the library is never
+complete. A crawl from `/` that finishes drops routes it did not read (gone
+from the app), except routes that failed this time, which keep their last
+good reading as a gap; a crawl from another start or cut short prunes
+nothing. Screenshots are retaken per crawl; `no_shots` removes them.
+
+**Navigation guard.** The crawl's browser intercepts every document request
+(CDP `Fetch`, resource type Document) and fails the ones that leave the
+proxy's origin or whose path `crawl.SkipReason` calls unsafe, so a server
+redirect to /logout is refused before it is sent. A page whose navigation
+the guard refused is a safety skip (`crawl.ErrSkipped`), listed in `blocked`,
+not a failure. The e2e plants such a redirect and asserts the logout handler
+is never hit.
+
+**Custom properties** are resolved in the page through a probe element (only
+when the value is valid for the property, `CSS.supports`), so `1rem`,
+`hsl()` and `oklch()` match the px and #hex tokens. Up to 400 are read; more
+is a gap.
 
 ## Security
 

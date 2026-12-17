@@ -70,7 +70,13 @@ func harborSite(t *testing.T, unsafeHits *atomic.Int32) *httptest.Server {
 			render(w, "Berth", strings.ReplaceAll(read("product.html"), "{{ID}}", strings.TrimPrefix(p, "/products/")))
 		case strings.HasPrefix(p, "/blog/"):
 			render(w, "News", strings.ReplaceAll(read("post.html"), "{{SLUG}}", strings.ReplaceAll(strings.TrimPrefix(p, "/blog/"), "-", " ")))
-		case p == "/logout" || p == "/account/delete":
+		case p == "/old-pricing":
+			http.Redirect(w, r, "/pricing", http.StatusFound)
+		case p == "/members":
+			// A members page that signs the visitor out: the crawl's browser
+			// must refuse the redirect before the logout is requested.
+			http.Redirect(w, r, "/logout", http.StatusFound)
+		case p == "/logout" || p == "/account/delete" || p == "/session":
 			unsafeHits.Add(1)
 			io.WriteString(w, "state changed")
 		default:
@@ -132,6 +138,14 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	assert.True(t, s.Complete, "a finished crawl of whole pages is complete; gaps: %v", s.Gaps)
 	assert.Zero(t, s.Crawl.Failed, "%v", s.Crawl.Errors)
 	assert.Positive(t, s.Crawl.Skipped["unsafe"])
+	assert.Contains(t, s.Crawl.Redirects, "/old-pricing -> /pricing")
+	assert.True(t, len(s.Crawl.Blocked) > 0 && strings.Contains(s.Crawl.Blocked[0], "/logout"), "the redirect to /logout was not refused: %v", s.Crawl.Blocked)
+	// 1rem resolves to the 16px spacing token: the site's name for it.
+	for _, sp := range s.Spacing {
+		if sp.Value == "16px" {
+			assert.Equal(t, "--space-4", sp.Var)
+		}
+	}
 
 	// Tokens keep the site's own names.
 	var brand *designlib.Token

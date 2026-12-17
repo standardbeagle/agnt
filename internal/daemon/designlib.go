@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
@@ -353,20 +356,42 @@ func designSection(s *designlib.Summary, section string, limit int, name string)
 			// A family by name or fingerprint, or the family holding a
 			// variant of that name or fingerprint (the names the page and
 			// the outliers show).
+			type hit struct {
+				c designlib.Component
+				v *designlib.Variant
+			}
+			var hits []hit
 			for _, c := range s.Components {
 				if c.Name == name || c.Family == name {
-					head["component"] = c
-					return head, nil
+					hits = append(hits, hit{c: c})
 				}
 			}
-			for _, c := range s.Components {
-				for _, v := range c.Variants {
-					if v.Name == name || v.FP == name {
-						head["component"] = c
-						head["variant"] = v
-						return head, nil
+			if len(hits) == 0 {
+				for _, c := range s.Components {
+					for i := range c.Variants {
+						if c.Variants[i].Name == name || c.Variants[i].FP == name {
+							hits = append(hits, hit{c: c, v: &c.Variants[i]})
+						}
 					}
 				}
+			}
+			switch {
+			case len(hits) == 1:
+				head["component"] = hits[0].c
+				if hits[0].v != nil {
+					head["variant"] = *hits[0].v
+				}
+				return head, nil
+			case len(hits) > 1:
+				var cands []string
+				for _, h := range hits {
+					id := h.c.Family
+					if h.v != nil {
+						id = h.v.FP
+					}
+					cands = append(cands, h.c.Name+" ("+h.c.Kind+", "+id+")")
+				}
+				return nil, fmt.Errorf("%q names %d components; ask by fingerprint: %s", name, len(hits), strings.Join(cands, "; "))
 			}
 			var names []string
 			for _, c := range s.Components {
@@ -474,7 +499,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 
 func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, base string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
-	st.BeginCrawl()
+	st.BeginCrawl(start, !shots)
 	var v *designVisitor
 	sess := chromedp.NewSession(chromedp.SessionConfig{
 		ID: "design-library", URL: "about:blank", Headless: true,
@@ -484,10 +509,13 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	})
 	finish := func(res crawl.Result, errText string) {
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
-			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount}
+			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if v != nil {
 			rec.ShotsSkipped = v.shotsMissing()
 			rec.Redirects = v.redirects
+			v.mu.Lock()
+			rec.Blocked = append([]string(nil), v.blocked...)
+			v.mu.Unlock()
 		}
 		for _, v := range res.Visits {
 			if v.Error == "" {
@@ -495,6 +523,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 				continue
 			}
 			rec.Failed++
+			rec.FailedRoutes = append(rec.FailedRoutes, v.Route)
 			if len(rec.Errors) < 5 {
 				rec.Errors = append(rec.Errors, v.Path+": "+v.Error)
 			}
@@ -518,6 +547,10 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer sess.Stop(context.Background())
 
 	v = &designVisitor{sess: sess, base: base, store: st, shots: shots, state: c}
+	if err := v.guardNavigation(); err != nil {
+		finish(crawl.Result{Stopped: "error"}, "setting the crawl's navigation guard: "+err.Error())
+		return
+	}
 	res := crawl.Run(ctx, start, budget, v, func(vis crawl.Visit) {
 		c.mu.Lock()
 		if vis.Error == "" {
@@ -552,6 +585,8 @@ type designVisitor struct {
 	// screenshot, by fingerprint, so one variant on many pages counts once.
 	unshot    map[string]bool
 	redirects []string
+	mu        sync.Mutex
+	blocked   []string // navigations the guard refused
 }
 
 // shotsMissing counts variants left without a screenshot that still have
@@ -559,7 +594,7 @@ type designVisitor struct {
 func (v *designVisitor) shotsMissing() int {
 	n := 0
 	for fp := range v.unshot {
-		if !v.store.HasShot(fp) {
+		if !v.store.HasCurrentShot(fp) {
 			n++
 		}
 	}
@@ -596,7 +631,18 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	// Stopping the crawl ends the page in hand too.
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
+	v.mu.Lock()
+	blockedBefore := len(v.blocked)
+	v.mu.Unlock()
 	if err := cdp.Run(navCtx, cdp.Navigate(v.base+path)); err != nil {
+		v.mu.Lock()
+		refused := len(v.blocked) > blockedBefore
+		v.mu.Unlock()
+		if refused {
+			// The guard refused where this page went (a redirect to /logout):
+			// a safety skip, listed in the crawl record, not a failure.
+			return nil, fmt.Errorf("%w: its navigation was refused", crawl.ErrSkipped)
+		}
 		return nil, fmt.Errorf("load: %w", err)
 	}
 	deadline := time.Now().Add(designReadyTimeout)
@@ -614,6 +660,12 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 			return nil, errors.New("not an HTML page: not added to the library")
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
+			v.mu.Lock()
+			refused := len(v.blocked) > blockedBefore
+			v.mu.Unlock()
+			if refused {
+				return nil, fmt.Errorf("%w: its content frame's navigation was refused", crawl.ErrSkipped)
+			}
 			return nil, errors.New("the page never became ready (no agnt instrumentation in the content frame)")
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -651,6 +703,47 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	return obs.Links, nil
 }
 
+// guardNavigation makes the browser refuse, before it is sent, every
+// document request (a link, a redirect, a frame) that leaves the proxy's
+// origin or whose path looks state-changing (crawl.SkipReason). The walker
+// already skips such links; this catches what the page does by itself: a
+// server redirect to /logout, a meta refresh, a script navigation.
+func (v *designVisitor) guardNavigation() error {
+	origin, err := url.Parse(v.base)
+	if err != nil {
+		return err
+	}
+	ctx := v.sess.Context()
+	cdp.ListenTarget(ctx, func(ev any) {
+		e, ok := ev.(*fetch.EventRequestPaused)
+		if !ok {
+			return
+		}
+		go func() {
+			act := cdp.ActionFunc(func(ctx context.Context) error { return fetch.ContinueRequest(e.RequestID).Do(ctx) })
+			if u, err := url.Parse(e.Request.URL); err != nil || u.Host != origin.Host || u.Scheme != origin.Scheme ||
+				crawl.SkipReason(u.EscapedPath()) == "unsafe" {
+				v.blockedNav(e.Request.URL)
+				act = cdp.ActionFunc(func(ctx context.Context) error {
+					return fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(ctx)
+				})
+			}
+			_ = cdp.Run(ctx, act)
+		}()
+	})
+	return cdp.Run(ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{
+		{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest},
+	}))
+}
+
+func (v *designVisitor) blockedNav(u string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.blocked) < 20 {
+		v.blocked = append(v.blocked, u)
+	}
+}
+
 // shoot screenshots the page's component variants that have none yet, most
 // used first, within the per-page and per-crawl budgets.
 func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
@@ -658,13 +751,15 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 	sort.SliceStable(comps, func(i, j int) bool { return comps[i].N > comps[j].N })
 	n := 0
 	for i, c := range comps {
-		if c.Sel == "" || v.store.HasShot(c.FP) || c.Kind == "header" || c.Kind == "footer" {
+		// A screenshot from an earlier crawl is retaken: the variant may look
+		// different now even when its fingerprint is the same.
+		if c.Sel == "" || v.store.HasCurrentShot(c.FP) || c.Kind == "header" || c.Kind == "footer" {
 			continue
 		}
 		if n >= designShotsPerPage || v.taken >= designShotsPerCrawl || ctx.Err() != nil {
 			// Count what the budget leaves out, so the library says so.
 			for _, rest := range comps[i:] {
-				if rest.Sel != "" && !v.store.HasShot(rest.FP) && rest.Kind != "header" && rest.Kind != "footer" {
+				if rest.Sel != "" && !v.store.HasCurrentShot(rest.FP) && rest.Kind != "header" && rest.Kind != "footer" {
 					v.missShot(rest.FP)
 				}
 			}

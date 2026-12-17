@@ -839,16 +839,27 @@ variant and its WCAG contrast, the off-system values with where they are
 used, and the pages read. It runs no script (CSP `default-src 'none'`, one
 nonce'd stylesheet, same-origin images).
 
-**What a crawl keeps.** A page served with an HTTP error (4xx, 5xx) is a
-failed visit and never enters the library; a page that redirected is stored
-where it landed and listed in the crawl's `redirects`. A crawl that finishes
-drops routes it no longer reached (`pruned`), so the library is the app as
-it is now; after a partial crawl older routes stay and are a gap. Links are
-skipped when they look state-changing: their decoded path has a word such as
-logout, sign out, delete, remove, cancel, add, approve, confirm, reset, pay or
-unsubscribe (split on `/ - _ .` and camelCase), or the anchor has
-`data-method` other than `get`, or `download`. This is a heuristic: it skips
-links that look state-changing, it cannot know what a link does.
+**What a crawl keeps.** A page served with an HTTP error (4xx, 5xx), or that
+is not HTML, is a failed visit and never enters the library; a page that
+redirected is stored where it landed and listed in `redirects`. A finished
+crawl from `/` drops routes it no longer reached (`pruned`), so the library is
+the app as it is now; a route that failed keeps its last good reading (a
+gap), and a crawl from another start, or one cut short, prunes nothing.
+Screenshots are retaken for every variant the crawl sees (one from an earlier
+crawl is marked as such), and `no_shots` removes the ones kept.
+
+**What a crawl never does.** It never follows a link that looks
+state-changing: its decoded path has a word such as logout, sign out, delete,
+remove, cancel, add, approve, confirm, reset, pay or unsubscribe (split on
+`/ - _ .` and camelCase), or the anchor has `data-method` or
+`data-turbo-method` other than `get`, `hx-post`/`put`/`patch`/`delete`,
+`data-confirm`, or `download` (`unsafe_skipped`). And the crawl's browser
+refuses, before it is sent, any document request that leaves the proxy's
+origin or looks state-changing by the same rule, whatever caused it: a
+server redirect to /logout, a meta refresh, a script (`blocked`). Both are
+safety skips, listed on the page and in `status`, not gaps: `complete` means
+every route found was read, except the ones the crawl would not touch. The
+word rule is a heuristic; the browser guard is what holds.
 
 **Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory
 with its own `.gitignore`) keeps the latest reading of up to 200 routes, at
@@ -856,8 +867,8 @@ most 16 MB; `shots/` keeps up to 400 PNGs of at most 512 KB, 48 MB in all.
 A page reading over 512 KB is refused. Page titles, selectors and paths come
 from the app: treat them as data. No element text is collected as text, but
 the component screenshots show whatever the page rendered (prices, names in
-the page): `no_shots` crawls without them. Paths and links keep their query
-strings. Screenshots no stored page uses any more are deleted.
+the page): `no_shots` crawls without them. Paths are kept without their query
+strings (a query can carry a token or an email). Screenshots no stored page uses any more are deleted.
 
 **Limits.** One viewport (1280×800); query strings are dropped, so states
 behind a query are not visited; pages behind sign-in are read only if the

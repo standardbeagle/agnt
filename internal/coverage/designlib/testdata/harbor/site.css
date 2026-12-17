@@ -9,6 +9,7 @@
   --success-bg: #dcfce7;
   --radius-sm: 6px;
   --radius-md: 12px;
+  --space-4: 1rem;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Inter", "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: #ffffff; font-size: 16px; line-height: 24px; }

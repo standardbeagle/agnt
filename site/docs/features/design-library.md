@@ -42,7 +42,9 @@ With your dev server running behind an agnt proxy, ask your AI assistant:
 It calls `design_library {action: "crawl"}`. The crawl starts at `/`, follows
 the app's own links, and reads one page per route: `/orders/17` stands for
 every order page. It skips links that look state-changing (sign out, delete,
-add to cart, unsubscribe, and links marked `data-method` or `download`),
+add to cart, unsubscribe, and links marked `data-method`, `data-turbo-method`,
+htmx write methods or `download`), and its browser refuses any page load,
+redirect included, that would leave your app or hit such a path,
 never leaves your app's origin, never adds an error page to the library, and stops at 40 pages unless you ask for more
 (up to 200). A 20-page app takes about a minute.
 
@@ -105,7 +107,7 @@ and the exported DESIGN.md is marked partial. A library is called complete
 only when the crawl read every route it found, in full.
 
 The library is stored in `.agnt/design-library/` (git-ignored). It keeps
-selectors, paths (with their query strings) and page titles from your app, and
+selectors, paths (without query strings) and page titles from your app, and
 screenshots of components, which show whatever the page rendered. Crawl with
 `no_shots: true` to keep no images. A crawl that finishes drops pages your app
 no longer links to.

@@ -239,7 +239,7 @@ func TestFamilyAndVariantNames(t *testing.T) {
 
 func TestSummarize_SiteVarNamesWin(t *testing.T) {
 	pages := shop(t)
-	pages[0].Obs.Vars = map[string]string{"--brand-blue": "#2563EB", "--space-4": "16px", "--radius-lg": "8px"}
+	pages[0].Obs.Vars = map[string]VarValue{"--brand-blue": {Raw: "hsl(221 83% 53%)", Color: "#2563eb"}, "--space-4": {Raw: "1rem", Length: "16px"}, "--radius-lg": {Raw: "0.5rem", Length: "8px"}}
 	s := Summarize(pages, nil)
 	for _, c := range s.Colors {
 		if c.Value == "#2563eb" && (c.Name != "brand-blue" || c.Var != "--brand-blue") {
@@ -281,7 +281,7 @@ func TestValidate_RefusesAndClamps(t *testing.T) {
 	}
 	o := PageObs{V: 1, URL: "/x", Title: "Hi‮\x00 there" + strings.Repeat("a", 500),
 		Tokens: map[string]map[string]TokenUse{"bogus": {"x": use(1)}, "spacing": {"8px": use(2, strings.Repeat("s", 900))}},
-		Vars:   map[string]string{"--ok": "1px", "bad name": "x", "--agnt-x": "1px"},
+		Vars:   map[string]VarValue{"--ok": {Raw: "1px", Length: "1px"}, "bad name": {Raw: "x"}, "--agnt-x": {Raw: "1px", Length: "1px;}"}},
 		Components: []PageComponent{
 			{FP: "zzzz", Family: "aaaa0001", Kind: "button", N: 1},
 			{FP: "aaaa0002", Family: "aaaa0001", Kind: "script", N: 1},
@@ -598,7 +598,7 @@ func TestSummarize_NoFalseDrift(t *testing.T) {
 		"radius":           {"4px": use(20), "3px": use(2)},
 		"spacing":          {"16px": use(50), "8px": use(40)},
 	})
-	o.Vars = map[string]string{"--surface": "#f8fafc"}
+	o.Vars = map[string]VarValue{"--surface": {Raw: "#f8fafc"}}
 	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: at, Obs: o}}, nil)
 	for _, c := range []struct{ kind, value string }{{"color", "#f8fafc"}, {"font_size", "13px"}, {"radius", "3px"}} {
 		if o := outlierFor(s, c.kind, c.value); o != nil {
@@ -626,14 +626,14 @@ func TestStore_CrawlGenerations(t *testing.T) {
 	png := append([]byte("\x89PNG\r\n\x1a\n"), 1)
 	old := page(t, "/old", nil, btn("0000aaaa", "#2563eb", 1))
 	keep := page(t, "/keep", nil, btn("0000bbbb", "#2563eb", 1))
-	st.BeginCrawl()
+	st.BeginCrawl([]string{"/"}, false)
 	st.Add(old, time.Now())
 	st.Add(keep, time.Now())
 	st.PutShot("0000aaaa", png)
 	st.PutShot("0000bbbb", png)
 	st.EndCrawl(Crawl{Stopped: "done", Visited: 2})
 
-	st.BeginCrawl()
+	st.BeginCrawl([]string{"/"}, false)
 	st.Add(keep, time.Now())
 	st.EndCrawl(Crawl{Stopped: "max_pages", Visited: 1})
 	s := st.Summary()
@@ -641,7 +641,7 @@ func TestStore_CrawlGenerations(t *testing.T) {
 		t.Fatalf("partial crawl: pages %d gaps %v", s.Pages, s.Gaps)
 	}
 
-	st.BeginCrawl()
+	st.BeginCrawl([]string{"/"}, false)
 	st.Add(keep, time.Now())
 	st.EndCrawl(Crawl{Stopped: "done", Visited: 1})
 	s = st.Summary()
@@ -657,6 +657,26 @@ func TestStore_CrawlGenerations(t *testing.T) {
 	if st.HasShot("0000aaaa") || !st.HasShot("0000bbbb") {
 		t.Error("the dropped route's screenshot was kept, or the live one lost")
 	}
+	// A crawl from somewhere else, or one where a route failed, prunes
+	// nothing it could not judge.
+	st.BeginCrawl([]string{"/leaf"}, false)
+	st.EndCrawl(Crawl{Stopped: "done"})
+	if s := st.Summary(); s.Pages != 1 || s.Complete {
+		t.Errorf("a crawl from /leaf pruned or called itself complete: %d %v", s.Pages, s.Gaps)
+	}
+	st.BeginCrawl([]string{"/"}, false)
+	st.EndCrawl(Crawl{Stopped: "done", FailedRoutes: []string{"/keep"}})
+	if s := st.Summary(); s.Pages != 1 || !strings.Contains(strings.Join(s.Gaps, " "), "keeps their last good reading") {
+		t.Errorf("a failed route lost its reading: %d %v", s.Pages, s.Gaps)
+	}
+	// A crawl in progress is never complete, and no_shots keeps no images.
+	st.BeginCrawl([]string{"/"}, true)
+	if s := st.Summary(); s.Complete || !strings.Contains(strings.Join(s.Gaps, " "), "a crawl is running") {
+		t.Errorf("running crawl: %v %v", s.Complete, s.Gaps)
+	}
+	if st.HasShot("0000bbbb") {
+		t.Error("a no_shots crawl kept a screenshot")
+	}
 }
 
 // The summary is cached until the library changes, and only until then.
@@ -670,5 +690,34 @@ func TestStore_SummaryCache(t *testing.T) {
 	st.Add(page(t, "/two", nil), time.Now())
 	if c := st.Summary(); c == a || c.Pages != 2 {
 		t.Errorf("a changed library returned the old summary (pages %d)", c.Pages)
+	}
+}
+
+// A colour's uses are elements: an element using it for text and border is
+// one use. Each token says which CSS properties used it.
+func TestSummarize_ColourUsesAreElements(t *testing.T) {
+	o := page(t, "/", map[string]map[string]TokenUse{
+		"color_text":   {"#2563eb": {N: 3, Props: []string{"color"}}},
+		"color_border": {"#2563eb": {N: 3, Props: []string{"border-top-color"}}},
+		"color_all":    {"#2563eb": {N: 3}},
+		"spacing":      {"16px": {N: 4, Props: []string{"padding-top", "gap"}}},
+	})
+	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: time.Now(), Obs: o}}, nil)
+	if c := s.Colors[0]; c.Uses != 3 || c.Roles["text"] != 3 || c.Roles["border"] != 3 || strings.Join(c.Props, ",") != "border-top-color,color" {
+		t.Errorf("colour %+v", c)
+	}
+	if sp := s.Spacing[0]; strings.Join(sp.Props, ",") != "gap,padding-top" {
+		t.Errorf("spacing props %v", sp.Props)
+	}
+}
+
+// Custom properties past the cap are a gap: tokens they hold go unnamed.
+func TestSummary_VarCapIsAGap(t *testing.T) {
+	o := page(t, "/", nil)
+	o.VarsTotal = 950
+	o.Truncated = append(o.Truncated, "vars")
+	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: time.Now(), Obs: o}}, nil)
+	if !strings.Contains(strings.Join(s.Gaps, " "), "custom properties") {
+		t.Errorf("gaps %v", s.Gaps)
 	}
 }
