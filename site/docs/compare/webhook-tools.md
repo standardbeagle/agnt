@@ -1,0 +1,102 @@
+---
+title: "agnt vs Hookdeck, ngrok and webhook.site for webhook testing"
+sidebar_label: "vs webhook tools"
+description: "Hookdeck, ngrok and webhook.site carry and inspect real webhooks. agnt's mocks send provider webhooks late, twice, out of order or never, and check your app."
+keywords: [test webhooks locally, webhook.site alternative, ngrok webhook testing, Hookdeck alternative, duplicate webhook testing, out of order webhooks, webhook retries]
+slug: /compare/webhook-tools
+---
+
+# agnt vs Hookdeck, ngrok and webhook.site for webhook testing
+
+**Short answer:** Hookdeck, ngrok and webhook.site move and show *real*
+webhooks: they get a provider's events to your laptop, let you inspect them and
+replay them. agnt's mocks *produce* the webhooks, so they can send one late,
+twice, out of order or never, and then check what your app did. If your
+question is "what did Stripe send me?", use a webhook tool. If it is "does my
+app survive what Stripe can send me?", that is what agnt's playbooks test.
+
+## At a glance
+
+| | Hookdeck | ngrok | webhook.site | Svix Play | agnt |
+|---|---|---|---|---|---|
+| Receives real provider webhooks | Yes, then forwards to localhost (`hookdeck listen`) | Yes, through a public URL | Yes, at a unique URL | Yes, at a unique URL | Only through a [tunnel](/features/reverse-proxy) to your dev proxy |
+| Inspect requests | Yes | Yes, at `localhost:4040` | Yes | Yes | Yes, for webhooks its mocks send, with your app's answer |
+| Replay | Yes | Yes, including modified requests | Not checked | Not checked | `mocks {action: "event"}` sends one again |
+| Production delivery (queues, retries, rate control) | Yes, as a gateway | No | No | No | No |
+| Duplicates, delays, wrong order, never arriving, on demand | No | No | No | No | Playbooks *(Pro)* |
+| Checks your app's resulting state | No | No | No | No | Playbooks *(Pro)* |
+| Needs an account | Optional (guest account) | Yes, for an authtoken | No | No | No |
+
+*Checked against each vendor's documentation in December 2026:
+[Hookdeck CLI](https://hookdeck.com/docs/cli),
+[Hookdeck retries](https://hookdeck.com/docs/retries),
+[ngrok inspection](https://ngrok.com/docs/agent/web-inspection-interface/),
+[webhook.site](https://docs.webhook.site/),
+[Svix Play](https://www.svix.com/play/). "Not checked" means we did not
+confirm it in their docs.*
+
+## What webhook tools do better
+
+- **Real events.** They show exactly what the provider sent, including fields
+  and event types agnt's mocks do not produce.
+- **Production.** Hookdeck is built to receive webhooks in production, with
+  queueing, rate control, retries and replay. agnt is a development tool only.
+- **Sharing a URL.** webhook.site and Svix Play give you a URL in one click,
+  with no install.
+- **ngrok's replay of modified requests** lets you edit a captured webhook and
+  send it again, which is quick for poking at one handler.
+
+Hookdeck also offers an MCP integration, so a coding assistant can query it.
+
+## What agnt adds
+
+Providers say their webhooks may arrive more than once and in any order;
+Stripe's [webhook docs](https://docs.stripe.com/webhooks) say both. A webhook
+tool will show you that when it happens. agnt makes it happen on request:
+
+- `webhook-duplicate` sends every webhook twice and checks that the second
+  changes nothing and no message goes out twice.
+- `webhook-out-of-order` sends them newest first and checks the order still
+  ends up paid.
+- `webhook-late` brings the customer back before the webhook and checks the
+  order is not marked failed in the meantime.
+- `webhook-never` loses it and checks the app finds out about the payment
+  another way.
+
+These run against the Stripe and PayPal mocks and are agnt Pro. Outside a
+playbook, every webhook a mock sends is in its log with your app's status code
+and answer, and a webhook your app refuses is tried again, so you can see a
+handler that fails before its retry.
+
+## Using them together
+
+During development, agnt for the failure cases and a webhook tool when you
+want to look at a real provider event. Many teams then put a gateway such as
+Hookdeck in front of production. The tools do not overlap much: one checks
+your handler's logic against bad delivery, the other delivers.
+
+## Try it
+
+Point a mock's webhook at your handler in `.agnt.kdl`:
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+        }
+    }
+}
+```
+
+Then ask your AI to run a playbook:
+
+```text
+mocks {action: "run", id: "webhook-duplicate"}
+mocks {action: "report"}
+```
+
+Playbooks also need `.agnt/mocks/app.json` to say how to start a checkout and
+read an order; [Mock services](/features/mocks#playbooks) shows the file.
+Back to the [comparison overview](/compare).

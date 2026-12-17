@@ -259,3 +259,8 @@ never answered as if the fault were gone.
 Next, in rough order: Lemon Squeezy; Mailchimp Transactional and Brevo; Vonage and MessageBird; Auth0 and Clerk;
 S3-compatible storage; Slack and Discord webhooks; Algolia. Until then, write
 your own.
+
+## Compared with other tools
+
+How the mocks relate to WireMock, gateway sandboxes, email catchers and webhook
+tools: [Payment and email testing tools compared](/compare).

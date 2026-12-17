@@ -1,0 +1,106 @@
+---
+title: "agnt vs WireMock and Mockoon for payment API mocks"
+sidebar_label: "vs WireMock and Mockoon"
+description: "WireMock and Mockoon mock any HTTP API from stubs you write. agnt ships stateful payment and email mocks with failures on demand. When to choose each."
+keywords: [WireMock alternative, Mockoon alternative, mock Stripe API locally, mock payment API, API mocking tool, stripe-mock alternative, Prism mock server]
+slug: /compare/wiremock-mockoon
+---
+
+# agnt vs WireMock and Mockoon for payment API mocks
+
+**Short answer:** choose WireMock or Mockoon to mock *any* HTTP API, especially
+your own or one agnt does not ship. Choose agnt when the API is a payment,
+email or SMS provider it ships, and you want that provider's behaviour and its
+failure cases without writing the stubs yourself. They also work together:
+agnt can run your own JSON-described mocks, and nothing stops you running
+WireMock beside it for everything else.
+
+## At a glance
+
+| | WireMock | Mockoon | Prism | stripe-mock | agnt |
+|---|---|---|---|---|---|
+| Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
+| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | Mock samples | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency, bounces, test cards |
+| State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
+| Webhooks and callbacks | Yes | Yes | No | No | Provider webhooks, signed where the provider signs them |
+| Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | No | No | Error statuses, latency, dropped requests, lost responses *(Pro)* |
+| Checks what your app did | Request verification | Request log | Validation proxy | No | Playbooks check your app's resulting state *(Pro)* |
+| Record and playback | Yes | Yes | No | No | No |
+| GUI | WireMock Cloud | Desktop app | No | No | Panel tab in the browser, plus your AI via MCP |
+| Licence | Open source; Cloud has paid plans | Open source; Pro has paid plans | Open source | Open source | Open source; Pro is paid |
+
+*Checked against each project's documentation in December 2026:
+[WireMock faults](https://wiremock.org/docs/simulating-faults/),
+[WireMock state](https://wiremock.org/docs/stateful-behaviour/),
+[WireMock templates](https://www.wiremock.io/templates),
+[WireMock Cloud chaos](https://www.wiremock.io/post/testing-api-client-code-resiliency-with-wiremock-cloud),
+[Mockoon features](https://mockoon.com/features/),
+[Prism](https://github.com/stoplightio/prism),
+[stripe-mock](https://github.com/stripe/stripe-mock).*
+
+## When WireMock or Mockoon is the better choice
+
+- **The API is yours, or one agnt does not ship.** WireMock and Mockoon mock
+  anything with an HTTP interface, and WireMock also does gRPC, GraphQL and
+  WebSockets. agnt's own-mock format covers collections, routes, sequenced
+  responses and delays, which is less than WireMock's matching and templating.
+- **You want to record a real API and replay it.** Both record and play back.
+  agnt does not.
+- **Your team shares mocks.** WireMock Cloud and Mockoon Pro sync mocks across
+  a team and host them. agnt runs on each developer's machine, on loopback
+  only.
+- **You need a GUI to build stubs.** Mockoon's desktop app is the easiest way
+  to click a mock together.
+- **Your tests run on the JVM.** WireMock's JUnit integration is hard to beat.
+
+WireMock Cloud also offers an MCP integration, so a coding assistant can drive
+it too.
+
+## When agnt is the better choice
+
+- **You do not want to write the provider.** A WireMock stub for
+  `POST /v1/payment_intents` answers what you told it to. agnt's Stripe mock
+  creates the PaymentIntent, refuses a card that is not one of Stripe's
+  published test cards, keeps the object so a later `GET` returns it, honours
+  the `Idempotency-Key` header, and sends the signed webhook.
+- **You need the provider's failure cases, not just HTTP errors.** A Postmark
+  recipient at `inactive.agnt.test` hard-bounces, and the next send to that
+  address is refused with Postmark's ErrorCode 406 until the bounce is
+  reactivated *(Pro)*. Writing that as stubs means modelling the bounce list yourself.
+- **You want to lose an answer, not just fail a request.** A `lost_response`
+  fault lets the mock do the work and then drops the connection, so your app
+  sees a failure while the charge or email really happened. A stub that returns
+  an error does not reproduce that, because nothing was done.
+- **The page loads Stripe.js or the PayPal SDK.** Opened through agnt's proxy,
+  the page gets agnt's stand-in for the Payment Element and PayPal's
+  buttons, talking to the same mock as your server.
+- **You want the check, not just the mock.** A playbook such as
+  `charge-timeout-retry` drives your app through the failure and reports
+  whether it charged once. *(Pro)*
+
+## Using them together
+
+agnt does not take over your traffic: your app reaches each mock through an
+address in its environment (`AGNT_MOCK_STRIPE_URL` and so on), so a WireMock
+server for your internal APIs can run beside it. A common split is agnt for the
+payment and email providers it ships, and WireMock or Mockoon for the rest.
+
+## Try it
+
+Add a `mocks` block to `.agnt.kdl`, approve it with `agnt allow`, and restart
+your app's script:
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+        }
+    }
+}
+```
+
+The basic Stripe mock is free. Read [Mock services](/features/mocks) for the
+setup and [Coverage](/features/mock-coverage) for every supported operation.
+Back to the [comparison overview](/compare).

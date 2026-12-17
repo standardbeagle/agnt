@@ -92,3 +92,6 @@ someone visiting your app through a public tunnel cannot open the outbox. You
 can from this machine, from your own tailnet, or through Cloudflare Access.
 
 All keys are in the [`.agnt.kdl` reference](/agnt-kdl#outbox).
+
+How the Outbox compares with Mailpit, Mailosaur and MailSlurp:
+[agnt vs email testing tools](/compare/email-testing).

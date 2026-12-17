@@ -170,6 +170,10 @@ const config: Config = {
               label: 'Use Cases',
               to: '/use-cases/debugging-web-apps',
             },
+            {
+              label: 'Compare tools',
+              to: '/compare',
+            },
           ],
         },
         {

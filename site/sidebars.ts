@@ -131,6 +131,17 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Compare',
+      link: {type: 'doc', id: 'compare/index'},
+      items: [
+        'compare/wiremock-mockoon',
+        'compare/stripe-cli-sandboxes',
+        'compare/email-testing',
+        'compare/webhook-tools',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Concepts',
       items: [
         'concepts/architecture',
