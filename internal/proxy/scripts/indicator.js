@@ -3893,7 +3893,11 @@
             if (sc.source && sc.source.selector) {
               parts.push('    rule: ' + sc.source.selector + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
                 (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
-                ' sets ' + sc.property + ': ' + sc.source.value + (sc.source.important ? ' !important' : ''));
+                ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value + (sc.source.important ? ' !important' : '') +
+                (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
+                (sc.source.base ? '; there is no ' + sc.scope + ' rule for it yet' : ''));
+            } else if (sc.source && sc.source.none) {
+              parts.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
             }
           }
           if (att.data && att.data.screenshots) {

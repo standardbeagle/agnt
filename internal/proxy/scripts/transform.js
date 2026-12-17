@@ -86,6 +86,9 @@
   function collectTokens() {
     var rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     var out = [];
+    // out.names maps a token's px value to its name, so a size that snapped
+    // to a token is sent as var(--name).
+    out.names = {};
     var sheets = document.styleSheets;
     for (var s = 0; s < sheets.length; s++) {
       var rules;
@@ -104,7 +107,10 @@
           if (name.indexOf('--') !== 0) continue;
           var val = rule.style.getPropertyValue(name).trim();
           var px = toPx(val, rootPx);
-          if (px != null) out.push(px);
+          if (px != null) {
+            out.push(px);
+            if (!out.names[px]) out.names[px] = name;
+          }
         }
       }
     }
@@ -140,6 +146,16 @@
     ensureContainer();
     showHandles();
     scheduleReposition();
+    observeSize(element);
+  }
+
+  // observeSize keeps the handles on the box when a style edit (padding,
+  // font size, a hover preview) changes its size.
+  function observeSize(element) {
+    if (state.sizeObserver) { state.sizeObserver.disconnect(); state.sizeObserver = null; }
+    if (!element || typeof window.ResizeObserver !== 'function') return;
+    state.sizeObserver = new window.ResizeObserver(function() { scheduleReposition(); });
+    state.sizeObserver.observe(element);
   }
 
   function safeSelector(element) {
@@ -237,6 +253,7 @@
     state.element = null;
     state.selector = null;
     state.xpath = null;
+    observeSize(null);
     eachHandle(function(h) { h.style.display = 'none'; });
     if (state.moveGrip) state.moveGrip.style.display = 'none';
   }
@@ -265,8 +282,12 @@
       h.style.top = (cy - HANDLE_SIZE / 2) + 'px';
     });
     if (state.moveGrip) {
+      // Above the top edge, centred, so it never sits on the element's
+      // text; inside the top when there is no room above.
+      var gy = rect.top - 30;
+      if (gy < 2) gy = rect.top + 6;
       state.moveGrip.style.left = (rect.left + rect.width / 2 - 9) + 'px';
-      state.moveGrip.style.top = (rect.top + rect.height / 2 - 9) + 'px';
+      state.moveGrip.style.top = gy + 'px';
     }
   }
 
@@ -549,6 +570,8 @@
       computedBefore: d.before,
       computedAfter: { width: cs.width, height: cs.height },
       sources: d.sources,
+      tokens: sizeTokens(deltas, d.dimCandidates),
+      scope: editScope(),
       metadata: buildMetadata(state.element)
     });
     if (!sent) {
@@ -624,6 +647,27 @@
     (kind === 'error' ? console.error : console.warn)('[DevTool] transform: ' + title + ': ' + message);
   }
 
+  // sizeTokens names the token each sent width/height equals.
+  function sizeTokens(deltas, candidates) {
+    var out = {};
+    var names = candidates && candidates.names;
+    if (!names || !deltas) return out;
+    ['width', 'height'].forEach(function(p) {
+      var v = deltas[p];
+      if (!v || !/px$/.test(v)) return;
+      var n = names[parseFloat(v)];
+      if (n) out[p] = n;
+    });
+    return out;
+  }
+
+  // editScope: the style editor's Edit menu ("inline" for the base style),
+  // so a resize made while editing a state or a width says so.
+  function editScope() {
+    var se = window.__devtool_style_editor;
+    try { return se && typeof se.editScopeLabel === 'function' ? se.editScopeLabel() : 'inline'; } catch (e) { return 'inline'; }
+  }
+
   // authoredSources asks the style editor where each property is authored
   // ({prop: {selector, sheet, media, value, important}}); {} without it.
   function authoredSources(element, props) {
@@ -689,6 +733,8 @@
   // delete, or the style editor closing) takes the handles away with it.
   document.addEventListener('devtool:design-state', function(e) {
     if (e && e.detail && e.detail.kind === 'deselect') hide();
+    // An edit from the panel or palette can move or resize the box.
+    else if (e && e.detail && e.detail.kind === 'edit') scheduleReposition();
   });
   window.addEventListener('scroll', scheduleReposition, true);
   window.addEventListener('resize', scheduleReposition);

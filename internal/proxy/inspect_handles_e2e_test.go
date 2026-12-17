@@ -204,6 +204,14 @@ func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
 			realClick(ctx, t, pointOf(ctx, t, `__i.page('box-b')`, "box B"))
 			st = readInspect(ctx, t)
 			require.True(t, st.Open && st.Palette && st.Handles, "Inspect is up on box B: %+v", st)
+			// Moving to box B attached box A's font-weight change to the
+			// message panel, which is still open from choosing Inspect and now
+			// taller. Fold it, as a user does to reach the page under it.
+			var attachedN int
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`window.__devtool_indicator.togglePanel(false); window.__devtool_indicator.state.attachments ? window.__devtool_indicator.state.attachments.length : -1`, &attachedN),
+				cdp.Sleep(300*time.Millisecond)))
+			assert.GreaterOrEqual(t, attachedN, 1, "box A's unattached change was attached when the editor moved to box B")
 			assert.Contains(t, st.Selector, "box-b")
 			var corner struct {
 				DX float64 `json:"dx"`

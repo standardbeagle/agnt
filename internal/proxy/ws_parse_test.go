@@ -834,7 +834,12 @@ func TestParseDesignEdit_Sources(t *testing.T) {
 			"height": map[string]interface{}{"selector": "", "value": ""},
 		},
 	}
+	data["tokens"] = map[string]interface{}{"width": "--media-md"}
+	data["scope"] = ":hover"
 	edit := parseDesignEdit(data, "metric-18", testTS, testURL)
+	if edit.Tokens["width"] != "--media-md" || edit.Scope != ":hover" {
+		t.Errorf("tokens/scope = %v / %q", edit.Tokens, edit.Scope)
+	}
 	if len(edit.Sources) != 1 {
 		t.Fatalf("sources = %+v, want only width", edit.Sources)
 	}

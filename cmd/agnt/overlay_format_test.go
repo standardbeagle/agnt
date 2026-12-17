@@ -127,11 +127,15 @@ func TestFormatDesignEditText_NamesElementAndAuthoredRules(t *testing.T) {
 			"width":  map[string]interface{}{"selector": ".hero-shot", "sheet": "/styles.css", "value": "164px"},
 			"height": map[string]interface{}{"selector": ".hero-shot", "sheet": "/styles.css", "media": "@media (min-width: 900px)", "value": "236px", "important": true},
 		},
+		"tokens": map[string]string{"width": "--media-md"},
+		"scope":  "@media (max-width: 767px)",
 	})
 	result := formatDesignEditText(event)
 	assertContains(t, result, `**Tag:** <img class="hero-shot">`)
 	assertContains(t, result, "**Authored width:** .hero-shot in /styles.css sets width: 164px\n")
 	assertContains(t, result, "**Authored height:** .hero-shot in /styles.css (inside @media (min-width: 900px)) sets height: 236px !important\n")
+	assertContains(t, result, "**Token width:** the new width is var(--media-md)\n")
+	assertContains(t, result, "**Applies:** only @media (max-width: 767px);")
 }
 
 func TestFormatDesignEditText_FallsBackToXPathAndDefaults(t *testing.T) {
@@ -304,6 +308,27 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 	if strings.Contains(result, "applies: only") {
 		t.Errorf("base (inline) edits must not carry a scope line: %q", result)
 	}
+}
+
+// A value authored through a shorthand, a state edit with no state rule
+// yet, and a property no rule sets each say so.
+func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
+	data := map[string]interface{}{
+		"changes": []interface{}{
+			map[string]interface{}{"property": "background-color", "scope": "inline", "original": "rgb(184, 190, 200)", "current": "#f26b1d",
+				"source": map[string]interface{}{"selector": ".cta", "sheet": "/styles.css", "value": "var(--grey)", "via": "background"}},
+			map[string]interface{}{"property": "background-color", "scope": ":hover", "original": "rgb(242, 107, 29)", "current": "#d9560f",
+				"source": map[string]interface{}{"selector": ".cta", "sheet": "/styles.css", "value": "#f26b1d", "base": true}},
+			map[string]interface{}{"property": "letter-spacing", "scope": "inline", "original": "normal", "current": "0.5px",
+				"source": map[string]interface{}{"selector": "", "none": true}},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "a.cta"}
+	extractStyleEditData(&info, data)
+	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
+	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
+	assertContains(t, result, "    rule: .cta in /styles.css sets background-color: #f26b1d; there is no :hover rule for it yet\n")
+	assertContains(t, result, "    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 }
 
 // A state or breakpoint edit says where it applies, so the AI writes a

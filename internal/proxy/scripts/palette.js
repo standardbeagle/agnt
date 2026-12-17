@@ -125,11 +125,11 @@
     switch (type) {
       case 'text':
         base = [
-          { id: 'font-size', label: 'fs', kind: 'scrubber', prop: 'fontSize', unit: 'px', min: 8, max: 96, step: 1 },
+          { id: 'font-size', label: 'size', kind: 'scrubber', prop: 'fontSize', unit: 'px', min: 8, max: 96, step: 1 },
           { id: 'font-weight-bold', label: 'B', kind: 'toggle', prop: 'fontWeight', onValue: 'bold', offValue: 'normal' },
           { id: 'font-style-italic', label: 'I', kind: 'toggle', prop: 'fontStyle', onValue: 'italic', offValue: 'normal' },
-          { id: 'color', label: 'fg', kind: 'swatch', prop: 'color' },
-          { id: 'line-height', label: 'lh', kind: 'scrubber', prop: 'lineHeight', unit: '', min: 0.8, max: 3, step: 0.1 }
+          { id: 'color', label: 'text', kind: 'swatch', prop: 'color' },
+          { id: 'line-height', label: 'line', kind: 'scrubber', prop: 'lineHeight', unit: '', min: 0.8, max: 3, step: 0.1 }
         ];
         break;
       case 'image':
@@ -139,24 +139,24 @@
         break;
       case 'button':
         base = [
-          { id: 'padding', label: 'p', kind: 'scrubber', prop: 'padding', unit: 'px', min: 0, max: 64, step: 1 },
-          { id: 'border-radius', label: 'r', kind: 'scrubber', prop: 'borderRadius', unit: 'px', min: 0, max: 32, step: 1 },
-          { id: 'background-color', label: 'bg', kind: 'swatch', prop: 'backgroundColor' },
-          { id: 'color', label: 'fg', kind: 'swatch', prop: 'color' }
+          { id: 'padding', label: 'pad', kind: 'scrubber', prop: 'padding', unit: 'px', min: 0, max: 64, step: 1 },
+          { id: 'border-radius', label: 'radius', kind: 'scrubber', prop: 'borderRadius', unit: 'px', min: 0, max: 32, step: 1 },
+          { id: 'background-color', label: 'fill', kind: 'swatch', prop: 'backgroundColor' },
+          { id: 'color', label: 'text', kind: 'swatch', prop: 'color' }
         ];
         break;
       case 'block':
       default:
         base = [
-          { id: 'padding', label: 'p', kind: 'scrubber', prop: 'padding', unit: 'px', min: 0, max: 64, step: 1 },
-          { id: 'background-color', label: 'bg', kind: 'swatch', prop: 'backgroundColor' }
+          { id: 'padding', label: 'pad', kind: 'scrubber', prop: 'padding', unit: 'px', min: 0, max: 64, step: 1 },
+          { id: 'background-color', label: 'fill', kind: 'swatch', prop: 'backgroundColor' }
         ];
         break;
     }
 
     // Universal controls — appended to every type
-    base.push({ id: 'opacity', label: 'op', kind: 'scrubber', prop: 'opacity', unit: '', min: 0, max: 1, step: 0.05 });
-    base.push({ id: 'display', label: 'disp', kind: 'select', prop: 'display', options: ['block', 'inline', 'inline-block', 'flex', 'grid', 'none'] });
+    base.push({ id: 'opacity', label: 'opacity', kind: 'scrubber', prop: 'opacity', unit: '', min: 0, max: 1, step: 0.05 });
+    base.push({ id: 'display', label: 'display', kind: 'select', prop: 'display', options: ['block', 'inline', 'inline-block', 'flex', 'grid', 'none'] });
     base.push({ id: 'delete', label: 'x', kind: 'action', action: 'delete' });
 
     return base;
@@ -315,6 +315,11 @@
       }
       // After delete the element no longer exists — hide the palette.
       hide();
+      var toast = window.__devtool_toast;
+      if (toast && typeof toast.show === 'function') {
+        toast.show({ type: 'info', title: 'Removed from the page only',
+          message: 'The element is gone from this page view. Your AI was not told; ask it if the element should go from the source. Reload to bring it back.' });
+      }
     }
   }
 
@@ -370,6 +375,79 @@
     return v === descriptor.onValue;
   }
 
+  // controlsFor: the element type's bank, plus layout controls when the
+  // element lays out its children (flex or grid): direction, an alignment
+  // pad and the gap, the first things a design tool's layout panel offers.
+  function controlsFor(element) {
+    var base = controlsForType(state.elementType);
+    var display = computedValue(element, 'display');
+    if (!/flex|grid/.test(display)) return base;
+    var layout = [];
+    if (/flex/.test(display)) {
+      layout.push({ id: 'flex-direction', label: 'dir', kind: 'select', prop: 'flexDirection', options: ['row', 'column', 'row-reverse', 'column-reverse'] });
+    }
+    layout.push({ id: 'align-pad', label: 'align', kind: 'alignpad' });
+    layout.push({ id: 'gap', label: 'gap', kind: 'scrubber', prop: 'gap', unit: 'px', min: 0, max: 96, step: 1 });
+    // Before opacity/display/delete, after the type's own controls.
+    var tail = base.splice(base.length - 3, 3);
+    return base.concat(layout, tail);
+  }
+
+  // The pad's cells map to justify-content along the main axis and
+  // align-items across it.
+  var PAD_VALUES = ['flex-start', 'center', 'flex-end'];
+
+  function buildAlignPad(element) {
+    var pad = document.createElement('div');
+    pad.style.cssText = 'display:inline-grid;grid-template-columns:repeat(3,10px);gap:2px;padding:2px;border:1px solid ' + paletteTheme.border + ';border-radius:3px';
+    function isGrid() { return /grid/.test(computedValue(state.selectedElement || element, 'display')); }
+    function axes() {
+      if (isGrid()) return { x: 'justifyItems', y: 'alignItems' };
+      var dir = computedValue(state.selectedElement || element, 'flexDirection') || 'row';
+      return /column/.test(dir) ? { x: 'alignItems', y: 'justifyContent' } : { x: 'justifyContent', y: 'alignItems' };
+    }
+    function vals() { return isGrid() ? ['start', 'center', 'end'] : PAD_VALUES; }
+    function norm(v) {
+      var g = isGrid();
+      if (v === 'normal' || v === 'stretch' || v === 'start' || v === 'flex-start' || v === 'self-start' || v === 'left') return g ? 'start' : 'flex-start';
+      if (v === 'end' || v === 'flex-end' || v === 'self-end' || v === 'right') return g ? 'end' : 'flex-end';
+      return v;
+    }
+    function mark() {
+      var a = axes(), el = state.selectedElement || element;
+      var jx = norm(computedValue(el, a.x)), jy = norm(computedValue(el, a.y));
+      for (var i = 0; i < pad.children.length; i++) {
+        var c = pad.children[i];
+        var on = vals()[c.dataset.col] === jx && vals()[c.dataset.row] === jy;
+        c.style.background = on ? paletteTheme.primary : paletteTheme.surface;
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    }
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 3; c++) {
+        (function(row, col) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.dataset.row = String(row);
+          b.dataset.col = String(col);
+          b.title = ['Top', 'Middle', 'Bottom'][row] + ' ' + ['left', 'centre', 'right'][col];
+          b.setAttribute('aria-label', 'Align children: ' + b.title.toLowerCase());
+          b.style.cssText = 'width:10px;height:10px;padding:0;border:1px solid ' + paletteTheme.border + ';border-radius:2px;cursor:pointer;background:' + paletteTheme.surface;
+          b.addEventListener('click', function() {
+            var a = axes();
+            applyStyle(a.x, vals()[col]);
+            applyStyle(a.y, vals()[row]);
+            mark();
+          });
+          pad.appendChild(b);
+        })(r, c);
+      }
+    }
+    pad.__agntMark = mark;
+    mark();
+    return pad;
+  }
+
   // Plain-language names for the palette's short labels (fs, lh, p, r...).
   var CONTROL_TITLES = {
     'font-size': 'Font size (px)',
@@ -383,7 +461,10 @@
     'background-color': 'Background colour',
     'opacity': 'Opacity (0 to 1)',
     'display': 'Display',
-    'delete': 'Delete this element from the page'
+    'delete': 'Delete this element from the page',
+    'flex-direction': 'Direction children flow in',
+    'align-pad': 'Where children sit: pick a cell',
+    'gap': 'Space between children (px)'
   };
 
   function buildControl(descriptor, element) {
@@ -495,12 +576,17 @@
           var option = document.createElement('option');
           option.value = opt;
           option.textContent = opt;
-          if (opt === current) option.selected = true;
+          if (opt === shown) option.selected = true;
           input.appendChild(option);
         });
         input.addEventListener('change', function() {
           applyStyle(descriptor.prop, input.value);
         });
+        wrap.appendChild(input);
+        break;
+
+      case 'alignpad':
+        input = buildAlignPad(element);
         wrap.appendChild(input);
         break;
 
@@ -511,9 +597,33 @@
         input.setAttribute('aria-label', descriptor.action === 'delete' ? 'Delete element' : descriptor.action);
         wrap.removeChild(label);
         input.style.cssText = 'border:1px solid ' + paletteTheme.error + ';color:' + paletteTheme.error + ';background:' + paletteTheme.surface + ';border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;font-family:inherit;cursor:pointer';
-        input.addEventListener('click', function() {
-          applyAction(descriptor.action);
-        });
+        if (descriptor.action === 'delete') {
+          // A delete asks twice: the first press turns the button into
+          // "Delete?" for three seconds, the second deletes.
+          input.textContent = 'Delete';
+          var armed = null;
+          input.addEventListener('click', function() {
+            if (!armed) {
+              input.textContent = 'Delete?';
+              input.style.background = paletteTheme.error;
+              input.style.color = paletteTheme.textInverse || '#ffffff';
+              armed = setTimeout(function() {
+                armed = null;
+                input.textContent = 'Delete';
+                input.style.background = paletteTheme.surface;
+                input.style.color = paletteTheme.error;
+              }, 3000);
+              return;
+            }
+            clearTimeout(armed);
+            armed = null;
+            applyAction(descriptor.action);
+          });
+        } else {
+          input.addEventListener('click', function() {
+            applyAction(descriptor.action);
+          });
+        }
         wrap.appendChild(input);
         break;
     }
@@ -584,7 +694,7 @@
     palette.appendChild(handle);
 
     // Build context-aware controls.
-    var controls = controlsForType(state.elementType);
+    var controls = controlsFor(element);
     controls.forEach(function(desc) {
       palette.appendChild(buildControl(desc, element));
     });
@@ -667,31 +777,39 @@
     state.paletteEl.style.top = pos.y + 'px';
   }
 
-  // avoidStylePanel keeps the palette off the style editor panel: when the
-  // chosen place overlaps it, try below, above, then left of the element.
+  // avoidStylePanel places the palette off both the style editor panel and
+  // the element being edited: the computed place if it is clear, else the
+  // first clear one of right of, below, above or left of the element.
   function avoidStylePanel(pos, rect, h) {
     var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
     var panel = root && root.querySelector ? root.querySelector('#__devtool-style-panel') : null;
-    if (!panel) return pos;
-    var p = panel.getBoundingClientRect();
-    if (!p.width) return pos;
-    var w = PALETTE_WIDTH;
-    function hits(c) {
-      return c.x < p.right && c.x + w > p.left && c.y < p.bottom && c.y + h > p.top;
+    var obstacles = [rect];
+    if (panel) {
+      var p = panel.getBoundingClientRect();
+      if (p.width) obstacles.push(p);
     }
-    if (!hits(pos)) return pos;
+    var w = PALETTE_WIDTH;
     var vw = window.innerWidth, vh = window.innerHeight;
+    function clear(c) {
+      for (var i = 0; i < obstacles.length; i++) {
+        var o = obstacles[i];
+        if (c.x < o.right && c.x + w > o.left && c.y < o.bottom && c.y + h > o.top) return false;
+      }
+      return true;
+    }
+    function fit(c) {
+      return { x: Math.max(0, Math.min(c.x, vw - w)), y: Math.max(0, Math.min(c.y, vh - h)) };
+    }
     var tries = [
+      pos,
+      { x: rect.right + GAP, y: rect.top },
       { x: rect.left, y: rect.bottom + GAP },
       { x: rect.left, y: rect.top - h - GAP },
       { x: rect.left - w - GAP, y: rect.top }
     ];
     for (var i = 0; i < tries.length; i++) {
-      var c = {
-        x: Math.max(0, Math.min(tries[i].x, vw - w)),
-        y: Math.max(0, Math.min(tries[i].y, vh - h))
-      };
-      if (!hits(c)) return c;
+      var c = fit(tries[i]);
+      if (clear(c)) return c;
     }
     return pos;
   }
@@ -874,7 +992,7 @@
       // Reverse-lookup: descriptor.prop is on the wrap via dataset.paletteCtl
       // → controlsForType id. We can't introspect descriptors back from DOM
       // directly, so instead we iterate the descriptor list and match by id.
-      var descriptors = controlsForType(state.elementType);
+      var descriptors = controlsFor(state.selectedElement);
       var descriptor = null;
       for (var di = 0; di < descriptors.length; di++) {
         if (descriptors[di].id === ctls[i].dataset.paletteCtl) {
@@ -886,19 +1004,35 @@
 
       // Patch the input value without firing change events that would
       // re-dispatch and create a feedback loop.
+      // An empty value (an undo back to no inline style) shows what the
+      // element shows now, as the fields do when the palette opens.
+      var shownV = value || computedValue(state.selectedElement, descriptor.prop);
       if (input.tagName === 'INPUT' && input.type === 'number') {
-        var stripped = parseFloat(value);
+        var stripped = parseFloat(shownV);
+        if (descriptor.prop === 'lineHeight' && /px$/.test(String(shownV))) {
+          var fsz = parseFloat(computedValue(state.selectedElement, 'fontSize'));
+          stripped = fsz > 0 ? Math.round(stripped / fsz * 100) / 100 : NaN;
+        }
         input.value = isNaN(stripped) ? '' : String(stripped);
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
-        if (value && /^#[0-9a-fA-F]{3,8}$/.test(value)) input.value = value;
+        var hx = colorToHex(shownV);
+        if (hx) input.value = hx;
       } else if (input.tagName === 'SELECT') {
-        input.value = value;
+        input.value = shownV;
       } else if (input.tagName === 'BUTTON' && descriptor.kind === 'toggle') {
-        var on = value === descriptor.onValue;
+        var on = toggleOn(descriptor, state.selectedElement);
         input.style.background = on ? paletteTheme.primary : paletteTheme.surface;
         input.style.color = on ? paletteTheme.textInverse : paletteTheme.text;
       }
     }
+  }
+
+  // refreshAlignPad re-marks the alignment pad after any edit.
+  function refreshAlignPad() {
+    if (!state.paletteEl) return;
+    var w = state.paletteEl.querySelector('[data-palette-ctl="align-pad"]');
+    var pad = w ? w.lastChild : null;
+    if (pad && typeof pad.__agntMark === 'function') pad.__agntMark();
   }
 
   var designStateListener = null;
@@ -948,6 +1082,7 @@
             }
           }
           syncControlValue(prop, e.detail.change.value);
+          refreshAlignPad();
         } finally {
           applyingRemote = false;
         }

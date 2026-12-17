@@ -662,6 +662,12 @@ type DesignEdit struct {
 	// Sources names, per property, the authored declaration the edit
 	// replaces (rule selector, stylesheet, @media, authored value).
 	Sources map[string]DesignSource `json:"sources,omitempty"`
+	// Tokens names, per property, the CSS custom property the new value
+	// equals (the size snapped to a token).
+	Tokens map[string]string `json:"tokens,omitempty"`
+	// Scope is the style editor's edit scope at the time: "" or "inline"
+	// for the base style, else ":hover" or "@media (...)".
+	Scope string `json:"scope,omitempty"`
 }
 
 // DesignSource is where a CSS value was authored on the page.

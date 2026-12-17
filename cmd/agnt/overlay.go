@@ -686,6 +686,14 @@ type styleSource struct {
 	Value      string
 	Important  bool
 	Unreadable int
+	// Via is the shorthand the value was authored in ("background").
+	Via string
+	// Base marks a state edit whose state rule does not exist yet: this is
+	// the element's base rule.
+	Base bool
+	// None: no readable stylesheet rule sets the property (inherited or the
+	// browser default).
+	None bool
 }
 
 // styleElement is what the element is, for finding it in the source.
@@ -749,6 +757,9 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 					Value:    getStr(src, "value"),
 				}
 				ss.Important, _ = src["important"].(bool)
+				ss.Via = getStr(src, "via")
+				ss.Base, _ = src["base"].(bool)
+				ss.None, _ = src["none"].(bool)
 				if n, ok := src["unreadable"].(float64); ok {
 					ss.Unreadable = int(n)
 				}

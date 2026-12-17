@@ -12,12 +12,13 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } @media (min-width: 1px) { #b.card { padding: 6px; } } .card { padding: 4px; box-sizing: border-box; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } @media (min-width: 1px) { #b.card { padding: 6px; } } @media (max-width: 767px) { .card { padding: 2px; } } .card { padding: 4px; box-sizing: border-box; } .card:hover { padding: 9px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <a id="cta" href="#" style="display: inline-block; padding: 8px 12px; background-color: rgb(184, 190, 200); color: rgb(255, 255, 255)">Book</a>
   <a id="plain" href="#">Read more</a>
   <h1 id="h" style="font-size: 50px; line-height: 55px">Headline</h1>
+  <div id="row" style="display: flex; gap: 8px"><span>1</span><span>2</span></div>
 </body></html>`;
 
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
@@ -510,5 +511,215 @@ describe('Inspect: resizing a padded content-box element', () => {
     t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
     const edits = rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
     expect(edits.at(-1).data.deltas).toEqual({ width: '220px', height: '80px' });
+  });
+});
+
+describe('Inspect: the palette keeps off the element', () => {
+  it('when right, below and above are taken, it goes left of a tall element at the right edge', async () => {
+    const t = await boot();
+    t.win.innerWidth = 1280;
+    t.win.innerHeight = 800;
+    const el = t.el('b');
+    const r = { left: 900, top: 20, width: 300, height: 760, right: 1200, bottom: 780, x: 900, y: 20 };
+    el.getBoundingClientRect = () => r;
+    t.palette.show(el);
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    const x = parseFloat(pal.style.left), y = parseFloat(pal.style.top);
+    expect(x + 240).toBeLessThanOrEqual(r.left);
+    expect(y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('Inspect: round-2 fixes', () => {
+  const palEdit = (t, id, value) => {
+    const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+  const reselectTo = async (t, id) => {
+    press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element'));
+    await tick(10);
+    t.win.document.elementFromPoint = () => t.el(id);
+    const overlay = t.root.querySelector('#__devtool-style-overlay');
+    overlay.dispatchEvent(new t.win.MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 310, clientY: 210 }));
+    await tick(10);
+    press(t.win, overlay);
+    await tick(10);
+  };
+
+  it('an edit in the panel shows in the palette: an rgb() colour and a numeric bold weight', async () => {
+    const t = await boot();
+    t.se.open(t.el('h'));
+    await tick(10);
+    t.win.document.dispatchEvent(new t.win.CustomEvent('devtool:design-state', { detail: { source: 'panel', kind: 'edit', change: { property: 'color', value: 'rgb(27, 42, 74)' } } }));
+    t.win.document.dispatchEvent(new t.win.CustomEvent('devtool:design-state', { detail: { source: 'panel', kind: 'edit', change: { property: 'font-weight', value: '600' } } }));
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    expect(pal.querySelector('[data-palette-ctl="color"] input').value).toBe('#1b2a4a');
+    const bold = pal.querySelector('[data-palette-ctl="font-weight-bold"] button');
+    expect(bold.style.color).not.toBe('');
+    expect(t.el('h').style.fontWeight).toBe('600');
+    // Bold reads as on at 600: a press turns it off (normal), not on.
+    bold.click();
+    expect(t.el('h').style.fontWeight).toBe('normal');
+  });
+
+  it('moving to another element attaches the changes not yet attached', async () => {
+    const t = await boot();
+    const attached = [];
+    t.win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    await reselectTo(t, 'b');
+    expect(attached).toHaveLength(1);
+    expect(attached[0].element.id).toBe('a');
+    expect(attached[0].changes.map((c) => c.property)).toEqual(['padding']);
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('closing attaches the changes not yet attached', async () => {
+    const t = await boot();
+    const attached = [];
+    t.win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    t.se.close();
+    expect(attached).toHaveLength(1);
+  });
+
+  it('Reset All clears hover and breakpoint edits and puts back a pre-existing inline value', async () => {
+    const t = await boot();
+    t.el('a').style.opacity = '0.9';
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'opacity', '0.5');
+    t.se.setScope(':hover');
+    palEdit(t, 'padding', '30');
+    await tick(10);
+    const css = () => (t.win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '';
+    expect(css()).toContain('padding: 30px');
+    const reset = [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All');
+    press(t.win, reset);
+    expect(css()).not.toContain('padding');
+    expect(t.el('a').style.opacity).toBe('0.9');
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('setting the value an element already shows is not a change', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const row = t.panel().querySelector('[data-property-control="width"] input[type=number]');
+    expect(row).not.toBeNull();
+    row.value = '200';
+    row.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    row.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    await tick(80);
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('a plain wheel over a numeric label scrolls; Alt+wheel scrubs', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const lab = [...t.panel().querySelectorAll('[data-property-row="width"] span, [data-property-row="width"] label')].find((n) => n.textContent.trim() === 'width');
+    expect(lab).toBeTruthy();
+    lab.dispatchEvent(new t.win.WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+    await tick(300);
+    expect(t.el('a').style.width).toBe('200px');
+    lab.dispatchEvent(new t.win.WheelEvent('wheel', { deltaY: -1, altKey: true, bubbles: true, cancelable: true }));
+    await tick(300);
+    expect(t.el('a').style.width).not.toBe('200px');
+  });
+
+  it('handles follow the box after an edit changes its size', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const el = t.el('a');
+    el.getBoundingClientRect = () => ({ left: 20, top: 20, width: 260, height: 120, right: 280, bottom: 140, x: 20, y: 20 });
+    palEdit(t, 'padding', '30');
+    await tick(20);
+    const se = t.handle('se');
+    expect(parseFloat(se.style.left)).toBe(280 - 5);
+    expect(parseFloat(se.style.top)).toBe(140 - 5);
+  });
+
+  it('delete asks twice, then says the AI was not told', async () => {
+    const t = await boot();
+    t.se.open(t.el('b'));
+    await tick(10);
+    const del = t.root.querySelector('#__devtool-palette [data-palette-ctl="delete"] button');
+    del.click();
+    expect(t.el('b')).not.toBeNull();
+    expect(del.textContent).toBe('Delete?');
+    del.click();
+    expect(t.win.document.getElementById('b')).toBeNull();
+    const toasts = [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+    expect(toasts).toContain('Your AI was not told');
+  });
+});
+
+describe('Inspect: authored source for states, and when none exists', () => {
+  it('a hover edit names the :hover rule; the base lookup skips it', async () => {
+    const t = await boot();
+    expect(t.se.authoredSource(t.el('a'), 'padding', '', ':hover')).toMatchObject({ selector: '.card:hover', value: '9px' });
+    expect(t.se.authoredSource(t.el('a'), 'padding', '')).toMatchObject({ selector: '.card', value: '4px' });
+  });
+
+  it('a hover edit with no :hover rule names the base rule and marks it', async () => {
+    const t = await boot();
+    const src = t.se.authoredSource(t.el('a'), 'opacity', '', ':hover');
+    expect(src).toMatchObject({ selector: '', none: true });
+    const w = t.se.authoredSource(t.el('b'), 'padding', '', ':active');
+    expect(w).toMatchObject({ selector: '#b.card', base: true });
+  });
+
+  it('a property no rule sets is reported as such', async () => {
+    const t = await boot();
+    expect(t.se.authoredSource(t.el('a'), 'letter-spacing', '')).toEqual({ selector: '', none: true });
+  });
+});
+
+describe('Inspect: the page\'s own breakpoints', () => {
+  it('the Edit menu offers the widths the page\'s stylesheets use, and edits land in that @media', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const opts = [...t.panel().querySelectorAll('#__devtool-style-scope option')].map((o) => o.value);
+    expect(opts).toContain('max:767');
+    expect(opts).toContain('min:1');
+    t.se.setScope('max:767');
+    expect(t.se.editScopeLabel()).toBe('@media (max-width: 767px)');
+  });
+});
+
+describe('Inspect: layout controls for flex containers', () => {
+  it('a flex container gets direction, an alignment pad and gap; a pad cell sets both axes', async () => {
+    const t = await boot();
+    t.se.open(t.el('row'));
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    expect(pal.querySelector('[data-palette-ctl="flex-direction"] select')).not.toBeNull();
+    expect(pal.querySelector('[data-palette-ctl="gap"] input').value).toBe('8');
+    const cells = pal.querySelectorAll('[data-palette-ctl="align-pad"] button');
+    expect(cells).toHaveLength(9);
+    cells[5].click(); // middle row, right column
+    expect(t.el('row').style.justifyContent).toBe('flex-end');
+    expect(t.el('row').style.alignItems).toBe('center');
+    expect(cells[5].getAttribute('aria-pressed')).toBe('true');
+    expect(t.se.getChanges().map((c) => c.property).sort()).toEqual(['align-items', 'justify-content']);
+  });
+
+  it('a block without flex or grid has no layout controls', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    expect(t.root.querySelector('#__devtool-palette [data-palette-ctl="align-pad"]')).toBeNull();
   });
 });

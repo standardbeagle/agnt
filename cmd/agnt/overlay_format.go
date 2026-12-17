@@ -265,9 +265,21 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 						if src.Important {
 							imp = " !important"
 						}
-						b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s\n", where, ch.Property, src.Value, imp))
+						prop := ch.Property
+						via := ""
+						if src.Via != "" {
+							prop = src.Via
+							via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
+						}
+						base := ""
+						if src.Base {
+							base = fmt.Sprintf("; there is no %s rule for it yet", scope)
+						}
+						b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
 					case src.Unreadable > 0:
 						b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+					case src.None:
+						b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 					}
 				}
 			}
@@ -896,6 +908,8 @@ func formatDesignEditText(event ProxyEvent) string {
 			Value     string `json:"value"`
 			Important bool   `json:"important"`
 		} `json:"sources"`
+		Tokens map[string]string `json:"tokens"`
+		Scope  string            `json:"scope"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse design_edit: %v", err)
@@ -934,6 +948,14 @@ func formatDesignEditText(event ProxyEvent) string {
 			imp = " !important"
 		}
 		extra.WriteString(fmt.Sprintf("**Authored %s:** %s sets %s: %s%s\n", prop, where, prop, src.Value, imp))
+	}
+	for _, prop := range []string{"width", "height"} {
+		if tok := data.Tokens[prop]; tok != "" {
+			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s is var(%s)\n", prop, prop, tok))
+		}
+	}
+	if data.Scope != "" && data.Scope != "inline" {
+		extra.WriteString(fmt.Sprintf("**Applies:** only %s; write it in a %s rule for this element, leaving the base rule alone\n", data.Scope, data.Scope))
 	}
 
 	return fmt.Sprintf(`[📐 Design Mode: Geometry Edit Committed]

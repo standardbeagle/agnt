@@ -23,7 +23,7 @@ Open agnt's panel (the button at the bottom left of the page), choose
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Next to the element | The few controls that element type needs most. Text: size, bold, italic, colour, line height. Buttons (including links drawn as buttons): padding, corner radius, background and text colour. Images: how the image fills its box. Every element: opacity, display, delete. Hover a control for its name. |
+| Quick palette | Next to the element, clear of it and of the editor | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**, which asks twice and removes the element from the page view only. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the arrows in the editor's title bar) picks another element.
@@ -32,17 +32,22 @@ an element under them can be picked.
 
 ## Edit
 
-- **Type a value** in any row, drag its slider, or switch its unit (px, rem,
-  em, %). Colours take a hex value or the picker. Line height keeps its unit:
-  a `55px` line height stays in px.
+- **Type a value** in any row, drag its slider, drag its name left or right,
+  or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
+  name to step it; a plain wheel scrolls the panel. Colours take a hex value
+  or the picker. Line height keeps its unit: a `55px` line height stays in px.
+  The page's design tokens are in the folded **CSS Variables** group; editing
+  one changes every element that uses it.
 - **Flex and grid**: a container's **Layout** group lists direction, wrap,
   `justify-content`, `align-items`, `align-self`, `gap` and the grid
   properties it uses.
 - **States and widths**: the **Edit** menu at the top of the editor chooses
   where your next edits apply: the base style, **Hover**, **Keyboard focus**,
-  **Pressed**, or the screen widths below or from the current width. A state
-  is shown on the element while you edit it, without hovering; a width edit
-  shows at that width.
+  **Pressed**, the widths below or from the current window width, or one of
+  the breakpoints the page's own stylesheets use. A state is shown on the
+  element while you edit it, without hovering; a width edit shows when the
+  page is that wide (try it in responsive mode). Picking another element
+  starts again at the base style.
 - **Undo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the editor or
   the palette, one property at a time, across re-selections. In a text field,
   Ctrl+Z undoes your typing instead.
@@ -50,8 +55,10 @@ an element under them can be picked.
 ## Send to your AI
 
 - **Attach Changes** in the editor adds the element's changes to agnt's
-  message panel and starts a fresh list for the next edits. Attach once per
-  element, then add a line in the panel and **Send**.
+  message panel and starts a fresh list for the next edits. Changes you have
+  not attached are attached for you when you pick another element or close
+  the editor, so nothing you see on the page is left out. Then add a line in
+  the panel and **Send**.
 - **A resize is sent when you let go.** The page says what became of it:
   "Sent to your AI", or why it was not sent.
 
@@ -73,7 +80,12 @@ style-edit: html > body > main > section > h1
   example `var(--space-4)` or `clamp(...)`), so the change lands in the right
   rule. A stylesheet from another origin cannot be read, and the line says so.
 - **token** names the design token whose value the new one equals, so your
-  assistant can write `var(--ink)` instead of a raw colour.
+  assistant can write `var(--ink)` instead of a raw colour. A resize that
+  snapped to a size token says so too.
+- When the value was written through a shorthand (`background: var(--x)`),
+  the rule line names the shorthand. A hover or focus edit names the page's
+  `:hover` rule, or says there is none yet. A property no rule sets says so.
+- With a React dev build, the component and its source file are included.
 - A state or width edit carries its scope, `(:hover)` or
   `(@media (max-width: 767px))`, and a line saying to put it in that rule and
   leave the base style alone.
@@ -82,7 +94,10 @@ style-edit: html > body > main > section > h1
 
 - One element at a time. There is no multi-select yet.
 - Undo covers style edits. A resize is sent when you let go; to take one
-  back, drag again or tell your assistant.
+  back, drag again or tell your assistant. A delete is on the page only and
+  is not sent.
+- There are no visual editors yet for shadows, gradients or grid tracks;
+  their rows take typed values.
 - A move (the grip at the element's centre) is sent as a `transform`, not as a
   change to the layout around it.
 - Values from a cross-origin stylesheet are edited and sent, but without the

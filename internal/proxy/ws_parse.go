@@ -657,6 +657,10 @@ func parseDesignEdit(data map[string]interface{}, id string, timestamp time.Time
 	if metaData, ok := data["metadata"].(map[string]interface{}); ok {
 		edit.Metadata = parseDesignElementMetadata(metaData)
 	}
+	if toks := getStringMapField(data, "tokens"); len(toks) > 0 {
+		edit.Tokens = toks
+	}
+	edit.Scope = getStringField(data, "scope")
 	if srcs, ok := data["sources"].(map[string]interface{}); ok {
 		for prop, raw := range srcs {
 			m, ok := raw.(map[string]interface{})

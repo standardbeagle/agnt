@@ -525,6 +525,7 @@
     // Re-select button
     var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
       startSelection(function(el, sel, xpath, screenshotId) {
+        if (el !== state.selectedElement) attachPending();
         state.selectedElement = el;
         state.selector = sel;
         state.xpath = xpath;
@@ -1047,6 +1048,11 @@
 
     // Expose content element and update methods for external use
     section.contentEl = content;
+    section.setExpanded = function(on) {
+      expanded = !!on;
+      content.style.display = expanded ? 'block' : 'none';
+      chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+    };
     section.updateCount = function(newCount) {
       countBadge.textContent = typeof newCount === 'number' ? '(' + newCount + ')' : '';
     };
@@ -1808,6 +1814,7 @@
         // applyingRemoteDesignState suppresses our own re-broadcast.
         applyingRemoteDesignState = true;
         try {
+          attachPending();
           state.selectedElement = e.detail.element;
           state.selector = e.detail.selector || (getUtils() && getUtils().generateSelector
             ? getUtils().generateSelector(e.detail.element) : null);
@@ -1897,10 +1904,45 @@
   // (importance, specificity, order). inlineBefore is the element's inline
   // value before agnt's edit, which wins over every non-important rule.
   // Returns {selector, sheet, media, value, important} or null.
-  function authoredSource(element, property, inlineBefore) {
+  // A longhand can be authored through a shorthand ("background:
+  // var(--x)"); CSSOM then reads the longhand back empty. These are the
+  // shorthands to try, nearest first.
+  function shorthandsFor(property) {
+    var m;
+    if (property === 'background-color' || property === 'background-image') return ['background'];
+    if ((m = /^(padding|margin)-(top|right|bottom|left)$/.exec(property))) return [m[1]];
+    if ((m = /^border-(top|right|bottom|left)-(color|width|style)$/.exec(property))) return ['border-' + m[1], 'border-' + m[2], 'border'];
+    if (/^border-(top|bottom)-(left|right)-radius$/.test(property)) return ['border-radius'];
+    if (/^font-(size|weight|family|style|variant)$/.test(property) || property === 'line-height') return ['font'];
+    if (property === 'row-gap' || property === 'column-gap') return ['gap'];
+    if (/^flex-(grow|shrink|basis)$/.test(property)) return ['flex'];
+    if (/^grid-template-(rows|columns|areas)$/.test(property)) return ['grid-template', 'grid'];
+    if (/^(top|right|bottom|left)$/.test(property)) return ['inset'];
+    return [];
+  }
+
+  function authoredSource(element, property, inlineBefore, stateScope) {
     if (inlineBefore) {
       return { selector: 'the element\'s style attribute', sheet: '', media: '', value: inlineBefore, important: false };
     }
+    // A state edit (":hover") looks for that state's rule first; without
+    // one, the base rule is named and marked as such.
+    if (stateScope && /^:(hover|focus-visible|focus|active)$/.test(stateScope)) {
+      var st = findAuthored(element, property, stateScope);
+      if (st && st.selector) return st;
+      var baseSrc = findAuthored(element, property, '');
+      if (baseSrc && baseSrc.selector) { baseSrc.base = true; return baseSrc; }
+      return baseSrc || { selector: '', none: true };
+    }
+    var found = findAuthored(element, property, '');
+    return found || { selector: '', none: true };
+  }
+
+  // findAuthored is the stylesheet search behind authoredSource. With a
+  // state, only selectors carrying that pseudo-class count, matched with it
+  // removed.
+  function findAuthored(element, property, stateScope) {
+    var shorthands = shorthandsFor(property);
     var best = null;
     var order = 0;
     var unreadable = 0;
@@ -1922,22 +1964,38 @@
         }
         if (!r.selectorText || !r.style) continue;
         var value = r.style.getPropertyValue(property);
+        var via = '';
+        var prioProp = property;
+        if (!value) {
+          for (var sh = 0; sh < shorthands.length && !value; sh++) {
+            value = r.style.getPropertyValue(shorthands[sh]);
+            if (value) { via = shorthands[sh]; prioProp = via; }
+          }
+        }
         if (!value) continue;
         var parts = r.selectorText.split(',');
         for (var p = 0; p < parts.length; p++) {
           var part = parts[p].trim();
+          var test = part;
+          if (stateScope) {
+            if (part.indexOf(stateScope) < 0) continue;
+            test = part.split(stateScope).join('') || '*';
+          } else if (/:(hover|focus|focus-visible|focus-within|active|visited)\b/.test(part)) {
+            continue; // a state rule is not the base value
+          }
           var matches = false;
-          try { matches = element.matches(part); } catch (e) { matches = false; }
+          try { matches = element.matches(test); } catch (e) { matches = false; }
           if (!matches) continue;
           var cand = {
             selector: part,
             sheet: sheetLabel(sheet),
             media: media || '',
             value: value.trim(),
-            important: r.style.getPropertyPriority(property) === 'important',
+            important: r.style.getPropertyPriority(prioProp) === 'important',
             spec: selectorSpecificity(part),
             order: order
           };
+          if (via) cand.via = via;
           if (!best ||
               (cand.important !== best.important ? cand.important :
                 (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
@@ -2022,13 +2080,41 @@
   var scopedRules = {}; // oid -> { scopeLabel -> { prop: value } }
   var scopedOidSeq = 1;
 
-  function scopeLabel() {
+  function editScopeLabel() {
+    var m = /^(max|min):([\d.]+)$/.exec(state.scope);
+    if (m) return '@media (' + m[1] + '-width: ' + m[2] + 'px)';
     switch (state.scope) {
       case ':hover': case ':focus-visible': case ':active': return state.scope;
       case 'max': return '@media (max-width: ' + (state.scopeWidth - 1) + 'px)';
       case 'min': return '@media (min-width: ' + state.scopeWidth + 'px)';
       default: return 'inline';
     }
+  }
+
+  // pageBreakpoints lists the width breakpoints the page's own stylesheets
+  // use ({kind: 'max'|'min', px}), so a width edit lands on one of them.
+  function pageBreakpoints() {
+    var seen = {}, out = [];
+    function visit(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.media && r.conditionText) {
+          var re = /\((max|min)-width:\s*([\d.]+)px\)/g, m;
+          while ((m = re.exec(r.conditionText))) {
+            var k = m[1] + ':' + m[2];
+            if (!seen[k]) { seen[k] = true; out.push({ kind: m[1], px: m[2] }); }
+          }
+        }
+        if (r.cssRules) visit(r.cssRules);
+      }
+    }
+    var sheets = document.styleSheets || [];
+    for (var si = 0; si < sheets.length; si++) {
+      if (isAgntSheet(sheets[si])) continue;
+      try { if (sheets[si].cssRules) visit(sheets[si].cssRules); } catch (e) { /* cross-origin */ }
+    }
+    out.sort(function(a, b) { return parseFloat(a.px) - parseFloat(b.px) || (a.kind < b.kind ? -1 : 1); });
+    return out.slice(0, 12);
   }
 
   function scopedOid(element) {
@@ -2098,7 +2184,7 @@
     if (note) {
       note.textContent = state.scope === 'base' ? '' :
         (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the base values.' :
-          'Applies ' + (state.scope === 'max' ? 'below ' + state.scopeWidth : 'from ' + state.scopeWidth) + 'px wide. Rows show the current values.');
+          'Applies in ' + editScopeLabel() + '. It shows when the page is that wide; resize the window or use responsive mode to see it.');
     }
   }
 
@@ -2123,7 +2209,12 @@
     ].join(';');
     var w = Math.round(window.innerWidth);
     var opts = [['base', 'Base style'], [':hover', 'Hover'], [':focus-visible', 'Keyboard focus'], [':active', 'Pressed'],
-      ['max', 'Below ' + w + 'px wide'], ['min', 'From ' + w + 'px wide']];
+      ['max', 'Below ' + w + 'px wide (this window)'], ['min', 'From ' + w + 'px wide (this window)']];
+    var bps = pageBreakpoints();
+    for (var bi = 0; bi < bps.length; bi++) {
+      opts.push([bps[bi].kind + ':' + bps[bi].px,
+        (bps[bi].kind === 'max' ? 'Up to ' : 'From ') + bps[bi].px + 'px (page breakpoint)']);
+    }
     for (var i = 0; i < opts.length; i++) {
       var o = document.createElement('option');
       o.value = opts[i][0];
@@ -2154,6 +2245,12 @@
     var key = property + '|inline';
 
     var inlineNow = inlineBefore !== undefined ? String(inlineBefore) : element.style.getPropertyValue(property);
+    // An "edit" that sets the value already shown (a blur, a click on a
+    // label) is no edit: nothing enters the ledger or the history.
+    if (!state.originalValues[key] && before === undefined && inlineBefore === undefined) {
+      var shownNow = getComputedStyle(element).getPropertyValue(property).trim();
+      if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) return;
+    }
     recordHistory(element, property, inlineNow);
 
     // Capture original on first edit
@@ -2168,14 +2265,31 @@
     }
 
     element.style.setProperty(property, newValue);
+    // A resize preview (the override store's !important rule) would beat
+    // this inline value: the typed value is the newer intent, so it goes.
+    try {
+      var ostore = window.__devtool_override_store;
+      var ooid = element.getAttribute('data-devtool-oid');
+      var orule = ostore && ooid ? ostore.read(ooid) : null;
+      if (orule && Object.prototype.hasOwnProperty.call(orule, property)) {
+        delete orule[property];
+        ostore.pop(ooid);
+        if (Object.keys(orule).length) ostore.upsert(ooid, orule);
+      }
+    } catch (e) { /* no store: nothing previews over this edit */ }
 
     var token = tokenFor(element, newValue);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
+        found = true;
+        if (String(newValue).trim() === state.changes[i].original) {
+          // Back where it started: no longer a change.
+          state.changes.splice(i, 1);
+          break;
+        }
         state.changes[i].current = newValue;
         state.changes[i].token = token;
-        found = true;
         break;
       }
     }
@@ -2206,7 +2320,7 @@
   // An edit mirrored from the palette has already been written inline; it
   // moves into the scoped rule and the inline value is put back.
   function applyScopedEdit(element, property, newValue, before, inlineBefore) {
-    var label = scopeLabel();
+    var label = editScopeLabel();
     if (inlineBefore !== undefined) {
       if (inlineBefore) element.style.setProperty(property, inlineBefore);
       else element.style.removeProperty(property);
@@ -2217,7 +2331,7 @@
         value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: '',
-        source: authoredSource(element, property, '')
+        source: authoredSource(element, property, '', label.charAt(0) === ':' ? label : '')
       };
     }
     var prev = setScopedValue(element, label, property, newValue);
@@ -2363,11 +2477,14 @@
     if (!element) return;
 
     var key = property + '|inline';
+    var hadInline = state.originalValues[key] ? state.originalValues[key].inline : '';
     if (state.originalValues[key]) {
       delete state.originalValues[key];
     }
 
-    element.style.removeProperty(property);
+    // Put back what the element had before agnt's edit, not nothing.
+    if (hadInline) element.style.setProperty(property, hadInline);
+    else element.style.removeProperty(property);
 
     for (var i = state.changes.length - 1; i >= 0; i--) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
@@ -3389,6 +3506,12 @@
         }
       } catch (err) { /* releasePointerCapture can throw if capture lost */ }
       pointerCaptured = false;
+      // A click on the label without a drag changed nothing: no edit.
+      if (session.currentNum === session.startNum) {
+        session = null;
+        detachKeydown();
+        return;
+      }
       endSession(true);
     }
 
@@ -3398,6 +3521,11 @@
     // property and the scrubber feels broken. The wheelIdleTimer treats
     // a pause as commit so the design-state mirror gets a final value.
     function onWheel(e) {
+      // Only with Alt held: a plain wheel over the label column scrolls the
+      // panel. Scrolling the list used to change values on the way.
+      var focused = false;
+      try { focused = target.getRootNode().activeElement === target; } catch (err) { focused = false; }
+      if (!e.altKey && !focused && !session) return;
       if (!session) startSession();
       // deltaY > 0 means scrolling down; convention matches Chrome
       // devtools where down decrements. Inverted on macOS natural
@@ -4248,8 +4376,17 @@
     var keys = Object.keys(state.originalValues);
     for (var i = 0; i < keys.length; i++) {
       var orig = state.originalValues[keys[i]];
-      var name = keys[i].split('|')[0];
-      orig.scopeElement.style.removeProperty(name);
+      var parts = keys[i].split('|');
+      var name = parts[0], scope = parts.slice(1).join('|');
+      if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
+        if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
+        else orig.scopeElement.style.removeProperty(name);
+      } else if (scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope) || scope.indexOf('@media') === 0) {
+        // A state or breakpoint edit: drop it from the scoped preview rules.
+        setScopedValue(orig.scopeElement, scope, name, '');
+      } else {
+        orig.scopeElement.style.removeProperty(name);
+      }
     }
     state.originalValues = {};
     state.changes = [];
@@ -4273,6 +4410,10 @@
     if (!usageMap) usageMap = {};
 
     var section = createSection('CSS Variables', variables.length, 0);
+    // Folded by default: the element's own Layout, Spacing and Typography
+    // come first; the tokens are one click away (and every edit names the
+    // token it matches).
+    section.setExpanded(false);
     var rowControls = [];
 
     for (var i = 0; i < variables.length; i++) {
@@ -4903,6 +5044,7 @@
   // Close the style editor and clean up
   function close() {
     if (!state.isOpen) return;
+    attachPending();
     var hadSelection = !!state.selectedElement;
     state.isOpen = false;
     notifyInspectState();
@@ -5007,6 +5149,7 @@
       summary: selectorLabel + ': ' + changeCount + ' style change' + (changeCount !== 1 ? 's' : ''),
       selector: state.selector,
       element: elementContext(state.selectedElement),
+      reactProps: reactContext(state.selectedElement),
       changes: state.changes.slice(),
       screenshots: { before: state.beforeScreenshotId, after: afterScreenshotId }
     });
@@ -5021,6 +5164,31 @@
       btn.textContent = 'Attached ' + changeCount + ' \u2713';
       setTimeout(function() { updateAttachButton(); }, 1600);
     }
+  }
+
+  // reactContext: the React component that renders the element and its
+  // source location when React's dev build exposes it, for the AI to open
+  // the component instead of searching ({component, source} or undefined).
+  function reactContext(element) {
+    var info = null;
+    try { info = detectReactComponent(element); } catch (e) { info = null; }
+    if (!info || !info.componentName) return undefined;
+    var src = '';
+    if (info.source && info.source.fileName) {
+      src = info.source.fileName + (info.source.lineNumber ? ':' + info.source.lineNumber : '');
+    }
+    return { component: info.componentName, source: src };
+  }
+
+  // attachPending: changes not attached when the editor moves to another
+  // element or closes go into the message panel rather than vanish (the
+  // page would still show them, with nothing on its way to the AI).
+  function attachPending() {
+    if (!state.selectedElement || state.changes.length === 0) return;
+    if (!state.selectedElement.isConnected) return; // deleted: nothing to send
+    // No toast: it would cover the page being edited. The Attach button
+    // reads "Attached N" and the message panel shows the attachment.
+    attachStyleEdits();
   }
 
   // Check whether the editor is currently open
@@ -5135,7 +5303,7 @@
     authoredSource: authoredSource,
     undo: undo,
     setScope: setScope,
-    scopeLabel: scopeLabel,
+    editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,
     elementContext: elementContext,
     buildVariableUsageMap: buildVariableUsageMap,
