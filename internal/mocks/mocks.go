@@ -199,7 +199,15 @@ type ServiceConfig struct {
 	// Token is the credential the app must send, for a provider that checks
 	// one (tokenChecker); empty accepts any token of the right shape.
 	Token string
+	// Senders are the confirmed From addresses ("@domain" for a domain), for
+	// a provider that refuses an unconfirmed sender; empty accepts any.
+	Senders []string
+	// Streams are message streams the app uses besides the provider's own.
+	Streams []string
 }
+
+// bodyLimiter is a provider with its own documented request size limit.
+type bodyLimiter interface{ bodyLimit(path string) int }
 
 // tokenChecker is a provider that refuses every token but ServiceConfig.Token
 // when one is given.
@@ -241,11 +249,11 @@ type Set struct {
 	logGen atomic.Int64
 	// faultWarnings keeps AddFault's warning by fault id, for status.
 	faultWarnings sync.Map
-	opts    Options
-	order   []string
-	servers map[string]*Server
-	hooks   *Hooks
-	ids     *idSource
+	opts          Options
+	order         []string
+	servers       map[string]*Server
+	hooks         *Hooks
+	ids           *idSource
 
 	mu      sync.Mutex
 	calls   []*Call

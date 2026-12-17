@@ -1,0 +1,204 @@
+package mocks
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Postmark webhooks, and the edge cases a mocks event triggers: a spam
+// complaint, an unsubscribe, an open and a click. Payloads follow Postmark's
+// documented example JSON for each webhook type (testdata/postmark/W1_*.json).
+
+// pmRetry is Postmark's documented webhook retry schedule (webhooks overview,
+// "Retry attempts"): 1, 5, 10, 10, 10 and 15 minutes, compressed here to
+// seconds so a test does not wait an hour.
+var pmRetry = []time.Duration{1 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second, 10 * time.Second, 15 * time.Second}
+
+// pmRetryOn is which answers Postmark retries: 5xx, 408 and 429. Any other
+// 4xx drops the event.
+func pmRetryOn(status int) bool { return status >= 500 || status == 408 || status == 429 }
+
+// emitPM sends one Postmark webhook, with the documented retry schedule and
+// headers: X-PM-Retries-Remaining, and X-PM-Webhook-Trace-Id, which stays the
+// same across retries of the event.
+func (p *postmark) emitPM(eventID, typ string, payload object) {
+	trace := p.srv.set.ids.uuid()
+	p.srv.set.hooks.Emit(&Event{ID: eventID, Service: p.srv.cfg.Name, Type: typ, URL: p.srv.cfg.Webhook, Body: jsonBytes(payload), CType: "application/json",
+		Retry: pmRetry, RetryOn: pmRetryOn,
+		Headers: func(remaining int) map[string]string {
+			return map[string]string{"X-PM-Retries-Remaining": fmt.Sprint(max(remaining, 0)), "X-PM-Webhook-Trace-Id": trace}
+		}})
+}
+
+// subscriptionChange sends a SubscriptionChange webhook. As documented,
+// SuppressionReason and Tag are null and Metadata empty on a reactivation, and
+// MessageID is null for a change the customer made.
+func (p *postmark) subscriptionChange(stream, email, msgID string, suppress bool, reason, origin string) {
+	e := object{"RecordType": "SubscriptionChange", "MessageID": nullable(msgID), "ServerID": 1, "MessageStream": stream, "ChangedAt": pmSubmitted(p.srv.set.Now()),
+		"Recipient": bare(email), "Origin": origin, "SuppressSending": suppress, "SuppressionReason": nullable(reason), "Tag": nil, "Metadata": object{}}
+	if m := p.message(msgID); m != nil && suppress {
+		e["Tag"], e["Metadata"] = nullable(m.tag), pmRedactMeta(m.meta)
+	}
+	p.emitPM(p.srv.set.ids.uuid(), "SubscriptionChange", e)
+}
+
+// pmClient is the client an open or click is reported from: the documented
+// example's values, so an app parses the same shape.
+func pmClient() object {
+	return object{"Client": object{"Name": "Chrome 140.0.7339.80", "Company": "Google", "Family": "Chrome"},
+		"OS":        object{"Name": "macOS 26 Tahoe", "Company": "Apple Computer, Inc.", "Family": "macOS"},
+		"UserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.7339.80 Safari/537.36",
+		"Geo":       object{"CountryISOCode": "US", "Country": "United States", "RegionISOCode": "TX", "Region": "Texas", "City": "Houston", "Zip": "77058", "Coords": "29.5502,-95.0973", "IP": "203.0.113.42"}}
+}
+
+// event runs a Postmark mocks event. Every one is Pro (checked by Trigger).
+func (p *postmark) event(name string, params map[string]any) (any, error) {
+	msgID := str(params["message_id"])
+	m := p.message(msgID)
+	recipient := func() (string, error) {
+		if m == nil {
+			return "", fmt.Errorf("there is no captured Postmark message %q", msgID)
+		}
+		r := strings.ToLower(bare(str(params["recipient"])))
+		if r == "" {
+			r = m.recipients[0]
+		}
+		if !slices.Contains(m.recipients, r) {
+			return "", fmt.Errorf("%q is not a recipient of message %s", r, msgID)
+		}
+		return r, nil
+	}
+	now := p.srv.set.Now()
+	switch name {
+	case "spam_complaint":
+		// Documented: a SpamComplaint record and webhook, the address
+		// deactivated with CanActivate false, and suppressed on the stream.
+		r, err := recipient()
+		if err != nil {
+			return nil, err
+		}
+		b := p.recordBounce(pmKindOf("SpamComplaint"), object{"Tag": m.tag, "From": m.from, "Subject": m.subject}, m.id, r, m.stream, now, true)
+		p.suppress(m.stream, r, "SpamComplaint", "Recipient", now)
+		e := object{}
+		maps.Copy(e, b.info)
+		e["RecordType"], e["BouncedAt"], e["Metadata"], e["Content"], e["Details"] = "SpamComplaint", pmSubmitted(now), pmRedactMeta(m.meta), "agnt mock: abuse report", "agnt mock: spam complaint"
+		p.emitPM(p.srv.set.ids.uuid(), "SpamComplaint", e)
+		p.subscriptionChange(m.stream, r, m.id, true, "SpamComplaint", "Recipient")
+		return object{"bounce": b.info}, nil
+	case "unsubscribe":
+		// Documented: an unsubscribe suppresses the address on that stream
+		// only, with reason ManualSuppression, origin Recipient.
+		email, stream := str(params["email"]), str(params["stream"])
+		if m != nil {
+			r, err := recipient()
+			if err != nil {
+				return nil, err
+			}
+			email, stream = r, orDefault(stream, m.stream)
+		}
+		stream = orDefault(stream, "outbound")
+		if !validAddr(email) || p.stream(stream) == nil {
+			return nil, fmt.Errorf("unsubscribe needs message_id (and optionally recipient), or email and a stream this server has")
+		}
+		p.suppress(stream, email, "ManualSuppression", "Recipient", now)
+		p.subscriptionChange(stream, email, msgID, true, "ManualSuppression", "Recipient")
+		return object{"suppressed": bare(email), "stream": stream}, nil
+	case "open":
+		r, err := recipient()
+		if err != nil {
+			return nil, err
+		}
+		if !m.trackOpens {
+			return nil, fmt.Errorf("message %s was sent with TrackOpens off, so Postmark records no open for it", msgID)
+		}
+		o := pmClient()
+		maps.Copy(o, object{"RecordType": "Open", "MessageStream": m.stream, "FirstOpen": len(m.opens) == 0, "Platform": "WebMail", "ReadSeconds": 5,
+			"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": r})
+		m.opens = append(m.opens, o)
+		p.emitPM(p.srv.set.ids.uuid(), "Open", o)
+		return o, nil
+	case "click":
+		r, err := recipient()
+		if err != nil {
+			return nil, err
+		}
+		link := str(params["link"])
+		if m.trackLinks == "None" {
+			return nil, fmt.Errorf("message %s was sent with TrackLinks None, so Postmark records no click for it", msgID)
+		}
+		if link == "" {
+			return nil, fmt.Errorf("click needs link: the address that was clicked")
+		}
+		where := "HTML"
+		if m.trackLinks == "TextOnly" {
+			where = "Text"
+		}
+		c := pmClient()
+		maps.Copy(c, object{"RecordType": "Click", "MessageStream": m.stream, "ClickLocation": where, "Platform": "Desktop", "OriginalLink": link,
+			"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": r})
+		m.clicks = append(m.clicks, c)
+		p.emitPM(p.srv.set.ids.uuid(), "Click", c)
+		return c, nil
+	}
+	return nil, errNoEvent
+}
+
+// pmEvents names the Postmark events for error messages.
+const pmEvents = "spam_complaint (message_id, recipient), unsubscribe (message_id or email and stream), open (message_id, recipient), click (message_id, link, recipient)"
+
+// --- opens and clicks API ---
+
+func (p *postmark) trackingSearch(q *Req, kind string, msgID string) Reply {
+	f, bad := p.pmQuery(q, "count", "offset", "recipient", "tag", "messagestream")
+	if bad != nil {
+		return *bad
+	}
+	count, offset, bad := pmPage(f, 700, "messages")
+	if bad != nil {
+		return *bad
+	}
+	var single *pmMessage
+	if msgID != "" {
+		if single = p.message(msgID); single == nil {
+			if kind == "Opens" {
+				return pmErr(422, 701, "This message was not found.")
+			}
+			// Observed: clicks for an unknown message are an empty list.
+			return Reply{Status: 200, Body: object{"TotalCount": 0, kind: []any{}}}
+		}
+	}
+	recipient, bad := pmAddrParam(f, "recipient")
+	if bad != nil {
+		return *bad
+	}
+	stream := orDefault(f["messagestream"], "outbound")
+	match := []any{}
+	for _, m := range slices.Backward(p.outbound) {
+		if single != nil && m != single || single == nil && m.stream != stream || f["tag"] != "" && f["tag"] != m.tag {
+			continue
+		}
+		list := m.opens
+		if kind == "Clicks" {
+			list = m.clicks
+		}
+		for _, x := range slices.Backward(list) {
+			if recipient == "" || strings.EqualFold(str(x["Recipient"]), recipient) {
+				match = append(match, x)
+			}
+		}
+	}
+	total := len(match)
+	return Reply{Status: 200, Body: object{"TotalCount": total, kind: match[min(offset, total):min(offset+count, total)]}}
+}
+
+func (p *postmark) searchOpens(q *Req) Reply  { return p.trackingSearch(q, "Opens", "") }
+func (p *postmark) searchClicks(q *Req) Reply { return p.trackingSearch(q, "Clicks", "") }
+func (p *postmark) messageOpens(q *Req) Reply {
+	return p.trackingSearch(q, "Opens", q.Path["messageid"])
+}
+func (p *postmark) messageClicks(q *Req) Reply {
+	return p.trackingSearch(q, "Clicks", q.Path["messageid"])
+}

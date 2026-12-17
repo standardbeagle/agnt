@@ -3,6 +3,19 @@
 ## [Unreleased]
 
 ### Added
+- **Mocks: Postmark edge cases on demand, matched to a Postmark sandbox.**
+  Every bounce-testing address produces its bounce type; a hard bounce
+  suppresses the address per stream; a send with some inactive recipients is
+  200 "Message OK, but will not deliver to these inactive addresses"; spam
+  complaint, unsubscribe, open and click are `mocks` events with their
+  documented webhooks; reactivation, suppressions, message streams, message and
+  bounce dumps, opens and clicks and `GET /server` are served; templates render
+  Mustachio sections and each-loops, and `POST /templates/validate` answers as
+  Postmark's did. Webhooks answered non-2xx are retried on Postmark's schedule
+  (compressed to seconds) with `X-PM-Retries-Remaining`, and can be held and
+  released late or reversed (`webhooks_hold`, `webhooks_release`). Senders
+  (`senders`) and extra streams (`streams`) can be declared. Evidence:
+  `docs/mocks/postmark-observed.md`.
 - **Design library (Pro).** `design_library {action: "crawl"}` crawls the app
   through its agnt proxy in headless Chrome, one page per route, never
   following a sign-out or delete link, and builds a library of what the pages
@@ -440,6 +453,13 @@
 - **Resizing in Inspect.** A small W × H label shows the snapped size while
   you drag, the editor's box model shows the new size after you let go, and
   the palette moves off the resized element.
+
+### Changed
+- **Mocks: Postmark answers as a sandbox server did.** Error texts and codes
+  for search, bounces, templates, tokens and sends are Postmark's own; Cc-only
+  sends are accepted; search never forgets a send it accepted (old bodies are
+  replaced by a marker instead, and past 20,000 messages a send is refused);
+  request limits are Postmark's 10 MB per message and 50 MB per batch.
 
 ## [0.17.1] - 2026-12-14
 

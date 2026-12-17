@@ -19,7 +19,7 @@ type MocksInput struct {
 	ID          string                 `json:"id,omitempty" jsonschema:"For show: the call, such as call-12. For run: the playbook, such as webhook-duplicate. For fault with clear: the fault, such as fault-2"`
 	Limit       int                    `json:"limit,omitempty" jsonschema:"For log: at most this many, newest first (default 50)"`
 	Unsupported bool                   `json:"unsupported,omitempty" jsonschema:"For log: only calls the mock could not answer. For coverage: list what is not supported too"`
-	Event       string                 `json:"event,omitempty" jsonschema:"For event: redeliver (params.event_id), or for stripe dispute (params.charge, params.reason) and renew (params.subscription; retries_exhausted true with outcome cancel, unpaid or past_due ends dunning)"`
+	Event       string                 `json:"event,omitempty" jsonschema:"For event: redeliver (params.event_id), webhooks_hold, webhooks_release (params.order sent or reverse, params.delay_seconds); stripe dispute (params.charge, params.reason) and renew (params.subscription; retries_exhausted true with outcome cancel, unpaid or past_due ends dunning); postmark spam_complaint, unsubscribe, open, click (params.message_id, params.recipient, params.link, params.email, params.stream)"`
 	Params      map[string]interface{} `json:"params,omitempty" jsonschema:"For event: its parameters"`
 	Seed        uint64                 `json:"seed,omitempty" jsonschema:"For run and reset: makes ids and choices repeatable. A report names the seed it used"`
 	Fault       *mocks.FaultSpec       `json:"fault,omitempty" jsonschema:"For fault: what to inject. type is http_error (status: [500], optional message), latency (latency_ms: the mock does the work, then holds the answer), packet_loss (the connection is dropped before the mock acts) or lost_response (the mock acts, then drops the connection). path (a regular expression on the request path), methods, probability (above 0 and at most 1; 0 or omitted means every matching request) and max_hits narrow it. A fault whose path and methods match no operation comes back with a warning. On one request packet_loss beats http_error beats lost_response, and latency adds to any of them"`
@@ -51,7 +51,7 @@ Actions:
   log: Calls the app made and webhooks sent, newest first
   show: One call with its request and response
   coverage: What a service supports (unsupported: true adds what it does not)
-  event: Make something happen at the provider: a dispute, a renewal, a webhook sent again
+  event: Make something happen at the provider: a dispute, a renewal, a spam complaint, an unsubscribe, an open or click, a webhook sent again, or webhooks held and released late or out of order
   fault: Make a service fail until cleared (Pro): an error status, a delay, a dropped connection, or a lost response. At most 20 per service; status lists them with their hit counts. clear: true removes them (with id: one); reset and run clear them too
   reset: Forget all state and calls
   playbooks: List the failure scenarios

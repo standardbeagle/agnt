@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/mail"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,16 +14,10 @@ import (
 	"time"
 )
 
-// Postmark's Messages API (outbound search and details) and Bounce API, built
-// from what the mock captured. Shapes follow Postmark's published server API
-// (https://postmarkapp.com/swagger/server.yml): OutboundSearchResponse,
-// OutboundMessageDetailsResponse, BounceSearchResponse, BounceInfoResponse,
-// BounceActivationResponse and DeliveryStatsResponse. Error codes are from
-// Postmark's published API error-code list
-// (https://postmarkapp.com/developer/api/overview#error-codes): 700 message
-// query validation, 701 message not found, 1000 bounce query validation, 1001
-// bounce not found. Filters and the Eastern time zone are from the Messages and
-// Bounce API pages.
+// Postmark's Messages API (search, details, dump) and Bounce API, built from
+// what the mock captured. Field names, order, time formats, matching rules and
+// error texts are as observed on a Postmark sandbox server
+// (docs/mocks/postmark-observed.md, fixtures in testdata/postmark/).
 
 // pmMessage is one captured send as the Messages API reports it.
 type pmMessage struct {
@@ -34,7 +29,12 @@ type pmMessage struct {
 	meta any // the Metadata as sent, for metadata_ search; view holds it redacted
 	// The fields searches match, as sent: view holds them cut and redacted.
 	from, subject, tag, stream string
+	to, cc                     []string
+	recipients                 []string // lower-cased bare addresses
+	trackOpens                 bool
+	trackLinks                 string
 	events                     []object
+	opens, clicks              []object
 	size                       int // bytes counted toward pmOutboundBytes
 }
 
@@ -43,11 +43,11 @@ type pmBounce struct {
 	id    int64
 	at    time.Time
 	email string // lower-cased bare address
-	info  object // BounceInfoResponse
+	info  object // BounceInfoResponse, without Content
 }
 
 // pmPairs lists a To, Cc or Bcc field as Postmark does: each address with its
-// display name, or null.
+// display name, "" when it has none (observed).
 func pmPairs(v any) []any {
 	out := []any{}
 	for _, x := range asList(v) {
@@ -55,63 +55,101 @@ func pmPairs(v any) []any {
 		l, err := mail.ParseAddressList(s)
 		if err != nil {
 			if s != "" {
-				out = append(out, object{"Name": nil, "Email": strings.TrimSpace(s)})
+				out = append(out, object{"Email": strings.TrimSpace(s), "Name": ""})
 			}
 			continue
 		}
 		for _, a := range l {
-			var name any
-			if a.Name != "" {
-				name = redact(clip(a.Name, 200))
-			}
-			out = append(out, object{"Name": name, "Email": a.Address})
+			out = append(out, object{"Email": a.Address, "Name": redact(clip(a.Name, 200))})
 		}
 	}
 	return out
 }
 
-const (
-	// pmBodyKeep is how much of a message's text and of its HTML the
-	// Messages API keeps; the rest is cut with a marker.
-	pmBodyKeep = 256 << 10
-	// pmOutboundBytes caps the text and HTML the outbound log holds in all;
-	// the oldest messages go first.
-	pmOutboundBytes = 32 << 20
-)
-
-func pmKeep(s string) string {
-	if len(s) <= pmBodyKeep {
-		return s
+// pmFromView is From as search shows it: "<address>" when there is no display
+// name (observed), "Name <address>" when there is one.
+func pmFromView(from string) string {
+	a, err := mail.ParseAddress(from)
+	if err != nil {
+		return redact(clip(from, 1000))
 	}
-	return s[:pmBodyKeep] + "\n[agnt mock: cut at 256 KB]"
+	if a.Name == "" {
+		return "<" + a.Address + ">"
+	}
+	return redact(clip(a.Name, 200)) + " <" + a.Address + ">"
 }
 
-// record keeps a captured send for the Messages API.
-func (p *postmark) record(id string, m object, at time.Time) *pmMessage {
-	to, cc, bcc := addrs(m["To"]), addrs(m["Cc"]), addrs(m["Bcc"])
+// pmOutboundBytes caps the text and HTML the outbound log holds in all. Past
+// it the oldest messages lose their bodies, each replaced by a marker; the
+// message itself stays, so search and details still find it. A variable so
+// tests can lower it.
+var pmOutboundBytes = 64 << 20
+
+const (
+	// pmBodyDropped replaces a body dropped to stay under pmOutboundBytes.
+	pmBodyDropped = "[agnt mock: this body was dropped to keep the mock under 64 MB of message bodies; the message itself is kept]"
+)
+
+// pmMaxOutbound is how many messages the outbound log holds. A send past it is
+// refused loudly (pmLogFull): dropping an old message would make a search miss
+// a send the mock accepted. A variable so tests can lower it.
+var pmMaxOutbound = 20000
+
+func pmLogFull() (object, bool) {
+	return pmFail(300, fmt.Sprintf("agnt mock: the Postmark mock has recorded %d messages, its limit, so this send was refused rather than forgetting older ones (a lost-response check must be able to find every send). Reset the mocks to go on.", pmMaxOutbound))
+}
+
+// record keeps a captured send for the Messages API. The caller has checked
+// there is room (pmMaxOutbound).
+func (p *postmark) record(id string, m object, at time.Time, to, cc, bcc []string) *pmMessage {
 	var recipients []any
+	var lower []string
 	for _, a := range slices.Concat(to, cc, bcc) {
 		recipients = append(recipients, bare(a))
+		lower = append(lower, strings.ToLower(bare(a)))
 	}
 	meta := m["Metadata"]
 	if meta == nil {
 		meta = object{}
 	}
 	trackLinks := orDefault(str(m["TrackLinks"]), "None")
-	msg := &pmMessage{id: id, at: at.Truncate(pmTick), meta: meta, from: str(m["From"]), subject: str(m["Subject"]), tag: str(m["Tag"]), stream: orDefault(str(m["MessageStream"]), "outbound"), text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
-		view: object{"Tag": clip(str(m["Tag"]), 1000), "MessageID": id, "MessageStream": clip(orDefault(str(m["MessageStream"]), "outbound"), 100),
+	at = at.Truncate(time.Second) // Postmark's ReceivedAt has whole seconds (observed)
+	msg := &pmMessage{id: id, at: at, meta: meta, from: str(m["From"]), subject: str(m["Subject"]), tag: str(m["Tag"]), stream: orDefault(str(m["MessageStream"]), "outbound"),
+		to: to, cc: cc, recipients: lower, trackOpens: m["TrackOpens"] == true, trackLinks: trackLinks,
+		text: redact(str(m["TextBody"])), html: redact(str(m["HtmlBody"])),
+		view: object{"Tag": clip(str(m["Tag"]), 1000), "MessageID": id, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
 			"To": pmPairs(m["To"]), "Cc": pmPairs(m["Cc"]), "Bcc": pmPairs(m["Bcc"]), "Recipients": recipients,
-			"ReceivedAt": pmTime(at), "From": redact(clip(str(m["From"]), 1000)), "Subject": redact(clip(str(m["Subject"]), 2000)),
+			"ReceivedAt": pmTime(at), "From": pmFromView(str(m["From"])), "Subject": redact(clip(str(m["Subject"]), 2000)),
 			"Attachments": pmAttachments(m["Attachments"]), "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
 			"Metadata": pmRedactMeta(meta), "Sandboxed": false}}
-	msg.size = len(msg.text) + len(msg.html) + len(jsonBytes(msg.view)) + len(jsonBytes(meta)) + len(msg.from) + len(msg.subject) + len(msg.tag) + len(msg.stream)
+	msg.size = len(msg.text) + len(msg.html)
 	p.outbound = append(p.outbound, msg)
 	p.outboundBytes += msg.size
-	for len(p.outbound) > maxMessages || (p.outboundBytes > pmOutboundBytes && len(p.outbound) > 1) {
-		p.outboundBytes -= p.outbound[0].size
-		p.outbound = slices.Delete(p.outbound, 0, 1)
+	// Over the byte budget: drop the oldest bodies, never the messages.
+	for i := 0; p.outboundBytes > pmOutboundBytes && i < len(p.outbound)-1; i++ {
+		o := p.outbound[i]
+		if o.size == 0 {
+			continue
+		}
+		p.outboundBytes -= o.size
+		o.size = 0
+		if o.text != "" {
+			o.text = pmBodyDropped
+		}
+		if o.html != "" {
+			o.html = pmBodyDropped
+		}
 	}
 	return msg
+}
+
+func (p *postmark) message(id string) *pmMessage {
+	for _, m := range p.outbound {
+		if m.id == id {
+			return m
+		}
+	}
+	return nil
 }
 
 // pmAttachments lists a send's attachment names, as message details do.
@@ -125,69 +163,33 @@ func pmAttachments(v any) []any {
 	return out
 }
 
-func (p *postmark) recordBounce(e object, at time.Time, deactivated bool) {
-	info := object{}
-	for _, k := range []string{"ID", "Type", "TypeCode", "Name", "Tag", "MessageID", "ServerID", "MessageStream", "Description", "Details", "Email", "BouncedAt", "DumpAvailable"} {
-		info[k] = e[k]
-	}
-	// Redacted and cut as the outbound log is: the API is read back into tool
-	// output, and the bounce log has no byte cap of its own.
-	info["From"], info["Subject"] = redact(clip(str(e["From"]), 1000)), redact(clip(str(e["Subject"]), 2000))
-	info["Tag"] = clip(str(e["Tag"]), 1000)
-	info["MessageStream"], info["Email"] = clip(str(e["MessageStream"]), 100), clip(str(e["Email"]), 320)
-	info["Inactive"], info["CanActivate"] = deactivated, deactivated
-	id, _ := e["ID"].(uint64)
-	b := &pmBounce{id: int64(id), at: at.Truncate(pmTick), email: strings.ToLower(bare(str(e["Email"]))), info: info}
+// recordBounce keeps a bounce for the Bounce API and returns its record.
+func (p *postmark) recordBounce(k *pmKind, m object, msgID, email, stream string, at time.Time, inactive bool) *pmBounce {
+	p.nextBounce++
+	id := p.nextBounce
+	info := object{"RecordType": "Bounce", "ID": id, "Type": k.Type, "TypeCode": k.Code, "Name": k.Name, "Tag": clip(str(m["Tag"]), 1000), "MessageID": msgID, "ServerID": 1,
+		"MessageStream": stream, "Description": k.Desc, "Details": "agnt mock: simulated " + k.Name, "Email": bare(email), "From": redact(clip(bare(str(m["From"])), 1000)),
+		"BouncedAt": at.UTC().Truncate(time.Second).Format(time.RFC3339), "DumpAvailable": true, "Inactive": inactive, "CanActivate": k.CanActivate,
+		"Subject": redact(clip(str(m["Subject"]), 2000))}
+	b := &pmBounce{id: id, at: at.Truncate(time.Second), email: strings.ToLower(bare(email)), info: info}
 	p.bounceLog = append(p.bounceLog, b)
-	if len(p.bounceLog) > maxMessages {
-		p.evictBounce()
-	}
+	return b
 }
 
-// evictBounce drops the oldest bounce, except one that is the last record of
-// an address still inactive: that bounce's ID is the only way to reactivate
-// the address, so dropping it would leave the address refused until a reset.
-func (p *postmark) evictBounce() {
-	last := map[string]int{}
-	for i, b := range p.bounceLog {
-		last[b.email] = i
-	}
-	for i, b := range p.bounceLog {
-		if !p.inactive[b.email] || last[b.email] != i {
-			p.bounceLog = slices.Delete(p.bounceLog, i, i+1)
-			return
-		}
-	}
-	// Every bounce kept is an inactive address's only record. capture
-	// refuses sends once maxMessages addresses are inactive, so this is not
-	// reached.
-	p.bounceLog = slices.Delete(p.bounceLog, 0, 1)
-}
-
-// pmInactiveDomain is agnt's documented address for a recipient that
-// hard-bounces and becomes inactive, as a dead mailbox does, so an app's 406
-// path can be reached without a playbook. Postmark's own test address bounces
-// but never deactivates.
+// pmInactiveDomain is agnt's own address for a recipient that hard-bounces
+// and becomes inactive, like hardbounce@bounce-testing.postmarkapp.com.
 const pmInactiveDomain = "inactive.agnt.test"
 
-// pmDeactivates reports whether an address is at the inactive domain.
-func pmDeactivates(addr string) bool {
-	_, domain, _ := strings.Cut(strings.ToLower(bare(addr)), "@")
-	return domain == pmInactiveDomain
-}
-
-// gate is gateFailAddr for every simulated bounce the Postmark mock has: the
-// published test address and the inactive domain are both Pro.
+// gate refuses, on the free tier, a send that simulates a bounce: an address
+// at the bounce-testing domain or the inactive domain. A playbook's chosen
+// bounces are gated by the playbook itself.
 func (p *postmark) gate(q *Req, to ...string) *Reply {
-	if bad := p.gateFailAddr(q, pmBounceAddr, to...); bad != nil {
-		return bad
-	}
 	if p.srv.advanced() {
 		return nil
 	}
 	for _, a := range to {
-		if pmDeactivates(a) {
-			r := p.srv.proRefused(q, "the simulated inactive-recipient address @"+pmInactiveDomain)
+		if pmIsTestAddress(a) {
+			r := p.srv.proRefused(q, "the simulated-bounce address "+redact(bare(a)))
 			return &r
 		}
 	}
@@ -204,13 +206,7 @@ var pmZone = sync.OnceValue(func() *time.Location {
 	return time.FixedZone("EST", -5*3600)
 })
 
-// pmTick is the precision Postmark's timestamps carry (seven fractional
-// digits). Records are kept at it, so a ReceivedAt read back and used as an
-// exact fromdate or todate finds its own message.
-const pmTick = 100 * time.Nanosecond
-
-// pmRedactMeta is Metadata as the API shows it: each string value redacted
-// and cut, like the rest of the record.
+// pmRedactMeta is Metadata as the API shows it: each string value redacted.
 func pmRedactMeta(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -219,58 +215,90 @@ func pmRedactMeta(v any) any {
 	out := map[string]any{}
 	for k, x := range m {
 		if s, ok := x.(string); ok {
-			x = redact(clip(s, 1000))
+			x = redact(s)
 		}
-		out[clip(k, 100)] = x
+		out[k] = x
 	}
 	return out
 }
 
-func pmTime(t time.Time) string { return t.In(pmZone()).Format("2006-01-02T15:04:05.0000000Z07:00") }
-
-// pmCheckFields applies the Email API's documented shapes to the fields the
-// mock otherwise passes through: TrackLinks is one of four values, Metadata an
-// object of strings, each attachment has a Name, Content and ContentType. The
-// error code is Postmark's send validation (300).
-func pmCheckFields(m object) string {
-	if v, ok := m["TrackLinks"]; ok && v != nil {
-		if !slices.Contains([]string{"None", "HtmlAndText", "HtmlOnly", "TextOnly"}, str(v)) {
-			return "TrackLinks must be None, HtmlAndText, HtmlOnly or TextOnly."
-		}
-	}
-	if v, ok := m["Metadata"]; ok && v != nil {
-		mm, isObj := v.(map[string]any)
-		if !isObj {
-			return "Metadata must be an object of string values."
-		}
-		for k, x := range mm {
-			if _, isStr := x.(string); !isStr || k == "" {
-				return "Metadata must be an object of string values; '" + clip(redact(k), 40) + "' is not a string."
-			}
-		}
-	}
-	if v, ok := m["Attachments"]; ok && v != nil {
-		list, isList := v.([]any)
-		if !isList {
-			return "Attachments must be a list."
-		}
-		for _, a := range list {
-			at, _ := a.(map[string]any)
-			if str(at["Name"]) == "" || str(at["Content"]) == "" || str(at["ContentType"]) == "" {
-				return "Each attachment needs Name, Content (base64) and ContentType."
-			}
-			if _, err := base64.StdEncoding.DecodeString(str(at["Content"])); err != nil {
-				return "Attachment '" + clip(redact(str(at["Name"])), 60) + "': Content is not base64."
-			}
-		}
-	}
-	return ""
+// pmTime is a ReceivedAt as search shows it: Eastern, with its offset and
+// seven fractional digits, all zero (observed).
+func pmTime(t time.Time) string {
+	return t.Truncate(time.Second).In(pmZone()).Format("2006-01-02T15:04:05.0000000Z07:00")
 }
 
-// pmQuery reads the query case-insensitively, as Postmark does, and refuses a
-// parameter the mock does not apply: a filter silently ignored would hand the
-// app every record as if it matched. A known name ending in "_" is a prefix
-// (metadata_): the parameter keeps what follows it as written.
+// pmSubmitted is a send reply's SubmittedAt: UTC, seven fractional digits
+// (observed), as are the documented webhook timestamps.
+func pmSubmitted(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.0000000Z") }
+
+// pmForbidden are the attachment extensions the Email API refuses (Email API
+// docs, "Forbidden File Types").
+var pmForbidden = []string{"vbs", "exe", "bin", "bat", "chm", "com", "cpl", "crt", "hlp", "hta", "inf", "ins", "isp", "jse", "lnk", "mdb", "pcd", "pif", "reg", "scr", "sct", "shs", "vbe", "vba", "wsf", "wsh", "wsl", "msc", "msi", "msp", "mst"}
+
+// pmCheckFields applies the Email API's limits a correct app can still hit at
+// run time, with the observed codes and texts: Tag length, Metadata limits,
+// attachment rules, TrackLinks values and body sizes. Malformed shapes are
+// refused loudly with ErrorCode 403, as observed for a Metadata or Headers of
+// the wrong type.
+func pmCheckFields(m object) (int, string) {
+	if v, ok := m["TrackLinks"]; ok && v != nil {
+		if !slices.Contains([]string{"None", "HtmlAndText", "HtmlOnly", "TextOnly"}, str(v)) {
+			return 300, "The value for 'TrackLinks' is not valid. Valid options are: null, 'None', 'HtmlAndText', 'HtmlOnly', 'TextOnly'"
+		}
+	}
+	if len(str(m["Tag"])) > 1000 {
+		return 300, "Invalid 'Tag' value. It should be up to 1000 characters in length."
+	}
+	for _, k := range []string{"TextBody", "HtmlBody"} {
+		if len(str(m[k])) > 5<<20 {
+			return 300, "The '" + k + "' is over 5 MB, Postmark's limit for it."
+		}
+	}
+	for _, k := range []string{"Metadata", "Headers", "Attachments"} {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		_, isObj := v.(map[string]any)
+		_, isList := v.([]any)
+		if k == "Metadata" && !isObj || k != "Metadata" && !isList {
+			return 403, "Invalid request field(s): Request." + k
+		}
+	}
+	if mm, ok := m["Metadata"].(map[string]any); ok {
+		if len(mm) > 10 {
+			return 300, "Maximum of 10 metadata fields allowed per email message."
+		}
+		for _, k := range slices.Sorted(maps.Keys(mm)) {
+			if s, isStr := mm[k].(string); len(k) > 20 || isStr && len(s) > 80 {
+				return 300, "Invalid metadata content. Field names are limited to 20 characters and field values are limited to 80 characters in length. The '" + clip(redact(k), 40) + "' field in your metadata content exceeds these limits."
+			}
+		}
+	}
+	for _, a := range asList(m["Attachments"]) {
+		at := asMap(a)
+		name := str(at["Name"])
+		switch {
+		case name == "":
+			return 300, "Empty attachment name not allowed."
+		case str(at["ContentType"]) == "":
+			return 300, "You must provide attachment ContentType values."
+		case slices.Contains(pmForbidden, strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")):
+			return 411, "Attachment file type not allowed: '" + clip(redact(name), 100) + "'."
+		}
+		if _, err := base64.StdEncoding.DecodeString(str(at["Content"])); err != nil {
+			return 300, "Invalid attachment content - illegal base64 string."
+		}
+	}
+	return 0, ""
+}
+
+// pmQuery reads the query case-insensitively, as Postmark does. A parameter
+// the mock does not know is refused (Postmark ignores it, which an app never
+// relies on; a typo'd filter would otherwise match everything). A known name
+// ending in "_" is a prefix (metadata_): the parameter keeps what follows as
+// written. A value given twice is refused.
 func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) {
 	out := map[string]string{}
 	refuse := func(msg string) (map[string]string, *Reply) {
@@ -278,12 +306,9 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 		r := p.srv.prov.Fail(q, FailUnsupported, 501, msg)
 		return nil, &r
 	}
-	// URL.Query drops a pair it cannot parse; a dropped filter would widen
-	// the search, so a malformed query string is refused instead.
 	if _, err := url.ParseQuery(q.URL.RawQuery); err != nil {
 		return refuse("agnt mock: the query string is malformed (" + clip(err.Error(), 80) + "), so nothing was searched")
 	}
-	// Sorted, so the answer does not depend on map order.
 	for _, k := range slices.Sorted(maps.Keys(q.Query)) {
 		v := q.Query[k]
 		name := ""
@@ -297,10 +322,10 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 			}
 		}
 		if name == "" {
-			return refuse(fmt.Sprintf("agnt mock: the %s filter is not supported by the Postmark mock, so nothing was searched. It applies: %s", clip(redact(k), 60), strings.Join(known, ", ")))
+			return refuse(fmt.Sprintf("agnt mock: the %s parameter is not one this endpoint takes, so nothing was searched (Postmark ignores an unknown parameter, which would make the search match everything). It takes: %s", clip(redact(k), 60), strings.Join(known, ", ")))
 		}
 		if _, dup := out[name]; dup || len(v) > 1 {
-			return refuse(fmt.Sprintf("agnt mock: %s is given more than once; the Postmark mock does not guess which one Postmark would use, so nothing was searched", clip(redact(k), 60)))
+			return refuse(fmt.Sprintf("agnt mock: %s is given more than once, so nothing was searched", clip(redact(k), 60)))
 		}
 		if len(v) > 0 {
 			out[name] = v[0]
@@ -309,31 +334,42 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 	return out, nil
 }
 
-// pmPage reads count and offset; Postmark requires both, count at most 500
-// and count+offset at most 10,000. code is the API's query-validation code.
-func pmPage(f map[string]string, code int) (count, offset int, bad *Reply) {
+// pmPage reads count and offset with the observed rules and texts. what is
+// "messages" or "bounces".
+func pmPage(f map[string]string, code int, what string) (count, offset int, bad *Reply) {
+	fail := func(msg string) (int, int, *Reply) { r := pmErr(422, code, msg); return 0, 0, &r }
 	count, err1 := strconv.Atoi(f["count"])
+	if f["count"] == "" || err1 != nil || count < 1 {
+		return fail("Parameter 'count' is required but has been left out")
+	}
 	offset, err2 := strconv.Atoi(f["offset"])
-	if err1 != nil || err2 != nil || count < 1 || count > 500 || offset < 0 || offset > 10000-count {
-		r := pmErr(422, code, "The 'count' and 'offset' query parameters are required; count is 1 to 500, and count + offset at most 10,000.")
-		return 0, 0, &r
+	if f["offset"] == "" || err2 != nil || offset < 0 {
+		return fail("Parameter 'offset' is required but has been left out")
+	}
+	if count > 500 {
+		return fail("You may only request up to 500 " + what + " per call.")
+	}
+	if offset > 10000-count {
+		if what == "bounces" {
+			return fail("Count + Offset cannot exceed 10000 messages.")
+		}
+		return fail("The combination of count and offset is too large.")
 	}
 	return count, offset, nil
 }
 
-// pmDates reads fromdate and todate (a date, or a date and time) in Postmark's
-// time zone, US Eastern, unless one carries its own offset. A date-only todate
-// runs to the end of that day. code is the API's query-validation code.
-func pmDates(f map[string]string, code int) (from, to time.Time, bad *Reply) {
+// pmDates reads fromdate and todate as US Eastern wall-clock time, ignoring
+// any offset written on them (observed: a trailing Z did not make them UTC).
+// A date-only todate runs to the end of that day. bad words the refusal.
+func pmDates(f map[string]string, code int, bad ...func(param, value string) string) (from, to time.Time, refusal *Reply) {
 	parse := func(s string, end bool) (time.Time, bool) {
 		if s == "" {
 			return time.Time{}, true
 		}
 		for _, layout := range []string{"2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05", "2006-01-02"} {
-			if t, err := time.ParseInLocation(layout, s, pmZone()); err == nil {
+			if t, err := time.Parse(layout, s); err == nil {
+				t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), pmZone())
 				if layout == "2006-01-02" && end {
-					// The next midnight, not 24 hours on: a clock-change
-					// day is 23 or 25 hours long.
 					t = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
 				}
 				return t, true
@@ -341,23 +377,32 @@ func pmDates(f map[string]string, code int) (from, to time.Time, bad *Reply) {
 		}
 		return time.Time{}, false
 	}
-	var ok1, ok2 bool
-	from, ok1 = parse(f["fromdate"], false)
-	to, ok2 = parse(f["todate"], true)
-	if !ok1 || !ok2 {
-		r := pmErr(422, code, "fromdate and todate take a date such as 2014-02-01, or a date and time.")
+	msg := func(param, value string) string { return "Parameter '" + param + "' should be date/time value" }
+	if len(bad) > 0 {
+		msg = bad[0]
+	}
+	var ok bool
+	if from, ok = parse(f["fromdate"], false); !ok {
+		r := pmErr(422, code, msg("fromdate", f["fromdate"]))
+		return from, to, &r
+	}
+	if to, ok = parse(f["todate"], true); !ok {
+		r := pmErr(422, code, msg("todate", f["todate"]))
 		return from, to, &r
 	}
 	return from, to, nil
 }
 
-// pmMetadataMatches applies every metadata_<key>=<value> filter: the message's
-// metadata must hold each key with exactly that value. This is how an app asks
-// whether it already sent a message before sending it again.
+func inRange(t, from, to time.Time) bool {
+	return (from.IsZero() || !t.Before(from)) && (to.IsZero() || !t.After(to))
+}
+
+// pmMetadataMatches applies every metadata_<key>=<value> filter, all of which
+// must hold: key and value exact, case-sensitive (observed).
 func pmMetadataMatches(f map[string]string, meta any) bool {
 	for k, want := range f {
 		key, ok := strings.CutPrefix(k, "metadata_")
-		if !ok {
+		if !ok || want == "" {
 			continue
 		}
 		got, present := asMap(meta)[key]
@@ -368,8 +413,18 @@ func pmMetadataMatches(f map[string]string, meta any) bool {
 	return true
 }
 
-func inRange(t, from, to time.Time) bool {
-	return (from.IsZero() || !t.Before(from)) && (to.IsZero() || !t.After(to))
+// pmAddrParam reads recipient or fromemail: a whole address, or 422 700
+// "Bad email address value" (observed for a partial one). Empty is no filter.
+func pmAddrParam(f map[string]string, name string) (string, *Reply) {
+	v := f[name]
+	if v == "" {
+		return "", nil
+	}
+	if !validAddr(v) {
+		r := pmErr(422, 700, "Bad email address value for parameter '"+name+"'.")
+		return "", &r
+	}
+	return strings.ToLower(bare(v)), nil
 }
 
 func (p *postmark) searchOutbound(q *Req) Reply {
@@ -377,77 +432,90 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
-	count, offset, bad := pmPage(f, 700)
+	count, offset, bad := pmPage(f, 700, "messages")
 	if bad != nil {
 		return *bad
 	}
-	from, to, bad := pmDates(f, 700)
+	from, to, bad := pmDates(f, 700, func(param, v string) string {
+		return "The value '" + clip(redact(v), 60) + "' is not valid for " + map[string]string{"fromdate": "FromDate", "todate": "ToDate"}[param] + "."
+	})
 	if bad != nil {
 		return *bad
 	}
-	if st := strings.ToLower(f["status"]); st != "" && st != "sent" && st != "processed" && st != "queued" {
-		return pmErr(422, 700, "status is queued, or sent (processed is the same as sent).")
+	recipient, bad := pmAddrParam(f, "recipient")
+	if bad != nil {
+		return *bad
 	}
-	metas := 0
-	for k := range f {
-		if strings.HasPrefix(k, "metadata_") {
-			metas++
-		}
+	fromEmail, bad := pmAddrParam(f, "fromemail")
+	if bad != nil {
+		return *bad
 	}
-	if metas > 1 {
-		// Postmark searches one metadata field at a time.
-		return pmErr(422, 700, "Only one metadata_ filter can be used in a search.")
+	st := strings.ToLower(f["status"])
+	if st != "" && st != "sent" && st != "processed" && st != "queued" {
+		return pmErr(422, 700, "agnt mock: status is queued, sent or processed (Postmark ignores another value and returns every message).")
 	}
 	stream := orDefault(f["messagestream"], "outbound")
 	match := []any{}
 	for _, m := range slices.Backward(p.outbound) {
-		v := m.view
 		switch {
 		case !inRange(m.at, from, to),
 			f["tag"] != "" && f["tag"] != m.tag,
-			strings.EqualFold(f["status"], "queued"), // the mock sends at once
-			f["fromemail"] != "" && !strings.EqualFold(bare(f["fromemail"]), bare(m.from)),
-			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }),
-			f["subject"] != "" && !strings.Contains(strings.ToLower(m.subject), strings.ToLower(f["subject"])),
+			st == "queued", // the mock sends at once
+			fromEmail != "" && fromEmail != strings.ToLower(bare(m.from)),
+			recipient != "" && !slices.Contains(m.recipients, recipient),
+			f["subject"] != "" && !strings.EqualFold(f["subject"], m.subject),
 			stream != m.stream,
 			!pmMetadataMatches(f, m.meta):
 			continue
 		}
-		match = append(match, v)
+		match = append(match, m.view)
 	}
 	total := len(match)
 	return Reply{Status: 200, Body: object{"TotalCount": total, "Messages": match[min(offset, total):min(offset+count, total)]}}
 }
 
 func (p *postmark) outboundDetails(q *Req) Reply {
-	for _, m := range p.outbound {
-		if m.id == q.Path["messageid"] {
-			d := object{}
-			for k, v := range m.view {
-				d[k] = v
-			}
-			d["TextBody"], d["HtmlBody"] = m.text, m.html
-			events := append([]object(nil), m.events...)
-			if events == nil {
-				events = []object{}
-			}
-			d["MessageEvents"] = events
-			return Reply{Status: 200, Body: d}
-		}
+	m := p.message(q.Path["messageid"])
+	if m == nil {
+		return pmErr(422, 701, "This message was not found.")
 	}
-	return pmErr(422, 701, "This message was not found.")
+	d := object{}
+	maps.Copy(d, m.view)
+	// Observed: a part the message did not have is left out.
+	if m.text != "" {
+		d["TextBody"] = m.text
+	}
+	if m.html != "" {
+		d["HtmlBody"] = m.html
+	}
+	d["Body"] = pmMIME(m)
+	events := append([]object(nil), m.events...)
+	for _, o := range m.opens {
+		events = append(events, object{"Recipient": o["Recipient"], "Type": "Opened", "ReceivedAt": o["ReceivedAt"], "Details": object{"Summary": "Email opened with " + str(asMap(o["Client"])["Name"])}})
+	}
+	for _, c := range m.clicks {
+		events = append(events, object{"Recipient": c["Recipient"], "Type": "LinkClicked", "ReceivedAt": c["ReceivedAt"], "Details": object{"Summary": "Clicked " + str(c["OriginalLink"]), "Link": c["OriginalLink"], "ClickLocation": c["ClickLocation"]}})
+	}
+	if events == nil {
+		events = []object{}
+	}
+	d["MessageEvents"] = events
+	return Reply{Status: 200, Body: d}
 }
 
 func (p *postmark) bounceByID(q *Req) (*pmBounce, *Reply) {
-	id, err := strconv.ParseInt(q.Path["bounceid"], 10, 64)
-	if err == nil {
-		for _, b := range p.bounceLog {
-			if b.id == id {
-				return b, nil
-			}
+	raw := q.Path["bounceid"]
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		r := pmErr(422, 1002, "'bounceID' parameter required.")
+		return nil, &r
+	}
+	for _, b := range p.bounceLog {
+		if b.id == id {
+			return b, nil
 		}
 	}
-	r := pmErr(422, 1001, "This bounce was not found.")
+	r := pmErr(422, 1001, "Bounce '"+clip(raw, 30)+"' was not found.")
 	return nil, &r
 }
 
@@ -456,7 +524,7 @@ func (p *postmark) searchBounces(q *Req) Reply {
 	if bad != nil {
 		return *bad
 	}
-	count, offset, bad := pmPage(f, 1000)
+	count, offset, bad := pmPage(f, 1000, "bounces")
 	if bad != nil {
 		return *bad
 	}
@@ -467,21 +535,21 @@ func (p *postmark) searchBounces(q *Req) Reply {
 	if v := f["inactive"]; v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return pmErr(422, 1000, "inactive is true or false.")
+			return pmErr(422, 1000, "Bad boolean value '"+clip(redact(v), 40)+"'.")
 		}
 		f["inactive"] = strconv.FormatBool(b)
 	}
-	if t := f["type"]; t != "" && !slices.Contains(pmBounceTypes, t) {
-		return pmErr(422, 1000, "type is not a bounce type: "+clip(redact(t), 60)+".")
+	if t := f["type"]; t != "" && pmKindOf(t) == nil {
+		return pmErr(422, 1000, "Illegal bounce type value '"+clip(redact(t), 60)+"'.")
 	}
 	stream := orDefault(f["messagestream"], "outbound")
 	match := []any{}
 	for _, b := range slices.Backward(p.bounceLog) {
 		switch {
 		case !inRange(b.at, from, to),
-			f["type"] != "" && f["type"] != str(b.info["Type"]),
+			f["type"] != "" && !strings.EqualFold(f["type"], str(b.info["Type"])),
 			f["inactive"] != "" && f["inactive"] != strconv.FormatBool(b.info["Inactive"] == true),
-			f["emailFilter"] != "" && !strings.EqualFold(bare(f["emailFilter"]), b.email),
+			f["emailFilter"] != "" && !strings.Contains(b.email, strings.ToLower(f["emailFilter"])),
 			f["messageID"] != "" && f["messageID"] != str(b.info["MessageID"]),
 			f["tag"] != "" && f["tag"] != str(b.info["Tag"]),
 			stream != str(b.info["MessageStream"]):
@@ -493,51 +561,58 @@ func (p *postmark) searchBounces(q *Req) Reply {
 	return Reply{Status: 200, Body: object{"TotalCount": total, "Bounces": match[min(offset, total):min(offset+count, total)]}}
 }
 
-// pmBounceTypes are the bounce types the Bounce API's type filter takes.
-var pmBounceTypes = []string{"HardBounce", "Transient", "Unsubscribe", "Subscribe", "AutoResponder", "AddressChange", "DnsError", "SpamNotification", "OpenRelayTest", "Unknown", "SoftBounce", "VirusNotification",
-	"ChallengeVerification", "BadEmailAddress", "SpamComplaint", "ManuallyDeactivated", "Unconfirmed", "Blocked", "SMTPApiError", "InboundError", "DMARCPolicy", "TemplateRenderingFailed"}
-
 func (p *postmark) getBounce(q *Req) Reply {
 	b, bad := p.bounceByID(q)
 	if bad != nil {
 		return *bad
 	}
-	return Reply{Status: 200, Body: b.info}
+	out := object{}
+	maps.Copy(out, b.info)
+	out["Content"] = pmBounceDump(b)
+	return Reply{Status: 200, Body: out}
 }
 
-// activateBounce reactivates the bounced address, so sends to it are accepted
-// again. A bounce whose CanActivate is false (it did not deactivate its
-// address, or the address is active again) is refused with Postmark's 1003, so
-// recovery code that skips the CanActivate check is caught.
+// activateBounce reactivates the bounced address. As observed: the reply is
+// 200 with the bounce as it was before (still Inactive), a later read shows
+// Inactive false and CanActivate true, a second activation and the activation
+// of a bounce that was never inactive are 200, and a bounce whose CanActivate
+// is false is 1003.
 func (p *postmark) activateBounce(q *Req) Reply {
 	b, bad := p.bounceByID(q)
 	if bad != nil {
 		return *bad
 	}
 	if b.info["CanActivate"] != true {
-		return pmErr(422, 1003, "Due to the type of bounce, this address cannot be reactivated.")
+		return pmErr(422, 1003, "Due to the type of bounce: "+str(b.info["Type"])+", this address cannot be reactivated.")
 	}
-	if b.info["Inactive"] == true {
-		delete(p.inactive, b.email)
-		for _, o := range p.bounceLog {
-			if o.email == b.email {
-				o.info["Inactive"], o.info["CanActivate"] = false, false
-			}
-		}
+	before := object{}
+	maps.Copy(before, b.info)
+	stream := str(b.info["MessageStream"])
+	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason != "SpamComplaint" {
+		p.unsuppress(stream, b.email)
+		p.subscriptionChange(stream, b.email, "", false, "", "Customer")
 	}
-	return Reply{Status: 200, Body: object{"Message": "OK", "Bounce": b.info}}
+	return Reply{Status: 200, Body: object{"Message": "OK", "Bounce": before}}
 }
 
 func (p *postmark) deliveryStats(q *Req) Reply {
-	hard := 0
+	counts := map[string]int{}
 	for _, b := range p.bounceLog {
-		if b.info["Type"] == "HardBounce" {
-			hard++
-		}
+		counts[str(b.info["Type"])]++
 	}
 	stats := []any{object{"Name": "All", "Count": len(p.bounceLog)}}
-	if hard > 0 {
-		stats = append(stats, object{"Type": "HardBounce", "Name": "Hard bounce", "Count": hard})
+	for _, k := range pmKinds {
+		if n := counts[k.Type]; n > 0 {
+			stats = append(stats, object{"Type": k.Type, "Name": k.Name, "Count": n})
+		}
 	}
-	return Reply{Status: 200, Body: object{"InactiveMails": len(p.inactive), "Bounces": stats}}
+	inactive := map[string]bool{}
+	for _, m := range p.supp {
+		for e, s := range m {
+			if s.Reason != "ManualSuppression" {
+				inactive[e] = true
+			}
+		}
+	}
+	return Reply{Status: 200, Body: object{"InactiveMails": len(inactive), "Bounces": stats}}
 }

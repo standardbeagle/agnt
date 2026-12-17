@@ -25,6 +25,22 @@ type Event struct {
 	// Sign returns the headers of one attempt. It runs per attempt, because
 	// signatures carry a timestamp.
 	Sign func(body []byte, at time.Time) map[string]string
+	// Retry, when set, are the provider's own delays between attempts
+	// (compressed in time; the delivery log says so).
+	Retry []time.Duration
+	// RetryOn, when set, says which refusals are retried: a provider that
+	// drops an event on a 4xx does not try again. A failed connection is
+	// always retried.
+	RetryOn func(status int) bool
+	// Headers adds headers to an attempt, given how many retries remain.
+	Headers func(remaining int) map[string]string
+}
+
+func (h *Hooks) delays(e *Event) []time.Duration {
+	if e.Retry != nil {
+		return e.Retry
+	}
+	return h.retry
 }
 
 // Delivery is one attempt, or the reason there was none.
@@ -155,6 +171,14 @@ func (h *Hooks) Emit(e *Event) {
 		h.note(d)
 		return
 	}
+	h.mu.Unlock()
+	h.enqueue(e)
+}
+
+// enqueue puts an event on its service's delivery queue.
+func (h *Hooks) enqueue(e *Event) {
+	d := Delivery{Service: e.Service, EventID: e.ID, Type: e.Type, URL: redactedURL(e.URL)}
+	h.mu.Lock()
 	q := h.queues[e.Service]
 	if q == nil {
 		q = make(chan *Event, 1000)
@@ -194,16 +218,22 @@ func (h *Hooks) run(q chan *Event, gen int) {
 				h.done()
 				return
 			}
+			delays := h.delays(e)
 			for i := 0; ; i++ {
 				d := h.attempt(e, i+1)
-				if d.State == "delivered" || i >= len(h.retry) {
+				if d.State == "delivered" || i >= len(delays) {
+					break
+				}
+				if d.State == "refused" && e.RetryOn != nil && !e.RetryOn(d.Status) {
+					d.State, d.Error = "dropped", "not retried: the provider drops an event the app answers with this status"
+					h.note(d)
 					break
 				}
 				select {
 				case <-h.ctx.Done():
 					h.done()
 					return
-				case <-time.After(h.retry[i]):
+				case <-time.After(delays[i]):
 				}
 				// A reset while waiting means the event belongs to state
 				// that is gone: it is not sent again.
@@ -254,6 +284,11 @@ func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
 	if err == nil {
 		req.Header.Set("Content-Type", e.CType)
 		req.Header.Set("User-Agent", "agnt-mock/"+e.Service)
+		if e.Headers != nil {
+			for k, v := range e.Headers(len(h.delays(e)) - (attempt - 1)) {
+				req.Header.Set(k, v)
+			}
+		}
 		if e.Sign != nil {
 			// Real time, not the mocks' clock: a receiver checks a signature's
 			// age against its own clock, and a playbook may have moved ours.

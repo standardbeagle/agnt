@@ -192,12 +192,16 @@ func panicAfter(w http.ResponseWriter) {
 // answer runs the request through refusal checks, faults and the operation.
 // lost means the caller gets no response.
 func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
-	raw, err := io.ReadAll(io.LimitReader(q.Body, maxBody+1))
+	limit := maxBody
+	if bl, ok := srv.prov.(bodyLimiter); ok {
+		limit = bl.bodyLimit(q.URL.Path)
+	}
+	raw, err := io.ReadAll(io.LimitReader(q.Body, int64(limit)+1))
 	if err != nil {
 		return srv.prov.Fail(q, FailBadBody, 400, "the request body could not be read"), false
 	}
-	if len(raw) > maxBody {
-		return srv.prov.Fail(q, FailBadBody, 413, fmt.Sprintf("the request body is over this mock's limit of %d bytes", maxBody)), false
+	if len(raw) > limit {
+		return srv.prov.Fail(q, FailBadBody, 413, fmt.Sprintf("the request body is over the limit of %d bytes", limit)), false
 	}
 	q.Raw = raw
 	if m := liveKey(q.Header, q.URL.RawQuery, raw); m != "" {

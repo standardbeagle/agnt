@@ -1,0 +1,29 @@
+{
+ "row": "W1_Bounce",
+ "source": "Postmark docs, https://postmarkapp.com/developer/webhooks/bounce-webhook (documented example JSON)",
+ "payload": {
+  "RecordType": "Bounce",
+  "MessageStream": "outbound",
+  "ID": 692560173,
+  "Type": "HardBounce",
+  "TypeCode": 1,
+  "Name": "Hard bounce",
+  "Tag": "Test",
+  "MessageID": "883953f4-6105-42a2-a16a-77a8eac79483",
+  "Metadata": {
+   "PropA": "some value",
+   "PropB": "some value"
+  },
+  "ServerID": 23,
+  "Description": "The server was unable to deliver your message (ex: unknown user, mailbox not found).",
+  "Details": "Test bounce details",
+  "Email": "margareth@nasa.com",
+  "From": "alanturing@computers.com",
+  "BouncedAt": "2026-11-05T16:33:54.9070259Z",
+  "DumpAvailable": true,
+  "Inactive": true,
+  "CanActivate": true,
+  "Subject": "Saying Hello!",
+  "Content": "<Full dump of bounce>"
+ }
+}

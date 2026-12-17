@@ -3,11 +3,120 @@ package mocks
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// The Postmark mock against what Postmark did on a sandbox server
+// (testdata/postmark/, docs/mocks/postmark-observed.md). Each test names the
+// coverage row (docs/mocks/postmark-coverage.md) it proves.
+
+type pmFix struct {
+	Status   int            `json:"status"`
+	Response any            `json:"response"`
+	Payload  map[string]any `json:"payload"`
+}
+
+func pmFixture(t *testing.T, row string) pmFix {
+	t.Helper()
+	b, err := os.ReadFile("testdata/postmark/" + row + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f pmFix
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f pmFix) obj() map[string]any { return f.Response.(map[string]any) }
+
+// pmSameShape fails unless got has the fixture's field names with the same
+// JSON types (and no others), recursing into objects and the first element
+// of lists.
+func pmSameShape(t *testing.T, what string, got, want any) {
+	t.Helper()
+	kind := func(v any) string {
+		switch v.(type) {
+		case nil:
+			return "null"
+		case map[string]any:
+			return "object"
+		case []any:
+			return "list"
+		case float64:
+			return "number"
+		case string:
+			return "string"
+		case bool:
+			return "bool"
+		}
+		return fmt.Sprintf("%T", v)
+	}
+	wm, wok := want.(map[string]any)
+	gm, gok := got.(map[string]any)
+	if wok && gok {
+		var wk, gk []string
+		for k := range wm {
+			wk = append(wk, k)
+		}
+		for k := range gm {
+			gk = append(gk, k)
+		}
+		sort.Strings(wk)
+		sort.Strings(gk)
+		if !slices.Equal(wk, gk) {
+			t.Errorf("%s: fields %v, Postmark's are %v", what, gk, wk)
+			return
+		}
+		for k := range wm {
+			// A nullable field may be null on one side.
+			if wm[k] == nil || gm[k] == nil {
+				continue
+			}
+			if k == "Metadata" { // the app's own keys
+				pmSameShape(t, what+"."+k, map[string]any{}, map[string]any{})
+				continue
+			}
+			pmSameShape(t, what+"."+k, gm[k], wm[k])
+		}
+		return
+	}
+	wl, wok := want.([]any)
+	gl, gok := got.([]any)
+	if wok && gok {
+		if len(wl) > 0 && len(gl) > 0 {
+			pmSameShape(t, what+"[0]", gl[0], wl[0])
+		}
+		return
+	}
+	if kind(got) != kind(want) {
+		t.Errorf("%s: %s, Postmark's is %s", what, kind(got), kind(want))
+	}
+}
+
+// pmSame checks status, ErrorCode and Message against a fixture, with the
+// fixture's addresses and ids replaced as given.
+func pmSame(t *testing.T, row string, p reply, replace ...string) {
+	t.Helper()
+	f := pmFixture(t, row)
+	want := f.obj()
+	msg := str(want["Message"])
+	for i := 0; i+1 < len(replace); i += 2 {
+		msg = strings.ReplaceAll(msg, replace[i], replace[i+1])
+	}
+	if p.Code != f.Status || p.JSON["ErrorCode"] != want["ErrorCode"] || str(p.JSON["Message"]) != msg {
+		t.Fatalf("%s: got %d %v %q\nPostmark: %d %v %q", row, p.Code, p.JSON["ErrorCode"], p.JSON["Message"], f.Status, want["ErrorCode"], msg)
+	}
+}
 
 func pmList(t *testing.T, p reply, key string) []any {
 	t.Helper()
@@ -18,496 +127,580 @@ func pmList(t *testing.T, p reply, key string) []any {
 	return l
 }
 
-// An app that lost a response looks the send up before sending again, so the
-// Messages API reports what the mock captured, newest first, with filters.
-func TestPostmarkOutboundSearchAndDetails(t *testing.T) {
-	r := newRig(t, "postmark")
-	first := r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"ada@example.com","Cc":"cc@example.com","Subject":"one","TextBody":"t1","Tag":"invite"}`), 200)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"bob@example.com","Subject":"two","HtmlBody":"<p>h2</p>","Tag":"invoice"}`), 200)
-
-	all := r.postmark("GET", "/messages/outbound?count=50&offset=0", "")
-	msgs := pmList(t, all, "Messages")
-	if all.JSON["TotalCount"] != float64(2) || len(msgs) != 2 || msgs[0].(map[string]any)["Subject"] != "two" {
-		t.Fatalf("search: %s", all.Raw)
-	}
-	for q, want := range map[string]int{
-		"recipient=ADA@example.com": 1, "recipient=cc@example.com": 1, "recipient=nobody@example.com": 0,
-		"tag=invoice": 1, "fromemail=a@example.com": 2, "status=sent": 2, "status=queued": 0,
-		"fromdate=2000-01-01&todate=2999-12-31": 2, "todate=2000-01-01": 0,
-	} {
-		got := r.postmark("GET", "/messages/outbound?Count=50&Offset=0&"+q, "")
-		if n := len(pmList(t, got, "Messages")); n != want || got.JSON["TotalCount"] != float64(want) {
-			t.Errorf("%s: %d messages (TotalCount %v), want %d", q, n, got.JSON["TotalCount"], want)
-		}
-	}
-	page := r.postmark("GET", "/messages/outbound?count=1&offset=1", "")
-	if l := pmList(t, page, "Messages"); len(l) != 1 || l[0].(map[string]any)["Subject"] != "one" || page.JSON["TotalCount"] != float64(2) {
-		t.Fatalf("paging: %s", page.Raw)
-	}
-
-	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", first["MessageID"]), ""), 200)
-	if d["TextBody"] != "t1" || d["Status"] != "Sent" || len(d["Recipients"].([]any)) != 2 {
-		t.Fatalf("details: %v", d)
-	}
-	if ev := d["MessageEvents"].([]any); len(ev) != 2 || ev[0].(map[string]any)["Type"] != "Delivered" {
-		t.Fatalf("events: %v", d["MessageEvents"])
-	}
-	pmCode(t, r.postmark("GET", "/messages/outbound/no-such-id/details", ""), 422, 701)
-}
-
-// count and offset are required, and a filter the mock does not apply is
-// refused instead of being ignored.
-func TestPostmarkSearchRefusals(t *testing.T) {
-	r := newRig(t, "postmark")
-	// Postmark's codes: 700 for a message query, 1000 for a bounce query.
-	for _, path := range []string{"/messages/outbound", "/messages/outbound?count=0&offset=0", "/messages/outbound?count=501&offset=0",
-		"/messages/outbound?count=500&offset=9600", "/messages/outbound?count=10&offset=0&fromdate=yesterday",
-		"/messages/outbound?count=10&offset=0&status=bounced", "/messages/outbound?count=10&offset=0&metadata_a=1&metadata_b=2"} {
-		pmCode(t, r.postmark("GET", path, ""), 422, 700)
-	}
-	for _, path := range []string{"/bounces?count=10", "/bounces?count=10&offset=0&inactive=maybe", "/bounces?count=10&offset=0&type=Bogus"} {
-		pmCode(t, r.postmark("GET", path, ""), 422, 1000)
-	}
-	for _, path := range []string{"/messages/outbound?count=10&offset=0&color=x", "/bounces?count=10&offset=0&color=x"} {
-		if p := r.postmark("GET", path, ""); p.Code != 501 {
-			t.Errorf("%s: %d %s, want 501", path, p.Code, p.Raw)
-		}
-	}
-	// Documented filters and values are accepted.
-	for _, path := range []string{"/messages/outbound?count=10&offset=0&status=processed", "/bounces?count=10&offset=0&messagestream=outbound&type=SoftBounce"} {
-		r.must(r.postmark("GET", path, ""), 200)
-	}
-}
-
-// A hard bounce is listed by the Bounce API; activating it lets sends to the
-// address through again, which is what a bounce-handling app does.
-func TestPostmarkBouncesAndActivation(t *testing.T) {
-	r := newRig(t, "postmark")
-	pm := r.set.Server("postmark").prov.(*postmark)
-	pm.bounces = []string{"dead@example.com"}
-	send := `{"From":"a@example.com","To":"dead@example.com","Subject":"s","TextBody":"t","Tag":"invite"}`
-	sent := r.must(r.postmark("POST", "/email", send), 200)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`), 200)
-	pmCode(t, r.postmark("POST", "/email", send), 422, 406)
-
-	stats := r.must(r.postmark("GET", "/deliverystats", ""), 200)
-	if stats["InactiveMails"] != float64(1) || len(stats["Bounces"].([]any)) != 2 {
-		t.Fatalf("deliverystats: %v", stats)
-	}
-	all := r.postmark("GET", "/bounces?count=10&offset=0", "")
-	if l := pmList(t, all, "Bounces"); len(l) != 2 {
-		t.Fatalf("bounces: %s", all.Raw)
-	}
-	for q, want := range map[string]int{"inactive=true": 1, "inactive=false": 1, "emailFilter=dead@example.com": 1, "type=HardBounce": 2, "type=SoftBounce": 0, "tag=invite": 1, fmt.Sprintf("messageID=%s", sent["MessageID"]): 1} {
-		if n := len(pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&"+q, ""), "Bounces")); n != want {
-			t.Errorf("%s: %d bounces, want %d", q, n, want)
-		}
-	}
-	dead := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")[0].(map[string]any)
-	id := fmt.Sprint(int64(dead["ID"].(float64)))
-	if got := r.must(r.postmark("GET", "/bounces/"+id, ""), 200); got["Email"] != "dead@example.com" || got["MessageID"] != sent["MessageID"] {
-		t.Fatalf("bounce: %v", got)
-	}
-	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", sent["MessageID"]), ""), 200)
-	if ev := d["MessageEvents"].([]any)[0].(map[string]any); ev["Type"] != "Bounced" || ev["Details"].(map[string]any)["BounceID"] != id {
-		t.Fatalf("message events: %v", d["MessageEvents"])
-	}
-
-	pm.bounces = nil // the address works again once it is reactivated
-	act := r.must(r.postmark("PUT", "/bounces/"+id+"/activate", ""), 200)
-	if act["Message"] != "OK" || act["Bounce"].(map[string]any)["Inactive"] != false {
-		t.Fatalf("activate: %v", act)
-	}
-	pmCode(t, r.postmark("POST", "/email", send), 200, 0)
-	if s := r.must(r.postmark("GET", "/deliverystats", ""), 200); s["InactiveMails"] != float64(0) {
-		t.Fatalf("after activation: %v", s)
-	}
-	pmCode(t, r.postmark("GET", "/bounces/999999999999", ""), 422, 1001)
-	pmCode(t, r.postmark("PUT", "/bounces/abc/activate", ""), 422, 1001)
-}
-
-// metadata_<key> search finds a send by what the app tagged it with: an app
-// asks it whether a message already went out before it sends again, so a lost
-// answer does not mail twice. subject and messagestream narrow it too.
-func TestPostmarkOutboundMetadataSearch(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	for i, to := range []string{"ada@example.com", "bob@example.com", "ada@example.com"} {
-		r.must(r.postmark("POST", "/email", fmt.Sprintf(`{"From":"a@example.com","To":"%s","Subject":"Order %d","TextBody":"t","MessageStream":"outbound","Metadata":{"order":"o-%d","tenant":"t1"}}`, to, i, i)), 200)
-	}
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"cy@example.com","Subject":"News","TextBody":"t","MessageStream":"broadcast","Metadata":{"order":"o-9"}}`), 200)
-	for q, want := range map[string]int{
-		"metadata_order=o-1":                           1,
-		"Metadata_order=o-1":                           1,
-		"metadata_order=o-404":                         0,
-		"metadata_tenant=t1":                           3,
-		"metadata_tenant=t1&recipient=ada@example.com": 2,
-		"metadata_missing=x":                           0,
-		"subject=order":                                3,
-		"subject=Order%201":                            1,
-		"messagestream=broadcast":                      1,
-		"messagestream=outbound":                       3,
-		"":                                             3, // the outbound stream unless one is named
-	} {
-		got := r.postmark("GET", "/messages/outbound?count=50&offset=0&"+q, "")
-		if n := len(pmList(t, got, "Messages")); n != want || got.JSON["TotalCount"] != float64(want) {
-			t.Errorf("%s: %d messages (TotalCount %v), want %d", q, n, got.JSON["TotalCount"], want)
-		}
-	}
-	hit := pmList(t, r.postmark("GET", "/messages/outbound?count=50&offset=0&metadata_order=o-1", ""), "Messages")[0].(map[string]any)
-	if hit["Subject"] != "Order 1" || hit["Metadata"].(map[string]any)["tenant"] != "t1" {
-		t.Errorf("found: %v", hit)
-	}
-}
-
-// An address at the inactive domain hard-bounces and becomes inactive, so an
-// app's 406 path and an operator's reactivate-and-send-again step can be
-// tested without a playbook. It is a simulated bounce, so Pro.
-func TestPostmarkInactiveDomain(t *testing.T) {
-	r := newRig(t, "postmark")
-	send := `{"From":"a@example.com","To":"Rae <rae@` + pmInactiveDomain + `>","Subject":"s","TextBody":"t"}`
-	r.must(r.postmark("POST", "/email", send), 200)
-	pmCode(t, r.postmark("POST", "/email", send), 422, 406)
-	pmCode(t, r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","TemplateAlias":"w","TemplateModel":{}}`), 422, 406)
-
-	dead := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")
-	if len(dead) != 1 {
-		t.Fatalf("inactive bounces: %v", dead)
-	}
-	b := dead[0].(map[string]any)
-	if b["Email"] != "rae@"+pmInactiveDomain || b["CanActivate"] != true {
-		t.Errorf("bounce: %v", b)
-	}
-	act := r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%d/activate", int64(b["ID"].(float64))), ""), 200)
-	if act["Bounce"].(map[string]any)["Inactive"] != false {
-		t.Errorf("activate: %v", act)
-	}
-	r.must(r.postmark("POST", "/email", send), 200) // "send again" is accepted, and bounces again
-	pmCode(t, r.postmark("POST", "/email", send), 422, 406)
-
-	free := newFreeRig(t, "postmark")
-	free.proRefused(free.postmark("POST", "/email", send), "postmark inactive domain")
-	free.proRefused(free.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","TemplateAlias":"w","TemplateModel":{}}`), "postmark inactive domain template")
-}
-
-// bounceHook waits for the Bounce webhook of one message.
-func (r *rig) bounceHook(messageID any) map[string]any {
+func (r *rig) pmSend(to string, extra ...string) map[string]any {
 	r.t.Helper()
-	for range 20 {
+	more := ""
+	for _, e := range extra {
+		more += "," + e
+	}
+	return r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","To":"`+to+`","Subject":"s","TextBody":"t"`+more+`}`), 200)
+}
+
+// pmHooks collects the webhooks a rig is sent, by RecordType.
+func (r *rig) pmHook(recordType string) map[string]any {
+	r.t.Helper()
+	for range 30 {
 		_, b := r.hook()
 		var e map[string]any
 		if err := json.Unmarshal(b, &e); err != nil {
 			r.t.Fatalf("webhook body: %v: %s", err, b)
 		}
-		if e["RecordType"] == "Bounce" && e["MessageID"] == messageID {
+		if e["RecordType"] == recordType {
 			return e
 		}
 	}
-	r.t.Fatal("no Bounce webhook")
+	r.t.Fatalf("no %s webhook", recordType)
 	return nil
 }
 
-// The Bounce webhook and the Bounce API agree on whether the address was
-// deactivated: Postmark's test address bounces but stays active, the inactive
-// domain deactivates.
-func TestPostmarkBounceWebhookMatchesTheAPI(t *testing.T) {
+func pmBounceByEmail(t *testing.T, r *rig, email string) map[string]any {
+	t.Helper()
+	l := pmList(t, r.postmark("GET", "/bounces?count=50&offset=0&emailFilter="+email, ""), "Bounces")
+	if len(l) == 0 {
+		t.Fatalf("no bounce for %s", email)
+	}
+	return l[0].(map[string]any)
+}
+
+// R1: a hard bounce. The send succeeds, the bounce record matches Postmark's
+// fields, the address goes inactive and is suppressed, the next send is 406.
+func TestPostmarkR1HardBounce(t *testing.T) {
 	r := newRig(t, "postmark")
-	for _, c := range []struct {
-		to       string
-		inactive bool
-		next     int
-	}{{"hardbounce@bounce-testing.postmarkapp.com", false, 200}, {"rae@" + pmInactiveDomain, true, 422}} {
-		sent := r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+c.to+`","Subject":"s","TextBody":"t"}`), 200)
-		hook := r.bounceHook(sent["MessageID"])
-		api := r.must(r.postmark("GET", fmt.Sprintf("/bounces/%d", int64(hook["ID"].(float64))), ""), 200)
-		for _, k := range []string{"Inactive", "CanActivate"} {
-			if hook[k] != c.inactive || api[k] != c.inactive {
-				t.Errorf("%s: %s is %v in the webhook and %v in the API, want %v", c.to, k, hook[k], api[k], c.inactive)
+	sent := r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	hook := r.pmHook("Bounce")
+	b := pmBounceByEmail(t, r, "hardbounce@")
+	want := pmFixture(t, "R1_bounce_hard").obj()["Bounces"].([]any)[0]
+	pmSameShape(t, "bounce", b, want)
+	if b["Type"] != "HardBounce" || b["Inactive"] != true || b["CanActivate"] != true || b["MessageID"] != sent["MessageID"] || b["RecordType"] != "Bounce" {
+		t.Fatalf("bounce: %v", b)
+	}
+	pmSameShape(t, "Bounce webhook", hook, pmFixture(t, "W1_Bounce").Payload)
+	pmSame(t, "R3_all_inactive", r.postmark("POST", "/email", `{"From":"shop@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`))
+	dump := r.must(r.postmark("GET", "/message-streams/outbound/suppressions/dump", ""), 200)
+	if s := asList(dump["Suppressions"]); len(s) != 1 || asMap(s[0])["SuppressionReason"] != "HardBounce" || asMap(s[0])["Origin"] != "Recipient" {
+		t.Fatalf("suppressions: %v", dump)
+	}
+}
+
+// R2: each bounce-testing address produces the bounce type Postmark's sandbox
+// did, with its TypeCode, Name, Description and Inactive.
+func TestPostmarkR2BounceTypesPerAddress(t *testing.T) {
+	r := newRig(t, "postmark")
+	for _, x := range pmFixture(t, "Q3_bounce_list").obj()["Bounces"].([]any) {
+		want := x.(map[string]any)
+		email := str(want["Email"])
+		extra := []string{}
+		if strings.HasPrefix(email, "test@") {
+			extra = append(extra, `"Headers":[{"Name":"X-PM-Bounce-Type","Value":"SoftBounce"}]`)
+		}
+		r.pmSend(email, extra...)
+		got := pmBounceByEmail(t, r, email)
+		for _, k := range []string{"Type", "TypeCode", "Name", "Description", "Inactive", "CanActivate"} {
+			if got[k] != want[k] {
+				t.Errorf("%s: %s %v, Postmark %v", email, k, got[k], want[k])
 			}
 		}
-		if p := r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+c.to+`","Subject":"s","TextBody":"t"}`); p.Code != c.next {
-			t.Errorf("%s: next send %d, want %d", c.to, p.Code, c.next)
-		}
+	}
+	// InboundError produced no bounce on sandbox.
+	r.pmSend("inbounderror@bounce-testing.postmarkapp.com")
+	if l := pmList(t, r.postmark("GET", "/bounces?count=50&offset=0&emailFilter=inbounderror", ""), "Bounces"); len(l) != 0 {
+		t.Fatalf("inbounderror bounced: %v", l)
 	}
 }
 
-// A batch body that is not a JSON array is refused, not answered 200 with
-// nothing sent.
-func TestPostmarkBatchNeedsAnArray(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	for _, body := range []string{`{"Messages":[` + pmSend + `]}`, ""} {
-		pmCode(t, r.postmark("POST", "/email/batch", body), 422, 402)
-	}
-	if l := r.postmark("POST", "/email/batch", "[]"); l.Code != 200 {
-		t.Errorf("empty batch: %d %s", l.Code, l.Raw)
-	}
-}
-
-// Reset forgets the Messages and Bounce logs and the inactive addresses.
-func TestPostmarkResetForgetsTheLogs(t *testing.T) {
+// R3: some recipients inactive: 200 with Postmark's "will not deliver" text;
+// all inactive: 406. Cc or Bcc alone is a valid send with no To in the reply.
+func TestPostmarkR3SomeRecipientsInactive(t *testing.T) {
 	r := newRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", pmSend), 200)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
-	r.set.Reset(0)
-	if n := sentCount(r); n != 0 {
-		t.Errorf("%v messages after reset", n)
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	mixed := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"alice@blackhole.postmarkapp.com,hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`)
+	pmSame(t, "R3_some_inactive", mixed)
+	if str(mixed.JSON["MessageID"]) == "" {
+		t.Fatalf("a partly delivered send has a MessageID: %s", mixed.Raw)
 	}
-	if s := r.must(r.postmark("GET", "/deliverystats", ""), 200); s["InactiveMails"] != float64(0) {
-		t.Errorf("deliverystats after reset: %v", s)
+	if last := r.mail[len(r.mail)-1]; len(last.To) != 1 || last.To[0] != "alice@blackhole.postmarkapp.com" {
+		t.Fatalf("delivered to %v, want only the active recipient", last.To)
 	}
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
+	cc := r.must(r.postmark("POST", "/email", `{"From":"shop@example.com","Cc":"bob@example.com","Subject":"s","TextBody":"t"}`), 200)
+	if _, has := cc["To"]; has {
+		t.Fatalf("a Cc-only reply has no To (observed): %v", cc)
+	}
+	pmSameShape(t, "Cc-only reply", cc, pmFixture(t, "R3_only_cc").obj())
 }
 
-// When the bounce log is full, the last bounce of an address that is still
-// inactive is kept: its ID is the only way to reactivate the address.
-func TestPostmarkBounceEvictionKeepsTheWayBack(t *testing.T) {
-	old := maxMessages
-	maxMessages = 3
-	t.Cleanup(func() { maxMessages = old })
+// R4: a spam complaint (mocks event): SpamComplaint record and webhook as
+// documented, the address deactivated for good (CanActivate false, the
+// suppression cannot be deleted).
+func TestPostmarkR4SpamComplaint(t *testing.T) {
 	r := newRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
-	for range 5 {
-		r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`), 200)
-	}
-	dead := pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")
-	if len(dead) != 1 {
-		t.Fatalf("the inactive address's bounce was evicted: %v", dead)
-	}
-	r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%d/activate", int64(dead[0].(map[string]any)["ID"].(float64))), ""), 200)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
-}
-
-// Times are in Postmark's zone, US Eastern, both in answers and in date
-// filters, so a ReceivedAt read back can be searched for.
-func TestPostmarkDatesAreEastern(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", pmSend), 200)
-	m := pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0", ""), "Messages")[0].(map[string]any)
-	at, err := time.Parse("2006-01-02T15:04:05.0000000Z07:00", m["ReceivedAt"].(string))
-	if err != nil {
+	sent := r.pmSend("ann@example.com", `"Tag":"welcome","Metadata":{"order":"7"}`)
+	r.pmHook("Delivery")
+	if _, err := r.set.Trigger("postmark", "spam_complaint", map[string]any{"message_id": sent["MessageID"]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, off := at.Zone(); off != -5*3600 && off != -4*3600 {
-		t.Fatalf("ReceivedAt %s is not in US Eastern", m["ReceivedAt"])
+	hook := r.pmHook("SpamComplaint")
+	pmSameShape(t, "SpamComplaint webhook", hook, pmFixture(t, "W1_SpamComplaint").Payload)
+	if hook["Inactive"] != true || hook["CanActivate"] != false || hook["TypeCode"] != float64(100001) {
+		t.Fatalf("complaint: %v", hook)
 	}
-	wall := at.Format("2006-01-02T15:04:05")
-	from := at.Add(-time.Second).Format("2006-01-02T15:04:05")
-	to := at.Add(time.Second).Format("2006-01-02T15:04:05")
-	if n := len(pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0&fromdate="+from+"&todate="+to, ""), "Messages")); n != 1 {
-		t.Errorf("searching %s ±1s (Eastern, no offset) found %d", wall, n)
+	sc := r.pmHook("SubscriptionChange")
+	pmSameShape(t, "SubscriptionChange webhook", sc, pmFixture(t, "W1_SubscriptionChange").Payload)
+	if sc["SuppressionReason"] != "SpamComplaint" || sc["SuppressSending"] != true {
+		t.Fatalf("subscription change: %v", sc)
+	}
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":"ann@example.com","Subject":"s","TextBody":"t"}`), 422, 406)
+	pmCode(t, r.postmark("PUT", fmt.Sprintf("/bounces/%v/activate", hook["ID"]), ""), 422, 1003)
+	del := r.must(r.postmark("POST", "/message-streams/outbound/suppressions/delete", `{"Suppressions":[{"EmailAddress":"ann@example.com"}]}`), 200)
+	if asMap(asList(del["Suppressions"])[0])["Status"] != "Failed" {
+		t.Fatalf("a SpamComplaint suppression was deleted: %v", del)
+	}
+	free := newFreeRig(t, "postmark")
+	if _, err := free.set.Trigger("postmark", "spam_complaint", map[string]any{"message_id": "x"}); err == nil || !strings.Contains(err.Error(), "agnt Pro") {
+		t.Fatalf("the complaint event is Pro: %v", err)
 	}
 }
 
-// A body over the mock's limit is Postmark's 413, not a JSON error.
-func TestPostmarkTooLargeIs413(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	if p := r.postmark("POST", "/email", `{"TextBody":"`+strings.Repeat("a", maxBody)+`"}`); p.Code != 413 {
-		t.Errorf("an oversized body: %d", p.Code)
-	}
-}
-
-// A bounce whose CanActivate is false is refused with Postmark's 1003, as is a
-// second activation; recovery code that skips the check is caught.
-func TestPostmarkActivateNeedsCanActivate(t *testing.T) {
+// R5: an unsubscribe suppresses the address on that stream only.
+func TestPostmarkR5UnsubscribePerStream(t *testing.T) {
 	r := newRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"}`), 200)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"rae@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
-	for _, b := range pmList(t, r.postmark("GET", "/bounces?count=10&offset=0", ""), "Bounces") {
-		bounce := b.(map[string]any)
-		path := fmt.Sprintf("/bounces/%d/activate", int64(bounce["ID"].(float64)))
-		if bounce["CanActivate"] == true {
-			r.must(r.postmark("PUT", path, ""), 200)
-		}
-		pmCode(t, r.postmark("PUT", path, ""), 422, 1003)
+	sent := r.pmSend("ann@example.com", `"MessageStream":"broadcast"`)
+	r.pmHook("Delivery")
+	if _, err := r.set.Trigger("postmark", "unsubscribe", map[string]any{"message_id": sent["MessageID"]}); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// Postmark's send checks: at most 50 recipients in all, and every Cc and Bcc
-// address must parse.
-func TestPostmarkRecipientChecks(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	many := strings.TrimSuffix(strings.Repeat("x@example.com,", 51), ",")
-	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+many+`","Subject":"s","TextBody":"t"}`), 422, 300)
-	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Cc":"not an address","Subject":"s","TextBody":"t"}`), 422, 300)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"`+strings.TrimSuffix(strings.Repeat("x@example.com,", 50), ",")+`","Subject":"s","TextBody":"t"}`), 200)
-}
-
-// An offset near the integer limit is refused, not a panic in the slice.
-func TestPostmarkHugeOffset(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	pmCode(t, r.postmark("GET", "/messages/outbound?count=1&offset=9223372036854775807", ""), 422, 700)
-	pmCode(t, r.postmark("GET", "/bounces?count=1&offset=9223372036854775807", ""), 422, 1000)
-}
-
-// A search refused for a filter the mock does not apply is listed with the
-// unsupported calls, where an assistant looks for what the mock could not do.
-func TestPostmarkRefusedFilterIsLoggedUnsupported(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	if p := r.postmark("GET", "/messages/outbound?count=10&offset=0&color=x", ""); p.Code != 501 {
-		t.Fatalf("%d %s", p.Code, p.Raw)
+	sc := r.pmHook("SubscriptionChange")
+	if sc["MessageStream"] != "broadcast" || sc["SuppressionReason"] != "ManualSuppression" || sc["Origin"] != "Recipient" {
+		t.Fatalf("subscription change: %v", sc)
 	}
-	if c := r.set.Calls("postmark", true, 10); len(c) != 1 {
-		t.Fatalf("unsupported calls: %+v", c)
-	}
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":"ann@example.com","Subject":"s","TextBody":"t","MessageStream":"broadcast"}`), 422, 406)
+	r.pmSend("ann@example.com") // outbound still delivers
 }
 
-// Webhooks and message events name the bare address, as Postmark does, and
-// the Messages API keeps each address's display name, also in a list.
-func TestPostmarkAddressesAndNames(t *testing.T) {
+// R6: activation as observed: 200 with the record as it was, then active; a
+// second activation and a soft bounce's are 200; SMTPApiError is 1003.
+func TestPostmarkR6Reactivation(t *testing.T) {
 	r := newRig(t, "postmark")
-	sent := r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"Rae <rae@example.com>","Cc":"Bo <bo@example.com>, cy@example.com","Subject":"s","TextBody":"t"}`), 200)
-	for range 3 {
-		_, b := r.hook()
-		var e map[string]any
-		json.Unmarshal(b, &e)
-		if rc := str(e["Recipient"]); strings.Contains(rc, "<") {
-			t.Errorf("webhook Recipient %q is not a bare address", rc)
-		}
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	b := pmBounceByEmail(t, r, "hardbounce@")
+	path := fmt.Sprintf("/bounces/%v/activate", b["ID"])
+	first := r.must(r.postmark("PUT", path, ""), 200)
+	if first["Message"] != "OK" || asMap(first["Bounce"])["Inactive"] != true {
+		t.Fatalf("the reply carries the bounce as it was (Inactive true, observed): %v", first)
 	}
-	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", sent["MessageID"]), ""), 200)
-	to := d["To"].([]any)[0].(map[string]any)
-	cc := d["Cc"].([]any)
-	if to["Name"] != "Rae" || to["Email"] != "rae@example.com" || len(cc) != 2 || cc[0].(map[string]any)["Name"] != "Bo" || cc[1].(map[string]any)["Name"] != nil {
-		t.Errorf("To %v Cc %v", to, cc)
+	pmSameShape(t, "activation", first, pmFixture(t, "R6_activate_first").obj())
+	after := r.must(r.postmark("GET", fmt.Sprintf("/bounces/%v", b["ID"]), ""), 200)
+	if after["Inactive"] != false || after["CanActivate"] != true {
+		t.Fatalf("after activation: %v", after)
 	}
-	for _, ev := range d["MessageEvents"].([]any) {
-		if rc := str(ev.(map[string]any)["Recipient"]); strings.Contains(rc, "<") {
-			t.Errorf("event Recipient %q is not a bare address", rc)
-		}
-	}
+	r.must(r.postmark("PUT", path, ""), 200)
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+
+	r.pmSend("softbounce@bounce-testing.postmarkapp.com")
+	r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%v/activate", pmBounceByEmail(t, r, "softbounce@")["ID"]), ""), 200)
+	r.pmSend("smtpapierror@bounce-testing.postmarkapp.com")
+	pmSame(t, "R6_cannot_activate", r.postmark("PUT", fmt.Sprintf("/bounces/%v/activate", pmBounceByEmail(t, r, "smtpapierror@")["ID"]), ""))
 }
 
-// Postmark needs a To address and a JSON body.
-func TestPostmarkNeedsToAndJSON(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","Cc":"b@example.com","Subject":"s","TextBody":"t"}`), 422, 300)
-	if p := r.postmark("POST", "/email", "From=a@example.com&To=b@example.com&TextBody=t"); p.Code != 415 {
-		t.Errorf("a form body: %d %s", p.Code, p.Raw)
-	}
-}
-
-// A filter given twice, or metadata_ with no key, is refused rather than
-// guessed; documented values are read as Postmark reads them.
-func TestPostmarkQueryEdges(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	for _, path := range []string{"/messages/outbound?count=10&offset=0&tag=a&Tag=b", "/messages/outbound?count=10&offset=0&tag=a&tag=b", "/messages/outbound?count=10&offset=0&metadata_=x"} {
-		if p := r.postmark("GET", path, ""); p.Code != 501 {
-			t.Errorf("%s: %d %s", path, p.Code, p.Raw)
-		}
-	}
-	for _, path := range []string{"/bounces?count=10&offset=0&inactive=True", "/bounces?count=10&offset=0&type=ChallengeVerification"} {
-		r.must(r.postmark("GET", path, ""), 200)
-	}
-}
-
-// A date-only todate runs to the next midnight, also on a clock-change day.
-func TestPostmarkToDateOnAClockChangeDay(t *testing.T) {
-	_, to, bad := pmDates(map[string]string{"todate": "2026-11-01"}, 700)
-	if bad != nil {
-		t.Fatal(bad)
-	}
-	want := time.Date(2026, 11, 2, 0, 0, 0, 0, pmZone()).Add(-time.Nanosecond)
-	if !to.Equal(want) {
-		t.Errorf("todate 2026-11-01 ends %s, want %s", to, want)
-	}
-}
-
-// The inactive limit counts the addresses a send would make inactive, so one
-// 50-recipient send cannot push an inactive address's only bounce out of the
-// log; an already-inactive recipient is still 406, not the limit.
-func TestPostmarkInactiveLimit(t *testing.T) {
-	old := maxMessages
-	maxMessages = 3
-	t.Cleanup(func() { maxMessages = old })
+// R7: the suppressions API, per stream.
+func TestPostmarkR7Suppressions(t *testing.T) {
 	r := newRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"r0@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
-	three := `{"From":"a@example.com","To":"r1@` + pmInactiveDomain + `, r2@` + pmInactiveDomain + `, r3@` + pmInactiveDomain + `","Subject":"s","TextBody":"t"}`
-	pmCode(t, r.postmark("POST", "/email", three), 422, 300)
-	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"r0@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 422, 406)
-	r.must(r.postmark("POST", "/email", pmSend), 200) // active recipients still work
-	if n := len(pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")); n != 1 {
-		t.Fatalf("%d inactive bounces, want the one", n)
+	made := r.must(r.postmark("POST", "/message-streams/outbound/suppressions", `{"Suppressions":[{"EmailAddress":"supp1@example.com"},{"EmailAddress":"not-an-email"}]}`), 200)
+	pmSameShape(t, "create", made["Suppressions"].([]any)[1], pmFixture(t, "R7_suppress").obj()["Suppressions"].([]any)[1])
+	if l := asList(made["Suppressions"]); asMap(l[0])["Status"] != "Suppressed" || asMap(l[1])["Message"] != "An invalid email address was provided." {
+		t.Fatalf("create: %v", made)
+	}
+	dump := r.must(r.postmark("GET", "/message-streams/outbound/suppressions/dump", ""), 200)
+	pmSameShape(t, "dump", dump, pmFixture(t, "R7_dump").obj())
+	if other := r.must(r.postmark("GET", "/message-streams/broadcast/suppressions/dump", ""), 200); len(asList(other["Suppressions"])) != 0 {
+		t.Fatalf("suppressions are per stream: %v", other)
+	}
+	pmSame(t, "R3_suppressed", r.postmark("POST", "/email", `{"From":"shop@example.com","To":"supp1@example.com","Subject":"s","TextBody":"t"}`), "supp2@blackhole.postmarkapp.com", "supp1@example.com")
+	r.must(r.postmark("POST", "/message-streams/outbound/suppressions/delete", `{"Suppressions":[{"EmailAddress":"supp1@example.com"}]}`), 200)
+	r.pmSend("supp1@example.com")
+}
+
+// R8: with confirmed senders declared, another From is Postmark's 400.
+func TestPostmarkR8UnconfirmedSender(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.set.servers["postmark"].cfg.Senders = []string{"@example.com"}
+	r.pmSend("ann@example.org")
+	p := r.postmark("POST", "/email", `{"From":"nobody@unconfirmed.example","To":"ann@example.org","Subject":"s","TextBody":"t"}`)
+	pmSame(t, "R8_unconfirmed_from", p)
+}
+
+// L1, L2: recipient and batch limits a correct app can still meet.
+func TestPostmarkL1L2Limits(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.set.servers["postmark"].cfg.Senders = []string{"@example.com"}
+	var to []string
+	for i := range 51 {
+		to = append(to, fmt.Sprintf("r%d@example.com", i))
+	}
+	pmSame(t, "L1_over_50", r.postmark("POST", "/email", `{"From":"shop@example.com","To":"`+strings.Join(to, ",")+`","Subject":"s","TextBody":"t"}`))
+	r.pmSend(strings.Join(to[:50], ","))
+
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	batch := r.postmark("POST", "/email/batch", `[{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t"},
+		{"From":"shop@example.com","To":"not-an-address","Subject":"s","TextBody":"t"},
+		{"From":"x@unconfirmed.example","To":"a@example.com","Subject":"s","TextBody":"t"},
+		{"From":"shop@example.com","To":"hardbounce@bounce-testing.postmarkapp.com","Subject":"s","TextBody":"t"},
+		{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Metadata":{"kkkkkkkkkkkkkkkkkkkkk":"v"}}]`)
+	var got []map[string]any
+	json.Unmarshal([]byte(batch.Raw), &got)
+	want := pmFixture(t, "L2_batch_mixed").Response.([]any)
+	if batch.Code != 200 || len(got) != len(want) {
+		t.Fatalf("batch: %d %s", batch.Code, batch.Raw)
+	}
+	for i := range want {
+		if got[i]["ErrorCode"] != asMap(want[i])["ErrorCode"] {
+			t.Errorf("batch item %d: ErrorCode %v, Postmark %v", i, got[i]["ErrorCode"], asMap(want[i])["ErrorCode"])
+		}
+	}
+	pmSame(t, "L2_batch_object", r.postmark("POST", "/email/batch", `{"Messages":[]}`))
+	if p := r.postmark("POST", "/email/batch", `[]`); p.Code != 200 || p.Raw != "[]\n" && p.Raw != "[]" {
+		t.Fatalf("empty batch: %d %q", p.Code, p.Raw)
+	}
+	many := "[" + strings.TrimSuffix(strings.Repeat(`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t"},`, 501), ",") + "]"
+	pmSame(t, "L2_batch_501", r.postmark("POST", "/email/batch", many))
+}
+
+// L3: Postmark's documented size limits: 10 MB a message, 50 MB a batch.
+func TestPostmarkL3SizeLimits(t *testing.T) {
+	r := newRig(t, "postmark")
+	big := strings.Repeat("x", 10<<20)
+	if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+big+`"}`); p.Code != 413 {
+		t.Fatalf("over 10 MB: %d", p.Code)
+	}
+	body := strings.Repeat("y", 6<<20)
+	pmCode(t, r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+body+`"}`), 422, 300)
+	if p := r.postmark("POST", "/email/batch", `[{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+strings.Repeat("z", 4<<20)+`"},{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+strings.Repeat("z", 4<<20)+`"},{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"`+strings.Repeat("z", 4<<20)+`"}]`); p.Code != 200 {
+		t.Fatalf("a 12 MB batch is under 50 MB: %d", p.Code)
 	}
 }
 
-// A ReceivedAt read back, seven fractional digits and all, works as an exact
-// fromdate and todate for its own message.
-func TestPostmarkExactReceivedAtFindsItsMessage(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", pmSend), 200)
-	at := pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0", ""), "Messages")[0].(map[string]any)["ReceivedAt"].(string)
-	q := "/messages/outbound?count=10&offset=0&fromdate=" + url.QueryEscape(at) + "&todate=" + url.QueryEscape(at)
-	if n := len(pmList(t, r.postmark("GET", q, ""), "Messages")); n != 1 {
-		t.Fatalf("fromdate=todate=%s found %d", at, n)
-	}
-}
-
-// Metadata is shown redacted, and still searched as sent.
-func TestPostmarkMetadataRedactedButSearchable(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	secret := "sk_test_" + strings.Repeat("a1", 16)
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t","Metadata":{"order":"o-1","key":"`+secret+`"}}`), 200)
-	got := r.postmark("GET", "/messages/outbound?count=10&offset=0&metadata_key="+secret, "")
-	l := pmList(t, got, "Messages")
-	if len(l) != 1 {
-		t.Fatalf("search by the sent value found %d", len(l))
-	}
-	if strings.Contains(got.Raw, secret) {
-		t.Errorf("the secret metadata value is shown: %s", got.Raw)
-	}
-}
-
-// The Email API's documented field shapes are checked, not passed through.
-func TestPostmarkFieldShapes(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	base := `"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"`
-	for _, extra := range []string{
-		`"TrackLinks":"Always"`,
-		`"Metadata":"o-1"`,
-		`"Metadata":{"n":1}`,
-		`"Attachments":[{"Name":"a.txt"}]`,
-		`"Attachments":[{"Name":"a.txt","Content":"not base64!","ContentType":"text/plain"}]`,
+// L4: template failures and Mustachio rendering, against the sandbox's
+// own validate results.
+func TestPostmarkL4Templates(t *testing.T) {
+	r := newRig(t, "postmark")
+	html := `<p>{{#items}}<b>{{title}}</b>{{/items}}{{^items}}none{{/items}} {{person.first}} {{{raw}}}</p>`
+	text := "{{#each items}}- {{title}}\n{{/each}}"
+	model := `{"name":"Ann","items":[{"title":"a"},{"title":"b"}],"person":{"first":"Ann"},"raw":"<i>r</i>"}`
+	for row, body := range map[string]string{
+		"L4_validate_ok":      `{"Subject":"Hi {{name}}","HtmlBody":` + jsonQ(html) + `,"TextBody":` + jsonQ(text) + `,"TestRenderModel":` + model + `,"TemplateType":"Standard"}`,
+		"L4_validate_bad":     `{"Subject":"Hi {{name","HtmlBody":"<p>{{#items}}x</p>","TextBody":"ok","TemplateType":"Standard"}`,
+		"L4_validate_nomodel": `{"Subject":"Hi {{name}}","HtmlBody":"<p>{{person.first}}</p>","TemplateType":"Standard"}`,
 	} {
-		pmCode(t, r.postmark("POST", "/email", "{"+base+","+extra+"}"), 422, 300)
+		got := r.must(r.postmark("POST", "/templates/validate", body), 200)
+		want := pmFixture(t, row).obj()
+		gb, _ := json.Marshal(got)
+		wb, _ := json.Marshal(want)
+		if string(gb) != string(wb) {
+			t.Errorf("%s:\n mock     %s\n Postmark %s", row, gb, wb)
+		}
 	}
-	sent := r.must(r.postmark("POST", "/email", "{"+base+`,"TrackLinks":"HtmlOnly","Attachments":[{"Name":"a.txt","Content":"aGk=","ContentType":"text/plain"}]}`), 200)
-	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", sent["MessageID"]), ""), 200)
-	if a := d["Attachments"].([]any); len(a) != 1 || a[0] != "a.txt" {
-		t.Errorf("attachments: %v", d["Attachments"])
+	r.must(r.postmark("POST", "/templates", `{"Name":"t1","Alias":"t1","Subject":"Hi {{name}}","HtmlBody":`+jsonQ(html)+`,"TextBody":`+jsonQ(text)+`}`), 200)
+	r.must(r.postmark("POST", "/email/withTemplate", `{"From":"shop@example.com","To":"a@example.com","TemplateAlias":"t1","TemplateModel":{"name":"Ann","items":[{"title":"a"}],"person":{"first":"Ann"},"raw":"<i>r</i>"}}`), 200)
+	full := pmFixture(t, "L4_render_full").obj()
+	if m := r.mail[len(r.mail)-1]; m.Subject != full["Subject"] || m.HTML != full["HtmlBody"] || m.Text != full["TextBody"] {
+		t.Errorf("render: %q %q %q\nPostmark: %q %q %q", m.Subject, m.HTML, m.Text, full["Subject"], full["HtmlBody"], full["TextBody"])
+	}
+	r.must(r.postmark("POST", "/email/withTemplate", `{"From":"shop@example.com","To":"a@example.com","TemplateAlias":"t1","TemplateModel":{}}`), 200)
+	empty := pmFixture(t, "L4_render_empty").obj()
+	if m := r.mail[len(r.mail)-1]; m.Subject != empty["Subject"] || m.HTML != empty["HtmlBody"] || m.Text != empty["TextBody"] {
+		t.Errorf("render empty: %q %q %q\nPostmark: %q %q %q", m.Subject, m.HTML, m.Text, empty["Subject"], empty["HtmlBody"], empty["TextBody"])
+	}
+	pmSame(t, "L4_unknown_alias", r.postmark("POST", "/email/withTemplate", `{"From":"shop@example.com","To":"a@example.com","TemplateAlias":"nope","TemplateModel":{}}`))
+	pmSame(t, "L4_no_model", r.postmark("POST", "/email/withTemplate", `{"From":"shop@example.com","To":"a@example.com","TemplateAlias":"t1"}`))
+	pmSame(t, "L4_unparsable", r.postmark("POST", "/templates", `{"Name":"bad","Alias":"bad","Subject":"x","HtmlBody":"<p>{{#a}}unclosed</p>"}`))
+}
+
+func jsonQ(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// L5: an unknown stream and the inbound stream.
+func TestPostmarkL5Streams(t *testing.T) {
+	r := newRig(t, "postmark")
+	pmSame(t, "L5_unknown_stream", r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","MessageStream":"nope"}`))
+	pmSame(t, "L5_inbound_stream", r.postmark("POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","MessageStream":"inbound"}`))
+	r.set.servers["postmark"].cfg.Streams = []string{"receipts"}
+	r.pmSend("a@example.com", `"MessageStream":"receipts"`)
+	pmSameShape(t, "stream", r.must(r.postmark("GET", "/message-streams/outbound", ""), 200), pmFixture(t, "H1_stream").obj())
+	pmSame(t, "H1_stream_unknown", r.postmark("GET", "/message-streams/nope", ""))
+}
+
+// P3: a lost response is checked by searching for the send. The search finds
+// every send the mock accepted: past the body budget only bodies go, with a
+// marker, and past the message limit sends are refused, never forgotten.
+func TestPostmarkP3SearchNeverDropsASend(t *testing.T) {
+	old, oldN := pmOutboundBytes, pmMaxOutbound
+	pmOutboundBytes, pmMaxOutbound = 1, 3
+	t.Cleanup(func() { pmOutboundBytes, pmMaxOutbound = old, oldN })
+	r := newRig(t, "postmark")
+	first := r.pmSend("a@example.com", `"Metadata":{"order":"1"}`)
+	r.pmSend("b@example.com")
+	r.pmSend("c@example.com")
+	found := pmList(t, r.postmark("GET", "/messages/outbound?count=50&offset=0&metadata_order=1", ""), "Messages")
+	if len(found) != 1 || asMap(found[0])["MessageID"] != first["MessageID"] {
+		t.Fatalf("the first send must still be found: %v", found)
+	}
+	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%v/details", first["MessageID"]), ""), 200)
+	if d["TextBody"] != pmBodyDropped {
+		t.Fatalf("a dropped body says so: %q", d["TextBody"])
+	}
+	p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"d@example.com","Subject":"s","TextBody":"t"}`)
+	if p.Code != 422 || !strings.Contains(str(p.JSON["Message"]), "refused rather than forgetting") {
+		t.Fatalf("past the limit a send is refused loudly: %d %s", p.Code, p.Raw)
 	}
 }
 
-// A malformed query string is refused: URL.Query would drop the bad pair and
-// widen the search.
-func TestPostmarkMalformedQueryIsRefused(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	if p := r.postmark("GET", "/messages/outbound?count=10&offset=0&tag=%zz", ""); p.Code != 501 {
-		t.Fatalf("%d %s", p.Code, p.Raw)
+// P5: a missing, malformed or unknown token: Postmark's 401, ErrorCode 10.
+func TestPostmarkP5BadToken(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.set.servers["postmark"].cfg.Token = "0b1f3b1e-6c9a-4d2e-9a43-1d5f0e7c2a8f"
+	for row, tok := range map[string]string{"A_auth_malformed": "x", "A_auth_unknown": "00000000-0000-0000-0000-000000000000"} {
+		p := r.do("postmark", "POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t"}`, pmTok, tok)
+		f := pmFixture(t, row).obj()
+		if p.Code != 401 || p.JSON["ErrorCode"] != float64(10) || !strings.HasPrefix(str(p.JSON["Message"]), str(f["Message"])) {
+			t.Errorf("%s: %d %s", row, p.Code, p.Raw)
+		}
+	}
+	pmSame(t, "A_auth_none", r.do("postmark", "POST", "/email", `{}`))
+	ok := r.must(r.do("postmark", "POST", "/email", `{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t"}`, pmTok, "POSTMARK_API_TEST"), 200)
+	if ok["Message"] != pmFixture(t, "A_api_test_token").obj()["Message"] {
+		t.Fatalf("POSTMARK_API_TEST: %v", ok)
 	}
 }
 
-// Searches match what was sent, not the cut copy the API shows.
-func TestPostmarkSearchMatchesTheSentValue(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	long := strings.Repeat("s", 2100) + "needle"
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"`+long+`","TextBody":"t"}`), 200)
-	if n := len(pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0&subject=needle", ""), "Messages")); n != 1 {
-		t.Fatalf("a subject past the shown cut is not found: %d", n)
-	}
-}
-
-// Each recipient's webhook has its own event id, so redeliver names one.
-func TestPostmarkWebhookEventIDsPerRecipient(t *testing.T) {
-	r := newFreeRig(t, "postmark")
-	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com, c@example.com","Subject":"s","TextBody":"t"}`), 200)
-	r.hook()
-	r.hook()
+// W2, W5: a webhook the app answers 5xx is retried on Postmark's schedule
+// with X-PM-Retries-Remaining counting down and the same trace id; a 4xx is
+// dropped.
+func TestPostmarkW5WebhookRetries(t *testing.T) {
+	old := pmRetry
+	pmRetry = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { pmRetry = old })
+	var mu sync.Mutex
+	var seen []http.Header
+	status := 500
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		mu.Lock()
+		seen = append(seen, q.Header.Clone())
+		n := len(seen)
+		mu.Unlock()
+		if n < 3 {
+			w.WriteHeader(status)
+		}
+	}))
+	t.Cleanup(web.Close)
+	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL})
+	pmSendTo(t, set, "a@example.com")
 	deadline := time.Now().Add(5 * time.Second)
-	d := r.set.hooks.Deliveries("postmark", 10)
-	for len(d) < 2 && time.Now().Before(deadline) {
+	for {
+		mu.Lock()
+		n := len(seen)
+		mu.Unlock()
+		if n >= 3 || time.Now().After(deadline) {
+			break
+		}
 		time.Sleep(10 * time.Millisecond)
-		d = r.set.hooks.Deliveries("postmark", 10)
 	}
-	if len(d) != 2 || d[0].EventID == d[1].EventID {
-		t.Fatalf("deliveries: %+v", d)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 3 {
+		t.Fatalf("attempts %d, want 3 (two 500s, then 200)", len(seen))
+	}
+	for i, h := range seen {
+		if h.Get("X-PM-Retries-Remaining") != fmt.Sprint(6-i) || h.Get("X-PM-Webhook-Trace-Id") != seen[0].Get("X-PM-Webhook-Trace-Id") || h.Get("X-PM-Webhook-Trace-Id") == "" {
+			t.Errorf("attempt %d: remaining %q trace %q", i+1, h.Get("X-PM-Retries-Remaining"), h.Get("X-PM-Webhook-Trace-Id"))
+		}
+	}
+	if pmRetryOn(404) || pmRetryOn(422) || !pmRetryOn(408) || !pmRetryOn(429) || !pmRetryOn(503) {
+		t.Fatal("Postmark retries 5xx, 408 and 429 and drops any other 4xx")
+	}
+}
+
+// W5: an event the app answers with a 4xx other than 408 and 429 is dropped,
+// not retried (documented).
+func TestPostmarkW5WebhookDroppedOn4xx(t *testing.T) {
+	old := pmRetry
+	pmRetry = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { pmRetry = old })
+	var mu sync.Mutex
+	n := 0
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(web.Close)
+	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL})
+	pmSendTo(t, set, "a@example.com")
+	if err := set.hooks.settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n != 1 {
+		t.Fatalf("a 404 was tried %d times, want once (Postmark drops it)", n)
+	}
+}
+
+// W3, W4: held webhooks are released late, or reversed so a Delivery arrives
+// after the Bounce of a later message.
+func TestPostmarkW3W4HoldAndRelease(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.Trigger("postmark", "webhooks_hold", nil); err != nil {
+		t.Fatal(err)
+	}
+	r.pmSend("a@example.com")
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	select {
+	case <-r.got:
+		t.Fatal("a held webhook was sent")
+	case <-time.After(100 * time.Millisecond):
+	}
+	out, err := r.set.Trigger("postmark", "webhooks_release", map[string]any{"order": "reverse", "delay_seconds": 0.05})
+	if ids, _ := asMap(out)["released"].([]string); err != nil || len(ids) != 2 {
+		t.Fatalf("release: %v %v", out, err)
+	}
+	_, b1 := r.hook()
+	_, b2 := r.hook()
+	var e1, e2 map[string]any
+	json.Unmarshal(b1, &e1)
+	json.Unmarshal(b2, &e2)
+	if e1["RecordType"] != "Bounce" || e2["RecordType"] != "Delivery" {
+		t.Fatalf("reversed order: %v then %v", e1["RecordType"], e2["RecordType"])
+	}
+}
+
+// W6: opens and clicks are recorded by mocks events, refused when tracking
+// was off, and returned by the opens and clicks APIs in the documented shape.
+func TestPostmarkW6OpensAndClicks(t *testing.T) {
+	r := newRig(t, "postmark")
+	off := r.pmSend("a@example.com")
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": off["MessageID"]}); err == nil {
+		t.Fatal("an open on a message sent with TrackOpens off is refused")
+	}
+	on := r.pmSend("b@example.com", `"TrackOpens":true,"TrackLinks":"HtmlAndText","HtmlBody":"<a href='https://example.org/x'>x</a>"`)
+	if _, err := r.set.Trigger("postmark", "open", map[string]any{"message_id": on["MessageID"]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.set.Trigger("postmark", "click", map[string]any{"message_id": on["MessageID"], "link": "https://example.org/x"}); err != nil {
+		t.Fatal(err)
+	}
+	pmSameShape(t, "Open webhook", r.pmHook("Open"), pmFixture(t, "W1_Open").Payload)
+	pmSameShape(t, "Click webhook", r.pmHook("Click"), pmFixture(t, "W1_Click").Payload)
+	if l := pmList(t, r.postmark("GET", "/messages/outbound/opens?count=10&offset=0", ""), "Opens"); len(l) != 1 {
+		t.Fatalf("opens: %v", l)
+	}
+	if l := pmList(t, r.postmark("GET", fmt.Sprintf("/messages/outbound/clicks/%v?count=10&offset=0", on["MessageID"]), ""), "Clicks"); len(l) != 1 {
+		t.Fatalf("clicks: %v", l)
+	}
+	pmSame(t, "W6_opens_unknown", r.postmark("GET", "/messages/outbound/opens/00000000-0000-4000-8000-000000000000?count=5&offset=0", ""))
+	if p := r.postmark("GET", "/messages/outbound/clicks/00000000-0000-4000-8000-000000000000?count=5&offset=0", ""); p.Code != 200 || p.JSON["TotalCount"] != float64(0) {
+		t.Fatalf("clicks for an unknown message are an empty list (observed): %s", p.Raw)
+	}
+}
+
+// Q1: search matching rules and errors, as observed.
+func TestPostmarkQ1Search(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("Alice <alice@example.com>", `"Tag":"bt-probe","Metadata":{"bt":"HardBounce"}`)
+	r.pmSend("bob@example.com", `"Tag":"other","Subject":"bt HardBounce"`)
+	all := r.must(r.postmark("GET", "/messages/outbound?count=50&offset=0", ""), 200)
+	pmSameShape(t, "search", all, pmFixture(t, "Q1_search").obj())
+	for q, want := range map[string]int{
+		"recipient=ALICE@EXAMPLE.COM": 1, "recipient=": 2, "tag=bt-probe": 1, "tag=BT-PROBE": 0, "tag=bt-pro": 0,
+		"subject=bt%20hardbounce": 1, "subject=bt%20hard": 0, "metadata_bt=HardBounce": 1, "metadata_bt=hardbounce": 0, "metadata_BT=HardBounce": 0,
+		"metadata_bt=HardBounce&metadata_case=ok": 0, "status=processed": 2, "status=queued": 0, "messagestream=broadcast": 0, "fromemail=shop@example.com": 2,
+	} {
+		if n := len(pmList(t, r.postmark("GET", "/messages/outbound?count=50&offset=0&"+q, ""), "Messages")); n != want {
+			t.Errorf("%s: %d, Postmark-observed rule gives %d", q, n, want)
+		}
+	}
+	pmSame(t, "Q1_recipient_partial", r.postmark("GET", "/messages/outbound?count=5&offset=0&recipient=alice", ""))
+	pmSame(t, "Q1_from_partial", r.postmark("GET", "/messages/outbound?count=5&offset=0&fromemail=probe", ""))
+	pmSame(t, "Q1_no_count", r.postmark("GET", "/messages/outbound?offset=0", ""))
+	pmSame(t, "Q1_count_501", r.postmark("GET", "/messages/outbound?count=501&offset=0", ""))
+	pmSame(t, "Q1_count_offset", r.postmark("GET", "/messages/outbound?count=5&offset=9996", ""))
+	pmSame(t, "Q1_date_bad", r.postmark("GET", "/messages/outbound?count=5&offset=0&fromdate=yesterday", ""))
+	// Dates are Eastern wall-clock; a trailing Z is not UTC (observed).
+	at := r.set.Now().In(pmZone())
+	wall := at.Add(-time.Minute).Format("2006-01-02T15:04:05")
+	if n := len(pmList(t, r.postmark("GET", "/messages/outbound?count=5&offset=0&fromdate="+wall+"Z", ""), "Messages")); n != 2 {
+		t.Errorf("fromdate with Z read as Eastern: %d", n)
+	}
+}
+
+// Q2: details, dump and an unknown id.
+func TestPostmarkQ2DetailsAndDump(t *testing.T) {
+	r := newRig(t, "postmark")
+	sent := r.pmSend("alice@example.com")
+	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%v/details", sent["MessageID"]), ""), 200)
+	pmSameShape(t, "details", d, pmFixture(t, "Q2_details").obj())
+	dump := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%v/dump", sent["MessageID"]), ""), 200)
+	if !strings.Contains(str(dump["Body"]), "X-PM-Message-Id: "+str(sent["MessageID"])) {
+		t.Fatalf("dump: %v", dump)
+	}
+	pmSame(t, "Q2_unknown", r.postmark("GET", "/messages/outbound/00000000-0000-0000-0000-000000000000/details", ""))
+	pmSame(t, "Q2_unknown", r.postmark("GET", "/messages/outbound/nope/dump", ""))
+}
+
+// Q3: bounce reads.
+func TestPostmarkQ3BounceReads(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("hardbounce@bounce-testing.postmarkapp.com")
+	r.pmSend("softbounce@bounce-testing.postmarkapp.com")
+	b := pmBounceByEmail(t, r, "hardbounce@")
+	got := r.must(r.postmark("GET", fmt.Sprintf("/bounces/%v", b["ID"]), ""), 200)
+	pmSameShape(t, "bounce get", got, pmFixture(t, "Q3_bounce_get").obj())
+	pmSameShape(t, "bounce dump", r.must(r.postmark("GET", fmt.Sprintf("/bounces/%v/dump", b["ID"]), ""), 200), pmFixture(t, "Q3_bounce_dump").obj())
+	pmSame(t, "Q3_bounce_unknown", r.postmark("GET", "/bounces/1000", ""))
+	pmSame(t, "Q3_bounce_badid", r.postmark("GET", "/bounces/abc", ""))
+	for row, q := range map[string]string{"Q3_b_no_count": "offset=0", "Q3_b_count_501": "count=501&offset=0", "Q3_b_offset": "count=5&offset=9996",
+		"Q3_b_type_bad": "count=5&offset=0&type=Nope", "Q3_b_inactive_bad": "count=5&offset=0&inactive=maybe", "Q3_b_date_bad": "count=5&offset=0&fromdate=nope"} {
+		pmSame(t, row, r.postmark("GET", "/bounces?"+q, ""))
+	}
+	stats := r.must(r.postmark("GET", "/deliverystats", ""), 200)
+	pmSameShape(t, "stats", stats, pmFixture(t, "Q3_stats").obj())
+	if l := asList(stats["Bounces"]); len(l) != 3 || asMap(l[0])["Name"] != "All" || stats["InactiveMails"] != float64(1) {
+		t.Fatalf("stats: %v", stats)
+	}
+}
+
+// Q4: GET /server has Postmark's fields.
+func TestPostmarkQ4Server(t *testing.T) {
+	r := newRig(t, "postmark")
+	pmSameShape(t, "server", r.must(r.postmark("GET", "/server", ""), 200), pmFixture(t, "Q4_server").obj())
+}
+
+// Section 3: a malformed request is refused loudly, never accepted.
+func TestPostmarkMalformedRequestsAreRefused(t *testing.T) {
+	r := newRig(t, "postmark")
+	for name, c := range map[string]struct{ body, ctype string }{
+		"bad JSON":           {`{"From":`, "application/json"},
+		"not JSON":           {`From=a`, "application/x-www-form-urlencoded"},
+		"no From":            {`{"To":"a@example.com","Subject":"s","TextBody":"t"}`, ""},
+		"no recipient":       {`{"From":"shop@example.com","Subject":"s","TextBody":"t"}`, ""},
+		"no body":            {`{"From":"shop@example.com","To":"a@example.com","Subject":"s"}`, ""},
+		"bad address":        {`{"From":"shop@example.com","To":"nope","Subject":"s","TextBody":"t"}`, ""},
+		"Metadata not obj":   {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Metadata":"x"}`, ""},
+		"Headers not list":   {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Headers":"x"}`, ""},
+		"bad base64":         {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Attachments":[{"Name":"a.txt","ContentType":"text/plain","Content":"@@"}]}`, ""},
+		"forbidden file":     {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Attachments":[{"Name":"a.exe","ContentType":"x/y","Content":"aGk="}]}`, ""},
+		"TrackLinks value":   {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","TrackLinks":"Sometimes"}`, ""},
+		"Metadata 11 fields": {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Metadata":{"a":"1","b":"1","c":"1","d":"1","e":"1","f":"1","g":"1","h":"1","i":"1","j":"1","k":"1"}}`, ""},
+		"Tag over 1000":      {`{"From":"shop@example.com","To":"a@example.com","Subject":"s","TextBody":"t","Tag":"` + strings.Repeat("t", 1001) + `"}`, ""},
+	} {
+		hdr := []string{pmTok, pmTestToken}
+		if c.ctype != "" {
+			hdr = append(hdr, "Content-Type", c.ctype)
+		}
+		p := r.do("postmark", "POST", "/email", c.body, hdr...)
+		if p.Code < 400 || p.Code >= 500 || str(p.JSON["Message"]) == "" && p.Code != 415 {
+			t.Errorf("%s: %d %s", name, p.Code, p.Raw)
+		}
+	}
+	if len(r.mail) != 0 {
+		t.Fatalf("a malformed request was delivered: %d", len(r.mail))
 	}
 }

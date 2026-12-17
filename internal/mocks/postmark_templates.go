@@ -82,7 +82,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 	}
 	model, present := m["TemplateModel"]
 	if !present || model == nil {
-		return pmFail(1109, "The 'TemplateModel' is required, and was not received.")
+		return pmFail(1120, "A 'TemplateModel' is required when using a template to send an email.")
 	}
 	vars := asMap(model)
 	if vars == nil {
@@ -100,10 +100,10 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 	if id != "" { // Postmark uses TemplateId when both are given
 		name = id
 		if t = p.template(id); t == nil || strconv.Itoa(t.ID) != id {
-			return pmFail(1101, "The template with id '"+clip(id, 40)+"' was not found.")
+			return pmFail(1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 		}
 	} else if t = p.template(alias); t == nil && len(p.templates) > 0 {
-		return pmFail(1101, "The template with alias '"+clip(redact(alias), 100)+"' was not found.")
+		return pmFail(1101, "The Template's 'Alias' associated with this request is not valid or was not found.")
 	}
 	if t != nil && t.Typ == "Layout" {
 		return pmFail(1101, "The template '"+clip(redact(name), 100)+"' is a layout; send with a standard template.")
@@ -121,7 +121,7 @@ func (p *postmark) oneTemplated(q *Req, m object) (object, bool) {
 		if lay := p.template(t.Layout); lay != nil && t.Layout != "" {
 			htmlBody, text = pmLayout(lay.HTML, htmlBody, vars, true), pmLayout(lay.Text, text, vars, false)
 		}
-		msg["Subject"], msg["HtmlBody"], msg["TextBody"] = subject, htmlBody, text
+		msg["Subject"], msg["HtmlBody"], msg["TextBody"] = subject, pmWrapHTML(htmlBody), text
 		name = orDefault(t.Alias, strconv.Itoa(t.ID))
 	}
 	return p.capture(q, msg, false, []outbox.Header{{Name: pmTemplateHeader, Value: redact(name)}, {Name: pmModelHeader, Value: redact(modelJSON)}})
@@ -190,6 +190,11 @@ func (p *postmark) templateFields(f object, t *pmTemplate, create bool) (object,
 	if v, ok := f["LayoutTemplate"]; ok {
 		t.Layout = str(v)
 	}
+	for _, part := range []struct{ name, src string }{{"Subject", t.Subject}, {"HtmlBody", t.HTML}, {"TextBody", t.Text}} {
+		if _, bad := pmParse(part.src); bad != nil {
+			return pmFail(1122, "The '"+part.name+"' could not be parsed.")
+		}
+	}
 	switch {
 	case strings.TrimSpace(t.Name) == "":
 		return pmFail(1120, "The 'Name' is required.")
@@ -223,7 +228,7 @@ func (p *postmark) createTemplate(q *Req) Reply {
 func (p *postmark) getTemplate(q *Req) Reply {
 	t := p.template(q.Path["templateIdOrAlias"])
 	if t == nil {
-		return pmErr(422, 1101, "The template was not found.")
+		return pmErr(422, 1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 	}
 	return Reply{Status: 200, Body: t.full()}
 }
@@ -231,7 +236,7 @@ func (p *postmark) getTemplate(q *Req) Reply {
 func (p *postmark) editTemplate(q *Req) Reply {
 	t := p.template(q.Path["templateIdOrAlias"])
 	if t == nil {
-		return pmErr(422, 1101, "The template was not found.")
+		return pmErr(422, 1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 	}
 	edited := *t
 	if r, ok := p.templateFields(q.Form, &edited, false); !ok {
@@ -244,7 +249,7 @@ func (p *postmark) editTemplate(q *Req) Reply {
 func (p *postmark) deleteTemplate(q *Req) Reply {
 	t := p.template(q.Path["templateIdOrAlias"])
 	if t == nil {
-		return pmErr(422, 1101, "The template was not found.")
+		return pmErr(422, 1101, "The 'TemplateId' associated with this request is not valid or was not found.")
 	}
 	if t.Typ == "Layout" && slices.ContainsFunc(p.templates, func(o *pmTemplate) bool { return o.Layout == t.Alias }) {
 		return pmErr(422, 1130, "The layout template cannot be deleted because other templates use it.")
@@ -276,15 +281,122 @@ func (p *postmark) listTemplates(q *Req) Reply {
 
 // --- rendering ---
 
-// pmVar matches Mustachio's {{ path }} and {{{ path }}}. Sections and loops
-// are not rendered; they are left as written.
-var pmVar = regexp.MustCompile(`\{\{\{\s*([A-Za-z0-9_.@]+)\s*\}\}\}|\{\{\s*([A-Za-z0-9_.]+)\s*\}\}`)
+// Mustachio, as observed on Postmark (testdata/postmark/L4_*.json):
+// {{ path }} escaped, {{{ path }}} raw, dotted paths, {{#each list}} repeats
+// per element with the element as scope, {{#x}}...{{/x}} renders once when x
+// is truthy with x as its scope (over a list the scope is the list, so an
+// element's fields are empty), {{^x}}...{{/x}} renders when x is missing,
+// false or empty, and ../ reaches the enclosing scope. A missing value renders
+// empty. An opened block that is never closed is a parse error.
 
-func pmLookup(vars map[string]any, path string) string {
-	var v any = vars
+type pmNode struct {
+	kind     byte // 't' text, 'v' escaped, 'r' raw, '#' section, '^' inverted, 'e' each
+	text     string
+	path     string
+	children []*pmNode
+}
+
+// pmParseError is a template that does not parse, with Postmark's message and
+// its 1-based line and character position.
+type pmParseError struct {
+	msg        string
+	line, char int
+}
+
+var pmTag = regexp.MustCompile(`\{\{\{\s*([^{}]*?)\s*\}\}\}|\{\{\s*([#^/]?)\s*(each\s+)?([^{}]*?)\s*\}\}`)
+
+func pmParse(src string) ([]*pmNode, *pmParseError) {
+	type frame struct {
+		node *pmNode
+		at   int
+	}
+	root := &pmNode{}
+	stack := []frame{{root, 0}}
+	pos := 0
+	for _, m := range pmTag.FindAllStringSubmatchIndex(src, -1) {
+		top := stack[len(stack)-1].node
+		if m[0] > pos {
+			top.children = append(top.children, &pmNode{kind: 't', text: src[pos:m[0]]})
+		}
+		pos = m[1]
+		if m[2] >= 0 {
+			top.children = append(top.children, &pmNode{kind: 'r', path: src[m[2]:m[3]]})
+			continue
+		}
+		sigil, path := src[m[4]:m[5]], src[m[8]:m[9]]
+		each := m[6] >= 0
+		switch sigil {
+		case "#", "^":
+			k := byte(sigil[0])
+			if each {
+				k = 'e'
+			}
+			n := &pmNode{kind: k, path: path}
+			top.children = append(top.children, n)
+			stack = append(stack, frame{n, m[0]})
+		case "/":
+			if len(stack) == 1 {
+				line, char := pmPos(src, m[0])
+				return nil, &pmParseError{"A scope block was closed with '" + path + "' but none is open.", line, char}
+			}
+			stack = stack[:len(stack)-1]
+		default:
+			if each {
+				path = "each " + path
+			}
+			top.children = append(top.children, &pmNode{kind: 'v', path: path})
+		}
+	}
+	if len(stack) > 1 {
+		f := stack[len(stack)-1]
+		line, char := pmPos(src, f.at)
+		return nil, &pmParseError{"A scope block to the following path was opened but not closed: '" + f.node.path + "', please close it using the appropriate syntax.", line, char}
+	}
+	if pos < len(src) {
+		root.children = append(root.children, &pmNode{kind: 't', text: src[pos:]})
+	}
+	return root.children, nil
+}
+
+func pmPos(src string, at int) (line, char int) {
+	line = 1 + strings.Count(src[:at], "\n")
+	return line, at - strings.LastIndex(src[:at], "\n")
+}
+
+// pmResolve looks a path up in the innermost scope; each ../ moves one scope
+// out.
+func pmResolve(scopes []any, path string) any {
+	i := len(scopes) - 1
+	for strings.HasPrefix(path, "../") {
+		path, i = path[3:], max(i-1, 0)
+	}
+	v := scopes[i]
+	if path == "." || path == "this" {
+		return v
+	}
 	for _, part := range strings.Split(path, ".") {
 		v = asMap(v)[part]
 	}
+	return v
+}
+
+func pmTruthy(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case string:
+		return x != ""
+	case []any:
+		return len(x) > 0
+	case float64:
+		return x != 0
+	}
+	return true
+}
+
+func pmText(v any) string {
 	switch v.(type) {
 	case map[string]any, []any:
 		return string(jsonBytes(v))
@@ -292,21 +404,58 @@ func pmLookup(vars map[string]any, path string) string {
 	return str(v)
 }
 
-func pmRender(tpl string, vars map[string]any, escape bool) string {
-	return pmVar.ReplaceAllStringFunc(tpl, func(m string) string {
-		g := pmVar.FindStringSubmatch(m)
-		if g[1] != "" {
-			if g[1] == "@content" {
-				return m
+func pmEval(nodes []*pmNode, scopes []any, escape bool, b *strings.Builder) {
+	for _, n := range nodes {
+		switch n.kind {
+		case 't':
+			b.WriteString(n.text)
+		case 'r':
+			if n.path == "@content" {
+				b.WriteString("{{{ @content }}}")
+				continue
 			}
-			return pmLookup(vars, g[1])
+			b.WriteString(pmText(pmResolve(scopes, n.path)))
+		case 'v':
+			s := pmText(pmResolve(scopes, n.path))
+			if escape {
+				s = html.EscapeString(s)
+			}
+			b.WriteString(s)
+		case '#':
+			if v := pmResolve(scopes, n.path); pmTruthy(v) {
+				pmEval(n.children, append(scopes, v), escape, b)
+			}
+		case '^':
+			if !pmTruthy(pmResolve(scopes, n.path)) {
+				pmEval(n.children, scopes, escape, b)
+			}
+		case 'e':
+			for _, el := range asList(pmResolve(scopes, n.path)) {
+				pmEval(n.children, append(scopes, el), escape, b)
+			}
 		}
-		v := pmLookup(vars, g[2])
-		if escape {
-			return html.EscapeString(v)
-		}
-		return v
-	})
+	}
+}
+
+// pmRender renders a template part. A part that does not parse renders as
+// written; create and validate refuse it first.
+func pmRender(tpl string, vars map[string]any, escape bool) string {
+	nodes, bad := pmParse(tpl)
+	if bad != nil {
+		return tpl
+	}
+	var b strings.Builder
+	pmEval(nodes, []any{map[string]any(vars)}, escape, &b)
+	return b.String()
+}
+
+// pmWrapHTML is a rendered HtmlBody as Postmark sends it: inside
+// <html><head></head><body> when it is a fragment (observed).
+func pmWrapHTML(s string) string {
+	if s == "" || strings.Contains(strings.ToLower(s), "<html") {
+		return s
+	}
+	return "<html><head></head><body>" + s + "</body></html>"
 }
 
 var pmContent = regexp.MustCompile(`\{\{\{\s*@content\s*\}\}\}`)
@@ -317,4 +466,99 @@ func pmLayout(layout, content string, vars map[string]any, escape bool) string {
 		return content
 	}
 	return pmContent.ReplaceAllLiteralString(pmRender(layout, vars, escape), content)
+}
+
+// pmSuggest builds the SuggestedTemplateModel for parts rendered without a
+// model: every path the template uses, with "<name>_Value" placeholders
+// (observed), a list with one element for an each-loop.
+func pmSuggest(nodes []*pmNode, into map[string]any) {
+	for _, n := range nodes {
+		if n.path == "" || n.path == "@content" || strings.HasPrefix(n.path, "../") || n.path == "." {
+			pmSuggest(n.children, into)
+			continue
+		}
+		parts := strings.Split(n.path, ".")
+		m := into
+		for _, part := range parts[:len(parts)-1] {
+			next, ok := m[part].(map[string]any)
+			if !ok {
+				next = map[string]any{}
+				m[part] = next
+			}
+			m = next
+		}
+		last := parts[len(parts)-1]
+		switch n.kind {
+		case 'e':
+			el := map[string]any{}
+			pmSuggest(n.children, el)
+			m[last] = []any{el}
+		case '#':
+			el, ok := m[last].(map[string]any)
+			if !ok {
+				el = map[string]any{}
+			}
+			pmSuggest(n.children, el)
+			m[last] = el
+		case '^':
+			pmSuggest(n.children, into)
+		default:
+			if _, ok := m[last]; !ok {
+				m[last] = last + "_Value"
+			}
+		}
+	}
+}
+
+// validateTemplate is POST /templates/validate: each part's validity, errors
+// and rendered content, and the suggested model (observed shape).
+func (p *postmark) validateTemplate(q *Req) Reply {
+	model := asMap(q.Form["TestRenderModel"])
+	given := model != nil
+	if !given {
+		model = map[string]any{}
+	}
+	suggest := map[string]any{}
+	all := true
+	part := func(k string, escape bool) any {
+		v, ok := q.Form[k]
+		if !ok || v == nil {
+			return nil
+		}
+		src := str(v)
+		nodes, bad := pmParse(src)
+		if bad != nil && k == "Subject" {
+			// Observed: an unclosed tag in the Subject renders as written.
+			return object{"ContentIsValid": true, "ValidationErrors": []any{}, "RenderedContent": src}
+		}
+		if bad != nil {
+			all = false
+			return object{"ContentIsValid": false, "ValidationErrors": []any{object{"Message": bad.msg, "Line": bad.line, "CharacterPosition": bad.char}}, "RenderedContent": nil}
+		}
+		pmSuggest(nodes, suggest)
+		use := model
+		if !given {
+			use = suggest
+		}
+		out := pmRender(src, use, escape)
+		if k == "HtmlBody" {
+			out = pmWrapHTML(out)
+		}
+		return object{"ContentIsValid": true, "ValidationErrors": []any{}, "RenderedContent": out}
+	}
+	// Render with suggestions needs them first: collect, then render.
+	for _, k := range []string{"Subject", "HtmlBody", "TextBody"} {
+		if nodes, bad := pmParse(str(q.Form[k])); bad == nil {
+			pmSuggest(nodes, suggest)
+		}
+	}
+	html, text, subject := part("HtmlBody", true), part("TextBody", false), part("Subject", false)
+	var suggested any = suggest
+	if given {
+		suggested = model
+	}
+	if !all {
+		suggested = nil
+	}
+	return Reply{Status: 200, Body: object{"AllContentIsValid": all, "HtmlBody": html, "TextBody": text, "Subject": subject, "SuggestedTemplateModel": suggested}}
 }
