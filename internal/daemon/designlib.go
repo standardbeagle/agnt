@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,7 +20,6 @@ import (
 	cdp "github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/chromedp"
-	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
@@ -509,12 +507,8 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 
 	run := func() {
 		defer cancel()
-		var crawlConfig config.CrawlConfig
-		if cfg, err := config.LoadAllowedConfig(project); err == nil && cfg.Crawl != nil {
-			crawlConfig = *cfg.Crawl
-		}
-		_, pins, _ := crawlsafe.B2(ctx, &crawlConfig, px.TargetURL.String(), net.DefaultResolver)
-		d.runDesignCrawl(ctx, c, st, pins, base, start, budget, !q.NoShots)
+		// The design-library link walk is guarded and has no verified receipt.
+		d.runDesignCrawl(ctx, c, st, nil, base, start, budget, !q.NoShots)
 	}
 	if !d.goTracked(run) {
 		cancel()
@@ -529,7 +523,16 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 		"view":   base + designlib.ViewPath}, nil
 }
 
-func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins map[string]string, base string, start []string, budget crawl.Budget, shots bool) {
+func newCrawlBrowser(profile string, pins crawlsafe.Pins) *chromedp.AutomationSession {
+	return chromedp.NewSession(chromedp.SessionConfig{
+		UserDataDir: profile, ExtraFlags: crawlBrowserFlags(pins.Preferred()), ID: "design-library", URL: "about:blank", Headless: true,
+		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
+		NoSandbox:  os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1",
+		Timeout:    designNavTimeout,
+	})
+}
+
+func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, base string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
 	st.BeginCrawl(start, !shots)
 	var v *designVisitor
@@ -574,12 +577,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer os.RemoveAll(profile)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	sess := chromedp.NewSession(chromedp.SessionConfig{
-		UserDataDir: profile, ExtraFlags: crawlBrowserFlags(pins), ID: "design-library", URL: "about:blank", Headless: true,
-		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
-		NoSandbox:  os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1",
-		Timeout:    designNavTimeout,
-	})
+	sess := newCrawlBrowser(profile, pins)
 	if err := sess.Start(ctx); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "starting headless Chrome: "+err.Error())
 		return

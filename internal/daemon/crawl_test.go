@@ -65,12 +65,17 @@ func TestCrawlSafetyDaemon_StopsOnLiveKey(t *testing.T) {
 func TestCrawlGuardPolicy(t *testing.T) {
 	var blocked, stopped []string
 	g := guardedCrawl("http://localhost:3000", func(s string) { blocked = append(blocked, s) }, func(s string) { stopped = append(stopped, s) })
-	for _, method := range []string{"GET", "OPTIONS", "HEAD"} {
-		require.True(t, g.allow("http://localhost:3000/image", method, false))
+	allowed := func(url, method string, document bool) bool {
+		ok, reason := g.allow(url, method, document)
+		require.Empty(t, reason)
+		return ok
 	}
-	require.False(t, g.allow("http://localhost:3000/save?token=private", "POST", false))
-	require.False(t, g.allow("http://localhost:3000/logout", "GET", true))
-	require.False(t, g.allow("http://localhost:3001/frame", "GET", false))
+	for _, method := range []string{"GET", "OPTIONS", "HEAD"} {
+		require.True(t, allowed("http://localhost:3000/image", method, false))
+	}
+	require.False(t, allowed("http://localhost:3000/save?token=private", "POST", false))
+	require.False(t, allowed("http://localhost:3000/logout", "GET", true))
+	require.False(t, allowed("http://localhost:3001/frame", "GET", false))
 	require.Empty(t, stopped)
 	require.Equal(t, []string{"http://localhost:3000/save", "http://localhost:3000/logout", "http://localhost:3001/frame"}, blocked)
 	set, err := mocks.Open(mocks.Options{NoListen: true, Services: []mocks.ServiceConfig{{Name: "postmark"}}})
@@ -78,11 +83,13 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	defer set.Close()
 	g = breakableCrawl("http://localhost:3000", "https://issuer.test/oidc", &projectMocks{Set: set}, []string{"http://api.test"}, g.blocked, g.stop)
 	for _, raw := range []string{"http://localhost:3000/delete", "https://issuer.test/token", "ws://api.test:80/socket"} {
-		require.True(t, g.allow(raw, "POST", true))
+		require.True(t, allowed(raw, "POST", true))
 	}
 	require.Empty(t, stopped)
-	require.False(t, g.allow("wss://api.test/socket?private", "GET", false))
-	require.Equal(t, []string{"off-allowlist request to https://api.test:443"}, stopped)
+	ok, reason := g.allow("wss://api.test/socket?private", "GET", false)
+	require.False(t, ok)
+	require.Equal(t, "off-allowlist request to https://api.test:443", reason)
+	require.Empty(t, stopped)
 	require.Equal(t, "wss://api.test/socket", blocked[len(blocked)-1])
 	require.Equal(t, "MAP api.test 127.0.0.2, MAP app.test [::1]", crawlBrowserFlags(map[string]string{"api.test": "127.0.0.2", "app.test": "::1"})["host-resolver-rules"])
 }
@@ -105,6 +112,7 @@ func TestCrawlSafetyDaemon_RefusesUnmanagedPort(t *testing.T) {
 	require.Len(t, result.Checks, 3)
 	require.Equal(t, "B3", result.Checks[2].ID)
 	require.Contains(t, result.Checks[2].Refusal, "has no managed owner")
+	require.Contains(t, result.Checks[2].Refusal, fmt.Sprintf("pid %d", os.Getpid()))
 	require.Empty(t, px.Logger().Query(proxy.LogFilter{Types: []proxy.LogEntryType{"http"}}))
 	require.Nil(t, result.Receipt)
 }
@@ -122,6 +130,9 @@ mocks {
 crawl {
  breakable true
  providers "postmark"
+ base-url-env {
+  postmark "POSTMARK_URL"
+ }
  no-sign-in true
  reset "reset-db"
  canaries {
@@ -153,7 +164,7 @@ class App(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   with open("hits","a") as f: f.write(self.path+"\n")
   if self.path=="/canary":
-   req=urllib.request.Request(os.environ["AGNT_MOCK_POSTMARK_URL"]+"/templates?Count=10&Offset=0", headers={"X-Postmark-Server-Token":"POSTMARK_API_TEST","X-Agnt-Crawl-Run":self.headers["X-Agnt-Crawl-Run"]})
+   req=urllib.request.Request(os.environ["POSTMARK_URL"]+"/templates?Count=10&Offset=0", headers={"X-Postmark-Server-Token":"POSTMARK_API_TEST","X-Agnt-Crawl-Run":self.headers["X-Agnt-Crawl-Run"]})
    with urllib.request.urlopen(req,timeout=4) as res: res.read()
   self.send_response(200)
   self.end_headers()
@@ -163,7 +174,11 @@ server.serve_forever()`
 	file := filepath.Join(dir, "port")
 	os.Remove(file)
 	id := makeProcessID(dir, "web")
-	p, failure := d.startScriptWithRetry(t.Context(), id, dir, dir, "sh", []string{"-c", `"$@" & wait`, "wrapper", python, "-c", code, strconv.Itoa(port)}, []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST"}, nil, false)
+	env := []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST"}
+	if m := d.mocksFor(dir); m != nil {
+		env = append(env, "POSTMARK_URL="+m.Server("postmark").URL())
+	}
+	p, failure := d.startScriptWithRetry(t.Context(), id, dir, dir, "sh", []string{"-c", `"$@" & wait`, "wrapper", python, "-c", code, strconv.Itoa(port)}, env, nil, false)
 	require.Nil(t, failure)
 	t.Cleanup(func() { d.hub.ProcessManager().StopProcess(context.Background(), p) })
 	require.Eventually(t, func() bool {
@@ -188,7 +203,9 @@ func TestCrawlSafetyDaemon_AcceptsWrapperChild(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, dir, path)
 	require.Equal(t, p.ID, id)
-	require.Equal(t, "\x00postmark\x00test\x00POSTMA", d.envRecord(dir)[id]["POSTMARK_SERVER_TOKEN"])
+	record, found := d.crawlEnvs.Load(p)
+	require.True(t, found)
+	require.Equal(t, "\x00postmark\x00test\x00POSTMA", record.(*crawlLaunch).values["POSTMARK_SERVER_TOKEN"])
 	require.NoFileExists(t, filepath.Join(dir, "hits"))
 }
 
@@ -207,8 +224,8 @@ func TestCrawlSafetyDaemon_StopsOnReceiptChange(t *testing.T) {
 	_, hash, err := config.LoadAllowedConfigHash(dir)
 	require.NoError(t, err)
 	r := crawlReceipt(hash, px, nil)
-	r.Pins = map[string]string{"127.0.0.1": "127.0.0.1"}
-	_, _, ok := (crawlOwners{d: d, backends: r.Backends}).Owner(port)
+	r.Pins = crawlsafe.Pins{"127.0.0.1": {"127.0.0.1"}}
+	_, _, _, ok := (crawlOwners{d: d, backends: r.Backends}).Owner(port)
 	require.True(t, ok)
 	current := func() crawlsafe.Receipt { return d.currentCrawlReceipt(t.Context(), dir, px, r) }
 	require.Empty(t, r.Changed(current()))
@@ -282,9 +299,9 @@ func TestCrawlClassifiedCredentials(t *testing.T) {
 	dir := crawlProject(t)
 	cfg, hash, err := config.LoadAllowedConfigHash(dir)
 	require.NoError(t, err)
-	launch := classifyLaunch(dir, []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST", "AGNT_MOCK_POSTMARK_URL=http://127.0.0.1:3001"})
+	launch := classifyLaunch(dir, []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST", "POSTMARK_URL=http://127.0.0.1:3001"})
 	require.Equal(t, hash, launch.hash)
-	require.Equal(t, "http://127.0.0.1:3001", launch.values["AGNT_MOCK_POSTMARK_URL"])
+	require.Equal(t, "http://127.0.0.1:3001", launch.values["POSTMARK_URL"])
 	require.NotContains(t, fmt.Sprint(launch.values), "POSTMARK_API_TEST")
 	rec := crawlsafe.EnvRecord{"web": launch.values}
 	table := crawlsafe.ProviderTable(cfg)
@@ -297,4 +314,58 @@ func TestCrawlClassifiedCredentials(t *testing.T) {
 	require.Equal(t, "unverified", result.Status)
 	require.Equal(t, ".env", result.Evidence)
 	require.NoFileExists(t, filepath.Join(dir, "reset-ran"))
+}
+
+func TestCrawlSharedListeners(t *testing.T) {
+	p := &process.ManagedProcess{ID: "web"}
+	lookup := map[int]*process.ManagedProcess{10: p, 11: p, 12: {ID: "other"}}
+	for _, last := range []int{11, 12, 13} {
+		owner, pids, pid := sharedCrawlOwner([]int{10, last}, func(i int) *process.ManagedProcess { return lookup[i] })
+		if last == 11 {
+			require.Same(t, p, owner)
+			require.Equal(t, []int{10, 11}, pids)
+		} else {
+			require.Empty(t, pids)
+			require.Equal(t, last, pid)
+		}
+	}
+}
+
+func TestCrawlMocksInstanceID(t *testing.T) {
+	first := newProjectMocks(nil, nil)
+	a := crawlReceipt("", nil, first)
+	b := crawlReceipt("", nil, newProjectMocks(nil, nil))
+	require.Positive(t, a.MocksID)
+	require.Greater(t, b.MocksID, a.MocksID)
+	require.Empty(t, a.Changed(crawlReceipt("", nil, first)))
+}
+
+func TestCrawlCanaryLocalhost(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.EqualError(t, crawlCanary(ctx, "http://localhost:3000", "/", "nonce"), "proxy request failed")
+	require.ErrorContains(t, crawlCanary(ctx, "http://other.test:3000", "/", "nonce"), "loopback")
+}
+
+func TestCrawlVerifyWithoutProviders(t *testing.T) {
+	d := NewForTest(t, DaemonConfig{})
+	dir := crawlProject(t)
+	raw := `scripts {
+ reset-db {
+  run "touch reset-ran"
+ }
+}
+crawl {
+ breakable true
+ no-sign-in true
+ reset "reset-db"
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".agnt.kdl"), []byte(raw), 0600))
+	require.NoError(t, config.SetProjectAllowed(dir, true))
+	_, port := crawlBackend(t, d, dir, 0)
+	px := crawlProxy(t, d, dir, port)
+	out := d.checkCrawl(t.Context(), dir, px, true)
+	require.Equal(t, "breakable", out.State, "%+v", out)
+	require.Equal(t, "no providers declared", out.Checks[6].Evidence)
+	require.NoFileExists(t, filepath.Join(dir, "hits"))
 }

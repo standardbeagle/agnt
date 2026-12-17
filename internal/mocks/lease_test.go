@@ -129,3 +129,27 @@ func TestCrawlLiveKeyRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveKeyRequestShapes(t *testing.T) {
+	for name, prefix := range map[string]string{"mollie": "live_", "paddle": "pdl_live_apikey_"} {
+		value := prefix + strings.Repeat("x", 20)
+		if got := redact(value); got != prefix+"…" {
+			t.Errorf("%s redaction retained credential material", name)
+		}
+		re := LiveKeyPattern(name)
+		if !re.MatchString(value) || re.MatchString("x "+value) {
+			t.Fatal(name)
+		}
+		for _, body := range []string{"bad% " + value, `{"key":"` + strings.ReplaceAll(value, "_", `\u005F`) + `"}`, "?k=" + value} {
+			if got := liveKey(nil, "", []byte(body)); got != prefix {
+				t.Errorf("%s got %q", name, got)
+			}
+		}
+		if liveKey(nil, "x"+value, nil) != "" {
+			t.Fatal("missing word boundary")
+		}
+	}
+	if liveKey(nil, "live_mode", nil) != "" {
+		t.Fatal("matched mode")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -99,14 +100,24 @@ type crawlOwners struct {
 
 // Bind the receipt to the listener itself. Restarting a child inside a
 // surviving npm wrapper must also invalidate the run.
-func (o crawlOwners) Owner(port int) (string, string, bool) {
-	proc, pid := o.d.crawlListener(port)
+func (o crawlOwners) Owner(port int) (string, string, int, bool) {
+	proc, pids, pid := o.d.crawlListener(port)
 	if proc == nil {
-		return "", "", false
+		return "", "", pid, false
 	}
-	start, ok := platform.ProcessStartTime(pid)
-	if !ok {
-		return "", "", false
+	if len(pids) == 0 {
+		return "", proc.ID, pid, false
+	}
+	for i, worker := range pids {
+		start, ok := platform.ProcessStartTime(worker)
+		if !ok {
+			return "", proc.ID, worker, false
+		}
+		key := strconv.Itoa(port)
+		if i > 0 {
+			key += ":" + strconv.Itoa(i)
+		}
+		o.backends[key] = crawlsafe.Backend{PID: worker, Start: start.UTC()}
 	}
 	if o.records != nil {
 		if r, found := o.d.crawlEnvs.Load(proc); found && r.(*crawlLaunch).hash == o.hash {
@@ -115,16 +126,14 @@ func (o crawlOwners) Owner(port int) (string, string, bool) {
 			delete(o.records, proc.ID)
 		}
 	}
-	o.backends[strconv.Itoa(port)] = crawlsafe.Backend{PID: pid, Start: start.UTC()}
-	return normalizePath(proc.ProjectPath), proc.ID, true
+	return normalizePath(proc.ProjectPath), proc.ID, pid, true
 }
 
 func crawlReceipt(hash string, px *proxy.ProxyServer, m *projectMocks) (r crawlsafe.Receipt) {
 	r.ConfigHash = hash
 	r.Backends = map[string]crawlsafe.Backend{}
 	if m != nil {
-		// Expose an opaque identity, never a daemon heap address.
-		r.MocksID = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%p", m))))
+		r.MocksID = m.instanceID
 	}
 	if px != nil {
 		if is := px.DevOIDCIssuer(); is != nil {
@@ -143,8 +152,12 @@ func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *pr
 	_, r.Pins, _ = crawlsafe.B2(ctx, cfg.Crawl, px.TargetURL.String(), net.DefaultResolver)
 	owners := crawlOwners{d: d, backends: r.Backends}
 	for key := range original.Backends {
-		port, _ := strconv.Atoi(key)
-		if path, _, ok := owners.Owner(port); !ok || path != project {
+		port, err := strconv.Atoi(key)
+		if err != nil {
+			// Additional worker slots are populated with the primary port.
+			continue
+		}
+		if path, _, _, ok := owners.Owner(port); !ok || path != project {
 			// Keep the slot so the stop reason names the missing listener PID.
 			r.Backends[key] = crawlsafe.Backend{}
 		}
@@ -158,7 +171,7 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 	cfg, hash, err := config.LoadAllowedConfigHash(project)
 	m := d.mocksFor(project)
 	receipt := crawlReceipt(hash, px, m)
-	records := d.launchRecords(project, hash)
+	records := crawlsafe.EnvRecord{}
 	inputs := crawlsafe.Inputs{
 		Config: cfg, Approved: err == nil && hash != "",
 		Resolver: net.DefaultResolver, Project: project,
@@ -190,6 +203,7 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 		}
 		if report.State == crawlsafe.Breakable {
 			out.Receipt = &receipt
+			out.ResidualRisk = report.ResidualRisk
 		}
 	}
 	out.State = string(report.State)
@@ -222,22 +236,24 @@ func watchCrawlReceipt(ctx context.Context, receipt crawlsafe.Receipt, interval 
 }
 
 func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.ProxyServer, m *projectMocks, cfg *config.CrawlConfig, receipt crawlsafe.Receipt, report *crawlsafe.Report) (string, error) {
-	if m == nil {
-		return "", errors.New("no project mocks to lease")
-	}
 	nonce := rand.Text()
 	digest := sha256.Sum256([]byte(nonce))
 	seed := binary.BigEndian.Uint64(digest[:8]) | 1
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	stop := func(reason string) { cancel(errors.New(reason)) }
-	release, err := m.holdCrawl(nonce, stop)
-	if err != nil {
-		return "", err
+	if len(cfg.Providers) > 0 {
+		if m == nil {
+			return "", errors.New("no project mocks to lease")
+		}
+		release, err := m.holdCrawl(nonce, stop)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		px.SetDialPin(receipt.Pins.Preferred())
+		defer px.ClearDialPin()
 	}
-	defer release()
-	px.SetDialPin(receipt.Pins)
-	defer px.ClearDialPin()
 	current := func() crawlsafe.Receipt { return d.currentCrawlReceipt(ctx, project, px, receipt) }
 	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, current, stop)
 	defer join()
@@ -276,7 +292,7 @@ func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.P
 		}
 		return out
 	}
-	err = report.Verify(cfg, nonce, reset, get, calls)
+	err := report.Verify(cfg, nonce, reset, get, calls)
 	if err == nil && report.State == crawlsafe.Breakable {
 		if cause := check(); cause != nil {
 			report.Transition(crawlsafe.Stopping)
@@ -288,7 +304,11 @@ func (d *Daemon) verifyCrawl(parent context.Context, project string, px *proxy.P
 
 func crawlCanary(ctx context.Context, base, path, nonce string) error {
 	u, err := url.Parse(base)
-	if err != nil || !net.ParseIP(u.Hostname()).IsLoopback() {
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("verify requires a loopback proxy listener")
+	}
+	ip, _ := netip.ParseAddr(u.Hostname())
+	if !strings.EqualFold(u.Hostname(), "localhost") && !ip.IsLoopback() {
 		return errors.New("verify requires a loopback proxy listener")
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(base, "/")+path, nil)

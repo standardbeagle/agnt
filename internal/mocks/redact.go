@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -18,16 +19,17 @@ const maxLogged = 8 << 10
 var (
 	liveKeyPatterns = map[string]*regexp.Regexp{
 		"stripe": regexp.MustCompile(`^(sk|rk|pk)_live_`),
-		"paddle": regexp.MustCompile(`^pdl_live_apikey_[a-z0-9]{26}_`),
-		"mollie": regexp.MustCompile(`^live_[A-Za-z0-9]{30}\b`),
+		"paddle": regexp.MustCompile(`^pdl_live_apikey_`),
+		"mollie": regexp.MustCompile(`^live_[A-Za-z0-9]{20,}`),
 	}
-	liveKeyRe = requestKeyPattern()
+	liveKeyRe      = requestKeyPattern()
+	jsonByteEscape = regexp.MustCompile(`\\u00[0-9a-fA-F]{2}`)
 	// secretRe finds credentials that can turn up in a body or a URL. The
 	// prefix stays, so the log still says which kind of key was used. Each
 	// prefix is specific enough not to eat ordinary words: a Resend key has
 	// an inner underscore that a Stripe refund id (re_...) does not, and a
 	// Mailgun key is 32 hex digits.
-	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|pdl_live_apikey_|live_[A-Za-z0-9]{26}|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b`)
+	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|pdl_live_apikey_|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b|\b(live_)[A-Za-z0-9]{20,}`)
 	// digitsRe finds runs of digits, with single spaces or dashes between.
 	digitsRe = regexp.MustCompile(`\d(?:[ -]?\d){12,60}`)
 	cvcRe    = regexp.MustCompile(`(?i)("?(?:cvc|cvv|security_code|card%5Bcvc%5D|card\[cvc\])"?\s*[:=]\s*"?)\d{3,4}`)
@@ -44,6 +46,9 @@ func requestKeyPattern() *regexp.Regexp {
 	}
 	return regexp.MustCompile(`\b(?:` + strings.Join(parts, "|") + `)`)
 }
+
+// LiveKeyPrefix returns only the public portion of a matched live key.
+func LiveKeyPrefix(s string) string { return livePrefix(s) }
 
 // livePrefix keeps only the public prefix of a matched live key: the match
 // itself can be the whole credential, which must never reach a reply, the
@@ -78,7 +83,16 @@ func findLiveKey(h http.Header, query string, body []byte) string {
 			}
 		}
 	}
-	for _, s := range []string{query, string(body)} {
+	for i, s := range []string{query, string(body)} {
+		if i == 1 && strings.Contains(s, `\u00`) {
+			unescaped := jsonByteEscape.ReplaceAllStringFunc(s, func(v string) string {
+				n, _ := strconv.ParseUint(v[4:], 16, 8)
+				return string(rune(n))
+			})
+			if m := liveKeyRe.FindString(unescaped); m != "" {
+				return m
+			}
+		}
 		if decoded, err := url.QueryUnescape(s); err == nil {
 			if m := liveKeyRe.FindString(decoded); m != "" {
 				return m
@@ -125,7 +139,7 @@ func redact(s string) string {
 		return m
 	})
 	s = cvcRe.ReplaceAllString(s, "${1}***")
-	return secretRe.ReplaceAllString(s, "${1}${2}${3}…")
+	return secretRe.ReplaceAllString(s, "${1}${2}${3}${4}…")
 }
 
 // cardIn says whether a run of digits holds a card number that is not a

@@ -31,7 +31,7 @@ type Provider struct {
 type Table map[string]Provider
 
 // ProviderTable binds the documented shapes to this project's token and
-// variable names. The generic mock URL remains checked even with overrides.
+// variable names. Only application settings provide routing evidence.
 func ProviderTable(cfg *config.AgntConfig) Table {
 	table := Table{}
 	add := func(name, credentials, base, test, doc string) {
@@ -48,10 +48,10 @@ func ProviderTable(cfg *config.AgntConfig) Table {
 				p.CredentialVars = v
 			}
 			if v := c.BaseURLEnv[name]; len(v) > 0 {
-				urls = v
+				urls = append(urls, v...)
 			}
 		}
-		p.BaseURLVars = append([]string{"AGNT_MOCK_" + strings.ToUpper(name) + "_URL"}, urls...)
+		p.BaseURLVars = urls
 		var safe *regexp.Regexp
 		if test != "" {
 			safe = regexp.MustCompile(test)
@@ -70,7 +70,7 @@ func ProviderTable(cfg *config.AgntConfig) Table {
 		}
 		table[name] = p
 	}
-	add("stripe", "STRIPE_SECRET_KEY STRIPE_API_KEY", "STRIPE_API_BASE", `^(sk|rk)_test_`, "https://docs.stripe.com/keys")
+	add("stripe", "STRIPE_SECRET_KEY STRIPE_API_KEY", "", `^(sk|rk)_test_`, "https://docs.stripe.com/keys")
 	add("paypal", "PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET O_AUTH_CLIENT_ID O_AUTH_CLIENT_SECRET", "", "", "https://developer.paypal.com/api/rest/authentication/")
 	add("square", "SQUARE_TOKEN SQUARE_ACCESS_TOKEN", "", "", "https://developer.squareup.com/docs/build-basics/access-tokens")
 	add("adyen", "ADYEN_API_KEY", "", "", "https://docs.adyen.com/development-resources/api-credentials/")

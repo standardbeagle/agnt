@@ -17,7 +17,7 @@ func TestCrawlSafety_GuardedRunsNoScripts(t *testing.T) {
 		"done":      {},
 	}
 	edges := map[State][]State{"preflight": {"guarded", "verifying"},
-		"verifying": {"guarded", "breakable"},
+		"guarded": {"done"}, "verifying": {"guarded", "breakable", "done"},
 		"breakable": {"stopping"},
 		"stopping":  {"done"}}
 	for s, want := range permissions {
@@ -51,7 +51,7 @@ func TestCrawlReport(t *testing.T) {
 
 func TestCrawlSafety_StopsOnReceiptChange(t *testing.T) {
 	for _, field := range []string{"config hash", "pinned addresses", "PID", "start time", "mocks instance", "dev-oidc generation"} {
-		r := Receipt{Pins: map[string]string{"app": "::1"}, Backends: map[string]Backend{"app": {PID: 1}}}
+		r := Receipt{Pins: Pins{"app": {"::1"}}, Backends: map[string]Backend{"app": {PID: 1}}}
 		ticks, hits := 0, 0
 		r.Watch(t.Context(), time.Millisecond, func() Receipt {
 			ticks++
@@ -65,13 +65,13 @@ func TestCrawlSafety_StopsOnReceiptChange(t *testing.T) {
 			case "config hash":
 				r.ConfigHash = "new"
 			case "pinned addresses":
-				r.Pins["app"] = "127.0.0.1"
+				r.Pins["app"][0] = "127.0.0.1"
 			case "PID":
 				r.Backends["app"] = Backend{PID: 2}
 			case "start time":
 				r.Backends["app"] = Backend{PID: 1, Start: time.Now()}
 			case "mocks instance":
-				r.MocksID = "new"
+				r.MocksID = 1
 			case "dev-oidc generation":
 				r.OIDCGeneration++
 			}

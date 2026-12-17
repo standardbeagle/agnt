@@ -23,19 +23,23 @@ func (l lookup) LookupIPAddr(_ context.Context, h string) ([]net.IPAddr, error) 
 
 type owners map[int]string
 
-func (o owners) Owner(port int) (string, string, bool) { p, ok := o[port]; return p, "812", ok }
+func (o owners) Owner(port int) (string, string, int, bool) {
+	p, ok := o[port]
+	return p, "812", 123, ok
+}
 
 func fixture() Inputs {
 	return Inputs{
 		Config: &config.AgntConfig{Crawl: &config.CrawlConfig{
-			Breakable: true, Providers: []string{"stripe"}, IssuerEnv: "OIDC_ISSUER",
+			BaseURLEnv: map[string][]string{"stripe": {"STRIPE_API_BASE"}, "postmark": {"POSTMARK_URL"}},
+			Breakable:  true, Providers: []string{"stripe"}, IssuerEnv: "OIDC_ISSUER",
 			APIOrigins: []string{"https://api.dev.example:4000"},
 		}},
 		Approved: true, ProxyTarget: "http://localhost",
 		Resolver: lookup{"localhost": {net.ParseIP("::1")}, "api.dev.example": {net.ParseIP("127.1.2.3")}},
 		Project:  "/app", Owner: owners{80: "/app", 4000: "/app"},
-		Record: EnvRecord{"812": {"STRIPE_SECRET_KEY": "sk_test_ok", "AGNT_MOCK_STRIPE_URL": "mock", "OIDC_ISSUER": "issuer"}},
-		FS:     fstest.MapFS{}, MockURL: func(string) string { return "mock" }, IssuerURL: "issuer",
+		Record: EnvRecord{"812": {"STRIPE_SECRET_KEY": "sk_test_" + strings.Repeat("x", 8), "STRIPE_API_BASE": "http://localhost:3001", "OIDC_ISSUER": "issuer"}},
+		FS:     fstest.MapFS{}, MockURL: func(string) string { return "http://localhost:3001" }, IssuerURL: "issuer",
 	}
 }
 
@@ -70,7 +74,7 @@ func TestCrawlSafety_RefusesNonLoopbackAPIOrigin(t *testing.T) {
 func TestCrawlSafety_PinsResolvedAddress(t *testing.T) {
 	in := fixture()
 	report := Preflight(t.Context(), in)
-	if report.Pins["localhost"] != "::1" || report.Pins["api.dev.example"] != "127.1.2.3" {
+	if report.Pins.Preferred()["localhost"] != "::1" || report.Pins.Preferred()["api.dev.example"] != "127.1.2.3" {
 		t.Fatal(report)
 	}
 }
@@ -78,7 +82,7 @@ func TestCrawlSafety_PinsResolvedAddress(t *testing.T) {
 func TestCrawlSafety_RefusesUnmanagedPort(t *testing.T) {
 	in := fixture()
 	in.Owner.(owners)[4000] = "/app2"
-	refuse(t, in, "B3", "fail", "port 4000 is held by pid 812, which no script of this project started; start it with a declared script")
+	refuse(t, in, "B3", "fail", "port 4000 is held by pid 123 (managed process 812), which no script of this project started; start it with a declared script")
 	delete(in.Owner.(owners), 80)
 	refuse(t, in, "B3", "fail", "port 80")
 }
@@ -101,8 +105,8 @@ func TestCrawlSafety_RefusesLiveKeyInEnvFile(t *testing.T) {
 	if r := Preflight(t.Context(), in); r.State != "verifying" {
 		t.Fatal(r)
 	}
-	in.Record["other"] = map[string]string{"STRIPE_API_KEY": "rk_live_key"}
-	refuse(t, in, "B4", "fail", "STRIPE_API_KEY in other")
+	in.Record["812"]["STRIPE_API_KEY"] = "rk_live_" + strings.Repeat("x", 24)
+	refuse(t, in, "B4", "fail", "STRIPE_API_KEY in 812")
 }
 
 func TestCrawlSafety_RefusesUnknownPostmarkToken(t *testing.T) {
@@ -111,7 +115,7 @@ func TestCrawlSafety_RefusesUnknownPostmarkToken(t *testing.T) {
 	in.Record["812"]["POSTMARK_SERVER_TOKEN"] = "opaque"
 	refuse(t, in, "B4", "unverified", "POSTMARK_SERVER_TOKEN is not POSTMARK_API_TEST or the mock's token")
 	in.Config.Mocks = &config.MocksConfig{Services: map[string]*config.MockServiceConfig{"postmark": {Token: "opaque"}}}
-	in.Record["812"]["AGNT_MOCK_POSTMARK_URL"] = "mock"
+	in.Record["812"]["POSTMARK_URL"] = "http://localhost:3001"
 	if r := Preflight(t.Context(), in); r.State != "verifying" {
 		t.Fatal(r)
 	}
@@ -122,14 +126,13 @@ func TestCrawlSafety_RefusesOverriddenMockURL(t *testing.T) {
 	in.FS = fstest.MapFS{".env.development": {Data: []byte("AGNT_MOCK_STRIPE_URL=remote")}}
 	refuse(t, in, "B5", "fail", "AGNT_MOCK_STRIPE_URL is overridden in .env.development")
 	in.Config.Crawl.EnvPrecedence = "process"
-	if r := Preflight(t.Context(), in); r.State != "verifying" {
-		t.Fatal(r)
-	}
+	refuse(t, in, "B5", "fail", "AGNT_MOCK_STRIPE_URL is overridden in .env.development")
+	in.FS = fstest.MapFS{}
 	in.Record["812"]["STRIPE_API_BASE"] = "elsewhere"
 	refuse(t, in, "B5", "fail", "STRIPE_API_BASE")
 	in.FS = fstest.MapFS{}
 	delete(in.Record["812"], "STRIPE_API_BASE")
-	delete(in.Record["812"], "AGNT_MOCK_STRIPE_URL")
+	in.Record["812"]["AGNT_MOCK_STRIPE_URL"] = in.MockURL("stripe")
 	refuse(t, in, "B5", "unverified", "stripe")
 }
 
@@ -202,9 +205,18 @@ func TestCrawlCanary(t *testing.T) {
 	}
 }
 
+type backendPair struct{}
+
+func (backendPair) Owner(port int) (string, string, int, bool) {
+	if port == 80 {
+		return "/app", "812", 123, true
+	}
+	return "/app", "second", 456, true
+}
 func TestCrawlProcessPrecedencePerBackend(t *testing.T) {
 	in := fixture()
 	in.Config.Crawl.EnvPrecedence = "process"
+	in.Owner = backendPair{}
 	in.Record["second"] = map[string]string{}
 	in.FS = fstest.MapFS{".env": {Data: []byte("AGNT_MOCK_STRIPE_URL=remote")}}
 	refuse(t, in, "B5", "fail", "is overridden in .env")
@@ -221,7 +233,7 @@ func TestCrawlOverrides(t *testing.T) {
 	in.Record["812"]["CUSTOM_KEY"] = "sk_test_ok"
 	in.Record["812"]["CUSTOM_URL"] = "wrong"
 	refuse(t, in, "B5", "fail", "CUSTOM_URL")
-	in.Record["812"]["CUSTOM_URL"] = "mock"
+	in.Record["812"]["CUSTOM_URL"] = "http://localhost:3001"
 	in.FS = fstest.MapFS{".env": {Data: []byte("CUSTOM_KEY='unterminated")}}
 	refuse(t, in, "B4", "unverified", ".env")
 }

@@ -3,6 +3,8 @@ package crawlsafe
 import (
 	"context"
 	"maps"
+	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -11,11 +13,36 @@ type Backend struct {
 	Start time.Time
 }
 
+type Pins map[string][]string
+
+func addresses(ips []string) []string {
+	sorted := slices.Clone(ips)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
+}
+
+// Preferred mirrors the proxy's IPv4-first localhost dial.
+func (pins Pins) Preferred() map[string]string {
+	out := make(map[string]string, len(pins))
+	for host, ips := range pins {
+		for i, ip := range ips {
+			addr, _ := netip.ParseAddr(ip)
+			if i == 0 || addr.Is4() {
+				out[host] = ip
+			}
+			if addr.Is4() {
+				break
+			}
+		}
+	}
+	return out
+}
+
 type Receipt struct {
 	ConfigHash     string
-	Pins           map[string]string
+	Pins           Pins
 	Backends       map[string]Backend
-	MocksID        string
+	MocksID        uint64
 	OIDCGeneration uint64
 }
 
@@ -24,7 +51,7 @@ func (r Receipt) Changed(now Receipt) string {
 	switch {
 	case r.ConfigHash != now.ConfigHash:
 		return "config hash changed"
-	case !maps.Equal(r.Pins, now.Pins):
+	case !maps.EqualFunc(r.Pins, now.Pins, func(a, b []string) bool { return slices.Equal(addresses(a), addresses(b)) }):
 		return "pinned addresses changed"
 	case len(r.Backends) != len(now.Backends):
 		return "backend set changed"
@@ -51,6 +78,9 @@ func (r Receipt) Changed(now Receipt) string {
 // a consistent snapshot on each tick.
 func (r Receipt) Watch(ctx context.Context, interval time.Duration, current func() Receipt, stop func(string)) {
 	r.Pins = maps.Clone(r.Pins)
+	for host, ips := range r.Pins {
+		r.Pins[host] = slices.Clone(ips)
+	}
 	r.Backends = maps.Clone(r.Backends)
 	if interval <= 0 {
 		interval = 2 * time.Second

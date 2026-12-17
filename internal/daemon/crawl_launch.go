@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,66 +75,69 @@ func (d *Daemon) recordLaunch(proc *process.ManagedProcess, record *crawlLaunch)
 	})
 }
 
-func (d *Daemon) envRecord(project string) crawlsafe.EnvRecord {
-	_, hash, _ := config.LoadAllowedConfigHash(project)
-	return d.launchRecords(project, hash)
-}
-
-// A token or variable override can change on reapproval. Never interpret a
-// classification from a previous config under the new provider table.
-func (d *Daemon) launchRecords(project, hash string) crawlsafe.EnvRecord {
-	out := crawlsafe.EnvRecord{}
-	d.crawlEnvs.Range(func(k, v any) bool {
-		proc, r := k.(*process.ManagedProcess), v.(*crawlLaunch)
-		if normalizePath(proc.ProjectPath) == normalizePath(project) && proc.IsRunning() && r.hash == hash {
-			out[proc.ID] = maps.Clone(r.values)
-		}
-		return true
-	})
-	return out
-}
-
 func (d *Daemon) projectPortOwner(port int) (string, string, bool) {
-	p, _ := d.crawlListener(port)
-	if p == nil {
+	p, pids, _ := d.crawlListener(port)
+	if len(pids) == 0 {
 		return "", "", false
 	}
 	return normalizePath(p.ProjectPath), p.ID, true
 }
 
 // Refuse ambiguous ports and PIDs from a different kernel under WSL.
-func (d *Daemon) crawlListener(port int) (*process.ManagedProcess, int) {
+func (d *Daemon) crawlListener(port int) (*process.ManagedProcess, []int, int) {
 	ctx, cancel := context.WithTimeout(d.ctx, 3*time.Second)
 	defer cancel()
 	local, windows := config.FindPIDsByPortTagged(ctx, port)
 	if windowsPIDsAreLocal {
 		local = append(local, windows...)
 	} else if len(windows) > 0 {
-		return nil, 0
+		return nil, nil, windows[0]
 	}
-	if len(local) != 1 {
-		return nil, 0
+	if len(local) == 0 {
+		return nil, nil, 0
 	}
+	slices.Sort(local)
+	local = slices.Compact(local)
 	pm := d.hub.ProcessManager()
-	pid := local[0]
-	if p := pm.GetByPID(pid); p != nil {
-		return p, local[0]
-	}
-	procs, err := scanProcs()
-	if err != nil {
-		return nil, 0
-	}
-	parents := map[int]int{}
-	for _, p := range procs {
-		parents[p.PID] = p.PPID
-	}
-	for parent := parents[pid]; parent > 1; parent = parents[parent] {
-		if p := pm.GetByPID(parent); p != nil {
-			return p, local[0]
+	var parents map[int]int
+	lookup := func(pid int) *process.ManagedProcess {
+		if p := pm.GetByPID(pid); p != nil {
+			return p
 		}
-		// A cycle cannot be a valid ancestry.
-		delete(parents, pid)
-		pid = parent
+		if parents == nil {
+			parents = map[int]int{}
+			procs, err := scanProcs()
+			if err != nil {
+				return nil
+			}
+			for _, p := range procs {
+				parents[p.PID] = p.PPID
+			}
+		}
+		// Bound the walk even if a process snapshot contains a cycle.
+		for steps := 0; steps < len(parents); steps++ {
+			pid = parents[pid]
+			if pid <= 1 {
+				break
+			}
+			if p := pm.GetByPID(pid); p != nil {
+				return p
+			}
+		}
+		return nil
 	}
-	return nil, 0
+	return sharedCrawlOwner(local, lookup)
+}
+
+// All workers must belong to the same lifetime of one managed process.
+func sharedCrawlOwner(pids []int, lookup func(int) *process.ManagedProcess) (*process.ManagedProcess, []int, int) {
+	var owner *process.ManagedProcess
+	for _, pid := range pids {
+		p := lookup(pid)
+		if p == nil || owner != nil && p != owner {
+			return p, nil, pid
+		}
+		owner = p
+	}
+	return owner, pids, pids[0]
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/config"
+	"github.com/standardbeagle/agnt/internal/mocks"
 )
 
 type Result struct {
@@ -35,7 +36,7 @@ type Resolver interface {
 
 // Owner resolves a listener through wrapper processes to its managed ancestor.
 type Owner interface {
-	Owner(port int) (projectPath, processID string, ok bool)
+	Owner(port int) (projectPath, processID string, pid int, ok bool)
 }
 
 type Inputs struct {
@@ -75,7 +76,9 @@ func Preflight(ctx context.Context, in Inputs) Report {
 	if !check(b3) {
 		return r
 	}
+	records := EnvRecord{}
 	for _, id := range ids {
+		records[id] = in.Record[id]
 		if in.Record[id] == nil {
 			check(unverified("B4", "missing launch environment for "+id))
 			return r
@@ -87,9 +90,9 @@ func Preflight(ctx context.Context, in Inputs) Report {
 		return r
 	}
 	table := ProviderTable(in.Config)
-	if check(B4(c.Providers, table, in.Record, files)) &&
-		check(B5(c.Providers, table, in.MockURL, in.Record, files, c.EnvPrecedence)) &&
-		check(B6(c, in.Record, files, in.IssuerURL)) {
+	if check(B4(c.Providers, table, records, files)) &&
+		check(B5(c.Providers, table, in.MockURL, records, files, c.EnvPrecedence)) &&
+		check(B6(c, records, files, in.IssuerURL)) {
 		r.Transition(Verifying)
 	}
 	return r
@@ -102,10 +105,10 @@ func B1(cfg *config.AgntConfig, approved bool) Result {
 	return pass("B1", "approved breakable declaration")
 }
 
-// B2 validates every answer before pinning the first. A hostname shared
+// B2 validates every answer and retains the complete answer set. A hostname shared
 // across ports is resolved once. No partial pins escape a refusal.
-func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Resolver) (Result, map[string]string, []int) {
-	pins := map[string]string{}
+func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Resolver) (Result, Pins, []int) {
+	pins := Pins{}
 	var ports []int
 	for i, raw := range append([]string{target}, c.APIOrigins...) {
 		kind := "api-origin"
@@ -140,12 +143,17 @@ func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Reso
 		if err != nil || len(ips) == 0 {
 			return fail("B2", kind+" "+host+" did not resolve"), nil, nil
 		}
+		seen := map[string]bool{}
 		for _, ip := range ips {
 			if !ip.IP.IsLoopback() {
 				return fail("B2", fmt.Sprintf("%s %s resolves to %s, not loopback", kind, host, ip.String())), nil, nil
 			}
+			value := ip.IP.String()
+			if !seen[value] {
+				pins[host] = append(pins[host], value)
+				seen[value] = true
+			}
 		}
-		pins[host] = ips[0].IP.String()
 	}
 	return pass("B2", fmt.Sprint(pins)), pins, ports
 }
@@ -161,12 +169,25 @@ func backendOwners(project string, ports []int, owner Owner) (Result, []string) 
 		return fail("B3", "missing backend ownership information"), nil
 	}
 	for _, port := range ports {
-		path, id, ok := owner.Owner(port)
+		path, id, pid, ok := owner.Owner(port)
+		listener := fmt.Sprintf("port %d", port)
+		if pid > 0 {
+			listener += fmt.Sprintf(" is held by pid %d", pid)
+		}
+		if id != "" {
+			listener += " (managed process " + id + ")"
+		}
 		if !ok || id == "" {
-			return fail("B3", fmt.Sprintf("port %d has no managed owner; start it with a declared script", port)), nil
+			if pid == 0 {
+				return fail("B3", listener+" has no managed owner; start it with a declared script"), nil
+			}
+			if id != "" {
+				return fail("B3", listener+"; cannot verify a single managed owner for all listeners"), nil
+			}
+			return fail("B3", fmt.Sprintf("port %d has no managed owner (pid %d); start it with a declared script", port, pid)), nil
 		}
 		if path != project {
-			return fail("B3", fmt.Sprintf("port %d is held by pid %s, which no script of this project started; start it with a declared script", port, id)), nil
+			return fail("B3", listener+", which no script of this project started; start it with a declared script"), nil
 		}
 		ids = append(ids, id)
 	}
@@ -196,10 +217,23 @@ func (r *Report) Verify(c *config.CrawlConfig, nonce string, reset func() error,
 	if !result.OK {
 		return r.Transition(Guarded)
 	}
-	return r.Transition(Breakable)
+	if err := r.Transition(Breakable); err != nil {
+		return err
+	}
+	for _, name := range c.Providers {
+		line := name + " has a documented live key shape"
+		if mocks.LiveKeyPattern(name) == nil {
+			line = name + " has no documented live key shape. B4 relies on the mock's configured token"
+		}
+		r.ResidualRisk += "\n" + line
+	}
+	return nil
 }
 
 func verifyCanaries(c *config.CrawlConfig, nonce string, reset func() error, get func(path, nonce string) error, calls func(string) []Call) Result {
+	if len(c.Providers) == 0 {
+		return pass("B7", "no providers declared")
+	}
 	if nonce == "" {
 		return fail("B7", "missing crawl nonce")
 	}

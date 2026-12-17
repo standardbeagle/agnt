@@ -54,7 +54,7 @@ const ResidualRisk = "- server-to-server calls to services that are **not** decl
 type Report struct {
 	State        State
 	Results      []Result
-	Pins         map[string]string
+	Pins         Pins
 	ResidualRisk string
 }
 
@@ -64,7 +64,7 @@ func (r *Report) Transition(next State) error {
 	case r.State == StatePreflight && (next == Guarded || next == Verifying):
 	case r.State == Verifying && (next == Guarded || next == Breakable):
 	case r.State == Breakable && next == Stopping:
-	case r.State == Stopping && next == Done:
+	case (r.State == Stopping || r.State == Guarded || r.State == Verifying) && next == Done:
 	default:
 		return fmt.Errorf("invalid crawl transition %s to %s", r.State, next)
 	}

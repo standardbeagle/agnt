@@ -16,7 +16,7 @@ func TestProviderTable(t *testing.T) {
 	}
 	for _, n := range mocks.Names() {
 		p := table[n]
-		if p.Name != n || len(p.CredentialVars) == 0 || !strings.HasPrefix(p.Doc, "https://") || !slices.Contains(p.BaseURLVars, "AGNT_MOCK_"+strings.ToUpper(n)+"_URL") {
+		if p.Name != n || len(p.CredentialVars) == 0 || !strings.HasPrefix(p.Doc, "https://") || slices.Contains(p.BaseURLVars, "AGNT_MOCK_"+strings.ToUpper(n)+"_URL") {
 			t.Fatal(n)
 		}
 		if p.Classify("SG.abc") != "unknown" || p.Classify("") != "unknown" {
@@ -76,7 +76,7 @@ func TestCrawlCredentialVariables(t *testing.T) {
 	}
 	for name, keys := range map[string]string{"ses": "AWS_ENDPOINT_URL_SESV2 AWS_ENDPOINT_URL", "resend": "RESEND_BASE_URL RESEND_API_URL"} {
 		for _, key := range strings.Fields(keys) {
-			r := B5([]string{name}, table, func(string) string { return "mock" }, EnvRecord{"app": {key: "elsewhere"}}, nil, "file")
+			r := B5([]string{name}, table, func(string) string { return "http://localhost:3123" }, EnvRecord{"app": {key: "elsewhere"}}, nil, "file")
 			if r.Status != "fail" || !strings.Contains(r.Refusal, key) {
 				t.Error(name, key, r)
 			}
