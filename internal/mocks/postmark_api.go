@@ -118,6 +118,12 @@ func pmOtherBytes(m object) int {
 	return n
 }
 
+// pmBytesFull refuses a send when what kept messages hold besides their
+// bodies (pmOtherLimit) is used up.
+func pmBytesFull() (object, bool) {
+	return pmFail(300, fmt.Sprintf("agnt mock: the Postmark mock's kept messages hold %d MB of senders, subjects, metadata and links, its limit, so this send was refused rather than forgetting older ones. Reset the mocks to go on.", pmOtherLimit>>20))
+}
+
 func pmLogFull() (object, bool) {
 	return pmFail(300, fmt.Sprintf("agnt mock: the Postmark mock has recorded %d messages, its limit, so this send was refused rather than forgetting older ones (a lost-response check must be able to find every send). Reset the mocks to go on.", pmMaxOutbound))
 }
@@ -643,8 +649,11 @@ func (p *postmark) activateBounce(q *Req) Reply {
 	// complaint on the same address stays (documented: deleting a HardBounce
 	// suppression is the equivalent of reactivating the bounce).
 	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason == "HardBounce" && b.info["Type"] == "HardBounce" && b.info["Inactive"] == true {
-		p.unsuppress(stream, b.email)
-		p.subscriptionChange(stream, b.email, "", false, "", "Customer")
+		if p.unsuppress(stream, b.email) {
+			// No SubscriptionChange when an unsubscribe still holds: the
+			// address does not start receiving mail again.
+			p.subscriptionChange(stream, b.email, "", false, "", "Customer")
+		}
 	}
 	return Reply{Status: 200, Body: object{"Message": "OK", "Bounce": before}}
 }

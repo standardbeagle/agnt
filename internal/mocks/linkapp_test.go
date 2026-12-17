@@ -389,8 +389,16 @@ func TestMessageLinks(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("links = %q, want %q", got, want)
 	}
-	if n := len(messageLinks(strings.Repeat(`<a href="http://a.test/`+randHex(2)+`">`, 200), "")); n > maxLinks {
-		t.Fatalf("kept %d links, more than %d", n, maxLinks)
+	var many strings.Builder
+	for i := range maxLinks + 5 {
+		fmt.Fprintf(&many, `<a href="http://a.test/%d">`, i)
+	}
+	links, cut := allLinks(many.String(), "")
+	if len(links) != maxLinks || !cut {
+		t.Fatalf("kept %d links (cut %v) of %d, want %d and cut", len(links), cut, maxLinks+5, maxLinks)
+	}
+	if got := messageLinks(`<a href="https://a.test/q?x=1.">x</a>`, ""); !slices.Equal(got, []string{"https://a.test/q?x=1."}) {
+		t.Fatalf("an href is exact, its last character too: %q", got)
 	}
 }
 

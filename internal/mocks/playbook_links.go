@@ -713,6 +713,11 @@ func linkResendAbuse(r *Run) error {
 				// The stranger's addresses have no account: setup is not run
 				// for them.
 				u1, u2 := l.address("unknown"), l.address("unknown")
+				// Each address has been asked for once before the probe, as the
+				// known one has, so a per-address cooldown treats all three
+				// alike.
+				l.startAs(probe, u1, false)
+				l.startAs(probe, u2, false)
 				k, a1, a2 := l.startAs(probe, known, false), l.startAs(probe, u1, false), l.startAs(probe, u2, false)
 				switch verdict, saw := sameReply(k, known, a1, u1, a2, u2); verdict {
 				case "unknown":
@@ -831,8 +836,11 @@ func messageLinksOf(htmlBody, text string) []string { return messageLinks(htmlBo
 // allLinks is messageLinks, and whether it stopped at maxLinks.
 func allLinks(htmlBody, text string) (out []string, cut bool) {
 	seen := map[string]bool{}
-	add := func(s string) {
-		s = strings.TrimRight(strings.TrimSpace(s), ".,;:!?)]}")
+	add := func(s string, prose bool) {
+		s = strings.TrimSpace(s)
+		if prose { // a link at the end of a sentence; an href is exact
+			s = strings.TrimRight(s, ".,;:!?)]}")
+		}
 		if !(strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")) || seen[s] {
 			return
 		}
@@ -844,10 +852,10 @@ func allLinks(htmlBody, text string) (out []string, cut bool) {
 		out = append(out, s)
 	}
 	for _, m := range hrefRe.FindAllStringSubmatch(htmlBody, -1) {
-		add(html.UnescapeString(m[1] + m[2]))
+		add(html.UnescapeString(m[1]+m[2]), false)
 	}
 	for _, m := range urlRe.FindAllString(text, -1) {
-		add(m)
+		add(m, true)
 	}
 	return out, cut
 }

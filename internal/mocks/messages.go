@@ -571,7 +571,7 @@ func (p *postmark) Info() Info {
 			"InlineCss is accepted and does nothing",
 			"The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message",
 			"On the search endpoints (messages, bounces, opens, clicks, suppressions), a query parameter the endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second. Endpoints that take no query parameters ignore them, as Postmark does",
-			"Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends",
+			"Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable, with their links. What kept messages hold besides bodies (senders, subjects, metadata, links) is capped at 32 MB, past which a send is refused. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends",
 		}}
 }
 func (p *postmark) Env() [][2]string { return nil }
@@ -736,8 +736,11 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	if len(active) == 0 {
 		return fail(406, "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: "+redact(strings.Join(inactive, ", "))+". Inactive recipients are ones that have generated a hard bounce, a spam complaint, or a manual suppression.")
 	}
-	if len(p.outbound) >= pmMaxOutbound || p.outboundOther+pmOtherBytes(m) > pmOtherLimit {
+	if len(p.outbound) >= pmMaxOutbound {
 		return pmLogFull()
+	}
+	if p.outboundOther+pmOtherBytes(m) > pmOtherLimit {
+		return pmBytesFull()
 	}
 	if orDefault(str(m["TrackLinks"]), "None") != "None" && len(p.tracked) >= pmMaxTracked {
 		return fail(300, fmt.Sprintf("agnt mock: the Postmark mock holds %d tracking links, its limit, so this send was refused. Reset the mocks to go on.", pmMaxTracked))

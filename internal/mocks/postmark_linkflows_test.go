@@ -214,6 +214,16 @@ func TestPostmarkUnsubscribeSurvivesReactivation(t *testing.T) {
 	if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"u@example.com","Subject":"s","TextBody":"t"}`); p.JSON["ErrorCode"] != float64(406) {
 		t.Fatalf("reactivating the bounce made an unsubscribed address mailable again: %s", p.Raw)
 	}
+	if got := r.must(r.postmark("GET", fmt.Sprintf("/bounces/%v", b["ID"]), ""), 200); got["Inactive"] != false {
+		t.Fatalf("the reactivated bounce still says Inactive: %v", got["Inactive"])
+	}
+	srv := r.set.Server("postmark")
+	srv.mu.Lock()
+	s, _ := srv.prov.(*postmark).suppressedOn("outbound", "u@example.com")
+	srv.mu.Unlock()
+	if s.Reason != "ManualSuppression" {
+		t.Fatalf("the unsubscribe underneath is back: %+v", s)
+	}
 }
 
 // A click names a whole link the message had, even after its body was
