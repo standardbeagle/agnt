@@ -542,9 +542,11 @@ The user accepted all four recommendations of the original spec (states.json rev
 3. **An unforwarded canary is reported as unverified.** When the app does not forward `X-Agnt-Crawl-Run`, B7 passes with "attribution: unverified", and the report says so. This is not a failure.
 4. **Breakable rests on the operator's declaration plus the checks.** The checks are evidence, not proof. Every breakable report states the residual risk in the fixed paragraph (§ 1).
 
-### Open questions from the statewalk revision
+### Decisions on the statewalk revision (user, 2026-12-17)
 
-1. **statewalk as a dependency.** statewalk is a .NET global tool that needs the .NET 10 runtime, and `tlc` also needs docker (`statewalk/README.md:24-37`). testwalk.kdl says statewalk is not a published package yet. Options: (a) require it as a separate install, with `agnt crawl` checking for it and printing the install command; (b) bundle a self-contained statewalk build with agnt's releases; (c) port the model parser and runner to Go inside agnt. Recommended: (a) now, because the live panel and `bindings_check` need only the model, which agnt can read through `statewalk contract --json`, and revisit (b) when statewalk publishes.
-2. **Licence.** statewalk is dual MIT / Apache-2.0 (`statewalk/README.md:203-214`), compatible with agnt's Apache-2.0, including if it is ever bundled. Confirm.
-3. **The beacon's name and shape.** `window.__agnt.state({...})` as specified, or a name that is not agnt-branded so other tools can read it too?
-4. **Pairs.** Required for "complete", or reported only (recommended: reported only, since pairs grow quadratically)?
+The user accepted all four recommendations:
+
+1. **statewalk is a separate install.** `agnt crawl` checks for statewalk 1.1 or later and prints the install command when it is missing. Bundling (option b) is revisited when statewalk publishes; porting it to Go (option c) is not planned.
+2. **Licence confirmed.** statewalk's dual MIT / Apache-2.0 licence is compatible with agnt's Apache-2.0, bundled or not.
+3. **The beacon is not agnt-branded:** `window.__appState(...)`. Other tools can read it too. Every `window.__agnt.state` in this spec means `window.__appState`; the C3 build renames it.
+4. **Pairs are reported only.** They are never required for "complete", because they grow quadratically.
