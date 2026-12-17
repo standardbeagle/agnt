@@ -34,6 +34,12 @@ for model in "$here"/unprotected/*.kdl; do
     out=$reports/$step-$name
     json=$(statewalk "$step" "$model" --out "$out" --json 2>"$out.stderr")
     rc=$?
+    # TLC's container leaves its states/ directory owned by root, which the caller (testwalk's
+    # teardown, a later rm) cannot remove. Remove it the same way it was made.
+    if [ "$step" = tlc ] && [ -d "$out/states" ] && ! rm -rf "$out/states" 2>/dev/null; then
+      docker run --rm --network none --label "tman.run=${TMAN_RUN_ID:-expect-violations}" \
+        -v "$out":/o eclipse-temurin:21-jre rm -rf /o/states >/dev/null 2>&1 || true
+    fi
     case "$step:$rc" in
       check:1)
         n=$(grep -o '"kind": *"invariant"' <<<"$json" | wc -l)
