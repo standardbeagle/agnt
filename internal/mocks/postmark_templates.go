@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"fmt"
 	"html"
 	"regexp"
 	"slices"
@@ -217,6 +218,12 @@ func (p *postmark) templateFields(f object, t *pmTemplate, create bool) (object,
 }
 
 func (p *postmark) createTemplate(q *Req) Reply {
+	if q.Form == nil {
+		return pmErr(422, 402, "Invalid JSON")
+	}
+	if p.size() >= maxObjects {
+		return pmErr(422, 300, fmt.Sprintf("agnt mock: the Postmark mock holds %d bounces, suppressions and templates, its limit; reset the mocks", maxObjects))
+	}
 	t := &pmTemplate{}
 	if r, ok := p.templateFields(q.Form, t, true); !ok {
 		return Reply{Status: 422, Body: r}
@@ -533,6 +540,12 @@ func pmSuggest(nodes []*pmNode, into map[string]any) {
 // validateTemplate is POST /templates/validate: each part's validity, errors
 // and rendered content, and the suggested model (observed shape).
 func (p *postmark) validateTemplate(q *Req) Reply {
+	if q.Form == nil {
+		return pmErr(422, 402, "Invalid JSON")
+	}
+	if v, ok := q.Form["TestRenderModel"]; ok && v != nil && asMap(v) == nil {
+		return pmErr(422, 403, "Invalid request field(s): Request.TestRenderModel")
+	}
 	model := asMap(q.Form["TestRenderModel"])
 	given := model != nil
 	if !given {

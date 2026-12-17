@@ -74,6 +74,9 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 	now := p.srv.set.Now()
 	switch name {
 	case "spam_complaint":
+		if p.size() >= maxObjects {
+			return nil, fmt.Errorf("the Postmark mock holds %d bounces, suppressions and templates, its limit; reset the mocks", maxObjects)
+		}
 		// Documented: a SpamComplaint record and webhook, the address
 		// deactivated with CanActivate false, and suppressed on the stream.
 		r, err := recipient()
@@ -103,6 +106,11 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		if !validAddr(email) || p.stream(stream) == nil {
 			return nil, fmt.Errorf("unsubscribe needs message_id (and optionally recipient), or email and a stream this server has")
 		}
+		if have, ok := p.suppressedOn(stream, email); ok {
+			// Already suppressed for a stronger reason: nothing changes, and
+			// the webhook would contradict the suppressions dump.
+			return object{"suppressed": bare(email), "stream": stream, "note": "already suppressed (" + have.Reason + ")"}, nil
+		}
 		p.suppress(stream, email, "ManualSuppression", "Recipient", now)
 		p.subscriptionChange(stream, email, msgID, true, "ManualSuppression", "Recipient")
 		return object{"suppressed": bare(email), "stream": stream}, nil
@@ -118,7 +126,7 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 			return nil, fmt.Errorf("message %s has no HtmlBody: open tracking is a pixel in the HTML part, so Postmark records no open for a text-only message", msgID)
 		}
 		o := pmClient()
-		maps.Copy(o, object{"RecordType": "Open", "MessageStream": m.stream, "FirstOpen": len(m.opens) == 0, "Platform": "WebMail", "ReadSeconds": 5,
+		maps.Copy(o, object{"RecordType": "Open", "MessageStream": m.stream, "FirstOpen": !slices.ContainsFunc(m.opens, func(o object) bool { return o["Recipient"] == r }), "Platform": "WebMail", "ReadSeconds": 5,
 			"MessageID": m.id, "Metadata": pmRedactMeta(m.meta), "ReceivedAt": pmSubmitted(now), "Tag": m.tag, "Recipient": r})
 		m.opens = append(m.opens, o)
 		p.emitPM(p.srv.set.ids.uuid(), "Open", o)

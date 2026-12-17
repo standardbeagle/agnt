@@ -607,7 +607,8 @@ func (p *postmark) Fail(q *Req, why Failure, status int, msg string) Reply {
 		// Observed: a body that is not JSON is 422, ErrorCode 402, "Invalid JSON".
 		status, code, msg = 422, 402, "Invalid JSON"
 	case status == 401:
-		code = 10
+		// Observed: Postmark's text for a token it does not accept.
+		code, msg = 10, "Request does not contain a valid Server token."
 	case status == 503:
 		code = 100
 	case status >= 500 && why == FailFault:

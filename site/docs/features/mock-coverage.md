@@ -723,7 +723,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - InlineCss is accepted and does nothing
 - The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message
 - A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second
-- Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 20,000 messages a send is refused until a reset, rather than forgetting old sends
+- Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends
 
 | Supported operation | Tier | Note |
 |---|---|---|

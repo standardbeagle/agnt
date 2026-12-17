@@ -280,6 +280,9 @@ func (h *Hooks) tryScheduled(e *Event, gen int) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if gen != h.gen || h.ctx.Err() != nil {
+		return // reset or closed during the attempt
+	}
 	h.busy++
 	h.timers = append(h.timers, time.AfterFunc(e.Retry[e.tries-1], func() {
 		h.mu.Lock()
