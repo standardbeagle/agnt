@@ -215,9 +215,22 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 	// project gate from that scan to its own removal). Released with the
 	// session gate, before the autostart: a cleanup that runs after that sees
 	// this session registered.
+	//
+	// A re-registration may name no project ("" or "."): it then keeps the
+	// existing entry's project (below), so that is the project it joins and
+	// the gate it must hold. The session gate is held, so the entry cannot
+	// change between this lookup and the merge.
+	lockPath := session.ProjectPath
+	if lockPath == "" || lockPath == "." {
+		if existing, ok := d.sessionRegistry.Get(session.Code); ok {
+			existing.mu.RLock()
+			lockPath = existing.ProjectPath
+			existing.mu.RUnlock()
+		}
+	}
 	unlockProject := func() {}
-	if session.ProjectPath != "" {
-		unlockProject = d.projectLifecycle.lock(session.ProjectPath)
+	if lockPath != "" && lockPath != "." {
+		unlockProject = d.projectLifecycle.lock(lockPath)
 	}
 	projectLocked := true
 	defer func() {
