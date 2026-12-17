@@ -207,6 +207,27 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	// Screenshots of the library page, for review (AGNT_DESIGNLIB_SHOTS=dir).
 	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {
 		captureLibraryView(t, view, out)
+		ov, err := c.DesignLibrary("SUMMARY", scope, nil)
+		require.NoError(t, err)
+		b, _ := json.MarshalIndent(ov, "", "  ")
+		require.NoError(t, os.WriteFile(filepath.Join(out, "summary-overview.json"), b, 0o644))
+		ol, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "outliers"})
+		require.NoError(t, err)
+		b, _ = json.MarshalIndent(ol, "", "  ")
+		require.NoError(t, os.WriteFile(filepath.Join(out, "summary-outliers.json"), b, 0o644))
+	}
+
+	// Export: a DESIGN.md with the site's names, no off-system token.
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"name": "Harbor"})
+	require.NoError(t, err)
+	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(md), `brand: "#2563eb"`)
+	assert.Contains(t, string(md), "Don't use #2463eb")
+	front := string(md)[:strings.Index(string(md)[4:], "---\n")+4]
+	assert.NotContains(t, front, "#2463eb")
+	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(out, "DESIGN.md"), md, 0o644))
 	}
 }
 
