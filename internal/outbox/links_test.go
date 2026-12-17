@@ -74,7 +74,8 @@ func TestLinkCheck_AppLinksGoThroughTheProxyWithHEADOnly(t *testing.T) {
 		<a href="http://localhost:3000/boom">boom</a>
 		<a href="http://localhost:3000/nohead">nohead</a>
 		<a href="http://localhost:3000/private">account</a>
-		<img src="http://localhost:3000/logo.png"><img src="http://localhost:3000/page-as-image">`}
+		<img src="http://localhost:3000/logo.png"><img src="http://localhost:3000/page-as-image">
+		<link rel="stylesheet" href="http://localhost:3000/ok">`}
 	rep := CheckLinks(context.Background(), m, LinkCheckOptions{AppOrigins: []string{"http://localhost:3000"}, ProxyOrigin: proxy.URL})
 
 	for _, meth := range methods {
@@ -108,6 +109,9 @@ func TestLinkCheck_AppLinksGoThroughTheProxyWithHEADOnly(t *testing.T) {
 	}
 	if f := findLink(t, rep, "http://localhost:3000/page-as-image"); f.Result != LinkError || !hasProblem(f, "used as an image") {
 		t.Errorf("html as image: %+v", f)
+	}
+	if f := findStylesheet(rep); f.Result != LinkWarn || !hasProblem(f, "inline the styles") || f.Status != 200 {
+		t.Errorf("linked stylesheet: %+v", f)
 	}
 	if rep.OK+rep.Warnings+rep.Errors+rep.Skipped != len(rep.Links) {
 		t.Errorf("counts do not add up: %+v", rep)
@@ -285,4 +289,13 @@ func TestLinkCheck_CapListsTheRestAsNotChecked(t *testing.T) {
 	if rep.Skipped != 5 || len(rep.Notes) == 0 || !strings.Contains(rep.Notes[0], "not checked") {
 		t.Errorf("the cap is not said: skipped=%d notes=%v", rep.Skipped, rep.Notes)
 	}
+}
+
+func findStylesheet(rep LinkReport) LinkFinding {
+	for _, f := range rep.Links {
+		if f.Kind == "stylesheet" {
+			return f
+		}
+	}
+	return LinkFinding{}
 }

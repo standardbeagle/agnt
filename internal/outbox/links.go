@@ -37,7 +37,8 @@ const (
 
 // LinkFinding is one link in a message and what the check found.
 type LinkFinding struct {
-	// Kind is "link" (an href) or "image" (an img src).
+	// Kind is "link" (an href), "image" (an img src) or "stylesheet" (a
+	// linked stylesheet, which many mail clients drop).
 	Kind string `json:"kind"`
 	// Part is "html" or "text": where the link was found.
 	Part string `json:"part"`
@@ -59,7 +60,10 @@ type LinkFinding struct {
 type LinkReport struct {
 	Links []LinkFinding `json:"links"`
 	// Counts by Result.
-	OK, Warnings, Errors, Skipped int
+	OK       int `json:"ok"`
+	Warnings int `json:"warnings"`
+	Errors   int `json:"errors"`
+	Skipped  int `json:"not_checked"`
 	// Notes apply to the message as a whole (a development address, a cap).
 	Notes []string `json:"notes,omitempty"`
 }
@@ -118,6 +122,11 @@ func ExtractLinks(m *Message) []LinkFinding {
 					case atom.Img:
 						if v, ok := attr(n, "src"); ok {
 							out = append(out, LinkFinding{Kind: "image", Part: "html", URL: strings.TrimSpace(v)})
+						}
+					case atom.Link:
+						rel, _ := attr(n, "rel")
+						if v, ok := attr(n, "href"); ok && strings.Contains(strings.ToLower(rel), "stylesheet") {
+							out = append(out, LinkFinding{Kind: "stylesheet", Part: "html", URL: strings.TrimSpace(v)})
 						}
 					}
 				}
@@ -517,6 +526,9 @@ func (c *linkChecker) fetch(ctx context.Context, f *LinkFinding, u *url.URL) {
 			f.problem(LinkError, "fails on the server: %d", resp.StatusCode)
 		case resp.StatusCode >= 400:
 			f.problem(LinkWarn, "answered %d (it may need the person to be signed in)", resp.StatusCode)
+		}
+		if f.Kind == "stylesheet" {
+			f.problem(LinkWarn, "is a linked stylesheet; Gmail and other clients drop these, so inline the styles")
 		}
 		if f.Kind == "image" && resp.StatusCode < 300 {
 			if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "image/") {

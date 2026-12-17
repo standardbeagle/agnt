@@ -1006,12 +1006,20 @@ outbox {
     // smtp-port 1025       // pin the mail port; default: any free one
     // notifications false  // leave the page's Notification API alone
     // enabled false        // keep the block, turn it off
+    // production-url "https://app.example.com"  // the checks: see below
+    // check-external-links true
+    // spamc "/usr/bin/spamc"
+    // spamd "127.0.0.1:783"
 }
 ```
 
 | Key | Default | What it does |
 |---|---|---|
 | `enabled` | `true` | `false` keeps the block and turns the outbox off. |
+| `production-url` | none | The origin the project's mail links to in production (http or https with a host, checked when the file is read). The `check` action then reports any link to a development address as an error, and checks links to this origin against the app through the dev proxy. |
+| `check-external-links` | `false` | Lets the `check` action request links to other sites (`HEAD` only, no cookies). Without it the check reaches only the project's app and mocks. A link that resolves to a private, loopback, link-local or CGNAT address is refused either way. |
+| `spamc` | `spamc` on PATH | The SpamAssassin client the spam check runs; `"off"` turns the check off. agnt starts it as the user, from the approved file. |
+| `spamd` | spamc's default | spamd's `host:port`; must be loopback (checked when the file is read). |
 | `smtp-port` | `0` (any free port) | The mail catcher's port on `127.0.0.1`. Pin it for an app that reads its mail server from a file. If it is taken, a free port is used and the startup log says so (`outbox_port_taken`). |
 | `notifications` | `true` | Record the page's and its service worker's notifications. They are still shown. |
 
