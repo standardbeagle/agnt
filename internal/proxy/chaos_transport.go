@@ -62,8 +62,9 @@ func (ct *ChaosTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	// Check for packet loss (drop request entirely)
 	if ct.engine.ShouldDrop(rules) && ct.engine.HasRuleType(rules, ChaosPacketLoss) {
-		// Return a connection refused error
-		return nil, &chaosError{message: "chaos: connection dropped (packet loss)"}
+		// The request never reaches the upstream; the caller's connection is
+		// dropped (errorHandler), as the mocks drop it.
+		return nil, ErrChaosPacketLoss
 	}
 
 	// Check for stale delay (very long delays)
@@ -124,6 +125,10 @@ func isWebSocketUpgrade(req *http.Request) bool {
 	return req.Header.Get("Upgrade") == "websocket" ||
 		req.Header.Get("Connection") == "Upgrade"
 }
+
+// ErrChaosPacketLoss is the packet_loss rule's error: the request never
+// reached the upstream, and the caller's connection is dropped with no answer.
+var ErrChaosPacketLoss error = &chaosError{message: "chaos: connection dropped (packet loss)"}
 
 // ErrChaosLostResponse is the lost_response rule's error: the upstream handled
 // the request and its answer was thrown away. The dev proxy's error handler

@@ -543,7 +543,8 @@ func (p *postmark) Info() Info {
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader + "; with no made template, its subject is 'Template <alias>' and its text is the model",
 			"Made templates render {{ name }}, {{ a.b }} and {{{ raw }}} and a layout's {{{ @content }}}; Mustachio sections and loops are left as written, and InlineCss does nothing",
 			"The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each; message text and HTML are cut at 256 KB each and 32 MB in all, oldest first); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)",
-			"Searches apply the filters Postmark documents, in Postmark's time zone (US Eastern), and like Postmark search only the outbound stream unless messagestream names another; another query parameter is refused with 501 rather than ignored. emailFilter matches the whole address",
+			"Searches apply the filters Postmark documents, in Postmark's time zone (US Eastern), and like Postmark search only the outbound stream unless messagestream names another; another query parameter, or one given twice, is refused with 501 rather than ignored. emailFilter matches the whole address, and a metadata_ key matches as written",
+			"Request bodies are capped at 2 MB (Postmark accepts 10 MB per message); a larger one is 413",
 			"Errors carry Postmark's documented ErrorCode (10, 100, 101, 300, 402, 406, 410, 700, 701, 1000, 1001, 1003, 1101). A status Postmark documents no code for (an injected 429, 404 or other 4xx, and agnt's own 501 and 402 refusals) carries ErrorCode 0, so read the HTTP status first",
 			"An address at " + pmInactiveDomain + " hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/{id}/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)"}}
 }
@@ -660,13 +661,21 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 			inactive = append(inactive, redact(bare(a)))
 		}
 	}
-	if len(p.inactive) >= maxMessages {
-		// The bounce log keeps the last bounce of every inactive address
-		// (it is the only way to reactivate it), so it cannot keep more.
-		return fail(300, "agnt mock: "+strconv.Itoa(maxMessages)+" addresses are inactive, this mock's limit. Reset the mocks to go on.")
-	}
 	if len(inactive) > 0 {
 		return fail(406, "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: "+clip(strings.Join(inactive, ", "), 200)+". Inactive recipients are ones that have generated a hard bounce or a spam complaint.")
+	}
+	// The bounce log keeps the last bounce of every inactive address (it is
+	// the only way to reactivate it), so it cannot hold more than maxMessages.
+	// Count the addresses this send would make inactive, not only those
+	// already inactive: one message can name 50.
+	adding := map[string]bool{}
+	for _, a := range pmTo(m) {
+		if k := strings.ToLower(bare(a)); !p.inactive[k] && (pmDeactivates(a) || slices.Contains(p.bounces, k)) {
+			adding[k] = true
+		}
+	}
+	if len(adding) > 0 && len(p.inactive)+len(adding) > maxMessages {
+		return fail(300, "agnt mock: this send would make more than "+strconv.Itoa(maxMessages)+" addresses inactive, this mock's limit. Reset the mocks to go on.")
 	}
 	id := p.srv.set.ids.uuid()
 	at := p.srv.set.Now()

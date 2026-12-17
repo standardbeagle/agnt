@@ -237,40 +237,19 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 		return detach(op.Do(q)), false
 	}
 
-	key := ""
-	if p := srv.prov.Idempotency(); p != nil && strings.Contains(p.Methods, q.Method) {
-		if v := q.Header.Get(p.Header); v != "" {
-			call.IdempotencyKey = redact(v)
-			sum := sha256.Sum256([]byte(v))
-			call.keyHash = hex.EncodeToString(sum[:])
-			key = p.scoped(op, v)
-			srv.mu.Lock()
-			busy := srv.inflight[key]
-			srv.inflight[key] = true
-			srv.mu.Unlock()
-			if busy {
-				return srv.prov.Fail(q, FailInFlight, 409, ""), false
-			}
-			defer func() {
-				srv.mu.Lock()
-				delete(srv.inflight, key)
-				srv.mu.Unlock()
-			}()
-		}
-	}
-
 	// Faults are decided once, here, before anything happens. They act out
 	// in a fixed order, the way the provider would fail:
 	//   - packet_loss: the request never arrives, so nothing is done;
-	//   - http_error: the provider refuses, so nothing is done;
+	//   - http_error: the provider refuses (an outage answers before it checks
+	//     credentials), so nothing is done;
 	//   - otherwise the work is done, then lost_response loses the answer;
-	//   - latency delays whatever answer there is, after the work, so a caller
-	//     that times out on a slow provider still finds the work done.
+	//   - latency delays whatever answer there is, a drop included, after the
+	//     work, so a caller that times out on a slow provider finds it done.
 	// A matched rule that a stronger one pre-empts gets its hit back and is not
-	// named in the call's log.
+	// named in the call's log. The path is matched without the query string.
 	ctx := context.WithValue(context.WithValue(q.Context(), ctxReq, q), ctxCall, op)
 	hr := q.Request.Clone(ctx)
-	hr.URL = &url.URL{Path: q.URL.Path, RawQuery: q.URL.RawQuery}
+	hr.URL = &url.URL{Path: q.URL.Path}
 	rules := srv.faults.MatchingRules(hr)
 	if len(rules) > 0 && !srv.advanced() {
 		// The license is checked per request, as for the Pro mocks. A request
@@ -314,6 +293,31 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 		}
 		return srv.prov.Fail(q, FailFault, code, msg), false
 	}
+
+	// The idempotency key is in flight only while the work runs: a retry
+	// during a fault's delay afterwards finds the stored answer, as on the
+	// provider, and a dropped request never held it.
+	if p := srv.prov.Idempotency(); p != nil && strings.Contains(p.Methods, q.Method) {
+		if v := q.Header.Get(p.Header); v != "" {
+			call.IdempotencyKey = redact(v)
+			sum := sha256.Sum256([]byte(v))
+			call.keyHash = hex.EncodeToString(sum[:])
+			key := p.scoped(op, v)
+			srv.mu.Lock()
+			inflight := srv.inflight // a reset swaps the map; release in this one
+			busy := inflight[key]
+			inflight[key] = true
+			srv.mu.Unlock()
+			if busy {
+				return srv.prov.Fail(q, FailInFlight, 409, ""), false
+			}
+			defer func() {
+				srv.mu.Lock()
+				delete(inflight, key)
+				srv.mu.Unlock()
+			}()
+		}
+	}
 	resp, err := srv.execute(hr)
 	if err != nil {
 		return srv.prov.Fail(q, FailFault, 500, err.Error()), false
@@ -322,31 +326,36 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	if !ok {
 		return srv.prov.Fail(q, FailFault, 500, "agnt mock: no answer"), false
 	}
-	if faultKind(acted) == proxy.ChaosLostResponse {
-		// The answer the caller never saw is kept in the log: a lost 401 did
-		// no work, a lost 200 did.
-		lostReply := holder.reply
-		call.Fault += fmt.Sprintf(": the answer was lost; it would have been %d", lostReply.Status)
-		wait() // a latency fault holds the drop too
-		if b := lostReply.Raw; b != nil || lostReply.Body != nil {
+	call.Replayed = q.replay
+	// unseen keeps, in the log, an answer the caller never got: a lost 401
+	// did no work, a lost 200 did.
+	unseen := func(why string) {
+		r := holder.reply
+		call.Fault = strings.TrimPrefix(call.Fault+fmt.Sprintf(": %s; it would have been %d", why, r.Status), ": ")
+		if b := r.Raw; b != nil || r.Body != nil {
 			if b == nil {
-				b = jsonBytes(lostReply.Body)
+				b = jsonBytes(r.Body)
 			}
-			call.Response = "(lost) " + redactClip(string(b), maxLogged)
+			call.Response = "(not received) " + redactClip(string(b), maxLogged)
 		}
+	}
+	if faultKind(acted) == proxy.ChaosLostResponse {
+		unseen("the answer was lost")
+		wait() // a latency fault holds the drop too
 		return Reply{}, true
 	}
 	if !wait() {
+		unseen("the caller gave up during the delay")
 		return Reply{}, true
 	}
 	if holder.reply.Delay > 0 {
 		select {
 		case <-time.After(holder.reply.Delay):
 		case <-q.Context().Done():
+			unseen("the caller gave up during the delay")
 			return Reply{}, true
 		}
 	}
-	call.Replayed = q.replay
 	return holder.reply, false
 }
 

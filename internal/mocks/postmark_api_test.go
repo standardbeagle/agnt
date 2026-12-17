@@ -3,6 +3,7 @@ package mocks
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -410,15 +411,47 @@ func TestPostmarkToDateOnAClockChangeDay(t *testing.T) {
 	}
 }
 
-// Once maxMessages addresses are inactive, sends are refused: the bounce log
-// could not keep a way back for another.
+// The inactive limit counts the addresses a send would make inactive, so one
+// 50-recipient send cannot push an inactive address's only bounce out of the
+// log; an already-inactive recipient is still 406, not the limit.
 func TestPostmarkInactiveLimit(t *testing.T) {
 	old := maxMessages
-	maxMessages = 2
+	maxMessages = 3
 	t.Cleanup(func() { maxMessages = old })
 	r := newRig(t, "postmark")
-	for i := range 2 {
-		r.must(r.postmark("POST", "/email", fmt.Sprintf(`{"From":"a@example.com","To":"r%d@%s","Subject":"s","TextBody":"t"}`, i, pmInactiveDomain)), 200)
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"r0@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 200)
+	three := `{"From":"a@example.com","To":"r1@` + pmInactiveDomain + `, r2@` + pmInactiveDomain + `, r3@` + pmInactiveDomain + `","Subject":"s","TextBody":"t"}`
+	pmCode(t, r.postmark("POST", "/email", three), 422, 300)
+	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"r0@`+pmInactiveDomain+`","Subject":"s","TextBody":"t"}`), 422, 406)
+	r.must(r.postmark("POST", "/email", pmSend), 200) // active recipients still work
+	if n := len(pmList(t, r.postmark("GET", "/bounces?count=10&offset=0&inactive=true", ""), "Bounces")); n != 1 {
+		t.Fatalf("%d inactive bounces, want the one", n)
 	}
-	pmCode(t, r.postmark("POST", "/email", pmSend), 422, 300)
+}
+
+// A ReceivedAt read back, seven fractional digits and all, works as an exact
+// fromdate and todate for its own message.
+func TestPostmarkExactReceivedAtFindsItsMessage(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	r.must(r.postmark("POST", "/email", pmSend), 200)
+	at := pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0", ""), "Messages")[0].(map[string]any)["ReceivedAt"].(string)
+	q := "/messages/outbound?count=10&offset=0&fromdate=" + url.QueryEscape(at) + "&todate=" + url.QueryEscape(at)
+	if n := len(pmList(t, r.postmark("GET", q, ""), "Messages")); n != 1 {
+		t.Fatalf("fromdate=todate=%s found %d", at, n)
+	}
+}
+
+// Metadata is shown redacted, and still searched as sent.
+func TestPostmarkMetadataRedactedButSearchable(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	secret := "sk_test_" + strings.Repeat("a1", 16)
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t","Metadata":{"order":"o-1","key":"`+secret+`"}}`), 200)
+	got := r.postmark("GET", "/messages/outbound?count=10&offset=0&metadata_key="+secret, "")
+	l := pmList(t, got, "Messages")
+	if len(l) != 1 {
+		t.Fatalf("search by the sent value found %d", len(l))
+	}
+	if strings.Contains(got.Raw, secret) {
+		t.Errorf("the secret metadata value is shown: %s", got.Raw)
+	}
 }

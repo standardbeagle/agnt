@@ -219,6 +219,8 @@ func (s *Set) Start(id, service string, seed uint64) (*Report, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	r.ctx = ctx
 	done := make(chan struct{})
+	s.faultMu.Lock()
+	defer s.faultMu.Unlock()
 	s.mu.Lock()
 	if s.runs.name != "" {
 		name := s.runs.name

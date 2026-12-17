@@ -44,6 +44,9 @@ type Fault struct {
 	FaultSpec
 	// Applied counts the requests the fault has acted on.
 	Applied int64 `json:"applied"`
+	// Warning says when the path and methods match none of the service's
+	// operations, so the fault would never act (a typo in the path).
+	Warning string `json:"warning,omitempty"`
 }
 
 // FaultTypes are the kinds AddFault accepts.
@@ -68,6 +71,8 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	if srv == nil {
 		return Fault{}, fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
 	}
+	s.faultMu.Lock()
+	defer s.faultMu.Unlock()
 	if name := s.State().Running; name != "" {
 		return Fault{}, fmt.Errorf("the playbook %s is running and sets its own faults; wait for its report", name)
 	}
@@ -139,7 +144,38 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	}
 	// Outside srv.mu: OnChange reads the mocks' state back.
 	s.changed()
-	return faultOf(rule, 0), nil
+	out := faultOf(rule, 0)
+	srv.mu.Lock()
+	ops := srv.prov.Ops()
+	srv.mu.Unlock()
+	if !reachesAnOp(ops, f.Path, rule.Methods) {
+		out.Warning = "no operation this mock serves matches this path and these methods, so the fault will not act on any supported call; check the path (a regular expression on the request path, without the query string)"
+	}
+	return out, nil
+}
+
+// reachesAnOp reports whether a fault's path and methods match one of the
+// service's operations, with each {param} in an operation's path filled in.
+// It is a hint: a miss is a warning, never a refusal.
+func reachesAnOp(ops []Op, path string, methods []string) bool {
+	re, err := regexp.Compile(path)
+	if err != nil {
+		return false
+	}
+	param := regexp.MustCompile(`\{[^}]*\}`)
+	for _, op := range ops {
+		if len(methods) > 0 && !slices.Contains(methods, op.Method) {
+			continue
+		}
+		// A path parameter is filled with a few shapes of id; a regular
+		// expression that takes none of them likely matches no real request.
+		for _, id := range []string{"1", "x", "x1", "pi_1A2b", "3fa85f64-5717-4562-b3fc-2c963f66afa6"} {
+			if re.MatchString(param.ReplaceAllString(op.Path, id)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ClearFaults removes the faults the tool installed on a service, or on every
@@ -148,6 +184,8 @@ func (s *Set) ClearFaults(service, id string) error {
 	if service != "" && s.servers[service] == nil {
 		return fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
 	}
+	s.faultMu.Lock()
+	defer s.faultMu.Unlock()
 	if name := s.State().Running; name != "" {
 		return fmt.Errorf("the playbook %s is running and sets its own faults; wait for its report", name)
 	}

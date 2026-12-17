@@ -273,7 +273,9 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 	// is logged here. It is an injected fault, not an upstream failure, so
 	// the pool is not flushed and the outage budget is not charged. Status 0
 	// records that no response was sent, and raises no incident.
-	if errors.Is(err, ErrChaosLostResponse) {
+	// packet_loss is the same for the caller: a dropped connection, never a
+	// 502 (a 502 says the request arrived), and not an upstream failure.
+	if errors.Is(err, ErrChaosLostResponse) || errors.Is(err, ErrChaosPacketLoss) {
 		if rec != nil {
 			rec.proxyErr = errStr
 			rec.statusCode = 0

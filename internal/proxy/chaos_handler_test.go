@@ -207,3 +207,30 @@ func TestHandleProxy_LostResponseDropsTheConnection(t *testing.T) {
 	}
 	require.Equal(t, 1, n, "one entry per request")
 }
+
+// packet_loss through the dev proxy drops the caller's connection, as on the
+// mocks: a 502 would tell the caller its request arrived. The upstream never
+// sees the request.
+func TestHandleProxy_PacketLossDropsTheConnection(t *testing.T) {
+	ps := newChaosTestProxy(t, `{"ok":true}`, &ChaosRule{ID: "drop", Type: ChaosPacketLoss, Enabled: true})
+	front := httptest.NewServer(http.HandlerFunc(ps.handleProxy))
+	t.Cleanup(front.Close)
+
+	resp, err := http.Post(front.URL+"/email", "application/json", strings.NewReader(`{}`))
+	if err == nil {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("packet_loss: client got a response (status %d, body %q); want a dropped connection", resp.StatusCode, b)
+	}
+	var found *HTTPLogEntry
+	require.Eventually(t, func() bool {
+		for _, e := range ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}}) {
+			if e.HTTP != nil && strings.Contains(e.HTTP.URL, "/email") {
+				found = e.HTTP
+			}
+		}
+		return found != nil
+	}, 10*time.Second, 20*time.Millisecond, "the dropped request has no traffic-log entry")
+	require.Contains(t, found.Error, "packet loss")
+	require.Zero(t, found.StatusCode)
+}

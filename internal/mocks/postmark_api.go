@@ -29,6 +29,7 @@ type pmMessage struct {
 	view   object // OutboundMessageDetail
 	text   string
 	html   string
+	meta   any // the Metadata as sent, for metadata_ search; view holds it redacted
 	events []object
 	size   int // bytes counted toward pmOutboundBytes
 }
@@ -93,12 +94,12 @@ func (p *postmark) record(id string, m object, at time.Time) *pmMessage {
 		meta = object{}
 	}
 	trackLinks := orDefault(str(m["TrackLinks"]), "None")
-	msg := &pmMessage{id: id, at: at, text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
-		view: object{"Tag": str(m["Tag"]), "MessageID": id, "MessageStream": orDefault(str(m["MessageStream"]), "outbound"),
+	msg := &pmMessage{id: id, at: at.Truncate(pmTick), meta: meta, text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
+		view: object{"Tag": clip(str(m["Tag"]), 1000), "MessageID": id, "MessageStream": clip(orDefault(str(m["MessageStream"]), "outbound"), 100),
 			"To": pmPairs(m["To"]), "Cc": pmPairs(m["Cc"]), "Bcc": pmPairs(m["Bcc"]), "Recipients": recipients,
 			"ReceivedAt": pmTime(at), "From": redact(clip(str(m["From"]), 1000)), "Subject": redact(clip(str(m["Subject"]), 2000)),
 			"Attachments": pmAttachments(m["Attachments"]), "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
-			"Metadata": meta, "Sandboxed": false}}
+			"Metadata": pmRedactMeta(meta), "Sandboxed": false}}
 	msg.size = len(msg.text) + len(msg.html) + len(jsonBytes(msg.view))
 	p.outbound = append(p.outbound, msg)
 	p.outboundBytes += msg.size
@@ -128,10 +129,11 @@ func (p *postmark) recordBounce(e object, at time.Time, deactivated bool) {
 	// Redacted and cut as the outbound log is: the API is read back into tool
 	// output, and the bounce log has no byte cap of its own.
 	info["From"], info["Subject"] = redact(clip(str(e["From"]), 1000)), redact(clip(str(e["Subject"]), 2000))
-	info["Tag"] = redact(clip(str(e["Tag"]), 1000))
+	info["Tag"] = clip(str(e["Tag"]), 1000)
+	info["MessageStream"], info["Email"] = clip(str(e["MessageStream"]), 100), clip(str(e["Email"]), 320)
 	info["Inactive"], info["CanActivate"] = deactivated, deactivated
 	id, _ := e["ID"].(uint64)
-	b := &pmBounce{id: int64(id), at: at, email: strings.ToLower(bare(str(e["Email"]))), info: info}
+	b := &pmBounce{id: int64(id), at: at.Truncate(pmTick), email: strings.ToLower(bare(str(e["Email"]))), info: info}
 	p.bounceLog = append(p.bounceLog, b)
 	if len(p.bounceLog) > maxMessages {
 		p.evictBounce()
@@ -197,6 +199,28 @@ var pmZone = sync.OnceValue(func() *time.Location {
 	}
 	return time.FixedZone("EST", -5*3600)
 })
+
+// pmTick is the precision Postmark's timestamps carry (seven fractional
+// digits). Records are kept at it, so a ReceivedAt read back and used as an
+// exact fromdate or todate finds its own message.
+const pmTick = 100 * time.Nanosecond
+
+// pmRedactMeta is Metadata as the API shows it: each string value redacted
+// and cut, like the rest of the record.
+func pmRedactMeta(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := map[string]any{}
+	for k, x := range m {
+		if s, ok := x.(string); ok {
+			x = redact(clip(s, 1000))
+		}
+		out[clip(k, 100)] = x
+	}
+	return out
+}
 
 func pmTime(t time.Time) string { return t.In(pmZone()).Format("2006-01-02T15:04:05.0000000Z07:00") }
 
@@ -338,7 +362,7 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }),
 			f["subject"] != "" && !strings.Contains(strings.ToLower(str(v["Subject"])), strings.ToLower(f["subject"])),
 			stream != str(v["MessageStream"]),
-			!pmMetadataMatches(f, v["Metadata"]):
+			!pmMetadataMatches(f, m.meta):
 			continue
 		}
 		match = append(match, v)

@@ -234,11 +234,14 @@ type Options struct {
 type Set struct {
 	// faultSeq names the faults AddFault installs, across every service.
 	faultSeq atomic.Int64
-	opts     Options
-	order    []string
-	servers  map[string]*Server
-	hooks    *Hooks
-	ids      *idSource
+	// faultMu makes "no playbook runs" and the fault change one step, for
+	// AddFault and ClearFaults, against Start marking a playbook running.
+	faultMu sync.Mutex
+	opts    Options
+	order   []string
+	servers map[string]*Server
+	hooks   *Hooks
+	ids     *idSource
 
 	mu      sync.Mutex
 	calls   []*Call

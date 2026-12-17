@@ -314,7 +314,7 @@ func TestFaultLostResponseLogsTheLostAnswer(t *testing.T) {
 	for {
 		if c := r.set.Calls("postmark", false, 1); len(c) == 1 {
 			full, _ := r.set.CallByID(c[0].ID)
-			if !strings.Contains(full.Fault, "would have been 401") || !strings.Contains(full.Response, "(lost)") || !strings.Contains(full.Response, `"ErrorCode":10`) {
+			if !strings.Contains(full.Fault, "would have been 401") || !strings.Contains(full.Response, "(not received)") || !strings.Contains(full.Response, `"ErrorCode":10`) {
 				t.Fatalf("call: fault %q response %q", full.Fault, full.Response)
 			}
 			return
@@ -379,5 +379,71 @@ func TestFaultIDsAreUniqueAcrossServices(t *testing.T) {
 	}
 	if f := r.set.Faults(); len(f["postmark"]) != 0 || len(f["resend"]) != 1 {
 		t.Fatalf("after clearing %s: %+v", a.ID, f)
+	}
+}
+
+// A fault's path is matched without the query string, as documented, so an
+// anchored path reaches a search with its parameters.
+func TestFaultPathIgnoresTheQuery(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "http_error", Status: []int{503}, Path: "^/messages/outbound$"}); err != nil {
+		t.Fatal(err)
+	}
+	pmCode(t, r.postmark("GET", "/messages/outbound?count=10&offset=0", ""), 503, 100)
+}
+
+// A fault that no operation can reach comes back with a warning.
+func TestFaultWarnsWhenItReachesNoOperation(t *testing.T) {
+	r := newRig(t, "postmark")
+	f, err := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss", Path: "^/emails$"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Warning == "" {
+		t.Error("a fault on ^/emails$ (no such operation) gave no warning")
+	}
+	g, _ := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss", Path: "^/bounces/[0-9]+/activate$", Methods: []string{"PUT"}})
+	if g.Warning != "" {
+		t.Errorf("a fault on a real operation warned: %s", g.Warning)
+	}
+}
+
+// The idempotency key is in flight only while the work runs: a retry during a
+// latency fault's delay gets the stored answer, not 409.
+func TestFaultLatencyDoesNotHoldTheIdempotencyKey(t *testing.T) {
+	r := newRig(t, "stripe")
+	if _, err := r.set.AddFault("stripe", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/v1/payment_intents$"}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(timeout time.Duration) (int, error) {
+		req, _ := http.NewRequest("POST", r.set.Server("stripe").URL()+"/v1/payment_intents", strings.NewReader("amount=5&currency=usd"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Authorization", sk)
+		req.Header.Set("Idempotency-Key", "retry-1")
+		resp, err := (&http.Client{Timeout: timeout}).Do(req)
+		if err != nil {
+			return 0, err
+		}
+		resp.Body.Close()
+		return resp.StatusCode, nil
+	}
+	if _, err := post(300 * time.Millisecond); err == nil {
+		t.Fatal("the first call was answered inside the latency")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if code, err := post(10 * time.Second); err != nil || code != 200 {
+		t.Fatalf("the retry during the delay: %d %v, want the stored 200", code, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		for _, c := range r.set.Calls("stripe", false, 5) {
+			if full, _ := r.set.CallByID(c.ID); strings.Contains(full.Fault, "gave up") && strings.Contains(full.Response, "(not received)") {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first call's log does not say the caller gave up, with the answer it missed")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

@@ -268,6 +268,16 @@
   next midnight on clock-change days, and the logs' byte cap counts every
   field. Through the dev proxy, `lost_response` beats `out_of_order` and a lost
   stream is read for at most 2 seconds.
+  Round 3: the idempotency key is in flight only while the work runs, so a
+  retry during a fault's delay gets the stored answer; a caller that gives up
+  during a delay, and a lost answer, are logged with the answer they missed
+  and the replay flag; a fault's path is matched without the query string, and
+  a fault that matches no operation comes back with a warning; adding a fault
+  and starting a playbook no longer race. Through the dev proxy, `packet_loss`
+  drops the connection too, instead of a 502. Postmark: the inactive limit
+  counts the addresses a send would deactivate, an already-inactive recipient
+  is 406 before the limit, a ReceivedAt read back is an exact date filter, and
+  Metadata is shown redacted but searched as sent.
 - **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
   The daemon never turned on its state file, and a graceful stop would have
   emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a

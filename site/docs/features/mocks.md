@@ -75,9 +75,9 @@ Only Stripe's published test cards work: `4242 4242 4242 4242` pays,
 `4000 0000 0000 0002` is declined, `4000 0000 0000 3220` asks for 3-D Secure. Any
 other card number is refused. So is a live key. Neither is written to the log.
 
-Postmark takes `POSTMARK_API_TEST` or a server token. Declare the right one as
-`token "<guid>"` on `services.postmark` and any other is refused with 401
-(ErrorCode 10). Without it the mock cannot tell a wrong GUID from the right
+Postmark takes `POSTMARK_API_TEST` (Postmark's own test token, always
+accepted) or a server token. Declare the right one as `token "<guid>"` on
+`services.postmark` and any other token is refused with 401 (ErrorCode 10). Without it the mock cannot tell a wrong GUID from the right
 one: it refuses only tokens that are not GUID-shaped, so a test of a revoked
 or wrong token needs the declared token.
 
@@ -197,7 +197,9 @@ A field the type does not use (`status` on a latency fault) is refused.
 `id` (such as `fault-2`) removes that one fault; `reset` and `run` clear them
 all.
 
-A latency fault holds the answer after the mock has done the work, as a slow
+Faults act before the mock checks credentials, as an outage answers before the
+provider looks at the request. A latency fault holds the answer after the mock
+has done the work, as a slow
 provider does, so an app that times out and retries finds the first send
 already made. When several faults match one request, `packet_loss` beats
 `http_error`, which beats `lost_response`; a latency fault adds its delay to
@@ -212,9 +214,20 @@ ErrorCode 406) until the
 bounce is reactivated with `PUT /bounces/{id}/activate`. A bounce whose
 `CanActivate` is false is refused (ErrorCode 1003). The app can look up
 what it sent with `GET /messages/outbound`, including a `metadata_<key>`
-search (one metadata field per search, as on Postmark). Dates in these APIs
-are US Eastern, as on Postmark, and searches cover the `outbound` stream unless
-`messagestream` names another.
+search (one metadata field per search, as on Postmark; the key matches as
+written). Dates in these APIs are US Eastern, as on Postmark, and searches
+cover the `outbound` stream unless `messagestream` names another. `emailFilter`
+matches the whole address. These are HTTP calls the app makes to the mock, the
+same as to Postmark; a recovery test looks like this:
+
+```
+GET  /bounces?count=50&offset=0&inactive=true        # find the bounce ID
+PUT  /bounces/{ID}/activate                          # 422/1003 if CanActivate is false
+GET  /messages/outbound?count=1&offset=0&metadata_order=o-17   # did it already send?
+```
+
+Request bodies are capped at 2 MB (Postmark's own limit is 10 MB per message);
+a larger one is 413.
 
 ## Free and Pro
 
