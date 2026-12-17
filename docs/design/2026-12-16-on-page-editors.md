@@ -62,7 +62,7 @@ The sweep in `jstest/inspect-queue.test.js` must cover every one of these for ea
   - An editor emits only values it produced on purpose.
   - A change that cannot be previewed on the page is refused with a notice and never queued.
   - A change whose rule cannot be named (a cross-origin sheet) is previewed and queued, and its `rule:` line says the rule could not be read.
-- **I4. Both formatters agree.** Every new AI line goes into both formatters, with a test in `cmd/agnt/overlay_format_test.go` and one in the indicator jsdom tests. Go fields are named per section.
+- **I4. Both formatters agree.** Every new AI line goes into both formatters. Shared golden fixtures (`cmd/agnt/testdata/style-edit/*.json` with their expected text) are read by both the Go test in `cmd/agnt/overlay_format_test.go` and the indicator jsdom test, so the two outputs are compared line for line, not tested separately. Go fields are named per section.
 - **I5. Correctness over speed.** Nothing caches computed values across edits. Any cap is a refusal with a count, never a silent cut. The capped things are fonts listed, grid tracks overlaid, selection size and message size.
 - **I6. Editors read the value they edit faithfully.**
   1. They start from the most authored value available: the queued `current`, then agnt's own preview, then the inline style, then `authoredSource(...).value`.
@@ -109,7 +109,7 @@ Undo walks `subs` in reverse.
 **Narrow-only elements (§4)** live in `state.narrowOnly`, a map from `xpath+fingerprint` to `{fingerprint, xpath, changes: [...]}`. They are attached with the same block shape as a ledger, plus `narrowOnly: true` and `seenAt`.
 
 **Attachment JSON** is what `indicator.js` sends and `overlay_format.go` reads:
-- `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above]}`;
+- `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above], narrowOnly?: bool}`. These element descriptions are written for the AI. `elementRef` (`{xpath, fingerprint}`) is used only in frame messages.
 - `style-rule-edit`: `{type, selector, source, changes, matches, members}`.
 
 **Frame channel messages (§4):**
@@ -137,7 +137,7 @@ Undo walks `subs` in reverse.
 **Rule edit, opt-in.**
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
 - **Add to a rule** is offered for a property no shared rule declares yet. It lists the readable rules that match every selected element and whose enclosing conditions are true now (`matchMedia` for `@media`, `CSS.supports` for `@supports`; rules inside `@container` are not offered in v1). They are ordered by how few other elements each also matches, and the user picks one.
-- **Effective on every member.** After a rule edit is previewed, each member's computed value is read. If the rule loses on some members (a stronger rule wins), the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. Nothing is queued for a member where the preview didn't show.
+- **Effective on every member.** After a rule edit is previewed, its effect on each member is checked by toggling it: agnt's declaration is removed for a moment, in the same synchronous task, and put back. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. Nothing is queued for a member where the preview didn't show.
 - Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
 - The button is hidden when that rule is in a cross-origin sheet, since it cannot be read.
 
@@ -155,12 +155,13 @@ The page then shows what the source change will do: elements where a stronger ru
 - **Base scope only in v1.** Rule edits are offered only in the base scope.
   - **Why.** The page's own `:hover` or `@media` rule edited in place shows nothing unless that state or width is active. Inspect's forced-state attribute works through agnt's scoped rules, not the page's `:hover` selector. The user would queue a change they cannot see, which breaks I1 and I3.
   - **In a state or width scope**, only per-element edits are offered. They preview through agnt's scoped rules as today, and the `shared:` line names the page's rule.
-- **Two edits on one rule.** Each history step snapshots the declaration block, so editing padding and then color on one rule gives two steps. Undoing the color restores the snapshot taken before the color step, which still holds the padding edit. Row reset restores one property from the first snapshot, as above. Tests cover both orders.
+- **Two edits on one rule.** Editing padding and then color on one rule gives two steps, each saving only its own property. Undoing the color writes back only the color, so the padding edit stays. Tests cover both orders.
+- **Undo after the rule is gone.** If an attached rule edit's rule is no longer in the document, because the AI's change reloaded the sheet, undo writes nothing to the orphaned rule. It reverts only agnt's own previews, and the notice says `the stylesheet was reloaded; the attachment still carries this change`.
 
 **Revalidation.**
 - **When:**
   - at once, from a `MutationObserver` on the document that watches `<style>` and `<link>` nodes being added, removed or changed. For a `<link>`, the check waits for its `load` or `error` event, because the new sheet does not exist until then;
-  - while any rule edit is unattached, every 500 ms. This catches what no observer reports: `insertRule` and `deleteRule`, `replaceSync`, and `document.adoptedStyleSheets` changes. The poll compares a fingerprint (the list of sheets, plus the rule's parent sheet and index) and does nothing when the fingerprint is unchanged;
+  - while any rule edit is unattached, every 500 ms. This catches what no observer reports: `insertRule` and `deleteRule`, `replaceSync`, and `document.adoptedStyleSheets` changes. Each tick also reads, for every rule under edit, its `selectorText`, its `cssText`, and the value and priority of each edited property. Direct `rule.style` changes and `replaceSync` on its sheet are therefore seen, though no sheet was added or removed;
   - at Attach;
   - on each edit;
   - when the tab becomes visible again.
@@ -187,7 +188,7 @@ The page then shows what the source change will do: elements where a stronger ru
 **Data model.**
 - Per-element changes stay in each element's ledger.
 - Rule edits live in `state.ruleEdits`, in the shape given in §0's contracts. That section is the one definition.
-- **Rule edits and the frame (§4).** While a frame session is open for an element, Apply to the rule and Add to a rule are disabled for any selection that includes it. A frame session can't open for an element that is a member of an unattached rule edit. The frame is a separate document that never shows agnt's in-place rule preview, so it would show the element wrongly. The notice says `Attach or undo the rule edit first`.
+- **Rule edits and the frame (§4).** While a frame session is open for an element, Apply to the rule and Add to a rule are disabled for any selection that includes it. A frame session can't open for an element that any unattached rule edit's selector matches, whether or not that element is selected. The frame is a separate document that never shows agnt's in-place rule preview, so it would show the element wrongly. The notice says `Attach or undo the rule edit first`.
 - Attach covers every element with queued changes, selected or not.
 
 ### Grouping, so a 200-element edit is one message, not 200
@@ -198,7 +199,7 @@ The page then shows what the source change will do: elements where a stronger ru
 - **Go fields:**
   - `attachmentInfo.StyleElements []styleElement`;
   - `StyleSelection {Selected int}`;
-  - a new attachment type `style-rule-edit` with `Selector, Source, Changes, Matches, Members`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
+  - a new attachment type `style-rule-edit` with `Selector string, Source *styleSource, Changes []styleChange, Matches int, Members []styleElement`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
 
 ### Mixed values
 
@@ -230,7 +231,9 @@ In v1 a multi-selection opening Show at this width narrows to the primary elemen
 - Apply to the rule edits the `CSSRule` in place. A more specific rule still wins on the page.
 - Rule identity holds across two identical `.card` rules in different `@layer`s.
 - A replaced sheet converts a rule edit at once to previewed per-element changes, with a notice. Undo reverts the converted changes.
-- Restoring the saved `cssText` brings a shorthand back exactly.
+- Restoring a shorthand's saved longhands brings it back. An application change to another property of the same rule survives undo and reset. Undo after the rule was reloaded touches nothing but agnt's previews.
+- A direct `rule.style.setProperty` by the page, and `replaceSync` on its sheet, are each caught by the poll.
+- The toggle check marks a member where a stronger rule wins with the same value as not effective.
 - The Select matching chooser and its counts.
 - The utility confirm appears.
 - Keep and Drop for overlapping per-element changes.
@@ -262,45 +265,37 @@ In v1 a multi-selection opening Show at this width narrows to the primary elemen
 
 **Tokenizer.** One CSS tokenizer (CSS Syntax Level 3) feeds one parser per editor. Idents keep their case: custom property names and grid line names are case-sensitive.
 
-**Guard on open: semantic, not textual, on the element itself.** No clone is inserted, so sibling selectors, ids, observers and grid context are untouched. In one synchronous task, so the page never paints the probe, the guard:
-1. reads the element's computed value for the property;
-2. writes `serialise(parse(v))` through the same preview path the edit would use: inline, or the scoped rule for a state or width;
-3. sets `transition: none` inline for the moment;
-4. reads the computed value again;
-5. restores both.
+**Guard on open, on the element itself, against the page's own value.** No clone is inserted, so sibling selectors, ids, observers and grid context are untouched.
 
-The probe write uses `!important` inline (or in the scoped rule), so nothing in the page overrides it. † A sentinel value known to differ is written first. If the computed value does not change for it, the preview cannot show this property here. The editor then refuses with `this property cannot be previewed on this element` (I3). The sentinel step also catches an `!important` page rule that would win over the preview path.
+**Before probing:**
+- **Not rendered.** An element with no boxes (`getClientRects().length === 0`, which covers `display: none` on it or an ancestor) is refused with `this element is not rendered; edit it where it is visible`.
+- **Animated.** An element whose `getAnimations()` includes an animation or transition on the property is not probed while it runs. The editor says `animating; edit when it settles`, and probes once the animation finishes. Nothing is cancelled or paused, so the page's own animation state is never changed.
 
-**During the probe:**
-- **Transitions and animations** are paused: `transition: none` and `animation-play-state: paused` are set inline for the probe and restored with it, so neither changes the value read back.
-- **Mutations the page can see.** The probe writes through the same path as the preview the user is about to see. An app `MutationObserver` therefore sees the same kind of mutation it already sees for every Inspect edit, and no new kind.
-- **An element with `display: none`** is refused before probing, with `this element is not rendered; edit it where it is visible`. Computed values for an element that isn't rendered do not prove what the page will show.
+**The probe,** in one synchronous task, so the page never paints it:
+1. Read the element's computed value C0, and the CSSOM specified value S0 that the page itself produced.
+2. **Sentinel.** Write a sentinel value known to differ, through the same preview path and with exactly the priority the committed preview will use. If the computed value doesn't change, the preview can't show this property here. That covers an `!important` page rule that would win. The editor refuses with `this property cannot be previewed on this element` (I3).
+3. Write `serialise(parse(S0))` through that path and read C1.
+4. Restore the inline declaration exactly as it was, value and priority.
 
-The guard also compares the specified value. The CSSOM's specified value after the write is re-parsed, and must equal the model. That catches a misread that renders the same, such as `minmax(0, 1fr)` read as `1fr`, or a % read as px, where the computed track sizes would still match.
+**The outcome.** The visual editor is offered only if both hold:
+- **C1 equals C0.** The oracle is the page's own value as the browser rendered it, not a value the editor produced.
+- **The re-parsed specified value from step 3 equals `parse(S0)`.** This catches a misread that renders the same at this size, such as `minmax(0, 1fr)` read as `1fr`, or a % read as px.
 
-The outcome:
-- **Equal** means the editor read the value faithfully, whatever order or form the CSSOM used.
-- **Unequal** means the visual editor is not offered, and the row keeps its text editor with a notice.
+Otherwise the row keeps its text editor, with a notice.
+
+**Mutations the page can see.** The probe writes through the same path as the preview the user is about to see. An app `MutationObserver` therefore sees the same kind of mutation it already sees for every Inspect edit, and no new kind.
 
 **Scopes.**
 - A `:hover`, `:focus-visible` or `:active` scope is probed under the forced-state attribute Inspect already uses.
 - A width scope whose `@media` is not true at the current width cannot be probed. There the guard is the model round-trip plus the field-semantics tables only, and the editor says `checked without the page: this width is not active here`.
 
-**Guard on emit.**
+**Guard on emit.** An edited value has no page oracle, since the page never rendered it. So emit proves three separate things, and the field-semantics tables prove the fourth.
 - **Model check.** `parse(out)` must equal the model that produced it, compared on the fields that are serialised. Session fields are excluded: layer ids and turned-off layers.
-- **Probe check.** The expected value comes from a second write, so it doesn't depend on the editor's own idea of what the model renders.
-  1. `out` is written through the preview path, and the computed value C1 is read.
-  2. `serialise(parse(CSSOM specified value))` is written, and C2 is read.
-  3. C1 must equal C2.
-  4. The re-parsed specified value must equal the model, so a misread that renders the same is still caught.
-
-  The check is skipped with the same notice when the width is not active.
-
-  What each guard proves:
-  - The sentinel (on open) proves the preview path is effective here, so two ineffective writes can't pass as equal.
-  - The probe check proves the browser renders `out` the way it renders the value it read back.
-  - The field-semantics tables, which are independent of the serialiser, prove the fields mean what the editor shows. A parser and serialiser that share a mistake are caught there, not by the probe.
-- **If either fails,** the edit is refused with a notice and not queued.
+- **The preview path is still effective.** The sentinel of the open guard runs again at emit, so a cascade change while the popover was open is caught. If it fails, the edit is refused.
+- **The browser accepted `out`.** After `out` is written, the CSSOM specified value must be non-empty, and its re-parse must equal the model. An invalid value is dropped by the CSSOM and fails here.
+- **The fields mean what the editor shows.** The field-semantics tables, independent of the serialiser, prove it.
+- **If any check fails,** the edit is refused with a notice and not queued.
+- **Width scope.** At a width scope whose `@media` isn't active, the two page checks are skipped, with `checked without the page: this width is not active here`.
 
 **Field-semantics tables.** Each parser has a table of inputs with the expected field values, for example `blur: 24px, spread: 0`. The table is checked independently of the serialiser, so a parser and serialiser sharing one mistake (blur and spread swapped in both) still fails a test.
 
@@ -363,9 +358,12 @@ The outcome:
 - **Radial:** shape, size, and a position set with an on-page crosshair. Where the crosshair sits within the element's padding box becomes `at X% Y%`, rounded to 1%. A position written with keywords (`at top left`) keeps them until it is dragged.
 - **Conic:** a from-angle and a position.
 - **Repeating:** a toggle.
-- **Empty start:** `+ Add gradient` adds `linear-gradient(180deg, <bg colour>, <bg colour darkened 10%>)`.
+- **Empty start:** `+ Add gradient` adds `linear-gradient(180deg, <bg colour>, <bg colour darkened 10%>)`. When the background colour is transparent, the element's text colour is used instead, at 15% and 30% alpha, so the new gradient is visible.
+- **Stops:** colour hints (a bare position between two stops) and double-position stops (`red 10% 30%`) are in the model. Hints show as diamonds on the stop bar, and double positions as a stop with two handles.
 
 ### 2c. Grid tracks and gap
+
+**Properties.** The editor handles `grid-template-columns` and `grid-template-rows` with the same model and overlay, and `column-gap` and `row-gap` each on their own. Editing a gap authored through the `gap` shorthand emits the longhand and names the shorthand, as gradients do.
 
 **Model.** The authored track list:
 - `repeat(n, …)` groups;
@@ -380,7 +378,7 @@ Each track is one of:
 - `fit-content()`;
 - `minmax(a, b)`, with both sides editable.
 
-`subgrid` is shown and not editable.
+`subgrid` is shown and not editable. `repeat(auto-fill, …)` and `repeat(auto-fit, …)` are in the model, so they round-trip. Their tracks are edited in the list, never by dragging.
 
 **Overlay.**
 - **When boundaries are drawn.** Only when the expanded authored count equals the resolved explicit count in `getComputedStyle(...).gridTemplateColumns`. With `auto-fill`, `auto-fit` or implicit tracks, the lines are shown read-only and the overlay says so.
@@ -421,7 +419,10 @@ Each track is one of:
 - **Field-semantics tables,** run independently of the serialiser.
 - **Probe guard refusal tables:** `env()` in a field; an unknown function; a value the probe renders differently.
 - **Emit-guard refusal.**
+- **Tokenizer:** a table of inputs (escapes, strings, `url()`, comments, numbers with exponents, case-kept idents) with the expected tokens.
+- **Unicode-range:** parsing and coverage of the sample text (§3).
 - **Mutations.** Each of these fails a test:
+  - removing the sentinel step, open or emit;
   - skipping the probe guard;
   - swapping blur and spread in both the parser and the serialiser;
   - removing the fr clamp.
@@ -525,11 +526,11 @@ The width is chosen and then verified.
 - Each frame start carries a fresh `epoch`, a random id. Messages from an earlier epoch are ignored.
 
 **Ordering, versions and retries.**
-- **Op ids.** Every op carries `{epoch, opId, key, base}`. `opId` is unique; `key` is the element, property and scope.
+- **Op ids.** Every op carries `{epoch, opId, seq, key, base}`. `opId` is unique; `key` is the element, property and scope.
 - **Committed adjustments are never merged.** Live movement during a drag is a preview in the frame and isn't sent. Each committed adjustment (§0, I2) is its own op, so it is one history step, as in the main window.
 - **A global order.** Each op carries `seq`, a number the frame assigns in commit order within the epoch. The main editor applies ops strictly in `seq` order: an op that arrives early is held until the gap fills, or until the frame resends. History order therefore always equals commit order across keys. Committing width A, then B, then color C makes three steps, A, B, C, and Undo reverts C first.
 - **Keys.** Ops for one key are sent in order. A lost op is resent with its `seq`. Ops after it wait in the main editor rather than being applied around the gap.
-- **Versions.** `base` is the main editor's revision for that key as the frame last heard it. The main editor applies an op only if `base` equals its current revision, then bumps the revision; otherwise it answers `stale` with the current value. Reset and undo in the main editor bump revisions too, so a delayed op can never revive an edit.
+- **Versions.** `base` is the revision the frame expects that key to have just before this op: the last revision it heard, plus one for each of its own earlier ops on that key still in flight. Because ops apply in `seq` order, a second committed edit to a key while the first is in flight carries a base that is correct once the first applies. The main editor applies an op only if `base` equals its current revision, then bumps the revision; otherwise it answers `stale` with the current value. Reset and undo in the main editor bump revisions too, so a delayed op can never revive an edit.
 - **Answers.** The main editor records every op's result by `opId`. A resend gets the recorded answer; it is never applied twice.
 - **Lost answers.** The frame resends an unanswered op, with the same `opId`, after 1 s, then 2 s, then 4 s. It never rolls back on its own. After the last resend it shows `Connection to the page lost: edits paused` and stops taking edits.
   - When the channel answers again, the frame resyncs from the main editor.
@@ -540,8 +541,10 @@ The width is chosen and then verified.
 - **Main window locked.** The main editor is read-only for that element while the frame session is open, and shows `Editing at 766px`. † An undo or redo forwarded from the frame applies only to history steps for that element. If the newest step belongs to another element, it is refused with `The last change is on another element; undo it in the main window`. Reset in the frame resets only that element.
 - **Undo, redo, Attach and Reset** in the frame are forwarded to the main editor, which carries them out and sends back the result.
 - **Barriers.** These forwarded actions act on the whole element, so they are barriers, not per-key ops. Before the frame sends one, it:
-  1. flushes every coalesced edit for that element;
+  1. sends every committed op for that element (there is nothing to coalesce: committed edits are never merged);
   2. waits until every in-flight op for it is answered (or the session pauses).
+
+  A barrier takes the next `seq`, so it is ordered after every edit committed before it.
 
   The main editor processes messages in channel order, so an Undo can never overtake the edit it is meant to undo, and Attach always includes the last edit. While a barrier is pending, the frame takes no new edits for that element.
 - **Navigation inside the frame.** A client-side route change (`pushState`, `replaceState`, `popstate`) ends the frame session the same way a reload does. The frame bundle wraps those calls and reports the change, so the session starts a new epoch and resyncs. A node that left the DOM takes the `elementGone` path.
@@ -554,13 +557,15 @@ The width is chosen and then verified.
 
 **AI message.** It adds `    seen at: 766px in responsive mode`, and the narrow-only note.
 
-**Go fields:** `styleChange.SeenAt`, `attachmentInfo.NarrowOnly`.
+**Go fields:** `styleChange.SeenAt int` (per change) and `attachmentInfo.NarrowOnly bool` (per attachment), matching the JS contract.
 
 ### Tests
 
 **jsdom, two runtimes** joined by a `MessageChannel`:
-- two quick edits to one key coalesce, with no stale rejection;
-- a lost op on one key does not block another key;
+- two committed edits to one key in quick succession are two ops and two history steps, in commit order, with no stale rejection;
+- a lost op holds every later op, on any key, until it is resent and applied. History order equals commit order across keys, so Undo reverts the last commit;
+- an Undo barrier sent right after an edit reverts that edit, never an earlier one;
+- `pushState`, `replaceState` and `popstate` in the frame each start a new epoch and resync;
 - a resent `opId` is applied once;
 - stale-base rejection after a main-window Reset;
 - a lost answer shows as applied after resync, and an op that never arrived shows as not applied;
@@ -674,7 +679,7 @@ The two Inspect demos are re-rendered in E1 and in E7b.
 | A misread value is rewritten | The probe guard on the element itself (no clone), on open and on emit. Field-semantics tables independent of the serialiser. Refusal tables. All mutation-checked |
 | The AI changes elements the user did not see change | Per-element edits by default, with `shared:`. Rule edits are opt-in and previewed in place on the real rule, so the page shows the true effect. Utility classes need a confirm |
 | HMR retargets a rule edit | Identity is the `CSSRule` object. A `MutationObserver` revalidates it at once, as do Attach and each edit. A stale rule edit becomes previewed per-element changes, with undo mapped to them |
-| The responsive hand-off loses, duplicates or revives edits | The main window owns the queue. A private MessageChannel, epochs, idempotent op ids, one op in flight per key, stale-base rejection, and resync from the main window instead of rollback in the frame |
+| The responsive hand-off loses, duplicates or revives edits | The main window owns the queue. A private MessageChannel, epochs, idempotent op ids, a commit-order `seq` with no merging, barriers, stale-base rejection, and resync from the main window instead of rollback in the frame |
 | The font picker triggers requests or shows fonts that are not there | Families are drawn only from loaded `FontFace` entries or measured installed fonts. Any load needs a confirm. A zero-request assertion across origins and unicode-range subsets |
 | A 200-element edit floods the terminal or loses elements | Identical changes are grouped and every element is listed compactly, about 20 KB at the cap. Messages over 64 KB are refused, and the attachments can be sent one at a time |
 | The layout change breaks demos and tests | `data-property-row` and `data-property-control` are kept. Demos are re-rendered in E1 |
