@@ -1,0 +1,51 @@
+// testwalk (0.2.0 or later): agnt's Go tests and its lifecycle models in one run, the likeliest
+// failures first, each failure reported the moment it is found with the command that reproduces it.
+//
+//   testwalk                        every tier: unit, then models
+//   testwalk --tier models          the models only (what `make models` runs when testwalk is installed)
+//   testwalk --tier unit --fail-fast
+//   testwalk fast                   only the model checks a change reaches, no build (seconds)
+//   testwalk hook install           run `testwalk fast --staged` as a git pre-commit hook
+//
+// testwalk and statewalk are not published packages yet, so CI keeps `go test -p 1 ./...`
+// (test-linux.yml) and this file is the local and fleet runner. models/README.md says what each
+// model and TLA+ configuration is.
+
+// The Go tests. The driver runs each package's tests in its own `go test`, one package at a time,
+// so the cross-package port and socket contention `-p 1` avoids does not arise.
+tier "unit" {
+  driver "go" "./..."
+}
+
+// The lifecycle models. statewalk checks each model and model-checks it with TLC, writes its
+// scenarios, then drives the agnt built here through every transition, pair and refusal. The driver
+// starts its own daemon on its own socket under a temporary HOME; it never touches the machine's agnt.
+// The builds run only when this tier does.
+tier "models" {
+  build "go" "build" "-o" "models/out/bin/agnt" "./cmd/agnt"
+  build "cp" "models/out/bin/agnt" "models/out/bin/agnt-daemon"
+  build "go" "build" "-o" "models/out/bin/statewalk-driver" "./models/driver"
+
+  statewalk "check" "models/proxy.kdl"
+  statewalk "check" "models/chaos.kdl"
+  statewalk "check" "models/mocks.kdl"
+  statewalk "tlc" "models/proxy.kdl"
+  statewalk "tlc" "models/chaos.kdl"
+  statewalk "tlc" "models/mocks.kdl"
+
+  // The hand-written TLA+ module: several clients sharing one daemon through its restart. Each
+  // configuration is one design choice; the design passes, and the four rejected alternatives must
+  // still break the property their .cfg names (models/README.md says why each one fails).
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_design.cfg" "--workers" "2" "-deadlock"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_install.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_no-reap.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_restore-only.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+  tlc "models/tla/DaemonProtocol.tla" "--config" "models/tla/DaemonProtocol_shared-stop.cfg" "--workers" "2" "-deadlock" "--expect-violation"
+
+  statewalk "gen" "models/proxy.kdl" "--out" "models/out/gen/proxy"
+  statewalk "gen" "models/chaos.kdl" "--out" "models/out/gen/chaos"
+  statewalk "gen" "models/mocks.kdl" "--out" "models/out/gen/mocks"
+  statewalk "run" "models/proxy.kdl" "models/out/gen/proxy/transitions.feature" "models/out/gen/proxy/pairs.feature" "models/out/gen/proxy/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/chaos.kdl" "models/out/gen/chaos/transitions.feature" "models/out/gen/chaos/pairs.feature" "models/out/gen/chaos/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+  statewalk "run" "models/mocks.kdl" "models/out/gen/mocks/transitions.feature" "models/out/gen/mocks/pairs.feature" "models/out/gen/mocks/refusals.feature" "--refusals" "--driver" "env AGNT_BIN=$PWD/models/out/bin/agnt models/out/bin/statewalk-driver"
+}

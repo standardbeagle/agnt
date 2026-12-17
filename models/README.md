@@ -16,6 +16,7 @@ against the model after every step.
 | `tla/tlc.sh` | Runs TLC on every configuration in a container |
 | `driver/` | The statewalk driver (Go): binds every model to agnt's public surface |
 | `run.sh` | The models tier: check, TLC, the TLA+ module, then the driver runs |
+| `../testwalk.kdl` | The same checks as testwalk tiers, beside the Go tests (`make models` uses it when testwalk is installed) |
 | `out/` | Everything a run writes (git-ignored) |
 
 ## Running it
@@ -25,6 +26,22 @@ make models                                   # or: models/run.sh
 models/run.sh check tlc                       # only the model checks
 MODELS=chaos FEATURES=transitions models/run.sh run
 AGNT_BIN=/path/to/agnt models/run.sh run      # drive another build
+```
+
+With [testwalk](#tools) 0.2.0 or later on PATH, `make models` runs the `models` tier of
+`testwalk.kdl` at the repository root instead: the same model checks, the TLA+ configurations as
+`tlc` nodes (each one a test; the four rejected designs are `--expect-violation`, so a change that
+stops them breaking is noticed) and the scenarios, each failure reported the moment it is found
+with the command that reproduces it, and one verdict. `make testwalk` (or `testwalk`) adds the Go
+tests as a `unit` tier, scheduled failures first: tests that are new, failed recently or are
+related to the change run before the rest. CI keeps `go test -p 1 ./...`, since testwalk and
+statewalk are not published packages yet.
+
+`testwalk fast` runs only the static checks (statewalk check and tlc, the TLA+ configurations) a
+change reaches, with no build, in seconds. To run it before every commit:
+
+```bash
+testwalk hook install      # .git/hooks/pre-commit runs `testwalk fast --staged`; uninstall removes it
 ```
 
 `run.sh` needs `statewalk` 1.1 or later on PATH, docker for TLC, and Go. It re-enters itself under
@@ -191,5 +208,8 @@ nothing told a reconnecting client.
 - statewalk: model checking, TLA+ export, scenario generation and the run against a driver
   (`statewalk check | tlc | gen | run | contract`). The driver protocol is JSON lines on stdin and
   stdout.
+- testwalk (optional): a test runner that reads `testwalk.kdl`, runs the Go tests through its Go
+  driver and the models through statewalk, orders tests by their chance of failing, and reports each
+  failure as it happens (`testwalk --tier unit|models|tla`, `--fail-fast`).
 - TLC (tla2tools 1.8.0) runs in `eclipse-temurin:21-jre`; `tla/tlc.sh` fetches the jar to
   `~/.cache/statewalk/` once, as `statewalk tlc` does.

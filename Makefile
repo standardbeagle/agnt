@@ -1,4 +1,4 @@
-.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows install-hooks run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models
+.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows install-hooks run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk
 
 # Binary names
 BINARY := devtool-mcp
@@ -272,9 +272,20 @@ mockagent:
 # Lifecycle models: statewalk check + TLC per model, TLC on the hand-written
 # TLA+ module, then the driver runs agnt through every generated scenario.
 # Needs statewalk and docker; models/README.md. Steps: MODEL_STEPS="check tlc".
+# With testwalk on PATH and no MODEL_STEPS, the models tier of
+# testwalk.kdl runs instead (failures reported as they happen, one verdict);
+# otherwise models/run.sh runs the same checks.
 MODEL_STEPS ?=
 models:
-	models/run.sh $(MODEL_STEPS)
+	@if [ -z "$(MODEL_STEPS)" ] && command -v testwalk >/dev/null 2>&1; then \
+		testwalk --tier models; \
+	else \
+		models/run.sh $(MODEL_STEPS); \
+	fi
+
+# Every tier of testwalk.kdl: the Go tests failures first, then the models.
+testwalk:
+	testwalk
 
 # Run benchmarks only: -run '^$$' keeps the ordinary tests out of the timing.
 #   make bench PKG=./internal/incident BENCH=Bus_EndToEnd
@@ -492,6 +503,7 @@ help:
 	@echo "  mockagent        - Build mock agent for PTY testing"
 	@echo "  bench            - Run benchmarks"
 	@echo "  models           - Lifecycle models: statewalk check, TLC, driver runs (models/README.md)"
+	@echo "  testwalk         - Go tests and models under testwalk, failures first (testwalk.kdl)"
 	@echo "  clean            - Remove build artifacts and kill zombie daemons"
 	@echo "  clean-zombies    - Kill orphaned test daemon processes"
 	@echo "  install          - Install all binaries to GOPATH/bin"
