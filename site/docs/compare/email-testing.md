@@ -1,22 +1,24 @@
 ---
-title: "agnt vs Mailpit, Mailosaur and MailSlurp for email testing"
+title: "Mailpit alternative for transactional email testing"
 sidebar_label: "vs email testing tools"
-description: "Mailpit and Mailtrap catch SMTP; Mailosaur and MailSlurp give real inboxes. agnt mocks Postmark, SendGrid and other email APIs, with bounces and outages."
+description: "Test transactional email in development: Mailpit, Mailtrap, Mailosaur and MailSlurp compared with agnt, a Mailpit alternative for email APIs like Postmark."
 keywords: [Mailpit alternative, Mailosaur alternative, MailSlurp alternative, test transactional email in development, email API mock, test Postmark locally, test email bounces]
 slug: /compare/email-testing
 ---
 
-# agnt vs Mailpit, Mailosaur and MailSlurp for email testing
+# Mailpit alternative for transactional email testing: agnt vs Mailpit, Mailosaur and MailSlurp
 
-**Short answer:** if your app sends mail over SMTP and you want to see it,
+**Short answer:** to test transactional email in development, start from how
+your app sends it. If your app sends mail over SMTP and you want to see it,
 Mailpit is excellent and free. If you need real addresses or phone numbers that
 receive mail and texts from anywhere, use Mailosaur or MailSlurp. Choose agnt,
-an open-source local tool your AI coding assistant drives, when your app sends
+an open-source local tool your AI coding assistant drives, as a Mailpit
+alternative when your app sends
 through an email *API* (Postmark, SendGrid, Resend, Mailgun, Amazon SES) and you
 need that provider's answers on your machine. The email API mocks are free;
 bounces, rate limits and outages on demand are agnt Pro.
 
-## At a glance
+## Mailpit, Mailtrap, Mailosaur, MailSlurp and agnt at a glance {#at-a-glance}
 
 | | Mailpit | Mailtrap sandbox | Mailosaur | MailSlurp | agnt |
 |---|---|---|---|---|---|
@@ -24,6 +26,7 @@ bounces, rate limits and outages on demand are agnt Pro.
 | Mocks an email provider's HTTP API | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Postmark, SendGrid, Resend, Mailgun, Amazon SES |
 | Real addresses that receive from anywhere | No | Not found in docs | Yes | Yes | No; everything stays on your machine |
 | SMS | Not found in docs | Not found in docs | Yes, real numbers | Yes, real numbers | Twilio SMS mock; texts appear in the Outbox |
+| Opens emailed links like a mail scanner, another device or a reused link | Not found in docs | Not found in docs | Not found in docs | Not found in docs | `link-*` playbooks *(Pro)* |
 | HTML compatibility, spam and link checks | Yes | HTML and spam checkers | Message analysis | Email quality checks | No |
 | Failure injection | SMTP errors (Chaos) | Not found in docs | Not found in docs | Not found in docs | Provider errors, bounces, outages *(Pro)* |
 | Provider bounce and delivery webhooks to your app | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Yes, for Postmark, SendGrid, Resend and Mailgun |
@@ -38,7 +41,7 @@ bounces, rate limits and outages on demand are agnt Pro.
 and did not find it, not that it cannot be done. For pricing, see each
 vendor's site.*
 
-## What the others do better
+## When Mailpit, Mailosaur or MailSlurp is the better choice {#what-the-others-do-better}
 
 - **Mailpit** is a small, fast SMTP catcher with a web UI, an API, an HTML
   compatibility checker, a link checker and spam scoring. Its Chaos feature
@@ -58,15 +61,16 @@ vendor's site.*
   same paths offline.
 - **Mailtrap** adds device previews and HTML and spam checkers to its hosted
   sandbox.
-- **Sign-in and reset links.** MailSlurp's
+- **Sign-in and reset links across the internet.** MailSlurp's
   [magic-link guide](https://www.mailslurp.com/blog/what-is-an-email-magic-link/)
-  covers expiry, resend and corporate mail scanners. agnt's Outbox shows each
-  link's address for your AI to follow through the dev proxy, but agnt has no
-  built-in scanner simulation.
+  covers testing expiry, resend and corporate mail scanners with real inboxes
+  in CI. agnt's link playbooks run only against your app on this machine. For
+  the webhooks that report bounces and deliveries, see
+  [webhook testing tools](/compare/webhook-tools).
 - **Deliverability.** Whether your mail lands in the inbox depends on DNS,
   reputation and content. A local mock cannot tell you that.
 
-## What agnt adds
+## Testing bounces, outages and emailed links {#what-agnt-adds}
 
 If your app calls an email provider's HTTP API, an SMTP catcher never sees
 those calls, so it cannot show how your code handles the provider's answers.
@@ -86,19 +90,33 @@ these paths locally:
   fault lets the mock capture the message and drop the connection. Your app can
   then ask the mock's Postmark Messages API whether the message already went,
   the same call it would make to Postmark.
+- **Links opened the way they really get opened** *(Pro)*. The `link-*`
+  playbooks start your sign-up, reset or sign-in flow, take the link from the
+  email any of the email mocks captured, open it, then check your app's state:
+
+  | Playbook | How the link is opened |
+  |---|---|
+  | `link-scanner` | By a mail scanner first: HEAD, then GET, no cookies. The visit must not finish the flow or use up the link |
+  | `link-superseded` | After the person asks for another email; the older link must stop working |
+  | `link-bad-token` | Cut short, used twice, or expired |
+  | `link-other-device` | On a phone with no session, and on a computer where someone else is signed in |
+  | `link-undeliverable` | Never: the address bounces, and the app must say so |
+  | `link-resend-abuse` | Eight resends in a row, and probing which addresses have accounts |
+
+  [Set up the link flows](/features/mocks#link-flows) in `.agnt/mocks/app.json`.
 - **What was sent, read by your AI** (free). Every call, request and response is
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and
   your AI gets the correction with where the text sits in the template.
 
-## Using them together
+## Using an email catcher and agnt together {#using-them-together}
 
 agnt's Outbox and Mailpit do the same job for SMTP, so you need one of them.
 agnt's email API mocks and Mailosaur or MailSlurp do different jobs: mocks for
 the provider's answers and failures while you build, real inboxes for
 end-to-end runs in staging.
 
-## Try it
+## Test transactional email locally with agnt {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add this
 to `.agnt.kdl`:
@@ -118,7 +136,7 @@ mocks {
 
 Approve it with `agnt allow` and restart your app's script. SMTP mail now lands
 in the Outbox. For Postmark, point your client at `AGNT_MOCK_POSTMARK_URL` (for
-postmark.js, the `requestHost` option; [details](/features/mock-coverage#postmark))
+postmark.js, the `requestHost` option; [Postmark mock setup](/features/mock-coverage#postmark))
 with the token `POSTMARK_API_TEST`, send a receipt, and ask your AI to read it
 with `mocks {action: "log"}`.
 

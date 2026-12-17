@@ -1,28 +1,37 @@
 ---
-title: "Payment and email testing tools compared"
+title: "Mock payment gateway and email testing tools"
 sidebar_label: "Overview"
-description: "Compare tools for testing payment and email edge cases in development: API mocks, gateway sandboxes, email catchers and webhook tools, and where agnt fits."
+description: "Payment webhook testing and email testing tools compared: API mocks, a local mock payment gateway, provider sandboxes, email catchers and webhook tools."
 keywords: [mock payment gateway, test payment webhooks locally, payment webhook testing, email testing tools, API mocking tools, payment edge cases]
 slug: /compare
 ---
 
-# Payment and email testing tools compared
+# Mock payment gateway and email testing tools compared
+
+**Short answer:** for payment webhook testing against the real service, use the
+provider's sandbox and CLI. To see email your app sends over SMTP, use a
+catcher such as Mailpit. To mock any HTTP API, use WireMock or Mockoon. To run
+a mock payment gateway and email API locally that fails on demand and checks
+what your app did, use agnt. The tables below say when each is the better
+choice.
 
 The bugs that hurt in production rarely come from a payment that worked. They
 come from the webhook that arrived twice, the charge that went through while
 the answer was lost, the address that bounced, or the email provider that said
-429 halfway through a batch. This page sorts the tools that help you test those
-cases during development, and says what each is best at.
+429 halfway through a batch. This page compares the tools for payment webhook
+testing and email testing in development: API mocking tools, a mock payment
+gateway you run locally, provider sandboxes, email catchers and webhook tools.
+It says what each is best at.
 
-## Which tool does what
+## Payment webhook testing and email testing tools by task {#which-tool-does-what}
 
 | You want to | Good fits | Compare page |
 |---|---|---|
-| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
+| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships (basic Stripe, email and SMS free; other gateways Pro) | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Check a timed-out charge, a lost webhook or a lost email answer | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
+| Check a timed-out charge, a lost webhook, a lost email answer or a scanned sign-in link | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [link playbooks](/compare/email-testing#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
 
 agnt is one of these tools: an open-source local tool that your AI coding assistant
 (Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
@@ -31,7 +40,7 @@ Pro it can make them fail on demand. Its mocks cover part of each provider's
 API, so you still test in the provider's sandbox before launch. Where another
 tool is the better choice, the pages below say so.
 
-## Four kinds of tool
+## API mocks, sandboxes, email catchers and webhook tools {#four-kinds-of-tool}
 
 **General API mocks** (WireMock, Mockoon, Prism, stripe-mock) answer HTTP
 requests from stubs, OpenAPI documents or templates. They work for any API.
@@ -53,7 +62,7 @@ give you real addresses and phone numbers.
 and ngrok forward them to your machine and replay them; webhook.site and Svix
 Play give you a URL that shows what arrived.
 
-## Where agnt fits
+## Where agnt fits: a local mock payment gateway and email API {#where-agnt-fits}
 
 agnt starts mocks for Stripe, PayPal, Paddle, Square, Adyen, Mollie,
 Braintree, Postmark, SendGrid, Resend, Mailgun, Amazon SES and Twilio SMS on
@@ -62,7 +71,7 @@ state and honours idempotency keys where the provider has them. All but
 Braintree and Amazon SES send the provider's webhooks to your app, signed where
 the provider signs them. Every operation a mock does not support answers `501`
 with a message starting "agnt mock", and the
-[coverage page](/features/mock-coverage), generated from the code, lists every
+[mock coverage page](/features/mock-coverage), generated from the code, lists every
 supported and unsupported operation.
 
 What sets it apart:
@@ -70,8 +79,9 @@ What sets it apart:
 - **Failures on demand** *(Pro)*. A fault makes one mock answer with an error
   status, slow down, drop the connection, or do the work and lose the answer.
 - **Playbooks that check your app** *(Pro)*. A playbook drives your running app
-  through one failure, such as a webhook that never arrives, and reports
-  whether the order ended in the right state.
+  through one failure, such as a webhook that never arrives, a forged webhook,
+  a price in yen or a sign-in link a mail scanner opened first, and reports
+  whether your app ended in the right state.
 - **Your AI reads the evidence.** The `mocks` tool gives your coding assistant
   every call, every webhook and your app's answers, so it can find and fix the
   handling.
@@ -120,7 +130,7 @@ payment gateways, Stripe declines, 3-D Secure, subscriptions and the rest of
 its depth, and the bounce test addresses. The full split is on the
 [mocks page](/features/mocks#free-and-pro).
 
-## Try it
+## Try agnt {#try-it}
 
 1. [Install agnt](/getting-started) and connect your AI assistant
    ([Claude Code](/guides/ai-tools/claude-code), [Codex](/guides/ai-tools/codex),

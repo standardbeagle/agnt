@@ -110,6 +110,9 @@ func pmIsTestAddress(addr string) bool {
 type pmSupp struct {
 	Reason, Origin string
 	At             time.Time
+	// under is the weaker suppression this one replaced (an unsubscribe a
+	// hard bounce came on top of). Reactivating the bounce brings it back.
+	under *pmSupp
 }
 
 func (p *postmark) suppressedOn(stream, email string) (pmSupp, bool) {
@@ -122,9 +125,9 @@ func (p *postmark) suppressedOn(stream, email string) (pmSupp, bool) {
 // (which can never be lifted).
 var pmSuppRank = map[string]int{"ManualSuppression": 1, "HardBounce": 2, "SpamComplaint": 3}
 
-func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) {
+func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) (changed bool) {
 	if have, ok := p.suppressedOn(stream, email); ok && pmSuppRank[have.Reason] >= pmSuppRank[reason] {
-		return
+		return false
 	}
 	if p.supp == nil {
 		p.supp = map[string]map[string]pmSupp{}
@@ -132,20 +135,37 @@ func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) 
 	if p.supp[stream] == nil {
 		p.supp[stream] = map[string]pmSupp{}
 	}
-	p.supp[stream][strings.ToLower(bare(email))] = pmSupp{Reason: reason, Origin: origin, At: at}
+	next := pmSupp{Reason: reason, Origin: origin, At: at}
+	if have, ok := p.suppressedOn(stream, email); ok {
+		next.under = &have
+	}
+	p.supp[stream][strings.ToLower(bare(email))] = next
+	return true
 }
 
 // unsuppress lifts a suppression and marks the address's bounces on that
 // stream active again: "Deleting a HardBounce suppression is the equivalent of
 // reactivating the associated Bounce" (Suppressions API).
-func (p *postmark) unsuppress(stream, email string) {
+//
+// It reports whether the address is now free to receive mail: reactivating a
+// hard bounce lifts the bounce, not an unsubscribe that was there before it,
+// which comes back, so the address stays suppressed for that.
+func (p *postmark) unsuppress(stream, email string) (free bool) {
 	e := strings.ToLower(bare(email))
-	delete(p.supp[stream], e)
+	free = true
+	if s, ok := p.supp[stream][e]; ok && s.under != nil && s.Reason == "HardBounce" {
+		p.supp[stream][e] = *s.under
+		free = false
+	} else {
+		delete(p.supp[stream], e)
+	}
+	// The hard bounces themselves are reactivated either way.
 	for _, b := range p.bounceLog {
-		if b.email == e && str(b.info["MessageStream"]) == stream {
+		if b.email == e && str(b.info["MessageStream"]) == stream && (free || b.info["Type"] == "HardBounce") {
 			b.info["Inactive"] = false
 		}
 	}
+	return free
 }
 
 func (p *postmark) suppressionCount() int {
@@ -340,8 +360,7 @@ func (p *postmark) suppressionDelete(q *Req) Reply {
 		default:
 			// Deleting one that does not exist answers Deleted, as Postmark's
 			// documented example does for not.suppressed@.
-			if ok {
-				p.unsuppress(stream, e)
+			if ok && p.unsuppress(stream, e) {
 				p.subscriptionChange(stream, e, "", false, "", "Customer")
 			}
 			out = append(out, object{"EmailAddress": e, "Status": "Deleted", "Message": nil})

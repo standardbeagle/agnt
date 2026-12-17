@@ -1,14 +1,16 @@
 ---
-title: "agnt vs Stripe CLI and payment sandboxes"
+title: "Test Stripe webhooks locally: CLI, sandbox or mock"
 sidebar_label: "vs Stripe CLI and sandboxes"
-description: "Stripe's sandbox and CLI test the real service. agnt mocks Stripe, PayPal, Paddle and more on your machine, with failures on demand. How to use both."
-keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
+description: "Test Stripe webhooks locally with the Stripe CLI or a mock. Compare the Stripe, PayPal and Paddle sandboxes with agnt, a stateful stripe-mock alternative."
+keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, mock Stripe API locally, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
 slug: /compare/stripe-cli-sandboxes
 ---
 
-# agnt vs Stripe CLI and payment sandboxes
+# Test Stripe webhooks locally: Stripe CLI, sandboxes or agnt
 
-**Short answer:**
+**Short answer:** to test Stripe webhooks locally, use the Stripe CLI against
+the sandbox, or mock the Stripe API locally with agnt, a stateful stripe-mock
+alternative.
 
 - **Use the provider's sandbox** to confirm your integration against the real
   service before launch. Nothing replaces it.
@@ -20,14 +22,37 @@ slug: /compare/stripe-cli-sandboxes
 - **Cost:** a plain successful Stripe payment is free to mock; the failures and
   checks are agnt Pro, $19 per seat per month.
 
-## At a glance
+## How to test Stripe webhooks locally {#test-stripe-webhooks-locally}
+
+Two ways, and many teams use both:
+
+- **Against the Stripe sandbox:** run `stripe listen --forward-to
+  localhost:3000/api/webhooks/stripe`, then trigger events with
+  `stripe trigger` or by using your app. The events come from Stripe's
+  sandbox.
+- **Against a local mock, with no account:** agnt's Stripe mock sends signed
+  events to the `webhook` URL in your `.agnt.kdl` as your app creates
+  payments, with the secret in `STRIPE_WEBHOOK_SECRET`. With agnt Pro the same
+  events can arrive twice, late, out of order or never.
+
+### A stateful stripe-mock alternative {#stripe-mock}
+
+[stripe-mock](https://github.com/stripe/stripe-mock) is Stripe's official mock
+server. It is stateless: its README says it does not reproduce Stripe's
+behaviour, and data you send is not kept. It suits SDK tests that only check a
+request is well formed. If you want a stripe-mock alternative that keeps the
+PaymentIntent you created, refuses non-test cards and sends webhooks, that is
+agnt's Stripe mock. For general-purpose API mocks, see
+[WireMock and Mockoon compared](/compare/wiremock-mockoon).
+
+## Stripe CLI, PayPal and Paddle sandboxes vs agnt {#at-a-glance}
 
 | | Stripe sandbox + CLI | PayPal sandbox | Paddle sandbox | agnt |
 |---|---|---|---|---|
-| Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([coverage](/features/mock-coverage)) |
+| Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([mock coverage](/features/mock-coverage)) |
 | Account and network | Needed | Needed | Needed | Not needed; runs on `127.0.0.1` |
 | Lost response | Not found in docs | Not found in docs | Not found in docs | `lost_response` fault *(Pro)* |
-| Forced API errors | Not found in docs | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
+| Forced API errors | Test cards force declines and 3-D Secure | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
 | Outage or slow responses | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
 | Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
 | Checks app state | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
@@ -46,7 +71,7 @@ slug: /compare/stripe-cli-sandboxes
 "Not found in docs" means we looked and did not find it, not that it cannot be
 done.*
 
-## What the sandboxes do better
+## When the payment sandbox is the better choice {#what-the-sandboxes-do-better}
 
 - **They are the real thing.** Responses come from the provider's own
   service, so the fields, statuses and rules are the ones production uses. agnt's mocks cover part of each API; an operation they do
@@ -67,7 +92,7 @@ done.*
 - **Payment methods.** Local payment methods, wallets and regional flows are in
   the sandboxes; agnt's mocks are mostly cards.
 
-## What agnt adds
+## Testing payment failures the sandboxes do not produce {#what-agnt-adds}
 
 Stripe [documents](https://docs.stripe.com/webhooks) that events can arrive
 more than once and out of order, and you can resend one by hand with
@@ -91,23 +116,37 @@ That is what agnt's playbooks do *(Pro)*:
 | `renewal-recovered` | A renewal is declined and paid days later | The app shows the failed renewal, then the subscription is active again |
 | `outage-slow-recovery` | The provider is down, then slow, then well | The app does not claim the checkout worked, and sells again once the provider is up |
 
+Stripe-only playbooks go further into the cases that trip integrations:
+
+- `webhook-forged`: a bad signature, a 10-minute-old event and a changed body
+  before the real one. The app must refuse the first three.
+- `unknown-event`: a signed event type the app has no handler for.
+- `processing-then-failed`: a SEPA debit that is processing, then settles or
+  fails. Processing is not paid.
+- `refund-fails-later` and `refund-too-much`: a refund that bounces back, and
+  one Stripe refuses.
+- `renewal-lost`: every renewal retry fails and the subscription is canceled.
+- `zero-decimal`: 500 JPY is charged as 500, not 50000.
+- `discount-total`: with promotion codes, the order records Stripe's total.
+- `card-declined`: the order stays payable after a decline.
+
 Each run reports every check as passed, failed or not checked, with what agnt
 saw and why it matters. The same `seed` replays the same ids and faults. The
 payment playbooks run against the Stripe mock; the webhook, timeout and
-outage ones also run against PayPal. The [mocks page](/features/mocks#playbooks)
+outage ones also run against PayPal. [Mock services](/features/mocks#playbooks)
 lists them all.
 
-## Using both
+## Using the Stripe CLI and agnt together {#using-both}
 
 1. **While building:** point your app at agnt's mocks and have your AI run the
    playbooks until they pass.
 2. **Before launch:** run the same flows in the provider's sandbox, with the
    CLI or simulator for webhooks and test clocks for subscriptions.
 3. **To get real sandbox webhooks to your machine:** `stripe listen
-   --forward-to` does this for Stripe. agnt's [tunnel](/features/reverse-proxy)
+   --forward-to` does this for Stripe. [agnt's tunnel](/features/reverse-proxy)
    can expose your dev proxy for providers without a CLI.
 
-## Try it
+## Mock the Stripe API locally with agnt {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add this
 to `.agnt.kdl`:
@@ -128,7 +167,7 @@ SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`; a live key is
 refused, and only Stripe's published test cards work. **Free first run:** pay
 with `4242 4242 4242 4242`, then ask your AI to read the call and the webhook
 your app received with `mocks {action: "log"}`. With Pro, tell agnt how to start a checkout and read an order in
-`.agnt/mocks/app.json` ([full format](/features/mocks#playbooks)):
+`.agnt/mocks/app.json` ([app.json format](/features/mocks#playbooks)):
 
 ```json
 {
@@ -151,13 +190,14 @@ mocks {action: "report"}
 
 Each check in the report has a name, a result, what agnt saw and why it
 matters. For an app that sends a fresh idempotency key on its retry, one check
-reads (the `saw` value depends on your app):
+reads like this (`saw` holds the two keys your app sent, partly hidden in the
+log; shown here as placeholders):
 
 ```json
 {
   "name": "The retry carries the same idempotency key",
   "result": "failed",
-  "saw": "…",
+  "saw": "first \"<key 1>\", then \"<key 2>\"",
   "why": "Without the same key the provider cannot tell a retry from a new payment, and does the work twice."
 }
 ```

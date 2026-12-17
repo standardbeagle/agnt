@@ -87,31 +87,33 @@ Sign-up verification, magic-link sign-in, password reset, double opt-in and invi
 
 | # | Edge case | Trigger | What a correct app must do | Buggy variant the check catches |
 |---|---|---|---|---|
-| E1 ⚡ | **Lost, late or superseded message:** the first message never arrives or arrives after a resend. | Hold the webhooks/outbox entry, resend, release in reverse. | Offer a resend; refuse the superseded token. | Accepts the old token after a resend. |
-| E2 ⚡ | **Scanner or link preview opens the link first:** no cookies, HEAD then GET. | Playbook step `open_link as: scanner`. | A GET does not consume a one-time token or complete the action; confirming takes a deliberate step (a POST). | Consumes the token on GET. |
-| E3 ⚡ | **Opened elsewhere:** another device with no session, logged in as a different user, or after the session expired. | `open_link as: user` with `session: none`, `session: other`, `session: expired`. | Handles each without leaking or mixing accounts. | Signs the visitor in as the link's owner while logged in as someone else. |
-| E4 ⚡ | **Bad token:** expired, truncated (line-wrapped), wrapped by TrackLinks, or reused after success. | `open_link` with `mutate: expire`, `truncate`, `track_wrap`, `reuse`. | Refuses an expired, truncated or reused token clearly; follows a tracking redirect. | Accepts a reused token. |
+| E1 ⚡ | **Lost, late or superseded message:** the first message never arrives or arrives after a resend. | Ask for the email again (a resend), then open the older link: the order the two emails land in an inbox does not change which link may work, so nothing is held. | Offer a resend; refuse the superseded token. | Accepts the old token after a resend. |
+| E2 ⚡ | **Scanner or link preview opens the link first:** no cookies, HEAD then GET. | A scanner fetch of the link: HEAD, then GET, no cookies. | A GET does not consume a one-time token or complete the action; confirming takes a deliberate step (a POST). | Consumes the token on GET. |
+| E3 ⚡ | **Opened elsewhere:** another device with no session, logged in as a different user, or after the session expired. | Open the link on a second device with no session, and on a computer where another account is signed in. A session that expired is not played (no hook to expire the app's session). | Handles each without leaking or mixing accounts. | Signs the visitor in as the link's owner while logged in as someone else. |
+| E4 ⚡ | **Bad token:** expired, truncated (line-wrapped), wrapped by TrackLinks, or reused after success. | The link cut short; used a second time on another device; expired through the app's `expire` hook; wrapped by Postmark link tracking when the email asked for it. | Refuses an expired, truncated or reused token clearly; follows a tracking redirect. | Accepts a reused token. |
 | E5 ⚡ | **Address bounces or is suppressed:** the flow can never finish by email. | Sign up with `hardbounce@bounce-testing.postmarkapp.com` or a suppressed address. | Surfaces it to the user instead of waiting. | Shows "check your inbox" forever. |
 | E6 ⚡ | **Resend abuse and enumeration.** | Playbook sends many resends, and asks for an unknown address. | Rate-limits resends; the reply does not reveal whether an account exists. | Different replies for known and unknown addresses. |
 
 The app's entry points for these flows (sign-up, reset, verify, magic link) go in `.agnt/mocks/app.json`.
 
-**Status (2026-12-17): built.** Playbooks `link-scanner` (E2), `link-superseded` (E1), `link-bad-token` (E4), `link-other-device` (E3), `link-undeliverable` (E5) and `link-resend-abuse` (E6) in `internal/mocks/playbook_links.go`; the flows go under `links` in `.agnt/mocks/app.json` (`site/docs/features/mocks.md` § Flows that finish from an emailed link). They take the link from the message any email mock captured. With `TrackLinks` on, the Postmark mock wraps links in tracking redirects through itself (Postmark uses `click.pstmrk.it`), so E4's tracking wrap is exercised as in production. Expiry (E4) needs the app's own test-only `expire` request: the mock cannot move the app's clock. E3's "logged in as a different user" is judged as: the link acts for the address it was sent to, and leaves the signed-in account unchanged. Each check is proved by a buggy variant of the made-up app in `internal/mocks/linkapp_test.go`. SMS codes (Twilio) are not yet a link flow: a code has to be typed into the app, which needs an entry point the playbooks do not have.
+**Status (2026-12-17): built.** Playbooks `link-scanner` (E2), `link-superseded` (E1), `link-bad-token` (E4), `link-other-device` (E3), `link-undeliverable` (E5) and `link-resend-abuse` (E6) in `internal/mocks/playbook_links.go`; the flows go under `links` in `.agnt/mocks/app.json` (`site/docs/features/mocks.md` § Flows that finish from an emailed link). They take the link from the message any email mock captured. With `TrackLinks` on, the Postmark mock wraps links in tracking redirects through itself (Postmark uses `click.pstmrk.it`), so E4's tracking wrap is exercised as in production. Expiry (E4) needs the app's own test-only `expire` request: the mock cannot move the app's clock. E3's "logged in as a different user" is judged three ways: the link acts for the address it was sent to, the signed-in account is not changed, and the computer stays signed in as the person at it (or nobody), never swapped to the link's owner (read through app.json's `session`). E3's "session expired" is not played: expiring the app's own session needs an app hook the playbooks do not have (a Known limit). E5 also asks again after the bounce, when the provider refuses the address at once (Postmark: 422, ErrorCode 406). Flows that email only existing accounts (reset, sign-in links) use app.json's `setup` to make the account first. Each check is proved by a buggy variant of the made-up app in `internal/mocks/linkapp_test.go`. SMS codes (Twilio) are not yet a link flow: a code has to be typed into the app, which needs an entry point the playbooks do not have.
 
 ## 3. Malformed requests (loud refusal only)
 
 Each of the following gets a 4xx and a message naming the problem; the exact Postmark code is **not** required:
 
 - bad JSON;
-- a missing or non-JSON `Accept` or `Content-Type` header;
+- a missing or non-JSON `Content-Type` header;
 - a missing token;
-- a missing required field (From, To, or Subject/template);
-- wrong field types;
+- a missing required field (From, To, or a body/template);
+- wrong field types (a non-string To, Subject, TextBody, HtmlBody, MessageStream or Tag; a header that is not `{Name, Value}` strings);
 - a bad attachment encoding;
-- Metadata that breaks the documented shape;
+- Metadata that breaks the documented shape (more than 10 fields, a name over 20 or a value over 80 characters);
 - a malformed address.
 
 What is required is that the mock never accepts any of them silently, and each is covered by one table-driven test.
+
+Some requests look malformed but Postmark accepted them on sandbox (`postmark-observed.md` B2), so the mock accepts them too, and they are not on this list: no `Subject`, a missing or non-JSON `Accept` header, a nested object or a number as a Metadata value, and an invalid ReplyTo.
 
 ## 4. Out of scope (501 naming the operation)
 

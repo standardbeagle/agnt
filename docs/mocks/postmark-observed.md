@@ -64,4 +64,5 @@ How the observations were made: sends from a confirmed sender domain on a sandbo
 - **Webhook payloads** as sent (W1): only the documented examples.
 - **Rate limit body** (P2): not documented, not observable without load.
 - **Opens and clicks** as recorded (W6): sandbox mail is never opened.
-- **Size limits** (L3): documented, not exercised.
+- **Size limits** (L3): documented, not exercised. The per-part limit, "TextBody and HtmlBody can each be up to 5 MB", is in Postmark's support article [attachment and email size limits](https://postmarkapp.com/support/article/1056-what-are-the-attachment-and-email-size-limits); 10 MB per message and 50 MB per batch are in the [API overview](https://postmarkapp.com/developer/api/overview) (413).
+- **Suppressions per call** (R7): "Max of 50 suppressions that can be created in one call", and the same for delete ([Suppressions API](https://postmarkapp.com/developer/api/suppressions-api)). The error for 51 is not documented; the mock's 422 ErrorCode 300 is its own.
