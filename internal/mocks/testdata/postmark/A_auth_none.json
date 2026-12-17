@@ -1,0 +1,14 @@
+{
+ "row": "A_auth_none",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 401,
+ "response": {
+  "ErrorCode": 10,
+  "Message": "Request does not contain a valid Server token."
+ }
+}

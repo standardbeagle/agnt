@@ -1,0 +1,14 @@
+{
+ "row": "L4_unknown_alias",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/withTemplate"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1101,
+  "Message": "The Template's 'Alias' associated with this request is not valid or was not found."
+ }
+}

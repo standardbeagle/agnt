@@ -1,0 +1,17 @@
+{
+ "row": "R3_some_inactive",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "Message OK, but will not deliver to these inactive addresses: hardbounce@bounce-testing.postmarkapp.com",
+  "MessageID": "00000006-0000-4000-8000-000000000006",
+  "SubmittedAt": "2026-12-17T02:04:25.6375977Z",
+  "To": "alice@blackhole.postmarkapp.com,hardbounce@bounce-testing.postmarkapp.com"
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "row": "R7_suppress",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/message-streams/outbound/suppressions"
+ },
+ "status": 200,
+ "response": {
+  "Suppressions": [
+   {
+    "EmailAddress": "supp1@blackhole.postmarkapp.com",
+    "Status": "Suppressed"
+   },
+   {
+    "EmailAddress": "not-an-email",
+    "Status": "Failed",
+    "Message": "An invalid email address was provided."
+   }
+  ]
+ }
+}

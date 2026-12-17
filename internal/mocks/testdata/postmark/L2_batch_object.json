@@ -1,0 +1,14 @@
+{
+ "row": "L2_batch_object",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/batch"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 402,
+  "Message": "Invalid JSON"
+ }
+}

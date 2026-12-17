@@ -1,0 +1,30 @@
+{
+ "row": "L4_validate_nomodel",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/templates/validate"
+ },
+ "status": 200,
+ "response": {
+  "AllContentIsValid": true,
+  "HtmlBody": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "<html><head></head><body><p>first_Value</p></body></html>"
+  },
+  "TextBody": null,
+  "Subject": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "Hi name_Value"
+  },
+  "SuggestedTemplateModel": {
+   "person": {
+    "first": "first_Value"
+   },
+   "name": "name_Value"
+  }
+ }
+}

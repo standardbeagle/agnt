@@ -1,0 +1,14 @@
+{
+ "row": "W6_clicks_unknown",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound/clicks/{bounceid}-0000-4000-8000-000000000012?count=5&offset=0"
+ },
+ "status": 200,
+ "response": {
+  "TotalCount": 0,
+  "Clicks": []
+ }
+}

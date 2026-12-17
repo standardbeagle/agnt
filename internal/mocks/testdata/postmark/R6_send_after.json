@@ -1,0 +1,17 @@
+{
+ "row": "R6_send_after",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "OK",
+  "MessageID": "00000009-0000-4000-8000-000000000009",
+  "SubmittedAt": "2026-12-17T02:04:55.5986118Z",
+  "To": "hardbounce@bounce-testing.postmarkapp.com"
+ }
+}

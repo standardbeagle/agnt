@@ -1,0 +1,14 @@
+{
+ "row": "H1_stream_unknown",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/message-streams/nope"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1226,
+  "Message": "The message stream for the provided 'ID' was not found."
+ }
+}

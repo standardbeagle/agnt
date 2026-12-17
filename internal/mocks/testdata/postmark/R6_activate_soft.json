@@ -1,0 +1,33 @@
+{
+ "row": "R6_activate_soft",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "PUT",
+  "path": "/bounces/{bounceid}/activate"
+ },
+ "status": 200,
+ "response": {
+  "Message": "OK",
+  "Bounce": {
+   "RecordType": "Bounce",
+   "ID": 1001,
+   "Type": "SoftBounce",
+   "TypeCode": 4096,
+   "Name": "Soft bounce",
+   "Tag": "bt-probe",
+   "MessageID": "00000008-0000-4000-8000-000000000008",
+   "ServerID": 1,
+   "MessageStream": "outbound",
+   "Description": "Unable to temporarily deliver message (i.e. mailbox full, account disabled, exceeds quota, out of disk space).",
+   "Details": "smtp;550 4.4.7 QUEUE.Expired; message expired",
+   "Email": "test@bounce-testing.postmarkapp.com",
+   "From": "probe@sender.example",
+   "BouncedAt": "2026-12-17T02:03:25Z",
+   "DumpAvailable": true,
+   "Inactive": false,
+   "CanActivate": true,
+   "Subject": "bt header"
+  }
+ }
+}

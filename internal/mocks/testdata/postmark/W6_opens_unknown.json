@@ -1,0 +1,14 @@
+{
+ "row": "W6_opens_unknown",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound/opens/{bounceid}-0000-4000-8000-000000000012?count=5&offset=0"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 701,
+  "Message": "This message was not found."
+ }
+}

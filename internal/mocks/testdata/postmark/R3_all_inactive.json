@@ -1,0 +1,14 @@
+{
+ "row": "R3_all_inactive",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 406,
+  "Message": "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: hardbounce@bounce-testing.postmarkapp.com. Inactive recipients are ones that have generated a hard bounce, a spam complaint, or a manual suppression."
+ }
+}

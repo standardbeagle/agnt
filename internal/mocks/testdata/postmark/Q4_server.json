@@ -1,0 +1,37 @@
+{
+ "row": "Q4_server",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/server"
+ },
+ "status": 200,
+ "response": {
+  "ID": 1,
+  "Name": "sandbox",
+  "ApiTokens": [
+   "00000000-0000-4000-8000-0000000000aa"
+  ],
+  "Color": "green",
+  "SmtpApiActivated": true,
+  "RawEmailEnabled": false,
+  "DeliveryType": "Sandbox",
+  "ServerLink": "https://account.postmarkapp.com/servers/1/streams",
+  "InboundAddress": "0123456789abcdef0123456789abcdef@inbound.postmarkapp.com",
+  "InboundHookUrl": "",
+  "BounceHookUrl": "",
+  "OpenHookUrl": "",
+  "DeliveryHookUrl": "",
+  "PostFirstOpenOnly": false,
+  "InboundDomain": "",
+  "InboundHash": "0123456789abcdef0123456789abcdef",
+  "InboundSpamThreshold": 0,
+  "TrackOpens": false,
+  "TrackLinks": "None",
+  "IncludeBounceContentInHook": false,
+  "ClickHookUrl": "",
+  "EnableSmtpApiErrorHooks": false
+ },
+ "note": "ApiTokens, ServerLink, InboundAddress and InboundHash are synthetic; the field names and types are as observed."
+}

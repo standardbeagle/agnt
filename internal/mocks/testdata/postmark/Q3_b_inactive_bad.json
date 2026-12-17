@@ -1,0 +1,14 @@
+{
+ "row": "Q3_b_inactive_bad",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces?count=5&offset=0&inactive=maybe"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1000,
+  "Message": "Bad boolean value 'maybe'."
+ }
+}

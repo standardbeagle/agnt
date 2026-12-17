@@ -1,0 +1,14 @@
+{
+ "row": "Q3_b_type_bad",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces?count=5&offset=0&type=Nope"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1000,
+  "Message": "Illegal bounce type value 'Nope'."
+ }
+}

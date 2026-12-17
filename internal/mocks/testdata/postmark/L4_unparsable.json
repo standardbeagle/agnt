@@ -1,0 +1,14 @@
+{
+ "row": "L4_unparsable",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/templates"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1122,
+  "Message": "The 'HtmlBody' could not be parsed."
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "row": "Q1_count_offset",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound?count=5&offset=9996"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 700,
+  "Message": "The combination of count and offset is too large."
+ }
+}

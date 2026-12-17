@@ -1,0 +1,14 @@
+{
+ "row": "L1_over_50",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 300,
+  "Message": "Maximum of 50 recipients allowed per email message."
+ }
+}

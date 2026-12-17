@@ -1,0 +1,35 @@
+{
+ "row": "L2_batch_mixed",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/batch"
+ },
+ "status": 200,
+ "response": [
+  {
+   "ErrorCode": 0,
+   "Message": "OK",
+   "MessageID": "0000000a-0000-4000-8000-00000000000a",
+   "SubmittedAt": "2026-12-17T02:02:57.3337551Z",
+   "To": "alice@blackhole.postmarkapp.com"
+  },
+  {
+   "ErrorCode": 300,
+   "Message": "Error parsing 'To': Illegal email address 'not-an-address'. It must contain the '@' symbol."
+  },
+  {
+   "ErrorCode": 400,
+   "Message": "The 'From' address you supplied (x@unconfirmed.example) is not a Sender Signature on your account. Please add and confirm this address in order to be able to use it in the 'From' field of your messages."
+  },
+  {
+   "ErrorCode": 406,
+   "Message": "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: . Inactive recipients are ones that have generated a hard bounce, a spam complaint, or a manual suppression."
+  },
+  {
+   "ErrorCode": 300,
+   "Message": "Invalid metadata content. Field names are limited to 20 characters and field values are limited to 80 characters in length. The 'kkkkkkkkkkkkkkkkkkkkk' field in your metadata content exceeds these limits."
+  }
+ ]
+}

@@ -1,0 +1,119 @@
+{
+ "row": "Q3_stats",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/deliverystats"
+ },
+ "status": 200,
+ "response": {
+  "InactiveMails": 3,
+  "Bounces": [
+   {
+    "Name": "All",
+    "Count": 23
+   },
+   {
+    "Type": "HardBounce",
+    "Name": "Hard bounce",
+    "Count": 3
+   },
+   {
+    "Type": "SoftBounce",
+    "Name": "Soft bounce",
+    "Count": 2
+   },
+   {
+    "Type": "Transient",
+    "Name": "Message delayed",
+    "Count": 1
+   },
+   {
+    "Type": "Unsubscribe",
+    "Name": "Unsubscribe request",
+    "Count": 1
+   },
+   {
+    "Type": "Subscribe",
+    "Name": "Subscribe request",
+    "Count": 1
+   },
+   {
+    "Type": "AutoResponder",
+    "Name": "Auto responder",
+    "Count": 1
+   },
+   {
+    "Type": "AddressChange",
+    "Name": "Address change",
+    "Count": 1
+   },
+   {
+    "Type": "DnsError",
+    "Name": "DNS error",
+    "Count": 1
+   },
+   {
+    "Type": "SpamNotification",
+    "Name": "Spam notification",
+    "Count": 1
+   },
+   {
+    "Type": "OpenRelayTest",
+    "Name": "Open relay test",
+    "Count": 1
+   },
+   {
+    "Type": "Unknown",
+    "Name": "Unknown",
+    "Count": 1
+   },
+   {
+    "Type": "VirusNotification",
+    "Name": "Virus notification",
+    "Count": 1
+   },
+   {
+    "Type": "ChallengeVerification",
+    "Name": "Spam challenge verification",
+    "Count": 1
+   },
+   {
+    "Type": "BadEmailAddress",
+    "Name": "Invalid email address",
+    "Count": 1
+   },
+   {
+    "Type": "ManuallyDeactivated",
+    "Name": "Manually deactivated",
+    "Count": 1
+   },
+   {
+    "Type": "Unconfirmed",
+    "Name": "Registration not confirmed",
+    "Count": 1
+   },
+   {
+    "Type": "Blocked",
+    "Name": "ISP block",
+    "Count": 1
+   },
+   {
+    "Type": "SMTPApiError",
+    "Name": "SMTP API error",
+    "Count": 1
+   },
+   {
+    "Type": "DMARCPolicy",
+    "Name": "DMARC Policy",
+    "Count": 1
+   },
+   {
+    "Type": "TemplateRenderingFailed",
+    "Name": "Template rendering failed",
+    "Count": 1
+   }
+  ]
+ }
+}

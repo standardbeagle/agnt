@@ -1,0 +1,35 @@
+{
+ "row": "L4_validate_bad",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/templates/validate"
+ },
+ "status": 200,
+ "response": {
+  "AllContentIsValid": false,
+  "HtmlBody": {
+   "ContentIsValid": false,
+   "ValidationErrors": [
+    {
+     "Message": "A scope block to the following path was opened but not closed: 'items', please close it using the appropriate syntax.",
+     "Line": 1,
+     "CharacterPosition": 4
+    }
+   ],
+   "RenderedContent": null
+  },
+  "TextBody": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "ok"
+  },
+  "Subject": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "Hi {{name"
+  },
+  "SuggestedTemplateModel": null
+ }
+}

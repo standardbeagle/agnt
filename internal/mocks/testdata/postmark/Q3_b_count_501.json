@@ -1,0 +1,14 @@
+{
+ "row": "Q3_b_count_501",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces?count=501&offset=0"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1000,
+  "Message": "You may only request up to 500 bounces per call."
+ }
+}

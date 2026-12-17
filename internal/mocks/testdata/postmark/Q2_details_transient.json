@@ -1,0 +1,89 @@
+{
+ "row": "Q2_details_transient",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound/{bounceid}-0000-4000-8000-000000000008/details"
+ },
+ "status": 200,
+ "response": {
+  "TextBody": "x",
+  "Body": "<raw MIME source, not kept in the fixture>",
+  "Tag": "bt-probe",
+  "MessageID": "00000008-0000-4000-8000-000000000008",
+  "MessageStream": "outbound",
+  "To": [
+   {
+    "Email": "test@bounce-testing.postmarkapp.com",
+    "Name": ""
+   }
+  ],
+  "Cc": [],
+  "Bcc": [],
+  "Recipients": [
+   "test@bounce-testing.postmarkapp.com"
+  ],
+  "ReceivedAt": "2026-12-16T21:01:06.0000000-05:00",
+  "From": "<probe@sender.example>",
+  "Subject": "bt header",
+  "Attachments": [],
+  "Status": "Sent",
+  "TrackOpens": false,
+  "TrackLinks": "None",
+  "Metadata": {},
+  "Sandboxed": true,
+  "MessageEvents": [
+   {
+    "Recipient": "test@bounce-testing.postmarkapp.com",
+    "Type": "Transient",
+    "ReceivedAt": "2026-12-16T21:01:22.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;451 4.4.4 MX didn't resolve to any hosts",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   },
+   {
+    "Recipient": "test@bounce-testing.postmarkapp.com",
+    "Type": "Transient",
+    "ReceivedAt": "2026-12-16T21:01:18.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;451 4.4.4 MX didn't resolve to any hosts",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   },
+   {
+    "Recipient": "test@bounce-testing.postmarkapp.com",
+    "Type": "Transient",
+    "ReceivedAt": "2026-12-16T21:01:14.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;451 4.4.4 MX didn't resolve to any hosts",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   },
+   {
+    "Recipient": "test@bounce-testing.postmarkapp.com",
+    "Type": "Transient",
+    "ReceivedAt": "2026-12-16T21:01:10.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;451 4.4.4 MX didn't resolve to any hosts",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   },
+   {
+    "Recipient": "test@bounce-testing.postmarkapp.com",
+    "Type": "Transient",
+    "ReceivedAt": "2026-12-16T21:01:06.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;451 4.4.4 MX didn't resolve to any hosts",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   }
+  ]
+ }
+}

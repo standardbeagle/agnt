@@ -1,0 +1,13 @@
+{
+ "row": "R7_dump_other_stream",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/message-streams/broadcast/suppressions/dump"
+ },
+ "status": 200,
+ "response": {
+  "Suppressions": []
+ }
+}

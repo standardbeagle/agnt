@@ -1,0 +1,14 @@
+{
+ "row": "Q1_from_partial",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound?count=50&offset=0&fromemail=probe"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 700,
+  "Message": "Bad email address value for parameter 'fromemail'."
+ }
+}

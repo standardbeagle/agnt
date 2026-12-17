@@ -1,0 +1,17 @@
+{
+ "row": "A_api_test_token",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "Test job accepted",
+  "MessageID": "00000001-0000-4000-8000-000000000001",
+  "SubmittedAt": "2026-12-17T02:00:11.3135994Z",
+  "To": "alice@example.com"
+ }
+}

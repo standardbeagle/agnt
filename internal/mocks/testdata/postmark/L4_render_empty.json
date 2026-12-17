@@ -1,0 +1,49 @@
+{
+ "row": "L4_render_empty",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound/{bounceid}e-0000-4000-8000-00000000000e/details"
+ },
+ "status": 200,
+ "response": {
+  "TextBody": "",
+  "HtmlBody": "<html><head></head><body><p>none  </p></body></html>",
+  "Body": "<raw MIME source, not kept in the fixture>",
+  "MessageID": "0000000e-0000-4000-8000-00000000000e",
+  "MessageStream": "outbound",
+  "To": [
+   {
+    "Email": "alice@blackhole.postmarkapp.com",
+    "Name": ""
+   }
+  ],
+  "Cc": [],
+  "Bcc": [],
+  "Recipients": [
+   "alice@blackhole.postmarkapp.com"
+  ],
+  "ReceivedAt": "2026-12-16T21:05:01.0000000-05:00",
+  "From": "<probe@sender.example>",
+  "Subject": "Hi ",
+  "Attachments": [],
+  "Status": "Sent",
+  "TrackOpens": false,
+  "TrackLinks": "None",
+  "Metadata": {},
+  "Sandboxed": true,
+  "MessageEvents": [
+   {
+    "Recipient": "alice@blackhole.postmarkapp.com",
+    "Type": "Delivered",
+    "ReceivedAt": "2026-12-16T21:05:01.0000000-05:00",
+    "Details": {
+     "DeliveryMessage": "smtp;250 2.0.0 OK (sandbox blackhole)",
+     "DestinationServer": "",
+     "DestinationIP": ""
+    }
+   }
+  ]
+ }
+}

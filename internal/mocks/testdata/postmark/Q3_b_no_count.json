@@ -1,0 +1,14 @@
+{
+ "row": "Q3_b_no_count",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces?offset=0"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1000,
+  "Message": "Parameter 'count' is required but has been left out"
+ }
+}

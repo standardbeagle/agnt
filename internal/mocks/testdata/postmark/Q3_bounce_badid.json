@@ -1,0 +1,14 @@
+{
+ "row": "Q3_bounce_badid",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces/abc"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1002,
+  "Message": "'bounceID' parameter required."
+ }
+}

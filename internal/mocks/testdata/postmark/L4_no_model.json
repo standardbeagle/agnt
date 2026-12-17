@@ -1,0 +1,14 @@
+{
+ "row": "L4_no_model",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/withTemplate"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1120,
+  "Message": "A 'TemplateModel' is required when using a template to send an email."
+ }
+}

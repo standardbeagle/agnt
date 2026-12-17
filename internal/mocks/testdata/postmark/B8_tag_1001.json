@@ -1,0 +1,14 @@
+{
+ "row": "B8_tag_1001",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 300,
+  "Message": "Invalid 'Tag' value. It should be up to 1000 characters in length."
+ }
+}

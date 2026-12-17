@@ -1,0 +1,18 @@
+{
+ "row": "R7_unsuppress",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/message-streams/outbound/suppressions/delete"
+ },
+ "status": 200,
+ "response": {
+  "Suppressions": [
+   {
+    "EmailAddress": "supp1@blackhole.postmarkapp.com",
+    "Status": "Deleted"
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "row": "R3_some_suppressed",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "Message OK, but will not deliver to these inactive addresses: supp2@blackhole.postmarkapp.com",
+  "MessageID": "00000007-0000-4000-8000-000000000007",
+  "SubmittedAt": "2026-12-17T02:04:26.9582672Z",
+  "To": "alice@blackhole.postmarkapp.com,supp2@blackhole.postmarkapp.com"
+ }
+}

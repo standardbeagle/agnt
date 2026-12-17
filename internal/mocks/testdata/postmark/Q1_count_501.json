@@ -1,0 +1,14 @@
+{
+ "row": "Q1_count_501",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound?count=501&offset=0"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 700,
+  "Message": "You may only request up to 500 messages per call."
+ }
+}

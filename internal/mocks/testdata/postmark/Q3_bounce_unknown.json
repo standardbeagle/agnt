@@ -1,0 +1,14 @@
+{
+ "row": "Q3_bounce_unknown",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces/{bounceid}"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1001,
+  "Message": "Bounce '1000' was not found."
+ }
+}

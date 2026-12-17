@@ -1,0 +1,14 @@
+{
+ "row": "B6_meta_keylen",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 300,
+  "Message": "Invalid metadata content. Field names are limited to 20 characters and field values are limited to 80 characters in length. The 'kkkkkkkkkkkkkkkkkkkkk' field in your metadata content exceeds these limits."
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "row": "R6_cannot_activate",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "PUT",
+  "path": "/bounces/{bounceid}/activate"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1003,
+  "Message": "Due to the type of bounce: SMTPApiError, this address cannot be reactivated."
+ }
+}

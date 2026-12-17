@@ -1,0 +1,38 @@
+{
+ "row": "R7_dump",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/message-streams/outbound/suppressions/dump"
+ },
+ "status": 200,
+ "response": {
+  "Suppressions": [
+   {
+    "EmailAddress": "supp2@blackhole.postmarkapp.com",
+    "SuppressionReason": "ManualSuppression",
+    "Origin": "Customer",
+    "CreatedAt": "2026-12-16T21:02:55-05:00"
+   },
+   {
+    "EmailAddress": "Hard_Bounce@bounce-testing.postmarkapp.com",
+    "SuppressionReason": "HardBounce",
+    "Origin": "Recipient",
+    "CreatedAt": "2026-12-16T21:03:10-05:00"
+   },
+   {
+    "EmailAddress": "spamcomplaint@bounce-testing.postmarkapp.com",
+    "SuppressionReason": "HardBounce",
+    "Origin": "Recipient",
+    "CreatedAt": "2026-12-16T21:03:30-05:00"
+   },
+   {
+    "EmailAddress": "hardbounce@bounce-testing.postmarkapp.com",
+    "SuppressionReason": "HardBounce",
+    "Origin": "Recipient",
+    "CreatedAt": "2026-12-16T21:03:42-05:00"
+   }
+  ]
+ }
+}

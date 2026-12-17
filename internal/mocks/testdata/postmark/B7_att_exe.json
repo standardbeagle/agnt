@@ -1,0 +1,14 @@
+{
+ "row": "B7_att_exe",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 411,
+  "Message": "Attachment file type not allowed: 'a.exe'."
+ }
+}

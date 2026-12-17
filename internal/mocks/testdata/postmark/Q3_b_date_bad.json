@@ -1,0 +1,14 @@
+{
+ "row": "Q3_b_date_bad",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces?count=5&offset=0&fromdate=nope"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1000,
+  "Message": "Parameter 'fromdate' should be date/time value"
+ }
+}

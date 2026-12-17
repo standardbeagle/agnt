@@ -1,0 +1,14 @@
+{
+ "row": "Q1_date_bad",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound?count=5&offset=0&fromdate=yesterday"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 700,
+  "Message": "The value 'yesterday' is not valid for FromDate."
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "row": "L4_batch_mixed",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/batchWithTemplates"
+ },
+ "status": 200,
+ "response": [
+  {
+   "ErrorCode": 0,
+   "Message": "OK",
+   "MessageID": "0000000b-0000-4000-8000-00000000000b",
+   "SubmittedAt": "2026-12-17T02:05:04.7143955Z",
+   "To": "alice@blackhole.postmarkapp.com"
+  },
+  {
+   "ErrorCode": 1101,
+   "Message": "The Template's 'Alias' associated with this request is not valid or was not found."
+  }
+ ]
+}

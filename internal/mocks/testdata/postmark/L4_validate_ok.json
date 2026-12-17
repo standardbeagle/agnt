@@ -1,0 +1,43 @@
+{
+ "row": "L4_validate_ok",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/templates/validate"
+ },
+ "status": 200,
+ "response": {
+  "AllContentIsValid": true,
+  "HtmlBody": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "<html><head></head><body><p><b></b> Ann <i>r</i></p></body></html>"
+  },
+  "TextBody": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "- a\n- b\n"
+  },
+  "Subject": {
+   "ContentIsValid": true,
+   "ValidationErrors": [],
+   "RenderedContent": "Hi Ann"
+  },
+  "SuggestedTemplateModel": {
+   "items": [
+    {
+     "title": "a"
+    },
+    {
+     "title": "b"
+    }
+   ],
+   "person": {
+    "first": "Ann"
+   },
+   "raw": "<i>r</i>",
+   "name": "Ann"
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "row": "L4_both_id_alias",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email/withTemplate"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "OK",
+  "MessageID": "0000000c-0000-4000-8000-00000000000c",
+  "SubmittedAt": "2026-12-17T02:05:02.7567086Z",
+  "To": "alice@blackhole.postmarkapp.com"
+ }
+}

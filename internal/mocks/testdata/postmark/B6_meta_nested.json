@@ -1,0 +1,17 @@
+{
+ "row": "B6_meta_nested",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 200,
+ "response": {
+  "ErrorCode": 0,
+  "Message": "OK",
+  "MessageID": "0000000f-0000-4000-8000-00000000000f",
+  "SubmittedAt": "2026-12-17T02:02:27.0983202Z",
+  "To": "alice@blackhole.postmarkapp.com"
+ }
+}

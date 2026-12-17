@@ -1,0 +1,65 @@
+{
+ "row": "Q1_search",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/messages/outbound?count=3&offset=0"
+ },
+ "status": 200,
+ "response": {
+  "TotalCount": 35,
+  "Messages": [
+   {
+    "Tag": "bt-probe",
+    "MessageID": "00000008-0000-4000-8000-000000000008",
+    "MessageStream": "outbound",
+    "To": [
+     {
+      "Email": "test@bounce-testing.postmarkapp.com",
+      "Name": ""
+     }
+    ],
+    "Cc": [],
+    "Bcc": [],
+    "Recipients": [
+     "test@bounce-testing.postmarkapp.com"
+    ],
+    "ReceivedAt": "2026-12-16T21:01:06.0000000-05:00",
+    "From": "<probe@sender.example>",
+    "Subject": "bt header",
+    "Attachments": [],
+    "Status": "Sent",
+    "TrackOpens": false,
+    "TrackLinks": "None",
+    "Metadata": {},
+    "Sandboxed": true
+   },
+   {
+    "Tag": "bt-probe",
+    "MessageID": "00000010-0000-4000-8000-000000000010",
+    "MessageStream": "outbound",
+    "To": [
+     {
+      "Email": "Hard_Bounce@bounce-testing.postmarkapp.com",
+      "Name": ""
+     }
+    ],
+    "Cc": [],
+    "Bcc": [],
+    "Recipients": [
+     "Hard_Bounce@bounce-testing.postmarkapp.com"
+    ],
+    "ReceivedAt": "2026-12-16T21:01:06.0000000-05:00",
+    "From": "<probe@sender.example>",
+    "Subject": "bt camel",
+    "Attachments": [],
+    "Status": "Sent",
+    "TrackOpens": false,
+    "TrackLinks": "None",
+    "Metadata": {},
+    "Sandboxed": true
+   }
+  ]
+ }
+}

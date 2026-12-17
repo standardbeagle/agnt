@@ -1,0 +1,14 @@
+{
+ "row": "L5_inbound_stream",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 1236,
+  "Message": "Sending is not supported for stream type: 'Inbound'."
+ }
+}

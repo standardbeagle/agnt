@@ -1,0 +1,13 @@
+{
+ "row": "Q3_bounce_dump",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/bounces/{bounceid}/dump"
+ },
+ "status": 200,
+ "response": {
+  "Body": "<raw MIME source, not kept in the fixture>"
+ }
+}

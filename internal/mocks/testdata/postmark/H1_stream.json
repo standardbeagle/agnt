@@ -1,0 +1,24 @@
+{
+ "row": "H1_stream",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "GET",
+  "path": "/message-streams/outbound"
+ },
+ "status": 200,
+ "response": {
+  "ID": "outbound",
+  "ServerID": 1,
+  "Name": "Default Transactional Stream",
+  "Description": "Default stream used for sending transactional messages",
+  "MessageStreamType": "Transactional",
+  "CreatedAt": "2026-12-01T20:45:15-05:00",
+  "UpdatedAt": null,
+  "ArchivedAt": null,
+  "ExpectedPurgeDate": null,
+  "SubscriptionManagementConfiguration": {
+   "UnsubscribeHandlingType": "None"
+  }
+ }
+}

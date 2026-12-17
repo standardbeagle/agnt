@@ -1,0 +1,14 @@
+{
+ "row": "R8_unconfirmed_from",
+ "observed": "2026-12-17",
+ "source": "Postmark sandbox server",
+ "request": {
+  "method": "POST",
+  "path": "/email"
+ },
+ "status": 422,
+ "response": {
+  "ErrorCode": 400,
+  "Message": "The 'From' address you supplied (nobody@unconfirmed.example) is not a Sender Signature on your account. Please add and confirm this address in order to be able to use it in the 'From' field of your messages."
+ }
+}
