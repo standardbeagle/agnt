@@ -424,7 +424,53 @@
     } catch (e) {
       console.error('[DevTool] transform: resize notification failed', e);
     }
-    emitEdit(d);
+    // With Inspect open the resize joins its Attach queue, like a style
+    // edit: one undo history, one attachment, one message to the AI.
+    // Without it (a scripted caller) the resize goes out on release.
+    if (!queueEdit(d)) emitEdit(d);
+  }
+
+  // queueEdit hands a finished drag to the style editor's change queue.
+  // While the editor edits a state or a width the preview moves from the
+  // base override into that scoped rule, as the queued change says.
+  // Returns false when no open style editor took it.
+  function queueEdit(d) {
+    var se = window.__devtool_style_editor;
+    if (!se || typeof se.queueResize !== 'function' || typeof se.isOpen !== 'function' || !se.isOpen()) return false;
+    var store = getStore();
+    var oid = state.element.getAttribute(store.OID_ATTR);
+    var scope = editScope();
+    var scopedPrev = null;
+    if (scope && scope !== 'inline' && typeof se.scopeResize === 'function') {
+      try {
+        scopedPrev = se.scopeResize(state.element, d.props) || {};
+        store.pop(oid);
+        if (d.prevRule && Object.keys(d.prevRule).length) store.upsert(oid, d.prevRule);
+      } catch (e) {
+        console.error('[DevTool] transform: moving the resize into ' + scope + ' failed', e);
+        scopedPrev = null;
+        scope = 'inline';
+      }
+    }
+    var ok = false;
+    try {
+      ok = se.queueResize({
+        element: state.element,
+        oid: oid,
+        kind: d.def.move ? 'move' : 'resize',
+        props: d.props,
+        before: d.before,
+        prevRule: d.prevRule,
+        scope: scope,
+        scopedPrev: scopedPrev,
+        tokens: sizeTokens(d.props, d.dimCandidates)
+      }) !== false;
+    } catch (e) {
+      console.error('[DevTool] transform: queueing the resize failed', e);
+      ok = false;
+    }
+    scheduleReposition();
+    return ok;
   }
 
   function cancelDrag() {
@@ -690,6 +736,31 @@
     return true;
   }
 
+  // restorePreview puts the base preview rule back to what it was before a
+  // queued (not yet attached) resize, without telling the AI: nothing was
+  // sent. With props, only those properties go back (a row's reset).
+  function restorePreview(element, oid, prevRule, props) {
+    var store = getStore();
+    if (!store || !element || !oid) return false;
+    var now = store.read(oid) || {};
+    var next = {};
+    var k;
+    for (k in now) if (Object.prototype.hasOwnProperty.call(now, k)) next[k] = now[k];
+    var keys = props ? Object.keys(props) : Object.keys(now);
+    if (!props && prevRule) {
+      for (k in prevRule) if (Object.prototype.hasOwnProperty.call(prevRule, k) && keys.indexOf(k) < 0) keys.push(k);
+    }
+    for (var i = 0; i < keys.length; i++) {
+      k = keys[i];
+      if (prevRule && prevRule[k]) next[k] = prevRule[k];
+      else delete next[k];
+    }
+    store.pop(oid);
+    if (Object.keys(next).length) store.upsert(oid, next);
+    if (element === state.element) scheduleReposition();
+    return true;
+  }
+
   // ── Delivery outcome ───────────────────────────────────────────────────────
   //
   // The proxy answers every design_edit with a panel_ack keyed by client_id:
@@ -854,6 +925,7 @@
     select: select,
     hide: hide,
     revert: revert,
+    restorePreview: restorePreview,
     // isVisible: handles are on screen for an element.
     isVisible: function() { return !!state.element; },
     // Pure snap helpers exposed for standalone unit testing.

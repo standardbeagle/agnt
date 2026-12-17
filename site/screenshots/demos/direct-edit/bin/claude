@@ -8,11 +8,13 @@
 //   design_edit  "[📐 Design Mode: Geometry Edit Committed]" with the element's
 //                selector and "- width: 416px" lines: those values go into
 //                that element's rule in styles.css.
-//   panel note   "style-edit: <selector>" with "  font-weight: 800 → 400"
-//                lines: the new values go into that element's rule. Then it
-//                reloads the page through the proxy (PROXY EXEC on the agnt
-//                daemon socket, what the MCP proxy tool's exec sends), so both
-//                edits show from the source.
+//   panel note   one "style-edit: <selector>" block per attached element,
+//                with "  font-weight: 800 → 400 (inline)" lines (a resize
+//                made with Inspect's handles is one of these too, marked
+//                ", resized with the handles"): each element's new values go
+//                into its rule. Then it reloads the page through the proxy
+//                (PROXY EXEC on the agnt daemon socket, what the MCP proxy
+//                tool's exec sends), so the edits show from the source.
 //
 // The rule is found from the element in index.html (see ruleKey). The story is
 // what arrives and what changes in the source, not how a model reasons.
@@ -106,14 +108,18 @@ function plan(msg) {
     if (!el || !Object.keys(props).length) return null;
     return {kind: 'design_edit', selector: el[1], props};
   }
-  const se = /style-edit:\s*(.+?)\s*$/m.exec(msg);
-  if (se) {
+  // One block per attached element: "style-edit: <selector>" up to the next.
+  const blocks = msg.split(/^style-edit:\s*/m).slice(1);
+  const edits = [];
+  for (const b of blocks) {
+    const selector = b.split('\n')[0].trim();
     const props = {};
-    for (const [, p, , to] of msg.matchAll(/^\s+([a-z-]+):\s*(.+?)\s*→\s*(.+?)\s*\((?:inline|[^)]*)\)\s*$/gm)) props[p] = to;
-    if (!Object.keys(props).length) return null;
-    return {kind: 'style_edit', selector: se[1], props};
+    for (const [, p, , to] of b.matchAll(/^\s+([a-z-]+):\s*(.+?)\s*→\s*(.+?)\s*\((?:inline|[^)]*)\)(?:,[^\n]*)?\s*$/gm)) props[p] = to;
+    if (selector && Object.keys(props).length) {
+      edits.push({kind: 'style_edit', selector, props, resized: /resized with the handles/.test(b)});
+    }
   }
-  return null;
+  return edits.length ? edits : null;
 }
 
 // PROXY EXEC <id> with JS as the data payload, over the daemon socket.
@@ -140,17 +146,20 @@ async function handle(msg, rx) {
   const first = msg.split('\n').find((l) => l.trim()) || '';
   paint(`${c.y}> ${first.slice(0, cols() - 4)}${c.o}`);
   await spin('Reading', 700);
-  const p = plan(msg);
-  if (!p) { log({skipped: first.slice(0, 120)}); return; }
-  const key = ruleKey(p.selector);
-  if (!key) { log({error: 'could not find ' + p.selector + ' in index.html'}); return; }
-  await spin('Editing styles.css', 900);
+  const planned = plan(msg);
+  if (!planned) { log({skipped: first.slice(0, 120)}); return; }
+  const list = Array.isArray(planned) ? planned : [planned];
   try {
-    const changes = editRule(key, p.props);
-    log({edited: 'styles.css', kind: p.kind, selector: p.selector, rule: key, changes});
-    paint(`${c.g}●${c.o} Edit styles.css ${c.dim}${key}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
+    for (const p of list) {
+      const key = ruleKey(p.selector);
+      if (!key) { log({error: 'could not find ' + p.selector + ' in index.html'}); return; }
+      await spin('Editing styles.css', 900);
+      const changes = editRule(key, p.props);
+      log({edited: 'styles.css', kind: p.kind, resized: !!p.resized, selector: p.selector, rule: key, changes});
+      paint(`${c.g}●${c.o} Edit styles.css ${c.dim}${key}${c.o}\n` + changes.map((ch) => `${c.dim}  ${ch.prop}: ${ch.from} → ${ch.to}${c.o}`).join('\n'));
+    }
     const proxy = /^proxy:\s*(\S+)/m.exec(msg);
-    if (p.kind === 'style_edit' && proxy) {
+    if (list.some((p) => p.kind === 'style_edit') && proxy) {
       await spin('Checking the page', Number(process.env.DE_RELOAD_AFTER_MS || 600));
       await proxyExec(proxy[1], 'setTimeout(function(){location.reload()},30); "reloading"');
       log({reloaded: proxy[1]});

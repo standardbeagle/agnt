@@ -236,6 +236,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 
 		case "style-edit":
 			b.WriteString("\nstyle-edit: " + att.Selector + "\n")
+			if att.StyleElementGone {
+				b.WriteString("  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below\n")
+			}
 			if el := att.StyleElement; el != nil {
 				b.WriteString("  element: " + describeStyleElement(el) + "\n")
 			}
@@ -244,7 +247,18 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 				if scope == "" {
 					scope = "inline"
 				}
-				b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)\n", ch.Property, ch.Original, ch.Current, scope))
+				how := ""
+				switch ch.Resize {
+				case "move":
+					how = ", moved with the drag handle"
+				case "":
+				default:
+					how = ", resized with the handles"
+				}
+				b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)%s\n", ch.Property, ch.Original, ch.Current, scope, how))
+				if ch.Resize == "move" && ch.Property == "transform" {
+					b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
+				}
 				if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
 					b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
 				}
@@ -255,6 +269,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 					switch {
 					case src.Selector != "":
 						where := src.Selector
+						if src.NestedIn != "" {
+							where += " (nested inside " + src.NestedIn + ")"
+						}
 						if src.Sheet != "" {
 							where += " in " + src.Sheet
 						}

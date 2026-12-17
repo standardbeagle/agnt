@@ -76,6 +76,29 @@ describe('panel presentation', { timeout: 30_000 }, () => {
     expect(toolsMenu.hidden).toBe(true);
   });
 
+  it('puts Inspect in the composer bar with its shortcut, and hints at it once on the first open', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { ind, root, win } = rt;
+    const toast = () => (root.querySelector('#__devtool-micro-toast') || {}).textContent || '';
+    ind.togglePanel(true);
+    const bar = root.querySelector('#__devtool-card .__devtool-compose-bar');
+    const pill = bar.querySelector('.__devtool-inspect-btn');
+    expect(pill, 'Inspect is one click away, not only under Tools').toBeTruthy();
+    expect(pill.closest('.__devtool-hmenu-pop')).toBeNull();
+    expect(pill.textContent.trim()).toBe('Inspect');
+    expect(pill.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+I');
+    expect(pill.title).toMatch(/Alt\+Shift\+I|⌥⇧I/);
+    await wait(700);
+    expect(toast()).toContain('Inspect');
+    // Only the first time in this browser.
+    ind.togglePanel(false);
+    root.querySelector('#__devtool-micro-toast').textContent = '';
+    ind.togglePanel(true);
+    await wait(700);
+    expect(toast()).not.toContain('Inspect');
+    expect(win.localStorage.getItem('agnt.inspectHintShown')).toBe('1');
+  });
+
   it('shows each attachment as a chip that names it, with the sketch thumbnail', async () => {
     rt = await loadIndicator({ role: 'chrome' });
     const { ind, root } = rt;

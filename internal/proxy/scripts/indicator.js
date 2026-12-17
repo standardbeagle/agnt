@@ -22,6 +22,7 @@
   var IND_MOTION = I.IND_MOTION;
   var STYLES = I.STYLES;
   var ICONS = I.ICONS;
+  var INSPECT_SHORTCUT_LABEL = (/Mac|iPhone|iPad/.test(navigator.platform || '') ? '\u2325\u21e7I' : 'Alt+Shift+I');
 
   // Shared symbols from indicator-data.js (loads earlier).
   var van = I.van;
@@ -102,6 +103,12 @@
         parentIndicator[method]();
       }
     } catch (e) { /* parent unreachable — nothing to forward to */ }
+  }
+
+  // isInspectShortcut: Alt+Shift+I, matched by key position so it works
+  // on every layout (and on a Mac, where Option changes the character).
+  function isInspectShortcut(e) {
+    return !!e && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyI';
   }
 
   // Single global-hotkey handler for both top and nested instances.
@@ -2264,6 +2271,18 @@
       b.style.padding = '5px 7px';
       bar.appendChild(b);
     });
+    // Inspect sits in the bar, not only under Tools: it is the way into
+    // editing the page. Its own class keeps scripted "click the Inspect
+    // tool" callers (which look under Tools) unambiguous.
+    var quickInspect = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
+    quickInspect.className = '__devtool-inspect-btn';
+    quickInspect.style.width = 'auto';
+    quickInspect.style.padding = '5px 7px';
+    quickInspect.title = 'Inspect: pick an element and edit its styles, size and position on the page (' + INSPECT_SHORTCUT_LABEL + ')';
+    quickInspect.setAttribute('aria-keyshortcuts', 'Alt+Shift+I');
+    quickInspect.onmouseleave = function() { updateInspectBtnState(); };
+    state.inspectQuickBtn = quickInspect;
+    bar.appendChild(quickInspect);
     bar.appendChild(createToolsMenu());
 
     var spacer = document.createElement('span');
@@ -2335,7 +2354,9 @@
     var onPageBtn = createToolBtn('Design on this page', ICONS.board, startDesignOnPage);
     onPageBtn.title = 'Design on this page — draw a new page or a component in its place, at its real width';
     state.inspectBtn = createToolBtn('Inspect', ICONS.inspect, startInspectMode);
-    state.inspectBtn.title = 'Live style editor — inspect and edit CSS';
+    state.inspectBtn.title = 'Live style editor — inspect and edit CSS (' + INSPECT_SHORTCUT_LABEL + ')';
+    state.inspectBtn.setAttribute('aria-keyshortcuts', 'Alt+Shift+I');
+
     var structureBtn = createToolBtn('Page structure', ICONS.structure, openPageStructure);
     structureBtn.title = 'Page structure — the page as nested boxes: positioning, containing blocks, stacking contexts, overlaps';
     var responsiveBtn = createToolBtn('Responsive', ICONS.responsive, startResponsiveMode);
@@ -3880,6 +3901,7 @@
             seHeader += ', React ' + att.data.reactProps.component + ' props attached';
           }
           parts.push(seHeader);
+          if (att.data && att.data.elementGone) parts.push('  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below');
           var seEl = att.data && att.data.element;
           if (seEl && seEl.tag) {
             parts.push('  element: <' + seEl.tag + (seEl.id ? ' id="' + seEl.id + '"' : '') +
@@ -3888,10 +3910,14 @@
           }
           for (var sci = 0; sci < seChanges.length; sci++) {
             var sc = seChanges[sci];
-            parts.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + sc.scope + ')');
+            parts.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + sc.scope + ')' +
+              (sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '')));
+            if (sc.resize === 'move' && sc.property === 'transform') {
+              parts.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
+            }
             if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
             if (sc.source && sc.source.selector) {
-              parts.push('    rule: ' + sc.source.selector + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
+              parts.push('    rule: ' + sc.source.selector + (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
                 (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
                 ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value + (sc.source.important ? ' !important' : '') +
                 (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
@@ -4593,6 +4619,7 @@
     state.isExpanded = shouldShow;
 
     if (shouldShow) {
+      showInspectHintOnce();
       // A preview already visible before the panel opened must not linger
       // above it during the panel's enter transition.
       hideOutputPreview();
@@ -5068,6 +5095,17 @@
     // cross-frame isOpen() poll.
     window.__devtool_indicator_syncInspect = updateInspectBtnState;
     updateInspectBtnState();
+    // Alt+Shift+I toggles Inspect. The page's own frame handles the key
+    // when it has focus (style-editor.js); this covers focus in agnt's
+    // shell around it. Same window: the style editor already listens.
+    if (targetWindow() !== window) {
+      window.addEventListener('keydown', function(e) {
+        if (!isInspectShortcut(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleInspect();
+      }, true);
+    }
 
     // Register message handler for activity state
     if (core && core.onMessage) {
@@ -5078,21 +5116,47 @@
   // Re-render the inspect toolbar button from the style editor's current
   // open state. Exposed as window.__devtool_indicator_syncInspect.
   function updateInspectBtnState() {
-    if (!state.inspectBtn) return;
     var sw = targetWindow();
     var active = false;
     try {
       active = !!(sw.__devtool_style_editor && sw.__devtool_style_editor.isOpen());
     } catch (e) { /* cross-origin content frame — treat as closed */ }
-    if (active) {
-      state.inspectBtn.style.background = TOKENS.colors.surface;
-      state.inspectBtn.style.borderColor = TOKENS.colors.primary;
-      state.inspectBtn.style.color = TOKENS.colors.primary;
-    } else {
-      state.inspectBtn.style.background = 'transparent';
-      state.inspectBtn.style.borderColor = 'transparent';
-      state.inspectBtn.style.color = TOKENS.colors.textMuted;
-    }
+    [state.inspectBtn, state.inspectQuickBtn].forEach(function(b) {
+      if (!b) return;
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      if (active) {
+        b.style.background = TOKENS.colors.surface;
+        b.style.borderColor = TOKENS.colors.primary;
+        b.style.color = TOKENS.colors.primary;
+      } else {
+        b.style.background = 'transparent';
+        b.style.borderColor = 'transparent';
+        b.style.color = TOKENS.colors.textMuted;
+      }
+    });
+  }
+
+  // showInspectHintOnce: the first time the panel opens in this browser,
+  // a hint names Inspect and its shortcut, so editing the page directly is
+  // found without opening Tools.
+  var INSPECT_HINT_KEY = 'agnt.inspectHintShown';
+  function showInspectHintOnce() {
+    var seen = false;
+    try { seen = localStorage.getItem(INSPECT_HINT_KEY) === '1'; } catch (e) { seen = true; /* storage blocked: never nag */ }
+    if (seen) return;
+    try { localStorage.setItem(INSPECT_HINT_KEY, '1'); } catch (e) { /* shown once this load */ }
+    setTimeout(function() {
+      showMicroToast('Edit the page directly: Inspect (' + INSPECT_SHORTCUT_LABEL + ')', TOKENS.colors.primary);
+    }, 600);
+  }
+
+  // toggleInspect opens Inspect (pick an element) or closes it: the
+  // Alt+Shift+I shortcut.
+  function toggleInspect() {
+    var w = targetWindow();
+    var se = w && w.__devtool_style_editor;
+    if (!se) { console.error('[Indicator] Style editor module not loaded'); return; }
+    if (se.isOpen()) se.close(); else se.open();
   }
 
   // Handle incoming WebSocket messages
@@ -5324,6 +5388,7 @@
     toggle: toggle,
     destroy: destroy,
     togglePanel: togglePanel,
+    toggleInspect: toggleInspect,
     switchTab: switchTab,
     // Panel position: 'left' | 'right' (docked drawer) | 'float' (detached).
     setPanelLayout: panelLayout.setMode,

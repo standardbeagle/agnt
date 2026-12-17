@@ -30,10 +30,12 @@ const inspectPage = `<!DOCTYPE html>
   #box-a { width: 200px; height: 90px; background: #fde68a; font-weight: 700; }
   #box-b { width: 160px; height: 70px; background: #a7f3d0; margin-top: 220px; }
   .card.tall { position: absolute; right: 60px; top: 260px; width: 150px; height: 80px; background: #c7d2fe; font-weight: 500; }
+  .nest { & .nest-w { width: 310px; } }
 </style></head><body>
 <div id="box-a">Box A</div>
 <div id="box-b">Box B</div>
 <div id="box-c" class="card tall">Box C</div>
+<div class="nest"><div id="box-n" class="nest-w" style="position: absolute; left: 640px; top: 40px; height: 24px; background: #eee">N</div></div>
 </body></html>`
 
 // inspectJS is evaluated in the shell. Page coordinates in the content frame
@@ -259,7 +261,12 @@ func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
 			assert.Equal(t, "200px", after.Width, "the drag resized box B")
 			assert.Contains(t, after.Box, "200", "the box model shows the new width")
 			assert.Contains(t, after.Box, "100", "the box model shows the new height")
-			assert.Contains(t, after.Toast, "No AI session is attached", "the release says where the edit went")
+			// The resize waits in the Attach queue with the style edits:
+			// nothing went to the AI on release.
+			var queued []string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.getChanges().map(function (c) { return c.property + '=' + c.current + (c.resize ? ' ' + c.resize : ''); })`, &queued)))
+			assert.Equal(t, []string{"width=200px resize", "height=100px resize"}, queued, "the resize is queued for Attach")
+			assert.NotContains(t, after.Toast, "Sent to your AI", "nothing was sent on release")
 			st = readInspect(ctx, t)
 			require.True(t, st.Open && st.Handles, "the drag closed nothing: %+v", st)
 
@@ -271,6 +278,55 @@ func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
 			assert.False(t, st.Palette, "the palette is gone after close: %+v", st)
 		})
 	}
+}
+
+// Inspect is one click (the composer bar) or one key (Alt+Shift+I) away,
+// not only under Tools, and the rule lookup understands CSS nesting as the
+// browser parses it.
+func TestE2E_Inspect_ShortcutBarAndNesting(t *testing.T) {
+	ctx := startInspectPage(t, 1280, 800, "")
+	var ignored any
+
+	// Alt+Shift+I with the page focused: Inspect starts picking; again: it stops.
+	realClick(ctx, t, pointOf(ctx, t, `__i.page('box-b')`, "box B"))
+	altShiftI := func() {
+		require.NoError(t, cdp.Run(ctx,
+			input.DispatchKeyEvent(input.KeyRawDown).WithKey("I").WithCode("KeyI").WithWindowsVirtualKeyCode(73).WithModifiers(input.ModifierAlt|input.ModifierShift),
+			input.DispatchKeyEvent(input.KeyUp).WithKey("I").WithCode("KeyI").WithWindowsVirtualKeyCode(73).WithModifiers(input.ModifierAlt|input.ModifierShift),
+			cdp.Sleep(250*time.Millisecond)))
+	}
+	altShiftI()
+	st := readInspect(ctx, t)
+	require.True(t, st.Selecting || st.Open, "Alt+Shift+I starts Inspect: %+v", st)
+	altShiftI()
+	st = readInspect(ctx, t)
+	require.False(t, st.Selecting || st.Open, "Alt+Shift+I again closes it: %+v", st)
+
+	// The Inspect pill in the composer bar, with the real mouse.
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`window.__devtool_indicator.togglePanel(true); window.__devtool_indicator.switchTab('compose')`, &ignored),
+		cdp.Sleep(400*time.Millisecond)))
+	var pill hitPoint
+	evalJSON(ctx, t, `var b = __i.root().querySelector('.__devtool-compose-bar .__devtool-inspect-btn');
+	  if (!b) return null; var r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = __i.root().elementFromPoint(x, y);
+	  return {x: x, y: y, hit: !!(hit && b.contains(hit)), inside: true};`, &pill)
+	require.True(t, pill.Hit, "the Inspect pill in the composer bar takes a click: %+v", pill)
+	var keys string
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.root().querySelector('.__devtool-inspect-btn').getAttribute('aria-keyshortcuts')`, &keys)))
+	assert.Equal(t, "Alt+Shift+I", keys, "the pill names its shortcut")
+	require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(pill.X, pill.Y),
+		cdp.Poll(`__i.state().selecting`, nil, cdp.WithPollingTimeout(5*time.Second))))
+
+	// The nested rule `.nest { & .nest-w { width: 310px } }`, as Chrome parses it.
+	var src struct {
+		Selector string `json:"selector"`
+		NestedIn string `json:"nestedIn"`
+		Value    string `json:"value"`
+	}
+	evalJSON(ctx, t, `return __i.cw().__devtool_style_editor.authoredSource(__i.page('box-n'), 'width', '');`, &src)
+	assert.Equal(t, "& .nest-w", src.Selector, "the nested rule is named as written")
+	assert.Equal(t, ".nest", src.NestedIn, "and where it nests")
+	assert.Equal(t, "310px", src.Value)
 }
 
 // The style editor covers box C (it opens at the right edge). Re-select must

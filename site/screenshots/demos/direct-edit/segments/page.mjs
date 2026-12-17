@@ -10,9 +10,11 @@
 //  - Re-select, the photo: agnt draws resize handles. A corner drag shows the
 //    live "W × H" readout; the take reads it at release and throws unless the
 //    drag snapped to a 4px-grid size;
-//  - on release agnt sends a design_edit; the page toasts "Sent to your AI"
-//    (the proxy's ack) and the stand-in must receive the same W × H;
-//  - the attached style change goes from the panel with one line;
+//  - on release the new size joins Inspect's Attach queue (nothing is sent
+//    yet); the take reads the queue and throws unless it holds the same
+//    W × H, then attaches it;
+//  - both attachments go from the panel in one message with one line, and
+//    the stand-in must receive the same W × H, marked as a resize;
 //  - the stand-in edits styles.css for both and reloads through the proxy;
 //    the take measures the reloaded page and throws unless the photo is
 //    exactly W × H and the headline's weight is 400.
@@ -82,15 +84,14 @@ async function film(d) {
   await d.clearLabels();
   await d.unfocus({ms: 600});
 
-  // ── agnt, then Tools → Inspect, then the headline.
+  // ── agnt, then Inspect (in the composer bar), then the headline.
   const vo2 = sayOver(d, 'n2');
   await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await sp(d, 1100);
   await d.click(bug(d), {ms: 600, after: 500});
   if (!(await panelOpen(d))) { await d.click(bug(d), {ms: 200, after: 500, sfx: false}); }
   if (!(await panelOpen(d))) throw new Error("agnt's panel did not open");
-  await d.click(d.page.locator('.__devtool-tools-btn'), {ms: 500, after: 400});
-  await d.click(d.page.locator('button.__devtool-tool-btn', {hasText: 'Inspect'}), {ms: 400, after: 400});
+  await d.click(d.page.locator('.__devtool-compose-bar .__devtool-inspect-btn'), {ms: 500, after: 400});
   if (await panelOpen(d)) await d.click(bug(d), {ms: 400, after: 300, sfx: false});
   const t = await d.box('.hero-title');
   await d.moveTo(t.x + t.width * 0.35, t.y + t.height * 0.3, {ms: 700});
@@ -168,35 +169,43 @@ async function film(d) {
   console.log('  readout', W, '×', H);
   await vo5;
 
-  // ── Release: agnt sends it; the proxy's ack is the toast.
-  const nBefore = aiLog().filter((e) => e.msg).length;
+  // ── Release: the size joins the queue with the headline change; Attach.
   await d.page.mouse.up();
   d.mark('release');
   const vo6 = sayOver(d, 'n6');
-  await until('the "Sent to your AI" toast', () => pageSays(d, 'Sent to your AI'), 8000, 100);
-  d.sfx('pop');
-  d.beat('sent');
+  const queued = await until('the resize in the Attach queue', () => cf.evaluate(() => {
+    const ch = window.__devtool_style_editor.getChanges();
+    const w = ch.find((c) => c.property === 'width' && c.resize), h = ch.find((c) => c.property === 'height' && c.resize);
+    return w && h ? {w: parseFloat(w.current), h: parseFloat(h.current)} : null;
+  }), 4000, 100);
+  if (queued.w !== W || queued.h !== H) throw new Error(`the queue holds ${queued.w} × ${queued.h}, the readout said ${W} × ${H}`);
+  if (aiLog().some((e) => e.msg && /plan-photo|Geometry Edit/.test(e.msg))) throw new Error('the resize went to Claude on release; it should wait for Attach');
   const preview = await measure(d);
   if (preview.w !== W || preview.h !== H) throw new Error(`the preview is ${preview.w} × ${preview.h}, the readout said ${W} × ${H}`);
-  const edit = await until('the resize reaching Claude', () => aiLog().filter((e) => e.msg).slice(nBefore).find((e) => e.msg.includes('Geometry Edit Committed')), 8000);
-  if (!edit.msg.includes(`- width: ${W}px`) || !edit.msg.includes(`- height: ${H}px`)) throw new Error('Claude got a different size: ' + edit.msg.slice(0, 400));
-  await sp(d, 900);
-  await d.label('.plan-photo', `sent: ${W} × ${H}`, {tone: 'good', only: true});
+  await sp(d, 500);
+  await d.label('.plan-photo', `queued: ${W} × ${H}`, {tone: 'good', only: true});
+  await sp(d, 500);
+  await d.click(attach, {ms: 600, after: 400});
+  d.sfx('pop');
+  d.beat('queued');
   await vo6;
-  await sp(d, 450);
+  await sp(d, 300);
 
-  // ── Send the attached style change from the panel.
+  // ── Send both attachments from the panel, with one line.
   const vo7 = sayOver(d, 'n7');
   await d.clearLabels();
   await d.click(bug(d), {ms: 700, after: 600});
   if (!(await panelOpen(d))) { await d.click(bug(d), {ms: 200, after: 600, sfx: false}); }
+  const nBefore = aiLog().filter((e) => e.msg).length;
   await d.click(d.page.locator('#__devtool-message'), {ms: 500, sfx: false});
   await d.page.keyboard.type(NOTE, {delay: 22});
   await sp(d, 300);
   await d.click(d.page.locator('button', {hasText: 'Send'}), {ms: 400, after: 500});
   d.sfx('whoosh');
-  const note = await until('the style change reaching Claude', () => aiLog().find((e) => e.msg && e.msg.includes('style-edit')), 10000);
-  if (!/font-weight:\s*800\s*→\s*400/.test(note.msg)) throw new Error('the style change is not in the message: ' + note.msg.slice(0, 400));
+  const note = await until('both changes reaching Claude', () => aiLog().filter((e) => e.msg).slice(nBefore).find((e) => e.msg.includes('style-edit')), 10000);
+  if (!/font-weight:\s*800\s*→\s*400/.test(note.msg)) throw new Error('the headline change is not in the message: ' + note.msg.slice(0, 400));
+  if (!new RegExp(`width:\\s*\\S+\\s*→\\s*${W}px \\(inline\\), resized with the handles`).test(note.msg)) throw new Error('the resize is not in the message: ' + note.msg.slice(0, 600));
+  if (!new RegExp(`height:\\s*\\S+\\s*→\\s*${H}px`).test(note.msg)) throw new Error('Claude got a different height: ' + note.msg.slice(0, 600));
   await vo7;
   // Mark this page load, so the measurement below can only read the reloaded one.
   await d.cf().evaluate(() => { window.__dePreReload = true; });
@@ -215,20 +224,16 @@ async function film(d) {
   const log = [];
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
   await d.lane(720, {reflow: false});
-  const elLine = (/\*\*Element:\*\*\s*(.+?)\s+\(/.exec(edit.msg) || [])[1] || '';
-  await show({t: 'user', s: edit.msg.split('\n')[0] || ''},
-    {t: 'out', s: elLine.replace(/^img\[alt="([^"]{0,22})[^"]*"\]/, 'img[alt="$1…"]')},
-    {t: 'out', s: `width 236px → ${W}px · height 148px → ${H}px`});
+  const lineOf = (re) => ((note.msg.match(re) || [''])[0]).trim();
+  await show({t: 'user', s: note.msg.split('\n')[0]},
+    {t: 'out', s: lineOf(/^\s+font-weight:.*$/m)},
+    {t: 'out', s: lineOf(/^\s+width:.*resized with the handles$/m).replace(' (inline), resized with the handles', ' · resized')},
+    {t: 'out', s: lineOf(/^\s+height:.*$/m).replace(/ \(inline\).*$/, '')});
   await sp(d, 900);
-  const e1 = edits.find((e) => e.kind === 'design_edit');
-  await show({t: 'call', s: `Edit styles.css  ${e1.rule}`}, ...e1.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.from} → ${c.to}`})));
-  await sp(d, 900);
-  await show({t: 'note', s: ''}, {t: 'user', s: note.msg.split('\n')[0]},
-    {t: 'out', s: (note.msg.match(/^style-edit:.*$/m) || [''])[0]},
-    {t: 'out', s: (note.msg.match(/^\s+font-weight:.*$/m) || [''])[0].trim()});
-  await sp(d, 900);
-  const e2 = edits.find((e) => e.kind === 'style_edit');
-  await show({t: 'call', s: `Edit styles.css  ${e2.rule}`}, ...e2.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.from} → ${c.to}`})));
+  for (const e of edits) {
+    await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.from} → ${c.to}`})));
+    await sp(d, 700);
+  }
   await until('the reload', () => aiLog().find((e) => e.reloaded), 10000);
   await show({t: 'call', s: 'proxy exec  location.reload()'});
   await vo8;

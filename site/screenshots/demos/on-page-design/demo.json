@@ -80,7 +80,7 @@
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It also turns the page itself into a design tool. In agnt's panel, open Tools, pick Inspect, and click the headline."
+        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It also turns the page itself into a design tool. In agnt's panel, pick Inspect, and click the headline."
       },
       {
         "id": "n3",
@@ -102,12 +102,12 @@
       },
       {
         "id": "n6",
-        "text": "Let go, and agnt sends the new size to Claude.",
-        "beat": "sent"
+        "text": "Let go, and the size waits in the same queue as the type and button changes. Attach it.",
+        "beat": "queued"
       },
       {
         "id": "n7",
-        "text": "The type and button changes are attached in agnt's panel. Add one line, and send."
+        "text": "All three changes are attached in agnt's panel. Add one line, and send them together."
       },
       {
         "id": "n8",

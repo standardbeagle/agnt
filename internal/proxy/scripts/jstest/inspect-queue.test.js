@@ -1,0 +1,475 @@
+// @vitest-environment node
+// The test owns its JSDOM window (load-bundle.js).
+// Inspect's one queue: style edits, state and width edits, token edits,
+// resizes and moves all wait for Attach, undo and redo through one history,
+// and never leave the page, the queue and what the AI was told disagreeing.
+// The state-consistency sweep walks every edit kind through every step and
+// checks those three agree after each one.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadModules, moduleOrder } from './load-bundle.js';
+
+let rt = null;
+afterEach(() => { if (rt) { rt.close(); rt = null; } });
+
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
+  <div class="card" id="a" style="width: 200px; height: 80px">A</div>
+  <div class="card" id="b" style="width: 120px; height: 40px">B</div>
+  <div class="tile" id="t1">T1</div>
+  <div class="tile" id="t2">T2</div>
+</body></html>`;
+
+const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
+  'palette', 'style-editor', 'override-store', 'transform']);
+
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+async function boot() {
+  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+    html: PAGE,
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
+      win.cancelAnimationFrame = (id) => clearTimeout(id);
+    },
+  });
+  expect(rt.errors).toEqual({});
+  const win = rt.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  for (const s of rt.sockets) s.open();
+  const rects = {
+    a: { left: 20, top: 20, width: 200, height: 80 },
+    b: { left: 300, top: 200, width: 120, height: 40 },
+    t1: { left: 20, top: 300, width: 100, height: 40 },
+    t2: { left: 200, top: 300, width: 100, height: 40 },
+  };
+  for (const id of Object.keys(rects)) {
+    const r = rects[id];
+    win.document.getElementById(id).getBoundingClientRect = () =>
+      ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top });
+  }
+  const root = win.__devtoolGetMountRoot();
+  const attached = [];
+  win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
+  return {
+    win,
+    root,
+    attached,
+    se: win.__devtool_style_editor,
+    transform: win.__devtool_transform,
+    el: (id) => win.document.getElementById(id),
+    panel: () => root.querySelector('#__devtool-style-panel'),
+    handle: (key) => root.querySelector(`[data-transform-handle="${key}"]`),
+  };
+}
+
+function press(win, el) {
+  el.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, composed: true, cancelable: true }));
+  el.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, composed: true }));
+  el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+}
+
+const sentEdits = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
+const overrides = (t) => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+const scoped = (t) => (t.win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '';
+const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+const key = (t, k, mods = {}) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown',
+  { key: k, bubbles: true, cancelable: true, ...mods }));
+const undo = (t) => key(t, 'z', { ctrlKey: true });
+const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
+const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const resetAll = (t) => press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
+
+function mouse(t, type, x, y) {
+  return new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+}
+function dragHandle(t, handleKey, from, to) {
+  t.handle(handleKey).dispatchEvent(mouse(t, 'pointerdown', from[0], from[1]));
+  t.win.document.dispatchEvent(mouse(t, 'pointermove', to[0], to[1]));
+  t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: to[0], clientY: to[1] }));
+}
+function palEdit(t, id, value) {
+  const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+  input.value = value;
+  input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+}
+async function reselectTo(t, id) {
+  const reselect = [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element');
+  press(t.win, reselect);
+  await tick(10);
+  t.win.document.elementFromPoint = () => t.el(id);
+  const overlay = t.root.querySelector('#__devtool-style-overlay');
+  overlay.dispatchEvent(new t.win.MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 310, clientY: 210 }));
+  await tick(10);
+  press(t.win, overlay);
+  await tick(10);
+}
+
+// Every edit kind: how to make it, the property and scope it lands in, the
+// value, and how to read whether the page shows it.
+const KINDS = [
+  {
+    name: 'style (base)',
+    setup: () => {},
+    make: (t) => palEdit(t, 'padding', '20'),
+    prop: 'padding', scope: 'inline', value: '20px',
+    shows: (t) => t.el('a').style.getPropertyValue('padding') === '20px',
+  },
+  {
+    name: 'style in :hover',
+    setup: (t) => t.se.setScope(':hover'),
+    make: (t) => palEdit(t, 'padding', '30'),
+    prop: 'padding', scope: ':hover', value: '30px',
+    shows: (t) => /padding: 30px/.test(scoped(t)),
+  },
+  {
+    name: 'style in a breakpoint',
+    setup: (t) => { t.win.innerWidth = 768; t.se.setScope('max'); },
+    make: (t) => palEdit(t, 'padding', '12'),
+    prop: 'padding', scope: '@media (max-width: 767px)', value: '12px',
+    shows: (t) => /@media \(max-width: 767px\)[\s\S]*padding: 12px/.test(scoped(t)),
+  },
+  {
+    name: 'token',
+    setup: () => {},
+    make: (t) => t.se.editVariable('--card-pad', '7px', t.el('a'), '.card'),
+    prop: '--card-pad', scope: '.card', value: '7px',
+    shows: (t) => t.el('a').style.getPropertyValue('--card-pad') === '7px',
+  },
+  {
+    name: 'resize (base)',
+    setup: () => {},
+    make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
+    prop: 'width', scope: 'inline', value: '240px',
+    shows: (t) => /width: 240px/.test(overrides(t)),
+  },
+  {
+    name: 'resize in :hover',
+    setup: (t) => t.se.setScope(':hover'),
+    make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
+    prop: 'width', scope: ':hover', value: '240px',
+    shows: (t) => /width: 240px/.test(scoped(t)) && !/width: 240px/.test(overrides(t)),
+  },
+  {
+    name: 'resize in a breakpoint',
+    setup: (t) => { t.win.innerWidth = 768; t.se.setScope('max'); },
+    make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
+    prop: 'width', scope: '@media (max-width: 767px)', value: '240px',
+    shows: (t) => /@media \(max-width: 767px\)[\s\S]*width: 240px/.test(scoped(t)) && !/width: 240px/.test(overrides(t)),
+  },
+  {
+    name: 'move',
+    setup: () => {},
+    make: (t) => dragHandle(t, 'move', [120, 60], [160, 60]),
+    prop: 'transform', scope: 'inline', value: 'translate(40px, 0px)',
+    shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
+  },
+];
+
+function queued(t, k) {
+  return t.se.getChanges().find((c) => c.property === k.prop && c.scope === k.scope);
+}
+function attachedChange(t, k) {
+  for (const a of t.attached) {
+    const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
+    if (c) return c;
+  }
+  return null;
+}
+
+// agree asserts page, queue and AI for one step. want: 'queued' (on the
+// page, in the queue, not with the AI), 'none' (nowhere), 'attached' (on
+// the page, out of the queue, in an attachment).
+function agree(t, k, want, step) {
+  const label = `${k.name} after ${step}`;
+  const q = queued(t, k);
+  const a = attachedChange(t, k);
+  expect(sentEdits(), `${label}: nothing goes to the AI outside Attach`).toHaveLength(0);
+  if (want === 'queued') {
+    expect(k.shows(t), `${label}: the page shows it`).toBe(true);
+    expect(q && q.current, `${label}: the queue holds it`).toBe(k.value);
+    expect(a, `${label}: not attached yet`).toBeNull();
+  } else if (want === 'none') {
+    expect(k.shows(t), `${label}: the page no longer shows it`).toBe(false);
+    expect(q, `${label}: the queue no longer holds it`).toBeUndefined();
+    expect(a, `${label}: nothing attached`).toBeNull();
+  } else if (want === 'attached') {
+    expect(k.shows(t), `${label}: the page shows it`).toBe(true);
+    expect(q, `${label}: out of the queue`).toBeUndefined();
+    expect(a && a.current, `${label}: the attachment carries it`).toBe(k.value);
+  }
+}
+
+describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
+  for (const k of KINDS) {
+    it(`${k.name}: edit, undo, redo, attach, undo after attach`, async () => {
+      const t = await boot();
+      t.se.open(t.el('a'));
+      await tick(10);
+      k.setup(t);
+      k.make(t);
+      await tick(10);
+      agree(t, k, 'queued', 'the edit');
+      undo(t);
+      agree(t, k, 'none', 'undo');
+      redo(t);
+      agree(t, k, 'queued', 'redo');
+      attach(t);
+      agree(t, k, 'attached', 'attach');
+      undo(t);
+      expect(k.shows(t), `${k.name}: undo after attach changes the page`).toBe(false);
+      expect(queued(t, k), `${k.name}: and leaves the queue empty`).toBeUndefined();
+      expect(toasts(t), `${k.name}: and says the attachment still carries it`).toContain('already attached');
+    });
+
+    it(`${k.name}: Reset All takes it off the page and out of the queue`, async () => {
+      const t = await boot();
+      t.se.open(t.el('a'));
+      await tick(10);
+      k.setup(t);
+      k.make(t);
+      await tick(10);
+      resetAll(t);
+      agree(t, k, 'none', 'Reset All');
+      // The page's own inline size is the page's: Reset All never removes it.
+      expect(t.el('a').style.width, `${k.name}: the page's own inline width survives Reset All`).toBe('200px');
+      // An undo after the reset has nothing of this edit left to change.
+      undo(t);
+      agree(t, k, 'none', 'undo after Reset All');
+    });
+
+    it(`${k.name}: Re-select attaches it, and the page still shows it`, async () => {
+      const t = await boot();
+      t.se.open(t.el('a'));
+      await tick(10);
+      k.setup(t);
+      k.make(t);
+      await tick(10);
+      await reselectTo(t, 'b');
+      expect(attachedChange(t, k) && attachedChange(t, k).current).toBe(k.value);
+      expect(t.se.getChanges()).toEqual([]);
+      expect(k.shows(t)).toBe(true);
+      expect(sentEdits()).toHaveLength(0);
+    });
+
+    it(`${k.name}: leaving the page attaches it first`, async () => {
+      const t = await boot();
+      t.se.open(t.el('a'));
+      await tick(10);
+      k.setup(t);
+      k.make(t);
+      await tick(10);
+      t.win.dispatchEvent(new t.win.Event('beforeunload', { cancelable: true }));
+      expect(attachedChange(t, k) && attachedChange(t, k).current).toBe(k.value);
+      expect(t.se.getChanges()).toEqual([]);
+    });
+  }
+
+  it('a row reset of a queued resize puts that size back and takes it out of the queue', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    dragHandle(t, 'se', [220, 100], [261, 119]);
+    await tick(10);
+    const reset = t.panel().querySelector('[data-property-row="width"] button[title="Reset to original"]');
+    expect(reset, 'premise broken: the width row has no reset button').not.toBeNull();
+    reset.click();
+    expect(overrides(t)).not.toContain('width: 240px');
+    expect(t.se.getChanges().map((c) => c.property)).toEqual(['height']);
+    // The undo history no longer re-reverts the width it already reset.
+    undo(t);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(overrides(t)).not.toContain('height: 100px');
+  });
+
+  it('typing a width over a queued resize keeps one change, and the page shows the typed value', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    dragHandle(t, 'se', [220, 100], [261, 119]);
+    await tick(10);
+    const row = t.panel().querySelector('[data-property-row="width"] input[type=number]') ||
+      t.panel().querySelector('[data-property-row="width"] input');
+    expect(row, 'premise broken: no width field in the panel').not.toBeNull();
+    row.value = '300';
+    row.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    row.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    await tick(40); // the field commits after a 16ms debounce
+    const w = t.se.getChanges().filter((c) => c.property === 'width' && c.scope === 'inline');
+    expect(w).toHaveLength(1);
+    expect(w[0].current).toBe('300px');
+    expect(w[0].resize).toBeUndefined();
+    expect(t.el('a').style.width).toBe('300px');
+    expect(overrides(t)).not.toContain('width: 240px');
+  });
+
+  it('a redo after the selection moved is skipped, and says so', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    undo(t);
+    await reselectTo(t, 'b');
+    redo(t);
+    expect(t.el('a').style.padding).toBe('');
+    expect(toasts(t)).toContain('Redo skipped');
+  });
+});
+
+describe('Inspect: one Attach for style edits and resizes', () => {
+  it('a style edit then a resize go out in one attachment, in the order made, and say which was a resize', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    dragHandle(t, 'se', [220, 100], [261, 119]);
+    await tick(10);
+    attach(t);
+    expect(t.attached).toHaveLength(1);
+    const ch = t.attached[0].data.changes;
+    expect(ch.map((c) => c.property)).toEqual(['padding', 'width', 'height']);
+    expect(ch.map((c) => c.resize || '')).toEqual(['', 'resize', 'resize']);
+    expect(ch[1].original).toBe('200px');
+    expect(sentEdits()).toHaveLength(0);
+  });
+
+  it('an element that left the page still has its changes attached, marked, with a toast', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    t.el('a').remove();
+    t.se.close();
+    expect(t.attached).toHaveLength(1);
+    expect(t.attached[0].data.elementGone).toBe(true);
+    expect(t.attached[0].data.changes.map((c) => c.property)).toEqual(['padding']);
+    expect(toasts(t)).toContain('left the page');
+  });
+});
+
+describe('Inspect: bug fixes', () => {
+  it('(a) undoing a resize made in :hover takes it off the page, not only out of the queue', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope(':hover');
+    dragHandle(t, 'se', [220, 100], [261, 119]);
+    await tick(10);
+    expect(scoped(t)).toContain('width: 240px');
+    undo(t);
+    expect(scoped(t)).not.toContain('width: 240px');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(sentEdits()).toHaveLength(0);
+  });
+
+  it('(a) a row reset of a resize made in a breakpoint clears that @media rule', async () => {
+    const t = await boot();
+    t.win.innerWidth = 768;
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope('max');
+    dragHandle(t, 'se', [220, 100], [261, 119]);
+    await tick(10);
+    expect(scoped(t)).toContain('width: 240px');
+    const reset = t.panel().querySelector('[data-property-row="width"] button[title="Reset to original"]');
+    expect(reset, 'premise broken: the width row has no reset button').not.toBeNull();
+    reset.click();
+    expect(scoped(t)).not.toContain('width: 240px');
+    expect(t.se.getChanges().map((c) => c.property)).toEqual(['height']);
+  });
+
+  it('(b) a rule written with CSS nesting is found, named as written and where it nests', async () => {
+    const t = await boot();
+    const el = t.el('a');
+    el.classList.add('wide');
+    el.style.removeProperty('width');
+    // What Chrome's CSSOM gives for `.card { & .x {} &.wide { width: 300px } .inner { color: red } }`.
+    const decl = (props) => ({
+      length: Object.keys(props).length,
+      getPropertyValue: (p) => props[p] || '',
+      getPropertyPriority: () => '',
+    });
+    const nested = { selectorText: '&.wide', style: decl({ width: '300px' }), cssRules: [] };
+    const parent = { selectorText: '.card', style: decl({ padding: '4px' }), cssRules: [nested] };
+    const sheet = { href: null, ownerNode: { id: '', hasAttribute: () => false }, cssRules: [parent] };
+    Object.defineProperty(t.win.document, 'styleSheets', { configurable: true, get: () => [sheet] });
+    const src = t.se.authoredSource(el, 'width', '');
+    expect(src.selector).toBe('&.wide');
+    expect(src.nestedIn).toBe('.card');
+    expect(src.value).toBe('300px');
+    // A nested selector without & is a descendant of the parent.
+    const inner = { selectorText: '.label', style: decl({ color: 'red' }), cssRules: [] };
+    parent.cssRules.push(inner);
+    const child = t.win.document.createElement('span');
+    child.className = 'label';
+    el.appendChild(child);
+    const csrc = t.se.authoredSource(child, 'color', '');
+    expect(csrc.selector).toBe('.label');
+    expect(csrc.nestedIn).toBe('.card');
+    // Not matched when it is not inside a .card.
+    t.el('b').classList.remove('card');
+    const stray = t.win.document.createElement('span');
+    stray.className = 'label';
+    t.el('t1').appendChild(stray);
+    expect(t.se.authoredSource(stray, 'color', '').none).toBe(true);
+  });
+
+  it('(c) a resize names the rule for the scope being edited, and how many other elements it styles', async () => {
+    const t = await boot();
+    t.se.open(t.el('t1'));
+    await tick(10);
+    t.handle('se').dispatchEvent(mouse(t, 'pointerdown', 120, 340));
+    t.win.document.dispatchEvent(mouse(t, 'pointermove', 161, 340));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 161, clientY: 340 }));
+    await tick(10);
+    const base = t.se.getChanges().find((c) => c.property === 'width');
+    expect(base.source.selector).toBe('.tile');
+    expect(base.source.shared).toBe(1);
+    t.se.setScope(':hover');
+    t.handle('se').dispatchEvent(mouse(t, 'pointerdown', 120, 340));
+    t.win.document.dispatchEvent(mouse(t, 'pointermove', 181, 340));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 181, clientY: 340 }));
+    await tick(10);
+    const hover = t.se.getChanges().find((c) => c.property === 'width' && c.scope === ':hover');
+    expect(hover.source.selector).toBe('.tile:hover');
+    expect(hover.source.shared).toBe(1);
+    expect(hover.original).toBe('120px');
+  });
+
+  it('(d) undoing attached hover, breakpoint and token edits warns that the attachment still carries them', async () => {
+    for (const k of KINDS.filter((x) => /hover|breakpoint|token/.test(x.name))) {
+      const t = await boot();
+      t.se.open(t.el('a'));
+      await tick(10);
+      k.setup(t);
+      k.make(t);
+      await tick(10);
+      attach(t);
+      undo(t);
+      expect(toasts(t), k.name).toContain('already attached');
+      rt.close(); rt = null;
+    }
+  });
+
+  it('(e) Alt+Shift+I opens Inspect from the page and closes it again; a text field keeps the key', async () => {
+    const t = await boot();
+    const shortcut = (target) => (target || t.win.document.body).dispatchEvent(new t.win.KeyboardEvent('keydown',
+      { key: 'I', code: 'KeyI', altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    shortcut();
+    await tick(10);
+    expect(t.se.getState().selecting || t.se.isOpen()).toBe(true);
+    shortcut();
+    await tick(10);
+    expect(t.se.getState().selecting || t.se.isOpen()).toBe(false);
+    const field = t.win.document.createElement('input');
+    t.win.document.body.appendChild(field);
+    shortcut(field);
+    await tick(10);
+    expect(t.se.getState().selecting || t.se.isOpen()).toBe(false);
+  });
+});

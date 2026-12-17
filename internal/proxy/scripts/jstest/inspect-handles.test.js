@@ -205,15 +205,19 @@ describe('Inspect: handle drag', () => {
     release(t, 261, 119);
     expect(readout(t)).toBeNull();
     expect(resized).toEqual([{ width: '240px', height: '100px' }]);
-    const edits = sent('design_edit');
-    expect(edits).toHaveLength(1);
-    expect(edits[0].data.client_id).toMatch(/^resize-/);
-    expect(edits[0].data.deltas).toEqual({ width: '240px', height: '100px' });
+    // With Inspect open the resize waits in the Attach queue, like a style
+    // edit: nothing goes to the AI on release.
+    expect(sent('design_edit')).toHaveLength(0);
+    const q = t.se.getChanges().map((c) => [c.property, c.current, c.resize]);
+    expect(q).toEqual([['width', '240px', 'resize'], ['height', '100px', 'resize']]);
+    expect(t.panel().querySelector('#__devtool-style-attach-btn').textContent).toBe('Attach Changes (2)');
   });
 
+  // Without Inspect (a scripted caller selects the element for the handles
+  // alone) a release still goes straight to the AI and says what became of it.
   it('says on the page what became of the edit', async () => {
     const t = await boot();
-    t.se.open(t.el('a'));
+    t.transform.select(t.el('a'));
     await tick(10);
     for (const [status, want] of [
       ['logged', 'No AI session is attached'],
@@ -231,7 +235,7 @@ describe('Inspect: handle drag', () => {
 
   it('a release with the socket down is a visible failure', async () => {
     const t = await boot();
-    t.se.open(t.el('a'));
+    t.transform.select(t.el('a'));
     await tick(10);
     for (const s of rt.sockets) s.readyState = 3;
     await drag(t, 41, 19);
@@ -509,8 +513,8 @@ describe('Inspect: resizing a padded content-box element', () => {
     t.win.document.dispatchEvent(ev('pointermove', 261, 119));
     expect(t.root.querySelector('[data-transform-readout]').textContent).toBe('240 × 100');
     t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
-    const edits = rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
-    expect(edits.at(-1).data.deltas).toEqual({ width: '220px', height: '80px' });
+    const q = Object.fromEntries(t.se.getChanges().map((c) => [c.property, c.current]));
+    expect(q).toEqual({ width: '220px', height: '80px' });
   });
 });
 
@@ -725,9 +729,28 @@ describe('Inspect: layout controls for flex containers', () => {
 });
 
 describe('Inspect: undoing a resize', () => {
-  it('Ctrl+Z after a resize puts the preview back and sends the AI the earlier size, marked revert', async () => {
+  it('Ctrl+Z after a queued resize puts the preview back and takes it out of the queue; nothing is sent', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
+    await tick(10);
+    const h = t.handle('se');
+    const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+    h.dispatchEvent(ev('pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev('pointermove', 261, 119));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
+    const edits = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
+    const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+    expect(css()).toContain('width: 240px');
+    expect(t.se.getChanges()).toHaveLength(2);
+    t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(css()).not.toContain('width: 240px');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(edits()).toHaveLength(0);
+  });
+
+  it('without Inspect, Ctrl+Z is not Inspect\'s: a scripted resize was sent and stays sent', async () => {
+    const t = await boot();
+    t.transform.select(t.el('a'));
     await tick(10);
     const h = t.handle('se');
     const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
@@ -739,11 +762,7 @@ describe('Inspect: undoing a resize', () => {
     const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
     expect(css()).toContain('width: 240px');
     t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
-    expect(css()).not.toContain('width: 240px');
-    expect(edits()).toHaveLength(2);
-    const undo = edits()[1].data;
-    expect(undo.revert).toBe(true);
-    expect(undo.deltas).toEqual({ width: '200px', height: '80px' });
+    expect(edits()).toHaveLength(1);
   });
 });
 
@@ -798,14 +817,19 @@ describe('Inspect: round-3 fixes', () => {
     grip().dispatchEvent(ev('pointerdown', 120, 60));
     t.win.document.dispatchEvent(ev('pointermove', 160, 60));
     t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 60 }));
-    const moves = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit').map((m) => m.data.deltas.transform);
-    expect(moves()[0]).toBe('translate(40px, 0px)');
+    const move = () => (t.se.getChanges().find((c) => c.property === 'transform') || {}).current;
+    expect(move()).toBe('translate(40px, 0px)');
     // The browser would now show the element 40px right.
     el.getBoundingClientRect = () => ({ left: 60, top: 20, width: 200, height: 80, right: 260, bottom: 100, x: 60, y: 20 });
     grip().dispatchEvent(ev('pointerdown', 160, 60));
     t.win.document.dispatchEvent(ev('pointermove', 180, 60));
     t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 180, clientY: 60 }));
-    expect(moves()[1]).toBe('translate(60px, 0px)');
+    expect(move()).toBe('translate(60px, 0px)');
+    // One queued change for the move, its original the position before both.
+    const ch = t.se.getChanges().filter((c) => c.property === 'transform');
+    expect(ch).toHaveLength(1);
+    expect(ch[0].original).toBe('none');
+    expect(ch[0].resize).toBe('move');
   });
 
   it('rem values keep two decimals', async () => {
@@ -982,17 +1006,19 @@ describe('Inspect: round-4 fixes', () => {
     expect(src.shared).toBe(1); // #b.card too
   });
 
-  it('undoing a first move asks to remove the transform', async () => {
+  it('undoing a first move takes the transform off the page and out of the queue', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
     await tick(10);
     t.handle('move').dispatchEvent(ev(t, 'pointerdown', 120, 60));
     t.win.document.dispatchEvent(ev(t, 'pointermove', 160, 60));
     t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 60 }));
+    const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+    expect(css()).toContain('translate(40px, 0px)');
     t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
-    const last = sentEdits().at(-1);
-    expect(last.revert).toBe(true);
-    expect(last.deltas.transform).toBe('none');
+    expect(css()).not.toContain('translate');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(sentEdits()).toHaveLength(0);
   });
 
   it('a resize while editing a width goes into that @media rule', async () => {
@@ -1004,18 +1030,22 @@ describe('Inspect: round-4 fixes', () => {
     dragSE(t);
     expect(scoped(t)).toContain('@media (max-width: 767px)');
     expect(scoped(t)).toContain('width: 240px');
-    expect(sentEdits().at(-1).scope).toBe('@media (max-width: 767px)');
+    const w = t.se.getChanges().find((c) => c.property === 'width');
+    expect(w.scope).toBe('@media (max-width: 767px)');
+    expect(sentEdits()).toHaveLength(0);
   });
 
-  it('Reset All after a resize sends the AI the earlier size as an undo', async () => {
+  it('Reset All after a queued resize puts the size back and empties the queue; nothing is sent', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
     await tick(10);
     dragSE(t);
+    const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+    expect(css()).toContain('width: 240px');
     press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
-    const last = sentEdits().at(-1);
-    expect(last.revert).toBe(true);
-    expect(last.deltas.width).toBe('200px');
+    expect(css()).not.toContain('width');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(sentEdits()).toHaveLength(0);
   });
 
   it('the palette steps aside during a drag; a frame outlines the selection', async () => {

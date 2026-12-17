@@ -15,10 +15,12 @@ rule the value comes from, and writes it into your source.
 Nothing is written to your code until your assistant does it. On the page, an
 edit is a preview: an inline style, or a rule in a stylesheet agnt adds.
 
-## Start: Tools, then Inspect
+## Start: Inspect
 
-Open agnt's panel (the button at the bottom left of the page), choose
-**Tools**, then **Inspect**, and click an element. Three things appear:
+Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd> on the page (<kbd>⌥</kbd><kbd>⇧</kbd><kbd>I</kbd>
+on a Mac), or open agnt's panel (the button at the bottom left of the page)
+and choose **Inspect** in its bar (it is under **Tools** too). Then click an
+element. The same key closes Inspect. Three things appear:
 
 | Tool | Where | What it does |
 |---|---|---|
@@ -60,21 +62,31 @@ an element under them can be picked.
   width edit shows when the page is that wide (try it in responsive mode).
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
-- **Undo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the editor or
-  the palette, one property at a time, across re-selections. It undoes a
-  resize too: the page goes back, and since the resize was already sent, your
-  assistant gets the earlier size marked as an undo. In a text field, Ctrl+Z
-  undoes your typing instead.
+- **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
+  editor, the palette or the handles, one step at a time, across
+  re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
+  page and the queue together. A step already attached changes the page only,
+  and a warning says the attachment still carries it: remove the attachment
+  or tell your assistant. A redo for an element no longer selected, or for a
+  state or width you are no longer editing, is skipped and says why. In a text
+  field, Ctrl+Z undoes your typing instead.
 
 ## Send to your AI
 
 - **Attach Changes** in the editor adds the element's changes to agnt's
   message panel and starts a fresh list for the next edits. Changes you have
-  not attached are attached for you when you pick another element or close
-  the editor, so nothing you see on the page is left out. Then add a line in
-  the panel and **Send**.
-- **A resize is sent when you let go.** The page says what became of it:
-  "Sent to your AI", or why it was not sent.
+  not attached are attached for you when you pick another element, close the
+  editor, or leave or reload the page, so nothing you see on the page is left
+  out. If the element left the page first (a client-side navigation
+  re-rendered it), its changes are still attached, marked as such, and a
+  warning says so. Without agnt's shell around the page, the browser asks
+  before a reload discards changes. Then add a line in the panel and
+  **Send**.
+- **Resizes and moves wait in the same queue.** Letting go of a handle adds
+  the new size (or offset) to the element's changes, next to the typed ones,
+  for the state or width you are editing. Nothing is sent until you attach;
+  your assistant receives the changes in the order you made them, each
+  resize marked `resized with the handles`.
 
 What your assistant receives for each element:
 
@@ -97,7 +109,9 @@ style-edit: html > body > main > section > h1
   assistant can write `var(--ink)` instead of a raw colour. A resize that
   snapped to a size token says so too.
 - When the rule also styles other elements, a **shared** line says how many,
-  since the page preview changed only this one.
+  since the page preview changed only this one. That holds for resizes too.
+- A rule written with CSS nesting is named as written, with the rule it sits
+  in: `&.wide (nested inside .card)`.
 - When the value was written through a shorthand (`background: var(--x)`),
   the rule line names the shorthand. A hover or focus edit names the page's
   `:hover` rule, or says there is none yet. A property no rule sets says so.
