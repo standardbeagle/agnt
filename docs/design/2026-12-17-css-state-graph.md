@@ -53,10 +53,10 @@ Four rules hold everywhere in this spec:
 
   Sources: [CDP forcePseudoState](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-forcePseudoState), [Blink inspector_css_agent.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/core/inspector/inspector_css_agent.cc), [selector_checker.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/core/css/selector_checker.cc).
 
-  Whether a forced state **clears a naturally matching opposite state** (for example, forcing `enabled` on a natively `disabled` input) is not documented. **S0** tests it. States the test shows can't be forced cleanly are `not_rendered: not forceable`.
+  Whether a forced state **clears a naturally matching opposite state** (for example, forcing `enabled` on a natively `disabled` input) is not documented. **S0 confirmed it does**, and that forcing both opposites resolves silently to `disabled`. States the test shows can't be forced cleanly are `not_rendered: not forceable`.
 - **`CSS.getMatchedStylesForNode`** returns `matchedCSSRules`, each with `matchingSelectors` and its rule's `media`, `containerQueries`, `supports`, `layers`, `scopes` and `nestingSelectors`. ([CDP](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-getMatchedStylesForNode)) This spec does not rely on the order of `matchedCSSRules`.
-- **Keyboard focusability** is read from the Accessibility domain's `focusable` property (`Accessibility.getPartialAXTree`, [CDP Accessibility](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/)), not from the DOM domain. **S0** confirms that it agrees with a real Tab sequence on the fixtures.
-- **Isolation primitives:** `Target.createBrowserContext` (a disposable context), `Network.emulateNetworkConditions({offline: true})`, `Network.setBypassServiceWorker(true)` and the `Fetch` domain. Whether offline emulation also stops traffic on **already-open WebSocket and EventSource connections** is not documented. **S0** tests it, and § 3 refuses to render while such a connection is open unless the crawl is in breakable mode.
+- **Keyboard focusability** is read from the Accessibility domain's `focusable` property (`Accessibility.getPartialAXTree`, [CDP Accessibility](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/)), not from the DOM domain. **S0 refuted that it matches Tab order on its own**: it is also true for `tabindex=-1`. Tab-reachable means AX `focusable` and `tabIndex` ≥ 0 (§ 10, S0 table).
+- **Isolation primitives:** `Target.createBrowserContext` (a disposable context), `Network.emulateNetworkConditions({offline: true})`, `Network.setBypassServiceWorker(true)` and the `Fetch` domain. Whether offline emulation also stops traffic on **already-open WebSocket and EventSource connections** is not documented. **S0 showed it does not**, so § 3 refuses to render while such a connection is open unless the crawl is in breakable mode.
 - **Tailwind state variants are documented** ([v4 states](https://tailwindcss.com/docs/hover-focus-and-other-states), [v4 dark](https://tailwindcss.com/docs/dark-mode), [v4 responsive and container](https://tailwindcss.com/docs/responsive-design), [v3 states](https://v3.tailwindcss.com/docs/hover-focus-and-other-states)):
   - state prefixes: `hover:`, `focus-visible:`, `aria-*:`, `data-*:` and `data-[...]:`;
   - relational prefixes: `group-*` and `peer-*`, including named ones and `group-has-*`;
@@ -192,7 +192,7 @@ Findings are made only on `high` and `medium` dimensions, plus the probes in § 
    - `Fetch` interception on every attached target for all resource types.
 
    While sealed, a request **for an image, font or stylesheet with method GET** is answered from the HTTP cache when it is cached, and otherwise failed. A missing hover background shows as a visible render difference, and the node is marked `impure: resource not cached` rather than wrong. Every other request is failed, and the bundle is marked `impure: the page made a request`.
-5. **Open channels.** If the page holds an open WebSocket, EventSource or WebTransport connection (from `Network.webSocketCreated` and the EventSource and WebTransport events since load), the bundle is **refused** (`not_rendered: open connection`) unless the crawl is in breakable mode. In breakable mode every outbound provider is verified as a mock (crawl spec §1), so a reaction can't reach anything real. S0 tests whether offline emulation also silences already-open connections; if it does, this refusal is relaxed in a later revision.
+5. **Open channels.** If the page holds an open WebSocket, EventSource or WebTransport connection (from `Network.webSocketCreated` and the EventSource and WebTransport events since load), the bundle is **refused** (`not_rendered: open connection`) unless the crawl is in breakable mode. In breakable mode every outbound provider is verified as a mock (crawl spec §1), so a reaction can't reach anything real. S0 showed that offline emulation does **not** silence already-open connections (`TestS0_OfflineVsOpenSocket`), so this refusal is permanent.
 
 **Freeze motion.**
 - Inject `*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}`.
@@ -208,7 +208,7 @@ Findings are made only on `high` and `medium` dimensions, plus the probes in § 
    - `keyboard-focus` forces `focus` and `focus-visible` together.
 3. **Ancestor context.** Apply the state to the nearest existing ancestor that matches the anchor's stable part. That means a forced pseudo on `.group`, or a class or attribute on `html` for `:root.dark`. With no such ancestor, the node is `not_rendered: needs ancestor <selector>`.
 4. **Sibling context.** Same as ancestor context, on the nearest preceding matching sibling. For `adjacent`, it must be the immediately preceding element.
-5. **Media.** `Emulation.setEmulatedMedia` sets `prefers-*`, `forced-colors`, `hover` and `pointer`. Widths use `Emulation.setDeviceMetricsOverride`. After applying, `matchMedia(<condition>).matches` is read back; a condition that doesn't read back true is `not_rendered: media not realised`.
+5. **Media.** `Emulation.setEmulatedMedia` sets `prefers-*`, `forced-colors` and `prefers-contrast`. The render browser is launched with a mouse (`--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`), so `(hover: hover)` and `(pointer: fine)` hold by default. `(hover: none)` and `(pointer: coarse)` come from `Emulation.setTouchEmulationEnabled`, only in their own bundle, because turning it off does not restore hover (S0). Widths use `Emulation.setDeviceMetricsOverride`. After applying, `matchMedia(<condition>).matches` is read back; a condition that doesn't read back true is `not_rendered: media not realised`.
 6. **Container.** Set the inline size of the element's nearest container whose name matches the query; for an unnamed query, the nearest container of any name. Then confirm with `getMatchedStylesForNode` that the rule's `containerQueries` entry matched.
    - With no container of that name, the node is `not_rendered: needs container <name>`.
    - After resizing, the element's border box must still intersect the document's scrollable area and lie inside that container. Otherwise the node is `impure: container resize`.
@@ -305,7 +305,7 @@ Every finding records its evidence records and its contract.
 
 - **No visible keyboard focus.** A *possible* WCAG 2.4.7 failure.
   - **Contract:**
-    - the element is keyboard-focusable (Accessibility `focusable`, and not disabled, inert or hidden);
+    - the element is Tab-reachable (Accessibility `focusable` and `tabIndex` ≥ 0, per S0; not disabled, inert or hidden);
     - in the pair base ↔ keyboard-focus, the computed `outline-style` is `none` or `outline-width` is 0;
     - no tracked longhand differs, on the element or on any ancestor inside the padded rect;
     - no pixel differs inside the padded rect (as defined below).
@@ -399,25 +399,30 @@ Exit precedence follows the crawl's table (crawl spec §8). That table, not the 
 
 All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, extended, plus a "hostile" fixture. Every correctness-critical guard is mutation-checked: break the guard, see the test fail, then restore it.
 
-**S0: browser capability contract.** Real Chrome, with no product code. Each test records the capability, supported or not, and the spec is revised for any that fail.
+**S0: browser capability contract.** Real Chrome, with no product code: `internal/coverage/designlib/states_s0_e2e_test.go` (`chromee2e`), fixtures in `testdata/s0/`. Each probe records what it saw, and `s0Expected` pins the result, so a Chrome change that flips a capability fails the test and sends you back here. Run on 2026-12-17 on beagle-ab2 (headless Chrome); all 13 pass against the recorded results. The seal probe is mutation-checked: with the page seal removed it fails.
 
-| Test | Checks |
-|---|---|
-| `TestS0_ContextDisposal` | Storage written in the context is gone after disposal |
-| `TestS0_SealBlocksAllTargets` | Requests from frame, worker and service-worker targets are all blocked |
-| `TestS0_OfflineVsOpenSocket` | Whether an already-open WebSocket can still send while sealed |
-| `TestS0_KeyboardFocusPair` | Forced focus plus focus-visible matches a real Tab on 3 controls |
-| `TestS0_AXFocusable` | AX `focusable` agrees with the real Tab order |
-| `TestS0_ForcedVsNativeState` | Forcing `enabled` on a natively disabled input |
-| `TestS0_MatchMediaReadback` | For every emulated feature combination used |
-| `TestS0_ContainerMatchConfirmed` | Named and unnamed containers |
-| `TestS0_ReplaceSyncCrossOrigin` | Including `@layer` and nesting |
-| `TestS0_NestingResolution` | Including leading-combinator nested rules |
-| `TestS0_TailwindV4Compiled` | `:where` variants, group, peer, `group-has` and `@media (hover:hover)`, from a real v4 build |
-| `TestS0_ShadowMutationsSeen` | Mutations inside open shadow roots are observed |
-| `TestS0_TransitionFrozen` | Transitions are frozen during reads |
+| Test | Result | What it showed | Design consequence |
+|---|---|---|---|
+| `TestS0_ContextDisposal` | Confirmed | After disposal, a new context on the same origin sees no localStorage, cookie or IndexedDB | None |
+| `TestS0_SealBlocksAllTargets` | Confirmed | Sealed: no request reached either server from the page, a same-origin frame, a second-origin frame, a dedicated worker or a service worker. An unsealed control context reached all five. A dedicated worker refuses both `Network.emulateNetworkConditions` ("Not supported") and `Fetch.enable` (-32601) and is still blocked, because it inherits its page's interception; the service-worker target takes both calls | § 3 step 4: dedicated workers are covered by the page seal, and their refusal is expected, not a failure. Both servers were on 127.0.0.1, so the frames were same-site; **a cross-site out-of-process frame was not probed**, and S2 must probe it before relying on the seal for one |
+| `TestS0_OfflineVsOpenSocket` | **Refuted** | After the seal, a WebSocket opened before it still delivered a message to the server, and an EventSource opened before it kept receiving events (1, then 8) | Decision 5's refusal is **permanent**: guarded mode never renders while a WebSocket, EventSource or WebTransport connection is open. The "relaxed in a later revision" clause is removed (§ 3 step 5) |
+| `TestS0_KeyboardFocusPair` | Confirmed | Forcing `focus` + `focus-visible` gave the same computed outline and background as a real Tab on a button, a link and an input | None |
+| `TestS0_AXFocusable` | **Refuted** | AX `focusable` was true for `b, a, zero, neg`; a real Tab sequence reached `b, a, zero`. `tabindex=-1` is focusable but not reachable by Tab | Keyboard reachability (§ 6.4) is **not** read from AX `focusable` alone. An element counts as Tab-reachable when AX `focusable` is true **and** its `tabIndex` ≥ 0; a probe page's real Tab sequence remains the test oracle |
+| `TestS0_ForcedVsNativeState` | Confirmed | Forcing `enabled` on a natively disabled input gave the enabled colour. Forcing `enabled` and `disabled` together gave the disabled colour | Forcing overrides the native state. The planner must never assign a state and its opposite together, since the browser resolves the pair silently rather than refusing it (round-3 "contradictory assignments") |
+| `TestS0_MatchMediaReadback` | Confirmed, with a change | `setEmulatedMedia` realises `prefers-color-scheme`, `prefers-reduced-motion`, `forced-colors` and `prefers-contrast`, and the width override reads back. It does **not** realise `hover` or `pointer`. Headless Chrome defaults to `(hover: none)` and `(pointer: none)`. Launching with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4` gives `(hover: hover)` and `(pointer: fine)`; `Emulation.setTouchEmulationEnabled` then gives `(hover: none)` and `(pointer: coarse)`, and turning it off does **not** restore `(hover: hover)` | § 3 step 5: the render browser is launched with that mouse flag. `hover`/`pointer` are set by touch emulation, never by `setEmulatedMedia`, and only in a bundle of their own, because the switch is one-way within a context. The readback check stays |
+| `TestS0_ContainerMatchConfirmed` | Confirmed | `getMatchedStylesForNode` lists the container rule with its `containerQueries` entry and the container's name (`card`, or empty for an unnamed query), and the colour applies | None |
+| `TestS0_ReplaceSyncCrossOrigin` | Confirmed | A cross-origin sheet's `cssRules` throws `SecurityError`; `CSS.getStyleSheetText` returns its text, and `replaceSync` parses the `@layer` block and the nested rule | None |
+| `TestS0_NestingResolution` | Confirmed | Each nested rule comes back with its own text (`& .b`, `& > .c`, `.d &`) and `nestingSelectors: [".a"]`, which is enough to resolve the full selector, the leading-combinator rule included | § 2 resolves nesting from `nestingSelectors` |
+| `TestS0_TailwindV4Compiled` | Confirmed, with the mouse flag | A real v4.3.5 build compiles to `.hover\:bg-blue-700:hover` inside `@media (hover: hover)`, `:is(:where(.group):hover .group-hover\:…)`, `:is(:where(.peer):checked ~ .peer-checked\:…)`, `:is(:where(.group):has(:is(input:checked)) .group-has-…)`, `.data-\[state\=open\]\:…[data-state="open"]` and `.aria-expanded\:…[aria-expanded="true"]`. Every variant applies when its state is forced; under touch emulation `hover:` does not. **Without the mouse flag no `hover:` or `group-hover:` variant ever applies in headless Chrome** | The classification table's relational patterns use these exact shapes. Outside this spec: the design library's forced `:hover` capture (`design-lib.js`) runs in the crawl's headless browser without the flag, so it cannot see Tailwind v4 hover variants today |
+| `TestS0_ShadowMutationsSeen` | Confirmed | An observer on `document` with `subtree` did not see a change inside an open shadow root; an observer on that shadow root did | § 3's watch installs one observer per open shadow root, as written |
+| `TestS0_TransitionFrozen` | Confirmed | With the freeze style and `Animation.setPlaybackRate(0)`, the end value read two frames after the change; the unfrozen control read an in-between value | None |
 
-**Done when** each capability is recorded as supported or not, and the spec matches.
+**Round-3 objections S0 did not settle.** These stay open, and S2 must answer them before it builds on them:
+- **Sealing is not atomic.** The page runs its scripts before the seal, by design, and the fidelity gate (§ 3 "Apply") is what catches a page that changed itself. New targets created after the seal must be paused on creation (`Target.setAutoAttach` with `waitForDebuggerOnStart: true`) and sealed before they resume, as the crawl guard does. S0 sealed targets that already existed and did not probe that pause.
+- **Cache-only images.** No probe found a documented way to answer an intercepted request from the HTTP cache only. Until one exists, every request while sealed is failed. A missing hover background shows as a render difference, and the node is `impure: resource not cached`.
+- **Resetting between renders within a bundle.** S0 showed that forcing an empty pseudo-class list clears the forcing, but it did not probe a full reset of classes, attributes and media between renders. S2 adds `TestStates_ResetBetweenRenders` and, until it passes, renders one state per context.
+
+**Done when** each capability is recorded as supported or not, and the spec matches. Done 2026-12-17.
 
 **S1: extraction.** The pipeline in § 2, the classification table, the bounds and the counts. Named tests:
 - `TestStates_ClassifyTable`: one fixture rule per row 1–8;
@@ -496,10 +501,14 @@ All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, 
 - Renders that need setup, and model reachability, need crawl C2. Without C2 they are `not_rendered` or `unknown`, which is still valid output.
 - CI needs crawl C4.
 
-## Open questions for the user
+## Decisions (user, 2026-12-17)
 
-1. **Selector parser.** Vendor parsel (MIT, about 2.3 kB) or write our own tokenizer? I recommend parsel.
-2. **Exclusive groups in `.agnt.kdl`.** Allow a declaration like `design-library { exclusive … }`, required to be disjoint? I recommend yes.
-3. **Free-tier render budget.** 32 renders for one component. Is that the right line?
-4. **`"exhaustive"` flag.** Add an optional `"exhaustive"` flag to the crawl's bindings schema? I recommend yes.
-5. **Open connections.** In guarded mode, refuse to render while the page holds an open WebSocket, EventSource or WebTransport connection, until S0 shows that offline emulation silences them? I recommend yes.
+The user accepted all five recommendations:
+
+1. **Selector parser: parsel is vendored** (MIT, about 2.3 kB), with its licence file beside it.
+2. **Exclusive groups in `.agnt.kdl` are allowed:** `design-library { exclusive … }`. Groups must be disjoint, and overlap is refused at load.
+3. **The free tier's budget is 32 renders** for one component.
+4. **The crawl's bindings schema gains an optional `"exhaustive"` flag.** "Not in model" findings need it (§ 6.2).
+5. **In guarded mode, rendering is refused while the page holds an open WebSocket, EventSource or WebTransport connection** (§ 3 step 5), until S0 shows that offline emulation silences them.
+
+The crawl spec's state beacon is `window.__appState` (crawl spec, decisions on the statewalk revision). This spec reads app state only through the crawl's bindings and names no beacon itself.
