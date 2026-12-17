@@ -27,6 +27,11 @@ func DaemonPID(socketPath string) int {
 	if err != nil || pid <= 0 {
 		return 0
 	}
+	// A daemon running inside this very process (an in-process test daemon)
+	// cannot be waited for by its pid: this process outlives its stop.
+	if pid == os.Getpid() {
+		return 0
+	}
 	return pid
 }
 

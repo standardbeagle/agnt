@@ -25,6 +25,13 @@ func TestDaemonPIDReadsThePidFile(t *testing.T) {
 	if got := DaemonPID(sock); got != 4242 {
 		t.Fatalf("DaemonPID = %d, want 4242", got)
 	}
+	// An in-process daemon (this test binary's own pid) is not waited for by pid.
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DaemonPID(sock); got != 0 {
+		t.Fatalf("DaemonPID of this process = %d, want 0", got)
+	}
 }
 
 // A daemon whose socket no longer answers is not gone while its process runs: the upgrader waits for
