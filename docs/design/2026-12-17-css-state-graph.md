@@ -137,7 +137,7 @@ The new record sits **beside** today's hover/focus `States` map. It doesn't repl
 3. **Nesting.** Nested selectors are made absolute the way the CSS Nesting spec does it. Each `&` becomes `:is(<parent>)`. A nested selector with no `&` gets `& ` prepended if it begins with a combinator (`> .x`, `+ .x`, `~ .x`), and `& ` (descendant) otherwise. CDP's `nestingSelectors` is used as a cross-check in tests. Anything that can't be resolved is counted as **unresolved**.
 4. **Selectors.** Each absolute selector list is parsed with **parsel** (MIT, about 2.3 kB gzipped, [GitHub](https://github.com/LeaVerou/parsel)), vendored with its licence. No Go library exposes a selector AST: cascadia and ericchiang/css are only matchers, and tdewolff/parse is a lexer.
 
-**Classifying each selector.** The steps run in order, per variant of the family. The first step that applies wins.
+**Classifying each selector.** The steps run in order, per variant of the family, except that row 8 (structural) is checked first: a selector with any structural part is structural. Otherwise the first step that applies wins. Row 6 needs a BEM prefix match or an observation; a class with neither falls to row 7.
 
 | # | Subject compound (rightmost) | Result |
 |---|---|---|
@@ -308,12 +308,12 @@ Every finding records its evidence records and its contract.
     - the element is keyboard-focusable (Accessibility `focusable`, and not disabled, inert or hidden);
     - in the pair base ↔ keyboard-focus, the computed `outline-style` is `none` or `outline-width` is 0;
     - no tracked longhand differs, on the element or on any ancestor inside the padded rect;
-    - no pixel cluster differs inside the padded rect.
-  - **Pixel cluster:** a 2×2 block where every pixel differs by more than 8/255 in some channel.
+    - no pixel differs inside the padded rect (as defined below).
+  - **Pixel difference:** any pixel that differs by more than 8/255 in some channel, after a repeat-stability check (the same render taken twice must be identical, otherwise the pair is `impure: unstable pixels`). A single pixel counts, so 1 px focus rings are not missed.
   - This needs no focus rule, so a global `*:focus{outline:none}` is caught.
   - **Wording:** "possible". A script-drawn indicator, or one outside the padded rect, is not excluded.
 - **Disabled looks enabled** (a warning).
-  - **Contract:** in the probe pair base ↔ disabled, no difference in colour, background, opacity, filter, cursor or text-decoration, and no pixel cluster differs.
+  - **Contract:** in the probe pair base ↔ disabled, no difference in colour, background, opacity, filter, cursor or text-decoration, and no pixel differs.
   - Worded as possibly deliberate.
 - **A rule with no visible effect.**
   - **Contract:** in the rule-witness pair, the selector matched in the witness and not in its partner, and neither the tracked longhands nor the pixel clusters differ.
@@ -322,10 +322,10 @@ Every finding records its evidence records and its contract.
 ### 6.3 Declarations without effect
 
 - **Contract:** a removal experiment on the witness render. agnt disables exactly one of rule R's declarations in the sealed context (`CSS.setStyleTexts`), re-renders and re-reads.
-  - **No change** in tracked longhands or pixels: that declaration **has no effect in this state**.
+  - **No change** in tracked longhands or pixels: that declaration had **no measured effect in this state**, on the tracked longhands and the padded rect. Descendants, untracked properties, frozen animations and painting outside the rect are not measured, and the report says so.
   - **A change:** it is effective, and nothing is reported.
 - This acts on the real element, so custom properties, `em` units, `var()` and structural selectors all resolve as they really do. No scratch element is used.
-- **Wording:** "In state `hover`, `.btn:hover`'s `background-color` has no effect." No winning rule is named. Other matched rules that set the same property are listed as "also set by", unranked.
+- **Wording:** "In state `hover`, `.btn:hover`'s `background-color` had no measured effect." No winning rule is named. Other matched rules that set the same property are listed as "also set by", unranked.
 - Experiments are budgeted (§ 4) and run only where § 6.2's "a rule with no visible effect", or a partial-effect check, points to them.
 
 ### 6.4 Accessibility per state
@@ -372,7 +372,7 @@ Every finding records its evidence records and its contract.
 
 **Environment.** It is pinned and recorded: the Chrome version, device scale factor 1, the viewports, the `prefers-*` defaults, and fonts. Fonts are recorded as the hashes of the web-font responses the page loaded, plus the computed `font-family` resolution per sampled text node. A difference in any of these is **environment changed**, never a visual change.
 
-**Comparison.** Tracked longhands are compared first. Pixel clusters (as in § 6.2) are compared only when the longhands match, using `internal/snapshot/differ.go`.
+**Comparison.** Tracked longhands are compared first. Pixel differences (as in § 6.2) are compared only when the longhands match, using `internal/snapshot/differ.go`.
 
 **Outcomes:**
 
