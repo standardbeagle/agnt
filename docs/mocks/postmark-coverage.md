@@ -81,6 +81,23 @@ Each edge case needs all four of these:
 | Q3 | **Bounce reads:** list, get, dump and delivery stats, with filters and `RecordType` as observed. | Reconcile bounces with the app's own records. |
 | Q4 | **`GET /server`:** the documented shape with synthetic values. | Let clients that check the token at startup run. |
 
+### E. Flows that go through an email link
+
+Sign-up verification, magic-link sign-in, password reset, double opt-in and invites: the app owns the flow, the user finishes it from the inbox. Each case needs a trigger, a playbook that opens the captured link from the outbox through the dev proxy and then checks the app's state, and a buggy-app variant the playbook catches. The playbook steps are shared with the other email mocks and with SMS codes (Twilio).
+
+| # | Edge case | Trigger | What a correct app must do | Buggy variant the check catches |
+|---|---|---|---|---|
+| E1 ⚡ | **Lost, late or superseded message:** the first message never arrives or arrives after a resend. | Hold the webhooks/outbox entry, resend, release in reverse. | Offer a resend; refuse the superseded token. | Accepts the old token after a resend. |
+| E2 ⚡ | **Scanner or link preview opens the link first:** no cookies, HEAD then GET. | Playbook step `open_link as: scanner`. | A GET does not consume a one-time token or complete the action; confirming takes a deliberate step (a POST). | Consumes the token on GET. |
+| E3 ⚡ | **Opened elsewhere:** another device with no session, logged in as a different user, or after the session expired. | `open_link as: user` with `session: none`, `session: other`, `session: expired`. | Handles each without leaking or mixing accounts. | Signs the visitor in as the link's owner while logged in as someone else. |
+| E4 ⚡ | **Bad token:** expired, truncated (line-wrapped), wrapped by TrackLinks, or reused after success. | `open_link` with `mutate: expire`, `truncate`, `track_wrap`, `reuse`. | Refuses an expired, truncated or reused token clearly; follows a tracking redirect. | Accepts a reused token. |
+| E5 ⚡ | **Address bounces or is suppressed:** the flow can never finish by email. | Sign up with `hardbounce@bounce-testing.postmarkapp.com` or a suppressed address. | Surfaces it to the user instead of waiting. | Shows "check your inbox" forever. |
+| E6 ⚡ | **Resend abuse and enumeration.** | Playbook sends many resends, and asks for an unknown address. | Rate-limits resends; the reply does not reveal whether an account exists. | Different replies for known and unknown addresses. |
+
+The app's entry points for these flows (sign-up, reset, verify, magic link) go in `.agnt/mocks/app.json`.
+
+**Status (2026-12-17): not built.** Sections R–Q are built; E needs the `open_link` playbook steps and the app.json entries.
+
 ## 3. Malformed requests (loud refusal only)
 
 Each of the following gets a 4xx and a message naming the problem; the exact Postmark code is **not** required:

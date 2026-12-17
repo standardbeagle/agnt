@@ -64,6 +64,15 @@ type MockServiceConfig struct {
 	// app's dev setting, so any value both agree on works; a live token does
 	// not belong here.
 	Token string `kdl:"token"`
+
+	// Senders are the confirmed From addresses, or "@domain" for a whole
+	// domain, for a service that refuses an unconfirmed sender (Postmark's
+	// sender signatures). Empty accepts any From.
+	Senders []string `kdl:"senders"`
+
+	// Streams are message streams the app sends on besides the service's own
+	// (Postmark: outbound, broadcast).
+	Streams []string `kdl:"streams"`
 }
 
 // IsEnabled reports whether the mocks are on. No block means off.

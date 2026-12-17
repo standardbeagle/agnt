@@ -217,26 +217,44 @@ delay the answer after the work. Fault
 ids are unique across services. A `lost_response` call's log keeps the answer
 the caller never saw.
 
-A Postmark recipient at `inactive.agnt.test` (any name before the `@`)
-hard-bounces and becomes inactive, so the next send to it is refused (HTTP 422,
-ErrorCode 406) until the
-bounce is reactivated with `PUT /bounces/{id}/activate`. A bounce whose
-`CanActivate` is false is refused (ErrorCode 1003). The app can look up
-what it sent with `GET /messages/outbound`, including a `metadata_<key>`
-search (one metadata field per search, as on Postmark; the key matches as
-written). Dates in these APIs are US Eastern, as on Postmark, and searches
-cover the `outbound` stream unless `messagestream` names another. `emailFilter`
-matches the whole address. These are HTTP calls the app makes to the mock, the
-same as to Postmark; a recovery test looks like this:
+## Postmark edge cases
+
+The Postmark mock follows what a Postmark sandbox server actually did
+(`docs/mocks/postmark-observed.md`). Each case below can be made to happen on
+demand; the right column says what a correct app does.
+
+| Case | How to make it happen | What the app should do |
+|---|---|---|
+| Hard bounce | Send to `hardbounce@bounce-testing.postmarkapp.com` (or any name `@inactive.agnt.test`). A Bounce webhook arrives, the address is suppressed on that stream, the next send to it alone is 422 ErrorCode 406 | Mark the address undeliverable; stop sending to it |
+| Other bounce types | Send to `<type>@bounce-testing.postmarkapp.com` (`softbounce`, `transient`, `blocked`, ...) or `test@` with header `X-PM-Bounce-Type`. Only a hard bounce deactivates | Keep the address on a soft or transient bounce |
+| Some recipients inactive | Send to an active and an inactive address together: 200, `Message` "Message OK, but will not deliver to these inactive addresses: ..." | Record the skipped addresses; the rest were delivered |
+| Spam complaint | `mocks {action: "event", service: "postmark", event: "spam_complaint", params: {message_id: "..."}}`: SpamComplaint and SubscriptionChange webhooks; the address can never be reactivated | Stop sending; honour the complaint |
+| Unsubscribe | `event: "unsubscribe"` with `message_id` (or `email` and `stream`): suppressed on that stream only | Respect it per stream |
+| Reactivation | `PUT /bounces/{id}/activate`: 200 with the bounce as it was (still Inactive); the address is active a moment later. SMTPApiError and spam complaints are 1003 | Re-enable only when Postmark allows |
+| Suppressions | `GET/POST /message-streams/{stream}/suppressions[/dump,/delete]` | Keep the app's list in step |
+| Unconfirmed sender | Declare `senders "@example.com"` on `services.postmark`; another From is 422 ErrorCode 400 | Report the setup error; don't retry |
+| Limits | 51 recipients (300), a 501-message batch (410), a batch with bad items (200, one result per item), a 10 MB message (413), an unknown stream (1235) | Split; handle each batch item |
+| Template failures | An unknown alias (1101), no TemplateModel (1120), a template that does not parse (1122). Rendering follows Postmark's Mustachio, sections and each-loops included; `POST /templates/validate` answers as Postmark's does | Handle a missing template or model; validate before deploying |
+| Outage, rate limit, lost response, slow answer, revoked token | `mocks {action: "fault", ...}` with `http_error` (500/503/429/401), `lost_response`, `latency` | Retry with backoff; before resending after a lost response, search for the send |
+| Webhook sent twice | `event: "redeliver"` with the event id from the log | Process each event once |
+| Webhook late or out of order | `event: "webhooks_hold"`, send, then `event: "webhooks_release"` with `order: "reverse"` and `delay_seconds` | Don't let an older event overwrite a newer state |
+| App answered non-2xx | Answer the webhook with 5xx, 408 or 429: retried after 1, 5, 10, 10, 10 and 15 seconds (Postmark's minutes, compressed), with `X-PM-Retries-Remaining` and a stable `X-PM-Webhook-Trace-Id`. Any other 4xx drops the event | Answer 2xx only once the event is stored |
+| Opens and clicks | `event: "open"` / `event: "click"` (`message_id`, `link`); refused when the message was sent without tracking | Handle tracking data if the app uses it |
+
+The send that answered nothing is still findable: `GET /messages/outbound`
+never misses a send the mock accepted. Message bodies past 64 MB in all are
+replaced by a marker, and past 20,000 messages a send is refused until a reset,
+rather than forgetting old ones. Search follows Postmark's rules: `recipient`
+and `fromemail` take a whole address, `tag` and `metadata_<key>` are exact and
+case-sensitive, `subject` is the whole subject in any case, dates are US
+Eastern wall-clock time. A parameter Postmark would ignore is refused here, so a
+typo cannot make a search match everything.
 
 ```
 GET  /bounces?count=50&offset=0&inactive=true        # find the bounce ID
-PUT  /bounces/{ID}/activate                          # 422/1003 if CanActivate is false
+PUT  /bounces/{ID}/activate                          # 422/1003 if it cannot be reactivated
 GET  /messages/outbound?count=1&offset=0&metadata_order=o-17   # did it already send?
 ```
-
-Request bodies are capped at 2 MB (Postmark's own limit is 10 MB per message);
-a larger one is 413.
 
 ## Free and Pro
 

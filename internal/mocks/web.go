@@ -2,9 +2,11 @@ package mocks
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -119,6 +121,24 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		}
 		return s.hooks.attempt(e, 1), nil
 	}
+	if event == "webhooks_hold" || event == "webhooks_release" {
+		return s.webhookControl(service, event, params)
+	}
+	if ev, ok := srv.prov.(eventer); ok {
+		if !s.advanced() {
+			return nil, fmt.Errorf("the %s event %s %s", service, event, proGate)
+		}
+		srv.mu.Lock()
+		out, err := ev.event(event, params)
+		srv.mu.Unlock()
+		if err != errNoEvent {
+			if err == nil {
+				s.changed()
+			}
+			return out, err
+		}
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds); postmark has %s", service, event, pmEvents)
+	}
 	st, _ := srv.prov.(*stripe)
 	if st == nil || event != "dispute" && event != "renew" {
 		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id); stripe also has dispute (charge, reason) and renew (subscription)", service, event)
@@ -142,4 +162,60 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		return map[string]any{"subscription": st.out(sub, nil), "declined": dig(bad.Body, "error", "message"), "at": time.Now().UTC()}, nil
 	}
 	return map[string]any{"subscription": st.out(sub, nil)}, nil
+}
+
+// eventer is a provider with mocks events of its own.
+type eventer interface {
+	event(name string, params map[string]any) (any, error)
+}
+
+// errNoEvent is an eventer's answer for an event it does not have.
+var errNoEvent = errors.New("no such event")
+
+// webhookControl holds the webhooks, or releases what is held: in the order
+// they were sent or reversed, after a delay. That is how an app meets a webhook
+// that arrives late, or after a newer one (Pro).
+func (s *Set) webhookControl(service, event string, params map[string]any) (any, error) {
+	if !s.advanced() {
+		return nil, fmt.Errorf("%s %s", event, proGate)
+	}
+	if s.State().Running != "" {
+		return nil, fmt.Errorf("a playbook is running and holds the webhooks itself")
+	}
+	if event == "webhooks_hold" {
+		s.hooks.hold(true)
+		return map[string]any{"holding": true, "note": "every service's webhooks are held until webhooks_release"}, nil
+	}
+	order := orDefault(str(params["order"]), "sent")
+	if order != "sent" && order != "reverse" {
+		return nil, fmt.Errorf("order is sent or reverse, not %q", order)
+	}
+	delay := 0.0
+	if v, ok := params["delay_seconds"]; ok {
+		d, ok := v.(float64)
+		if !ok || d < 0 || d > 600 {
+			return nil, fmt.Errorf("delay_seconds is a number from 0 to 600")
+		}
+		delay = d
+	}
+	s.hooks.hold(false)
+	held := s.hooks.take()
+	if order == "reverse" {
+		slices.Reverse(held)
+	}
+	ids := []string{}
+	for _, e := range held {
+		ids = append(ids, e.Service+":"+e.ID)
+	}
+	release := func() {
+		for _, e := range held {
+			s.hooks.enqueue(e)
+		}
+	}
+	if delay == 0 {
+		release()
+	} else {
+		time.AfterFunc(time.Duration(delay*float64(time.Second)), release)
+	}
+	return map[string]any{"released": ids, "order": order, "delay_seconds": delay}, nil
 }

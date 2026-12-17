@@ -72,7 +72,10 @@ def w(n,src,ver,ops,scope=''):
     json.dump({'source':src,'version':ver,'scope':scope,'operations':ops},open(out+n+'.json','w'),separators=(',',':')); print(n,len(ops),ops[:2])
 import glob
 sg=sorted({o for f in glob.glob(M+'/sg/*.yaml') for o in yamlops(f)}); w('sendgrid','https://github.com/twilio/sendgrid-oai','v3',sg)
-w('postmark','https://postmarkapp.com/swagger/server.yml','1.0.0',yamlops(M+'/pmsw.json'),'server API')
+# server.yml leaves out the Message Streams and Suppressions APIs; they are
+# listed from their developer docs pages.
+pmx=['GET /message-streams','GET /message-streams/{stream_ID}','PATCH /message-streams/{stream_ID}','POST /message-streams','POST /message-streams/{stream_ID}/archive','POST /message-streams/{stream_ID}/unarchive','GET /message-streams/{stream_id}/suppressions/dump','POST /message-streams/{stream_id}/suppressions','POST /message-streams/{stream_id}/suppressions/delete']
+w('postmark','https://postmarkapp.com/swagger/server.yml, plus the Message Streams and Suppressions APIs (https://postmarkapp.com/developer/api/message-streams-api, https://postmarkapp.com/developer/api/suppressions-api), which server.yml leaves out','1.0.0',sorted(set(yamlops(M+'/pmsw.json'))|set(pmx)),'server API')
 s=json.load(open(M+'/ses.json')); w('ses','https://github.com/boto/botocore (sesv2)','2019-09-27',sorted(o['http']['method']+' '+o['http']['requestUri'] for o in s['operations'].values()))
 mg=sorted(set(a+' '+b for a,b in re.findall(r'\[(GET|POST|PUT|DELETE|PATCH) (/[^\]]+)\]',open(M+'/mailgun.md').read()))); w('mailgun','https://documentation.mailgun.com/docs/mailgun/api-reference','',mg,'the Messages section of the API reference')
 sq=json.load(open(M+'/square.json'))

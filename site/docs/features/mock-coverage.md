@@ -35,7 +35,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Mollie (Payments API v2)](#mollie) | 9 of 169 | Pro | [the Mollie API (specs.yaml)](https://github.com/mollie/openapi) |
 | [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
-| [Postmark](#postmark) | 15 of 43 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml) |
+| [Postmark](#postmark) | 28 of 52 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml, plus the Message Streams and Suppressions APIs (https://postmarkapp.com/developer/api/message-streams-api, https://postmarkapp.com/developer/api/suppressions-api), which server.yml leaves out) |
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
 | [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
@@ -708,54 +708,65 @@ Pro operation; the free basic Stripe operations are unmarked.
 - postmark.js: new ServerClient(token, &#123;requestHost: '127.0.0.1:&lt;port>', useHttps: false&#125;)
 - postmarker (Python) and the Ruby gem take a host setting; check the one you use
 
-**Webhooks:** Bounce and delivery webhooks. Postmark does not sign webhooks, so neither does the mock
+**Webhooks:** Bounce, Delivery, SpamComplaint, SubscriptionChange, Open and Click webhooks, shaped like Postmark's documented examples. Postmark does not sign webhooks, so neither does the mock. A non-2xx answer is retried on Postmark's documented schedule (1, 5, 10, 10, 10, 15 minutes) compressed to seconds, with X-PM-Retries-Remaining and a stable X-PM-Webhook-Trace-Id
 
 **Different from the real service**
 
-- Any From address is accepted; Postmark requires a confirmed one
+- Evidence for every behaviour is in docs/mocks/postmark-observed.md: observed on a Postmark sandbox server, or documented
+- Any From address is accepted unless mocks.services.postmark.senders lists the confirmed ones; then any other From is 422 ErrorCode 400, as Postmark answers an unconfirmed sender
 - A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)
+- Bounces happen at once; on Postmark they arrive about a minute after the send, after Transient delivery events. Hold and release the webhooks (mocks events webhooks_hold, webhooks_release) to test a late bounce
+- inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event
+- Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams
 - Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template
-- A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model; with no made template, its subject is 'Template &lt;alias>' and its text is the model
-- Made templates render &#123;&#123; name &#125;&#125;, &#123;&#123; a.b &#125;&#125; and &#123;&#123;&#123; raw &#125;&#125;&#125; and a layout's &#123;&#123;&#123; @content &#125;&#125;&#125;; Mustachio sections and loops are left as written, and InlineCss does nothing
-- The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each; message text and HTML are cut at 256 KB each and 32 MB in all, oldest first); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
-- Searches apply the filters Postmark documents, in Postmark's time zone (US Eastern), and like Postmark search only the outbound stream unless messagestream names another; another query parameter, or one given twice, is refused with 501 rather than ignored. emailFilter matches the whole address, and a metadata_ key matches as written
-- Request bodies are capped at 2 MB (Postmark accepts 10 MB per message); a larger one is 413
-- Dates are US Eastern from the system's time zone database; without one (some Windows installs) a fixed UTC-5 is used and daylight saving is ignored
-- Errors carry Postmark's documented ErrorCode (10, 100, 101, 300, 402, 406, 410, 700, 701, 1000, 1001, 1003, and for templates 1100, 1101, 1109, 1120, 1122, 1123, 1130). A status Postmark documents no code for (an injected 429, 404 or other 4xx, and agnt's own 501 and 402 refusals) carries ErrorCode 0, so read the HTTP status first
-- An address at inactive.agnt.test hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/&#123;id&#125;/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)
+- A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model
+- InlineCss is accepted and does nothing
+- The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message
+- A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second
+- Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 20,000 messages a send is refused until a reset, rather than forgetting old sends
 
 | Supported operation | Tier | Note |
 |---|---|---|
-| `GET /bounces` | free | Newest first. Filters: type, inactive, emailFilter, messageID, tag, messagestream, fromdate, todate; any other is refused |
+| `GET /bounces` | free | Newest first. Filters: type, inactive, emailFilter, messageID, tag, messagestream, fromdate, todate |
 | `GET /bounces/{bounceid}` | free |  |
 | `PUT /bounces/{bounceid}/activate` | free |  |
+| `GET /bounces/{bounceid}/dump` | free |  |
 | `GET /deliverystats` | free |  |
 | `POST /email` | free |  |
 | `POST /email/batch` | free |  |
 | `POST /email/batchWithTemplates` | free | Any alias until a template is made; see the limits above. |
 | `POST /email/withTemplate` | free | Any alias until a template is made; see the limits above. |
-| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, one metadata_&lt;key>, fromdate, todate; any other is refused |
-| `GET /messages/outbound/{messageid}/details` | free | No Body (the raw MIME source) |
+| `GET /message-streams` | free |  |
+| `GET /message-streams/{stream_ID}` | free |  |
+| `POST /message-streams/{stream_id}/suppressions` | free |  |
+| `POST /message-streams/{stream_id}/suppressions/delete` | free |  |
+| `GET /message-streams/{stream_id}/suppressions/dump` | free |  |
+| `GET /messages/outbound` | free | Newest first. Filters: recipient, fromemail, tag, status, subject, messagestream, metadata_&lt;key>, fromdate, todate |
+| `GET /messages/outbound/clicks` | free |  |
+| `GET /messages/outbound/clicks/{messageid}` | free |  |
+| `GET /messages/outbound/opens` | free |  |
+| `GET /messages/outbound/opens/{messageid}` | free |  |
+| `GET /messages/outbound/{messageid}/details` | free |  |
+| `GET /messages/outbound/{messageid}/dump` | free | Built from the captured message |
+| `GET /server` | free |  |
 | `GET /templates` | free |  |
 | `POST /templates` | free |  |
+| `POST /templates/validate` | free |  |
 | `DELETE /templates/{templateIdOrAlias}` | free |  |
 | `GET /templates/{templateIdOrAlias}` | free |  |
 | `PUT /templates/{templateIdOrAlias}` | free |  |
 
 <details>
-<summary>28 not supported</summary>
+<summary>24 not supported</summary>
 
-- `GET /bounces/{bounceid}/dump`
+- `POST /message-streams`
+- `PATCH /message-streams/{stream_ID}`
+- `POST /message-streams/{stream_ID}/archive`
+- `POST /message-streams/{stream_ID}/unarchive`
 - `GET /messages/inbound`
 - `PUT /messages/inbound/{messageid}/bypass`
 - `GET /messages/inbound/{messageid}/details`
 - `PUT /messages/inbound/{messageid}/retry`
-- `GET /messages/outbound/clicks`
-- `GET /messages/outbound/clicks/{messageid}`
-- `GET /messages/outbound/opens`
-- `GET /messages/outbound/opens/{messageid}`
-- `GET /messages/outbound/{messageid}/dump`
-- `GET /server`
 - `PUT /server`
 - `GET /stats/outbound`
 - `GET /stats/outbound/bounces`
@@ -769,7 +780,6 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /stats/outbound/sends`
 - `GET /stats/outbound/spam`
 - `GET /stats/outbound/tracked`
-- `POST /templates/validate`
 - `GET /triggers/inboundrules`
 - `POST /triggers/inboundrules`
 - `DELETE /triggers/inboundrules/{triggerid}`

@@ -10,9 +10,13 @@ import (
 
 const pmTok = "X-Postmark-Server-Token"
 
+// pmTestToken is a server-token-shaped GUID, so sends answer "OK" as on a
+// server (POSTMARK_API_TEST answers "Test job accepted", observed).
+const pmTestToken = "00000000-0000-4000-8000-000000000001"
+
 func (r *rig) postmark(method, path, body string) reply {
 	r.t.Helper()
-	return r.do("postmark", method, path, body, pmTok, "POSTMARK_API_TEST")
+	return r.do("postmark", method, path, body, pmTok, pmTestToken)
 }
 
 func header(m outbox.Message, name string) string {
@@ -70,8 +74,8 @@ func TestPostmarkTemplateSendErrors(t *testing.T) {
 	}{
 		{"neither id nor alias", `{` + base + `,"TemplateModel":{}}`, 1101},
 		{"unknown id", `{` + base + `,"TemplateId":999,"TemplateModel":{}}`, 1101},
-		{"no model", `{` + base + `,"TemplateAlias":"welcome"}`, 1109},
-		{"null model", `{` + base + `,"TemplateAlias":"welcome","TemplateModel":null}`, 1109},
+		{"no model", `{` + base + `,"TemplateAlias":"welcome"}`, 1120},
+		{"null model", `{` + base + `,"TemplateAlias":"welcome","TemplateModel":null}`, 1120},
 		{"model not an object", `{` + base + `,"TemplateAlias":"welcome","TemplateModel":"hi"}`, 1122},
 		{"subject with a template", `{` + base + `,"TemplateAlias":"welcome","TemplateModel":{},"Subject":"s"}`, 1123},
 		{"body with a template", `{` + base + `,"TemplateAlias":"welcome","TemplateModel":{},"HtmlBody":"<p>"}`, 1123},
@@ -107,7 +111,7 @@ func TestPostmarkMadeTemplatesRenderAndUnknownAliasesFail(t *testing.T) {
 
 	r.must(r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"ada@example.com","TemplateId":`+id+`,"TemplateModel":{"name":"<Ada>","raw":"<b>x</b>","user":{"city":"Oslo"}}}`), 200)
 	m := r.mail[len(r.mail)-1]
-	if m.Subject != "Hi <Ada>" || m.HTML != "<main><p>&lt;Ada&gt; <b>x</b> Oslo</p></main>" || m.Text != "-- Hi <Ada> --" {
+	if m.Subject != "Hi <Ada>" || m.HTML != "<html><head></head><body><main><p>&lt;Ada&gt; <b>x</b> Oslo</p></main></body></html>" || m.Text != "-- Hi <Ada> --" {
 		t.Fatalf("rendered subject %q html %q text %q", m.Subject, m.HTML, m.Text)
 	}
 	if header(m, pmTemplateHeader) != "welcome" {
@@ -170,7 +174,7 @@ func TestPostmarkBatchWithTemplates(t *testing.T) {
 	if err := json.Unmarshal([]byte(p.Raw), &out); err != nil || len(out) != 3 {
 		t.Fatalf("batch answer is not one result per message: %s", p.Raw)
 	}
-	if out[0]["ErrorCode"] != float64(0) || out[1]["ErrorCode"] != float64(1109) || out[2]["ErrorCode"] != float64(0) {
+	if out[0]["ErrorCode"] != float64(0) || out[1]["ErrorCode"] != float64(1120) || out[2]["ErrorCode"] != float64(0) {
 		t.Fatalf("per-message results: %s", p.Raw)
 	}
 	if len(r.mail) != 2 || header(r.mail[1], pmTemplateHeader) != "reset" {
@@ -191,9 +195,9 @@ func TestPostmarkInactiveRecipient(t *testing.T) {
 	pmCode(t, r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"Gone <gone@example.com>","TemplateAlias":"w","TemplateModel":{}}`), 422, 406)
 	pmCode(t, r.postmark("POST", "/email", `{"From":"a@example.com","To":"gone@example.com","Subject":"s","TextBody":"t"}`), 422, 406)
 
-	for i := 0; i < 2; i++ {
-		r.must(r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"`+pmBounceAddr+`","TemplateAlias":"w","TemplateModel":{}}`), 200)
-	}
+	// Observed: Postmark's hard-bounce test address becomes inactive too.
+	r.must(r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"`+pmBounceAddr+`","TemplateAlias":"w","TemplateModel":{}}`), 200)
+	pmCode(t, r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"`+pmBounceAddr+`","TemplateAlias":"w","TemplateModel":{}}`), 422, 406)
 }
 
 // A bad server token was accepted, so an app's 401 handling could not be
