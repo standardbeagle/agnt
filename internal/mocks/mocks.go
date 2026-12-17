@@ -237,6 +237,10 @@ type Set struct {
 	// faultMu makes "no playbook runs" and the fault change one step, for
 	// AddFault and ClearFaults, against Start marking a playbook running.
 	faultMu sync.Mutex
+	// logGen counts resets; a call that began before one is not recorded.
+	logGen atomic.Int64
+	// faultWarnings keeps AddFault's warning by fault id, for status.
+	faultWarnings sync.Map
 	opts    Options
 	order   []string
 	servers map[string]*Server
@@ -468,8 +472,10 @@ func (s *Set) Reset(seed uint64) {
 		srv.mu.Unlock()
 		srv.faults.Clear()
 	}
+	s.faultWarnings.Clear()
 	s.mu.Lock()
 	s.calls, s.offset = nil, 0
+	s.logGen.Add(1)
 	s.mu.Unlock()
 	s.changed()
 }

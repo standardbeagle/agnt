@@ -455,3 +455,59 @@ func TestPostmarkMetadataRedactedButSearchable(t *testing.T) {
 		t.Errorf("the secret metadata value is shown: %s", got.Raw)
 	}
 }
+
+// The Email API's documented field shapes are checked, not passed through.
+func TestPostmarkFieldShapes(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	base := `"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"`
+	for _, extra := range []string{
+		`"TrackLinks":"Always"`,
+		`"Metadata":"o-1"`,
+		`"Metadata":{"n":1}`,
+		`"Attachments":[{"Name":"a.txt"}]`,
+		`"Attachments":[{"Name":"a.txt","Content":"not base64!","ContentType":"text/plain"}]`,
+	} {
+		pmCode(t, r.postmark("POST", "/email", "{"+base+","+extra+"}"), 422, 300)
+	}
+	sent := r.must(r.postmark("POST", "/email", "{"+base+`,"TrackLinks":"HtmlOnly","Attachments":[{"Name":"a.txt","Content":"aGk=","ContentType":"text/plain"}]}`), 200)
+	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%s/details", sent["MessageID"]), ""), 200)
+	if a := d["Attachments"].([]any); len(a) != 1 || a[0] != "a.txt" {
+		t.Errorf("attachments: %v", d["Attachments"])
+	}
+}
+
+// A malformed query string is refused: URL.Query would drop the bad pair and
+// widen the search.
+func TestPostmarkMalformedQueryIsRefused(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	if p := r.postmark("GET", "/messages/outbound?count=10&offset=0&tag=%zz", ""); p.Code != 501 {
+		t.Fatalf("%d %s", p.Code, p.Raw)
+	}
+}
+
+// Searches match what was sent, not the cut copy the API shows.
+func TestPostmarkSearchMatchesTheSentValue(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	long := strings.Repeat("s", 2100) + "needle"
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com","Subject":"`+long+`","TextBody":"t"}`), 200)
+	if n := len(pmList(t, r.postmark("GET", "/messages/outbound?count=10&offset=0&subject=needle", ""), "Messages")); n != 1 {
+		t.Fatalf("a subject past the shown cut is not found: %d", n)
+	}
+}
+
+// Each recipient's webhook has its own event id, so redeliver names one.
+func TestPostmarkWebhookEventIDsPerRecipient(t *testing.T) {
+	r := newFreeRig(t, "postmark")
+	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"b@example.com, c@example.com","Subject":"s","TextBody":"t"}`), 200)
+	r.hook()
+	r.hook()
+	deadline := time.Now().Add(5 * time.Second)
+	d := r.set.hooks.Deliveries("postmark", 10)
+	for len(d) < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		d = r.set.hooks.Deliveries("postmark", 10)
+	}
+	if len(d) != 2 || d[0].EventID == d[1].EventID {
+		t.Fatalf("deliveries: %+v", d)
+	}
+}

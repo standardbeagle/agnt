@@ -1,9 +1,11 @@
 package mocks
 
 import (
+	"encoding/base64"
 	"fmt"
 	"maps"
 	"net/mail"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,14 +26,16 @@ import (
 
 // pmMessage is one captured send as the Messages API reports it.
 type pmMessage struct {
-	id     string
-	at     time.Time
-	view   object // OutboundMessageDetail
-	text   string
-	html   string
-	meta   any // the Metadata as sent, for metadata_ search; view holds it redacted
-	events []object
-	size   int // bytes counted toward pmOutboundBytes
+	id   string
+	at   time.Time
+	view object // OutboundMessageDetail
+	text string
+	html string
+	meta any // the Metadata as sent, for metadata_ search; view holds it redacted
+	// The fields searches match, as sent: view holds them cut and redacted.
+	from, subject, tag, stream string
+	events                     []object
+	size                       int // bytes counted toward pmOutboundBytes
 }
 
 // pmBounce is one bounce as the Bounce API reports it.
@@ -94,13 +98,13 @@ func (p *postmark) record(id string, m object, at time.Time) *pmMessage {
 		meta = object{}
 	}
 	trackLinks := orDefault(str(m["TrackLinks"]), "None")
-	msg := &pmMessage{id: id, at: at.Truncate(pmTick), meta: meta, text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
+	msg := &pmMessage{id: id, at: at.Truncate(pmTick), meta: meta, from: str(m["From"]), subject: str(m["Subject"]), tag: str(m["Tag"]), stream: orDefault(str(m["MessageStream"]), "outbound"), text: pmKeep(redact(str(m["TextBody"]))), html: pmKeep(redact(str(m["HtmlBody"]))),
 		view: object{"Tag": clip(str(m["Tag"]), 1000), "MessageID": id, "MessageStream": clip(orDefault(str(m["MessageStream"]), "outbound"), 100),
 			"To": pmPairs(m["To"]), "Cc": pmPairs(m["Cc"]), "Bcc": pmPairs(m["Bcc"]), "Recipients": recipients,
 			"ReceivedAt": pmTime(at), "From": redact(clip(str(m["From"]), 1000)), "Subject": redact(clip(str(m["Subject"]), 2000)),
 			"Attachments": pmAttachments(m["Attachments"]), "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
 			"Metadata": pmRedactMeta(meta), "Sandboxed": false}}
-	msg.size = len(msg.text) + len(msg.html) + len(jsonBytes(msg.view))
+	msg.size = len(msg.text) + len(msg.html) + len(jsonBytes(msg.view)) + len(jsonBytes(meta)) + len(msg.from) + len(msg.subject) + len(msg.tag) + len(msg.stream)
 	p.outbound = append(p.outbound, msg)
 	p.outboundBytes += msg.size
 	for len(p.outbound) > maxMessages || (p.outboundBytes > pmOutboundBytes && len(p.outbound) > 1) {
@@ -224,6 +228,45 @@ func pmRedactMeta(v any) any {
 
 func pmTime(t time.Time) string { return t.In(pmZone()).Format("2006-01-02T15:04:05.0000000Z07:00") }
 
+// pmCheckFields applies the Email API's documented shapes to the fields the
+// mock otherwise passes through: TrackLinks is one of four values, Metadata an
+// object of strings, each attachment has a Name, Content and ContentType. The
+// error code is Postmark's send validation (300).
+func pmCheckFields(m object) string {
+	if v, ok := m["TrackLinks"]; ok && v != nil {
+		if !slices.Contains([]string{"None", "HtmlAndText", "HtmlOnly", "TextOnly"}, str(v)) {
+			return "TrackLinks must be None, HtmlAndText, HtmlOnly or TextOnly."
+		}
+	}
+	if v, ok := m["Metadata"]; ok && v != nil {
+		mm, isObj := v.(map[string]any)
+		if !isObj {
+			return "Metadata must be an object of string values."
+		}
+		for k, x := range mm {
+			if _, isStr := x.(string); !isStr || k == "" {
+				return "Metadata must be an object of string values; '" + clip(redact(k), 40) + "' is not a string."
+			}
+		}
+	}
+	if v, ok := m["Attachments"]; ok && v != nil {
+		list, isList := v.([]any)
+		if !isList {
+			return "Attachments must be a list."
+		}
+		for _, a := range list {
+			at, _ := a.(map[string]any)
+			if str(at["Name"]) == "" || str(at["Content"]) == "" || str(at["ContentType"]) == "" {
+				return "Each attachment needs Name, Content (base64) and ContentType."
+			}
+			if _, err := base64.StdEncoding.DecodeString(str(at["Content"])); err != nil {
+				return "Attachment '" + clip(redact(str(at["Name"])), 60) + "': Content is not base64."
+			}
+		}
+	}
+	return ""
+}
+
 // pmQuery reads the query case-insensitively, as Postmark does, and refuses a
 // parameter the mock does not apply: a filter silently ignored would hand the
 // app every record as if it matched. A known name ending in "_" is a prefix
@@ -234,6 +277,11 @@ func (p *postmark) pmQuery(q *Req, known ...string) (map[string]string, *Reply) 
 		q.unsupported = true
 		r := p.srv.prov.Fail(q, FailUnsupported, 501, msg)
 		return nil, &r
+	}
+	// URL.Query drops a pair it cannot parse; a dropped filter would widen
+	// the search, so a malformed query string is refused instead.
+	if _, err := url.ParseQuery(q.URL.RawQuery); err != nil {
+		return refuse("agnt mock: the query string is malformed (" + clip(err.Error(), 80) + "), so nothing was searched")
 	}
 	// Sorted, so the answer does not depend on map order.
 	for _, k := range slices.Sorted(maps.Keys(q.Query)) {
@@ -356,12 +404,12 @@ func (p *postmark) searchOutbound(q *Req) Reply {
 		v := m.view
 		switch {
 		case !inRange(m.at, from, to),
-			f["tag"] != "" && f["tag"] != str(v["Tag"]),
+			f["tag"] != "" && f["tag"] != m.tag,
 			strings.EqualFold(f["status"], "queued"), // the mock sends at once
-			f["fromemail"] != "" && !strings.EqualFold(bare(f["fromemail"]), bare(str(v["From"]))),
+			f["fromemail"] != "" && !strings.EqualFold(bare(f["fromemail"]), bare(m.from)),
 			f["recipient"] != "" && !slices.ContainsFunc(asList(v["Recipients"]), func(a any) bool { return strings.EqualFold(str(a), bare(f["recipient"])) }),
-			f["subject"] != "" && !strings.Contains(strings.ToLower(str(v["Subject"])), strings.ToLower(f["subject"])),
-			stream != str(v["MessageStream"]),
+			f["subject"] != "" && !strings.Contains(strings.ToLower(m.subject), strings.ToLower(f["subject"])),
+			stream != m.stream,
 			!pmMetadataMatches(f, m.meta):
 			continue
 		}

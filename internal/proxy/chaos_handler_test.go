@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +17,17 @@ import (
 // answers every request with body, and enables chaos with rules.
 func newChaosTestProxy(t *testing.T, body string, rules ...*ChaosRule) *ProxyServer {
 	t.Helper()
+	ps, _ := newCountingChaosProxy(t, body, rules...)
+	return ps
+}
+
+// newCountingChaosProxy is newChaosTestProxy that also counts the requests
+// the upstream received.
+func newCountingChaosProxy(t *testing.T, body string, rules ...*ChaosRule) (*ProxyServer, *atomic.Int64) {
+	t.Helper()
+	hits := &atomic.Int64{}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, body)
 	}))
@@ -33,7 +44,7 @@ func newChaosTestProxy(t *testing.T, body string, rules ...*ChaosRule) *ProxySer
 	if err := ps.chaosEngine.SetConfig(&ChaosConfig{Enabled: true, Rules: rules}); err != nil {
 		t.Fatalf("SetConfig: %v", err)
 	}
-	return ps
+	return ps, hits
 }
 
 // serveThroughProxy runs one request through handleProxy on a goroutine, so
@@ -177,7 +188,7 @@ func TestHandleProxy_ChaosRulesMatchedOncePerRequest(t *testing.T) {
 // upstream handles the request, the client's connection is dropped with no
 // response, and the one traffic-log entry says so without a 5xx.
 func TestHandleProxy_LostResponseDropsTheConnection(t *testing.T) {
-	ps := newChaosTestProxy(t, `{"ok":true}`, &ChaosRule{ID: "lost", Type: ChaosLostResponse, Enabled: true})
+	ps, hits := newCountingChaosProxy(t, `{"ok":true}`, &ChaosRule{ID: "lost", Type: ChaosLostResponse, Enabled: true})
 	front := httptest.NewServer(http.HandlerFunc(ps.handleProxy))
 	t.Cleanup(front.Close)
 
@@ -198,6 +209,7 @@ func TestHandleProxy_LostResponseDropsTheConnection(t *testing.T) {
 		return found != nil
 	}, 10*time.Second, 20*time.Millisecond, "the lost request has no traffic-log entry")
 	require.Contains(t, found.Error, "response lost")
+	require.EqualValues(t, 1, hits.Load(), "lost_response: the upstream does the work")
 	require.Zero(t, found.StatusCode, "no response was sent, so none is logged")
 	n := 0
 	for _, e := range ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}}) {
@@ -212,7 +224,7 @@ func TestHandleProxy_LostResponseDropsTheConnection(t *testing.T) {
 // mocks: a 502 would tell the caller its request arrived. The upstream never
 // sees the request.
 func TestHandleProxy_PacketLossDropsTheConnection(t *testing.T) {
-	ps := newChaosTestProxy(t, `{"ok":true}`, &ChaosRule{ID: "drop", Type: ChaosPacketLoss, Enabled: true})
+	ps, hits := newCountingChaosProxy(t, `{"ok":true}`, &ChaosRule{ID: "drop", Type: ChaosPacketLoss, Enabled: true})
 	front := httptest.NewServer(http.HandlerFunc(ps.handleProxy))
 	t.Cleanup(front.Close)
 
@@ -232,5 +244,6 @@ func TestHandleProxy_PacketLossDropsTheConnection(t *testing.T) {
 		return found != nil
 	}, 10*time.Second, 20*time.Millisecond, "the dropped request has no traffic-log entry")
 	require.Contains(t, found.Error, "packet loss")
+	require.Zero(t, hits.Load(), "packet_loss: the upstream never sees the request")
 	require.Zero(t, found.StatusCode)
 }

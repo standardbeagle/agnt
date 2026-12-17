@@ -278,6 +278,18 @@
   counts the addresses a send would deactivate, an already-inactive recipient
   is 406 before the limit, a ReceivedAt read back is an exact date filter, and
   Metadata is shown redacted but searched as sent.
+  Round 4: the idempotency key is released as soon as the work is done, so a
+  retry sent while the first call is still delayed gets the stored answer
+  (marked replayed); a 409 for a key in flight gives the matched faults their
+  hits back; a call that outlives a reset is not logged into the new log. A
+  fault's "matches no operation" warning stays in status. `reset` refuses a
+  `service` and adding a fault refuses an `id`, instead of ignoring them.
+  Postmark: TrackLinks, Metadata (an object of strings) and Attachments (Name,
+  base64 Content, ContentType) are checked (300); a malformed query string is
+  refused; searches match the values sent, not the cut copies shown; each
+  recipient's webhook has its own event id; the inactive limit keeps a slot
+  free in the bounce log. Dev proxy tests assert the upstream saw a
+  lost_response and never saw a packet_loss.
 - **Proxies survive a daemon restart, an upgrade, the installer and a crash.**
   The daemon never turned on its state file, and a graceful stop would have
   emptied it, so `agnt daemon restart`, `agnt upgrade`, the installer and a

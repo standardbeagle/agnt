@@ -408,42 +408,113 @@ func TestFaultWarnsWhenItReachesNoOperation(t *testing.T) {
 	}
 }
 
-// The idempotency key is in flight only while the work runs: a retry during a
-// latency fault's delay gets the stored answer, not 409.
+// The idempotency key is in flight only while the work runs: a retry sent
+// while the first call is still held by a latency fault gets the stored
+// answer, marked replayed, not 409.
 func TestFaultLatencyDoesNotHoldTheIdempotencyKey(t *testing.T) {
 	r := newRig(t, "stripe")
-	if _, err := r.set.AddFault("stripe", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/v1/payment_intents$"}); err != nil {
+	if _, err := r.set.AddFault("stripe", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/v1/payment_intents$", MaxHits: 1}); err != nil {
 		t.Fatal(err)
 	}
-	post := func(timeout time.Duration) (int, error) {
+	post := func() (int, error) {
 		req, _ := http.NewRequest("POST", r.set.Server("stripe").URL()+"/v1/payment_intents", strings.NewReader("amount=5&currency=usd"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Authorization", sk)
 		req.Header.Set("Idempotency-Key", "retry-1")
-		resp, err := (&http.Client{Timeout: timeout}).Do(req)
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 		if err != nil {
 			return 0, err
 		}
 		resp.Body.Close()
 		return resp.StatusCode, nil
 	}
-	if _, err := post(300 * time.Millisecond); err == nil {
-		t.Fatal("the first call was answered inside the latency")
+	first := make(chan int, 1)
+	began := time.Now()
+	go func() { code, _ := post(); first <- code }()
+	// Wait until the first call's work is done (its key is stored).
+	deadline := time.Now().Add(5 * time.Second)
+	for len(r.set.Server("stripe").idemKeys()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the first call's work never finished")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(100 * time.Millisecond)
-	if code, err := post(10 * time.Second); err != nil || code != 200 {
-		t.Fatalf("the retry during the delay: %d %v, want the stored 200", code, err)
+	if code, err := post(); err != nil || code != 200 {
+		t.Fatalf("the retry while the first call waits: %d %v, want the stored 200", code, err)
+	}
+	if time.Since(began) > 2500*time.Millisecond {
+		t.Fatal("the retry waited for the first call's delay")
+	}
+	if code := <-first; code != 200 {
+		t.Fatalf("the first call: %d", code)
+	}
+	replayed := false
+	for _, c := range r.set.Calls("stripe", false, 5) {
+		replayed = replayed || c.Replayed
+	}
+	if !replayed {
+		t.Error("the retry is not marked replayed")
+	}
+}
+
+// A caller that gives up during a delay is logged with the answer it missed.
+func TestFaultCallerGivesUpDuringTheDelay(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 3000, Path: "^/email$"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendOnListener(t, r, 300*time.Millisecond); err == nil {
+		t.Fatal("answered inside the latency")
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		for _, c := range r.set.Calls("stripe", false, 5) {
+		for _, c := range r.set.Calls("postmark", false, 5) {
 			if full, _ := r.set.CallByID(c.ID); strings.Contains(full.Fault, "gave up") && strings.Contains(full.Response, "(not received)") {
 				return
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the first call's log does not say the caller gave up, with the answer it missed")
+			t.Fatal("the call's log does not say the caller gave up, with the answer it missed")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A call still held by a fault when the mocks are reset is not logged into
+// the cleared log.
+func TestResetDropsCallsThatOutliveIt(t *testing.T) {
+	r := newRig(t, "postmark")
+	if _, err := r.set.AddFault("postmark", FaultSpec{Type: "latency", LatencyMs: 800, Path: "^/email$"}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { sendOnListener(t, r, 5*time.Second); close(done) }()
+	time.Sleep(200 * time.Millisecond)
+	r.set.Reset(0)
+	<-done
+	if c := r.set.Calls("postmark", false, 10); len(c) != 0 {
+		t.Fatalf("a call from before the reset was logged after it: %+v", c)
+	}
+}
+
+// idemKeys is the idempotency keys the service has stored, read under its lock.
+func (srv *Server) idemKeys() []string {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	return append([]string(nil), srv.keys...)
+}
+
+// A fault's warning stays with it in the status listing, and goes with it.
+func TestFaultWarningIsKept(t *testing.T) {
+	r := newRig(t, "postmark")
+	f, _ := r.set.AddFault("postmark", FaultSpec{Type: "packet_loss", Path: "^/emails$"})
+	if got := r.set.Faults()["postmark"]; len(got) != 1 || got[0].Warning == "" {
+		t.Fatalf("status lost the warning: %+v", got)
+	}
+	if err := r.set.ClearFaults("", f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.set.faultWarnings.Load(f.ID); ok {
+		t.Error("the warning outlived its fault")
 	}
 }

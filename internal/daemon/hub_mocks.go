@@ -78,6 +78,9 @@ func (d *Daemon) mocksActions() map[string]handlerFn {
 		// Set refuses it without advanced_testing.
 		"FAULT": on(func(m *projectMocks, q mocksQuery) (any, error) {
 			if q.Clear {
+				if q.Fault.Type != "" {
+					return nil, fmt.Errorf("give either fault (to add one) or clear, not both")
+				}
 				if err := m.ClearFaults(q.Service, q.ID); err != nil {
 					return nil, err
 				}

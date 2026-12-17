@@ -76,7 +76,9 @@ Only Stripe's published test cards work: `4242 4242 4242 4242` pays,
 other card number is refused. So is a live key. Neither is written to the log.
 
 Postmark takes `POSTMARK_API_TEST` (Postmark's own test token, always
-accepted) or a server token. Declare the right one as `token "<guid>"` on
+accepted) or a server token. On Postmark that token checks a request without
+sending it; here every send is captured, searchable and gets its webhooks,
+whichever token it used. Declare the right one as `token "<guid>"` on
 `services.postmark` and any other token is refused with 401 (ErrorCode 10). Without it the mock cannot tell a wrong GUID from the right
 one: it refuses only tokens that are not GUID-shaped, so a test of a revoked
 or wrong token needs the declared token.
@@ -197,14 +199,21 @@ A field the type does not use (`status` on a latency fault) is refused.
 `id` (such as `fault-2`) removes that one fault; `reset` and `run` clear them
 all.
 
-Faults act before the mock checks credentials, as an outage answers before the
-provider looks at the request. A latency fault holds the answer after the mock
-has done the work, as a slow
+`packet_loss` and `http_error` act before the mock checks credentials, as an
+outage answers before the provider looks at the request; `lost_response` and
+`latency` act on whatever the mock answered, a 401 included, and the call's
+log keeps that answer. A latency fault holds the answer after the mock has done
+the work, as a slow
 provider does, so an app that times out and retries finds the first send
 already made. When several faults match one request, `packet_loss` beats
 `http_error`, which beats `lost_response`; a latency fault adds its delay to
 any of them, a dropped request included. A fault that another one beat keeps
-its `max_hits` for the next request and is not named in that call's log. Fault
+its `max_hits` for the next request and is not named in that call's log.
+
+The dev proxy's own chaos rules (the `proxy` tool's chaos, for the app's
+backend) differ on one point: there a latency rule delays the request before
+the backend sees it, so a caller that times out finds nothing done. The mocks
+delay the answer after the work. Fault
 ids are unique across services. A `lost_response` call's log keeps the answer
 the caller never saw.
 

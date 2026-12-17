@@ -720,7 +720,8 @@ Pro operation; the free basic Stripe operations are unmarked.
 - The Messages and Bounce APIs report the sends and hard bounces this mock captured (the newest 2000 of each; message text and HTML are cut at 256 KB each and 32 MB in all, oldest first); message details have no Body (the raw MIME source), a bounce has no Content or dump, opens and clicks are not recorded, and every send is Sent at once (none is queued)
 - Searches apply the filters Postmark documents, in Postmark's time zone (US Eastern), and like Postmark search only the outbound stream unless messagestream names another; another query parameter, or one given twice, is refused with 501 rather than ignored. emailFilter matches the whole address, and a metadata_ key matches as written
 - Request bodies are capped at 2 MB (Postmark accepts 10 MB per message); a larger one is 413
-- Errors carry Postmark's documented ErrorCode (10, 100, 101, 300, 402, 406, 410, 700, 701, 1000, 1001, 1003, 1101). A status Postmark documents no code for (an injected 429, 404 or other 4xx, and agnt's own 501 and 402 refusals) carries ErrorCode 0, so read the HTTP status first
+- Dates are US Eastern from the system's time zone database; without one (some Windows installs) a fixed UTC-5 is used and daylight saving is ignored
+- Errors carry Postmark's documented ErrorCode (10, 100, 101, 300, 402, 406, 410, 700, 701, 1000, 1001, 1003, and for templates 1100, 1101, 1109, 1120, 1122, 1123, 1130). A status Postmark documents no code for (an injected 429, 404 or other 4xx, and agnt's own 501 and 402 refusals) carries ErrorCode 0, so read the HTTP status first
 - An address at inactive.agnt.test hard-bounces and becomes inactive, so the next send to it is 406 until PUT /bounces/&#123;id&#125;/activate, and it bounces again after that (Pro, like Postmark's own bounce test address, which never deactivates)
 
 | Supported operation | Tier | Note |

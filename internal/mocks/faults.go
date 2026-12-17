@@ -111,6 +111,9 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	if f.MaxHits < 0 {
 		return Fault{}, fmt.Errorf("max_hits must not be negative")
 	}
+	if len(f.Message) > 500 || len(f.Status) > 10 || len(f.Methods) > len(faultMethods) {
+		return Fault{}, fmt.Errorf("message is at most 500 characters, status at most 10 codes, methods at most %d", len(faultMethods))
+	}
 	if len(f.Path) > maxFaultPath {
 		return Fault{}, fmt.Errorf("path is over %d characters", maxFaultPath)
 	}
@@ -149,7 +152,8 @@ func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
 	ops := srv.prov.Ops()
 	srv.mu.Unlock()
 	if !reachesAnOp(ops, f.Path, rule.Methods) {
-		out.Warning = "no operation this mock serves matches this path and these methods, so the fault will not act on any supported call; check the path (a regular expression on the request path, without the query string)"
+		out.Warning = "no operation this mock serves matched this path and these methods when their {parameters} were filled with sample ids, so the fault may never act; check the path (a regular expression on the request path, without the query string). If it is right, ignore this"
+		s.faultWarnings.Store(rule.ID, out.Warning)
 	}
 	return out, nil
 }
@@ -164,8 +168,8 @@ func reachesAnOp(ops []Op, path string, methods []string) bool {
 	}
 	param := regexp.MustCompile(`\{[^}]*\}`)
 	for _, op := range ops {
-		if len(methods) > 0 && !slices.Contains(methods, op.Method) {
-			continue
+		if op.Own || (len(methods) > 0 && !slices.Contains(methods, op.Method)) {
+			continue // an agnt page (Own) is answered before faults are read
 		}
 		// A path parameter is filled with a few shapes of id; a regular
 		// expression that takes none of them likely matches no real request.
@@ -195,8 +199,12 @@ func (s *Set) ClearFaults(service, id string) error {
 			continue
 		}
 		if id == "" {
+			for _, r := range s.servers[n].faults.Snapshot().Rules {
+				s.faultWarnings.Delete(r.ID)
+			}
 			s.servers[n].faults.Clear()
 		} else if s.servers[n].faults.RemoveRule(id) {
+			s.faultWarnings.Delete(id)
 			found = true
 		}
 	}
@@ -216,7 +224,11 @@ func (s *Set) Faults() map[string][]Fault {
 			continue
 		}
 		for _, r := range snap.Rules {
-			out[n] = append(out[n], faultOf(r.ChaosRule, r.Applied))
+			f := faultOf(r.ChaosRule, r.Applied)
+			if w, ok := s.faultWarnings.Load(f.ID); ok {
+				f.Warning = w.(string)
+			}
+			out[n] = append(out[n], f)
 		}
 	}
 	return out

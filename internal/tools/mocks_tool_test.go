@@ -55,6 +55,8 @@ func TestMocksToolValidation(t *testing.T) {
 		"no mock called":             {Action: "coverage", Service: "no-such-service"},
 		"service and fault required": {Action: "fault", Service: "postmark"},
 		"not both":                   {Action: "fault", Clear: true, Fault: &mocks.FaultSpec{Type: "latency"}},
+		"does not take service":      {Action: "reset", Service: "postmark"},
+		"id is only for fault":       {Action: "fault", Service: "postmark", ID: "fault-1", Fault: &mocks.FaultSpec{Type: "latency", LatencyMs: 10}},
 	} {
 		res, _, err := h(context.Background(), nil, in)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), want) {

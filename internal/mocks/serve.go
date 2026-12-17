@@ -109,6 +109,7 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	began := time.Now()
+	gen := srv.set.logGen.Load() // a call that outlives a reset is not logged into the new one
 	call := &Call{At: srv.set.Now().UTC().Format(time.RFC3339Nano), Service: srv.cfg.Name, Method: r.Method, Path: redact(r.URL.RequestURI())}
 	q := &Req{Request: r, Query: r.URL.Query(), Path: map[string]string{}, Form: map[string]any{}}
 	defer func() {
@@ -117,7 +118,9 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 		for i := range call.Notes {
 			call.Notes[i] = redact(call.Notes[i])
 		}
-		srv.set.record(call)
+		if srv.set.logGen.Load() == gen {
+			srv.set.record(call)
+		}
 	}()
 	reply, lost := srv.answer(q, call)
 	call.Request = describe(q)
@@ -297,6 +300,7 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	// The idempotency key is in flight only while the work runs: a retry
 	// during a fault's delay afterwards finds the stored answer, as on the
 	// provider, and a dropped request never held it.
+	release := func() {}
 	if p := srv.prov.Idempotency(); p != nil && strings.Contains(p.Methods, q.Method) {
 		if v := q.Header.Get(p.Header); v != "" {
 			call.IdempotencyKey = redact(v)
@@ -309,16 +313,23 @@ func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 			inflight[key] = true
 			srv.mu.Unlock()
 			if busy {
+				// The 409 is the answer; the faults matched for this request
+				// did not act on it, so they keep their hits.
+				srv.faults.Unapply(acted)
+				call.Fault = ""
 				return srv.prov.Fail(q, FailInFlight, 409, ""), false
 			}
-			defer func() {
+			release = func() {
 				srv.mu.Lock()
 				delete(inflight, key)
 				srv.mu.Unlock()
-			}()
+			}
 		}
 	}
+	defer func() { release() }() // if execute panics
 	resp, err := srv.execute(hr)
+	release()
+	release = func() {}
 	if err != nil {
 		return srv.prov.Fail(q, FailFault, 500, err.Error()), false
 	}

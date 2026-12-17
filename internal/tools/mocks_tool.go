@@ -82,7 +82,11 @@ func validateMocksInput(in MocksInput) error {
 		return errors.New("limit must not be negative")
 	}
 	switch in.Action {
-	case "status", "log", "reset", "playbooks", "report":
+	case "status", "log", "playbooks", "report":
+	case "reset":
+		if in.Service != "" {
+			return errors.New("reset clears every service; it does not take service")
+		}
 	case "show":
 		if in.ID == "" {
 			return errors.New("id required for show (a call from log)")
@@ -104,6 +108,8 @@ func validateMocksInput(in MocksInput) error {
 			if in.Fault != nil {
 				return errors.New("fault: give either fault (to add one) or clear: true, not both")
 			}
+		} else if in.ID != "" {
+			return errors.New("id is only for fault with clear: true (to remove one fault); a new fault gets its id back")
 		} else if in.Service == "" || in.Fault == nil {
 			return fmt.Errorf("service and fault required for fault, such as fault: {type: \"http_error\", status: [500]}; types: %s", strings.Join(mocks.FaultTypes, ", "))
 		}
