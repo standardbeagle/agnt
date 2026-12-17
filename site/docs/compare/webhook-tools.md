@@ -1,7 +1,7 @@
 ---
-title: "agnt vs Hookdeck, ngrok and webhook.site"
+title: "Test webhooks locally: agnt vs webhook.site, ngrok"
 sidebar_label: "vs webhook tools"
-description: "Hookdeck, ngrok and webhook.site carry and inspect real webhooks. agnt's mocks send provider webhooks late, twice, out of order or never, and check your app."
+description: "Test webhooks locally: webhook.site, ngrok and Hookdeck show real webhooks; agnt's mocks send them twice, late, out of order or never and check your app."
 keywords: [test webhooks locally, webhook.site alternative, ngrok webhook testing, Hookdeck alternative, duplicate webhook testing, out of order webhooks, webhook retries]
 slug: /compare/webhook-tools
 ---

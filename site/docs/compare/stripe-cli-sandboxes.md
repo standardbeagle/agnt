@@ -1,14 +1,15 @@
 ---
-title: "agnt vs Stripe CLI and payment sandboxes"
+title: "Test Stripe webhooks locally: Stripe CLI vs agnt"
 sidebar_label: "vs Stripe CLI and sandboxes"
-description: "Stripe's sandbox and CLI test the real service. agnt mocks Stripe, PayPal, Paddle and more on your machine, with failures on demand. How to use both."
+description: "Test Stripe webhooks locally with the Stripe CLI or a mock. Compare the Stripe, PayPal and Paddle sandboxes with agnt, a stateful stripe-mock alternative."
 keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, mock Stripe API locally, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
 slug: /compare/stripe-cli-sandboxes
 ---
 
 # agnt vs Stripe CLI and payment sandboxes
 
-**Short answer:**
+**Short answer:** to test Stripe webhooks locally, use the Stripe CLI against
+the sandbox, or mock the Stripe API locally with agnt.
 
 - **Use the provider's sandbox** to confirm your integration against the real
   service before launch. Nothing replaces it.

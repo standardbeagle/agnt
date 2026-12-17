@@ -1,15 +1,15 @@
 ---
-title: "agnt vs WireMock and Mockoon for payment API mocks"
+title: "WireMock alternative for payment API mocks"
 sidebar_label: "vs WireMock and Mockoon"
-description: "WireMock and Mockoon mock any HTTP API from stubs you write. agnt ships stateful payment and email mocks with failures on demand. When to choose each."
+description: "A WireMock and Mockoon alternative for payment APIs: agnt ships stateful Stripe, PayPal and email mocks with failures on demand. When to choose each."
 keywords: [WireMock alternative, Mockoon alternative, mock payment API, API mocking tool, Prism mock server, mock Stripe API]
 slug: /compare/wiremock-mockoon
 ---
 
 # agnt vs WireMock and Mockoon for payment API mocks
 
-**Short answer:** if you are looking for a WireMock or Mockoon alternative for
-payment APIs, it depends on the API. Choose WireMock or Mockoon to mock *any* HTTP API, especially
+**Short answer:** agnt is a WireMock alternative only for the payment, email
+and SMS providers it ships. Choose WireMock or Mockoon to mock *any* HTTP API, especially
 your own or one agnt does not ship. Choose agnt, an open-source local tool
 your AI coding assistant drives, when the API is a payment, email or SMS
 provider it ships and you want that provider's behaviour without writing the
@@ -23,7 +23,7 @@ WireMock beside it for everything else.
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
 | Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
-| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
+| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless ([more](/compare/stripe-cli-sandboxes#stripe-mock)) | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
 | State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
 | Webhooks and callbacks | Yes | Yes | OpenAPI callbacks | Not found in docs | Provider webhooks, signed where the provider signs them |
 | Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses *(Pro)* |

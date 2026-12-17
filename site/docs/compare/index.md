@@ -1,7 +1,7 @@
 ---
-title: "Payment and email testing tools compared"
+title: "Mock payment gateway and email testing tools"
 sidebar_label: "Overview"
-description: "Compare tools for testing payment and email edge cases in development: API mocks, gateway sandboxes, email catchers and webhook tools, and where agnt fits."
+description: "Payment webhook testing and email testing tools compared: API mocks, a local mock payment gateway, provider sandboxes, email catchers and webhook tools."
 keywords: [mock payment gateway, test payment webhooks locally, payment webhook testing, email testing tools, API mocking tools, payment edge cases]
 slug: /compare
 ---

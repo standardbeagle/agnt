@@ -1,7 +1,7 @@
 ---
-title: "agnt vs Mailpit, Mailosaur and MailSlurp"
+title: "agnt vs Mailpit for transactional email testing"
 sidebar_label: "vs email testing tools"
-description: "Mailpit and Mailtrap catch SMTP; Mailosaur and MailSlurp give real inboxes. agnt mocks Postmark, SendGrid and other email APIs, with bounces and outages."
+description: "Test transactional email in development: Mailpit, Mailtrap, Mailosaur and MailSlurp compared with agnt, a Mailpit alternative for email APIs like Postmark."
 keywords: [Mailpit alternative, Mailosaur alternative, MailSlurp alternative, test transactional email in development, email API mock, test Postmark locally, test email bounces]
 slug: /compare/email-testing
 ---
