@@ -129,7 +129,8 @@
           { id: 'font-weight-bold', label: 'B', kind: 'toggle', prop: 'fontWeight', onValue: 'bold', offValue: 'normal' },
           { id: 'font-style-italic', label: 'I', kind: 'toggle', prop: 'fontStyle', onValue: 'italic', offValue: 'normal' },
           { id: 'color', label: 'text', kind: 'swatch', prop: 'color' },
-          { id: 'line-height', label: 'line', kind: 'scrubber', prop: 'lineHeight', unit: '', min: 0.8, max: 3, step: 0.1 }
+          { id: 'line-height', label: 'line', kind: 'scrubber', prop: 'lineHeight', unit: '', min: 0.8, max: 3, step: 0.1 },
+          { id: 'text-align', label: 'align', kind: 'select', prop: 'textAlign', options: ['start', 'left', 'center', 'right', 'justify'] }
         ];
         break;
       case 'image':
@@ -291,6 +292,8 @@
       console.error('[Palette] applyStyle failed', prop, value, e);
       return;
     }
+    // The element may have grown or moved: keep the palette clear of it.
+    scheduleReposition();
     if (!applyingRemote) {
       // Capture undo state before broadcast so a Ctrl+Z handler running
       // synchronously after dispatch sees the new top-of-stack entry.
@@ -462,6 +465,7 @@
     'opacity': 'Opacity (0 to 1)',
     'display': 'Display',
     'delete': 'Delete this element from the page',
+    'text-align': 'Text alignment',
     'flex-direction': 'Direction children flow in',
     'align-pad': 'Where children sit: pick a cell',
     'gap': 'Space between children (px)'
@@ -698,6 +702,8 @@
     controls.forEach(function(desc) {
       palette.appendChild(buildControl(desc, element));
     });
+    state.paletteEl = palette;
+    showScopeBadge();
 
     // Mount into the devtool shadow root (style isolation from host page);
     // falls back to document.body when shadow-root.js is unavailable.
@@ -754,6 +760,16 @@
     if (notify && hadSelection && !applyingRemote) {
       dispatchDesignState({ source: 'palette', kind: 'deselect' });
     }
+  }
+
+  var repositionPending = false;
+  function scheduleReposition() {
+    if (repositionPending) return;
+    repositionPending = true;
+    requestAnimationFrame(function() {
+      repositionPending = false;
+      repositionToElement();
+    });
   }
 
   // repositionToElement reads the selected element's bbox and writes the
@@ -1027,6 +1043,21 @@
     }
   }
 
+  // showScopeBadge: while the style editor edits a state or a width, the
+  // palette says so, since its edits go there too.
+  function showScopeBadge() {
+    if (!state.paletteEl) return;
+    var b = state.paletteEl.querySelector('[data-palette-scope]');
+    if (!state.scopeLabel) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('span');
+      b.dataset.paletteScope = 'true';
+      b.style.cssText = 'flex-basis:100%;font-size:10px;color:' + paletteTheme.primary + ';font-family:inherit';
+      state.paletteEl.insertBefore(b, state.paletteEl.firstChild);
+    }
+    b.textContent = 'Editing ' + state.scopeLabel;
+  }
+
   // refreshAlignPad re-marks the alignment pad after any edit.
   function refreshAlignPad() {
     if (!state.paletteEl) return;
@@ -1050,6 +1081,12 @@
 
       if (e.detail.kind === 'undo-owner') {
         undoOwnedElsewhere = !!e.detail.on;
+        return;
+      }
+
+      if (e.detail.kind === 'scope') {
+        state.scopeLabel = e.detail.label || '';
+        showScopeBadge();
         return;
       }
 
@@ -1083,6 +1120,7 @@
           }
           syncControlValue(prop, e.detail.change.value);
           refreshAlignPad();
+          scheduleReposition();
         } finally {
           applyingRemote = false;
         }

@@ -692,9 +692,9 @@ describe('Inspect: the page\'s own breakpoints', () => {
     t.se.open(t.el('a'));
     await tick(10);
     const opts = [...t.panel().querySelectorAll('#__devtool-style-scope option')].map((o) => o.value);
-    expect(opts).toContain('max:767');
-    expect(opts).toContain('min:1');
-    t.se.setScope('max:767');
+    expect(opts).toContain('mq:(max-width: 767px)');
+    expect(opts).toContain('mq:(min-width: 1px)');
+    t.se.setScope('mq:(max-width: 767px)');
     expect(t.se.editScopeLabel()).toBe('@media (max-width: 767px)');
   });
 });
@@ -744,5 +744,164 @@ describe('Inspect: undoing a resize', () => {
     const undo = edits()[1].data;
     expect(undo.revert).toBe(true);
     expect(undo.deltas).toEqual({ width: '200px', height: '80px' });
+  });
+});
+
+describe('Inspect: round-3 fixes', () => {
+  const palEdit = (t, id, value) => {
+    const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+  const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  const ctrlZ = (t) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+  const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+
+  it('a second edit after Attach still names the page rule, not agnt\'s own inline preview', async () => {
+    const t = await boot();
+    const attached = [];
+    t.win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    attach(t);
+    await tick(900);
+    palEdit(t, 'padding', '24');
+    await tick(10);
+    const [ch] = t.se.getChanges();
+    expect(ch.original).toBe('20px');
+    expect(ch.source).toMatchObject({ selector: '.card', value: '4px' });
+  });
+
+  it('undoing an attached change warns that the attachment still carries it', async () => {
+    const t = await boot();
+    t.win.__devtool_indicator = { addAttachment: () => {} };
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    attach(t);
+    ctrlZ(t);
+    expect(t.el('a').style.padding).toBe('');
+    expect(toasts(t)).toContain('already attached');
+  });
+
+  it('a second move adds to the first instead of jumping back', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+    const grip = () => t.handle('move');
+    const el = t.el('a');
+    // First move: +40, +0 (rect does not move in jsdom; the preview does).
+    grip().dispatchEvent(ev('pointerdown', 120, 60));
+    t.win.document.dispatchEvent(ev('pointermove', 160, 60));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 60 }));
+    const moves = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit').map((m) => m.data.deltas.transform);
+    expect(moves()[0]).toBe('translate(40px, 0px)');
+    // The browser would now show the element 40px right.
+    el.getBoundingClientRect = () => ({ left: 60, top: 20, width: 200, height: 80, right: 260, bottom: 100, x: 60, y: 20 });
+    grip().dispatchEvent(ev('pointerdown', 160, 60));
+    t.win.document.dispatchEvent(ev('pointermove', 180, 60));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 180, clientY: 60 }));
+    expect(moves()[1]).toBe('translate(60px, 0px)');
+  });
+
+  it('rem values keep two decimals', async () => {
+    const t = await boot();
+    let out = '';
+    const ctl = t.se.renderControl('padding-top', '1.25rem', (v) => { out = v; });
+    const num = ctl.querySelector('input[type=number]');
+    expect(num.step).toBe('0.05');
+    num.value = '1.35';
+    num.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    num.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    await tick(80);
+    expect(out).toBe('1.35rem');
+  });
+
+  it('Layout lists display and size before position, not alphabetically', async () => {
+    const t = await boot();
+    const el = t.el('row');
+    el.style.position = 'relative';
+    el.style.width = '300px';
+    const styles = t.se.extractComputedStyles(el).filter((e) => e.category === 'Layout').map((e) => e.property);
+    expect(styles.indexOf('display')).toBe(0);
+    expect(styles.indexOf('width')).toBeGreaterThan(-1);
+    expect(styles.indexOf('width')).toBeLessThan(styles.indexOf('position'));
+  });
+
+  it('the panel title names the element by tag and class', async () => {
+    const t = await boot();
+    t.se.open(t.el('cta'));
+    await tick(10);
+    expect(t.panel().textContent).toContain('a#cta');
+  });
+
+  it('a token is offered for the property its name fits, not for any 20px', async () => {
+    const t = await boot();
+    t.el('a').style.setProperty('--space-5', '20px');
+    expect(t.se.tokenFor(t.el('a'), '20px', 'padding')).toBe('--space-5');
+    expect(t.se.tokenFor(t.el('a'), '20px', 'font-size')).toBe('');
+  });
+
+  it('a breakpoint edit names the rule inside that @media', async () => {
+    const t = await boot();
+    const src = t.se.authoredSource(t.el('a'), 'padding', '', '@media (max-width: 767px)');
+    expect(src).toMatchObject({ selector: '.card', value: '2px' });
+    expect(src.base).toBeUndefined();
+  });
+
+  it('forcing hover shows the page\'s own :hover style first', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope(':hover');
+    const forced = t.win.document.getElementById('__devtool_forced_state');
+    expect(forced && forced.textContent).toContain('padding: 9px !important');
+  });
+});
+
+describe('Inspect: token menus and the scope badge', () => {
+  it('a padding row offers the spacing tokens, and picking one applies var(--token)', async () => {
+    const t = await boot();
+    t.el('a').style.setProperty('--space-5', '20px');
+    t.el('a').style.setProperty('--ink-x', '#123456');
+    t.se.open(t.el('a'));
+    await tick(10);
+    const sel = t.panel().querySelector('select[data-token-for="padding-top"]');
+    expect(sel).not.toBeNull();
+    const opts = [...sel.options].map((o) => o.value);
+    expect(opts).toContain('var(--space-5)');
+    expect(opts).not.toContain('var(--ink-x)');
+    sel.value = 'var(--space-5)';
+    sel.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(t.el('a').style.paddingTop).toBe('var(--space-5)');
+  });
+
+  it('the palette says when edits go to a state', async () => {
+    const t = await boot();
+    t.se.open(t.el('cta'));
+    await tick(10);
+    t.se.setScope(':hover');
+    const b = t.root.querySelector('#__devtool-palette [data-palette-scope]');
+    expect(b && b.textContent).toBe('Editing :hover');
+    t.se.setScope('base');
+    expect(t.root.querySelector('#__devtool-palette [data-palette-scope]')).toBeNull();
+  });
+
+  it('Reset All also drops a resize preview on the element', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+    t.handle('se').dispatchEvent(ev('pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev('pointermove', 261, 119));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
+    const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+    expect(css()).toContain('width: 240px');
+    press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
+    expect(css()).not.toContain('width');
   });
 });

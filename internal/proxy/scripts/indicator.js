@@ -3889,7 +3889,7 @@
           for (var sci = 0; sci < seChanges.length; sci++) {
             var sc = seChanges[sci];
             parts.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + sc.scope + ')');
-            if (sc.token) parts.push('    token: the new value is var(' + sc.token + ')');
+            if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
             if (sc.source && sc.source.selector) {
               parts.push('    rule: ' + sc.source.selector + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
                 (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +

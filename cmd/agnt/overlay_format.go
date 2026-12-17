@@ -249,7 +249,7 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 					b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
 				}
 				if ch.Token != "" {
-					b.WriteString(fmt.Sprintf("    token: the new value is var(%s)\n", ch.Token))
+					b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
 				}
 				if src := ch.Source; src != nil {
 					switch {
@@ -952,7 +952,7 @@ func formatDesignEditText(event ProxyEvent) string {
 	}
 	for _, prop := range []string{"width", "height"} {
 		if tok := data.Tokens[prop]; tok != "" {
-			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s is var(%s)\n", prop, prop, tok))
+			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s equals var(%s); write the token\n", prop, prop, tok))
 		}
 	}
 	if t := data.Deltas["transform"]; strings.HasPrefix(t, "translate(") {

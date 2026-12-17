@@ -134,7 +134,7 @@ func TestFormatDesignEditText_NamesElementAndAuthoredRules(t *testing.T) {
 	assertContains(t, result, `**Tag:** <img class="hero-shot">`)
 	assertContains(t, result, "**Authored width:** .hero-shot in /styles.css sets width: 164px\n")
 	assertContains(t, result, "**Authored height:** .hero-shot in /styles.css (inside @media (min-width: 900px)) sets height: 236px !important\n")
-	assertContains(t, result, "**Token width:** the new width is var(--media-md)\n")
+	assertContains(t, result, "**Token width:** the new width equals var(--media-md); write the token\n")
 	assertContains(t, result, "**Applies:** only @media (max-width: 767px);")
 }
 
@@ -327,7 +327,7 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 
 	assertContains(t, result, "style-edit: html > body > main > section > h1")
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
-	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (inline)\n    token: the new value is var(--ink)\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (inline)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
 	assertContains(t, result, "    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
 	assertContains(t, result, "    rule: not found in the page's readable stylesheets (2 cross-origin sheet(s) could not be read)")
 	if strings.Contains(result, "applies: only") {

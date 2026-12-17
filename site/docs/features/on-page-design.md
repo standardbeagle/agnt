@@ -36,18 +36,27 @@ an element under them can be picked.
   or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
   name to step it; a plain wheel scrolls the panel. Colours take a hex value
   or the picker. Line height keeps its unit: a `55px` line height stays in px.
-  The page's design tokens are in the folded **CSS Variables** group; editing
-  one changes every element that uses it.
+  Rows come in the order a design panel uses (layout, size, position, then
+  the rest), and the panel's title names the element by tag and classes
+  (`h1.hero-title`).
+- **Tokens**: a row whose property has fitting design tokens (colours for a
+  colour, spacing tokens for padding and gaps, and so on) has a small ◇ menu;
+  pick a token to apply `var(--token)`. A colour field also takes
+  `var(--token)` typed in. The page's tokens are in the folded
+  **CSS Variables** group; editing one there changes every element that uses
+  it.
 - **Flex and grid**: a container's **Layout** group lists direction, wrap,
   `justify-content`, `align-items`, `align-self`, `gap` and the grid
   properties it uses.
 - **States and widths**: the **Edit** menu at the top of the editor chooses
   where your next edits apply: the base style, **Hover**, **Keyboard focus**,
   **Pressed**, the widths below or from the current window width, or one of
-  the breakpoints the page's own stylesheets use. A state is shown on the
-  element while you edit it, without hovering; a width edit shows when the
-  page is that wide (try it in responsive mode). Picking another element
-  starts again at the base style.
+  the breakpoints the page's own stylesheets use (in px, rem or the
+  `width >=` form). A state is shown on the element while you edit it,
+  without hovering, starting from the page's own style for that state; a
+  width edit shows when the page is that wide (try it in responsive mode).
+  The palette shows which state or width it is editing. Picking another
+  element starts again at the base style.
 - **Undo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the editor or
   the palette, one property at a time, across re-selections. It undoes a
   resize too: the page goes back, and since the resize was already sent, your
@@ -72,7 +81,7 @@ style-edit: html > body > main > section > h1
   font-weight: 800 → 600 (inline)
     rule: .hero-title in /styles.css sets font-weight: 800
   color: rgb(138, 143, 152) → #1b2a4a (inline)
-    token: the new value is var(--ink)
+    token: the new value equals var(--ink), a token named for this kind of property; write the token
     rule: .hero-title in /styles.css sets color: #8a8f98
 ```
 

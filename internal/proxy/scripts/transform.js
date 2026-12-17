@@ -435,7 +435,11 @@
     var tx = 0;
     var ty = 0;
     var t = /translate\((-?\d+)px, (-?\d+)px\)/.exec(props.transform || '');
-    if (t) { tx = +t[1]; ty = +t[2]; }
+    if (t) {
+      // The translate includes any earlier offset, which d.rect already shows.
+      var pv = prevTranslate(d.prevRule);
+      tx = +t[1] - pv.x; ty = +t[2] - pv.y;
+    }
     var exr = d.extra || { w: 0, h: 0 };
     var w2 = props.width ? parseFloat(props.width) + exr.w : d.rect.width;
     var h2 = props.height ? parseFloat(props.height) + exr.h : d.rect.height;
@@ -471,11 +475,15 @@
     var r = d.rect;
     var props = {};
 
+    // An earlier move or west/north resize left a translate in the preview
+    // rule; r already includes it, so new offsets add to it rather than
+    // replace it (the element no longer jumps back on a second drag).
+    var prev = prevTranslate(d.prevRule);
     if (d.def.move) {
       var left = snapValue(r.left + dx, d.guides.x.concat(gridCandidates(r.left + dx)));
       var top = snapValue(r.top + dy, d.guides.y.concat(gridCandidates(r.top + dy)));
-      var tx = left - r.left;
-      var ty = top - r.top;
+      var tx = prev.x + left - r.left;
+      var ty = prev.y + top - r.top;
       if (tx !== 0 || ty !== 0) {
         props.transform = 'translate(' + Math.round(tx) + 'px, ' + Math.round(ty) + 'px)';
       }
@@ -504,10 +512,15 @@
     var ex = d.extra || { w: 0, h: 0 };
     if (d.def.ex) props.width = Math.round(Math.max(0, w - ex.w)) + 'px';
     if (d.def.ey) props.height = Math.round(Math.max(0, h - ex.h)) + 'px';
-    if (tX !== 0 || tY !== 0) {
-      props.transform = 'translate(' + Math.round(tX) + 'px, ' + Math.round(tY) + 'px)';
+    if (tX !== 0 || tY !== 0 || prev.x !== 0 || prev.y !== 0) {
+      props.transform = 'translate(' + Math.round(prev.x + tX) + 'px, ' + Math.round(prev.y + tY) + 'px)';
     }
     return props;
+  }
+
+  function prevTranslate(rule) {
+    var m = rule && rule.transform ? /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(rule.transform) : null;
+    return m ? { x: parseFloat(m[1]), y: parseFloat(m[2]) } : { x: 0, y: 0 };
   }
 
   // boxExtra: what a content-box element's border box adds to its CSS
@@ -725,7 +738,9 @@
     if (!se || typeof se.authoredSource !== 'function') return out;
     for (var i = 0; i < props.length; i++) {
       try {
-        var src = se.authoredSource(element, props[i], element.style.getPropertyValue(props[i]));
+        // authoredSourceFor sees through inline values agnt itself wrote.
+        var src = typeof se.authoredSourceFor === 'function' ? se.authoredSourceFor(element, props[i])
+          : se.authoredSource(element, props[i], element.style.getPropertyValue(props[i]));
         if (src && src.selector) out[props[i]] = src;
       } catch (e) {
         // A source we cannot resolve is left out; the computed delta still goes.

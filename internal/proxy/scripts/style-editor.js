@@ -141,6 +141,18 @@
     return clampPosition(x, y);
   }
 
+  // displayName: what the panel's title shows for the element: its tag with
+  // id and classes (h1.hero-title), the way a designer names it; the full
+  // selector stays in the tooltip and in what the AI gets.
+  function displayName(element, selector) {
+    if (!element || !element.tagName) return selector || '';
+    var name = element.tagName.toLowerCase();
+    if (element.id) name += '#' + element.id;
+    var cls = Array.prototype.slice.call(element.classList || []).filter(function(c) { return c.indexOf('__devtool') !== 0; }).slice(0, 3);
+    if (cls.length) name += '.' + cls.join('.');
+    return name === element.tagName.toLowerCase() && selector ? selector : name;
+  }
+
   // avoidElement moves a panel position to the other side of the viewport
   // when the panel would cover the element's box; the other side is used
   // only if it covers less of it.
@@ -509,7 +521,7 @@
       'text-overflow: ellipsis',
       'font-weight: 600'
     ].join(';');
-    selectorDisplay.textContent = selector || '';
+    selectorDisplay.textContent = displayName(state.selectedElement, selector);
     selectorDisplay.title = selector || '';
     titleBar.appendChild(selectorDisplay);
 
@@ -546,7 +558,7 @@
             state.panelPosition = moved;
           }
         }
-        selectorDisplay.textContent = sel;
+        selectorDisplay.textContent = displayName(el, sel);
         selectorDisplay.title = sel;
         // Refresh content sections (panel-scoped — see showPanel note)
         var contentEl = state.panel ? state.panel.querySelector('#__devtool-style-content') : null;
@@ -1613,12 +1625,15 @@
       });
     }
 
-    // Flatten in category order, properties alphabetical within each category
+    // Flatten in category order; within a category, in the order a design
+    // panel shows them (DESIGN_ORDER), then alphabetical.
     var result = [];
     for (var gi = 0; gi < CATEGORY_ORDER.length; gi++) {
       var catName = CATEGORY_ORDER[gi];
       var entries = groups[catName];
       entries.sort(function(a, b) {
+        var ra = designRank(a.property), rb = designRank(b.property);
+        if (ra !== rb) return ra - rb;
         return a.property < b.property ? -1 : a.property > b.property ? 1 : 0;
       });
       for (var ei = 0; ei < entries.length; ei++) {
@@ -1627,6 +1642,27 @@
     }
 
     return result;
+  }
+
+  // The order rows appear in, like a design tool's panel: how the box lays
+  // out its children, then its size, then where it sits. Anything else
+  // follows alphabetically.
+  var DESIGN_ORDER = [
+    'display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'gap', 'row-gap', 'column-gap',
+    'grid-template-columns', 'grid-template-rows', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+    'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'aspect-ratio', 'box-sizing',
+    'position', 'top', 'right', 'bottom', 'left', 'z-index', 'overflow', 'overflow-x', 'overflow-y',
+    'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'color', 'text-align', 'text-transform', 'text-decoration-line',
+    'background-color', 'background-image',
+    'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+    'border-top-width', 'border-top-style', 'border-top-color',
+    'opacity', 'box-shadow', 'filter', 'transform'
+  ];
+  var DESIGN_RANK = {};
+  for (var dri = 0; dri < DESIGN_ORDER.length; dri++) DESIGN_RANK[DESIGN_ORDER[dri]] = dri;
+  function designRank(prop) {
+    return Object.prototype.hasOwnProperty.call(DESIGN_RANK, prop) ? DESIGN_RANK[prop] : DESIGN_ORDER.length;
   }
 
   // Key properties per category shown in collapsed summary lines.
@@ -1851,6 +1887,10 @@
         try {
           applyInlineStyleEdit(e.detail.change.property, e.detail.change.value, e.detail.change.before, e.detail.change.inlineBefore);
           refreshRowForProperty(e.detail.change.property);
+          // Padding, a font size or a border changes the box: the size rows
+          // follow, as the box model does.
+          refreshRowForProperty('width');
+          refreshRowForProperty('height');
         } finally {
           applyingRemoteDesignState = false;
         }
@@ -1943,6 +1983,15 @@
       if (baseSrc && baseSrc.selector) { baseSrc.base = true; return baseSrc; }
       return baseSrc || { selector: '', none: true };
     }
+    // A breakpoint edit looks inside that @media first.
+    if (stateScope && stateScope.indexOf('@media ') === 0) {
+      var cond = stateScope.slice(7).replace(/\s+/g, ' ');
+      var inMq = findAuthored(element, property, '', cond);
+      if (inMq && inMq.selector) return inMq;
+      var b2 = findAuthored(element, property, '');
+      if (b2 && b2.selector) { b2.base = true; return b2; }
+      return b2 || { selector: '', none: true };
+    }
     var found = findAuthored(element, property, '');
     return found || { selector: '', none: true };
   }
@@ -1950,28 +1999,32 @@
   // findAuthored is the stylesheet search behind authoredSource. With a
   // state, only selectors carrying that pseudo-class count, matched with it
   // removed.
-  function findAuthored(element, property, stateScope) {
+  // mediaCond: for a breakpoint edit, only rules inside an @media whose
+  // condition contains it count, whether or not it matches the window now.
+  function findAuthored(element, property, stateScope, mediaCond) {
     var shorthands = shorthandsFor(property);
     var best = null;
     var order = 0;
     var unreadable = 0;
-    function visit(rules, media, sheet) {
+    function visit(rules, media, sheet, inTarget) {
       for (var i = 0; i < rules.length; i++) {
         var r = rules[i];
         order++;
         if (r.cssRules && r.conditionText !== undefined) {
+          var here = !!(mediaCond && r.media && r.conditionText.replace(/\s+/g, ' ').indexOf(mediaCond) >= 0);
           var ok = true;
-          if (r.media && typeof window.matchMedia === 'function') {
+          if (!here && r.media && typeof window.matchMedia === 'function') {
             try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
           }
-          if (ok) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet);
+          if (ok || here) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet, inTarget || here);
           continue;
         }
         if (r.cssRules && !r.selectorText) {
-          visit(r.cssRules, media, sheet);
+          visit(r.cssRules, media, sheet, inTarget);
           continue;
         }
         if (!r.selectorText || !r.style) continue;
+        if (mediaCond && !inTarget) continue;
         var value = r.style.getPropertyValue(property);
         var via = '';
         var prioProp = property;
@@ -2019,7 +2072,7 @@
       if (isAgntSheet(sheet)) continue;
       var rules = null;
       try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
-      if (rules) visit(rules, '', sheet);
+      if (rules) visit(rules, '', sheet, false);
     }
     if (!best) {
       return unreadable ? { selector: '', sheet: '', media: '', value: '', important: false, unreadable: unreadable } : null;
@@ -2045,18 +2098,100 @@
     return v;
   }
 
+  // tokensFor lists the tokens in scope on the selected element that fit a
+  // property: colour tokens for colour properties; for lengths, the tokens
+  // whose names suit the property (TOKEN_HINTS).
+  function tokensFor(property) {
+    var el = state.selectedElement;
+    if (!el) return [];
+    var vars = [];
+    try { vars = discoverCSSVariables(el); } catch (e) { vars = []; }
+    var isColorProp = /colou?r$|^fill$|^stroke$/.test(property);
+    var hint = null;
+    for (var h = 0; h < TOKEN_HINTS.length; h++) {
+      if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
+    }
+    if (!isColorProp && !hint) return [];
+    var out = [];
+    for (var i = 0; i < vars.length; i++) {
+      var v = vars[i];
+      if (isColorProp ? !looksLikeColor(v.value) : (looksLikeColor(v.value) || !hint.test(v.name))) continue;
+      out.push(v);
+    }
+    return out.slice(0, 40);
+  }
+
+  // tokenSelect: a compact menu of fitting tokens for a row; choosing one
+  // applies var(--token). Null when the page has none that fit.
+  function tokenSelect(property, onPick) {
+    var toks = tokensFor(property);
+    if (!toks.length) return null;
+    var sel = document.createElement('select');
+    sel.title = 'Use a design token';
+    sel.setAttribute('aria-label', 'Design token for ' + property);
+    sel.dataset.tokenFor = property;
+    sel.style.cssText = 'max-width: 22px; font-size: 11px; padding: 0; border: 1px solid ' + TOKENS.colors.border +
+      '; border-radius: ' + TOKENS.radius.sm + '; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; flex-shrink: 0; cursor: pointer';
+    var first = document.createElement('option');
+    first.value = '';
+    first.textContent = '\u25C7';
+    sel.appendChild(first);
+    for (var i = 0; i < toks.length; i++) {
+      var o = document.createElement('option');
+      o.value = 'var(' + toks[i].name + ')';
+      o.textContent = toks[i].name + '  ' + toks[i].value;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', function() {
+      if (sel.value) onPick(sel.value);
+      sel.value = '';
+    });
+    return sel;
+  }
+
   // tokenFor names the design token (CSS custom property in scope on the
   // element) whose value equals `value`, or ''.
-  function tokenFor(element, value) {
+  // Name hints per property family: a 16px padding should match
+  // --space-4, not --font-base, when both are 16px.
+  var TOKEN_HINTS = [
+    [/^(color|background-color|border(-\w+)?-color|outline-color|fill|stroke)$/, /colou?r|ink|brand|bg|surface|text|accent|primary|secondary|neutral|gray|grey|line/],
+    [/^(padding|margin|gap|row-gap|column-gap|inset|top|right|bottom|left)/, /space|spacing|gap|gutter|pad|margin|inset|size/],
+    [/^(font-size)$/, /font|text|fs|type|size/],
+    [/^(line-height)$/, /line|leading|lh/],
+    [/^(border(-\w+)*-radius)$/, /radius|round|corner/],
+    [/^(width|height|min-|max-)/, /size|width|height|media|w-|h-|container|screen/]
+  ];
+
+  function looksLikeColor(v) {
+    return /^#[0-9a-f]{3,8}$|^rgba?\(|^hsla?\(|^oklch\(|^[a-z]+$/i.test(String(v).trim()) && !/^\d/.test(String(v).trim());
+  }
+
+  // tokenFor names the design token (CSS custom property in scope on the
+  // element) whose value equals `value` and fits the property: a colour
+  // property only takes a colour token, and a name that suits the property
+  // (--space-4 for padding) wins over one that only shares the value.
+  function tokenFor(element, value, property) {
     if (!element || !value || /var\(/.test(value)) return '';
     var want = normalizeTokenValue(value);
     if (!want) return '';
     var vars = [];
     try { vars = discoverCSSVariables(element); } catch (e) { vars = []; }
-    for (var i = 0; i < vars.length; i++) {
-      if (normalizeTokenValue(vars[i].value) === want) return vars[i].name;
+    var isColorProp = property ? /colou?r$|^fill$|^stroke$/.test(property) : looksLikeColor(value);
+    var hint = null;
+    for (var h = 0; property && h < TOKEN_HINTS.length; h++) {
+      if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
     }
-    return '';
+    var best = '', bestScore = -1;
+    for (var i = 0; i < vars.length; i++) {
+      if (normalizeTokenValue(vars[i].value) !== want) continue;
+      if (isColorProp !== looksLikeColor(vars[i].value)) continue;
+      var score = hint && hint.test(vars[i].name) ? 1 : 0;
+      if (score > bestScore) { best = vars[i].name; bestScore = score; }
+    }
+    // A length token whose name says nothing about this property is a
+    // coincidence of value, not a match.
+    if (best && !isColorProp && hint && bestScore === 0) return '';
+    return best;
   }
 
   // elementContext: what a coding assistant greps for to find the element.
@@ -2083,6 +2218,34 @@
   // also forced on the selected element while it is the scope, so the edit
   // shows without hovering.
   // ---------------------------------------------------------------------------
+  // agntWritten remembers, per element and property, the inline value the
+  // page had before agnt first wrote one, and the authored rule it replaced.
+  // After Attach the preview stays in element.style; a second edit must not
+  // mistake that preview for the page's own style attribute.
+  var agntWritten = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function writtenRecord(element, property) {
+    if (!agntWritten || !element) return null;
+    var m = agntWritten.get(element);
+    return m && m[property] ? m[property] : null;
+  }
+
+  function rememberWritten(element, property, origInline, source) {
+    if (!agntWritten || !element) return;
+    var m = agntWritten.get(element);
+    if (!m) { m = {}; agntWritten.set(element, m); }
+    if (!m[property]) m[property] = { origInline: origInline || '', source: source };
+  }
+
+  // authoredSourceFor: authoredSource for the element as the page wrote it,
+  // seeing through inline values agnt itself set.
+  function authoredSourceFor(element, property, stateScope) {
+    var rec = writtenRecord(element, property);
+    if (rec && !stateScope) return rec.source;
+    var inline = element && element.style ? element.style.getPropertyValue(property).trim() : '';
+    return authoredSource(element, property, rec ? rec.origInline : inline, stateScope);
+  }
+
   var SCOPED_STYLE_ID = '__devtool_scoped_edits';
   var SCOPE_OID_ATTR = 'data-devtool-oid';
   var FORCE_STATE_ATTR = 'data-agnt-force-state';
@@ -2092,6 +2255,8 @@
   function editScopeLabel() {
     var m = /^(max|min):([\d.]+)$/.exec(state.scope);
     if (m) return '@media (' + m[1] + '-width: ' + m[2] + 'px)';
+    // A page breakpoint, as the page wrote it ("(min-width: 48rem)").
+    if (state.scope.indexOf('mq:') === 0) return '@media ' + state.scope.slice(3);
     switch (state.scope) {
       case ':hover': case ':focus-visible': case ':active': return state.scope;
       case 'max': return '@media (max-width: ' + (state.scopeWidth - 1) + 'px)';
@@ -2104,15 +2269,21 @@
   // use ({kind: 'max'|'min', px}), so a width edit lands on one of them.
   function pageBreakpoints() {
     var seen = {}, out = [];
+    var toPx = function(n, u) { return u === 'px' ? parseFloat(n) : parseFloat(n) * 16; };
+    function add(kind, num, unit, cond) {
+      if (seen[cond]) return;
+      seen[cond] = true;
+      out.push({ kind: kind, px: String(Math.round(toPx(num, unit) * 100) / 100), cond: cond, unit: unit, num: num });
+    }
     function visit(rules) {
       for (var i = 0; i < rules.length; i++) {
         var r = rules[i];
         if (r.media && r.conditionText) {
-          var re = /\((max|min)-width:\s*([\d.]+)px\)/g, m;
-          while ((m = re.exec(r.conditionText))) {
-            var k = m[1] + ':' + m[2];
-            if (!seen[k]) { seen[k] = true; out.push({ kind: m[1], px: m[2] }); }
-          }
+          // (min-width: 48rem), and the range form (width >= 768px).
+          var re = /\((max|min)-width:\s*([\d.]+)(px|rem|em)\)/g, m;
+          while ((m = re.exec(r.conditionText))) add(m[1], m[2], m[3], m[0]);
+          var rr = /\(width\s*(<=|<|>=|>)\s*([\d.]+)(px|rem|em)\)/g;
+          while ((m = rr.exec(r.conditionText))) add(m[1].charAt(0) === '<' ? 'max' : 'min', m[2], m[3], m[0]);
         }
         if (r.cssRules) visit(r.cssRules);
       }
@@ -2180,13 +2351,78 @@
     for (var i = 0; i < prev.length; i++) {
       if (prev[i] !== el || state.scope.charAt(0) !== ':') prev[i].removeAttribute(FORCE_STATE_ATTR);
     }
-    if (el && state.scope.charAt(0) === ':') el.setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
+    var forcedCss = '';
+    if (el && state.scope.charAt(0) === ':') {
+      el.setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
+      forcedCss = pageStateCss(el, state.scope);
+    }
+    // The page's own rules for that state, copied onto the forced element,
+    // so the preview starts from the page's hover style (agnt's scoped
+    // edits come after and win).
+    var forcedEl = document.getElementById('__devtool_forced_state');
+    if (!forcedEl && forcedCss) {
+      forcedEl = document.createElement('style');
+      forcedEl.id = '__devtool_forced_state';
+      var scopedEl = document.getElementById(SCOPED_STYLE_ID);
+      var mount = document.head || document.documentElement;
+      if (scopedEl && scopedEl.parentNode === mount) mount.insertBefore(forcedEl, scopedEl);
+      else mount.appendChild(forcedEl);
+    }
+    if (forcedEl) forcedEl.textContent = forcedCss;
+  }
+
+  // pageStateCss copies the declarations of the page's rules for `pseudo`
+  // that match the element, onto its forced-state attribute selector.
+  function pageStateCss(element, pseudo) {
+    var oid = scopedOid(element);
+    var target = '[' + SCOPE_OID_ATTR + '="' + oid + '"][' + FORCE_STATE_ATTR + '="' + pseudo.slice(1) + '"]';
+    var css = '';
+    function visit(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.cssRules && !r.selectorText) {
+          var ok = true;
+          if (r.media && typeof window.matchMedia === 'function') {
+            try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
+          }
+          if (ok) visit(r.cssRules);
+          continue;
+        }
+        if (!r.selectorText || !r.style) continue;
+        var parts = r.selectorText.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var part = parts[p].trim();
+          if (part.indexOf(pseudo) < 0) continue;
+          var m = false;
+          try { m = element.matches(part.split(pseudo).join('') || '*'); } catch (e) { m = false; }
+          if (!m) continue;
+          var body = '';
+          for (var k = 0; k < r.style.length; k++) {
+            var name = r.style[k];
+            body += name + ': ' + r.style.getPropertyValue(name) + ' !important; ';
+          }
+          if (body) css += target + ' { ' + body + '}\n';
+          break;
+        }
+      }
+    }
+    var sheets = document.styleSheets || [];
+    for (var si = 0; si < sheets.length; si++) {
+      if (isAgntSheet(sheets[si])) continue;
+      try { if (sheets[si].cssRules) visit(sheets[si].cssRules); } catch (e) { /* cross-origin */ }
+    }
+    return css;
   }
 
   function setScope(scope) {
     state.scope = scope || 'base';
     state.scopeWidth = Math.round(window.innerWidth);
     applyForcedState();
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:design-state', {
+        detail: { source: 'panel', kind: 'scope', label: state.scope === 'base' ? '' : editScopeLabel() }
+      }));
+    } catch (e) { /* the palette shows no badge */ }
     var sel = state.panel ? state.panel.querySelector('#__devtool-style-scope') : null;
     if (sel && sel.value !== state.scope) sel.value = state.scope;
     var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
@@ -2221,8 +2457,8 @@
       ['max', 'Below ' + w + 'px wide (this window)'], ['min', 'From ' + w + 'px wide (this window)']];
     var bps = pageBreakpoints();
     for (var bi = 0; bi < bps.length; bi++) {
-      opts.push([bps[bi].kind + ':' + bps[bi].px,
-        (bps[bi].kind === 'max' ? 'Up to ' : 'From ') + bps[bi].px + 'px (page breakpoint)']);
+      opts.push(['mq:' + bps[bi].cond,
+        (bps[bi].kind === 'max' ? 'Up to ' : 'From ') + bps[bi].px + 'px (page: ' + bps[bi].cond + ')']);
     }
     for (var i = 0; i < opts.length; i++) {
       var o = document.createElement('option');
@@ -2264,13 +2500,19 @@
 
     // Capture original on first edit
     if (!state.originalValues[key]) {
-      var prevInline = inlineNow;
+      var rec0 = writtenRecord(element, property);
+      // An inline value agnt wrote earlier (attached already) is a preview,
+      // not the page's style attribute: the page's own inline value and rule
+      // come from the first time agnt wrote this property.
+      var prevInline = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
+      var src0 = rec0 ? rec0.source : authoredSource(element, property, prevInline);
       state.originalValues[key] = {
         value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
-        inline: prevInline ? String(prevInline).trim() : '',
-        source: authoredSource(element, property, prevInline ? String(prevInline).trim() : '')
+        inline: prevInline,
+        source: src0
       };
+      rememberWritten(element, property, prevInline, src0);
     }
 
     element.style.setProperty(property, newValue);
@@ -2287,7 +2529,7 @@
       }
     } catch (e) { /* no store: nothing previews over this edit */ }
 
-    var token = tokenFor(element, newValue);
+    var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
@@ -2340,8 +2582,11 @@
         value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: '',
-        source: authoredSource(element, property, '', label.charAt(0) === ':' ? label : '')
+        source: authoredSource(element, property, '', label)
       };
+      // The page's own :hover (or @media) value is what this edit replaces.
+      var ss0 = state.originalValues[key].source;
+      if (ss0 && ss0.selector && !ss0.base && ss0.value) state.originalValues[key].value = ss0.value;
     }
     var prev = setScopedValue(element, label, property, newValue);
     if (!state.undoing) {
@@ -2353,7 +2598,7 @@
         top.at = now;
       }
     }
-    var token = tokenFor(element, newValue);
+    var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === label) {
@@ -2401,6 +2646,27 @@
     if (!el || !el.isConnected) return undo();
     state.undoing = true;
     try {
+      if (entry.variable) {
+        if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
+        else el.style.removeProperty(entry.property);
+        var vkey = entry.property + '|' + entry.scopeSelector;
+        for (var vi = 0; vi < state.changes.length; vi++) {
+          var vch = state.changes[vi];
+          if (vch.property !== entry.property || vch.scope !== entry.scopeSelector) continue;
+          if (state.originalValues[vkey] && (entry.prevInline || '') === state.originalValues[vkey].inline) {
+            state.changes.splice(vi, 1);
+            delete state.originalValues[vkey];
+          } else {
+            vch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
+          }
+          break;
+        }
+        updateAttachButton();
+        for (var ss = 0; ss < state.sections.length; ss++) {
+          if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
+        }
+        return true;
+      }
       if (entry.resize) {
         var tr = window.__devtool_transform;
         if (tr && typeof tr.revert === 'function') tr.revert(el, entry.oid, entry.prevRule, entry.before, entry.props);
@@ -2445,10 +2711,12 @@
         refreshRowForProperty(entry.property);
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         dispatchDesignStateEdit(entry.property, entry.prevInline || '');
-      } else {
+      }
+      if (el !== state.selectedElement || entry.attached) {
         var toast = window.__devtool_toast;
         if (toast && typeof toast.show === 'function') {
-          toast.show({ type: 'info', title: 'Undone on the page', message: entry.property + ' on another element was put back. If you already sent it, tell your AI to drop it.' });
+          toast.show({ type: 'warning', title: 'Undone on the page only',
+            message: entry.property + ' was already attached. Remove that attachment in agnt\'s message panel, or tell your AI to drop the change.' });
         }
       }
     } finally {
@@ -2467,7 +2735,7 @@
     var t = path && path.length ? path[0] : e.target;
     var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
     var type = t && t.type ? String(t.type).toLowerCase() : '';
-    if (tag === 'textarea' || (t && t.isContentEditable) || (tag === 'input' && (type === 'text' || type === 'search'))) return;
+    if (tag === 'textarea' || (t && t.isContentEditable) || (tag === 'input' && (type === 'text' || type === 'search' || type === 'number'))) return;
     if (undo()) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -2669,7 +2937,7 @@
             });
             // Tooltip hint so the affordance is discoverable on hover for
             // users who don't know the ew-resize cursor convention.
-            nameEl.title = 'Drag or scroll to scrub ' + entry.property + ' (Shift = ×10, Esc = revert)';
+            nameEl.title = 'Drag to change ' + entry.property + ', or Alt+wheel (Shift = ×10, Esc = revert)';
           }
 
           // Warning icon for !important properties
@@ -2721,6 +2989,14 @@
           });
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
+          // A token menu: the page's design tokens that fit this property.
+          var tokSel = tokenSelect(entry.property, function(v) {
+            applyInlineStyleEdit(entry.property, v);
+            dot.style.display = 'inline-block';
+            resetBtn.style.display = 'inline-block';
+            section.updateChanged(countCategoryChanges(entries));
+          });
+          if (tokSel) row.appendChild(tokSel);
 
           resetBtn.addEventListener('click', function(e) {
             e.stopPropagation();
@@ -3238,6 +3514,11 @@
 
     // Hex input commit on Enter or blur
     function commitHexInput() {
+      // A token typed in the field is applied as written.
+      if (/^var\(--[\w-]+\)$/.test(hexInput.value.trim())) {
+        if (typeof onChange === 'function') onChange(hexInput.value.trim());
+        return;
+      }
       var newParsed = parseColor(hexInput.value);
       if (newParsed) {
         if (hasAlpha) {
@@ -3317,7 +3598,20 @@
   // For custom properties (--*), infers a range of 0 to 4x the current value
   // (minimum range of 0-100 when the value is 0).
   // Returns {min, max, step}.
+  // getRangeForProperty: the px ranges below, rescaled for rem/em (16px
+  // base) and % so a 1.25rem or 33.3% value keeps its precision instead of
+  // rounding to the px step.
   function getRangeForProperty(property, currentValue, unit) {
+    var r = pxRangeForProperty(property, currentValue, unit);
+    if (property === 'line-height') return r;
+    if (unit === 'rem' || unit === 'em') {
+      return { min: r.min / 16, max: Math.max(r.max / 16, Math.abs(parseFloat(currentValue) || 0) * 2), step: 0.05 };
+    }
+    if (unit === '%') return { min: Math.min(0, r.min), max: Math.max(100, parseFloat(currentValue) || 0), step: 0.1 };
+    return r;
+  }
+
+  function pxRangeForProperty(property, currentValue, unit) {
     if (property === 'line-height' && unit) {
       return unit === 'px' ? LINE_HEIGHT_LENGTH_RANGE : LINE_HEIGHT_EM_RANGE;
     }
@@ -4332,12 +4626,24 @@
   // captures the original value on first edit, and updates the changes array.
   function applyVariableEdit(name, newValue, scopeElement, scopeSelector) {
     var key = name + '|' + scopeSelector;
+    if (!state.undoing) {
+      var now = Date.now();
+      var top = state.history[state.history.length - 1];
+      if (!(top && top.variable && top.element === scopeElement && top.property === name && now - top.at < 800)) {
+        state.history.push({ element: scopeElement, property: name, variable: true, scopeSelector: scopeSelector,
+          prevInline: scopeElement.style.getPropertyValue(name), at: now });
+      } else {
+        top.at = now;
+      }
+    }
 
     // Capture original on first edit
     if (!state.originalValues[key]) {
       state.originalValues[key] = {
         value: getComputedStyle(scopeElement).getPropertyValue(name).trim(),
-        scopeElement: scopeElement
+        scopeElement: scopeElement,
+        inline: scopeElement.style.getPropertyValue(name).trim(),
+        source: authoredSource(scopeElement, name, scopeElement.style.getPropertyValue(name).trim())
       };
     }
 
@@ -4358,7 +4664,8 @@
         property: name,
         scope: scopeSelector,
         original: state.originalValues[key].value,
-        current: newValue
+        current: newValue,
+        source: state.originalValues[key].source
       });
     }
 
@@ -4403,6 +4710,12 @@
         orig.scopeElement.style.removeProperty(name);
       }
     }
+    // A resize preview on the selected element goes too.
+    try {
+      var rstore = window.__devtool_override_store;
+      var roid = state.selectedElement && state.selectedElement.getAttribute('data-devtool-oid');
+      if (rstore && roid && rstore.read(roid)) rstore.pop(roid);
+    } catch (e) { /* no store */ }
     state.originalValues = {};
     state.changes = [];
     updateAttachButton();
@@ -5168,6 +5481,10 @@
       changes: state.changes.slice(),
       screenshots: { before: state.beforeScreenshotId, after: afterScreenshotId }
     });
+    // Undoing one of these later changes the page but not the attachment.
+    for (var hi = 0; hi < state.history.length; hi++) {
+      if (state.history[hi].element === state.selectedElement && !state.history[hi].resize) state.history[hi].attached = true;
+    }
     // Attached changes are the AI's now: start a fresh ledger, so a second
     // attach sends only what changed since (from the value the first one set)
     // and never the same change twice.
@@ -5316,6 +5633,7 @@
     hidePanel: hidePanel,
     discoverCSSVariables: discoverCSSVariables,
     authoredSource: authoredSource,
+    authoredSourceFor: authoredSourceFor,
     undo: undo,
     setScope: setScope,
     editScopeLabel: editScopeLabel,
