@@ -91,6 +91,20 @@ That is what agnt's playbooks do *(Pro)*:
 | `renewal-recovered` | A renewal is declined and paid days later | The app shows the failed renewal, then the subscription is active again |
 | `outage-slow-recovery` | The provider is down, then slow, then well | The app does not claim the checkout worked, and sells again once the provider is up |
 
+Stripe-only playbooks go further into the cases that trip integrations:
+
+- `webhook-forged`: a bad signature, a 10-minute-old event and a changed body
+  before the real one. The app must refuse the first three.
+- `unknown-event`: a signed event type the app has no handler for.
+- `processing-then-failed`: a SEPA debit that is processing, then settles or
+  fails. Processing is not paid.
+- `refund-fails-later` and `refund-too-much`: a refund that bounces back, and
+  one Stripe refuses.
+- `renewal-lost`: every renewal retry fails and the subscription is canceled.
+- `zero-decimal`: 500 JPY is charged as 500, not 50000.
+- `discount-total`: with promotion codes, the order records Stripe's total.
+- `card-declined`: the order stays payable after a decline.
+
 Each run reports every check as passed, failed or not checked, with what agnt
 saw and why it matters. The same `seed` replays the same ids and faults. The
 payment playbooks run against the Stripe mock; the webhook, timeout and

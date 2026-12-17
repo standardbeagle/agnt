@@ -66,7 +66,12 @@ tool will show you that when it happens. agnt makes it happen on request:
 - `webhook-never` loses it and checks the app finds out about the payment
   another way.
 
-These run against the Stripe and PayPal mocks and are agnt Pro. Outside a
+- `webhook-forged` sends a bad signature, a 10-minute-old event and a changed
+  body before the real one, and checks the app refuses all three (Stripe).
+- `unknown-event` sends a signed event type the app has no handler for, and
+  checks the app accepts it rather than failing.
+
+The first four run against the Stripe and PayPal mocks; all are agnt Pro. Outside a
 playbook, every webhook a mock sends is in its log with your app's status code
 and answer, and a webhook your app refuses is tried again, so you can see a
 handler that fails before its retry.

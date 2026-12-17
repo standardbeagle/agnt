@@ -24,6 +24,7 @@ bounces, rate limits and outages on demand are agnt Pro.
 | Mocks an email provider's HTTP API | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Postmark, SendGrid, Resend, Mailgun, Amazon SES |
 | Real addresses that receive from anywhere | No | Not found in docs | Yes | Yes | No; everything stays on your machine |
 | SMS | Not found in docs | Not found in docs | Yes, real numbers | Yes, real numbers | Twilio SMS mock; texts appear in the Outbox |
+| Opens emailed links like a mail scanner, another device or a reused link | Not found in docs | Not found in docs | Not found in docs | Not found in docs | `link-*` playbooks *(Pro)* |
 | HTML compatibility, spam and link checks | Yes | HTML and spam checkers | Message analysis | Email quality checks | No |
 | Failure injection | SMTP errors (Chaos) | Not found in docs | Not found in docs | Not found in docs | Provider errors, bounces, outages *(Pro)* |
 | Provider bounce and delivery webhooks to your app | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Yes, for Postmark, SendGrid, Resend and Mailgun |
@@ -58,11 +59,10 @@ vendor's site.*
   same paths offline.
 - **Mailtrap** adds device previews and HTML and spam checkers to its hosted
   sandbox.
-- **Sign-in and reset links.** MailSlurp's
+- **Sign-in and reset links across the internet.** MailSlurp's
   [magic-link guide](https://www.mailslurp.com/blog/what-is-an-email-magic-link/)
-  covers expiry, resend and corporate mail scanners. agnt's Outbox shows each
-  link's address for your AI to follow through the dev proxy, but agnt has no
-  built-in scanner simulation.
+  covers testing expiry, resend and corporate mail scanners with real inboxes
+  in CI. agnt's link playbooks run only against your app on this machine.
 - **Deliverability.** Whether your mail lands in the inbox depends on DNS,
   reputation and content. A local mock cannot tell you that.
 
@@ -86,6 +86,13 @@ these paths locally:
   fault lets the mock capture the message and drop the connection. Your app can
   then ask the mock's Postmark Messages API whether the message already went,
   the same call it would make to Postmark.
+- **Links opened the way they really get opened** *(Pro)*. Six `link-*`
+  playbooks start your sign-up, reset or sign-in flow, take the link out of
+  the email any email mock captured, and open it: first as a mail scanner
+  (HEAD, then GET, no cookies), after a resend, cut short, twice, expired, on a
+  device with no session or someone else's, at a bounced address, and under a
+  resend flood with account probing. Each then checks your app's state, for
+  example that the scanner's visit did not use up the token.
 - **What was sent, read by your AI** (free). Every call, request and response is
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and

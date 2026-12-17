@@ -22,7 +22,7 @@ cases during development, and says what each is best at.
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Check a timed-out charge, a lost webhook or a lost email answer | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
+| Check a timed-out charge, a lost webhook, a lost email answer or a scanned sign-in link | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [link playbooks](/compare/email-testing#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
 
 agnt is one of these tools: an open-source local tool that your AI coding assistant
 (Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
@@ -70,8 +70,9 @@ What sets it apart:
 - **Failures on demand** *(Pro)*. A fault makes one mock answer with an error
   status, slow down, drop the connection, or do the work and lose the answer.
 - **Playbooks that check your app** *(Pro)*. A playbook drives your running app
-  through one failure, such as a webhook that never arrives, and reports
-  whether the order ended in the right state.
+  through one failure, such as a webhook that never arrives, a forged webhook,
+  a price in yen or a sign-in link a mail scanner opened first, and reports
+  whether your app ended in the right state.
 - **Your AI reads the evidence.** The `mocks` tool gives your coding assistant
   every call, every webhook and your app's answers, so it can find and fix the
   handling.
