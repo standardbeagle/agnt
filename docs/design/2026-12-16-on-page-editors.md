@@ -80,7 +80,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 { property, scope,            // scope: '' | ':hover' | ':focus-visible' | ':active' | '@media <cond>'
   original, current,          // CSS text as authored/previewed
   token, source, resize?,     // as today
-  layersOff?: [{id, css}],    // §2a: turned-off shadow layers, kept across popover close/reopen and undo
+  layersOff?: [{id, css, index}], // §2a: turned-off shadow layers with their position among all layers, kept across popover close/reopen and undo
   tracksNote?: string,        // §2c
   fontNote?: string,          // §3
   seenAt?: number,            // §4: px width the edit was made at in the frame
@@ -90,10 +90,13 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 **`state.ruleEdits` entry (§1):**
 
 ```js
-{ id, rule /* CSSRule */, sheetFingerprint, selector, property, priority,
-  original, current, source, matches, members: [elementRef], attached: bool,
-  snapshots: [{historyStep, cssText}] }
+{ id, rule /* CSSRule, in memory only */, sheetFingerprint, selector, property,
+  scope /* always '' in v1: base scope only */, priority, original, current, source,
+  matches, members: [elementRef], attached: bool,
+  steps: [{historyStep, props: [{property, value, priority}]}] }
 ```
+
+`elementRef` is a DOM node in memory. It is serialised as `{xpath, fingerprint: {tag, id, classes, testid}}` in attachments and frame messages.
 
 **History step:**
 
@@ -112,7 +115,7 @@ Undo walks `subs` in reverse.
 **Frame channel messages (§4):**
 - `{t:'hello', epoch}`;
 - `{t:'sync', epoch, element, changes, revisions}`;
-- `{t:'op', epoch, opId, key, base, change}`;
+- `{t:'op', epoch, opId, seq, key, base, change}`;
 - `{t:'ack', opId, result:'applied'|'stale', current, revision}`;
 - `{t:'barrier', epoch, opId, action:'undo'|'redo'|'attach'|'reset', element}`;
 - `{t:'barrier-ack', opId, result, sync}`;
@@ -133,7 +136,8 @@ Undo walks `subs` in reverse.
 
 **Rule edit, opt-in.**
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
-- **Add to a rule** is offered for a property no shared rule declares yet. It lists the readable rules that match every selected element, ordered by how few other elements each also matches, and the user picks one.
+- **Add to a rule** is offered for a property no shared rule declares yet. It lists the readable rules that match every selected element and whose enclosing conditions are true now (`matchMedia` for `@media`, `CSS.supports` for `@supports`; rules inside `@container` are not offered in v1). They are ordered by how few other elements each also matches, and the user picks one.
+- **Effective on every member.** After a rule edit is previewed, each member's computed value is read. If the rule loses on some members (a stronger rule wins), the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. Nothing is queued for a member where the preview didn't show.
 - Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
 - The button is hidden when that rule is in a cross-origin sheet, since it cannot be read.
 
@@ -145,9 +149,9 @@ Undo walks `subs` in reverse.
 
 The page then shows what the source change will do: elements where a stronger rule wins stay unchanged on the page, as they will in the source.
 
-- **Restoring the rule.** † Each history step saves the rule's declaration block (`rule.style.cssText`) as it was before that step.
-  - **Undo.** Undo is last-in-first-out, so undoing the newest step writes that snapshot back exactly, shorthands included.
-  - **Resetting one row** (not last-in-first-out) restores only that property. It writes back the property's value and priority from the snapshot taken before the rule's first edit. When that property was written as part of a shorthand (`padding`, `background`) and no other edited property shares the shorthand, the shorthand text is written back instead. Otherwise the property is written as a longhand, with a notice saying so.
+- **Restoring the rule.** Each history step saves, for each property it changes, that property's value and priority before the step, as `{property, value, priority}`. A shorthand edit saves each longhand it touches. agnt never writes the whole declaration block (`cssText`) back. A change the application makes to another property of the same rule while the edit is queued is therefore left alone by undo and reset.
+  - **Undo** writes back only the properties that step changed, from its saved values.
+  - **Resetting one row** restores only that property, from the value saved by the rule's first step that changed it. When that property was authored inside a shorthand (`padding`, `background`) and no other edited property shares the shorthand, the shorthand's saved longhands are all written back. Otherwise the property is written as a longhand, with a notice saying so.
 - **Base scope only in v1.** Rule edits are offered only in the base scope.
   - **Why.** The page's own `:hover` or `@media` rule edited in place shows nothing unless that state or width is active. Inspect's forced-state attribute works through agnt's scoped rules, not the page's `:hover` selector. The user would queue a change they cannot see, which breaks I1 and I3.
   - **In a state or width scope**, only per-element edits are offered. They preview through agnt's scoped rules as today, and the `shared:` line names the page's rule.
@@ -166,7 +170,8 @@ The page then shows what the source change will do: elements where a stronger ru
   - the declaration still holds the value agnt wrote. Both sides are compared after the CSSOM normalises them: the value agnt wrote is re-read from a scratch declaration on agnt's own detached `CSSStyleSheet`, so `#fff` and `rgb(255, 255, 255)`, or `0` and `0px`, are equal and do not fail the check.
 - **After Attach.** † An attached rule edit belongs to the AI, which will rewrite the rule and so set off HMR. Revalidation therefore stops for it, and it is never converted. Only rule edits not yet attached are revalidated.
 - **If it fails** (HMR replaced or rewrote the sheet before Attach), the conversion happens at once:
-  - the edit becomes per-element changes on the members still on the page, each with an agnt preview, so the page keeps showing it (I1);
+  - the edit becomes per-element changes on the members still on the page where the rule edit was winning when it was made, each with an agnt preview, so the page keeps showing it (I1). Members where it was losing are left unchanged, so the conversion never forces a value that the page wasn't showing;
+  - members that have left the DOM are named in the notice and kept in the attachment with `elementGone`, never dropped silently;
   - the mapping is recorded in the history step, so undo reverts the per-element changes it became;
   - a notice says `The stylesheet was reloaded; the change now applies to the 3 elements selected when you made it`.
 
@@ -181,12 +186,13 @@ The page then shows what the source change will do: elements where a stronger ru
 
 **Data model.**
 - Per-element changes stay in each element's ledger.
-- Rule edits live in `state.ruleEdits`, a list of `{rule (the CSSRule), selector, property, scope, original, priority, current, source, matches, members}`.
+- Rule edits live in `state.ruleEdits`, in the shape given in §0's contracts. That section is the one definition.
+- **Rule edits and the frame (§4).** While a frame session is open for an element, Apply to the rule and Add to a rule are disabled for any selection that includes it. A frame session can't open for an element that is a member of an unattached rule edit. The frame is a separate document that never shows agnt's in-place rule preview, so it would show the element wrongly. The notice says `Attach or undo the rule edit first`.
 - Attach covers every element with queued changes, selected or not.
 
 ### Grouping, so a 200-element edit is one message, not 200
 
-- **One block per identical change.** Per-element changes with the same property, scope, original, current and rule are attached as one `style-edit` block.
+- **One block per identical change.** Per-element changes with the same property, scope, original, current and rule are attached as one `style-edit` block. Originals and currents are compared after the CSSOM normalises them (the same scratch declaration as revalidation), so `#fff` and `rgb(255, 255, 255)` group together.
 - **Every element is listed**, one line each: selector, tag, id, classes, and text cut to 40 characters, marked with `…`. No element is ever left out, so at the 200-element cap a block is about 20 KB.
 - **Message size.** A whole message over 64 KB (several large blocks) is refused before sending, with the reason. The user can send the attachments in several messages, since each chip in the panel can be sent on its own.
 - **Go fields:**
@@ -289,6 +295,11 @@ The outcome:
   4. The re-parsed specified value must equal the model, so a misread that renders the same is still caught.
 
   The check is skipped with the same notice when the width is not active.
+
+  What each guard proves:
+  - The sentinel (on open) proves the preview path is effective here, so two ineffective writes can't pass as equal.
+  - The probe check proves the browser renders `out` the way it renders the value it read back.
+  - The field-semantics tables, which are independent of the serialiser, prove the fields mean what the editor shows. A parser and serialiser that share a mistake are caught there, not by the probe.
 - **If either fails,** the edit is refused with a notice and not queued.
 
 **Field-semantics tables.** Each parser has a table of inputs with the expected field values, for example `blur: 24px, spread: 0`. The table is checked independently of the serialiser, so a parser and serialiser sharing one mistake (blur and spread swapped in both) still fails a test.
@@ -331,7 +342,7 @@ The outcome:
 - **AI line.** The change line reads `    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)`.
 - **Undo** turns it back on, before or after Attach (I2).
 
-**Go field:** `styleChange.LayersOff []string`.
+**Go field:** `styleChange.LayersOff []offLayer`, where `offLayer` is `{ID string; CSS string; Index int}`, matching the JS contract.
 
 ### 2b. Gradients
 
@@ -444,7 +455,8 @@ The picker makes no network request of its own. The list is built from:
 1. readable `@font-face` rules;
 2. the families in computed styles, walking at most 2,000 elements, with the cap stated in the footer;
 3. `document.fonts`;
-4. families named in the page's stacks that are installed. Browsers cannot list installed fonts, so a named family counts as installed when canvas text measured in `"<family>", G` differs from plain `G` for at least two of the three generics `monospace`, `serif` and `sans-serif`. A family that is itself the default for one generic still differs from the other two, so it is not rejected. Canvas measurement never loads a web font; a family that is not installed matches all three;
+4. families named in the page's stacks that are installed. Browsers cannot list installed fonts, so a named family counts as installed when canvas text measured in `"<family>", G` differs from plain `G` for at least two of the three generics `monospace`, `serif` and `sans-serif`. A family that is itself the default for one generic still differs from the other two, so it is not rejected.
+   - **Never measured if it could load.** Canvas measurement of a family that has any `FontFace` in `document.fonts` could start loading it. So this test runs only for names with no `FontFace` at all. `document.fonts` lists the faces of every `@font-face` rule, cross-origin ones included, so a family that may be a web font is never measured. With no face declared, the name can only resolve to an installed font, and measuring it fetches nothing;
 5. the generic families.
 
 ### Showing a family without fetching it
@@ -466,6 +478,8 @@ The weight strip works the same way:
 **Already loaded, or a system font.** Choosing it sets `font-family` to a full stack: the family, then the rest of the existing stack.
 
 **Not loaded.** Choosing it asks first: `Using Fraunces makes the browser load it from fonts.gstatic.com (declared in /fonts.css). Use it?`
+
+**More subsets.** A family whose faces for the sample text are loaded may still need other `unicode-range` subsets for the element's own text. When any face of the chosen family isn't loaded, choosing it goes through the confirm as well: `may load more of Fraunces for this element's text`.
 
 **Cross-origin stylesheet.** When the declaring stylesheet is cross-origin, as Google Fonts usually is, its `@font-face` rules can't be read, and a `FontFace` doesn't expose its URL. The confirm then names the `<link>` element's `href`, which is always readable: `Using Fraunces makes the browser download it; it is declared in a stylesheet agnt cannot read (https://fonts.googleapis.com/css2?family=Fraunces). Use it?`
 - **Confirmed:** the change is queued, and the AI line says `font: Fraunces is declared in /fonts.css and was loaded for this preview`.
@@ -512,7 +526,9 @@ The width is chosen and then verified.
 
 **Ordering, versions and retries.**
 - **Op ids.** Every op carries `{epoch, opId, key, base}`. `opId` is unique; `key` is the element, property and scope.
-- **One op in flight per key.** Further edits to that key while one is in flight are coalesced into the next op, sent when the answer arrives. Keys are independent, so a lost op never blocks other keys.
+- **Committed adjustments are never merged.** Live movement during a drag is a preview in the frame and isn't sent. Each committed adjustment (§0, I2) is its own op, so it is one history step, as in the main window.
+- **A global order.** Each op carries `seq`, a number the frame assigns in commit order within the epoch. The main editor applies ops strictly in `seq` order: an op that arrives early is held until the gap fills, or until the frame resends. History order therefore always equals commit order across keys. Committing width A, then B, then color C makes three steps, A, B, C, and Undo reverts C first.
+- **Keys.** Ops for one key are sent in order. A lost op is resent with its `seq`. Ops after it wait in the main editor rather than being applied around the gap.
 - **Versions.** `base` is the main editor's revision for that key as the frame last heard it. The main editor applies an op only if `base` equals its current revision, then bumps the revision; otherwise it answers `stale` with the current value. Reset and undo in the main editor bump revisions too, so a delayed op can never revive an edit.
 - **Answers.** The main editor records every op's result by `opId`. A resend gets the recorded answer; it is never applied twice.
 - **Lost answers.** The frame resends an unanswered op, with the same `opId`, after 1 s, then 2 s, then 4 s. It never rolls back on its own. After the last resend it shows `Connection to the page lost: edits paused` and stops taking edits.
@@ -620,14 +636,16 @@ For the panel:
 | Slice | Contains | Depends on | Size |
 |---|---|---|---|
 | E1 | Panel layout (5) and the popover/menu placement shared by everything after it | — | M |
-| E7a | Multi-select, selection and per-element edits (§1 "Selecting", "Per element", grouping, Mixed for scalar rows, handles). Most-used, so it comes early | E1 | M |
+| E7a | Multi-select, selection and per-element edits (§1 "Selecting", "Per element", grouping, Mixed for scalar rows, handles with the auto→px switch, caps). Most-used, so it comes early | E1 | L |
 | E5 | Font picker (3) | E1 | M |
-| E2a | Shared base (2.0): tokenizer, probe guard on the element, emit guard, token flow, popover session | E1 | L |
+| E2a | Shared base (2.0): a CSS Syntax Level 3 tokenizer, the probe guard on the element, the emit guard, token flow, the popover session | E1 | L |
 | E2b | Box-shadow and text-shadow (2a) | E2a | M |
 | E3 | Gradients (2b) | E2a | M |
 | E4 | Grid tracks, gap, overlay (2c) | E2a | L |
 | E6 | Show at this width with the channel protocol (4) | E1 | L |
-| E7b | Rule edits in place, base scope only, with revalidation; Mixed for the structured rows from E2b–E5 | E7a, E2a–E5 | L |
+| E7b | Rule edits in place, base scope only, with revalidation; Mixed for the structured rows of shadow, gradient, grid and font | E7a, E2b, E3, E4, E5 | L |
+
+Each parser and serialiser (shadow, gradient, grid) is built and sized in its own slice (E2b, E3, E4), not in E2a.
 
 **Done when, per slice:**
 - the slice's tests in its section pass;
@@ -662,6 +680,8 @@ The two Inspect demos are re-rendered in E1 and in E7b.
 | The layout change breaks demos and tests | `data-property-row` and `data-property-control` are kept. Demos are re-rendered in E1 |
 
 ## 8. Out of scope for v1
+
+Already covered by existing controls, so not part of this spec: padding and margin (the four-side box-model row), border-radius (numeric rows per corner), and flex alignment (the layout dropdowns added in `4123137c`).
 
 These are left out on purpose, not overlooked:
 - grid item placement and span, and `grid-template-areas`;
