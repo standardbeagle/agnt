@@ -64,6 +64,10 @@ var faultMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OP
 // part of agnt Pro, like the playbooks. While a playbook runs it owns the
 // faults, so none can be added.
 func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
+	if err := s.beginMutation(""); err != nil {
+		return Fault{}, err
+	}
+	defer s.leaseMu.RUnlock()
 	if !s.advanced() {
 		return Fault{}, fmt.Errorf("injecting faults into a mock is part of agnt Pro (%s); `agnt license status` shows what is installed", PlaybookCapability)
 	}
@@ -210,6 +214,10 @@ func reachesAnOp(ops []Op, path string, methods []string) bool {
 // ClearFaults removes the faults the tool installed on a service, or on every
 // service when service is empty. With an id it removes only that fault.
 func (s *Set) ClearFaults(service, id string) error {
+	if err := s.beginMutation(""); err != nil {
+		return err
+	}
+	defer s.leaseMu.RUnlock()
 	if service != "" && s.servers[service] == nil {
 		return fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
 	}

@@ -1,0 +1,235 @@
+package crawlsafe
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/config"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCrawlLiveKeyRedaction(t *testing.T) {
+	for name, prefix := range map[string]string{"mollie": "live_", "paddle": "pdl_live_apikey_", "stripe": "sk_live_"} {
+		t.Run(name, func(t *testing.T) {
+			in := fixture()
+			in.Config.Crawl.Providers = []string{name}
+			provider := ProviderTable(in.Config)[name]
+			key := provider.CredentialVars[0]
+			value := prefix + strings.Repeat("x", 30)
+			if name == "paddle" {
+				value = prefix + strings.Repeat("x", 26) + "_" + strings.Repeat("y", 12)
+			}
+			for _, launch := range []bool{false, true} {
+				if launch {
+					in.FS = fstest.MapFS{}
+					in.Record["812"][key] = LaunchCredential(provider, value)
+				} else {
+					in.FS = fstest.MapFS{".env": {Data: []byte(key + "=" + value)}}
+				}
+				report := Preflight(t.Context(), in)
+				require.Equal(t, Guarded, report.State)
+				require.Contains(t, report.Results[3].Refusal, "("+prefix+"…)")
+				for _, r := range report.Results {
+					for _, field := range []string{r.ID, r.Status, r.Evidence, r.Refusal} {
+						require.NotContains(t, field, value)
+					}
+				}
+				b, err := json.Marshal(report)
+				require.NoError(t, err)
+				require.NotContains(t, string(b), value)
+			}
+		})
+	}
+}
+
+func TestCrawlProviderURLProof(t *testing.T) {
+	cfg := &config.AgntConfig{Crawl: &config.CrawlConfig{BaseURLEnv: map[string][]string{"stripe": {"AGNT_MOCK_STRIPE_URL"}, "resend": {"MAIL_URL"}}}}
+	table := ProviderTable(cfg)
+	mock := func(string) string { return "http://localhost:3123" }
+	rec := EnvRecord{"web": {"AGNT_MOCK_STRIPE_URL": mock(""), "STRIPE_API_BASE": mock("")}}
+	r := B5([]string{"stripe", "postmark"}, table, mock, rec, nil, "")
+	require.Equal(t, "unverified", r.Status)
+	for _, name := range []string{"stripe", "postmark"} {
+		require.Contains(t, r.Refusal, fmt.Sprintf("declare base-url-env for %s: the variable your app reads its %s base URL from", name, name))
+	}
+	rec["web"]["MAIL_URL"] = "HTTP://LOCALHOST:3123/"
+	require.True(t, B5([]string{"resend"}, table, mock, rec, nil, "").OK)
+	for _, bad := range []string{"https://localhost:3123", "http://localhost:3124", "http://other:3123", mock("") + "/path"} {
+		rec["web"]["RESEND_API_URL"] = bad
+		files := EnvFiles{"RESEND_API_URL": {{source: ".env", value: mock("")}}}
+		require.Equal(t, "fail", B5([]string{"resend"}, table, mock, rec, files, "file").Status)
+	}
+	require.Contains(t, B4([]string{"stripe", "postmark"}, table, nil, nil).Refusal, "stripe")
+}
+
+func TestCrawlOnlyBackendRecords(t *testing.T) {
+	for _, key := range []string{"STRIPE_API_KEY", "STRIPE_API_BASE", "OIDC_ISSUER"} {
+		in := fixture()
+		in.Record["unrelated"] = map[string]string{key: "other"}
+		require.Equal(t, Verifying, Preflight(t.Context(), in).State, key)
+	}
+}
+
+func TestCrawlPinSet(t *testing.T) {
+	in := fixture()
+	in.Resolver.(lookup)["localhost"] = []net.IP{net.ParseIP("::1"), net.ParseIP("127.0.0.2"), net.ParseIP("127.0.0.2")}
+	report := Preflight(t.Context(), in)
+	require.Equal(t, []Endpoint{{Host: "localhost", Port: 80}, {Host: "api.dev.example", Port: 4000}}, report.Endpoints)
+	r := Receipt{Pins: report.Pins}
+	require.ElementsMatch(t, []string{"::1", "127.0.0.2"}, r.Pins["localhost"])
+	require.Equal(t, "127.0.0.2", r.Pins.Preferred()["localhost"])
+	now := Receipt{Pins: Pins{"localhost": {"127.0.0.2", "::1", "::1"}, "api.dev.example": {"127.1.2.3"}}}
+	require.Empty(t, r.Changed(now))
+	now.Pins["localhost"] = []string{"127.0.0.2"}
+	require.Contains(t, r.Changed(now), "pinned")
+}
+
+func TestCrawlEnvDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "app"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "app", ".env.local"), []byte("NESTED=ok"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "values"), []byte("LINKED=ok"), 0600))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "values"), filepath.Join(dir, ".env.link")))
+	require.NoError(t, os.Symlink("..", filepath.Join(dir, "app", "loop")))
+	for _, name := range strings.Fields(".git node_modules vendor dist build .next .agnt target") {
+		require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name, ".env"), []byte("invalid"), 0600))
+	}
+	files, err := ReadEnvFiles(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Equal(t, "app/.env.local", files["NESTED"][0].source)
+	require.Equal(t, "ok", files["LINKED"][0].value)
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, ".env.outside")))
+	_, err = ReadEnvFiles(os.DirFS(dir))
+	require.ErrorContains(t, err, "outside")
+}
+
+func TestCrawlEnvDirectoryLimit(t *testing.T) {
+	fs := fstest.MapFS{}
+	for i := range 5000 {
+		fs[fmt.Sprintf("d%d", i)] = &fstest.MapFile{Mode: os.ModeDir}
+	}
+	_, err := ReadEnvFiles(fs)
+	require.ErrorContains(t, err, "5000")
+}
+
+func TestCrawlDotenvSyntax(t *testing.T) {
+	data := `A="a\"b\\c\n
+d" # end
+B='literal\n#'
+C=a#b # comment
+D= # comment
+E=#value
+F=` + strings.Repeat("z", 100000)
+	read := func(s string) (EnvFiles, error) { return ReadEnvFiles(fstest.MapFS{"app/.env": {Data: []byte(s)}}) }
+	files, err := read(data)
+	require.NoError(t, err)
+	for key, want := range map[string]string{"A": "a\"b\\c\n\nd", "B": `literal\n#`, "C": "a#b", "D": "", "E": "#value"} {
+		require.Equal(t, want, files[key][0].value)
+	}
+	require.Len(t, files["F"][0].value, 100000)
+	for _, bad := range []string{`G="unfinished`, `G='ok'junk`, strings.Repeat("a", 1<<20)} {
+		_, err = read(data + "\n" + bad)
+		require.ErrorContains(t, err, "app/.env line 8")
+	}
+}
+
+func TestCrawlProviderDisclosure(t *testing.T) {
+	r := Report{State: Verifying}
+	c := config.CrawlConfig{Providers: []string{"stripe", "postmark"}, Canaries: config.Canaries{"stripe": "/one", "postmark": "/two"}}
+	calls := 0
+	require.NoError(t, r.Verify(&c, "run", func() error { return nil }, func(string, string) error { calls++; return nil }, func(string) []Call { return []Call{{ID: fmt.Sprint(calls)}} }))
+	require.Equal(t, Breakable, r.State)
+	require.Contains(t, r.ResidualRisk, "\nstripe has a documented live key shape")
+	require.Contains(t, r.ResidualRisk, "\npostmark has no documented live key shape. B4 relies on the mock's configured token")
+}
+
+func TestCrawlEmptyCanaries(t *testing.T) {
+	r := Report{State: Verifying}
+	require.NoError(t, r.Verify(&config.CrawlConfig{}, "", nil, nil, nil))
+	require.Equal(t, Breakable, r.State)
+	require.Equal(t, []Result{pass("B7", "no providers declared")}, r.Results)
+}
+
+func TestCrawlPreflightOpensNoConnection(t *testing.T) {
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer ln.Close()
+	in := fixture()
+	in.ProxyTarget = "http://" + ln.Addr().String()
+	in.Owner.(owners)[ln.Addr().(*net.TCPAddr).Port] = in.Project
+	require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	require.NoError(t, ln.SetDeadline(time.Now().Add(50*time.Millisecond)))
+	conn, err := ln.Accept()
+	if conn != nil {
+		conn.Close()
+		t.Fatal("preflight connected to backend")
+	}
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+}
+
+func TestCrawlLaunchPrefixes(t *testing.T) {
+	table := ProviderTable(fixture().Config)
+	for name, prefix := range map[string]string{"stripe": "rk_test_", "mollie": "test_", "paddle": "pdl_sdbx_apikey_", "paypal": ""} {
+		class := Test
+		if prefix == "" {
+			class = Unknown
+		}
+		require.Equal(t, "\x00"+name+"\x00"+string(class)+"\x00"+prefix, LaunchCredential(table[name], prefix+strings.Repeat("z", 25)))
+	}
+}
+
+func TestCrawlCandidateSources(t *testing.T) {
+	for _, key := range []string{"STRIPE_API_BASE", "AGNT_MOCK_STRIPE_URL", "OIDC_ISSUER"} {
+		t.Run(key, func(t *testing.T) {
+			in := fixture()
+			id, safe := "B5", in.MockURL("stripe")
+			if key == "OIDC_ISSUER" {
+				id, safe = "B6", in.IssuerURL
+			}
+			in.Record["812"][key] = "wrong"
+			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=" + safe)}}
+			refuse(t, in, id, "fail", "812")
+			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=wrong")}}
+			for precedence, first := range map[string]string{"file": ".env", "process": "812"} {
+				in.Config.Crawl.EnvPrecedence = precedence
+				r := Preflight(t.Context(), in)
+				require.Contains(t, strings.Split(r.Results[len(r.Results)-1].Refusal, "\n")[0], first)
+			}
+			in.Record["812"][key] = safe
+			refuse(t, in, id, "fail", ".env")
+		})
+	}
+}
+
+func TestCrawlEnvUnrelatedLinks(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink("missing", filepath.Join(dir, "broken")))
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "outside")))
+	_, err := ReadEnvFiles(os.DirFS(dir))
+	require.NoError(t, err)
+}
+
+func TestCrawlEnvSkippedDirs(t *testing.T) {
+	fs := fstest.MapFS{}
+	for _, dir := range strings.Fields(".venv .cache __pycache__ .tox coverage") {
+		fs[dir+"/.env"] = &fstest.MapFile{Data: []byte("IGNORE=1")}
+	}
+	files, err := ReadEnvFiles(fs)
+	require.NoError(t, err)
+	require.Empty(t, files)
+}
+
+func TestCrawlEnvBareKey(t *testing.T) {
+	files, err := ReadEnvFiles(fstest.MapFS{".env": {Data: []byte("KEY\nEMPTY=")}})
+	require.NoError(t, err)
+	require.NotContains(t, files, "KEY")
+	require.Len(t, files["EMPTY"], 1)
+}

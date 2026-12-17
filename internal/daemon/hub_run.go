@@ -201,6 +201,10 @@ func (d *Daemon) registerAgntCommands() error {
 		return err
 	}
 
+	if err := register(hubpkg.CommandDefinition{Verb: protocol.VerbCrawl, SubVerbs: routerSubVerbs(d.crawlActions()), Description: "Check or verify crawl safety", Handler: d.hubHandleCrawl}); err != nil {
+		return err
+	}
+
 	// DESIGNLIB command (the design library, Pro)
 	if err := register(hubpkg.CommandDefinition{
 		Verb:        "DESIGNLIB",

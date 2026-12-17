@@ -1,0 +1,378 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/target"
+	cdp "github.com/chromedp/chromedp"
+	"github.com/gorilla/websocket"
+
+	"github.com/standardbeagle/agnt/internal/chromedp"
+	"github.com/standardbeagle/agnt/internal/coverage/crawl"
+	"github.com/standardbeagle/agnt/internal/crawlsafe"
+)
+
+type crawlGuard struct {
+	mode            crawlsafe.State
+	origins         map[string]bool
+	blocked         func(string)
+	stop            func(string)
+	documentRefused func()
+	refusalBytes    int
+}
+
+func crawlOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return ""
+	}
+	port := u.Port()
+	switch u.Scheme {
+	case "ws", "http":
+		u.Scheme = "http"
+		if port == "" {
+			port = "80"
+		}
+	case "wss", "https":
+		u.Scheme = "https"
+		if port == "" {
+			port = "443"
+		}
+	default:
+		return ""
+	}
+	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+func guardedCrawl(base string, blocked, stop func(string)) *crawlGuard {
+	origin := crawlOrigin(base)
+	return &crawlGuard{mode: crawlsafe.Guarded, origins: map[string]bool{origin: true}, blocked: blocked, stop: stop}
+}
+
+// Only construct this mode after verification, with B2's API origins.
+func breakableCrawl(base, issuer string, m *projectMocks, verifiedAPIs []string, blocked, stop func(string)) *crawlGuard {
+	g := guardedCrawl(base, blocked, stop)
+	g.mode = crawlsafe.Breakable
+	var origins []string
+	if m != nil && m.Set != nil {
+		origins = m.Origins()
+	}
+	for _, raw := range append(append(origins, issuer), verifiedAPIs...) {
+		if origin := crawlOrigin(raw); origin != "" {
+			g.origins[origin] = true
+		}
+	}
+	return g
+}
+
+func crawlScheme(raw string) string {
+	scheme, _, ok := strings.Cut(raw, ":")
+	if ok {
+		if u, err := url.Parse(scheme + ":"); err == nil && u.Scheme != "" {
+			return u.Scheme + ":"
+		}
+	}
+	return "unknown scheme"
+}
+
+func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
+	origin := crawlOrigin(raw)
+	var scheme string
+	if origin == "" {
+		scheme = crawlScheme(raw)
+		switch scheme {
+		case "data:", "blob:", "about:":
+			return true, ""
+		}
+	}
+	allowed := origin != "" && g.origins[origin]
+	if allowed && g.mode == crawlsafe.Guarded {
+		allowed = method == "GET" || method == "HEAD" || method == "OPTIONS"
+		if document {
+			u, _ := url.Parse(raw)
+			allowed = allowed && crawl.SkipReason(u.EscapedPath()) != "unsafe"
+		}
+	}
+	if !allowed {
+		clean, _, _ := strings.Cut(raw, "?")
+		clean, _, _ = strings.Cut(clean, "#")
+		g.blocked(clean)
+		// End a noisy crawl instead of silently dropping refusals or retaining
+		// an unbounded list in the design library.
+		g.refusalBytes += len(clean) + 1
+		if g.refusalBytes > 1<<20 {
+			return false, "crawl refusal log exceeded 1 MiB"
+		}
+		if document && g.documentRefused != nil {
+			g.documentRefused()
+		}
+		if origin == "" {
+			return false, "off-allowlist request to " + scheme
+		}
+		if g.mode == crawlsafe.Breakable {
+			return false, "off-allowlist request to " + origin
+		}
+	}
+	return allowed, ""
+}
+
+func crawlBrowserFlags(pins map[string]string) map[string]string {
+	var rules []string
+	for host, ip := range pins {
+		if strings.Contains(ip, ":") {
+			ip = "[" + ip + "]"
+		}
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		rules = append(rules, "MAP "+host+" "+ip)
+	}
+	sort.Strings(rules)
+	if len(rules) == 0 {
+		return nil
+	}
+	return map[string]string{"host-resolver-rules": strings.Join(rules, ", ")}
+}
+
+// chromedp drops flattened events for sessions it did not itself attach.
+// Use a dedicated browser CDP connection to own the entire guard tree,
+// including popups. The profile belongs to this one fresh Chrome process.
+func (g *crawlGuard) install(sess *chromedp.AutomationSession) error {
+	ctx := sess.Context()
+	data, err := os.ReadFile(filepath.Join(sess.Config().UserDataDir, "DevToolsActivePort"))
+	if err != nil {
+		return err
+	}
+	port, path, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	n, err := strconv.Atoi(strings.TrimSpace(port))
+	if err != nil || !strings.HasPrefix(path, "/devtools/browser/") {
+		return errors.New("invalid Chrome debugging endpoint")
+	}
+	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	ws, _, err := dialer.DialContext(ctx, fmt.Sprintf("ws://127.0.0.1:%d%s", n, path), nil)
+	if err != nil {
+		return err
+	}
+	// Keep interception attached until Chrome exits. Detaching a live
+	// target can release its paused requests.
+	stop := g.stop
+	var once sync.Once
+	g.stop = func(reason string) {
+		once.Do(func() {
+			if err := sess.Stop(context.Background()); err != nil {
+				reason += ": " + err.Error()
+			}
+			stop(reason)
+		})
+	}
+	ready := make(chan struct{})
+	failed := make(chan error, 1)
+	root := cdp.FromContext(ctx).Target.TargetID
+	go func() {
+		err := g.serveSession(ctx, ws, root, ready)
+		failed <- err
+		if ctx.Err() == nil {
+			g.stop("crawl guard stopped: " + err.Error())
+		}
+		ws.Close()
+	}()
+	select {
+	case <-ready:
+		return nil
+	case err := <-failed:
+		return err
+	case <-time.After(10 * time.Second):
+		g.stop("Chrome guard setup timed out")
+		return errors.New("Chrome guard setup timed out")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type guardSocket interface {
+	Close() error
+	ReadJSON(any) error
+	WriteJSON(any) error
+	SetWriteDeadline(time.Time) error
+}
+
+type guardEvent struct {
+	ID      int             `json:"id"`
+	Session string          `json:"sessionId"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+	Error   *struct {
+		Code    int
+		Message string
+	} `json:"error"`
+}
+
+// Invalid interception IDs are benign only for request dispositions.
+func staleDisposition(code int, message string) bool {
+	message = strings.TrimSuffix(message, ".")
+	switch code {
+	case -32602:
+		return message == "Invalid InterceptionId"
+	case -32001:
+		return message == "Session with given id not found"
+	case -32000:
+		switch message {
+		case "Session closed. Most likely the page has been closed", "Target closed", "Session detached", "No target with given id found", "Inspected target navigated or closed":
+			return true
+		}
+	}
+	return false
+}
+
+func (g *crawlGuard) serveSession(ctx context.Context, ws guardSocket, root target.ID, ready chan struct{}) error {
+	// Cancellation must also interrupt an idle ReadJSON.
+	stopClose := context.AfterFunc(ctx, func() { ws.Close() })
+	defer stopClose()
+	return g.serve(ws, root, ready)
+}
+
+// A single reader/writer owns command IDs. Advance each target's setup
+// only on success, so no child can resume ahead of its own Fetch guard.
+func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) error {
+	type command struct {
+		method string
+		setup  *target.Info
+		then   func() error
+	}
+	next := 0
+	pending := map[int]command{}
+	send := func(session, method string, params any, setup *target.Info, then func() error) error {
+		next++
+		pending[next] = command{method, setup, then}
+		msg := map[string]any{"id": next, "method": method, "params": params}
+		if session != "" {
+			msg["sessionId"] = session
+		}
+		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		return ws.WriteJSON(msg)
+	}
+	attach := target.SetAutoAttach(true, true).WithFlatten(true)
+	patterns := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}})
+	if err := send("", "Target.setAutoAttach", attach, nil, nil); err != nil {
+		return err
+	}
+	for {
+		var e guardEvent
+		if err := ws.ReadJSON(&e); err != nil {
+			return err
+		}
+		cmd := pending[e.ID]
+		delete(pending, e.ID)
+		if e.Error != nil {
+			code := e.Error.Code
+			disposition := cmd.method == "Fetch.continueRequest" || cmd.method == "Fetch.failRequest"
+			child := cmd.setup != nil && cmd.setup.TargetID != root
+			childGone := child && (code == -32000 || code == -32001)
+			if (disposition || childGone) && staleDisposition(code, e.Error.Message) {
+				continue
+			}
+			if code == -32601 && cmd.method == "Fetch.enable" {
+				switch cmd.setup.Type {
+				case "worker":
+					// Dedicated workers inherit interception from the parent page.
+					if err := cmd.then(); err != nil {
+						return err
+					}
+					continue
+				case "shared_worker", "service_worker":
+					reason := "a " + cmd.setup.Type + " started, which the crawl guard cannot intercept"
+					g.stop(reason)
+					return errors.New(reason)
+				}
+			}
+			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, code, e.Error.Message)
+		}
+		if then := cmd.then; then != nil {
+			if err := then(); err != nil {
+				return err
+			}
+			continue
+		}
+		var err error
+		switch e.Method {
+		case "Target.attachedToTarget":
+			var a target.EventAttachedToTarget
+			if err = json.Unmarshal(e.Params, &a); err != nil {
+				return err
+			}
+			if a.TargetInfo == nil || a.SessionID == "" {
+				return errors.New("invalid attached target")
+			}
+			session := string(a.SessionID)
+			resume := func() error {
+				if a.TargetInfo.TargetID == root {
+					select {
+					case <-ready:
+					default:
+						close(ready)
+					}
+				}
+				if a.WaitingForDebugger {
+					return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, nil)
+				}
+				return nil
+			}
+			children := func() error { return send(session, "Target.setAutoAttach", attach, a.TargetInfo, resume) }
+			enable := func() error {
+				return send(session, "Network.enable", struct{}{}, a.TargetInfo, children)
+			}
+			err = send(session, "Fetch.enable", patterns, a.TargetInfo, enable)
+		case "Fetch.requestPaused":
+			var req fetch.EventRequestPaused
+			if err = json.Unmarshal(e.Params, &req); err != nil {
+				return err
+			}
+			if req.Request == nil {
+				return errors.New("missing paused request")
+			}
+			if allowed, reason := g.allow(req.Request.URL, req.Request.Method, req.ResourceType == network.ResourceTypeDocument); allowed {
+				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID), nil, nil)
+			} else {
+				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)
+				if err == nil && reason != "" {
+					g.stop(reason)
+					return errors.New(reason)
+				}
+			}
+		case "Network.webSocketCreated":
+			var socket network.EventWebSocketCreated
+			if err = json.Unmarshal(e.Params, &socket); err != nil {
+				return err
+			}
+			// Fetch cannot intercept sockets. Apply the same origin set here.
+			if origin := crawlOrigin(socket.URL); origin == "" || !g.origins[origin] {
+				if origin == "" {
+					origin = crawlScheme(socket.URL)
+				}
+				clean, _, _ := strings.Cut(socket.URL, "?")
+				clean, _, _ = strings.Cut(clean, "#")
+				g.blocked(clean)
+				reason := "off-allowlist WebSocket to " + origin
+				g.stop(reason)
+				return errors.New(reason)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}

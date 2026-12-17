@@ -1574,3 +1574,11 @@ func (c *Client) secRun(raw []byte, err error) (*secaudit.RunStatus, error) {
 	}
 	return &st, nil
 }
+
+// Crawl checks or verifies one project's crawl environment.
+func (c *Client) Crawl(action string, filter protocol.DirectoryFilter, proxyID string, seed uint64) (map[string]any, error) {
+	payload := outboxScope(filter)
+	payload["proxy_id"] = proxyID
+	payload["seed"] = seed
+	return c.conn.Request(protocol.VerbCrawl, action).WithJSON(payload).JSON()
+}

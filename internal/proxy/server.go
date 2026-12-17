@@ -155,6 +155,9 @@ type ProxyServer struct {
 	// needs the current address after a restart calls liveAddr() instead.
 	boundAddr atomic.Pointer[string]
 
+	// A non-nil snapshot restricts every upstream dial during verification.
+	dialPin atomic.Pointer[map[string]string]
+
 	// Backend connection pools, for FlushConnections and Stop. Exactly one is
 	// set: tlsFallback for an HTTPS target without skip-tls-verify (it owns a
 	// verifying and a non-verifying pool), baseTransport otherwise. Both are
@@ -613,23 +616,21 @@ func NewProxyServer(config ProxyConfig) (*ProxyServer, error) {
 			transport = transport.Clone()
 			baseTransport = transport
 		}
+		originalProxy := transport.Proxy
+		if originalProxy != nil {
+			transport.Proxy = func(r *http.Request) (*url.URL, error) {
+				if ps.dialPin.Load() != nil {
+					return nil, nil
+				}
+				return originalProxy(r)
+			}
+		}
 		originalDialContext := transport.DialContext
 		if originalDialContext == nil {
 			var d net.Dialer
 			originalDialContext = d.DialContext
 		}
-		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err == nil && isLocalhost(host) {
-				// Try IPv4 first for localhost
-				conn, err := originalDialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", port))
-				if err == nil {
-					return conn, nil
-				}
-				// Fall back to original behavior if IPv4 fails
-			}
-			return originalDialContext(ctx, network, addr)
-		}
+		transport.DialContext = ps.upstreamDialer(originalDialContext)
 	}
 
 	// Configure transport timeouts for dev server proxying.
@@ -1364,4 +1365,45 @@ func (ps *ProxyServer) restartDelay() time.Duration {
 	}
 	jitter := time.Duration(float64(base) * (0.75 + rand.Float64()*0.5))
 	return jitter
+}
+
+// SetDialPin restricts new upstream connections to this run's loopback
+// answers. Retire existing pools so even a warm HTTP/2 connection cannot
+// carry a subsequent canary to an earlier address.
+func (ps *ProxyServer) SetDialPin(pins map[string]string) {
+	snapshot := make(map[string]string, len(pins))
+	for host, ip := range pins {
+		snapshot[strings.ToLower(host)] = ip
+	}
+	ps.dialPin.Store(&snapshot)
+	ps.FlushConnections()
+}
+
+func (ps *ProxyServer) ClearDialPin() {
+	ps.dialPin.Store(nil)
+	ps.FlushConnections()
+}
+
+type upstreamDialFunc func(context.Context, string, string) (net.Conn, error)
+
+func (ps *ProxyServer) upstreamDialer(originalDialContext upstreamDialFunc) upstreamDialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if pins := ps.dialPin.Load(); pins != nil {
+			ip := net.ParseIP((*pins)[strings.ToLower(host)])
+			if err != nil || !ip.IsLoopback() {
+				return nil, fmt.Errorf("crawl dial pin refused host %q", host)
+			}
+			return originalDialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		}
+		if err == nil && isLocalhost(host) {
+			// Try IPv4 first for localhost
+			conn, err := originalDialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", port))
+			if err == nil {
+				return conn, nil
+			}
+			// Fall back to original behavior if IPv4 fails
+		}
+		return originalDialContext(ctx, network, addr)
+	}
 }

@@ -941,6 +941,74 @@ config load. The block is read on each `stop` and `edit`, so a change needs no
 restart. If `.agnt.kdl` cannot be read at that moment, the built-in rules
 still run and the message says the project rules were skipped.
 
+## Crawl safety (`crawl` in `.agnt.kdl`)
+
+**Use `breakable true` only for a disposable, isolated environment.** By
+approving this setting with `agnt allow`, the operator attests that the
+environment is safe to reset. C1 checks the environment and mock wiring.
+Breakable writes and script execution are unavailable until a later phase.
+
+```kdl
+scripts {
+    reset-db {
+        run "npm run reset-test-db"
+    }
+}
+mocks {
+    services {
+        stripe
+        postmark
+    }
+}
+crawl {
+    breakable true
+    providers "stripe" "postmark"
+    issuer-env "OIDC_ISSUER"
+    env-precedence "file"
+    api-origins "http://127.0.0.1:4000"
+    credentials {
+        stripe "STRIPE_SECRET_KEY" "STRIPE_API_KEY"
+    }
+    base-url-env {
+        stripe "STRIPE_API_BASE"
+    }
+    canaries {
+        stripe "/api/products"
+        postmark "/api/mail/templates"
+    }
+    reset "reset-db"
+}
+```
+
+- Use `no-sign-in true` instead of `issuer-env` for an app without sign-in.
+  Otherwise the named variable must match the project's dev-oidc issuer.
+- List additional HTTP(S) backends in `api-origins`, without paths. Each
+  backend, including the proxy target, must resolve only to loopback and
+  belong to a managed process of this project or a descendant.
+- List mock services under `providers`. Optional `credentials` and
+  `base-url-env` entries name the variables the app reads. The generic
+  `AGNT_MOCK_<SERVICE>_URL` remains checked. Supply documented test credentials
+  or a configured mock token. agnt checks every assignment in
+  backend launch records and project `.env*` files, including nested files
+  except `*.example` and `*.sample`. Every provider URL must match its mock
+  and every issuer value must match dev-oidc when sign-in is enabled.
+  A live key or conflicting URL fails verification even if another source
+  has a safe value. `env-precedence` only controls which source is reported
+  first for a variable, either `"file"` (default) or `"process"`.
+- Declare one read-only GET path per provider in `canaries`. The app should
+  forward `X-Agnt-Crawl-Run` to the corresponding mock for attribution.
+  `reset` must name a declared script. Verification resets only the mocks.
+- After editing the config, approve it again and restart managed backends
+  so their launch records reflect the approved variables and tokens.
+
+agnt cannot verify
+
+- server-to-server calls to services that are **not** declared providers;
+- credentials the app reads from places other than its env and `.env*` files, such as a secrets manager or a config file;
+- a database that is not disposable.
+
+See the [crawl tool](mcp-tools.md#crawl-tool) for checks and receipts.
+
 ## Mocks (`mocks` in `.agnt.kdl`; runtime: `internal/mocks/`, `internal/daemon/mocks.go`)
 
 Runs stand-ins for external services on loopback. User guide:

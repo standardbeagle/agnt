@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -16,26 +17,87 @@ import (
 const maxLogged = 8 << 10
 
 var (
-	liveKeyRe = regexp.MustCompile(`\b(sk|rk|pk)_live_`)
+	liveKeyPatterns = map[string]*regexp.Regexp{
+		"stripe": regexp.MustCompile(`^(sk|rk|pk)_live_`),
+		"paddle": regexp.MustCompile(`^pdl_live_apikey_`),
+		"mollie": regexp.MustCompile(`^live_[A-Za-z0-9]{20,}`),
+	}
+	liveKeyRe      = requestKeyPattern()
+	jsonByteEscape = regexp.MustCompile(`\\u00[0-9a-fA-F]{2}`)
 	// secretRe finds credentials that can turn up in a body or a URL. The
 	// prefix stays, so the log still says which kind of key was used. Each
 	// prefix is specific enough not to eat ordinary words: a Resend key has
 	// an inner underscore that a Stripe refund id (re_...) does not, and a
 	// Mailgun key is 32 hex digits.
-	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b`)
+	secretRe = regexp.MustCompile(`\b((?:sk|rk)_(?:test|live)_|pk_live_|pdl_live_apikey_|whsec_|SG\.|A21AA)[A-Za-z0-9_\-.+/=]{4,}|\b(re_)[A-Za-z0-9]{4,}_[A-Za-z0-9]{8,}|\b(key-)[0-9a-f]{32}\b|\b(live_)[A-Za-z0-9]{20,}`)
 	// digitsRe finds runs of digits, with single spaces or dashes between.
 	digitsRe = regexp.MustCompile(`\d(?:[ -]?\d){12,60}`)
 	cvcRe    = regexp.MustCompile(`(?i)("?(?:cvc|cvv|security_code|card%5Bcvc%5D|card\[cvc\])"?\s*[:=]\s*"?)\d{3,4}`)
 )
 
+// LiveKeyPattern matches a credential from its start, or is nil for
+// providers with no documented live shape.
+func LiveKeyPattern(name string) *regexp.Regexp { return liveKeyPatterns[name] }
+
+func requestKeyPattern() *regexp.Regexp {
+	var parts []string
+	for _, re := range liveKeyPatterns {
+		parts = append(parts, strings.TrimPrefix(re.String(), "^"))
+	}
+	return regexp.MustCompile(`\b(?:` + strings.Join(parts, "|") + `)`)
+}
+
+// LiveKeyPrefix returns only the public portion of a matched live key.
+func LiveKeyPrefix(s string) string { return livePrefix(s) }
+
+// livePrefix keeps only the public prefix of a matched live key: the match
+// itself can be the whole credential, which must never reach a reply, the
+// log or a callback.
+func livePrefix(m string) string {
+	if m == "" {
+		return ""
+	}
+	for _, p := range []string{"pdl_live_apikey_", "sk_live_", "rk_live_", "pk_live_", "live_"} {
+		if strings.HasPrefix(m, p) {
+			return p
+		}
+	}
+	return "live key"
+}
+
 // liveKey returns the prefix of a live key found in a request, or "".
 func liveKey(h http.Header, query string, body []byte) string {
+	return livePrefix(findLiveKey(h, query, body))
+}
+
+func findLiveKey(h http.Header, query string, body []byte) string {
 	if user, pass, ok := (&http.Request{Header: h}).BasicAuth(); ok {
 		if m := liveKeyRe.FindString(user + " " + pass); m != "" {
 			return m
 		}
 	}
-	for _, s := range []string{h.Get("Authorization"), query, string(body)} {
+	for _, values := range h {
+		for _, v := range values {
+			if m := liveKeyRe.FindString(v); m != "" {
+				return m
+			}
+		}
+	}
+	for i, s := range []string{query, string(body)} {
+		if i == 1 && strings.Contains(s, `\u00`) {
+			unescaped := jsonByteEscape.ReplaceAllStringFunc(s, func(v string) string {
+				n, _ := strconv.ParseUint(v[4:], 16, 8)
+				return string(rune(n))
+			})
+			if m := liveKeyRe.FindString(unescaped); m != "" {
+				return m
+			}
+		}
+		if decoded, err := url.QueryUnescape(s); err == nil {
+			if m := liveKeyRe.FindString(decoded); m != "" {
+				return m
+			}
+		}
 		if m := liveKeyRe.FindString(s); m != "" {
 			return m
 		}
@@ -77,7 +139,7 @@ func redact(s string) string {
 		return m
 	})
 	s = cvcRe.ReplaceAllString(s, "${1}***")
-	return secretRe.ReplaceAllString(s, "${1}${2}${3}…")
+	return secretRe.ReplaceAllString(s, "${1}${2}${3}${4}…")
 }
 
 // cardIn says whether a run of digits holds a card number that is not a

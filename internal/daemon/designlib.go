@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,8 +15,6 @@ import (
 	proto "github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/css"
 	"github.com/chromedp/cdproto/dom"
-	"github.com/chromedp/cdproto/fetch"
-	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
@@ -25,6 +22,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/chromedp"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/crawlsafe"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
@@ -509,7 +507,8 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 
 	run := func() {
 		defer cancel()
-		d.runDesignCrawl(ctx, c, st, base, start, budget, !q.NoShots)
+		// The design-library link walk is guarded and has no verified receipt.
+		d.runDesignCrawl(ctx, c, st, nil, base, start, budget, !q.NoShots)
 	}
 	if !d.goTracked(run) {
 		cancel()
@@ -524,16 +523,19 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 		"view":   base + designlib.ViewPath}, nil
 }
 
-func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, base string, start []string, budget crawl.Budget, shots bool) {
-	started := time.Now()
-	st.BeginCrawl(start, !shots)
-	var v *designVisitor
-	sess := chromedp.NewSession(chromedp.SessionConfig{
-		ID: "design-library", URL: "about:blank", Headless: true,
+func newCrawlBrowser(profile string, pins crawlsafe.Pins) *chromedp.AutomationSession {
+	return chromedp.NewSession(chromedp.SessionConfig{
+		UserDataDir: profile, ExtraFlags: crawlBrowserFlags(pins.Preferred()), ID: "design-library", URL: "about:blank", Headless: true,
 		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
 		NoSandbox:  os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1",
 		Timeout:    designNavTimeout,
 	})
+}
+
+func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, base string, start []string, budget crawl.Budget, shots bool) {
+	started := time.Now()
+	st.BeginCrawl(start, !shots)
+	var v *designVisitor
 	finish := func(res crawl.Result, errText string) {
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
@@ -567,6 +569,15 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		c.running, c.current, c.lastErr = false, "", errText
 		c.mu.Unlock()
 	}
+	profile, err := os.MkdirTemp("", "agnt-crawl-*")
+	if err != nil {
+		finish(crawl.Result{Stopped: "error"}, err.Error())
+		return
+	}
+	defer os.RemoveAll(profile)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	sess := newCrawlBrowser(profile, pins)
 	if err := sess.Start(ctx); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "starting headless Chrome: "+err.Error())
 		return
@@ -574,7 +585,9 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer sess.Stop(context.Background())
 
 	v = &designVisitor{sess: sess, base: base, store: st, shots: shots, state: c}
-	if err := v.guardNavigation(); err != nil {
+	guard := guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
+	guard.documentRefused = func() { v.mu.Lock(); v.blockedDocuments++; v.mu.Unlock() }
+	if err := guard.install(sess); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "setting the crawl's navigation guard: "+err.Error())
 		return
 	}
@@ -590,6 +603,10 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			_ = st.Save()
 		}
 	})
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		finish(res, cause.Error())
+		return
+	}
 	finish(res, "")
 }
 
@@ -611,10 +628,11 @@ type designVisitor struct {
 	cssEnabled bool
 	// unshot holds variants a budget or a failed capture left without a
 	// screenshot, by fingerprint, so one variant on many pages counts once.
-	unshot    map[string]bool
-	redirects []string
-	mu        sync.Mutex
-	blocked   []string // navigations the guard refused
+	unshot           map[string]bool
+	redirects        []string
+	mu               sync.Mutex
+	blocked          []string // requests the guard refused
+	blockedDocuments int
 }
 
 // shotsMissing counts variants left without a screenshot that still have
@@ -660,11 +678,11 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 	v.mu.Lock()
-	blockedBefore := len(v.blocked)
+	blockedBefore := v.blockedDocuments
 	v.mu.Unlock()
 	if err := cdp.Run(navCtx, cdp.Navigate(v.base+path)); err != nil {
 		v.mu.Lock()
-		refused := len(v.blocked) > blockedBefore
+		refused := v.blockedDocuments > blockedBefore
 		v.mu.Unlock()
 		if refused {
 			// The guard refused where this page went (a redirect to /logout):
@@ -689,7 +707,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			v.mu.Lock()
-			refused := len(v.blocked) > blockedBefore
+			refused := v.blockedDocuments > blockedBefore
 			v.mu.Unlock()
 			if refused {
 				return nil, fmt.Errorf("%w: its content frame's navigation was refused", crawl.ErrSkipped)
@@ -814,48 +832,13 @@ func readDesignControl(ctx context.Context, id proto.NodeID, c *designlib.PageCo
 	}
 }
 
-// guardNavigation makes the browser refuse, before it is sent, every
-// document request (a link, a redirect, a frame) that leaves the proxy's
-// origin or whose path looks state-changing (crawl.SkipReason). The walker
-// already skips such links; this catches what the page does by itself: a
-// server redirect to /logout, a meta refresh, a script navigation.
-func (v *designVisitor) guardNavigation() error {
-	origin, err := url.Parse(v.base)
-	if err != nil {
-		return err
-	}
-	ctx := v.sess.Context()
-	cdp.ListenTarget(ctx, func(ev any) {
-		e, ok := ev.(*fetch.EventRequestPaused)
-		if !ok {
-			return
-		}
-		go func() {
-			act := cdp.ActionFunc(func(ctx context.Context) error { return fetch.ContinueRequest(e.RequestID).Do(ctx) })
-			if u, err := url.Parse(e.Request.URL); err != nil || u.Host != origin.Host || u.Scheme != origin.Scheme ||
-				crawl.SkipReason(u.EscapedPath()) == "unsafe" {
-				v.blockedNav(e.Request.URL)
-				act = cdp.ActionFunc(func(ctx context.Context) error {
-					return fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(ctx)
-				})
-			}
-			_ = cdp.Run(ctx, act)
-		}()
-	})
-	return cdp.Run(ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{
-		{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest},
-	}))
-}
-
 func (v *designVisitor) blockedNav(u string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if len(v.blocked) < 20 {
-		if i := strings.IndexAny(u, "?#"); i >= 0 {
-			u = u[:i]
-		}
-		v.blocked = append(v.blocked, u)
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		u = u[:i]
 	}
+	v.blocked = append(v.blocked, u)
 }
 
 // shoot screenshots the page's component variants that have none yet, most

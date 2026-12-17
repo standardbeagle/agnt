@@ -1,0 +1,505 @@
+# CSS state graph: every look a component can take
+
+Status: spec, revised 2026-12-17 after review round 2. Nothing here is built. Owner: the design library (Pro `component_extract`) and the app-centric crawl (`docs/design/2026-12-17-app-centric-crawl.md`).
+
+## The idea
+
+A CSS selector is a condition on an element's state: its classes, attributes and pseudo-classes, its ancestors and siblings, and the media, container and theme context it sits in. So a component's stylesheet already encodes the component's state space.
+
+agnt reads that state space out of the CSS and builds a graph of it: each node is one combination of state values, and each edge toggles one value. It renders the states worth rendering, and reports what only this view can show:
+- rules that never take effect;
+- states that look the same when a rule says they should differ;
+- states that break accessibility;
+- values that appear in a single state only.
+
+The result for each component is a **variant matrix taken from the real CSS**, with no stories to write.
+
+Four rules hold everywhere in this spec:
+
+1. **Say what was skipped.** Every report counts what it did not do, and why.
+2. **Rendering never touches the user's browser.** It runs only in a sealed, disposable headless context (§ 3). The editor's live preview is a separate, user-initiated edit through the editor's existing undo (§ 5).
+3. **Each kind of finding has its own evidence contract** (§ 6), and is claimed only when that contract is met. Anything weaker is listed as "possible", together with what was missing.
+4. **Correctness over speed.** When fidelity and budget conflict, agnt renders fewer states and reports more of them as skipped.
+
+## What exists today (verified 2026-12-17)
+
+| Fact | Where |
+|---|---|
+| **Component families.** The design library groups elements by kind plus a structural fingerprint (tag, role, the first 8 children, input type). It then splits each family into variants by computed style. | `internal/proxy/scripts/design-lib.js:301-319` (`structure`), `:530-537` (family and variant keys) |
+| **Variant style** has 9 fields: bg, bg_image, color, border, radius, padding, font, shadow, and height for controls. There is no outline, opacity, cursor or transform. | `design-lib.js:322-333` (`styleOf`) |
+| **The crawl forces `:hover` and `:focus`** with CDP `CSS.forcePseudoState`, on at most 24 controls per page. | `internal/daemon/designlib.go:749-820` (`maxChecks = 24`) |
+| **Only hover and focus state keys survive** when an observation is cleaned. | `internal/coverage/designlib/obs.go:328-333` |
+| **The variant record** carries `States map[string]Style`, `Contrast` and screenshots. | `internal/coverage/designlib/summary.go:51-66` |
+| **WCAG contrast** is computed only for two opaque hex colours. | `summary.go:759-777` |
+| **The CSSOM walk skips cross-origin sheets silently.** | `design-lib.js:435-445` |
+| **The crawl's own headless Chrome**, separate from the user's browser. Today it intercepts document requests only. | `designlib.go:531` (`chromedp.NewSession`), `:822-847` |
+| **The editor's state scopes**: base, `:hover`, `:focus-visible`, `:active`, this-window min and max width, and the page's `@media` breakpoints. It also has an authored-rule lookup. | `internal/proxy/scripts/style-editor.js:2689-2694`, `:1999-2015` |
+| **A pixel differ** with ignore regions. | `internal/snapshot/differ.go:11-26` |
+| **Licence capabilities** `whole_site` and `component_extract`. | `internal/license/gate.go:18,23` |
+| **The crawl spec**: state identification, bindings, audit, CI exit table and breakable mode. | `docs/design/2026-12-17-app-centric-crawl.md` §1, §2, §4, §7, §8 |
+
+**Protocol and framework facts.** These were researched by agy. Items marked **S0** are confirmed by a feasibility test before any product code is written.
+
+- **`CSS.forcePseudoState`** accepts these pseudo-classes:
+  - `active`, `hover`, `focus`, `focus-visible`, `focus-within`;
+  - `target`, `target-current`;
+  - `enabled`, `disabled`;
+  - `valid`, `invalid`, `user-valid`, `user-invalid`;
+  - `required`, `optional`, `read-only`, `read-write`, `in-range`, `out-of-range`;
+  - `visited`, `checked`, `indeterminate`, `placeholder-shown`, `autofill`, `link`, `open`;
+  - `buffering`, `stalled`.
+
+  Forcing applies only to the forced element, with one exception: forcing `focus` or `focus-within` also makes the element's ancestors match `:focus-within`. It works in shadow roots. It is cleared by passing `[]`, by removing the node, by `CSS.disable`, or by a root-frame navigation.
+
+  Sources: [CDP forcePseudoState](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-forcePseudoState), [Blink inspector_css_agent.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/core/inspector/inspector_css_agent.cc), [selector_checker.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/core/css/selector_checker.cc).
+
+  Whether a forced state **clears a naturally matching opposite state** (for example, forcing `enabled` on a natively `disabled` input) is not documented. **S0** tests it. States the test shows can't be forced cleanly are `not_rendered: not forceable`.
+- **`CSS.getMatchedStylesForNode`** returns `matchedCSSRules`, each with `matchingSelectors` and its rule's `media`, `containerQueries`, `supports`, `layers`, `scopes` and `nestingSelectors`. ([CDP](https://chromedevtools.github.io/devtools-protocol/tot/CSS/#method-getMatchedStylesForNode)) This spec does not rely on the order of `matchedCSSRules`.
+- **Keyboard focusability** is read from the Accessibility domain's `focusable` property (`Accessibility.getPartialAXTree`, [CDP Accessibility](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/)), not from the DOM domain. **S0** confirms that it agrees with a real Tab sequence on the fixtures.
+- **Isolation primitives:** `Target.createBrowserContext` (a disposable context), `Network.emulateNetworkConditions({offline: true})`, `Network.setBypassServiceWorker(true)` and the `Fetch` domain. Whether offline emulation also stops traffic on **already-open WebSocket and EventSource connections** is not documented. **S0** tests it, and § 3 refuses to render while such a connection is open unless the crawl is in breakable mode.
+- **Tailwind state variants are documented** ([v4 states](https://tailwindcss.com/docs/hover-focus-and-other-states), [v4 dark](https://tailwindcss.com/docs/dark-mode), [v4 responsive and container](https://tailwindcss.com/docs/responsive-design), [v3 states](https://v3.tailwindcss.com/docs/hover-focus-and-other-states)):
+  - state prefixes: `hover:`, `focus-visible:`, `aria-*:`, `data-*:` and `data-[...]:`;
+  - relational prefixes: `group-*` and `peer-*`, including named ones and `group-has-*`;
+  - context prefixes: `dark:` and `@container`.
+
+  In v4, `hover:` is wrapped in `@media (hover: hover)`. The exact compiled selector shapes, such as v4's `:is(:where(.group):hover *)`, are taken from compiled fixtures in **S0**, not from memory.
+
+## 1. Model
+
+**Component and example.** A component is a design-library family (`design-lib.js:533`), with its variants and example elements.
+
+Every example has an **example identity**:
+- the route template, persona and fixture it was captured under (the crawl's TargetKey fields);
+- a stable selector;
+- its base variant.
+
+**Dimensions are computed per variant and merged per family** (§ 2), so a class one variant carries is not mistaken for another variant's state.
+
+**Dimension:**
+
+| Field | Meaning |
+|---|---|
+| `id` | Canonical id: anchor, kind and normalised name. Examples: `self.class.btn--primary`, `self.attr.data-state`, `ancestor(.group).pseudo.hover`. |
+| `kind` | One of the kinds below. |
+| `values` | `off`/`on` for flags, or the attribute's values as the rules name them plus `absent`. |
+| `anchor` | `self`, `ancestor(<stable selector>)`, or `sibling(<stable selector>, adjacent\|general)`. |
+| `source` | The rules that introduced it. |
+| `confidence` | `high`, `medium`, `global` or `low` (§ 2). |
+
+The `kind` values are:
+- `class`;
+- `attr-value`: one multi-valued dimension per attribute;
+- `attr-present`;
+- `pseudo`;
+- `keyboard-focus`: one logical dimension that forces `focus` and `focus-visible` together, the way a real Tab does;
+- `context`;
+- `media`: `prefers-color-scheme`, `prefers-reduced-motion`, `forced-colors`, the `hover` and `pointer` features, and width ranges;
+- `container`.
+
+An attribute's values are one dimension, so they are exclusive by construction.
+
+**Exclusive groups** across dimensions come from only two sources:
+1. an exhaustive model binding (§ 4);
+2. a project declaration in `.agnt.kdl`, such as `design-library { exclusive "btn--sm" "btn--md" "btn--lg" }`.
+
+Declared groups must be disjoint. Overlapping groups are refused when the config loads, which is what keeps the counting in § 4 exact. BEM naming (`--sm`/`--md`/`--lg`) is shown as "probably exclusive (naming)" but is never used to prune states.
+
+**Logical assignment and evidence:**
+- An **assignment** is one value per dimension, serialised canonically (dimensions sorted by id, then `id=value`). Its hash is the **logical key**.
+- **Evidence** is one capture of an assignment, keyed by family, example identity, base variant, assignment and environment. Environment means viewport width, the emulated media values and the Chrome version.
+- Several pieces of evidence can share a logical key; each is kept.
+- A dimension the capture did not measure is recorded as `unknown`, never as base. For example, a live capture doesn't know which pseudo-classes held.
+- **Edges** connect evidence that has the same example identity and environment and differs in exactly one dimension.
+
+**The evidence record** (new `StateGraph`, versioned `designlib.states/1`) holds:
+- the assignment and its logical key;
+- the example identity;
+- the environment;
+- the matched rules, from `getMatchedStylesForNode`, with the selector index that matched and its at-rule context;
+- the computed longhands for the tracked set: today's fields plus `outline-*`, `opacity`, `filter`, `cursor`, `transform`, `text-decoration`, `visibility`, `pointer-events`, `width` and `height`;
+- the screenshot with its padded rect (§ 3), plus contrast, target size and tokens;
+- `reachable`, with its evidence (§ 4);
+- `render`: `pure`, `impure: <reason>`, or `not_rendered: <reason>`;
+- `origin`: `rendered` or `captured`.
+
+The new record sits **beside** today's hover/focus `States` map. It doesn't replace it, so the existing crawl output keeps working unchanged (`obs.go:328-333`). Once S2 ships, `readStates`' hover and focus capture becomes the first two pseudo dimensions.
+
+## 2. Extraction: from stylesheets to dimensions
+
+**One stylesheet pipeline. The browser parses all CSS.**
+
+1. **Sheets.** CDP `CSS.styleSheetAdded` enumerates document, shadow-root and adopted sheets, each with its owner.
+2. **Rules.**
+   - Same-origin and constructed sheets are walked through CSSOM `cssRules`, recursing into `@media`, `@container`, `@supports`, `@layer`, `@scope` and nested style rules.
+   - Cross-origin sheets are read with `CSS.getStyleSheetText`, loaded into a `new CSSStyleSheet()` with `replaceSync`, and then walked the same way.
+   - An `@import`ed sheet arrives as its own `styleSheetAdded`.
+   - Any sheet that can't be read either way is listed as **unread**, by URL.
+3. **Nesting.** Nested selectors are made absolute the way the CSS Nesting spec does it. Each `&` becomes `:is(<parent>)`. A nested selector with no `&` gets `& ` prepended if it begins with a combinator (`> .x`, `+ .x`, `~ .x`), and `& ` (descendant) otherwise. CDP's `nestingSelectors` is used as a cross-check in tests. Anything that can't be resolved is counted as **unresolved**.
+4. **Selectors.** Each absolute selector list is parsed with **parsel** (MIT, about 2.3 kB gzipped, [GitHub](https://github.com/LeaVerou/parsel)), vendored with its licence. No Go library exposes a selector AST: cascadia and ericchiang/css are only matchers, and tdewolff/parse is a lexer.
+
+**Classifying each selector.** The steps run in order, per variant of the family, except that row 8 (structural) is checked first: a selector with any structural part is structural. Otherwise the first step that applies wins. Row 6 needs a BEM prefix match or an observation; a class with neither falls to row 7.
+
+| # | Subject compound (rightmost) | Result |
+|---|---|---|
+| 1 | Has a pseudo-element (`::before`, `::after`, `::placeholder`, …) | The rule styles a pseudo-element of the subject. It is classified on the originating compound by steps 2–8, and recorded with `pseudo-element: <name>`. Its effect is read from `pseudoElements` in the matched styles. |
+| 2 | Uses `:host`, `:host()` or `::slotted()` | **shadow-scoped**. Matched only inside the owning shadow root's host family. Otherwise recorded and counted. |
+| 3 | Only a type selector or `*`, plus state parts (`a:hover`, `button:disabled`) | **global**. Listed once, under "global states". |
+| 4 | Has a class carried by every example **of this variant**, and the rule has no other class (`.btn {…}`, `.hover\:bg-blue-600:hover`) | That class is an **anchor**. The remaining parts are state parts. This is how utility-first CSS works: `hover:bg-blue-600` is an anchor class of the variants that carry it, and `:hover` is the state. |
+| 5 | Has an anchor class **and** another class (`.btn.is-loading`) | The other class is a **modifier** of that anchor, and becomes a state dimension **even when every example carries it**. A rule that pairs it with the anchor is the evidence that it is a modifier. This guards the uniform-state family where, for example, every crawled button was loading. |
+| 6 | A single class C, not carried by every example (`.btn--primary`) | A **standalone modifier**, matched through a separate **prefix index** (BEM `block--mod`, `block__elem--mod`) against the family's anchors. Confidence `high` if C was observed on an example of this family and on no other family, `medium` if observed on several families, `low` (naming) if never observed but its prefix matches an anchor. |
+| 7 | State parts only, no class or type (`.is-active` with no owner, `[aria-busy]` alone) | **unresolvable**. Counted, not enumerated. |
+| 8 | Contains `:has()`, `:nth-*`, or `:not()`/`:is()`/`:where()` over structural arguments | **structural**. Recorded and counted, not varied. |
+
+**State parts inside `:is()`, `:where()` and `:not()` are read like plain state parts when their arguments are**:
+- simple state parts. These become `any-of` (or `none-of` for `:not`) over those parts. This is Tailwind v4's `:where()` wrapping.
+- a relational pattern: `<compound-with-state> *` (descendant) or `<compound-with-state> ~ *` / `+ *`. These become a `context` dimension anchored on that compound. This is Tailwind's compiled `group-*` and `peer-*`. The exact patterns come from the S0 compiled fixtures.
+
+**Other selector parts:**
+- **Ancestor and sibling compounds.** State parts on compounds other than the subject (`.dark .btn`, `.group:hover .x`, `.peer:checked ~ .x`) become `context` dimensions, anchored on that compound's stable part and keeping the combinator kind.
+- **Attributes** are split two ways. `[data-state]` with every example carrying it is stable presence. `[data-state=open]` and `[data-state=closed]` are values of one `attr-value` dimension, whatever the examples currently hold.
+- **At-rules.** `@media` and `@container` conditions become `media` and `container` dimensions. `@layer`, `@supports` and `@scope` are recorded but are not dimensions.
+- **Candidate check.** A rule applies to a variant when an example `matches()` the selector with its state parts removed, re-parsed by parsel. The browser does the match. If removing the state parts leaves nothing valid, the rule falls back to row 7.
+
+**Bounds.** These hold per crawl and are reported when hit:
+
+| Limit | Value | When hit |
+|---|---|---|
+| Rules indexed | 50,000 | The rest are counted as `not indexed` |
+| Dimensions per family | 32 | Kept by confidence, then by rule count. The rest are listed |
+| Values per dimension | 16 | Kept by rule count. The rest are listed |
+| Planning time per family | 2 s | Planning stops there and the remainder is listed |
+
+**Confidence:**
+- `high`: rows 4 and 5 on a variant with 3 or more examples, or row 6 observed on this family only.
+- `medium`: a variant with fewer than 3 examples (**thin**), a shared base class, or row 6 observed on several families.
+- `global`: row 3.
+- `low`: row 6 by naming only, or a rule that applies only through an ancestor or sibling chain with no family class in the subject.
+
+Findings are made only on `high` and `medium` dimensions, plus the probes in § 4, which don't depend on any rule. The report's first line gives the share of `low` and `global` dimensions and of thin variants.
+
+**JS-only states** (inline styles set by script, or classes with no rule) are not in the CSS. They enter only as captured evidence (§ 4). The report keeps "styled but never seen" separate from "seen but not styled by any rule". A conditional template class that no crawled instance carried is reported as "classes in source not seen at run time" only when the crawl's authoring step has read the source.
+
+## 3. Rendering: sealed and disposable
+
+**Where.** Only in the crawl's headless Chrome (`designlib.go:531`), in a **fresh browser context** (`Target.createBrowserContext`) per **evidence bundle** (§ 4). The context is disposed after the bundle. Nothing is reused across bundles, so one render can't contaminate another.
+
+**Sealing, in order:**
+1. Create the context.
+2. Enable auto-attach (`Target.setAutoAttach`, `flatten`) so that every frame, worker and service worker target is attached before it runs.
+3. Load the example's route with the crawl's setup (crawl spec §3). Personas and seeds need the crawl's **breakable** mode; in guarded mode, only routes that load with no setup are rendered, and the rest are `not_rendered: needs setup`.
+4. Wait for load to settle, then **seal**:
+   - `Network.emulateNetworkConditions({offline: true})` and `Network.setBypassServiceWorker(true)` on every attached target;
+   - `Fetch` interception on every attached target for all resource types.
+
+   While sealed, a request **for an image, font or stylesheet with method GET** is answered from the HTTP cache when it is cached, and otherwise failed. A missing hover background shows as a visible render difference, and the node is marked `impure: resource not cached` rather than wrong. Every other request is failed, and the bundle is marked `impure: the page made a request`.
+5. **Open channels.** If the page holds an open WebSocket, EventSource or WebTransport connection (from `Network.webSocketCreated` and the EventSource and WebTransport events since load), the bundle is **refused** (`not_rendered: open connection`) unless the crawl is in breakable mode. In breakable mode every outbound provider is verified as a mock (crawl spec §1), so a reaction can't reach anything real. S0 tests whether offline emulation also silences already-open connections; if it does, this refusal is relaxed in a later revision.
+
+**Freeze motion.**
+- Inject `*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}`.
+- Set `Animation.setPlaybackRate(0)`.
+- After each change, wait for two animation frames and `document.fonts.ready`.
+
+**Apply, in place.** The page is disposable, so states are applied to the example itself.
+
+1. **Fidelity gate.** Read the example with no change. If its tracked longhands differ from the crawl's capture of it, every node in the bundle is `impure: base differs`.
+2. **Self state:**
+   - classes and attributes are set directly;
+   - `pseudo` is forced with `forcePseudoState`;
+   - `keyboard-focus` forces `focus` and `focus-visible` together.
+3. **Ancestor context.** Apply the state to the nearest existing ancestor that matches the anchor's stable part. That means a forced pseudo on `.group`, or a class or attribute on `html` for `:root.dark`. With no such ancestor, the node is `not_rendered: needs ancestor <selector>`.
+4. **Sibling context.** Same as ancestor context, on the nearest preceding matching sibling. For `adjacent`, it must be the immediately preceding element.
+5. **Media.** `Emulation.setEmulatedMedia` sets `prefers-*`, `forced-colors`, `hover` and `pointer`. Widths use `Emulation.setDeviceMetricsOverride`. After applying, `matchMedia(<condition>).matches` is read back; a condition that doesn't read back true is `not_rendered: media not realised`.
+6. **Container.** Set the inline size of the element's nearest container whose name matches the query; for an unnamed query, the nearest container of any name. Then confirm with `getMatchedStylesForNode` that the rule's `containerQueries` entry matched.
+   - With no container of that name, the node is `not_rendered: needs container <name>`.
+   - After resizing, the element's border box must still intersect the document's scrollable area and lie inside that container. Otherwise the node is `impure: container resize`.
+
+**Watch, during the settle window of each node.** A node is `impure: <what>` if any of these happens:
+- the document or any open shadow root mutates in a way agnt didn't make itself (MutationObserver with `subtree`, `attributes`, `childList` and `characterData`);
+- a request is made while sealed;
+- a console error is logged.
+
+Property-only changes, canvas drawing and reactions that come after the window are **not detectable**. Findings about such elements are marked with that limit.
+
+**Read:**
+- the matched styles, including pseudo-elements;
+- the computed longhands (`CSS.getComputedStyleForNode`);
+- a screenshot of a **padded rect**: the border box grown by the larger of 16 px and, for every box-shadow, |offset| + blur + spread, plus `outline-width` + `outline-offset`. Pixels are compared only between screenshots taken at the same rect, at device scale factor 1, in sRGB.
+
+## 4. What to render: evidence bundles
+
+The planner schedules **evidence bundles**. A bundle is the set of renders on one example that one claim needs, and all its renders run in one sealed context. Bundles are deduplicated: when two bundles share a render, it runs once.
+
+| Bundle | Renders |
+|---|---|
+| **Base** | Each variant's example, unchanged |
+| **Rule witness** | For each `high` or `medium` rule: the smallest assignment that satisfies its state parts, **plus its counterfactual partner**, which is the same assignment minus the rule's last state part. A compound like `.btn.is-loading:hover` thus gets both `is-loading+hover` and `is-loading`. |
+| **Probes**, independent of any rule | `keyboard-focus` on every keyboard-focusable example (§ 6.2). `:disabled` and `[aria-disabled=true]` on every disableable example. `forced-colors: active` on the base and on the keyboard-focus render, which makes forced colours a four-render bundle. |
+| **Model tuples** | When a statewalk machine is bound to the family, each model state's **tuple** of bound values (never values combined across states), crossed with `keyboard-focus` |
+| **Pairwise** | A covering array over the remaining independent dimensions, excluding declared or model-exclusive combinations. Generated lazily, at most 2,000 candidates per family |
+| **Removal experiment** | For § 6.3, the node re-rendered with one declaration disabled through `CSS.setStyleTexts`, as one render per declaration examined |
+| **Captured** | Looks the crawl or a live session captured. No render is needed: the capture is the evidence |
+
+**Budget.** At most 64 renders per family and 600 per crawl. Bundles count by renders, removal experiments and forced-colour renders included.
+- **Allocation is deterministic.** Families are ordered by the number of their mandatory bundles (base, rule witness, probes), descending, with ties broken by family fingerprint. Each family gets min(its mandatory count, 64) while the crawl total allows. When the crawl total runs out, the remaining families get **zero** and are named in the report.
+- **Inside a family, the order is:**
+  1. base;
+  2. probes;
+  3. rule witnesses: `high` first, interactive pseudo-classes first, then by rule source order;
+  4. model tuples;
+  5. removal experiments for findings already indicated;
+  6. pairwise.
+
+  A bundle is all or nothing: a bundle that doesn't fit is skipped whole, not rendered in part.
+
+**The skipped report, per family.** It is exact for the supported constraint forms (attribute dimensions and declared or model groups, all disjoint):
+
+| Count | What it is |
+|---|---|
+| `raw` | The product of the value counts, as a big integer, so there's no overflow |
+| `infeasible` | Excluded by exclusive groups. Exact, because the groups are disjoint partitions |
+| `planned` | Distinct assignments in scheduled bundles |
+| `rendered_pure` | Planned and rendered pure |
+| `rendered_impure` | Planned and rendered impure, by reason |
+| `not_rendered` | Planned but not rendered, by reason: budget, needs setup, needs ancestor or sibling or container, media not realised, not forceable, open connection |
+| `not_planned` | raw − infeasible − planned |
+| `pairs` | Pairwise coverage, covered of total |
+| `rules_without_witness` | The rules left without a witness, named |
+
+The identities that must hold are planned = rendered_pure + rendered_impure + not_rendered, and raw = infeasible + planned + not_planned.
+
+**`reachable`:**
+- **`captured`**: the crawl or a live session captured this assignment on its measured dimensions. Unmeasured dimensions stay `unknown`. Captured evidence takes precedence.
+- **`model`**: the assignment equals a bound model state's tuple, optionally with pseudo or keyboard-focus added.
+- **`not-in-model`**: the model's binding for this dimension is declared `"exhaustive": true` (a new optional field in the crawl's bindings schema), and no model tuple carries this value.
+- **`unknown`**: everything else. Most vanilla projects are mostly `unknown`, and the report says so first.
+
+agnt sets no `pointer-events` of its own. Pointer states are never inferred to be unreachable.
+
+## 5. Where it appears
+
+- **Design library component page: Matrix tab.** It lists the family's dimensions as filter chips. Multi-valued dimensions show their values as chips. The main table has one row per evidence record, with columns for its non-base dimension values, a screenshot, and finding badges.
+  - **Compare view:** pick two dimensions to get a grid of their values, showing the base example in each cell.
+  - **Graph view:** uses the crawl's Mermaid renderer (crawl spec §6). Above 40 nodes it collapses to one node per dimension value.
+  - **Node detail:** clicking a record shows its matched rules, its longhand diff from base, its reachability evidence and its findings.
+- **MCP:** `design_library {action: "states", family, offset, limit}` returns dimensions, evidence, edges, findings and the skipped report, paged like the other design-library lists.
+- **`DESIGN.md`:** a per-component **States** section.
+- **Editor live preview.** This is user-initiated and in the user's own browser. Opening a record applies its class and attribute values to the selected element as an ordinary edit, through the existing Attach and undo machinery, and selects the matching existing scope (`:hover`, `:focus-visible`, `:active`, or a breakpoint). Pseudo and context states the live page can't show are displayed as agnt's screenshot, labelled "rendered by agnt in a test browser". The editor never forces state beyond what it already does today.
+
+## 6. Findings: one evidence contract per kind
+
+Every finding records its evidence records and its contract.
+
+### 6.1 Rules that never apply
+
+- **Not in the model.**
+  - **Contract:** a model is bound; the dimension's binding is exhaustive; and every value the rule needs is absent from all model tuples. This is a proof over the binding and the selector, and needs no render.
+  - **No contradiction:** no captured evidence has that value. If any does, the finding is dropped and the capture is reported instead.
+  - **Wording:** "`.btn.is-pending` styles a value the Button model's exhaustive binding never sets. Either the model lacks a state or the rule is left over."
+  - It is never called dead, and never called a defect.
+- **No match on the tested examples.**
+  - **Contract:** the rule's witness was `not_rendered: needs ancestor|sibling|container <x>` on every example of the family that was tested.
+  - **Wording:** "`.card .btn:hover` didn't match on the 12 tested examples: none has a `.card` ancestor. 3 examples on other pages were not tested." It names the tested and untested examples. It makes no claim about pages that weren't crawled.
+- **Unused here.** The rule matched in its witness, but no capture shows that assignment. This is counted only.
+
+### 6.2 States without a look
+
+- **No visible keyboard focus.** A *possible* WCAG 2.4.7 failure.
+  - **Contract:**
+    - the element is keyboard-focusable (Accessibility `focusable`, and not disabled, inert or hidden);
+    - in the pair base ↔ keyboard-focus, the computed `outline-style` is `none` or `outline-width` is 0;
+    - no tracked longhand differs, on the element or on any ancestor inside the padded rect;
+    - no pixel differs inside the padded rect (as defined below).
+  - **Pixel difference:** any pixel that differs by more than 8/255 in some channel, after a repeat-stability check (the same render taken twice must be identical, otherwise the pair is `impure: unstable pixels`). A single pixel counts, so 1 px focus rings are not missed.
+  - This needs no focus rule, so a global `*:focus{outline:none}` is caught.
+  - **Wording:** "possible". A script-drawn indicator, or one outside the padded rect, is not excluded.
+- **Disabled looks enabled** (a warning).
+  - **Contract:** in the probe pair base ↔ disabled, no difference in colour, background, opacity, filter, cursor or text-decoration, and no pixel differs.
+  - Worded as possibly deliberate.
+- **A rule with no visible effect.**
+  - **Contract:** in the rule-witness pair, the selector matched in the witness and not in its partner, and neither the tracked longhands nor the pixel clusters differ.
+  - **Wording:** "`.btn--primary:hover` matches but nothing you can see changes."
+
+### 6.3 Declarations without effect
+
+- **Contract:** a removal experiment on the witness render. agnt disables exactly one of rule R's declarations in the sealed context (`CSS.setStyleTexts`), re-renders and re-reads.
+  - **No change** in tracked longhands or pixels: that declaration had **no measured effect in this state**, on the tracked longhands and the padded rect. Descendants, untracked properties, frozen animations and painting outside the rect are not measured, and the report says so.
+  - **A change:** it is effective, and nothing is reported.
+- This acts on the real element, so custom properties, `em` units, `var()` and structural selectors all resolve as they really do. No scratch element is used.
+- **Wording:** "In state `hover`, `.btn:hover`'s `background-color` had no measured effect." No winning rule is named. Other matched rules that set the same property are listed as "also set by", unranked.
+- Experiments are budgeted (§ 4) and run only where § 6.2's "a rule with no visible effect", or a partial-effect check, points to them.
+
+### 6.4 Accessibility per state
+
+- **Contrast.**
+  - **Contract:** the painted background is known. That means:
+    - the foreground alpha is 1;
+    - the effective opacity up the tree is 1;
+    - no `filter` or `backdrop-filter` and no `mix-blend-mode` on the element or its ancestors up to the first opaque background;
+    - no `background-image` on that path;
+    - no `::before`/`::after` with a background or border intersecting the text;
+    - no positioned element from outside the ancestor path overlapping the text rect (from `DOM.getNodeForLocation` at the text rect's corners and centre).
+  - **Thresholds:** 4.5:1, or 3:1 for large text.
+  - A finding is made only when **base passes and the state fails**. Undetermined cases are counted.
+- **Target size** (a warning). The rect is below 24×24 CSS px in a state where base meets it. Worded "check WCAG 2.5.8's spacing and inline exceptions".
+- **Forced colours.**
+  - **Contract:** the four-render probe bundle shows the pair differing in normal mode, while the same pair under `forced-colors: active` shows no longhand or pixel-cluster difference.
+  - **Wording:** "can't be told apart in forced-colours mode (emulated)".
+
+### 6.5 Off-system values in one state
+
+**Contract:** the value appears only in non-base evidence, and the design library's existing **outlier** logic already classes it as near a system token. A value that is itself a token is never reported.
+
+## 7. Tie-in to the crawl and the coverage map
+
+- **Bindings.** The crawl bindings gain an optional `"exhaustive": true` per class or attribute dimension. Reachability uses the crawl's state identification.
+- **Crawl audit.** The crawl audit (crawl spec §7) gains **"styled value not in the model"**, with the § 6.1 contract and wording. It is never a defect. A captured look that no rule and no model explains is the audit's existing `?unmatched`.
+- **Coverage map.** A pure evidence record is a UI target `u=<family>:<logical-key>` on its example's TargetKey. That is the `u=` dimension the Phase 1 spec reserves (`docs/design/2026-12-16-app-coverage-map-phase1.md:319`).
+
+## 8. CI: visual regression over a committed state set
+
+`agnt crawl run --ci --states` renders only what is committed. CI makes no model calls and never writes baselines.
+
+**`models/<app>.states.json`** (versioned `agnt.states/1`, and reviewed like code) holds:
+- **The discovery inventory:** every dimension and rule-witness assignment the last `agnt crawl states --plan` found. CI compares against it, so "new" means new since that inventory, not "budget-skipped".
+- **The committed set:** per family, the example identities and the committed assignments. Each assignment's baseline is its tracked longhands plus a padded-screenshot hash and path under `models/baselines/`.
+- **Acknowledged:** inventory items deliberately not committed, so they never count as gaps.
+- **Caps**, which are checked when the file loads:
+  - at most 200 committed assignments per family;
+  - at most 2,000 committed assignments in total;
+  - at most 50 MB of baseline images.
+
+  A file over a cap is refused, and the error names the cap.
+
+**Environment.** It is pinned and recorded: the Chrome version, device scale factor 1, the viewports, the `prefers-*` defaults, and fonts. Fonts are recorded as the hashes of the web-font responses the page loaded, plus the computed `font-family` resolution per sampled text node. A difference in any of these is **environment changed**, never a visual change.
+
+**Comparison.** Tracked longhands are compared first. Pixel differences (as in § 6.2) are compared only when the longhands match, using `internal/snapshot/differ.go`.
+
+**Outcomes:**
+
+| Outcome | Meaning | Exit |
+|---|---|---|
+| change | A committed assignment's longhands or pixels changed | 1 |
+| witness removed | The rule the assignment witnessed no longer exists | 1 |
+| new | A dimension or witness not in the inventory or acknowledged | 3 (gap) |
+| unrenderable | A committed assignment can't be rendered after one retry (setup failed, needs ancestor, …) | 3 |
+| missing baseline | A committed assignment has no baseline file | 3 |
+| environment changed | — | 2 |
+| unsafe environment | — | 2 |
+| clean | Everything matched | 0 |
+
+Exit precedence follows the crawl's table (crawl spec §8). That table, not the numeric value, decides which code is returned, and every outcome is listed. Baselines are written only by running `--update-baseline` locally, and the result is committed.
+
+## 9. Free and Pro
+
+| Free | Pro (`component_extract`; `whole_site` to crawl) |
+|---|---|
+| **One component on the current page**, chosen in Inspect or the design panel. Extraction runs **in the user's page** through agnt's injected script: same-origin sheets only, with cross-origin sheets listed as unread. The editor offers its live class and attribute preview. Single-example variants are shown as thin. If the daemon's test browser can load the route with no setup, agnt also renders base, probes and rule witnesses for that one component (budget 32) and shows the § 6.2–6.5 findings. Otherwise it says why it only extracted. | **App-wide:** every family, the full planning in § 4, renders that need setup (breakable mode), § 6.1, the § 7 audit class, coverage targets, `DESIGN.md` States, and CI `--states`. |
+
+## 10. Phases, named tests, done-when
+
+All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, extended, plus a "hostile" fixture. Every correctness-critical guard is mutation-checked: break the guard, see the test fail, then restore it.
+
+**S0: browser capability contract.** Real Chrome, with no product code. Each test records the capability, supported or not, and the spec is revised for any that fail.
+
+| Test | Checks |
+|---|---|
+| `TestS0_ContextDisposal` | Storage written in the context is gone after disposal |
+| `TestS0_SealBlocksAllTargets` | Requests from frame, worker and service-worker targets are all blocked |
+| `TestS0_OfflineVsOpenSocket` | Whether an already-open WebSocket can still send while sealed |
+| `TestS0_KeyboardFocusPair` | Forced focus plus focus-visible matches a real Tab on 3 controls |
+| `TestS0_AXFocusable` | AX `focusable` agrees with the real Tab order |
+| `TestS0_ForcedVsNativeState` | Forcing `enabled` on a natively disabled input |
+| `TestS0_MatchMediaReadback` | For every emulated feature combination used |
+| `TestS0_ContainerMatchConfirmed` | Named and unnamed containers |
+| `TestS0_ReplaceSyncCrossOrigin` | Including `@layer` and nesting |
+| `TestS0_NestingResolution` | Including leading-combinator nested rules |
+| `TestS0_TailwindV4Compiled` | `:where` variants, group, peer, `group-has` and `@media (hover:hover)`, from a real v4 build |
+| `TestS0_ShadowMutationsSeen` | Mutations inside open shadow roots are observed |
+| `TestS0_TransitionFrozen` | Transitions are frozen during reads |
+
+**Done when** each capability is recorded as supported or not, and the spec matches.
+
+**S1: extraction.** The pipeline in § 2, the classification table, the bounds and the counts. Named tests:
+- `TestStates_ClassifyTable`: one fixture rule per row 1–8;
+- `TestStates_PerVariantUtilityAnchors`: Tailwind multi-variant family, with no spurious dimensions;
+- `TestStates_UniformModifierStillState`: every button is `is-loading`, and `is-loading` is still a dimension;
+- `TestStates_StandaloneModifierPrefixIndex`;
+- `TestStates_AttrValueDimension`;
+- `TestStates_GlobalTypeRule`: `a:hover` is global, not unresolvable;
+- `TestStates_UnresolvableStateOnly`: `.is-active` alone;
+- `TestStates_PseudoElementAndShadow`;
+- `TestStates_UnreadSheetListed`;
+- `TestStates_BoundsReported`.
+
+**Done when** Harbor's dimensions equal a hand-written expected list exactly.
+
+**S2: sealed rendering.** Everything in § 3. Named tests:
+- `TestStates_HoverWitnessRendersRuleValue`;
+- `TestStates_GroupHoverOnAncestor`;
+- `TestStates_MissingAncestorNotRendered`;
+- `TestStates_NamedContainerNeeded`;
+- `TestStates_MediaNotRealisedNotRendered`;
+- `TestStates_PaddedShotIncludesRingAndShadow`;
+- `TestStates_ImpureOnAppMutation`;
+- `TestStates_ImpureOnRequest`;
+- `TestStates_OpenSocketRefusedInGuarded`;
+- `TestStates_UserBrowserUntouched`: the live session's DOM hash is unchanged across a render batch;
+- `TestStates_NoContaminationAcrossBundles`.
+
+**Done when** every Harbor target is either pure or `not_rendered` with a named reason.
+
+**S3: planning and graph.** Everything in § 4 plus the Matrix tab and the MCP `states` action. Named tests:
+- `TestStates_WitnessHasPartner`;
+- `TestStates_ProbesWithoutRules`;
+- `TestStates_ForcedColoursFourRenders`;
+- `TestStates_BundleAllOrNothing`;
+- `TestStates_AllocationDeterministic`;
+- `TestStates_FamiliesBeyondBudgetNamed` (80 families);
+- `TestStates_SkippedIdentitiesHold`;
+- `TestStates_ModelTuplesNotCombined`;
+- `TestStates_CaptureWinsAndKeepsUnknown`;
+- `TestStates_NonExhaustiveStaysUnknown`;
+- `TestStates_EdgesOnlyComparable`.
+
+**S4: findings.** Each finding has a broken fixture and a clean twin that must not fire:
+
+| Finding | Clean twin |
+|---|---|
+| `TestFinding_NoVisibleFocus_GlobalReset` | Ring drawn with `box-shadow` |
+| `TestFinding_DisabledLooksEnabled` | Disabled with opacity |
+| `TestFinding_RuleNoVisibleEffect` | — |
+| `TestFinding_DeclarationNoEffect_Removal` | A `var(--pad)` declaration that is effective, which the old scratch method got wrong |
+| `TestFinding_StateBreaksContrast` | A filter on hover makes contrast undetermined |
+| `TestFinding_ForcedColoursIndistinct` | — |
+| `TestFinding_OffSystemHover` | A hover value that is itself a token |
+| `TestFinding_NotInModelNeedsExhaustive` | — |
+| `TestFinding_NoMatchNamesUntested` | — |
+| `TestFinding_LowConfidencePossibleOnly` | — |
+
+**Done when** every broken fixture fires exactly once and every twin fires nothing.
+
+**S5: integration.** The editor live preview, the audit class, coverage targets, `DESIGN.md` States, and CI `--states`. Named tests:
+- `TestStatesCI_ChangeExit1`;
+- `TestStatesCI_WitnessRemovedExit1`;
+- `TestStatesCI_NewSinceInventoryExit3`;
+- `TestStatesCI_AcknowledgedNotGap`;
+- `TestStatesCI_MissingBaselineExit3`;
+- `TestStatesCI_FontChangeIsEnvironment`;
+- `TestStatesCI_CapsRefusedAtLoad`;
+- jsdom `openRecord applies classes through Attach and picks :hover`;
+- `TestAudit_StyledValueNotInModel`.
+
+**Done when** a PR that changes `.btn:hover` fails CI with the longhand diff, and passes after `--update-baseline` is committed.
+
+**Order:** S0 → S1 → S2 → S3 → S4 → S5.
+- S1 and S2 need only the crawl's current headless browser.
+- Renders that need setup, and model reachability, need crawl C2. Without C2 they are `not_rendered` or `unknown`, which is still valid output.
+- CI needs crawl C4.
+
+## Open questions for the user
+
+1. **Selector parser.** Vendor parsel (MIT, about 2.3 kB) or write our own tokenizer? I recommend parsel.
+2. **Exclusive groups in `.agnt.kdl`.** Allow a declaration like `design-library { exclusive … }`, required to be disjoint? I recommend yes.
+3. **Free-tier render budget.** 32 renders for one component. Is that the right line?
+4. **`"exhaustive"` flag.** Add an optional `"exhaustive"` flag to the crawl's bindings schema? I recommend yes.
+5. **Open connections.** In guarded mode, refuse to render while the page holds an open WebSocket, EventSource or WebTransport connection, until S0 shows that offline emulation silences them? I recommend yes.

@@ -90,6 +90,7 @@ type AgntConfig struct {
 
 	// Mocks runs stand-ins for external services (see MocksConfig).
 	Mocks *MocksConfig `kdl:"mocks"`
+	Crawl *CrawlConfig `kdl:"crawl"`
 
 	// Warnings holds non-fatal configuration warnings collected at parse
 	// time (e.g. a script that depends-on a non-autostart script, which with
@@ -1376,6 +1377,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 		if err := p.CloudflareTunnel.Validate(); err != nil {
 			return nil, fmt.Errorf("proxy %q: %w", id, err)
 		}
+	}
+
+	if err := validateCrawl(cfg, CrawlProviders()); err != nil {
+		return nil, err
 	}
 
 	if err := validateMocks(cfg.Mocks); err != nil {

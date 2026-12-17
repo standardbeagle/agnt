@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"math"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -27,12 +27,15 @@ import (
 func init() { builders["paddle"] = newPaddle }
 
 type paddle struct {
-	srv    *Server
-	ents   map[string]object // every entity, by Paddle ID
-	order  []string          // ids, oldest first
-	secret string
-	seq    uint64 // makes ids sort by creation; never reset, so ids stay unique
-	last   time.Time
+	srv      *Server
+	ents     map[string]object // every entity, by Paddle ID
+	order    []string          // ids, oldest first
+	secret   string
+	seq      uint64 // makes ids sort by creation; never reset, so ids stay unique
+	last     time.Time
+	subs     map[string]*pdSub
+	settings pdSettings
+	credits  map[pdAccount]int64
 }
 
 func newPaddle(srv *Server) Provider {
@@ -41,24 +44,37 @@ func newPaddle(srv *Server) Provider {
 	return p
 }
 
-func (p *paddle) Reset() { p.ents, p.order = map[string]object{}, nil }
+func (p *paddle) Reset() {
+	p.ents, p.order = map[string]object{}, nil
+	p.last = time.Time{}
+	p.subs = make(map[string]*pdSub)
+	p.credits = make(map[pdAccount]int64)
+	p.settings = pdSettings{"0", "external", "cancel"}
+}
 
 func (p *paddle) Info() Info {
 	return Info{
 		Name: "paddle", Title: "Paddle Billing", Kind: "payments", Pro: true,
 		Override: []string{
+			`Advance the shared clock with advance_time {"by":"3d"} or {"by":3600} (seconds). Configure Paddle with settings {"tax_rate":"0.2","account_tax_mode":"external","dunning_end":"pause"} (internal or external, cancel, pause or stay)`,
+			"In .agnt/mocks/app.json map checkout, order_id, order (field, values, total, fulfilled), complete and refund. For subscriptions map subscribe, account_id, account (field, values, fulfilled, access, total, plan and optional values.upgraded), upgrade, cancel, pause and resume. Set wait_seconds for delayed readings",
 			"REST calls you write yourself: use AGNT_MOCK_PADDLE_URL in place of https://sandbox-api.paddle.com, with a sandbox API key (pdl_sdbx_apikey_…)",
 			"A Paddle SDK: pass AGNT_MOCK_PADDLE_URL as the client's base URL, where your SDK version takes one",
 			"Paying: open the transaction's checkout.url, the mock's own page, and pick one of Paddle's published sandbox test cards. Paddle.js is not stood in for",
 		},
 		Webhooks: "Paddle-Signature: ts=<unix time>;h1=<hex HMAC-SHA256 of \"ts:raw body\">, keyed with the secret in AGNT_MOCK_PADDLE_WEBHOOK_SECRET",
 		Limits: []string{
-			"Catalog prices only, one-time: a recurring price or a non-catalog item answers 501, as do manual (invoice) collection, subscriptions and discounts",
-			"No tax: tax is 0, total equals subtotal, and fees and earnings are null",
-			"A transaction is ready when it has a customer and draft otherwise; either can be paid at its checkout.url. A paid transaction is completed at once",
-			"The card with 3D Secure is approved without a challenge; the 'initial success, subsequent decline' card succeeds, since there are no renewals",
-			"Refund adjustments only. They are approved 2 seconds after they are made",
-			"A webhook the app refuses or doesn't answer is tried 3 times in all, as Paddle's sandbox does (developer.paddle.com/webhooks/respond-to-webhooks), but 1 and 5 seconds apart instead of within about two minutes. Live accounts retry up to 60 times over about two days",
+			"Single reads and writes reject query parameters including include with 501. Timestamps use six fractional digits.",
+			"Paddle’s provision-access-webhooks guide says “Resumed subscriptions go straight back to `active` (or `past_due`)”. Immediate pauses cancel overdue automatic renewals. For debts still outstanding on resume the mock restarts dunning from day zero.",
+			"Catalog prices and automatic collection only. Trials, discounts, invoices, non-catalog items, item changes while paused, changes of currency or billing cycle and the customer portal answer 501",
+			"Tax uses agnt's test rate (settings.tax_rate, decimal 0 to 1, default 0), never local rates. account_tax_mode defaults to external. Location pricing answers 501. Tax and minute proration round half-up per line. Fees and earnings are null",
+			"Up to 100 items, 10^13 minor units per line before tax, 1000 deferred lines and cycles up to 100 years. Calendar renewals clamp to month end and return to the anchor day. Billing uses UTC seconds",
+			"A customer makes a transaction ready. Checkout creates missing subscription addresses using US postal code 10021 from the OpenAPI example. Supplied address and business IDs are passed through without lookup. Payment completes in the same step. The 3DS card skips the challenge. 4000002760003184 declines every subsequent automatic charge, including retries",
+			"The mock sends no dunning email. Dunning retries on days 1, 3, 5, 7, 14, 21 and 28 up to the window end. If the cutoff has passed or is now, the end action runs immediately. settings.dunning_end defaults to cancel. Dunning leaves unpaid transactions past_due even on pause or cancellation. Stay continues renewals. Updating the card pays other outstanding transactions immediately",
+			"A specified pause policy carries over unless overridden on resume. Resume charges use subscription_recurring. Recovery emits subscription.updated. Immediate changes use the renewal payment sequence. Successful prevent_change emits subscription.updated just after transaction.paid. Scheduling failures on requests return 503. Failed prevent_change transactions are canceled, apply_change enters dunning. Where the references give no subscription error code the mock uses 400 invalid_field",
+			"Proration uses the remaining minutes, rounded to the nearest minute, divided by period minutes and negative quantities for old items, with no separate credit adjustments (empty preview adjustments). Credit results show an unsigned amount with action credit. Net credits carry by customer and currency, applied at billing or checkout. Deferred lines use the tax setting when billed. Pausing forgives a net deferred credit. Full next period adds full changes at renewal. Full immediate charges increases only. Unbilled units have no credit. Reductions remove unbilled units first, then the last billed units. Credits use billed tax and the unused fraction of the billed minutes. Duplicate recurring prices answer 501. Deferred replacements drop superseded unbilled quantities. Deferred preview summaries show the net pending changes. Full deferred credits use rate 1. Refunds allocate the collected grand total across positive lines proportionally, rounding cumulative shares half-up. A zero collection has an empty full refund",
+			"Refund amounts must include tax. Refund adjustments are approved after 2 seconds except when refund-fails-later forces rejection. Partial refunds allocate tax proportionally with cumulative half-up rounding",
+			"Webhooks require HTTP 200 within five seconds. Sandbox attempts at 0s, 20s and about 1m 3s are compressed to waits of 1s and 5s after failures",
 			"Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that",
 		},
 	}
@@ -124,6 +140,10 @@ func (p *paddle) Before(q *Req) *Reply {
 		r := p.fail(403, "shared", "invalid_token", "Invalid or revoked API key. agnt mock: any sandbox key (pdl_sdbx_apikey_…) works")
 		return &r
 	}
+	if len(q.Query) > 0 && (q.Method != "GET" || strings.Contains(strings.Trim(q.URL.Path, "/"), "/")) {
+		bad := p.Fail(q, FailUnsupported, 501, "unsupported Paddle query parameters")
+		return &bad
+	}
 	return nil
 }
 
@@ -138,10 +158,21 @@ func (p *paddle) Ops() []Op {
 		{Method: "POST", Path: "/customers", Do: p.createCustomer},
 		{Method: "GET", Path: "/customers", Do: p.list("ctm_", []string{"email"})},
 		{Method: "GET", Path: "/customers/{customer_id}", Do: p.get("customer_id", "Customer")},
-		{Method: "POST", Path: "/transactions", Do: p.createTxn, Note: "Catalog one-time prices; automatic collection."},
-		{Method: "GET", Path: "/transactions", Do: p.list("txn_", []string{"customer_id", "status"})},
+		{Method: "POST", Path: "/transactions", Do: p.createTxn, Note: "Catalog prices; automatic collection."},
+		{Method: "GET", Path: "/transactions", Do: p.list("txn_", []string{"customer_id", "status", "subscription_id"})},
 		{Method: "GET", Path: "/transactions/{transaction_id}", Do: p.get("transaction_id", "Transaction")},
-		{Method: "POST", Path: "/adjustments", Do: p.createAdjustment, Note: "Refunds only; approved 2 seconds later."},
+		{Method: "GET", Path: "/subscriptions", Do: p.list("sub_", []string{"customer_id", "status"})},
+		{Method: "GET", Path: "/subscriptions/{subscription_id}", Do: p.get("subscription_id", "Subscription")},
+		{Method: "PATCH", Path: "/subscriptions/{subscription_id}", Do: p.updateSub(false)},
+		{Method: "PATCH", Path: "/subscriptions/{subscription_id}/preview", Do: p.updateSub(true)},
+		{Method: "POST", Path: "/subscriptions/{subscription_id}/pause", Do: p.changeSub("pause")},
+		{Method: "POST", Path: "/subscriptions/{subscription_id}/resume", Do: p.changeSub("resume")},
+		{Method: "POST", Path: "/subscriptions/{subscription_id}/cancel", Do: p.changeSub("cancel")},
+		{Method: "GET", Path: "/subscriptions/{subscription_id}/update-payment-method-transaction", Do: p.paymentTxn},
+		{Method: "GET", Path: "/portal/{subscription_id}", Own: true, Do: func(*Req) Reply {
+			return Reply{Status: 501, Type: "text/plain", Raw: []byte("The customer portal is not stood in for by the Paddle mock.")}
+		}},
+		{Method: "POST", Path: "/adjustments", Do: p.createAdjustment, Note: "Refunds only; reviewed 2 seconds later."},
 		{Method: "GET", Path: "/adjustments", Do: p.list("adj_", []string{"transaction_id", "status"})},
 		{Method: "GET", Path: "/checkout/{transaction_id}", Do: p.checkoutPage, Own: true},
 		{Method: "POST", Path: "/checkout/{transaction_id}", Do: p.checkoutPay, Own: true},
@@ -157,7 +188,7 @@ func (p *paddle) now() string {
 		t = p.last.Add(time.Microsecond)
 	}
 	p.last = t
-	return t.Format("2006-01-02T15:04:05.000000Z")
+	return pdTimestamp(t)
 }
 
 // id is a Paddle ID: a prefix and 26 lowercase alphanumerics, sortable by
@@ -190,13 +221,18 @@ func (p *paddle) get(param, kind string) func(q *Req) Reply {
 }
 
 func prefixOf(kind string) string {
-	return map[string]string{"Product": "pro_", "Price": "pri_", "Customer": "ctm_", "Transaction": "txn_"}[kind]
+	return map[string]string{"Product": "pro_", "Price": "pri_", "Customer": "ctm_", "Transaction": "txn_", "Subscription": "sub_"}[kind]
 }
 
 // list is a list endpoint: filters are exact matches on top-level fields
 // (comma-separated values), paged by per_page and after.
 func (p *paddle) list(prefix string, filters []string) func(q *Req) Reply {
 	return func(q *Req) Reply {
+		for key, values := range q.Query {
+			if len(values) != 1 || key != "per_page" && key != "after" && !slices.Contains(filters, key) {
+				return p.Fail(q, FailUnsupported, 501, "unsupported query parameter "+clip(key, 80))
+			}
+		}
 		per := int(toInt(jsonNumber(q.Query.Get("per_page"))))
 		if per <= 0 || per > 200 {
 			per = 50
@@ -243,6 +279,9 @@ func (p *paddle) list(prefix string, filters []string) func(q *Req) Reply {
 var paddleTaxCategories = []string{"digital-goods", "ebooks", "implementation-services", "professional-services", "saas", "software-programming-services", "standard", "training-services", "website-hosting"}
 
 func (p *paddle) createProduct(q *Req) Reply {
+	if bad := p.fields(q, "name", "description", "type", "tax_category", "image_url", "custom_data"); bad.Status != 0 {
+		return bad
+	}
 	name := str(q.Form["name"])
 	if name == "" {
 		return p.invalid("name", "must be provided as part of the request")
@@ -260,6 +299,9 @@ func (p *paddle) createProduct(q *Req) Reply {
 }
 
 func (p *paddle) createPrice(q *Req) Reply {
+	if bad := p.checkPrice(q); bad.Status != 0 {
+		return bad
+	}
 	if str(q.Form["description"]) == "" {
 		return p.invalid("description", "must be provided as part of the request")
 	}
@@ -290,6 +332,9 @@ func (p *paddle) createPrice(q *Req) Reply {
 }
 
 func (p *paddle) createCustomer(q *Req) Reply {
+	if bad := p.fields(q, "email", "name"); bad.Status != 0 {
+		return bad
+	}
 	email := str(q.Form["email"])
 	if !validAddr(email) {
 		return p.invalid("email", "must be a valid email address")
@@ -324,93 +369,38 @@ func (p *paddle) customer(email string, name any) object {
 func pdMoney(n int64) string { return strconv.FormatInt(n, 10) }
 
 func (p *paddle) createTxn(q *Req) Reply {
-	if m := str(q.Form["collection_mode"]); m != "" && m != "automatic" {
+	if m := str(q.Form["collection_mode"]); q.Form["collection_mode"] != nil && m != "automatic" {
 		return p.Fail(q, FailUnsupported, 501, "agnt mock: collection_mode "+clip(m, 20)+" (invoicing) is not supported by the Paddle mock. Nothing was done")
 	}
 	if q.Form["discount_id"] != nil || q.Form["discount"] != nil {
 		return p.Fail(q, FailUnsupported, 501, "agnt mock: discounts are not supported by the Paddle mock. Nothing was done")
 	}
-	items := asList(q.Form["items"])
-	if len(items) == 0 {
-		return p.invalid("items", "must be provided as part of the request")
+	if bad := p.fields(q, "items", "customer_id", "custom_data", "collection_mode", "discount_id", "discount", "currency_code", "address_id", "business_id"); bad.Status != 0 {
+		return bad
+	}
+	if q.Form["custom_data"] != nil && asMap(q.Form["custom_data"]) == nil {
+		return p.invalid("custom_data", "must be an object or null")
 	}
 	cust := str(q.Form["customer_id"])
+	if q.Form["customer_id"] != nil && cust == "" {
+		return p.invalid("customer_id", "expected a customer ID")
+	}
 	if cust != "" && (p.ents[cust] == nil || !strings.HasPrefix(cust, "ctm_")) {
 		return p.fail(404, "shared", "not_found", "Customer "+clip(redact(cust), 60)+" not found.")
 	}
-	var lines, txItems []any
-	cur, sub := "", int64(0)
-	for i, it := range items {
-		m := asMap(it)
-		if m["price"] != nil {
-			return p.Fail(q, FailUnsupported, 501, "agnt mock: non-catalog items (a price object in place of price_id) are not supported. Nothing was done")
-		}
-		pid := str(m["price_id"])
-		pr := p.ents[pid]
-		if pr == nil || !strings.HasPrefix(pid, "pri_") {
-			return p.fail(404, "shared", "not_found", "Price "+clip(redact(pid), 60)+" not found.")
-		}
-		if pr["billing_cycle"] != nil {
-			return p.Fail(q, FailUnsupported, 501, "agnt mock: "+pid+" is a recurring price; subscriptions are not supported by the Paddle mock. Nothing was done")
-		}
-		qty := toInt(m["quantity"])
-		if m["quantity"] == nil {
-			qty = 1
-		}
-		if qty < 1 {
-			return p.invalid(fmt.Sprintf("items[%d].quantity", i), "must be at least 1")
-		}
-		up := asMap(pr["unit_price"])
-		if cur == "" {
-			cur = str(up["currency_code"])
-		} else if cur != up["currency_code"] {
-			return p.invalid(fmt.Sprintf("items[%d].price_id", i), "all prices in a transaction must use the same currency")
-		}
-		unit, _ := strconv.ParseInt(str(up["amount"]), 10, 64)
-		if unit > 0 && qty > math.MaxInt64/unit {
-			return p.invalid(fmt.Sprintf("items[%d].quantity", i), "the total is too large")
-		}
-		total := unit * qty
-		if sub > math.MaxInt64-total {
-			return p.invalid(fmt.Sprintf("items[%d].quantity", i), "the total is too large")
-		}
-		if limits := asMap(pr["quantity"]); limits != nil {
-			min, max := int64(1), int64(math.MaxInt64)
-			if limits["minimum"] != nil {
-				min = toInt(limits["minimum"])
-			}
-			if limits["maximum"] != nil {
-				max = toInt(limits["maximum"])
-			}
-			if qty < min || qty > max {
-				return p.invalid(fmt.Sprintf("items[%d].quantity", i), fmt.Sprintf("must be between %d and %d for this price", min, max))
-			}
-		}
-		sub += total
-		zero := func(n int64) object {
-			return object{"subtotal": pdMoney(n), "discount": "0", "tax": "0", "total": pdMoney(n)}
-		}
-		txItems = append(txItems, object{"price": pr, "quantity": qty, "proration": nil})
-		lines = append(lines, object{"id": p.id("txnitm_"), "price_id": pid, "quantity": qty, "proration": nil, "tax_rate": "0",
-			"unit_totals": zero(unit), "totals": zero(total), "product": p.ents[str(pr["product_id"])]})
+	items, cur, bad := p.catalogItems(q, nil)
+	if bad.Status != 0 {
+		return bad
 	}
-	now := p.now()
-	status := "draft"
-	if cust != "" {
-		status = "ready"
+	if requested := q.Form["currency_code"]; requested != nil && requested != cur {
+		return p.Fail(q, FailUnsupported, 501, "currency conversion is not supported")
 	}
-	id := p.id("txn_")
-	t := object{
-		"id": id, "status": status, "customer_id": nilIfEmpty(cust), "address_id": nil, "business_id": nil, "custom_data": q.Form["custom_data"],
-		"currency_code": cur, "origin": "api", "subscription_id": nil, "invoice_id": nil, "invoice_number": nil, "collection_mode": "automatic",
-		"discount_id": nil, "billing_details": nil, "billing_period": nil, "items": txItems, "payments": []any{},
-		"checkout": object{"url": p.srv.URL() + "/checkout/" + id}, "created_at": now, "updated_at": now, "billed_at": nil, "revised_at": nil,
-		"details": object{"tax_rates_used": []any{}, "line_items": lines, "payout_totals": nil, "adjusted_payout_totals": nil,
-			"totals":          object{"subtotal": pdMoney(sub), "discount": "0", "tax": "0", "total": pdMoney(sub), "credit": "0", "credit_to_balance": "0", "balance": pdMoney(sub), "grand_total": pdMoney(sub), "grand_total_tax": "0", "fee": nil, "earnings": nil, "currency_code": cur},
-			"adjusted_totals": object{"subtotal": pdMoney(sub), "tax": "0", "total": pdMoney(sub), "grand_total": pdMoney(sub), "grand_total_tax": "0", "fee": nil, "retained_fee": "0", "earnings": nil, "currency_code": cur}},
+	for field, prefix := range map[string]string{"address_id": "add_", "business_id": "biz_"} {
+		if v := q.Form[field]; v != nil && !strings.HasPrefix(str(v), prefix) {
+			return p.invalid(field, "expected a Paddle ID with prefix "+prefix)
+		}
 	}
-	p.keep(t)
-	p.emit("transaction.created", t)
+	t := p.transaction(object{"address_id": q.Form["address_id"], "business_id": q.Form["business_id"], "customer_id": nilIfEmpty(cust), "custom_data": q.Form["custom_data"], "currency_code": cur}, "api", nil, items)
 	return p.done(201, t)
 }
 
@@ -464,7 +454,7 @@ func (p *paddle) checkoutPage(q *Req) Reply {
 	if t == nil {
 		return p.page(404, "Not found", "<h1>No such transaction</h1>")
 	}
-	if t["status"] != "draft" && t["status"] != "ready" {
+	if !p.payable(t) {
 		return p.page(409, "Already paid", "<h1>This transaction is "+html.EscapeString(str(t["status"]))+"</h1>")
 	}
 	var b strings.Builder
@@ -480,11 +470,14 @@ func (p *paddle) checkoutPage(q *Req) Reply {
 }
 
 func (p *paddle) checkoutPay(q *Req) Reply {
+	if len(q.Query) > 0 {
+		return p.Fail(q, FailUnsupported, 501, "unsupported checkout query parameters")
+	}
 	t := p.txnOf(q)
 	if t == nil {
 		return p.page(404, "Not found", "<h1>No such transaction</h1>")
 	}
-	if t["status"] != "draft" && t["status"] != "ready" {
+	if !p.payable(t) {
 		return p.page(409, "Already paid", "<h1>This transaction is "+html.EscapeString(str(t["status"]))+"</h1>")
 	}
 	num := str(q.Form["card"])
@@ -494,6 +487,8 @@ func (p *paddle) checkoutPay(q *Req) Reply {
 		return p.page(400, "Not a test card", "<h1>Only Paddle's published sandbox test cards are accepted</h1>")
 	}
 	switch p.pay(t, paddleCards[i], str(q.Form["email"])) {
+	case payScheduleFailed:
+		return p.scheduleFailure()
 	case payNeedsEmail:
 		return p.page(400, "Email needed", "<h1>Enter a valid email address</h1>")
 	case payDeclined:
@@ -509,6 +504,7 @@ const (
 	payDone payResult = iota
 	payDeclined
 	payNeedsEmail
+	payScheduleFailed
 )
 
 // pay is one payment attempt on a draft or ready transaction with a published
@@ -517,6 +513,9 @@ const (
 // transaction.payment_failed; a success sends transaction.paid and then
 // transaction.completed.
 func (p *paddle) pay(t object, card paddleCard, email string) payResult {
+	if !card.decline && t["subscription_id"] == nil && len(pdRecurring(asList(t["items"]))) > 0 && len(p.srv.jobs) >= maxJobs {
+		return payScheduleFailed
+	}
 	if t["customer_id"] == nil {
 		if !validAddr(email) {
 			return payNeedsEmail
@@ -527,6 +526,15 @@ func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 		}
 		t["customer_id"] = c["id"]
 	}
+	return p.collect(t, card, true, nil)
+}
+
+func (p *paddle) collect(t object, card paddleCard, checkout bool, commit func()) payResult {
+	wasDue := t["status"] == "past_due"
+	if checkout && t["origin"] == "api" {
+		p.applyCredit(t, false)
+		p.readyRecurring(t)
+	}
 	now := p.now()
 	pay := object{"payment_attempt_id": p.srv.set.ids.uuid(), "stored_payment_method_id": p.srv.set.ids.uuid(), "payment_method_id": p.id("paymtd_"),
 		"amount": dig(t, "details", "totals", "grand_total"), "status": "captured", "error_code": nil, "created_at": now, "captured_at": now,
@@ -534,23 +542,49 @@ func (p *paddle) pay(t object, card paddleCard, email string) payResult {
 			"card": object{"type": "visa", "last4": card.number[12:], "expiry_month": 12, "expiry_year": p.srv.set.Now().Year() + 4, "cardholder_name": "agnt mock"}}}
 	t["payments"] = append([]any{pay}, asList(t["payments"])...)
 	t["updated_at"] = now
-	if card.decline {
+	if card.decline && (checkout || pay["amount"] != "0") {
 		pay["status"], pay["error_code"], pay["captured_at"] = "error", "declined", nil
-		t["status"] = "ready"
+		if t["status"] == "draft" {
+			t["status"] = "ready"
+		}
 		p.emit("transaction.payment_failed", t)
 		return payDeclined
 	}
-	t["status"], t["billed_at"] = "paid", now
+	if t["origin"] == "api" {
+		p.applyCredit(t, true)
+	}
+	if t["billed_at"] == nil {
+		t["billed_at"] = now
+	}
+	t["status"] = "paid"
 	if tot := asMap(dig(t, "details", "totals")); tot != nil {
 		tot["balance"] = "0" // nothing is due once the payment is captured
 	}
 	p.emit("transaction.paid", t)
+	if commit != nil {
+		commit()
+	}
+	if t["subscription_id"] == nil {
+		if err := p.subscribe(t, card); err != nil {
+			return payScheduleFailed
+		}
+	}
+	if t["subscription_id"] != nil {
+		t["updated_at"] = p.now()
+		p.emit("transaction.updated", t)
+	}
 	t["status"] = "completed"
 	p.emit("transaction.completed", t)
+	if wasDue || t["origin"] == "subscription_payment_method_change" {
+		p.recoverPayment(t, card, checkout)
+	}
 	return payDone
 }
 
 func (p *paddle) createAdjustment(q *Req) Reply {
+	if bad := p.fields(q, "action", "transaction_id", "reason", "tax_mode", "type", "items"); bad.Status != 0 {
+		return bad
+	}
 	if a := str(q.Form["action"]); a != "refund" {
 		if a == "" {
 			return p.invalid("action", "must be provided as part of the request")
@@ -573,10 +607,10 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 			return p.fail(400, "adjustments", "adjustment_pending_refund_request", "Can't create further adjustments against this transaction because there's a pending refund request.")
 		}
 	}
-	lines := map[string]object{}
-	for _, l := range asList(dig(t, "details", "line_items")) {
-		lines[str(asMap(l)["id"])] = asMap(l)
+	if q.Form["tax_mode"] != nil && q.Form["tax_mode"] != "internal" {
+		return p.Fail(q, FailUnsupported, 501, "refund amounts must include tax")
 	}
+	lines := pdRefundLines(t)
 	remaining := func(itemID string) int64 {
 		total, _ := strconv.ParseInt(str(dig(lines[itemID], "totals", "total")), 10, 64)
 		for _, id := range p.order {
@@ -597,7 +631,13 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 	var want []any
 	if typ == "full" {
 		for _, l := range asList(dig(t, "details", "line_items")) {
-			want = append(want, object{"item_id": asMap(l)["id"], "type": "full"})
+			id := str(dig(l, "id"))
+			if remaining(id) > 0 {
+				want = append(want, object{"item_id": id, "type": "full"})
+			}
+		}
+		if len(want) == 0 && pdAmount(dig(t, "details", "totals", "grand_total")) > 0 {
+			return p.fail(400, "adjustments", "adjustment_amount_above_remaining_allowed", "Nothing remains to refund.")
 		}
 	} else if typ == "partial" {
 		want = asList(q.Form["items"])
@@ -607,8 +647,8 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 	} else {
 		return p.invalid("type", "must be full or partial")
 	}
-	var items []any
-	sum := int64(0)
+	items := []any{}
+	var sum, sumTax int64
 	asked := map[string]int64{} // earlier entries of this request, per item
 	for _, w := range want {
 		m := asMap(w)
@@ -631,36 +671,56 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 		if amt > left || amt <= 0 {
 			return p.fail(400, "adjustments", "adjustment_amount_above_remaining_allowed", fmt.Sprintf("Adjustment amount for transaction item exceeds the remaining allowed. Item ID: %s, amount remaining: %d.", iid, left))
 		}
+		tax := pdRefundTax(lines[iid], left, amt)
+		sumTax += tax
 		sum += amt
 		asked[iid] += amt
 		items = append(items, object{"id": p.id("adjitm_"), "item_id": iid, "type": m["type"], "amount": pdMoney(amt), "proration": nil,
-			"totals": object{"subtotal": pdMoney(amt), "tax": "0", "total": pdMoney(amt)}})
+			"totals": object{"subtotal": pdMoney(amt - tax), "tax": pdMoney(tax), "total": pdMoney(amt)}})
 	}
 	now := p.now()
-	a := object{"id": p.id("adj_"), "action": "refund", "type": typ, "transaction_id": tid, "subscription_id": nil, "customer_id": t["customer_id"],
+	a := object{"id": p.id("adj_"), "action": "refund", "type": typ, "transaction_id": tid, "subscription_id": t["subscription_id"], "customer_id": t["customer_id"],
 		"reason": reason, "credit_applied_to_balance": nil, "currency_code": t["currency_code"], "status": "pending_approval", "items": items,
-		"totals":        object{"subtotal": pdMoney(sum), "tax": "0", "total": pdMoney(sum), "fee": "0", "earnings": nil, "currency_code": t["currency_code"]},
-		"payout_totals": nil, "tax_rates_used": []any{}, "created_at": now, "updated_at": now}
+		"totals":        object{"subtotal": pdMoney(sum - sumTax), "tax": pdMoney(sumTax), "total": pdMoney(sum), "fee": "0", "earnings": nil, "currency_code": t["currency_code"]},
+		"payout_totals": nil, "tax_rates_used": []any{object{"tax_rate": asMap(asList(dig(t, "details", "tax_rates_used"))[0])["tax_rate"], "totals": object{"subtotal": pdMoney(sum - sumTax), "tax": pdMoney(sumTax), "total": pdMoney(sum)}}}, "created_at": now, "updated_at": now}
 	p.keep(a)
 	p.emit("adjustment.created", a)
-	p.srv.after(asyncDelay, func() {
-		if a["status"] == "pending_approval" {
-			a["status"], a["updated_at"] = "approved", p.now()
-			p.emit("adjustment.updated", a)
-		}
-	})
+	p.srv.after(asyncDelay, func() { p.finishAdjustment(a, false) })
 	return p.done(201, a)
+}
+
+// OpenAPI AdjustmentStatus: a pending refund can be rejected on review.
+// Only approval changes the transaction's adjusted totals.
+func (p *paddle) finishAdjustment(a object, reject bool) {
+	if a["status"] != "pending_approval" {
+		return
+	}
+	a["updated_at"] = p.now()
+	if reject {
+		a["status"] = "rejected"
+	} else {
+		a["status"] = "approved"
+		t := p.ents[str(a["transaction_id"])]
+		sum, sumTax := pdAmount(dig(a, "totals", "total")), pdAmount(dig(a, "totals", "tax"))
+		adj := asMap(dig(t, "details", "adjusted_totals"))
+		for k, n := range map[string]int64{"subtotal": sum - sumTax, "tax": sumTax, "total": sum, "grand_total": sum, "grand_total_tax": sumTax} {
+			adj[k] = pdMoney(pdAmount(adj[k]) - n)
+		}
+	}
+	p.emit("adjustment.updated", a)
 }
 
 // emit sends a webhook in Paddle's event shape, signed as Paddle documents
 // (developer.paddle.com/webhooks/signature-verification).
 func (p *paddle) emit(typ string, data object) {
-	snap, _ := json.Marshal(data) // the state now, not when it is delivered
-	var d any
-	json.Unmarshal(snap, &d)
-	ev := object{"event_id": p.id("evt_"), "event_type": typ, "occurred_at": p.now(), "notification_id": p.id("ntf_"), "data": d}
+	// OpenAPI webhooks.subscription.updated and siblings explicitly exclude temporary management links.
+	if strings.HasPrefix(typ, "subscription.") {
+		data = maps.Clone(data)
+		delete(data, "management_urls")
+	}
+	ev := object{"event_id": p.id("evt_"), "event_type": typ, "occurred_at": p.now(), "notification_id": p.id("ntf_"), "data": data}
 	body, _ := json.Marshal(ev)
-	p.srv.set.hooks.Emit(&Event{ID: str(ev["event_id"]), Service: p.srv.cfg.Name, Type: typ, URL: p.srv.cfg.Webhook, Body: body, CType: "application/json",
+	p.srv.set.hooks.Emit(&Event{ID: str(ev["event_id"]), Service: p.srv.cfg.Name, Type: typ, URL: p.srv.cfg.Webhook, Body: body, CType: "application/json", AnswerDeadline: 5 * time.Second, SuccessStatus: 200,
 		Sign: func(b []byte, at time.Time) map[string]string {
 			ts := strconv.FormatInt(at.Unix(), 10)
 			return map[string]string{"Paddle-Signature": "ts=" + ts + ";h1=" + paddleSign(p.secret, ts, b)}

@@ -480,6 +480,7 @@ func (d *Daemon) startScriptWithRetry(
 	// env vars at spawn, so the values never pass through the agent/channel.
 	// The outbox's mail addresses go in here too.
 	env = d.launchEnviron(projectPath, processID, env)
+	record := classifyLaunch(projectPath, env)
 
 	// A declined port cleanup means nothing on these ports is killed, here or in
 	// the EADDRINUSE recovery below. A held port is still reported, so the bind
@@ -552,6 +553,9 @@ func (d *Daemon) startScriptWithRetry(
 				ErrorType: "start_failed",
 				Message:   fmt.Sprintf("failed to start process: %v", err),
 			}
+		}
+		if !result.Reused {
+			d.recordLaunch(result.Process, record)
 		}
 		return result.Process, d.monitorStartupFailure(ctx, result.Process, expectedPort, monitorTimeout)
 	}

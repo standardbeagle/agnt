@@ -254,9 +254,10 @@ finish, then checks what the app did about it.
 Each playbook runs on the payment mocks it names:
 - on Stripe, PayPal, Paddle and Mollie: `webhook-late`, `webhook-duplicate`,
   `webhook-never` and `outage-slow-recovery`;
-- on Stripe, PayPal and Paddle: `webhook-out-of-order`;
-- on Stripe and PayPal: `charge-timeout-retry`;
-- on Stripe and Paddle: `webhook-forged`, `unknown-event` and `card-declined`;
+- on Stripe, PayPal and Paddle: `webhook-out-of-order` and `charge-timeout-retry`;
+- on Stripe and Paddle: `webhook-forged`, `unknown-event`, `card-declined`,
+  `renewal-retry-recovers`, `refund-too-much` and `refund-fails-later`;
+- on Paddle: `cancel-at-period-end`, `dunning-canceled`, `upgrade-prorated` and `tax-total`;
 - on PayPal, Paddle and Mollie: `return-unpaid`;
 - on Mollie: `payment-expired` and `webhook-id-only`;
 - on PayPal: `capture-pending`;
@@ -284,15 +285,21 @@ Pick the mock with `service` when the project has more than one.
 | `payment-expired` | The customer picks iDEAL and never comes back from the bank; Mollie expires the payment. The order must not be paid, and must say so (`order.values.expired`) |
 | `webhook-id-only` | Someone posts the id of an open, unpaid payment to the Mollie webhook. The app must fetch the payment, not take the call as news of a payment |
 | `capture-pending` | PayPal's order is COMPLETED but its capture comes back PENDING for review. The first capture completes later, the second is declined; the order is paid only when the money really moves |
-| `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
+| `refund-fails-later` | A bank returns a Stripe refund or Paddle rejects a pending adjustment. On Paddle the pending items must cover the full collected amount, the request must succeed and the order must stay unrefunded during review and after rejection |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
-| `renewal-retry-recovers` | A month passes on the mock's clock and the renewal is declined; the customer adds a card and Stripe's next scheduled retry pays. The paid period must be granted once |
+| `renewal-retry-recovers` | A renewal declines. The customer adds a card and pays on Stripe's next retry or through Paddle's payment update checkout. Paddle also retries a later decline on the existing card. Grant one period for each recovery and one for the next normal renewal |
+| `dunning-canceled` | Paddle retries the declined renewal. Keep access while `past_due` without granting another period. Remove access when Paddle cancels |
+| `cancel-at-period-end` | Request cancellation through the app. Keep the plan active and paid features available until the scheduled date, then show cancellation and remove access |
+| `subscription-webhooks-replayed` | Paddle repeats a completed renewal and delivers an older active update after cancellation. Deduplicate by `event_id` and compare `occurred_at` before updating status |
+| `pause-resume` | Pause immediately through a billing date. Check access, billing and periods while paused. Restore access and grant one period when the resume charge completes |
+| `upgrade-prorated` | Halfway through a period the customer upgrades. Check for a 2xx response and a higher price. Compare the single positive prorated charge with `account.total`. Show the higher plan without granting another period |
+| `tax-total` | Two checkouts use agnt's 20% test rate. Compare `order.total` with Paddle's `grand_total` with tax added and with tax included |
 | `dunning-unpaid` | Every retry fails and the account marks the subscription unpaid, which sends no deletion event |
 | `trial-ends-no-card` | A free trial started with no card ends as its `trial_settings` say: canceled, paused or past due. Needs `subscribe_trial` in `app.json` |
 | `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
 | `discount-total` | Promotion codes for 15% and 4.50 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
 | `card-declined` | The card is declined (Stripe's insufficient-funds card, Paddle's published declined card); the order stays payable and the next card works |
-| `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe refuses the second |
+| `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe or Paddle refuses the second |
 | `link-scanner` | A mail scanner fetches the emailed link (HEAD, then GET, no cookies) before the person clicks it |
 | `link-superseded` | The person asks for the email again; the older link must stop working |
 | `link-bad-token` | The link arrives cut short, is used twice, or has expired |
@@ -300,10 +307,8 @@ Pick the mock with `service` when the project has more than one.
 | `link-undeliverable` | The address bounces, so the link never arrives; then the person asks again and the provider refuses the address outright |
 | `link-resend-abuse` | Eight requests in a row for one address, and probing which addresses have accounts |
 
-Each payment playbook checks the app's own state afterwards: the order's
-status, the total it recorded against what Stripe charged, and that it charged
-and fulfilled at most once. Each edge case and the Stripe page behind it is
-listed in [the Stripe coverage contract](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/stripe-coverage.md)
+Payment playbooks check the app's order or account status, recorded totals
+and fulfilment against the mock's records. See the cases and evidence in [the Stripe coverage contract](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/stripe-coverage.md)
 and [the Paddle one](https://github.com/standardbeagle/agnt/blob/main/docs/mocks/paddle-coverage.md).
 
 Tell agnt how to use your app in `.agnt/mocks/app.json`:
@@ -352,6 +357,54 @@ reported as not checked, with the field it needs:
 
 `renewal-lost` reads the account as `canceled` once access has ended, so list
 what your app shows then under `account.values.canceled`.
+
+For `tax-total`, use a price with `tax_mode` set to `account_setting` so both
+settings take effect. Set `order.total` to the field holding the grand total.
+
+For Paddle subscriptions, `subscribe` must create exactly one transaction with a recurring price.
+The playbook pays at the mock and uses the response field named by `account_id`
+(default `id`) as `{account}`. Map `account.fulfilled` to the count of paid
+periods. Keep access while the account is `past_due`.
+
+```json
+{
+  "subscribe": { "method": "POST", "path": "/subscribe" },
+  "account_id": "id",
+  "pause": { "method": "POST", "path": "/pause/{account}" },
+  "resume": { "method": "POST", "path": "/resume/{account}" },
+  "upgrade": { "method": "POST", "path": "/upgrade/{account}" },
+  "cancel": { "method": "POST", "path": "/cancel/{account}" },
+  "account": {
+    "path": "/account/{account}", "field": "plan",
+    "fulfilled": "periods", "total": "total", "access": "paid_features", "plan": "price_id",
+    "values": { "active": ["active"], "past_due": ["past_due"], "paused": ["paused"], "canceled": ["canceled"] }
+  }
+}
+```
+
+The optional `account.access` path points to a boolean in the account response.
+For example, `"paid_features": true` means paid features are available.
+Without this mapping, access checks are skipped with a reason and status
+checks still run. Only `cancel-at-period-end` needs the optional `cancel`
+request. It should schedule cancellation for the end of the billing period.
+
+Only `pause-resume` needs the optional `pause` and `resume` requests. Both should
+take effect immediately. Resume with `on_resume` set to `start_new_billing_period`.
+Map read-only access to false for paid features.
+
+The optional `upgrade` request moves the account to its higher plan.
+Set `account.plan` to the response field containing the new Paddle price ID.
+For an app-specific plan name, add `"upgraded": ["pro"]` to `account.values`.
+Without `account.plan`, the plan check is skipped.
+`account.total` names the upgrade amount in minor units. For immediate billing
+use the completed subscription update's `details.totals.grand_total`. For
+next-period billing use the extra amount on the next renewal, excluding the
+regular plan price. Both `tax-total` and `upgrade-prorated` poll for the expected
+amount for up to `wait_seconds` while the app processes its webhooks. A missing request or reading leaves its checks incomplete.
+
+Every Paddle playbook checks the five-second answer time for webhooks it sends.
+For `charge-timeout-retry`, reconcile a lost `POST /transactions` answer before
+collecting payment again. Paddle documents no idempotency key for this call.
 
 ### Flows that finish from an emailed link {#link-flows}
 
@@ -421,13 +474,12 @@ mocks {action: "report"}
 ```
 
 Each check in the report passed, failed or was not checked, with what agnt saw
-and why it matters. A run is `passed` only when every check was made and
-passed; when some could not be made (a reading app.json does not give, an
-answer that could not be read) it is `incomplete`, and each such check says
-what it needs. The same `seed` makes the same faults and choices again; ids
-are new on every run, so an app that remembers the events it handled sees new
-ones. A run
-clears the mocks' state and makes real orders in your development database.
+and why it matters. A run passes only when every applicable check passes.
+If a reading is missing or unreadable, an otherwise passing run is
+`incomplete`. Each skipped check says what it needs. Checks marked
+`not_applicable`, such as timing when no webhook was sent, do not affect
+the result. The same `seed` repeats the faults and choices with fresh IDs.
+A run clears the mocks' state and makes real orders in your development database.
 
 ## Faults: one failure, on demand {#faults}
 
@@ -526,6 +578,26 @@ until time moves:
   "advance_time", params: {by: "32d"}}` moves the clock every mock shares and
   runs everything that falls due on the way, oldest first. The answer lists what
   ran.
+
+### Paddle settings and time
+
+```text
+mocks {action: "event", service: "paddle", event: "settings", params: {tax_rate: "0.2", account_tax_mode: "external", dunning_end: "cancel"}}
+mocks {action: "event", service: "paddle", event: "advance_time", params: {by: "32d"}}
+```
+
+Supply any subset of the settings. `tax_rate` is agnt's test rate, a decimal
+string from `"0"` (default) to `"1"`. For prices using `account_setting`,
+`external` adds tax (default) and `internal` includes it. Explicit price modes
+take precedence. `dunning_end` accepts `cancel` (default), `pause` or `stay`.
+
+Pay a monthly transaction with `4000 0027 6000 3184` to make subsequent
+automatic charges decline. Advancing the shared clock runs Paddle renewals,
+retries, scheduled pauses, resumes and cancellations. The mock retries on
+days 1, 3, 5, 7, 14, 21 and 28 within the window, which ends after 30 days or
+one day before the next billing date, whichever comes first.
+
+### Stripe bank debits
 
 ACH Direct Debit uses Stripe's published US test account numbers (routing
 `110000000`) and `pm_usBankAccount_` tokens. An account entered by hand is

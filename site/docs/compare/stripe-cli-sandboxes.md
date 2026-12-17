@@ -56,7 +56,7 @@ agnt's Stripe mock. For general-purpose API mocks, see
 | Outage or slow responses | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
 | Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
 | Checks app state | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
-| Subscription time travel | Test clocks | Not found in docs | Not found in docs; simulator runs subscription scenarios instead | Stripe's test clock API on the mock *(Pro)*, plus `advance_time` for the shared mock clock |
+| Subscription time travel | Test clocks | Not found in docs | Not found in docs; simulator runs subscription scenarios instead | Stripe's test clock API on the mock *(Pro)*, plus `advance_time` for Stripe and Paddle renewals and retries |
 | Trigger events | `stripe trigger` | Webhook simulator | Webhook simulator | From mock state, or `mocks {action: "event"}` |
 | Browser SDK | Real Stripe.js | Real PayPal SDK | Real Paddle.js | Stand-ins for Stripe.js and PayPal buttons; not Paddle.js |
 
@@ -67,7 +67,7 @@ agnt's Stripe mock. For general-purpose API mocks, see
 [PayPal webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator/),
 [PayPal negative testing](https://developer.paypal.com/api/rest/sandbox/negative-testing/request-headers),
 [Paddle sandbox](https://developer.paddle.com/build/tools/sandbox),
-[Paddle webhook simulator](https://developer.paddle.com/webhooks/test-webhooks).
+[Paddle webhook simulator](https://developer.paddle.com/webhooks/simulator).
 "Not found in docs" means we looked and did not find it, not that it cannot be
 done.*
 
@@ -90,9 +90,9 @@ done.*
 - **PayPal's negative testing.** A `PayPal-Mock-Response` header makes the
   sandbox return a named error, such as `INSTRUMENT_DECLINED`, against the real
   API.
-- **Paddle's simulator scenarios.** Paddle's webhook simulator can send
-  multi-event subscription scenarios, including payment failure and dunning
-  exhaustion.
+- **Paddle's simulator scenarios.** Paddle's webhook simulator sends
+  multi-event subscription scenarios on demand, including a renewal whose
+  payment fails, as webhook payloads. It doesn't change the real entities.
 - **Payment methods.** The sandboxes run the real local payment methods,
   wallets and regional flows. agnt's mocks cover some of their outcomes, not
   the flows themselves: a SEPA Direct Debit that settles or fails later
@@ -120,7 +120,7 @@ That is what agnt's playbooks do *(Pro)*:
 | `webhook-out-of-order` | Webhooks arrive newest first | The order still ends up paid |
 | `webhook-late` | The customer is back before the webhook | The order is not marked failed meanwhile, and the late webhook completes it |
 | `webhook-never` | The webhook is lost | The app finds out about the payment without it |
-| `charge-timeout-retry` | The charge goes through, the answer does not | The retry reuses the idempotency key, and the customer is charged once |
+| `charge-timeout-retry` | The charge goes through, the answer does not | One payment, with the same key on retry where documented. Paddle documents no key for transaction creation |
 | `3ds-abandoned` | The customer leaves the bank's page | The customer can pay with another card |
 | `refund-then-dispute` | Half is refunded, then the rest is disputed | The refund reaches the provider, and the order shows the dispute |
 | `renewal-recovered` | A renewal is declined and paid days later | The app shows the failed renewal, then the subscription is active again |
@@ -138,18 +138,51 @@ More playbooks go further into the cases that trip integrations:
 - `capture-pending` (PayPal): see the example below.
 - `processing-then-failed`: a SEPA debit that is processing, then settles or
   fails. Processing is not paid.
-- `refund-fails-later` and `refund-too-much`: a refund that bounces back, and
-  one Stripe refuses.
+- `refund-fails-later` and `refund-too-much`: a returned Stripe refund or
+  rejected Paddle adjustment, and an over-refund that either provider refuses.
+- Paddle's `renewal-retry-recovers` checks payment recovery and a single period
+  grant. `upgrade-prorated` checks a mid-period upgrade against the billed
+  amount. `tax-total` checks both ways of applying agnt's test tax rate.
 - `renewal-lost`: every renewal retry fails and the subscription is canceled.
 - `zero-decimal`: 500 JPY is charged as 500, not 50000.
 - `discount-total`: with promotion codes, the order records Stripe's total.
 - `card-declined`: the order stays payable after a decline.
 
 Each run reports every check as passed, failed or not checked, with what agnt
-saw and why it matters. The same `seed` replays the same ids and faults. Most
+saw and why it matters. The same `seed` replays the same choices and faults. Most
 payment playbooks run against the Stripe mock; the webhook and outage ones also
 run against PayPal, Paddle and Mollie. [Mock services](/features/mocks#playbooks)
 lists which runs where.
+
+### Example: Paddle cancels after failed retries {#paddle-dunning}
+
+Paddle’s [dunning guide](https://developer.paddle.com/build/retain/configure-payment-recovery-dunning) says
+“Retries and emails run on sandbox and live accounts”. Retries run
+[“over a 30-day window”](https://developer.paddle.com/concepts/retain/payment-recovery-dunning).
+By default Paddle cancels at the end of the window, which [“also ends one day before the subscription's next billing date”](https://developer.paddle.com/build/retain/configure-payment-recovery-dunning).
+Paddle's [provisioning guide](https://developer.paddle.com/build/subscriptions/provision-access-webhooks)
+says “Keep access” while a subscription is `past_due`.
+
+The sandbox can run dunning in real time. Its
+[webhook simulator](https://developer.paddle.com/webhooks/simulator) can send
+a sequence on demand “without triggering real transactions”. Paddle adds,
+“Providing entities only populates payload data”. That leaves no documented
+way to force the whole sequence on demand with matching subscription and
+transaction state for an app that reads the API.
+
+With `subscribe` and `account` configured in `.agnt/mocks/app.json`, run
+
+```text
+mocks {action: "run", id: "dunning-canceled", service: "paddle"}
+mocks {action: "report"}
+```
+
+agnt advances the shared clock through the declined renewal and all retries.
+It verifies that the mock canceled the subscription. The app passes if the
+account starts active, stays `past_due` during retries, gains no paid period
+and ends `canceled`. Canceling on the first failure fails “The subscription
+stays past due during dunning”. Keeping access after cancellation fails
+“The app revokes access when dunning cancels the subscription”.
 
 ### Example: a PayPal capture that comes back pending {#paypal-capture-pending}
 

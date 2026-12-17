@@ -30,6 +30,7 @@ for an explicit audit request, not routine debugging.
 | `proxylog` | Query proxy logs (query, summary, clear, stats) |
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
+| `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
 | `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` also `whole_site`) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
@@ -767,12 +768,12 @@ and `coverage` answer without one. Works on the current project only.
 | `log` | `service`, `unsupported`, `limit` (50) | Calls (status, idempotency key, replayed, fault, notes) and webhook attempts, newest first |
 | `show` | `id` | One call with its request and response, card numbers and keys removed |
 | `coverage` | `service`, `unsupported` | Supported operations of the provider's published list; `unsupported: true` adds the rest |
-| `event` | `service`, `event`, `params` | `redeliver` (`event_id`) and `advance_time` (`by`: seconds, or a duration such as `36h` or `3d`; moves the mocks' shared clock and runs every renewal, trial end and retry that falls due on the way, Pro) for any service; `retry_settings` (`days`: one to three retries, each that many days after the attempt before, or leave it out for Smart Retries; `outcome` `cancel`, `unpaid` or `past_due`) for stripe; `dispute` (`charge`, `reason`) and `renew` (`subscription`; with `retries_exhausted: true` and `outcome` `cancel`, `unpaid` or `past_due`, a past_due subscription's dunning ends as the account is set to) for stripe |
+| `event` | `service`, `event`, `params` | `redeliver` (`event_id`) and `advance_time` (`by`: seconds, or a duration such as `36h` or `3d`; moves the mocks' shared clock and runs every renewal, trial end and retry that falls due on the way, Pro) for any service, including Paddle renewals and dunning. Paddle `settings` accepts any subset of `tax_rate` (agnt test rate as a decimal string from "0" to "1"), `account_tax_mode` (`external` or `internal`) and `dunning_end` (`cancel`, `pause` or `stay`). Use `retry_settings` (`days`: one to three retries, each that many days after the attempt before, or leave it out for Smart Retries; `outcome` `cancel`, `unpaid` or `past_due`) for stripe; `dispute` (`charge`, `reason`) and `renew` (`subscription`; with `retries_exhausted: true` and `outcome` `cancel`, `unpaid` or `past_due`, a past_due subscription's dunning ends as the account is set to) for stripe |
 | `fault` (Pro: `advanced_testing`) | `service`, `fault`, `clear`, `id` | Makes one service fail on its own listener until cleared, spent (`max_hits`), reset or a playbook runs. `fault.type`: `http_error` (`status`, e.g. `[429]`; the provider's own error body, `message` overrides its text), `latency` (`latency_ms`, up to 120000), `packet_loss` (the connection drops before the mock acts) or `lost_response` (the mock acts, then the connection drops with no answer). `path` (a regular expression on the request path, up to 512 characters), `methods`, `probability` (omitted: every matching request) and `max_hits` narrow it; a field the type does not use is refused. Faults act in a fixed order on one request: `packet_loss`, else `http_error`, else the work is done and `lost_response` loses the answer; `latency` delays whatever answer there is, after the work. A fault another one beat keeps its hit. The license is read per request: without Pro, a request a fault would hit is refused with the Pro message (402). `clear: true` removes the fault named by `id`, else the faults of `service`, else every fault. Returns the fault and every service's faults with their hit counts; `status` lists them too |
 | `reset` | `seed` | Forgets state, log and faults |
 | `playbooks` | | The failure scenarios and what each needs |
 | `run` (Pro: `advanced_testing`) | `id`, `service`, `seed` | Starts a scenario. It resets the mocks first and makes real requests to the app named by `app` |
-| `report` | | The running or last report; waits up to 20 s. Each check is `passed`, `failed` or `not_checked` |
+| `report` | | The running or last report; waits up to 20 s. Each check is `passed`, `failed` or `not_checked`. A skipped check with `not_applicable: true` does not make a run incomplete |
 | `from_recording` | `service` (the new mock's name), `scenario` or `flow`, `origin`, `directory`, `overwrite` | Writes `.agnt/mocks/<service>.json` from a replaytest scenario or saved flow recording: one origin's calls (`origin`: a third-party origin the page called, or `app`; omitted: the only other origin, else `app`), grouped by method and templated path. Matches answers by one field or a two-field condition (up to 12 candidates) using path ids, query values and JSON or form fields, including missing fields and explicit JSON nulls. Several values or pairs can share an answer if at least one repeats. Unseen combinations get 501. Flows keep path ids and cover only the app's API. Scenarios keep only `:id`. Volatile fields such as timestamps and nonces are skipped. If no condition works, answers follow recorded order. Request headers aren't recorded, so add `when.header` by hand if needed. Echoes matching request strings (4+ characters) and numbers (4+ digits) as placeholders, including nested object fields up to four levels deep. Applies built-in redaction on top of project rules and replaces emails with `userN@example.com`. Returns the file, route and call counts, redaction counts, the calls left out and why (binary, cut, failed, unreplayable), the response headers dropped, `guesses` (inferred conditions, echo placeholders and fallback behavior), the recording's own gaps, and how to activate it (name it in `.agnt.kdl`, then `agnt allow`). Free; runs in the MCP server with no daemon; `directory` defaults to `AGNT_PROJECT_PATH`, never the working directory |
 
 The gate for `run` is in the tool handler (`internal/tools/mocks_tool.go`,
@@ -786,6 +787,42 @@ When the project has no running mocks, a call first applies the approved
 started is picked up there, with no new session. The `outbox` tool does the
 same. If the file is not approved,
 the hint says so and names the `agnt allow` command.
+
+## crawl Tool
+
+`crawl {action: "check"}` is free. It sends no app or mock requests. The
+report lists status and evidence through the first refusal, with a final
+state of `guarded` or `breakable-eligible`. B1 checks the approved
+[configuration](configuration.md#crawl-safety-crawl-in-agntkdl), B2 checks
+loopback addresses, B3 checks listener ownership, B4 checks credentials,
+B5 checks mock URLs and B6 checks the sign-in issuer.
+
+`crawl {action: "verify"}` requires Pro `whole_site`. After a successful
+preflight it opens a TCP connection without sending HTTP to find a listening
+loopback address for each backend, trying IPv4 first. It pins the proxy
+upstream even when there are no providers. With providers, verification
+leases the project's mocks, resets them and sends B7 GET canaries through
+the loopback project proxy. Pass a nonzero integer `seed` to replay a reset.
+Zero or omission generates a seed. The report gives the seed used as a
+decimal string in `run_seed`.
+Redirects are refused. Each provider must receive a new call. A matching
+`X-Agnt-Crawl-Run` nonce verifies attribution. A missing header leaves
+attribution unverified because a background job could have made the call.
+
+Both actions accept `proxy_id` when the project has several proxies.
+A successful verification reports `breakable` and a receipt with the approved
+config digest, pinned addresses, backend PIDs and start times, mock instance
+identity and dev-oidc generation. A live key at a mock or a changed receipt
+stops verification. The run releases the lease and pins before returning.
+Breakable writes are unavailable until a later phase. Neither action runs
+scripts or walks pages. A guarded walk can still change server state
+through a GET handler or a same-origin WebSocket.
+
+agnt cannot verify
+
+- server-to-server calls to services that are **not** declared providers;
+- credentials the app reads from places other than its env and `.env*` files, such as a secrets manager or a config file;
+- a database that is not disposable.
 
 ## design_library Tool
 
@@ -874,13 +911,13 @@ state-changing: its decoded path has a word such as logout, sign out, delete,
 remove, cancel, add, approve, confirm, reset, pay or unsubscribe (split on
 `/ - _ .` and camelCase), or the anchor has `data-method` or
 `data-turbo-method` other than `get`, `hx-post`/`put`/`patch`/`delete`,
-`data-confirm`, or `download` (`unsafe_skipped`). And the crawl's browser
-refuses, before it is sent, any document request that leaves the proxy's
-origin or looks state-changing by the same rule, whatever caused it: a
-server redirect to /logout, a meta refresh, a script (`blocked`). Both are
-safety skips, listed on the page and in `status`, not gaps: `complete` means
-every route found was read, except the ones the crawl would not touch. The
-word rule is a heuristic; the browser guard is what holds.
+`data-confirm`, or `download` (`unsafe_skipped`). The guarded browser
+intercepts requests for every resource type, including those from frames,
+workers and popups. It allows only GET, HEAD and OPTIONS to the proxy origin,
+and refuses documents with unsafe paths. The `blocked` list omits query
+strings. WebSocket handshakes are outside Chrome's Fetch interception.
+The guard allows same-origin WebSockets for hot reload. A GET handler or
+a same-origin WebSocket can still write on the server.
 
 **Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory
 with its own `.gitignore`) keeps the latest reading of up to 200 routes, at

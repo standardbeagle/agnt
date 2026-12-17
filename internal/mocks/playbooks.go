@@ -25,7 +25,7 @@ var playbooks = []playbook{
 	{PlaybookInfo{"webhook-duplicate", "The same webhook arrives twice", "Providers deliver at least once. Every event of one payment is sent twice.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle, mollie"}, webhookDuplicate},
 	{PlaybookInfo{"webhook-out-of-order", "Webhooks arrive in the wrong order", "The events of one payment arrive newest first.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle"}, webhookOutOfOrder},
 	{PlaybookInfo{"webhook-never", "The webhook never comes", "The customer pays. The webhook is lost. Does the app find out by asking?", []string{"payments", "webhook", "checkout", "order"}, "stripe, paypal, paddle, mollie"}, webhookNever},
-	{PlaybookInfo{"charge-timeout-retry", "The charge went through, the answer did not", "The provider does the work and the connection drops before it answers. The app or the customer tries again.", []string{"payments", "checkout", "order"}, "stripe, paypal"}, chargeTimeout},
+	{PlaybookInfo{"charge-timeout-retry", "The charge went through, the answer did not", "The provider does the work and the connection drops before it answers. The app or the customer tries again.", []string{"payments", "checkout", "order"}, "stripe, paypal, paddle"}, chargeTimeout},
 	{PlaybookInfo{"3ds-abandoned", "3-D Secure abandoned, then retried", "The customer closes the bank's page, then comes back with another card.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, threeDSAbandoned},
 	{PlaybookInfo{"refund-then-dispute", "Partial refund, then a dispute", "Half the order is refunded. Later the customer disputes the rest with the bank.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, refundThenDispute},
 	{PlaybookInfo{"renewal-recovered", "Renewal declined, then recovered", "A subscription's card fails at renewal. The customer fixes it some days later.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalRecovered},
@@ -233,6 +233,10 @@ func chargeTimeout(r *Run) error {
 		return err
 	}
 	r.step("the provider's answer to the first payment call will be lost")
+	from := 0
+	if pd := r.pay.paddle(); pd != nil {
+		r.pay.with(func() { from = len(pd.order) })
+	}
 	p, err := r.start()
 	if err != nil {
 		return err
@@ -243,18 +247,19 @@ func chargeTimeout(r *Run) error {
 		if p, err = r.start(); err != nil {
 			return err
 		}
-		if !p.reply.ok() {
-			r.check("The customer can try again", false, p.reply.String(), "One dropped connection makes the order impossible to pay.")
-			return nil
-		}
 		if p.id == "" {
 			p.id = first // the app picked up the payment it had already made
+		}
+	}
+	if r.pay.paddle() != nil || !p.reply.ok() {
+		if !r.check("The customer can try again", p.reply.ok() && p.id != "", p.reply.String(), "One dropped connection makes the order impossible to pay.") {
+			return nil
 		}
 	}
 	if p.id == "" {
 		return fmt.Errorf("the app made no payment at the mock")
 	}
-	if r.pay.paid() == 0 {
+	if (r.pay.paddle() != nil && r.paddleCompleted(from) == 0) || (r.pay.paddle() == nil && r.pay.paid() == 0) {
 		if err := r.customerPays(p, cardGood); err != nil {
 			return fmt.Errorf("the customer could not pay: %w", err)
 		}
@@ -270,6 +275,9 @@ func chargeTimeout(r *Run) error {
 	slices.Reverse(calls)
 	for _, c := range calls {
 		if lost == "" && strings.Contains(c.Fault, "answer-lost") {
+			if r.pay.paddle() != nil {
+				return r.paddleRetryChecks(p, from)
+			}
 			lost, key, shown = c.Operation+" "+c.Path, c.keyHash, c.IdempotencyKey
 			continue
 		}

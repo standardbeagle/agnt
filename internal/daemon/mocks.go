@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/mocks"
@@ -13,13 +14,20 @@ import (
 	"github.com/standardbeagle/agnt/internal/scope"
 )
 
+var nextMocksID atomic.Uint64
+
 // projectMocks is one project's running mock services. d.mocks holds it by
 // normalized project path while the approved config declares a `mocks` block.
 // The panel, the `mocks` tool and the launch environment read it from there;
 // it is replaced, never changed.
 type projectMocks struct {
 	*mocks.Set
-	cfg *config.MocksConfig
+	instanceID uint64
+	cfg        *config.MocksConfig
+}
+
+func newProjectMocks(set *mocks.Set, cfg *config.MocksConfig) *projectMocks {
+	return &projectMocks{Set: set, cfg: cfg, instanceID: nextMocksID.Add(1)}
 }
 
 // applyMocks makes the project's mocks match its approved config and installs
@@ -86,7 +94,7 @@ func (d *Daemon) applyMocksCtx(ctx context.Context, projectPath string, cfg *con
 	if d.mocks == nil {
 		d.mocks = map[string]*projectMocks{}
 	}
-	next := &projectMocks{Set: set, cfg: cfg.Mocks}
+	next := newProjectMocks(set, cfg.Mocks)
 	d.mocks[projectPath] = next
 	for _, p := range d.proxym.ListScoped(scope.Project(projectPath)) {
 		p.SetMocks(next)

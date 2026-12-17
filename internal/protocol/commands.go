@@ -32,6 +32,7 @@ const (
 	VerbSessionHost   = "SESSION-HOST"  // Daemon-owned detachable PTY sessions (see docs/design/2026-07-03-remote-ssh-design.md §1)
 	VerbScope         = "SCOPE"         // Resolve effective query scope
 	VerbMocks         = "MOCKS"         // Mock services (STATUS, LOG, SHOW, RESET, EVENT, RUN, REPORT)
+	VerbCrawl         = "CRAWL"
 	VerbDesignLib     = "DESIGNLIB"     // Design library (STATUS, CRAWL, STOP, SUMMARY, EXPORT, CLEAR)
 	VerbOutbox        = "OUTBOX"        // Caught email and notifications (LIST, SHOW, CLEAR)
 	VerbPublish       = "PUBLISH"       // Public walkthrough share-token lifecycle (control plane; see docs/design/2026-07-13-public-walkthrough-publish-security.md)
