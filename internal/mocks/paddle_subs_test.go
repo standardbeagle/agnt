@@ -394,6 +394,12 @@ func TestPaddleChangeFailureAndCredit(t *testing.T) {
 	if dig(r.pdCheckTx(5, "500", "completed"), "details", "totals", "credit") != "500" {
 		t.Fatal("credit unused")
 	}
+	for _, v := range r.pdTxns()[3:] {
+		refund := r.pdData("POST", "/adjustments", fmt.Sprintf(`{"type":"full","action":"refund","reason":"requested","transaction_id":%q}`, dig(v, "id")))
+		if dig(refund, "totals", "total") != dig(v, "details", "totals", "grand_total") {
+			t.Fatal(refund)
+		}
+	}
 }
 
 func TestPaddleTax(t *testing.T) {
@@ -680,6 +686,121 @@ func TestPaddleUnsupportedFields(t *testing.T) {
 		r.must(r.paddle("GET", path+"?unknown=value", ""), 501)
 		if path != "/subscriptions" {
 			r.must(r.paddle("POST", path, `{"unknown":true}`), 501)
+		}
+	}
+}
+
+func TestPaddleDeferredRefunds(t *testing.T) {
+	for _, tc := range []struct{ mode, want string }{{"full_next_billing_period", "4900"}, {"prorated_next_billing_period", "3900"}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r := newRig(t, "paddle")
+			basic := r.pdPrice("900", "external", "week")
+			tx := r.pdData("POST", "/transactions", fmt.Sprintf(`{"items":[{"price_id":%q}]}`, basic))
+			r.pdPay(str(tx["id"]), pdGood)
+			path := "/subscriptions/" + str(r.pdData("GET", "/transactions/"+str(tx["id"]), "")["subscription_id"])
+			r.pdAdvance("84h")
+			r.pdData("PATCH", path, pdReplace(r.pdPrice("1900", "external", "week"), tc.mode))
+			body := pdReplace(r.pdPrice("2900", "external", "week"), tc.mode)
+			prev := r.pdData("PATCH", path+"/preview", body)
+			if dig(prev, "next_transaction", "details", "totals", "grand_total") != tc.want || pdAmount(dig(prev, "update_summary", "result", "amount")) != pdAmount(tc.want)-2900 {
+				t.Fatal(prev)
+			}
+			r.pdData("PATCH", path, body)
+			r.pdAdvance("84h")
+			renewal := r.pdCheckTx(2, tc.want, "completed")
+			lines := asList(dig(renewal, "details", "line_items"))
+			if len(lines) != 3 || dig(lines[1], "price_id") != basic || toInt(dig(lines[1], "quantity")) != -1 || dig(lines[1], "proration", "rate") == nil {
+				t.Fatal(lines)
+			}
+			req := object{"transaction_id": renewal["id"], "action": "refund", "reason": "requested", "type": "partial"}
+			req["items"] = []any{object{"item_id": dig(lines[0], "id"), "type": "partial", "amount": "2900"}, object{"item_id": dig(lines[2], "id"), "type": "partial", "amount": pdMoney(pdAmount(tc.want) - 2900 + 1)}}
+			r.must(r.paddle("POST", "/adjustments", string(jsonBytes(req))), 400)
+			req["type"] = "full"
+			delete(req, "items")
+			a := r.pdData("POST", "/adjustments", string(jsonBytes(req)))
+			if dig(a, "totals", "total") != tc.want || len(asList(a["items"])) != 2 {
+				t.Fatal(a)
+			}
+		})
+	}
+}
+
+func TestPaddleScheduleAtomic(t *testing.T) {
+	r := newRig(t, "paddle")
+	path, _ := r.pdStart(pdGood, "week")
+	r.set.opts.Warn = nil
+	old := maxJobs
+	defer func() { maxJobs = old }()
+	maxJobs = 1
+	at := pdTime(r.set.Now().Add(24 * time.Hour))
+	later := pdTime(r.set.Now().Add(48 * time.Hour))
+	srv := r.set.Server("paddle")
+	refused := func(action, body string) {
+		t.Helper()
+		before := r.pdData("GET", path, "")
+		job := srv.jobs[0]
+		r.must(r.paddle("POST", path+action, body), 503)
+		if !reflect.DeepEqual(before, r.pdData("GET", path, "")) || len(srv.jobs) != 1 || srv.jobs[0] != job {
+			t.Fatal("failed schedule changed subscription or job")
+		}
+	}
+	refused("/pause", `{"effective_from":"immediately","resume_at":"`+at+`"}`)
+	r.pdData("POST", path+"/pause", `{"effective_from":"immediately"}`)
+	r.pdData("POST", path+"/resume", `{"effective_from":"`+at+`"}`)
+	refused("/resume", `{"effective_from":"`+later+`","on_resume":"continue_existing_billing_period"}`)
+	refused("/resume", `{"effective_from":"immediately"}`)
+	r.pdAdvance("1d")
+	r.pdCheckTx(2, "1000", "completed")
+}
+
+func TestPaddleResumeOverdue(t *testing.T) {
+	for _, action := range []string{"immediate", "dunning"} {
+		t.Run(action, func(t *testing.T) {
+			r := newRig(t, "paddle")
+			path, tx := r.pdStart(pdLater, "week")
+			if action == "immediate" {
+				body := pdReplace(r.pdPrice("2000", "external", "week"), "full_immediately")
+				r.pdData("PATCH", path, strings.TrimSuffix(body, "}")+`,"on_payment_failure":"apply_change"}`)
+				r.pdData("POST", path+"/pause", `{"effective_from":"immediately"}`)
+			} else {
+				if _, err := r.set.Trigger("paddle", "settings", object{"dunning_end": "pause"}); err != nil {
+					t.Fatal(err)
+				}
+				r.pdAdvance("13d")
+			}
+			due := asMap(r.pdTxns()[1])
+			if due["status"] != "past_due" || r.pdData("GET", path, "")["status"] != "paused" {
+				t.Fatal(due)
+			}
+			r.pdCard(str(tx["subscription_id"]), pdGood)
+			if sub := r.pdData("POST", path+"/resume", "{}"); sub["status"] != "past_due" {
+				t.Fatal(sub)
+			}
+			r.pdAdvance("1d")
+			if r.pdData("GET", path, "")["status"] != "active" || r.pdData("GET", "/transactions/"+str(due["id"]), "")["status"] != "completed" {
+				t.Fatal("old debt did not recover")
+			}
+		})
+	}
+}
+
+func TestPaddleQueriesAndPrecision(t *testing.T) {
+	r := newRig(t, "paddle")
+	for _, resource := range []string{"products", "prices", "customers", "transactions", "subscriptions", "adjustments"} {
+		if resource != "adjustments" {
+			r.must(r.paddle("GET", "/"+resource+"/id?include=items", ""), 501)
+		}
+		if resource != "subscriptions" {
+			r.must(r.paddle("POST", "/"+resource+"?include=items", "{}"), 501)
+		}
+	}
+	path, _ := r.pdStart(pdGood, "week")
+	r.must(r.paddle("PATCH", path+"?include=items", "{}"), 501)
+	r.must(r.paddle("POST", path+"/pause?unknown=yes", "{}"), 501)
+	sub := r.pdData("PATCH", path, `{"custom_data":null}`)
+	for _, v := range []any{sub["created_at"], sub["updated_at"], sub["next_billed_at"], dig(sub, "current_billing_period", "starts_at")} {
+		if _, err := time.Parse("2006-01-02T15:04:05.000000Z", str(v)); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -86,7 +86,11 @@ func (s *pdSub) changes(items []any, mode string, period object, now time.Time) 
 				b.tax -= kept.tax
 			}
 			if b.qty > 0 && mode != "do_not_bill" && mode != "full_immediately" {
-				credit := object{"price": dig(it, "price"), "quantity": -b.qty, "proration": proration(b.minutes)}
+				pro := proration(b.minutes)
+				if mode == "full_next_billing_period" {
+					pro = object{"rate": pdRate{big.NewRat(1, 1)}, "billing_period": pdPeriod(s.start, s.end)}
+				}
+				credit := object{"price": dig(it, "price"), "quantity": -b.qty, "proration": pro}
 				lines = append(lines, pdCreditItem{credit, b})
 			}
 		}
@@ -100,6 +104,36 @@ func (s *pdSub) changes(items []any, mode string, period object, now time.Time) 
 		}
 	}
 	return lines, billed
+}
+
+// Pending increases have not been billed. Keep only quantities still in
+// the subscription after billed units, preserving their original rates.
+// Never mutate a line shared with a preview or a rejected update.
+func (s *pdSub) retainedPending(items []any, billed map[string][]pdBasis) []any {
+	keep := map[string]int64{}
+	for _, it := range items {
+		id := str(dig(it, "price", "id"))
+		keep[id] = toInt(dig(it, "quantity"))
+		for _, b := range billed[id] {
+			keep[id] -= b.qty
+		}
+	}
+	var result []any
+	for _, v := range s.pending {
+		if _, ok := v.(pdCreditItem); ok {
+			result = append(result, v)
+			continue
+		}
+		id := str(dig(v, "price", "id"))
+		qty := min(keep[id], toInt(dig(v, "quantity")))
+		if qty > 0 {
+			it := maps.Clone(asMap(v))
+			it["quantity"] = qty
+			result = append(result, it)
+			keep[id] -= qty
+		}
+	}
+	return result
 }
 
 func pdSummary(details object, cur string) object {
@@ -132,7 +166,7 @@ func (p *paddle) preview(s *pdSub, sub, period object, immediate, deferred, pend
 		sub["update_summary"] = pdSummary(details, cur)
 		available = left
 	} else if deferred != nil {
-		details, _ := p.details(deferred, cur, available)
+		details, _ := p.details(pending, cur, available)
 		sub["update_summary"] = pdSummary(details, cur)
 	}
 	recurring := pdTxItems(sub)
@@ -227,12 +261,22 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 		if hasFailure && !strings.HasSuffix(str(mode), "_immediately") {
 			return p.invalid("on_payment_failure", "requires an immediate charge")
 		}
-		if len(s.pending)+len(deferred) > 1000 {
+		pending := s.pending
+		if hasMode {
+			pending = s.retainedPending(asList(sub["items"]), billed)
+		}
+		if len(pending)+len(deferred) > 1000 {
 			return p.Fail(q, FailUnsupported, 501, "too many deferred lines")
 		}
-		pending := slices.Concat(s.pending, deferred)
+		pending = slices.Concat(pending, deferred)
 		if preview {
 			return p.preview(s, sub, period, immediate, deferred, pending)
+		}
+		if immediate != nil && failure == "apply_change" && s.automaticCard().decline && len(p.srv.jobs) >= maxJobs {
+			details, _ := p.details(immediate, str(sub["currency_code"]), p.credits[pdKeyFor(sub)])
+			if pdAmount(dig(details, "totals", "grand_total")) > 0 {
+				return p.scheduleFailure()
+			}
 		}
 		commit := func() {
 			if remove && sub["status"] == "paused" {

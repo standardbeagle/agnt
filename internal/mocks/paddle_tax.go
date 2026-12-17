@@ -312,6 +312,37 @@ func (p *paddle) transaction(src object, origin string, period object, items []a
 	return t
 }
 
+// Allocate cash, excluding old-item credits and customer balance. Cumulative
+// rounding makes the line limits add up to the captured amount exactly.
+func pdRefundLines(t object) map[string]object {
+	items := asList(dig(t, "details", "line_items"))
+	var gross, seen, allocated, tax int64
+	for _, item := range items {
+		gross += max(0, pdAmount(dig(item, "totals", "total")))
+	}
+	lines := make(map[string]object)
+	cash := pdAmount(dig(t, "details", "totals", "grand_total"))
+	cashTax := pdAmount(dig(t, "details", "totals", "grand_total_tax"))
+	for _, item := range items {
+		n := pdAmount(dig(item, "totals", "total"))
+		if n <= 0 || cash == 0 {
+			continue
+		}
+		seen += n
+		share := big.NewRat(seen, gross)
+		next := pdRound(cash, share)
+		nextTax := pdRound(cashTax, big.NewRat(next, cash))
+		if cash == gross {
+			nextTax = tax + pdAmount(dig(item, "totals", "tax"))
+		}
+		if next > allocated {
+			lines[str(dig(item, "id"))] = object{"totals": pdTotals(next-allocated, nextTax-tax)}
+		}
+		allocated, tax = next, nextTax
+	}
+	return lines
+}
+
 // Cumulative allocation ensures splitting a refund cannot create or lose tax.
 func pdRefundTax(line object, left, amount int64) int64 {
 	total := pdAmount(dig(line, "totals", "total"))

@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -8,6 +9,8 @@ import (
 
 func init() {
 	playbooks = append(playbooks,
+		playbook{PlaybookInfo{"subscription-webhooks-replayed", "Duplicate renewal and late subscription update", "Replay a completed renewal, then deliver an older active update after cancellation.", []string{"payments", "webhook", "subscribe"}, "paddle"}, paddleReplay},
+		playbook{PlaybookInfo{"pause-resume", "Pause and restart billing", "Pause immediately, cross a renewal date and resume with a new paid period.", []string{"payments", "webhook", "subscribe", "pause", "resume"}, "paddle"}, paddlePause},
 		playbook{PlaybookInfo{"cancel-at-period-end", "Cancellation at the end of the paid period", "Schedule cancellation and check access before and after it takes effect.", []string{"payments", "webhook", "subscribe", "cancel"}, "paddle"}, paddleCancel},
 		playbook{PlaybookInfo{"dunning-canceled", "Dunning ends in cancellation", "The renewal and every retry fail. The account stays past due until Paddle cancels the subscription.", []string{"payments", "webhook", "subscribe"}, "paddle"}, func(r *Run) error { return paddleRenewal(r, true) }},
 		playbook{PlaybookInfo{"upgrade-prorated", "A customer upgrades halfway through a period", "Call upgrade and compare account.total with Paddle's charge for the change.", []string{"payments", "webhook", "subscribe"}, "paddle"}, paddleUpgrade},
@@ -67,13 +70,13 @@ func (r *Run) paddleSubscribe(number string) (*paddlePlan, map[string]string, er
 	return plan, vars, nil
 }
 
-func (r *Run) paddleStatus(vars map[string]string, want, name, why string) {
+func (r *Run) paddleStatus(vars map[string]string, want, name, why string) bool {
 	if len(r.app.Account.Values[want]) == 0 {
 		r.skip(name, "Set account.values."+want+" in "+AppFile+".")
-		return
+		return false
 	}
 	got := r.until(r.app.Account, vars, want)
-	r.check(name, got == want, got, why)
+	return r.check(name, got == want, got, why)
 }
 
 func paddleRenewal(r *Run, cancel bool) error {
@@ -123,6 +126,7 @@ func paddleRenewal(r *Run, cancel bool) error {
 		}
 		r.paddleStatus(vars, "past_due", "The subscription stays past due during dunning", "Keep access while Paddle retries the payment.")
 		r.paddleAccess(vars, true, "The app keeps access while past due")
+		r.unchangedPeriods(vars, "A failed retry grants no provisional period", before, known)
 		if err := r.pass(plan.end.Add(window).Sub(r.set.Now()), "every retry fails and dunning ends"); err != nil {
 			return err
 		}
@@ -146,7 +150,7 @@ func paddleRenewal(r *Run, cancel bool) error {
 		}
 		return nil
 	}
-	r.paddleStatus(vars, "past_due", "The app shows the failed renewal", "The customer needs to update their card.")
+	dueSeen := r.paddleStatus(vars, "past_due", "The app shows the failed renewal", "The customer needs to update their card.")
 	if known {
 		r.unchangedPeriods(vars, failed, before, true)
 	}
@@ -168,7 +172,7 @@ func paddleRenewal(r *Run, cancel bool) error {
 	}
 	r.step("the customer pays the update-payment-method transaction with a working card")
 	r.tookAll(r.flush())
-	r.paddleStatus(vars, "active", "The subscription is active after the payment is recovered", "The overdue transaction was paid and the account still lacks active status.")
+	r.paddleRecovered(vars, dueSeen, "The subscription is active after the payment is recovered")
 	const recovered = "The recovered period is granted once"
 	if !known {
 		r.skip(recovered, "The initial period count is unavailable.")
@@ -179,7 +183,18 @@ func paddleRenewal(r *Run, cancel bool) error {
 	return r.paddleAutomatic(plan, vars, before, known)
 }
 
+func (r *Run) paddleRecovered(vars map[string]string, dueSeen bool, name string) {
+	if len(r.app.Account.Values["past_due"]) == 0 {
+		r.skip(name, "Set account.values.past_due to observe recovery.")
+		return
+	}
+	got := r.until(r.app.Account, vars, "active")
+	r.check(name, dueSeen && got == "active", fmt.Sprintf("observed past_due %t, then %s", dueSeen, got), "Show past_due before restoring active status.")
+}
+
 func paddleUpgrade(r *Run) error {
+	const periods = "The upgrade grants no extra paid period"
+	const shown = "The app shows the upgraded plan"
 	const request = "The upgrade request succeeds"
 	const higher = "Paddle has a higher-priced plan"
 	const positive = "The prorated charge is positive"
@@ -190,7 +205,7 @@ func paddleUpgrade(r *Run) error {
 		return err
 	}
 	if r.app.Upgrade == nil {
-		for _, name := range []string{request, higher, once, positive, amount} {
+		for _, name := range []string{request, higher, once, positive, amount, periods, shown} {
 			r.skip(name, "Set upgrade in "+AppFile+" to the request that moves the account to its higher plan.")
 		}
 		return nil
@@ -205,6 +220,7 @@ func paddleUpgrade(r *Run) error {
 		before = asMap(clone(pd.subs[plan.id].data))
 		from = len(pd.order)
 	})
+	initial, known := r.periods(vars, periods)
 	a := r.ask(r.app.Upgrade, vars)
 	r.step("the customer upgrades: %s", a)
 	r.tookAll(r.flush())
@@ -216,8 +232,22 @@ func paddleUpgrade(r *Run) error {
 		mode = pd.subs[plan.id].updateMode
 		after = asMap(clone(pd.subs[plan.id].data))
 	})
-	if !r.check(higher, pdHigherPrice(before, after), mode, "Replace the plan with a higher-priced recurring item.") {
+	prices := pdHigherPrices(before, after)
+	if !r.check(higher, len(prices) > 0, mode, "Replace the plan with a higher-priced recurring item.") {
 		return nil
+	}
+	st := r.app.Account
+	if st.Plan == "" {
+		r.skip(shown, "Set account.plan to the plan or price ID field.")
+	} else {
+		reading := *st
+		reading.Field = st.Plan
+		reading.Values = map[string][]string{"upgraded": append(prices, st.Values["upgraded"]...)}
+		got := r.until(&reading, vars, "upgraded")
+		r.check(shown, got == "upgraded", got, "Update the account to the new Paddle price or a mapped upgraded plan.")
+	}
+	if known {
+		r.unchangedPeriods(vars, periods, initial, true)
 	}
 	deferred := strings.HasSuffix(mode, "_next_billing_period")
 	if deferred {
@@ -346,6 +376,7 @@ func (r *Run) paddleAutomatic(plan *paddlePlan, vars map[string]string, before i
 	if err = r.pass(end.Sub(r.set.Now()), "the next renewal fails on the existing method"); err != nil {
 		return err
 	}
+	dueSeen := r.paddleStatus(vars, "past_due", "The app shows the second failed renewal", "Show past_due before the automatic retry.")
 	var tid string
 	r.pay.with(func() {
 		sub := pd.subs[plan.id]
@@ -374,7 +405,7 @@ func (r *Run) paddleAutomatic(plan *paddlePlan, vars map[string]string, before i
 	if err != nil {
 		return err
 	}
-	r.paddleStatus(vars, "active", "The subscription is active after automatic retry", "Restore active status after a successful retry.")
+	r.paddleRecovered(vars, dueSeen, "The subscription is active after automatic retry")
 	check := func(name string) {
 		want := before + 1
 		if !known {
@@ -403,7 +434,7 @@ func (r *Run) paddleAutomatic(plan *paddlePlan, vars map[string]string, before i
 	return nil
 }
 
-func pdHigherPrice(before, after object) bool {
+func pdHigherPrices(before, after object) []string {
 	prices := func(sub object) (map[string]int64, int64) {
 		amounts := map[string]int64{}
 		var total int64
@@ -417,17 +448,156 @@ func pdHigherPrice(before, after object) bool {
 	old, a := prices(before)
 	next, b := prices(after)
 	if b <= a {
-		return false
+		return nil
 	}
+	var higher []string
 	for id, n := range next {
 		if _, exists := old[id]; exists {
 			continue
 		}
 		for prev, m := range old {
 			if _, kept := next[prev]; !kept && n > m {
-				return true
+				higher = append(higher, id)
+				break
 			}
 		}
 	}
-	return false
+	return higher
+}
+
+// Hold back the renewal's subscription.updated so the stale event has a
+// genuine earlier occurred_at and an event_id the app hasn't seen.
+func paddleReplay(r *Run) error {
+	plan, vars, err := r.paddleSubscribe(cardGood)
+	if err != nil || plan == nil {
+		return err
+	}
+	const repeated = "A redelivered renewal grants no extra period"
+	before, known := r.periods(vars, repeated)
+	r.step("advance to the first renewal and hold its subscription update")
+	if _, _, _, err = r.set.moveClock(plan.end.Sub(r.set.Now())); err != nil {
+		return err
+	}
+	var completed, stale *Event
+	var deliver []*Event
+	for _, e := range r.set.hooks.take() {
+		if e.Service == r.pay.srv.cfg.Name {
+			var payload object
+			if err := json.Unmarshal(e.Body, &payload); err != nil {
+				return err
+			}
+			data := asMap(payload["data"])
+			if e.Type == "subscription.updated" && data["id"] == plan.id && data["status"] == "active" {
+				stale = e
+				continue
+			}
+			if e.Type == "transaction.completed" && data["subscription_id"] == plan.id && data["origin"] == "subscription_recurring" {
+				completed = e
+			}
+		}
+		deliver = append(deliver, e)
+	}
+	if completed == nil || stale == nil {
+		return fmt.Errorf("expected renewal completion and active subscription update")
+	}
+	r.tookAll(r.deliver(deliver))
+	r.quiet()
+	var paid int64
+	if known {
+		paid, known = r.periods(vars, repeated)
+	}
+	r.step("redeliver the renewal with the same event ID")
+	r.tookAll(r.deliver([]*Event{completed}))
+	r.quiet()
+	if known {
+		if n, ok := r.periods(vars, repeated); ok {
+			r.check(repeated, paid == before+1 && n == paid, fmt.Sprintf("periods before %d, paid %d, replayed %d", before, paid, n), "Grant one period for the renewal and ignore its duplicate.")
+		}
+	}
+	pd := r.pay.paddle()
+	r.pay.with(func() {
+		err = pd.stopSub(pd.subs[plan.id], "cancel", "", pdImmediate)
+	})
+	if err != nil {
+		return err
+	}
+	r.tookAll(r.flush())
+	const name = "An older subscription event doesn't undo the cancellation"
+	var canceled string
+	if len(r.app.Account.Values["canceled"]) != 0 {
+		canceled = r.until(r.app.Account, vars, "canceled")
+	}
+	r.step("deliver the earlier active subscription update after cancellation")
+	r.tookAll(r.deliver([]*Event{stale}))
+	if canceled == "" {
+		r.skip(name, "Set account.values.canceled.")
+		return nil
+	}
+	r.quiet()
+	got, _ := r.state(r.app.Account, vars)
+	r.check(name, canceled == "canceled" && got == "canceled", canceled+" then "+got, "Store and check the occurred_at date before applying a subscription update.")
+	return nil
+}
+
+func paddlePause(r *Run) error {
+	plan, vars, err := r.paddleSubscribe(cardGood)
+	if err != nil || plan == nil {
+		return err
+	}
+	const unchanged = "Paid periods stay unchanged while paused"
+	before, known := r.periods(vars, unchanged)
+	pd := r.pay.paddle()
+	var from int
+	r.pay.with(func() { from = len(pd.order) })
+	a := r.ask(r.app.Pause, vars)
+	r.step("pause immediately: %s", a)
+	r.tookAll(r.flush())
+	var immediate bool
+	r.pay.with(func() { immediate = pd.subs[plan.id].data["status"] == "paused" })
+	r.paddleStatus(vars, "paused", "The app shows the subscription paused", "Show paused after an immediate pause.")
+	r.paddleAccess(vars, false, "The app removes access while paused")
+	if err = r.pass(plan.end.Add(time.Second).Sub(r.set.Now()), "the original renewal date passes"); err != nil {
+		return err
+	}
+	var paused bool
+	r.pay.with(func() {
+		paused = pd.subs[plan.id].data["status"] == "paused"
+		for _, id := range pd.order[from:] {
+			if t := pd.ents[id]; t["subscription_id"] == plan.id && t["origin"] == "subscription_recurring" {
+				paused = false
+			}
+		}
+		from = len(pd.order)
+	})
+	if !r.check("No renewal is billed while paused", immediate && paused && a.ok() && a.status < 300, fmt.Sprintf("%s, paused immediately %t, stayed unbilled %t", a, immediate, paused), "Pause immediately and leave the subscription paused through the billing date.") {
+		return nil
+	}
+	if known {
+		if n, ok := r.periods(vars, unchanged); ok {
+			r.check(unchanged, n == before, fmt.Sprintf("periods %d to %d", before, n), "Grant no period while paused.")
+			before = n
+		} else {
+			known = false
+		}
+	}
+	a = r.ask(r.app.Resume, vars)
+	r.step("resume with a new billing period: %s", a)
+	r.tookAll(r.flush())
+	r.paddleStatus(vars, "active", "The app shows the subscription active again", "Show active after resuming.")
+	r.paddleAccess(vars, true, "The app restores access after resume")
+	charges := 0
+	r.pay.with(func() {
+		for _, id := range pd.order[from:] {
+			if t := pd.ents[id]; t["subscription_id"] == plan.id && t["origin"] == "subscription_recurring" && t["status"] == "completed" {
+				charges++
+			}
+		}
+	})
+	const once = "The resume charge grants exactly one period"
+	if !known {
+		r.skip(once, "The initial period count is unavailable.")
+	} else if n, ok := r.periods(vars, once); ok {
+		r.check(once, a.ok() && a.status < 300 && charges == 1 && n == before+1, fmt.Sprintf("%d charges, periods %d to %d", charges, before, n), "Start a new billing period and grant it once.")
+	}
+	return nil
 }

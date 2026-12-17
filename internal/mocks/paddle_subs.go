@@ -23,7 +23,8 @@ type pdSub struct {
 
 func (p *paddle) billingTime() time.Time { return p.srv.set.Now().UTC().Truncate(time.Second) }
 
-func pdTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+func pdTime(t time.Time) string      { return pdTimestamp(t.Truncate(time.Second)) }
+func pdTimestamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000Z") }
 
 func pdPeriod(start, end time.Time) object {
 	return object{"starts_at": pdTime(start), "ends_at": pdTime(end)}
@@ -163,20 +164,25 @@ func (p *paddle) unplan(id string) {
 
 func (p *paddle) plan(id string, at time.Time, name string, run func()) error {
 	srv := p.srv
-	p.unplan(id)
 	if err := srv.plan("", at.Unix(), name+" "+id, run); err != nil {
-		msg := fmt.Sprintf("%s: %s %s was not scheduled", err, name, id)
-		if srv.request != nil {
-			srv.request.Note("%s", msg)
-		}
-		srv.set.record(&Call{At: pdTime(p.billingTime()), Service: srv.cfg.Name, Method: "SCHEDULE", Path: name, Status: 503, Notes: []string{msg}})
-		if warn := srv.set.opts.Warn; warn != nil {
-			warn(srv.cfg.Name, msg)
-		}
+		p.scheduleError(id, name, err)
 		return err
 	}
+	p.unplan(id)
 	srv.jobs[len(srv.jobs)-1].owner = id
 	return nil
+}
+
+func (p *paddle) scheduleError(id, name string, err error) {
+	srv := p.srv
+	msg := fmt.Sprintf("%s: %s %s was not scheduled", err, name, id)
+	if srv.request != nil {
+		srv.request.Note("%s", msg)
+	}
+	srv.set.record(&Call{At: pdTime(p.billingTime()), Service: srv.cfg.Name, Method: "SCHEDULE", Path: name, Status: 503, Notes: []string{msg}})
+	if warn := srv.set.opts.Warn; warn != nil {
+		warn(srv.cfg.Name, msg)
+	}
 }
 
 func (p *paddle) scheduleFailure() Reply {
@@ -274,12 +280,16 @@ func (p *paddle) bill(s *pdSub, origin string, period object, items []any, commi
 		p.emit("subscription.past_due", s.data)
 		p.updated(s)
 	}
+	return false, p.startDunning(s, t)
+}
+
+func (p *paddle) startDunning(s *pdSub, t object) error {
 	first := p.billingTime()
 	end := first.AddDate(0, 0, 30)
 	if cut := s.end.AddDate(0, 0, -1); cut.Before(end) {
 		end = cut
 	}
-	return false, p.dunning(s, t, first, end, 0)
+	return p.dunning(s, t, first, end, 0)
 }
 
 func (p *paddle) dunning(s *pdSub, t object, first, end time.Time, index int) error {
@@ -383,9 +393,15 @@ const (
 )
 
 func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) error {
-	var err error
 	sub := s.data
-	p.unplan(str(sub["id"]))
+	if resume != "" {
+		if err := p.planResume(s, resume); err != nil {
+			return err
+		}
+	} else {
+		p.unplan(str(sub["id"]))
+		sub["next_billed_at"], sub["scheduled_change"] = nil, nil
+	}
 	s.pausedDue = sub["status"] == "past_due"
 	if reason == pdDunning {
 		s.continuePeriod = false
@@ -396,7 +412,7 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) e
 			p.cancelTxn(t)
 		}
 	}
-	sub["next_billed_at"], sub["current_billing_period"], sub["scheduled_change"] = nil, nil, nil
+	sub["current_billing_period"] = nil
 	if action == "cancel" {
 		sub["paused_at"] = nil
 		sub["status"], sub["canceled_at"] = "canceled", p.now()
@@ -410,9 +426,6 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) e
 				s.pending = nil
 			}
 		}
-		if resume != "" {
-			err = p.planResume(s, resume)
-		}
 	}
 	// For a scheduled pause or cancel, subscription.updated was emitted
 	// when the change was requested (see the two webhook descriptions).
@@ -422,22 +435,42 @@ func (p *paddle) stopSub(s *pdSub, action, resume string, reason pdStopReason) e
 		p.updated(s)
 	}
 	p.emit("subscription."+str(sub["status"]), sub)
-	return err
+	return nil
 }
 
 func (p *paddle) planResume(s *pdSub, at string) error {
 	when, _ := time.Parse(time.RFC3339, at)
+	id := str(s.data["id"])
+	if err := p.plan(id, when, "resume", func() {
+		if err := p.resume(s); err != nil {
+			p.scheduleError(id, "resume billing", err)
+		}
+	}); err != nil {
+		return err
+	}
 	s.data["scheduled_change"] = pdChange("resume", at, "")
 	s.data["next_billed_at"] = at
 	if s.continuePeriod {
 		s.data["next_billed_at"] = pdTime(s.end)
 	}
-	return p.plan(str(s.data["id"]), when, "resume", func() { p.resume(s) })
+	return nil
 }
 
 func (p *paddle) resume(s *pdSub) error {
-	var err error
 	sub := s.data
+	due := p.overdue(s)
+	// srv.mu protects the capacity check through the last plan. Allow
+	// space for the new renewal, old debts and a declining resume charge.
+	needed := 1 + len(due)
+	if !s.continuePeriod && s.automaticCard().decline {
+		details, _ := p.details(append(pdTxItems(sub), s.pending...), str(sub["currency_code"]), p.credits[pdKeyFor(sub)])
+		if pdAmount(dig(details, "totals", "grand_total")) > 0 {
+			needed++
+		}
+	}
+	if len(p.srv.jobs)+needed > maxJobs {
+		return errScheduleFull
+	}
 	sub["status"], sub["paused_at"], sub["scheduled_change"] = "active", nil, nil
 	if s.continuePeriod {
 		sub["current_billing_period"], sub["next_billed_at"] = pdPeriod(s.start, s.end), pdTime(s.end)
@@ -446,19 +479,23 @@ func (p *paddle) resume(s *pdSub) error {
 		s.anchor = now.Day()
 		s.period(now)
 	}
+	if len(due) > 0 {
+		sub["status"] = "past_due"
+	}
 	p.updated(s)
 	p.emit("subscription.resumed", sub)
+	for _, t := range due {
+		if err := p.startDunning(s, t); err != nil {
+			return err
+		}
+		if sub["status"] != "past_due" {
+			return nil
+		}
+	}
 	if s.continuePeriod {
-		err = p.planRenewal(s)
-	} else {
-		err = p.renew(s)
+		return p.planRenewal(s)
 	}
-	if sub["status"] == "active" && len(p.overdue(s)) > 0 {
-		sub["status"] = "past_due"
-		p.emit("subscription.past_due", sub)
-		p.updated(s)
-	}
-	return err
+	return p.renew(s)
 }
 
 func (p *paddle) fields(q *Req, allowed ...string) Reply {
@@ -527,14 +564,17 @@ func (p *paddle) changeSub(action string) func(*Req) Reply {
 			if cont && !at.Before(s.end) {
 				return p.invalid("on_resume", "the existing billing period has ended by the resume date")
 			}
+			prev := s.continuePeriod
 			s.continuePeriod = cont
 			if immediate {
 				if err := p.resume(s); err != nil {
+					s.continuePeriod = prev
 					return p.scheduleFailure()
 				}
 			} else {
 				if paused {
 					if err := p.planResume(s, pdTime(at)); err != nil {
+						s.continuePeriod = prev
 						return p.scheduleFailure()
 					}
 				} else {
@@ -568,9 +608,11 @@ func (p *paddle) changeSub(action string) func(*Req) Reply {
 			}
 			resume = pdTime(at)
 		}
+		prev := s.continuePeriod
 		s.continuePeriod = cont
 		if from == "immediately" {
 			if err := p.stopSub(s, action, resume, pdImmediate); err != nil {
+				s.continuePeriod = prev
 				return p.scheduleFailure()
 			}
 		} else {

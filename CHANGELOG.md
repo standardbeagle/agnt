@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Paddle adds `subscription-webhooks-replayed` and `pause-resume`, checks upgrade entitlements, recovery and refund amounts, and fixes deferred credits, refund limits, scheduling and overdue resumes.
 - Paddle's `cancel-at-period-end` playbook uses the new `cancel` request and
   optional `account.access` reading. Paddle checks now cover access during
   dunning, automatic recovery, the following renewal, pending refunds and

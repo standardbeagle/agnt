@@ -326,6 +326,28 @@ func paddleRefundRejected(r *Run) error {
 	}
 	r.tookAll(r.flush())
 	r.quiet()
+	var matched bool
+	pd := r.pay.paddle()
+	r.pay.with(func() {
+		for _, id := range pd.order {
+			a := pd.ents[id]
+			if a["transaction_id"] != p.id || a["action"] != "refund" || a["status"] != "pending_approval" || pdAmount(dig(a, "totals", "total")) != full {
+				continue
+			}
+			lines := pdRefundLines(pd.ents[p.id])
+			for _, it := range asList(a["items"]) {
+				key := str(dig(it, "item_id"))
+				if lines[key] == nil || dig(lines[key], "totals", "total") != dig(it, "amount") {
+					return
+				}
+				delete(lines, key)
+			}
+			matched = len(lines) == 0
+		}
+	})
+	if !r.check("The app asks Paddle for the full refund", matched, fmt.Sprintf("expected %d across the paid items", full), "Request the full collected amount for each paid item.") {
+		return nil
+	}
 	const pending = "The order is not shown refunded while Paddle reviews the refund"
 	if len(r.app.Order.Values["refunded"]) == 0 {
 		r.skip(pending, "Set order.values.refunded in "+AppFile+".")

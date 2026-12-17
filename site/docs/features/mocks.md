@@ -285,12 +285,14 @@ Pick the mock with `service` when the project has more than one.
 | `payment-expired` | The customer picks iDEAL and never comes back from the bank; Mollie expires the payment. The order must not be paid, and must say so (`order.values.expired`) |
 | `webhook-id-only` | Someone posts the id of an open, unpaid payment to the Mollie webhook. The app must fetch the payment, not take the call as news of a payment |
 | `capture-pending` | PayPal's order is COMPLETED but its capture comes back PENDING for review. The first capture completes later, the second is declined; the order is paid only when the money really moves |
-| `refund-fails-later` | A bank returns a Stripe refund or Paddle rejects a pending adjustment. On Paddle the request must succeed and the order must stay unrefunded during review and after rejection |
+| `refund-fails-later` | A bank returns a Stripe refund or Paddle rejects a pending adjustment. On Paddle the pending items must cover the full collected amount, the request must succeed and the order must stay unrefunded during review and after rejection |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `renewal-retry-recovers` | A renewal declines. The customer adds a card and pays on Stripe's next retry or through Paddle's payment update checkout. Paddle also retries a later decline on the existing card. Grant one period for each recovery and one for the next normal renewal |
 | `dunning-canceled` | Paddle retries the declined renewal. Keep access while `past_due` without granting another period. Remove access when Paddle cancels |
 | `cancel-at-period-end` | Request cancellation through the app. Keep the plan active and paid features available until the scheduled date, then show cancellation and remove access |
-| `upgrade-prorated` | Halfway through a period the customer upgrades. Check for a 2xx response and a higher price. Compare the single positive prorated charge with `account.total` |
+| `subscription-webhooks-replayed` | Paddle repeats a completed renewal and delivers an older active update after cancellation. Deduplicate by `event_id` and compare `occurred_at` before updating status |
+| `pause-resume` | Pause immediately through a billing date. Check access, billing and periods while paused. Restore access and grant one period when the resume charge completes |
+| `upgrade-prorated` | Halfway through a period the customer upgrades. Check for a 2xx response and a higher price. Compare the single positive prorated charge with `account.total`. Show the higher plan without granting another period |
 | `tax-total` | Two checkouts use agnt's 20% test rate. Compare `order.total` with Paddle's `grand_total` with tax added and with tax included |
 | `dunning-unpaid` | Every retry fails and the account marks the subscription unpaid, which sends no deletion event |
 | `trial-ends-no-card` | A free trial started with no card ends as its `trial_settings` say: canceled, paused or past due. Needs `subscribe_trial` in `app.json` |
@@ -368,12 +370,14 @@ periods. Keep access while the account is `past_due`.
 {
   "subscribe": { "method": "POST", "path": "/subscribe" },
   "account_id": "id",
+  "pause": { "method": "POST", "path": "/pause/{account}" },
+  "resume": { "method": "POST", "path": "/resume/{account}" },
   "upgrade": { "method": "POST", "path": "/upgrade/{account}" },
   "cancel": { "method": "POST", "path": "/cancel/{account}" },
   "account": {
     "path": "/account/{account}", "field": "plan",
-    "fulfilled": "periods", "total": "total", "access": "paid_features",
-    "values": { "active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"] }
+    "fulfilled": "periods", "total": "total", "access": "paid_features", "plan": "price_id",
+    "values": { "active": ["active"], "past_due": ["past_due"], "paused": ["paused"], "canceled": ["canceled"] }
   }
 }
 ```
@@ -384,7 +388,14 @@ Without this mapping, access checks are skipped with a reason and status
 checks still run. Only `cancel-at-period-end` needs the optional `cancel`
 request. It should schedule cancellation for the end of the billing period.
 
+Only `pause-resume` needs the optional `pause` and `resume` requests. Both should
+take effect immediately. Resume with `on_resume` set to `start_new_billing_period`.
+Map read-only access to false for paid features.
+
 The optional `upgrade` request moves the account to its higher plan.
+Set `account.plan` to the response field containing the new Paddle price ID.
+For an app-specific plan name, add `"upgraded": ["pro"]` to `account.values`.
+Without `account.plan`, the plan check is skipped.
 `account.total` names the upgrade amount in minor units. For immediate billing
 use the completed subscription update's `details.totals.grand_total`. For
 next-period billing use the extra amount on the next renewal, excluding the

@@ -45,6 +45,7 @@ type appState struct {
 	// the currency's minor units. The pricing playbooks compare it with the
 	// gateway's.
 	Total  string `json:"total"`
+	Plan   string `json:"plan"`
 	Access string `json:"access"`
 	// Currency is where the reading has the order's currency (an ISO code,
 	// any case), and Fulfilled how many times it was fulfilled (shipped,
@@ -64,6 +65,8 @@ type appSpec struct {
 	Complete       *appRequest `json:"complete"`
 	Refund         *appRequest `json:"refund"`
 	Order          *appState   `json:"order"`
+	Pause          *appRequest `json:"pause"`
+	Resume         *appRequest `json:"resume"`
 	Cancel         *appRequest `json:"cancel"`
 	Upgrade        *appRequest `json:"upgrade"`
 	Subscribe      *appRequest `json:"subscribe"`
@@ -110,7 +113,7 @@ func loadApp(dir string) (*appSpec, error) {
 		}
 		return nil
 	}
-	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "upgrade": a.Upgrade, "cancel": a.Cancel, "subscribe_trial": a.SubscribeTrial}
+	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "upgrade": a.Upgrade, "cancel": a.Cancel, "pause": a.Pause, "resume": a.Resume, "subscribe_trial": a.SubscribeTrial}
 	if a.Order != nil {
 		reqs["order"] = &a.Order.appRequest
 	}
@@ -366,6 +369,14 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "order":
 			if r.app.Order == nil || r.app.OrderID == "" {
 				missing = "order and order_id"
+			}
+		case "pause":
+			if r.app.Pause == nil {
+				missing = "pause"
+			}
+		case "resume":
+			if r.app.Resume == nil {
+				missing = "resume"
 			}
 		case "cancel":
 			if r.app.Cancel == nil {
