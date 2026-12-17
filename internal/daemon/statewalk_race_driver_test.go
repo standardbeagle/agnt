@@ -48,7 +48,8 @@ import (
 
 // settleWindow is how long a step may run before it counts as blocked. Steps that stop a process wait
 // for it to exit (SIGTERM to sleep is immediate); a proxy restart that finds its port held waits 2s.
-const settleWindow = 8 * time.Second
+// A test that expects a step to block shortens it (tryAdvance).
+var settleWindow = 8 * time.Second
 
 type swRequest struct {
 	ID       int               `json:"id"`

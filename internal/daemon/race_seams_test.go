@@ -11,6 +11,7 @@ package daemon
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/seams"
@@ -31,6 +32,15 @@ func mustAdvance(t *testing.T, a *raceActor, targets ...string) {
 	if err := a.advance(targets...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// tryAdvance is advance for a step that may block on a gate: it waits a short window, and a blocked
+// actor stays where it is (it arrives at its next point once released; the caller advances it then).
+func tryAdvance(a *raceActor, targets ...string) error {
+	saved := settleWindow
+	settleWindow = time.Second
+	defer func() { settleWindow = saved }()
+	return a.advance(targets...)
 }
 
 func liveProcs(t *testing.T, ps ...*goprocess.ManagedProcess) int {
@@ -117,7 +127,7 @@ func TestRaceProxyStopDuringRestartLeavesNothingPersisted(t *testing.T) {
 	r1, s1 := w.actors["r1"], w.actors["s1"]
 	mustAdvance(t, r1, "proxy.restart.replaced")
 	// The stop may not act while the restart is between its swap and its bookkeeping.
-	if err := s1.advance("end"); err == nil {
+	if err := tryAdvance(s1, "end"); err == nil {
 		t.Logf("the stop ran while the restart was mid-way")
 	}
 	mustAdvance(t, r1, "end")
@@ -149,7 +159,7 @@ func TestRaceTwoLastSessionsRetireTheProject(t *testing.T) {
 	ea, eb := w.actors["ea"], w.actors["eb"]
 	mustAdvance(t, ea, "session.cleanup.decided")
 	// eb's scan must wait for ea to finish; before the gate it ran now, saw a, and kept the project.
-	_ = eb.advance("session.cleanup.decided")
+	_ = tryAdvance(eb, "session.cleanup.decided")
 	mustAdvance(t, ea, "end")
 	for eb.at != "end" {
 		mustAdvance(t, eb, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
@@ -179,7 +189,7 @@ func TestRaceJoinDuringLastSessionEndKeepsTheNewWork(t *testing.T) {
 	mustAdvance(t, eb, "end") // b leaves first: a is still there
 	mustAdvance(t, ea, "session.cleanup.decided")
 	// c registers now; before the gate it did, and its work started before a's cleanup retired P.
-	joined := jc.advance("end") == nil
+	joined := tryAdvance(jc, "end") == nil
 	if joined {
 		if rep := sb.perform(w, swRequest{Machine: "Join", Action: "startWork", Instance: "jc"}); rep.Result != "done" {
 			t.Fatalf("start c's work: %+v", rep)
