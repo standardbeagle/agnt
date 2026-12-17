@@ -305,14 +305,15 @@ func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
 		t.Fatalf("reset: %+v", rep)
 	}
 	ea, eb := w.actors["ea"], w.actors["eb"]
-	// c is already registered in the project; its client reconnects naming no project.
-	c := &Session{Code: "c", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive}
+	// r is already registered in the project; its client reconnects naming no project. (The fixture
+	// parks session c's register, which holds c's session gate, so this uses another code.)
+	c := &Session{Code: "r", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive}
 	if err := w.d.sessionRegistry.Register(c); err != nil {
 		t.Fatal(err)
 	}
 	client := sb.client
 	rc := newActor("rc", func() any {
-		_, err := client.SessionRegister("c", "", "", "sh", nil)
+		_, err := client.SessionRegister("r", "", "", "sh", nil)
 		return err
 	})
 	w.actors["rc"] = rc
