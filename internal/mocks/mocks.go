@@ -150,6 +150,7 @@ type Reply struct {
 
 // Call is one line of the request log.
 type Call struct {
+	CrawlNonce     string `json:"-"`
 	ID             string `json:"id"`
 	At             string `json:"at"`
 	Service        string `json:"service"`
@@ -240,7 +241,10 @@ type Options struct {
 
 // Set is one project's mocks.
 type Set struct {
-	moveMu sync.Mutex // serializes shared clock moves, including job pins
+	leaseMu   sync.RWMutex
+	lease     *crawlLease
+	onLiveKey atomic.Pointer[func(string, string)]
+	moveMu    sync.Mutex // serializes shared clock moves, including job pins
 	// faultSeq names the faults AddFault installs, across every service.
 	faultSeq atomic.Int64
 	// faultMu makes "no playbook runs" and the fault change one step, for
@@ -493,7 +497,13 @@ func (s *Set) advance(d time.Duration) {
 
 // Reset empties every service's state, the log and the faults. seed 0 keeps
 // ids random.
-func (s *Set) Reset(seed uint64) {
+func (s *Set) Reset(seed uint64) error { return s.reset("", seed) }
+
+func (s *Set) reset(owner string, seed uint64) error {
+	if err := s.beginMutation(owner); err != nil {
+		return err
+	}
+	defer s.leaseMu.RUnlock()
 	s.hooks.reset()
 	s.ids.reseed(seed)
 	for _, srv := range s.servers {
@@ -515,6 +525,7 @@ func (s *Set) Reset(seed uint64) {
 	s.logGen.Add(1)
 	s.mu.Unlock()
 	s.changed()
+	return nil
 }
 
 func (s *Set) changed() {

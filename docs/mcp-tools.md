@@ -30,6 +30,7 @@ for an explicit audit request, not routine debugging.
 | `proxylog` | Query proxy logs (query, summary, clear, stats) |
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
+| `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
 | `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` also `whole_site`) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
@@ -787,6 +788,37 @@ started is picked up there, with no new session. The `outbox` tool does the
 same. If the file is not approved,
 the hint says so and names the `agnt allow` command.
 
+## crawl Tool
+
+`crawl {action: "check"}` is free. It sends no app or mock requests. The
+report lists status and evidence through the first refusal, with a final
+state of `guarded` or `breakable-eligible`. B1 checks the approved
+[configuration](configuration.md#crawl-safety-crawl-in-agntkdl), B2 checks
+loopback addresses, B3 checks listener ownership, B4 checks credentials,
+B5 checks mock URLs and B6 checks the sign-in issuer.
+
+`crawl {action: "verify"}` requires Pro `whole_site`. After a successful
+preflight it leases the project's mocks, resets them with the reported
+nonzero seed and sends B7 GET canaries through the loopback project proxy.
+Redirects are refused. Each provider must receive a new call. A matching
+`X-Agnt-Crawl-Run` nonce verifies attribution. A missing header leaves
+attribution unverified because a background job could have made the call.
+
+Both actions accept `proxy_id` when the project has several proxies.
+A successful verification reports `breakable` and a receipt with the approved
+config digest, pinned addresses, backend PIDs and start times, mock instance
+identity and dev-oidc generation. A live key at a mock or a changed receipt
+stops verification. The run releases the lease and pins before returning.
+Breakable writes are unavailable until a later phase. Neither action runs
+scripts or walks pages. Even a guarded walk can reach a GET handler that
+writes on the server.
+
+agnt cannot verify
+
+- server-to-server calls to services that are **not** declared providers;
+- credentials the app reads from places other than its env and `.env*` files, such as a secrets manager or a config file;
+- a database that is not disposable.
+
 ## design_library Tool
 
 Pro: `component_extract` for every action, and `whole_site` as well for `crawl`.
@@ -874,13 +906,12 @@ state-changing: its decoded path has a word such as logout, sign out, delete,
 remove, cancel, add, approve, confirm, reset, pay or unsubscribe (split on
 `/ - _ .` and camelCase), or the anchor has `data-method` or
 `data-turbo-method` other than `get`, `hx-post`/`put`/`patch`/`delete`,
-`data-confirm`, or `download` (`unsafe_skipped`). And the crawl's browser
-refuses, before it is sent, any document request that leaves the proxy's
-origin or looks state-changing by the same rule, whatever caused it: a
-server redirect to /logout, a meta refresh, a script (`blocked`). Both are
-safety skips, listed on the page and in `status`, not gaps: `complete` means
-every route found was read, except the ones the crawl would not touch. The
-word rule is a heuristic; the browser guard is what holds.
+`data-confirm`, or `download` (`unsafe_skipped`). The guarded browser
+intercepts requests for every resource type, including those from frames,
+workers and popups. It allows only GET, HEAD and OPTIONS to the proxy origin,
+and refuses documents with unsafe paths. The `blocked` list omits query
+strings. WebSocket handshakes are outside Chrome's Fetch interception.
+A GET handler can still write on the server.
 
 **Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory
 with its own `.gitignore`) keeps the latest reading of up to 200 routes, at

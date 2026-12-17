@@ -45,13 +45,14 @@ func (s State) String() string {
 
 // SessionConfig holds automation session configuration.
 type SessionConfig struct {
-	ID         string        // Session instance ID
-	URL        string        // Initial URL to navigate to
-	Headless   bool          // Run in headless mode (default: true)
-	ProxyURL   string        // Proxy server URL (required for agnt integration)
-	Path       string        // Project path for session scoping
-	WindowSize string        // Window size as "width,height" (default: "1920,1080")
-	Timeout    time.Duration // Default action timeout (default: 30s)
+	ExtraFlags map[string]string // Additional Chrome process flags, without leading dashes.
+	ID         string            // Session instance ID
+	URL        string            // Initial URL to navigate to
+	Headless   bool              // Run in headless mode (default: true)
+	ProxyURL   string            // Proxy server URL (required for agnt integration)
+	Path       string            // Project path for session scoping
+	WindowSize string            // Window size as "width,height" (default: "1920,1080")
+	Timeout    time.Duration     // Default action timeout (default: 30s)
 	// NoSandbox launches Chrome with --no-sandbox. Off unless a caller sets
 	// it from an explicit opt-in: it exists for hosts where Chrome's sandbox
 	// cannot start at all (Ubuntu 23.10+ with AppArmor restricting
@@ -422,6 +423,9 @@ func (s *AutomationSession) buildAllocatorOpts(width, height int) []chromedp.Exe
 		opts = append(opts, chromedp.Flag("disable-features", strings.Join(s.config.DisableFeatures, ",")))
 	}
 
+	for name, value := range s.config.ExtraFlags {
+		opts = append(opts, chromedp.Flag(name, value))
+	}
 	if s.config.UserDataDir != "" {
 		opts = append(opts, chromedp.UserDataDir(s.config.UserDataDir))
 	}

@@ -105,13 +105,14 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Serve answers a request whose caller has already been checked: the proxy
 // hands the browser stand-ins' calls straight here.
 func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
-	if srv.serveScript(w, r) || srv.serveTracked(w, r) {
-		return
-	}
 	began := time.Now()
 	gen := srv.set.logGen.Load() // a call that outlives a reset is not logged into the new one
-	call := &Call{At: srv.set.Now().UTC().Format(time.RFC3339Nano), Service: srv.cfg.Name, Method: r.Method, Path: redact(r.URL.RequestURI())}
+	call := &Call{CrawlNonce: r.Header.Get("X-Agnt-Crawl-Run"), At: srv.set.Now().UTC().Format(time.RFC3339Nano), Service: srv.cfg.Name, Method: r.Method, Path: redact(r.URL.RequestURI())}
 	q := &Req{Request: r, Query: r.URL.Query(), Path: map[string]string{}, Form: map[string]any{}}
+	reply, refused := srv.checkRequest(q, call)
+	if !refused && (srv.serveScript(w, r) || srv.serveTracked(w, r)) {
+		return
+	}
 	defer func() {
 		call.Millis = time.Since(began).Milliseconds()
 		call.Notes = q.notes
@@ -122,7 +123,10 @@ func (srv *Server) Serve(w http.ResponseWriter, r *http.Request) {
 			srv.set.record(call)
 		}
 	}()
-	reply, lost := srv.answer(q, call)
+	var lost bool
+	if !refused {
+		reply, lost = srv.answer(q, call)
+	}
 	call.Request = describe(q)
 	if q.unsupported {
 		call.Supported = false
@@ -189,25 +193,35 @@ func panicAfter(w http.ResponseWriter) {
 	panic(http.ErrAbortHandler)
 }
 
-// answer runs the request through refusal checks, faults and the operation.
-// lost means the caller gets no response.
-func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
+// checkRequest runs before any provider operation, script or tracking redirect.
+func (srv *Server) checkRequest(q *Req, call *Call) (Reply, bool) {
 	limit := maxBody
 	if bl, ok := srv.prov.(bodyLimiter); ok {
 		limit = bl.bodyLimit(q.URL.Path)
 	}
 	raw, err := io.ReadAll(io.LimitReader(q.Body, int64(limit)+1))
 	if err != nil {
-		return srv.prov.Fail(q, FailBadBody, 400, "the request body could not be read"), false
+		return srv.prov.Fail(q, FailBadBody, 400, "the request body could not be read"), true
 	}
 	if len(raw) > limit {
-		return srv.prov.Fail(q, FailBadBody, 413, fmt.Sprintf("the request body is over the limit of %d bytes", limit)), false
+		return srv.prov.Fail(q, FailBadBody, 413, fmt.Sprintf("the request body is over the limit of %d bytes", limit)), true
+	}
+	if m := liveKey(q.Header, q.URL.RequestURI(), raw); m != "" {
+		// A percent-encoded key can evade plain-text redaction.
+		call.Path = "(live key removed)"
+		call.CrawlNonce = ""
+		if f := srv.set.onLiveKey.Load(); f != nil {
+			(*f)(srv.cfg.Name, m)
+		}
+		q.Note("refused: a live key (%s…)", m)
+		return srv.prov.Fail(q, FailRefused, 401, "agnt mock: this is a live key ("+m+"…). Mocks never accept live keys. Use a test key; any value starting with the test prefix works here"), true
 	}
 	q.Raw = raw
-	if m := liveKey(q.Header, q.URL.RawQuery, raw); m != "" {
-		q.Note("refused: a live key (%s…)", m)
-		return srv.prov.Fail(q, FailRefused, 401, "agnt mock: this is a live key ("+m+"…). Mocks never accept live keys. Use a test key; any value starting with the test prefix works here"), false
-	}
+	return Reply{}, false
+}
+
+// answer handles an admitted request. lost means the caller gets no response.
+func (srv *Server) answer(q *Req, call *Call) (reply Reply, lost bool) {
 	if err := q.decode(); err != nil {
 		return srv.prov.Fail(q, FailBadBody, 400, err.Error()), false
 	}

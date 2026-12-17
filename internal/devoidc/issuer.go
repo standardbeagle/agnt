@@ -126,7 +126,7 @@ func dedupe(sorted []string) []string {
 // Issuer holds the signing key and the outstanding codes and refresh tokens
 // for one project. Config can be replaced while serving.
 type Issuer struct {
-	cfg atomic.Pointer[Config]
+	cfg atomic.Pointer[issuerConfig]
 	key *rsa.PrivateKey
 	kid string
 	now func() time.Time
@@ -182,14 +182,13 @@ func newWithKey(cfg Config, key *rsa.PrivateKey) *Issuer {
 // SetConfig replaces the issuer's config. Outstanding codes and refresh
 // tokens stay valid only while their client and persona still exist.
 func (is *Issuer) SetConfig(cfg Config) {
-	c := cfg
-	is.cfg.Store(&c)
+	is.cfg.Store(&issuerConfig{Config: cfg, generation: issuerGeneration.Add(1)})
 	// A persona or client may have changed: sign in afresh next time.
 	is.sessions.Range(func(k, _ any) bool { is.sessions.Delete(k); return true })
 }
 
 // Config returns the current config.
-func (is *Issuer) Config() *Config { return is.cfg.Load() }
+func (is *Issuer) Config() *Config { return &is.cfg.Load().Config }
 
 // IssuerURL returns the `iss` for a mount whose local origin is localOrigin.
 func (is *Issuer) IssuerURL(localOrigin string) string {
@@ -416,3 +415,13 @@ func pkceS256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return b64(sum[:])
 }
+
+type issuerConfig struct {
+	Config
+	generation uint64
+}
+
+// A replacement issuer must never reuse an earlier generation.
+var issuerGeneration atomic.Uint64
+
+func (is *Issuer) Generation() uint64 { return is.cfg.Load().generation }

@@ -224,6 +224,12 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 			if err := checkTypedIntNodes(top.Children, outboxIntRules, "outbox"); err != nil {
 				return nil, err
 			}
+		case "crawl":
+			for _, field := range top.Children {
+				if nodeName(field) == "env-precedence" && (len(field.Arguments) != 1 || field.Arguments[0].Value == "") {
+					return nil, fmt.Errorf("crawl.env-precedence must be file or process")
+				}
+			}
 		case "mocks":
 			for _, c := range top.Children {
 				if nodeName(c) != "services" {

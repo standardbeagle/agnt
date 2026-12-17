@@ -841,3 +841,7 @@ func (rc *ResilientClient) ScriptOutput(name, projectPath string, tail int) (map
 func (rc *ResilientClient) Doctor(projectPath string) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.Doctor(projectPath) })
 }
+
+func (rc *ResilientClient) Crawl(action string, filter protocol.DirectoryFilter, proxyID string) (map[string]any, error) {
+	return withResult(rc, func(c *Client) (map[string]any, error) { return c.Crawl(action, filter, proxyID) })
+}

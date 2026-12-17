@@ -94,19 +94,26 @@ func writeTrust(record string, data []byte) error {
 // LoadAllowedConfig checks exactly the bytes it parses. Read-only consumers
 // continue to use LoadAgntConfig, including the editor before approval.
 func LoadAllowedConfig(dir string) (*AgntConfig, error) {
+	cfg, _, err := LoadAllowedConfigHash(dir)
+	return cfg, err
+}
+
+// LoadAllowedConfigHash returns the digest of the exact bytes checked and parsed.
+func LoadAllowedConfigHash(dir string) (*AgntConfig, string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, AgntConfigFileName))
 	if os.IsNotExist(err) {
-		return DefaultAgntConfig(), nil
+		return DefaultAgntConfig(), "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	record, err := trustPath(dir)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := checkTrust(record, data); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return ParseAgntConfig(string(data))
+	cfg, err := ParseAgntConfig(string(data))
+	return cfg, digest(data), err
 }

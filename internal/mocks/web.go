@@ -96,7 +96,9 @@ func (s *Set) Panel(action string, params map[string]any) (any, error) {
 		if s.State().Running != "" {
 			return nil, fmt.Errorf("a playbook is running")
 		}
-		s.Reset(0)
+		if err := s.Reset(0); err != nil {
+			return nil, err
+		}
 		return map[string]bool{"reset": true}, nil
 	}
 	return nil, fmt.Errorf("unknown mocks action %q (want list, get or reset)", action)
@@ -110,6 +112,13 @@ func (s *Set) Deliveries(service string, limit int) []Delivery {
 // Trigger makes something happen at a provider that no API call of the app
 // causes: the customer's bank, the clock, or a delivery sent again.
 func (s *Set) Trigger(service, event string, params map[string]any) (any, error) {
+	if event == "advance_time" && s.servers[service] != nil {
+		return s.advanceTime(params)
+	}
+	if err := s.beginMutation(""); err != nil {
+		return nil, err
+	}
+	defer s.leaseMu.RUnlock()
 	srv := s.servers[service]
 	if srv == nil {
 		return nil, fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
@@ -127,9 +136,7 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 	if event == "webhooks_hold" || event == "webhooks_release" {
 		return s.webhookControl(service, event, params)
 	}
-	if event == "advance_time" {
-		return s.advanceTime(params)
-	}
+
 	if ev, ok := srv.prov.(eventer); ok {
 		if !s.advanced() {
 			return nil, fmt.Errorf("the %s event %s %s", service, event, proGate)
