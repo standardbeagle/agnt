@@ -1,0 +1,397 @@
+// @vitest-environment node
+// Panel layout for Inspect's style editor (spec §5):
+// resizable width via page-facing grip [320, 560] persisted with position,
+// narrow two-line row layout below 400px, dynamic ch-sized number inputs,
+// ellipsis property names, keyboard-driven unit menu, unified placeMenu(),
+// and Arrow / Shift+Arrow stepping on number inputs.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadModules, moduleOrder } from './load-bundle.js';
+
+let rt = null;
+afterEach(() => { if (rt) { rt.close(); rt = null; } });
+
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; }</style></head><body>
+  <div class="card" id="a" style="width: 200px; height: 80px; border-bottom-left-radius: 12px">A</div>
+  <div class="card" id="b" style="width: 120px; height: 40px">B</div>
+</body></html>`;
+
+const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
+  'palette', 'style-editor', 'override-store', 'transform']);
+
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+async function boot(opts = {}) {
+  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+    html: PAGE,
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
+      win.cancelAnimationFrame = (id) => clearTimeout(id);
+      if (opts.storage) {
+        for (const [k, v] of Object.entries(opts.storage)) {
+          win.localStorage.setItem(k, v);
+        }
+      }
+      if (opts.innerWidth) win.innerWidth = opts.innerWidth;
+      if (opts.innerHeight) win.innerHeight = opts.innerHeight;
+    },
+  });
+  expect(rt.errors).toEqual({});
+  const win = rt.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  for (const s of rt.sockets) s.open();
+  const rects = {
+    a: { left: 20, top: 20, width: 200, height: 80 },
+    b: { left: 300, top: 200, width: 120, height: 40 },
+  };
+  for (const id of Object.keys(rects)) {
+    const r = rects[id];
+    win.document.getElementById(id).getBoundingClientRect = () =>
+      ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top });
+  }
+  const root = win.__devtoolGetMountRoot();
+  const attached = [];
+  win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
+  return {
+    win,
+    root,
+    attached,
+    se: win.__devtool_style_editor,
+    el: (id) => win.document.getElementById(id),
+    panel: () => root.querySelector('#__devtool-style-panel'),
+  };
+}
+
+function pointerEvent(win, type, x, y) {
+  return new win.MouseEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+}
+
+function dragGrip(t, startX, endX) {
+  const grip = t.panel().querySelector('[data-panel-grip]');
+  expect(grip, 'premise broken: missing resize grip').not.toBeNull();
+  grip.dispatchEvent(pointerEvent(t.win, 'pointerdown', startX, 100));
+  t.win.document.dispatchEvent(pointerEvent(t.win, 'pointermove', endX, 100));
+  t.win.document.dispatchEvent(pointerEvent(t.win, 'pointerup', endX, 100));
+}
+
+describe('Inspect panel layout: resizable width & persistence', () => {
+  it('places the grip on the page-facing edge and clamps width to [320, 560] while keeping right edge fixed', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const panel = t.panel();
+    const grip = panel.querySelector('[data-panel-grip]');
+    expect(grip).not.toBeNull();
+    expect(grip.style.cursor).toBe('ew-resize');
+    expect(grip.style.width).toBe('6px');
+    // Default position is on the right half -> grip on left edge
+    expect(grip.style.left).toBe('0px');
+
+    const startLeft = parseFloat(panel.style.left);
+    const startRight = startLeft + 360;
+
+    // Drag left grip far to the left -> clamped at 560px, right edge fixed
+    dragGrip(t, startLeft, startLeft - 400);
+    expect(panel.style.width).toBe('560px');
+    expect(parseFloat(panel.style.left) + 560).toBe(startRight);
+
+    // Drag left grip far to the right -> clamped at 320px, right edge fixed
+    const wideLeft = parseFloat(panel.style.left);
+    dragGrip(t, wideLeft, wideLeft + 500);
+    expect(panel.style.width).toBe('320px');
+    expect(parseFloat(panel.style.left) + 320).toBe(startRight);
+  });
+
+  it('places the grip on the right edge when the panel is on the left half of the viewport', async () => {
+    const t = await boot({
+      innerWidth: 1280,
+      innerHeight: 800,
+      storage: { __devtool_style_editor_pos: JSON.stringify({ x: 20, y: 80, w: 360 }) },
+    });
+    // Place target on the right so avoidElement keeps the panel on the left half
+    t.el('b').getBoundingClientRect = () =>
+      ({ left: 900, top: 200, width: 120, height: 40, right: 1020, bottom: 240, x: 900, y: 200 });
+    t.se.open(t.el('b'));
+    await tick(10);
+
+    const panel = t.panel();
+    const grip = panel.querySelector('[data-panel-grip]');
+    expect(grip.style.right).toBe('0px');
+
+    dragGrip(t, 380, 480);
+    expect(panel.style.width).toBe('460px');
+    expect(parseFloat(panel.style.left)).toBe(20);
+  });
+
+  it('persists panel width alongside position and reloads it in a fresh session', async () => {
+    const t1 = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t1.se.open(t1.el('a'));
+    await tick(10);
+
+    const startLeft = parseFloat(t1.panel().style.left);
+    dragGrip(t1, startLeft, startLeft - 120); // 360 + 120 = 480
+    expect(t1.panel().style.width).toBe('480px');
+
+    const saved = t1.win.localStorage.getItem('__devtool_style_editor_pos');
+    expect(saved).not.toBeNull();
+    const parsed = JSON.parse(saved);
+    expect(parsed.w).toBe(480);
+    expect(typeof parsed.x).toBe('number');
+    expect(typeof parsed.y).toBe('number');
+
+    rt.close();
+    rt = null;
+
+    const t2 = await boot({
+      innerWidth: 1280,
+      innerHeight: 800,
+      storage: { __devtool_style_editor_pos: saved },
+    });
+    t2.se.open(t2.el('a'));
+    await tick(10);
+    expect(t2.panel().style.width).toBe('480px');
+  });
+});
+
+describe('Inspect panel layout: narrow mode & long text', () => {
+  it('sets data-narrow below 400px, clears it at or above 400px, and injects layout style + row aux markers', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const panel = t.panel();
+    // Default 360px -> narrow
+    expect(panel.getAttribute('data-narrow')).toBe('1');
+    const styleEl = panel.querySelector('style[data-panel-layout]');
+    expect(styleEl).not.toBeNull();
+    expect(styleEl.textContent).toContain('[data-narrow]');
+    expect(styleEl.textContent).toContain('flex-wrap: wrap');
+    expect(styleEl.textContent).toContain('margin-left: auto');
+
+    // Existing data attributes kept and aux markers present
+    const padRow = panel.querySelector('[data-property-row="padding-top"]') ||
+      panel.querySelector('[data-property-row="padding"]');
+    expect(padRow).not.toBeNull();
+    expect(padRow.querySelector('[data-property-control]')).not.toBeNull();
+    expect(padRow.querySelector('button[title="Reset to original"]').hasAttribute('data-row-aux')).toBe(true);
+    const tokSel = panel.querySelector('select[data-token-for]');
+    if (tokSel) {
+      expect(tokSel.hasAttribute('data-row-aux')).toBe(true);
+    }
+
+    // Resize to exactly 400px -> data-narrow cleared
+    const startLeft = parseFloat(panel.style.left);
+    dragGrip(t, startLeft, startLeft - 40);
+    expect(panel.style.width).toBe('400px');
+    expect(panel.hasAttribute('data-narrow')).toBe(false);
+
+    // Resize back to 399px -> data-narrow set again
+    const at400Left = parseFloat(panel.style.left);
+    dragGrip(t, at400Left, at400Left + 1);
+    expect(panel.style.width).toBe('399px');
+    expect(panel.getAttribute('data-narrow')).toBe('1');
+  });
+
+  it('sizes the number input between 5ch and 10ch and sets title to the full value', async () => {
+    const t = await boot();
+    const ctl = t.se.renderControl('width', '8px', () => {});
+    const num = ctl.querySelector('input[type="number"]');
+    expect(num).not.toBeNull();
+
+    // '8' -> len 1 + 2 = 3 -> clamped to 5ch
+    expect(num.style.width).toBe('5ch');
+    expect(num.title).toBe('8');
+
+    // '12345' -> len 5 + 2 = 7ch
+    num.value = '12345';
+    num.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    expect(num.style.width).toBe('7ch');
+    expect(num.title).toBe('12345');
+
+    // '123456789012' -> len 12 + 2 = 14 -> clamped to 10ch, title holds full value
+    num.value = '123456789012';
+    num.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    expect(num.style.width).toBe('10ch');
+    expect(num.title).toBe('123456789012');
+  });
+
+  it('truncates long property names with ellipsis and puts the full name in title', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const row = t.panel().querySelector('[data-property-row="border-bottom-left-radius"]') ||
+      t.panel().querySelector('[data-property-row="width"]');
+    expect(row).not.toBeNull();
+    const propName = row.getAttribute('data-property-row');
+    const nameEl = [...row.querySelectorAll('span')].find((s) => s.textContent === propName);
+    expect(nameEl).not.toBeNull();
+    expect(nameEl.style.overflow).toBe('hidden');
+    expect(nameEl.style.textOverflow).toBe('ellipsis');
+    expect(nameEl.style.minWidth).toBe('0px');
+    expect(nameEl.title.startsWith(propName)).toBe(true);
+  });
+});
+
+describe('Inspect panel layout: unit menu & keyboard', () => {
+  it('Down + Enter changes the unit and the element style; Escape closes only the menu, not the panel', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const widthRow = t.panel().querySelector('[data-property-row="width"]');
+    expect(widthRow).not.toBeNull();
+    const unitBtn = widthRow.querySelector('[data-unit-button]');
+    expect(unitBtn).not.toBeNull();
+    expect(unitBtn.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(unitBtn.textContent).toBe('px \u25be');
+
+    // Open the menu and press Escape -> menu closes, panel stays open
+    unitBtn.click();
+    let menu = t.panel().querySelector('[data-unit-menu]');
+    expect(menu).not.toBeNull();
+    expect(menu.getAttribute('role')).toBe('listbox');
+    const pxOpt = menu.querySelector('[role="option"][aria-selected="true"]');
+    expect(pxOpt).not.toBeNull();
+    expect(pxOpt.textContent).toBe('px');
+
+    menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(t.panel().querySelector('[data-unit-menu]')).toBeNull();
+    expect(t.se.isOpen()).toBe(true);
+
+    // Also verify Escape dispatched with composed:true (document capture overlayStack) keeps panel open
+    unitBtn.click();
+    menu = t.panel().querySelector('[data-unit-menu]');
+    expect(menu).not.toBeNull();
+    menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true }));
+    expect(t.panel().querySelector('[data-unit-menu]')).toBeNull();
+    expect(t.se.isOpen()).toBe(true);
+
+    // Open again, press ArrowDown (px -> rem) then Enter
+    unitBtn.click();
+    menu = t.panel().querySelector('[data-unit-menu]');
+    expect(menu).not.toBeNull();
+    menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+    // Menu closed, button updated to rem, focus returned to button
+    expect(t.panel().querySelector('[data-unit-menu]')).toBeNull();
+    expect(unitBtn.textContent).toBe('rem \u25be');
+    expect(t.root.activeElement || t.win.document.activeElement).toBe(unitBtn);
+
+    // Debounced onChange updates the element's style to rem (200px / 16 = 12.5rem)
+    await tick(40);
+    expect(t.el('a').style.width).toBe('12.5rem');
+  });
+
+  it('Shift+ArrowUp and ArrowDown step number inputs by 10x and 1x step and prevent default', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const num = t.panel().querySelector('[data-property-row="width"] input[type="number"]');
+    expect(num).not.toBeNull();
+    expect(num.value).toBe('200');
+
+    const evUp = new t.win.KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true });
+    num.dispatchEvent(evUp);
+    expect(evUp.defaultPrevented).toBe(true);
+    expect(num.value).toBe('210');
+
+    await tick(40);
+    expect(t.el('a').style.width).toBe('210px');
+
+    const evDown = new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    num.dispatchEvent(evDown);
+    expect(evDown.defaultPrevented).toBe(true);
+    expect(num.value).toBe('209');
+
+    await tick(40);
+    expect(t.el('a').style.width).toBe('209px');
+  });
+});
+
+describe('Inspect panel layout: placeMenu', () => {
+  function stubRect(el, r) {
+    el.getBoundingClientRect = () => ({
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+      right: r.left + r.width,
+      bottom: r.top + r.height,
+      x: r.left,
+      y: r.top,
+    });
+  }
+
+  it('returns below when menu fits below anchor, and shifts sideways to stay inside panel content box', async () => {
+    const t = await boot();
+    const doc = t.win.document;
+    const panel = doc.createElement('div');
+    const anchor = doc.createElement('button');
+    const menu = doc.createElement('div');
+    panel.appendChild(menu);
+
+    stubRect(panel, { left: 100, top: 100, width: 320, height: 400 }); // right 420, bottom 500
+    stubRect(anchor, { left: 370, top: 140, width: 40, height: 24 });  // bottom 164
+    stubRect(menu, { left: 0, top: 0, width: 100, height: 120 });
+
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('below');
+    expect(res.top).toBeGreaterThanOrEqual(164);
+    expect(res.top + 120).toBeLessThanOrEqual(500);
+    // Shifted left so left + 100 <= 420
+    expect(res.left).toBe(320);
+    expect(menu.querySelector('[data-menu-back]')).toBeNull();
+  });
+
+  it('returns above when menu does not fit below anchor but fits above', async () => {
+    const t = await boot();
+    const doc = t.win.document;
+    const panel = doc.createElement('div');
+    const anchor = doc.createElement('button');
+    const menu = doc.createElement('div');
+    panel.appendChild(menu);
+
+    stubRect(panel, { left: 100, top: 100, width: 320, height: 400 }); // bottom 500
+    stubRect(anchor, { left: 120, top: 440, width: 40, height: 24 });  // bottom 464 (36px below), 340px above
+    stubRect(menu, { left: 0, top: 0, width: 80, height: 120 });
+
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('above');
+    expect(res.top + 120).toBeLessThanOrEqual(440);
+    expect(res.top).toBeGreaterThanOrEqual(100);
+    expect(res.left).toBe(120);
+    expect(menu.querySelector('[data-menu-back]')).toBeNull();
+  });
+
+  it('returns sheet filling panel content area with a working back button when neither below nor above fits', async () => {
+    const t = await boot();
+    const doc = t.win.document;
+    const panel = doc.createElement('div');
+    const anchor = doc.createElement('button');
+    const menu = doc.createElement('div');
+    panel.appendChild(menu);
+
+    stubRect(panel, { left: 100, top: 100, width: 320, height: 200 }); // bottom 300
+    stubRect(anchor, { left: 140, top: 190, width: 40, height: 20 });  // 90px above, 90px below
+    stubRect(menu, { left: 0, top: 0, width: 120, height: 150 });      // fits neither above nor below
+
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('sheet');
+    expect(res.left).toBe(100);
+    expect(res.top).toBe(100);
+    expect(menu.style.width).toBe('320px');
+    expect(menu.style.height).toBe('200px');
+
+    const backBtn = menu.querySelector('[data-menu-back]');
+    expect(backBtn).not.toBeNull();
+    backBtn.click();
+    expect(menu.parentNode).toBeNull();
+  });
+});

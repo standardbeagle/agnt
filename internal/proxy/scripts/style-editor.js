@@ -9,8 +9,12 @@
   function getCore() { return window.__devtool_core; }
   function getUtils() { return window.__devtool_utils; }
 
-  // localStorage key for panel position persistence
+  // localStorage key for panel position and width persistence
   var STORAGE_KEY = '__devtool_style_editor_pos';
+  var PANEL_DEFAULT_WIDTH = 360;
+  var PANEL_MIN_WIDTH = 320;
+  var PANEL_MAX_WIDTH = 560;
+  var PANEL_NARROW_THRESHOLD = 400;
 
   // Shared z-index layer scale (see ui-tokens.js) with load-failure fallbacks.
   var SE_Z = window.__devtoolTokens ? window.__devtoolTokens.z : { panel: 2147483644, critical: 2147483647 };
@@ -79,6 +83,8 @@
     originalValues: {},
     sections: [],
     panelPosition: null,
+    panelWidth: PANEL_DEFAULT_WIDTH,
+    activeMenuCloser: null,
     boxModelContainer: null,
     prevFocus: null,
     // One undo history for every style edit made while Inspect is open,
@@ -108,30 +114,81 @@
     } catch (e) { /* cross-origin parent — nothing to notify */ }
   }
 
-  // Load persisted panel position from localStorage
+  // Clamp panel width to [PANEL_MIN_WIDTH, PANEL_MAX_WIDTH]
+  function clampPanelWidth(w) {
+    if (typeof w !== 'number' || isNaN(w)) return PANEL_DEFAULT_WIDTH;
+    return Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, Math.round(w)));
+  }
+
+  // Apply panel width and narrow-layout attribute (< 400px)
+  function applyPanelWidth(panel, width) {
+    var w = clampPanelWidth(width);
+    state.panelWidth = w;
+    if (panel) {
+      panel.style.width = w + 'px';
+      if (w < PANEL_NARROW_THRESHOLD) {
+        panel.setAttribute('data-narrow', '1');
+      } else {
+        panel.removeAttribute('data-narrow');
+      }
+    }
+    return w;
+  }
+
+  // Determine which edge faces the page: left when panel centre is in the
+  // right half of the viewport, otherwise right.
+  function panelGripSide(posX) {
+    var center = posX + state.panelWidth / 2;
+    return center > window.innerWidth / 2 ? 'left' : 'right';
+  }
+
+  // Position the panel's resize grip on the edge facing the page
+  function updatePanelGripSide(panel, posX) {
+    if (!panel) return;
+    var grip = panel.querySelector('[data-panel-grip]');
+    if (!grip) return;
+    var x = typeof posX === 'number' ? posX : (state.panelPosition ? state.panelPosition.x : (parseFloat(panel.style.left) || 0));
+    var side = panelGripSide(x);
+    grip.setAttribute('data-panel-grip', side);
+    if (side === 'left') {
+      grip.style.left = '0';
+      grip.style.right = 'auto';
+    } else {
+      grip.style.left = 'auto';
+      grip.style.right = '0';
+    }
+  }
+
+  // Load persisted panel position and width from localStorage
   function loadPosition() {
     try {
       var saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         var pos = JSON.parse(saved);
-        if (typeof pos.x === 'number' && typeof pos.y === 'number') {
-          return pos;
+        if (pos && typeof pos === 'object') {
+          if (typeof pos.w === 'number' && !isNaN(pos.w)) {
+            state.panelWidth = clampPanelWidth(pos.w);
+          }
+          if (typeof pos.x === 'number' && typeof pos.y === 'number') {
+            return pos;
+          }
         }
       }
     } catch (e) { /* ignore */ }
     return null;
   }
 
-  // Save panel position to localStorage
-  function savePosition(x, y) {
+  // Save panel position and width to localStorage
+  function savePosition(x, y, w) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ x: x, y: y }));
+      var width = typeof w === 'number' && !isNaN(w) ? clampPanelWidth(w) : state.panelWidth;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ x: x, y: y, w: width }));
     } catch (e) { /* ignore */ }
   }
 
   // Clamp position within viewport bounds
   function clampPosition(x, y) {
-    var panelW = 360;
+    var panelW = state.panelWidth;
     var panelH = 400;
     x = Math.max(0, Math.min(x, window.innerWidth - panelW));
     y = Math.max(0, Math.min(y, window.innerHeight - panelH));
@@ -140,7 +197,7 @@
 
   // Default position: right side of viewport, vertically centered
   function defaultPosition() {
-    var x = window.innerWidth - 360 - 20;
+    var x = window.innerWidth - state.panelWidth - 20;
     var y = Math.round((window.innerHeight - 400) / 2);
     return clampPosition(x, y);
   }
@@ -163,7 +220,7 @@
   function avoidElement(pos, element) {
     if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
     var r = element.getBoundingClientRect();
-    var panelW = 360;
+    var panelW = state.panelWidth;
     var panelH = Math.min(window.innerHeight * 0.7, 640);
     function covered(x, y) {
       var w = Math.max(0, Math.min(r.right, x + panelW) - Math.max(r.left, x));
@@ -484,7 +541,7 @@
     panel.id = '__devtool-style-panel';
     panel.style.cssText = [
       'position: fixed',
-      'width: 360px',
+      'width: ' + state.panelWidth + 'px',
       'max-height: 70vh',
       'display: flex',
       'flex-direction: column',
@@ -498,6 +555,36 @@
       'overflow: hidden',
       'user-select: none'
     ].join(';');
+
+    // Inject panel layout stylesheet inside the panel root so it applies
+    // inside the devtool shadow root as well as the light DOM.
+    var layoutStyle = document.createElement('style');
+    layoutStyle.setAttribute('data-panel-layout', '1');
+    layoutStyle.textContent = [
+      '#__devtool-style-panel [data-row-break] { display: none; }',
+      '#__devtool-style-panel[data-narrow] [data-property-row] { flex-wrap: wrap; row-gap: 4px; }',
+      '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] { display: block; flex-basis: 100%; height: 0; margin: 0; padding: 0; }',
+      '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] + [data-row-aux] { margin-left: auto; }'
+    ].join('\n');
+    panel.appendChild(layoutStyle);
+
+    // Resize grip on the edge facing the page
+    var grip = document.createElement('div');
+    grip.setAttribute('data-panel-grip', 'left');
+    grip.style.cssText = [
+      'position: absolute',
+      'top: 0',
+      'bottom: 0',
+      'left: 0',
+      'width: 6px',
+      'cursor: ew-resize',
+      'z-index: 2',
+      'touch-action: none'
+    ].join(';');
+    setupResizeGrip(grip, panel);
+    panel.appendChild(grip);
+
+    applyPanelWidth(panel, state.panelWidth);
 
     // Title bar
     var titleBar = document.createElement('div');
@@ -560,6 +647,7 @@
             state.panel.style.left = moved.x + 'px';
             state.panel.style.top = moved.y + 'px';
             state.panelPosition = moved;
+            updatePanelGripSide(state.panel, moved.x);
           }
         }
         selectorDisplay.textContent = displayName(el, sel);
@@ -770,6 +858,7 @@
           panel.style.left = pos.x + 'px';
           panel.style.top = pos.y + 'px';
           state.panelPosition = pos;
+          updatePanelGripSide(panel, pos.x);
         }
       }
 
@@ -780,7 +869,7 @@
         titleBar.style.cursor = 'grab';
 
         if (dragged && state.panelPosition) {
-          savePosition(state.panelPosition.x, state.panelPosition.y);
+          savePosition(state.panelPosition.x, state.panelPosition.y, state.panelWidth);
         }
       }
 
@@ -788,6 +877,176 @@
       document.addEventListener('mousemove', onMove);
       document.addEventListener('mouseup', onUp);
     });
+  }
+
+  // Set up horizontal resize drag on the panel edge grip
+  function setupResizeGrip(grip, panel) {
+    grip.addEventListener('pointerdown', function(e) {
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      var startX = e.clientX;
+      var startWidth = state.panelWidth;
+      var startLeft = state.panelPosition ? state.panelPosition.x : (parseFloat(panel.style.left) || 0);
+      var startTop = state.panelPosition ? state.panelPosition.y : (parseFloat(panel.style.top) || 0);
+      var startRight = startLeft + startWidth;
+      var side = grip.getAttribute('data-panel-grip') || panelGripSide(startLeft);
+      var pointerId = e.pointerId;
+
+      if (typeof grip.setPointerCapture === 'function' && typeof pointerId === 'number') {
+        try { grip.setPointerCapture(pointerId); } catch (err) { /* ignore */ }
+      }
+      try { window.__devtool_core.beginDragShield(); } catch (err) { /* optional */ }
+
+      function onMove(ev) {
+        var dx = ev.clientX - startX;
+        var nextW;
+        if (side === 'left') {
+          nextW = clampPanelWidth(startWidth - dx);
+          var nextLeft = Math.max(0, startRight - nextW);
+          applyPanelWidth(panel, nextW);
+          panel.style.left = nextLeft + 'px';
+          state.panelPosition = { x: nextLeft, y: startTop };
+        } else {
+          nextW = clampPanelWidth(startWidth + dx);
+          applyPanelWidth(panel, nextW);
+          state.panelPosition = { x: startLeft, y: startTop };
+        }
+      }
+
+      function onUp() {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onUp);
+        if (typeof grip.releasePointerCapture === 'function' && typeof pointerId === 'number') {
+          try { grip.releasePointerCapture(pointerId); } catch (err) { /* ignore */ }
+        }
+        try { window.__devtool_core.endDragShield(); } catch (err) { /* optional */ }
+        var x = state.panelPosition ? state.panelPosition.x : startLeft;
+        var y = state.panelPosition ? state.panelPosition.y : startTop;
+        updatePanelGripSide(panel, x);
+        savePosition(x, y, state.panelWidth);
+      }
+
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+    });
+  }
+
+  // Place a menu or popover relative to anchorEl inside panelEl's content box.
+  // Chooses 'below' if it fits below anchorEl, otherwise 'above' if it fits
+  // above anchorEl, shifting sideways to stay inside the content box.
+  // If neither fits, shows menuEl as a 'sheet' filling the content box with
+  // a back arrow button (data-menu-back) that closes it.
+  function placeMenu(anchorEl, menuEl, panelEl) {
+    var pEl = panelEl || state.panel || null;
+    var boundsEl = (pEl && pEl.querySelector) ? pEl.querySelector('#__devtool-style-content') : null;
+    var cRect = boundsEl ? boundsEl.getBoundingClientRect() : null;
+    var pRect = pEl ? pEl.getBoundingClientRect() : null;
+    if (!cRect || (cRect.width === 0 && cRect.height === 0 && pRect && (pRect.width > 0 || pRect.height > 0))) {
+      cRect = pRect;
+    }
+    if (!cRect) {
+      cRect = {
+        left: 0,
+        top: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+        width: window.innerWidth,
+        height: window.innerHeight
+      };
+    }
+
+    var aRect = anchorEl.getBoundingClientRect();
+    var mRect = menuEl.getBoundingClientRect();
+    var menuW = mRect.width;
+    var menuH = mRect.height;
+
+    var existingBack = menuEl.querySelector ? menuEl.querySelector('[data-menu-back]') : null;
+    if (existingBack && existingBack.parentNode) {
+      existingBack.parentNode.removeChild(existingBack);
+    }
+
+    var spaceBelow = cRect.bottom - aRect.bottom;
+    var spaceAbove = aRect.top - cRect.top;
+    var mode;
+    var left;
+    var top;
+
+    if (spaceBelow >= menuH) {
+      mode = 'below';
+      top = spaceBelow >= menuH + 2 ? aRect.bottom + 2 : aRect.bottom;
+      left = aRect.left;
+      if (left + menuW > cRect.right) left = cRect.right - menuW;
+      if (left < cRect.left) left = cRect.left;
+      menuEl.setAttribute('data-menu-mode', 'below');
+      menuEl.style.position = 'fixed';
+      menuEl.style.left = left + 'px';
+      menuEl.style.top = top + 'px';
+      menuEl.style.width = '';
+      menuEl.style.height = '';
+      if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
+    } else if (spaceAbove >= menuH) {
+      mode = 'above';
+      top = spaceAbove >= menuH + 2 ? aRect.top - menuH - 2 : aRect.top - menuH;
+      left = aRect.left;
+      if (left + menuW > cRect.right) left = cRect.right - menuW;
+      if (left < cRect.left) left = cRect.left;
+      menuEl.setAttribute('data-menu-mode', 'above');
+      menuEl.style.position = 'fixed';
+      menuEl.style.left = left + 'px';
+      menuEl.style.top = top + 'px';
+      menuEl.style.width = '';
+      menuEl.style.height = '';
+      if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
+    } else {
+      mode = 'sheet';
+      left = cRect.left;
+      top = cRect.top;
+      menuEl.setAttribute('data-menu-mode', 'sheet');
+      menuEl.style.position = 'fixed';
+      menuEl.style.left = left + 'px';
+      menuEl.style.top = top + 'px';
+      menuEl.style.width = cRect.width + 'px';
+      menuEl.style.height = cRect.height + 'px';
+      menuEl.style.maxWidth = cRect.width + 'px';
+      menuEl.style.boxSizing = 'border-box';
+      menuEl.style.overflowY = 'auto';
+
+      var backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.setAttribute('data-menu-back', '1');
+      backBtn.setAttribute('aria-label', 'Back');
+      backBtn.textContent = '\u2190 Back';
+      backBtn.style.cssText = [
+        'display: flex',
+        'align-items: center',
+        'gap: 4px',
+        'background: none',
+        'border: none',
+        'border-bottom: 1px solid ' + TOKENS.colors.border,
+        'color: ' + TOKENS.colors.text,
+        'font-size: 12px',
+        'padding: 6px 8px',
+        'cursor: pointer',
+        'text-align: left',
+        'width: 100%',
+        'flex-shrink: 0'
+      ].join(';');
+      backBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        if (typeof menuEl._closeMenu === 'function') {
+          menuEl._closeMenu();
+        } else if (menuEl.parentNode) {
+          menuEl.parentNode.removeChild(menuEl);
+        }
+      });
+      menuEl.insertBefore(backBtn, menuEl.firstChild);
+    }
+
+    return { mode: mode, left: left, top: top };
   }
 
   // Scroll to and focus the first input for the given box model region.
@@ -837,12 +1096,13 @@
       hidePanel();
     }
 
+    // Determine position and width: load persisted values first so
+    // createPanel, defaultPosition, clampPosition and avoidElement all use
+    // the persisted state.panelWidth; then keep the panel off the element
+    // being edited (without changing the saved place).
+    var pos = loadPosition();
     var panel = createPanel(selector);
 
-    // Determine position: use persisted, or default; then keep the panel
-    // off the element being edited (move it to the other side for this
-    // showing, without changing the saved place).
-    var pos = loadPosition();
     if (!pos) {
       pos = defaultPosition();
     } else {
@@ -853,6 +1113,7 @@
     panel.style.left = pos.x + 'px';
     panel.style.top = pos.y + 'px';
     state.panelPosition = pos;
+    updatePanelGripSide(panel, pos.x);
 
     // Dialog semantics + programmatic focus target for open/close focus
     // management (non-modal: the page stays interactive).
@@ -945,6 +1206,9 @@
 
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
+    if (typeof state.activeMenuCloser === 'function') {
+      state.activeMenuCloser(false);
+    }
     if (window.__devtoolOverlayStack) {
       window.__devtoolOverlayStack.pop('style-editor-panel');
     }
@@ -2209,6 +2473,7 @@
     var sel = document.createElement('select');
     sel.title = 'Use a design token';
     sel.setAttribute('aria-label', 'Design token for ' + property);
+    sel.setAttribute('data-row-aux', '1');
     sel.dataset.tokenFor = property;
     sel.style.cssText = 'max-width: 58px; font-size: 11px; padding: 0 2px; border: 1px solid ' + TOKENS.colors.border +
       '; border-radius: ' + TOKENS.radius.sm + '; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; flex-shrink: 0; cursor: pointer';
@@ -3282,10 +3547,13 @@
             'color: ' + (entry.isDefault ? TOKENS.colors.textMuted : TOKENS.colors.text),
             'font-weight: 500',
             'white-space: nowrap',
-            'flex-shrink: 0',
-            'min-width: 110px'
+            'overflow: hidden',
+            'text-overflow: ellipsis',
+            'min-width: 0',
+            'flex: 0 1 110px'
           ].join(';');
           nameEl.textContent = entry.property;
+          nameEl.title = entry.property;
           row.appendChild(nameEl);
 
           // WYSIWYG scrubber: for numeric rows, turn the property-name label
@@ -3329,9 +3597,10 @@
               },
               step: scrubStep
             });
-            // Tooltip hint so the affordance is discoverable on hover for
-            // users who don't know the ew-resize cursor convention.
-            nameEl.title = 'Drag to change ' + entry.property + ', or Alt+wheel (Shift = ×10, Esc = revert)';
+            // Tooltip hint so the affordance is discoverable on hover; the
+            // full property name leads, since a long name is cut with an
+            // ellipsis in the row.
+            nameEl.title = entry.property + ': drag to change, or Alt+wheel (Shift = ×10, Esc = revert)';
           }
 
           // Warning icon for !important properties
@@ -3358,6 +3627,7 @@
           ].join(';');
 
           var resetBtn = document.createElement('button');
+          resetBtn.setAttribute('data-row-aux', '1');
           resetBtn.style.cssText = [
             'background: none',
             'border: none',
@@ -3383,6 +3653,14 @@
           });
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
+
+          // Line-break helper so aux items (token menu + reset) wrap to line 2
+          // when the panel is in narrow layout (< 400px).
+          var rowBreak = document.createElement('span');
+          rowBreak.setAttribute('data-row-break', '1');
+          rowBreak.setAttribute('aria-hidden', 'true');
+          row.appendChild(rowBreak);
+
           // A token menu: the page's design tokens that fit this property.
           var tokSel = tokenSelect(entry.property, function(v) {
             applyInlineStyleEdit(entry.property, v);
@@ -4328,9 +4606,29 @@
     };
   }
 
+  // Keyboard stepping on number inputs: ArrowUp/ArrowDown step by input.step,
+  // Shift+Arrow steps by 10x input.step, routed through the normal input path.
+  function attachNumberStepKeys(input) {
+    input.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      var step = parseFloat(input.step);
+      if (isNaN(step) || step <= 0) step = 1;
+      var mult = e.shiftKey ? 10 : 1;
+      var delta = (e.key === 'ArrowUp' ? 1 : -1) * step * mult;
+      var cur = parseFloat(input.value);
+      if (isNaN(cur)) cur = 0;
+      var next = cur + delta;
+      var precision = step < 1 ? Math.ceil(-Math.log10(step)) : 0;
+      next = parseFloat(next.toFixed(precision));
+      input.value = String(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
   // NumericSlider(property, value, unit, onChange) -- Reusable numeric slider control.
   // Returns a DOM element containing a synced range slider, number input,
-  // and unit dropdown.  onChange receives the formatted value+unit string
+  // and unit menu button.  onChange receives the formatted value+unit string
   // (e.g. "16px", "1.5rem", "0.8").
   function NumericSlider(property, value, unit, onChange) {
     var numValue = parseFloat(value);
@@ -4385,7 +4683,7 @@
     ].join(';');
     container.appendChild(slider);
 
-    // Number input
+    // Number input (sized dynamically from 5ch to 10ch)
     var numberInput = document.createElement('input');
     numberInput.type = 'number';
     numberInput.min = String(range.min);
@@ -4400,35 +4698,225 @@
       'border: 1px solid ' + TOKENS.colors.border,
       'border-radius: ' + TOKENS.radius.sm,
       'padding: 2px 4px',
-      'width: 56px',
+      'flex-shrink: 0',
       'outline: none',
       'box-sizing: border-box',
       '-moz-appearance: textfield'
     ].join(';');
+
+    function sizeNumberInput() {
+      var text = String(numberInput.value || '');
+      var ch = Math.max(5, Math.min(10, text.length + 2));
+      numberInput.style.width = ch + 'ch';
+      numberInput.title = text;
+    }
+    sizeNumberInput();
+
     numberInput.addEventListener('focus', function() {
       numberInput.style.borderColor = TOKENS.colors.primary;
     });
     numberInput.addEventListener('blur', function() {
       numberInput.style.borderColor = TOKENS.colors.border;
     });
+    attachNumberStepKeys(numberInput);
     container.appendChild(numberInput);
 
-    // Unit dropdown (hidden for unitless properties)
+    // Unit menu button + hidden backing select (hidden for unitless properties)
     var unitSelect = null;
-    if (!isUnitless && currentUnit) {
-      unitSelect = document.createElement('select');
-      unitSelect.style.cssText = [
-        'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.text,
+    var unitBtn = null;
+    var openMenu = null;
+    var activeOptIndex = 0;
+    var optionEls = [];
+    var outsideDownHandler = null;
+
+    function applyUnitChange(newUnit) {
+      if (!newUnit) return;
+      numValue = convertUnit(numValue, currentUnit, newUnit, property);
+      currentUnit = newUnit;
+      if (unitSelect) unitSelect.value = currentUnit;
+      if (unitBtn) unitBtn.textContent = currentUnit + ' \u25be';
+
+      // Recalculate range heuristics scaled to the new unit
+      var baseRange = getRangeForProperty(property, numValue, currentUnit);
+      range = baseRange;
+      updateRangeBounds();
+      syncControls();
+      debouncedOnChange();
+    }
+
+    function closeUnitMenu(restoreFocus) {
+      if (!openMenu) return;
+      var m = openMenu;
+      openMenu = null;
+      optionEls = [];
+      if (m.parentNode) m.parentNode.removeChild(m);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-unit-menu');
+      }
+      if (unitBtn) {
+        unitBtn.setAttribute('aria-expanded', 'false');
+      }
+      if (state.activeMenuCloser === closeUnitMenu) {
+        state.activeMenuCloser = null;
+      }
+      if (restoreFocus && unitBtn && typeof unitBtn.focus === 'function') {
+        try { unitBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function setActiveOption(idx) {
+      if (!optionEls.length) return;
+      activeOptIndex = (idx + optionEls.length) % optionEls.length;
+      for (var i = 0; i < optionEls.length; i++) {
+        var isActive = (i === activeOptIndex);
+        optionEls[i].tabIndex = isActive ? 0 : -1;
+        optionEls[i].style.background = isActive ? TOKENS.colors.surfaceAlt : 'transparent';
+        if (isActive) {
+          optionEls[i].setAttribute('data-active', '1');
+        } else {
+          optionEls[i].removeAttribute('data-active');
+        }
+      }
+      try { optionEls[activeOptIndex].focus(); } catch (e) { /* ignore */ }
+    }
+
+    function chooseOption(idx) {
+      var chosen = units[idx];
+      applyUnitChange(chosen);
+      closeUnitMenu(true);
+    }
+
+    function handleMenuKeydown(e) {
+      if (!openMenu) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveOption(activeOptIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveOption(activeOptIndex - 1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        chooseOption(activeOptIndex);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeUnitMenu(true);
+      }
+    }
+
+    function openUnitMenu() {
+      if (openMenu) {
+        closeUnitMenu(true);
+        return;
+      }
+      if (typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var menu = document.createElement('div');
+      menu.setAttribute('data-unit-menu', '1');
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', 'Unit');
+      menu.tabIndex = -1;
+      menu.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
         'background: ' + TOKENS.colors.surface,
         'border: 1px solid ' + TOKENS.colors.border,
         'border-radius: ' + TOKENS.radius.sm,
-        'padding: 2px 2px',
-        'outline: none',
-        'cursor: pointer'
+        'box-shadow: 0 4px 12px rgba(0,0,0,0.15)',
+        'padding: 2px',
+        'min-width: 56px',
+        'display: flex',
+        'flex-direction: column',
+        'outline: none'
       ].join(';');
 
+      optionEls = [];
+      activeOptIndex = 0;
+      for (var i = 0; i < units.length; i++) {
+        (function(idx, u) {
+          var optEl = document.createElement('button');
+          optEl.type = 'button';
+          optEl.setAttribute('role', 'option');
+          optEl.setAttribute('data-unit-option', u);
+          var isSelected = (u === currentUnit);
+          optEl.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+          if (isSelected) activeOptIndex = idx;
+          optEl.tabIndex = isSelected ? 0 : -1;
+          optEl.textContent = u;
+          optEl.style.cssText = [
+            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            'font-size: 11px',
+            'color: ' + TOKENS.colors.text,
+            'background: ' + (isSelected ? TOKENS.colors.surfaceAlt : 'transparent'),
+            'border: none',
+            'border-radius: 4px',
+            'padding: 4px 8px',
+            'text-align: left',
+            'cursor: pointer',
+            'outline: none',
+            'width: 100%',
+            'box-sizing: border-box',
+            'font-weight: ' + (isSelected ? '600' : '400')
+          ].join(';');
+          optEl.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            chooseOption(idx);
+          });
+          optEl.addEventListener('mouseenter', function() {
+            setActiveOption(idx);
+          });
+          menu.appendChild(optEl);
+          optionEls.push(optEl);
+        })(i, units[i]);
+      }
+
+      menu.addEventListener('keydown', handleMenuKeydown);
+      menu._closeMenu = function() { closeUnitMenu(true); };
+
+      var hostPanel = (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && unitBtn && state.panel.contains(unitBtn) ? state.panel : null);
+      var menuHost = hostPanel || (unitBtn && unitBtn.isConnected ? document.body : container);
+      menuHost.appendChild(menu);
+
+      openMenu = menu;
+      state.activeMenuCloser = closeUnitMenu;
+      unitBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(unitBtn, menu, hostPanel || state.panel);
+      setActiveOption(activeOptIndex);
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-unit-menu', function() {
+          closeUnitMenu(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(menu) !== -1 || path.indexOf(unitBtn) !== -1) return;
+        } else if (menu.contains(e.target) || unitBtn.contains(e.target)) {
+          return;
+        }
+        closeUnitMenu(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    if (!isUnitless && currentUnit) {
+      unitSelect = document.createElement('select');
+      unitSelect.style.display = 'none';
+      unitSelect.setAttribute('aria-hidden', 'true');
+      unitSelect.tabIndex = -1;
       for (var ui = 0; ui < units.length; ui++) {
         var opt = document.createElement('option');
         opt.value = units[ui];
@@ -4436,19 +4924,54 @@
         if (units[ui] === currentUnit) opt.selected = true;
         unitSelect.appendChild(opt);
       }
-      unitSelect.addEventListener('focus', function() {
-        unitSelect.style.borderColor = TOKENS.colors.primary;
-      });
-      unitSelect.addEventListener('blur', function() {
-        unitSelect.style.borderColor = TOKENS.colors.border;
-      });
       container.appendChild(unitSelect);
+
+      unitBtn = document.createElement('button');
+      unitBtn.type = 'button';
+      unitBtn.setAttribute('data-unit-button', '1');
+      unitBtn.setAttribute('aria-haspopup', 'listbox');
+      unitBtn.setAttribute('aria-expanded', 'false');
+      unitBtn.textContent = currentUnit + ' \u25be';
+      unitBtn.style.cssText = [
+        'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.text,
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'padding: 2px 5px',
+        'outline: none',
+        'cursor: pointer',
+        'flex-shrink: 0',
+        'white-space: nowrap'
+      ].join(';');
+      unitBtn.addEventListener('focus', function() {
+        unitBtn.style.borderColor = TOKENS.colors.primary;
+      });
+      unitBtn.addEventListener('blur', function() {
+        unitBtn.style.borderColor = TOKENS.colors.border;
+      });
+      unitBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        openUnitMenu();
+      });
+      unitBtn.addEventListener('keydown', function(e) {
+        if (openMenu) {
+          handleMenuKeydown(e);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          openUnitMenu();
+        }
+      });
+      container.appendChild(unitBtn);
     }
 
     // Sync controls from current numValue
     function syncControls() {
       slider.value = String(numValue);
       numberInput.value = String(numValue);
+      sizeNumberInput();
     }
 
     // Update range bounds (used when unit changes and ranges need recalculation)
@@ -4465,11 +4988,13 @@
     slider.addEventListener('input', function() {
       numValue = parseFloat(slider.value);
       numberInput.value = String(numValue);
+      sizeNumberInput();
       debouncedOnChange();
     });
 
     // Number input
     numberInput.addEventListener('input', function() {
+      sizeNumberInput();
       var parsed = parseFloat(numberInput.value);
       if (!isNaN(parsed)) {
         numValue = parsed;
@@ -4478,19 +5003,10 @@
       }
     });
 
-    // Unit selector change: convert the current value to the new unit
+    // Backing unit select change: convert the current value to the new unit
     if (unitSelect) {
       unitSelect.addEventListener('change', function() {
-        var newUnit = unitSelect.value;
-        numValue = convertUnit(numValue, currentUnit, newUnit, property);
-        currentUnit = newUnit;
-
-        // Recalculate range heuristics scaled to the new unit
-        var baseRange = getRangeForProperty(property, numValue, currentUnit);
-        range = baseRange;
-        updateRangeBounds();
-        syncControls();
-        debouncedOnChange();
+        applyUnitChange(unitSelect.value);
       });
     }
 
@@ -4732,6 +5248,7 @@
         }
         emitChange();
       });
+      attachNumberStepKeys(input);
 
       wrapper.appendChild(input);
       sideInputs.push(input);
@@ -6143,7 +6660,8 @@
     renderBoxModel: renderBoxModel,
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,
-    sendReactPropsToAgent: sendReactPropsToAgent
+    sendReactPropsToAgent: sendReactPropsToAgent,
+    _placeMenu: placeMenu
   };
 
   // Attach the cross-surface design-state listener at module load. Idempotent
