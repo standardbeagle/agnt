@@ -25,8 +25,10 @@ func TestFromRecordingThroughTheProxy(t *testing.T) {
 			io.WriteString(w, `{"rate":0.92}`)
 		case r.URL.Path == "/api/rates":
 			io.WriteString(w, `{"rate":1}`)
-		case strings.HasPrefix(r.URL.Path, "/api/orders/"):
+		case r.URL.Path == "/api/orders/ord12345a":
 			io.WriteString(w, `{"status":"shipped","contact":"dana@shop.test"}`)
+		case strings.HasPrefix(r.URL.Path, "/api/orders/"):
+			io.WriteString(w, `{"status":"packing"}`)
 		case r.URL.Path == "/api/orders" && r.Method == "POST":
 			b, _ := io.ReadAll(r.Body)
 			w.WriteHeader(201)
@@ -50,7 +52,7 @@ func TestFromRecordingThroughTheProxy(t *testing.T) {
 
 	type call struct{ method, path, body string }
 	calls := []call{{"GET", "/api/rates?cur=USD", ""}, {"GET", "/api/rates?cur=EUR", ""},
-		{"GET", "/api/orders/a1b2c3d4e5", ""}, {"POST", "/api/orders", `{"sku":"mug-0042","qty":2}`}}
+		{"GET", "/api/orders/ord12345a", ""}, {"GET", "/api/orders/ord67890b", ""}, {"POST", "/api/orders", `{"sku":"mug-0042","qty":2}`}}
 	do := func(c call) (int, string) {
 		t.Helper()
 		var body io.Reader
@@ -121,9 +123,13 @@ func TestFromRecordingThroughTheProxy(t *testing.T) {
 			t.Errorf("%s %s: mock %d %s, API %d %s", c.method, c.path, out.Code, got, want.code, want.body)
 		}
 	}
-	// Another id for the same order route gets the recorded answer.
-	if out := r.do("shop", "GET", "/api/orders/z9y8x7w6v5", ""); out.Code != 200 {
-		t.Errorf("another id: %d %s", out.Code, out.Raw)
+	// Each order answers as it did (a flow keeps the ids); one never
+	// recorded is refused, and the result says so.
+	if out := r.do("shop", "GET", "/api/orders/zz99999z", ""); out.Code != 501 {
+		t.Errorf("an id never recorded: %d %s", out.Code, out.Raw)
+	}
+	if !strings.Contains(strings.Join(res.Guesses, "\n"), "answers only the 2 recorded id values") {
+		t.Errorf("guesses: %v", res.Guesses)
 	}
 	// A posted value comes back as the request sent it.
 	if out := r.do("shop", "POST", "/api/orders", `{"sku":"cup-0007","qty":1}`); !strings.Contains(out.Raw, `"sku":"cup-0007"`) {

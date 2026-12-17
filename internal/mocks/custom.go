@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,6 +57,8 @@ type customRoute struct {
 // customWhen narrows a route. Every condition must hold. A reference names
 // where a value is: query.<name>, header.<Name> or body.<dot.path>.
 type customWhen struct {
+	// Path matches the route's own :parameters by name.
+	Path   map[string]string `json:"path,omitempty"`
 	Query  map[string]string `json:"query,omitempty"`
 	Header map[string]string `json:"header,omitempty"`
 	Body   map[string]any    `json:"body,omitempty"`
@@ -145,6 +148,8 @@ func readConfined(dir, rel string) ([]byte, error) {
 func strictJSON(b []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
+	// Numbers stay as written: a 64-bit id is not rounded through float64.
+	d.UseNumber()
 	if err := d.Decode(v); err != nil {
 		return err
 	}
@@ -216,6 +221,17 @@ func (f *customFile) check() error {
 		if err := headerTemplates(at, a.Headers); err != nil {
 			return err
 		}
+		if len(a.Headers) > 0 {
+			canon := make(map[string]string, len(a.Headers))
+			for k, v := range a.Headers {
+				ck := http.CanonicalHeaderKey(k)
+				if _, dup := canon[ck]; dup {
+					return fmt.Errorf("%s: header %s is given twice", at, ck)
+				}
+				canon[ck] = v
+			}
+			a.Headers = canon
+		}
 		return templates(at, a.Body)
 	}
 	for i := range f.Routes {
@@ -228,8 +244,8 @@ func (f *customFile) check() error {
 		if !strings.HasPrefix(r.Path, "/") {
 			return fmt.Errorf("%s: path must start with /", at)
 		}
-		if len(r.Responses) > 0 && (r.Body != nil || r.Status != 0) {
-			return fmt.Errorf("%s: give either responses or a status and body, not both", at)
+		if len(r.Responses) > 0 && (r.Body != nil || r.Status != 0 || len(r.Headers) > 0 || r.DelayMS != 0 || r.Webhook != nil) {
+			return fmt.Errorf("%s: give either responses or the route's own status, headers, body, delay_ms and webhook, not both; put them in each response", at)
 		}
 		if err := r.When.check(at); err != nil {
 			return err
@@ -243,8 +259,18 @@ func (f *customFile) check() error {
 			if r.Fault.Path != "" || len(r.Fault.Methods) > 0 {
 				return fmt.Errorf("%s: a route's fault takes the route's own method and path; leave its path and methods out", at)
 			}
-			if _, err := faultRule(r.Fault.forRoute(r.Method, r.Path)); err != nil {
+			if r.When != nil || r.Scenario != nil {
+				return fmt.Errorf("%s: a fault acts on every request to its method and path, so it cannot sit on a route with when or scenario; give it a route of its own", at)
+			}
+			rule, err := faultRule(r.Fault.forRoute(r.Method, r.Path))
+			if err != nil {
 				return fmt.Errorf("%s: fault: %v", at, err)
+			}
+			re := regexp.MustCompile(rule.URLPattern)
+			for j, o := range f.Routes {
+				if j != i && strings.EqualFold(orDefault(o.Method, "GET"), r.Method) && re.MatchString(sampleRoutePath(o.Path)) {
+					return fmt.Errorf("%s: its fault would also hit routes[%d] (%s); a fault needs its method and path to itself", at, j, o.Path)
+				}
 			}
 		}
 		if err := answer(at, &r.customAnswer); err != nil {
@@ -279,7 +305,7 @@ var tmplOK = regexp.MustCompile(`^(uuid|now|now\.unix|now\.unix_ms|seq|literal\.
 var scenarioName = regexp.MustCompile(`^[\w-]{1,64}$`)
 
 // refRe is a reference in when: query.<name>, header.<Name>, body.<dot.path>.
-var refRe = regexp.MustCompile(`^(query\.[^.\s]+|header\.[\w-]+|body(\.[^.\s]+)+)$`)
+var refRe = regexp.MustCompile(`^(path\.[\w-]+|query\.[^.\s]+|header\.[\w-]+|body(\.[^.\s]+)+)$`)
 
 // maxWhenRegex bounds a when regex. Go's regexp runs in linear time, so the
 // bound is on the pattern, which is compiled once, at load.
@@ -295,7 +321,7 @@ func (w *customWhen) check(at string) error {
 	}
 	for _, r := range refs {
 		if len(r) > 256 || !refRe.MatchString(r) {
-			return fmt.Errorf("%s: when: %q is not a reference. Use query.<name>, header.<Name> or body.<dot.path>", at, clip(r, 80))
+			return fmt.Errorf("%s: when: %q is not a reference. Use path.<name>, query.<name>, header.<Name> or body.<dot.path>", at, clip(r, 80))
 		}
 	}
 	w.res = map[string]*regexp.Regexp{}
@@ -458,9 +484,11 @@ func (srv *Server) routeFaults() {
 			continue // checked when the file was loaded
 		}
 		rule.ID = fmt.Sprintf("%s%d", routeFaultPrefix, i)
-		if srv.faults.AddRule(rule) == nil {
-			added = true
+		if err := srv.faults.AddRule(rule); err != nil {
+			srv.set.opts.Warn(srv.cfg.Name, fmt.Sprintf("the fault on routes[%d] in %s could not be installed: %v", i, c.rel, err))
+			continue
 		}
+		added = true
 	}
 	if added {
 		srv.faults.Enable()
@@ -605,7 +633,7 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 		c.seq++
 		h := map[string]string{}
 		for k, v := range a.Headers {
-			h[k] = headerValue(fmt.Sprint(c.fill(q, v)))
+			h[k] = headerValue(textOf(c.fill(q, v)))
 		}
 		rep := Reply{Status: a.Status, Header: h, Delay: time.Duration(a.DelayMS) * time.Millisecond}
 		if a.Body != nil {
@@ -614,10 +642,10 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 				if isHTML(rep.Type) {
 					// What the request says goes into a page as text, never markup.
 					rep.Raw = []byte(tmplRe.ReplaceAllStringFunc(s, func(m string) string {
-						return html.EscapeString(fmt.Sprint(c.fill(q, m)))
+						return html.EscapeString(textOf(c.fill(q, m)))
 					}))
 				} else {
-					rep.Raw = []byte(fmt.Sprint(c.fill(q, s)))
+					rep.Raw = []byte(textOf(c.fill(q, s)))
 				}
 			} else {
 				rep.Body = c.fill(q, a.Body)
@@ -633,6 +661,18 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 	return Reply{Status: 501, Body: object{"error": "agnt mock: no route's conditions match this request"}}
 }
 
+// textOf writes a filled-in value as text: a missing one is empty, a number
+// is written as JSON writes it (never 1e+06), anything else as JSON.
+func textOf(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	}
+	return string(jsonBytes(v))
+}
+
 func (c *custom) sign(body []byte, at time.Time) map[string]string {
 	t := strconv.FormatInt(at.Unix(), 10)
 	m := hmac.New(sha256.New, []byte(c.secret))
@@ -645,6 +685,11 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 	if r.When == nil {
 		return true
 	}
+	for k, v := range r.When.Path {
+		if q.Path[k] != v {
+			return false
+		}
+	}
 	for k, v := range r.When.Query {
 		if q.Query.Get(k) != v {
 			return false
@@ -656,7 +701,8 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 		}
 	}
 	for k, v := range r.When.Body {
-		if string(jsonBytes(dig(q.Form, strings.Split(k, ".")...))) != string(jsonBytes(v)) {
+		got, ok := digOK(q.Form, strings.Split(k, ".")...)
+		if !ok || string(jsonBytes(got)) != string(jsonBytes(v)) {
 			return false
 		}
 	}
@@ -684,6 +730,9 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 func refValue(q *Req, ref string) (string, bool) {
 	src, rest, _ := strings.Cut(ref, ".")
 	switch src {
+	case "path":
+		v, ok := q.Path[rest]
+		return v, ok && v != ""
 	case "query":
 		v, ok := q.Query[rest]
 		if !ok || len(v) == 0 {
@@ -697,14 +746,40 @@ func refValue(q *Req, ref string) (string, bool) {
 		}
 		return v[0], true
 	}
-	v := dig(q.Form, strings.Split(rest, ".")...)
-	if v == nil {
+	v, ok := digOK(q.Form, strings.Split(rest, ".")...)
+	if !ok {
 		return "", false
 	}
 	if s, ok := v.(string); ok {
 		return s, true
 	}
 	return string(jsonBytes(v)), true
+}
+
+// digOK is dig that tells a missing field from one that is null.
+func digOK(v any, keys ...string) (any, bool) {
+	for _, k := range keys {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if v, ok = m[k]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+// sampleRoutePath fills a route path's parameters with a sample segment, to
+// test whether a pattern reaches it.
+func sampleRoutePath(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if strings.HasPrefix(s, ":") || (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
+			segs[i] = "x1"
+		}
+	}
+	return strings.Join(segs, "/")
 }
 
 // fill replaces placeholders. A string that is one placeholder keeps the

@@ -135,11 +135,12 @@ it. A broken file is refused with the reason, never half-used.
 
 ### Matching, scenarios and faults {#own-mock-matching}
 
-`when` takes exact values (`query`, `header`, `body` by dot path) and, by
-reference (`query.<name>`, `header.<Name>`, `body.<dot.path>`):
+`when` takes exact values (`path` by parameter name, `query`, `header`,
+`body` by dot path) and, by reference (`path.<name>`, `query.<name>`,
+`header.<Name>`, `body.<dot.path>`):
 
 - `regex`: the value must match (patterns up to 256 characters, checked when the file loads);
-- `present` / `absent`: the value must be there, or not.
+- `present` / `absent`: the value must be there, or not (a JSON `null` is there).
 
 A `scenario` makes a route stateful, the way WireMock's scenarios do: the route
 answers only while its scenario is in `state` (every scenario starts in
@@ -156,10 +157,16 @@ answers only while its scenario is in `state` (every scenario starts in
 
 A route's `fault` is acted out by the same engine as the
 [`fault` action](#faults) (`http_error`, `latency`, `packet_loss`,
-`lost_response`), on every request to that route's method and path. Like every
-fault it is Pro: without it the request is refused with the Pro message, not
-answered as if the fault were not there. Clearing faults with the tool leaves a
-file's faults in place; a reset re-arms them.
+`lost_response`), on every request to that route's method and path, so it
+needs that method and path to itself: a fault on a route with `when` or
+`scenario`, or one whose path would also reach another route, is refused when
+the file loads. Like every fault it is Pro: without it the request is refused
+with the Pro message, not answered as if the fault were not there. Clearing
+faults with the tool leaves a file's faults as they are, hit counts included;
+a reset re-arms them.
+
+A route with `responses` gives each response's own status, headers, body,
+delay and webhook; the same fields on the route beside them are refused.
 
 A project's own mock may not set cookies, CORS or security-policy headers, and
 its answers are served sandboxed. A placeholder in `Content-Type` is refused
@@ -178,26 +185,37 @@ mocks {action: "from_recording", service: "weather", scenario: "checkout", origi
 
 It takes one API's calls (a third-party origin the page called, or `app` for
 the app's own API), groups them by method and path, with ids as `:id`
-parameters, and works out what tells their answers apart: a query value, a
-body field, or the order they came in. A value the request sent that comes
-back in the answer becomes a placeholder.
+parameters, and works out what tells their answers apart: the id itself (a
+flow recording keeps it; a replay test scenario keeps only `:id`), a query
+value or its absence (a first page without a cursor), a JSON or form body
+field, or failing all of those the order they came in. Fields whose values
+change on every call (`ts`, a request id, a nonce) never decide. A top-level
+string field the request sent (4 characters or more) that comes back in the
+answer becomes a `{{body.x}}` placeholder; numbers and nested fields stay as
+recorded.
 
 - Everything is redacted again with agnt's built-in rules, even when the
   project turned them off for replay tests, because the file is meant to be
   committed. Email addresses become `userN@example.com`. The result counts
   what was redacted.
 - What could not be carried over is listed, in the result and in the file's
-  `source` section: binary bodies, bodies the recording cut short, calls it
-  could not keep, response headers it dropped, and a recording that says it
-  missed calls. A mock answers 501 to anything it has no route for, so a gap
-  shows up as a loud refusal, not a wrong answer.
+  `source` section: binary bodies, bodies the recording cut short, failed
+  calls, calls it could not keep, response headers it dropped, and a
+  recording that says it missed calls. A path with no route answers 501.
+- Where the mock answers more than the recording showed, the result's and the
+  file's `guesses` say so: a route recorded with one answer gives it to every
+  request on that path, answers told apart by an id answer only the recorded
+  ids, and answers nothing in the request told apart come in recorded order.
 - It writes `.agnt/mocks/<service>.json` and does not replace an existing file
   unless you pass `overwrite: true`. Nothing runs it until `.agnt.kdl` names
   it and `agnt allow` approves that change.
 
-What it can record is what agnt's proxy sees: the app's own API, and calls the
-page makes to other origins. Calls your server makes to a provider do not pass
-through agnt, and agnt's mocks never forward to a real provider.
+What it can record is what agnt's proxy sees. A replay test scenario holds the
+app's own API and the calls the page made to other origins; a flow recording
+holds the app's own API only. Calls your server makes to a provider do not pass
+through agnt, and agnt's mocks never forward to a real provider. Credentials
+and email addresses are replaced; names, phone numbers and postal addresses are
+not detected, so read the file before you commit it.
 
 ## Playbooks: what if it fails? {#playbooks}
 

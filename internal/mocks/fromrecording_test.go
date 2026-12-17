@@ -298,3 +298,127 @@ func TestFromRecordingIgnoresVolatileFields(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestFromRecordingRound1Fixes(t *testing.T) {
+	dir := t.TempDir()
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	// A first page without a cursor and a next page with one.
+	rec(sc, weather, "GET", "/v1/items", "", "", 200, nil, `{"page":1}`)
+	rec(sc, weather, "GET", "/v1/items", "cursor=abc", "", 200, nil, `{"page":2}`)
+	// A form body decides the answer.
+	rec(sc, weather, "POST", "/v1/quote", "", "plan=basic", 200, nil, `{"price":5}`)
+	rec(sc, weather, "POST", "/v1/quote", "", "plan=pro", 200, nil, `{"price":19}`)
+	// A failed call, a JSON null, a 64-bit id, an email as a key and percent-encoded.
+	rec(sc, weather, "GET", "/v1/broken", "", "", 0, nil, ``)
+	rec(sc, weather, "GET", "/v1/nothing", "", "", 200, nil, `null`)
+	rec(sc, weather, "GET", "/v1/big", "", "", 200, nil, `{"id":9007199254740993,"by":{"carl@corp.test":true},"link":"/u/carl%40corp.test"}`)
+	// Answers that differ by an id the scenario templated away.
+	rec(sc, weather, "GET", "/v1/places/:id", "", "", 200, nil, `{"name":"Leeds"}`)
+	rec(sc, weather, "GET", "/v1/places/:id", "", "", 200, nil, `{"name":"York"}`)
+	saveScenario(t, dir, sc)
+	res, err := FromRecording(FromRecordingInput{Dir: dir, Scenario: "rec", Name: "w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(res.Left, "\n"), "/v1/broken: status 0") {
+		t.Errorf("a failed call was not left out: %v", res.Left)
+	}
+	g := strings.Join(res.Guesses, "\n")
+	if !strings.Contains(g, "/v1/places/:id: 2 different answers come in recorded order") || !strings.Contains(g, "keeps only as :id") {
+		t.Errorf("guesses: %v", res.Guesses)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, res.File))
+	if strings.Contains(string(raw), "carl") || !strings.Contains(string(raw), "9007199254740993") {
+		t.Errorf("emails or numbers: %s", raw)
+	}
+	set, err := Open(Options{ProjectDir: dir, Services: []ServiceConfig{{Name: "w", File: res.File}}, Warn: func(_, m string) { t.Error(m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	r := &rig{t: t, set: set}
+	if got := r.must(r.do("w", "GET", "/v1/items?cursor=zzz", ""), 501); got == nil {
+		t.Log("a cursor the recording never saw is refused")
+	}
+	if got := r.must(r.do("w", "GET", "/v1/items", ""), 200); got["page"] != 1.0 {
+		t.Error(got)
+	}
+	if got := r.must(r.do("w", "GET", "/v1/items?cursor=abc", ""), 200); got["page"] != 2.0 {
+		t.Error(got)
+	}
+	if got := r.must(r.do("w", "POST", "/v1/quote", "plan=pro"), 200); got["price"] != 19.0 {
+		t.Error(got)
+	}
+	if out := r.do("w", "GET", "/v1/nothing", ""); out.Code != 200 || out.Raw != "null" {
+		t.Errorf("null: %d %q", out.Code, out.Raw)
+	}
+	if out := r.do("w", "GET", "/v1/big", ""); !strings.Contains(out.Raw, "9007199254740993") {
+		t.Errorf("64-bit id rounded: %s", out.Raw)
+	}
+}
+
+// The file is written through the project root: a symlinked .agnt/mocks does
+// not send it elsewhere.
+func TestFromRecordingStaysInTheProject(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	saveScenario(t, dir, weatherScenario())
+	if err := os.Symlink(outside, filepath.Join(dir, ".agnt", "mocks")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FromRecording(FromRecordingInput{Dir: dir, Scenario: "rec", Name: "weather"}); err == nil {
+		t.Error("a symlinked .agnt/mocks was followed")
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Errorf("written outside the project: %v", ents)
+	}
+}
+
+func TestCustomMockRound1Fixes(t *testing.T) {
+	for name, body := range map[string]string{
+		"respextra":  `{"routes":[{"path":"/","headers":{"X-A":"1"},"responses":[{"body":"a"}]}]}`,
+		"faultwhen":  `{"routes":[{"path":"/","when":{"query":{"a":"1"}},"fault":{"type":"lost_response"},"body":"x"}]}`,
+		"faultreach": `{"routes":[{"path":"/o/:id","fault":{"type":"lost_response"},"body":"x"},{"path":"/o/count","body":"y"}]}`,
+		"dupheader":  `{"routes":[{"path":"/","headers":{"x-a":"1","X-A":"2"},"body":"x"}]}`,
+	} {
+		f := customFile{}
+		err := strictJSON([]byte(body), &f)
+		if err == nil {
+			err = f.check()
+		}
+		if err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[
+	 {"path":"/page","headers":{"content-type":"text/html"},"body":"<p>{{query.q}}</p>"},
+	 {"path":"/h","headers":{"X-Missing":"{{body.nope}}","X-N":"{{query.n}}"},"body":{"ok":true}},
+	 {"method":"POST","path":"/n","when":{"present":["body.x"]},"body":"present"},
+	 {"method":"POST","path":"/n","body":"absent"},
+	 {"path":"/f","fault":{"type":"http_error","status":[503],"max_hits":1},"body":{"ok":true}}]}`)
+	set, err := Open(Options{ProjectDir: dir, Services: []ServiceConfig{{Name: "m", File: "m.json"}}, Advanced: func() bool { return true }, Warn: func(_, m string) { t.Error(m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	r := &rig{t: t, set: set}
+	if out := r.do("m", "GET", "/page?q=%3Cscript%3E", ""); strings.Contains(out.Raw, "<script>") {
+		t.Errorf("a lower-case Content-Type skipped escaping: %s", out.Raw)
+	}
+	if out := r.do("m", "GET", "/h", ""); out.Header.Get("X-Missing") != "" || strings.Contains(out.Header.Get("X-Missing"), "nil") {
+		t.Errorf("missing value: %q", out.Header.Get("X-Missing"))
+	}
+	if out := r.do("m", "POST", "/n", `{"x":null}`); out.Raw != "present" {
+		t.Errorf("a null field is present: %s", out.Raw)
+	}
+	if out := r.do("m", "POST", "/n", `{}`); out.Raw != "absent" {
+		t.Errorf("%s", out.Raw)
+	}
+	r.must(r.do("m", "GET", "/f", ""), 503)
+	r.must(r.do("m", "GET", "/f", ""), 200)
+	// Clearing the tool's faults neither removes nor re-arms a file's spent fault.
+	if err := set.ClearFaults("m", ""); err != nil {
+		t.Fatal(err)
+	}
+	r.must(r.do("m", "GET", "/f", ""), 200)
+}

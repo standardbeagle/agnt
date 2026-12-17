@@ -173,7 +173,7 @@ func faultRule(f FaultSpec) (*proxy.ChaosRule, error) {
 func (f FaultSpec) forRoute(method, path string) FaultSpec {
 	segs := strings.Split(path, "/")
 	for i, s := range segs {
-		if strings.HasPrefix(s, ":") {
+		if strings.HasPrefix(s, ":") || (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
 			segs[i] = "[^/]+"
 		} else {
 			segs[i] = regexp.QuoteMeta(s)
@@ -229,11 +229,11 @@ func (s *Set) ClearFaults(service, id string) error {
 			}
 			// A route's fault comes from the project's mock file and stays
 			// while the file declares it.
-			srv := s.servers[n]
-			srv.mu.Lock()
-			srv.faults.Clear()
-			srv.routeFaults()
-			srv.mu.Unlock()
+			for _, r := range s.servers[n].faults.Snapshot().Rules {
+				if !strings.HasPrefix(r.ID, routeFaultPrefix) {
+					s.servers[n].faults.RemoveRule(r.ID)
+				}
+			}
 		} else if strings.HasPrefix(id, routeFaultPrefix) {
 			return fmt.Errorf("%s is declared on a route in the mock's file; remove it there", clip(id, 40))
 		} else if s.servers[n].faults.RemoveRule(id) {
