@@ -12,6 +12,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
 	"github.com/standardbeagle/agnt/internal/shims"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
