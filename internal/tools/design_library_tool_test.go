@@ -39,6 +39,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	neg := -1
 	for _, in := range []DesignLibraryInput{
 		{Action: "nuke"},
+		{Action: "summary", Offset: -1},
 		{Action: "status", Global: &yes},
 		{Action: "crawl", Start: []string{"https://evil.example/"}},
 		{Action: "crawl", Start: []string{"//evil.example/"}},

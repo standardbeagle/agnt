@@ -20,7 +20,7 @@ import (
 var TokenKinds = []string{
 	"color_text", "color_background", "color_border", "color_all",
 	"font_family", "text_style", "font_size", "font_weight",
-	"spacing", "radius", "shadow",
+	"spacing", "radius", "shadow", "gradient",
 }
 
 // ComponentKinds are the kinds design-lib.js assigns.
@@ -55,13 +55,15 @@ type TokenUse struct {
 // VarValue is one custom property as the page resolves it: its raw value,
 // and the colour or length it computes to when it is one.
 type VarValue struct {
-	Raw    string `json:"raw"`
-	Color  string `json:"color,omitempty"`
-	Length string `json:"length,omitempty"`
+	Uses   []string `json:"uses,omitempty"`
+	Raw    string   `json:"raw"`
+	Color  string   `json:"color,omitempty"`
+	Length string   `json:"length,omitempty"`
 }
 
 // Style is a component variant's visual signature.
 type Style struct {
+	BGImage string `json:"bg_image,omitempty"`
 	BG      string `json:"bg"`
 	Color   string `json:"color"`
 	Border  string `json:"border"`
@@ -81,14 +83,16 @@ type Rect struct {
 
 // PageComponent is one component variant as one page uses it.
 type PageComponent struct {
-	FP     string `json:"fp"`     // variant fingerprint: structure + style
-	Family string `json:"family"` // structure fingerprint: variants of one component share it
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
-	Style  Style  `json:"style"`
-	N      int    `json:"n"`
-	Sel    string `json:"sel"`
-	Rect   *Rect  `json:"rect,omitempty"`
+	FP     string           `json:"fp"`     // variant fingerprint: structure + style
+	Family string           `json:"family"` // structure fingerprint: variants of one component share it
+	Kind   string           `json:"kind"`
+	Name   string           `json:"name"`
+	State  string           `json:"state,omitempty"`
+	States map[string]Style `json:"states,omitempty"`
+	Style  Style            `json:"style"`
+	N      int              `json:"n"`
+	Sel    string           `json:"sel"`
+	Rect   *Rect            `json:"rect,omitempty"`
 }
 
 // PageObs is design-lib.js's reading of one rendered page.
@@ -154,6 +158,31 @@ func clean(s string, max int) string {
 	return s
 }
 
+func cleanGradient(s string) string {
+	if len(s) > maxStyleFieldLen {
+		return ""
+	}
+	s = clean(s, maxStyleFieldLen)
+	if !strings.Contains(s, "gradient(") {
+		return ""
+	}
+	return s
+}
+
+func cleanStyle(s Style) Style {
+	return Style{
+		BG: clean(s.BG, 48), BGImage: cleanGradient(s.BGImage), Color: clean(s.Color, 48), Border: clean(s.Border, 200),
+		Radius: clean(s.Radius, 48), Padding: clean(s.Padding, 64), Font: clean(s.Font, 90), Shadow: clean(s.Shadow, maxStyleFieldLen),
+	}
+}
+
+func (o *PageObs) cleanSelector(s string) string {
+	if len(s) > MaxSelectorLen {
+		o.Truncated = appendOnce(o.Truncated, "selectors")
+	}
+	return clean(s, MaxSelectorLen)
+}
+
 // Validate checks an observation's shape and clamps it to the limits. It
 // does not trust design-lib.js: every string is cleaned and capped, unknown
 // token kinds and component kinds are dropped, and a malformed observation
@@ -183,7 +212,7 @@ func (o *PageObs) Validate() error {
 	}
 	var trunc []string
 	for _, t := range o.Truncated {
-		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" {
+		if t == "nodes" || t == "components" || t == "links" || t == "values" || t == "vars" || t == "selectors" || t == "states" {
 			trunc = append(trunc, t)
 		}
 	}
@@ -213,7 +242,12 @@ func (o *PageObs) Validate() error {
 		})
 		for _, raw := range keys {
 			use := vals[raw]
-			v := clean(raw, MaxValueLen)
+			var v string
+			if kind == "gradient" {
+				v = cleanGradient(raw)
+			} else {
+				v = clean(raw, MaxValueLen)
+			}
 			if v == "" || use.N <= 0 {
 				continue
 			}
@@ -223,7 +257,7 @@ func (o *PageObs) Validate() error {
 			}
 			var ex []string
 			for _, e := range use.Ex {
-				if e = clean(e, MaxSelectorLen); e != "" && len(ex) < MaxExamples {
+				if e = o.cleanSelector(e); e != "" && len(ex) < MaxExamples {
 					ex = append(ex, e)
 				}
 			}
@@ -249,7 +283,19 @@ func (o *PageObs) Validate() error {
 			o.Truncated = appendOnce(o.Truncated, "vars")
 			break
 		}
-		v.Raw = clean(v.Raw, 200)
+		var uses []string
+		for _, kind := range v.Uses {
+			switch kind {
+			case "color", "background", "border", "spacing", "radius", "font_size", "shadow":
+				uses = appendOnce(uses, kind)
+			}
+		}
+		v.Uses = uses
+		if g := cleanGradient(v.Raw); g != "" {
+			v.Raw = g
+		} else {
+			v.Raw = clean(v.Raw, 200)
+		}
 		if v.Color = strings.ToLower(clean(v.Color, 9)); !hexRe.MatchString(v.Color) {
 			v.Color = ""
 		}
@@ -274,11 +320,17 @@ func (o *PageObs) Validate() error {
 		if !nameRe.MatchString(c.Name) {
 			c.Name = c.Kind
 		}
-		c.Sel = clean(c.Sel, MaxSelectorLen)
-		c.Style = Style{
-			BG: clean(c.Style.BG, 48), Color: clean(c.Style.Color, 48), Border: clean(c.Style.Border, 200),
-			Radius: clean(c.Style.Radius, 48), Padding: clean(c.Style.Padding, 64),
-			Font: clean(c.Style.Font, 90), Shadow: clean(c.Style.Shadow, maxStyleFieldLen),
+		c.Sel = o.cleanSelector(c.Sel)
+		c.Style = cleanStyle(c.Style)
+		if c.State != "open" {
+			c.State = ""
+		}
+		for key, style := range c.States {
+			if key != "hover" && key != "focus" {
+				delete(c.States, key)
+				continue
+			}
+			c.States[key] = cleanStyle(style)
 		}
 		if c.Rect != nil && (c.Rect.W <= 0 || c.Rect.H <= 0 || c.Rect.W > 20000 || c.Rect.H > 100000) {
 			c.Rect = nil

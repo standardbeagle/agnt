@@ -796,12 +796,17 @@ on every call. Works on the current project only.
 The library is what the app's pages actually render, read across every page a
 crawl visits: colours by role (text, background, border), font families, text
 styles (family, size, line height and weight together), font sizes and
-weights, spacing, radii, shadows, and repeated components. A component family
+weights, spacing, radii, gradients, shadows, and repeated components. A component family
 is a structure (a button, an input, a card); its variants are the different
 looks it has (primary, ghost). Each value lists its uses, the routes it is on
 and example selectors. Names come from the site's own CSS custom properties
 where one holds the value (`--brand` names `#2563eb` "brand"); the rest are
-named by role and scale.
+named by role and scale. The reader matches custom properties by how the
+stylesheets use them. Other names for the same colour appear in `aliases`.
+The `colors` section also lists `gradients`. Variants found only after opening
+a menu or disclosure carry `state: "open"`. For up to 24 buttons, links or
+inputs per page, `states` records hover and focus styles that differ from
+the base style.
 
 **Off-system values** are the drift: a value that is a near-twin of one used
 by at least 3 times as many elements (and 3 or more): a colour within
@@ -811,12 +816,13 @@ off, spacing off the 4px grid that 85% of spacing keeps to (unless used on 5%
 or more of elements), a font family that differs only in case, and a
 component variant that is another variant of its family with one property a
 near value off. A value held by one of the site's own custom properties is a
-declared token and never drift. Each outlier has a `confidence` (`high`: an
-imperceptible colour difference, a sub-pixel size, a variant one value off,
-or a 10× usage gap; else `review`), the pages and selectors that use it, and
+declared token and never drift. Each outlier has a `confidence` of `high` or `review`.
+For variants, a colour difference up to ΔE00 1.0 earns `high`, as does a
+radius or padding difference within 1px when the reference variant appears
+at least ten times as often. Each outlier lists the pages and selectors that use it and
 a `fix` that names the site's own property when one holds the right value
 (for a variant, the variant it should match, with `target_example`). Counts
-are elements, not declarations: four sides of 16px padding are one use.
+are based on elements. For instance, four sides of 16px padding are one use.
 Colours in any notation the browser understands (oklch(), color(), lab())
 are converted to sRGB first; one it cannot convert is listed as a gap.
 
@@ -824,10 +830,16 @@ are converted to sRGB first; one it cannot convert is listed as a gap.
 |---|---|---|
 | `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), never follows a link whose path has logout, sign-out, delete, remove, unsubscribe, deactivate, revoke or cancel-subscription in a segment, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
 | `status` | | Crawl progress (`running`, `visited`, `failed`, `current`, `shots`), library counts, the last crawl's outcome and skipped links by reason, and `view`: the library page's URL on each of the project's proxies |
-| `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500) | The library as JSON. Every list carries `<list>_total`, and `truncated` names the lists the limit cut |
+| `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500), `offset` (zero-based, default 0) | Each paged list carries `<list>_total` and `<list>_offset`. Pass `<list>_next_offset` as `offset` to continue until that field disappears. `truncated` names lists with more items |
 | `export` | `path` (`DESIGN.md`), `name`, `overwrite` | Writes a [DESIGN.md](https://github.com/google-labs-code/design.md): YAML front matter with `colors`, `typography`, `rounded`, `spacing` and `components` (variants reference the tokens, `{colors.brand}`), then Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components and Do's and Don'ts (the off-system values). Only system values become tokens. It refuses to replace a DESIGN.md it did not write unless `overwrite`; the path must stay inside the project and end in `.md` |
 | `stop` | | Stops a running crawl; what it read is kept |
 | `clear` | | Forgets the library and its screenshots |
+
+For example, if the `colors` section returns `colors_next_offset: 40`, request
+`design_library {action: "summary", section: "colors", offset: 40}`.
+The offset applies to each list independently, including those under
+`library` in the `all` section. Looking up a component by name returns all
+its variants.
 
 **Partial libraries say so.** A library is `complete` only when the last
 crawl finished with every route it found read in full. Otherwise every
@@ -851,8 +863,9 @@ nonce'd stylesheet, same-origin images).
 is not HTML, is a failed visit and never enters the library; a page that
 redirected is stored where it landed and listed in `redirects`. A finished
 crawl from `/` drops routes it no longer reached (`pruned`), so the library is
-the app as it is now; a route that failed keeps its last good reading (a
-gap), and a crawl from another start, or one cut short, prunes nothing.
+the app as it is now. Failed and unvisited routes keep their last good
+readings. A crawl from another start, one cut short, or one whose list of
+unvisited routes was capped prunes nothing.
 Screenshots are retaken for every variant the crawl sees (one from an earlier
 crawl is marked as such), and `no_shots` removes the ones kept.
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"net/http"
@@ -124,15 +125,21 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &s))
 
 	// One page per route: /products/1..3 are one route, the three blog posts
-	// three routes; nine routes in all, and the logout/delete links never.
+	// three routes; ten routes in all, and the logout/delete links never.
 	assert.Zero(t, unsafeHits.Load(), "the crawl followed a logout or delete link")
-	routes := map[string]bool{}
+	var routes []string
 	for _, ri := range s.Routes {
-		routes[ri.Route] = true
+		routes = append(routes, ri.Route)
 	}
-	for _, want := range []string{"/", "/products", "/products/:id", "/pricing", "/about", "/blog", "/checkout", "/blog/pontoon-c-reopens"} {
-		assert.True(t, routes[want], "route %s missing; have %v", want, routes)
+	assert.ElementsMatch(t, []string{"/", "/about", "/blog", "/blog/pontoon-c-reopens", "/blog/regatta-weekend", "/blog/winter-covers", "/checkout", "/pricing", "/products", "/products/:id"}, routes)
+	assert.NotEmpty(t, s.Gradients)
+	var opened bool
+	for _, family := range s.Components {
+		for _, v := range family.Variants {
+			opened = opened || (v.State == "open" && v.Name == "menu-panel")
+		}
 	}
+	assert.True(t, opened, "missing open menu variant")
 	require.NotNil(t, s.Crawl)
 	require.Equal(t, "done", s.Crawl.Stopped, "crawl errors: %v", s.Crawl.Errors)
 	assert.True(t, s.Complete, "a finished crawl of whole pages is complete; gaps: %v", s.Gaps)
@@ -205,16 +212,29 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	require.GreaterOrEqual(t, len(buttons.Variants), 3)
 	st, err := designlib.Open(dir)
 	require.NoError(t, err)
-	for _, v := range buttons.Variants[:3] {
+	var primary bool
+	for i, v := range buttons.Variants {
+		if i >= 3 && v.Name != "btn-primary" {
+			continue
+		}
 		require.True(t, v.Shot, "variant %s has no screenshot", v.Name)
 		f, err := os.Open(st.ShotPath(v.FP))
 		require.NoError(t, err)
 		img, err := png.Decode(f)
 		f.Close()
 		require.NoError(t, err)
+		if v.Name == "btn-primary" {
+			primary = true
+			assert.Equal(t, "#1d4ed8", v.States["hover"].BG)
+			rgb := mostCommonOpaque(t, img)
+			for channel, want := range [3]uint8{0x25, 0x63, 0xeb} {
+				require.InDelta(t, want, rgb[channel], 8, "btn-primary screenshot dominant colour #%x", rgb)
+			}
+		}
 		b := img.Bounds()
 		assert.True(t, b.Dx() >= 40 && b.Dx() <= 260 && b.Dy() >= 24 && b.Dy() <= 60, "button shot %s is %dx%d", v.Name, b.Dx(), b.Dy())
 	}
+	require.True(t, primary, "missing btn-primary variant")
 	var kinds []string
 	for _, c := range s.Components {
 		kinds = append(kinds, c.Kind)
@@ -286,6 +306,28 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {
 		require.NoError(t, os.WriteFile(filepath.Join(out, "DESIGN.md"), md, 0o644))
 	}
+}
+
+func mostCommonOpaque(t *testing.T, img image.Image) [3]uint8 {
+	t.Helper()
+	counts := map[[3]uint8]int{}
+	var best [3]uint8
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
+			if a != 0xffff {
+				continue
+			}
+			rgb := [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+			counts[rgb]++
+			if counts[rgb] > counts[best] {
+				best = rgb
+			}
+		}
+	}
+	require.NotEmpty(t, counts, "screenshot contains no opaque pixels")
+	return best
 }
 
 func fetchLocal(t *testing.T, u string) string {

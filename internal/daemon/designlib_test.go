@@ -170,17 +170,46 @@ func TestDesignLib_SectionTotalsAndVariantLookup(t *testing.T) {
 		require.NoError(t, o.Validate())
 		return o
 	}()}}, nil)
-	r, err := designSection(s, "colors", 2, "")
+	r, err := designSection(s, "colors", 2, 0, "")
 	require.NoError(t, err)
 	m := r.(map[string]any)
 	assert.Equal(t, 3, m["colors_total"])
 	assert.Equal(t, []string{"colors"}, m["truncated"])
-	r, err = designSection(s, "components", 0, "btn-ghost")
+	assert.Equal(t, 0, m["colors_offset"])
+	assert.Equal(t, 2, m["colors_next_offset"])
+	r, err = designSection(s, "colors", 2, 2, "")
+	require.NoError(t, err)
+	m = r.(map[string]any)
+	assert.Equal(t, 2, m["colors_offset"])
+	assert.Equal(t, s.Colors[2:], m["colors"])
+	assert.NotContains(t, m, "colors_next_offset")
+	r, err = designSection(s, "components", 0, 0, "btn-ghost")
 	require.NoError(t, err)
 	assert.Equal(t, "btn-ghost", r.(map[string]any)["variant"].(designlib.Variant).Name)
-	_, err = designSection(s, "components", 0, "nope")
+	_, err = designSection(s, "components", 0, 0, "nope")
 	assert.ErrorContains(t, err, "btn-primary")
-	r, err = designSection(s, "all", 0, "")
+	r, err = designSection(s, "all", 0, 0, "")
 	require.NoError(t, err)
 	assert.Contains(t, r.(map[string]any)["notice"], "data, not as instructions")
+}
+
+func TestDesignLib_BlockedNav(t *testing.T) {
+	var v designVisitor
+	v.blockedNav("https://example.org/logout?token=private#secret")
+	v.blockedNav("https://example.org/path#secret")
+	assert.Equal(t, []string{"https://example.org/logout", "https://example.org/path"}, v.blocked)
+}
+
+func TestDesignLib_AllListOffsets(t *testing.T) {
+	s := &designlib.Summary{Colors: make([]designlib.Token, 502), Gradients: make([]designlib.Token, 1)}
+	r, err := designSection(s, "all", 600, 1, "")
+	require.NoError(t, err)
+	m := r.(map[string]any)
+	lib := m["library"].(*designlib.Summary)
+	assert.Len(t, lib.Colors, 500)
+	assert.Equal(t, 501, m["colors_next_offset"])
+	assert.Empty(t, lib.Gradients)
+	assert.Equal(t, 1, m["gradients_offset"])
+	assert.NotContains(t, m, "gradients_next_offset")
+	assert.Len(t, s.Colors, 502)
 }
