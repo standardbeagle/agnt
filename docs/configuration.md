@@ -945,6 +945,9 @@ still run and the message says the project rules were skipped.
 
 Runs stand-ins for external services on loopback. User guide:
 `site/docs/features/mocks.md`; design: `docs/design/2026-12-15-mock-services.md`.
+Playbooks read `.agnt/mocks/app.json`: how to drive the app (checkout, order
+readings, and `links`, the flows that finish from an emailed link). Its fields
+are documented in `site/docs/features/mocks.md` § Playbooks.
 
 ```kdl
 mocks {
