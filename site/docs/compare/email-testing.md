@@ -1,12 +1,12 @@
 ---
-title: "agnt vs Mailpit for transactional email testing"
+title: "Mailpit alternative for transactional email testing"
 sidebar_label: "vs email testing tools"
 description: "Test transactional email in development: Mailpit, Mailtrap, Mailosaur and MailSlurp compared with agnt, a Mailpit alternative for email APIs like Postmark."
 keywords: [Mailpit alternative, Mailosaur alternative, MailSlurp alternative, test transactional email in development, email API mock, test Postmark locally, test email bounces]
 slug: /compare/email-testing
 ---
 
-# agnt vs Mailpit, Mailosaur and MailSlurp for testing transactional email
+# Mailpit alternative for transactional email testing: agnt vs Mailpit, Mailosaur and MailSlurp
 
 **Short answer:** to test transactional email in development, start from how
 your app sends it. If your app sends mail over SMTP and you want to see it,
@@ -18,7 +18,7 @@ through an email *API* (Postmark, SendGrid, Resend, Mailgun, Amazon SES) and you
 need that provider's answers on your machine. The email API mocks are free;
 bounces, rate limits and outages on demand are agnt Pro.
 
-## Email testing tools at a glance {#at-a-glance}
+## Mailpit, Mailtrap, Mailosaur, MailSlurp and agnt at a glance {#at-a-glance}
 
 | | Mailpit | Mailtrap sandbox | Mailosaur | MailSlurp | agnt |
 |---|---|---|---|---|---|
@@ -64,7 +64,9 @@ vendor's site.*
 - **Sign-in and reset links across the internet.** MailSlurp's
   [magic-link guide](https://www.mailslurp.com/blog/what-is-an-email-magic-link/)
   covers testing expiry, resend and corporate mail scanners with real inboxes
-  in CI. agnt's link playbooks run only against your app on this machine.
+  in CI. agnt's link playbooks run only against your app on this machine. For
+  the webhooks that report bounces and deliveries, see
+  [webhook testing tools](/compare/webhook-tools).
 - **Deliverability.** Whether your mail lands in the inbox depends on DNS,
   reputation and content. A local mock cannot tell you that.
 

@@ -6,7 +6,7 @@ keywords: [WireMock alternative, Mockoon alternative, mock payment API, API mock
 slug: /compare/wiremock-mockoon
 ---
 
-# agnt vs WireMock and Mockoon for payment API mocks
+# WireMock alternative for payment API mocks: agnt vs WireMock and Mockoon
 
 **Short answer:** agnt is a WireMock alternative only for the payment, email
 and SMS providers it ships. Choose WireMock or Mockoon to mock *any* HTTP API, especially
@@ -23,7 +23,7 @@ WireMock beside it for everything else.
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
 | Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
-| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless ([more](/compare/stripe-cli-sandboxes#stripe-mock)) | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
+| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless ([stripe-mock compared](/compare/stripe-cli-sandboxes#stripe-mock)) | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
 | State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
 | Webhooks and callbacks | Yes | Yes | OpenAPI callbacks | Not found in docs | Provider webhooks, signed where the provider signs them |
 | Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses *(Pro)* |
@@ -92,7 +92,7 @@ address in its environment (`AGNT_MOCK_STRIPE_URL` and so on), so a WireMock
 server for your internal APIs can run beside it. A common split is agnt for the
 payment and email providers it ships, and WireMock or Mockoon for the rest.
 
-## Mock the Stripe API locally with agnt {#try-it}
+## Try agnt's payment mocks {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add a
 `mocks` block to `.agnt.kdl`:

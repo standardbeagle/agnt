@@ -6,7 +6,14 @@ keywords: [mock payment gateway, test payment webhooks locally, payment webhook 
 slug: /compare
 ---
 
-# Payment and email testing tools compared
+# Mock payment gateway and email testing tools compared
+
+**Short answer:** for payment webhook testing against the real service, use the
+provider's sandbox and CLI. To see email your app sends over SMTP, use a
+catcher such as Mailpit. To mock any HTTP API, use WireMock or Mockoon. To run
+a mock payment gateway and email API locally that fails on demand and checks
+what your app did, use agnt. The tables below say when each is the better
+choice.
 
 The bugs that hurt in production rarely come from a payment that worked. They
 come from the webhook that arrived twice, the charge that went through while
@@ -16,7 +23,7 @@ testing and email testing in development: API mocking tools, a mock payment
 gateway you run locally, provider sandboxes, email catchers and webhook tools.
 It says what each is best at.
 
-## Payment and email testing tools by task {#which-tool-does-what}
+## Payment webhook testing and email testing tools by task {#which-tool-does-what}
 
 | You want to | Good fits | Compare page |
 |---|---|---|

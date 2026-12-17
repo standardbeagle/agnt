@@ -1,22 +1,24 @@
 ---
-title: "Test webhooks locally: agnt vs webhook.site, ngrok"
+title: "Test webhooks locally: webhook.site, ngrok, Hookdeck"
 sidebar_label: "vs webhook tools"
 description: "Test webhooks locally: webhook.site, ngrok and Hookdeck show real webhooks; agnt's mocks send them twice, late, out of order or never and check your app."
 keywords: [test webhooks locally, webhook.site alternative, ngrok webhook testing, Hookdeck alternative, duplicate webhook testing, out of order webhooks, webhook retries]
 slug: /compare/webhook-tools
 ---
 
-# agnt vs Hookdeck, ngrok and webhook.site for testing webhooks locally
+# Test webhooks locally: agnt vs webhook.site, ngrok and Hookdeck
 
-**Short answer:** there are two ways to test webhooks locally, and they
-answer different questions. Use webhook.site or Svix Play to see a real webhook at a
-temporary URL. Use Hookdeck or ngrok to forward real webhooks to your machine
-and replay them. Choose agnt, an open-source local tool your AI coding
-assistant drives, as a webhook.site alternative when you want a mock provider to send a webhook twice, late,
-out of order or not at all, and check what your app did; those playbooks are
-agnt Pro. If your question is "what did Stripe send me?", use a webhook tool.
-If it is "does my app survive what Stripe can send me?", that is what agnt's
-playbooks test.
+**Short answer:** there are two ways to test webhooks locally, and they answer
+different questions.
+
+- **"What did the provider send me?"** Use webhook.site or Svix Play to see a
+  real webhook at a temporary URL, or Hookdeck or ngrok to forward real
+  webhooks to your machine and replay them.
+- **"Does my app survive what the provider can send?"** Use agnt, an
+  open-source local tool your AI coding assistant drives. As a webhook.site or
+  Hookdeck alternative for this question, its mock providers send a webhook
+  twice, late, out of order or not at all, and check what your app did. Those
+  playbooks are agnt Pro.
 
 ## Webhook testing tools at a glance {#at-a-glance}
 

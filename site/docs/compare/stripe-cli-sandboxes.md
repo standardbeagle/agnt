@@ -1,15 +1,16 @@
 ---
-title: "Test Stripe webhooks locally: Stripe CLI vs agnt"
+title: "Test Stripe webhooks locally: CLI, sandbox or mock"
 sidebar_label: "vs Stripe CLI and sandboxes"
 description: "Test Stripe webhooks locally with the Stripe CLI or a mock. Compare the Stripe, PayPal and Paddle sandboxes with agnt, a stateful stripe-mock alternative."
 keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, mock Stripe API locally, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
 slug: /compare/stripe-cli-sandboxes
 ---
 
-# agnt vs Stripe CLI and payment sandboxes
+# Test Stripe webhooks locally: Stripe CLI, sandboxes or agnt
 
 **Short answer:** to test Stripe webhooks locally, use the Stripe CLI against
-the sandbox, or mock the Stripe API locally with agnt.
+the sandbox, or mock the Stripe API locally with agnt, a stateful stripe-mock
+alternative.
 
 - **Use the provider's sandbox** to confirm your integration against the real
   service before launch. Nothing replaces it.
@@ -34,14 +35,15 @@ Two ways, and many teams use both:
   payments, with the secret in `STRIPE_WEBHOOK_SECRET`. With agnt Pro the same
   events can arrive twice, late, out of order or never.
 
-### What about stripe-mock? {#stripe-mock}
+### A stateful stripe-mock alternative {#stripe-mock}
 
 [stripe-mock](https://github.com/stripe/stripe-mock) is Stripe's official mock
 server. It is stateless: its README says it does not reproduce Stripe's
 behaviour, and data you send is not kept. It suits SDK tests that only check a
 request is well formed. If you want a stripe-mock alternative that keeps the
 PaymentIntent you created, refuses non-test cards and sends webhooks, that is
-agnt's Stripe mock.
+agnt's Stripe mock. For general-purpose API mocks, see
+[WireMock and Mockoon compared](/compare/wiremock-mockoon).
 
 ## Stripe CLI, PayPal and Paddle sandboxes vs agnt {#at-a-glance}
 
@@ -144,7 +146,7 @@ lists them all.
    --forward-to` does this for Stripe. [agnt's tunnel](/features/reverse-proxy)
    can expose your dev proxy for providers without a CLI.
 
-## Try agnt's Stripe mock {#try-it}
+## Mock the Stripe API locally with agnt {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add this
 to `.agnt.kdl`:
