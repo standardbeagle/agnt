@@ -93,8 +93,14 @@ done.*
 - **Paddle's simulator scenarios.** Paddle's webhook simulator can send
   multi-event subscription scenarios, including payment failure and dunning
   exhaustion.
-- **Payment methods.** Local payment methods, wallets and regional flows are in
-  the sandboxes; agnt's mocks are mostly cards.
+- **Payment methods.** The sandboxes run the real local payment methods,
+  wallets and regional flows. agnt's mocks cover some of their outcomes, not
+  the flows themselves: a SEPA Direct Debit that settles or fails later
+  (`processing-then-failed`, Stripe), an iDEAL payment that expires
+  (`payment-expired`, Mollie, which also refuses iDEAL and Bancontact outside
+  EUR), and a PayPal capture that stays pending and is then completed or
+  declined (`capture-pending`). There's no bank redirect or wallet sheet; the
+  customer's choice is made at the mock.
 
 ## Testing payment failures the sandboxes do not produce {#what-agnt-adds}
 
