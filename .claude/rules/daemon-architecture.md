@@ -70,6 +70,24 @@ WSL is `GOOS=linux`: consult `platform.IsWSL()` / `platform.ShouldUseWindowsShel
 
 WSL wired/deferred status and accepted escape hatches: `.claude/rules/wsl-audit.md`.
 
+## Operation gates
+
+The daemon is lock-free by default. The exception is the per-key gates (`sessionLifecycleGates`, `daemon_session_cleanup.go`) that serialize a whole lifecycle step on one key, each with a statewalk race model in `models/races/`:
+
+| Gate | Key | Orders |
+|---|---|---|
+| `sessionLifecycle` | session code | register, reconnect and cleanup of one session |
+| `projectLifecycle` | project path | a session joining a project (SESSION REGISTER, a reconnect that keeps its project, session-host create) against a cleanup's "last session?" decision through to its removal |
+| `resourceOps` | `proc:<id>` / `proxy:<id>` | restart, stop and start of one process or proxy |
+| admission | daemon | idle exit's decision against commands being served |
+
+**Lock order: session gate, then project gate, then resource gate. Never re-enter a gate you hold, and never take an earlier gate while holding a later one.** A dependency start waits outside the gate of the script that depends on it.
+
+Known limits:
+- `ProcessAutoRestarter.monitorProcess` relaunches a crashed process without `resourceOps`. It relies on its own identity and `monitorCtx` checks, so "one restart, stop or start at a time" does not cover crash restarts.
+- `agnt daemon stop` and `restart` wait up to `DaemonStopBound` (30s) for the old process. If its pid is reused right after it exits, they wait out the bound and report the daemon as not stopped.
+- go-cli-server's start-up check (`checkExisting`) still kills a daemon that has closed its socket and is still stopping when a new daemon starts in that window (an auto-start during a stop). agnt's own stop, restart, upgrade and overlay reconnect wait for the process instead. The start-up path is upstream: standardbeagle/go-cli-server#4.
+
 ## Port-Kill Guard
 
 `ProcessManager.KillProcessByPort` (go-cli-server) re-discovers holders at fire time and kills all of them — any earlier self/managed filtering is void. **Every daemon port-kill routes through `killPortHoldersGuarded`** (`port_preflight.go`): re-scan right before the kill, refuse when the daemon, a managed PID, or a descendant of one (`managedTreeChecker` — the listener is usually a child of `cmd /c`, `npm run`, `dotnet watch`) holds the port, return protected PIDs for loud reporting. Callers: `daemon_shutdown.go`, `startup_resilience.go`, `hub_proc.go` (`PROC CLEANUP-PORT`), `killPortBlockers`. Regression: `TestKillPortHoldersGuarded_ProtectsSelf`.

@@ -43,3 +43,33 @@ func daemonGone(socketPath string, pid int) bool {
 	}
 	return pid <= 0 || !ProcessAlive(pid)
 }
+
+// stopWaitPoll is how often CleanupZombieDaemonsAfterStop re-checks a stopping
+// daemon. A variable so tests can shorten it.
+var stopWaitPoll = 100 * time.Millisecond
+
+// CleanupZombieDaemonsAfterStop is CleanupZombieDaemons for a caller that is
+// about to start or reach a daemon (the overlay's reconnect). A daemon that has
+// closed its socket while its process still runs is usually stopping, not a
+// zombie: it closes its listener first and then stops its processes, browsers
+// and proxies. Killing it then orphans that work (models/races/daemon-replace-race.kdl).
+// So while the recorded daemon process is alive and its socket does not answer,
+// this waits up to bound for the process to exit, and only then runs the zombie
+// cleanup. A daemon still alive after bound is hung and is cleaned up as before.
+//
+// go-cli-server's own start-up check (checkExisting) still kills such a daemon
+// when a new daemon starts during the window; that path is upstream
+// (standardbeagle/go-cli-server#4).
+func CleanupZombieDaemonsAfterStop(socketPath string, bound time.Duration) int {
+	if pid := DaemonPID(socketPath); pid > 0 && ProcessAlive(pid) && !IsRunning(socketPath) {
+		deadline := time.Now().Add(bound)
+		for time.Now().Before(deadline) && ProcessAlive(pid) && !IsRunning(socketPath) {
+			time.Sleep(stopWaitPoll)
+		}
+		if IsRunning(socketPath) {
+			// A daemon answers again (a restart finished): nothing to clean.
+			return 0
+		}
+	}
+	return CleanupZombieDaemons(socketPath)
+}

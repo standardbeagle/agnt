@@ -56,8 +56,8 @@ func liveProcs(t *testing.T, ps ...*goprocess.ManagedProcess) int {
 	return n
 }
 
-// proc-restart-race: two PROC RESTARTs of one id, both resolved before either acts, run one after the
-// other. Before the per-process gate the second stopped nothing, deleted the first's new process from the
+// proc-restart-race: two PROC RESTARTs of one id, both resolved before either acts, the second sent
+// through while the first is between its stop and its spawn. Before the per-process gate the second stopped nothing, deleted the first's new process from the
 // registry and started a third: two lifetimes running, one of them reachable by nothing.
 func TestRaceProcRestartTwiceLeavesOneRegisteredProcess(t *testing.T) {
 	w := raceWorldFor(t)
@@ -67,8 +67,18 @@ func TestRaceProcRestartTwiceLeavesOneRegisteredProcess(t *testing.T) {
 		t.Fatalf("reset: %+v", rep)
 	}
 	r1, r2 := w.actors["r1"], w.actors["r2"]
+	// r1 stops at removing: it has stopped the old lifetime and is about to drop it from the
+	// registry. r2 is then sent through to the end. Under the per-process gate it parks at the gate
+	// until r1 is done; without the gate it stops nothing, removes what r1 is about to replace and
+	// spawns its own lifetime beside r1's.
+	mustAdvance(t, r1, "proc.restart.removing")
+	if err := tryAdvance(r2, "end"); err == nil {
+		t.Logf("the second restart ran to the end while the first was mid-way")
+	}
 	mustAdvance(t, r1, "end")
-	mustAdvance(t, r2, "end")
+	if r2.at != "end" {
+		mustAdvance(t, r2, "end")
+	}
 
 	got1, _ := r1.result.(*goprocess.ManagedProcess)
 	got2, _ := r2.result.(*goprocess.ManagedProcess)
@@ -243,5 +253,79 @@ func TestRaceIdleExitNeverKillsServedWork(t *testing.T) {
 	}
 	if runErr == nil && !pidLive(pid) {
 		t.Fatalf("RUN was answered with pid %d after the daemon decided to exit, and the exit killed it", pid)
+	}
+}
+
+// session-end-race, session-host join: a session-host registers in the project while its last classic
+// session's cleanup holds the "last session?" decision. Before the session-host path took the project
+// gate it registered mid-way, and the cleanup went on to retire the project it had just joined.
+func TestRaceSessionHostJoinWaitsForTheLastSessionsCleanup(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	armAll("sessionhost.create.locked")
+	ea, eb := w.actors["ea"], w.actors["eb"]
+	hc := newActor("hc", func() any {
+		return w.d.registerSessionHostEntry(&Session{
+			Code: "h", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(),
+			Status: SessionStatusActive, Kind: SessionKindSessionHost,
+		})
+	})
+	w.actors["hc"] = hc
+	mustAdvance(t, eb, "end") // b leaves first: a is the last classic session
+	mustAdvance(t, ea, "session.cleanup.decided")
+	if err := tryAdvance(hc, "sessionhost.create.locked", "end"); err == nil {
+		t.Fatalf("the session-host registered (at %s) while the project's last session's cleanup was mid-way", hc.at)
+	}
+	for ea.at != "end" {
+		mustAdvance(t, ea, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	for hc.at != "end" {
+		mustAdvance(t, hc, "sessionhost.create.locked", "end")
+	}
+	if err, _ := hc.result.(error); err != nil {
+		t.Fatalf("session-host register: %v", err)
+	}
+	if _, ok := w.d.sessionRegistry.Get("h"); !ok {
+		t.Fatal("the session-host is not registered after the cleanup finished")
+	}
+}
+
+// session-end-race, reconnect with no project: a re-registration naming no project keeps its existing
+// entry's project, so it joins that project and must hold its gate. Before, it locked "" (nothing) and
+// merged into the project while that project's last session's cleanup was mid-way.
+func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	ea, eb := w.actors["ea"], w.actors["eb"]
+	// c is already registered in the project; its client reconnects naming no project.
+	c := &Session{Code: "c", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive}
+	if err := w.d.sessionRegistry.Register(c); err != nil {
+		t.Fatal(err)
+	}
+	client := sb.client
+	rc := newActor("rc", func() any {
+		_, err := client.SessionRegister("c", "", "", "sh", nil)
+		return err
+	})
+	w.actors["rc"] = rc
+	mustAdvance(t, rc, "session.register.begin")
+	mustAdvance(t, eb, "end")
+	mustAdvance(t, ea, "session.cleanup.locked")
+	if err := tryAdvance(rc, "session.register.locked", "end"); err == nil {
+		t.Fatalf("the no-project reconnect got past the project gate (at %s) while the project's cleanup held it", rc.at)
+	}
+	for ea.at != "end" {
+		mustAdvance(t, ea, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	for rc.at != "end" {
+		mustAdvance(t, rc, "session.register.locked", "end")
 	}
 }

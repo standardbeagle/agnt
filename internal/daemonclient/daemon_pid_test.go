@@ -69,3 +69,43 @@ func TestUpgraderWaitsForTheOldProcessAfterItsSocketCloses(t *testing.T) {
 		t.Fatal("waitForDaemonExit did not return after the old process exited")
 	}
 }
+
+// The overlay's reconnect must not kill a daemon that has closed its socket and is still stopping: the
+// zombie cleanup waits for its process within the bound, and only a daemon alive past the bound is
+// cleaned up (models/races/daemon-replace-race.kdl).
+func TestCleanupAfterStopWaitsForAStoppingDaemon(t *testing.T) {
+	saved := stopWaitPoll
+	stopWaitPoll = 10 * time.Millisecond
+	t.Cleanup(func() { stopWaitPoll = saved })
+
+	sock := filepath.Join(sockdir.Short(t), "d.sock") // nothing listens on it
+	old := exec.Command("sleep", "30")
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { _ = old.Wait(); close(reaped) }()
+	t.Cleanup(func() { _ = old.Process.Kill(); <-reaped })
+	if err := os.WriteFile(sock+".pid", []byte(strconv.Itoa(old.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	returned := make(chan struct{})
+	go func() { CleanupZombieDaemonsAfterStop(sock, 10*time.Second); close(returned) }()
+	select {
+	case <-returned:
+		t.Fatal("cleanup returned while the stopping daemon's process still runs within the bound")
+	case <-reaped:
+		t.Fatal("cleanup killed a daemon that was still within its stop bound")
+	case <-time.After(500 * time.Millisecond):
+	}
+
+	// The daemon finishes stopping: the cleanup then returns.
+	_ = old.Process.Signal(os.Interrupt)
+	<-reaped
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cleanup did not return after the stopping daemon exited")
+	}
+}
