@@ -544,6 +544,12 @@ type Daemon struct {
 	// sessionLifecycle serializes registration and retirement for the same
 	// session code. Different session codes use independent gates.
 	sessionLifecycle sessionLifecycleGates
+	// projectLifecycle serializes the "is this the project's last session?"
+	// decision and the retirement it leads to against every other end and
+	// registration of the same project (keyed by normalized project path).
+	// Taken after sessionLifecycle, never before it. See
+	// models/races/session-end-race.kdl.
+	projectLifecycle sessionLifecycleGates
 	// resourceOps serializes the operations that stop and replace one process
 	// ("proc:" + its registry key) or one proxy ("proxy:" + its id): restart,
 	// stop and start. Each re-resolves the resource under its gate, so a

@@ -210,6 +210,24 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 	if seams.Enabled {
 		seams.At("session.register.begin")
 	}
+	// Adding a session to a project is ordered against a cleanup deciding
+	// whether its session was the project's last (doCleanupExact holds the
+	// project gate from that scan to its own removal). Released with the
+	// session gate, before the autostart: a cleanup that runs after that sees
+	// this session registered.
+	unlockProject := func() {}
+	if session.ProjectPath != "" {
+		unlockProject = d.projectLifecycle.lock(session.ProjectPath)
+	}
+	projectLocked := true
+	defer func() {
+		if projectLocked {
+			unlockProject()
+		}
+	}()
+	if seams.Enabled {
+		seams.At("session.register.locked")
+	}
 	if err := d.sessionRegistry.Register(session); err != nil {
 		// Only an already-exists collision is a legitimate re-registration
 		// (reconnect). Any other Register failure (e.g. empty code) is a real
@@ -324,6 +342,8 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 	// Rebind overlay endpoints for existing proxies that may have been
 	// created before this session registered.
 	d.rebindProxyOverlays(session)
+	unlockProject()
+	projectLocked = false
 	unlockLifecycle()
 	lifecycleLocked = false
 

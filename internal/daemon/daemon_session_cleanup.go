@@ -680,6 +680,18 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 	if seams.Enabled {
 		seams.At("session.cleanup.begin")
 	}
+	// The project's gate is held from the "last session?" scan below to the
+	// removal of this session's entry at the end, and SESSION REGISTER takes
+	// it to add a session. The session gate above covers only this code: with
+	// it alone, two sessions ending together each saw the other and neither
+	// retired the project (its processes, proxies and mocks outlived every
+	// session), and a session registering after the last one had decided had
+	// its autostart and processes torn down under it.
+	unlockProject := d.projectLifecycle.lock(projectPath)
+	defer unlockProject()
+	if seams.Enabled {
+		seams.At("session.cleanup.locked")
+	}
 	debug.Log("daemon", "cleaning up resources for session %s (project: %s)", sessionCode, projectPath)
 
 	// Reap every process in the PTY child's session pgid BEFORE we touch
