@@ -559,6 +559,12 @@ func (c *Client) OutboxShow(dirFilter protocol.DirectoryFilter, id string) (map[
 	return c.conn.Request(protocol.VerbOutbox, "SHOW", id).WithJSON(dirFilter).JSON()
 }
 
+// OutboxCheck checks one caught message: its links, its compatibility with
+// the major mail clients, and its spam score when SpamAssassin is installed.
+func (c *Client) OutboxCheck(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
+	return c.conn.Request(protocol.VerbOutbox, "CHECK", id).WithJSON(dirFilter).JSON()
+}
+
 // OutboxClear drops the project's caught messages.
 func (c *Client) OutboxClear(dirFilter protocol.DirectoryFilter) (map[string]interface{}, error) {
 	return c.conn.Request(protocol.VerbOutbox, protocol.SubVerbClear).WithJSON(dirFilter).JSON()

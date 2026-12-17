@@ -268,3 +268,42 @@ func TestOutboxShow_LargeBodiesAreCut(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `�`)
 }
+
+// OUTBOX CHECK runs the link, compatibility and spam checks for the AI, with
+// the settings from the outbox block, and says what it could not reach.
+func TestOutboxCheckVerb(t *testing.T) {
+	d := newReviewBatchDaemon(t)
+	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath))
+	require.NoError(t, client.Connect())
+	t.Cleanup(func() { client.Close() })
+	dir := normalizePath(t.TempDir())
+	in := protocol.DirectoryFilter{Directory: dir}
+	d.applyOutbox(dir, outboxConfig(t, "outbox {\n production-url \"https://app.example.com\"\n spamc \"off\"\n}"))
+	require.Equal(t, "https://app.example.com", d.outboxFor(dir).box.CheckSettings().ProductionURL, "the block's settings reach the box")
+
+	msg := "From: shop@example.test\r\nTo: rae@example.test\r\nSubject: Verify\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
+		`<a href="http://localhost:3000/verify?t=1">Verify</a><div style="display:flex">x</div>`
+	require.NoError(t, smtp.SendMail(d.outboxFor(dir).smtp.Addr(), nil, "shop@example.test", []string{"rae@example.test"}, []byte(msg)))
+
+	_, err := client.OutboxCheck(in, "")
+	require.Error(t, err, "an id is required")
+	r, err := client.OutboxCheck(in, "m1")
+	require.NoError(t, err)
+	assert.Equal(t, outboxContentNotice, r["notice"])
+	assert.Contains(t, r["note"], "no dev proxy", "with no proxy the check says app links were not fetched")
+	rep := r["report"].(map[string]interface{})
+	links := rep["links"].(map[string]interface{})["links"].([]interface{})
+	require.Len(t, links, 1)
+	link := links[0].(map[string]interface{})
+	assert.Equal(t, "error", link["result"], "a development address with production-url set")
+	assert.Contains(t, fmt.Sprint(link["problems"]), "development address")
+	features := fmt.Sprint(rep["compatibility"].(map[string]interface{})["features"])
+	assert.Contains(t, features, "css-display-flex")
+	spam := rep["spam"].(map[string]interface{})
+	assert.Equal(t, false, spam["available"])
+	assert.Contains(t, spam["reason"], "off")
+	assert.NotEmpty(t, rep["summary"])
+
+	_, err = client.OutboxCheck(in, "m9")
+	require.ErrorContains(t, err, `no message "m9"`)
+}

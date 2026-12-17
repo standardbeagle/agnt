@@ -15,7 +15,7 @@ import (
 )
 
 // spamTimeout bounds one spamc run.
-const spamTimeout = 20 * time.Second
+const spamTimeout = 8 * time.Second
 
 // maxSpamBytes is the size spamc is told to accept (its default is 500 KB,
 // past which it skips the message and reports nothing).

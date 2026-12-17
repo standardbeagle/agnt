@@ -446,6 +446,18 @@ func (s *Set) Server(name string) *Server { return s.servers[name] }
 // Services lists the running services in declared order.
 func (s *Set) Services() []string { return append([]string(nil), s.order...) }
 
+// Origins are the running services' base URLs, for the outbox's link check
+// (a tracking redirect a mock wrote is followed to its target).
+func (s *Set) Origins() []string {
+	var out []string
+	for _, name := range s.order {
+		if srv := s.servers[name]; srv != nil && srv.ln != nil {
+			out = append(out, srv.URL())
+		}
+	}
+	return out
+}
+
 // URL is the service's base URL, with no trailing slash.
 func (srv *Server) URL() string {
 	if srv.ln == nil {

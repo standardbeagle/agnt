@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -112,6 +113,33 @@ func (ps *ProxyServer) outboxAppOrigins() []string {
 		add(u)
 	}
 	return out
+}
+
+// mockOrigins is the optional part of MockServices the link check uses.
+type mockOrigins interface{ Origins() []string }
+
+// OutboxOrigins says where this proxy's app and the project's mocks are, for
+// the outbox's link check: app links are fetched through this proxy.
+func (ps *ProxyServer) OutboxOrigins() outbox.Origins {
+	o := outbox.Origins{App: ps.outboxAppOrigins(), Proxy: ps.ListenerOrigin()}
+	if m := ps.mocks.Load(); m != nil {
+		if mo, ok := m.MockServices.(mockOrigins); ok {
+			o.Mocks = mo.Origins()
+		}
+	}
+	return o
+}
+
+// outboxCheckTimeout bounds one message's checks, inside the daemon client's
+// 30s request deadline (the link check has its own 15s budget, the spam
+// check its own 8s).
+const outboxCheckTimeout = 25 * time.Second
+
+// CheckOutboxMessage runs the outbox checks on m with this proxy's origins.
+func (ps *ProxyServer) CheckOutboxMessage(ctx context.Context, box *outbox.Box, m *outbox.Message) outbox.CheckReport {
+	ctx, cancel := context.WithTimeout(ctx, outboxCheckTimeout)
+	defer cancel()
+	return outbox.Check(ctx, m, box.CheckSettings(), ps.OutboxOrigins())
 }
 
 // serveOutbox routes the outbox's HTTP paths.
@@ -259,9 +287,9 @@ func (c *wsConnState) outboxRequest(action string, params map[string]any, id str
 		return map[string]any{"messages": o.box.List("", 0), "state": o.box.State()}, nil
 	case "clear":
 		return map[string]int{"cleared": o.box.Clear()}, nil
-	case "get", "notes":
+	case "get", "notes", "check":
 	default:
-		return nil, fmt.Errorf("unknown outbox action %q (want list, get, clear or notes)", action)
+		return nil, fmt.Errorf("unknown outbox action %q (want list, get, clear, notes or check)", action)
 	}
 	m, ok := o.box.Get(msgID)
 	if !ok {
@@ -270,6 +298,9 @@ func (c *wsConnState) outboxRequest(action string, params map[string]any, id str
 	if action == "get" {
 		o.box.MarkRead(m.ID)
 		return c.ps.outboxDetail(m), nil
+	}
+	if action == "check" {
+		return c.ps.CheckOutboxMessage(context.Background(), o.box, m), nil
 	}
 	notes, err := parseOutboxNotes(params["notes"])
 	if err != nil {

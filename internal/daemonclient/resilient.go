@@ -508,6 +508,11 @@ func (rc *ResilientClient) OutboxList(dirFilter protocol.DirectoryFilter, kind s
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxList(dirFilter, kind, limit) })
 }
 
+// OutboxCheck checks one caught message.
+func (rc *ResilientClient) OutboxCheck(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxCheck(dirFilter, id) })
+}
+
 // OutboxShow returns one caught message.
 func (rc *ResilientClient) OutboxShow(dirFilter protocol.DirectoryFilter, id string) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxShow(dirFilter, id) })

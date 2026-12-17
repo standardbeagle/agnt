@@ -23,8 +23,8 @@ import (
 const (
 	maxCheckedLinks = 200
 	maxRedirects    = 5
-	linkTimeout     = 5 * time.Second
-	linkBudget      = 30 * time.Second
+	linkTimeout     = 4 * time.Second
+	linkBudget      = 15 * time.Second
 )
 
 // Link check verdicts.
