@@ -680,6 +680,8 @@ type styleChange struct {
 	Token string `json:"token"`
 	// LayersOff holds shadow layers the user turned off, with their position among all layers.
 	LayersOff []offLayer `json:"layersOff,omitempty"`
+	// TracksNote records when editing one track inside a repeat() wrote the repeat out in full.
+	TracksNote string `json:"tracksNote"`
 	// FontNote records when a declared web font was loaded for this preview.
 	FontNote string `json:"fontNote"`
 	// Source is the authored declaration the edit replaces, when the page's
@@ -765,13 +767,14 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				continue
 			}
 			sc := styleChange{
-				Property: getStr(cm, "property"),
-				Scope:    getStr(cm, "scope"),
-				Original: getStr(cm, "original"),
-				Current:  getStr(cm, "current"),
-				Token:    getStr(cm, "token"),
-				FontNote: getStr(cm, "fontNote"),
-				Resize:   getStr(cm, "resize"),
+				Property:   getStr(cm, "property"),
+				Scope:      getStr(cm, "scope"),
+				Original:   getStr(cm, "original"),
+				Current:    getStr(cm, "current"),
+				Token:      getStr(cm, "token"),
+				TracksNote: getStr(cm, "tracksNote"),
+				FontNote:   getStr(cm, "fontNote"),
+				Resize:     getStr(cm, "resize"),
 			}
 			if loRaw, ok := cm["layersOff"].([]interface{}); ok {
 				for _, item := range loRaw {

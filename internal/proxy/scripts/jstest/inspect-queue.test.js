@@ -12,11 +12,12 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; column-gap: 16px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="tile" id="t1">T1</div>
   <div class="tile" id="t2">T2</div>
+  <div class="grid-box" id="g" style="width: 200px; height: 80px">G</div>
 </body></html>`;
 
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
@@ -44,6 +45,7 @@ async function boot() {
     b: { left: 300, top: 200, width: 120, height: 40 },
     t1: { left: 20, top: 300, width: 100, height: 40 },
     t2: { left: 200, top: 300, width: 100, height: 40 },
+    g: { left: 20, top: 400, width: 200, height: 80 },
   };
   for (const id of Object.keys(rects)) {
     const r = rects[id];
@@ -220,6 +222,33 @@ const KINDS = [
     value: 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
     shows: (t) => t.el('a').style.getPropertyValue('background-image') === 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
   },
+  {
+    name: 'grid track (base)',
+    target: 'g',
+    setup: () => {},
+    make: (t) => {
+      press(t.win, t.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]'));
+      press(t.win, t.root.querySelector('[data-grid-editor] [data-grid-add]'));
+    },
+    prop: 'grid-template-columns', scope: 'inline',
+    value: '100px 100px 1fr',
+    shows: (t) => t.el('g').style.getPropertyValue('grid-template-columns') === '100px 100px 1fr',
+  },
+  {
+    name: 'gap (base)',
+    target: 'g',
+    setup: () => {},
+    make: (t) => {
+      press(t.win, t.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]'));
+      const gh = t.root.querySelector('[data-grid-overlay] [data-grid-gap-handle="0"]');
+      gh.dispatchEvent(mouse(t, 'pointerdown', 128, 440));
+      t.win.document.dispatchEvent(mouse(t, 'pointermove', 136, 440));
+      t.win.document.dispatchEvent(mouse(t, 'pointerup', 136, 440));
+    },
+    prop: 'column-gap', scope: 'inline',
+    value: '24px',
+    shows: (t) => t.el('g').style.getPropertyValue('column-gap') === '24px',
+  },
 ];
 
 function queued(t, k) {
@@ -258,9 +287,10 @@ function agree(t, k, want, step) {
 
 describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
   for (const k of KINDS) {
+    const targetId = k.target || 'a';
     it(`${k.name}: edit, undo, redo, attach, undo after attach`, async () => {
       const t = await boot();
-      t.se.open(t.el('a'));
+      t.se.open(t.el(targetId));
       await tick(10);
       k.setup(t);
       k.make(t);
@@ -280,7 +310,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
 
     it(`${k.name}: Reset All takes it off the page and out of the queue`, async () => {
       const t = await boot();
-      t.se.open(t.el('a'));
+      t.se.open(t.el(targetId));
       await tick(10);
       k.setup(t);
       k.make(t);
@@ -288,7 +318,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       resetAll(t);
       agree(t, k, 'none', 'Reset All');
       // The page's own inline size is the page's: Reset All never removes it.
-      expect(t.el('a').style.width, `${k.name}: the page's own inline width survives Reset All`).toBe('200px');
+      expect(t.el(targetId).style.width, `${k.name}: the page's own inline width survives Reset All`).toBe('200px');
       // An undo after the reset has nothing of this edit left to change.
       undo(t);
       agree(t, k, 'none', 'undo after Reset All');
@@ -296,7 +326,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
 
     it(`${k.name}: Re-select attaches it, and the page still shows it`, async () => {
       const t = await boot();
-      t.se.open(t.el('a'));
+      t.se.open(t.el(targetId));
       await tick(10);
       k.setup(t);
       k.make(t);
@@ -310,7 +340,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
 
     it(`${k.name}: leaving the page attaches it first`, async () => {
       const t = await boot();
-      t.se.open(t.el('a'));
+      t.se.open(t.el(targetId));
       await tick(10);
       k.setup(t);
       k.make(t);

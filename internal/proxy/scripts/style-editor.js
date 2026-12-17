@@ -105,7 +105,8 @@
     // turned-off layers) preserved across popover close/reopen and undo/redo.
     shadowModels: [],
     activeShadowRefresh: null,
-    activeGradientRefresh: null
+    activeGradientRefresh: null,
+    activeGridRefresh: null
   };
 
   // Notify the indicator (shell frame under always-wrap, else this window)
@@ -3026,10 +3027,12 @@
       if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) return;
     }
     var prevFontNote = '';
+    var prevTracksNote = '';
     var prevLayersOff = null;
     for (var fi = 0; fi < state.changes.length; fi++) {
       if (state.changes[fi].property === property && state.changes[fi].scope === 'inline') {
         prevFontNote = state.changes[fi].fontNote || '';
+        prevTracksNote = state.changes[fi].tracksNote || '';
         if (state.changes[fi].layersOff && state.changes[fi].layersOff.length) {
           prevLayersOff = cloneLayersOff(state.changes[fi].layersOff);
         }
@@ -3039,7 +3042,7 @@
     var prevShadowModel = (opts && opts.prevShadowModel !== undefined)
       ? cloneShadowLayers(opts.prevShadowModel)
       : getSavedShadowModel(element, property, 'inline');
-    recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote, prevLayersOff, prevShadowModel);
+    recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote, prevLayersOff, prevShadowModel, prevTracksNote);
 
     // A typed value over a queued resize of the same property: the change
     // becomes an ordinary inline one (the preview below goes), keeping the
@@ -3089,6 +3092,8 @@
     } catch (e) { /* no store: nothing previews over this edit */ }
 
     var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
+    var tracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
+    var hasTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
     var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property);
     var found = false;
@@ -3104,6 +3109,8 @@
         state.changes[i].token = token;
         if (fontNote) state.changes[i].fontNote = fontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
+        if (tracksNote) state.changes[i].tracksNote = tracksNote;
+        else if (hasTracksNoteOpt) delete state.changes[i].tracksNote;
         if (nextLayersOff) state.changes[i].layersOff = nextLayersOff;
         else if (opts && opts.layersOff !== undefined) delete state.changes[i].layersOff;
         break;
@@ -3120,6 +3127,7 @@
           source: state.originalValues[key].source
         };
         if (fontNote) entryObj.fontNote = fontNote;
+        if (tracksNote) entryObj.tracksNote = tracksNote;
         if (nextLayersOff) entryObj.layersOff = nextLayersOff;
         state.changes.push(entryObj);
       }
@@ -3159,10 +3167,12 @@
       if (ss0 && ss0.selector && !ss0.base && ss0.value) state.originalValues[key].value = ss0.value;
     }
     var prevScopedFontNote = '';
+    var prevScopedTracksNote = '';
     var prevScopedLayersOff = null;
     for (var sfi = 0; sfi < state.changes.length; sfi++) {
       if (state.changes[sfi].property === property && state.changes[sfi].scope === label) {
         prevScopedFontNote = state.changes[sfi].fontNote || '';
+        prevScopedTracksNote = state.changes[sfi].tracksNote || '';
         if (state.changes[sfi].layersOff && state.changes[sfi].layersOff.length) {
           prevScopedLayersOff = cloneLayersOff(state.changes[sfi].layersOff);
         }
@@ -3185,12 +3195,15 @@
         if (!state.redoing) state.redo = [];
         var hRec = { element: element, property: property, scope: label, prevScoped: prev, at: now };
         if (prevScopedFontNote) hRec.prevFontNote = prevScopedFontNote;
+        if (prevScopedTracksNote) hRec.prevTracksNote = prevScopedTracksNote;
         if (prevScopedLayersOff && prevScopedLayersOff.length) hRec.prevLayersOff = prevScopedLayersOff;
         if (prevScopedShadowModel !== null && prevScopedShadowModel !== undefined) hRec.prevShadowModel = prevScopedShadowModel;
         state.history.push(hRec);
       }
     }
     var scopedFontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
+    var scopedTracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
+    var hasScopedTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
     var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property);
     var found = false;
@@ -3200,6 +3213,8 @@
         state.changes[i].token = token;
         if (scopedFontNote) state.changes[i].fontNote = scopedFontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
+        if (scopedTracksNote) state.changes[i].tracksNote = scopedTracksNote;
+        else if (hasScopedTracksNoteOpt) delete state.changes[i].tracksNote;
         if (nextScopedLayersOff) state.changes[i].layersOff = nextScopedLayersOff;
         else if (opts && opts.layersOff !== undefined) delete state.changes[i].layersOff;
         found = true;
@@ -3216,6 +3231,7 @@
         source: state.originalValues[key].source
       };
       if (scopedFontNote) sEntry.fontNote = scopedFontNote;
+      if (scopedTracksNote) sEntry.tracksNote = scopedTracksNote;
       if (nextScopedLayersOff) sEntry.layersOff = nextScopedLayersOff;
       state.changes.push(sEntry);
     }
@@ -3224,7 +3240,7 @@
 
   // recordHistory adds an undo step. A run of edits to the same property of
   // the same element (a slider drag, typing digits) is one step.
-  function recordHistory(element, property, prevInline, forceNewStep, prevFontNote, prevLayersOff, prevShadowModel) {
+  function recordHistory(element, property, prevInline, forceNewStep, prevFontNote, prevLayersOff, prevShadowModel, prevTracksNote) {
     if (state.undoing) return;
     var now = Date.now();
     var top = state.history[state.history.length - 1];
@@ -3235,6 +3251,7 @@
     if (!state.redoing) state.redo = [];
     var rec = { element: element, property: property, prevInline: prevInline || '', at: now };
     if (prevFontNote) rec.prevFontNote = prevFontNote;
+    if (prevTracksNote) rec.prevTracksNote = prevTracksNote;
     if (prevLayersOff && prevLayersOff.length) rec.prevLayersOff = cloneLayersOff(prevLayersOff);
     if (prevShadowModel !== null && prevShadowModel !== undefined) rec.prevShadowModel = cloneShadowLayers(prevShadowModel);
     state.history.push(rec);
@@ -3328,6 +3345,8 @@
               sch.current = entry.prevScoped;
               if (entry.prevFontNote) sch.fontNote = entry.prevFontNote;
               else delete sch.fontNote;
+              if (entry.prevTracksNote) sch.tracksNote = entry.prevTracksNote;
+              else delete sch.tracksNote;
               if (prevScopedHasOff) sch.layersOff = cloneLayersOff(entry.prevLayersOff);
               else delete sch.layersOff;
             }
@@ -3345,6 +3364,7 @@
                 source: sOrig.source
               };
               if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
+              if (entry.prevTracksNote) reScoped.tracksNote = entry.prevTracksNote;
               if (prevScopedHasOff) reScoped.layersOff = cloneLayersOff(entry.prevLayersOff);
               state.changes.push(reScoped);
             }
@@ -3353,6 +3373,7 @@
           refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
           if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
+          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
         }
         if (entry.attached || el !== state.selectedElement) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
         return true;
@@ -3378,6 +3399,8 @@
             ch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
             if (entry.prevFontNote) ch.fontNote = entry.prevFontNote;
             else delete ch.fontNote;
+            if (entry.prevTracksNote) ch.tracksNote = entry.prevTracksNote;
+            else delete ch.tracksNote;
             if (prevHasOff) ch.layersOff = cloneLayersOff(entry.prevLayersOff);
             else delete ch.layersOff;
           }
@@ -3394,6 +3417,7 @@
             source: orig.source
           };
           if (entry.prevFontNote) reInline.fontNote = entry.prevFontNote;
+          if (entry.prevTracksNote) reInline.tracksNote = entry.prevTracksNote;
           if (prevHasOff) reInline.layersOff = cloneLayersOff(entry.prevLayersOff);
           state.changes.push(reInline);
         }
@@ -3401,6 +3425,7 @@
         refreshRowForProperty(entry.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
+        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         dispatchDesignStateEdit(entry.property, entry.prevInline || '');
       }
@@ -3424,12 +3449,14 @@
         value: el.style.getPropertyValue(entry.property).trim() };
     }
     var curFontNote = '';
+    var curTracksNote = '';
     var curLayersOff = null;
     var targetScope = entry.scope || 'inline';
     if (el === state.selectedElement) {
       for (var ci = 0; ci < state.changes.length; ci++) {
         if (state.changes[ci].property === entry.property && state.changes[ci].scope === targetScope) {
           curFontNote = state.changes[ci].fontNote || '';
+          curTracksNote = state.changes[ci].tracksNote || '';
           if (state.changes[ci].layersOff && state.changes[ci].layersOff.length) {
             curLayersOff = cloneLayersOff(state.changes[ci].layersOff);
           }
@@ -3441,9 +3468,9 @@
     if (entry.scope) {
       var oid = el.getAttribute(SCOPE_OID_ATTR);
       var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
-      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote, layersOff: curLayersOff, shadowModel: curShadowModel };
+      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote, tracksNote: curTracksNote, layersOff: curLayersOff, shadowModel: curShadowModel };
     }
-    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote, layersOff: curLayersOff, shadowModel: curShadowModel };
+    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote, tracksNote: curTracksNote, layersOff: curLayersOff, shadowModel: curShadowModel };
   }
 
   // redo applies the last undone step again, through the same path as the
@@ -3472,21 +3499,25 @@
       if (r.kind === 'inline') {
         var rOpts = { commitStep: true };
         if (r.fontNote) rOpts.fontNote = r.fontNote;
+        if (r.tracksNote) rOpts.tracksNote = r.tracksNote;
         if (r.layersOff !== null && r.layersOff !== undefined) rOpts.layersOff = r.layersOff;
         if (r.shadowModel !== null && r.shadowModel !== undefined) rOpts.shadowModel = r.shadowModel;
         applyInlineStyleEdit(r.property, r.value, undefined, undefined, rOpts);
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
+        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(r.property);
       } else if (r.kind === 'scope') {
         var rsOpts = { commitStep: true };
         if (r.fontNote) rsOpts.fontNote = r.fontNote;
+        if (r.tracksNote) rsOpts.tracksNote = r.tracksNote;
         if (r.layersOff !== null && r.layersOff !== undefined) rsOpts.layersOff = r.layersOff;
         if (r.shadowModel !== null && r.shadowModel !== undefined) rsOpts.shadowModel = r.shadowModel;
         applyScopedEdit(el, r.property, r.value, undefined, undefined, rsOpts);
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
+        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(r.property);
       } else if (r.kind === 'variable') {
         applyVariableEdit(r.property, r.value, el, r.scopeSelector);
         for (var ss = 0; ss < state.sections.length; ss++) {
@@ -8720,13 +8751,865 @@
     return a;
   }
 
+  // ---------------------------------------------------------------------------
+  // E4: Grid track list parser, serialiser, expansion and drag math
+  // ---------------------------------------------------------------------------
+
+  var GRID_OVERLAY_MAX_TRACKS = 48;
+
+  function formatGridNum(n) {
+    var rounded = Math.round(n * 10000) / 10000;
+    if (rounded === 0) rounded = 0;
+    return String(rounded);
+  }
+
+  function cloneTrackSize(t) {
+    if (!t) return null;
+    if (t.type === 'length') return { type: 'length', value: t.value, unit: t.unit || '' };
+    if (t.type === 'percentage') return { type: 'percentage', value: t.value, unit: '%' };
+    if (t.type === 'fr') return { type: 'fr', value: t.value, unit: 'fr' };
+    if (t.type === 'auto' || t.type === 'min-content' || t.type === 'max-content') {
+      return { type: t.type };
+    }
+    if (t.type === 'fit-content') {
+      return { type: 'fit-content', limit: cloneTrackSize(t.limit) };
+    }
+    if (t.type === 'minmax') {
+      return { type: 'minmax', min: cloneTrackSize(t.min), max: cloneTrackSize(t.max) };
+    }
+    return null;
+  }
+
+  function cloneTrackItem(item) {
+    if (!item) return null;
+    if (item.kind === 'track') {
+      return {
+        kind: 'track',
+        names: item.names ? item.names.slice() : [],
+        track: cloneTrackSize(item.track)
+      };
+    }
+    if (item.kind === 'repeat') {
+      var sub = [];
+      for (var i = 0; i < item.tracks.length; i++) {
+        sub.push(cloneTrackItem(item.tracks[i]));
+      }
+      return {
+        kind: 'repeat',
+        names: item.names ? item.names.slice() : [],
+        count: item.count,
+        tracks: sub,
+        trailingNames: item.trailingNames ? item.trailingNames.slice() : []
+      };
+    }
+    return null;
+  }
+
+  function cloneTrackModel(m) {
+    if (!m) return null;
+    if (m.kind === 'none') return { kind: 'none', items: [], trailingNames: [] };
+    if (m.kind === 'subgrid') {
+      return { kind: 'subgrid', items: [], trailingNames: [], raw: m.raw || 'subgrid' };
+    }
+    var items = [];
+    for (var i = 0; i < m.items.length; i++) {
+      items.push(cloneTrackItem(m.items[i]));
+    }
+    return {
+      kind: 'tracks',
+      items: items,
+      trailingNames: m.trailingNames ? m.trailingNames.slice() : []
+    };
+  }
+
+  function collectBalancedParenTokens(tokens, startIdx) {
+    var inner = [];
+    var depth = 1;
+    var i = startIdx;
+    while (i < tokens.length) {
+      var tok = tokens[i];
+      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
+      if (tok.type === 'function' || tok.type === '(') {
+        depth++;
+        inner.push(tok);
+      } else if (tok.type === ')') {
+        depth--;
+        if (depth === 0) {
+          return { tokens: inner, nextIdx: i + 1 };
+        }
+        inner.push(tok);
+      } else {
+        inner.push(tok);
+      }
+      i++;
+    }
+    return null;
+  }
+
+  function splitTopLevelCommas(tokens) {
+    var groups = [];
+    var cur = [];
+    var depth = 0;
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (tok.type === 'function' || tok.type === '(' || tok.type === '[') {
+        depth++;
+        cur.push(tok);
+      } else if (tok.type === ')' || tok.type === ']') {
+        depth--;
+        if (depth < 0) return null;
+        cur.push(tok);
+      } else if (tok.type === ',' || tok.type === 'comma') {
+        if (depth === 0) {
+          groups.push(cur);
+          cur = [];
+        } else {
+          cur.push(tok);
+        }
+      } else {
+        cur.push(tok);
+      }
+    }
+    if (depth !== 0) return null;
+    groups.push(cur);
+    return groups;
+  }
+
+  function stripWsTokens(tokens) {
+    var out = [];
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].type !== 'whitespace') out.push(tokens[i]);
+    }
+    return out;
+  }
+
+  function parseLineNamesBracket(tokens, startIdx) {
+    // Assumes tokens[startIdx].type === '['
+    var names = [];
+    var i = startIdx + 1;
+    while (i < tokens.length) {
+      var tok = tokens[i];
+      if (tok.type === 'whitespace') {
+        i++;
+        continue;
+      }
+      if (tok.type === ']') {
+        return { names: names, nextIdx: i + 1 };
+      }
+      if (tok.type === 'ident') {
+        // CSS Grid forbids the keyword "span" (case-insensitive) as a custom line name.
+        if (tok.value.toLowerCase() === 'span') return null;
+        names.push(tok.value);
+        i++;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  function parseSingleTrackArg(argTokens, mode) {
+    var trimmed = [];
+    var s = 0;
+    var e = argTokens.length - 1;
+    while (s <= e && argTokens[s].type === 'whitespace') s++;
+    while (e >= s && argTokens[e].type === 'whitespace') e--;
+    for (var i = s; i <= e; i++) trimmed.push(argTokens[i]);
+    if (trimmed.length === 0) return null;
+    var res = parseTrackSizeAt(trimmed, 0, mode);
+    if (!res) return null;
+    var rest = res.nextIdx;
+    while (rest < trimmed.length && trimmed[rest].type === 'whitespace') rest++;
+    if (rest !== trimmed.length) return null;
+    return res.track;
+  }
+
+  // mode: 'full' | 'minmax-min' | 'minmax-max' | 'fit-limit'
+  function parseTrackSizeAt(tokens, idx, mode) {
+    var tok = tokens[idx];
+    if (!tok) return null;
+
+    if (tok.type === 'ident') {
+      var lc = tok.value.toLowerCase();
+      if (mode !== 'fit-limit' && (lc === 'auto' || lc === 'min-content' || lc === 'max-content')) {
+        return { track: { type: lc }, nextIdx: idx + 1 };
+      }
+      return null;
+    }
+
+    if (tok.type === 'number') {
+      if (tok.value === 0) {
+        return { track: { type: 'length', value: 0, unit: '' }, nextIdx: idx + 1 };
+      }
+      return null;
+    }
+
+    if (tok.type === 'percentage') {
+      if (tok.value < 0) return null;
+      return { track: { type: 'percentage', value: tok.value, unit: '%' }, nextIdx: idx + 1 };
+    }
+
+    if (tok.type === 'dimension') {
+      if (tok.value < 0) return null;
+      var unitLc = tok.unit.toLowerCase();
+      if (unitLc === 'fr') {
+        if (mode === 'minmax-min' || mode === 'fit-limit') return null;
+        return { track: { type: 'fr', value: tok.value, unit: 'fr' }, nextIdx: idx + 1 };
+      }
+      if (SHADOW_LENGTH_UNITS[unitLc]) {
+        return { track: { type: 'length', value: tok.value, unit: unitLc }, nextIdx: idx + 1 };
+      }
+      return null;
+    }
+
+    if (tok.type === 'function') {
+      var fnLc = tok.value.toLowerCase();
+      var collected = collectBalancedParenTokens(tokens, idx + 1);
+      if (!collected) return null;
+
+      if (fnLc === 'minmax' && mode === 'full') {
+        var parts = splitTopLevelCommas(collected.tokens);
+        if (!parts || parts.length !== 2) return null;
+        var minSide = parseSingleTrackArg(parts[0], 'minmax-min');
+        var maxSide = parseSingleTrackArg(parts[1], 'minmax-max');
+        if (!minSide || !maxSide) return null;
+        return { track: { type: 'minmax', min: minSide, max: maxSide }, nextIdx: collected.nextIdx };
+      }
+
+      if (fnLc === 'fit-content' && mode === 'full') {
+        var lim = parseSingleTrackArg(collected.tokens, 'fit-limit');
+        if (!lim) return null;
+        return { track: { type: 'fit-content', limit: lim }, nextIdx: collected.nextIdx };
+      }
+
+      // env(), calc(), var(), or any unknown function -> refuse
+      return null;
+    }
+
+    return null;
+  }
+
+  function parseRepeatBody(bodyTokens) {
+    var tracks = [];
+    var pendingNames = null;
+    var i = 0;
+    while (i < bodyTokens.length) {
+      var tok = bodyTokens[i];
+      if (tok.type === 'whitespace') { i++; continue; }
+      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
+      if (tok.type === '[') {
+        if (pendingNames !== null) return null;
+        var ln = parseLineNamesBracket(bodyTokens, i);
+        if (!ln) return null;
+        pendingNames = ln.names;
+        i = ln.nextIdx;
+        continue;
+      }
+      // Nested repeat() is invalid in CSS Grid
+      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') return null;
+      var ts = parseTrackSizeAt(bodyTokens, i, 'full');
+      if (!ts) return null;
+      tracks.push({
+        kind: 'track',
+        names: pendingNames || [],
+        track: ts.track
+      });
+      pendingNames = null;
+      i = ts.nextIdx;
+    }
+    if (tracks.length === 0) return null;
+    return {
+      tracks: tracks,
+      trailingNames: pendingNames || []
+    };
+  }
+
+  function parseSubgridRemainder(tokens, startIdx) {
+    // Subgrid allows optional line-name brackets and repeat(n|auto-fill, [names]+)
+    var parts = ['subgrid'];
+    var i = startIdx;
+    while (i < tokens.length) {
+      var tok = tokens[i];
+      if (tok.type === 'whitespace') { i++; continue; }
+      if (tok.type === '[') {
+        var ln = parseLineNamesBracket(tokens, i);
+        if (!ln) return null;
+        parts.push('[' + ln.names.join(' ') + ']');
+        i = ln.nextIdx;
+        continue;
+      }
+      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
+        var col = collectBalancedParenTokens(tokens, i + 1);
+        if (!col) return null;
+        var segs = splitTopLevelCommas(col.tokens);
+        if (!segs || segs.length !== 2) return null;
+        var cntToks = stripWsTokens(segs[0]);
+        if (cntToks.length !== 1) return null;
+        var cntStr = '';
+        if (cntToks[0].type === 'number' && cntToks[0].flag === 'integer' && cntToks[0].value >= 1) {
+          cntStr = String(cntToks[0].value);
+        } else if (cntToks[0].type === 'ident' && cntToks[0].value.toLowerCase() === 'auto-fill') {
+          cntStr = 'auto-fill';
+        } else {
+          return null;
+        }
+        var bParts = [];
+        var bi = 0;
+        while (bi < segs[1].length) {
+          var bt = segs[1][bi];
+          if (bt.type === 'whitespace') { bi++; continue; }
+          if (bt.type === '[') {
+            var bln = parseLineNamesBracket(segs[1], bi);
+            if (!bln) return null;
+            bParts.push('[' + bln.names.join(' ') + ']');
+            bi = bln.nextIdx;
+            continue;
+          }
+          return null;
+        }
+        if (bParts.length === 0) return null;
+        parts.push('repeat(' + cntStr + ', ' + bParts.join(' ') + ')');
+        i = col.nextIdx;
+        continue;
+      }
+      return null;
+    }
+    return parts.join(' ');
+  }
+
+  function parseTrackList(input) {
+    var str = String(input === null || input === undefined ? '' : input).trim();
+    if (!str) return { kind: 'none', items: [], trailingNames: [] };
+
+    var tokens = cssTokenize(str);
+    var nonWs = stripWsTokens(tokens);
+    if (nonWs.length === 0) return { kind: 'none', items: [], trailingNames: [] };
+
+    if (nonWs.length === 1 && nonWs[0].type === 'ident' && nonWs[0].value.toLowerCase() === 'none') {
+      return { kind: 'none', items: [], trailingNames: [] };
+    }
+
+    if (nonWs[0].type === 'ident' && nonWs[0].value.toLowerCase() === 'subgrid') {
+      // Find index of first non-whitespace token in original tokens
+      var firstIdx = 0;
+      while (firstIdx < tokens.length && tokens[firstIdx].type === 'whitespace') firstIdx++;
+      var subRaw = parseSubgridRemainder(tokens, firstIdx + 1);
+      if (!subRaw) return null;
+      return { kind: 'subgrid', items: [], trailingNames: [], raw: subRaw };
+    }
+
+    var items = [];
+    var pendingNames = null;
+    var i = 0;
+    while (i < tokens.length) {
+      var tok = tokens[i];
+      if (tok.type === 'whitespace') { i++; continue; }
+      if (tok.type === 'bad-string' || tok.type === 'bad-url') return null;
+
+      if (tok.type === '[') {
+        if (pendingNames !== null) return null;
+        var ln = parseLineNamesBracket(tokens, i);
+        if (!ln) return null;
+        pendingNames = ln.names;
+        i = ln.nextIdx;
+        continue;
+      }
+
+      if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
+        var collected = collectBalancedParenTokens(tokens, i + 1);
+        if (!collected) return null;
+        var args = splitTopLevelCommas(collected.tokens);
+        if (!args || args.length !== 2) return null;
+        var countToks = stripWsTokens(args[0]);
+        if (countToks.length !== 1) return null;
+        var countVal = null;
+        if (countToks[0].type === 'number' && countToks[0].flag === 'integer' && countToks[0].value >= 1) {
+          countVal = countToks[0].value;
+        } else if (countToks[0].type === 'ident') {
+          var clc = countToks[0].value.toLowerCase();
+          if (clc === 'auto-fill' || clc === 'auto-fit') countVal = clc;
+        }
+        if (countVal === null) return null;
+
+        var repBody = parseRepeatBody(args[1]);
+        if (!repBody) return null;
+
+        items.push({
+          kind: 'repeat',
+          names: pendingNames || [],
+          count: countVal,
+          tracks: repBody.tracks,
+          trailingNames: repBody.trailingNames
+        });
+        pendingNames = null;
+        i = collected.nextIdx;
+        continue;
+      }
+
+      var ts = parseTrackSizeAt(tokens, i, 'full');
+      if (!ts) return null;
+      items.push({
+        kind: 'track',
+        names: pendingNames || [],
+        track: ts.track
+      });
+      pendingNames = null;
+      i = ts.nextIdx;
+    }
+
+    if (items.length === 0) return null;
+    return {
+      kind: 'tracks',
+      items: items,
+      trailingNames: pendingNames || []
+    };
+  }
+
+  function serialiseTrackSize(t) {
+    if (!t) return '';
+    if (t.type === 'length') {
+      if (t.value === 0 && !t.unit) return '0';
+      return formatGridNum(t.value) + (t.unit || 'px');
+    }
+    if (t.type === 'percentage') return formatGridNum(t.value) + '%';
+    if (t.type === 'fr') return formatGridNum(t.value) + 'fr';
+    if (t.type === 'auto' || t.type === 'min-content' || t.type === 'max-content') return t.type;
+    if (t.type === 'fit-content') return 'fit-content(' + serialiseTrackSize(t.limit) + ')';
+    if (t.type === 'minmax') return 'minmax(' + serialiseTrackSize(t.min) + ', ' + serialiseTrackSize(t.max) + ')';
+    return '';
+  }
+
+  function serialiseRepeatOnly(rep) {
+    var inner = [];
+    for (var i = 0; i < rep.tracks.length; i++) {
+      var tr = rep.tracks[i];
+      if (tr.names && tr.names.length) inner.push('[' + tr.names.join(' ') + ']');
+      inner.push(serialiseTrackSize(tr.track));
+    }
+    if (rep.trailingNames && rep.trailingNames.length) {
+      inner.push('[' + rep.trailingNames.join(' ') + ']');
+    }
+    return 'repeat(' + rep.count + ', ' + inner.join(' ') + ')';
+  }
+
+  function serialiseTrackList(model) {
+    if (!model || model.kind === 'none') return 'none';
+    if (model.kind === 'subgrid') return model.raw || 'subgrid';
+    if (!model.items || model.items.length === 0) return 'none';
+
+    var parts = [];
+    for (var i = 0; i < model.items.length; i++) {
+      var it = model.items[i];
+      if (it.names && it.names.length) parts.push('[' + it.names.join(' ') + ']');
+      if (it.kind === 'track') {
+        parts.push(serialiseTrackSize(it.track));
+      } else if (it.kind === 'repeat') {
+        parts.push(serialiseRepeatOnly(it));
+      }
+    }
+    if (model.trailingNames && model.trailingNames.length) {
+      parts.push('[' + model.trailingNames.join(' ') + ']');
+    }
+    return parts.join(' ');
+  }
+
+  function arraysEqualExact(a, b) {
+    var la = a ? a.length : 0;
+    var lb = b ? b.length : 0;
+    if (la !== lb) return false;
+    for (var i = 0; i < la; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
+  function trackSizesEqual(a, b) {
+    if (!a || !b || a.type !== b.type) return false;
+    if (a.type === 'auto' || a.type === 'min-content' || a.type === 'max-content') return true;
+    if (a.type === 'length') {
+      if (Math.abs(a.value - b.value) > 1e-6) return false;
+      if (a.value === 0 && b.value === 0) {
+        var ua = a.unit || '';
+        var ub = b.unit || '';
+        if ((ua === '' || ua === 'px') && (ub === '' || ub === 'px')) return true;
+      }
+      return (a.unit || '') === (b.unit || '');
+    }
+    if (a.type === 'percentage' || a.type === 'fr') {
+      return Math.abs(a.value - b.value) <= 1e-6;
+    }
+    if (a.type === 'fit-content') {
+      return trackSizesEqual(a.limit, b.limit);
+    }
+    if (a.type === 'minmax') {
+      return trackSizesEqual(a.min, b.min) && trackSizesEqual(a.max, b.max);
+    }
+    return false;
+  }
+
+  function trackItemsEqual(a, b) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    if (!arraysEqualExact(a.names, b.names)) return false;
+    if (a.kind === 'track') return trackSizesEqual(a.track, b.track);
+    if (a.kind === 'repeat') {
+      if (a.count !== b.count) return false;
+      if (!arraysEqualExact(a.trailingNames, b.trailingNames)) return false;
+      if (a.tracks.length !== b.tracks.length) return false;
+      for (var i = 0; i < a.tracks.length; i++) {
+        if (!trackItemsEqual(a.tracks[i], b.tracks[i])) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function trackModelsEqual(a, b) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    if (a.kind === 'none') return true;
+    if (a.kind === 'subgrid') return (a.raw || 'subgrid') === (b.raw || 'subgrid');
+    if (!arraysEqualExact(a.trailingNames, b.trailingNames)) return false;
+    if (a.items.length !== b.items.length) return false;
+    for (var i = 0; i < a.items.length; i++) {
+      if (!trackItemsEqual(a.items[i], b.items[i])) return false;
+    }
+    return true;
+  }
+
+  function normaliseGridSpecifiedTokens(cssStr) {
+    var toks = cssTokenize(String(cssStr || ''));
+    var out = [];
+    var inBracket = false;
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      if (t.type === 'whitespace') continue;
+      if (t.type === '[') { inBracket = true; out.push('['); continue; }
+      if (t.type === ']') { inBracket = false; out.push(']'); continue; }
+      if (t.type === 'ident') {
+        out.push('I:' + (inBracket ? t.value : t.value.toLowerCase()));
+      } else if (t.type === 'function') {
+        out.push('F:' + t.value.toLowerCase() + '(');
+      } else if (t.type === 'dimension') {
+        var u = t.unit.toLowerCase();
+        if (t.value === 0 && (u === 'px' || SHADOW_LENGTH_UNITS[u])) {
+          out.push('L:0');
+        } else {
+          out.push('D:' + formatGridNum(t.value) + u);
+        }
+      } else if (t.type === 'number') {
+        if (t.value === 0) out.push('L:0');
+        else out.push('N:' + formatGridNum(t.value));
+      } else if (t.type === 'percentage') {
+        out.push('P:' + formatGridNum(t.value) + '%');
+      } else {
+        out.push('T:' + t.type + ':' + t.value);
+      }
+    }
+    return out.join('|');
+  }
+
+  function gridSpecifiedMatches(S0, specifiedAfter) {
+    var s0Trim = String(S0 || '').trim();
+    var afterTrim = String(specifiedAfter || '').trim();
+    if (!afterTrim) return false;
+    if ((!s0Trim || s0Trim.toLowerCase() === 'none') && afterTrim.toLowerCase() === 'none') {
+      return true;
+    }
+    return normaliseGridSpecifiedTokens(s0Trim) === normaliseGridSpecifiedTokens(afterTrim);
+  }
+
+  function pickGridSentinel(c0, s0) {
+    var a = '13px';
+    var b = '29px';
+    var cNorm = String(c0 || '').trim();
+    var sNorm = String(s0 || '').trim();
+    if (cNorm === a || sNorm === a) return b;
+    return a;
+  }
+
+  function expandTrackList(model) {
+    if (!model || model.kind !== 'tracks') {
+      return { expandable: false, reason: model ? model.kind : 'none', tracks: [] };
+    }
+    var out = [];
+    for (var i = 0; i < model.items.length; i++) {
+      var it = model.items[i];
+      if (it.kind === 'track') {
+        out.push({
+          index: out.length,
+          track: it.track,
+          itemIdx: i,
+          inRepeat: false
+        });
+      } else if (it.kind === 'repeat') {
+        if (typeof it.count !== 'number') {
+          return { expandable: false, reason: 'auto-repeat', tracks: [] };
+        }
+        var repRaw = serialiseRepeatOnly(it);
+        var startExpanded = out.length;
+        for (var r = 0; r < it.count; r++) {
+          for (var j = 0; j < it.tracks.length; j++) {
+            out.push({
+              index: out.length,
+              track: it.tracks[j].track,
+              itemIdx: i,
+              inRepeat: true,
+              repeatIter: r,
+              repeatSubIdx: j,
+              repeatCount: it.count,
+              repeatTracksLen: it.tracks.length,
+              repeatRaw: repRaw,
+              repeatStartExpandedIdx: startExpanded
+            });
+          }
+        }
+      }
+    }
+    return { expandable: true, reason: '', tracks: out };
+  }
+
+  function concatLineNames(a, b) {
+    var res = [];
+    if (a && a.length) {
+      for (var i = 0; i < a.length; i++) res.push(a[i]);
+    }
+    if (b && b.length) {
+      for (var j = 0; j < b.length; j++) res.push(b[j]);
+    }
+    return res;
+  }
+
+  // Expand a single integer repeat() item in place, preserving all line names
+  // across iterations and merging adjacent bracket lists per CSS Grid §7.2.3.1.
+  function expandRepeatInModel(model, itemIdx) {
+    var next = cloneTrackModel(model);
+    var rep = next.items[itemIdx];
+    if (!rep || rep.kind !== 'repeat' || typeof rep.count !== 'number') return null;
+
+    var origRepeatRaw = serialiseRepeatOnly(rep);
+    var expandedItems = [];
+    for (var r = 0; r < rep.count; r++) {
+      for (var j = 0; j < rep.tracks.length; j++) {
+        var sub = rep.tracks[j];
+        var names;
+        if (r === 0 && j === 0) {
+          names = concatLineNames(rep.names, sub.names);
+        } else if (r > 0 && j === 0) {
+          names = concatLineNames(rep.trailingNames, sub.names);
+        } else {
+          names = sub.names ? sub.names.slice() : [];
+        }
+        expandedItems.push({
+          kind: 'track',
+          names: names,
+          track: cloneTrackSize(sub.track)
+        });
+      }
+    }
+
+    var args = [itemIdx, 1].concat(expandedItems);
+    Array.prototype.splice.apply(next.items, args);
+
+    if (rep.trailingNames && rep.trailingNames.length) {
+      var afterIdx = itemIdx + expandedItems.length;
+      if (afterIdx < next.items.length) {
+        next.items[afterIdx].names = concatLineNames(rep.trailingNames, next.items[afterIdx].names);
+      } else {
+        next.trailingNames = concatLineNames(rep.trailingNames, next.trailingNames);
+      }
+    }
+
+    return {
+      model: next,
+      startItemIdx: itemIdx,
+      expandedCount: expandedItems.length,
+      origRepeatRaw: origRepeatRaw
+    };
+  }
+
+  function formatRepeatTracksNote(origRepeatRaw, expandedCount, changedSpecs) {
+    if (!origRepeatRaw || !changedSpecs || !changedSpecs.length) return '';
+    if (changedSpecs.length === 1) {
+      return origRepeatRaw + ' written out as ' + expandedCount + ' tracks to change track ' +
+        changedSpecs[0].num + ' to ' + changedSpecs[0].css;
+    }
+    return origRepeatRaw + ' written out as ' + expandedCount + ' tracks to change tracks ' +
+      changedSpecs[0].num + ' and ' + changedSpecs[1].num + ' to ' +
+      changedSpecs[0].css + ' and ' + changedSpecs[1].css;
+  }
+
+  // Classify a track size for boundary dragging per spec §2c.
+  // minmax(0, Nfr) counts as Nfr and remembers its form so it writes back the same way.
+  function classifyTrackForDrag(track) {
+    if (!track) return { category: 'intrinsic' };
+    if (track.type === 'length') {
+      return { category: 'length', value: track.value, unit: track.unit || 'px' };
+    }
+    if (track.type === 'percentage') {
+      return { category: 'percentage', value: track.value };
+    }
+    if (track.type === 'fr') {
+      return { category: 'fr', value: track.value, isFlexMinmax: false, minUnit: '' };
+    }
+    if (track.type === 'minmax' &&
+        track.min && track.min.type === 'length' && track.min.value === 0 &&
+        track.max && track.max.type === 'fr') {
+      return { category: 'fr', value: track.max.value, isFlexMinmax: true, minUnit: track.min.unit || '' };
+    }
+    return { category: 'intrinsic' };
+  }
+
+  function writeFrTrackSize(frValue, isFlexMinmax, minUnit) {
+    var frObj = { type: 'fr', value: frValue, unit: 'fr' };
+    if (isFlexMinmax) {
+      return {
+        type: 'minmax',
+        min: { type: 'length', value: 0, unit: minUnit || '' },
+        max: frObj
+      };
+    }
+    return frObj;
+  }
+
+  // Evaluate the spec §2c pair-rule table for boundary between track i and track i+1.
+  function evaluateBoundaryRule(leftTrack, rightTrack, wLeft, wRight) {
+    var lc = classifyTrackForDrag(leftTrack);
+    var rc = classifyTrackForDrag(rightTrack);
+
+    if (lc.category === 'intrinsic' || rc.category === 'intrinsic') {
+      return { mode: 'locked', reason: 'intrinsic', message: 'intrinsic track; edit it in the list' };
+    }
+    if (lc.category === 'length') {
+      return { mode: 'left-length', unit: lc.unit || 'px', startVal: lc.value };
+    }
+    if (lc.category === 'percentage') {
+      return { mode: 'left-percentage', startVal: lc.value };
+    }
+    if (lc.category === 'fr' && rc.category === 'length') {
+      return { mode: 'right-length', unit: rc.unit || 'px', startVal: rc.value };
+    }
+    if (lc.category === 'fr' && rc.category === 'percentage') {
+      return { mode: 'right-percentage', startVal: rc.value };
+    }
+    if (lc.category === 'fr' && rc.category === 'fr') {
+      var rawQi = lc.value * 4;
+      var rawQj = rc.value * 4;
+      if (Math.abs(rawQi - Math.round(rawQi)) > 1e-6 || Math.abs(rawQj - Math.round(rawQj)) > 1e-6) {
+        return { mode: 'locked', reason: 'non-quarter', message: 'edit these in the list' };
+      }
+      var qi = Math.round(rawQi);
+      var qj = Math.round(rawQj);
+      var Q = qi + qj;
+      if (Q < 2) {
+        return { mode: 'locked', reason: 'too-small', message: 'too small to split' };
+      }
+      var W = wLeft + wRight;
+      var expectedLeft = W * (qi / Q);
+      if (W <= 0 || Math.abs(wLeft - expectedLeft) > 1) {
+        return { mode: 'locked', reason: 'content-holding', message: 'content is holding these tracks; edit them in the list' };
+      }
+      return {
+        mode: 'fr-fr',
+        qi: qi,
+        qj: qj,
+        Q: Q,
+        wLeft: wLeft,
+        wRight: wRight,
+        leftFlexMinmax: lc.isFlexMinmax,
+        leftMinUnit: lc.minUnit,
+        rightFlexMinmax: rc.isFlexMinmax,
+        rightMinUnit: rc.minUnit
+      };
+    }
+    return { mode: 'locked', reason: 'intrinsic', message: 'edit it in the list' };
+  }
+
+  function computeFrFrSplit(rule, deltaLeftPx) {
+    var W = rule.wLeft + rule.wRight;
+    var wNewLeft = rule.wLeft + deltaLeftPx;
+    var rawQi = Math.round(rule.Q * (wNewLeft / W));
+    var nextQi = Math.max(1, Math.min(rule.Q - 1, rawQi));
+    var nextQj = rule.Q - nextQi;
+    return {
+      qi: nextQi,
+      qj: nextQj,
+      leftFr: nextQi / 4,
+      rightFr: nextQj / 4
+    };
+  }
+
+  // Parse computed grid-template-columns / grid-template-rows into resolved px track sizes.
+  // Returns [] for 'none'/empty, or null if non-px values are present.
+  function parseResolvedTrackSizes(computedStr) {
+    var s = String(computedStr || '').trim();
+    if (!s || s.toLowerCase() === 'none') return [];
+    var toks = cssTokenize(s);
+    var sizes = [];
+    var i = 0;
+    while (i < toks.length) {
+      var tok = toks[i];
+      if (tok.type === 'whitespace') { i++; continue; }
+      if (tok.type === '[') {
+        var ln = parseLineNamesBracket(toks, i);
+        if (!ln) return null;
+        i = ln.nextIdx;
+        continue;
+      }
+      if (tok.type === 'dimension' && tok.unit.toLowerCase() === 'px' && tok.value >= 0) {
+        sizes.push(tok.value);
+        i++;
+        continue;
+      }
+      if (tok.type === 'number' && tok.value === 0) {
+        sizes.push(0);
+        i++;
+        continue;
+      }
+      return null;
+    }
+    return sizes;
+  }
+
+  function readResolvedGapPx(element, gapProp) {
+    if (!element) return 0;
+    var cs = getComputedStyle(element);
+    var raw = cs.getPropertyValue(gapProp).trim();
+    var num = parseFloat(raw);
+    if (!isNaN(num)) return Math.max(0, num);
+    // Fallback to gap shorthand (e.g. JSDOM when gap is authored via shorthand)
+    var sh = cs.getPropertyValue('gap').trim();
+    if (sh && sh.toLowerCase() !== 'normal') {
+      var parts = sh.split(/\s+/);
+      var pick = (gapProp === 'column-gap' && parts.length >= 2) ? parts[1] : parts[0];
+      var pnum = parseFloat(pick);
+      if (!isNaN(pnum)) return Math.max(0, pnum);
+    }
+    return 0;
+  }
+
+  function gridUnitPxFactor(unit, element) {
+    var u = String(unit || 'px').toLowerCase();
+    if (u === 'px' || u === '') return 1;
+    if (u === 'rem') {
+      try { return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; } catch (e) { return 16; }
+    }
+    if (u === 'em') {
+      try { return parseFloat(getComputedStyle(element).fontSize) || 16; } catch (e2) { return 16; }
+    }
+    if (u === 'vw') return (window.innerWidth || 1000) / 100;
+    if (u === 'vh') return (window.innerHeight || 800) / 100;
+    if (u === 'ch') return 8;
+    return UNIT_PX_FACTORS[u] || 1;
+  }
+
   // Exported for tests on window.__devtool_style_editor._css
   var cssApi = {
     tokenize: cssTokenize,
     parseShadow: parseShadow,
     serialiseShadow: serialiseShadow,
     parseBackgroundImage: parseBackgroundImage,
-    serialiseBackgroundImage: serialiseBackgroundImage
+    serialiseBackgroundImage: serialiseBackgroundImage,
+    parseTrackList: parseTrackList,
+    serialiseTrackList: serialiseTrackList
   };
 
   function cssPropToCamel(prop) {
@@ -8857,7 +9740,11 @@
     // Inactive @media width scope: check model round-trip only
     if (isWidthScopeInactive()) {
       var reParsedInactive = parser(roundTrip);
-      if (!reParsedInactive || !equalsFn(parsedS0, reParsedInactive)) {
+      var specOkInactive = true;
+      if (opts && typeof opts.specifiedMatches === 'function') {
+        specOkInactive = !!opts.specifiedMatches(S0, roundTrip, parsedS0, reParsedInactive);
+      }
+      if (!reParsedInactive || !equalsFn(parsedS0, reParsedInactive) || !specOkInactive) {
         return { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
       }
       return {
@@ -8904,7 +9791,11 @@
         var C1 = getComputedStyle(element).getPropertyValue(property).trim();
         var cMatches = (C1 === C0) || (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
         var reParsed = specifiedAfter ? parser(specifiedAfter) : null;
-        if (!cMatches || !specifiedAfter || !reParsed || !equalsFn(parsedS0, reParsed)) {
+        var specMatches = true;
+        if (opts && typeof opts.specifiedMatches === 'function') {
+          specMatches = !!opts.specifiedMatches(S0, specifiedAfter, parsedS0, reParsed);
+        }
+        if (!cMatches || !specifiedAfter || !reParsed || !equalsFn(parsedS0, reParsed) || !specMatches) {
           result = { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
         } else {
           result = { ok: true, parsed: parsedS0, sourceValue: S0 };
@@ -11854,6 +12745,1487 @@
     return outer;
   }
 
+  // ---------------------------------------------------------------------------
+  // E4: Grid tracks and gap visual editor
+  // ---------------------------------------------------------------------------
+
+  function makeGridGuardOpts() {
+    return {
+      parse: function(s) { return cssApi.parseTrackList(s); },
+      serialise: function(m) { return cssApi.serialiseTrackList(m); },
+      equals: function(a, b) { return trackModelsEqual(a, b); },
+      pickSentinel: pickGridSentinel,
+      rejectNotice: 'the browser rejected this grid track value',
+      specifiedMatches: gridSpecifiedMatches
+    };
+  }
+
+  function buildGridTextFallbackRow(value, noticeText, onChange) {
+    var fallbackWrap = document.createElement('div');
+    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+    fallbackWrap.appendChild(TextInput(value, onChange));
+    if (noticeText) {
+      var notice = document.createElement('div');
+      notice.setAttribute('data-grid-notice', '1');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = noticeText;
+      notice.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      fallbackWrap.appendChild(notice);
+    }
+    return fallbackWrap;
+  }
+
+  function parseLineNamesInput(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return { ok: true, names: [] };
+    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') {
+      s = s.slice(1, -1).trim();
+    }
+    if (!s) return { ok: true, names: [] };
+    var toks = cssTokenize('[' + s + ']');
+    if (!toks.length || toks[0].type !== '[') return { ok: false, names: [] };
+    var res = parseLineNamesBracket(toks, 0);
+    if (!res) return { ok: false, names: [] };
+    var rest = res.nextIdx;
+    while (rest < toks.length && toks[rest].type === 'whitespace') rest++;
+    if (rest !== toks.length) return { ok: false, names: [] };
+    return { ok: true, names: res.names };
+  }
+
+  function makeDefaultTrackSizeForType(typeName) {
+    if (typeName === 'length') return { type: 'length', value: 100, unit: 'px' };
+    if (typeName === 'percentage') return { type: 'percentage', value: 50, unit: '%' };
+    if (typeName === 'fr') return { type: 'fr', value: 1, unit: 'fr' };
+    if (typeName === 'auto' || typeName === 'min-content' || typeName === 'max-content') {
+      return { type: typeName };
+    }
+    if (typeName === 'fit-content') {
+      return { type: 'fit-content', limit: { type: 'length', value: 200, unit: 'px' } };
+    }
+    if (typeName === 'minmax') {
+      return {
+        type: 'minmax',
+        min: { type: 'length', value: 0, unit: '' },
+        max: { type: 'fr', value: 1, unit: 'fr' }
+      };
+    }
+    return { type: 'fr', value: 1, unit: 'fr' };
+  }
+
+  // Apply one or more edits specified by expanded track index onto baseModel.
+  // If any edited track lies inside an integer repeat(), expands that repeat
+  // in full, preserving line names per track, and produces the tracksNote string.
+  function applyExpandedTrackEdits(baseModel, edits) {
+    var exp = expandTrackList(baseModel);
+    if (!exp.expandable) return null;
+
+    var repeatItemIndices = {};
+    var repeatOrder = [];
+    for (var ei = 0; ei < edits.length; ei++) {
+      var entry = exp.tracks[edits[ei].expandedIdx];
+      if (!entry) return null;
+      if (entry.inRepeat && !repeatItemIndices[entry.itemIdx]) {
+        repeatItemIndices[entry.itemIdx] = true;
+        repeatOrder.push(entry.itemIdx);
+      }
+    }
+
+    // Build mapping from original expanded index -> target item index in nextModel
+    var nextModel = cloneTrackModel(baseModel);
+    var expandedToItemIdx = [];
+    for (var k = 0; k < exp.tracks.length; k++) {
+      expandedToItemIdx.push(exp.tracks[k].itemIdx);
+    }
+
+    var notes = [];
+    // Expand repeats from highest itemIdx downward so earlier indices stay valid
+    repeatOrder.sort(function(a, b) { return b - a; });
+    for (var ri = 0; ri < repeatOrder.length; ri++) {
+      var rItemIdx = repeatOrder[ri];
+      var expRes = expandRepeatInModel(nextModel, rItemIdx);
+      if (!expRes) return null;
+      nextModel = expRes.model;
+      var delta = expRes.expandedCount - 1;
+
+      var changedInThisRepeat = [];
+      for (var ti = 0; ti < exp.tracks.length; ti++) {
+        var tr = exp.tracks[ti];
+        if (tr.itemIdx === rItemIdx) {
+          var offsetInRep = ti - tr.repeatStartExpandedIdx;
+          expandedToItemIdx[ti] = rItemIdx + offsetInRep;
+        } else if (tr.itemIdx > rItemIdx) {
+          expandedToItemIdx[ti] += delta;
+        }
+      }
+      for (var ce = 0; ce < edits.length; ce++) {
+        var edEntry = exp.tracks[edits[ce].expandedIdx];
+        if (edEntry && edEntry.itemIdx === rItemIdx) {
+          changedInThisRepeat.push({
+            num: edits[ce].expandedIdx + 1,
+            css: serialiseTrackSize(edits[ce].newTrack)
+          });
+        }
+      }
+      changedInThisRepeat.sort(function(a, b) { return a.num - b.num; });
+      var noteStr = formatRepeatTracksNote(expRes.origRepeatRaw, expRes.expandedCount, changedInThisRepeat);
+      if (noteStr) notes.push(noteStr);
+    }
+
+    for (var ai = 0; ai < edits.length; ai++) {
+      var targetItemIdx = expandedToItemIdx[edits[ai].expandedIdx];
+      if (!nextModel.items[targetItemIdx] || nextModel.items[targetItemIdx].kind !== 'track') return null;
+      nextModel.items[targetItemIdx].track = cloneTrackSize(edits[ai].newTrack);
+    }
+
+    notes.reverse();
+    return {
+      model: nextModel,
+      tracksNote: notes.join('; ')
+    };
+  }
+
+  function buildBoundaryDragResult(baseModel, boundaryIdx, rule, deltaLeftPx, containerSize, element) {
+    if (!rule || rule.mode === 'locked') return null;
+
+    if (rule.mode === 'left-length') {
+      var uL = rule.unit || 'px';
+      var fL = gridUnitPxFactor(uL, element);
+      var rawL = rule.startVal + (deltaLeftPx / fL);
+      var valL = uL === 'px' ? Math.max(0, Math.round(rawL)) : Math.max(0, Math.round(rawL * 100) / 100);
+      return applyExpandedTrackEdits(baseModel, [
+        { expandedIdx: boundaryIdx, newTrack: { type: 'length', value: valL, unit: uL } }
+      ]);
+    }
+
+    if (rule.mode === 'left-percentage') {
+      var basePctSize = containerSize > 0 ? containerSize : 100;
+      var rawPctL = rule.startVal + (deltaLeftPx / basePctSize) * 100;
+      var valPctL = Math.max(0, Math.round(rawPctL * 100) / 100);
+      return applyExpandedTrackEdits(baseModel, [
+        { expandedIdx: boundaryIdx, newTrack: { type: 'percentage', value: valPctL, unit: '%' } }
+      ]);
+    }
+
+    if (rule.mode === 'right-length') {
+      var uR = rule.unit || 'px';
+      var fR = gridUnitPxFactor(uR, element);
+      var rawR = rule.startVal - (deltaLeftPx / fR);
+      var valR = uR === 'px' ? Math.max(0, Math.round(rawR)) : Math.max(0, Math.round(rawR * 100) / 100);
+      return applyExpandedTrackEdits(baseModel, [
+        { expandedIdx: boundaryIdx + 1, newTrack: { type: 'length', value: valR, unit: uR } }
+      ]);
+    }
+
+    if (rule.mode === 'right-percentage') {
+      var basePctSizeR = containerSize > 0 ? containerSize : 100;
+      var rawPctR = rule.startVal - (deltaLeftPx / basePctSizeR) * 100;
+      var valPctR = Math.max(0, Math.round(rawPctR * 100) / 100);
+      return applyExpandedTrackEdits(baseModel, [
+        { expandedIdx: boundaryIdx + 1, newTrack: { type: 'percentage', value: valPctR, unit: '%' } }
+      ]);
+    }
+
+    if (rule.mode === 'fr-fr') {
+      var split = computeFrFrSplit(rule, deltaLeftPx);
+      var leftNew = writeFrTrackSize(split.leftFr, rule.leftFlexMinmax, rule.leftMinUnit);
+      var rightNew = writeFrTrackSize(split.rightFr, rule.rightFlexMinmax, rule.rightMinUnit);
+      return applyExpandedTrackEdits(baseModel, [
+        { expandedIdx: boundaryIdx, newTrack: leftNew },
+        { expandedIdx: boundaryIdx + 1, newTrack: rightNew }
+      ]);
+    }
+
+    return null;
+  }
+
+  function GridTracksControl(property, value, onChange) {
+    var isRows = property === 'grid-template-rows';
+    var gapProp = isRows ? 'row-gap' : 'column-gap';
+    var guardOpts = makeGridGuardOpts();
+    var el = state.selectedElement;
+
+    if (el) {
+      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
+      if (!initialGuard.ok) {
+        return buildGridTextFallbackRow(value, initialGuard.notice, onChange);
+      }
+    } else if (!cssApi.parseTrackList(value)) {
+      return buildGridTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
+    }
+
+    var lastApplied = String(value || '').trim();
+    if (!lastApplied) lastApplied = 'none';
+
+    var outer = document.createElement('div');
+    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+
+    var wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'display: flex',
+      'align-items: center',
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0'
+    ].join(';');
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = lastApplied;
+    input.title = lastApplied;
+    input.setAttribute('data-grid-input', '1');
+    input.style.cssText = [
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'outline: none',
+      'flex: 1',
+      'min-width: 0',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var gridBtn = document.createElement('button');
+    gridBtn.type = 'button';
+    gridBtn.setAttribute('data-grid-button', '1');
+    gridBtn.setAttribute('aria-haspopup', 'dialog');
+    gridBtn.setAttribute('aria-expanded', 'false');
+    gridBtn.textContent = '\u25A6 \u25BE';
+    gridBtn.title = 'Edit ' + property;
+    gridBtn.style.cssText = [
+      'font-size: 11px',
+      'font-weight: 500',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'cursor: pointer',
+      'flex-shrink: 0',
+      'white-space: nowrap',
+      'line-height: 1.4'
+    ].join(';');
+
+    wrap.appendChild(input);
+    wrap.appendChild(gridBtn);
+    outer.appendChild(wrap);
+
+    var rowNoticeEl = null;
+    function setRowNotice(msg) {
+      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
+      rowNoticeEl = null;
+      if (!msg) return;
+      rowNoticeEl = document.createElement('div');
+      rowNoticeEl.setAttribute('data-grid-notice', '1');
+      rowNoticeEl.setAttribute('role', 'alert');
+      rowNoticeEl.textContent = msg;
+      rowNoticeEl.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      outer.appendChild(rowNoticeEl);
+    }
+
+    function downgradeToTextRow(noticeMsg) {
+      if (gridBtn.parentNode) gridBtn.parentNode.removeChild(gridBtn);
+      setRowNotice(noticeMsg);
+    }
+
+    function commitTypedTracks() {
+      var v = String(input.value || '').trim();
+      if (v === lastApplied) return;
+      if (!v) {
+        input.value = lastApplied;
+        return;
+      }
+      lastApplied = v;
+      input.title = v;
+      if (typeof onChange === 'function') {
+        onChange(v, { commitStep: true });
+      }
+    }
+
+    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
+    input.addEventListener('blur', function() {
+      input.style.borderColor = TOKENS.colors.border;
+      commitTypedTracks();
+    });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTypedTracks();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        input.value = lastApplied;
+        input.blur();
+      }
+    });
+
+    var openPopover = null;
+    var gridOverlay = null;
+    var outsideDownHandler = null;
+    var activeDragCancel = null;
+    var currentModel = { kind: 'none', items: [], trailingNames: [] };
+    var renderBodyFn = null;
+    var renderOverlayFn = null;
+    var popoverNoticeEl = null;
+
+    function removeGridOverlay() {
+      if (!gridOverlay) return;
+      var ov = gridOverlay;
+      gridOverlay = null;
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+
+    function closeGridPopover(restoreFocus) {
+      if (typeof activeDragCancel === 'function') {
+        activeDragCancel();
+        activeDragCancel = null;
+      }
+      removeGridOverlay();
+      if (!openPopover) return;
+      var p = openPopover;
+      openPopover = null;
+      if (p.parentNode) p.parentNode.removeChild(p);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-grid-editor');
+      }
+      gridBtn.setAttribute('aria-expanded', 'false');
+      if (state.activeMenuCloser === closeGridPopover) {
+        state.activeMenuCloser = null;
+      }
+      if (state.activeGridRefresh === refreshOpenPopover) {
+        state.activeGridRefresh = null;
+      }
+      if (restoreFocus && typeof gridBtn.focus === 'function') {
+        try { gridBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function refreshOpenPopover(prop) {
+      if (!openPopover || !state.selectedElement) return;
+      if (prop && prop !== property && prop !== gapProp && prop !== 'gap') return;
+      var s0 = readVisualSourceValue(state.selectedElement, property);
+      var parsed = cssApi.parseTrackList(s0);
+      if (!parsed) {
+        closeGridPopover(false);
+        return;
+      }
+      currentModel = cloneTrackModel(parsed);
+      lastApplied = cssApi.serialiseTrackList(currentModel);
+      input.value = lastApplied;
+      input.title = lastApplied;
+      if (typeof renderBodyFn === 'function') renderBodyFn();
+      if (typeof renderOverlayFn === 'function') renderOverlayFn();
+    }
+
+    function showPopoverNotice(msg) {
+      if (popoverNoticeEl) {
+        popoverNoticeEl.textContent = msg || '';
+        popoverNoticeEl.style.display = msg ? 'block' : 'none';
+      }
+      if (msg) {
+        var toast = window.__devtool_toast;
+        if (toast && typeof toast.show === 'function') {
+          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
+        }
+      }
+    }
+
+    function openGridPopover() {
+      if (openPopover) {
+        closeGridPopover(true);
+        return;
+      }
+      if (typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var curEl = state.selectedElement;
+      var parsedInitial = null;
+      var openNotice = '';
+      if (curEl) {
+        var guard = runVisualOpenGuard(curEl, property, guardOpts);
+        if (!guard.ok) {
+          downgradeToTextRow(guard.notice);
+          return;
+        }
+        parsedInitial = guard.parsed;
+        openNotice = guard.notice || '';
+      } else {
+        parsedInitial = cssApi.parseTrackList(lastApplied);
+        if (!parsedInitial) {
+          downgradeToTextRow('this value cannot be edited visually; edit it as text');
+          return;
+        }
+      }
+
+      currentModel = cloneTrackModel(parsedInitial);
+
+      var popover = document.createElement('div');
+      popover.setAttribute('data-grid-editor', '1');
+      popover.setAttribute('data-grid-property', property);
+      popover.setAttribute('role', 'dialog');
+      popover.setAttribute('aria-label', property + ' editor');
+      popover.tabIndex = -1;
+      var contentW = state.panelWidth ? Math.max(240, state.panelWidth - 24) : 320;
+      popover.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'box-shadow: 0 6px 20px rgba(0,0,0,0.18)',
+        'padding: 8px',
+        'width: ' + contentW + 'px',
+        'max-height: 440px',
+        'display: flex',
+        'flex-direction: column',
+        'gap: 6px',
+        'box-sizing: border-box',
+        'outline: none',
+        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        'font-size: 12px',
+        'color: ' + TOKENS.colors.text
+      ].join(';');
+
+      // Header
+      var header = document.createElement('div');
+      header.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;';
+      var title = document.createElement('span');
+      title.style.cssText = 'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600;';
+      title.textContent = property;
+      header.appendChild(title);
+
+      var hdrActions = document.createElement('div');
+      hdrActions.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+
+      var addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.setAttribute('data-grid-add', '1');
+      addBtn.textContent = '+ Add track';
+      addBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 2px 6px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surfaceAlt,
+        'color: ' + TOKENS.colors.text,
+        'cursor: pointer'
+      ].join(';');
+      if (currentModel.kind === 'subgrid') {
+        addBtn.disabled = true;
+        addBtn.style.display = 'none';
+      }
+      hdrActions.appendChild(addBtn);
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.textContent = '\u00D7';
+      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
+      closeBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        closeGridPopover(true);
+      });
+      hdrActions.appendChild(closeBtn);
+      header.appendChild(hdrActions);
+      popover.appendChild(header);
+
+      // Notice banner
+      popoverNoticeEl = document.createElement('div');
+      popoverNoticeEl.setAttribute('data-grid-editor-notice', '1');
+      popoverNoticeEl.setAttribute('role', 'alert');
+      popoverNoticeEl.style.cssText = [
+        'display: ' + (openNotice ? 'block' : 'none'),
+        'padding: 5px 8px',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: #fef2f2',
+        'border: 1px solid ' + TOKENS.colors.error,
+        'color: ' + TOKENS.colors.error,
+        'font-size: 11px',
+        'line-height: 1.35',
+        'flex-shrink: 0'
+      ].join(';');
+      popoverNoticeEl.textContent = openNotice;
+      popover.appendChild(popoverNoticeEl);
+
+      // Scrollable body
+      var bodyEl = document.createElement('div');
+      bodyEl.setAttribute('data-grid-body', '1');
+      bodyEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      popover.appendChild(bodyEl);
+
+      function capturePreviewStateFor(propName) {
+        var target = state.selectedElement;
+        var scopeLabel = editScopeLabel();
+        var origInlineVal = target ? target.style.getPropertyValue(propName) : '';
+        var origInlinePrio = target ? target.style.getPropertyPriority(propName) : '';
+        var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, propName) : '';
+        return function restorePreview() {
+          if (!target) return;
+          if (scopeLabel !== 'inline') {
+            setScopedValue(target, scopeLabel, propName, origScopedVal);
+          } else {
+            if (origInlineVal) target.style.setProperty(propName, origInlineVal, origInlinePrio);
+            else target.style.removeProperty(propName);
+          }
+        };
+      }
+
+      function previewLiveProp(propName, outStr) {
+        var target = state.selectedElement;
+        if (!target || !target.isConnected) return;
+        var scopeLabel = editScopeLabel();
+        if (scopeLabel !== 'inline') {
+          setScopedValue(target, scopeLabel, propName, outStr);
+        } else {
+          target.style.setProperty(propName, outStr);
+        }
+        if (propName === property) {
+          input.value = outStr;
+          input.title = outStr;
+        }
+      }
+
+      function commitModel(nextModel, prevModelSnapshot, restoreBeforeCommit, tracksNote) {
+        var target = state.selectedElement;
+        if (target && !target.isConnected) {
+          showPopoverNotice('the element left the page');
+          closeGridPopover(false);
+          attachPending();
+          return false;
+        }
+
+        if (typeof restoreBeforeCommit === 'function') {
+          restoreBeforeCommit();
+        }
+
+        var out = cssApi.serialiseTrackList(nextModel);
+
+        if (target) {
+          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          if (!emitRes.ok) {
+            showPopoverNotice(emitRes.notice);
+            currentModel = cloneTrackModel(prevModelSnapshot);
+            renderBody();
+            renderOverlay();
+            return false;
+          }
+          if (tracksNote) {
+            showPopoverNotice(tracksNote);
+          } else if (emitRes.notice) {
+            showPopoverNotice(emitRes.notice);
+          } else {
+            showPopoverNotice('');
+          }
+        } else if (tracksNote) {
+          showPopoverNotice(tracksNote);
+        }
+
+        currentModel = cloneTrackModel(nextModel);
+        lastApplied = out;
+        input.value = out;
+        input.title = out;
+
+        if (typeof onChange === 'function') {
+          var changeOpts = { commitStep: true };
+          if (tracksNote) changeOpts.tracksNote = tracksNote;
+          onChange(out, changeOpts);
+        }
+        renderBody();
+        renderOverlay();
+        return true;
+      }
+
+      addBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        if (currentModel.kind === 'subgrid') return;
+        var prev = cloneTrackModel(currentModel);
+        var next = currentModel.kind === 'none'
+          ? { kind: 'tracks', items: [], trailingNames: [] }
+          : cloneTrackModel(currentModel);
+        next.items.push({
+          kind: 'track',
+          names: [],
+          track: { type: 'fr', value: 1, unit: 'fr' }
+        });
+        commitModel(next, prev);
+      });
+
+      function buildSizeEditor(trackSize, allowFr, allowCompound, onSizeChange, dataPrefix) {
+        var wrapEd = document.createElement('div');
+        wrapEd.style.cssText = 'display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0;';
+
+        var typeSel = document.createElement('select');
+        typeSel.setAttribute(dataPrefix + '-type', '1');
+        typeSel.style.cssText = 'font-size: 11px; padding: 2px 3px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+        var optsList = ['length', 'percentage'];
+        if (allowFr) optsList.push('fr');
+        optsList.push('auto', 'min-content', 'max-content');
+        if (allowCompound) optsList.push('fit-content', 'minmax');
+        for (var oi = 0; oi < optsList.length; oi++) {
+          var op = document.createElement('option');
+          op.value = optsList[oi];
+          op.textContent = optsList[oi] === 'percentage' ? '%' : optsList[oi];
+          if (trackSize.type === optsList[oi]) op.selected = true;
+          typeSel.appendChild(op);
+        }
+        typeSel.addEventListener('change', function() {
+          var nt = typeSel.value;
+          if (nt === trackSize.type) return;
+          onSizeChange(makeDefaultTrackSizeForType(nt));
+        });
+        wrapEd.appendChild(typeSel);
+
+        if (trackSize.type === 'length') {
+          var numIn = document.createElement('input');
+          numIn.type = 'number';
+          numIn.step = 'any';
+          numIn.min = '0';
+          numIn.value = formatGridNum(trackSize.value);
+          numIn.setAttribute(dataPrefix + '-value', '1');
+          numIn.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+
+          var unitSel = document.createElement('select');
+          unitSel.setAttribute(dataPrefix + '-unit', '1');
+          unitSel.style.cssText = 'font-size: 11px; padding: 2px 3px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          var uList = ['px', 'rem', 'em', 'vw', 'vh', 'ch'];
+          var curU = trackSize.unit || (trackSize.value === 0 ? '' : 'px');
+          if (curU && uList.indexOf(curU) === -1) uList.push(curU);
+          if (curU === '') uList.unshift('');
+          for (var ui = 0; ui < uList.length; ui++) {
+            var uop = document.createElement('option');
+            uop.value = uList[ui];
+            uop.textContent = uList[ui] || '0';
+            if (curU === uList[ui]) uop.selected = true;
+            unitSel.appendChild(uop);
+          }
+
+          function commitLen() {
+            var v = parseFloat(numIn.value);
+            if (isNaN(v) || v < 0) {
+              numIn.value = formatGridNum(trackSize.value);
+              return;
+            }
+            var u = unitSel.value;
+            if (v > 0 && !u) u = 'px';
+            onSizeChange({ type: 'length', value: v, unit: u });
+          }
+          numIn.addEventListener('change', commitLen);
+          numIn.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitLen(); } });
+          unitSel.addEventListener('change', commitLen);
+          wrapEd.appendChild(numIn);
+          wrapEd.appendChild(unitSel);
+        } else if (trackSize.type === 'percentage' || trackSize.type === 'fr') {
+          var pIn = document.createElement('input');
+          pIn.type = 'number';
+          pIn.step = trackSize.type === 'fr' ? '0.25' : 'any';
+          pIn.min = '0';
+          pIn.value = formatGridNum(trackSize.value);
+          pIn.setAttribute(dataPrefix + '-value', '1');
+          pIn.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          function commitNumUnit() {
+            var v = parseFloat(pIn.value);
+            if (isNaN(v) || v < 0) {
+              pIn.value = formatGridNum(trackSize.value);
+              return;
+            }
+            onSizeChange({ type: trackSize.type, value: v, unit: trackSize.type === 'fr' ? 'fr' : '%' });
+          }
+          pIn.addEventListener('change', commitNumUnit);
+          pIn.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitNumUnit(); } });
+          var uLbl = document.createElement('span');
+          uLbl.textContent = trackSize.type === 'fr' ? 'fr' : '%';
+          uLbl.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
+          wrapEd.appendChild(pIn);
+          wrapEd.appendChild(uLbl);
+        } else if (trackSize.type === 'fit-content') {
+          var lim = trackSize.limit || { type: 'length', value: 200, unit: 'px' };
+          var fcNum = document.createElement('input');
+          fcNum.type = 'number';
+          fcNum.step = 'any';
+          fcNum.min = '0';
+          fcNum.value = formatGridNum(lim.value);
+          fcNum.setAttribute(dataPrefix + '-fit-value', '1');
+          fcNum.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+
+          var fcUnit = document.createElement('select');
+          fcUnit.setAttribute(dataPrefix + '-fit-unit', '1');
+          fcUnit.style.cssText = 'font-size: 11px; padding: 2px 3px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          var fcUnits = ['px', '%', 'rem', 'em'];
+          var curFcU = lim.type === 'percentage' ? '%' : (lim.unit || 'px');
+          if (fcUnits.indexOf(curFcU) === -1) fcUnits.push(curFcU);
+          for (var fui = 0; fui < fcUnits.length; fui++) {
+            var fuo = document.createElement('option');
+            fuo.value = fcUnits[fui];
+            fuo.textContent = fcUnits[fui];
+            if (curFcU === fcUnits[fui]) fuo.selected = true;
+            fcUnit.appendChild(fuo);
+          }
+
+          function commitFit() {
+            var v = parseFloat(fcNum.value);
+            if (isNaN(v) || v < 0) {
+              fcNum.value = formatGridNum(lim.value);
+              return;
+            }
+            var fu = fcUnit.value;
+            var newLim = fu === '%'
+              ? { type: 'percentage', value: v, unit: '%' }
+              : { type: 'length', value: v, unit: fu };
+            onSizeChange({ type: 'fit-content', limit: newLim });
+          }
+          fcNum.addEventListener('change', commitFit);
+          fcNum.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitFit(); } });
+          fcUnit.addEventListener('change', commitFit);
+          wrapEd.appendChild(fcNum);
+          wrapEd.appendChild(fcUnit);
+        } else if (trackSize.type === 'minmax') {
+          var mmBox = document.createElement('div');
+          mmBox.style.cssText = 'display: flex; flex-direction: column; gap: 3px; width: 100%; padding-left: 8px; border-left: 2px solid ' + TOKENS.colors.border + ';';
+
+          var minRow = document.createElement('div');
+          minRow.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+          var minLbl = document.createElement('span');
+          minLbl.textContent = 'min';
+          minLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; width: 24px;';
+          minRow.appendChild(minLbl);
+          minRow.appendChild(buildSizeEditor(trackSize.min, false, false, function(newMin) {
+            onSizeChange({ type: 'minmax', min: newMin, max: cloneTrackSize(trackSize.max) });
+          }, dataPrefix + '-min'));
+          mmBox.appendChild(minRow);
+
+          var maxRow = document.createElement('div');
+          maxRow.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+          var maxLbl = document.createElement('span');
+          maxLbl.textContent = 'max';
+          maxLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; width: 24px;';
+          maxRow.appendChild(maxLbl);
+          maxRow.appendChild(buildSizeEditor(trackSize.max, true, false, function(newMax) {
+            onSizeChange({ type: 'minmax', min: cloneTrackSize(trackSize.min), max: newMax });
+          }, dataPrefix + '-max'));
+          mmBox.appendChild(maxRow);
+
+          wrapEd.appendChild(mmBox);
+        }
+
+        return wrapEd;
+      }
+
+      function buildLineNamesField(namesArr, attrName, attrVal, placeholder, onCommitNames) {
+        var lnInput = document.createElement('input');
+        lnInput.type = 'text';
+        lnInput.value = namesArr && namesArr.length ? namesArr.join(' ') : '';
+        lnInput.placeholder = placeholder || '[line names]';
+        lnInput.setAttribute(attrName, String(attrVal));
+        lnInput.style.cssText = [
+          'width: 100%',
+          'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+          'font-size: 11px',
+          'padding: 2px 5px',
+          'border: 1px solid ' + TOKENS.colors.border,
+          'border-radius: 4px',
+          'background: ' + TOKENS.colors.surface,
+          'color: ' + TOKENS.colors.text,
+          'box-sizing: border-box'
+        ].join(';');
+        function commitNames() {
+          var parsed = parseLineNamesInput(lnInput.value);
+          if (!parsed.ok) {
+            showPopoverNotice('invalid line name (use space-separated CSS idents, not "span")');
+            lnInput.value = namesArr && namesArr.length ? namesArr.join(' ') : '';
+            return;
+          }
+          if (arraysEqualExact(parsed.names, namesArr || [])) return;
+          onCommitNames(parsed.names);
+        }
+        lnInput.addEventListener('change', commitNames);
+        lnInput.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') { e.preventDefault(); commitNames(); }
+        });
+        return lnInput;
+      }
+
+      function renderBody() {
+        bodyEl.innerHTML = '';
+
+        if (currentModel.kind === 'subgrid') {
+          addBtn.disabled = true;
+          addBtn.style.display = 'none';
+          var sg = document.createElement('div');
+          sg.setAttribute('data-grid-subgrid', '1');
+          sg.style.cssText = 'padding: 8px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surfaceAlt + '; font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
+          sg.textContent = (currentModel.raw || 'subgrid') + ' (read-only)';
+          bodyEl.appendChild(sg);
+          return;
+        }
+
+        addBtn.disabled = false;
+        addBtn.style.display = '';
+
+        if (currentModel.kind === 'none' || !currentModel.items || currentModel.items.length === 0) {
+          var empty = document.createElement('div');
+          empty.setAttribute('data-grid-empty', '1');
+          empty.style.cssText = 'padding: 10px 6px; text-align: center; color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
+          empty.textContent = 'No explicit tracks. Click "+ Add track" to add one.';
+          bodyEl.appendChild(empty);
+          return;
+        }
+
+        var expInfo = expandTrackList(currentModel);
+        var expCursor = 0;
+
+        for (var idx = 0; idx < currentModel.items.length; idx++) {
+          (function(itemIdx) {
+            var item = currentModel.items[itemIdx];
+            if (item.kind === 'track') {
+              var trackRow = document.createElement('div');
+              trackRow.setAttribute('data-grid-track-row', String(itemIdx));
+              trackRow.style.cssText = 'display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surfaceAlt + ';';
+
+              trackRow.appendChild(buildLineNamesField(
+                item.names,
+                'data-grid-line-names',
+                itemIdx,
+                '[line names before track]',
+                function(newNames) {
+                  var prev = cloneTrackModel(currentModel);
+                  var next = cloneTrackModel(currentModel);
+                  next.items[itemIdx].names = newNames;
+                  commitModel(next, prev);
+                }
+              ));
+
+              var ctrlRow = document.createElement('div');
+              ctrlRow.style.cssText = 'display: flex; align-items: flex-start; gap: 4px;';
+              ctrlRow.appendChild(buildSizeEditor(item.track, true, true, function(newSize) {
+                var prev = cloneTrackModel(currentModel);
+                var next = cloneTrackModel(currentModel);
+                next.items[itemIdx].track = newSize;
+                commitModel(next, prev);
+              }, 'data-grid-track'));
+
+              var remBtn = document.createElement('button');
+              remBtn.type = 'button';
+              remBtn.setAttribute('data-grid-track-remove', String(itemIdx));
+              remBtn.textContent = '\u00D7';
+              remBtn.title = 'Remove track';
+              remBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer; flex-shrink: 0;';
+              remBtn.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                var prev = cloneTrackModel(currentModel);
+                var next = cloneTrackModel(currentModel);
+                next.items.splice(itemIdx, 1);
+                if (next.items.length === 0) {
+                  next = { kind: 'none', items: [], trailingNames: [] };
+                }
+                commitModel(next, prev);
+              });
+              ctrlRow.appendChild(remBtn);
+              trackRow.appendChild(ctrlRow);
+              bodyEl.appendChild(trackRow);
+              expCursor++;
+            } else if (item.kind === 'repeat') {
+              var repBox = document.createElement('div');
+              repBox.setAttribute('data-grid-repeat-group', String(itemIdx));
+              repBox.setAttribute('data-grid-repeat-count', String(item.count));
+              repBox.style.cssText = 'display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surfaceAlt + ';';
+
+              repBox.appendChild(buildLineNamesField(
+                item.names,
+                'data-grid-line-names',
+                itemIdx,
+                '[line names before repeat]',
+                function(newNames) {
+                  var prev = cloneTrackModel(currentModel);
+                  var next = cloneTrackModel(currentModel);
+                  next.items[itemIdx].names = newNames;
+                  commitModel(next, prev);
+                }
+              ));
+
+              var repHdr = document.createElement('div');
+              repHdr.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; font-weight: 600;';
+              var repTitle = document.createElement('span');
+              repTitle.textContent = typeof item.count === 'number'
+                ? ('repeat(' + item.count + ', \u2026)')
+                : ('repeat(' + item.count + ', \u2026) \u2014 list only');
+              repHdr.appendChild(repTitle);
+
+              var remRepBtn = document.createElement('button');
+              remRepBtn.type = 'button';
+              remRepBtn.setAttribute('data-grid-track-remove', String(itemIdx));
+              remRepBtn.textContent = '\u00D7';
+              remRepBtn.title = 'Remove repeat group';
+              remRepBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+              remRepBtn.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                var prev = cloneTrackModel(currentModel);
+                var next = cloneTrackModel(currentModel);
+                next.items.splice(itemIdx, 1);
+                if (next.items.length === 0) {
+                  next = { kind: 'none', items: [], trailingNames: [] };
+                }
+                commitModel(next, prev);
+              });
+              repHdr.appendChild(remRepBtn);
+              repBox.appendChild(repHdr);
+
+              if (typeof item.count === 'number' && expInfo.expandable) {
+                var totalInst = item.count * item.tracks.length;
+                var shownInst = Math.min(totalInst, GRID_OVERLAY_MAX_TRACKS);
+                var repBaseExp = expCursor;
+                for (var inst = 0; inst < shownInst; inst++) {
+                  (function(instOffset) {
+                    var subIdx = instOffset % item.tracks.length;
+                    var expTrackIdx = repBaseExp + instOffset;
+                    var instRow = document.createElement('div');
+                    instRow.setAttribute('data-grid-repeat-instance', itemIdx + ':' + instOffset);
+                    instRow.setAttribute('data-grid-expanded-index', String(expTrackIdx));
+                    instRow.style.cssText = 'display: flex; align-items: flex-start; gap: 4px; padding-left: 6px;';
+
+                    var idxLbl = document.createElement('span');
+                    idxLbl.textContent = '#' + (expTrackIdx + 1);
+                    idxLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; width: 24px; padding-top: 4px; flex-shrink: 0;';
+                    instRow.appendChild(idxLbl);
+
+                    instRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
+                      var prev = cloneTrackModel(currentModel);
+                      var editRes = applyExpandedTrackEdits(currentModel, [
+                        { expandedIdx: expTrackIdx, newTrack: newSize }
+                      ]);
+                      if (editRes) {
+                        commitModel(editRes.model, prev, null, editRes.tracksNote);
+                      }
+                    }, 'data-grid-repeat-track'));
+
+                    repBox.appendChild(instRow);
+                  })(inst);
+                }
+                if (totalInst > GRID_OVERLAY_MAX_TRACKS) {
+                  var capLbl = document.createElement('div');
+                  capLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; padding-left: 6px;';
+                  capLbl.textContent = 'Showing first ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalInst + ' repeated tracks';
+                  repBox.appendChild(capLbl);
+                }
+                expCursor += totalInst;
+              } else {
+                // auto-fill / auto-fit: edit template tracks in the list (keeps repeat)
+                for (var sbi = 0; sbi < item.tracks.length; sbi++) {
+                  (function(subIdx) {
+                    var subRow = document.createElement('div');
+                    subRow.setAttribute('data-grid-repeat-template', itemIdx + ':' + subIdx);
+                    subRow.style.cssText = 'display: flex; flex-direction: column; gap: 3px; padding-left: 6px;';
+                    subRow.appendChild(buildLineNamesField(
+                      item.tracks[subIdx].names,
+                      'data-grid-repeat-line-names',
+                      itemIdx + ':' + subIdx,
+                      '[line names]',
+                      function(newNames) {
+                        var prev = cloneTrackModel(currentModel);
+                        var next = cloneTrackModel(currentModel);
+                        next.items[itemIdx].tracks[subIdx].names = newNames;
+                        commitModel(next, prev);
+                      }
+                    ));
+                    subRow.appendChild(buildSizeEditor(item.tracks[subIdx].track, true, true, function(newSize) {
+                      var prev = cloneTrackModel(currentModel);
+                      var next = cloneTrackModel(currentModel);
+                      next.items[itemIdx].tracks[subIdx].track = newSize;
+                      commitModel(next, prev);
+                    }, 'data-grid-track'));
+                    repBox.appendChild(subRow);
+                  })(sbi);
+                }
+              }
+
+              bodyEl.appendChild(repBox);
+            }
+          })(idx);
+        }
+
+        // Trailing line names
+        var trailWrap = document.createElement('div');
+        trailWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px;';
+        var trailLbl = document.createElement('span');
+        trailLbl.textContent = 'Trailing line names';
+        trailLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + ';';
+        trailWrap.appendChild(trailLbl);
+        trailWrap.appendChild(buildLineNamesField(
+          currentModel.trailingNames,
+          'data-grid-trailing-names',
+          '1',
+          '[trailing line names]',
+          function(newNames) {
+            var prev = cloneTrackModel(currentModel);
+            var next = cloneTrackModel(currentModel);
+            next.trailingNames = newNames;
+            commitModel(next, prev);
+          }
+        ));
+        bodyEl.appendChild(trailWrap);
+      }
+
+      function renderOverlay() {
+        removeGridOverlay();
+        var target = state.selectedElement;
+        if (!target || !target.isConnected) return;
+
+        var cs = getComputedStyle(target);
+        var resolved = parseResolvedTrackSizes(cs.getPropertyValue(property));
+        var expanded = expandTrackList(currentModel);
+        var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
+        var dirSign = isRtl ? -1 : 1;
+
+        var rect = target.getBoundingClientRect();
+        function effBorder(side) {
+          var bs = String(cs['border' + side + 'Style'] || '').toLowerCase();
+          if (!bs || bs === 'none' || bs === 'hidden') return 0;
+          return parseFloat(cs['border' + side + 'Width']) || 0;
+        }
+        var bl = effBorder('Left');
+        var bt = effBorder('Top');
+        var br = effBorder('Right');
+        var bb = effBorder('Bottom');
+        var pl = parseFloat(cs.paddingLeft) || 0;
+        var pt = parseFloat(cs.paddingTop) || 0;
+        var pr = parseFloat(cs.paddingRight) || 0;
+        var pb = parseFloat(cs.paddingBottom) || 0;
+
+        var contentLeft = rect.left + bl + pl;
+        var contentRight = rect.right - br - pr;
+        var contentTop = rect.top + bt + pt;
+        var contentW = Math.max(0, contentRight - contentLeft);
+        var contentH = Math.max(0, (rect.bottom - bb - pb) - contentTop);
+        var containerAxisSize = isRows ? contentH : contentW;
+
+        var gapPx = readResolvedGapPx(target, gapProp);
+
+        var readOnly = false;
+        var overlayNotice = '';
+        var capped = false;
+        var totalTracks = 0;
+
+        if (currentModel.kind === 'subgrid') {
+          readOnly = true;
+          overlayNotice = 'Read-only overlay: subgrid tracks cannot be dragged';
+        } else if (!expanded.expandable) {
+          readOnly = true;
+          overlayNotice = expanded.reason === 'auto-repeat'
+            ? 'Read-only overlay: auto-fill/auto-fit tracks can only be edited in the list'
+            : 'Read-only overlay: no explicit tracks';
+        } else if (!resolved) {
+          readOnly = true;
+          overlayNotice = 'Read-only overlay: computed track sizes are unavailable';
+        } else if (expanded.tracks.length !== resolved.length) {
+          readOnly = true;
+          overlayNotice = 'Read-only overlay: authored track count (' + expanded.tracks.length +
+            ') does not match resolved explicit tracks (' + resolved.length + ')';
+        }
+
+        if (resolved && resolved.length > 0) {
+          totalTracks = resolved.length;
+        } else if (expanded.expandable) {
+          totalTracks = expanded.tracks.length;
+        }
+
+        var visibleCount = totalTracks;
+        if (totalTracks > GRID_OVERLAY_MAX_TRACKS) {
+          capped = true;
+          visibleCount = GRID_OVERLAY_MAX_TRACKS;
+          var capMsg = 'Overlay capped at ' + GRID_OVERLAY_MAX_TRACKS + ' of ' + totalTracks + ' tracks';
+          overlayNotice = overlayNotice ? (overlayNotice + ' \u00B7 ' + capMsg) : capMsg;
+        }
+
+        var ov = document.createElement('div');
+        ov.setAttribute('data-grid-overlay', '1');
+        ov.setAttribute('data-grid-overlay-property', property);
+        ov.setAttribute('data-grid-overlay-readonly', readOnly ? '1' : '0');
+        ov.setAttribute('data-grid-overlay-rtl', isRtl ? '1' : '0');
+        if (capped) ov.setAttribute('data-grid-overlay-capped', '1');
+        ov.style.cssText = [
+          'position: fixed',
+          'left: 0',
+          'top: 0',
+          'width: 0',
+          'height: 0',
+          'z-index: ' + (SE_Z.panel),
+          'pointer-events: none'
+        ].join(';');
+
+        if (overlayNotice) {
+          var ovNotice = document.createElement('div');
+          ovNotice.setAttribute('data-grid-overlay-notice', '1');
+          ovNotice.textContent = overlayNotice;
+          ovNotice.style.cssText = [
+            'position: fixed',
+            'left: ' + contentLeft + 'px',
+            'top: ' + Math.max(0, contentTop - 22) + 'px',
+            'padding: 2px 6px',
+            'font-size: 11px',
+            'background: #1e293b',
+            'color: #ffffff',
+            'border-radius: 4px',
+            'white-space: nowrap',
+            'pointer-events: none'
+          ].join(';');
+          ov.appendChild(ovNotice);
+        }
+
+        // Compute visible track boxes when resolved pixel widths exist
+        var trackSizes = resolved && resolved.length ? resolved : null;
+        if (trackSizes && visibleCount > 0) {
+          var boxes = [];
+          var cursor = isRows ? contentTop : (isRtl ? contentRight : contentLeft);
+          for (var i = 0; i < visibleCount; i++) {
+            var sz = trackSizes[i];
+            var box;
+            if (isRows) {
+              box = { left: contentLeft, top: cursor, width: Math.max(1, contentW), height: sz };
+              cursor += sz + gapPx;
+            } else if (isRtl) {
+              box = { left: cursor - sz, top: contentTop, width: sz, height: Math.max(1, contentH) };
+              cursor -= (sz + gapPx);
+            } else {
+              box = { left: cursor, top: contentTop, width: sz, height: Math.max(1, contentH) };
+              cursor += sz + gapPx;
+            }
+            boxes.push(box);
+
+            var tEl = document.createElement('div');
+            tEl.setAttribute('data-grid-track-box', String(i));
+            tEl.style.cssText = [
+              'position: fixed',
+              'left: ' + box.left + 'px',
+              'top: ' + box.top + 'px',
+              'width: ' + box.width + 'px',
+              'height: ' + box.height + 'px',
+              'border: 1px dashed rgba(99, 102, 241, 0.55)',
+              'background: rgba(99, 102, 241, 0.05)',
+              'box-sizing: border-box',
+              'pointer-events: none'
+            ].join(';');
+            ov.appendChild(tEl);
+          }
+
+          // Boundaries and gap handles between track i and track i+1
+          for (var b = 0; b < visibleCount - 1; b++) {
+            (function(bIdx) {
+              var bLeft = boxes[b];
+              var bRight = boxes[bIdx + 1];
+
+              var boundaryPos;
+              var gapStart;
+              var gapHitSize = Math.max(8, gapPx);
+              if (isRows) {
+                boundaryPos = bLeft.top + bLeft.height;
+                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
+              } else if (isRtl) {
+                boundaryPos = bLeft.left;
+                gapStart = (boundaryPos - (gapPx / 2)) - (gapHitSize / 2);
+              } else {
+                boundaryPos = bLeft.left + bLeft.width;
+                gapStart = boundaryPos + (gapPx / 2) - (gapHitSize / 2);
+              }
+
+              // Boundary handle
+              var bHandle = document.createElement('div');
+              bHandle.setAttribute('data-grid-boundary', String(bIdx));
+
+              var rule = null;
+              if (!readOnly && expanded.expandable && expanded.tracks[bIdx] && expanded.tracks[bIdx + 1]) {
+                rule = evaluateBoundaryRule(
+                  expanded.tracks[bIdx].track,
+                  expanded.tracks[bIdx + 1].track,
+                  trackSizes[bIdx],
+                  trackSizes[bIdx + 1]
+                );
+              }
+
+              if (readOnly) {
+                bHandle.setAttribute('data-grid-boundary-readonly', '1');
+                bHandle.setAttribute('data-grid-boundary-locked', '1');
+                bHandle.title = overlayNotice;
+              } else if (rule && rule.mode === 'locked') {
+                bHandle.setAttribute('data-grid-boundary-locked', '1');
+                bHandle.setAttribute('data-grid-lock-reason', rule.reason);
+                bHandle.title = rule.message;
+                var pad = document.createElement('span');
+                pad.setAttribute('data-grid-padlock', '1');
+                pad.textContent = '\uD83D\uDD12';
+                pad.title = rule.message;
+                pad.style.cssText = 'font-size: 10px; line-height: 1; background: #1e293b; color: #ffffff; padding: 1px 3px; border-radius: 3px; pointer-events: none;';
+                bHandle.appendChild(pad);
+                bHandle.addEventListener('click', function(ev) {
+                  ev.stopPropagation();
+                  showPopoverNotice(rule.message);
+                });
+              } else if (rule) {
+                bHandle.setAttribute('data-grid-boundary-locked', '0');
+                bHandle.setAttribute('data-grid-boundary-mode', rule.mode);
+                bHandle.title = 'Drag to resize track boundary';
+              }
+
+              if (isRows) {
+                bHandle.style.cssText = [
+                  'position: fixed',
+                  'left: ' + contentLeft + 'px',
+                  'top: ' + (boundaryPos - 3) + 'px',
+                  'width: ' + Math.max(8, contentW) + 'px',
+                  'height: 6px',
+                  'display: flex',
+                  'align-items: center',
+                  'justify-content: center',
+                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'row-resize'),
+                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
+                  'pointer-events: auto'
+                ].join(';');
+              } else {
+                bHandle.style.cssText = [
+                  'position: fixed',
+                  'left: ' + (boundaryPos - 3) + 'px',
+                  'top: ' + contentTop + 'px',
+                  'width: 6px',
+                  'height: ' + Math.max(8, contentH) + 'px',
+                  'display: flex',
+                  'align-items: center',
+                  'justify-content: center',
+                  'cursor: ' + (readOnly || (rule && rule.mode === 'locked') ? 'not-allowed' : 'col-resize'),
+                  'background: ' + (readOnly ? 'rgba(100,116,139,0.35)' : (rule && rule.mode === 'locked' ? 'rgba(239,68,68,0.35)' : 'rgba(99,102,241,0.45)')),
+                  'pointer-events: auto'
+                ].join(';');
+              }
+
+              if (!readOnly && rule && rule.mode !== 'locked') {
+                bHandle.addEventListener('pointerdown', function(ev) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  var startPos = isRows ? ev.clientY : ev.clientX;
+                  var prevSnap = cloneTrackModel(currentModel);
+                  var restorePreview = capturePreviewStateFor(property);
+                  var latestDelta = 0;
+
+                  function cleanup() {
+                    document.removeEventListener('pointermove', onMove);
+                    document.removeEventListener('pointerup', onUp);
+                    document.removeEventListener('pointercancel', onCancel);
+                    if (activeDragCancel === onCancel) activeDragCancel = null;
+                  }
+
+                  function onMove(mv) {
+                    var curPos = isRows ? mv.clientY : mv.clientX;
+                    latestDelta = (curPos - startPos) * dirSign;
+                    var res = buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
+                    if (res) {
+                      previewLiveProp(property, cssApi.serialiseTrackList(res.model));
+                    }
+                  }
+
+                  function onUp(up) {
+                    cleanup();
+                    var curPos = isRows ? up.clientY : up.clientX;
+                    var finalDelta = (curPos - startPos) * dirSign;
+                    var res = buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
+                    if (!res || trackModelsEqual(prevSnap, res.model)) {
+                      restorePreview();
+                      input.value = lastApplied;
+                      input.title = lastApplied;
+                      return;
+                    }
+                    commitModel(res.model, prevSnap, restorePreview, res.tracksNote);
+                  }
+
+                  function onCancel() {
+                    cleanup();
+                    restorePreview();
+                    currentModel = cloneTrackModel(prevSnap);
+                    input.value = lastApplied;
+                    input.title = lastApplied;
+                  }
+
+                  activeDragCancel = onCancel;
+                  document.addEventListener('pointermove', onMove);
+                  document.addEventListener('pointerup', onUp);
+                  document.addEventListener('pointercancel', onCancel);
+                });
+              }
+
+              ov.appendChild(bHandle);
+
+              // Gap handle in each gap: minimum 8px hit width even at gap 0
+              var gHandle = document.createElement('div');
+              gHandle.setAttribute('data-grid-gap-handle', String(bIdx));
+              gHandle.setAttribute('data-grid-gap-prop', gapProp);
+              gHandle.title = 'Drag to adjust ' + gapProp;
+              if (isRows) {
+                gHandle.style.cssText = [
+                  'position: fixed',
+                  'left: ' + (contentLeft + Math.max(0, contentW / 2 - 20)) + 'px',
+                  'top: ' + gapStart + 'px',
+                  'width: 40px',
+                  'height: ' + gapHitSize + 'px',
+                  'cursor: ns-resize',
+                  'background: rgba(16, 185, 129, 0.35)',
+                  'border: 1px solid rgba(16, 185, 129, 0.7)',
+                  'border-radius: 3px',
+                  'box-sizing: border-box',
+                  'pointer-events: auto'
+                ].join(';');
+              } else {
+                gHandle.style.cssText = [
+                  'position: fixed',
+                  'left: ' + gapStart + 'px',
+                  'top: ' + (contentTop + Math.max(0, contentH / 2 - 20)) + 'px',
+                  'width: ' + gapHitSize + 'px',
+                  'height: 40px',
+                  'cursor: ew-resize',
+                  'background: rgba(16, 185, 129, 0.35)',
+                  'border: 1px solid rgba(16, 185, 129, 0.7)',
+                  'border-radius: 3px',
+                  'box-sizing: border-box',
+                  'pointer-events: auto'
+                ].join(';');
+              }
+
+              gHandle.addEventListener('pointerdown', function(ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var startPos = isRows ? ev.clientY : ev.clientX;
+                var startGap = readResolvedGapPx(target, gapProp);
+                var restoreGap = capturePreviewStateFor(gapProp);
+
+                function cleanupGap() {
+                  document.removeEventListener('pointermove', onGapMove);
+                  document.removeEventListener('pointerup', onGapUp);
+                  document.removeEventListener('pointercancel', onGapCancel);
+                  if (activeDragCancel === onGapCancel) activeDragCancel = null;
+                }
+
+                function calcGap(pos) {
+                  var delta = (pos - startPos) * dirSign;
+                  return Math.max(0, Math.round(startGap + delta));
+                }
+
+                function onGapMove(mv) {
+                  var nextG = calcGap(isRows ? mv.clientY : mv.clientX);
+                  previewLiveProp(gapProp, nextG + 'px');
+                }
+
+                function onGapUp(up) {
+                  cleanupGap();
+                  var nextG = calcGap(isRows ? up.clientY : up.clientX);
+                  restoreGap();
+                  if (nextG === Math.round(startGap)) return;
+                  // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
+                  applyInlineStyleEdit(gapProp, nextG + 'px', undefined, undefined, { commitStep: true });
+                  refreshRowForProperty(gapProp);
+                  renderOverlay();
+                }
+
+                function onGapCancel() {
+                  cleanupGap();
+                  restoreGap();
+                }
+
+                activeDragCancel = onGapCancel;
+                document.addEventListener('pointermove', onGapMove);
+                document.addEventListener('pointerup', onGapUp);
+                document.addEventListener('pointercancel', onGapCancel);
+              });
+
+              ov.appendChild(gHandle);
+            })(b);
+          }
+        }
+
+        var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+        mountRoot.appendChild(ov);
+        gridOverlay = ov;
+      }
+
+      renderBodyFn = renderBody;
+      renderOverlayFn = renderOverlay;
+      renderBody();
+      renderOverlay();
+
+      popover.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+          } else {
+            closeGridPopover(true);
+          }
+        }
+      });
+      popover._closeMenu = function() { closeGridPopover(true); };
+
+      var hostPanel = (gridBtn && gridBtn.closest && gridBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && gridBtn && state.panel.contains(gridBtn) ? state.panel : null);
+      var popoverHost = hostPanel || (gridBtn && gridBtn.isConnected ? document.body : outer);
+      popoverHost.appendChild(popover);
+
+      openPopover = popover;
+      state.activeMenuCloser = closeGridPopover;
+      state.activeGridRefresh = refreshOpenPopover;
+      gridBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(gridBtn, popover, hostPanel || state.panel);
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
+          if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+            window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
+              closeGridPopover(true);
+            });
+            return;
+          }
+          closeGridPopover(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(popover) !== -1 || path.indexOf(gridBtn) !== -1 ||
+              (gridOverlay && path.indexOf(gridOverlay) !== -1)) {
+            return;
+          }
+        } else if (popover.contains(e.target) || gridBtn.contains(e.target) ||
+            (gridOverlay && gridOverlay.contains(e.target))) {
+          return;
+        }
+        closeGridPopover(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    gridBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      openGridPopover();
+    });
+
+    return outer;
+  }
+
   // Shorthand CSS properties that accept multi-value (top right bottom left) input.
   var SHORTHAND_PROPERTIES = [
     'margin', 'padding'
@@ -11886,6 +14258,11 @@
     // 0c. background-image -> GradientControl
     if (property === 'background-image') {
       return { type: 'gradient', config: {} };
+    }
+
+    // 0d. grid-template-columns and grid-template-rows -> GridTracksControl
+    if (property === 'grid-template-columns' || property === 'grid-template-rows') {
+      return { type: 'tracks', config: {} };
     }
 
     // 1. Enum properties -> DropdownControl
@@ -11939,6 +14316,8 @@
         return ShadowControl(property, value, onChange);
       case 'gradient':
         return GradientControl(property, value, onChange);
+      case 'tracks':
+        return GridTracksControl(property, value, onChange);
       case 'dropdown':
         return DropdownControl(property, value, onChange);
       case 'multivalue':

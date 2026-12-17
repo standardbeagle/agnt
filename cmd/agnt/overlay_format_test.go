@@ -1061,3 +1061,31 @@ func TestFormatPanelMessageBody_StyleEditLayersOff(t *testing.T) {
 			"    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)\n"+
 			"    rule: .card in /styles.css sets box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)\n")
 }
+
+func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "div", "classes": []interface{}{"grid"}, "text": "Grid"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property":   "grid-template-columns",
+				"scope":      "inline",
+				"original":   "repeat(12, 1fr)",
+				"current":    "1fr 1fr 2fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr",
+				"token":      "--grid-12",
+				"tracksNote": "repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr",
+				"source":     map[string]interface{}{"selector": ".grid", "sheet": "/styles.css", "value": "repeat(12, 1fr)"},
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "div.grid"}
+	extractStyleEditData(&info, data)
+	if len(info.StyleChanges) != 1 || info.StyleChanges[0].TracksNote != "repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr" {
+		t.Fatalf("expected TracksNote to be extracted, got %+v", info.StyleChanges)
+	}
+	result := formatPanelMessageBody("p1", "http://localhost/", "Widen column 3", nil, []attachmentInfo{info})
+	assertContains(t, result, "  grid-template-columns: repeat(12, 1fr) → 1fr 1fr 2fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr (inline)\n")
+	assertContains(t, result,
+		"    token: the new value equals var(--grid-12), a token named for this kind of property; write the token\n"+
+			"    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr\n"+
+			"    rule: .grid in /styles.css sets grid-template-columns: repeat(12, 1fr)\n")
+}

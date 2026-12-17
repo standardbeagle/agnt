@@ -3942,6 +3942,7 @@
               parts.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
             }
             if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
+            if (sc.tracksNote) parts.push('    tracks: ' + sc.tracksNote);
             if (sc.layersOff && sc.layersOff.length) {
               for (var loi = 0; loi < sc.layersOff.length; loi++) {
                 if (sc.layersOff[loi] && sc.layersOff[loi].css) {
