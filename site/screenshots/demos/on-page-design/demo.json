@@ -1,0 +1,136 @@
+{
+  "name": "on-page-design",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true
+  },
+  "env": {
+    "PROXY_ID": "demo-on-page-design",
+    "PROXY_PORT": 18491,
+    "UPSTREAM_PORT": 8291,
+    "PORT": "8291",
+    "DE_RELOAD_AFTER_MS": 7000
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8291/",
+    "proxy": {
+      "id": "demo-on-page-design",
+      "target": "http://127.0.0.1:8291",
+      "port": 18491
+    }
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "page",
+      "at": "mark:beat:verified-0.2",
+      "dur": 2.2,
+      "text": "Designed on the page. Saved in the source.",
+      "push": 1.06
+    },
+    {
+      "id": "page",
+      "type": "browser",
+      "script": "./segments/page.mjs",
+      "endAt": "mark:tagline+0.08"
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3,
+      "kicker": "agnt \u00b7 design on the live page",
+      "title": "Design on the real page. Your AI writes the code.",
+      "footer": "Real agnt run session, real source edits, measured on reload.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      },
+      "sub": "Inspect any element: change type, colour, spacing and size on the live page; your coding assistant writes it into the code."
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built this landing page for a bike courier. It works, but the design is off. The headline is heavy and grey, the button is flat, and the phone shot is too small.",
+        "at": "hook"
+      },
+      {
+        "id": "n2",
+        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It also turns the page itself into a design tool. In agnt's panel, open Tools, pick Inspect, and click the headline."
+      },
+      {
+        "id": "n3",
+        "text": "agnt's style editor lists the headline's real styles, grouped like a design tool: layout, spacing, type and colour. Take the weight down to six hundred, and type in the brand navy.",
+        "beat": "styles"
+      },
+      {
+        "id": "n4",
+        "text": "Attach that, re-select, and pick the button. agnt's quick palette sits right beside it. Round the corners, give it more room, and make it the brand orange."
+      },
+      {
+        "id": "n4h",
+        "text": "Then switch the editor to Hover. agnt shows the hover state without the pointer, so you can pick a darker orange for it."
+      },
+      {
+        "id": "n5",
+        "text": "Then the phone shot. Drag a corner, and agnt shows the size as you go, snapped to a four pixel grid.",
+        "beat": "drag"
+      },
+      {
+        "id": "n6",
+        "text": "Let go, and agnt sends the new size to Claude.",
+        "beat": "sent"
+      },
+      {
+        "id": "n7",
+        "text": "The type and button changes are attached in agnt's panel. Add one line, and send."
+      },
+      {
+        "id": "n8",
+        "text": "Claude gets each element, the stylesheet rule each value came from, and the design token it matches. It writes the new values into those rules, adds the hover rule, and reloads the page.",
+        "beat": "received"
+      },
+      {
+        "id": "n9",
+        "text": "Now the page is built from the source alone. The navy headline, the rounded orange button that darkens on hover, and the phone shot at exactly the size you dragged.",
+        "beat": "verified"
+      },
+      {
+        "id": "n10a",
+        "text": "agnt. <#0.15#> Design on the real page. Your AI writes the..."
+      },
+      {
+        "id": "n10",
+        "at": "card-outro+0.05",
+        "text": "code.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

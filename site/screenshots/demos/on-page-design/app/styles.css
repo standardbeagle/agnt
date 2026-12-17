@@ -1,0 +1,69 @@
+/* Relay: a synthetic demo page for agnt's on-page design demo. */
+:root {
+  --ink: #1b2a4a;
+  --muted: #5d6676;
+  --paper: #f5f6f8;
+  --card: #ffffff;
+  --line: #dfe3ea;
+  --brand: #f26b1d;
+  --space-2: 8px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --media-md: 240px;
+  --media-lg: 320px;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 "DejaVu Sans", "Liberation Sans", sans-serif; }
+
+.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 56px; border-bottom: 1px solid var(--line); background: var(--card); }
+.brand { font-weight: 700; font-size: 24px; color: var(--ink); text-decoration: none; letter-spacing: -0.02em; }
+.top nav { display: flex; gap: 28px; }
+.top nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+.top nav .signin { color: var(--ink); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 48px; align-items: center; padding: 40px 56px 28px; }
+
+.eyebrow { margin: 0 0 10px; color: var(--brand); font-size: 14px; letter-spacing: .1em; text-transform: uppercase; }
+
+.hero-title {
+  margin: 0 0 16px;
+  font-size: 50px;
+  line-height: 1.1;
+  font-weight: 800;
+  color: #8a8f98;
+  letter-spacing: -0.02em;
+  max-width: 13em;
+}
+
+.lead { margin: 0 0 26px; max-width: 32em; color: var(--muted); font-size: 18px; }
+
+.cta {
+  display: inline-block;
+  padding: 8px 12px;
+  background: #b8bec8;
+  color: #ffffff;
+  border-radius: 0px;
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 22px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.facts li::before { content: "· "; color: var(--brand); }
+
+.shot-card { margin: 0; padding: var(--space-6); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.hero-shot {
+  display: block;
+  width: 164px;
+  height: 236px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.shot-card figcaption { margin-top: 12px; color: var(--muted); font-size: 14px; }
+
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; padding: 0 56px 40px; }
+.steps article { padding: 18px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.steps h2 { margin: 0 0 4px; font-size: 18px; }
+.steps p { margin: 0; color: var(--muted); font-size: 15px; }

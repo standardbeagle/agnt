@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 920" width="640" height="920">
+  <!-- Synthetic illustration for the on-page-design demo: a courier app on a phone. -->
+  <rect width="640" height="920" fill="#e8ecf2"/>
+  <rect x="150" y="60" width="340" height="700" rx="44" fill="#1b2a4a"/>
+  <rect x="166" y="84" width="308" height="652" rx="30" fill="#f7f8fa"/>
+  <g stroke="#d5dbe5" stroke-width="10" fill="none">
+    <path d="M166 230 H474"/><path d="M166 380 H474"/><path d="M166 520 H474"/>
+    <path d="M250 84 V736"/><path d="M380 84 V736"/>
+  </g>
+  <path d="M215 640 C 260 560, 300 520, 330 450 S 400 330, 420 220" stroke="#f26b1d" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="2 18"/>
+  <circle cx="215" cy="640" r="16" fill="#1b2a4a"/>
+  <circle cx="420" cy="220" r="18" fill="#f26b1d"/>
+  <circle cx="330" cy="450" r="24" fill="#ffffff" stroke="#f26b1d" stroke-width="8"/>
+  <rect x="186" y="104" width="268" height="54" rx="14" fill="#ffffff"/>
+  <rect x="204" y="122" width="130" height="18" rx="9" fill="#1b2a4a"/>
+  <rect x="352" y="122" width="82" height="18" rx="9" fill="#f26b1d"/>
+  <rect x="186" y="660" width="268" height="58" rx="16" fill="#f26b1d"/>
+  <rect x="246" y="680" width="148" height="18" rx="9" fill="#ffffff"/>
+  <ellipse cx="320" cy="840" rx="210" ry="26" fill="#cfd6e1"/>
+</svg>
