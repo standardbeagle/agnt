@@ -161,8 +161,8 @@ finish, then checks what the app did about it.
 | `link-scanner` | A mail scanner fetches the emailed link (HEAD, then GET, no cookies) before the person clicks it |
 | `link-superseded` | The person asks for the email again; the older link must stop working |
 | `link-bad-token` | The link arrives cut short, is used twice, or has expired |
-| `link-other-device` | The link is opened on a phone with no session, and on a computer where someone else is signed in |
-| `link-undeliverable` | The address bounces, so the link never arrives |
+| `link-other-device` | The link is opened on a phone with no session, and on a computer where someone else is signed in (who must stay signed in as themselves) |
+| `link-undeliverable` | The address bounces, so the link never arrives; then the person asks again and the provider refuses the address outright |
 | `link-resend-abuse` | Eight requests in a row for one address, and probing which addresses have accounts |
 
 Each payment playbook checks the app's own state afterwards: the order's
@@ -249,6 +249,9 @@ List each flow under `links`:
 
 - `start` asks your app to send the email; `{email}` is an address the
   playbook makes up for the run.
+- `setup` is optional: a test-only request that makes `{email}` an account
+  before the flow starts. A password reset or a sign-in link emails only
+  existing accounts, so those flows need it.
 - `state` reads the flow for that address. `done` and `pending` are required;
   `undeliverable` is what your app shows after the provider bounced the email,
   and `link-undeliverable` needs it.
@@ -341,9 +344,10 @@ demand; the right column says what a correct app does.
 | Unconfirmed sender | Declare `senders "@example.com"` on `services.postmark`; another From is 422 ErrorCode 400 | Report the setup error; don't retry |
 | Limits | 51 recipients (300), a 501-message batch (410), a batch with bad items (200, one result per item), a 10 MB message (413), an unknown stream (1235) | Split; handle each batch item |
 | Template failures | An unknown alias (1101), no TemplateModel (1120), a template that does not parse (1122). Rendering follows Postmark's Mustachio, sections and each-loops included; `POST /templates/validate` answers as Postmark's does | Handle a missing template or model; validate before deploying |
-| Outage, rate limit, lost response, slow answer, revoked token | `mocks {action: "fault", ...}` with `http_error` (500/503/429/401), `lost_response`, `latency` | Retry with backoff; before resending after a lost response, search for the send |
+| Outage, rate limit, lost response, slow answer | `mocks {action: "fault", ...}` with `http_error` (500/503/429), `lost_response`, `latency` | Retry with backoff; before resending after a lost response, search for the send |
+| Revoked token | `mocks {action: "fault", ...}` with `http_error` 401 | Alert someone; don't retry in a loop |
 | Webhook sent twice | `event: "redeliver"` with the event id from the log | Process each event once |
-| Webhook late or out of order | `event: "webhooks_hold"`, send, then `event: "webhooks_release"` with `order: "reverse"` and `delay_seconds` | Don't let an older event overwrite a newer state |
+| Webhook late or out of order | `event: "webhooks_hold"`, send, wait until the webhooks you want are held (a bounce comes 3 seconds after the send; `mocks {action: "status"}` shows what is held), then `event: "webhooks_release"` with `order: "reverse"` and `delay_seconds` | Don't let an older event overwrite a newer state |
 | App answered non-2xx | Answer the webhook with 5xx, 408 or 429: retried after 1, 5, 10, 10, 10 and 15 seconds (Postmark's minutes, compressed), with `X-PM-Retries-Remaining` and a stable `X-PM-Webhook-Trace-Id`. Any other 4xx drops the event | Answer 2xx only once the event is stored |
 | Opens and clicks | `event: "open"` / `event: "click"` (`message_id`, `link`); refused when the message was sent without tracking | Handle tracking data if the app uses it |
 

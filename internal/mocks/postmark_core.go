@@ -122,9 +122,9 @@ func (p *postmark) suppressedOn(stream, email string) (pmSupp, bool) {
 // (which can never be lifted).
 var pmSuppRank = map[string]int{"ManualSuppression": 1, "HardBounce": 2, "SpamComplaint": 3}
 
-func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) {
+func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) (changed bool) {
 	if have, ok := p.suppressedOn(stream, email); ok && pmSuppRank[have.Reason] >= pmSuppRank[reason] {
-		return
+		return false
 	}
 	if p.supp == nil {
 		p.supp = map[string]map[string]pmSupp{}
@@ -133,6 +133,7 @@ func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) 
 		p.supp[stream] = map[string]pmSupp{}
 	}
 	p.supp[stream][strings.ToLower(bare(email))] = pmSupp{Reason: reason, Origin: origin, At: at}
+	return true
 }
 
 // unsuppress lifts a suppression and marks the address's bounces on that

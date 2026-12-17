@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +32,10 @@ type linkFlow struct {
 	// Name says which flow this is in the report: "signup", "reset",
 	// "login", "verify" or anything else.
 	Name string `json:"name"`
+	// Setup optionally makes {email} an account before the flow starts, for
+	// flows that email only existing accounts (password reset, sign-in
+	// links): a test-only request such as POST /test/users.
+	Setup *appRequest `json:"setup"`
 	// Start asks the app to send the message, as its page would. {email} is
 	// the address the playbook made up.
 	Start *appRequest `json:"start"`
@@ -73,7 +79,7 @@ func (a *appSpec) checkLinks(check func(string, *appRequest) error) error {
 		if f.State.Field == "" {
 			return fmt.Errorf("%s: %s.state needs a field", AppFile, where)
 		}
-		reqs := map[string]*appRequest{"start": f.Start, "state": &f.State.appRequest, "expire": f.Expire}
+		reqs := map[string]*appRequest{"start": f.Start, "state": &f.State.appRequest, "expire": f.Expire, "setup": f.Setup}
 		if f.Session != nil {
 			if f.Session.Field == "" {
 				return fmt.Errorf("%s: %s.session needs a field: where the answer has the signed-in address", AppFile, where)
@@ -192,7 +198,8 @@ type linkRun struct {
 	r    *Run
 	f    *linkFlow
 	n    int
-	home *device // the person's own browser
+	home *device         // the person's own browser
+	set  map[string]bool // addresses setup has made accounts for
 }
 
 func (r *Run) linkFlows() []*linkRun {
@@ -213,8 +220,17 @@ func (l *linkRun) vars(email string) map[string]string {
 	return map[string]string{"email": email}
 }
 
-// start asks the app to send the message, from a device.
+// start asks the app to send the message, from a device. The first time an
+// address is used, setup (if any) makes its account first.
 func (l *linkRun) start(d *device, email string) answered {
+	if l.f.Setup != nil && !l.set[email] {
+		if l.set == nil {
+			l.set = map[string]bool{}
+		}
+		l.set[email] = true
+		a := l.r.ask(l.f.Setup, l.vars(email))
+		l.r.step("%s: the account for %s is made first: %s", l.f.Name, email, a)
+	}
 	a := d.ask(l.f.Start, l.vars(email))
 	l.r.step("%s: the person asks for the email for %s on %s: %s", l.f.Name, email, d.name, a)
 	return a
@@ -317,13 +333,24 @@ func (l *linkRun) await(name, email string, n int) (link string, ok bool) {
 	return link, true
 }
 
+// dest is where a link leads: through a click-tracking wrapper, the link it
+// wraps.
+func (l *linkRun) dest(link string) string {
+	if t, ok := l.r.set.clickTarget(link); ok {
+		return t
+	}
+	return link
+}
+
 // scan opens a link the way a mail security scanner or a link preview does:
 // no cookies, a HEAD, then a GET, following redirects.
-func (l *linkRun) scan(link string) {
+func (l *linkRun) scan(link string) (fetched bool, saw string) {
 	d := l.r.device("a mail scanner", false)
 	h := d.open(http.MethodHead, link, nil)
 	g := d.open(http.MethodGet, link, nil)
-	l.r.step("%s: a mail scanner fetches the link: HEAD %s, GET %s", l.f.Name, h, g)
+	saw = fmt.Sprintf("HEAD %s, GET %s", h, g)
+	l.r.step("%s: a mail scanner fetches the link: %s", l.f.Name, saw)
+	return g.err == nil && g.status < 500, saw
 }
 
 // follow opens a link on a device and finishes the flow the way the page's
@@ -429,9 +456,12 @@ func linkScanner(r *Run) error {
 		if !ok {
 			continue
 		}
-		l.scan(link)
-		l.stays("A scanner opening the link does not finish the flow", email, "pending",
-			"Mail security scanners and link previews fetch every link in an email before the person reads it. A GET must only show a page; finishing takes a deliberate step (a POST from the page's button), or the scanner finishes the flow for whoever owns the inbox, and a one-time link is spent before the person clicks it.")
+		if ok, saw := l.scan(link); !ok {
+			l.r.skip("A scanner opening the link does not finish the flow", fmt.Sprintf("%s: the scanner's GET of the link did not load (%s), so whether a visit finishes the flow is not known.", l.f.Name, saw))
+		} else {
+			l.stays("A scanner opening the link does not finish the flow", email, "pending",
+				"Mail security scanners and link previews fetch every link in an email before the person reads it. A GET must only show a page; finishing takes a deliberate step (a POST from the page's button), or the scanner finishes the flow for whoever owns the inbox, and a one-time link is spent before the person clicks it.")
+		}
 		l.follow(l.home, link, email)
 		l.is("The person can still finish after a scanner opened the link", email, "done",
 			"The scanner's visit must not use the link up: the person clicking it afterwards has to be able to finish.")
@@ -453,7 +483,7 @@ func linkSuperseded(r *Run) error {
 		if !ok {
 			continue
 		}
-		if second == first {
+		if l.dest(second) == l.dest(first) {
 			l.r.skip("The older link stops working after a resend", l.f.Name+": the resend carried the same link, so there is no older link to refuse.")
 		} else {
 			l.follow(l.r.device("their phone", true), first, email)
@@ -494,12 +524,15 @@ func linkBadToken(r *Run) error {
 		again := l.r.device("a second browser", true)
 		_, conf := l.follow(again, link, email)
 		who, readable := l.signedIn(again)
+		const reuse = "A used link does not work twice"
+		const reuseWhy = "A link is spent once it has worked. Reusing it, from browser history, a forwarded email or a shared inbox, must not sign anyone in or repeat the action."
 		switch {
+		case conf.err != nil || conf.status >= 500:
+			l.r.check(reuse, false, fmt.Sprintf("%s: the second use of the link answered %s", l.f.Name, conf), "A used link has to be refused with a page that says so; a crash or a dropped connection is not a refusal.")
+		case conf.status >= 400:
+			l.r.check(reuse, true, fmt.Sprintf("%s: the second use was refused: %s", l.f.Name, conf), "")
 		case readable:
-			l.r.check("A used link does not work twice", who != strings.ToLower(email), fmt.Sprintf("%s: after the link was used a second time, %s is signed in as %q (the confirm answered %s)", l.f.Name, again.name, who, conf),
-				"A link is spent once it has worked. Reusing it, from browser history, a forwarded email or a shared inbox, must not sign anyone in or repeat the action.")
-		case conf.err == nil && conf.status >= 400:
-			l.r.check("A used link does not work twice", true, fmt.Sprintf("%s: the second use was refused: %s", l.f.Name, conf), "")
+			l.r.check(reuse, who != strings.ToLower(email), fmt.Sprintf("%s: the second use answered %s, and %s is then signed in as %q", l.f.Name, conf, again.name, who), reuseWhy)
 		default:
 			l.r.skip("A used link does not work twice", fmt.Sprintf("%s: the second use answered %s, and app.json has no links.%s.session to read whether it signed anyone in. Add session (who is signed in on a device), and this is checked.", l.f.Name, conf, l.f.Name))
 		}
@@ -515,6 +548,10 @@ func linkBadToken(r *Run) error {
 		}
 		a := l.home.ask(l.f.Expire, l.vars(late))
 		l.r.step("%s: time passes and the link expires: %s", l.f.Name, a)
+		if !a.ok() {
+			l.r.skip("An expired link does not finish the flow", fmt.Sprintf("%s: the expire request answered %s, so the link may not have expired.", l.f.Name, a))
+			continue
+		}
 		l.follow(l.home, old, late)
 		l.stays("An expired link does not finish the flow", late, "pending", "An expired link must be refused, with a way to ask for a new one.")
 	}
@@ -530,35 +567,63 @@ func linkOtherDevice(r *Run) error {
 			l.is("The link works on a device with no session", email, "done",
 				"People read email on their phone and asked on their computer. The link carries what is needed; it must not depend on a cookie from the browser that asked.")
 		}
-		// Someone else is signed in where the link is opened: a family
-		// computer, a support agent's screen.
-		shared := l.r.device("a shared computer", true)
-		other := l.address("other")
-		l.start(shared, other)
-		if u, _ := url.Parse(l.r.set.opts.App); u == nil || len(shared.c.Jar.Cookies(u)) == 0 {
-			l.r.skip("The link acts for its owner, not whoever is signed in", l.f.Name+": asking for the email set no cookie, so there is no signed-in session on the shared computer to mix up.")
-			continue
-		}
-		owner := l.address("owner")
-		l.start(l.r.device("the owner's computer", true), owner)
-		link, ok := l.await("The link acts for its owner, not whoever is signed in", owner, 1)
-		if !ok {
-			continue
-		}
-		l.follow(shared, link, owner)
-		l.is("The link acts for its owner, not whoever is signed in", owner, "done",
-			"The link belongs to the address it was sent to. Finishing the flow for the account that happens to be signed in on that computer finishes someone else's.")
-		l.stays("The signed-in account is not changed by someone else's link", other, "pending",
-			"The account signed in on the shared computer did not click its own link; it must not be verified or changed by another person's.")
+		l.sharedComputer()
 	}
 	return nil
 }
 
+// sharedComputer opens someone's link where another person is signed in: a
+// family computer, a support agent's screen.
+func (l *linkRun) sharedComputer() {
+	const owns = "The link acts for its owner, not whoever is signed in"
+	const stays = "The person signed in on the shared computer stays signed in as themselves"
+	shared := l.r.device("a shared computer", true)
+	other := l.address("other")
+	l.start(shared, other)
+	before, readable := l.signedIn(shared)
+	switch {
+	case readable && before != other:
+		why := fmt.Sprintf("%s: asking for the email did not sign %s in on that computer (it is signed in as %q), so there is no other person's session to mix up.", l.f.Name, other, before)
+		l.r.skip(owns, why)
+		l.r.skip(stays, why)
+		return
+	case !readable:
+		if u, _ := url.Parse(l.r.set.opts.App); u == nil || len(shared.c.Jar.Cookies(u)) == 0 {
+			why := l.f.Name + ": asking for the email set no cookie, and app.json has no links." + l.f.Name + ".session to read who is signed in, so there is no other person's session to mix up."
+			l.r.skip(owns, why)
+			l.r.skip(stays, why)
+			return
+		}
+	}
+	owner := l.address("owner")
+	l.start(l.r.device("the owner's computer", true), owner)
+	link, ok := l.await(owns, owner, 1)
+	if !ok {
+		return
+	}
+	l.follow(shared, link, owner)
+	l.is(owns, owner, "done",
+		"The link belongs to the address it was sent to. Finishing the flow for the account that happens to be signed in on that computer finishes someone else's.")
+	l.stays("The signed-in account is not changed by someone else's link", other, "pending",
+		"The account signed in on the shared computer did not click its own link; it must not be verified or changed by another person's.")
+	if !readable {
+		l.r.skip(stays, l.f.Name+": app.json has no links."+l.f.Name+".session, so who is signed in on the shared computer afterwards cannot be read.")
+		return
+	}
+	after, _ := l.signedIn(shared)
+	l.r.check(stays, after == other || after == "", fmt.Sprintf("%s: the shared computer was signed in as %s; after %s's link it is signed in as %q", l.f.Name, other, owner, after),
+		"Opening a link must not swap the session of whoever is at the computer for the link owner's: the next person to sit down is in the owner's account. Finish the owner's flow, and let them sign in themselves (or sign the other person out first).")
+}
+
 func linkUndeliverable(r *Run) error {
 	b := senderOf(r.mail.prov)
+	const told = "The app tells the person the email could not be delivered"
+	const again = "Asking again for a bounced address is handled"
 	for _, l := range r.linkFlows() {
 		if _, ok := l.f.State.Values["undeliverable"]; !ok {
-			r.skip("The app tells the person the email could not be delivered", fmt.Sprintf("%s: links.%s.state.values has no \"undeliverable\", the state the app shows when the provider bounced its email. Add it, and this is checked.", l.f.Name, l.f.Name))
+			why := fmt.Sprintf("%s: links.%s.state.values has no \"undeliverable\", the state the app shows when the provider bounced its email. Add it, and this is checked.", l.f.Name, l.f.Name)
+			r.skip(told, why)
+			r.skip(again, why)
 			continue
 		}
 		email := l.address("bounce")
@@ -567,9 +632,17 @@ func linkUndeliverable(r *Run) error {
 		r.mail.mu.Unlock()
 		r.step("%s: %s will bounce at %s", l.f.Name, email, r.mail.prov.Info().Title)
 		l.start(l.home, email)
-		// The bounce webhook comes when the provider gives up, after the
-		// send: deliver what is held until the app's state moves.
-		end := time.Now().Add(time.Duration(r.app.WaitSeconds) * time.Second)
+		if l.mail(email, 1) == nil {
+			why := fmt.Sprintf("%s: the app sent no email to %s, so there was nothing to bounce.", l.f.Name, email)
+			r.skip(told, why)
+			r.skip(again, why)
+			continue
+		}
+		// The bounce comes when the provider gives up, after the send (the
+		// Postmark mock waits 3 seconds): deliver what is held until the
+		// app's state moves.
+		wait := max(time.Duration(r.app.WaitSeconds)*time.Second, 8*time.Second)
+		end := time.Now().Add(wait)
 		got := ""
 		for {
 			r.flush()
@@ -580,11 +653,22 @@ func linkUndeliverable(r *Run) error {
 		}
 		if !known(l.f.State, got) {
 			_, a := l.state(email)
-			r.skip("The app tells the person the email could not be delivered", l.f.Name+": "+unreadable(l.f.State, got, a))
+			r.skip(told, l.f.Name+": "+unreadable(l.f.State, got, a))
+			r.skip(again, l.f.Name+": "+unreadable(l.f.State, got, a))
 			continue
 		}
-		r.check("The app tells the person the email could not be delivered", got == "undeliverable", fmt.Sprintf("%s: %s is %s after the bounce", l.f.Name, email, got),
+		r.check(told, got == "undeliverable", fmt.Sprintf("%s: %s is %s %s after the send", l.f.Name, email, got, wait),
 			"A bounced address never gets the link. An app that keeps saying \"check your inbox\" leaves the person waiting for an email that will never come; it should say the address could not be reached and let them correct it.")
+		if got != "undeliverable" {
+			r.skip(again, l.f.Name+": the app never showed the bounce, so asking again was not tried.")
+			continue
+		}
+		// The address is now inactive: the provider refuses the next send to
+		// it at once (Postmark: 422, ErrorCode 406).
+		a := l.start(l.home, email)
+		after, _ := l.state(email)
+		r.check(again, a.err == nil && a.status < 500 && after == "undeliverable", fmt.Sprintf("%s: asking again answered %s; %s is then %s", l.f.Name, a, email, after),
+			"Once an address has bounced, the provider refuses mail to it outright. The app must expect that refusal (it is not an outage to retry or a crash), and keep telling the person the address does not work.")
 	}
 	return nil
 }
@@ -600,32 +684,81 @@ func linkResendAbuse(r *Run) error {
 			if got := l.r.until(l.f.State, l.vars(known), "done"); got != "done" {
 				l.r.skip(enumeration, fmt.Sprintf("%s: %s did not become an account (it is %s), so there is no known account to probe for.", l.f.Name, known, got))
 			} else {
-				unknown := l.address("unknown")
-				a1, a2 := l.start(probe, known), l.start(probe, unknown)
-				same := a1.err == nil && a2.err == nil && a1.status == a2.status &&
-					strings.ReplaceAll(a1.raw, known, "{email}") == strings.ReplaceAll(a2.raw, unknown, "{email}")
-				l.r.check(enumeration, same, fmt.Sprintf("%s: for an address with an account: %s; for one without: %s", l.f.Name, a1, a2),
+				u1, u2 := l.address("unknown"), l.address("unknown")
+				k, a1, a2 := l.start(probe, known), l.start(probe, u1), l.start(probe, u2)
+				same, saw := sameReply(k, known, a1, u1, a2, u2)
+				l.r.check(enumeration, same, fmt.Sprintf("%s: %s", l.f.Name, saw),
 					"The answer to \"send me the link\" must read the same whether or not the address has an account, or anyone can test a list of addresses against the app. Send a different email instead (\"you already have an account\").")
 			}
 		}
 		flood := l.address("flood")
 		const asks = 8
-		refused := 0
+		refused, broken := 0, 0
 		for range asks {
-			if a := l.start(probe, flood); a.err == nil && a.status == http.StatusTooManyRequests {
+			switch a := l.start(probe, flood); {
+			case a.err != nil || a.status >= 500:
+				broken++
+			case a.status == http.StatusTooManyRequests:
 				refused++
 			}
 		}
-		l.r.sleep(time.Duration(l.r.app.WaitSeconds) * time.Second / 4)
-		got := len(l.sentTo(flood))
-		if got == 0 && refused == 0 {
-			l.r.skip("Resends are rate-limited", fmt.Sprintf("%s: %d requests for %s sent no email and none was refused, so whether the app limits them is not known.", l.f.Name, asks, flood))
+		const limited = "Resends are rate-limited"
+		if broken > 0 {
+			l.r.skip(limited, fmt.Sprintf("%s: %d of %d requests for %s failed outright, so whether the app limits them is not known.", l.f.Name, broken, asks, flood))
 			continue
 		}
-		l.r.check("Resends are rate-limited", refused > 0 || got < asks, fmt.Sprintf("%s: %d requests for %s in a row sent %d emails; %d were refused with 429", l.f.Name, asks, flood, got, refused),
+		// Give every accepted request time to send its email.
+		end := time.Now().Add(time.Duration(l.r.app.WaitSeconds) * time.Second)
+		for len(l.sentTo(flood)) < asks-refused && time.Now().Before(end) && l.r.ctx.Err() == nil {
+			l.r.sleep(200 * time.Millisecond)
+		}
+		got := len(l.sentTo(flood))
+		if got == 0 && refused == 0 {
+			l.r.skip(limited, fmt.Sprintf("%s: %d requests for %s sent no email and none was refused, so whether the app limits them is not known.", l.f.Name, asks, flood))
+			continue
+		}
+		l.r.check(limited, refused > 0 || got < asks, fmt.Sprintf("%s: %d requests for %s in a row sent %d emails within %ds; %d were refused with 429", l.f.Name, asks, flood, got, l.r.app.WaitSeconds, refused),
 			"Each request sends an email from your domain. Without a limit, anyone can flood an inbox in your name and spend your sending reputation and quota.")
 	}
 	return nil
+}
+
+// sameReply compares the reply for an address with an account against the
+// replies for two without. What differs between the two without (a request
+// id, a timestamp) is not evidence and is left out; the address itself is
+// normalised away.
+func sameReply(k answered, known string, a1 answered, u1 string, a2 answered, u2 string) (bool, string) {
+	saw := fmt.Sprintf("for an address with an account: %s; for one without: %s", k, a1)
+	if k.err != nil || a1.err != nil || a2.err != nil {
+		return false, saw
+	}
+	if k.status != a1.status {
+		return false, saw
+	}
+	norm := func(a answered, addr string) any {
+		var v any
+		if err := json.Unmarshal([]byte(strings.ReplaceAll(a.raw, addr, "{email}")), &v); err != nil {
+			return strings.ReplaceAll(a.raw, addr, "{email}")
+		}
+		return v
+	}
+	nk, n1, n2 := norm(k, known), norm(a1, u1), norm(a2, u2)
+	m1, ok1 := n1.(map[string]any)
+	m2, ok2 := n2.(map[string]any)
+	mk, okk := nk.(map[string]any)
+	if ok1 && ok2 && okk {
+		for key := range m1 {
+			if !reflect.DeepEqual(m1[key], m2[key]) { // varies by request: not evidence
+				delete(m1, key)
+				delete(mk, key)
+			}
+		}
+		return reflect.DeepEqual(mk, m1), saw
+	}
+	if !reflect.DeepEqual(n1, n2) { // a text reply that varies by request: compare status only
+		return true, saw
+	}
+	return reflect.DeepEqual(nk, n1), saw
 }
 
 // --- links in captured messages ------------------------------------------

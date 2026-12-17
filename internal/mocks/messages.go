@@ -551,13 +551,17 @@ func (p *postmark) Reset() {
 func (p *postmark) Info() Info {
 	return Info{Name: "postmark", Title: "Postmark", Kind: "email",
 		Override: []string{"postmark.js: new ServerClient(token, {requestHost: '127.0.0.1:<port>', useHttps: false})", "postmarker (Python) and the Ruby gem take a host setting; check the one you use"},
-		Webhooks: "Bounce, Delivery, SpamComplaint, SubscriptionChange, Open and Click webhooks, shaped like Postmark's documented examples. Postmark does not sign webhooks, so neither does the mock. A non-2xx answer is retried on Postmark's documented schedule (1, 5, 10, 10, 10, 15 minutes) compressed to seconds, with X-PM-Retries-Remaining and a stable X-PM-Webhook-Trace-Id",
+		Webhooks: "Bounce, Delivery, SpamComplaint, SubscriptionChange, Open and Click webhooks, shaped like Postmark's documented examples. Postmark does not sign webhooks, so neither does the mock. A 5xx, 408 or 429 answer or a network failure is retried (any other 4xx is dropped, as documented) on Postmark's documented schedule (1, 5, 10, 10, 10, 15 minutes) compressed to seconds, with X-PM-Retries-Remaining and a stable X-PM-Webhook-Trace-Id",
 		Limits: []string{
 			"Evidence for every behaviour is in docs/mocks/postmark-observed.md: observed on a Postmark sandbox server, or documented",
 			"Any From address is accepted unless mocks.services.postmark.senders lists the confirmed ones; then any other From is 422 ErrorCode 400, as Postmark answers an unconfirmed sender",
 			"A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)",
 			"A bounce is reported 3 seconds after the send (Postmark took about a minute, observed); until then the message is Sent and the address still takes mail. A delivered message can bounce later with the bounce mocks event. Hold and release the webhooks (webhooks_hold, webhooks_release) for a longer wait",
-			"With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it); each visit records a click for the message's first recipient",
+			"With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it). The redirect always works; recording the visit as a Click for the message's first recipient is Pro. One message keeps at most 1000 opens and 1000 clicks; past that a visit still redirects and records nothing, and an open or click event is refused",
+			"A bounce-testing message has no Transient entries in MessageEvents before its bounce; Postmark showed several (observed, Q2_details_transient)",
+			"A suppression made through the API takes effect at once; Postmark took up to a minute (observed, R7)",
+			"An unknown status value in a message search is refused with 422 ErrorCode 700; Postmark ignored it and returned every message (observed, Q1)",
+			"A bounce comes 3 seconds after the send, so to receive it late or out of order, hold the webhooks, send, wait until the Bounce is held (the status shows the held webhooks), then release them",
 			"inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event",
 			"Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams",
 			"A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup",
@@ -773,7 +777,7 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 		}
 		msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
 		ev := object{"Recipient": bare(a), "Type": "Delivered", "ReceivedAt": pmTime(at), "Details": object{"DeliveryMessage": "smtp;250 2.0.0 OK (agnt mock)", "DestinationServer": "", "DestinationIP": ""}}
-		e := object{"RecordType": "Delivery", "MessageStream": stream, "ServerID": 1, "MessageID": id, "Recipient": bare(a), "Tag": str(m["Tag"]), "DeliveredAt": pmSubmitted(at), "Details": "smtp;250 2.0.0 OK (agnt mock)", "Metadata": meta}
+		e := object{"RecordType": "Delivery", "MessageStream": stream, "ServerID": 1, "MessageID": id, "Recipient": bare(a), "Tag": str(m["Tag"]), "DeliveredAt": pmSubmitted(at), "Details": "smtp;250 2.0.0 OK (agnt mock)", "Metadata": pmRedactMeta(meta)}
 		msg.events = append(msg.events, ev)
 		p.emitPM(eventID, "Delivery", e)
 	}

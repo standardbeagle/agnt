@@ -32,12 +32,14 @@ type accounts struct {
 
 type account struct {
 	status string // pending, verified, bounced
+	reset  bool   // finished a password reset
 	latest string // the newest token
 	asker  string // the session of the browser that signed up
 }
 
 type linkToken struct {
 	email   string
+	reset   bool
 	used    bool
 	expired bool
 }
@@ -70,8 +72,9 @@ func (a *accounts) signIn(w http.ResponseWriter, email string) string {
 	return sid
 }
 
-// mail sends through the Postmark mock, outside the lock.
-func (a *accounts) mail(to, subject, body, link string) {
+// mail sends through the Postmark mock, outside the lock, and returns its
+// status.
+func (a *accounts) mail(to, subject, body, link string) int {
 	host := a.web
 	if a.bugs["prod_links"] {
 		host = "https://app.example.com"
@@ -91,9 +94,12 @@ func (a *accounts) mail(to, subject, body, link string) {
 	req.Header.Set("X-Postmark-Server-Token", "POSTMARK_API_TEST")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if resp, err := a.client.Do(req); err == nil {
-		resp.Body.Close()
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return 0
 	}
+	resp.Body.Close()
+	return resp.StatusCode
 }
 
 func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -139,7 +145,10 @@ func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u.latest = tok
 		a.tokens[tok] = &linkToken{email: email}
 		a.mu.Unlock()
-		a.mail(email, "Confirm your address", "Confirm your address to finish signing up.", "/verify?token="+tok)
+		if code := a.mail(email, "Confirm your address", "Confirm your address to finish signing up.", "/verify?token="+tok); code != 200 && a.bugs["crash_on_406"] {
+			reply(500, map[string]string{"error": "email provider failed"})
+			return
+		}
 		reply(200, map[string]string{"status": "check your email"})
 	case r.URL.Path == "/verify":
 		if (r.Method == "GET" || r.Method == "HEAD") && !a.bugs["consume_on_get"] {
@@ -173,8 +182,60 @@ func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		t.used = true
 		a.users[target].status = "verified"
-		a.signIn(w, target)
+		// Sign in the link's owner only where nobody else is signed in: on a
+		// shared computer the person at it keeps their own session.
+		if who := a.sessions[a.session(r)]; who == "" || who == target || a.bugs["takes_over_session"] {
+			a.signIn(w, target)
+		}
 		reply(200, map[string]string{"status": "verified"})
+	case r.URL.Path == "/test/users" && r.Method == "POST":
+		var in struct{ Email string }
+		json.NewDecoder(r.Body).Decode(&in)
+		a.mu.Lock()
+		a.users[strings.ToLower(in.Email)] = &account{status: "verified"}
+		a.mu.Unlock()
+		reply(200, map[string]string{"status": "made"})
+	case r.URL.Path == "/reset" && r.Method == "POST":
+		// A reset link goes only to an existing account; the reply is the
+		// same either way.
+		var in struct{ Email string }
+		json.NewDecoder(r.Body).Decode(&in)
+		email := strings.ToLower(in.Email)
+		a.mu.Lock()
+		u := a.users[email]
+		tok := ""
+		if u != nil {
+			tok = randHex(16)
+			a.tokens[tok] = &linkToken{email: email, reset: true}
+		}
+		a.mu.Unlock()
+		if tok != "" {
+			a.mail(email, "Reset your password", "Choose a new password.", "/reset/confirm?token="+tok)
+		}
+		reply(200, map[string]string{"status": "if that address has an account, we sent a link"})
+	case r.URL.Path == "/reset/confirm":
+		if r.Method == "GET" || r.Method == "HEAD" {
+			fmt.Fprintf(w, `<form method="post"><input name="password"><button>Save</button></form>`)
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		t := a.tokens[r.URL.Query().Get("token")]
+		if t == nil || !t.reset || t.used || t.expired {
+			reply(400, map[string]string{"error": "this link has expired or was already used"})
+			return
+		}
+		t.used = true
+		a.users[t.email].reset = true
+		reply(200, map[string]string{"status": "password changed"})
+	case r.URL.Path == "/test/reset":
+		a.mu.Lock()
+		st := "none"
+		if u := a.users[strings.ToLower(r.URL.Query().Get("email"))]; u != nil {
+			st = map[bool]string{true: "changed", false: "unchanged"}[u.reset]
+		}
+		a.mu.Unlock()
+		reply(200, map[string]string{"status": st})
 	case r.URL.Path == "/me":
 		a.mu.Lock()
 		who := a.sessions[a.session(r)]
@@ -287,6 +348,8 @@ func TestLinkPlaybooksCatchTheirBug(t *testing.T) {
 		{"link-other-device", "verifies_session_user", "The link acts for its owner, not whoever is signed in"},
 		{"link-other-device", "verifies_session_user", "The signed-in account is not changed by someone else's link"},
 		{"link-undeliverable", "ignores_bounce", "The app tells the person the email could not be delivered"},
+		{"link-undeliverable", "crash_on_406", "Asking again for a bounced address is handled"},
+		{"link-other-device", "takes_over_session", "The person signed in on the shared computer stays signed in as themselves"},
 		{"link-resend-abuse", "leaks_account", "The reply does not show whether an account exists"},
 		{"link-resend-abuse", "no_resend_limit", "Resends are rate-limited"},
 	}
@@ -345,4 +408,43 @@ func TestLinkPlaybooksFollowTrackingLinks(t *testing.T) {
 		}
 		t.Errorf("a scanner through a tracking link was not caught:\n%s", dump(rep))
 	})
+}
+
+// A flow that emails only existing accounts (a password reset) runs once
+// setup makes the account: without it nothing is sent and every check would
+// be not checked.
+func TestLinkFlowSetupMakesTheAccount(t *testing.T) {
+	const resetJSON = `{"links": [{"name": "reset",
+	  "setup": {"method": "POST", "path": "/test/users", "body": {"email": "{email}"}},
+	  "start": {"method": "POST", "path": "/reset", "body": {"email": "{email}"}},
+	  "state": {"path": "/test/reset?email={email}", "field": "status", "values": {"done": ["changed"], "pending": ["unchanged"]}},
+	  "link": "/reset/confirm"}], "wait_seconds": 5}`
+	set := openAccounts(t)
+	write(t, set.opts.ProjectDir, AppFile, resetJSON)
+	rep := play(t, set, "link-scanner", 9)
+	for _, c := range rep.Checks {
+		if c.Result != "passed" {
+			t.Errorf("%q is %s:\n%s", c.Name, c.Result, dump(rep))
+		}
+	}
+}
+
+// A reply that differs only in what varies from request to request (an id,
+// a time) does not show whether an account exists; one that differs in what
+// it says does.
+func TestSameReplyIgnoresWhatVaries(t *testing.T) {
+	ans := func(code int, body string) answered { return answered{status: code, raw: body} }
+	k := ans(200, `{"status":"sent","request_id":"r1","to":"k@x.test"}`)
+	a1 := ans(200, `{"status":"sent","request_id":"r2","to":"u1@x.test"}`)
+	a2 := ans(200, `{"status":"sent","request_id":"r3","to":"u2@x.test"}`)
+	if same, saw := sameReply(k, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); !same {
+		t.Fatalf("a request id that varies counted as a difference: %s", saw)
+	}
+	leak := ans(200, `{"status":"already registered","request_id":"r1","to":"k@x.test"}`)
+	if same, _ := sameReply(leak, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); same {
+		t.Fatal("a different message for an existing account was not caught")
+	}
+	if same, _ := sameReply(ans(409, `{}`), "k@x.test", ans(200, `{}`), "u1@x.test", ans(200, `{}`), "u2@x.test"); same {
+		t.Fatal("a different status was not caught")
+	}
 }

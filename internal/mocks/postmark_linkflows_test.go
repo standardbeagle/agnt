@@ -185,3 +185,15 @@ func TestPostmarkOpensAPIView(t *testing.T) {
 		}
 	}
 }
+
+// W1: the Delivery webhook has the documented example's shape, and its
+// Metadata is redacted like every other webhook's.
+func TestPostmarkDeliveryWebhookShape(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("d@example.com", `"Metadata":{"key":"sk_test_abcdefghijkl123"}`)
+	h := r.pmHook("Delivery")
+	pmSameShape(t, "Delivery webhook", h, pmFixture(t, "W1_Delivery").Payload)
+	if m := asMap(h["Metadata"]); strings.Contains(str(m["key"]), "abcdefghijkl") {
+		t.Fatalf("the Delivery webhook's Metadata is not redacted: %v", m)
+	}
+}

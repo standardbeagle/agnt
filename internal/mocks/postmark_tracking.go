@@ -80,8 +80,10 @@ func (srv *Server) serveTracked(w http.ResponseWriter, r *http.Request) bool {
 	}
 	srv.mu.Lock()
 	t, found := p.tracked[r.URL.Path]
-	if found && r.Method == http.MethodGet {
-		if m := p.message(t.msg); m != nil && len(m.delivered) > 0 {
+	// The redirect always works, as the link in a real email does; recording
+	// the click (a simulated event, with its webhook) is Pro.
+	if found && r.Method == http.MethodGet && srv.advanced() {
+		if m := p.message(t.msg); m != nil && len(m.delivered) > 0 && len(m.clicks) < pmMaxTracking {
 			p.recordClick(m, m.delivered[0], t.link, t.where, srv.set.Now())
 		}
 	}
@@ -93,6 +95,11 @@ func (srv *Server) serveTracked(w http.ResponseWriter, r *http.Request) bool {
 	http.Redirect(w, r, t.link, http.StatusFound)
 	return true
 }
+
+// pmMaxTracking caps the opens, and the clicks, kept for one message. A
+// mocks event past it is refused; a visit to a tracking link past it still
+// redirects but records no click (Info().Limits says so).
+const pmMaxTracking = 1000
 
 // pmBounceAfter is how long after the send the mock reports a bounce.
 // Postmark took about a minute for its bounce-testing addresses (observed,
@@ -123,18 +130,18 @@ func (p *postmark) bounceLater(f func()) {
 func (p *postmark) bounce(kind *pmKind, raw object, msg *pmMessage, a, stream, eventID string, meta any) object {
 	at := p.srv.set.Now()
 	deactivates := kind.Type == "HardBounce"
-	if deactivates {
-		p.suppress(stream, a, "HardBounce", "Recipient", at)
-	}
+	changed := deactivates && p.suppress(stream, a, "HardBounce", "Recipient", at)
 	b := p.recordBounce(kind, raw, msg.id, a, stream, at, deactivates)
 	e := object{}
 	maps.Copy(e, b.info)
-	e["BouncedAt"], e["Metadata"], e["Content"] = pmSubmitted(at), meta, pmBounceDump(b)
+	e["BouncedAt"], e["Metadata"], e["Content"] = pmSubmitted(at), pmRedactMeta(meta), pmBounceDump(b)
 	msg.events = append(msg.events, object{"Recipient": bare(a), "Type": "Bounced", "ReceivedAt": pmTime(at), "Details": object{"Summary": kind.Desc, "BounceID": pmBounceIDText(b.id)}})
 	p.emitPM(eventID, "Bounce", e)
-	if deactivates {
+	if changed {
 		// Documented: a hard bounce is also a SubscriptionChange (the
-		// documented example is one, Origin Recipient).
+		// documented example is one, Origin Recipient). An address already
+		// suppressed (a second bounce, or a complaint first) changes
+		// nothing, so no SubscriptionChange contradicts the dump.
 		p.subscriptionChange(stream, a, msg.id, true, "HardBounce", "Recipient")
 	}
 	return e
