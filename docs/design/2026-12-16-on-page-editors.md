@@ -1,0 +1,596 @@
+# On-page editors: multi-select, visual effect editors, font picker, breakpoint preview, panel layout
+
+Status: spec for review, 2026-12-16. This is revision 4, revised after three judge rounds. The last four items in the final round (marked †) were changed after judging and have not been scored. Nothing here is built.
+
+It extends Inspect:
+- the style editor, `internal/proxy/scripts/style-editor.js`;
+- the quick palette, `palette.js`;
+- the resize handles, `transform.js`.
+
+The bar is a designer choosing this over Figma or Webflow for edits on a live page, and it shipping without emergency patches after launch.
+
+## 0. What exists, and the invariants every editor keeps
+
+This spec builds on Inspect as it is after commit `d0ba535d`.
+
+**Queue.** Each selected element has one change queue. `state.changes` holds `{property, scope, original, current, token, source, resize?}`, and `state.originalValues` is keyed `property|scope`.
+
+**History.** There is one undo and redo history across elements: `state.history` and `state.redo`.
+
+**Attach.** Attach makes one `style-edit` attachment per element. Two formatters word it for the AI:
+- `indicator.js`, in `handleSend`;
+- `cmd/agnt/overlay_format.go`, which is what `agnt run` types into the terminal.
+
+**Scopes.**
+- Base (inline).
+- `:hover`, `:focus-visible` and `:active`.
+- `@media`.
+
+Scoped previews go in `#__devtool_scoped_edits`; base resizes go in the override store.
+
+**Authored source.** `authoredSource` names the rule a value comes from. It covers:
+- nesting;
+- shorthands;
+- `@media`;
+- `shared`, the count of other elements the rule styles.
+
+**Rows.** `detectControlType` picks the row type. `box-shadow`, `background-image`, `grid-template-*` and `font-family` are text rows today.
+
+**Panel.** The panel is a fixed 360 px wide.
+
+**Responsive mode.** It renders the page in a separate live iframe at a set width.
+
+### Invariants
+
+The sweep in `jstest/inspect-queue.test.js` must cover every one of these for each new edit kind.
+
+- **I1. Page, queue and AI agree** after every step:
+  - edit;
+  - undo and redo;
+  - Attach, and undo after Attach;
+  - Reset All and row reset;
+  - Re-select;
+  - leaving the page.
+- **I2. Exact undo.** Every committed adjustment is one history step, and undo puts back exactly the state before it. Committed adjustments are:
+  - a drag released;
+  - a field committed;
+  - a picker choice;
+  - a layer, stop or track added, removed or toggled.
+
+  This holds after Attach too. Undo after Attach restores the page, including a turned-off shadow layer, and warns that the attachment still carries the change, as Inspect does now.
+- **I3. No silent rewrite.**
+  - An editor emits only values it produced on purpose.
+  - A change that cannot be previewed on the page is refused with a notice and never queued.
+  - A change whose rule cannot be named (a cross-origin sheet) is previewed and queued, and its `rule:` line says the rule could not be read.
+- **I4. Both formatters agree.** Every new AI line goes into both formatters, with a test in `cmd/agnt/overlay_format_test.go` and one in the indicator jsdom tests. Go fields are named per section.
+- **I5. Correctness over speed.** Nothing caches computed values across edits. Any cap is a refusal with a count, never a silent cut. The capped things are fonts listed, grid tracks overlaid, selection size and message size.
+- **I6. Editors read the value they edit faithfully.**
+  1. They start from the most authored value available: the queued `current`, then agnt's own preview, then the inline style, then `authoredSource(...).value`.
+  2. If none exists (`source.none`), they start from the computed value.
+  3. A property set to `none` or never set opens on an empty model. Add the first shadow, stop or track from there.
+  4. A value that cannot be read at all falls back to the text row, with a notice.
+
+## 1. Multi-select
+
+### Selecting
+
+- **Shift+click** while picking adds an element; Shift+click on a selected one removes it.
+- **Select matching**, in the title bar, opens a chooser. It lists the current element's tag and each of its classes with how many elements on the page have it, for example `.card 12`, `.is-active 1`, `.p-4 214`. The user ticks which must match, and the count updates. There is no heuristic, so a state class such as `is-active` or a utility such as `p-4` is only part of the match when the user ticks it.
+- **Ctrl/Cmd+A** opens the same chooser with the tag and every class ticked, but only while focus is in the panel and not in a text field.
+- **Cap.** The selection is capped at 200. Adding beyond that is refused with a count.
+
+### Where an edit goes
+
+**Per element, the default.** Each element gets its own change. The `shared:` line stays whenever the rule also styles unselected elements.
+
+**Rule edit, opt-in.**
+- **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
+- **Add to a rule** is offered for a property no shared rule declares yet. It lists the readable rules that match every selected element, ordered by how few other elements each also matches, and the user picks one.
+- Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
+- The button is hidden when that rule is in a cross-origin sheet, since it cannot be read.
+
+**Previewing a rule edit.** The rule is edited in place, with `rule.style.setProperty(property, value, priority)` on that `CSSRule`, so the preview has exactly the rule's cascade:
+- layer;
+- `@media` / `@supports` / `@container`;
+- specificity;
+- source order.
+
+The page then shows what the source change will do: elements where a stronger rule wins stay unchanged on the page, as they will in the source.
+
+- **Restoring the rule.** † Each history step saves the rule's declaration block (`rule.style.cssText`) as it was before that step.
+  - **Undo.** Undo is last-in-first-out, so undoing the newest step writes that snapshot back exactly, shorthands included.
+  - **Resetting one row** (not last-in-first-out) restores only that property. It writes back the property's value and priority from the snapshot taken before the rule's first edit. When that property was written as part of a shorthand (`padding`, `background`) and no other edited property shares the shorthand, the shorthand text is written back instead. Otherwise the property is written as a longhand, with a notice saying so.
+- **State and width scopes.** A rule edit in a `:hover` or `@media` scope edits the page's own rule for that state or width, found by `authoredSource` with that scope. If there is none, only per-element edits are offered.
+
+**Revalidation.**
+- **When:**
+  - at once, from a `MutationObserver` on the document that watches `<style>` and `<link>` nodes being added, removed or changed;
+  - at Attach;
+  - on each edit;
+  - when the tab becomes visible again.
+- **What is checked:**
+  - the rule still belongs to a sheet in the document;
+  - its `selectorText` and enclosing condition text are unchanged;
+  - the declaration still holds the value agnt wrote.
+- **After Attach.** † An attached rule edit belongs to the AI, which will rewrite the rule and so set off HMR. Revalidation therefore stops for it, and it is never converted. Only rule edits not yet attached are revalidated.
+- **If it fails** (HMR replaced or rewrote the sheet before Attach), the conversion happens at once:
+  - the edit becomes per-element changes on the members still on the page, each with an agnt preview, so the page keeps showing it (I1);
+  - the mapping is recorded in the history step, so undo reverts the per-element changes it became;
+  - a notice says `The stylesheet was reloaded; the change now applies to the 3 elements selected when you made it`.
+
+**Utility classes.** When the rule matches more than three times the selection, or matches elements of other tags, Apply to the rule asks first. Example: `.p-4 styles 214 elements on this page (div, section, a …). Change all of them?`
+
+**Rule edits combined with per-element changes.**
+- A per-element change and a rule edit on the same property and scope can coexist. The per-element preview is written to win: inline, and `!important` when the rule's declaration, or any rule winning for that element, is `!important`. The page therefore shows the per-element value, and both are attached.
+- The AI line on the per-element change says `    note: this element also overrides the rule edit for .card below`.
+- When Apply to the rule is chosen while selected elements already have per-element changes to that property, a choice is offered: `Keep their own values` or `Drop them so the rule shows`. Dropping is part of the same history step.
+
+**Undo** is strictly history order. One step can hold several sub-changes (several elements, or a rule edit plus dropped per-element changes). Undo reverts all of them, in reverse.
+
+**Data model.**
+- Per-element changes stay in each element's ledger.
+- Rule edits live in `state.ruleEdits`, a list of `{rule (the CSSRule), selector, property, scope, original, priority, current, source, matches, members}`.
+- Attach covers every element with queued changes, selected or not.
+
+### Grouping, so a 200-element edit is one message, not 200
+
+- **One block per identical change.** Per-element changes with the same property, scope, original, current and rule are attached as one `style-edit` block.
+- **Every element is listed**, one line each: selector, tag, id, classes, and text cut to 40 characters, marked with `…`. No element is ever left out, so at the 200-element cap a block is about 20 KB.
+- **Message size.** A whole message over 64 KB (several large blocks) is refused before sending, with the reason. The user can send the attachments in several messages, since each chip in the panel can be sent on its own.
+- **Go fields:**
+  - `attachmentInfo.StyleElements []styleElement`;
+  - `StyleSelection {Selected int}`;
+  - a new attachment type `style-rule-edit` with `Selector, Source, Changes, Matches, Members`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
+
+### Mixed values
+
+- **A scalar row** whose elements differ shows `Mixed`. Typing sets all of them.
+- **Scrubbing** adds the same delta only when every value has the same unit. Otherwise it is refused with `Mixed units; type a value to set all`.
+- **A structured row** (shadow, gradient, tracks, font) shows `Mixed: 3 different values` and offers two choices:
+  - **Set all to this element's value**, using the primary (first-selected) element, as one step;
+  - **Edit one at a time**, which narrows the selection to the primary.
+- Lists are never merged.
+
+### Handles with several selected
+
+- **Contained elements.** A selection where one element contains another is refused: `Move or resize the outer element only`.
+- **Resize** adds the same width and height delta to every element. An element sized `auto`, `%` or `fr` on that axis gets an explicit length: its current size plus the delta, in px.
+  - Its AI line says `was auto; now a fixed 240px`.
+  - The drag's notice lists those elements, so the switch to a fixed size is never silent.
+- **Layout.** The elements stay in the layout, so their positions come from the layout as it reflows. That is the live-page equivalent of a group resize: there are no absolute positions to scale.
+- **Move** writes the same `transform: translate()` offset to each element, like a single move today, and is described to the AI as a move to place in the layout.
+- **History.** Each drag is one history step.
+
+### With Show at this width
+
+In v1 a multi-selection opening Show at this width narrows to the primary element, with a notice.
+
+### Tests
+
+**jsdom:**
+- Per element is the default, and the `shared:` line is kept.
+- Apply to the rule edits the `CSSRule` in place. A more specific rule still wins on the page.
+- Rule identity holds across two identical `.card` rules in different `@layer`s.
+- A replaced sheet converts a rule edit at once to previewed per-element changes, with a notice. Undo reverts the converted changes.
+- Restoring the saved `cssText` brings a shorthand back exactly.
+- The Select matching chooser and its counts.
+- The utility confirm appears.
+- Keep and Drop for overlapping per-element changes.
+- Mixed, including the units refusal.
+- Set all to this element's value.
+- An identical change across 3 elements is one block. All 200 elements are listed. The 64 KB refusal.
+- The contained-element refusal.
+- An auto-sized element becomes a fixed length, with its AI line.
+- The 200-element cap.
+- Ctrl+A in a text field selects text, not elements.
+
+**The sweep:** kinds `multi (per element)` and `multi (rule edit)`.
+
+**chromee2e:** 6 cards, 3 selected.
+- A padding change shows on those 3, and the AI line carries `shared:`.
+- Apply to the rule then shows on all 6 except one whose `#id` rule wins, which is unchanged on the page.
+- The attachment is one `style-rule-edit`.
+
+**Go:** block grouping, the element list and `style-rule-edit`.
+
+**Done when** all of the above pass, and each of these mutations fails a test:
+- rule edits made the default;
+- identity by selector text;
+- previewing through a scoped copy rule instead of in place.
+
+## 2. Visual editors: box-shadow and text-shadow, gradients, grid tracks
+
+### 2.0 Shared base
+
+**Tokenizer.** One CSS tokenizer (CSS Syntax Level 3) feeds one parser per editor. Idents keep their case: custom property names and grid line names are case-sensitive.
+
+**Guard on open: semantic, not textual, on the element itself.** No clone is inserted, so sibling selectors, ids, observers and grid context are untouched. In one synchronous task, so the page never paints the probe, the guard:
+1. reads the element's computed value for the property;
+2. writes `serialise(parse(v))` through the same preview path the edit would use: inline, or the scoped rule for a state or width;
+3. sets `transition: none` inline for the moment;
+4. reads the computed value again;
+5. restores both.
+
+The probe write uses `!important` inline (or in the scoped rule), so nothing in the page overrides it. † A sentinel value known to differ is written first. If the computed value does not change for it, the preview cannot show this property here. The editor then refuses with `this property cannot be previewed on this element` (I3).
+
+The guard also compares the specified value. The CSSOM's specified value after the write is re-parsed, and must equal the model. That catches a misread that renders the same, such as `minmax(0, 1fr)` read as `1fr`, or a % read as px, where the computed track sizes would still match.
+
+The outcome:
+- **Equal** means the editor read the value faithfully, whatever order or form the CSSOM used.
+- **Unequal** means the visual editor is not offered, and the row keeps its text editor with a notice.
+
+**Scopes.**
+- A `:hover`, `:focus-visible` or `:active` scope is probed under the forced-state attribute Inspect already uses.
+- A width scope whose `@media` is not true at the current width cannot be probed. There the guard is the model round-trip plus the field-semantics tables only, and the editor says `checked without the page: this width is not active here`.
+
+**Guard on emit.**
+- **Model check.** `parse(out)` must equal the model that produced it, compared on the fields that are serialised. Session fields are excluded: layer ids and turned-off layers.
+- **Probe check.** After the preview of `out` is applied, the element's computed value must match what the model renders. This is checked the same way, and skipped with the same notice when the width is not active.
+- **If either fails,** the edit is refused with a notice and not queued.
+
+**Field-semantics tables.** Each parser has a table of inputs with the expected field values, for example `blur: 24px, spread: 0`. The table is checked independently of the serialiser, so a parser and serialiser sharing one mistake (blur and spread swapped in both) still fails a test.
+
+**Units.** Each length keeps its unit per field, and converts with the existing unit logic.
+
+**Tokens.**
+- **Token chip.** A field whose value is `var(--x)` shows a token chip with the resolved value. Replacing it asks first.
+- **Whole value is a token.** The value shows read-only with **Unlink token**. Unlink replaces `var(--x)` with the token's authored declaration value: `authoredSource` on `--x` at its scope. Unlink uses the computed value, with a notice, only when that declaration cannot be read.
+
+**Popover session.** Each editor opens in a popover that fits the panel. Its width is the panel's content width, and it never overflows.
+- **History.** Every committed adjustment is one history step.
+- **Escape** closes the innermost layer first. The order is:
+  1. an open menu inside the popover;
+  2. cancel an active drag;
+  3. close the popover, keeping its committed steps.
+- **Leaving the session.** Attach, Re-select, a scope change or a click outside closes the popover first. If the element leaves the page, the popover closes with a notice, and its steps take the `elementGone` path.
+
+### 2a. box-shadow and text-shadow
+
+**Model.** `layers: [{id, on, inset, x, y, blur, spread, color} | {id, on, token: '--shadow-md'}]`.
+- A layer that is a whole `var()` reference is a token layer. It shows as a chip with its resolved value; it can be reordered or turned off, but not edited field by field without Unlink.
+- text-shadow has no `inset` or `spread`.
+
+**Editing.**
+- **Fields:**
+  - x and y;
+  - blur, clamped at zero or above;
+  - spread, which may be negative;
+  - a colour (the existing `ColorPicker`);
+  - inset.
+- **Layers:**
+  - toggle a layer off and on;
+  - reorder;
+  - add and remove.
+- **Empty start.** An empty model shows `+ Add shadow`, which adds `0 2px 4px` in the page's text colour at 20% alpha.
+
+**Layers turned off.** A turned-off layer stays in the model by its `id`, with its full CSS text.
+- **Page.** It is removed from the page value.
+- **AI line.** The change line reads `    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)`.
+- **Undo** turns it back on, before or after Attach (I2).
+
+**Go field:** `styleChange.LayersOff []string`.
+
+### 2b. Gradients
+
+**What is edited.** The editor edits `background-image` only.
+- When the value is authored through the `background` shorthand, the change is emitted as the `background-image` longhand. The AI line names the shorthand: `rule: .hero sets background: …; change only its image part`.
+- The shorthand is never rewritten, so position, size, repeat, colour and the other parts are left alone.
+
+**Model.** `layers: [{kind: gradient|url|other, …}]`. A gradient layer is `{type, repeating, angle, shape, size, position, from, interpolation, stops: [{color, pos?, hint?}]}`. `interpolation` is the colour space (`in oklch`); it is kept exactly as written, and the editor offers the CSS Color 4 spaces in a menu.
+
+**Layers.**
+- One tab per gradient layer.
+- Gradient layers can be added, removed and reordered among themselves.
+- `url()` and `other` layers are fixed chips in their place.
+
+**Controls.**
+- **Stop bar:** click to add a stop, drag one off to remove it.
+- **Linear:** an angle dial plus a number.
+- **Radial:** shape, size, and a position set with an on-page crosshair. Where the crosshair sits within the element's padding box becomes `at X% Y%`, rounded to 1%. A position written with keywords (`at top left`) keeps them until it is dragged.
+- **Conic:** a from-angle and a position.
+- **Repeating:** a toggle.
+- **Empty start:** `+ Add gradient` adds `linear-gradient(180deg, <bg colour>, <bg colour darkened 10%>)`.
+
+### 2c. Grid tracks and gap
+
+**Model.** The authored track list:
+- `repeat(n, …)` groups;
+- line names, including multi-name and trailing names.
+
+Each track is one of:
+- a length;
+- `%`;
+- `fr`;
+- `auto`;
+- `min-content`, `max-content`;
+- `fit-content()`;
+- `minmax(a, b)`, with both sides editable.
+
+`subgrid` is shown and not editable.
+
+**Overlay.**
+- **When boundaries are drawn.** Only when the expanded authored count equals the resolved explicit count in `getComputedStyle(...).gridTemplateColumns`. With `auto-fill`, `auto-fit` or implicit tracks, the lines are shown read-only and the overlay says so.
+- **Direction.** Right-to-left grids mirror.
+- **Cap.** The overlay draws at most 48 tracks; beyond that it shows a notice.
+
+**Dragging the boundary between tracks i and i+1.** Exactly one rule applies to each pair.
+
+| Left track \| right track | What the drag changes |
+|---|---|
+| length \| anything not intrinsic | the left track, in its own unit |
+| % \| anything not intrinsic | the left %, as for a length |
+| fr \| length or % | the length or %, on the right |
+| fr \| fr | both: see below |
+| either side intrinsic (`auto`, `min-content`, `max-content`, `fit-content()`, any `minmax()` other than the flexible form below) | locked, with a padlock; edit it in the list |
+
+`minmax(0, Nfr)`, the usual Tailwind grid, counts as `Nfr` for dragging and is written back in the same form.
+
+**fr beside fr.**
+- **Offered only when the widths are proportional.** The resolved widths must match the fr ratio within 1 px. Otherwise content is holding a track at its minimum; the edge is locked with `content is holding these tracks; edit them in the list`.
+- **The values.**
+  - All arithmetic is in integer quarters, `q = fr × 4`, so it is exact.
+  - `Q = q_i + q_{i+1}`.
+  - `q_i' = clamp(1, round(Q × w_i' / (w_i + w_{i+1})), Q − 1)`.
+  - `q_{i+1}' = Q − q_i'`.
+  - Both are written back as `q / 4` fr.
+  - The edge is locked when `Q < 2` (`too small to split`), or when either fr is not a multiple of 0.25 (`edit these in the list`).
+
+**Gap handles.** Gap handles sit in each gap, and are shown at an 8 px hit width even when `gap: 0`.
+
+**repeat().** Editing one track inside a `repeat()` writes it out in full, keeping the line names per track, with a notice. The AI line reads `    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr`.
+
+**Go field:** `styleChange.TracksNote`.
+
+### Tests (all three editors)
+
+**jsdom:**
+- **Field-semantics tables,** run independently of the serialiser.
+- **Probe guard refusal tables:** `env()` in a field; an unknown function; a value the probe renders differently.
+- **Emit-guard refusal.**
+- **Mutations.** Each of these fails a test:
+  - skipping the probe guard;
+  - swapping blur and spread in both the parser and the serialiser;
+  - removing the fr clamp.
+- **History steps.**
+- **Escape order.**
+- **Off layers.**
+  - Off and on again by id after a reorder.
+  - Undo after Attach brings the layer back.
+- **The fr table,** including the clamp, and a sum that is not a multiple of 0.25.
+- **The pair-rule table.**
+- **Locked edges.**
+- **repeat() write-out.**
+- **Right-to-left.**
+- **Empty-start defaults.**
+
+**The sweep:** kinds shadow, text-shadow, gradient, grid track and gap.
+
+**chromee2e:**
+- A two-layer shadow.
+- An fr|fr drag matching the formula within 1 px.
+- A radial centre move.
+- A shorthand-authored gradient edited as the longhand, with the other parts of the shorthand unchanged in `getComputedStyle`.
+
+**Go:** `LayersOff` and `TracksNote`.
+
+## 3. Font picker
+
+### Where the list comes from
+
+The picker makes no network request of its own. The list is built from:
+1. readable `@font-face` rules;
+2. the families in computed styles, walking at most 2,000 elements, with the cap stated in the footer;
+3. `document.fonts`;
+4. families named in the page's stacks that are installed. Browsers cannot list installed fonts, so a named family counts as installed when canvas text measured in `"<family>", monospace` differs from plain `monospace`, and in `"<family>", serif` from plain `serif`. Canvas measurement never loads a web font; a family that is not installed matches both fallbacks;
+5. the generic families.
+
+### Showing a family without fetching it
+
+A family is drawn in its own face only when either:
+- it has `FontFace` entries in `document.fonts`, and every face for the weight and style shown, whose unicode-range covers the sample text, has `status === 'loaded'`; or
+- it passed the installed-font measurement above.
+
+`check()` is not relied on, since it is true even for a family that does not exist. Otherwise the family is drawn in `system-ui`, labelled `loads when used`. A family neither declared nor installed is not listed.
+
+The weight strip works the same way:
+- available weights are drawn in their face;
+- declared weights that are not loaded are labelled;
+- weights the family does not declare are refused, since the browser would synthesise them.
+
+### Choosing a family
+
+**Already loaded, or a system font.** Choosing it sets `font-family` to a full stack: the family, then the rest of the existing stack.
+
+**Not loaded.** Choosing it asks first: `Using Fraunces makes the browser load it from fonts.gstatic.com (declared in /fonts.css). Use it?`
+- **Confirmed:** the change is queued, and the AI line says `font: Fraunces is declared in /fonts.css and was loaded for this preview`.
+- **Declared nowhere** (a family typed by name): the change is refused, since it would only preview as a fallback, which would break I3. The notice tells the user to load it first, or to add it as a fallback in the stack editor.
+
+**Variable fonts.** The weight strip becomes an axis slider.
+
+**Tokens.** `--font-*` tokens are offered first.
+
+**Go field:** `styleChange.FontNote`.
+
+### Tests
+
+**jsdom:**
+- merging sources;
+- the footer cap;
+- the drawing gate: a stub `FontFace` with status `unloaded` is drawn in `system-ui`, a stub that fails if `load()` is called is never loaded, and a family neither declared nor installed is not listed;
+- the refusal of an undeclared weight;
+- the refusal of a family declared nowhere;
+- the stack being kept.
+
+**chromee2e.** The page has:
+- a same-origin `@font-face` that is loaded;
+- one declared but not loaded;
+- a second local origin serving a stylesheet split by unicode-range, in the shape Google Fonts uses.
+
+CDP `Network` records every request while the picker is browsed: open, scroll, hover, switch weights. No font request may start, from any origin. Choosing the unloaded family then shows the confirm, and loads only after it is accepted.
+
+**Mutation:** drawing every family in its own face fails the test.
+
+## 4. Show at this width
+
+### Choosing the width
+
+The width is chosen and then verified.
+- **First guess.** For `max-width: X` the first guess is X − 1, and for `min-width: X` it is X. Compound `mq:` conditions use the nearest edge of their width range.
+- **Verification.** Inside the frame, `matchMedia(condition).matches` must be true. If it is not (orientation, combined or relative conditions), the frame tries the other side of the edge and then the midpoint of the range. If none matches, it says `This condition is not true at any width agnt can set (orientation: portrait?); edit it at the page's own width`, and no frame session starts.
+
+### The main window owns the queue
+
+**The connection.**
+- The main editor opens a `MessageChannel` and sends one port to the frame, by `postMessage` restricted to the proxy's own origin. All traffic then uses the port, so other listeners on the page never see it and cannot send on it.
+- Each frame start carries a fresh `epoch`, a random id. Messages from an earlier epoch are ignored.
+
+**Ordering, versions and retries.**
+- **Op ids.** Every op carries `{epoch, opId, key, base}`. `opId` is unique; `key` is the element, property and scope.
+- **One op in flight per key.** Further edits to that key while one is in flight are coalesced into the next op, sent when the answer arrives. Keys are independent, so a lost op never blocks other keys.
+- **Versions.** `base` is the main editor's revision for that key as the frame last heard it. The main editor applies an op only if `base` equals its current revision, then bumps the revision; otherwise it answers `stale` with the current value. Reset and undo in the main editor bump revisions too, so a delayed op can never revive an edit.
+- **Answers.** The main editor records every op's result by `opId`. A resend gets the recorded answer; it is never applied twice.
+- **Lost answers.** The frame resends an unanswered op, with the same `opId`, after 1 s, then 2 s, then 4 s. It never rolls back on its own. After the last resend it shows `Connection to the page lost: edits paused` and stops taking edits.
+  - When the channel answers again, the frame resyncs from the main editor.
+  - If it never answers, the session ends.
+  - Either way, the main editor's state is what stays, and the frame's previews are reset to it. An applied op whose answer was lost shows as applied after the resync; an op that never arrived shows as not applied. The row is never wrong in either direction.
+
+**Other actions.**
+- **Main window locked.** The main editor is read-only for that element while the frame session is open, and shows `Editing at 766px`. † An undo or redo forwarded from the frame applies only to history steps for that element. If the newest step belongs to another element, it is refused with `The last change is on another element; undo it in the main window`. Reset in the frame resets only that element.
+- **Undo, redo, Attach and Reset** in the frame are forwarded to the main editor, which carries them out and sends back the result.
+- **Frame reload, navigation, HMR or crash.** A new bundle starts a new epoch. The main editor sends the selection and the previews again. If the frame never answers, the main editor unlocks and says `Inspect stopped in the frame; your edits are kept`.
+
+**Elements only at the narrow width.** Picking inside the frame is allowed.
+- **When the element also exists in the main page,** it is matched by XPath plus a fingerprint of tag, id, classes and `data-testid`. Text only breaks a tie between candidates and never causes a refusal, because narrow layouts clamp and rewrite text. Its changes go into its normal ledger.
+- **When it does not,** the main editor holds it as a narrow-only element keyed by XPath and fingerprint. Its preview exists only in the frame, and it is attached with `seenAt` and `note: only on the page below 768px`.
+- **An element at full width whose fingerprint does not match in the frame** is not edited there. A notice says so.
+
+**AI message.** It adds `    seen at: 766px in responsive mode`, and the narrow-only note.
+
+**Go fields:** `styleChange.SeenAt`, `attachmentInfo.NarrowOnly`.
+
+### Tests
+
+**jsdom, two runtimes** joined by a `MessageChannel`:
+- two quick edits to one key coalesce, with no stale rejection;
+- a lost op on one key does not block another key;
+- a resent `opId` is applied once;
+- stale-base rejection after a main-window Reset;
+- a lost answer shows as applied after resync, and an op that never arrived shows as not applied;
+- edits pause after the last resend;
+- a new epoch after a reload, with resync;
+- messages from an old epoch ignored;
+- undo forwarded from the frame;
+- a fingerprint mismatch refused;
+- a narrow-only element attached with its note;
+- `matchMedia` verification falling through to the refusal.
+
+**chromee2e:**
+- the frame opens at a width where the condition is true;
+- an edit in the frame is queued in the main editor with `SeenAt`;
+- a frame reload keeps it;
+- a narrow-only element is editable and attached.
+
+**Mutations:** each of these fails a test:
+- dropping the stale-base check;
+- dropping the epoch;
+- making the frame the owner;
+- answering a resend by applying it again.
+
+## 5. Panel layout
+
+**Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
+
+**Narrow layout.** Below 400 px each row takes two lines:
+- the name, value and unit;
+- the token menu and the reset button.
+
+**Long text.**
+- The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
+- A long property name ends in an ellipsis, with the full name in its title.
+
+**Menus.** The unit `<select>` becomes a `px ▾` button. One placement function places every menu and popover:
+- below the anchor if it fits;
+- otherwise above;
+- shifted sideways to stay inside the panel's content box;
+- if neither below nor above fits, shown as a sheet filling the panel's content area, with a back arrow.
+
+**Keyboard.**
+- Tab moves in row order.
+- Arrow keys step the value; Shift steps by 10.
+- Escape closes the innermost open thing first: a menu, then a popover, then the panel.
+
+### Tests
+
+The chromee2e checks run at 1280×800, and at 1920×1080 with CSS zoom 1.5, each at panel widths of 320, 360 and 560.
+
+For values of up to 10ch, in every row type:
+- the input's `scrollWidth` is at most its `clientWidth`;
+- the drawn text width, measured on a canvas, fits the content box.
+
+For longer values:
+- the field scrolls;
+- the title holds the whole value.
+
+For the panel:
+- every open menu and popover is inside both the viewport and the panel;
+- no row overflows.
+
+**jsdom** covers:
+- tab order;
+- arrow-key stepping;
+- the order Escape closes things in, with a menu inside a popover;
+- the grip's minimum and maximum width.
+
+**Mutation:** going back to the fixed 56 px field fails the drawn-text check.
+
+## 6. Order and size
+
+| Slice | Contains | Depends on | Size |
+|---|---|---|---|
+| E1 | Panel layout (5) and the popover/menu placement shared by everything after it | — | M |
+| E2a | Shared base (2.0): tokenizer, probe guard on the element, emit guard, token flow, popover session | E1 | L |
+| E2b | Box-shadow and text-shadow (2a) | E2a | M |
+| E3 | Gradients (2b) | E2a | M |
+| E4 | Grid tracks, gap, overlay (2c) | E2a | L |
+| E5 | Font picker (3) | E1 | M |
+| E6 | Show at this width with the channel protocol (4) | E1 | L |
+| E7 | Multi-select (1): selection chooser, rule edits in place with revalidation, grouping, and Mixed across the rows from E2a–E5 | E2a–E6 | L, the largest slice; it may split into E7a (selection and per-element edits) and E7b (rule edits) |
+
+E7 does change every editor's rows: each gets a Mixed state and the two choices that go with it. That work is counted in E7's size, not hidden under it.
+
+Every slice:
+- extends the sweep;
+- adds its lines to both formatters;
+- shrinks the Limits section of `site/docs/features/on-page-design.md`;
+- passes the same gate:
+  - `make test-js`;
+  - the proxy and `cmd/agnt` race tests;
+  - the Inspect chromee2e tests, at both zooms.
+
+The two Inspect demos are re-rendered in E1 and in E7.
+
+## 7. Risks and their containment
+
+| Risk | Containment |
+|---|---|
+| A misread value is rewritten | The probe guard on the element itself (no clone), on open and on emit. Field-semantics tables independent of the serialiser. Refusal tables. All mutation-checked |
+| The AI changes elements the user did not see change | Per-element edits by default, with `shared:`. Rule edits are opt-in and previewed in place on the real rule, so the page shows the true effect. Utility classes need a confirm |
+| HMR retargets a rule edit | Identity is the `CSSRule` object. A `MutationObserver` revalidates it at once, as do Attach and each edit. A stale rule edit becomes previewed per-element changes, with undo mapped to them |
+| The responsive hand-off loses, duplicates or revives edits | The main window owns the queue. A private MessageChannel, epochs, idempotent op ids, one op in flight per key, stale-base rejection, and resync from the main window instead of rollback in the frame |
+| The font picker triggers requests or shows fonts that are not there | Families are drawn only from loaded `FontFace` entries or measured installed fonts. Any load needs a confirm. A zero-request assertion across origins and unicode-range subsets |
+| A 200-element edit floods the terminal or loses elements | Identical changes are grouped and every element is listed compactly, about 20 KB at the cap. Messages over 64 KB are refused, and the attachments can be sent one at a time |
+| The layout change breaks demos and tests | `data-property-row` and `data-property-control` are kept. Demos are re-rendered in E1 |
+
+## 8. Out of scope for v1
+
+These are left out on purpose, not overlooked:
+- grid item placement and span, and `grid-template-areas`;
+- `filter` and `backdrop-filter` editors (their rows stay text);
+- align and distribute across a selection;
+- copy and paste of styles;
+- animation;
+- component variants;
+- multi-select inside the responsive frame;
+- editing a cross-origin rule in place.
+
+Copy/paste and align/distribute come first if asked for.
