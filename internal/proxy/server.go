@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/devoidc"
 	"github.com/standardbeagle/agnt/internal/httpcaps"
@@ -237,6 +238,10 @@ type ProxyServer struct {
 
 	// mocks are the project's stand-ins for external services (nil = off).
 	mocks atomic.Pointer[proxyMocks]
+
+	// designLib is the project's design library page (design_library.go),
+	// mounted by the daemon. nil: not mounted.
+	designLib atomic.Pointer[designLibSource]
 
 	// secretSink receives secret values submitted from the browser's
 	// secret-entry field (ws_handler "secret_submit"). The daemon wires it to
@@ -825,6 +830,7 @@ func (ps *ProxyServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/__devtool/", handleInstrumentationAsset)
 	mux.HandleFunc(outboxPrefix, ps.serveOutbox)
 	mux.HandleFunc(mocksPrefix, ps.serveMocks)
+	mux.HandleFunc(designlib.ViewPath, ps.serveDesignLibrary)
 	mux.HandleFunc(devoidc.Prefix+"/", ps.serveDevOIDC)
 	mux.HandleFunc("/", ps.handleProxy)
 

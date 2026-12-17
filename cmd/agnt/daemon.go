@@ -233,6 +233,15 @@ func runDaemonStart(cmd *cobra.Command, args []string) {
 		_, err := licMgr.Check(license.CapAdvancedTesting)
 		return err == nil
 	}
+	// The design library and its crawl, checked the same way.
+	daemonCfg.DesignLibrary = func() bool {
+		_, err := licMgr.Check(license.CapComponentExtract)
+		return err == nil
+	}
+	daemonCfg.WholeSite = func() bool {
+		_, err := licMgr.Check(license.CapWholeSite)
+		return err == nil
+	}
 	// An isolated daemon (AGNT_SOCKET, --socket) exits once nothing uses it; see daemon.IdleExitFor.
 	if daemonCfg.IdleExit, err = daemon.IdleExitFor(socketPath, os.Getenv); err != nil {
 		log.Fatalf("%v", err)

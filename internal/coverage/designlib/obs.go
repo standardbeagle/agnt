@@ -1,0 +1,272 @@
+// Package designlib is the design library (P1.4,
+// docs/design/2026-12-16-design-library.md): what an app's pages are built
+// from, gathered across every page the crawl visits. design-lib.js reads one
+// rendered page into a PageObs; this package validates it (a page is
+// untrusted input), keeps one per route, and summarises them into tokens,
+// component families with their variants, and off-system values, which it
+// renders as a page, as JSON for the AI assistant, and as a DESIGN.md.
+package designlib
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// TokenKinds are the token maps a page observation may carry.
+var TokenKinds = []string{
+	"color_text", "color_background", "color_border",
+	"font_family", "text_style", "font_size", "font_weight",
+	"spacing", "radius", "shadow",
+}
+
+// ComponentKinds are the kinds design-lib.js assigns.
+var ComponentKinds = map[string]bool{
+	"button": true, "link": true, "input": true, "card": true, "badge": true, "list-item": true,
+	"nav": true, "header": true, "footer": true, "sidebar": true, "table": true, "dialog": true, "form": true,
+}
+
+// Limits a page observation is held to after Validate.
+const (
+	MaxValuesPerKind = 300
+	MaxValueLen      = 160
+	MaxExamples      = 2
+	MaxSelectorLen   = 300
+	MaxComponents    = 80
+	MaxLinks         = 300
+	MaxVars          = 80
+	MaxTitleLen      = 120
+	MaxObsBytes      = 512 << 10 // a raw observation over this is refused
+	maxPathLen       = 2048
+	maxNameLen       = 40
+	maxStyleFieldLen = 120
+)
+
+// TokenUse is how often one value is used on a page, with example selectors.
+type TokenUse struct {
+	N  int      `json:"n"`
+	Ex []string `json:"ex,omitempty"`
+}
+
+// Style is a component variant's visual signature.
+type Style struct {
+	BG      string `json:"bg"`
+	Color   string `json:"color"`
+	Border  string `json:"border"`
+	Radius  string `json:"radius"`
+	Padding string `json:"padding"`
+	Font    string `json:"font"`
+	Shadow  string `json:"shadow"`
+}
+
+// Rect is an element's box in document coordinates, CSS pixels.
+type Rect struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// PageComponent is one component variant as one page uses it.
+type PageComponent struct {
+	FP     string `json:"fp"`     // variant fingerprint: structure + style
+	Family string `json:"family"` // structure fingerprint: variants of one component share it
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Style  Style  `json:"style"`
+	N      int    `json:"n"`
+	Sel    string `json:"sel"`
+	Rect   *Rect  `json:"rect,omitempty"`
+}
+
+// PageObs is design-lib.js's reading of one rendered page.
+type PageObs struct {
+	V          int                            `json:"v"`
+	URL        string                         `json:"url"`
+	Title      string                         `json:"title"`
+	W          int                            `json:"w"`
+	H          int                            `json:"h"`
+	DocH       int                            `json:"doc_h"`
+	Nodes      int                            `json:"nodes"`
+	Truncated  []string                       `json:"truncated,omitempty"`
+	Settle     string                         `json:"settle,omitempty"`
+	SettleMs   int                            `json:"settle_ms,omitempty"`
+	Tokens     map[string]map[string]TokenUse `json:"tokens"`
+	Vars       map[string]string              `json:"vars,omitempty"`
+	Components []PageComponent                `json:"components"`
+	Links      []string                       `json:"links,omitempty"`
+}
+
+var (
+	fpRe       = regexp.MustCompile(`^[0-9a-f]{8}$`)
+	varNameRe  = regexp.MustCompile(`^--[A-Za-z0-9_-]{1,62}$`)
+	nameRe     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+	settleVals = map[string]bool{"": true, "high": true, "low": true}
+)
+
+// clean makes page-authored text safe to keep: valid UTF-8, no control or
+// format characters (bidi overrides, zero-width), trimmed to max bytes on a
+// rune boundary.
+func clean(s string, max int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "")
+	}
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if len(s) > max {
+		cut := max
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return s
+}
+
+// Validate checks an observation's shape and clamps it to the limits. It
+// does not trust design-lib.js: every string is cleaned and capped, unknown
+// token kinds and component kinds are dropped, and a malformed observation
+// is refused.
+func (o *PageObs) Validate() error {
+	if o.V != 1 {
+		return fmt.Errorf("unsupported observation version %d", o.V)
+	}
+	o.URL = stripAgntParams(clean(o.URL, maxPathLen))
+	if o.URL == "" || o.URL[0] != '/' || strings.HasPrefix(o.URL, "//") {
+		return fmt.Errorf("observation url %q is not a same-origin path", o.URL)
+	}
+	o.Title = clean(o.Title, MaxTitleLen)
+	if o.W < 0 || o.W > 10000 || o.H < 0 || o.H > 10000 || o.Nodes < 0 || o.DocH < 0 {
+		return fmt.Errorf("observation geometry out of range")
+	}
+	if !settleVals[o.Settle] {
+		o.Settle = ""
+	}
+	var trunc []string
+	for _, t := range o.Truncated {
+		if t == "nodes" || t == "components" || t == "links" {
+			trunc = append(trunc, t)
+		}
+	}
+	o.Truncated = trunc
+
+	known := map[string]bool{}
+	for _, k := range TokenKinds {
+		known[k] = true
+	}
+	tokens := map[string]map[string]TokenUse{}
+	for kind, vals := range o.Tokens {
+		if !known[kind] {
+			continue
+		}
+		out := map[string]TokenUse{}
+		for v, use := range vals {
+			v = clean(v, MaxValueLen)
+			if v == "" || use.N <= 0 {
+				continue
+			}
+			if len(out) >= MaxValuesPerKind {
+				o.Truncated = appendOnce(o.Truncated, "values")
+				break
+			}
+			var ex []string
+			for _, e := range use.Ex {
+				if e = clean(e, MaxSelectorLen); e != "" && len(ex) < MaxExamples {
+					ex = append(ex, e)
+				}
+			}
+			prev := out[v]
+			out[v] = TokenUse{N: prev.N + min(use.N, 1_000_000), Ex: append(prev.Ex, ex...)}
+		}
+		tokens[kind] = out
+	}
+	o.Tokens = tokens
+
+	vars := map[string]string{}
+	for k, v := range o.Vars {
+		if !varNameRe.MatchString(k) || len(vars) >= MaxVars {
+			continue
+		}
+		if v = clean(v, 64); v != "" {
+			vars[k] = v
+		}
+	}
+	o.Vars = vars
+
+	var comps []PageComponent
+	for _, c := range o.Components {
+		if len(comps) >= MaxComponents {
+			o.Truncated = appendOnce(o.Truncated, "components")
+			break
+		}
+		if !fpRe.MatchString(c.FP) || !fpRe.MatchString(c.Family) || !ComponentKinds[c.Kind] || c.N <= 0 {
+			continue
+		}
+		c.Name = strings.ToLower(clean(c.Name, maxNameLen))
+		if !nameRe.MatchString(c.Name) {
+			c.Name = c.Kind
+		}
+		c.Sel = clean(c.Sel, MaxSelectorLen)
+		c.Style = Style{
+			BG: clean(c.Style.BG, 48), Color: clean(c.Style.Color, 48), Border: clean(c.Style.Border, 80),
+			Radius: clean(c.Style.Radius, 16), Padding: clean(c.Style.Padding, 48),
+			Font: clean(c.Style.Font, 90), Shadow: clean(c.Style.Shadow, maxStyleFieldLen),
+		}
+		if c.Rect != nil && (c.Rect.W <= 0 || c.Rect.H <= 0 || c.Rect.W > 20000 || c.Rect.H > 100000) {
+			c.Rect = nil
+		}
+		comps = append(comps, c)
+	}
+	o.Components = comps
+
+	var links []string
+	for _, l := range o.Links {
+		if l = stripAgntParams(clean(l, maxPathLen)); l != "" && l[0] == '/' && !strings.HasPrefix(l, "//") && len(links) < MaxLinks {
+			links = append(links, l)
+		}
+	}
+	o.Links = links
+	return nil
+}
+
+// agntParams are query parameters agnt adds to a page's URL (the content
+// frame's marker); they are never part of the app's path.
+var agntParams = []string{"__devtool_frame"}
+
+func stripAgntParams(p string) string {
+	path, query, ok := strings.Cut(p, "?")
+	if !ok {
+		return p
+	}
+	var keep []string
+	for _, kv := range strings.Split(query, "&") {
+		k, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, a := range agntParams {
+			drop = drop || k == a
+		}
+		if !drop && kv != "" {
+			keep = append(keep, kv)
+		}
+	}
+	if len(keep) == 0 {
+		return path
+	}
+	return path + "?" + strings.Join(keep, "&")
+}
+
+func appendOnce(list []string, s string) []string {
+	for _, x := range list {
+		if x == s {
+			return list
+		}
+	}
+	return append(list, s)
+}

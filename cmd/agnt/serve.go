@@ -90,6 +90,7 @@ Available tools:
 - tunnel: Expose a proxy through cloudflare/ngrok/tailscale
 - outbox: Read the email and notifications the app sent (caught by agnt, not delivered)
 - mocks: Stand-ins for Stripe, PayPal, email and SMS services, and failure playbooks (running a playbook is Pro)
+- design_library: Crawl the app into a design library of its colours, text styles, spacing and components, find off-system values, export DESIGN.md (Pro)
 - currentpage: Inspect the current page (framework triage, layout diagnosis, sessions)
 - get_incidents: The error/incident surface across processes and proxies — pull this when pinged
 - error_queue: Queue an external (CI/deploy) failure so it appears in get_incidents
@@ -152,6 +153,7 @@ Available tools:
 	}
 	tools.RegisterReplaytestTool(server, licMgr, dt.ReplaytestLogClient)
 	tools.RegisterMocksTool(server, licMgr, dt)
+	tools.RegisterDesignLibraryTool(server, licMgr, dt)
 	// flow (Pro: whole_site) — multi-page flow recording and API-waste report.
 	tools.RegisterFlowTool(server, licMgr, dt.FlowClient)
 

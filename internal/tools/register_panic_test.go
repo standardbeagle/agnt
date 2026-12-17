@@ -34,6 +34,7 @@ func TestRegisterMCPTools_NoSchemaPanic(t *testing.T) {
 		{"daemon_management", func(s *mcp.Server) { RegisterDaemonManagementTool(s, dt) }},
 		{"tunnel", func(s *mcp.Server) { RegisterTunnelTool(s, dt) }},
 		{"mocks", func(s *mcp.Server) { RegisterMocksTool(s, license.NewManager(), dt) }},
+		{"design_library", func(s *mcp.Server) { RegisterDesignLibraryTool(s, license.NewManager(), dt) }},
 		{"outbox", func(s *mcp.Server) { RegisterOutboxTool(s, dt) }},
 		{"devauth", func(s *mcp.Server) { RegisterDevAuthTool(s, dt) }},
 		{"browser", func(s *mcp.Server) { RegisterBrowserTool(s, dt) }},

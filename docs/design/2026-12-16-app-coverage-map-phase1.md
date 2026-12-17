@@ -14,6 +14,7 @@ Four slices, each shippable and testable on its own:
 | **P1.1** Observation | request ids, upstream header and cookie capture, JSON array census, `coverage_obs` page frame, daemon join | nothing |
 | **P1.2** Store | keys, normalisation, sanitiser, `map.json` with byte-sized sections, free live list, `COVERAGE` IPC, MCP read actions, licence states | P1.1 |
 | **P1.3** Rules and report | families, 5 passive rules (`doc-meta` with two checks; all **candidate**), accepted differences, committable baseline, `diff`, `agnt coverage report` | P1.2 |
+| **P1.4** Design library | the route normaliser and crawl walker, built ahead of P1.1–P1.3; tokens, component families and off-system values across crawled pages; the library page; `DESIGN.md` export. See [2026-12-16-design-library.md](2026-12-16-design-library.md) | nothing (shares `coverage.Template` and the walker) |
 
 Not in Phase 1 (design phase in brackets): crawling, personas other than `?`, forced data and seed recipes [2–3], UI openers [4], `failed-as-empty` and `mixed-content` [2], confirmed findings and incidents [2, per rule after its precision gate], CI exit codes, the Coverage tab and the HTML report [5]. Because nothing is confirmed, Phase 1 raises **no incidents** and fails no build.
 

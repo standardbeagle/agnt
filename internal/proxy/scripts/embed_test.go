@@ -61,7 +61,7 @@ func TestModuleDependencyOrder(t *testing.T) {
 		"snapshot-helper":   snapshotHelperJS, "diagnostics": diagnosticsJS,
 		"session": sessionJS, "store": storeJS,
 		"content": contentJS, "text-fragility": textFragilityJS,
-		"responsive-risk": responsiveRiskJS, "wireframe": wireframeJS,
+		"responsive-risk": responsiveRiskJS, "wireframe": wireframeJS, "design-lib": designLibJS,
 		"responsive": responsiveJS, "api": apiJS,
 	}
 

@@ -533,6 +533,7 @@ func (d *Daemon) applyProjectProxySettings(server *proxy.ProxyServer) {
 	if m := d.mocksFor(server.Path); m != nil {
 		server.SetMocks(m)
 	}
+	d.mountDesignLibrary(server)
 }
 
 // applyAuthBreakout installs the project's auth-breakout rules (top-level

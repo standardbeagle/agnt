@@ -209,6 +209,7 @@ test-browser:
 # renderer scheduling starvation under CPU oversubscription is non-deterministic.
 test-chrome-e2e:
 	go test -p 1 -count=1 -v -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
+	go test -count=1 -v -tags=chromee2e -run 'RealChrome' ./internal/daemon/
 
 # Run Playwright e2e tests (installs/updates Chromium automatically)
 test-e2e:

@@ -1,0 +1,415 @@
+package designlib
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"html/template"
+	"math"
+	"regexp"
+	"strings"
+)
+
+// The library page is served by the dev proxy at ViewPath to trusted
+// callers only. It runs no script: the CSP allows one nonce'd stylesheet and
+// same-origin images (the component screenshots), nothing else.
+const (
+	ViewPath  = "/__agnt/design-library/"
+	ShotsPath = "/__agnt/design-library/shot/"
+)
+
+// ViewCSP is the page's Content-Security-Policy for a nonce.
+func ViewCSP(nonce string) string {
+	return "default-src 'none'; img-src 'self'; style-src 'nonce-" + nonce + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+}
+
+// Page-authored values reach the stylesheet only through these checks: no
+// quote, semicolon, brace, backslash or angle bracket can pass.
+var (
+	cssValueRe  = regexp.MustCompile(`^[#a-zA-Z0-9 .,%()/-]{1,160}$`)
+	cssFamilyRe = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,60}$`)
+	cssLenRe    = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,2})?(px|%)$`)
+	weightRe    = regexp.MustCompile(`^[1-9]00$`)
+)
+
+func safeVal(v string) bool {
+	return cssValueRe.MatchString(v) && !strings.Contains(v, "url") && !strings.Contains(v, "expression")
+}
+func safeFamily(v string) bool { return cssFamilyRe.MatchString(v) }
+func safeLen(v string) bool    { return cssLenRe.MatchString(v) }
+
+type cssSheet struct{ b strings.Builder }
+
+func (c *cssSheet) rule(class string, decls ...string) {
+	var ok []string
+	for _, d := range decls {
+		if d != "" {
+			ok = append(ok, d)
+		}
+	}
+	if len(ok) > 0 {
+		fmt.Fprintf(&c.b, ".%s{%s}\n", class, strings.Join(ok, ";"))
+	}
+}
+
+func decl(prop, v string, check func(string) bool) string {
+	if v == "" || !check(v) {
+		return ""
+	}
+	return prop + ":" + v
+}
+
+type viewSwatch struct {
+	Token
+	Class string
+	Near  string
+	Light bool // a light swatch gets a border
+}
+
+type viewStyle struct {
+	TextStyle
+	Class string
+}
+
+type viewLen struct {
+	Token
+	Class string
+	Px    float64
+	Bar   int
+}
+
+type viewVariant struct {
+	Variant
+	Class   string
+	ShotURL string
+	BGClass string
+	FGClass string
+	AA      string // "AA", "AA large", "fails AA", ""
+}
+
+type viewComponent struct {
+	Component
+	Variants []viewVariant
+}
+
+type viewOutlier struct {
+	Outlier
+	Class  string
+	NClass string
+}
+
+type viewData struct {
+	S          *Summary
+	Name       string
+	CSS        template.CSS
+	Nonce      string
+	Colors     []viewSwatch
+	Styles     []viewStyle
+	Spacing    []viewLen
+	Radii      []viewLen
+	Shadows    []viewLen
+	Components []viewComponent
+	Outliers   []viewOutlier
+	OffSystem  int
+	Repeated   int
+}
+
+// NewNonce returns a fresh CSP nonce.
+func NewNonce() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	// URL-safe base64: CSP allows - and _, and html/template leaves them alone
+	// (it entity-escapes +, which made the attribute differ from the header).
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// RenderView renders the library page.
+func RenderView(s *Summary, name, nonce string) ([]byte, error) {
+	css := &cssSheet{}
+	d := viewData{S: s, Name: name, Nonce: nonce, OffSystem: len(s.Outliers)}
+	near := map[string]string{}
+	for _, o := range s.Outliers {
+		if o.Kind == "color" {
+			near[o.Value] = o.Nearest
+		}
+	}
+	colorClass := map[string]string{}
+	for i, c := range s.Colors {
+		cls := fmt.Sprintf("c%d", i)
+		css.rule(cls, decl("background", c.Value, safeVal))
+		colorClass[c.Value] = cls
+		light := false
+		if rgb, ok := parseHex(c.Value); ok {
+			light = luminance(rgb) > 0.85 || rgb.a < 0.5
+		}
+		d.Colors = append(d.Colors, viewSwatch{Token: c, Class: cls, Near: near[c.Value], Light: light})
+	}
+	for i, t := range s.TextStyles {
+		cls := fmt.Sprintf("t%d", i)
+		fam := ""
+		if safeFamily(t.Family) {
+			fam = `font-family:"` + t.Family + `",system-ui,sans-serif`
+		}
+		size := t.Size
+		if f := px(size); !math.IsNaN(f) && f > 72 {
+			size = "72px" // a specimen, not the hero
+		}
+		lh := t.LineHeight
+		if lh == "normal" {
+			lh = ""
+		}
+		css.rule(cls, fam, decl("font-size", size, safeLen), decl("font-weight", t.Weight, weightRe.MatchString), decl("line-height", lh, safeLen))
+		d.Styles = append(d.Styles, viewStyle{TextStyle: t, Class: cls})
+	}
+	for i, t := range sortedByPx(s.Spacing) {
+		cls := fmt.Sprintf("sp%d", i)
+		f := px(t.Value)
+		bar := 0
+		if !math.IsNaN(f) {
+			bar = int(math.Min(f*4, 260)) // 4 screen px per px, so 2px still shows
+		}
+		css.rule(cls, fmt.Sprintf("width:%dpx", bar))
+		d.Spacing = append(d.Spacing, viewLen{Token: t, Class: cls, Px: f, Bar: bar})
+	}
+	for i, t := range sortedByPx(s.Radii) {
+		cls := fmt.Sprintf("r%d", i)
+		v := t.Value
+		if f := px(v); !math.IsNaN(f) && f > 999 {
+			v = "999px"
+		}
+		css.rule(cls, decl("border-radius", v, safeLen))
+		d.Radii = append(d.Radii, viewLen{Token: t, Class: cls, Px: px(t.Value)})
+	}
+	for i, t := range s.Shadows {
+		cls := fmt.Sprintf("sh%d", i)
+		css.rule(cls, decl("box-shadow", t.Value, safeVal))
+		d.Shadows = append(d.Shadows, viewLen{Token: t, Class: cls})
+	}
+	for ci, c := range s.Components {
+		vc := viewComponent{Component: c}
+		if len(c.Variants) > 1 {
+			d.Repeated++
+		} else if c.Uses > 1 {
+			d.Repeated++
+		}
+		for vi, v := range c.Variants {
+			cls := fmt.Sprintf("v%d-%d", ci, vi)
+			st := v.Style
+			border := ""
+			if st.Border != "" && safeVal(st.Border) {
+				border = "border:" + st.Border
+			}
+			css.rule(cls, decl("background", st.BG, safeVal), decl("color", st.Color, safeVal), decl("border-radius", st.Radius, safeLen), border)
+			vv := viewVariant{Variant: v, Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color]}
+			if v.Shot {
+				vv.ShotURL = ShotsPath + v.FP + ".png"
+			}
+			switch {
+			case v.Contrast == 0:
+			case v.Contrast >= 4.5:
+				vv.AA = "AA"
+			case v.Contrast >= 3:
+				vv.AA = "AA large only"
+			default:
+				vv.AA = "fails AA"
+			}
+			vc.Variants = append(vc.Variants, vv)
+		}
+		d.Components = append(d.Components, vc)
+	}
+	for _, o := range s.Outliers {
+		vo := viewOutlier{Outlier: o}
+		if o.Kind == "color" {
+			vo.Class, vo.NClass = colorClass[o.Value], colorClass[o.Nearest]
+		}
+		d.Outliers = append(d.Outliers, vo)
+	}
+	d.CSS = template.CSS(baseCSS + css.b.String())
+	var b bytes.Buffer
+	if err := viewTmpl.Execute(&b, d); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
+	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", f*100) },
+	"roles": roleText,
+	"short": func(s string, n int) string {
+		if len(s) <= n {
+			return s
+		}
+		return s[:n] + "…"
+	},
+	"plural": func(n int, one, many string) string {
+		if n == 1 {
+			return one
+		}
+		return many
+	},
+	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+}).Parse(viewHTML))
+
+const baseCSS = `
+:root{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--bad:#b91c1c;--badbg:#fef2f2;--ok:#166534;--okbg:#f0fdf4}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
+a{color:var(--accent)}
+.top{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.95)}
+.brand{font-weight:700;font-size:16px}.brand b{color:var(--accent)}
+.meta{color:var(--muted)}
+.wrap{display:grid;grid-template-columns:190px 1fr;gap:28px;padding:0 28px 60px}
+.side{position:sticky;top:58px;align-self:start;padding-top:24px}
+.side a{display:flex;justify-content:space-between;padding:6px 10px;border-radius:6px;color:var(--ink);text-decoration:none}
+.side a:hover{background:var(--soft)}
+.side .n{color:var(--muted)}
+.side .warn{color:var(--bad);font-weight:600}
+section{padding-top:28px;scroll-margin-top:60px}
+h2{font-size:20px;margin:0 0 4px}
+.lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat .v{font-size:28px;font-weight:700}
+.stat .l{color:var(--muted)}
+.stat.bad{border-color:#fecaca;background:var(--badbg)}.stat.bad .v{color:var(--bad)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.sw{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sw .chip{height:72px}
+.sw.light .chip{border-bottom:1px solid var(--line)}
+.sw .info{padding:8px 10px}
+.sw .name{font-weight:600}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.dim{color:var(--muted)}
+.sw.off{border-color:var(--bad);box-shadow:0 0 0 2px #fecaca}
+.flag{display:inline-block;font-size:11px;font-weight:600;color:var(--bad);background:var(--badbg);border-radius:999px;padding:1px 8px}
+.pill{display:inline-block;font-size:11px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-right:4px}
+.type{border:1px solid var(--line);border-radius:10px}
+.type .row{display:grid;grid-template-columns:150px 1fr 230px;gap:16px;align-items:center;padding:14px 16px;border-top:1px solid var(--line)}
+.type .row:first-child{border-top:0}
+.spec{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bars .row{display:grid;grid-template-columns:110px 260px 1fr;align-items:center;gap:14px;padding:5px 0}
+.bar{height:14px;background:#c7d2fe;border-radius:3px}
+.bar.off{background:#fca5a5}
+.shapes{display:flex;flex-wrap:wrap;gap:18px}
+.shape{width:120px;text-align:center}
+.shape .box{height:72px;background:#eef2ff;border:1px solid #c7d2fe;margin-bottom:6px}
+.shape .shadow{height:72px;background:#fff;border-radius:8px;margin:8px 0 10px}
+.comp{border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
+.comp header{display:flex;gap:12px;align-items:baseline;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
+.comp header h3{margin:0;font-size:16px}
+.variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0}
+.var{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stage{display:flex;align-items:center;justify-content:center;min-height:96px;background:repeating-conic-gradient(#f3f4f6 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:10px;overflow:hidden}
+.stage img{max-width:100%;max-height:160px;display:block}
+.fallback{padding:8px 16px;font-size:13px}
+.kv{display:grid;grid-template-columns:78px 1fr;gap:2px 8px;font-size:12px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
+.aa{font-size:11px;font-weight:600;border-radius:999px;padding:1px 7px}
+.aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600}
+.pair{display:inline-flex;gap:4px;align-items:center}
+.pair .dot{width:16px;height:16px}
+.fix{margin-top:4px;color:var(--ok);font-weight:600}
+.empty{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+@media (max-width:800px){.wrap{grid-template-columns:1fr}.side{display:none}.type .row{grid-template-columns:1fr}}
+`
+
+const viewHTML = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design library · {{.Name}}</title>
+<style nonce="{{.Nonce}}">{{.CSS}}</style></head>
+<body>
+<div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{if .S.Crawl}} · last crawl {{.S.Crawl.Visited}} visited{{if .S.Crawl.Failed}}, {{.S.Crawl.Failed}} failed{{end}}, stopped: {{.S.Crawl.Stopped}}{{end}}</div></div>
+{{if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
+<div class="wrap">
+<nav class="side">
+<a href="#overview">Overview</a>
+<a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
+<a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
+<a href="#spacing">Spacing <span class="n">{{len .Spacing}}</span></a>
+<a href="#shapes">Radii &amp; shadows <span class="n">{{len .Radii}}</span></a>
+<a href="#components">Components <span class="n">{{len .Components}}</span></a>
+<a href="#offsystem">Off-system <span class="{{if .OffSystem}}warn{{else}}n{{end}}">{{.OffSystem}}</span></a>
+<a href="#pages">Pages <span class="n">{{.S.Pages}}</span></a>
+</nav>
+<main>
+<section id="overview"><h2>Overview</h2>
+<p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
+<div class="stats">
+<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read</div></div>
+<div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
+<div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
+<div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
+<div class="stat"><div class="v">{{if .S.SpacingGrid.Base}}{{.S.SpacingGrid.Base}}px{{else}}none{{end}}</div><div class="l">spacing grid{{if .S.SpacingGrid.Base}} ({{pct .S.SpacingGrid.OnGrid}} on it){{end}}</div></div>
+<div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
+</div></section>
+
+<section id="colors"><h2>Colours</h2>
+<p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
+<div class="swatches">{{range .Colors}}
+<div class="sw{{if .Light}} light{{end}}{{if .Outlier}} off{{end}}"><div class="chip {{.Class}}"></div><div class="info">
+<div class="name">{{.Name}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div>
+<div class="mono">{{.Value}}{{if .Var}} · {{.Var}}{{end}}</div>
+<div class="dim">{{roles .Roles}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</div>
+{{if .Near}}<div class="dim">≈ <span class="mono">{{.Near}}</span></div>{{end}}
+</div></div>{{end}}
+</div></section>
+
+<section id="type"><h2>Typography</h2>
+<p class="lede">Text styles (family, size, line height and weight used together), largest first.</p>
+<div class="type">{{range .Styles}}
+<div class="row"><div><b>{{.Name}}</b><div class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</div></div>
+<div class="spec {{.Class}}">The quick brown fox jumps over the lazy dog</div>
+<div class="mono dim">{{.Family}} · {{.Size}}/{{.LineHeight}} · {{.Weight}}</div></div>{{end}}
+</div></section>
+
+<section id="spacing"><h2>Spacing</h2>
+<p class="lede">Padding, margin and gap values in use, smallest first.{{if .S.SpacingGrid.Base}} {{pct .S.SpacingGrid.OnGrid}} of uses sit on a {{.S.SpacingGrid.Base}}px grid; values off it are red.{{end}}</p>
+<div class="bars">{{range .Spacing}}
+<div class="row"><div><b>{{.Name}}</b> <span class="mono dim">{{.Value}}</span></div><div><div class="bar {{.Class}}{{if .Outlier}} off{{end}}"></div></div><div class="dim">{{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div></div>{{end}}
+</div></section>
+
+<section id="shapes"><h2>Radii &amp; shadows</h2>
+<div class="shapes">{{range .Radii}}<div class="shape"><div class="box {{.Class}}"></div><b>{{.Name}}</b><div class="mono dim">{{.Value}} · {{.Uses}}×</div>{{if .Outlier}}<span class="flag">off-system</span>{{end}}</div>{{end}}</div>
+{{if .Shadows}}<div class="shapes">{{range .Shadows}}<div class="shape"><div class="shadow {{.Class}}"></div><b>{{.Name}}</b><div class="dim">{{.Uses}}×</div></div>{{end}}</div>{{end}}
+</section>
+
+<section id="components"><h2>Components</h2>
+<p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
+{{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
+<div class="variants">{{range .Variants}}<div class="var">
+<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{else}}<span class="fallback {{.Class}}">{{.Name}}</span>{{end}}</div>
+<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
+<dl class="kv">
+{{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
+{{if .Style.Color}}<dt>text</dt><dd class="mono"><span class="dot {{.FGClass}}"></span>{{.Style.Color}}</dd>{{end}}
+{{if .Style.Border}}<dt>border</dt><dd class="mono">{{.Style.Border}}</dd>{{end}}
+<dt>radius</dt><dd class="mono">{{.Style.Radius}}</dd>
+<dt>padding</dt><dd class="mono">{{.Style.Padding}}</dd>
+<dt>font</dt><dd class="mono">{{.Style.Font}}</dd>
+{{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
+<dt>example</dt><dd class="mono">{{.Example.Path}} · {{short .Example.Sel 80}}</dd>
+</dl></div>{{end}}</div></div>{{end}}
+</section>
+
+<section id="offsystem"><h2>Off-system values</h2>
+<p class="lede">Values that are almost, but not quite, one the site uses far more often: the drift to fix. Each names where it is used.</p>
+{{if .Outliers}}<table><thead><tr><th>Kind</th><th>Value</th><th>Instead of</th><th>Why</th><th>Where</th></tr></thead><tbody>
+{{range .Outliers}}<tr><td>{{.Kind}}</td>
+<td class="mono">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span></span>{{end}}{{.Value}}<div class="dim">{{.Uses}}×</div></td>
+<td class="mono">{{if .NClass}}<span class="pair"><span class="dot {{.NClass}}"></span></span>{{end}}{{.Nearest}}{{if .NearestVar}} <span class="dim">{{.NearestVar}}</span>{{end}}{{if .NearestUses}}<div class="dim">{{.NearestUses}}×</div>{{end}}</td>
+<td>{{.Why}}<div class="fix">Fix: {{.Fix}}</div></td>
+<td class="mono">{{range .Examples}}<div>{{.Path}} · {{short .Sel 70}}</div>{{else}}{{range .Routes}}<div>{{.}}</div>{{end}}{{end}}</td></tr>{{end}}
+</tbody></table>{{else}}<p class="empty">No off-system values: every colour, spacing, radius and font size is either a system value or used on its own.</p>{{end}}
+</section>
+
+<section id="pages"><h2>Pages</h2>
+<table><thead><tr><th>Route</th><th>Title</th><th>Components</th><th>Read</th></tr></thead><tbody>
+{{range .S.Routes}}<tr><td class="mono">{{.Route}}{{if ne .Route .Path}}<div class="dim">{{.Path}}</div>{{end}}</td><td>{{.Title}}</td><td>{{.Components}}</td><td class="dim">{{.VisitedAt.Format "2 Jan 15:04"}}{{if eq .Settle "low"}} · still changing{{end}}{{range .Truncated}} · {{.}} capped{{end}}</td></tr>{{end}}
+</tbody></table></section>
+</main></div>{{end}}
+</body></html>`

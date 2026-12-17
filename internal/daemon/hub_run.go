@@ -199,6 +199,16 @@ func (d *Daemon) registerAgntCommands() error {
 		return err
 	}
 
+	// DESIGNLIB command (the design library, Pro)
+	if err := register(hubpkg.CommandDefinition{
+		Verb:        "DESIGNLIB",
+		SubVerbs:    routerSubVerbs(d.designLibActions()),
+		Description: "Crawl the app into a design library and read it",
+		Handler:     d.hubHandleDesignLib,
+	}); err != nil {
+		return err
+	}
+
 	// OUTBOX command (caught email and notifications)
 	if err := register(hubpkg.CommandDefinition{
 		Verb:        "OUTBOX",

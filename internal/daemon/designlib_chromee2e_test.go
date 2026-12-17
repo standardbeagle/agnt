@@ -1,0 +1,249 @@
+//go:build chromee2e
+
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cdp "github.com/chromedp/chromedp"
+
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func designSkipIfNoBrowser(t *testing.T) {
+	t.Helper()
+	if strings.TrimSpace(os.Getenv("SKIP_BROWSER_TESTS")) != "" {
+		t.Skip("SKIP_BROWSER_TESTS is set")
+	}
+	for _, b := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
+		if _, err := exec.LookPath(b); err == nil {
+			return
+		}
+	}
+	t.Skip("no Chrome/Chromium binary found")
+}
+
+// harborSite serves the synthetic multi-page fixture
+// (internal/coverage/designlib/testdata/harbor). unsafeHits counts loads of
+// its logout and delete links, which a crawl must never follow.
+func harborSite(t *testing.T, unsafeHits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	dir := filepath.Join("..", "coverage", "designlib", "testdata", "harbor")
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		return string(b)
+	}
+	layout := read("_layout.html")
+	render := func(w http.ResponseWriter, title, body string) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, strings.NewReplacer("{{TITLE}}", title, "{{BODY}}", body).Replace(layout))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case p == "/site.css":
+			w.Header().Set("Content-Type", "text/css")
+			io.WriteString(w, read("site.css"))
+		case p == "/":
+			render(w, "Home", read("index.html"))
+		case p == "/products" || p == "/pricing" || p == "/about" || p == "/blog" || p == "/checkout":
+			render(w, strings.Title(p[1:]), read(p[1:]+".html"))
+		case strings.HasPrefix(p, "/products/"):
+			render(w, "Berth", strings.ReplaceAll(read("product.html"), "{{ID}}", strings.TrimPrefix(p, "/products/")))
+		case strings.HasPrefix(p, "/blog/"):
+			render(w, "News", strings.ReplaceAll(read("post.html"), "{{SLUG}}", strings.ReplaceAll(strings.TrimPrefix(p, "/blog/"), "-", " ")))
+		case p == "/logout" || p == "/account/delete":
+			unsafeHits.Add(1)
+			io.WriteString(w, "state changed")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestDesignLib_CrawlBuildsTheLibrary_RealChrome crawls the fixture through
+// a real proxy in headless Chrome and checks the library against what the
+// fixture's CSS plants.
+func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
+	designSkipIfNoBrowser(t)
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	_, c := designDaemon(t, &lib, &site)
+	var unsafeHits atomic.Int32
+	backend := harborSite(t, &unsafeHits)
+	dir := normalizePath(t.TempDir())
+	attachProjectSession(t, c, dir)
+	_, err := c.ProxyStart("harbor", backend.URL, 0, 0, dir)
+	require.NoError(t, err)
+	scope := protocol.DirectoryFilter{Directory: dir}
+
+	started := time.Now()
+	r, err := c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 30})
+	require.NoError(t, err)
+	view := r["view"].(string)
+	var status map[string]interface{}
+	require.Eventually(t, func() bool {
+		status, err = c.DesignLibrary("STATUS", scope, nil)
+		require.NoError(t, err)
+		return !status["crawl"].(map[string]interface{})["running"].(bool)
+	}, 3*time.Minute, 500*time.Millisecond)
+	took := time.Since(started)
+	t.Logf("crawl took %s: %v", took, status)
+
+	sumAny, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "all"})
+	require.NoError(t, err)
+	raw, _ := json.Marshal(sumAny)
+	var s designlib.Summary
+	require.NoError(t, json.Unmarshal(raw, &s))
+
+	// One page per route: /products/1..3 are one route, the three blog posts
+	// three routes; nine routes in all, and the logout/delete links never.
+	assert.Zero(t, unsafeHits.Load(), "the crawl followed a logout or delete link")
+	routes := map[string]bool{}
+	for _, ri := range s.Routes {
+		routes[ri.Route] = true
+	}
+	for _, want := range []string{"/", "/products", "/products/:id", "/pricing", "/about", "/blog", "/checkout", "/blog/pontoon-c-reopens"} {
+		assert.True(t, routes[want], "route %s missing; have %v", want, routes)
+	}
+	require.NotNil(t, s.Crawl)
+	require.Equal(t, "done", s.Crawl.Stopped, "crawl errors: %v", s.Crawl.Errors)
+	assert.Zero(t, s.Crawl.Failed, "%v", s.Crawl.Errors)
+	assert.Positive(t, s.Crawl.Skipped["unsafe"])
+
+	// Tokens keep the site's own names.
+	var brand *designlib.Token
+	for i := range s.Colors {
+		if s.Colors[i].Value == "#2563eb" {
+			brand = &s.Colors[i]
+		}
+	}
+	require.NotNil(t, brand, "the brand colour is missing")
+	assert.Equal(t, "--brand", brand.Var)
+	assert.Equal(t, "brand", brand.Name)
+	assert.GreaterOrEqual(t, brand.Pages, 7)
+	assert.Equal(t, 4, s.SpacingGrid.Base, "spacing grid")
+	for _, ri := range s.Routes {
+		assert.NotContains(t, ri.Path, "__devtool_frame", "agnt's frame marker leaked into a path")
+	}
+
+	// Each planted drift is found, on /checkout only.
+	found := map[string]designlib.Outlier{}
+	for _, o := range s.Outliers {
+		found[o.Kind+" "+o.Value] = o
+	}
+	for _, want := range []struct{ key, nearest string }{
+		{"color #2463eb", "#2563eb"}, {"spacing 15px", "16px"}, {"radius 11px", "12px"},
+	} {
+		o, ok := found[want.key]
+		if assert.True(t, ok, "drift %s not found; outliers %v", want.key, s.Outliers) {
+			assert.Equal(t, want.nearest, o.Nearest)
+			assert.Equal(t, []string{"/checkout"}, o.Routes)
+			require.NotEmpty(t, o.Examples, want.key)
+		}
+	}
+	var variantDrift bool
+	for _, o := range s.Outliers {
+		variantDrift = variantDrift || (o.Kind == "variant" && strings.Contains(o.Why, "#2463eb instead of #2563eb"))
+	}
+	assert.True(t, variantDrift, "the pay button is not reported as a drifted button variant: %v", s.Outliers)
+
+	// Components: the button family has the primary, ghost and pay variants,
+	// each with a real screenshot of a button-sized box.
+	var buttons *designlib.Component
+	for i := range s.Components {
+		if s.Components[i].Kind == "button" && (buttons == nil || s.Components[i].Uses > buttons.Uses) {
+			buttons = &s.Components[i]
+		}
+	}
+	require.NotNil(t, buttons)
+	require.GreaterOrEqual(t, len(buttons.Variants), 3)
+	st, err := designlib.Open(dir)
+	require.NoError(t, err)
+	for _, v := range buttons.Variants[:3] {
+		require.True(t, v.Shot, "variant %s has no screenshot", v.Name)
+		f, err := os.Open(st.ShotPath(v.FP))
+		require.NoError(t, err)
+		img, err := png.Decode(f)
+		f.Close()
+		require.NoError(t, err)
+		b := img.Bounds()
+		assert.True(t, b.Dx() >= 40 && b.Dx() <= 260 && b.Dy() >= 24 && b.Dy() <= 60, "button shot %s is %dx%d", v.Name, b.Dx(), b.Dy())
+	}
+	var kinds []string
+	for _, c := range s.Components {
+		kinds = append(kinds, c.Kind)
+	}
+	for _, k := range []string{"card", "badge", "input", "table", "nav"} {
+		assert.Contains(t, kinds, k)
+	}
+
+	// The library page renders through the proxy for the local browser.
+	page := fetchLocal(t, view)
+	for _, want := range []string{"#2463eb", "brand", "Off-system values", designlib.ShotsPath} {
+		assert.Contains(t, page, want)
+	}
+
+	// Screenshots of the library page, for review (AGNT_DESIGNLIB_SHOTS=dir).
+	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {
+		captureLibraryView(t, view, out)
+	}
+}
+
+func fetchLocal(t *testing.T, u string) string {
+	t.Helper()
+	resp, err := http.Get(u)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	require.Equal(t, 200, resp.StatusCode, string(b))
+	assert.Contains(t, resp.Header.Get("Content-Security-Policy"), "default-src 'none'")
+	return string(b)
+}
+
+func captureLibraryView(t *testing.T, view, out string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(out, 0o755))
+	opts := append(cdp.DefaultExecAllocatorOptions[:], cdp.WindowSize(1440, 900))
+	if os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1" {
+		opts = append(opts, cdp.NoSandbox)
+	}
+	alloc, cancel := cdp.NewExecAllocator(context.Background(), opts...)
+	defer cancel()
+	ctx, cancel2 := cdp.NewContext(alloc)
+	defer cancel2()
+	ctx, cancel3 := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel3()
+	require.NoError(t, cdp.Run(ctx, cdp.Navigate(view), cdp.Sleep(500*time.Millisecond)))
+	for _, sec := range []string{"overview", "colors", "type", "spacing", "components", "offsystem"} {
+		var buf []byte
+		require.NoError(t, cdp.Run(ctx,
+			cdp.Evaluate(fmt.Sprintf(`document.getElementById(%q).scrollIntoView()`, sec), nil),
+			cdp.Sleep(200*time.Millisecond),
+			cdp.CaptureScreenshot(&buf)))
+		require.NoError(t, os.WriteFile(filepath.Join(out, "library-"+sec+".png"), buf, 0o644))
+	}
+	var full []byte
+	require.NoError(t, cdp.Run(ctx, cdp.FullScreenshot(&full, 80)))
+	require.NoError(t, os.WriteFile(filepath.Join(out, "library-full.jpg"), full, 0o644))
+}

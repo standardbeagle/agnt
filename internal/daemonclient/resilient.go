@@ -498,6 +498,11 @@ func (rc *ResilientClient) Mocks(verb string, dirFilter protocol.DirectoryFilter
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.Mocks(verb, dirFilter, params) })
 }
 
+// DesignLibrary runs one DESIGNLIB verb on the project's design library.
+func (rc *ResilientClient) DesignLibrary(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.DesignLibrary(verb, dirFilter, params) })
+}
+
 // OutboxList lists the project's caught email and notifications.
 func (rc *ResilientClient) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
 	return withResult(rc, func(c *Client) (map[string]interface{}, error) { return c.OutboxList(dirFilter, kind, limit) })

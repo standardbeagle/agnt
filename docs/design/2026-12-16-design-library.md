@@ -1,0 +1,177 @@
+# Coverage map P1.4: the design library
+
+Status: built, 2026-12-16. A slice added to the
+[coverage map Phase 1 spec](2026-12-16-app-coverage-map-phase1.md) (P1.0–P1.3).
+Where this document and the Phase 1 spec differ, the differences are listed
+under [Divergences](#divergences-from-the-phase-1-spec).
+
+## What and why
+
+A front-end developer and their AI assistant restyling or extending an app
+need to know what the app is built from — its colours, type, spacing and
+components — and where it has drifted. Today they hand-audit pages, or trust a
+Figma library that says what the app was meant to be. The design library reads
+what the app **renders**, across every page, and names each off-system value
+with the page and selector that uses it.
+
+Free/Pro line (memory: audits free, coverage map Pro): one page's audits stay
+free (`auditDesign`, design mode's scheme); the library is app-wide, so it is
+Pro: `component_extract` for the library, `whole_site` for its crawl.
+
+## Shape
+
+| Piece | Where | What |
+|---|---|---|
+| Route normaliser | `internal/coverage/template.go` | `coverage.Template`: P1.2 § Normalisation's segment rules. The one normaliser the library, the crawl and (later) the coverage map key routes by |
+| Crawl | `internal/coverage/crawl` | A breadth-first route walker behind a `Visitor` interface. Phase 2's crawl drives the same walker with its own visitor; there is no second crawler |
+| Page reading | `internal/proxy/scripts/design-lib.js` | `__devtool_designlib.extract()`: one rendered page's tokens, components (structure and style fingerprints), links and custom properties, read through `__devtool_page`, so agnt's UI is never part of it. Shared role: the crawl evaluates it in the chrome shell, where page-dom resolves the content frame |
+| Library | `internal/coverage/designlib` | Validation of a page reading (untrusted input), the store, the summary (tokens, families and variants, off-system values, names, spacing grid, contrast), `DESIGN.md` export, the library page |
+| Daemon | `internal/daemon/designlib.go` | Per-project store and crawl state; the `DESIGNLIB` verb (`STATUS`, `CRAWL`, `STOP`, `SUMMARY`, `EXPORT`, `CLEAR`); the headless-Chrome visitor; mounts the library page on each project proxy |
+| Proxy | `internal/proxy/design_library.go` | `/__agnt/design-library/` (the page) and `/__agnt/design-library/shot/<fp>.png` |
+| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl`, `status`, `summary`, `export`, `stop`, `clear`) |
+
+## Page reading
+
+`extract()` walks the page in document order (at most 4000 styled elements)
+and, for each visible element:
+
+- **Colours by role:** `color` when the element has its own text,
+  `background-color`, and the top border colour when the border is drawn.
+  Computed colours become `#rrggbb` (`#rrggbbaa` when translucent); fully
+  transparent ones are dropped.
+- **Type:** family (first family), size, weight (`normal`/`bold` as numbers),
+  and the text style `family size/line-height weight`, for elements with own
+  text.
+- **Spacing:** non-zero padding (four sides), margin top and bottom, row and
+  column gap, in px.
+- **Radius** (top-left; the shorthand where an engine leaves the longhand
+  empty) and **shadow**.
+- Up to two example selectors per value (`__devtool_utils.generateSelector`).
+
+**Components.** An element is a candidate when it is a button (`button`,
+`[role=button]`, a submit input, or a padded link with a visible box), an
+input, a select or textarea, a semantic block (`nav`, `header`, `footer`,
+`aside`, `table`, `dialog`, `form`), or any box with a background, border or
+shadow that is not a page-sized wrapper (over 60% of the viewport) and is at
+least 8×8. Small boxed text (≤ 32px tall, ≤ 24 characters, at most one child)
+is a badge; a boxed `li` a list item; other boxes cards. Body, html and main
+are never components.
+
+- **Family** = FNV-1a of kind + structure: the element's tag and role, its
+  children's tags with their children's tags (capped), and an input's type.
+  Text is not part of it.
+- **Variant** = family + style: background, text colour, border, radius,
+  padding, font, shadow, and (for buttons, inputs and badges) height to 2px.
+- **Name:** `data-component` or `data-testid` when it reads as a name, else
+  the longest class that reads like a component name (not a utility prefix,
+  not a hash), else the kind.
+
+At most 80 variants a page (most used first) and 300 same-origin links. No
+element text is read; the document title is (≤ 120 characters).
+
+**Settling.** `settleAndExtract` waits for `document.readyState` complete,
+web fonts loaded, and 400 ms with no DOM mutation, or 5 s at most
+(`settle: "low"`).
+
+## Crawl
+
+`crawl.Run` is breadth-first from the start paths with these budgets (all
+clamped):
+
+| Budget | Default | Ceiling |
+|---|---|---|
+| pages | 40 | 200 |
+| pages per route (`Template`) | 1 | — |
+| literal child routes under one parent route | 8 | — |
+| link depth | 4 | — |
+| whole crawl | 5 min | 30 min |
+
+A link is never followed when it is not a same-origin path, is an agnt route,
+has a state-changing word as a path segment (logout, log-out, signout,
+sign-out, logoff, delete, destroy, remove, unsubscribe, deactivate, revoke,
+cancel-subscription, also as a `-` prefix or suffix), or has a non-page file
+extension. Query strings and fragments are dropped. Skipped links are counted
+by reason and reported.
+
+The daemon's visitor runs one headless Chrome (1280×800, `--no-sandbox` only
+with `AGNT_CHROME_NO_SANDBOX=1`) and, per page: navigates to the proxy URL
+(30 s), waits for the content frame's instrumentation (15 s), hides agnt's
+own floating UI in the shell, runs `settleAndExtract`, refuses a reading over
+512 KB, validates it, stores it under its route (the page it ended on, so a
+redirect is recorded where it landed), then screenshots new component
+variants: up to 16 a page and 160 a crawl, each scrolled into view and
+clipped to the viewport with 4px around it.
+
+## Library
+
+**Store.** `.agnt/design-library/library.json` (0600; the directory 0700 with
+its own `.gitignore`): the latest reading per route, at most 200 routes
+(oldest visit dropped first) and 16 MB (oldest dropped until it fits).
+`shots/<fp>.png`: PNG only, 512 KB each, 400 files, 48 MB in all. A library
+of another schema version is started over.
+
+**Off-system values.** A value is off-system when a near-twin is used at
+least 3× as often and at least 3 times:
+
+| Kind | Near |
+|---|---|
+| colour | CIE76 ΔE ≤ 5, both opaque |
+| spacing, radius, font size | within 1px, or 7% |
+| spacing | off the 4px or 8px grid that ≥ 85% of spacing uses keep to (values ≤ 2px exempt) |
+| font family | the same name in another case |
+| component variant | differs from its family's main variant in exactly one property, by a near value (colour, radius, padding) |
+
+**Names.** A token held by one of the site's custom properties takes its
+name (`--brand` → `brand`, `--color-` and similar prefixes dropped). Else
+colours: `primary` (the most used saturated button background), then `text`,
+`background`, `border`, `text-muted`, `surface` by role, then `color-N`;
+spacing, radii and shadows by scale (`xs`…`4xl`, `sm`…`xl`, `full` for a pill)
+when the scale is short, else by value; text styles by size band
+(`headline` ≥ 28px, `title` ≥ 18px, `body` ≥ 14px, `label`) and rank.
+
+**Export.** `DESIGN.md` in the google-labs-code format: front matter with
+`colors`, `typography`, `rounded`, `spacing`, `components` (system values with
+2+ uses only; components reference tokens), then the sections in the
+format's order, ending with Do's and Don'ts listing off-system values. It
+carries a generated marker and never replaces a file without one unless asked.
+
+## Security
+
+- **Untrusted page input.** A reading is validated in Go before it is kept:
+  version, a same-origin path, numeric ranges, known token and component
+  kinds, fingerprint formats, and every string cleaned (valid UTF-8, no
+  control or format characters) and capped.
+- **The page.** Served to trusted callers only (`httpCallerTrusted`, as the
+  outbox); `GET`/`HEAD`; CSP `default-src 'none'; img-src 'self'; style-src
+  'nonce-…'`; no script at all. Page values reach its stylesheet only through
+  allow-list patterns (no quote, semicolon, brace, backslash, angle bracket or
+  `url`); everything else goes through `html/template`.
+- **Screenshots** are served only by a strict `<8 hex>.png` name.
+- **Crawl.** Only through the project's own loopback proxy; never a
+  state-changing link; one origin.
+- **Gates.** Checked in the tool and again at the daemon on every call, and
+  on every request to the page, so removing the licence closes it at once.
+- **Export** writes only inside the project, only `.md`.
+
+## Tests
+
+| Test | Proves |
+|---|---|
+| `TestTemplate_Vectors`, `TestTemplate_AgreesWithReplay` | the normaliser |
+| `TestRun_*`, `TestBudget_Ceilings` | breadth-first, one page per route, sibling cap, depth, page and time budgets, unsafe links never followed, errors recorded |
+| `design-lib.test.js` (jsdom) | tokens by role with examples, agnt's UI excluded, type/spacing/radius/shadow, families and variants, a near-miss, same-origin links, no page text, custom properties, node budget, colour normalisation, settle |
+| `TestSummarize_*` | counting across pages, each planted drift found and only on its page, no false drift for distinct or balanced values, families and variants with shots and contrast, site names win |
+| `TestValidate_RefusesAndClamps`, `TestStore_*`, `TestDesignMD_*`, `TestWriteDesignMD_*`, `TestRenderView_*` | untrusted input, storage caps and permissions, export format and order, page values never escape into CSS or HTML |
+| `TestDesignLibrary_*` (proxy) | trusted callers only, scriptless CSP, shot names, live Pro gate |
+| `TestDesignLib_*` (daemon) | the gate at the daemon, export safety, summary sections |
+| `TestDesignLibraryTool*` | the tool's gates and validation |
+| `TestDesignLib_CrawlBuildsTheLibrary_RealChrome` (`chromee2e`) | a real crawl of the Harbor fixture (`internal/coverage/designlib/testdata/harbor`): routes, no unsafe link followed, site names, the grid, each planted drift on `/checkout` only, button variants with real screenshots of button size, the component kinds, the page through the proxy |
+
+## Divergences from the Phase 1 spec
+
+| Spec | Here | Why |
+|---|---|---|
+| Phase 1 sends no request of its own; crawling is Phase 2 | P1.4 adds the crawl skeleton (`internal/coverage/crawl`) and a headless visitor | A crawl-generated library needs visits. The walker is the shared one Phase 2 extends; Phase 2 adds personas, forcing and the coverage visitor |
+| `isOpaqueID` as replay (`scenario.go:237`) | A dash-separated segment whose parts include a plain word of 3+ letters stays literal | The spec's own vector expects `post-2024-roundup` to stay a route while replay templates it; `TestTemplate_AgreesWithReplay` pins agreement on every other id shape |
+| Position collapse after 20 distinct values | Not built; the crawl's sibling cap (8 literal children per parent) bounds slug routes | The collapse belongs to the coverage map's store; the crawl needs only a visit bound |
+| Library under the coverage store's `map.json` | Its own `library.json` beside it, same permissions and byte-capped | `map.json` (P1.2) is not built yet; the library's sections are sized the same way and can move into it |

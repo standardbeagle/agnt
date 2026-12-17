@@ -133,6 +133,7 @@ Every gated MCP tool exposes `global *bool` (`json:"global,omitempty"`) — poin
 | `PROC LIST` / `PROXY LIST` | `proc list` / `proxy list` | per-item `ProjectPath` |
 | `TUNNEL LIST` | `tunnel list` | `tunnelm.ListByPath` |
 | `OUTBOX LIST` (`SHOW`/`CLEAR`: same gate, one project, `global:true` refused) | `outbox` | the project's outbox |
+| `DESIGNLIB *` (one project, `global:true` refused; `CRAWL` resolves `proxy_id` through `getSessionScoped`) | `design_library` | the project's design library |
 | `SESSION LIST` / `SESSION TASKS` | `session list` / `tasks` | `(path, global)` |
 | `INCIDENTS QUERY` | `get_incidents` | per-session inbox |
 | `PORTS QUERY` | overview ports panel | declared-port set; orphans uid-scoped |

@@ -1,0 +1,164 @@
+// @vitest-environment node
+// design-lib.js reads one page for the design library (P1.4). jsdom has no
+// layout, so these tests run extract({ignoreLayout: true}); rects, component
+// sizes and screenshot clips are proven in real Chrome
+// (internal/daemon/designlib_chromee2e_test.go).
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadModules } from './load-bundle.js';
+
+let rt = null;
+afterEach(() => { if (rt) { rt.close(); rt = null; } });
+
+const CSS = `
+  :root { --brand: #2563eb; --space-2: 8px; }
+  body { font-family: "Inter", sans-serif; color: #111827; background: #ffffff; margin: 0; }
+  .btn { padding: 8px 16px; border-radius: 6px; font-size: 14px; font-weight: 600; border: 0; }
+  .btn-primary { background: #2563eb; color: #ffffff; }
+  .btn-ghost { background: transparent; color: #2563eb; border: 1px solid #2563eb; }
+  .card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+  .badge { display: inline-block; background: #dcfce7; color: #166534; border-radius: 9999px; padding: 2px 8px; font-size: 12px; }
+  .off { color: #343434; padding: 15px; }
+  h1 { font-size: 32px; font-weight: 700; margin: 0 0 16px; }
+  p { font-size: 16px; line-height: 24px; margin: 0 0 8px; }
+`;
+
+const PAGE = `
+  <header><nav><a href="/">Home</a><a href="/products">Products</a><a href="/products/42?x=1">One</a><a href="https://other.example/">Out</a></nav></header>
+  <main>
+    <h1>Catalogue</h1>
+    <p>Intro text</p>
+    <div class="card"><p>Card one</p><button class="btn btn-primary">Buy</button></div>
+    <div class="card"><p>Card two</p><button class="btn btn-primary">Buy</button></div>
+    <div class="card"><p>Card three</p><button class="btn btn-ghost">Save</button></div>
+    <span class="badge">New</span>
+    <p class="off">Off-system grey</p>
+  </main>
+  <div id="__devtool-root" style="all: initial; --agnt-primary: #6366f1"><button style="background:#7c3aed;color:#fff;border-radius:3px">agnt</button></div>`;
+
+function boot(url = 'http://127.0.0.1:4321/products') {
+  rt = loadModules(['frames', 'utils', 'page-dom', 'design-lib'], {
+    html: `<!doctype html><html lang="en"><head><title>Shop</title><style>${CSS}</style></head><body>${PAGE}</body></html>`,
+    url,
+    before: (win) => { for (const l of ['log', 'warn', 'error']) win.console[l] = () => {}; },
+  });
+  expect(rt.errors).toEqual({});
+  return rt.window;
+}
+
+describe('design-lib extract', () => {
+  it('counts colour tokens by role and keeps example selectors', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.v).toBe(1);
+    expect(obs.title).toBe('Shop');
+    expect(obs.tokens.color_background['#2563eb'].n).toBe(2); // two primary buttons
+    expect(obs.tokens.color_background['#f9fafb'].n).toBe(3); // three cards
+    expect(obs.tokens.color_text['#343434'].n).toBe(1);
+    expect(obs.tokens.color_text['#343434'].ex[0]).toMatch(/off|p/);
+    expect(obs.tokens.color_border['#e5e7eb'].n).toBe(3);
+    expect(obs.tokens.color_border['#2563eb'].n).toBe(1);
+  });
+
+  it('never reads agnt’s own UI', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.tokens.color_background['#7c3aed']).toBeUndefined();
+    expect(obs.tokens.radius['3px']).toBeUndefined();
+    expect(Object.keys(obs.vars).some((k) => k.startsWith('--agnt'))).toBe(false);
+  });
+
+  it('collects typography, spacing, radius and shadow tokens', () => {
+    const win = boot();
+    const t = win.__devtool_designlib.extract({ ignoreLayout: true }).tokens;
+    expect(t.font_family.Inter.n).toBeGreaterThan(3);
+    expect(t.font_size['32px'].n).toBe(1);
+    expect(t.font_size['14px'].n).toBe(3);
+    expect(t.text_style['Inter 16px/24px 400']).toBeDefined();
+    expect(t.spacing['16px'].n).toBeGreaterThan(3);
+    expect(t.spacing['15px'].n).toBe(4); // .off padding, four sides
+    expect(t.radius['6px'].n).toBe(3);
+    expect(t.radius['9999px'].n).toBe(1);
+    expect(Object.keys(t.shadow)).toHaveLength(1);
+  });
+
+  it('fingerprints repeated components into families and variants', () => {
+    const win = boot();
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
+    const buttons = comps.filter((c) => c.kind === 'button');
+    expect(buttons).toHaveLength(2); // primary and ghost
+    const primary = buttons.find((c) => c.style.bg === '#2563eb');
+    const ghost = buttons.find((c) => c.style.border.includes('#2563eb'));
+    expect(primary.n).toBe(2);
+    expect(primary.name).toBe('btn-primary');
+    expect(ghost.family).toBe(primary.family); // same structure: one family, two variants
+    expect(ghost.fp).not.toBe(primary.fp);
+    const cards = comps.filter((c) => c.kind === 'card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].n).toBe(3);
+    expect(comps.find((c) => c.kind === 'badge').style.radius).toBe('9999px');
+    expect(comps.find((c) => c.kind === 'nav')).toBeDefined();
+    // A component's example is a working selector.
+    expect(win.document.querySelector(primary.sel).textContent).toBe('Buy');
+  });
+
+  it('a near-miss: a plain paragraph is not a component', () => {
+    const win = boot();
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
+    expect(comps.some((c) => c.kind === 'card' && c.style.color === '#343434')).toBe(false);
+  });
+
+  it('lists same-origin links only and collects no page text', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.links).toEqual(['/', '/products', '/products/42?x=1']);
+    const json = JSON.stringify(obs);
+    for (const text of ['Catalogue', 'Intro text', 'Card one', 'Off-system grey']) expect(json).not.toContain(text);
+  });
+
+  it('drops agnt’s content-frame marker from the page URL and its links', () => {
+    const win = boot('http://127.0.0.1:4321/products?tab=all&__devtool_frame=abc123');
+    win.document.querySelector('nav').insertAdjacentHTML('beforeend', '<a href="/about?__devtool_frame=zz">About</a>');
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.url).toBe('/products?tab=all');
+    expect(obs.links).toContain('/about');
+    expect(JSON.stringify(obs)).not.toContain('__devtool_frame');
+  });
+
+  it('keeps the site’s own custom property names', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.vars['--brand']).toBe('#2563eb');
+    expect(obs.vars['--space-2']).toBe('8px');
+  });
+
+  it('stops at the node budget and says so', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true, maxNodes: 5 });
+    expect(obs.nodes).toBe(5);
+    expect(obs.truncated).toContain('nodes');
+  });
+
+  it('normalises colours to hex and drops transparent ones', () => {
+    const win = boot();
+    const hex = win.__devtool_designlib._colorHex;
+    expect(hex('rgb(37, 99, 235)')).toBe('#2563eb');
+    expect(hex('rgba(0, 0, 0, 0.05)')).toBe('#0000000d');
+    expect(hex('rgba(0, 0, 0, 0)')).toBe('');
+    expect(hex('transparent')).toBe('');
+  });
+
+  it('settle resolves high once the DOM is quiet', async () => {
+    const win = boot();
+    const s = await win.__devtool_designlib.settle({ quietMs: 50, maxMs: 2000 });
+    expect(s.settled).toBe('high');
+  });
+
+  it('settle gives up at maxMs on a page that never stops changing', async () => {
+    const win = boot();
+    const t = win.setInterval(() => { win.document.body.appendChild(win.document.createElement('i')); }, 10);
+    const s = await win.__devtool_designlib.settle({ quietMs: 200, maxMs: 400 });
+    win.clearInterval(t);
+    expect(s.settled).toBe('low');
+  });
+});

@@ -228,6 +228,9 @@ var (
 	//go:embed wireframe.js
 	wireframeJS string
 
+	//go:embed design-lib.js
+	designLibJS string
+
 	//go:embed responsive.js
 	responsiveJS string
 
@@ -527,6 +530,10 @@ var moduleOrder = []moduleEntry{
 	{"text-fragility", []string{"utils", "page-dom"}},
 	{"responsive-risk", []string{"utils", "page-dom"}},
 	{"wireframe", []string{"utils"}},
+	// design-lib reads a page for the design library (P1.4). Shared role: the
+	// crawl evaluates it in the chrome shell, where page-dom resolves the
+	// content frame, and a content frame can run it on itself.
+	{"design-lib", []string{"utils", "page-dom"}},
 	{"responsive", []string{"utils", "page-dom"}},
 	// responsive-mode augments the window.__devtool_responsive object created by
 	// responsive.js with the interactive panel API, so it must load after it.
@@ -719,6 +726,7 @@ var moduleScript = map[string]string{
 	"text-fragility":        textFragilityJS,
 	"responsive-risk":       responsiveRiskJS,
 	"wireframe":             wireframeJS,
+	"design-lib":            designLibJS,
 	"responsive":            responsiveJS,
 	"responsive-mode":       responsiveModeJS,
 	"api":                   apiJS,

@@ -1,0 +1,297 @@
+package designlib
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/coverage"
+	"github.com/standardbeagle/agnt/internal/pathutil"
+)
+
+// Storage limits (P1.4 § Budgets).
+const (
+	MaxPages      = 200      // routes kept; the oldest visit is dropped first
+	MaxFileBytes  = 16 << 20 // library.json
+	MaxShots      = 400      // component screenshots kept
+	MaxShotBytes  = 512 << 10
+	MaxShotsTotal = 48 << 20
+	schemaVersion = 1
+)
+
+// Dir is the library's directory under a project.
+func Dir(projectDir string) string { return filepath.Join(projectDir, ".agnt", "design-library") }
+
+// Page is one route's latest observation.
+type Page struct {
+	Route     string    `json:"route"`
+	Path      string    `json:"path"`
+	VisitedAt time.Time `json:"visited_at"`
+	Obs       PageObs   `json:"obs"`
+}
+
+// Crawl records the last crawl's outcome for the view and status.
+type Crawl struct {
+	StartedAt time.Time      `json:"started_at"`
+	EndedAt   time.Time      `json:"ended_at"`
+	Visited   int            `json:"visited"`
+	Failed    int            `json:"failed"`
+	Stopped   string         `json:"stopped"`
+	Skipped   map[string]int `json:"skipped,omitempty"`
+	Errors    []string       `json:"errors,omitempty"` // first few page errors, "path: error"
+}
+
+type file struct {
+	Version int              `json:"version"`
+	Pages   map[string]*Page `json:"pages"`
+	Shots   map[string]int   `json:"shots"` // variant fp -> bytes on disk
+	Crawl   *Crawl           `json:"crawl,omitempty"`
+}
+
+// Store is one project's library, held in memory and saved to
+// .agnt/design-library/library.json (0600 in a 0700 directory). It is safe
+// for concurrent use.
+type Store struct {
+	mu   sync.Mutex
+	dir  string
+	data file
+}
+
+// Open loads the project's library, or starts an empty one.
+func Open(projectDir string) (*Store, error) {
+	s := &Store{dir: Dir(projectDir), data: file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}}
+	raw, err := os.ReadFile(filepath.Join(s.dir, "library.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f file
+	if err := json.Unmarshal(raw, &f); err != nil || f.Version != schemaVersion {
+		// An unreadable or older library is started over rather than
+		// half-trusted; the next crawl rebuilds it.
+		return s, nil
+	}
+	if f.Pages == nil {
+		f.Pages = map[string]*Page{}
+	}
+	if f.Shots == nil {
+		f.Shots = map[string]int{}
+	}
+	for k, p := range f.Pages {
+		if p == nil || p.Obs.Validate() != nil {
+			delete(f.Pages, k)
+		}
+	}
+	s.data = f
+	return s, nil
+}
+
+// Add records a page observation under its route, replacing that route's
+// previous one. The observation must already be validated.
+func (s *Store) Add(obs PageObs, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	route := coverage.Template(obs.URL)
+	s.data.Pages[route] = &Page{Route: route, Path: obs.URL, VisitedAt: at, Obs: obs}
+	for len(s.data.Pages) > MaxPages {
+		s.dropOldestLocked()
+	}
+}
+
+func (s *Store) dropOldestLocked() {
+	var oldest *Page
+	for _, p := range s.data.Pages {
+		if oldest == nil || p.VisitedAt.Before(oldest.VisitedAt) || (p.VisitedAt.Equal(oldest.VisitedAt) && p.Route > oldest.Route) {
+			oldest = p
+		}
+	}
+	if oldest != nil {
+		delete(s.data.Pages, oldest.Route)
+	}
+}
+
+// SetCrawl records the last crawl.
+func (s *Store) SetCrawl(c Crawl) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Crawl = &c
+}
+
+// Pages returns a copy of the stored pages, sorted by route.
+func (s *Store) Pages() []Page {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Page, 0, len(s.data.Pages))
+	for _, p := range s.data.Pages {
+		out = append(out, *p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Route < out[j].Route })
+	return out
+}
+
+// HasShot reports whether a variant already has a screenshot.
+func (s *Store) HasShot(fp string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.data.Shots[fp]
+	return ok
+}
+
+// Shots lists the variants that have a screenshot.
+func (s *Store) Shots() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.data.Shots))
+	for fp := range s.data.Shots {
+		out[fp] = true
+	}
+	return out
+}
+
+var pngMagic = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+
+// ErrShotBudget is returned when a screenshot would break a storage limit.
+var ErrShotBudget = errors.New("design library screenshot budget reached")
+
+// PutShot saves a variant's screenshot (PNG only) within the budgets.
+func (s *Store) PutShot(fp string, png []byte) error {
+	if !fpRe.MatchString(fp) {
+		return fmt.Errorf("bad fingerprint %q", fp)
+	}
+	if len(png) < len(pngMagic) || string(png[:len(pngMagic)]) != string(pngMagic) {
+		return errors.New("screenshot is not a PNG")
+	}
+	if len(png) > MaxShotBytes {
+		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(png), MaxShotBytes)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	total := 0
+	for _, n := range s.data.Shots {
+		total += n
+	}
+	if prev, ok := s.data.Shots[fp]; ok {
+		total -= prev
+	} else if len(s.data.Shots) >= MaxShots {
+		return fmt.Errorf("%w: %d shots", ErrShotBudget, MaxShots)
+	}
+	if total+len(png) > MaxShotsTotal {
+		return fmt.Errorf("%w: %d bytes of shots", ErrShotBudget, MaxShotsTotal)
+	}
+	if err := s.ensureDirLocked(); err != nil {
+		return err
+	}
+	shots := filepath.Join(s.dir, "shots")
+	if err := os.MkdirAll(shots, 0o700); err != nil {
+		return err
+	}
+	if err := pathutil.ReplaceFile(filepath.Join(shots, fp+".png"), ".shot-*", png, 0o600, pathutil.NoSync); err != nil {
+		return err
+	}
+	s.data.Shots[fp] = len(png)
+	return nil
+}
+
+// ShotPath is the file of a variant's screenshot, or "" when it has none.
+func (s *Store) ShotPath(fp string) string {
+	if !fpRe.MatchString(fp) {
+		return ""
+	}
+	s.mu.Lock()
+	_, ok := s.data.Shots[fp]
+	s.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	return filepath.Join(s.dir, "shots", fp+".png")
+}
+
+func (s *Store) ensureDirLocked() error {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	// The library holds the app's page titles and selectors: keep it out of
+	// git even where .agnt/ is not ignored.
+	gi := filepath.Join(s.dir, ".gitignore")
+	if _, err := os.Stat(gi); errors.Is(err, fs.ErrNotExist) {
+		return os.WriteFile(gi, []byte("*\n"), 0o600)
+	}
+	return nil
+}
+
+// Save writes library.json atomically. A library over MaxFileBytes drops its
+// oldest pages until it fits.
+func (s *Store) Save() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ensureDirLocked(); err != nil {
+		return err
+	}
+	for {
+		raw, err := json.Marshal(s.data)
+		if err != nil {
+			return err
+		}
+		if len(raw) <= MaxFileBytes || len(s.data.Pages) == 0 {
+			return pathutil.ReplaceFile(filepath.Join(s.dir, "library.json"), ".library-*", raw, 0o600, pathutil.SyncFile)
+		}
+		s.dropOldestLocked()
+	}
+}
+
+// Clear forgets every page, shot and crawl, on disk too.
+func (s *Store) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
+	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(s.dir, "library.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Summary summarises the stored pages (see Summarize).
+func (s *Store) Summary() *Summary {
+	s.mu.Lock()
+	pages := make([]Page, 0, len(s.data.Pages))
+	for _, p := range s.data.Pages {
+		pages = append(pages, *p)
+	}
+	shots := make(map[string]bool, len(s.data.Shots))
+	for fp := range s.data.Shots {
+		shots[fp] = true
+	}
+	var crawl *Crawl
+	if s.data.Crawl != nil {
+		c := *s.data.Crawl
+		crawl = &c
+	}
+	s.mu.Unlock()
+	sum := Summarize(pages, shots)
+	sum.Crawl = crawl
+	return sum
+}
+
+// shotNameRe guards a shot file name taken from a URL.
+var shotNameRe = regexp.MustCompile(`^[0-9a-f]{8}\.png$`)
+
+// ShotFile resolves a requested shot file name ("1a2b3c4d.png") to its path,
+// or "" when the name is malformed or the shot does not exist.
+func (s *Store) ShotFile(name string) string {
+	if !shotNameRe.MatchString(name) {
+		return ""
+	}
+	return s.ShotPath(name[:8])
+}

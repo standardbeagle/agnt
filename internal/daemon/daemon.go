@@ -240,6 +240,12 @@ type DaemonConfig struct {
 	// the daemon. Nil means the free tier. Production sets it from a license
 	// manager in cmd/agnt/daemon.go; tests inject a closure.
 	Advanced func() bool
+
+	// DesignLibrary reports whether component_extract is granted (the design
+	// library, designlib.go); WholeSite whether whole_site is (its crawl).
+	// Checked live per call like Advanced. Nil means the free tier.
+	DesignLibrary func() bool
+	WholeSite     func() bool
 }
 
 // DefaultDaemonConfig returns sensible defaults.
@@ -297,6 +303,8 @@ type Daemon struct {
 	outboxMu             sync.Mutex                             // guards outboxes and every projectOutbox in it
 	mocksMu              sync.Mutex                             // guards mocks
 	mocks                map[string]*projectMocks               // normalized project path -> its mock services (mocks block)
+	designStores         sync.Map                               // normalized project path -> *designlib.Store: the design library; read by the proxies' library page and the DESIGNLIB verb (user-visible)
+	designCrawls         sync.Map                               // normalized project path -> *designCrawlState: the running or last crawl (DESIGNLIB STATUS)
 	outboxes             map[string]*projectOutbox              // normalized project path -> its outbox (outbox block)
 	projectWatches       sync.Map                               // normalized project path -> *fsnotify.Watcher: stops its listeners when the directory is deleted (project_gone.go)
 	incidentProcessOwner sync.Map                               // process ID -> *health.ResourceOwner for one lifetime

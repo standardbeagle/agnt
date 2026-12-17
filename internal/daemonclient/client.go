@@ -532,6 +532,16 @@ func (c *Client) Mocks(verb string, dirFilter protocol.DirectoryFilter, params m
 	return c.conn.Request(protocol.VerbMocks, verb).WithJSON(payload).JSON()
 }
 
+// DesignLibrary sends one DESIGNLIB verb (STATUS, CRAWL, STOP, SUMMARY,
+// EXPORT, CLEAR) for the project dirFilter names.
+func (c *Client) DesignLibrary(verb string, dirFilter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error) {
+	payload := outboxScope(dirFilter)
+	for k, v := range params {
+		payload[k] = v
+	}
+	return c.conn.Request(protocol.VerbDesignLib, verb).WithJSON(payload).JSON()
+}
+
 // OutboxList lists the project's caught email and notifications.
 func (c *Client) OutboxList(dirFilter protocol.DirectoryFilter, kind string, limit int) (map[string]interface{}, error) {
 	payload := outboxScope(dirFilter)

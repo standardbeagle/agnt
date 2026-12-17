@@ -1,0 +1,446 @@
+package designlib
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func use(n int, ex ...string) TokenUse { return TokenUse{N: n, Ex: ex} }
+
+// page builds a validated observation for a path.
+func page(t *testing.T, path string, tokens map[string]map[string]TokenUse, comps ...PageComponent) PageObs {
+	t.Helper()
+	o := PageObs{V: 1, URL: path, Title: "T " + path, W: 1280, H: 800, Tokens: tokens, Components: comps}
+	if err := o.Validate(); err != nil {
+		t.Fatalf("validate %s: %v", path, err)
+	}
+	return o
+}
+
+func btn(fp, bg string, n int) PageComponent {
+	return PageComponent{FP: fp, Family: "aaaa0001", Kind: "button", Name: "btn-primary", N: n, Sel: "main > button",
+		Style: Style{BG: bg, Color: "#ffffff", Radius: "6px", Padding: "8px 16px 8px 16px", Font: "Inter 14px 600"}, Rect: &Rect{X: 1, Y: 2, W: 80, H: 36}}
+}
+
+// shop is a three-page app with one planted drift of each kind.
+func shop(t *testing.T) []Page {
+	t.Helper()
+	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	mk := func(path string, o PageObs) Page { return Page{Route: path, Path: path, VisitedAt: at, Obs: o} }
+	common := func(extra map[string]map[string]TokenUse) map[string]map[string]TokenUse {
+		tk := map[string]map[string]TokenUse{
+			"color_text":       {"#111827": use(20, "p"), "#6b7280": use(6, "small")},
+			"color_background": {"#ffffff": use(5, "body"), "#2563eb": use(4, "main > button")},
+			"color_border":     {"#e5e7eb": use(6, ".card")},
+			"font_family":      {"Inter": use(26, "p")},
+			"text_style":       {"Inter 16px/24px 400": use(12, "p"), "Inter 32px/40px 700": use(2, "h1")},
+			"font_size":        {"16px": use(12, "p"), "32px": use(2, "h1"), "14px": use(4, "button")},
+			"spacing":          {"8px": use(20, "button"), "16px": use(30, ".card"), "24px": use(6, "section")},
+			"radius":           {"6px": use(8, "button"), "9999px": use(2, ".badge")},
+			"shadow":           {"0px 1px 2px rgba(0, 0, 0, 0.05)": use(3, ".card")},
+		}
+		for k, m := range extra {
+			for v, u := range m {
+				tk[k][v] = u
+			}
+		}
+		return tk
+	}
+	return []Page{
+		mk("/", page(t, "/", common(nil), btn("b0000001", "#2563eb", 4))),
+		mk("/products", page(t, "/products", common(nil), btn("b0000001", "#2563eb", 6))),
+		// /checkout drifts: a #2463eb button, 15px padding, a 5px radius, "inter".
+		mk("/checkout", page(t, "/checkout", common(map[string]map[string]TokenUse{
+			"color_background": {"#2463eb": use(1, "#pay")},
+			"spacing":          {"15px": use(2, ".summary")},
+			"radius":           {"5px": use(1, "#pay")},
+			"font_family":      {"inter": use(1, ".legal")},
+		}), btn("b0000001", "#2563eb", 2), btn("b0000002", "#2463eb", 1))),
+	}
+}
+
+func TestSummarize_TokensCountedAcrossPages(t *testing.T) {
+	s := Summarize(shop(t), nil)
+	if s.Pages != 3 {
+		t.Fatalf("pages %d", s.Pages)
+	}
+	var blue *Token
+	for i := range s.Colors {
+		if s.Colors[i].Value == "#2563eb" {
+			blue = &s.Colors[i]
+		}
+	}
+	if blue == nil || blue.Uses != 12 || blue.Pages != 3 || blue.Roles["background"] != 12 {
+		t.Fatalf("#2563eb = %+v", blue)
+	}
+	if blue.Name != "primary" {
+		t.Errorf("the most used saturated button background is named %q, want primary", blue.Name)
+	}
+	if len(blue.Examples) == 0 || blue.Examples[0].Sel != "main > button" {
+		t.Errorf("examples %+v", blue.Examples)
+	}
+	if s.SpacingGrid.Base != 4 {
+		t.Errorf("spacing grid %+v, want 4px", s.SpacingGrid)
+	}
+}
+
+// An 8px system's 4px and 12px half-steps are on its grid; a value off the
+// grid that the site uses a lot is a decision, not drift.
+func TestSummarize_GridKeepsHalfStepsAndCommonValues(t *testing.T) {
+	at := time.Now()
+	pages := []Page{{Route: "/", Path: "/", VisitedAt: at, Obs: page(t, "/", map[string]map[string]TokenUse{
+		"spacing": {"8px": use(40), "16px": use(40), "4px": use(6), "12px": use(30), "10px": use(12), "13px": use(1)},
+	})}}
+	s := Summarize(pages, nil)
+	if s.SpacingGrid.Base != 4 {
+		t.Fatalf("grid %+v", s.SpacingGrid)
+	}
+	for _, v := range []string{"4px", "12px", "10px"} {
+		if o := outlierFor(s, "spacing", v); o != nil {
+			t.Errorf("%s flagged: %+v", v, o)
+		}
+	}
+	if o := outlierFor(s, "spacing", "13px"); o == nil {
+		t.Error("13px, used once off the 4px grid, is not flagged")
+	}
+	only8 := []Page{{Route: "/", Path: "/", VisitedAt: at, Obs: page(t, "/", map[string]map[string]TokenUse{"spacing": {"8px": use(5), "16px": use(5)}})}}
+	if g := Summarize(only8, nil).SpacingGrid; g.Base != 8 {
+		t.Errorf("all-8px spacing grid %+v", g)
+	}
+}
+
+// The content frame's marker is agnt's, never part of the app's path.
+func TestValidate_StripsAgntFrameMarker(t *testing.T) {
+	o := PageObs{V: 1, URL: "/checkout?__devtool_frame=3ff05a7ed821", Links: []string{"/a?x=1&__devtool_frame=ab", "/b?__devtool_frame=cd"}}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if o.URL != "/checkout" || o.Links[0] != "/a?x=1" || o.Links[1] != "/b" {
+		t.Errorf("url %q links %v", o.URL, o.Links)
+	}
+}
+
+func outlierFor(s *Summary, kind, value string) *Outlier {
+	for i := range s.Outliers {
+		if s.Outliers[i].Kind == kind && s.Outliers[i].Value == value {
+			return &s.Outliers[i]
+		}
+	}
+	return nil
+}
+
+func TestSummarize_FindsEachPlantedDrift(t *testing.T) {
+	s := Summarize(shop(t), nil)
+	for _, c := range []struct{ kind, value, nearest string }{
+		{"color", "#2463eb", "#2563eb"},
+		{"spacing", "15px", "16px"},
+		{"radius", "5px", "6px"},
+		{"font_family", "inter", "Inter"},
+	} {
+		o := outlierFor(s, c.kind, c.value)
+		if o == nil {
+			t.Errorf("no %s outlier for %s; outliers %+v", c.kind, c.value, s.Outliers)
+			continue
+		}
+		if o.Nearest != c.nearest {
+			t.Errorf("%s %s: nearest %q, want %q", c.kind, c.value, o.Nearest, c.nearest)
+		}
+		if len(o.Routes) != 1 || o.Routes[0] != "/checkout" {
+			t.Errorf("%s %s: routes %v, want [/checkout]", c.kind, c.value, o.Routes)
+		}
+	}
+	// The variant: a button that differs from the main one only in a near blue.
+	var variant *Outlier
+	for i := range s.Outliers {
+		if s.Outliers[i].Kind == "variant" {
+			variant = &s.Outliers[i]
+		}
+	}
+	if variant == nil || !strings.Contains(variant.Why, "#2463eb instead of #2563eb") {
+		t.Fatalf("variant outlier %+v", variant)
+	}
+}
+
+// Near misses: distinct values that are far apart, or used about as often,
+// are system values, not drift.
+func TestSummarize_NoOutlierForDistinctOrBalancedValues(t *testing.T) {
+	s := Summarize(shop(t), nil)
+	for _, v := range []string{"14px", "16px", "32px"} {
+		if o := outlierFor(s, "font_size", v); o != nil {
+			t.Errorf("font size %s flagged: %+v", v, o)
+		}
+	}
+	at := time.Now()
+	balanced := []Page{{Route: "/", Path: "/", VisitedAt: at, Obs: page(t, "/", map[string]map[string]TokenUse{
+		"color_text": {"#111111": use(5), "#121212": use(4)},
+	})}}
+	if got := Summarize(balanced, nil).Outliers; len(got) != 0 {
+		t.Errorf("two near colours used about equally are flagged: %+v", got)
+	}
+}
+
+func TestSummarize_ComponentFamiliesAndVariants(t *testing.T) {
+	s := Summarize(shop(t), map[string]bool{"b0000001": true})
+	if len(s.Components) != 1 {
+		t.Fatalf("components %+v", s.Components)
+	}
+	c := s.Components[0]
+	if c.Name != "btn-primary" || c.Uses != 13 || c.Pages != 3 || len(c.Variants) != 2 {
+		t.Fatalf("component %+v", c)
+	}
+	main := c.Variants[0]
+	if main.FP != "b0000001" || !main.Shot || main.Uses != 12 || main.Height != 36 {
+		t.Errorf("main variant %+v", main)
+	}
+	if main.Contrast < 4.5 {
+		t.Errorf("white on #2563eb contrast %.2f", main.Contrast)
+	}
+}
+
+func TestSummarize_SiteVarNamesWin(t *testing.T) {
+	pages := shop(t)
+	pages[0].Obs.Vars = map[string]string{"--brand-blue": "#2563EB", "--space-4": "16px", "--radius-lg": "8px"}
+	s := Summarize(pages, nil)
+	for _, c := range s.Colors {
+		if c.Value == "#2563eb" && (c.Name != "brand-blue" || c.Var != "--brand-blue") {
+			t.Errorf("#2563eb named %q var %q", c.Name, c.Var)
+		}
+	}
+	for _, sp := range s.Spacing {
+		if sp.Value == "16px" && sp.Name != "space-4" {
+			t.Errorf("16px named %q", sp.Name)
+		}
+	}
+	// --radius-lg is 8px, but it does not name 8px of spacing.
+	for _, sp := range s.Spacing {
+		if sp.Value == "8px" && sp.Var != "" {
+			t.Errorf("8px spacing took the radius property %q", sp.Var)
+		}
+	}
+	// The fix names the site's own property.
+	o := outlierFor(s, "color", "#2463eb")
+	if o == nil || o.NearestVar != "--brand-blue" || o.Fix != "use var(--brand-blue) (#2563eb) instead of #2463eb" {
+		t.Errorf("fix %+v", o)
+	}
+	if o := outlierFor(s, "radius", "5px"); o == nil || o.Fix != "use 6px instead of 5px" {
+		t.Errorf("radius fix %+v", o)
+	}
+}
+
+func TestValidate_RefusesAndClamps(t *testing.T) {
+	bad := []PageObs{
+		{V: 2, URL: "/"},
+		{V: 1, URL: "https://evil.example/"},
+		{V: 1, URL: "//evil.example/x"},
+		{V: 1, URL: "/", W: 20000},
+	}
+	for _, o := range bad {
+		if err := o.Validate(); err == nil {
+			t.Errorf("accepted %+v", o)
+		}
+	}
+	o := PageObs{V: 1, URL: "/x", Title: "Hi‮\x00 there" + strings.Repeat("a", 500),
+		Tokens: map[string]map[string]TokenUse{"bogus": {"x": use(1)}, "spacing": {"8px": use(2, strings.Repeat("s", 900))}},
+		Vars:   map[string]string{"--ok": "1px", "bad name": "x", "--agnt-x": "1px"},
+		Components: []PageComponent{
+			{FP: "zzzz", Family: "aaaa0001", Kind: "button", N: 1},
+			{FP: "aaaa0002", Family: "aaaa0001", Kind: "script", N: 1},
+			{FP: "aaaa0003", Family: "aaaa0001", Kind: "button", N: 1, Name: "<img onerror>"},
+		},
+		Links: []string{"/ok", "https://x/", "//x/y"}}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(o.Title, "‮\x00") || len(o.Title) > MaxTitleLen {
+		t.Errorf("title %q", o.Title)
+	}
+	if _, ok := o.Tokens["bogus"]; ok {
+		t.Error("unknown token kind kept")
+	}
+	if len(o.Tokens["spacing"]["8px"].Ex[0]) > MaxSelectorLen {
+		t.Error("selector not capped")
+	}
+	if len(o.Components) != 1 || o.Components[0].Name != "button" {
+		t.Errorf("components %+v", o.Components)
+	}
+	if len(o.Links) != 1 || len(o.Vars) != 2 {
+		t.Errorf("links %v vars %v", o.Links, o.Vars)
+	}
+}
+
+func TestStore_PersistsReplacesAndCaps(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st.Add(page(t, "/orders/17", nil), at)
+	st.Add(page(t, "/orders/18", nil), at.Add(time.Second)) // same route: replaces
+	if ps := st.Pages(); len(ps) != 1 || ps[0].Route != "/orders/:id" || ps[0].Path != "/orders/18" {
+		t.Fatalf("pages %+v", ps)
+	}
+	for i := 0; i < MaxPages+5; i++ {
+		st.Add(page(t, "/p"+string(rune('a'+i%26))+"/x"+strings.Repeat("y", i/26), nil), at.Add(time.Duration(i+2)*time.Second))
+	}
+	if n := len(st.Pages()); n != MaxPages {
+		t.Fatalf("kept %d pages, cap %d", n, MaxPages)
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(Dir(dir), "library.json"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("library.json %v %v", fi, err)
+	}
+	if gi, _ := os.ReadFile(filepath.Join(Dir(dir), ".gitignore")); string(gi) != "*\n" {
+		t.Errorf(".gitignore %q", gi)
+	}
+	again, err := Open(dir)
+	if err != nil || len(again.Pages()) != MaxPages {
+		t.Fatalf("reopen: %v, %d pages", err, len(again.Pages()))
+	}
+}
+
+func TestStore_ShotsArePNGAndBudgeted(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
+	if err := st.PutShot("0123abcd", png); err != nil {
+		t.Fatal(err)
+	}
+	if st.ShotFile("0123abcd.png") == "" || st.ShotFile("../x.png") != "" || st.ShotFile("0123abcd.png/../../x") != "" {
+		t.Error("ShotFile resolution")
+	}
+	if err := st.PutShot("0123abce", []byte("<svg>")); err == nil {
+		t.Error("accepted a non-PNG")
+	}
+	if err := st.PutShot("../../etc", png); err == nil {
+		t.Error("accepted a bad fingerprint")
+	}
+	big := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, MaxShotBytes)...)
+	if err := st.PutShot("0123abcf", big); !errors.Is(err, ErrShotBudget) {
+		t.Errorf("oversized shot: %v", err)
+	}
+}
+
+func TestDesignMD_FrontMatterAndSections(t *testing.T) {
+	s := Summarize(shop(t), nil)
+	md := string(DesignMD(s, `Shop "beta"`))
+	if !strings.HasPrefix(md, "---\nversion: alpha\nname: \"Shop \\\"beta\\\"\"\n") {
+		t.Fatalf("front matter start:\n%s", md[:120])
+	}
+	for _, want := range []string{
+		"colors:\n", "  primary: \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "rounded:\n", "spacing:\n",
+		"components:\n", "backgroundColor: \"{colors.primary}\"", "rounded: \"{rounded.",
+		"## Overview", "## Colors", "## Typography", "## Layout", "## Shapes", "## Components", "## Do's and Don'ts",
+		"Don't use #2463eb", GeneratedMarker,
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("DESIGN.md lacks %q", want)
+		}
+	}
+	// Off-system values never become tokens.
+	front := md[:strings.Index(md[4:], "---\n")+4]
+	for _, off := range []string{"#2463eb", "15px", "5px"} {
+		if strings.Contains(front, off) {
+			t.Errorf("off-system %s is in the token block", off)
+		}
+	}
+	// Section order follows the spec.
+	order := []string{"## Overview", "## Colors", "## Typography", "## Layout", "## Shapes", "## Components", "## Do's and Don'ts"}
+	last := -1
+	for _, h := range order {
+		i := strings.Index(md, h)
+		if i < last {
+			t.Errorf("%s out of order", h)
+		}
+		last = i
+	}
+}
+
+func TestWriteDesignMD_KeepsAHandWrittenFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "DESIGN.md")
+	os.WriteFile(p, []byte("# mine\n"), 0o644)
+	if err := WriteDesignMD(p, []byte("new"), false); !errors.Is(err, ErrExists) {
+		t.Fatalf("overwrote a hand-written DESIGN.md: %v", err)
+	}
+	if err := WriteDesignMD(p, []byte("new"), true); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(p, []byte(GeneratedMarker+"\nold"), 0o644)
+	if err := WriteDesignMD(p, []byte("newer"), false); err != nil {
+		t.Fatalf("refused to refresh its own export: %v", err)
+	}
+}
+
+func TestRenderView_NoPageValueEscapesIntoCSSOrHTML(t *testing.T) {
+	pages := shop(t)
+	evil := `red;}</style><script>alert(1)</script>`
+	pages[0].Obs.Tokens["color_text"][evil] = use(50)
+	pages[0].Obs.Tokens["font_family"][`x";}body{visibility:hidden`] = use(9)
+	pages[0].Obs.Tokens["shadow"]["0 0 0 url(https://evil.example/x)"] = use(9)
+	pages[0].Obs.Title = `<img src=x onerror=alert(1)>`
+	s := Summarize(pages, map[string]bool{"b0000001": true})
+	out, err := RenderView(s, "Shop", "n0nce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(out)
+	i, j := strings.Index(html, "<style"), strings.Index(html, "</style>")
+	css := html[i:j]
+	for _, bad := range []string{"<script", "visibility:hidden", "url(", "evil.example"} {
+		if strings.Contains(css, bad) {
+			t.Errorf("stylesheet carries %q", bad)
+		}
+	}
+	if strings.Count(html, "</style>") != 1 || strings.Contains(html, "<script") || strings.Contains(html, "<img src=x") {
+		t.Error("page-authored markup reached the HTML")
+	}
+	if !strings.Contains(html, `<style nonce="n0nce">`) || !strings.Contains(html, `src="/__agnt/design-library/shot/b0000001.png"`) {
+		t.Error("nonce or shot missing")
+	}
+	if !strings.Contains(ViewCSP("n0nce"), "script-src") && !strings.Contains(ViewCSP("n0nce"), "default-src 'none'") {
+		t.Error("CSP must default to none")
+	}
+	for _, sec := range []string{`id="colors"`, `id="type"`, `id="components"`, `id="offsystem"`, "#2463eb"} {
+		if !strings.Contains(html, sec) {
+			t.Errorf("view lacks %s", sec)
+		}
+	}
+}
+
+// The nonce must read the same in the header and the attribute: an
+// html/template-escaped character (+) would differ.
+func TestNewNonce_SurvivesTheTemplate(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		n := NewNonce()
+		out, err := RenderView(Summarize(nil, nil), "x", n)
+		if err != nil || !strings.Contains(string(out), `<style nonce="`+n+`">`) {
+			t.Fatalf("nonce %q not verbatim in the page", n)
+		}
+	}
+}
+
+func TestRenderView_EmptyLibrary(t *testing.T) {
+	out, err := RenderView(Summarize(nil, nil), "Shop", "n")
+	if err != nil || !bytes.Contains(out, []byte("No pages yet")) {
+		t.Fatalf("empty view: %v\n%s", err, out)
+	}
+}
+
+func TestSummary_JSONRoundTrip(t *testing.T) {
+	raw, err := json.Marshal(Summarize(shop(t), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Summary
+	if err := json.Unmarshal(raw, &back); err != nil || back.Pages != 3 {
+		t.Fatalf("%v %+v", err, back.Pages)
+	}
+}
