@@ -236,12 +236,40 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 
 		case "style-edit":
 			b.WriteString("\nstyle-edit: " + att.Selector + "\n")
+			if el := att.StyleElement; el != nil {
+				b.WriteString("  element: " + describeStyleElement(el) + "\n")
+			}
 			for _, ch := range att.StyleChanges {
 				scope := ch.Scope
 				if scope == "" {
 					scope = "inline"
 				}
 				b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)\n", ch.Property, ch.Original, ch.Current, scope))
+				if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
+					b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
+				}
+				if ch.Token != "" {
+					b.WriteString(fmt.Sprintf("    token: the new value is var(%s)\n", ch.Token))
+				}
+				if src := ch.Source; src != nil {
+					switch {
+					case src.Selector != "":
+						where := src.Selector
+						if src.Sheet != "" {
+							where += " in " + src.Sheet
+						}
+						if src.Media != "" {
+							where += " (inside " + src.Media + ")"
+						}
+						imp := ""
+						if src.Important {
+							imp = " !important"
+						}
+						b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s\n", where, ch.Property, src.Value, imp))
+					case src.Unreadable > 0:
+						b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+					}
+				}
 			}
 			if att.ReactComponent != "" {
 				b.WriteString("  component: " + att.ReactComponent)
@@ -856,9 +884,18 @@ func formatDesignEditText(event ProxyEvent) string {
 		ComputedAfter  map[string]string `json:"computed_after"`
 		URL            string            `json:"url"`
 		Metadata       struct {
-			Tag string `json:"tag"`
-			ID  string `json:"id"`
+			Tag     string   `json:"tag"`
+			ID      string   `json:"id"`
+			Classes []string `json:"classes"`
+			Text    string   `json:"text"`
 		} `json:"metadata"`
+		Sources map[string]struct {
+			Selector  string `json:"selector"`
+			Sheet     string `json:"sheet"`
+			Media     string `json:"media"`
+			Value     string `json:"value"`
+			Important bool   `json:"important"`
+		} `json:"sources"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse design_edit: %v", err)
@@ -870,10 +907,39 @@ func formatDesignEditText(event ProxyEvent) string {
 		target = data.XPath
 	}
 
+	// What the element is, and the authored rules the drag replaces: the AI
+	// edits those rules rather than searching from a tag path.
+	var extra strings.Builder
+	if len(data.Metadata.Classes) > 0 || data.Metadata.Text != "" {
+		el := &styleElement{Tag: data.Metadata.Tag, ID: data.Metadata.ID, Classes: data.Metadata.Classes, Text: data.Metadata.Text}
+		if len([]rune(el.Text)) > 80 {
+			el.Text = string([]rune(el.Text)[:77]) + "..."
+		}
+		extra.WriteString("**Tag:** " + describeStyleElement(el) + "\n")
+	}
+	for _, prop := range []string{"width", "height"} {
+		src, ok := data.Sources[prop]
+		if !ok || src.Selector == "" {
+			continue
+		}
+		where := src.Selector
+		if src.Sheet != "" {
+			where += " in " + src.Sheet
+		}
+		if src.Media != "" {
+			where += " (inside " + src.Media + ")"
+		}
+		imp := ""
+		if src.Important {
+			imp = " !important"
+		}
+		extra.WriteString(fmt.Sprintf("**Authored %s:** %s sets %s: %s%s\n", prop, where, prop, src.Value, imp))
+	}
+
 	return fmt.Sprintf(`[📐 Design Mode: Geometry Edit Committed]
 
 **Element:** %s (%s)
-**OID:** %s
+%s**OID:** %s
 
 **Requested change (apply to the real source):**
 %s
@@ -890,7 +956,7 @@ override stylesheet — it is a non-destructive preview only.
 Locate the source if needed:
 - Screenshot current state: proxy {action: "exec", id: "%s", code: "__devtool.screenshot('geometry-edit')"}
 - Recent edits: proxylog {proxy_id: "%s", types: ["design_edit"], limit: 10}`,
-		target, data.Metadata.Tag, valueOr(data.OID, "(none)"),
+		target, data.Metadata.Tag, extra.String(), valueOr(data.OID, "(none)"),
 		formatDeltaLines(data.Deltas),
 		valueOr(data.ComputedBefore["width"], "?"), valueOr(data.ComputedAfter["width"], "?"),
 		valueOr(data.ComputedBefore["height"], "?"), valueOr(data.ComputedAfter["height"], "?"),
@@ -1057,4 +1123,21 @@ func valueOr(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// describeStyleElement renders a style-edit's element as a start tag and its
+// text: `<h1 class="hero-title"> "Across town…"`.
+func describeStyleElement(el *styleElement) string {
+	tag := "<" + el.Tag
+	if el.ID != "" {
+		tag += ` id="` + el.ID + `"`
+	}
+	if len(el.Classes) > 0 {
+		tag += ` class="` + strings.Join(el.Classes, " ") + `"`
+	}
+	tag += ">"
+	if el.Text != "" {
+		tag += fmt.Sprintf(" %q", el.Text)
+	}
+	return tag
 }

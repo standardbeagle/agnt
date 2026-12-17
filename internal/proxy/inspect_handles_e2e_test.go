@@ -29,9 +29,11 @@ const inspectPage = `<!DOCTYPE html>
   body { margin: 0; padding: 40px; font-family: sans-serif; }
   #box-a { width: 200px; height: 90px; background: #fde68a; font-weight: 700; }
   #box-b { width: 160px; height: 70px; background: #a7f3d0; margin-top: 220px; }
+  .card.tall { position: absolute; right: 60px; top: 260px; width: 150px; height: 80px; background: #c7d2fe; font-weight: 500; }
 </style></head><body>
 <div id="box-a">Box A</div>
 <div id="box-b">Box B</div>
+<div id="box-c" class="card tall">Box C</div>
 </body></html>`
 
 // inspectJS is evaluated in the shell. Page coordinates in the content frame
@@ -112,7 +114,7 @@ func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
 		cdp.Poll(`(function(){
 		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
 		  return !!(c && c.__devtool_style_editor && c.__devtool_transform && c.__devtool_palette &&
-		    c.document.getElementById('box-b') && host && host.shadowRoot &&
+		    c.document.getElementById('box-c') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(inspectJS, &ignored),
@@ -259,6 +261,83 @@ func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
 			assert.False(t, st.Open, "the editor closed: %+v", st)
 			assert.False(t, st.Handles, "the handles are gone after close: %+v", st)
 			assert.False(t, st.Palette, "the palette is gone after close: %+v", st)
+		})
+	}
+}
+
+// The style editor covers box C (it opens at the right edge). Re-select must
+// still pick it: the panel lets the pointer through while picking. The edit
+// on box A must not follow to box C, and box C's change must name the rule
+// that set the value it replaces.
+func TestE2E_Inspect_PickUnderPanelLedgerAndSource(t *testing.T) {
+	for _, vp := range []struct {
+		w, h int64
+		zoom string
+	}{{1280, 800, ""}, {1920, 1080, "1.5"}} {
+		t.Run(fmt.Sprintf("%dx%d zoom %q", vp.w, vp.h, vp.zoom), func(t *testing.T) {
+			ctx := startInspectPage(t, vp.w, vp.h, vp.zoom)
+			var ignored any
+			fwField := `__i.panel().querySelector('[data-property-control="font-weight"] input[type=number]')`
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('box-a'))`, &ignored),
+				cdp.Poll(`!!__i.panel()`, nil, cdp.WithPollingTimeout(5*time.Second)),
+				cdp.Sleep(200*time.Millisecond)))
+
+			// An edit on box A, not attached.
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.scrollIntoView({block:'center'})`, &ignored)))
+			realClick(ctx, t, pointOf(ctx, t, fwField, "box A's font-weight field"))
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.select()`, &ignored),
+				cdp.KeyEvent("300"), cdp.KeyEvent("\r"), cdp.Sleep(300*time.Millisecond)))
+			var n int
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.getChanges().length`, &n)))
+			require.Equal(t, 1, n, "box A has one change in the ledger")
+
+			// The premise: the panel covers box C's centre.
+			var covered bool
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var c = __i.page('box-c').getBoundingClientRect(), p = __i.panel().getBoundingClientRect();
+			  var x = c.left + c.width / 2, y = c.top + c.height / 2; return x > p.left && x < p.right && y > p.top && y < p.bottom; })()`, &covered)))
+			require.True(t, covered, "premise broken: the style editor does not cover box C")
+
+			// Re-select, then a real click where box C is, under the panel.
+			realClick(ctx, t, pointOf(ctx, t, `[].filter.call(__i.panel().querySelectorAll('button'), function (b) { return b.title === 'Re-select element'; })[0]`, "Re-select"))
+			var c hitPoint
+			evalJSON(ctx, t, `var r = __i.page('box-c').getBoundingClientRect(), p = __i.toShell(r.left + r.width / 2, r.top + r.height / 2); return {x: p.x, y: p.y, hit: true, inside: true};`, &c)
+			realClick(ctx, t, c)
+			st := readInspect(ctx, t)
+			require.True(t, st.Open && st.Palette, "Inspect is up after the pick: %+v", st)
+			require.Contains(t, st.Selector, "box-c", "the click under the panel picked box C")
+			var panelBack string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.panel().style.pointerEvents`, &panelBack)))
+			assert.Equal(t, "", panelBack, "the panel takes the pointer again after the pick")
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.getChanges().length`, &n)))
+			assert.Equal(t, 0, n, "box A's change did not follow to box C")
+			var stillCovered bool
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var c = __i.page('box-c').getBoundingClientRect(), p = __i.panel().getBoundingClientRect();
+			  var x = c.left + c.width / 2, y = c.top + c.height / 2; return x > p.left && x < p.right && y > p.top && y < p.bottom; })()`, &stillCovered)))
+			assert.False(t, stillCovered, "the panel moved off box C once it was picked")
+
+			// Edit box C's font-weight: the change names .card.tall in the page's <style>.
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.scrollIntoView({block:'center'})`, &ignored)))
+			realClick(ctx, t, pointOf(ctx, t, fwField, "box C's font-weight field"))
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.select()`, &ignored),
+				cdp.KeyEvent("700"), cdp.KeyEvent("\r"), cdp.Sleep(300*time.Millisecond)))
+			var ch struct {
+				Property string `json:"property"`
+				Original string `json:"original"`
+				Current  string `json:"current"`
+				Source   struct {
+					Selector string `json:"selector"`
+					Sheet    string `json:"sheet"`
+					Value    string `json:"value"`
+				} `json:"source"`
+			}
+			evalJSON(ctx, t, `return __i.cw().__devtool_style_editor.getChanges()[0];`, &ch)
+			assert.Equal(t, "font-weight", ch.Property)
+			assert.Equal(t, "500", ch.Original)
+			assert.Equal(t, "700", ch.Current)
+			assert.Equal(t, ".card.tall", ch.Source.Selector, "the rule that set box C's weight")
+			assert.Equal(t, "a <style> block in the page", ch.Source.Sheet)
+			assert.Equal(t, "500", ch.Source.Value)
 		})
 	}
 }

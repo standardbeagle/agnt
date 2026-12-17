@@ -12,9 +12,12 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } @media (min-width: 1px) { #b.card { padding: 6px; } } .card { padding: 4px; box-sizing: border-box; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
+  <a id="cta" href="#" style="display: inline-block; padding: 8px 12px; background-color: rgb(184, 190, 200); color: rgb(255, 255, 255)">Book</a>
+  <a id="plain" href="#">Read more</a>
+  <h1 id="h" style="font-size: 50px; line-height: 55px">Headline</h1>
 </body></html>`;
 
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
@@ -234,5 +237,278 @@ describe('Inspect: handle drag', () => {
     release(t, 261, 119);
     await tick(10);
     expect(toasts(t).join('\n')).toContain('not connected');
+  });
+});
+
+describe('Inspect: the change ledger follows the element', () => {
+  const palCtl = (t, id) => t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+  const edit = (t, id, value) => {
+    const input = palCtl(t, id);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+  async function reselectTo(t, id) {
+    const reselect = [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element');
+    press(t.win, reselect);
+    await tick(10);
+    t.win.document.elementFromPoint = () => t.el(id);
+    const overlay = t.root.querySelector('#__devtool-style-overlay');
+    overlay.dispatchEvent(new t.win.MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 310, clientY: 210 }));
+    await tick(10);
+    press(t.win, overlay);
+    await tick(10);
+  }
+
+  it('Re-select starts a fresh ledger: one element\'s changes never go out under another\'s selector', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(10);
+    expect(t.se.getChanges().map((c) => c.property)).toEqual(['padding']);
+    await reselectTo(t, 'b');
+    expect(t.se.getState().selector).toContain('b');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.panel().querySelector('#__devtool-style-attach-btn').textContent).toBe('Attach Changes (0)');
+  });
+
+  it('Attach hands the changes over once, then counts from zero', async () => {
+    const t = await boot();
+    const attached = [];
+    t.win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(10);
+    press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    expect(attached).toHaveLength(1);
+    expect(attached[0].data.changes.map((c) => c.property)).toEqual(['padding']);
+    expect(t.se.getChanges()).toEqual([]);
+    edit(t, 'padding', '24');
+    await tick(10);
+    press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    expect(attached).toHaveLength(2);
+    expect(attached[1].data.changes).toHaveLength(1);
+    expect(attached[1].data.changes[0].current).toBe('24px');
+  });
+});
+
+describe('Inspect: the quick palette shows the element as it is', () => {
+  it('a link drawn as a button gets the button controls, filled from its computed style', async () => {
+    const t = await boot();
+    t.se.open(t.el('cta'));
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    expect(pal.dataset.elementType).toBe('button');
+    const ctl = (id) => pal.querySelector(`[data-palette-ctl="${id}"] input`);
+    expect(ctl('border-radius')).not.toBeNull();
+    expect(ctl('padding').value).toBe('8');
+    expect(ctl('background-color').value).toBe('#b8bec8');
+    expect(ctl('color').value).toBe('#ffffff');
+  });
+
+  it('a plain inline link keeps the text controls', async () => {
+    const t = await boot();
+    t.se.open(t.el('plain'));
+    await tick(10);
+    expect(t.root.querySelector('#__devtool-palette').dataset.elementType).toBe('text');
+  });
+});
+
+describe('Inspect: each change says where it was authored', () => {
+  const edit = (t, id, value) => {
+    const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+
+  it('a palette edit records the value before it, the rule that set it, and the token it now equals', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(10);
+    const [ch] = t.se.getChanges();
+    expect(ch.property).toBe('padding');
+    expect(ch.original).toBe('4px');
+    expect(ch.current).toBe('20px');
+    expect(ch.source).toMatchObject({ selector: '.card', value: '4px', sheet: 'a <style> block in the page', media: '' });
+    const vars = t.se.discoverCSSVariables(t.el('a')).map((v) => v.name);
+    if (vars.includes('--space-5')) expect(ch.token).toBe('--space-5');
+  });
+
+  it('the more specific rule inside a matching @media wins', async () => {
+    const t = await boot();
+    const src = t.se.authoredSource(t.el('b'), 'padding', '');
+    expect(src).toMatchObject({ selector: '#b.card', value: '6px', media: '@media (min-width: 1px)' });
+  });
+
+  it('a value from the style attribute is named as such', async () => {
+    const t = await boot();
+    const src = t.se.authoredSource(t.el('a'), 'width', '200px');
+    expect(src.selector).toBe("the element's style attribute");
+    expect(src.value).toBe('200px');
+  });
+
+  it('the attachment names the element by tag, classes and text', async () => {
+    const t = await boot();
+    const attached = [];
+    t.win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(10);
+    press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    expect(attached[0].element).toEqual({ tag: 'div', id: 'a', classes: ['card'], text: 'A' });
+  });
+});
+
+describe('Inspect: undo, picking through the panel, and units', () => {
+  const edit = (t, id, value) => {
+    const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+  const ctrlZ = (t) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+
+  it('Ctrl+Z puts a palette edit back and takes it out of the ledger', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(10);
+    expect(t.el('a').style.padding).toBe('20px');
+    ctrlZ(t);
+    expect(t.el('a').style.padding).toBe('');
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('separate edits undo one at a time, newest first', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    edit(t, 'padding', '20');
+    await tick(900);
+    edit(t, 'opacity', '0.5');
+    await tick(10);
+    ctrlZ(t);
+    expect(t.el('a').style.opacity).toBe('');
+    expect(t.el('a').style.padding).toBe('20px');
+    expect(t.se.getChanges().map((c) => c.property)).toEqual(['padding']);
+  });
+
+  it('while picking, the panel lets the pointer through to the page and comes back after', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const reselect = [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element');
+    press(t.win, reselect);
+    await tick(10);
+    expect(t.panel().style.pointerEvents).toBe('none');
+    t.win.document.elementFromPoint = () => t.el('b');
+    const overlay = t.root.querySelector('#__devtool-style-overlay');
+    overlay.dispatchEvent(new t.win.MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 310, clientY: 210 }));
+    await tick(10);
+    press(t.win, overlay);
+    await tick(10);
+    expect(t.panel().style.pointerEvents).toBe('');
+    expect(t.panel().style.opacity).toBe('');
+  });
+
+  it('the panel opens on the side away from the element it would cover', async () => {
+    const t = await boot();
+    t.win.innerWidth = 1280;
+    t.win.innerHeight = 800;
+    const el = t.el('b');
+    el.getBoundingClientRect = () => ({ left: 1000, top: 200, width: 200, height: 300, right: 1200, bottom: 500, x: 1000, y: 200 });
+    t.se.open(el);
+    await tick(10);
+    expect(parseFloat(t.panel().style.left)).toBe(20);
+  });
+
+  it('a line-height in px keeps its unit', async () => {
+    const t = await boot();
+    const ctl = t.se.renderControl('line-height', '55px', () => {});
+    const unit = ctl.querySelector('select');
+    expect(unit).not.toBeNull();
+    expect(unit.value).toBe('px');
+    const ratio = t.se.renderControl('line-height', '1.4', () => {});
+    expect(ratio.querySelector('select')).toBeNull();
+  });
+});
+
+describe('Inspect: palette labels and line height', () => {
+  it('every palette control says what it is, and a px line height shows as its ratio', async () => {
+    const t = await boot();
+    t.se.open(t.el('h'));
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    for (const ctl of pal.querySelectorAll('[data-palette-ctl]')) expect(ctl.title).not.toBe(ctl.dataset.paletteCtl);
+    expect(pal.querySelector('[data-palette-ctl="line-height"] input').value).toBe('1.1');
+    expect(pal.querySelector('[data-palette-ctl="font-size"] input').value).toBe('50');
+  });
+});
+
+describe('Inspect: states and breakpoints', () => {
+  const edit = (t, id, value) => {
+    const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+    input.value = value;
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  };
+  const scopedCSS = (t) => (t.win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '';
+
+  it('a hover edit goes into a :hover rule, shows forced on the element, and leaves the base style alone', async () => {
+    const t = await boot();
+    t.se.open(t.el('cta'));
+    await tick(10);
+    const scope = t.panel().querySelector('#__devtool-style-scope');
+    scope.value = ':hover';
+    scope.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(t.el('cta').getAttribute('data-agnt-force-state')).toBe('hover');
+    edit(t, 'border-radius', '12');
+    await tick(10);
+    expect(t.el('cta').style.borderRadius).toBe('');
+    const oid = t.el('cta').getAttribute('data-devtool-oid');
+    expect(scopedCSS(t)).toContain(`[data-devtool-oid="${oid}"]:hover, [data-devtool-oid="${oid}"][data-agnt-force-state="hover"] { border-radius: 12px !important; }`);
+    const [ch] = t.se.getChanges();
+    expect(ch).toMatchObject({ property: 'border-radius', scope: ':hover', current: '12px' });
+
+    t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(scopedCSS(t)).not.toContain('border-radius');
+    expect(t.se.getChanges()).toEqual([]);
+
+    t.se.close();
+    expect(t.el('cta').hasAttribute('data-agnt-force-state')).toBe(false);
+  });
+
+  it('a breakpoint edit is wrapped in the @media for the current width', async () => {
+    const t = await boot();
+    t.win.innerWidth = 768;
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope('max');
+    edit(t, 'padding', '20');
+    await tick(10);
+    expect(t.el('a').style.padding).toBe('');
+    expect(scopedCSS(t)).toContain('@media (max-width: 767px) { [data-devtool-oid=');
+    expect(t.se.getChanges()[0].scope).toBe('@media (max-width: 767px)');
+  });
+});
+
+describe('Inspect: resizing a padded content-box element', () => {
+  it('sizes the visible box: the readout shows it, and the width sent leaves out padding', async () => {
+    const t = await boot();
+    t.el('a').style.padding = '10px';
+    t.el('a').style.boxSizing = 'content-box';
+    t.se.open(t.el('a'));
+    await tick(10);
+    const h = t.handle('se');
+    const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+    h.dispatchEvent(ev('pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev('pointermove', 261, 119));
+    expect(t.root.querySelector('[data-transform-readout]').textContent).toBe('240 × 100');
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
+    const edits = rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
+    expect(edits.at(-1).data.deltas).toEqual({ width: '220px', height: '80px' });
   });
 });

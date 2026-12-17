@@ -659,6 +659,18 @@ type DesignEdit struct {
 	ComputedAfter  map[string]string     `json:"computed_after"`  // measured after the drag
 	Metadata       DesignElementMetadata `json:"metadata"`
 	URL            string                `json:"url"`
+	// Sources names, per property, the authored declaration the edit
+	// replaces (rule selector, stylesheet, @media, authored value).
+	Sources map[string]DesignSource `json:"sources,omitempty"`
+}
+
+// DesignSource is where a CSS value was authored on the page.
+type DesignSource struct {
+	Selector  string `json:"selector"`
+	Sheet     string `json:"sheet,omitempty"`
+	Media     string `json:"media,omitempty"`
+	Value     string `json:"value"`
+	Important bool   `json:"important,omitempty"`
 }
 
 // DesignChat represents a chat message about the selected element.

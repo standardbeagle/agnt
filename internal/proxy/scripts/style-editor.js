@@ -80,7 +80,17 @@
     sections: [],
     panelPosition: null,
     boxModelContainer: null,
-    prevFocus: null
+    prevFocus: null,
+    // One undo history for every style edit made while Inspect is open,
+    // from the panel or the palette, across re-selections. Entries:
+    // {element, property, prevInline, at}.
+    history: [],
+    undoing: false,
+    // Where an edit applies: 'base' writes the element's inline style; a
+    // state (':hover', ':focus-visible', ':active') or a breakpoint
+    // ('max' / 'min' at scopeWidth) writes a scoped preview rule instead.
+    scope: 'base',
+    scopeWidth: 0
   };
 
   // Notify the indicator (shell frame under always-wrap, else this window)
@@ -129,6 +139,26 @@
     var x = window.innerWidth - 360 - 20;
     var y = Math.round((window.innerHeight - 400) / 2);
     return clampPosition(x, y);
+  }
+
+  // avoidElement moves a panel position to the other side of the viewport
+  // when the panel would cover the element's box; the other side is used
+  // only if it covers less of it.
+  function avoidElement(pos, element) {
+    if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
+    var r = element.getBoundingClientRect();
+    var panelW = 360;
+    var panelH = Math.min(window.innerHeight * 0.7, 640);
+    function covered(x, y) {
+      var w = Math.max(0, Math.min(r.right, x + panelW) - Math.max(r.left, x));
+      var h = Math.max(0, Math.min(r.bottom, y + panelH) - Math.max(r.top, y));
+      return w * h;
+    }
+    var here = covered(pos.x, pos.y);
+    if (here === 0) return pos;
+    var onRight = pos.x + panelW / 2 > window.innerWidth / 2;
+    var other = clampPosition(onRight ? 20 : window.innerWidth - panelW - 20, pos.y);
+    return covered(other.x, other.y) < here ? other : pos;
   }
 
   // Generate XPath for an element
@@ -220,9 +250,36 @@
   // Creates a hover-to-select overlay with crosshair cursor, highlight box,
   // and tooltip showing the CSS selector. On click, captures element reference,
   // selector, xpath, and triggers a "before" screenshot, then calls onSelect.
+  // While picking, agnt's own floating surfaces (the panel, the palette)
+  // step aside: they fade and stop taking the pointer, so an element they
+  // cover can be hovered and picked. Restored when the pick ends.
+  function setSurfacesPassThrough(on) {
+    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var els = [state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el) continue;
+      if (on) {
+        if (el.dataset.agntPassThrough === '1') continue;
+        el.dataset.agntPassThrough = '1';
+        el.dataset.agntPrevOpacity = el.style.opacity || '';
+        el.dataset.agntPrevPointer = el.style.pointerEvents || '';
+        el.style.opacity = '0.2';
+        el.style.pointerEvents = 'none';
+      } else if (el.dataset.agntPassThrough === '1') {
+        el.style.opacity = el.dataset.agntPrevOpacity;
+        el.style.pointerEvents = el.dataset.agntPrevPointer;
+        delete el.dataset.agntPassThrough;
+        delete el.dataset.agntPrevOpacity;
+        delete el.dataset.agntPrevPointer;
+      }
+    }
+  }
+
   function startSelection(onSelect) {
     if (state.selecting) return;
     state.selecting = true;
+    setSurfacesPassThrough(true);
 
     var overlay = document.createElement('div');
     overlay.id = '__devtool-style-overlay';
@@ -371,6 +428,7 @@
 
     function removeOverlay() {
       state.selecting = false;
+      setSurfacesPassThrough(false);
       if (typeof overlay.__devtoolCancelRaf === 'function') {
         overlay.__devtoolCancelRaf();
       }
@@ -471,6 +529,22 @@
         state.selector = sel;
         state.xpath = xpath;
         state.beforeScreenshotId = screenshotId;
+        // The ledger belongs to one element. Changes not attached stay on the
+        // old element's page; carrying them over would send them to the AI
+        // under the new element's selector.
+        state.changes = [];
+        state.originalValues = {};
+        updateAttachButton();
+        // A new element starts at its base style, not the last one's state.
+        setScope('base');
+        if (state.panel && state.panelPosition) {
+          var moved = avoidElement(state.panelPosition, el);
+          if (moved !== state.panelPosition) {
+            state.panel.style.left = moved.x + 'px';
+            state.panel.style.top = moved.y + 'px';
+            state.panelPosition = moved;
+          }
+        }
         selectorDisplay.textContent = sel;
         selectorDisplay.title = sel;
         // Refresh content sections (panel-scoped — see showPanel note)
@@ -513,6 +587,7 @@
     titleBar.appendChild(closeBtn);
 
     panel.appendChild(titleBar);
+    panel.appendChild(createScopeBar());
 
     // Scrollable content area
     var content = document.createElement('div');
@@ -747,13 +822,16 @@
 
     var panel = createPanel(selector);
 
-    // Determine position: use persisted, or default
+    // Determine position: use persisted, or default; then keep the panel
+    // off the element being edited (move it to the other side for this
+    // showing, without changing the saved place).
     var pos = loadPosition();
     if (!pos) {
       pos = defaultPosition();
     } else {
       pos = clampPosition(pos.x, pos.y);
     }
+    pos = avoidElement(pos, element);
 
     panel.style.left = pos.x + 'px';
     panel.style.top = pos.y + 'px';
@@ -1380,8 +1458,10 @@
     }
 
     // Format a numeric value for display: strip trailing zeros, show '-' for 0
+    // Sub-pixel values (a 0.67px border at 150% zoom) round to one decimal
+    // so adjacent labels never run together ("0.6720").
     function fmtVal(n) {
-      var rounded = Math.round(n * 100) / 100;
+      var rounded = Math.round(n * 10) / 10;
       return rounded === 0 ? '-' : String(rounded);
     }
 
@@ -1418,7 +1498,11 @@
       'display', 'position', 'top', 'right', 'bottom', 'left',
       'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height',
       'flex-', 'grid-', 'order', 'float', 'clear', 'overflow',
-      'z-index', 'box-sizing', 'vertical-align'
+      'z-index', 'box-sizing', 'vertical-align',
+      // Flex and grid alignment and spacing: the controls a design tool's
+      // layout section puts first.
+      'justify-', 'align-', 'place-', 'gap', 'row-gap', 'column-gap',
+      'aspect-ratio'
     ],
     'Spacing': [
       'margin-', 'padding-'
@@ -1749,7 +1833,7 @@
         // event doesn't ricochet back to the palette.
         applyingRemoteDesignState = true;
         try {
-          applyInlineStyleEdit(e.detail.change.property, e.detail.change.value);
+          applyInlineStyleEdit(e.detail.change.property, e.detail.change.value, e.detail.change.before, e.detail.change.inlineBefore);
           refreshRowForProperty(e.detail.change.property);
         } finally {
           applyingRemoteDesignState = false;
@@ -1759,27 +1843,338 @@
     document.addEventListener('devtool:design-state', designStateListener);
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Where a value comes from: the authored declaration an edit replaces, the
+  // design token a new value equals, and what the element is. The AI writes
+  // the change into the source, so it gets the rule and stylesheet to edit,
+  // not only a computed before/after.
+  // ---------------------------------------------------------------------------
+
+  // selectorSpecificity approximates CSS specificity for one complex selector
+  // as [ids, classes/attributes/pseudo-classes, types/pseudo-elements].
+  function selectorSpecificity(sel) {
+    var s = String(sel).replace(/"[^"]*"|'[^']*'/g, '');
+    var ids = (s.match(/#[\w-]+/g) || []).length;
+    var pseudoEls = (s.match(/::[\w-]+/g) || []).length;
+    s = s.replace(/::[\w-]+/g, ' ');
+    var cls = (s.match(/\.[\w-]+|\[[^\]]*\]|:(?!not\(|is\(|where\()[\w-]+/g) || []).length;
+    var types = (s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ' ')
+      .match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || []).length;
+    return [ids, cls, types + pseudoEls];
+  }
+
+  function compareSpecificity(a, b) {
+    for (var i = 0; i < 3; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  }
+
+  // isAgntSheet: agnt's own stylesheets (its injected <style>/<link> and the
+  // override store's preview rules) are never the source of a page value.
+  function isAgntSheet(sheet) {
+    var node = sheet && sheet.ownerNode;
+    var id = node && node.id ? String(node.id) : '';
+    return id.indexOf('__devtool') === 0 || id.indexOf('__agnt') === 0 ||
+      !!(node && node.hasAttribute && (node.hasAttribute('data-devtool') || node.hasAttribute('data-agnt')));
+  }
+
+  function sheetLabel(sheet) {
+    if (sheet.href) {
+      try {
+        var u = new URL(sheet.href, document.baseURI);
+        return u.origin === location.origin ? u.pathname : u.href;
+      } catch (e) {
+        return sheet.href;
+      }
+    }
+    return 'a <style> block in the page';
+  }
+
+  // authoredSource finds the declaration that sets `property` on `element`
+  // from the page's own stylesheets: the matching rule with the highest
+  // (importance, specificity, order). inlineBefore is the element's inline
+  // value before agnt's edit, which wins over every non-important rule.
+  // Returns {selector, sheet, media, value, important} or null.
+  function authoredSource(element, property, inlineBefore) {
+    if (inlineBefore) {
+      return { selector: 'the element\'s style attribute', sheet: '', media: '', value: inlineBefore, important: false };
+    }
+    var best = null;
+    var order = 0;
+    var unreadable = 0;
+    function visit(rules, media, sheet) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        order++;
+        if (r.cssRules && r.conditionText !== undefined) {
+          var ok = true;
+          if (r.media && typeof window.matchMedia === 'function') {
+            try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
+          }
+          if (ok) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet);
+          continue;
+        }
+        if (r.cssRules && !r.selectorText) {
+          visit(r.cssRules, media, sheet);
+          continue;
+        }
+        if (!r.selectorText || !r.style) continue;
+        var value = r.style.getPropertyValue(property);
+        if (!value) continue;
+        var parts = r.selectorText.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var part = parts[p].trim();
+          var matches = false;
+          try { matches = element.matches(part); } catch (e) { matches = false; }
+          if (!matches) continue;
+          var cand = {
+            selector: part,
+            sheet: sheetLabel(sheet),
+            media: media || '',
+            value: value.trim(),
+            important: r.style.getPropertyPriority(property) === 'important',
+            spec: selectorSpecificity(part),
+            order: order
+          };
+          if (!best ||
+              (cand.important !== best.important ? cand.important :
+                (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
+            best = cand;
+          }
+        }
+      }
+    }
+    var sheets = document.styleSheets || [];
+    for (var si = 0; si < sheets.length; si++) {
+      var sheet = sheets[si];
+      if (isAgntSheet(sheet)) continue;
+      var rules = null;
+      try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
+      if (rules) visit(rules, '', sheet);
+    }
+    if (!best) {
+      return unreadable ? { selector: '', sheet: '', media: '', value: '', important: false, unreadable: unreadable } : null;
+    }
+    delete best.spec;
+    delete best.order;
+    return best;
+  }
+
+  function normalizeTokenValue(v) {
+    v = String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    var m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v);
+    if (m) return '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3];
+    m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+(1|1\.0+|100%))?\s*\)$/.exec(v);
+    if (m) {
+      var hex = '#';
+      for (var i = 1; i <= 3; i++) {
+        var n = parseInt(m[i], 10);
+        hex += (n < 16 ? '0' : '') + n.toString(16);
+      }
+      return hex;
+    }
+    return v;
+  }
+
+  // tokenFor names the design token (CSS custom property in scope on the
+  // element) whose value equals `value`, or ''.
+  function tokenFor(element, value) {
+    if (!element || !value || /var\(/.test(value)) return '';
+    var want = normalizeTokenValue(value);
+    if (!want) return '';
+    var vars = [];
+    try { vars = discoverCSSVariables(element); } catch (e) { vars = []; }
+    for (var i = 0; i < vars.length; i++) {
+      if (normalizeTokenValue(vars[i].value) === want) return vars[i].name;
+    }
+    return '';
+  }
+
+  // elementContext: what a coding assistant greps for to find the element.
+  function elementContext(element) {
+    if (!element || !element.tagName) return null;
+    var text = (element.textContent || '').replace(/\s+/g, ' ').trim();
+    return {
+      tag: element.tagName.toLowerCase(),
+      id: element.id || '',
+      classes: Array.prototype.slice.call(element.classList || []),
+      text: text.length > 80 ? text.slice(0, 77) + '...' : text
+    };
+  }
+
   // Apply an inline style edit on the selected element and track in state.changes.
-  function applyInlineStyleEdit(property, newValue) {
+  // ---------------------------------------------------------------------------
+  // Edit scope: states and breakpoints
+  //
+  // A design tool edits a button's hover colour or a heading's size on
+  // phones without touching the base style. Scoped edits are previewed by
+  // rules in <style id="__devtool_scoped_edits"> on the element's
+  // data-devtool-oid, and reach the AI with their scope (":hover",
+  // "@media (max-width: 767px)") so it writes the matching rule. A state is
+  // also forced on the selected element while it is the scope, so the edit
+  // shows without hovering.
+  // ---------------------------------------------------------------------------
+  var SCOPED_STYLE_ID = '__devtool_scoped_edits';
+  var SCOPE_OID_ATTR = 'data-devtool-oid';
+  var FORCE_STATE_ATTR = 'data-agnt-force-state';
+  var scopedRules = {}; // oid -> { scopeLabel -> { prop: value } }
+  var scopedOidSeq = 1;
+
+  function scopeLabel() {
+    switch (state.scope) {
+      case ':hover': case ':focus-visible': case ':active': return state.scope;
+      case 'max': return '@media (max-width: ' + (state.scopeWidth - 1) + 'px)';
+      case 'min': return '@media (min-width: ' + state.scopeWidth + 'px)';
+      default: return 'inline';
+    }
+  }
+
+  function scopedOid(element) {
+    var oid = element.getAttribute(SCOPE_OID_ATTR);
+    if (!oid) {
+      oid = 'oid-s' + (scopedOidSeq++);
+      element.setAttribute(SCOPE_OID_ATTR, oid);
+    }
+    return oid;
+  }
+
+  function flushScoped() {
+    var el = document.getElementById(SCOPED_STYLE_ID);
+    if (!el) {
+      el = document.createElement('style');
+      el.id = SCOPED_STYLE_ID;
+      (document.head || document.documentElement).appendChild(el);
+    }
+    var css = '';
+    for (var oid in scopedRules) {
+      var byScope = scopedRules[oid];
+      for (var label in byScope) {
+        var body = '';
+        for (var prop in byScope[label]) body += prop + ': ' + byScope[label][prop] + ' !important; ';
+        if (!body) continue;
+        var base = '[' + SCOPE_OID_ATTR + '="' + oid + '"]';
+        if (label.charAt(0) === ':') {
+          var forced = base + '[' + FORCE_STATE_ATTR + '="' + label.slice(1) + '"]';
+          css += base + label + ', ' + forced + ' { ' + body + '}\n';
+        } else {
+          css += label + ' { ' + base + ' { ' + body + '} }\n';
+        }
+      }
+    }
+    el.textContent = css;
+  }
+
+  function setScopedValue(element, label, property, value) {
+    var oid = scopedOid(element);
+    var byScope = scopedRules[oid] || (scopedRules[oid] = {});
+    var rule = byScope[label] || (byScope[label] = {});
+    var prev = Object.prototype.hasOwnProperty.call(rule, property) ? rule[property] : '';
+    if (value === '' || value === null || value === undefined) delete rule[property];
+    else rule[property] = value;
+    flushScoped();
+    return prev;
+  }
+
+  // applyForcedState shows a state scope on the selected element without
+  // the pointer: the scoped rule also matches [data-agnt-force-state].
+  function applyForcedState() {
+    var el = state.selectedElement;
+    var prev = document.querySelectorAll('[' + FORCE_STATE_ATTR + ']');
+    for (var i = 0; i < prev.length; i++) {
+      if (prev[i] !== el || state.scope.charAt(0) !== ':') prev[i].removeAttribute(FORCE_STATE_ATTR);
+    }
+    if (el && state.scope.charAt(0) === ':') el.setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
+  }
+
+  function setScope(scope) {
+    state.scope = scope || 'base';
+    state.scopeWidth = Math.round(window.innerWidth);
+    applyForcedState();
+    var sel = state.panel ? state.panel.querySelector('#__devtool-style-scope') : null;
+    if (sel && sel.value !== state.scope) sel.value = state.scope;
+    var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
+    if (note) {
+      note.textContent = state.scope === 'base' ? '' :
+        (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the base values.' :
+          'Applies ' + (state.scope === 'max' ? 'below ' + state.scopeWidth : 'from ' + state.scopeWidth) + 'px wide. Rows show the current values.');
+    }
+  }
+
+  function createScopeBar() {
+    var bar = document.createElement('div');
+    bar.style.cssText = [
+      'display: flex', 'align-items: center', 'gap: 8px', 'flex-wrap: wrap',
+      'padding: 6px 12px', 'border-bottom: 1px solid ' + TOKENS.colors.border,
+      'font-size: 12px', 'color: ' + TOKENS.colors.textMuted, 'flex-shrink: 0'
+    ].join(';');
+    var label = document.createElement('label');
+    label.textContent = 'Edit';
+    label.setAttribute('for', '__devtool-style-scope');
+    bar.appendChild(label);
+    var sel = document.createElement('select');
+    sel.id = '__devtool-style-scope';
+    sel.title = 'Which state or screen width your edits apply to';
+    sel.style.cssText = [
+      'font-size: 12px', 'padding: 2px 6px', 'border-radius: ' + TOKENS.radius.sm,
+      'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
+      'color: ' + TOKENS.colors.text
+    ].join(';');
+    var w = Math.round(window.innerWidth);
+    var opts = [['base', 'Base style'], [':hover', 'Hover'], [':focus-visible', 'Keyboard focus'], [':active', 'Pressed'],
+      ['max', 'Below ' + w + 'px wide'], ['min', 'From ' + w + 'px wide']];
+    for (var i = 0; i < opts.length; i++) {
+      var o = document.createElement('option');
+      o.value = opts[i][0];
+      o.textContent = opts[i][1];
+      sel.appendChild(o);
+    }
+    sel.value = state.scope;
+    sel.addEventListener('change', function() { setScope(sel.value); });
+    bar.appendChild(sel);
+    var note = document.createElement('span');
+    note.id = '__devtool-style-scope-note';
+    note.style.cssText = 'flex-basis: 100%; font-size: 11px';
+    bar.appendChild(note);
+    return bar;
+  }
+
+  // before/inlineBefore: the element's computed and inline values before this
+  // edit, when the caller already wrote it (the palette writes the inline
+  // style first, so reading computed here would see the new value).
+  function applyInlineStyleEdit(property, newValue, before, inlineBefore) {
     var element = state.selectedElement;
     if (!element) return;
+    if (state.scope !== 'base') {
+      applyScopedEdit(element, property, newValue, before, inlineBefore);
+      return;
+    }
 
     var key = property + '|inline';
 
+    var inlineNow = inlineBefore !== undefined ? String(inlineBefore) : element.style.getPropertyValue(property);
+    recordHistory(element, property, inlineNow);
+
     // Capture original on first edit
     if (!state.originalValues[key]) {
+      var prevInline = inlineNow;
       state.originalValues[key] = {
-        value: getComputedStyle(element).getPropertyValue(property).trim(),
-        scopeElement: element
+        value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
+        scopeElement: element,
+        inline: prevInline ? String(prevInline).trim() : '',
+        source: authoredSource(element, property, prevInline ? String(prevInline).trim() : '')
       };
     }
 
     element.style.setProperty(property, newValue);
 
+    var token = tokenFor(element, newValue);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
         state.changes[i].current = newValue;
+        state.changes[i].token = token;
         found = true;
         break;
       }
@@ -1789,7 +2184,9 @@
         property: property,
         scope: 'inline',
         original: state.originalValues[key].value,
-        current: newValue
+        current: newValue,
+        token: token,
+        source: state.originalValues[key].source
       });
     }
 
@@ -1804,6 +2201,150 @@
     // See the design-state listener below for the shared sync wiring.
     dispatchDesignStateEdit(property, newValue);
   }
+
+  // applyScopedEdit is applyInlineStyleEdit for a state or breakpoint scope.
+  // An edit mirrored from the palette has already been written inline; it
+  // moves into the scoped rule and the inline value is put back.
+  function applyScopedEdit(element, property, newValue, before, inlineBefore) {
+    var label = scopeLabel();
+    if (inlineBefore !== undefined) {
+      if (inlineBefore) element.style.setProperty(property, inlineBefore);
+      else element.style.removeProperty(property);
+    }
+    var key = property + '|' + label;
+    if (!state.originalValues[key]) {
+      state.originalValues[key] = {
+        value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
+        scopeElement: element,
+        inline: '',
+        source: authoredSource(element, property, '')
+      };
+    }
+    var prev = setScopedValue(element, label, property, newValue);
+    if (!state.undoing) {
+      var now = Date.now();
+      var top = state.history[state.history.length - 1];
+      if (!(top && top.element === element && top.property === property && top.scope === label && now - top.at < 800)) {
+        state.history.push({ element: element, property: property, scope: label, prevScoped: prev, at: now });
+      } else {
+        top.at = now;
+      }
+    }
+    var token = tokenFor(element, newValue);
+    var found = false;
+    for (var i = 0; i < state.changes.length; i++) {
+      if (state.changes[i].property === property && state.changes[i].scope === label) {
+        state.changes[i].current = newValue;
+        state.changes[i].token = token;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      state.changes.push({
+        property: property,
+        scope: label,
+        original: state.originalValues[key].value,
+        current: newValue,
+        token: token,
+        source: state.originalValues[key].source
+      });
+    }
+    updateAttachButton();
+  }
+
+  // recordHistory adds an undo step. A run of edits to the same property of
+  // the same element (a slider drag, typing digits) is one step.
+  function recordHistory(element, property, prevInline) {
+    if (state.undoing) return;
+    var now = Date.now();
+    var top = state.history[state.history.length - 1];
+    if (top && top.element === element && top.property === property && now - top.at < 800) {
+      top.at = now;
+      return;
+    }
+    state.history.push({ element: element, property: property, prevInline: prevInline || '', at: now });
+    if (state.history.length > 200) state.history.shift();
+  }
+
+  // undo reverts the last style edit made through Inspect. On the selected
+  // element the change ledger follows (a property back at its value from
+  // before the first edit leaves the ledger). An edit on another element
+  // that was already attached is reverted on the page only, and says so.
+  function undo() {
+    var entry = state.history.pop();
+    if (!entry) return false;
+    var el = entry.element;
+    if (!el || !el.isConnected) return undo();
+    state.undoing = true;
+    try {
+      if (entry.scope) {
+        setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
+        if (el === state.selectedElement) {
+          for (var si = 0; si < state.changes.length; si++) {
+            var sch = state.changes[si];
+            if (sch.property !== entry.property || sch.scope !== entry.scope) continue;
+            if (!entry.prevScoped) {
+              state.changes.splice(si, 1);
+              delete state.originalValues[entry.property + '|' + entry.scope];
+            } else {
+              sch.current = entry.prevScoped;
+            }
+            break;
+          }
+          updateAttachButton();
+        }
+        return true;
+      }
+      if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
+      else el.style.removeProperty(entry.property);
+      if (el === state.selectedElement) {
+        var key = entry.property + '|inline';
+        var orig = state.originalValues[key];
+        for (var i = 0; i < state.changes.length; i++) {
+          var ch = state.changes[i];
+          if (ch.property !== entry.property || ch.scope !== 'inline') continue;
+          if (orig && (entry.prevInline || '') === orig.inline) {
+            state.changes.splice(i, 1);
+            delete state.originalValues[key];
+          } else {
+            ch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
+          }
+          break;
+        }
+        updateAttachButton();
+        refreshRowForProperty(entry.property);
+        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+        dispatchDesignStateEdit(entry.property, entry.prevInline || '');
+      } else {
+        var toast = window.__devtool_toast;
+        if (toast && typeof toast.show === 'function') {
+          toast.show({ type: 'info', title: 'Undone on the page', message: entry.property + ' on another element was put back. If you already sent it, tell your AI to drop it.' });
+        }
+      }
+    } finally {
+      state.undoing = false;
+    }
+    return true;
+  }
+
+  // Ctrl/Cmd+Z while Inspect is open undoes the last style edit, unless the
+  // focus is in a text field (that field's own undo runs).
+  function onUndoKey(e) {
+    if (!state.isOpen) return;
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    if (!(e.key === 'z' || e.key === 'Z')) return;
+    var path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    var t = path && path.length ? path[0] : e.target;
+    var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+    var type = t && t.type ? String(t.type).toLowerCase() : '';
+    if (tag === 'textarea' || (t && t.isContentEditable) || (tag === 'input' && (type === 'text' || type === 'search'))) return;
+    if (undo()) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }
+  document.addEventListener('keydown', onUndoKey, true);
 
   // Check whether an inline style property has been edited.
   function isInlineStyleEdited(property) {
@@ -2609,18 +3150,27 @@
     'padding':       { min: 0,   max: 100, step: 1 },
     'margin':        { min: 0,   max: 100, step: 1 },
     'gap':           { min: 0,   max: 64,  step: 1 },
+    'row-gap':       { min: 0,   max: 64,  step: 1 },
+    'column-gap':    { min: 0,   max: 64,  step: 1 },
     'opacity':       { min: 0,   max: 1,   step: 0.01 },
     'line-height':   { min: 0.5, max: 3,   step: 0.1 },
-    'border-width':  { min: 0,   max: 20,  step: 1 }
+    'border-width':  { min: 0,   max: 20,  step: 1 },
+    'font-weight':   { min: 100, max: 900, step: 100 },
+    'letter-spacing': { min: -10, max: 20, step: 0.5 }
   };
 
   // Property name order for range lookup (longest prefix first to avoid
   // 'border-' matching before 'border-radius' or 'border-width').
   var NUMERIC_RANGE_KEYS = [
     'border-radius', 'border-width',
-    'font-size', 'line-height',
-    'padding', 'margin', 'gap', 'opacity'
+    'font-size', 'font-weight', 'letter-spacing', 'line-height',
+    'padding', 'margin', 'row-gap', 'column-gap', 'gap', 'opacity'
   ];
+
+  // line-height is a ratio when unitless and a length otherwise: a computed
+  // "55px" must stay 55px, never become the ratio 55.
+  var LINE_HEIGHT_LENGTH_RANGE = { min: 8, max: 160, step: 1 };
+  var LINE_HEIGHT_EM_RANGE = { min: 0.5, max: 6, step: 0.05 };
 
   // Unit conversion factors relative to px.
   // rem and em are approximated at 16px base.
@@ -2635,7 +3185,10 @@
   // For custom properties (--*), infers a range of 0 to 4x the current value
   // (minimum range of 0-100 when the value is 0).
   // Returns {min, max, step}.
-  function getRangeForProperty(property, currentValue) {
+  function getRangeForProperty(property, currentValue, unit) {
+    if (property === 'line-height' && unit) {
+      return unit === 'px' ? LINE_HEIGHT_LENGTH_RANGE : LINE_HEIGHT_EM_RANGE;
+    }
     // Check known properties
     for (var i = 0; i < NUMERIC_RANGE_KEYS.length; i++) {
       var key = NUMERIC_RANGE_KEYS[i];
@@ -2923,11 +3476,12 @@
     if (isNaN(numValue)) numValue = 0;
 
     var currentUnit = unit || '';
-    var range = getRangeForProperty(property, numValue);
+    var range = getRangeForProperty(property, numValue, currentUnit);
     var debounceTimer = null;
 
-    // For unitless properties (opacity, line-height), suppress the unit selector
-    var isUnitless = (property === 'opacity' || property === 'line-height');
+    // For unitless properties (opacity, a ratio line-height), suppress the
+    // unit selector. A line-height with a unit keeps it.
+    var isUnitless = (property === 'opacity' || (property === 'line-height' && !currentUnit));
     var units = ['px', 'rem', 'em', '%'];
 
     function formatOutput(num, u) {
@@ -3071,7 +3625,7 @@
         currentUnit = newUnit;
 
         // Recalculate range heuristics scaled to the new unit
-        var baseRange = getRangeForProperty(property, numValue);
+        var baseRange = getRangeForProperty(property, numValue, currentUnit);
         range = baseRange;
         updateRangeBounds();
         syncControls();
@@ -3435,6 +3989,9 @@
     'flex-direction': ['row', 'row-reverse', 'column', 'column-reverse'],
     'justify-content': ['flex-start', 'flex-end', 'center', 'space-between', 'space-around', 'space-evenly'],
     'align-items': ['flex-start', 'flex-end', 'center', 'stretch', 'baseline'],
+    'align-self': ['auto', 'flex-start', 'flex-end', 'center', 'stretch', 'baseline'],
+    'align-content': ['normal', 'flex-start', 'flex-end', 'center', 'space-between', 'space-around', 'stretch'],
+    'flex-wrap': ['nowrap', 'wrap', 'wrap-reverse'],
     'overflow': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
     'overflow-x': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
     'overflow-y': ['visible', 'hidden', 'scroll', 'auto', 'clip'],
@@ -3590,7 +4147,7 @@
       var numMatch = v.match(/^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/);
       var numVal = parseFloat(numMatch[1]);
       var numUnit = numMatch[2] || '';
-      var numRange = getRangeForProperty(property, numVal);
+      var numRange = getRangeForProperty(property, numVal, numUnit);
       return { type: 'numeric', config: { value: numVal, unit: numUnit, range: numRange } };
     }
 
@@ -4293,10 +4850,21 @@
   }
 
   // Open the style editor for a given element or enter selection mode
+  // announceUndoOwner tells the palette (over the shared design-state
+  // stream) that the editor handles Ctrl+Z while it is open.
+  function announceUndoOwner(on) {
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:design-state', {
+        detail: { source: 'panel', kind: 'undo-owner', on: !!on }
+      }));
+    } catch (e) { /* no CustomEvent: the palette keeps its own undo */ }
+  }
+
   function open(element) {
     if (state.isOpen) return;
     state.isOpen = true;
     notifyInspectState();
+    announceUndoOwner(true);
 
     if (element) {
       state.selectedElement = element;
@@ -4344,7 +4912,11 @@
     state.beforeScreenshotId = null;
     state.changes = [];
     state.originalValues = {};
+    state.history = [];
     state.pinned = false;
+    state.scope = 'base';
+    applyForcedState();
+    announceUndoOwner(false);
 
     // Notify the mini palette so it can hide in sync. Only dispatch when
     // we actually had a selection — close() can also fire from a no-op
@@ -4434,9 +5006,21 @@
       label: selectorLabel + ': ' + changeCount + ' change' + (changeCount !== 1 ? 's' : ''),
       summary: selectorLabel + ': ' + changeCount + ' style change' + (changeCount !== 1 ? 's' : ''),
       selector: state.selector,
+      element: elementContext(state.selectedElement),
       changes: state.changes.slice(),
       screenshots: { before: state.beforeScreenshotId, after: afterScreenshotId }
     });
+    // Attached changes are the AI's now: start a fresh ledger, so a second
+    // attach sends only what changed since (from the value the first one set)
+    // and never the same change twice.
+    state.changes = [];
+    state.originalValues = {};
+    updateAttachButton();
+    var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
+    if (btn) {
+      btn.textContent = 'Attached ' + changeCount + ' \u2713';
+      setTimeout(function() { updateAttachButton(); }, 1600);
+    }
   }
 
   // Check whether the editor is currently open
@@ -4548,6 +5132,12 @@
     showPanel: showPanel,
     hidePanel: hidePanel,
     discoverCSSVariables: discoverCSSVariables,
+    authoredSource: authoredSource,
+    undo: undo,
+    setScope: setScope,
+    scopeLabel: scopeLabel,
+    tokenFor: tokenFor,
+    elementContext: elementContext,
     buildVariableUsageMap: buildVariableUsageMap,
     extractComputedStyles: extractComputedStyles,
     ColorPicker: ColorPicker,

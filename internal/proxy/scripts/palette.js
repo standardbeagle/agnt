@@ -66,6 +66,16 @@
   // tag set so that <button>Hello</button> classifies as 'button' (not
   // 'text'), and <img alt="..."> classifies as 'image'.
   // ---------------------------------------------------------------------------
+  function looksLikeButton(el) {
+    var cs;
+    try { cs = el.ownerDocument.defaultView.getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.display === 'inline' || cs.display === 'none') return false;
+    var filled = colorToHex(cs.backgroundColor) !== '';
+    var bordered = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
+    var padded = parseFloat(cs.paddingTop) > 0 || parseFloat(cs.paddingLeft) > 0;
+    return filled || bordered || padded;
+  }
+
   function classifyElement(el) {
     if (!el || !el.tagName) return 'block';
     var tag = el.tagName.toLowerCase();
@@ -78,6 +88,13 @@
     // button/input: form controls
     if (tag === 'button' || tag === 'input' || tag === 'select' ||
         tag === 'textarea' || (el.getAttribute && el.getAttribute('role') === 'button')) {
+      return 'button';
+    }
+
+    // A link drawn as a button (a CTA): it has a box of its own and a fill,
+    // a border or padding. It gets the button bank (padding, radius, colours),
+    // not the text one.
+    if (tag === 'a' && looksLikeButton(el)) {
       return 'button';
     }
 
@@ -265,6 +282,7 @@
   function applyStyle(prop, value) {
     if (!state.selectedElement) return;
     var prevValue = state.selectedElement.style[prop] || '';
+    var before = computedValue(state.selectedElement, prop);
     try {
       state.selectedElement.style[prop] = value;
     } catch (e) {
@@ -283,7 +301,7 @@
         source: 'palette',
         kind: 'edit',
         selector: currentSelector(),
-        change: { property: camelToKebab(prop), value: value }
+        change: { property: camelToKebab(prop), value: value, before: before, inlineBefore: prevValue }
       });
     }
   }
@@ -307,6 +325,67 @@
   // control is responsible for reading the current style value, presenting
   // an editor, and calling applyStyle on change.
   // ---------------------------------------------------------------------------
+  // computedValue reads one property's computed value ('' when unreadable).
+  function computedValue(element, prop) {
+    try {
+      var cs = element && element.ownerDocument && element.ownerDocument.defaultView
+        ? element.ownerDocument.defaultView.getComputedStyle(element) : null;
+      return cs ? (cs[prop] || '') : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // colorToHex turns #rgb/#rrggbb/rgb()/rgba() into #rrggbb for a color
+  // input; '' for anything else, and for a colour with zero alpha.
+  function colorToHex(v) {
+    if (!v) return '';
+    v = String(v).trim();
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
+    if (m) {
+      var h = m[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return '#' + h.toLowerCase();
+    }
+    m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i.exec(v);
+    if (!m) return '';
+    if (m[4] !== undefined && parseFloat(m[4]) === 0) return '';
+    var out = '#';
+    for (var i = 1; i <= 3; i++) {
+      var n = Math.max(0, Math.min(255, Math.round(parseFloat(m[i]))));
+      out += (n < 16 ? '0' : '') + n.toString(16);
+    }
+    return out;
+  }
+
+  // toggleOn: whether a toggle's property is on as the element shows it now.
+  // font-weight counts as bold from 600 up (computed weights are numbers).
+  function toggleOn(descriptor, element) {
+    var inline = element && element.style ? element.style[descriptor.prop] : '';
+    var v = inline || computedValue(element, descriptor.prop);
+    if (descriptor.prop === 'fontWeight') {
+      var n = v === 'bold' ? 700 : (v === 'normal' ? 400 : parseInt(v, 10));
+      return !isNaN(n) && n >= 600;
+    }
+    return v === descriptor.onValue;
+  }
+
+  // Plain-language names for the palette's short labels (fs, lh, p, r...).
+  var CONTROL_TITLES = {
+    'font-size': 'Font size (px)',
+    'font-weight-bold': 'Bold',
+    'font-style-italic': 'Italic',
+    'color': 'Text colour',
+    'line-height': 'Line height (ratio)',
+    'object-fit': 'How the image fills its box',
+    'padding': 'Padding, all sides (px)',
+    'border-radius': 'Corner radius (px)',
+    'background-color': 'Background colour',
+    'opacity': 'Opacity (0 to 1)',
+    'display': 'Display',
+    'delete': 'Delete this element from the page'
+  };
+
   function buildControl(descriptor, element) {
     var wrap = document.createElement('div');
     wrap.className = '__devtool-palette-ctl';
@@ -326,11 +405,15 @@
 
     var label = document.createElement('span');
     label.textContent = descriptor.label;
+    wrap.title = CONTROL_TITLES[descriptor.id] || descriptor.id;
     label.style.cssText = 'color:' + paletteTheme.textMuted + ';font-size:10px';
     wrap.appendChild(label);
 
     var input;
     var current = element && element.style ? element.style[descriptor.prop] : '';
+    // What the element shows now: the inline value if set, else the computed
+    // one, so every field starts at the element's real value.
+    var shown = current || computedValue(element, descriptor.prop);
 
     switch (descriptor.kind) {
       case 'scrubber':
@@ -340,8 +423,14 @@
         input.max = String(descriptor.max);
         input.step = String(descriptor.step);
         // Strip unit when prepopulating from inline style ('16px' -> '16').
-        var stripped = parseFloat(current);
+        var stripped = parseFloat(shown);
+        // The palette's line height is a ratio; a computed one is in px.
+        if (descriptor.prop === 'lineHeight' && /px$/.test(String(shown))) {
+          var fs = parseFloat(computedValue(element, 'fontSize'));
+          stripped = fs > 0 ? Math.round(stripped / fs * 100) / 100 : NaN;
+        }
         input.value = isNaN(stripped) ? '' : String(stripped);
+        if (shown) input.title = descriptor.prop + ': ' + shown;
         input.style.cssText = 'width:42px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
         input.addEventListener('input', function() {
           var v = input.value;
@@ -361,7 +450,7 @@
         // Replace the label span with the button text so the toggle reads
         // as a single character (B / I) instead of label + button.
         wrap.removeChild(label);
-        var isOn = current === descriptor.onValue;
+        var isOn = toggleOn(descriptor, element);
         input.style.cssText = [
           'border:1px solid ' + paletteTheme.border,
           'border-radius:3px',
@@ -374,7 +463,7 @@
           'color:' + (isOn ? paletteTheme.textInverse : paletteTheme.text)
         ].join(';');
         input.addEventListener('click', function() {
-          var nowOn = state.selectedElement.style[descriptor.prop] === descriptor.onValue;
+          var nowOn = toggleOn(descriptor, state.selectedElement);
           var next = nowOn ? descriptor.offValue : descriptor.onValue;
           applyStyle(descriptor.prop, next);
           input.style.background = next === descriptor.onValue ? paletteTheme.primary : paletteTheme.surface;
@@ -386,12 +475,12 @@
       case 'swatch':
         input = document.createElement('input');
         input.type = 'color';
-        // Color inputs require a hex value; computed style may be 'rgb(...)'.
-        // Read inline first; if missing, leave default. Don't try to parse
-        // computed colors — that's fragile and not required by the spec.
-        if (current && /^#[0-9a-fA-F]{3,8}$/.test(current)) {
-          input.value = current;
-        }
+        // Color inputs take #rrggbb only; inline and computed values are
+        // usually rgb()/rgba(). A fully transparent colour has no hex: the
+        // swatch then shows the input's default and says so in its title.
+        var hex = colorToHex(shown);
+        if (hex) input.value = hex;
+        input.title = descriptor.prop + ': ' + (shown || 'not set');
         input.style.cssText = 'width:24px;height:18px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:0;cursor:pointer;background:transparent';
         input.addEventListener('input', function() {
           applyStyle(descriptor.prop, input.value);
@@ -472,9 +561,9 @@
       'flex-direction: row',
       'align-items: center',
       'gap: 4px',
-      'overflow-x: auto',
-      'overflow-y: hidden',
-      'scrollbar-width: none',
+      // Controls wrap onto a second row rather than scrolling out of sight.
+      'flex-wrap: wrap',
+      'row-gap: 2px',
       'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
     ].join(';');
 
@@ -573,8 +662,38 @@
       window.innerHeight,
       state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS
     );
+    pos = avoidStylePanel(pos, rect, state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS);
     state.paletteEl.style.left = pos.x + 'px';
     state.paletteEl.style.top = pos.y + 'px';
+  }
+
+  // avoidStylePanel keeps the palette off the style editor panel: when the
+  // chosen place overlaps it, try below, above, then left of the element.
+  function avoidStylePanel(pos, rect, h) {
+    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var panel = root && root.querySelector ? root.querySelector('#__devtool-style-panel') : null;
+    if (!panel) return pos;
+    var p = panel.getBoundingClientRect();
+    if (!p.width) return pos;
+    var w = PALETTE_WIDTH;
+    function hits(c) {
+      return c.x < p.right && c.x + w > p.left && c.y < p.bottom && c.y + h > p.top;
+    }
+    if (!hits(pos)) return pos;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var tries = [
+      { x: rect.left, y: rect.bottom + GAP },
+      { x: rect.left, y: rect.top - h - GAP },
+      { x: rect.left - w - GAP, y: rect.top }
+    ];
+    for (var i = 0; i < tries.length; i++) {
+      var c = {
+        x: Math.max(0, Math.min(tries[i].x, vw - w)),
+        y: Math.max(0, Math.min(tries[i].y, vh - h))
+      };
+      if (!hits(c)) return c;
+    }
+    return pos;
   }
 
   // isAgntUIEvent: the event's real target (composedPath()[0] sees through
@@ -783,6 +902,9 @@
   }
 
   var designStateListener = null;
+  // undoOwnedElsewhere: another surface (the style editor) handles Ctrl+Z.
+  var undoOwnedElsewhere = false;
+
   function attachDesignStateListener() {
     if (designStateListener) return;
     designStateListener = function(e) {
@@ -791,6 +913,11 @@
       // is duplicated here (vs. the SOURCE constant) so grep across modules
       // turns up both ends of the contract.
       if (e.detail.source === 'palette') return;
+
+      if (e.detail.kind === 'undo-owner') {
+        undoOwnedElsewhere = !!e.detail.on;
+        return;
+      }
 
       if (e.detail.kind === 'deselect') {
         // The panel closed — tear down the palette in sync. applyingRemote
@@ -851,6 +978,10 @@
       // shiftKey guard above so the common redo binding (Ctrl+Shift+Z)
       // doesn't fire a single undo.
       if (!(e.key === 'z' || e.key === 'Z')) return;
+      // While another surface owns undo (the style editor keeps one history
+      // for panel and palette edits alike; it says so with a design-state
+      // 'undo-owner' event), this stack stays out of the way.
+      if (undoOwnedElsewhere) return;
       if (!state.selectedElement) return;
       if (undoStack.length === 0) return;
 

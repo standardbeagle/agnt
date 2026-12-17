@@ -669,6 +669,31 @@ type styleChange struct {
 	Scope    string `json:"scope"`
 	Original string `json:"original"`
 	Current  string `json:"current"`
+	// Token is the CSS custom property whose value equals Current ("--ink").
+	Token string `json:"token"`
+	// Source is the authored declaration the edit replaces, when the page's
+	// stylesheets could be read.
+	Source *styleSource `json:"source"`
+}
+
+// styleSource is where a value was authored: the rule's selector, the
+// stylesheet (a path on the page's origin), an enclosing @media/@container,
+// and the authored value (which may be var(--x) or clamp(...)).
+type styleSource struct {
+	Selector   string
+	Sheet      string
+	Media      string
+	Value      string
+	Important  bool
+	Unreadable int
+}
+
+// styleElement is what the element is, for finding it in the source.
+type styleElement struct {
+	Tag     string
+	ID      string
+	Classes []string
+	Text    string
 }
 
 // attachmentInfo holds parsed attachment data for non-audit attachments.
@@ -685,6 +710,7 @@ type attachmentInfo struct {
 	RawData  map[string]interface{}
 
 	// Style-edit fields
+	StyleElement     *styleElement
 	StyleChanges     []styleChange
 	ReactComponent   string // e.g. "Button"
 	ReactSource      string // e.g. "src/Button.tsx:42"
@@ -713,8 +739,35 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				Scope:    getStr(cm, "scope"),
 				Original: getStr(cm, "original"),
 				Current:  getStr(cm, "current"),
+				Token:    getStr(cm, "token"),
+			}
+			if src, ok := cm["source"].(map[string]interface{}); ok {
+				ss := &styleSource{
+					Selector: getStr(src, "selector"),
+					Sheet:    getStr(src, "sheet"),
+					Media:    getStr(src, "media"),
+					Value:    getStr(src, "value"),
+				}
+				ss.Important, _ = src["important"].(bool)
+				if n, ok := src["unreadable"].(float64); ok {
+					ss.Unreadable = int(n)
+				}
+				sc.Source = ss
 			}
 			info.StyleChanges = append(info.StyleChanges, sc)
+		}
+	}
+	if el, ok := data["element"].(map[string]interface{}); ok {
+		se := &styleElement{Tag: getStr(el, "tag"), ID: getStr(el, "id"), Text: getStr(el, "text")}
+		if cl, ok := el["classes"].([]interface{}); ok {
+			for _, c := range cl {
+				if cs, ok := c.(string); ok && cs != "" {
+					se.Classes = append(se.Classes, cs)
+				}
+			}
+		}
+		if se.Tag != "" {
+			info.StyleElement = se
 		}
 	}
 

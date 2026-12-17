@@ -657,6 +657,25 @@ func parseDesignEdit(data map[string]interface{}, id string, timestamp time.Time
 	if metaData, ok := data["metadata"].(map[string]interface{}); ok {
 		edit.Metadata = parseDesignElementMetadata(metaData)
 	}
+	if srcs, ok := data["sources"].(map[string]interface{}); ok {
+		for prop, raw := range srcs {
+			m, ok := raw.(map[string]interface{})
+			if !ok || getStringField(m, "selector") == "" {
+				continue
+			}
+			if edit.Sources == nil {
+				edit.Sources = map[string]DesignSource{}
+			}
+			imp, _ := m["important"].(bool)
+			edit.Sources[prop] = DesignSource{
+				Selector:  getStringField(m, "selector"),
+				Sheet:     getStringField(m, "sheet"),
+				Media:     getStringField(m, "media"),
+				Value:     getStringField(m, "value"),
+				Important: imp,
+			}
+		}
+	}
 
 	return edit
 }

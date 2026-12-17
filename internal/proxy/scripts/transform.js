@@ -299,6 +299,13 @@
       startY: ev.clientY,
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       before: { width: cs.width, height: cs.height },
+      // A content-box element's CSS width/height excludes padding and border:
+      // the drag sizes the visible (border) box, so that much comes off the
+      // value written and sent.
+      extra: boxExtra(cs),
+      // The authored width/height the drag replaces (read before any
+      // preview rule exists), so the AI edits that rule.
+      sources: authoredSources(state.element, ['width', 'height']),
       dimCandidates: collectTokens(),
       guides: collectGuides(state.element),
       props: null
@@ -372,8 +379,11 @@
       var m = /translate\((-?\d+)px, (-?\d+)px\)/.exec(props.transform || '');
       text = m ? (m[1] + ', ' + m[2]) : '0, 0';
     } else {
-      var w = props.width ? parseFloat(props.width) : Math.round(d.rect.width);
-      var h = props.height ? parseFloat(props.height) : Math.round(d.rect.height);
+      // The visible (border) box, as dragged: the width written for a
+      // content-box element leaves out its padding and border.
+      var ex0 = d.extra || { w: 0, h: 0 };
+      var w = props.width ? Math.round(parseFloat(props.width) + ex0.w) : Math.round(d.rect.width);
+      var h = props.height ? Math.round(parseFloat(props.height) + ex0.h) : Math.round(d.rect.height);
       text = w + ' \u00d7 ' + h;
     }
     if (!state.readout) {
@@ -400,8 +410,9 @@
     var ty = 0;
     var t = /translate\((-?\d+)px, (-?\d+)px\)/.exec(props.transform || '');
     if (t) { tx = +t[1]; ty = +t[2]; }
-    var w2 = props.width ? parseFloat(props.width) : d.rect.width;
-    var h2 = props.height ? parseFloat(props.height) : d.rect.height;
+    var exr = d.extra || { w: 0, h: 0 };
+    var w2 = props.width ? parseFloat(props.width) + exr.w : d.rect.width;
+    var h2 = props.height ? parseFloat(props.height) + exr.h : d.rect.height;
     var x = d.rect.left + tx + w2 + 8;
     var y = d.rect.top + ty + h2 + 8;
     var rw = state.readout.offsetWidth || 80;
@@ -464,12 +475,28 @@
       tY = r.height - h; // anchor the bottom edge
     }
 
-    if (d.def.ex) props.width = Math.round(w) + 'px';
-    if (d.def.ey) props.height = Math.round(h) + 'px';
+    var ex = d.extra || { w: 0, h: 0 };
+    if (d.def.ex) props.width = Math.round(Math.max(0, w - ex.w)) + 'px';
+    if (d.def.ey) props.height = Math.round(Math.max(0, h - ex.h)) + 'px';
     if (tX !== 0 || tY !== 0) {
       props.transform = 'translate(' + Math.round(tX) + 'px, ' + Math.round(tY) + 'px)';
     }
     return props;
+  }
+
+  // boxExtra: what a content-box element's border box adds to its CSS
+  // width/height (padding + border); zero for border-box.
+  function boxExtra(cs) {
+    if (!cs || cs.boxSizing === 'border-box') return { w: 0, h: 0 };
+    var n = function(v) { return parseFloat(v) || 0; };
+    // A border with style none takes no room, whatever its width says.
+    var b = function(side) {
+      return cs['border' + side + 'Style'] === 'none' || cs['border' + side + 'Style'] === 'hidden' ? 0 : n(cs['border' + side + 'Width']);
+    };
+    return {
+      w: n(cs.paddingLeft) + n(cs.paddingRight) + b('Left') + b('Right'),
+      h: n(cs.paddingTop) + n(cs.paddingBottom) + b('Top') + b('Bottom')
+    };
   }
 
   function snapDim(raw, d) {
@@ -521,6 +548,7 @@
       deltas: deltas,
       computedBefore: d.before,
       computedAfter: { width: cs.width, height: cs.height },
+      sources: d.sources,
       metadata: buildMetadata(state.element)
     });
     if (!sent) {
@@ -594,6 +622,23 @@
       try { t[kind](message, title); return; } catch (e) { /* fall through to console */ }
     }
     (kind === 'error' ? console.error : console.warn)('[DevTool] transform: ' + title + ': ' + message);
+  }
+
+  // authoredSources asks the style editor where each property is authored
+  // ({prop: {selector, sheet, media, value, important}}); {} without it.
+  function authoredSources(element, props) {
+    var out = {};
+    var se = window.__devtool_style_editor;
+    if (!se || typeof se.authoredSource !== 'function') return out;
+    for (var i = 0; i < props.length; i++) {
+      try {
+        var src = se.authoredSource(element, props[i], element.style.getPropertyValue(props[i]));
+        if (src && src.selector) out[props[i]] = src;
+      } catch (e) {
+        // A source we cannot resolve is left out; the computed delta still goes.
+      }
+    }
+    return out;
   }
 
   function buildMetadata(element) {

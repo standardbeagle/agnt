@@ -823,3 +823,23 @@ func TestParseDesignChat_IntentAndChecks(t *testing.T) {
 	odd := parseDesignChat(map[string]interface{}{"message": "x", "intent": "rm -rf"}, "m-2", testTS, testURL)
 	assert.Empty(t, odd.Intent, "an intent design mode never sends is dropped")
 }
+
+// The authored rule per resized dimension survives the proxy; a source with
+// no selector (nothing readable) is dropped rather than sent empty.
+func TestParseDesignEdit_Sources(t *testing.T) {
+	data := map[string]interface{}{
+		"selector": ".hero-shot",
+		"sources": map[string]interface{}{
+			"width":  map[string]interface{}{"selector": ".hero-shot", "sheet": "/styles.css", "value": "164px", "important": true},
+			"height": map[string]interface{}{"selector": "", "value": ""},
+		},
+	}
+	edit := parseDesignEdit(data, "metric-18", testTS, testURL)
+	if len(edit.Sources) != 1 {
+		t.Fatalf("sources = %+v, want only width", edit.Sources)
+	}
+	got := edit.Sources["width"]
+	if got != (DesignSource{Selector: ".hero-shot", Sheet: "/styles.css", Value: "164px", Important: true}) {
+		t.Errorf("width source = %+v", got)
+	}
+}

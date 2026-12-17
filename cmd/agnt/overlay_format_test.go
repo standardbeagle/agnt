@@ -114,6 +114,26 @@ func TestFormatProxyEventText_DesignEditDispatches(t *testing.T) {
 	assertContains(t, result, "oid-3")
 }
 
+// A resize names the element by tag, classes and text, and the authored
+// rule each dimension came from, so the AI edits that rule.
+func TestFormatDesignEditText_NamesElementAndAuthoredRules(t *testing.T) {
+	event := makeEvent("design_edit", "proxy-1", map[string]interface{}{
+		"selector":        "img[alt=\"The Relay app\"]",
+		"deltas":          map[string]string{"width": "240px", "height": "352px"},
+		"computed_before": map[string]string{"width": "164px", "height": "236px"},
+		"computed_after":  map[string]string{"width": "240px", "height": "352px"},
+		"metadata":        map[string]interface{}{"tag": "img", "classes": []string{"hero-shot"}},
+		"sources": map[string]interface{}{
+			"width":  map[string]interface{}{"selector": ".hero-shot", "sheet": "/styles.css", "value": "164px"},
+			"height": map[string]interface{}{"selector": ".hero-shot", "sheet": "/styles.css", "media": "@media (min-width: 900px)", "value": "236px", "important": true},
+		},
+	})
+	result := formatDesignEditText(event)
+	assertContains(t, result, `**Tag:** <img class="hero-shot">`)
+	assertContains(t, result, "**Authored width:** .hero-shot in /styles.css sets width: 164px\n")
+	assertContains(t, result, "**Authored height:** .hero-shot in /styles.css (inside @media (min-width: 900px)) sets height: 236px !important\n")
+}
+
 func TestFormatDesignEditText_FallsBackToXPathAndDefaults(t *testing.T) {
 	// No selector, no oid, empty deltas → falls back to xpath, "(none)", "(no delta)".
 	event := makeEvent("design_edit", "proxy-2", map[string]interface{}{
@@ -248,6 +268,58 @@ func TestFormatPanelMessageBody_StyleEditAttachment(t *testing.T) {
 	assertContains(t, result, "color: #333 → #fff (inline)")
 	assertContains(t, result, "background: #fff → #007bff (inline)")
 	assertContains(t, result, "component: Button (src/Button.tsx:42)")
+}
+
+// A style edit names the element, the authored rule the edit replaces, and
+// the token the new value equals: the AI edits that rule, with var(--ink),
+// instead of guessing from a tag path and a computed rgb().
+func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "h1", "id": "", "classes": []interface{}{"hero-title"}, "text": "Across town"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property": "color", "scope": "inline", "original": "rgb(138, 143, 152)", "current": "#1b2a4a",
+				"token":  "--ink",
+				"source": map[string]interface{}{"selector": ".hero-title", "sheet": "/styles.css", "media": "", "value": "#8a8f98", "important": false},
+			},
+			map[string]interface{}{
+				"property": "font-size", "scope": "inline", "original": "50px", "current": "44px",
+				"source": map[string]interface{}{"selector": ".hero-title", "sheet": "/styles.css", "media": "@media (min-width: 900px)", "value": "clamp(2rem, 5vw, 3.5rem)", "important": true},
+			},
+			map[string]interface{}{
+				"property": "padding", "scope": "inline", "original": "8px", "current": "16px",
+				"source": map[string]interface{}{"selector": "", "unreadable": float64(2)},
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "html > body > main > section > h1"}
+	extractStyleEditData(&info, data)
+	result := formatPanelMessageBody("p1", "http://localhost/", "Make it permanent", nil, []attachmentInfo{info})
+
+	assertContains(t, result, "style-edit: html > body > main > section > h1")
+	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
+	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (inline)\n    token: the new value is var(--ink)\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
+	assertContains(t, result, "    rule: not found in the page's readable stylesheets (2 cross-origin sheet(s) could not be read)")
+	if strings.Contains(result, "applies: only") {
+		t.Errorf("base (inline) edits must not carry a scope line: %q", result)
+	}
+}
+
+// A state or breakpoint edit says where it applies, so the AI writes a
+// :hover rule or an @media block instead of changing the base style.
+func TestFormatPanelMessageBody_StyleEditScopes(t *testing.T) {
+	info := attachmentInfo{Type: "style-edit", Selector: "a.cta", StyleChanges: []styleChange{
+		{Property: "background-color", Scope: ":hover", Original: "rgb(242, 107, 29)", Current: "#d9560f"},
+		{Property: "font-size", Scope: "@media (max-width: 767px)", Original: "50px", Current: "36px"},
+		{Property: "--ink", Scope: ":root", Original: "#1b2a4a", Current: "#102040"},
+	}}
+	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
+	assertContains(t, result, "  background-color: rgb(242, 107, 29) → #d9560f (:hover)\n    applies: only :hover; write it in a :hover rule")
+	assertContains(t, result, "  font-size: 50px → 36px (@media (max-width: 767px))\n    applies: only @media (max-width: 767px);")
+	if strings.Contains(result, "--ink: #1b2a4a → #102040 (:root)\n    applies") {
+		t.Errorf("a variable's scope is where it is defined, not a state: %q", result)
+	}
 }
 
 func TestFormatPanelMessageBody_ErrorAttachment(t *testing.T) {

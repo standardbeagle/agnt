@@ -84,3 +84,5 @@ style change is missing from the panel message. After the reload it throws
 if `styles.css` holds agnt's preview rule, if any override is left on the
 page, if the photo does not measure the dragged size, or if the headline is
 not font-weight 400. `make demo NAME=direct-edit` re-records it.
+
+Every on-page design tool, and what your assistant receives, is described in [On-page design](../features/on-page-design.md).

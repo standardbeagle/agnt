@@ -3880,9 +3880,21 @@
             seHeader += ', React ' + att.data.reactProps.component + ' props attached';
           }
           parts.push(seHeader);
+          var seEl = att.data && att.data.element;
+          if (seEl && seEl.tag) {
+            parts.push('  element: <' + seEl.tag + (seEl.id ? ' id="' + seEl.id + '"' : '') +
+              (seEl.classes && seEl.classes.length ? ' class="' + seEl.classes.join(' ') + '"' : '') + '>' +
+              (seEl.text ? ' "' + seEl.text + '"' : ''));
+          }
           for (var sci = 0; sci < seChanges.length; sci++) {
             var sc = seChanges[sci];
             parts.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + sc.scope + ')');
+            if (sc.token) parts.push('    token: the new value is var(' + sc.token + ')');
+            if (sc.source && sc.source.selector) {
+              parts.push('    rule: ' + sc.source.selector + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
+                (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
+                ' sets ' + sc.property + ': ' + sc.source.value + (sc.source.important ? ' !important' : ''));
+            }
           }
           if (att.data && att.data.screenshots) {
             var seBefore = att.data.screenshots.before;
