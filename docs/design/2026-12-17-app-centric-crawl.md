@@ -533,7 +533,16 @@ C2 needs C1 shipped. C5 needs C3.
 
 Nothing in C1's contract changes. Two wording changes only, applied in § 1: "Scripts never run guarded" now reads "Scenarios never perform, reset or advance in guarded", and the in-run check that read a script's `needs.providers` now reads the `providers` of the action being performed (§ 2): that action must cause at least one call on each named mock. C1's tests and its run-state table are unchanged.
 
-## Open questions for the user
+## Decisions (user, 2026-12-17)
+
+The user accepted all four recommendations of the original spec (states.json review, no model, canary attribution, breakable on declaration):
+
+1. **`states.json` is reviewed like ordinary code.** It runs nothing, so it is not bound to `agnt allow`. Seed and reset hooks, canaries and the `crawl {}` block stay bound.
+2. **No built-in model.** `try` and `record` are driven by the user's own coding assistant. agnt ships no model and makes no model calls.
+3. **An unforwarded canary is reported as unverified.** When the app does not forward `X-Agnt-Crawl-Run`, B7 passes with "attribution: unverified", and the report says so. This is not a failure.
+4. **Breakable rests on the operator's declaration plus the checks.** The checks are evidence, not proof. Every breakable report states the residual risk in the fixed paragraph (§ 1).
+
+### Open questions from the statewalk revision
 
 1. **statewalk as a dependency.** statewalk is a .NET global tool that needs the .NET 10 runtime, and `tlc` also needs docker (`statewalk/README.md:24-37`). testwalk.kdl says statewalk is not a published package yet. Options: (a) require it as a separate install, with `agnt crawl` checking for it and printing the install command; (b) bundle a self-contained statewalk build with agnt's releases; (c) port the model parser and runner to Go inside agnt. Recommended: (a) now, because the live panel and `bindings_check` need only the model, which agnt can read through `statewalk contract --json`, and revisit (b) when statewalk publishes.
 2. **Licence.** statewalk is dual MIT / Apache-2.0 (`statewalk/README.md:203-214`), compatible with agnt's Apache-2.0, including if it is ever bundled. Confirm.
