@@ -2098,8 +2098,8 @@
     // produces a control consistent with the rest of the panel.
     var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(property);
     controlContainer.innerHTML = '';
-    var freshControl = renderControl(property, liveValue, function(newValue) {
-      applyInlineStyleEdit(property, newValue);
+    var freshControl = renderControl(property, liveValue, function(newValue, opts) {
+      applyInlineStyleEdit(property, newValue, undefined, undefined, opts);
     });
     controlContainer.appendChild(freshControl);
   }
@@ -2981,11 +2981,11 @@
   // before/inlineBefore: the element's computed and inline values before this
   // edit, when the caller already wrote it (the palette writes the inline
   // style first, so reading computed here would see the new value).
-  function applyInlineStyleEdit(property, newValue, before, inlineBefore) {
+  function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
     var element = state.selectedElement;
     if (!element) return;
     if (state.scope !== 'base') {
-      applyScopedEdit(element, property, newValue, before, inlineBefore);
+      applyScopedEdit(element, property, newValue, before, inlineBefore, opts);
       return;
     }
 
@@ -2998,7 +2998,14 @@
       var shownNow = getComputedStyle(element).getPropertyValue(property).trim();
       if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) return;
     }
-    recordHistory(element, property, inlineNow);
+    var prevFontNote = '';
+    for (var fi = 0; fi < state.changes.length; fi++) {
+      if (state.changes[fi].property === property && state.changes[fi].scope === 'inline') {
+        prevFontNote = state.changes[fi].fontNote || '';
+        break;
+      }
+    }
+    recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote);
 
     // A typed value over a queued resize of the same property: the change
     // becomes an ordinary inline one (the preview below goes), keeping the
@@ -3044,6 +3051,7 @@
       }
     } catch (e) { /* no store: nothing previews over this edit */ }
 
+    var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
     var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
@@ -3056,18 +3064,22 @@
         }
         state.changes[i].current = newValue;
         state.changes[i].token = token;
+        if (fontNote) state.changes[i].fontNote = fontNote;
+        else if (property === 'font-family') delete state.changes[i].fontNote;
         break;
       }
     }
     if (!found) {
-      state.changes.push({
+      var entryObj = {
         property: property,
         scope: 'inline',
         original: state.originalValues[key].value,
         current: newValue,
         token: token,
         source: state.originalValues[key].source
-      });
+      };
+      if (fontNote) entryObj.fontNote = fontNote;
+      state.changes.push(entryObj);
     }
 
     updateAttachButton();
@@ -3085,7 +3097,7 @@
   // applyScopedEdit is applyInlineStyleEdit for a state or breakpoint scope.
   // An edit mirrored from the palette has already been written inline; it
   // moves into the scoped rule and the inline value is put back.
-  function applyScopedEdit(element, property, newValue, before, inlineBefore) {
+  function applyScopedEdit(element, property, newValue, before, inlineBefore, opts) {
     var label = editScopeLabel();
     if (inlineBefore !== undefined) {
       if (inlineBefore) element.style.setProperty(property, inlineBefore);
@@ -3103,52 +3115,68 @@
       var ss0 = state.originalValues[key].source;
       if (ss0 && ss0.selector && !ss0.base && ss0.value) state.originalValues[key].value = ss0.value;
     }
+    var prevScopedFontNote = '';
+    for (var sfi = 0; sfi < state.changes.length; sfi++) {
+      if (state.changes[sfi].property === property && state.changes[sfi].scope === label) {
+        prevScopedFontNote = state.changes[sfi].fontNote || '';
+        break;
+      }
+    }
     var prev = setScopedValue(element, label, property, newValue);
     if (!state.undoing) {
       var now = Date.now();
       var top = state.history[state.history.length - 1];
-      if (!(top && top.element === element && top.property === property && top.scope === label && now - top.at < 800)) {
-        if (!state.redoing) state.redo = [];
-        state.history.push({ element: element, property: property, scope: label, prevScoped: prev, at: now });
-      } else {
+      if (!(opts && opts.commitStep) && top && top.element === element && top.property === property && top.scope === label && now - top.at < 800) {
         top.at = now;
+      } else {
+        if (!state.redoing) state.redo = [];
+        var hRec = { element: element, property: property, scope: label, prevScoped: prev, at: now };
+        if (prevScopedFontNote) hRec.prevFontNote = prevScopedFontNote;
+        state.history.push(hRec);
       }
     }
+    var scopedFontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
     var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === label) {
         state.changes[i].current = newValue;
         state.changes[i].token = token;
+        if (scopedFontNote) state.changes[i].fontNote = scopedFontNote;
+        else if (property === 'font-family') delete state.changes[i].fontNote;
         found = true;
         break;
       }
     }
     if (!found) {
-      state.changes.push({
+      var sEntry = {
         property: property,
         scope: label,
         original: state.originalValues[key].value,
         current: newValue,
         token: token,
         source: state.originalValues[key].source
-      });
+      };
+      if (scopedFontNote) sEntry.fontNote = scopedFontNote;
+      state.changes.push(sEntry);
     }
     updateAttachButton();
   }
 
   // recordHistory adds an undo step. A run of edits to the same property of
   // the same element (a slider drag, typing digits) is one step.
-  function recordHistory(element, property, prevInline) {
+  function recordHistory(element, property, prevInline, forceNewStep, prevFontNote) {
     if (state.undoing) return;
     var now = Date.now();
     var top = state.history[state.history.length - 1];
-    if (top && top.element === element && top.property === property && now - top.at < 800) {
+    if (!forceNewStep && top && top.element === element && top.property === property && !top.scope && now - top.at < 800) {
       top.at = now;
       return;
     }
     if (!state.redoing) state.redo = [];
-    state.history.push({ element: element, property: property, prevInline: prevInline || '', at: now });
+    var rec = { element: element, property: property, prevInline: prevInline || '', at: now };
+    if (prevFontNote) rec.prevFontNote = prevFontNote;
+    state.history.push(rec);
     if (state.history.length > 200) state.history.shift();
   }
 
@@ -3231,6 +3259,8 @@
               delete state.originalValues[entry.property + '|' + entry.scope];
             } else {
               sch.current = entry.prevScoped;
+              if (entry.prevFontNote) sch.fontNote = entry.prevFontNote;
+              else delete sch.fontNote;
             }
             break;
           }
@@ -3252,6 +3282,8 @@
             delete state.originalValues[key];
           } else {
             ch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
+            if (entry.prevFontNote) ch.fontNote = entry.prevFontNote;
+            else delete ch.fontNote;
           }
           break;
         }
@@ -3279,12 +3311,22 @@
       return { kind: 'variable', element: el, property: entry.property, scopeSelector: entry.scopeSelector,
         value: el.style.getPropertyValue(entry.property).trim() };
     }
+    var curFontNote = '';
+    var targetScope = entry.scope || 'inline';
+    if (el === state.selectedElement) {
+      for (var ci = 0; ci < state.changes.length; ci++) {
+        if (state.changes[ci].property === entry.property && state.changes[ci].scope === targetScope) {
+          curFontNote = state.changes[ci].fontNote || '';
+          break;
+        }
+      }
+    }
     if (entry.scope) {
       var oid = el.getAttribute(SCOPE_OID_ATTR);
       var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
-      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '' };
+      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote };
     }
-    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim() };
+    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote };
   }
 
   // redo applies the last undone step again, through the same path as the
@@ -3311,10 +3353,10 @@
     state.redoing = true;
     try {
       if (r.kind === 'inline') {
-        applyInlineStyleEdit(r.property, r.value);
+        applyInlineStyleEdit(r.property, r.value, undefined, undefined, r.fontNote ? { fontNote: r.fontNote, commitStep: true } : { commitStep: true });
         refreshRowForProperty(r.property);
       } else if (r.kind === 'scope') {
-        applyScopedEdit(el, r.property, r.value);
+        applyScopedEdit(el, r.property, r.value, undefined, undefined, r.fontNote ? { fontNote: r.fontNote, commitStep: true } : { commitStep: true });
         refreshRowForProperty(r.property);
       } else if (r.kind === 'variable') {
         applyVariableEdit(r.property, r.value, el, r.scopeSelector);
@@ -3649,8 +3691,8 @@
           resetBtn.onmouseenter = function() { resetBtn.style.opacity = '1'; };
           resetBtn.onmouseleave = function() { resetBtn.style.opacity = '0.6'; };
 
-          var control = renderControl(entry.property, entry.value, function(newValue) {
-            applyInlineStyleEdit(entry.property, newValue);
+          var control = renderControl(entry.property, entry.value, function(newValue, opts) {
+            applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
             dot.style.display = 'inline-block';
             resetBtn.style.display = 'inline-block';
             section.updateChanged(countCategoryChanges(entries));
@@ -3683,8 +3725,8 @@
             // Replace control with fresh one showing restored value
             var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(entry.property);
             controlContainer.innerHTML = '';
-            var freshControl = renderControl(entry.property, liveValue, function(newValue) {
-              applyInlineStyleEdit(entry.property, newValue);
+            var freshControl = renderControl(entry.property, liveValue, function(newValue, opts) {
+              applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
               dot.style.display = 'inline-block';
               resetBtn.style.display = 'inline-block';
               section.updateChanged(countCategoryChanges(entries));
@@ -3761,8 +3803,8 @@
               var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(ctrl.property);
               ctrl.controlContainer.innerHTML = '';
               var freshControl = renderControl(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
-                return function(newValue) {
-                  applyInlineStyleEdit(prop, newValue);
+                return function(newValue, opts) {
+                  applyInlineStyleEdit(prop, newValue, undefined, undefined, opts);
                   dot.style.display = 'inline-block';
                   resetBtn.style.display = 'inline-block';
                   section.updateChanged(countCategoryChanges(entries));
@@ -5490,6 +5532,1528 @@
     return input;
   }
 
+  // ---------------------------------------------------------------------------
+  // Font picker (spec §3): zero-fetch font discovery, drawing gate, weights,
+  // in-panel load confirmation, and stack-preserving selection.
+  // ---------------------------------------------------------------------------
+  var FONT_GENERIC_LIST = ['serif', 'sans-serif', 'monospace', 'system-ui', 'cursive'];
+  var FONT_ALL_GENERICS = {
+    'serif': true,
+    'sans-serif': true,
+    'monospace': true,
+    'system-ui': true,
+    'cursive': true,
+    'fantasy': true,
+    'ui-serif': true,
+    'ui-sans-serif': true,
+    'ui-monospace': true,
+    'ui-rounded': true,
+    'emoji': true,
+    'math': true,
+    'fangsong': true
+  };
+  var FONT_CSS_KEYWORDS = {
+    'inherit': true,
+    'initial': true,
+    'unset': true,
+    'revert': true,
+    'revert-layer': true
+  };
+  var FONT_MEASURE_SAMPLE = 'mmmmmmmmmmlli1WQ';
+  var FONT_MEASURE_BASES = ['monospace', 'serif', 'sans-serif'];
+  var FONT_ELEMENT_CAP = 2000;
+  var FONT_WEIGHT_STEPS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+
+  function stripFontQuotes(name) {
+    var s = String(name || '').trim();
+    if (s.length >= 2) {
+      var first = s.charAt(0);
+      var last = s.charAt(s.length - 1);
+      if ((first === '"' && last === '"') || (first === '\'' && last === '\'')) {
+        s = s.slice(1, -1);
+      }
+    }
+    return s.trim();
+  }
+
+  function normalizeFontKey(name) {
+    return stripFontQuotes(name).toLowerCase();
+  }
+
+  function isGenericFont(name) {
+    return !!FONT_ALL_GENERICS[normalizeFontKey(name)];
+  }
+
+  function quoteFontFamily(name) {
+    var clean = stripFontQuotes(name);
+    if (!clean) return '';
+    if (isGenericFont(clean) || /^var\(/i.test(clean) || FONT_CSS_KEYWORDS[clean.toLowerCase()]) {
+      return clean;
+    }
+    if (/^[A-Za-z0-9_-]+$/.test(clean)) {
+      return clean;
+    }
+    return '"' + clean.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  }
+
+  function parseFontStack(stackStr) {
+    var s = String(stackStr || '').trim();
+    if (!s) return [];
+    var parts = [];
+    var cur = '';
+    var quote = null;
+    var depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (quote) {
+        cur += ch;
+        if (ch === '\\' && i + 1 < s.length) {
+          i++;
+          cur += s.charAt(i);
+        } else if (ch === quote) {
+          quote = null;
+        }
+      } else {
+        if (ch === '"' || ch === '\'') {
+          quote = ch;
+          cur += ch;
+        } else if (ch === '(') {
+          depth++;
+          cur += ch;
+        } else if (ch === ')') {
+          if (depth > 0) depth--;
+          cur += ch;
+        } else if (ch === ',' && depth === 0) {
+          var item = stripFontQuotes(cur);
+          if (item) parts.push(item);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+    }
+    var last = stripFontQuotes(cur);
+    if (last) parts.push(last);
+    return parts;
+  }
+
+  function buildFontStack(chosenFamily, currentStack) {
+    var cleanChosen = stripFontQuotes(chosenFamily);
+    if (!cleanChosen) return String(currentStack || '');
+    if (/^var\(/i.test(cleanChosen)) return cleanChosen;
+    var chosenKey = cleanChosen.toLowerCase();
+    var existing = parseFontStack(currentStack);
+    var out = [quoteFontFamily(cleanChosen)];
+    var seen = {};
+    seen[chosenKey] = true;
+    for (var i = 0; i < existing.length; i++) {
+      var k = existing[i].toLowerCase();
+      if (!k || seen[k] || /^var\(/i.test(existing[i])) continue;
+      seen[k] = true;
+      out.push(quoteFontFamily(existing[i]));
+    }
+    return out.join(', ');
+  }
+
+  function formatCountWithCommas(n) {
+    var str = String(n);
+    var out = '';
+    var count = 0;
+    for (var i = str.length - 1; i >= 0; i--) {
+      if (count > 0 && count % 3 === 0) out = ',' + out;
+      out = str.charAt(i) + out;
+      count++;
+    }
+    return out;
+  }
+
+  function parseWeightRange(desc) {
+    var raw = String(desc || '').trim().toLowerCase();
+    if (!raw || raw === 'normal') return [400, 400];
+    if (raw === 'bold') return [700, 700];
+    var parts = raw.split(/\s+/);
+    var nums = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p === 'normal') nums.push(400);
+      else if (p === 'bold') nums.push(700);
+      else {
+        var n = parseInt(p, 10);
+        if (!isNaN(n)) nums.push(n);
+      }
+    }
+    if (nums.length === 0) return [400, 400];
+    if (nums.length === 1) return [nums[0], nums[0]];
+    return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
+  }
+
+  function weightMatchesRange(weight, range) {
+    return weight >= range[0] && weight <= range[1];
+  }
+
+  function normalizeFontStyle(st) {
+    var s = String(st || '').trim().toLowerCase();
+    if (!s) return 'normal';
+    if (s.indexOf('oblique') === 0) return 'oblique';
+    return s;
+  }
+
+  function sheetDisplayWhere(sheet) {
+    if (!sheet || !sheet.href) return '<style>';
+    try {
+      var u = new URL(sheet.href, window.location.href);
+      if (u.origin === window.location.origin) return u.pathname;
+      return sheet.href;
+    } catch (e) {
+      return sheet.href;
+    }
+  }
+
+  function extractRuleProp(rule, prop) {
+    var val = '';
+    if (rule && rule.style && typeof rule.style.getPropertyValue === 'function') {
+      try { val = rule.style.getPropertyValue(prop); } catch (e) { val = ''; }
+    }
+    if (val && String(val).trim()) return String(val).trim();
+    if (rule && rule.cssText) {
+      var re = new RegExp('(?:^|[;{\\s])' + prop + '\\s*:\\s*([^;\\}]+)', 'i');
+      var m = rule.cssText.match(re);
+      if (m && m[1]) return m[1].trim();
+    }
+    return '';
+  }
+
+  function isAgntDOMNode(el) {
+    if (!el) return false;
+    if (el.id && el.id.indexOf('__devtool') === 0) return true;
+    var page = window.__devtool_page;
+    if (page && typeof page.isAgntNode === 'function') {
+      try { if (page.isAgntNode(el)) return true; } catch (e) { /* ignore */ }
+    }
+    return false;
+  }
+
+  function collectRootFontTokens() {
+    var tokensMap = {};
+    var order = [];
+
+    function recordToken(prop, rawVal) {
+      if (!prop || prop.indexOf('--font-') !== 0) return;
+      var val = String(rawVal || '').trim();
+      if (!val) return;
+      // Skip obvious non-family font tokens (e.g. --font-size-md: 16px, --font-weight-bold: 700)
+      if (/^--font-(size|weight|line|leading|tracking|letter)/.test(prop) &&
+          /^-?\d+(\.\d+)?(px|rem|em|%|vw|vh|pt|ch|ex)?$/i.test(val)) {
+        return;
+      }
+      if (!tokensMap[prop]) order.push(prop);
+      tokensMap[prop] = val;
+    }
+
+    var rootEl = document.documentElement;
+    if (rootEl) {
+      var rootComputed = null;
+      try { rootComputed = getComputedStyle(rootEl); } catch (e) { rootComputed = null; }
+      if (rootComputed) {
+        for (var ci = 0; ci < rootComputed.length; ci++) {
+          var cp = rootComputed[ci];
+          if (cp && cp.indexOf('--font-') === 0) {
+            recordToken(cp, rootComputed.getPropertyValue(cp));
+          }
+        }
+      }
+      if (rootEl.style) {
+        for (var si = 0; si < rootEl.style.length; si++) {
+          var sp = rootEl.style[si];
+          if (sp && sp.indexOf('--font-') === 0) {
+            recordToken(sp, rootEl.style.getPropertyValue(sp));
+          }
+        }
+      }
+
+      // Scan readable stylesheets for :root / html rules (jsdom does not
+      // always enumerate custom properties on getComputedStyle indices).
+      var scanRootRules = function(rules) {
+        if (!rules) return;
+        for (var ri = 0; ri < rules.length; ri++) {
+          var r = rules[ri];
+          if (!r) continue;
+          if (r.cssRules) {
+            scanRootRules(r.cssRules);
+            continue;
+          }
+          if (r.selectorText && r.style) {
+            var sels = String(r.selectorText).split(',');
+            var isRoot = false;
+            for (var sdi = 0; sdi < sels.length; sdi++) {
+              var st = sels[sdi].trim();
+              if (st === ':root' || st === 'html') { isRoot = true; break; }
+            }
+            if (isRoot) {
+              for (var pi = 0; pi < r.style.length; pi++) {
+                var rp = r.style[pi];
+                if (rp && rp.indexOf('--font-') === 0) {
+                  var resolved = rootComputed ? rootComputed.getPropertyValue(rp).trim() : '';
+                  recordToken(rp, resolved || r.style.getPropertyValue(rp));
+                }
+              }
+            }
+          }
+        }
+      };
+
+      var sheets = document.styleSheets || [];
+      for (var shi = 0; shi < sheets.length; shi++) {
+        try {
+          var rules = sheets[shi].cssRules || sheets[shi].rules;
+          if (rules) scanRootRules(rules);
+        } catch (e) { /* cross-origin sheet */ }
+      }
+    }
+
+    var result = [];
+    for (var oi = 0; oi < order.length; oi++) {
+      var name = order[oi];
+      result.push({
+        kind: 'token',
+        name: name,
+        value: tokensMap[name],
+        cssValue: 'var(' + name + ')'
+      });
+    }
+    return result;
+  }
+
+  function createCanvasFontMeasurer() {
+    var ctx = null;
+    var baseWidths = null;
+    var initAttempted = false;
+
+    function ensureInit() {
+      if (initAttempted) return !!ctx;
+      initAttempted = true;
+      try {
+        var canvas = document.createElement('canvas');
+        if (!canvas || typeof canvas.getContext !== 'function') return false;
+        ctx = canvas.getContext('2d');
+        if (!ctx || typeof ctx.measureText !== 'function') {
+          ctx = null;
+          return false;
+        }
+        baseWidths = {};
+        for (var i = 0; i < FONT_MEASURE_BASES.length; i++) {
+          var g = FONT_MEASURE_BASES[i];
+          ctx.font = '72px ' + g;
+          baseWidths[g] = ctx.measureText(FONT_MEASURE_SAMPLE).width;
+        }
+        return true;
+      } catch (e) {
+        ctx = null;
+        return false;
+      }
+    }
+
+    return function isInstalled(familyName) {
+      var clean = stripFontQuotes(familyName);
+      if (!clean || isGenericFont(clean)) return false;
+      if (!ensureInit()) return false;
+      var escaped = clean.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      var diffs = 0;
+      for (var i = 0; i < FONT_MEASURE_BASES.length; i++) {
+        var g = FONT_MEASURE_BASES[i];
+        ctx.font = '72px "' + escaped + '", ' + g;
+        var w = ctx.measureText(FONT_MEASURE_SAMPLE).width;
+        if (w !== baseWidths[g]) diffs++;
+      }
+      return diffs >= 2;
+    };
+  }
+
+  function resolveCrossOriginLinkHref(familyName, unreadableHrefs) {
+    var links = document.querySelectorAll ? document.querySelectorAll('link[rel~="stylesheet"][href]') : [];
+    var linkHrefs = [];
+    for (var li = 0; li < links.length; li++) {
+      var h = links[li].href || (links[li].getAttribute ? links[li].getAttribute('href') : '');
+      if (h) linkHrefs.push(h);
+    }
+
+    var lower = String(familyName || '').toLowerCase();
+    var plusForm = lower.replace(/\s+/g, '+');
+    var pctForm = encodeURIComponent(familyName || '').toLowerCase();
+
+    function hrefMatchesFamily(href) {
+      var lh = String(href || '').toLowerCase();
+      return (lower && lh.indexOf(lower) !== -1) ||
+        (plusForm && lh.indexOf(plusForm) !== -1) ||
+        (pctForm && lh.indexOf(pctForm) !== -1);
+    }
+
+    for (var ui = 0; ui < unreadableHrefs.length; ui++) {
+      if (hrefMatchesFamily(unreadableHrefs[ui])) return unreadableHrefs[ui];
+    }
+    for (var lmi = 0; lmi < linkHrefs.length; lmi++) {
+      if (hrefMatchesFamily(linkHrefs[lmi])) return linkHrefs[lmi];
+    }
+    if (unreadableHrefs.length > 0) return unreadableHrefs[0];
+
+    // Prefer a cross-origin <link> href if any exists
+    for (var coi = 0; coi < linkHrefs.length; coi++) {
+      try {
+        var u = new URL(linkHrefs[coi], window.location.href);
+        if (u.origin !== window.location.origin) return linkHrefs[coi];
+      } catch (e) { /* ignore */ }
+    }
+    if (linkHrefs.length > 0) return linkHrefs[0];
+    return 'cross-origin stylesheet';
+  }
+
+  // Discover all font sources without triggering any network request.
+  // Never calls FontFace.load(), document.fonts.load(), or document.fonts.check().
+  // Never calls canvas measureText for any family that has a FontFace in
+  // document.fonts (any face, any status) or a @font-face rule.
+  function discoverFontCatalog(currentStack) {
+    var tokens = collectRootFontTokens();
+    var familyMap = {};
+    var familyOrder = [];
+    var fontFaceKeys = {}; // families present in document.fonts (any face, any status)
+    var candidateNames = [];
+    var candidateSeen = {};
+    var unreadableHrefs = [];
+
+    function ensureFamily(name) {
+      var clean = stripFontQuotes(name);
+      if (!clean) return null;
+      var key = clean.toLowerCase();
+      if (FONT_CSS_KEYWORDS[key] || /^var\(/i.test(clean)) return null;
+      if (!familyMap[key]) {
+        familyMap[key] = {
+          key: key,
+          name: clean,
+          kind: isGenericFont(clean) ? 'generic' : 'family',
+          declared: false,
+          installed: isGenericFont(clean),
+          faces: [],
+          rules: [],
+          declaredIn: '',
+          fromComputed: false
+        };
+        familyOrder.push(key);
+      }
+      return familyMap[key];
+    }
+
+    function addCandidate(name) {
+      var clean = stripFontQuotes(name);
+      if (!clean) return;
+      var key = clean.toLowerCase();
+      if (isGenericFont(clean) || FONT_CSS_KEYWORDS[key] || /^var\(/i.test(clean)) return;
+      if (!candidateSeen[key]) {
+        candidateSeen[key] = true;
+        candidateNames.push(clean);
+      }
+    }
+
+    function addCandidatesFromStack(stackStr) {
+      var parts = parseFontStack(stackStr);
+      for (var i = 0; i < parts.length; i++) {
+        addCandidate(parts[i]);
+      }
+    }
+
+    // Collect candidates from token values and current stack
+    for (var ti = 0; ti < tokens.length; ti++) {
+      addCandidatesFromStack(tokens[ti].value);
+    }
+    if (currentStack) addCandidatesFromStack(currentStack);
+
+    // (c) document.fonts entries — read metadata only, NEVER call .load() or .check()
+    var docFonts = document.fonts;
+    if (docFonts) {
+      var handleFace = function(face) {
+        if (!face || !face.family) return;
+        var clean = stripFontQuotes(face.family);
+        if (!clean) return;
+        var key = clean.toLowerCase();
+        fontFaceKeys[key] = true;
+        var entry = ensureFamily(clean);
+        if (!entry) return;
+        entry.declared = true;
+        entry.faces.push({
+          weight: String(face.weight || '400'),
+          weightRange: parseWeightRange(face.weight || '400'),
+          style: normalizeFontStyle(face.style || 'normal'),
+          status: String(face.status || 'unloaded'),
+          unicodeRange: String(face.unicodeRange || '')
+        });
+      };
+
+      try {
+        if (typeof docFonts.forEach === 'function') {
+          docFonts.forEach(handleFace);
+        } else if (typeof Symbol !== 'undefined' && docFonts[Symbol.iterator]) {
+          var iter = docFonts[Symbol.iterator]();
+          var step;
+          while (!(step = iter.next()).done) {
+            handleFace(step.value);
+          }
+        } else if (typeof docFonts.length === 'number') {
+          for (var dfi = 0; dfi < docFonts.length; dfi++) {
+            handleFace(docFonts[dfi]);
+          }
+        }
+      } catch (e) { /* ignore malformed stub */ }
+    }
+
+    // (a) Readable @font-face rules + stylesheet font-family stacks
+    var sheets = document.styleSheets || [];
+    var walkRules = function(rules, sheetWhere) {
+      if (!rules) return;
+      for (var ri = 0; ri < rules.length; ri++) {
+        var rule = rules[ri];
+        if (!rule) continue;
+        var isFontFace = (rule.type === 5) ||
+          (typeof CSSFontFaceRule !== 'undefined' && rule instanceof CSSFontFaceRule) ||
+          (!rule.selectorText && rule.cssText && /^\s*@font-face\b/i.test(rule.cssText));
+        if (isFontFace) {
+          var fam = stripFontQuotes(extractRuleProp(rule, 'font-family'));
+          if (fam) {
+            var entry = ensureFamily(fam);
+            if (entry) {
+              entry.declared = true;
+              if (!entry.declaredIn) entry.declaredIn = sheetWhere;
+              var wt = extractRuleProp(rule, 'font-weight') || '400';
+              var st = extractRuleProp(rule, 'font-style') || 'normal';
+              entry.rules.push({
+                weight: wt,
+                weightRange: parseWeightRange(wt),
+                style: normalizeFontStyle(st),
+                where: sheetWhere
+              });
+            }
+          }
+          continue;
+        }
+        if (rule.cssRules) {
+          walkRules(rule.cssRules, sheetWhere);
+        }
+        if (rule.style && typeof rule.style.getPropertyValue === 'function') {
+          var ff = rule.style.getPropertyValue('font-family');
+          if (ff) addCandidatesFromStack(ff);
+        }
+      }
+    };
+
+    for (var shi = 0; shi < sheets.length; shi++) {
+      var sheet = sheets[shi];
+      var rules;
+      try {
+        rules = sheet.cssRules || sheet.rules;
+      } catch (e) {
+        var uh = sheet.href || (sheet.ownerNode && sheet.ownerNode.getAttribute && sheet.ownerNode.getAttribute('href')) || '';
+        if (uh) unreadableHrefs.push(uh);
+        continue;
+      }
+      if (rules) {
+        walkRules(rules, sheetDisplayWhere(sheet));
+      }
+    }
+
+    // (b) First family of computed font-family of up to 2,000 elements (document order)
+    var allNodes = document.querySelectorAll ? document.querySelectorAll('*') : [];
+    var pageElements = [];
+    for (var ni = 0; ni < allNodes.length; ni++) {
+      if (!isAgntDOMNode(allNodes[ni])) {
+        pageElements.push(allNodes[ni]);
+      }
+    }
+    var totalElements = pageElements.length;
+    var capped = totalElements > FONT_ELEMENT_CAP;
+    var scanLimit = capped ? FONT_ELEMENT_CAP : totalElements;
+
+    for (var ei = 0; ei < scanLimit; ei++) {
+      var el = pageElements[ei];
+      var compFF = '';
+      try {
+        compFF = getComputedStyle(el).getPropertyValue('font-family');
+      } catch (e) { compFF = ''; }
+      if (!compFF) continue;
+      var parsed = parseFontStack(compFF);
+      if (parsed.length > 0) {
+        var firstFam = parsed[0];
+        var firstKey = firstFam.toLowerCase();
+        if (!isGenericFont(firstFam) && !FONT_CSS_KEYWORDS[firstKey] && !/^var\(/i.test(firstFam)) {
+          addCandidate(firstFam);
+          if (familyMap[firstKey]) {
+            familyMap[firstKey].fromComputed = true;
+          }
+        }
+        for (var pi = 1; pi < parsed.length; pi++) {
+          addCandidate(parsed[pi]);
+        }
+      }
+    }
+
+    // (d) Canvas installed-font check ONLY for names with NO FontFace in
+    // document.fonts (any face, any status) and NO @font-face rule.
+    var measureInstalled = createCanvasFontMeasurer();
+    for (var ci = 0; ci < candidateNames.length; ci++) {
+      var cand = candidateNames[ci];
+      var ckey = cand.toLowerCase();
+      if (fontFaceKeys[ckey]) continue;
+      if (familyMap[ckey] && familyMap[ckey].declared) continue;
+      if (measureInstalled(cand)) {
+        var instEntry = ensureFamily(cand);
+        if (instEntry) {
+          instEntry.installed = true;
+        }
+      }
+    }
+
+    // Fill declaredIn for cross-origin declared families (present in document.fonts
+    // but not in any readable @font-face rule).
+    for (var fi = 0; fi < familyOrder.length; fi++) {
+      var fe = familyMap[familyOrder[fi]];
+      if (fe && fe.declared && !fe.declaredIn) {
+        fe.declaredIn = resolveCrossOriginLinkHref(fe.name, unreadableHrefs);
+      }
+    }
+
+    // (e) Generic families
+    for (var gi = 0; gi < FONT_GENERIC_LIST.length; gi++) {
+      ensureFamily(FONT_GENERIC_LIST[gi]);
+    }
+
+    // Build ordered, deduplicated list:
+    // 1. --font-* tokens
+    // 2. Named families (declared or installed; neither declared nor installed is omitted)
+    // 3. Generic families
+    var namedFamilies = [];
+    var genericFamilies = [];
+    for (var oi = 0; oi < familyOrder.length; oi++) {
+      var ent = familyMap[familyOrder[oi]];
+      if (!ent) continue;
+      if (ent.kind === 'generic') {
+        genericFamilies.push(ent);
+      } else if (ent.declared || ent.installed) {
+        namedFamilies.push(ent);
+      }
+    }
+
+    return {
+      tokens: tokens,
+      families: namedFamilies,
+      generics: genericFamilies,
+      familyMap: familyMap,
+      fontFaceKeys: fontFaceKeys,
+      unreadableHrefs: unreadableHrefs,
+      measureInstalled: measureInstalled,
+      totalElements: totalElements,
+      scannedElements: scanLimit,
+      capped: capped
+    };
+  }
+
+  function isFontWeightDeclared(entry, weight) {
+    if (!entry || !entry.declared) return true;
+    for (var i = 0; i < entry.faces.length; i++) {
+      if (weightMatchesRange(weight, entry.faces[i].weightRange)) return true;
+    }
+    for (var j = 0; j < entry.rules.length; j++) {
+      if (weightMatchesRange(weight, entry.rules[j].weightRange)) return true;
+    }
+    return false;
+  }
+
+  function isFontWeightLoaded(entry, weight, style) {
+    if (!entry) return false;
+    var wantStyle = normalizeFontStyle(style || 'normal');
+    if (entry.kind === 'generic') return true;
+    if (entry.declared) {
+      if (!entry.faces || entry.faces.length === 0) return false;
+      var matched = 0;
+      for (var i = 0; i < entry.faces.length; i++) {
+        var f = entry.faces[i];
+        if (weightMatchesRange(weight, f.weightRange) && f.style === wantStyle) {
+          matched++;
+          if (f.status !== 'loaded') return false;
+        }
+      }
+      return matched > 0;
+    }
+    return !!entry.installed;
+  }
+
+  function canDrawInOwnFace(entry, weight, style) {
+    if (!entry) return false;
+    if (entry.kind === 'generic') return true;
+    if (entry.declared) {
+      return isFontWeightLoaded(entry, weight, style);
+    }
+    return !!entry.installed;
+  }
+
+  function allFontFacesLoaded(entry) {
+    if (!entry) return false;
+    if (entry.kind === 'generic') return true;
+    if (!entry.declared) return !!entry.installed;
+    if (!entry.faces || entry.faces.length === 0) return false;
+    for (var i = 0; i < entry.faces.length; i++) {
+      if (entry.faces[i].status !== 'loaded') return false;
+    }
+    return true;
+  }
+
+  // Font picker control for font-family rows.
+  // Shows the current font stack text input + an "Aa ▾" button that opens the
+  // zero-fetch picker popover placed with placeMenu().
+  function FontPicker(value, onChange) {
+    var lastApplied = String(value || '');
+
+    var wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'display: flex',
+      'align-items: center',
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = lastApplied;
+    input.title = lastApplied;
+    input.setAttribute('data-font-stack-input', '1');
+    input.style.cssText = [
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'outline: none',
+      'flex: 1',
+      'min-width: 0',
+      'box-sizing: border-box',
+      'transition: border-color 0.15s ease'
+    ].join(';');
+
+    var fontBtn = document.createElement('button');
+    fontBtn.type = 'button';
+    fontBtn.setAttribute('data-font-button', '1');
+    fontBtn.setAttribute('aria-haspopup', 'listbox');
+    fontBtn.setAttribute('aria-expanded', 'false');
+    fontBtn.textContent = 'Aa \u25be';
+    fontBtn.title = 'Choose font family';
+    fontBtn.style.cssText = [
+      'font-size: 11px',
+      'font-weight: 500',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'cursor: pointer',
+      'flex-shrink: 0',
+      'white-space: nowrap',
+      'line-height: 1.4'
+    ].join(';');
+
+    wrap.appendChild(input);
+    wrap.appendChild(fontBtn);
+
+    var openPicker = null;
+    var outsideDownHandler = null;
+    var rowNoticeEl = null;
+
+    function showRowNotice(msg) {
+      if (rowNoticeEl && rowNoticeEl.parentNode) {
+        rowNoticeEl.parentNode.removeChild(rowNoticeEl);
+      }
+      rowNoticeEl = document.createElement('div');
+      rowNoticeEl.setAttribute('data-font-notice', '1');
+      rowNoticeEl.setAttribute('role', 'alert');
+      rowNoticeEl.textContent = msg;
+      rowNoticeEl.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'margin-top: 4px',
+        'line-height: 1.35',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      if (wrap.parentNode) {
+        wrap.parentNode.appendChild(rowNoticeEl);
+      }
+      var toast = window.__devtool_toast;
+      if (toast && typeof toast.show === 'function') {
+        try { toast.show({ type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function clearRowNotice() {
+      if (rowNoticeEl && rowNoticeEl.parentNode) {
+        rowNoticeEl.parentNode.removeChild(rowNoticeEl);
+      }
+      rowNoticeEl = null;
+    }
+
+    function commitStackValue(newVal, opts) {
+      clearRowNotice();
+      lastApplied = newVal;
+      input.value = newVal;
+      input.title = newVal;
+      if (typeof onChange === 'function') {
+        onChange(newVal, opts || { commitStep: true });
+      }
+    }
+
+    function refuseUndeclaredFamily(name, noticeHost) {
+      var msg = '"' + name + '" is not declared on this page or installed. Load it first or add it as a fallback in the stack text.';
+      if (noticeHost) {
+        noticeHost.textContent = msg;
+        noticeHost.style.display = 'block';
+      } else {
+        showRowNotice(msg);
+      }
+      var toast = window.__devtool_toast;
+      if (toast && typeof toast.show === 'function') {
+        try { toast.show({ type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function commitTypedStack() {
+      var v = String(input.value || '').trim();
+      if (v === lastApplied) return;
+      if (!v) {
+        input.value = lastApplied;
+        return;
+      }
+      // Allow var(--...) and CSS keywords directly
+      if (/^var\(/i.test(v) || FONT_CSS_KEYWORDS[v.toLowerCase()]) {
+        commitStackValue(v, { commitStep: true });
+        return;
+      }
+      var parts = parseFontStack(v);
+      // If a single family name was typed (not a multi-family fallback stack),
+      // verify it is declared, installed, or generic.
+      if (parts.length === 1) {
+        var singleName = parts[0];
+        var singleKey = singleName.toLowerCase();
+        if (!isGenericFont(singleName)) {
+          var cat = discoverFontCatalog(lastApplied);
+          var existing = cat.familyMap[singleKey];
+          if (existing && existing.declared) {
+            if (!allFontFacesLoaded(existing)) {
+              // Require in-panel confirm for unloaded declared family
+              input.value = lastApplied;
+              openFontPicker(existing);
+              return;
+            }
+            commitStackValue(buildFontStack(existing.name, lastApplied), { commitStep: true });
+            return;
+          }
+          if (!existing || !existing.installed) {
+            if (!cat.fontFaceKeys[singleKey] && cat.measureInstalled(singleName)) {
+              commitStackValue(quoteFontFamily(singleName), { commitStep: true });
+              return;
+            }
+            input.value = lastApplied;
+            refuseUndeclaredFamily(singleName, null);
+            return;
+          }
+        }
+      }
+      commitStackValue(v, { commitStep: true });
+    }
+
+    input.addEventListener('focus', function() {
+      input.style.borderColor = TOKENS.colors.primary;
+    });
+    input.addEventListener('blur', function() {
+      input.style.borderColor = TOKENS.colors.border;
+      commitTypedStack();
+    });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTypedStack();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        input.value = lastApplied;
+        clearRowNotice();
+        input.blur();
+      }
+    });
+
+    function closeFontPicker(restoreFocus) {
+      if (!openPicker) return;
+      var p = openPicker;
+      openPicker = null;
+      if (p.parentNode) p.parentNode.removeChild(p);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-font-picker');
+      }
+      fontBtn.setAttribute('aria-expanded', 'false');
+      if (state.activeMenuCloser === closeFontPicker) {
+        state.activeMenuCloser = null;
+      }
+      if (restoreFocus && typeof fontBtn.focus === 'function') {
+        try { fontBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function openFontPicker(initialConfirmEntry) {
+      if (openPicker && !initialConfirmEntry) {
+        closeFontPicker(true);
+        return;
+      }
+      if (openPicker) {
+        closeFontPicker(false);
+      }
+      if (typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var currentStack = lastApplied;
+      var catalog = discoverFontCatalog(currentStack);
+
+      // Determine starting preview weight from selected element (default 400)
+      var activeWeight = 400;
+      if (state.selectedElement) {
+        try {
+          var cw = parseInt(getComputedStyle(state.selectedElement).getPropertyValue('font-weight'), 10);
+          if (!isNaN(cw) && cw >= 100 && cw <= 900) {
+            activeWeight = Math.round(cw / 100) * 100;
+          }
+        } catch (e) { /* ignore */ }
+      }
+      var activeStyle = 'normal';
+
+      var picker = document.createElement('div');
+      picker.setAttribute('data-font-picker', '1');
+      picker.setAttribute('role', 'dialog');
+      picker.setAttribute('aria-label', 'Font family picker');
+      picker.tabIndex = -1;
+      picker.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'box-shadow: 0 6px 20px rgba(0,0,0,0.18)',
+        'padding: 8px',
+        'width: 280px',
+        'max-height: 360px',
+        'display: flex',
+        'flex-direction: column',
+        'gap: 6px',
+        'box-sizing: border-box',
+        'outline: none',
+        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        'font-size: 12px',
+        'color: ' + TOKENS.colors.text
+      ].join(';');
+
+      // Search / type-a-family row
+      var searchRow = document.createElement('div');
+      searchRow.style.cssText = 'display: flex; gap: 4px; align-items: center; flex-shrink: 0;';
+
+      var searchInput = document.createElement('input');
+      searchInput.type = 'text';
+      searchInput.placeholder = 'Filter or type font name...';
+      searchInput.setAttribute('data-font-search', '1');
+      searchInput.setAttribute('aria-label', 'Filter or type font name');
+      searchInput.style.cssText = [
+        'flex: 1',
+        'min-width: 0',
+        'font-size: 12px',
+        'padding: 4px 6px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surface,
+        'color: ' + TOKENS.colors.text,
+        'outline: none',
+        'box-sizing: border-box'
+      ].join(';');
+
+      var applyTypedBtn = document.createElement('button');
+      applyTypedBtn.type = 'button';
+      applyTypedBtn.setAttribute('data-font-apply-typed', '1');
+      applyTypedBtn.textContent = 'Use';
+      applyTypedBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 4px 8px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surfaceAlt,
+        'color: ' + TOKENS.colors.text,
+        'cursor: pointer',
+        'flex-shrink: 0'
+      ].join(';');
+
+      searchRow.appendChild(searchInput);
+      searchRow.appendChild(applyTypedBtn);
+      picker.appendChild(searchRow);
+
+      // In-panel notice banner (for refused families)
+      var noticeEl = document.createElement('div');
+      noticeEl.setAttribute('data-font-notice', '1');
+      noticeEl.setAttribute('role', 'alert');
+      noticeEl.style.cssText = [
+        'display: none',
+        'padding: 6px 8px',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: #fef2f2',
+        'border: 1px solid ' + TOKENS.colors.error,
+        'color: ' + TOKENS.colors.error,
+        'font-size: 11px',
+        'line-height: 1.35',
+        'flex-shrink: 0'
+      ].join(';');
+      picker.appendChild(noticeEl);
+
+      // In-panel confirm banner (never window.confirm)
+      var confirmEl = document.createElement('div');
+      confirmEl.setAttribute('data-font-confirm', '1');
+      confirmEl.style.cssText = [
+        'display: none',
+        'padding: 8px',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surfaceAlt,
+        'border: 1px solid ' + TOKENS.colors.primary,
+        'font-size: 11px',
+        'line-height: 1.4',
+        'flex-shrink: 0'
+      ].join(';');
+
+      var confirmMsgEl = document.createElement('div');
+      confirmMsgEl.setAttribute('data-font-confirm-message', '1');
+      confirmMsgEl.style.cssText = 'margin-bottom: 6px; color: ' + TOKENS.colors.text + ';';
+      confirmEl.appendChild(confirmMsgEl);
+
+      var confirmActions = document.createElement('div');
+      confirmActions.style.cssText = 'display: flex; gap: 6px; justify-content: flex-end;';
+
+      var confirmNoBtn = document.createElement('button');
+      confirmNoBtn.type = 'button';
+      confirmNoBtn.setAttribute('data-font-confirm-no', '1');
+      confirmNoBtn.textContent = 'Cancel';
+      confirmNoBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 3px 8px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surface,
+        'color: ' + TOKENS.colors.text,
+        'cursor: pointer'
+      ].join(';');
+
+      var confirmYesBtn = document.createElement('button');
+      confirmYesBtn.type = 'button';
+      confirmYesBtn.setAttribute('data-font-confirm-yes', '1');
+      confirmYesBtn.textContent = 'Yes';
+      confirmYesBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 3px 10px',
+        'border: none',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.primary,
+        'color: ' + TOKENS.colors.textInverse,
+        'font-weight: 600',
+        'cursor: pointer'
+      ].join(';');
+
+      confirmActions.appendChild(confirmNoBtn);
+      confirmActions.appendChild(confirmYesBtn);
+      confirmEl.appendChild(confirmActions);
+      picker.appendChild(confirmEl);
+
+      var pendingConfirm = null;
+
+      function hideConfirm() {
+        pendingConfirm = null;
+        confirmEl.style.display = 'none';
+        confirmMsgEl.textContent = '';
+      }
+
+      function showConfirmForFamily(entry) {
+        noticeEl.style.display = 'none';
+        var where = entry.declaredIn || resolveCrossOriginLinkHref(entry.name, catalog.unreadableHrefs);
+        var msg = 'Using ' + entry.name + ' makes the browser load it (declared in ' + where + '). Use it?';
+        pendingConfirm = {
+          entry: entry,
+          where: where
+        };
+        confirmMsgEl.textContent = msg;
+        confirmEl.style.display = 'block';
+      }
+
+      confirmNoBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        hideConfirm();
+      });
+
+      confirmYesBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        if (!pendingConfirm) return;
+        var chosen = pendingConfirm.entry;
+        var where = pendingConfirm.where;
+        hideConfirm();
+        var nextStack = buildFontStack(chosen.name, currentStack);
+        var note = chosen.name + ' is declared in ' + where + ' and was loaded for this preview';
+        commitStackValue(nextStack, { fontNote: note, commitStep: true });
+        closeFontPicker(true);
+      });
+
+      // Weight strip (100-900)
+      var weightSection = document.createElement('div');
+      weightSection.setAttribute('data-font-weights', '1');
+      weightSection.style.cssText = 'display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;';
+
+      var weightHeader = document.createElement('div');
+      weightHeader.style.cssText = 'display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: ' + TOKENS.colors.textMuted + ';';
+      var weightLabel = document.createElement('span');
+      weightLabel.textContent = 'Weights';
+      var weightFamilyLabel = document.createElement('span');
+      weightFamilyLabel.setAttribute('data-font-weight-family', '1');
+      weightHeader.appendChild(weightLabel);
+      weightHeader.appendChild(weightFamilyLabel);
+      weightSection.appendChild(weightHeader);
+
+      var weightStrip = document.createElement('div');
+      weightStrip.style.cssText = 'display: flex; gap: 2px; flex-wrap: nowrap;';
+      var weightBtns = {};
+
+      // Track which family the weight strip currently inspects
+      var inspectedEntry = null;
+      var curFirst = parseFontStack(currentStack)[0];
+      if (curFirst && catalog.familyMap[curFirst.toLowerCase()]) {
+        inspectedEntry = catalog.familyMap[curFirst.toLowerCase()];
+      } else if (catalog.families.length > 0) {
+        inspectedEntry = catalog.families[0];
+      } else if (catalog.generics.length > 0) {
+        inspectedEntry = catalog.generics[0];
+      }
+
+      var listEl = document.createElement('div');
+      listEl.setAttribute('role', 'listbox');
+      listEl.setAttribute('data-font-list', '1');
+      listEl.style.cssText = [
+        'flex: 1',
+        'min-height: 0',
+        'overflow-y: auto',
+        'display: flex',
+        'flex-direction: column',
+        'gap: 2px'
+      ].join(';');
+
+      function renderWeightStrip(entry) {
+        inspectedEntry = entry || inspectedEntry;
+        weightFamilyLabel.textContent = inspectedEntry ? inspectedEntry.name : '';
+        for (var wi = 0; wi < FONT_WEIGHT_STEPS.length; wi++) {
+          var w = FONT_WEIGHT_STEPS[wi];
+          var btn = weightBtns[w];
+          if (!btn) continue;
+          var isSel = (w === activeWeight);
+          btn.innerHTML = '';
+
+          var numSpan = document.createElement('span');
+          numSpan.textContent = String(w);
+          btn.appendChild(numSpan);
+
+          btn.removeAttribute('data-weight-state');
+          btn.removeAttribute('aria-disabled');
+
+          if (inspectedEntry && inspectedEntry.declared) {
+            var declared = isFontWeightDeclared(inspectedEntry, w);
+            if (!declared) {
+              btn.disabled = true;
+              btn.setAttribute('aria-disabled', 'true');
+              btn.setAttribute('data-weight-state', 'undeclared');
+              btn.title = 'not declared; the browser would fake it';
+              btn.style.fontFamily = 'system-ui';
+              btn.style.fontWeight = '400';
+              btn.style.opacity = '0.35';
+              btn.style.cursor = 'not-allowed';
+              btn.style.background = 'transparent';
+              btn.style.borderColor = TOKENS.colors.border;
+            } else {
+              btn.disabled = false;
+              btn.style.opacity = '1';
+              btn.style.cursor = 'pointer';
+              var loaded = isFontWeightLoaded(inspectedEntry, w, activeStyle);
+              if (loaded) {
+                btn.setAttribute('data-weight-state', 'loaded');
+                btn.title = String(w);
+                btn.style.fontFamily = quoteFontFamily(inspectedEntry.name) + ', system-ui';
+                btn.style.fontWeight = String(w);
+              } else {
+                btn.setAttribute('data-weight-state', 'unloaded');
+                btn.title = w + ' \u2014 loads when used';
+                btn.style.fontFamily = 'system-ui';
+                btn.style.fontWeight = '400';
+                var dotTag = document.createElement('span');
+                dotTag.setAttribute('data-weight-unloaded-label', '1');
+                dotTag.textContent = '\u2193';
+                dotTag.style.cssText = 'font-size: 8px; display: block; line-height: 1; color: ' + TOKENS.colors.textMuted + ';';
+                btn.appendChild(dotTag);
+              }
+              btn.style.background = isSel ? TOKENS.colors.surfaceAlt : 'transparent';
+              btn.style.borderColor = isSel ? TOKENS.colors.primary : TOKENS.colors.border;
+            }
+          } else {
+            // Installed system family or generic: every weight enabled
+            btn.disabled = false;
+            btn.setAttribute('data-weight-state', 'system');
+            btn.title = 'system font: depends on the weights installed on this machine';
+            btn.style.opacity = '1';
+            btn.style.cursor = 'pointer';
+            if (inspectedEntry) {
+              btn.style.fontFamily = inspectedEntry.kind === 'generic'
+                ? inspectedEntry.name
+                : quoteFontFamily(inspectedEntry.name) + ', system-ui';
+            } else {
+              btn.style.fontFamily = 'system-ui';
+            }
+            btn.style.fontWeight = String(w);
+            btn.style.background = isSel ? TOKENS.colors.surfaceAlt : 'transparent';
+            btn.style.borderColor = isSel ? TOKENS.colors.primary : TOKENS.colors.border;
+          }
+        }
+      }
+
+      for (var wi = 0; wi < FONT_WEIGHT_STEPS.length; wi++) {
+        (function(w) {
+          var wb = document.createElement('button');
+          wb.type = 'button';
+          wb.setAttribute('data-font-weight', String(w));
+          wb.style.cssText = [
+            'flex: 1',
+            'min-width: 0',
+            'padding: 3px 1px',
+            'font-size: 10px',
+            'border: 1px solid ' + TOKENS.colors.border,
+            'border-radius: 4px',
+            'background: transparent',
+            'color: ' + TOKENS.colors.text,
+            'text-align: center',
+            'line-height: 1.1',
+            'box-sizing: border-box'
+          ].join(';');
+          wb.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            if (wb.disabled) return;
+            activeWeight = w;
+            renderWeightStrip(inspectedEntry);
+            renderFamilyList(searchInput.value);
+          });
+          weightBtns[w] = wb;
+          weightStrip.appendChild(wb);
+        })(FONT_WEIGHT_STEPS[wi]);
+      }
+
+      weightSection.appendChild(weightStrip);
+      picker.appendChild(weightSection);
+      picker.appendChild(listEl);
+
+      function chooseFamilyEntry(entry) {
+        if (!entry) return;
+        noticeEl.style.display = 'none';
+        if (entry.kind === 'generic' || (entry.installed && !entry.declared) || (entry.declared && allFontFacesLoaded(entry))) {
+          var nextStack = buildFontStack(entry.name, currentStack);
+          commitStackValue(nextStack, { commitStep: true });
+          closeFontPicker(true);
+          return;
+        }
+        if (entry.declared) {
+          showConfirmForFamily(entry);
+          return;
+        }
+        refuseUndeclaredFamily(entry.name, noticeEl);
+      }
+
+      function chooseTokenEntry(tok) {
+        noticeEl.style.display = 'none';
+        commitStackValue(tok.cssValue, { commitStep: true });
+        closeFontPicker(true);
+      }
+
+      function submitTypedFamily() {
+        var raw = stripFontQuotes(searchInput.value);
+        if (!raw) return;
+        hideConfirm();
+        // Match a --font-* token by name
+        if (raw.indexOf('--font-') === 0) {
+          for (var ti = 0; ti < catalog.tokens.length; ti++) {
+            if (catalog.tokens[ti].name === raw) {
+              chooseTokenEntry(catalog.tokens[ti]);
+              return;
+            }
+          }
+        }
+        var key = raw.toLowerCase();
+        var existing = catalog.familyMap[key];
+        if (existing) {
+          if (existing.kind === 'generic' || existing.declared || existing.installed) {
+            chooseFamilyEntry(existing);
+            return;
+          }
+        }
+        // Check installed ONLY if it has no FontFace in document.fonts
+        if (!catalog.fontFaceKeys[key] && catalog.measureInstalled(raw)) {
+          var instObj = {
+            key: key,
+            name: raw,
+            kind: 'family',
+            declared: false,
+            installed: true,
+            faces: [],
+            rules: []
+          };
+          chooseFamilyEntry(instObj);
+          return;
+        }
+        refuseUndeclaredFamily(raw, noticeEl);
+      }
+
+      function renderFamilyList(filterText) {
+        var q = String(filterText || '').trim().toLowerCase();
+        listEl.innerHTML = '';
+
+        // 1. --font-* tokens first
+        for (var ti = 0; ti < catalog.tokens.length; ti++) {
+          (function(tok) {
+            if (q && tok.name.toLowerCase().indexOf(q) === -1 && tok.value.toLowerCase().indexOf(q) === -1) return;
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.setAttribute('role', 'option');
+            item.setAttribute('data-font-option', tok.name);
+            item.setAttribute('data-font-kind', 'token');
+            item.style.cssText = [
+              'display: flex',
+              'align-items: center',
+              'justify-content: space-between',
+              'gap: 6px',
+              'width: 100%',
+              'padding: 5px 6px',
+              'border: none',
+              'border-radius: 4px',
+              'background: transparent',
+              'color: ' + TOKENS.colors.text,
+              'cursor: pointer',
+              'text-align: left',
+              'box-sizing: border-box'
+            ].join(';');
+
+            var leftSpan = document.createElement('span');
+            leftSpan.textContent = tok.name;
+            // Only preview token value in its own face if its first family passes the drawing gate
+            var tokFirst = parseFontStack(tok.value)[0];
+            var tokEntry = tokFirst ? catalog.familyMap[tokFirst.toLowerCase()] : null;
+            var tokPreviewFont = (tokEntry && canDrawInOwnFace(tokEntry, activeWeight, activeStyle))
+              ? (tokEntry.kind === 'generic' ? tokEntry.name : quoteFontFamily(tokEntry.name) + ', system-ui')
+              : 'system-ui';
+            leftSpan.style.cssText = 'font-family: ' + tokPreviewFont + '; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+
+            var badge = document.createElement('span');
+            badge.textContent = 'token';
+            badge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.primary + '; flex-shrink: 0;';
+
+            item.appendChild(leftSpan);
+            item.appendChild(badge);
+            item.addEventListener('mouseenter', function() {
+              item.style.background = TOKENS.colors.surfaceAlt;
+              if (tokEntry) renderWeightStrip(tokEntry);
+            });
+            item.addEventListener('mouseleave', function() {
+              item.style.background = 'transparent';
+            });
+            item.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              chooseTokenEntry(tok);
+            });
+            listEl.appendChild(item);
+          })(catalog.tokens[ti]);
+        }
+
+        // 2. Named families (declared or installed) + 3. Generics
+        var combined = catalog.families.concat(catalog.generics);
+        for (var fi = 0; fi < combined.length; fi++) {
+          (function(entry) {
+            if (q && entry.name.toLowerCase().indexOf(q) === -1) return;
+            var ownFace = canDrawInOwnFace(entry, activeWeight, activeStyle);
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.setAttribute('role', 'option');
+            item.setAttribute('data-font-option', entry.name);
+            item.setAttribute('data-font-kind', entry.kind);
+            item.setAttribute('data-font-drawn', ownFace ? 'own' : 'fallback');
+            item.style.cssText = [
+              'display: flex',
+              'align-items: center',
+              'justify-content: space-between',
+              'gap: 6px',
+              'width: 100%',
+              'padding: 5px 6px',
+              'border: none',
+              'border-radius: 4px',
+              'background: transparent',
+              'color: ' + TOKENS.colors.text,
+              'cursor: pointer',
+              'text-align: left',
+              'box-sizing: border-box'
+            ].join(';');
+
+            var sampleSpan = document.createElement('span');
+            sampleSpan.setAttribute('data-font-sample', '1');
+            sampleSpan.textContent = entry.name;
+            if (ownFace) {
+              sampleSpan.style.fontFamily = entry.kind === 'generic'
+                ? entry.name
+                : quoteFontFamily(entry.name) + ', system-ui';
+              sampleSpan.style.fontWeight = String(activeWeight);
+            } else {
+              // Drawing gate: NEVER assign an unloaded declared family to DOM fontFamily.
+              sampleSpan.style.fontFamily = 'system-ui';
+              sampleSpan.style.fontWeight = '400';
+            }
+            sampleSpan.style.fontSize = '13px';
+            sampleSpan.style.overflow = 'hidden';
+            sampleSpan.style.textOverflow = 'ellipsis';
+            sampleSpan.style.whiteSpace = 'nowrap';
+
+            item.appendChild(sampleSpan);
+
+            if (!ownFace) {
+              var statusBadge = document.createElement('span');
+              statusBadge.setAttribute('data-font-status', 'loads-when-used');
+              statusBadge.textContent = 'loads when used';
+              statusBadge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0; font-family: system-ui;';
+              item.appendChild(statusBadge);
+            } else if (entry.kind === 'generic') {
+              var genBadge = document.createElement('span');
+              genBadge.textContent = 'generic';
+              genBadge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0; font-family: system-ui;';
+              item.appendChild(genBadge);
+            }
+
+            item.addEventListener('mouseenter', function() {
+              item.style.background = TOKENS.colors.surfaceAlt;
+              renderWeightStrip(entry);
+            });
+            item.addEventListener('focus', function() {
+              renderWeightStrip(entry);
+            });
+            item.addEventListener('mouseleave', function() {
+              item.style.background = 'transparent';
+            });
+            item.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              renderWeightStrip(entry);
+              chooseFamilyEntry(entry);
+            });
+            listEl.appendChild(item);
+          })(combined[fi]);
+        }
+      }
+
+      searchInput.addEventListener('input', function() {
+        noticeEl.style.display = 'none';
+        renderFamilyList(searchInput.value);
+      });
+      searchInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          submitTypedFamily();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pendingConfirm) hideConfirm();
+          else closeFontPicker(true);
+        }
+      });
+      applyTypedBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        submitTypedFamily();
+      });
+
+      renderWeightStrip(inspectedEntry);
+      renderFamilyList('');
+
+      // Footer (cap notice when > 2,000 elements)
+      var footerEl = document.createElement('div');
+      footerEl.setAttribute('data-font-footer', '1');
+      footerEl.style.cssText = [
+        'font-size: 10px',
+        'color: ' + TOKENS.colors.textMuted,
+        'border-top: 1px solid ' + TOKENS.colors.border,
+        'padding-top: 4px',
+        'flex-shrink: 0',
+        'display: ' + (catalog.capped ? 'block' : 'none')
+      ].join(';');
+      if (catalog.capped) {
+        footerEl.textContent = 'Read 2,000 of ' + formatCountWithCommas(catalog.totalElements) + ' elements';
+      }
+      picker.appendChild(footerEl);
+
+      picker.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pendingConfirm) hideConfirm();
+          else closeFontPicker(true);
+        }
+      });
+      picker._closeMenu = function() { closeFontPicker(true); };
+
+      var hostPanel = (fontBtn && fontBtn.closest && fontBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && fontBtn && state.panel.contains(fontBtn) ? state.panel : null);
+      var pickerHost = hostPanel || (fontBtn && fontBtn.isConnected ? document.body : wrap);
+      pickerHost.appendChild(picker);
+
+      openPicker = picker;
+      state.activeMenuCloser = closeFontPicker;
+      fontBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(fontBtn, picker, hostPanel || state.panel);
+
+      if (initialConfirmEntry) {
+        showConfirmForFamily(initialConfirmEntry);
+      }
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-font-picker', function() {
+          closeFontPicker(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(picker) !== -1 || path.indexOf(fontBtn) !== -1) return;
+        } else if (picker.contains(e.target) || fontBtn.contains(e.target)) {
+          return;
+        }
+        closeFontPicker(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    fontBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      openFontPicker(null);
+    });
+
+    return wrap;
+  }
+
   // Shorthand CSS properties that accept multi-value (top right bottom left) input.
   var SHORTHAND_PROPERTIES = [
     'margin', 'padding'
@@ -5504,10 +7068,15 @@
   var NUMERIC_VALUE_RE = /^-?\d+\.?\d*(px|rem|em|%|vw|vh)?$/;
 
   // Detect the appropriate control type for a CSS property and value.
-  // Returns {type: 'color'|'numeric'|'multivalue'|'dropdown'|'text', config: {...}}
+  // Returns {type: 'font'|'color'|'numeric'|'multivalue'|'dropdown'|'text', config: {...}}
   // where config contains control-specific parameters.
   function detectControlType(property, value) {
     var v = (value || '').trim();
+
+    // 0. font-family -> FontPicker
+    if (property === 'font-family') {
+      return { type: 'font', config: {} };
+    }
 
     // 1. Enum properties -> DropdownControl
     if (ENUM_VALUES[property]) {
@@ -5554,6 +7123,8 @@
     var detected = detectControlType(property, value);
 
     switch (detected.type) {
+      case 'font':
+        return FontPicker(value, onChange);
       case 'dropdown':
         return DropdownControl(property, value, onChange);
       case 'multivalue':
@@ -6659,6 +8230,7 @@
     NumericSlider: NumericSlider,
     MultiValueInput: MultiValueInput,
     DropdownControl: DropdownControl,
+    FontPicker: FontPicker,
     TextInput: TextInput,
     detectControlType: detectControlType,
     renderControl: renderControl,

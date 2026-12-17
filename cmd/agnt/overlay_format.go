@@ -265,6 +265,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 				if ch.Token != "" {
 					b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
 				}
+				if ch.FontNote != "" {
+					b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
+				}
 				if src := ch.Source; src != nil {
 					switch {
 					case src.Selector != "":

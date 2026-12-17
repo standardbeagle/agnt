@@ -999,3 +999,31 @@ func TestFormatPanelMessageBody_StyleEditResizeMoveNestingGone(t *testing.T) {
 	assertContains(t, result, "  transform: none → translate(40px, 0px) (inline), moved with the drag handle\n")
 	assertContains(t, result, "    move: the offset is how far the user dragged the element")
 }
+
+func TestFormatPanelMessageBody_StyleEditFontNote(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "h1", "classes": []interface{}{"hero-title"}, "text": "Hello"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property": "font-family",
+				"scope":    "inline",
+				"original": "Georgia, serif",
+				"current":  "Fraunces, Georgia, serif",
+				"token":    "--font-display",
+				"fontNote": "Fraunces is declared in /fonts.css and was loaded for this preview",
+				"source":   map[string]interface{}{"selector": ".hero-title", "sheet": "/styles.css", "value": "Georgia, serif"},
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "h1.hero-title"}
+	extractStyleEditData(&info, data)
+	if len(info.StyleChanges) != 1 || info.StyleChanges[0].FontNote != "Fraunces is declared in /fonts.css and was loaded for this preview" {
+		t.Fatalf("expected FontNote to be extracted, got %+v", info.StyleChanges)
+	}
+	result := formatPanelMessageBody("p1", "http://localhost/", "Update font", nil, []attachmentInfo{info})
+	assertContains(t, result, "  font-family: Georgia, serif → Fraunces, Georgia, serif (inline)\n")
+	assertContains(t, result,
+		"    token: the new value equals var(--font-display), a token named for this kind of property; write the token\n"+
+			"    font: Fraunces is declared in /fonts.css and was loaded for this preview\n"+
+			"    rule: .hero-title in /styles.css sets font-family: Georgia, serif\n")
+}

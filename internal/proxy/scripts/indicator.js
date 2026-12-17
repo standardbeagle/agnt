@@ -3942,6 +3942,7 @@
               parts.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
             }
             if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
+            if (sc.fontNote) parts.push('    font: ' + sc.fontNote);
             if (sc.source && sc.source.selector) {
               parts.push('    rule: ' + sc.source.selector + (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
                 (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +

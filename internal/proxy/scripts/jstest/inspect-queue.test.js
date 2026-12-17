@@ -12,7 +12,7 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="tile" id="t1">T1</div>
@@ -158,6 +158,28 @@ const KINDS = [
     make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
     prop: 'width', scope: '@media (max-width: 767px)', value: '240px',
     shows: (t) => /@media \(max-width: 767px\)[\s\S]*width: 240px/.test(scoped(t)) && !/width: 240px/.test(overrides(t)),
+  },
+  {
+    name: 'font family (base)',
+    setup: () => {},
+    make: (t) => {
+      const input = t.panel().querySelector('[data-property-control="font-family"] input');
+      input.value = 'Georgia, serif';
+      input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    },
+    prop: 'font-family', scope: 'inline', value: 'Georgia, serif',
+    shows: (t) => t.el('a').style.getPropertyValue('font-family') === 'Georgia, serif',
+  },
+  {
+    name: 'font family in :hover',
+    setup: (t) => t.se.setScope(':hover'),
+    make: (t) => {
+      const input = t.panel().querySelector('[data-property-control="font-family"] input');
+      input.value = 'Georgia, serif';
+      input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    },
+    prop: 'font-family', scope: ':hover', value: 'Georgia, serif',
+    shows: (t) => /font-family: Georgia, serif/.test(scoped(t)),
   },
   {
     name: 'move',

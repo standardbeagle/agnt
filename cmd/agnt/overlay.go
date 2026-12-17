@@ -671,6 +671,8 @@ type styleChange struct {
 	Current  string `json:"current"`
 	// Token is the CSS custom property whose value equals Current ("--ink").
 	Token string `json:"token"`
+	// FontNote records when a declared web font was loaded for this preview.
+	FontNote string `json:"fontNote"`
 	// Source is the authored declaration the edit replaces, when the page's
 	// stylesheets could be read.
 	Source *styleSource `json:"source"`
@@ -759,6 +761,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				Original: getStr(cm, "original"),
 				Current:  getStr(cm, "current"),
 				Token:    getStr(cm, "token"),
+				FontNote: getStr(cm, "fontNote"),
 				Resize:   getStr(cm, "resize"),
 			}
 			if src, ok := cm["source"].(map[string]interface{}); ok {
