@@ -252,7 +252,7 @@ func (p *paddle) bill(s *pdSub, origin string, period object, items []any, commi
 			}
 			minutes := int64(s.end.Sub(s.start) / time.Minute)
 			if line["proration"] != nil {
-				minutes = int64(s.end.Sub(p.billingTime()) / time.Minute)
+				minutes = int64((s.end.Sub(p.billingTime()) + 30*time.Second) / time.Minute)
 			}
 			id := str(line["price_id"])
 			s.billed[id] = append(s.billed[id], pdBilled(line, minutes))

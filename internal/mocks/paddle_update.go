@@ -56,7 +56,7 @@ type pdCreditItem struct {
 }
 
 func (s *pdSub) changes(items []any, mode string, period object, now time.Time) ([]any, map[string][]pdBasis) {
-	remaining := int64(s.end.Sub(now) / time.Minute)
+	remaining := int64((s.end.Sub(now) + 30*time.Second) / time.Minute) // nearest minute: seconds of request latency must not move the rate
 	duration := int64(s.end.Sub(s.start) / time.Minute)
 	proration := func(minutes int64) any {
 		if !strings.HasPrefix(mode, "prorated_") {
