@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // findLink returns the finding for url, failing the test when it is missing.
@@ -298,4 +299,84 @@ func findStylesheet(rep LinkReport) LinkFinding {
 		}
 	}
 	return LinkFinding{}
+}
+
+// serveLinks runs the app handler in memory and drops its answer if the
+// request expired while the app was working.
+func serveLinks(handler http.HandlerFunc) roundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		handler(w, r)
+		if err := r.Context().Err(); err != nil {
+			return nil, err
+		}
+		return w.Result(), nil
+	}
+}
+
+func TestLinkCheck_BudgetExpiresDuringRequest(t *testing.T) {
+	old := linkBudget
+	defer func() { linkBudget = old }()
+	linkBudget = 25 * time.Millisecond
+	const proxy = "http://localhost:8080"
+	started := false
+	app := serveLinks(func(w http.ResponseWriter, r *http.Request) {
+		started = true
+		time.Sleep(2 * linkBudget)
+	})
+	rep := CheckLinks(context.Background(), &Message{Text: proxy}, LinkCheckOptions{ProxyOrigin: proxy, Transport: app})
+	f := findLink(t, rep, proxy)
+	if !started || f.Result != LinkSkipped || !hasProblem(f, "not checked: the whole check stops after "+linkBudget.String()) || hasProblem(f, "did not answer") {
+		t.Errorf("budget expired during HEAD: %+v", f)
+	}
+}
+
+func TestLinkCheck_PerLinkTimeout(t *testing.T) {
+	const proxy = "http://localhost:8080"
+	timeout := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, context.DeadlineExceeded
+	})
+	rep := CheckLinks(context.Background(), &Message{Text: proxy}, LinkCheckOptions{ProxyOrigin: proxy, Transport: timeout})
+	if f := findLink(t, rep, proxy); f.Result != LinkError || !hasProblem(f, "did not answer") {
+		t.Errorf("one request timed out while the check still had time: %+v", f)
+	}
+}
+
+func TestLinkCheck_RedirectTargets(t *testing.T) {
+	const prod = "https://app.example.com"
+	const local = "http://localhost:3000"
+	const mock = "http://localhost:9000"
+	app := serveLinks(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case mockTrackPrefix + "m1/0":
+			http.Redirect(w, r, local+"/verify", http.StatusFound)
+		case "/start":
+			http.Redirect(w, r, local+"/next", http.StatusFound)
+		case "/next":
+			http.Redirect(w, r, local+"/verify", http.StatusFound)
+		case "/insecure":
+			http.Redirect(w, r, "http://app.example.com/verify", http.StatusFound)
+		case "/verify":
+			w.WriteHeader(200)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	tracked := mock + mockTrackPrefix + "m1/0"
+	opts := LinkCheckOptions{ProductionURL: prod, AppOrigins: []string{local, prod}, ProxyOrigin: "http://localhost:8080", MockOrigins: []string{mock}, Transport: app}
+	rep := CheckLinks(context.Background(), &Message{Text: tracked + " " + prod + "/start " + prod + "/insecure"}, opts)
+	for _, address := range []string{tracked, prod + "/start"} {
+		f := findLink(t, rep, address)
+		if f.Result != LinkError || f.Status != 200 || !hasProblem(f, "development address (localhost:3000)") || len(f.Problems) != 1 {
+			t.Errorf("a redirect to the developer's machine: %+v", f)
+		}
+	}
+	if f := findLink(t, rep, prod+"/insecure"); f.Result != LinkWarn || !hasProblem(f, "http on an https site") {
+		t.Errorf("redirect to http: %+v", f)
+	}
+	opts.ProductionURL = ""
+	rep = CheckLinks(context.Background(), &Message{Text: prod + "/insecure"}, opts)
+	if f := findLink(t, rep, prod+"/insecure"); f.Result != LinkWarn || !hasProblem(f, "uses http, not https") {
+		t.Errorf("redirect to http without production-url: %+v", f)
+	}
 }

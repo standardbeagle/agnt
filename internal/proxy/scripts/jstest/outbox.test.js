@@ -25,7 +25,8 @@ const REPORT = {
   ], notes: ['links point at a development address (localhost:3000)'] },
   compatibility: { data: 'caniemail.com data of 2026-09-16 (MIT)', not_checked: 'AMP and BIMI', clients: [
     { name: 'Outlook (Windows)', unsupported: 1, partial: 0, unsupported_features: ['display:flex'] },
-    { name: 'Apple Mail (Mac)', unsupported: 0, partial: 0 },
+    { name: 'Apple Mail (Mac)', unsupported: 0, partial: 0, unknown: 0 },
+    { name: 'Outlook (Mac)', unsupported: 0, partial: 0, unknown: 1, unknown_features: ['display:flex'] },
   ], features: [] },
   spam: { available: false, reason: 'spam check unavailable: install SpamAssassin' },
 };
@@ -255,7 +256,10 @@ describe('Outbox viewer', () => {
     expect(text).toContain('is broken: 404');
     expect(text).toContain('development address');
     expect(text).toContain('Not supported (1): display:flex');
-    expect(text).toContain('Everything used is supported');
+    const clientRow = (name) => [...env.viewer().querySelectorAll('th')].find((th) => th.textContent === name).parentElement.textContent;
+    expect(clientRow('Apple Mail (Mac)')).toContain('Everything used is supported');
+    expect(clientRow('Outlook (Mac)')).toContain('Support unknown or not tested (1): display:flex');
+    expect(clientRow('Outlook (Mac)')).not.toContain('Everything used is supported');
     expect(text).toContain('install SpamAssassin');
     expect(text).toContain('caniemail.com');
     // What the message put in a link is text, never markup.

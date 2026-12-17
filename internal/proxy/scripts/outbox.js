@@ -694,9 +694,10 @@
           var tr = el('tr');
           tr.appendChild(el('th', null, cl.name));
           var td = el('td');
-          if (!cl.unsupported && !cl.partial) td.appendChild(el('div', 'agnt-outbox-note', 'Everything used is supported'));
+          if (!cl.unsupported && !cl.partial && !cl.unknown) td.appendChild(el('div', 'agnt-outbox-note', 'Everything used is supported'));
           if (cl.unsupported) td.appendChild(el('div', 'agnt-outbox-problem', 'Not supported (' + cl.unsupported + '): ' + (cl.unsupported_features || []).join(', ')));
           if (cl.partial) td.appendChild(el('div', 'agnt-outbox-note', 'Partly supported (' + cl.partial + '): ' + (cl.partial_features || []).join(', ')));
+          if (cl.unknown) td.appendChild(el('div', 'agnt-outbox-note', 'Support unknown or not tested (' + cl.unknown + '): ' + (cl.unknown_features || []).join(', ')));
           tr.appendChild(td);
           ct.appendChild(tr);
         });

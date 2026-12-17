@@ -3,13 +3,12 @@ package outbox
 //go:generate sh -c "go run ./gencaniemail > caniemail.json"
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -24,13 +23,48 @@ import (
 //go:embed caniemail.json
 var caniemailJSON []byte
 
+type ceVersion struct {
+	Version string `json:"version"`
+	Value   string `json:"value"`
+}
+
+// CaniemailVersions keeps one platform's results in publication order.
+// A client can switch from years (2016) to release numbers (16.80).
+type CaniemailVersions []ceVersion
+
+// UnmarshalJSON reads the snapshot's array or the version object used by
+// the API and older snapshots. Only the API still has the original key order.
+func (v *CaniemailVersions) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || data[0] != '{' {
+		return json.Unmarshal(data, (*[]ceVersion)(v))
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	results := CaniemailVersions{}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var value string
+		if err := dec.Decode(&value); err != nil {
+			return err
+		}
+		results = append(results, ceVersion{key.(string), strings.TrimSpace(value)})
+	}
+	*v = results
+	return nil
+}
+
 type ceFeature struct {
 	Slug     string                                  `json:"slug"`
 	Title    string                                  `json:"title"`
 	URL      string                                  `json:"url"`
 	Category string                                  `json:"category"`
 	Notes    map[string]string                       `json:"notes"`
-	Support  map[string]map[string]map[string]string `json:"support"`
+	Support  map[string]map[string]CaniemailVersions `json:"support"`
 }
 
 type ceData struct {
@@ -67,8 +101,10 @@ type CompatClient struct {
 	family, plat   string
 	Unsupported    int      `json:"unsupported"`
 	Partial        int      `json:"partial"`
+	Unknown        int      `json:"unknown"`
 	UnsupportedUse []string `json:"unsupported_features,omitempty"`
 	PartialUse     []string `json:"partial_features,omitempty"`
+	UnknownUse     []string `json:"unknown_features,omitempty"`
 }
 
 // compatClients are the clients reported, in the order shown.
@@ -116,32 +152,26 @@ const (
 	supUntest  = "not tested"
 )
 
-// supportFor reads one platform's results. Versions are compared in order
-// (a date like 2019-02 or a version like 16.80); when they disagree the
-// newest wins and the older ones are named.
+// supportFor takes the last published result and names earlier versions
+// whose verdict differs.
 func supportFor(f *ceFeature, family, plat string) (word, detail string) {
-	byVer := f.Support[family][plat]
-	if len(byVer) == 0 {
+	vers := f.Support[family][plat]
+	if len(vers) == 0 {
 		return supUntest, ""
 	}
-	vers := make([]string, 0, len(byVer))
-	for v := range byVer {
-		vers = append(vers, v)
-	}
-	sort.Slice(vers, func(i, j int) bool { return versionLess(vers[i], vers[j]) })
-	newest := byVer[vers[len(vers)-1]]
-	word, detail = supportWord(f, newest)
+	newest := vers[len(vers)-1]
+	word, detail = supportWord(f, newest.Value)
 	var older []string
 	for _, v := range vers[:len(vers)-1] {
-		if w, _ := supportWord(f, byVer[v]); w != word {
-			older = append(older, v+": "+w)
+		if w, _ := supportWord(f, v.Value); w != word {
+			older = append(older, v.Version+": "+w)
 		}
 	}
 	if len(older) > 0 {
 		detail = strings.TrimSpace(detail + " (earlier versions differ: " + strings.Join(older, ", ") + ")")
 	}
 	if len(vers) > 1 {
-		detail = strings.TrimSpace("as of " + vers[len(vers)-1] + "; " + detail)
+		detail = strings.TrimSpace("as of " + newest.Version + "; " + detail)
 	}
 	return word, strings.TrimSuffix(detail, "; ")
 }
@@ -172,26 +202,6 @@ func supportWord(f *ceFeature, raw string) (string, string) {
 	return supUnknown, detail
 }
 
-// versionLess orders caniemail's version keys: numbers part by part, so
-// 2019-02 > 2016 and 16.80 > 16.9 is avoided (16.80 > 16.9 numerically
-// compares 80 > 9).
-func versionLess(a, b string) bool {
-	pa, pb := strings.FieldsFunc(a, sep), strings.FieldsFunc(b, sep)
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		na, ea := strconv.Atoi(pa[i])
-		nb, eb := strconv.Atoi(pb[i])
-		if ea == nil && eb == nil && na != nb {
-			return na < nb
-		}
-		if (ea != nil || eb != nil) && pa[i] != pb[i] {
-			return pa[i] < pb[i]
-		}
-	}
-	return len(pa) < len(pb)
-}
-
-func sep(r rune) bool { return r == '.' || r == '-' || r == ' ' }
-
 // CheckCompat lists the caniemail features m's HTML uses and how the major
 // mail clients support each.
 func CheckCompat(m *Message) CompatReport {
@@ -207,7 +217,10 @@ func CheckCompat(m *Message) CompatReport {
 		rep.Error = "the message has no HTML part"
 		return rep
 	}
-	uses := detectFeatures(m.HTML, m.CIDImages)
+	return d.report(rep, detectFeatures(m.HTML, m.CIDImages))
+}
+
+func (d *ceData) report(rep CompatReport, uses map[string]*featureUse) CompatReport {
 	clients := slices.Clone(compatClients)
 	for _, slug := range slices.Sorted(func(yield func(string) bool) {
 		for s := range uses {
@@ -236,6 +249,9 @@ func CheckCompat(m *Message) CompatReport {
 			case supPartial:
 				clients[i].Partial++
 				clients[i].PartialUse = append(clients[i].PartialUse, f.Title)
+			case supUnknown, supUntest:
+				clients[i].Unknown++
+				clients[i].UnknownUse = append(clients[i].UnknownUse, f.Title)
 			}
 		}
 		rep.Features = append(rep.Features, fu)
@@ -285,10 +301,23 @@ func detectFeatures(doc string, cidImages int) map[string]*featureUse {
 	if err != nil {
 		return d.uses
 	}
+	// Parse inserts html, head and body even for a fragment. Only count
+	// start tags the sender wrote, ignoring comments and text in scripts.
+	implicit := map[atom.Atom]bool{atom.Html: true, atom.Head: true, atom.Body: true}
+	z := xhtml.NewTokenizer(strings.NewReader(doc))
+	for tt := z.Next(); tt != xhtml.ErrorToken; tt = z.Next() {
+		if tt == xhtml.StartTagToken || tt == xhtml.SelfClosingTagToken {
+			name, _ := z.TagName()
+			delete(implicit, atom.Lookup(name))
+			if len(implicit) == 0 {
+				break
+			}
+		}
+	}
 	dataImages := 0
 	var walk func(*xhtml.Node)
 	walk = func(n *xhtml.Node) {
-		if n.Type == xhtml.ElementNode {
+		if n.Type == xhtml.ElementNode && !implicit[n.DataAtom] {
 			d.element(n, &dataImages)
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {

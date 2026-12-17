@@ -24,8 +24,9 @@ const (
 	maxCheckedLinks = 200
 	maxRedirects    = 5
 	linkTimeout     = 4 * time.Second
-	linkBudget      = 15 * time.Second
 )
+
+var linkBudget = 15 * time.Second
 
 // Link check verdicts.
 const (
@@ -317,7 +318,11 @@ func isDevHost(host string) bool {
 }
 
 func (f *LinkFinding) problem(result, format string, args ...any) {
-	f.Problems = append(f.Problems, fmt.Sprintf(format, args...))
+	// Several redirects can point at the same development address.
+	problem := fmt.Sprintf(format, args...)
+	if !slices.Contains(f.Problems, problem) {
+		f.Problems = append(f.Problems, problem)
+	}
 	if rank(result) > rank(f.Result) {
 		f.Result = result
 	}
@@ -386,16 +391,7 @@ func (c *linkChecker) check(ctx context.Context, f *LinkFinding) {
 		return
 	}
 	host := strings.ToLower(u.Host)
-	if c.prodURL != nil && isDevHost(u.Hostname()) && !c.mocks[host] {
-		f.problem(LinkError, "points at a development address (%s); with production-url %s this mail would link where no recipient can reach", u.Host, c.prodURL.Host)
-	}
-	if scheme == "http" && !isDevHost(u.Hostname()) {
-		if c.https {
-			f.problem(LinkWarn, "uses http on an https site; clients warn, and the link can be read or changed in transit")
-		} else {
-			f.problem(LinkWarn, "uses http, not https")
-		}
-	}
+	c.checkAddress(f, u)
 	if svc := trackingService(u.Hostname()); svc != "" {
 		f.problem(LinkSkipped, "is wrapped in %s click tracking; where it leads cannot be checked without the service", svc)
 	}
@@ -404,6 +400,22 @@ func (c *linkChecker) check(ctx context.Context, f *LinkFinding) {
 		c.textMismatch(f)
 	}
 	c.fetch(ctx, f, u)
+}
+
+// checkAddress checks the address a recipient would visit, before route
+// replaces it with the dev proxy or decides it cannot be fetched.
+func (c *linkChecker) checkAddress(f *LinkFinding, u *url.URL) {
+	dev := isDevHost(u.Hostname())
+	if c.prodURL != nil && dev && !c.mocks[strings.ToLower(u.Host)] {
+		f.problem(LinkError, "points at a development address (%s); with production-url %s this mail would link where no recipient can reach", u.Host, c.prodURL.Host)
+	}
+	if u.Scheme == "http" && !dev {
+		if c.https {
+			f.problem(LinkWarn, "uses http on an https site; clients warn, and the link can be read or changed in transit")
+		} else {
+			f.problem(LinkWarn, "uses http, not https")
+		}
+	}
 }
 
 // textMismatch flags a link whose visible text is an address on another host
@@ -485,6 +497,11 @@ func (c *linkChecker) fetch(ctx context.Context, f *LinkFinding, u *url.URL) {
 		req.Header.Set("User-Agent", "agnt-outbox-link-check")
 		resp, err := client.Do(req)
 		if err != nil {
+			// The whole check can run out of time while HEAD is in flight.
+			if ctx.Err() != nil {
+				f.problem(LinkSkipped, "not checked: the whole check stops after %s", linkBudget)
+				return
+			}
 			if errors.Is(err, errNotPublic) {
 				f.problem(LinkSkipped, "not checked: %s resolves to a private address", u.Host)
 				return
@@ -505,6 +522,7 @@ func (c *linkChecker) fetch(ctx context.Context, f *LinkFinding, u *url.URL) {
 				f.problem(LinkError, "redirects to an invalid address")
 				return
 			}
+			c.checkAddress(f, next)
 			if strings.HasPrefix(u.Path, mockTrackPrefix) && c.mocks[strings.ToLower(u.Host)] {
 				f.Target = next.String()
 				c.textMismatch(f)

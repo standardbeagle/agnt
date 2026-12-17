@@ -16,8 +16,9 @@ import (
 	"net/http"
 	"os"
 	"sort"
-	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/outbox"
 )
 
 const source = "https://www.caniemail.com/api/data.json"
@@ -28,9 +29,9 @@ type feature struct {
 	URL      string            `json:"url"`
 	Category string            `json:"category"`
 	Notes    map[string]string `json:"notes,omitempty"`
-	// Support is family -> platform -> tested version or date -> result
+	// Support is family -> platform -> results in publication order
 	// ("y", "n", "a #1", "u"), as caniemail.com publishes it.
-	Support map[string]map[string]map[string]string `json:"support"`
+	Support map[string]map[string]outbox.CaniemailVersions `json:"support"`
 }
 
 func main() {
@@ -67,26 +68,13 @@ func main() {
 	for _, raw := range in.Data {
 		var f struct {
 			Slug, Title, URL, Category string
-			NotesByNum                 map[string]string                       `json:"notes_by_num"`
-			Stats                      map[string]map[string]map[string]string `json:"stats"`
+			NotesByNum                 map[string]string                              `json:"notes_by_num"`
+			Stats                      map[string]map[string]outbox.CaniemailVersions `json:"stats"`
 		}
 		if err := json.Unmarshal(raw, &f); err != nil {
 			fail(err)
 		}
-		g := feature{Slug: f.Slug, Title: f.Title, URL: f.URL, Category: f.Category, Notes: f.NotesByNum, Support: map[string]map[string]map[string]string{}}
-		for fam, plats := range f.Stats {
-			for plat, byDate := range plats {
-				for d, v := range byDate {
-					if g.Support[fam] == nil {
-						g.Support[fam] = map[string]map[string]string{}
-					}
-					if g.Support[fam][plat] == nil {
-						g.Support[fam][plat] = map[string]string{}
-					}
-					g.Support[fam][plat][d] = strings.TrimSpace(v)
-				}
-			}
-		}
+		g := feature{Slug: f.Slug, Title: f.Title, URL: f.URL, Category: f.Category, Notes: f.NotesByNum, Support: f.Stats}
 		out.Features = append(out.Features, g)
 	}
 	sort.Slice(out.Features, func(i, j int) bool { return out.Features[i].Slug < out.Features[j].Slug })

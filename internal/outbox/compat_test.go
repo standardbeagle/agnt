@@ -1,6 +1,8 @@
 package outbox
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -147,11 +149,54 @@ func TestCompat_NoHTMLSaysSo(t *testing.T) {
 	}
 }
 
-func TestCompat_VersionOrder(t *testing.T) {
-	for _, c := range []struct{ a, b string }{{"2016", "2019"}, {"2019-02", "2020-11"}, {"16.9", "16.80"}, {"2007", "2019-02"}} {
-		if !versionLess(c.a, c.b) || versionLess(c.b, c.a) {
-			t.Errorf("%s should come before %s", c.a, c.b)
+func TestCompat_PublishedVersionOrder(t *testing.T) {
+	f := ceFeature{Support: map[string]map[string]CaniemailVersions{
+		"outlook": {"macos": {{"2016", "n"}, {"16.80", "y"}}},
+	}}
+	word, detail := supportFor(&f, "outlook", "macos")
+	if word != supYes || !strings.Contains(detail, "earlier versions differ: 2016: not supported") {
+		t.Errorf("Outlook for Mac: %s %s", word, detail)
+	}
+}
+
+func TestCompat_VersionSnapshot(t *testing.T) {
+	var versions CaniemailVersions
+	if err := json.Unmarshal([]byte(`{"2016":"n","16.80":" y "}`), &versions); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(versions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != `[{"version":"2016","value":"n"},{"version":"16.80","value":"y"}]` {
+		t.Fatalf("snapshot lost the published order: %s", data)
+	}
+	var loaded CaniemailVersions
+	if err := json.Unmarshal(data, &loaded); err != nil || !slices.Equal(loaded, versions) {
+		t.Errorf("reading the snapshot: %+v, %v", loaded, err)
+	}
+}
+
+func TestCompat_ExplicitBody(t *testing.T) {
+	for doc, want := range map[string]bool{
+		"<p>x</p>": false, "<body><p>x</p></body>": true,
+		"<BODY class=x>": true, "<bodyguard>": false, "<!-- <body> -->": false,
+	} {
+		if _, got := detectFeatures(doc, 0)["html-body"]; got != want {
+			t.Errorf("html-body in %q: got %t, want %t", doc, got, want)
 		}
+	}
+}
+
+func TestCompat_UnknownAndUntested(t *testing.T) {
+	d := ceData{bySlug: map[string]*ceFeature{
+		"html-div": {Title: "div", Support: map[string]map[string]CaniemailVersions{"gmail": {"desktop-webmail": {{"2025", "u"}}}}},
+		"html-p":   {Title: "paragraph"},
+	}}
+	rep := d.report(CompatReport{}, detectFeatures("<div><p>x</p></div>", 0))
+	gm := client(t, rep, "Gmail (web)")
+	if gm.Unknown != 2 || !slices.Equal(gm.UnknownUse, []string{"div", "paragraph"}) {
+		t.Errorf("unknown and untested features: %+v", gm)
 	}
 }
 
