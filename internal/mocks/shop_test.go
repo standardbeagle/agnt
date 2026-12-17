@@ -202,7 +202,19 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		form := url.Values{"mode": {"payment"}, "success_url": {"http://shop.example/ok"}, "client_reference_id": {id}, "payment_intent_data[metadata][order]": {id},
 			"line_items[0][price_data][currency]": {in.Currency}, "line_items[0][price_data][unit_amount]": {fmt.Sprint(minor)},
 			"line_items[0][price_data][product_data][name]": {"Thing"}, "line_items[0][quantity]": {"1"}}
-		if in.Promo != "" {
+		if in.Promo != "" && s.bugs["local_discount"] {
+			// The mistake: the code's text is enough, and the app takes the
+			// percentage off itself.
+			_, l, _ := s.stripeCall("GET", "/v1/promotion_codes?code="+url.QueryEscape(in.Promo), nil, "")
+			if data, _ := l["data"].([]any); len(data) > 0 {
+				c := fmt.Sprint(dig(data[0], "promotion", "coupon"))
+				_, co, _ := s.stripeCall("GET", "/v1/coupons/"+c, nil, "")
+				if pct, ok := co["percent_off"].(float64); ok {
+					minor -= int64(float64(minor) * pct / 100)
+				}
+				form.Set("line_items[0][price_data][unit_amount]", fmt.Sprint(minor))
+			}
+		} else if in.Promo != "" {
 			_, l, err := s.stripeCall("GET", "/v1/promotion_codes?active=true&code="+url.QueryEscape(in.Promo), nil, "")
 			data, _ := l["data"].([]any)
 			if err != nil || len(data) == 0 {
@@ -388,10 +400,14 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 	case o == nil:
 	case typ == "payment_intent.succeeded" && o.processing && s.bugs["ignores_late_success"]:
 	case typ == "payment_intent.succeeded":
+		newly := o.Status != "paid"
 		if first || s.bugs["no_dedupe"] {
 			s.fulfil(o)
 		}
-		s.credit(o, first)
+		if s.bugs["dedupes_event_id_only"] {
+			newly = first
+		}
+		s.credit(o, newly)
 		s.receipt(o)
 	case typ == "payment_intent.requires_action" && s.bugs["action_is_paid"]:
 		s.fulfil(o)
@@ -519,6 +535,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"webhook-late", "late_failed", "The order is not marked failed while the webhook is missing"},
 		{"webhook-duplicate", "no_dedupe", "The second delivery changes nothing in the order"},
 		{"webhook-duplicate", "no_dedupe", "No message is sent twice"},
+		{"webhook-duplicate", "dedupes_event_id_only", "A second event for the same payment changes nothing"},
 		{"webhook-out-of-order", "trusts_order,no_reconcile", "The order ends up paid"},
 		{"webhook-never", "no_reconcile", "The app finds out about the payment without the webhook"},
 		{"charge-timeout-retry", "new_key", "The retry carries the same idempotency key"},
@@ -542,6 +559,8 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
 		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
 		{"discount-total", "pre_discount_total", "The order's total is Stripe's total"},
+		{"discount-total", "pre_discount_total", "A fixed discount's total is Stripe's"},
+		{"discount-total", "local_discount", "An inactive code gives no discount"},
 	}
 	covered := map[string]bool{}
 	for _, c := range cases {

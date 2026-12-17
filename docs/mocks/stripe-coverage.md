@@ -34,7 +34,7 @@ A playbook that needs them and can't find them refuses to run and names what is 
 | T6 | **Dunning ends.** When every retry fails, the account's setting decides the outcome: cancel the subscription, mark it unpaid, or leave it past_due. | `mocks` event `renew` with `retries_exhausted: true` and `outcome` (`cancel` is the default, or `unpaid`, or `past_due`). The playbook uses `cancel`. | `billing/revenue-recovery/smart-retries` ("The subscription changes to canceled after the maximum number of days defined in the retry schedule" / "Mark the subscription as unpaid" / "Leave the subscription past-due") | `renewal-lost`: "The app shows the failed renewal"; "Access ends when the retries run out" (the account reads `canceled`) | `ignore_cancel` fails the second; `ignore_failed_renewal` fails the first (have, in `renewal-recovered`) | P2 (cancel). partial: unpaid has no playbook yet |
 | T7 | **Idempotency.** Stripe may remove a key once it is at least 24 hours old, so don't rely on keeping it longer. Reusing a key with different parameters is an error. A retry under the same key returns the saved response, including a saved 500. | `lost_response` fault on create (have). The parameter mismatch and the saved 500 are next. | `api/idempotent_requests` ("Stripe automatically removes keys after they're at least 24 hours old… errors if they're not the same… Retries with the same key return the saved response, including 500 errors") | `charge-timeout-retry`: "The retry carries the same idempotency key"; "The customer is charged once"; "The order ends up paid" | `new_key`, `new_key_looks_secret` | partial: the lost response is covered; ID2, ID3 and ID7 are next |
 | T8 | **Proration preview.** Show `invoices.create_preview` and record what was invoiced. | Plan change mid-period. | `billing/subscriptions/prorations` | `plan-change` | `own_proration` | next: the mock has `proration_behavior` and invoice lines, but no `create_preview` endpoint |
-| T9 | **Coupon versus promotion code.** An inactive promotion code gives no discount even when its coupon is valid. | Inactive code. | `billing/subscriptions/coupons` | `discount-total`: "An inactive code gives no discount" | `trusts_code_string` | next: one more step in `discount-total` (the mock already refuses inactive codes) |
+| T9 | **Coupon versus promotion code.** An inactive promotion code gives no discount even when its coupon is valid. | The playbook switches off a code whose coupon is still valid, then checks out with it. | `billing/subscriptions/coupons` | `discount-total`: "An inactive code gives no discount" (passes if the app refuses the code, or charges the full 2000) | `local_discount` (matches the code text and takes the percentage off itself) | P2 |
 
 ## 2. Catalogue rows mapped to Stripe
 
@@ -46,7 +46,7 @@ A playbook that needs them and can't find them refuses to run and names what is 
 | CB2 | Hold, then deliver. | `webhooks` (event ordering) | `webhook-late`: "The order is not marked failed while the webhook is missing"; "The late webhook completes the order" | `late_failed` | have |
 | CB3 | The customer returns while the payment is processing. | `checkout/fulfillment` | T1 | T1 | P2 |
 | CB4 | Every event is delivered twice. | `webhooks` ("guard against duplicated event receipts by logging the event IDs you've processed") | `webhook-duplicate`: "The second delivery changes nothing in the order"; "No message is sent twice" | `no_dedupe` | have |
-| CB4b | The event is re-sent under a new event id. | `webhooks` ("In some cases, two separate Event objects are generated and sent. To identify these duplicates, use the ID of the object in data.object along with the event.type") | `webhook-duplicate`: "A second event for the same payment changes nothing" | `dedupes_event_id_only` | next: one more step in `webhook-duplicate` |
+| CB4b | A second, separate `payment_intent.succeeded` (new event id, same payment). | `webhooks` ("In some cases, two separate Event objects are generated and sent. To identify these duplicates, use the ID of the object in data.object along with the event.type") | `webhook-duplicate`: "The app accepts the second event for the same payment"; "A second event for the same payment changes nothing" | `dedupes_event_id_only` (loyalty credit added twice) | P2 |
 | CB5 | Deliver newest first. | `webhooks` ("Stripe doesn't guarantee the delivery of events in the order that they're generated") | `webhook-out-of-order`: "The order ends up paid" | `trusts_order,no_reconcile` | have |
 | CB6 | The first delivery's connection drops before the app's answer is read, and the mock retries. Stripe retries for up to three days in live mode and three times over a few hours in a sandbox; the mock compresses this and says so. | `webhooks` ("Automatic retries"; "Quickly return a 2xx response") | `webhook-retried`: "The order is paid once after the retry"; "Nothing is fulfilled twice" | `half_applied` | next: needs a fault on the webhook delivery itself |
 | CB7 | T4. | | | | P2 |
@@ -85,7 +85,7 @@ A playbook that needs them and can't find them refuses to run and names what is 
 | Row | Trigger | Evidence | Checks | Caught mistakes | Status |
 |---|---|---|---|---|---|
 | DI1 (percent) | T5. | | | | P2 |
-| DI1 (amount) | `amount_off` 300 on 2000. | `billing/subscriptions/coupons` | `discount-total`: "A fixed discount is Stripe's" | `pre_discount_total` | next: one more step |
+| DI1 (amount) | A promotion code for 3.00 USD off 20.00. | `billing/subscriptions/coupons` | `discount-total`: "The customer is charged Stripe's total after a fixed discount"; "A fixed discount's total is Stripe's" | `pre_discount_total` | P2 |
 | DI2 | A coupon that is `once` or `repeating`, then `renew`. | `billing/subscriptions/coupons` (duration) | `discount-renewal` | `discount_forever` | next (the mock applies durations already) |
 | DI3 | A coupon past `redeem_by` or at `max_redemptions`. The mock redeems a Checkout discount when the session is paid, not when it is created. | `billing/subscriptions/coupons` | `discount-expired`: "An expired code gives no discount" | `local_discount` | next (the mock enforces both already) |
 | DI4 | A promotion code with a minimum amount, for first-time customers only, or for one customer. | `billing/subscriptions/coupons` | `discount-restricted` | `local_discount` | next |
@@ -154,7 +154,7 @@ The counts below are for this revision.
 | Status | Rows |
 |---|---|
 | have | 9 (T3, CB1, CB2, CB4, CB5, SU2, RV1, ID1, and T7's lost response) |
-| P2 | 9 (T1, T4, T5, T6, CB8, AS2/AS3, PR2, RV3, DI1 percent) |
+| P2 | 12 (T1, T4, T5, T6, T9, CB4b, CB8, AS2/AS3, PR2, RV3, DI1 percent and amount) |
 | partial | 7 (T7, PR1, DI6, RV4, ID6, EL5, T6 unpaid) |
 | next | the rest |
 | limit | 1 (PR6), plus the scope limits below |

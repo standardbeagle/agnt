@@ -376,16 +376,27 @@ func zeroDecimal(r *Run) error {
 	return nil
 }
 
-func discountTotal(r *Run) error {
+// promo makes a coupon and a promotion code for it at the mock, as the shop's
+// owner would in the Dashboard, and returns the code.
+func (r *Run) promo(name string, coupon object, active bool) string {
 	s := r.pay.stripe()
-	code := "SAVE" + strings.ToUpper(r.nonce)
+	code := strings.ToUpper(name + r.nonce)
 	r.pay.with(func() {
-		c := s.keep(object{"id": "SAVE15" + strings.ToUpper(r.nonce), "object": "coupon", "amount_off": nil, "created": s.now(), "currency": nil, "duration": "once", "duration_in_months": nil, "livemode": false,
-			"max_redemptions": nil, "metadata": object{}, "name": "15% off", "percent_off": 15.0, "redeem_by": nil, "times_redeemed": 0, "valid": true})
-		s.keep(object{"id": s.id("promo_"), "object": "promotion_code", "active": true, "code": code, "created": s.now(), "customer": nil, "customer_account": nil,
+		c := object{"id": code + "C", "object": "coupon", "amount_off": nil, "created": s.now(), "currency": nil, "duration": "once", "duration_in_months": nil, "livemode": false,
+			"max_redemptions": nil, "metadata": object{}, "name": name, "percent_off": nil, "redeem_by": nil, "times_redeemed": 0, "valid": true}
+		for k, v := range coupon {
+			c[k] = v
+		}
+		s.keep(c)
+		s.keep(object{"id": s.id("promo_"), "object": "promotion_code", "active": active, "code": code, "created": s.now(), "customer": nil, "customer_account": nil,
 			"expires_at": nil, "livemode": false, "max_redemptions": nil, "metadata": object{}, "promotion": object{"type": "coupon", "coupon": c["id"]}, "times_redeemed": 0,
 			"restrictions": object{"first_time_transaction": false, "minimum_amount": nil, "minimum_amount_currency": nil}})
 	})
+	return code
+}
+
+func discountTotal(r *Run) error {
+	code := r.promo("save15", object{"percent_off": 15.0}, true)
 	r.step("the shop has a promotion code %s for 15%% off", code)
 	p, err := r.priced("usd", "20.00", code)
 	if err != nil {
@@ -393,5 +404,56 @@ func discountTotal(r *Run) error {
 	}
 	r.totals(p, 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
 		"Stripe applies the discount; the app must take its total from the session or invoice, never from its own list price.")
+
+	code = r.promo("save3", object{"amount_off": int64(300), "currency": "usd"}, true)
+	r.step("the shop has a promotion code %s for 3.00 USD off", code)
+	if p, err = r.priced("usd", "20.00", code); err != nil {
+		return err
+	}
+	r.totals(p, 1700, "17.00 USD after 3.00 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
+		"Stripe applies the discount; the app must take its total from Stripe.")
+
+	code = r.promo("old15", object{"percent_off": 15.0}, false)
+	r.step("the promotion code %s has been switched off; its coupon is still valid", code)
+	p, err = r.startWith(r.app.PricedCheckout, map[string]string{"currency": "usd", "amount": "20.00", "promo": code})
+	if err != nil {
+		return err
+	}
+	if !p.reply.ok() || p.id == "" {
+		r.check("An inactive code gives no discount", true, "the app refused the code: "+p.reply.String(), "")
+		return nil
+	}
+	if err := r.customerPays(p, cardGood); err != nil {
+		return fmt.Errorf("the customer could not pay: %w", err)
+	}
+	r.tookAll(r.deliver(r.ours()))
+	r.orderIs(p, "paid")
+	got := r.pay.charged(p)
+	r.check("An inactive code gives no discount", got == 2000, fmt.Sprintf("charged %d minor units", got),
+		"The app discounted the price itself because the code's text matched. Look the code up at Stripe, which refuses a code that is not active.")
 	return nil
+}
+
+// sameEventTwice is Stripe's other kind of duplicate: "In some cases, two
+// separate Event objects are generated and sent. To identify these
+// duplicates, use the ID of the object in data.object along with the
+// event.type" (docs.stripe.com/webhooks). An app that dedupes on the event id
+// alone handles the second one.
+func sameEventTwice(r *Run, p *purchase, before answered) {
+	s := r.pay.stripe()
+	r.pay.with(func() {
+		if pi := s.objs[r.pay.intentOf(p)]; pi != nil {
+			s.emit("payment_intent.succeeded", pi, nil)
+		}
+	})
+	r.step("Stripe sends a second, separate payment_intent.succeeded event for the same payment")
+	r.accepts("The app accepts the second event for the same payment", r.deliver(r.ours()), "Answering it with an error makes Stripe keep sending it.")
+	r.sleep(300 * time.Millisecond)
+	_, after := r.state(r.app.Order, p.vars)
+	if !before.ok() || !after.ok() {
+		r.skip("A second event for the same payment changes nothing", "The order could not be read both times, so a change cannot be seen.")
+		return
+	}
+	r.check("A second event for the same payment changes nothing", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200),
+		"The app dedupes on the event id only. Stripe can send two events for one payment; dedupe on the payment and the event type, or make fulfilment idempotent.")
 }

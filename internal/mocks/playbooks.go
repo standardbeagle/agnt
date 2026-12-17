@@ -189,6 +189,9 @@ func webhookDuplicate(r *Run) error {
 	default:
 		r.check("No message is sent twice", n == mails, fmt.Sprintf("%d messages after the first delivery, %d after the second", mails, n), "The customer gets two receipts.")
 	}
+	if s := r.pay.stripe(); s != nil {
+		sameEventTwice(r, p, after)
+	}
 	return nil
 }
 
