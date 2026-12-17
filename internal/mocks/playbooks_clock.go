@@ -21,10 +21,14 @@ func init() { playbooks = append(playbooks, clockPlaybooks...) }
 
 // pass moves the clock and runs the mocks' scheduled work on the way, then
 // sends the webhooks it made.
-func (r *Run) pass(d time.Duration, what string) {
-	_, to, ran := r.set.moveClock(d)
+func (r *Run) pass(d time.Duration, what string) error {
+	_, to, ran, err := r.set.moveClock(d)
+	if err != nil {
+		return err
+	}
 	r.step("%s (the clock is now %s; %d scheduled steps ran)", what, to.UTC().Format("2006-01-02 15:04"), len(ran[r.pay.srv.cfg.Name]))
 	r.tookAll(r.flush())
+	return nil
 }
 
 // cardFor makes a published test card the subscription's payment method.
@@ -89,7 +93,19 @@ func renewalRetryRecovers(r *Run) error {
 		r.skip(recovered, "The initial period count is unavailable.")
 	}
 	r.cardFor(sub, "4000000000000341")
-	r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined")
+	if err := r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined"); err != nil {
+		return err
+	}
+	var failedID string
+	r.pay.with(func() {
+		inv := r.pay.stripe().get(str(sub["latest_invoice"]), "invoice")
+		if inv["status"] == "open" && inv["billing_reason"] == "subscription_cycle" && toInt(inv["attempt_count"]) > 0 {
+			failedID = str(inv["id"])
+		}
+	})
+	if failedID == "" {
+		return fmt.Errorf("agnt mock: no failed renewal invoice")
+	}
 	if len(r.app.Account.Values["past_due"]) == 0 {
 		r.skip("The app shows the failed renewal", "account.values.past_due is not set in "+AppFile+".")
 	} else {
@@ -102,11 +118,12 @@ func renewalRetryRecovers(r *Run) error {
 		}
 	}
 	r.cardFor(sub, cardGood)
-	r.pass(2*24*time.Hour, "the customer adds a working card; two days later Stripe's next retry runs")
-	var status any
-	r.pay.with(func() { status = sub["status"] })
-	if status != "active" {
-		return fmt.Errorf("the retry did not pay the invoice at the mock (the subscription is %v)", status)
+	if err := r.pass(2*24*time.Hour, "the customer adds a working card; two days later Stripe's next retry runs"); err != nil {
+		return err
+	}
+	r.pay.with(func() { err = r.pay.stripe().checkRecovery(sub, failedID) })
+	if err != nil {
+		return err
 	}
 	got := r.until(r.app.Account, vars, "active")
 	r.check("The subscription is active after the retry pays", got == "active", got, "The customer paid and is still shown as past due, or locked out.")
@@ -119,15 +136,41 @@ func renewalRetryRecovers(r *Run) error {
 	return nil
 }
 
+// checkRecovery verifies the mock's payment independently of the app.
+func (s *stripe) checkRecovery(sub object, id string) error {
+	inv := s.get(id, "invoice")
+	successes := 0
+	for _, ch := range s.objs {
+		if ch["object"] == "charge" && ch["status"] == "succeeded" && ch["payment_intent"] == inv["_pi"] {
+			successes++
+		}
+	}
+	if sub["status"] != "active" || inv["status"] != "paid" || toInt(inv["attempt_count"]) < 2 || successes != 1 {
+		return fmt.Errorf("agnt mock: retry of %s left subscription %v, invoice %v, attempts %v, successful charges %d", id, sub["status"], inv["status"], inv["attempt_count"], successes)
+	}
+	return nil
+}
+
 func dunningUnpaid(r *Run) error {
 	sub, vars, err := r.subscribeActive()
 	if err != nil || sub == nil {
 		return err
 	}
 	r.pay.with(func() { r.pay.stripe().retry = retrySettings{days: []int{1, 2, 3}, outcome: "unpaid"} })
+	const failed = "Nothing is granted for the failed renewal"
+	before, known := r.periods(vars, failed)
 	r.cardFor(sub, "4000000000000341")
-	r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined")
-	r.pass(7*24*time.Hour, "a week of retries (1, 2 and 3 days apart) all fail; the account marks the subscription unpaid")
+	if err := r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined"); err != nil {
+		return err
+	}
+	if known {
+		if n, ok := r.periods(vars, failed); ok {
+			r.check(failed, n <= before, fmt.Sprintf("%d periods before, %d after", before, n), "The app granted a period for an unpaid renewal.")
+		}
+	}
+	if err := r.pass(7*24*time.Hour, "a week of retries (1, 2 and 3 days apart) all fail; the account marks the subscription unpaid"); err != nil {
+		return err
+	}
 	var status any
 	r.pay.with(func() { status = sub["status"] })
 	if status != "unpaid" {
@@ -144,15 +187,17 @@ func dunningUnpaid(r *Run) error {
 }
 
 func trialEndsNoCard(r *Run) error {
+	s := r.pay.stripe()
+	var before int
+	r.pay.with(func() { before = len(s.order) })
 	a := r.ask(r.app.SubscribeTrial, nil)
 	r.step("customer starts a free trial with no card: %s", a)
 	if !a.ok() {
 		return fmt.Errorf("the app's subscribe_trial request failed before any fault: %s", a)
 	}
-	s := r.pay.stripe()
 	var sub object
 	r.pay.with(func() {
-		for i := len(s.order) - 1; i >= 0; i-- {
+		for i := before; i < len(s.order); i++ {
 			if o := s.get(s.order[i], "subscription"); o != nil {
 				if o["status"] == "trialing" && s.subPM(o) == "" {
 					sub = o
@@ -175,7 +220,9 @@ func trialEndsNoCard(r *Run) error {
 	}
 	var left time.Duration
 	r.pay.with(func() { left = time.Unix(toInt(sub["trial_end"]), 0).Sub(r.set.Now()) })
-	r.pass(left+time.Hour, "the trial ends with no card")
+	if err := r.pass(left+time.Hour, "the trial ends with no card"); err != nil {
+		return err
+	}
 	var status, behaviour any
 	r.pay.with(func() {
 		status, behaviour = sub["status"], dig(sub, "trial_settings", "end_behavior", "missing_payment_method")

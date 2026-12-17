@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+// These tests inspect events through the API and need no webhook listener.
+func newScheduleRig(t *testing.T) *rig {
+	t.Helper()
+	return &rig{t: t, set: openWith(t, ServiceConfig{Name: "stripe"})}
+}
+
 // clockRig is a Stripe mock with a monthly price and a test clock.
 type clockRig struct {
 	*rig
@@ -17,7 +23,7 @@ type clockRig struct {
 }
 
 func newClockRig(t *testing.T) *clockRig {
-	r := &clockRig{rig: newRig(t, "stripe")}
+	r := &clockRig{rig: newScheduleRig(t)}
 	prod := r.must(r.stripe("POST", "/v1/products", "name=Plan"), 200)
 	r.price = str(r.must(r.stripe("POST", "/v1/prices", "product="+str(prod["id"])+"&currency=usd&unit_amount=900&recurring[interval]=month"), 200)["id"])
 	r.start = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC).Unix()
@@ -162,6 +168,11 @@ func TestTestClockListsLeaveItsObjectsOut(t *testing.T) {
 	if got := ids(r.stripe("GET", "/v1/invoices?customer="+cus, "")); len(got) != 1 {
 		t.Errorf("invoices for the customer: %v", got)
 	}
+	for query, want := range map[string]int{"": 0, "?customer=" + cus: 1, "?test_clock=" + r.clock: 1} {
+		if got := ids(r.stripe("GET", "/v1/subscriptions"+query, "")); len(got) != want {
+			t.Errorf("subscriptions%s: %v", query, got)
+		}
+	}
 	// Three customers per clock.
 	r.customer("")
 	r.customer("")
@@ -281,7 +292,7 @@ func TestTestClockTrialWithoutCard(t *testing.T) {
 
 // Without a test clock, the shared clock drives the same schedule.
 func TestAdvanceTimeRenewsSubscriptions(t *testing.T) {
-	r := newRig(t, "stripe")
+	r := newScheduleRig(t)
 	prod := r.must(r.stripe("POST", "/v1/products", "name=Plan"), 200)
 	price := str(r.must(r.stripe("POST", "/v1/prices", "product="+str(prod["id"])+"&currency=usd&unit_amount=900&recurring[interval]=week"), 200)["id"])
 	cus := str(r.must(r.stripe("POST", "/v1/customers", "payment_method=pm_card_visa"), 200)["id"])
@@ -637,5 +648,212 @@ func TestTestClockCreateParametersAndLimit(t *testing.T) {
 	r.must(create(""), 200)
 	if p := create(""); p.Code != 400 || !strings.Contains(p.Raw, "at most 3 subscriptions") {
 		t.Errorf("fourth subscription: %d %s", p.Code, p.Raw)
+	}
+}
+
+func TestTestClockFrozenTimeAndAdvancing(t *testing.T) {
+	r := newClockRig(t)
+	const path = "/v1/test_helpers/test_clocks"
+	for _, v := range []string{"0", "-1"} {
+		got := r.must(r.stripe("POST", path, "frozen_time="+v), 400)
+		if dig(got, "error", "param") != "frozen_time" {
+			t.Errorf("param: %v", got)
+		}
+	}
+	sub := r.subscribe(r.customer("pm_card_visa"), "&trial_period_days=1")
+	advance := func() reply {
+		return r.stripe("POST", path+"/"+r.clock+"/advance", fmt.Sprintf("frozen_time=%d", r.start+2*oneDay))
+	}
+	if r.must(advance(), 200)["status"] != "advancing" {
+		t.Fatal("not advancing")
+	}
+	r.must(advance(), 400)
+	if got := r.sub(str(sub["id"])); got["status"] != "trialing" || periodEnd(got) != periodEnd(sub) || dig(got, "latest_invoice", "id") != sub["latest_invoice"] {
+		t.Error("subscription changed before clock work ran")
+	}
+}
+
+func TestTestClockRetrySwitchToSmart(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	sub := r.subscribe(cus, "")
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	if _, err := r.set.Trigger("stripe", "retry_settings", map[string]any{"days": []any{10.0}}); err != nil {
+		t.Fatal(err)
+	}
+	first := periodEnd(sub) + 3600
+	r.runTo(first)
+	if _, err := r.set.Trigger("stripe", "retry_settings", nil); err != nil {
+		t.Fatal(err)
+	}
+	now := first + 10*oneDay
+	r.runTo(now)
+	inv := asMap(r.sub(str(sub["id"]))["latest_invoice"])
+	if toInt(inv["attempt_count"]) != 2 || toInt(inv["next_payment_attempt"]) != now+smartWindow/smartRetries {
+		t.Errorf("attempts %v next %v", inv["attempt_count"], inv["next_payment_attempt"])
+	}
+}
+
+func TestTestClockMoveOverdueJobs(t *testing.T) {
+	r := newClockRig(t)
+	cus := str(r.must(r.stripe("POST", "/v1/customers", ""), 200)["id"])
+	r.switchCard(cus, "pm_card_visa")
+	later := r.subscribe(cus, "&trial_period_days=2")
+	earlier := r.subscribe(cus, "&trial_period_days=1")
+	frozen := r.set.Now().Unix() + 3*oneDay
+	r.clock = str(r.must(r.stripe("POST", "/v1/test_helpers/test_clocks", fmt.Sprintf("customer=%s&frozen_time=%d", cus, frozen)), 200)["id"])
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	got := srv.pending(r.clock)
+	srv.mu.Unlock()
+	if len(got) != 2 || !strings.HasSuffix(got[0], str(earlier["id"])) || !strings.HasSuffix(got[1], str(later["id"])) {
+		t.Fatalf("order %v", got)
+	}
+	r.runTo(frozen + 1)
+	for _, sub := range []object{earlier, later} {
+		inv := asMap(r.sub(str(sub["id"]))["latest_invoice"])
+		if toInt(inv["created"]) != frozen || inv["status"] != "draft" {
+			t.Errorf("invoice created %v status %v", inv["created"], inv["status"])
+		}
+	}
+}
+
+func TestTestClockInvoiceCardAndActionRequired(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	sub := r.subscribe(cus, "")
+	id := str(sub["id"])
+	r.switchCard(cus, "pm_card_authenticationRequired")
+	r.runTo(periodEnd(sub) + 3600)
+	events := r.events()
+	i := slices.Index(events, "invoice.payment_failed")
+	if i < 0 || i+1 >= len(events) || events[i+1] != "invoice.payment_action_required" {
+		t.Errorf("event order %v", events)
+	}
+	inv := asMap(r.sub(id)["latest_invoice"])
+	pm := r.must(r.stripe("POST", "/v1/payment_methods/pm_card_visa/attach", "customer="+cus), 200)
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	srv.prov.(*stripe).objs[str(inv["id"])]["default_payment_method"] = pm["id"]
+	srv.mu.Unlock()
+	r.runTo(toInt(inv["next_payment_attempt"]))
+	if dig(r.sub(id), "latest_invoice", "status") != "paid" {
+		t.Error("retry ignored invoice payment method")
+	}
+}
+
+func TestTestClockCheckoutSubscriptionLimit(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	cs := r.must(r.stripe("POST", "/v1/checkout/sessions", "mode=subscription&success_url=http://shop.example/ok&customer="+cus+"&line_items[0][quantity]=1&line_items[0][price]="+r.price), 200)
+	for i := 0; i < 3; i++ {
+		r.subscribe(cus, "")
+	}
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	s := srv.prov.(*stripe)
+	before := len(s.order)
+	if why := s.paySession(s.objs[str(cs["id"])], testCards[cardGood], "", false); !strings.Contains(why, "at most 3 subscriptions") || len(s.order) != before {
+		t.Fatalf("checkout: %q created %d objects", why, len(s.order)-before)
+	}
+}
+
+func TestTestClockIncompleteExpiry(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_chargeCustomerFail")
+	sub := r.subscribe(cus, "")
+	paid := r.subscribe(cus, "")
+	id := str(sub["id"])
+	expiry := r.start + 23*3600
+	r.runTo(expiry - 1)
+	if got := r.sub(id); got["status"] != "incomplete" || dig(got, "latest_invoice", "status") != "open" {
+		t.Fatal("expired early")
+	}
+	r.switchCard(cus, "pm_card_visa")
+	r.must(r.stripe("POST", "/v1/invoices/"+str(paid["latest_invoice"])+"/pay", ""), 200)
+	r.runTo(expiry)
+	if got := r.sub(id); got["status"] != "incomplete_expired" || dig(got, "latest_invoice", "status") != "void" || toInt(dig(got, "latest_invoice", "status_transitions", "voided_at")) != expiry {
+		t.Errorf("expiry: %v %v", got["status"], dig(got, "latest_invoice", "status"))
+	}
+	if got := r.sub(str(paid["id"])); got["status"] != "active" || dig(got, "latest_invoice", "status") != "paid" {
+		t.Error("expired paid subscription")
+	}
+	var voided, updated bool
+	for _, e := range asList(r.must(r.stripe("GET", "/v1/events?limit=100", ""), 200)["data"]) {
+		if dig(e, "type") == "invoice.voided" && dig(e, "data", "object", "id") == sub["latest_invoice"] {
+			voided = true
+		}
+		if dig(e, "type") == "customer.subscription.updated" && dig(e, "data", "object", "id") == id && dig(e, "data", "previous_attributes", "status") == "incomplete" {
+			updated = true
+		}
+	}
+	if !voided || !updated {
+		t.Errorf("voided=%t updated=%t", voided, updated)
+	}
+}
+
+func TestAdvanceTimeIncompleteExpiry(t *testing.T) {
+	r := newClockRig(t)
+	cus := str(r.must(r.stripe("POST", "/v1/customers", ""), 200)["id"])
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	sub := r.subscribe(cus, "")
+	if _, err := r.set.advanceTime(map[string]any{"by": "23h"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.sub(str(sub["id"])); got["status"] != "incomplete_expired" || dig(got, "latest_invoice", "status") != "void" {
+		t.Fatal("shared clock did not expire first invoice")
+	}
+}
+
+func TestTestClockMoveOverdueRetryAndFinalization(t *testing.T) {
+	r := newClockRig(t)
+	cus := str(r.must(r.stripe("POST", "/v1/customers", ""), 200)["id"])
+	r.switchCard(cus, "pm_card_visa")
+	first := r.subscribe(cus, "")
+	second := r.subscribe(cus, "&trial_period_days=1")
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	if _, err := r.set.Trigger("stripe", "renew", map[string]any{"subscription": first["id"]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.set.advanceTime(map[string]any{"by": "1d"}); err != nil {
+		t.Fatal(err)
+	}
+	a := asMap(r.sub(str(first["id"]))["latest_invoice"])
+	b := asMap(r.sub(str(second["id"]))["latest_invoice"])
+	if a["status"] != "open" || b["status"] != "draft" || toInt(a["next_payment_attempt"]) <= toInt(b["automatically_finalizes_at"]) {
+		t.Fatal("expected draft finalization before retry")
+	}
+	frozen := r.set.Now().Unix() + 2*oneDay
+	r.clock = str(r.must(r.stripe("POST", "/v1/test_helpers/test_clocks", fmt.Sprintf("customer=%s&frozen_time=%d", cus, frozen)), 200)["id"])
+	r.switchCard(cus, "pm_card_visa")
+	r.runTo(frozen + 1)
+	var ids []string
+	for _, e := range asList(r.must(r.stripe("GET", "/v1/events?limit=100", ""), 200)["data"]) {
+		if dig(e, "type") == "invoice.paid" && toInt(dig(e, "created")) == frozen {
+			ids = append(ids, str(dig(e, "data", "object", "id")))
+		}
+	}
+	// Events are listed newest first.
+	if !slices.Equal(ids, []string{str(a["id"]), str(b["id"])}) {
+		t.Fatalf("paid at frozen_time, newest first: %v", ids)
+	}
+}
+
+func TestScheduleCustomRetryAlwaysFuture(t *testing.T) {
+	r := newClockRig(t)
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	s := srv.prov.(*stripe)
+	s.at = r.start
+	s.objs["sub"] = object{"object": "subscription"}
+	// The settings API rejects zero. Even an invalid internal setting
+	// cannot spin the scheduler at the time of the failed attempt.
+	s.retry.days = []int{0}
+	inv := object{"id": "in", "_sub": "sub", "attempt_count": 1}
+	s.dunning(inv, object{})
+	if toInt(inv["next_payment_attempt"]) <= r.start {
+		t.Fatal("custom retry was not in the future")
 	}
 }

@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -90,35 +91,52 @@ func periodEnd(sub object) int64 {
 // warning three days before), or its renewal. A subscription plans one next
 // step at a time; each step plans the one after it.
 func (s *stripe) planSub(sub object) {
-	line := str(sub["test_clock"])
 	id := str(sub["id"])
 	switch sub["status"] {
+	case "incomplete":
+		inv := s.get(str(sub["latest_invoice"]), "invoice")
+		if inv == nil || inv["billing_reason"] != "subscription_create" || toInt(inv["attempt_count"]) == 0 || sub["_planned"] == "expiry" {
+			return
+		}
+		if s.scheduleFor(sub, toInt(sub["created"])+23*3600, "incomplete expires "+id, func() {
+			if sub["status"] != "incomplete" {
+				return
+			}
+			delete(sub, "_planned")
+			sub["status"] = "incomplete_expired"
+			if inv["status"] == "open" {
+				s.voidInvoice(nil, inv)
+			}
+			s.emit("customer.subscription.updated", sub, object{"status": "incomplete"})
+		}) {
+			sub["_planned"] = "expiry"
+		}
 	case "trialing":
 		end := toInt(sub["trial_end"])
 		key := fmt.Sprintf("trial:%d", end)
 		if sub["_planned"] == key {
 			return
 		}
-		sub["_planned"] = key
 		// customer.subscription.trial_will_end comes three days before, the
 		// default notification window (docs.stripe.com/billing/testing).
 		if warn := end - 3*86400; warn > s.now() {
-			s.schedule(line, warn, "trial_will_end "+id, func() {
-				if sub["status"] == "trialing" && toInt(sub["trial_end"]) == end && str(sub["test_clock"]) == line {
+			s.scheduleFor(sub, warn, "trial_will_end "+id, func() {
+				if sub["status"] == "trialing" && toInt(sub["trial_end"]) == end {
 					s.emit("customer.subscription.trial_will_end", sub, nil)
 				}
 			})
 		}
-		s.schedule(line, end, "trial ends "+id, func() { s.trialEnds(sub, end, line) })
+		if s.scheduleFor(sub, end, "trial ends "+id, func() { s.trialEnds(sub, end) }) {
+			sub["_planned"] = key
+		}
 	case "active", "past_due", "unpaid":
 		end := periodEnd(sub)
 		key := fmt.Sprintf("renew:%d", end)
 		if end == 0 || sub["_planned"] == key {
 			return
 		}
-		sub["_planned"] = key
-		s.schedule(line, end, "renewal "+id, func() {
-			if periodEnd(sub) != end || str(sub["test_clock"]) != line {
+		if s.scheduleFor(sub, end, "renewal "+id, func() {
+			if periodEnd(sub) != end {
 				return // moved on, ended, or replanned
 			}
 			delete(sub, "_planned")
@@ -126,18 +144,46 @@ func (s *stripe) planSub(sub object) {
 			case "active", "past_due", "unpaid":
 				s.renewPeriod(sub, true)
 			}
-		})
+		}) {
+			sub["_planned"] = key
+		}
 	}
 }
 
-// schedule plans work on the service's schedule. A full schedule is not
-// silent: the problem goes to the session log through Warn.
-func (s *stripe) schedule(line string, at int64, name string, f func()) {
-	if err := s.srv.plan(line, at, name, f); err != nil {
-		if w := s.srv.set.opts.Warn; w != nil {
-			w(s.srv.cfg.Name, err.Error()+": "+name+" was not scheduled")
-		}
+// scheduleFor records the customer so its work can move intact to a test clock.
+func (s *stripe) scheduleFor(o object, at int64, name string, f func()) bool {
+	if !s.schedule(str(o["test_clock"]), at, name, f) {
+		return false
 	}
+	jobs := s.srv.jobs
+	jobs[len(jobs)-1].owner = str(o["customer"])
+	return true
+}
+
+func (s *stripe) schedule(line string, at int64, name string, f func()) bool {
+	srv := s.srv
+	if line != "" {
+		at = max(at, toInt(s.objs[line]["frozen_time"]))
+	}
+	if err := srv.plan(line, at, name, f); err != nil {
+		msg := err.Error() + ": " + name + " was not scheduled"
+		if srv.request != nil {
+			srv.request.Note("%s", msg)
+		} else {
+			srv.set.mu.Lock()
+			srv.scheduleWarnings = append(srv.scheduleWarnings, msg)
+			if len(srv.scheduleWarnings) > maxCalls {
+				srv.scheduleWarnings = srv.scheduleWarnings[1:]
+			}
+			srv.set.mu.Unlock()
+			srv.set.record(&Call{At: time.Unix(s.now(), 0).UTC().Format(time.RFC3339), Service: srv.cfg.Name, Method: "SCHEDULE", Path: name, Status: 501, Notes: []string{msg}})
+		}
+		if w := srv.set.opts.Warn; w != nil {
+			w(srv.cfg.Name, msg)
+		}
+		return false
+	}
+	return true
 }
 
 // trialEnds is the end of a trial. With a payment method the subscription
@@ -145,8 +191,8 @@ func (s *stripe) schedule(line string, at int64, name string, f func()) {
 // trial_settings.end_behavior.missing_payment_method says
 // (docs.stripe.com/billing/subscriptions/trials/free-trials): cancel, pause, or
 // create_invoice, which leaves it past_due with the invoice open.
-func (s *stripe) trialEnds(sub object, end int64, line string) {
-	if sub["status"] != "trialing" || toInt(sub["trial_end"]) != end || str(sub["test_clock"]) != line {
+func (s *stripe) trialEnds(sub object, end int64) {
+	if sub["status"] != "trialing" || toInt(sub["trial_end"]) != end {
 		return
 	}
 	delete(sub, "_planned")
@@ -170,11 +216,10 @@ func (s *stripe) trialEnds(sub object, end int64, line string) {
 // planFinalization collects a scheduled invoice using the payment method
 // available when the draft window closes.
 func (s *stripe) planFinalization(inv object) {
-	line := str(inv["test_clock"])
 	at := toInt(inv["automatically_finalizes_at"])
-	s.schedule(line, at, "finalize "+str(inv["id"]), func() {
+	s.scheduleFor(inv, at, "finalize "+str(inv["id"]), func() {
 		sub := s.get(str(inv["_sub"]), "subscription")
-		if sub == nil || str(inv["test_clock"]) != line || inv["status"] != "draft" || inv["automatically_finalizes_at"] != at {
+		if sub == nil || inv["status"] != "draft" || inv["automatically_finalizes_at"] != at {
 			return
 		}
 		if inv["auto_advance"] != true || sub["status"] != "active" && sub["status"] != "past_due" {
@@ -208,30 +253,35 @@ func (s *stripe) dunning(inv, pi object) (exhausted bool) {
 	if r := s.retry; r.days == nil {
 		if n <= smartRetries {
 			next = toInt(inv["_first_fail"]) + int64(n)*smartWindow/smartRetries
+			if next <= now {
+				next = now + smartWindow/smartRetries
+			}
 		}
 	} else if n <= len(r.days) {
-		next = now + int64(r.days[n-1])*86400
+		next = now + int64(max(1, r.days[n-1]))*86400
 	}
 	if next == 0 {
 		inv["next_payment_attempt"] = nil
 		return true
 	}
 	inv["next_payment_attempt"] = next
-	s.planRetry(inv)
+	if !s.planRetry(inv) {
+		inv["next_payment_attempt"], inv["_unscheduled"] = nil, true
+	} else {
+		delete(inv, "_unscheduled")
+	}
 	return false
 }
 
-// Moving an invoice to another clock preserves the original retry deadline.
-func (s *stripe) planRetry(inv object) {
-	line := str(inv["test_clock"])
+func (s *stripe) planRetry(inv object) bool {
 	next := toInt(inv["next_payment_attempt"])
 	invID := str(inv["id"])
-	s.schedule(line, next, "retry "+invID, func() {
+	return s.scheduleFor(inv, next, "retry "+invID, func() {
 		sub := s.get(str(inv["_sub"]), "subscription")
-		if sub == nil || sub["status"] != "past_due" || inv["status"] != "open" || str(sub["test_clock"]) != line || toInt(inv["next_payment_attempt"]) != next {
+		if sub == nil || sub["status"] != "past_due" || inv["status"] != "open" || toInt(inv["next_payment_attempt"]) != next {
 			return
 		}
-		pm := s.subPM(sub)
+		pm := s.invoicePM(inv)
 		if pm == "" || pm == str(inv["_hard_pm"]) {
 			// After a hard decline the retry counts and charges nothing until
 			// there is a new payment method.
@@ -270,6 +320,9 @@ func (s *stripe) createClock(q *Req) Reply {
 	if !ok {
 		return s.missing("frozen_time")
 	}
+	if frozen <= 0 {
+		return s.err(400, "invalid_request_error", "", "frozen_time", "frozen_time must be positive.")
+	}
 	var cus object
 	if id := s.text(q, "customer"); id != "" {
 		cus = s.get(id, "customer")
@@ -285,30 +338,32 @@ func (s *stripe) createClock(q *Req) Reply {
 			return s.err(400, "invalid_request_error", "", "frozen_time", "A test clock for an existing customer can't start in the past.")
 		}
 		if len(s.subsOf(id)) > clockSubs {
-			return s.err(400, "invalid_request_error", "", "customer", fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs))
+			return s.err(400, "invalid_request_error", "", "customer", clockSubLimit())
 		}
 	}
 	c := s.newClock(frozen, s.text(q, "name"))
 	s.emit("test_helpers.test_clock.created", c, nil)
 	if cus != nil {
 		cus["test_clock"] = c["id"]
-		defer s.on(str(c["id"]))()
 		for _, oid := range s.order {
-			inv := s.get(oid, "invoice")
-			if inv == nil || inv["customer"] != cus["id"] {
-				continue
-			}
-			inv["test_clock"] = c["id"]
-			if inv["status"] == "open" && inv["next_payment_attempt"] != nil {
-				s.planRetry(inv)
-			}
-			if inv["status"] == "draft" && inv["automatically_finalizes_at"] != nil {
-				s.planFinalization(inv)
+			o := s.objs[oid]
+			if o["customer"] == cus["id"] && (o["object"] == "subscription" || o["object"] == "invoice") {
+				o["test_clock"] = c["id"]
 			}
 		}
-		for _, sub := range s.subsOf(str(cus["id"])) {
-			sub["test_clock"], sub["_planned"] = c["id"], nil
-			s.planSub(sub)
+		// Move the jobs themselves, preserving deadline order even when
+		// several overdue jobs now share the same frozen time.
+		srv := s.srv
+		var moved []*job
+		for _, j := range srv.jobs {
+			if j.line == "" && j.owner == str(cus["id"]) {
+				moved = append(moved, j)
+			}
+		}
+		slices.SortStableFunc(moved, func(a, b *job) int { return cmp.Compare(a.at, b.at) })
+		for _, j := range moved {
+			srv.jobSeq++
+			j.line, j.at, j.seq = str(c["id"]), max(frozen, j.at), srv.jobSeq
 		}
 	}
 	return s.done(q, c)

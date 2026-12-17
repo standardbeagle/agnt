@@ -437,6 +437,8 @@ func detach(r Reply) Reply {
 }
 
 func (srv *Server) run(q *Req, op *Op) Reply {
+	srv.request = q
+	defer func() { srv.request = nil }()
 	if stop := srv.prov.Before(q); stop != nil {
 		return *stop
 	}

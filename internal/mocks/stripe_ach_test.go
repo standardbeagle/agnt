@@ -27,7 +27,7 @@ const achPI = "amount=2000&currency=usd&allowed_payment_method_types[0]=us_bank_
 // A bank account entered by hand is verified with microdeposits before the
 // debit; the debit is processing, then succeeds.
 func TestACHMicrodepositsThenProcessing(t *testing.T) {
-	r := newRig(t, "stripe")
+	r := newScheduleRig(t)
 	pi := r.must(r.stripe("POST", "/v1/payment_intents", achPI), 200)
 	id := str(pi["id"])
 	acct := "&payment_method_data[type]=us_bank_account&payment_method_data[us_bank_account][account_number]=000123456789&payment_method_data[us_bank_account][routing_number]=110000000&payment_method_data[us_bank_account][account_holder_type]=individual"
@@ -55,7 +55,7 @@ func TestACHMicrodepositsThenProcessing(t *testing.T) {
 // The published failing accounts are processing first, then fail with the
 // documented code; the token accounts need no microdeposits.
 func TestACHTokensFailLater(t *testing.T) {
-	r := newRig(t, "stripe")
+	r := newScheduleRig(t)
 	for tok, code := range map[string]string{"accountClosed": "account_closed", "insufficientFunds": "insufficient_funds", "debitNotAuthorized": "debit_not_authorized", "noAccount": "no_account"} {
 		pi := r.must(r.stripe("POST", "/v1/payment_intents", achPI+"&confirm=true&payment_method=pm_usBankAccount_"+tok), 200)
 		if pi["status"] != "processing" {
@@ -85,7 +85,7 @@ func TestACHTokensFailLater(t *testing.T) {
 
 // Too many wrong amounts end the verification.
 func TestACHMicrodepositAttempts(t *testing.T) {
-	r := newRig(t, "stripe")
+	r := newScheduleRig(t)
 	acct := "&payment_method_data[type]=us_bank_account&payment_method_data[us_bank_account][account_number]=000123456789&payment_method_data[us_bank_account][routing_number]=110000000&payment_method_data[billing_details][name]=J"
 	pi := r.must(r.stripe("POST", "/v1/payment_intents", achPI+"&confirm=true"+acct), 200)
 	id := str(pi["id"])
@@ -123,5 +123,31 @@ func TestACHRenewalOnTestClock(t *testing.T) {
 	got = r.sub(id)
 	if got["status"] != "past_due" || toInt(dig(got, "latest_invoice", "next_payment_attempt")) != frozen+smartWindow/smartRetries {
 		t.Fatalf("bank failure: %v, retry %v", got["status"], dig(got, "latest_invoice", "next_payment_attempt"))
+	}
+}
+
+func TestACHTimeoutOnlyForSameVerification(t *testing.T) {
+	r := newScheduleRig(t)
+	var ids []string
+	for i := 0; i < 3; i++ {
+		pi := r.must(r.stripe("POST", "/v1/payment_intents", achPI+"&confirm=true&payment_method_data[type]=us_bank_account&payment_method_data[us_bank_account][account_number]=000123456789&payment_method_data[us_bank_account][routing_number]=110000000&payment_method_data[billing_details][name]=J"), 200)
+		id := str(pi["id"])
+		ids = append(ids, id)
+		r.must(r.stripe("POST", "/v1/payment_intents/"+id+"/verify_microdeposits", "descriptor_code=SM44DD"), 200)
+	}
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	s := srv.prov.(*stripe)
+	s.objs[ids[0]]["payment_method"] = s.objs[ids[1]]["payment_method"]
+	s.objs[ids[1]]["next_action"] = object{"type": "redirect_to_url"}
+	srv.mu.Unlock()
+	pi := r.waitPI(ids[2], "requires_payment_method")
+	if dig(pi, "last_payment_error", "code") != "payment_method_microdeposit_verification_timeout" {
+		t.Error("unchanged verification did not time out")
+	}
+	for _, id := range ids[:2] {
+		if got := r.must(r.stripe("GET", "/v1/payment_intents/"+id, ""), 200)["status"]; got != "requires_action" {
+			t.Errorf("stale timeout changed %s to %v", id, got)
+		}
 	}
 }

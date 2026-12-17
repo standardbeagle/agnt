@@ -300,6 +300,12 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"payment_behavior": {"default_incomplete"}, "trial_settings[end_behavior][missing_payment_method]": {"pause"}}, "")
 		s.planID, _ = sub["id"].(string)
 		s.plan = "trialing"
+		if s.bugs["second_subscription"] {
+			extra, _, _ := s.stripeCall("POST", "/v1/subscriptions", url.Values{"customer": {fmt.Sprint(c["id"])}, "items[0][price]": {"price_plan"}, "payment_behavior": {"default_incomplete"}}, "")
+			if extra != 200 {
+				code = extra
+			}
+		}
 		reply(code, map[string]any{"id": "acct1"})
 	case p == "/account/acct1":
 		plan := s.plan
@@ -645,6 +651,7 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"renewal-retry-recovers", "grants_on_period_change", "Nothing is granted for a failed renewal"},
 		{"trial-ends-no-card", "always_ended", "The app shows the trial before it ends"},
 		{"renewal-retry-recovers", "double_provisions", "The recovered period is granted once"},
+		{"dunning-unpaid", "grants_on_period_change", "Nothing is granted for the failed renewal"},
 		{"dunning-unpaid", "keeps_access_after_unpaid", "Access ends when the subscription is unpaid"},
 		{"trial-ends-no-card", "ignores_trial_end", "The app no longer treats the trial as running"},
 		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
@@ -742,4 +749,42 @@ func TestPlaybookRefusals(t *testing.T) {
 			t.Errorf("%s: %v", body, err)
 		}
 	}
+}
+
+func TestSchedulePlaybookFirstTrial(t *testing.T) {
+	if rep := play(t, openShop(t, false, "second_subscription"), "trial-ends-no-card", 42); rep.Result != "passed" {
+		t.Fatal(dump(rep))
+	}
+}
+
+func TestSchedulePlaybookCap(t *testing.T) {
+	old := maxDue
+	maxDue = 1
+	defer func() { maxDue = old }()
+	rep := play(t, openShop(t, false), "trial-ends-no-card", 42)
+	if rep.Result != "could_not_run" || !strings.Contains(rep.Reason, "did not run") {
+		t.Fatal(dump(rep))
+	}
+}
+
+func TestScheduleRecoveryRequiresOneChargeOnFailedInvoice(t *testing.T) {
+	inv := object{"object": "invoice", "_pi": "pi_failed", "status": "paid", "attempt_count": 2}
+	sub := object{"status": "active"}
+	s := &stripe{objs: map[string]object{"in_failed": inv, "ch_other": {"object": "charge", "payment_intent": "pi_other", "status": "succeeded"}}}
+	check := func(want bool) {
+		t.Helper()
+		if err := s.checkRecovery(sub, "in_failed"); (err == nil) != want {
+			t.Fatalf("want recovery %t, got %v", want, err)
+		}
+	}
+	check(false)
+	s.objs["ch_one"] = object{"object": "charge", "payment_intent": "pi_failed", "status": "succeeded"}
+	check(true)
+	inv["status"] = "open"
+	check(false)
+	inv["status"], inv["attempt_count"] = "paid", 1
+	check(false)
+	inv["attempt_count"] = 2
+	s.objs["ch_two"] = clone(s.objs["ch_one"]).(object)
+	check(false)
 }

@@ -145,9 +145,9 @@ func (s *stripe) verifyMicrodeposits(q *Req) Reply {
 		return r
 	case "timeout":
 		// The customer did not verify within ten days.
-		id := str(pi["id"])
+		id, method := str(pi["id"]), pi["payment_method"]
 		s.srv.after(asyncDelay, func() {
-			if p := s.objs[id]; p != nil && p["status"] == "requires_action" {
+			if p := s.objs[id]; p != nil && p["status"] == "requires_action" && p["payment_method"] == method && dig(p, "next_action", "type") == "verify_with_microdeposits" {
 				s.achFailed(p, s.objs[str(p["payment_method"])], "payment_method_microdeposit_verification_timeout", "Microdeposit timeout. Customer hasn't verified their bank account within the required 10 day period.")
 			}
 		})

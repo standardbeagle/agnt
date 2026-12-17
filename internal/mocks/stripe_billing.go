@@ -445,7 +445,11 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 	if cs["status"] != "open" {
 		return "This checkout session is no longer open."
 	}
-	defer s.on(s.lineOf(str(cs["customer"])))()
+	line := s.lineOf(str(cs["customer"]))
+	if cs["mode"] == "subscription" && line != "" && len(s.subsOf(str(cs["customer"]))) >= clockSubs {
+		return clockSubLimit()
+	}
+	defer s.on(line)()
 	kind := orDefault(c.kind, "card")
 	if !slices.Contains(strs(asList(cs["payment_method_types"])), kind) {
 		return "This checkout session does not take " + kind + "; its payment_method_types are " + strings.Join(strs(asList(cs["payment_method_types"])), ", ") + "."
@@ -609,6 +613,10 @@ func (s *stripe) subPM(sub object) string {
 	return str(dig(s.objs[str(sub["customer"])], "invoice_settings", "default_payment_method"))
 }
 
+func clockSubLimit() string {
+	return fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs)
+}
+
 func (s *stripe) createSub(q *Req) Reply {
 	cus, bad := s.customer(q)
 	if bad != nil {
@@ -620,7 +628,7 @@ func (s *stripe) createSub(q *Req) Reply {
 	if line := s.lineOf(cus); line != "" {
 		defer s.on(line)()
 		if len(s.subsOf(cus)) >= clockSubs {
-			return s.err(400, "invalid_request_error", "", "customer", fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs))
+			return s.err(400, "invalid_request_error", "", "customer", clockSubLimit())
 		}
 	}
 	for _, k := range []string{"billing_cycle_anchor", "cancel_at", "pause_collection"} {
@@ -820,7 +828,13 @@ func (s *stripe) invoiceFailed(pi object) {
 	retryable := inv["_sub"] != nil && inv["billing_reason"] != "subscription_create" && inv["collection_method"] == "charge_automatically"
 	exhausted := counted && retryable && s.dunning(inv, pi)
 	s.emit("invoice.payment_failed", inv, nil)
+	if inv["_automatic"] == true && dig(pi, "last_payment_error", "code") == "authentication_required" {
+		s.emit("invoice.payment_action_required", inv, nil)
+	}
 	sub := s.objs[str(inv["_sub"])]
+	if sub != nil && sub["status"] == "incomplete" && inv["billing_reason"] == "subscription_create" {
+		s.planSub(sub)
+	}
 	if sub != nil && sub["status"] == "active" {
 		sub["status"] = "past_due"
 		s.emit("customer.subscription.updated", sub, object{"status": "active"})

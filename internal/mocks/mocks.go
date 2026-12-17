@@ -283,8 +283,10 @@ type Server struct {
 	gen      int // bumped by reset: delayed work of an older state is dropped
 	shut     bool
 	// jobs is work scheduled for a later time on the mock clock (clock.go).
-	jobs   []*job
-	jobSeq int
+	jobs             []*job
+	request          *Req     // current operation under srv.mu
+	scheduleWarnings []string // protected by set.mu with the call log
+	jobSeq           int
 }
 
 // after runs f under the service's lock once d has passed: a bank that
@@ -492,6 +494,9 @@ func (s *Set) Reset(seed uint64) {
 	}
 	s.faultWarnings.Clear()
 	s.mu.Lock()
+	for _, srv := range s.servers {
+		srv.scheduleWarnings = nil
+	}
 	s.calls, s.offset, s.pin = nil, 0, time.Time{}
 	s.logGen.Add(1)
 	s.mu.Unlock()
@@ -572,6 +577,7 @@ func (s *Set) State() State {
 
 // ServiceStatus is one service's address and how to use it.
 type ServiceStatus struct {
+	ScheduleWarnings []string `json:"schedule_warnings,omitempty"`
 	Info
 	URL     string            `json:"url"`
 	Webhook string            `json:"webhook,omitempty"` // its password, if any, shown as xxxxx
@@ -585,6 +591,9 @@ func (s *Set) Status() []ServiceStatus {
 	for _, n := range s.order {
 		srv := s.servers[n]
 		st := ServiceStatus{Info: srv.prov.Info(), URL: srv.URL(), Webhook: redactedURL(srv.cfg.Webhook), Events: srv.cfg.Events, Env: map[string]string{}}
+		s.mu.Lock()
+		st.ScheduleWarnings = append([]string(nil), srv.scheduleWarnings...)
+		s.mu.Unlock()
 		for _, kv := range srv.env() {
 			st.Env[kv[0]] = kv[1]
 		}
