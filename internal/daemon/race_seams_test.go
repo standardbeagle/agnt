@@ -304,7 +304,10 @@ func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
 	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
 		t.Fatalf("reset: %+v", rep)
 	}
-	ea, eb := w.actors["ea"], w.actors["eb"]
+	ea, eb, jc := w.actors["ea"], w.actors["eb"], w.actors["jc"]
+	// The fixture parks c's register at session.register.begin, and one actor parks at a point at a
+	// time: let it finish so the reconnect below can reach that point.
+	mustAdvance(t, jc, "end")
 	// r is already registered in the project; its client reconnects naming no project. (The fixture
 	// parks session c's register, which holds c's session gate, so this uses another code.)
 	c := &Session{Code: "r", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive}
@@ -317,7 +320,6 @@ func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
 		return err
 	})
 	w.actors["rc"] = rc
-	mustAdvance(t, rc, "session.register.begin")
 	mustAdvance(t, eb, "end")
 	mustAdvance(t, ea, "session.cleanup.locked")
 	if err := tryAdvance(rc, "session.register.locked", "end"); err == nil {
