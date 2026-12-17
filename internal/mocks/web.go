@@ -127,6 +127,9 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 	if event == "webhooks_hold" || event == "webhooks_release" {
 		return s.webhookControl(service, event, params)
 	}
+	if event == "advance_time" {
+		return s.advanceTime(params)
+	}
 	if ev, ok := srv.prov.(eventer); ok {
 		if !s.advanced() {
 			return nil, fmt.Errorf("the %s event %s %s", service, event, proGate)
@@ -140,11 +143,11 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 			}
 			return out, err
 		}
-		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds); postmark has %s", service, event, pmEvents)
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds), and advance_time (by: seconds or a duration such as 3d); postmark has %s", service, event, pmEvents)
 	}
 	st, _ := srv.prov.(*stripe)
 	if st == nil || event != "dispute" && event != "renew" {
-		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds); stripe also has dispute (charge, reason) and renew (subscription; retries_exhausted: true ends a past_due one's dunning with outcome cancel, unpaid or past_due, the three settings Stripe offers)", service, event)
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds), and advance_time (by: seconds or a duration such as 3d); stripe also has dispute (charge, reason) and renew (subscription; retries_exhausted: true ends a past_due one's dunning with outcome cancel, unpaid or past_due, the three settings Stripe offers)", service, event)
 	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()

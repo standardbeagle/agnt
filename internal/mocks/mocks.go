@@ -259,7 +259,9 @@ type Set struct {
 	calls   []*Call
 	callSeq int
 	offset  time.Duration
-	runs    runState
+	// pin is the clock's time while a scheduled job runs (clock.go).
+	pin  time.Time
+	runs runState
 }
 
 // Server is one running service.
@@ -279,6 +281,9 @@ type Server struct {
 	inflight map[string]bool
 	gen      int // bumped by reset: delayed work of an older state is dropped
 	shut     bool
+	// jobs is work scheduled for a later time on the mock clock (clock.go).
+	jobs   []*job
+	jobSeq int
 }
 
 // after runs f under the service's lock once d has passed: a bank that
@@ -458,6 +463,9 @@ func (srv *Server) URL() string {
 func (s *Set) Now() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.pin.IsZero() {
+		return s.pin
+	}
 	return time.Now().Add(s.offset)
 }
 
@@ -477,12 +485,13 @@ func (s *Set) Reset(seed uint64) {
 		srv.prov.Reset()
 		srv.gen++
 		srv.idem, srv.keys, srv.inflight = map[string]*idemEntry{}, nil, map[string]bool{}
+		srv.jobs = nil
 		srv.mu.Unlock()
 		srv.faults.Clear()
 	}
 	s.faultWarnings.Clear()
 	s.mu.Lock()
-	s.calls, s.offset = nil, 0
+	s.calls, s.offset, s.pin = nil, 0, time.Time{}
 	s.logGen.Add(1)
 	s.mu.Unlock()
 	s.changed()
