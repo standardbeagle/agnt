@@ -235,98 +235,7 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 			}
 
 		case "style-edit":
-			b.WriteString("\nstyle-edit: " + att.Selector + "\n")
-			if att.StyleElementGone {
-				b.WriteString("  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below\n")
-			}
-			if el := att.StyleElement; el != nil {
-				b.WriteString("  element: " + describeStyleElement(el) + "\n")
-			}
-			for _, ch := range att.StyleChanges {
-				scope := ch.Scope
-				if scope == "" {
-					scope = "inline"
-				}
-				how := ""
-				switch ch.Resize {
-				case "move":
-					how = ", moved with the drag handle"
-				case "":
-				default:
-					how = ", resized with the handles"
-				}
-				b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)%s\n", ch.Property, ch.Original, ch.Current, scope, how))
-				if ch.Resize == "move" && ch.Property == "transform" {
-					b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
-				}
-				if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
-					b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
-				}
-				if ch.Token != "" {
-					b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
-				}
-				if ch.TracksNote != "" {
-					b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
-				}
-				for _, ol := range ch.LayersOff {
-					if ol.CSS != "" {
-						b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
-					}
-				}
-				if ch.FontNote != "" {
-					b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
-				}
-				if src := ch.Source; src != nil {
-					switch {
-					case src.Selector != "":
-						where := src.Selector
-						if src.NestedIn != "" {
-							where += " (nested inside " + src.NestedIn + ")"
-						}
-						if src.Sheet != "" {
-							where += " in " + src.Sheet
-						}
-						if src.Media != "" {
-							where += " (inside " + src.Media + ")"
-						}
-						imp := ""
-						if src.Important {
-							imp = " !important"
-						}
-						prop := ch.Property
-						via := ""
-						if src.Via != "" {
-							prop = src.Via
-							via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
-						}
-						base := ""
-						if src.Base {
-							base = fmt.Sprintf("; there is no %s rule for it yet", scope)
-						}
-						b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
-						if src.Shared > 0 {
-							b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
-						}
-					case src.Unreadable > 0:
-						b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
-					case src.None:
-						b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
-					}
-				}
-			}
-			if att.ReactComponent != "" {
-				b.WriteString("  component: " + att.ReactComponent)
-				if att.ReactSource != "" {
-					b.WriteString(" (" + att.ReactSource + ")")
-				}
-				b.WriteString("\n")
-			}
-			if att.ScreenshotBefore != "" {
-				b.WriteString("  before: " + att.ScreenshotBefore + "\n")
-			}
-			if att.ScreenshotAfter != "" {
-				b.WriteString("  after: " + att.ScreenshotAfter + "\n")
-			}
+			b.WriteString("\n" + formatStyleEditAttachment(att))
 
 		case "error":
 			b.WriteString("\nerror: " + att.Summary + "\n")
@@ -1187,6 +1096,132 @@ func valueOr(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// formatStyleEditAttachment renders a style-edit attachment identically to
+// indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
+// line for line).
+func formatStyleEditAttachment(att attachmentInfo) string {
+	var b strings.Builder
+	b.WriteString("style-edit: " + att.Selector + "\n")
+	if att.StyleElementGone {
+		b.WriteString("  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below\n")
+	}
+	if len(att.StyleElements) > 0 {
+		if att.StyleSelection.Selected > len(att.StyleElements) {
+			b.WriteString(fmt.Sprintf("  elements (%d of %d selected):\n", len(att.StyleElements), att.StyleSelection.Selected))
+		} else {
+			b.WriteString(fmt.Sprintf("  elements (%d):\n", len(att.StyleElements)))
+		}
+		for i := range att.StyleElements {
+			b.WriteString("    " + describeGroupedStyleElement(&att.StyleElements[i]) + "\n")
+		}
+	} else if el := att.StyleElement; el != nil {
+		b.WriteString("  element: " + describeStyleElement(el) + "\n")
+	}
+	for _, ch := range att.StyleChanges {
+		scope := ch.Scope
+		if scope == "" {
+			scope = "inline"
+		}
+		how := ""
+		switch ch.Resize {
+		case "move":
+			how = ", moved with the drag handle"
+		case "":
+		default:
+			how = ", resized with the handles"
+		}
+		b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)%s\n", ch.Property, ch.Original, ch.Current, scope, how))
+		if ch.FixedNote != "" {
+			b.WriteString("    " + ch.FixedNote + "\n")
+		}
+		if ch.Resize == "move" && ch.Property == "transform" {
+			b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
+		}
+		if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
+			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
+		}
+		if ch.Token != "" {
+			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
+		}
+		if ch.TracksNote != "" {
+			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
+		}
+		for _, ol := range ch.LayersOff {
+			if ol.CSS != "" {
+				b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
+			}
+		}
+		if ch.FontNote != "" {
+			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
+		}
+		if src := ch.Source; src != nil {
+			switch {
+			case src.Selector != "":
+				where := src.Selector
+				if src.NestedIn != "" {
+					where += " (nested inside " + src.NestedIn + ")"
+				}
+				if src.Sheet != "" {
+					where += " in " + src.Sheet
+				}
+				if src.Media != "" {
+					where += " (inside " + src.Media + ")"
+				}
+				imp := ""
+				if src.Important {
+					imp = " !important"
+				}
+				prop := ch.Property
+				via := ""
+				if src.Via != "" {
+					prop = src.Via
+					via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
+				}
+				base := ""
+				if src.Base {
+					base = fmt.Sprintf("; there is no %s rule for it yet", scope)
+				}
+				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
+				if src.Shared > 0 {
+					b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
+				}
+			case src.Unreadable > 0:
+				b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+			case src.None:
+				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
+			}
+		}
+	}
+	if att.ReactComponent != "" {
+		b.WriteString("  component: " + att.ReactComponent)
+		if att.ReactSource != "" {
+			b.WriteString(" (" + att.ReactSource + ")")
+		}
+		b.WriteString("\n")
+	}
+	if att.ScreenshotBefore != "" {
+		b.WriteString("  before: " + att.ScreenshotBefore + "\n")
+	}
+	if att.ScreenshotAfter != "" {
+		b.WriteString("  after: " + att.ScreenshotAfter + "\n")
+	}
+	return b.String()
+}
+
+// describeGroupedStyleElement renders one element in a grouped style-edit
+// block: selector, tag, id, classes, and text cut to 40 runes with "…".
+func describeGroupedStyleElement(el *styleElement) string {
+	copyEl := *el
+	if copyEl.Text != "" {
+		copyEl.Text = overlay.TruncateRunes(strings.Join(strings.Fields(copyEl.Text), " "), 40, "…")
+	}
+	tag := describeStyleElement(&copyEl)
+	if copyEl.Selector != "" {
+		return copyEl.Selector + " " + tag
+	}
+	return tag
 }
 
 // describeStyleElement renders a style-edit's element as a start tag and its

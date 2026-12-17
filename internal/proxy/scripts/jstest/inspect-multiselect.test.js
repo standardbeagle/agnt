@@ -1,0 +1,770 @@
+// @vitest-environment node
+// E7a: Multi-select with per-element edits, grouping, mixed values,
+// multi-element handles, 200-element / 64 KB caps, Show at this width,
+// and line-for-line golden parity with cmd/agnt/overlay_format.go.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadModules, moduleOrder } from './load-bundle.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+let rt = null;
+afterEach(() => { if (rt) { rt.close(); rt = null; } });
+
+const PAGE = `<!doctype html><html><head><style>
+  :root { --space-5: 20px; }
+  .card {
+    padding: 4px;
+    box-sizing: border-box;
+    color: rgb(0, 0, 0);
+    font-family: Arial, sans-serif;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  }
+  .featured { border: 1px solid #ccc; }
+  .p-4 { margin: 4px; }
+  .auto-card { width: auto; height: 80px; box-sizing: border-box; }
+  .pct-card { width: 50%; height: 80px; box-sizing: border-box; }
+</style></head><body>
+  <div class="card featured p-4" id="c1" style="width: 200px; height: 80px">Card one</div>
+  <div class="card p-4" id="c2" style="width: 200px; height: 80px">Card two</div>
+  <div class="card" id="c3" style="width: 200px; height: 80px">Card three with a very long heading text exceeding forty characters</div>
+  <div class="card" id="c4" style="width: 200px; height: 80px">Card four</div>
+  <div class="card" id="c5" style="width: 200px; height: 80px">Card five</div>
+  <div class="card" id="c6" style="width: 200px; height: 80px">Card six</div>
+  <div class="p-4" id="other-p4">Other p-4</div>
+  <section id="outer" style="width: 300px; height: 150px">
+    <div id="inner" style="width: 100px; height: 50px">Nested</div>
+  </section>
+  <div class="auto-card" id="auto1">Auto card</div>
+  <div class="pct-card" id="pct1">Pct card</div>
+  <input id="page-text-field" type="text" value="keep me" />
+</body></html>`;
+
+const MODULES = new Set([
+  'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
+  'palette', 'style-editor', 'override-store', 'transform',
+]);
+
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+async function boot(html = PAGE) {
+  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+    html,
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
+      win.cancelAnimationFrame = (id) => clearTimeout(id);
+    },
+  });
+  expect(rt.errors).toEqual({});
+  const win = rt.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  for (const s of rt.sockets) s.open();
+
+  const rects = {
+    c1: { left: 20, top: 20, width: 200, height: 80 },
+    c2: { left: 240, top: 20, width: 200, height: 80 },
+    c3: { left: 460, top: 20, width: 200, height: 80 },
+    c4: { left: 20, top: 120, width: 200, height: 80 },
+    c5: { left: 240, top: 120, width: 200, height: 80 },
+    c6: { left: 460, top: 120, width: 200, height: 80 },
+    outer: { left: 20, top: 240, width: 300, height: 150 },
+    inner: { left: 40, top: 260, width: 100, height: 50 },
+    auto1: { left: 20, top: 420, width: 200, height: 80 },
+    pct1: { left: 240, top: 420, width: 180, height: 80 },
+  };
+  for (const id of Object.keys(rects)) {
+    const node = win.document.getElementById(id);
+    if (!node) continue;
+    const r = rects[id];
+    const box = { ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top };
+    node.getBoundingClientRect = () => box;
+    node.getClientRects = () => [box];
+  }
+
+  const root = win.__devtoolGetMountRoot();
+  const attached = [];
+  win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
+
+  return {
+    win,
+    root,
+    attached,
+    se: win.__devtool_style_editor,
+    transform: win.__devtool_transform,
+    el: (id) => win.document.getElementById(id),
+    panel: () => root.querySelector('#__devtool-style-panel'),
+    handle: (key) => root.querySelector(`[data-transform-handle="${key}"]`),
+  };
+}
+
+async function loadIndicator() {
+  const mods = moduleOrder().filter((n) => n !== 'bootstrap');
+  const inst = loadModules(mods, {
+    html: '<!doctype html><html><body><div class="card" id="c1">A</div></body></html>',
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
+      win.cancelAnimationFrame = (id) => clearTimeout(id);
+    },
+  });
+  expect(inst.errors).toEqual({});
+  const win = inst.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  return {
+    win,
+    root: win.__devtoolGetMountRoot(),
+    ind: win.__devtool_indicator,
+    sockets: inst.sockets,
+    close: () => inst.close(),
+  };
+}
+
+function press(win, el) {
+  el.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, composed: true, cancelable: true }));
+  el.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, composed: true }));
+  el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+}
+
+const overrides = (t) => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+const key = (t, k, mods = {}, target = null) =>
+  (target || t.win.document).dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
+const undo = (t) => key(t, 'z', { ctrlKey: true });
+const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
+const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+
+function mouse(t, type, x, y, extra = {}) {
+  return new t.win.MouseEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, ...extra });
+}
+function dragHandle(t, handleKey, from, to) {
+  t.handle(handleKey).dispatchEvent(mouse(t, 'pointerdown', from[0], from[1], { button: 0 }));
+  t.win.document.dispatchEvent(mouse(t, 'pointermove', to[0], to[1]));
+  t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: to[0], clientY: to[1] }));
+}
+function palEdit(t, id, value) {
+  const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+  input.value = value;
+  input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+}
+
+async function shiftPick(t, el) {
+  t.win.document.elementFromPoint = () => el;
+  const overlay = t.root.querySelector('#__devtool-style-overlay');
+  overlay.dispatchEvent(mouse(t, 'mousemove', 50, 50));
+  await tick(10);
+  overlay.dispatchEvent(mouse(t, 'click', 50, 50, { shiftKey: true }));
+  await tick(10);
+}
+
+describe('E7a: Selecting (Shift+click, Select matching, Ctrl+A, 200 cap)', () => {
+  it('Shift+click while picking adds elements and removes already-selected ones, with outlines and primary first', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    expect(t.se.getSelection()).toEqual([t.el('c1')]);
+
+    // Enter picking via Re-select
+    const reselect = [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element');
+    press(t.win, reselect);
+    await tick(10);
+
+    await shiftPick(t, t.el('c2'));
+    await shiftPick(t, t.el('c3'));
+    expect(t.se.getSelection()).toEqual([t.el('c1'), t.el('c2'), t.el('c3')]);
+    expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(3);
+    expect(t.root.querySelectorAll('[data-selection-outline][data-primary="1"]')).toHaveLength(1);
+
+    // Shift+click on already-selected c2 removes it
+    await shiftPick(t, t.el('c2'));
+    expect(t.se.getSelection()).toEqual([t.el('c1'), t.el('c3')]);
+    expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(2);
+
+    // ESC finishes picking while keeping the selection and panel open
+    key(t, 'Escape');
+    await tick(10);
+    expect(t.se.isOpen()).toBe(true);
+    expect(t.se.getSelection()).toEqual([t.el('c1'), t.el('c3')]);
+  });
+
+  it('Select matching chooser shows tag and class counts with no heuristics and updates count live', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+
+    const btn = t.panel().querySelector('[data-select-matching]');
+    expect(btn).not.toBeNull();
+    press(t.win, btn);
+    await tick(10);
+
+    const chooser = t.panel().querySelector('[data-select-matching-chooser]');
+    expect(chooser).not.toBeNull();
+
+    const optCard = chooser.querySelector('input[data-match-token=".card"]');
+    const optFeatured = chooser.querySelector('input[data-match-token=".featured"]');
+    const optP4 = chooser.querySelector('input[data-match-token=".p-4"]');
+    const optTag = chooser.querySelector('input[data-match-token="div"]');
+    expect(optCard.getAttribute('data-match-count')).toBe('6');
+    expect(optFeatured.getAttribute('data-match-count')).toBe('1');
+    expect(optP4.getAttribute('data-match-count')).toBe('3');
+    expect(Number(optTag.getAttribute('data-match-count'))).toBeGreaterThanOrEqual(8);
+
+    // Nothing ticked by default (no heuristics)
+    expect(optCard.checked).toBe(false);
+    expect(optFeatured.checked).toBe(false);
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toBe('0 matching');
+
+    // Tick .card -> 6 matching
+    optCard.checked = true;
+    optCard.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toBe('6 matching');
+
+    // Also tick .p-4 -> 2 matching (c1 and c2)
+    optP4.checked = true;
+    optP4.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toBe('2 matching');
+
+    // Untick .p-4 -> back to 6 matching, apply selection
+    optP4.checked = false;
+    optP4.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toBe('6 matching');
+
+    press(t.win, chooser.querySelector('[data-select-matching-apply]'));
+    await tick(10);
+    expect(t.se.getSelection().map((el) => el.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+  });
+
+  it('Ctrl+A opens the chooser with everything ticked when focus is in the panel, and leaves text fields alone', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+
+    // In a text field (inside panel or page), Ctrl+A must NOT open the chooser or call preventDefault
+    const field = t.panel().querySelector('input[type="text"], input[type="number"]');
+    expect(field).not.toBeNull();
+    field.focus();
+    const fieldEv = new t.win.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(fieldEv);
+    expect(fieldEv.defaultPrevented).toBe(false);
+    expect(t.panel().querySelector('[data-select-matching-chooser]')).toBeNull();
+
+    // Also verify page text input keeps Ctrl+A
+    const pageField = t.el('page-text-field');
+    pageField.focus();
+    const pageEv = new t.win.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true });
+    pageField.dispatchEvent(pageEv);
+    expect(pageEv.defaultPrevented).toBe(false);
+    expect(t.panel().querySelector('[data-select-matching-chooser]')).toBeNull();
+
+    // Focus the panel itself -> Ctrl+A opens chooser with every checkbox ticked
+    t.panel().focus();
+    const panelEv = new t.win.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true });
+    t.panel().dispatchEvent(panelEv);
+    expect(panelEv.defaultPrevented).toBe(true);
+
+    const chooser = t.panel().querySelector('[data-select-matching-chooser]');
+    expect(chooser).not.toBeNull();
+    const cbs = [...chooser.querySelectorAll('input[type="checkbox"]')];
+    expect(cbs.length).toBeGreaterThanOrEqual(4);
+    expect(cbs.every((cb) => cb.checked)).toBe(true);
+    // div.card.featured.p-4 matches only c1
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toBe('1 matching');
+  });
+
+  it('caps selection at 200 and refuses adding beyond 200 with a count', async () => {
+    const t = await boot();
+    const bulk = [];
+    for (let i = 0; i < 205; i++) {
+      const d = t.win.document.createElement('div');
+      d.className = 'bulk-item';
+      d.id = `b${i}`;
+      d.textContent = `Item ${i}`;
+      t.win.document.body.appendChild(d);
+      bulk.push(d);
+    }
+
+    t.se.open(bulk[0]);
+    await tick(10);
+
+    // Chooser refuses 205 elements with a count
+    press(t.win, t.panel().querySelector('[data-select-matching]'));
+    await tick(10);
+    const chooser = t.panel().querySelector('[data-select-matching-chooser]');
+    const cb = chooser.querySelector('input[data-match-token=".bulk-item"]');
+    cb.checked = true;
+    cb.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(chooser.querySelector('[data-select-matching-count]').textContent).toContain('205');
+    press(t.win, chooser.querySelector('[data-select-matching-apply]'));
+    await tick(10);
+    expect(t.se.getSelection()).toHaveLength(1);
+    expect(toasts(t)).toContain('205');
+    expect(toasts(t)).toContain('200');
+
+    // Selecting exactly 200 succeeds, adding #201 is refused with a count
+    expect(t.se.setSelection(bulk.slice(0, 200))).toBe(true);
+    expect(t.se.getSelection()).toHaveLength(200);
+    expect(t.se.addToSelection(bulk[200])).toBe(false);
+    expect(t.se.getSelection()).toHaveLength(200);
+    expect(toasts(t)).toContain('200');
+  });
+});
+
+describe('E7a: Per-element edits, shared:, and single-step exact undo across 3 elements', () => {
+  it('per-element is the default across 3 selected cards, keeps shared:, and leaves unselected cards untouched', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    palEdit(t, 'padding', '20');
+    await tick(10);
+
+    for (const id of ['c1', 'c2', 'c3']) {
+      expect(t.el(id).style.getPropertyValue('padding')).toBe('20px');
+      const ch = t.se.getChanges(t.el(id));
+      expect(ch).toHaveLength(1);
+      expect(ch[0].property).toBe('padding');
+      expect(ch[0].current).toBe('20px');
+      expect(ch[0].source.selector).toBe('.card');
+      expect(ch[0].source.shared).toBe(5);
+    }
+    for (const id of ['c4', 'c5', 'c6']) {
+      expect(t.el(id).style.getPropertyValue('padding')).toBe('');
+      expect(t.se.getChanges(t.el(id))).toEqual([]);
+    }
+  });
+
+  it('applies across 3 elements in ONE history step and undoes all 3 in one Ctrl+Z', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    expect(t.se._historyLength()).toBe(0);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+
+    expect(t.se._historyLength()).toBe(1);
+    for (const id of ['c1', 'c2', 'c3']) {
+      expect(t.el(id).style.getPropertyValue('padding')).toBe('20px');
+    }
+
+    // One undo reverts all 3 elements and empties every ledger
+    undo(t);
+    expect(t.se._historyLength()).toBe(0);
+    for (const id of ['c1', 'c2', 'c3']) {
+      expect(t.el(id).style.getPropertyValue('padding')).toBe('');
+      expect(t.se.getChanges(t.el(id))).toEqual([]);
+    }
+
+    // One redo puts all 3 back as one step
+    redo(t);
+    expect(t.se._historyLength()).toBe(1);
+    for (const id of ['c1', 'c2', 'c3']) {
+      expect(t.el(id).style.getPropertyValue('padding')).toBe('20px');
+      expect(t.se.getChanges(t.el(id))).toHaveLength(1);
+    }
+  });
+});
+
+describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, and 64 KB refusal', () => {
+  it('groups identical changes across 3 elements into ONE block listing every element (text cut to 40 with ellipsis)', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    attach(t);
+
+    expect(t.attached).toHaveLength(1);
+    const data = t.attached[0].data;
+    expect(data.changes).toHaveLength(1);
+    expect(data.changes[0].property).toBe('padding');
+    expect(data.changes[0].source.shared).toBe(5);
+    expect(data.selection).toEqual({ selected: 3 });
+    expect(data.elements).toHaveLength(3);
+    expect(data.elements.map((e) => e.id)).toEqual(['c1', 'c2', 'c3']);
+    expect(data.elements[0].classes).toEqual(['card', 'featured', 'p-4']);
+    expect(data.elements[2].text).toBe('Card three with a very long heading text\u2026');
+  });
+
+  it('groups #fff and rgb(255,255,255) together after CSSOM normalisation', async () => {
+    const t2 = await boot(`<!doctype html><html><head><style>
+      .same { color: rgb(255, 255, 255); }
+    </style></head><body>
+      <div class="same" id="c1" style="width:100px;height:40px">White hex</div>
+      <div class="same" id="c2" style="width:100px;height:40px">White rgb</div>
+    </body></html>`);
+
+    // Make computed color report '#fff' on c1 and 'rgb(255,255,255)' on c2 so
+    // the raw original strings differ and can only group after CSSOM normalisation.
+    const origGCS = t2.win.getComputedStyle;
+    t2.win.getComputedStyle = (el) => {
+      const real = origGCS.call(t2.win, el);
+      if (el === t2.el('c1') || el === t2.el('c2')) {
+        return new Proxy(real, {
+          get(target, prop) {
+            if (prop === 'getPropertyValue') {
+              return (p) => {
+                if (p === 'color' && !el.style.color) {
+                  return el === t2.el('c1') ? '#fff' : 'rgb(255,255,255)';
+                }
+                return target.getPropertyValue(p);
+              };
+            }
+            const v = target[prop];
+            return typeof v === 'function' ? v.bind(target) : v;
+          },
+        });
+      }
+      return real;
+    };
+
+    t2.se.open(t2.el('c1'));
+    await tick(10);
+    t2.se.setSelection([t2.el('c1'), t2.el('c2')]);
+    await tick(10);
+
+    const colorRow = t2.panel().querySelector('[data-property-row="color"]');
+    expect(colorRow).not.toBeNull();
+    const colorInput = colorRow.querySelector('input[type="text"]');
+    expect(colorInput).not.toBeNull();
+    colorInput.value = '#112233';
+    colorInput.dispatchEvent(new t2.win.Event('change', { bubbles: true }));
+    colorInput.dispatchEvent(new t2.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick(25);
+
+    const g1 = t2.se.getChanges(t2.el('c1')).find((c) => c.property === 'color');
+    const g2 = t2.se.getChanges(t2.el('c2')).find((c) => c.property === 'color');
+    expect(g1.original).toBe('#fff');
+    expect(g2.original).toBe('rgb(255,255,255)');
+
+    attach(t2);
+    expect(t2.attached).toHaveLength(1);
+    expect(t2.attached[0].data.elements.map((e) => e.id)).toEqual(['c1', 'c2']);
+  });
+
+  it('indicator formatter matches cmd/agnt/testdata/style-edit/grouped.txt line for line', { timeout: 30_000 }, async () => {
+    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/grouped.json');
+    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/grouped.txt');
+    const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    const expected = fs.readFileSync(txtPath, 'utf8').trimEnd();
+
+    const indRt = await loadIndicator();
+    rt = indRt;
+    const { win, ind, root, sockets } = indRt;
+    for (const s of sockets) s.open();
+    ind.togglePanel(true);
+    ind.addAttachment('style-edit', fixture);
+    ind.setMessage('Apply grouped edits');
+    press(win, root.querySelector('.__devtool-send'));
+
+    const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
+    expect(sent).toHaveLength(1);
+    const last = sent[0];
+    const msg = (last.payload && last.payload.payload && last.payload.payload.message)
+      || (last.payload && last.payload.message)
+      || (last.data && last.data.payload && last.data.payload.message)
+      || '';
+
+    // Extract the style-edit block from the sent panel message and compare line for line
+    const startIdx = msg.indexOf('style-edit: ');
+    expect(startIdx).toBeGreaterThanOrEqual(0);
+    const endIdx = msg.indexOf('\n\n*Use `proxy exec`', startIdx);
+    expect(endIdx).toBeGreaterThan(startIdx);
+    const actualBlock = msg.slice(startIdx, endIdx).trimEnd();
+    expect(actualBlock.split('\n')).toEqual(expected.split('\n'));
+  });
+
+  it('refuses a whole message over 64 KB before sending, with the reason, keeping attachments', { timeout: 30_000 }, async () => {
+    const indRt = await loadIndicator();
+    rt = indRt;
+    const { win, ind, root, sockets } = indRt;
+    for (const s of sockets) s.open();
+    ind.togglePanel(true);
+
+    // Attach 4 large 200-element blocks (~80 KB total > 64 KB)
+    for (let b = 0; b < 4; b++) {
+      const elements = [];
+      for (let i = 0; i < 200; i++) {
+        elements.push({
+          selector: `main > section.grid > div#item-${b}-${i}.card.tile`,
+          tag: 'div',
+          id: `item-${b}-${i}`,
+          classes: ['card', 'tile', 'elevated'],
+          text: `Card number ${i} with descriptive text label`,
+        });
+      }
+      ind.addAttachment('style-edit', {
+        label: `block-${b}`,
+        selector: `#item-${b}-0 (+199 more)`,
+        selection: { selected: 200 },
+        elements,
+        changes: [{ property: 'padding', scope: 'inline', original: '4px', current: `${12 + b}px` }],
+      });
+    }
+
+    ind.setMessage('Big batch');
+    press(win, root.querySelector('.__devtool-send'));
+
+    const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
+    expect(sent).toHaveLength(0);
+    expect(ind.state.attachments).toHaveLength(4);
+    expect(ind.state.lastSendError).toContain('64 KB');
+    const toastText = [...root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+    expect(toastText).toContain('64 KB');
+  });
+});
+
+describe('E7a: Mixed values (scalar typing, scrubbing units refusal, structured rows)', () => {
+  it('scalar row shows Mixed when elements differ and typing sets all of them; scrubbing refuses mixed units', async () => {
+    const t = await boot();
+    t.el('c1').style.paddingTop = '10px';
+    t.el('c2').style.paddingTop = '20px';
+    t.el('c3').style.paddingTop = '30px';
+
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    // Same-unit mixed row shows Mixed
+    const row = t.panel().querySelector('[data-property-row="padding-top"]');
+    expect(row).not.toBeNull();
+    expect(row.getAttribute('data-mixed')).toBe('1');
+    expect(row.textContent).toContain('Mixed');
+    const mixedInput = row.querySelector('[data-mixed-input]');
+    expect(mixedInput.placeholder).toBe('Mixed');
+
+    // Scrubbing same-unit elements adds the same delta (+5px) in ONE history step
+    const label = [...row.querySelectorAll('span')].find((s) => s.textContent === 'padding-top');
+    label.dispatchEvent(mouse(t, 'pointerdown', 100, 100, { button: 0 }));
+    label.dispatchEvent(mouse(t, 'pointermove', 105, 100));
+    label.dispatchEvent(mouse(t, 'pointerup', 105, 100));
+    await tick(10);
+
+    expect(t.el('c1').style.getPropertyValue('padding-top')).toBe('15px');
+    expect(t.el('c2').style.getPropertyValue('padding-top')).toBe('25px');
+    expect(t.el('c3').style.getPropertyValue('padding-top')).toBe('35px');
+    expect(t.se._historyLength()).toBe(1);
+
+    // Typing a value into the Mixed scalar input sets all 3 elements
+    const rowAfter = t.panel().querySelector('[data-property-row="padding-top"]');
+    const inputAfter = rowAfter.querySelector('[data-mixed-input]');
+    inputAfter.value = '24px';
+    inputAfter.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    await tick(10);
+    expect(t.el('c1').style.getPropertyValue('padding-top')).toBe('24px');
+    expect(t.el('c2').style.getPropertyValue('padding-top')).toBe('24px');
+    expect(t.el('c3').style.getPropertyValue('padding-top')).toBe('24px');
+
+    // Mixed units: 10px vs 2rem -> scrubbing is refused with exact notice
+    t.el('c1').style.marginTop = '10px';
+    t.el('c2').style.marginTop = '2rem';
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const mRow = t.panel().querySelector('[data-property-row="margin-top"]');
+    expect(mRow).not.toBeNull();
+    const mLabel = [...mRow.querySelectorAll('span')].find((s) => s.textContent === 'margin-top');
+    const histBefore = t.se._historyLength();
+    mLabel.dispatchEvent(mouse(t, 'pointerdown', 100, 100, { button: 0 }));
+    mLabel.dispatchEvent(mouse(t, 'pointermove', 110, 100));
+    mLabel.dispatchEvent(mouse(t, 'pointerup', 110, 100));
+    await tick(10);
+
+    expect(toasts(t)).toContain('Mixed units; type a value to set all');
+    expect(t.el('c1').style.marginTop).toBe('10px');
+    expect(t.el('c2').style.marginTop).toBe('2rem');
+    expect(t.se._historyLength()).toBe(histBefore);
+  });
+
+  it('structured row shows Mixed: N different values with Set all to this element\'s value (1 step) and Edit one at a time', async () => {
+    const t = await boot();
+    t.el('c1').style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.1)';
+    t.el('c2').style.boxShadow = '0 4px 8px rgba(0, 0, 0, 0.2)';
+    t.el('c3').style.boxShadow = '0 8px 16px rgba(0, 0, 0, 0.3)';
+
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    const row = t.panel().querySelector('[data-property-row="box-shadow"]');
+    expect(row).not.toBeNull();
+    expect(row.querySelector('[data-mixed-label]').textContent).toBe('Mixed: 3 different values');
+    const setAllBtn = row.querySelector('[data-mixed-set-all]');
+    const editOneBtn = row.querySelector('[data-mixed-edit-one]');
+    expect(setAllBtn.textContent).toBe("Set all to this element's value");
+    expect(editOneBtn.textContent).toBe('Edit one at a time');
+
+    // Set all to this element's value -> primary value applied to all in ONE step
+    press(t.win, setAllBtn);
+    await tick(10);
+    expect(t.se._historyLength()).toBe(1);
+    expect(t.el('c2').style.boxShadow).toBe('0 1px 2px rgba(0, 0, 0, 0.1)');
+    expect(t.el('c3').style.boxShadow).toBe('0 1px 2px rgba(0, 0, 0, 0.1)');
+
+    // Undo restores c2 and c3 in one step
+    undo(t);
+    await tick(10);
+    expect(t.el('c2').style.boxShadow).toBe('0 4px 8px rgba(0, 0, 0, 0.2)');
+    expect(t.el('c3').style.boxShadow).toBe('0 8px 16px rgba(0, 0, 0, 0.3)');
+
+    // Edit one at a time narrows selection to primary
+    const editOneAfterUndo = t.panel().querySelector('[data-property-row="box-shadow"] [data-mixed-edit-one]');
+    press(t.win, editOneAfterUndo);
+    await tick(10);
+    expect(t.se.getSelection()).toEqual([t.el('c1')]);
+  });
+});
+
+describe('E7a: Handles with several selected and Show at this width', () => {
+  it('refuses resize and move when one selected element contains another', async () => {
+    const t = await boot();
+    t.se.open(t.el('outer'));
+    await tick(10);
+    t.se.setSelection([t.el('outer'), t.el('inner')]);
+    await tick(10);
+
+    // Resize attempt
+    dragHandle(t, 'se', [320, 390], [360, 410]);
+    await tick(10);
+    expect(toasts(t)).toContain('Move or resize the outer element only');
+    expect(overrides(t)).toBe('');
+    expect(t.se._historyLength()).toBe(0);
+
+    // Move attempt
+    dragHandle(t, 'move', [170, 240], [210, 240]);
+    await tick(10);
+    expect(overrides(t)).toBe('');
+    expect(t.se._historyLength()).toBe(0);
+  });
+
+  it('multi-resize adds same delta to all, turns auto/% to fixed px with AI line and notice, as ONE step', { timeout: 30_000 }, async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('auto1'), t.el('pct1')]);
+    await tick(10);
+
+    // Drag east handle on c1 from x=220 to x=260 (+40px width):
+    // c1: 200 -> 240px (fixed); auto1: 200 -> 240px (was auto); pct1: 180 -> 220px (was 50%)
+    dragHandle(t, 'e', [220, 60], [260, 60]);
+    await tick(10);
+
+    expect(t.se._historyLength()).toBe(1);
+    const chC1 = t.se.getChanges(t.el('c1')).find((c) => c.property === 'width');
+    const chAuto = t.se.getChanges(t.el('auto1')).find((c) => c.property === 'width');
+    const chPct = t.se.getChanges(t.el('pct1')).find((c) => c.property === 'width');
+
+    expect(chC1.current).toBe('240px');
+    expect(chC1.resize).toBe('resize');
+    expect(chC1.fixedNote).toBeUndefined();
+
+    expect(chAuto.current).toBe('240px');
+    expect(chAuto.resize).toBe('resize');
+    expect(chAuto.fixedNote).toBe('was auto; now a fixed 240px');
+
+    expect(chPct.current).toBe('220px');
+    expect(chPct.resize).toBe('resize');
+    expect(chPct.fixedNote).toBe('was 50%; now a fixed 220px');
+
+    // Drag notice lists elements switched from auto/% to fixed px
+    const toastText = toasts(t);
+    expect(toastText).toContain('auto1');
+    expect(toastText).toContain('pct1');
+
+    // Single undo reverts all 3
+    undo(t);
+    await tick(10);
+    expect(overrides(t)).not.toContain('240px');
+    expect(overrides(t)).not.toContain('220px');
+    expect(t.se.getChanges(t.el('auto1'))).toEqual([]);
+
+    // Redo then attach, and verify indicator formats `    was auto; now a fixed 240px`
+    redo(t);
+    await tick(10);
+    attach(t);
+    const autoAtt = t.attached.find((a) => (a.data.changes || []).some((c) => c.fixedNote === 'was auto; now a fixed 240px'));
+    expect(autoAtt).toBeTruthy();
+
+    rt.close();
+    rt = null;
+    const indRt = await loadIndicator();
+    rt = indRt;
+    const { win, ind, root, sockets } = indRt;
+    for (const s of sockets) s.open();
+    ind.togglePanel(true);
+    ind.addAttachment('style-edit', autoAtt.data);
+    ind.setMessage('Resize auto card');
+    press(win, root.querySelector('.__devtool-send'));
+
+    const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
+    const last = sent[sent.length - 1];
+    const msg = (last.payload && last.payload.payload && last.payload.payload.message)
+      || (last.payload && last.payload.message)
+      || (last.data && last.data.payload && last.data.payload.message)
+      || '';
+    expect(msg).toContain('    was auto; now a fixed 240px');
+  });
+
+  it('multi-move writes the same translate offset to every selected element in ONE step', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    dragHandle(t, 'move', [120, 60], [160, 60]);
+    await tick(10);
+
+    expect(t.se._historyLength()).toBe(1);
+    for (const id of ['c1', 'c2', 'c3']) {
+      const ch = t.se.getChanges(t.el(id)).find((c) => c.property === 'transform');
+      expect(ch).toBeTruthy();
+      expect(ch.current).toBe('translate(40px, 0px)');
+      expect(ch.resize).toBe('move');
+    }
+
+    undo(t);
+    await tick(10);
+    for (const id of ['c1', 'c2', 'c3']) {
+      expect(t.se.getChanges(t.el(id))).toEqual([]);
+    }
+    expect(overrides(t)).not.toContain('translate(40px, 0px)');
+  });
+
+  it('Show at this width narrows a multi-selection to the primary element with a notice', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick(10);
+
+    t.win.innerWidth = 768;
+    t.se.setScope('max');
+    const widthBtn = t.panel().querySelector('[data-show-at-width]');
+    expect(widthBtn).not.toBeNull();
+    expect(widthBtn.style.display).not.toBe('none');
+    press(t.win, widthBtn);
+    await tick(10);
+
+    expect(t.se.getSelection()).toEqual([t.el('c1')]);
+    expect(toasts(t)).toContain('Narrowed selection');
+    expect(toasts(t)).toContain('primary');
+  });
+});

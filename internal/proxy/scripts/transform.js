@@ -336,6 +336,64 @@
 
   // ── Drag ───────────────────────────────────────────────────────────────────
 
+  // getSelectedElements returns all elements currently selected in Inspect
+  // when multiple are selected, or [state.element] for a single selection.
+  function getSelectedElements() {
+    var se = window.__devtool_style_editor;
+    if (se && typeof se.isOpen === 'function' && se.isOpen() && typeof se.getSelection === 'function') {
+      var sel = se.getSelection();
+      if (sel && sel.length > 0 && sel.indexOf(state.element) !== -1) {
+        return sel;
+      }
+    }
+    return state.element ? [state.element] : [];
+  }
+
+  // hasContainedElement returns true when any selected element is an ancestor
+  // of another selected element.
+  function hasContainedElement(elements) {
+    for (var i = 0; i < elements.length; i++) {
+      for (var j = 0; j < elements.length; j++) {
+        if (i === j) continue;
+        if (elements[i] && elements[j] && typeof elements[i].contains === 'function' && elements[i].contains(elements[j])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // detectFluidSizing reports 'auto', '<n>%', or '<n>fr' when an element's
+  // authored size on axis ('width' or 'height') is fluid rather than a fixed
+  // length, or null if it already has a fixed length.
+  function detectFluidSizing(element, axis) {
+    if (!element) return null;
+    var raw = '';
+    if (element.style) {
+      raw = element.style.getPropertyValue(axis).trim();
+    }
+    if (!raw) {
+      var se = window.__devtool_style_editor;
+      if (se) {
+        try {
+          var src = typeof se.authoredSourceFor === 'function'
+            ? se.authoredSourceFor(element, axis)
+            : (typeof se.authoredSource === 'function' ? se.authoredSource(element, axis, '') : null);
+          if (src && src.selector && src.value) raw = String(src.value).trim();
+          else if (!src || src.none) raw = 'auto';
+        } catch (e) { /* fall through */ }
+      }
+    }
+    if (!raw) {
+      var csVal = getComputedStyle(element).getPropertyValue(axis).trim();
+      if (!csVal || csVal === 'auto') raw = 'auto';
+      else raw = csVal;
+    }
+    if (!raw || raw === 'auto') return 'auto';
+    if (/%$/.test(raw) || /fr$/.test(raw)) return raw;
+    return null;
+  }
+
   function startDrag(ev, def, handleEl) {
     if (!state.element) return;
     if (!state.element.isConnected) {
@@ -346,8 +404,41 @@
     ev.preventDefault();
     ev.stopPropagation();
 
+    var selectedEls = getSelectedElements();
+    if (selectedEls.length > 1 && hasContainedElement(selectedEls)) {
+      notify('warning', 'Move or resize the outer element only', 'Cannot resize or move nested elements');
+      return;
+    }
+
     var rect = state.element.getBoundingClientRect();
     var cs = getComputedStyle(state.element);
+    var st = getStore();
+    var items = null;
+    if (selectedEls.length > 1) {
+      items = [];
+      for (var i = 0; i < selectedEls.length; i++) {
+        var el = selectedEls[i];
+        if (!el || !el.isConnected) continue;
+        var er = el.getBoundingClientRect();
+        var ecs = getComputedStyle(el);
+        var eoid = el.getAttribute('data-devtool-oid');
+        var fluidW = detectFluidSizing(el, 'width');
+        var fluidH = detectFluidSizing(el, 'height');
+        items.push({
+          el: el,
+          rect: { left: er.left, top: er.top, width: er.width, height: er.height },
+          before: {
+            width: ecs.width || (fluidW || (Math.round(er.width) + 'px')),
+            height: ecs.height || (fluidH || (Math.round(er.height) + 'px'))
+          },
+          extra: boxExtra(ecs),
+          prevRule: st && eoid ? st.read(eoid) : null,
+          fluid: { width: fluidW, height: fluidH },
+          props: null
+        });
+      }
+    }
+
     state.dragging = {
       def: def,
       startX: ev.clientX,
@@ -365,9 +456,10 @@
       guides: collectGuides(state.element),
       // The preview rule before this drag, for undo.
       prevRule: (function() {
-        var st = getStore(), o = state.element.getAttribute('data-devtool-oid');
+        var o = state.element.getAttribute('data-devtool-oid');
         return st && o ? st.read(o) : null;
       })(),
+      items: items,
       props: null
     };
 
@@ -388,8 +480,49 @@
     showReadout(d, props);
     var store = getStore();
     try {
-      var oid = store.ensureOID(state.element);
-      store.upsert(oid, props);
+      if (d.items && d.items.length > 1) {
+        if (d.def.move) {
+          var primPrev = prevTranslate(d.prevRule);
+          var primNext = prevTranslate(props);
+          var moveDx = primNext.x - primPrev.x;
+          var moveDy = primNext.y - primPrev.y;
+          for (var mi = 0; mi < d.items.length; mi++) {
+            var mItem = d.items[mi];
+            var pv = prevTranslate(mItem.prevRule);
+            var ntx = Math.round(pv.x + moveDx);
+            var nty = Math.round(pv.y + moveDy);
+            var mProps = {};
+            if (ntx !== 0 || nty !== 0) {
+              mProps.transform = 'translate(' + ntx + 'px, ' + nty + 'px)';
+            }
+            mItem.props = mProps;
+            var mOid = store.ensureOID(mItem.el);
+            store.upsert(mOid, mProps);
+          }
+        } else {
+          var ex0 = d.extra || { w: 0, h: 0 };
+          var deltaW = d.def.ex && props.width ? (parseFloat(props.width) + ex0.w - d.rect.width) : 0;
+          var deltaH = d.def.ey && props.height ? (parseFloat(props.height) + ex0.h - d.rect.height) : 0;
+          for (var ri = 0; ri < d.items.length; ri++) {
+            var rItem = d.items[ri];
+            var rProps = {};
+            if (d.def.ex) {
+              var nw = Math.max(MIN_SIZE, rItem.rect.width + deltaW);
+              rProps.width = Math.round(Math.max(0, nw - rItem.extra.w)) + 'px';
+            }
+            if (d.def.ey) {
+              var nh = Math.max(MIN_SIZE, rItem.rect.height + deltaH);
+              rProps.height = Math.round(Math.max(0, nh - rItem.extra.h)) + 'px';
+            }
+            rItem.props = rProps;
+            var rOid = store.ensureOID(rItem.el);
+            store.upsert(rOid, rProps);
+          }
+        }
+      } else {
+        var oid = store.ensureOID(state.element);
+        store.upsert(oid, props);
+      }
     } catch (e) {
       console.error('[DevTool] transform: override upsert failed', e);
       cancelDrag();
@@ -427,7 +560,73 @@
     // With Inspect open the resize joins its Attach queue, like a style
     // edit: one undo history, one attachment, one message to the AI.
     // Without it (a scripted caller) the resize goes out on release.
+    if (d.items && d.items.length > 1) {
+      if (queueMultiEdit(d)) return;
+    }
     if (!queueEdit(d)) emitEdit(d);
+  }
+
+  // queueMultiEdit hands a finished multi-element resize or move drag to the
+  // style editor as ONE history step covering every selected element.
+  function queueMultiEdit(d) {
+    var se = window.__devtool_style_editor;
+    if (!se || typeof se.queueMultiResize !== 'function' || typeof se.isOpen !== 'function' || !se.isOpen()) return false;
+    var store = getStore();
+    var scope = editScope();
+    var kind = d.def.move ? 'move' : 'resize';
+    var payloadItems = [];
+    for (var i = 0; i < d.items.length; i++) {
+      var item = d.items[i];
+      if (!item || !item.el || !item.el.isConnected || !item.props || Object.keys(item.props).length === 0) continue;
+      var oid = item.el.getAttribute(store.OID_ATTR);
+      var scopedPrev = null;
+      if (scope && scope !== 'inline' && typeof se.scopeResize === 'function') {
+        try {
+          scopedPrev = se.scopeResize(item.el, item.props) || {};
+          store.pop(oid);
+          if (item.prevRule && Object.keys(item.prevRule).length) store.upsert(oid, item.prevRule);
+        } catch (e) {
+          console.error('[DevTool] transform: moving multi-resize into ' + scope + ' failed', e);
+          scopedPrev = null;
+        }
+      }
+      var fixedNotes = null;
+      if (kind === 'resize' && item.fluid) {
+        if (item.props.width && item.fluid.width) {
+          fixedNotes = fixedNotes || {};
+          fixedNotes.width = 'was ' + item.fluid.width + '; now a fixed ' + item.props.width;
+          if (!item.before.width || item.before.width === item.fluid.width) item.before.width = item.fluid.width;
+        }
+        if (item.props.height && item.fluid.height) {
+          fixedNotes = fixedNotes || {};
+          fixedNotes.height = 'was ' + item.fluid.height + '; now a fixed ' + item.props.height;
+          if (!item.before.height || item.before.height === item.fluid.height) item.before.height = item.fluid.height;
+        }
+      }
+      payloadItems.push({
+        element: item.el,
+        oid: oid,
+        props: item.props,
+        before: item.before,
+        prevRule: item.prevRule,
+        scopedPrev: scopedPrev,
+        tokens: sizeTokens(item.props, d.dimCandidates),
+        fixedNotes: fixedNotes
+      });
+    }
+    var ok = false;
+    try {
+      ok = se.queueMultiResize({
+        kind: kind,
+        scope: scope,
+        items: payloadItems
+      }) !== false;
+    } catch (e) {
+      console.error('[DevTool] transform: queueing multi-resize failed', e);
+      ok = false;
+    }
+    scheduleReposition();
+    return ok;
   }
 
   // queueEdit hands a finished drag to the style editor's change queue.
@@ -911,6 +1110,12 @@
   // ── Global listeners + API ──────────────────────────────────────────────────
 
   document.addEventListener('devtool:palette-show', onPaletteShow);
+  document.addEventListener('devtool:selection-change', function(e) {
+    var primary = e && e.detail && e.detail.primary;
+    if (!primary) hide();
+    else if (primary !== state.element) select(primary);
+    else scheduleReposition();
+  });
   // Deselect from either surface (palette Escape / press on the page /
   // delete, or the style editor closing) takes the handles away with it.
   document.addEventListener('devtool:design-state', function(e) {

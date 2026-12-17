@@ -1,0 +1,57 @@
+{
+  "type": "style-edit",
+  "selector": "#c1 (+2 more)",
+  "selection": {
+    "selected": 3
+  },
+  "elements": [
+    {
+      "selector": "#c1",
+      "tag": "div",
+      "id": "c1",
+      "classes": ["card", "featured"],
+      "text": "Card one"
+    },
+    {
+      "selector": "#c2",
+      "tag": "div",
+      "id": "c2",
+      "classes": ["card"],
+      "text": "Card two"
+    },
+    {
+      "selector": "#c3",
+      "tag": "div",
+      "id": "c3",
+      "classes": ["card"],
+      "text": "Card three with a very long heading text exceeding forty characters"
+    }
+  ],
+  "changes": [
+    {
+      "property": "padding",
+      "scope": "inline",
+      "original": "4px",
+      "current": "20px",
+      "token": "--space-5",
+      "source": {
+        "selector": ".card",
+        "sheet": "/styles.css",
+        "value": "4px",
+        "shared": 5
+      }
+    },
+    {
+      "property": "width",
+      "scope": "inline",
+      "original": "auto",
+      "current": "240px",
+      "resize": "resize",
+      "fixedNote": "was auto; now a fixed 240px",
+      "source": {
+        "selector": "",
+        "none": true
+      }
+    }
+  ]
+}

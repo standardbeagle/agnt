@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -1088,4 +1090,74 @@ func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
 		"    token: the new value equals var(--grid-12), a token named for this kind of property; write the token\n"+
 			"    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr\n"+
 			"    rule: .grid in /styles.css sets grid-template-columns: repeat(12, 1fr)\n")
+}
+
+// TestFormatStyleEdit_GroupedGolden compares the Go formatter against the
+// shared golden fixture (also read line for line by the indicator jsdom test).
+func TestFormatStyleEdit_GroupedGolden(t *testing.T) {
+	jsonPath := filepath.Join("testdata", "style-edit", "grouped.json")
+	txtPath := filepath.Join("testdata", "style-edit", "grouped.txt")
+
+	rawJSON, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", jsonPath, err)
+	}
+	wantBytes, err := os.ReadFile(txtPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", txtPath, err)
+	}
+
+	var data map[string]interface{}
+	if err := json.Unmarshal(rawJSON, &data); err != nil {
+		t.Fatalf("unmarshal %s: %v", jsonPath, err)
+	}
+	info := attachmentInfo{
+		Type:     getStr(data, "type"),
+		Selector: getStr(data, "selector"),
+	}
+	extractStyleEditData(&info, data)
+
+	if len(info.StyleElements) != 3 {
+		t.Fatalf("expected 3 StyleElements, got %d", len(info.StyleElements))
+	}
+	if info.StyleSelection.Selected != 3 {
+		t.Fatalf("expected StyleSelection.Selected == 3, got %d", info.StyleSelection.Selected)
+	}
+	if len(info.StyleChanges) != 2 || info.StyleChanges[1].FixedNote != "was auto; now a fixed 240px" {
+		t.Fatalf("expected FixedNote on second change, got %+v", info.StyleChanges)
+	}
+
+	got := formatStyleEditAttachment(info)
+	want := string(wantBytes)
+	if got != want {
+		t.Errorf("grouped golden mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+}
+
+func TestFormatPanelMessageBody_GroupedSelectionSubsetAndAutoFixed(t *testing.T) {
+	data := map[string]interface{}{
+		"selector":  "#c1 (+1 more)",
+		"selection": map[string]interface{}{"selected": float64(5)},
+		"elements": []interface{}{
+			map[string]interface{}{"selector": "#c1", "tag": "div", "id": "c1", "classes": []interface{}{"card"}, "text": "A"},
+			map[string]interface{}{"selector": "#c2", "tag": "div", "id": "c2", "classes": []interface{}{"card"}, "text": "B"},
+		},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property":  "width",
+				"scope":     "inline",
+				"original":  "auto",
+				"current":   "240px",
+				"resize":    "resize",
+				"fixedNote": "was auto; now a fixed 240px",
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "#c1 (+1 more)"}
+	extractStyleEditData(&info, data)
+	result := formatPanelMessageBody("p1", "http://localhost/", "Resize cards", nil, []attachmentInfo{info})
+	assertContains(t, result, "  elements (2 of 5 selected):\n")
+	assertContains(t, result, "    #c1 <div id=\"c1\" class=\"card\"> \"A\"\n")
+	assertContains(t, result, "    #c2 <div id=\"c2\" class=\"card\"> \"B\"\n")
+	assertContains(t, result, "  width: auto → 240px (inline), resized with the handles\n    was auto; now a fixed 240px\n")
 }

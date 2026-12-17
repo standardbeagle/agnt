@@ -690,6 +690,9 @@ type styleChange struct {
 	// Resize is "resize" or "move" when the change came from Inspect's
 	// handles rather than a typed value (it waits in the same Attach queue).
 	Resize string `json:"resize"`
+	// FixedNote records when a resize turned a fluid axis (auto, %, fr) into a
+	// fixed px length, e.g. "was auto; now a fixed 240px".
+	FixedNote string `json:"fixedNote"`
 }
 
 // styleSource is where a value was authored: the rule's selector, the
@@ -719,10 +722,16 @@ type styleSource struct {
 
 // styleElement is what the element is, for finding it in the source.
 type styleElement struct {
-	Tag     string
-	ID      string
-	Classes []string
-	Text    string
+	Selector string
+	Tag      string
+	ID       string
+	Classes  []string
+	Text     string
+}
+
+// StyleSelection summarizes the selection size for a grouped style-edit block.
+type StyleSelection struct {
+	Selected int
 }
 
 // attachmentInfo holds parsed attachment data for non-audit attachments.
@@ -739,8 +748,10 @@ type attachmentInfo struct {
 	RawData  map[string]interface{}
 
 	// Style-edit fields
-	StyleElement *styleElement
-	StyleChanges []styleChange
+	StyleElement   *styleElement
+	StyleElements  []styleElement
+	StyleSelection StyleSelection
+	StyleChanges   []styleChange
 	// StyleElementGone: the element left the page after the edits (a
 	// navigation or re-render) and the changes were attached anyway.
 	StyleElementGone bool
@@ -775,6 +786,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				TracksNote: getStr(cm, "tracksNote"),
 				FontNote:   getStr(cm, "fontNote"),
 				Resize:     getStr(cm, "resize"),
+				FixedNote:  getStr(cm, "fixedNote"),
 			}
 			if loRaw, ok := cm["layersOff"].([]interface{}); ok {
 				for _, item := range loRaw {
@@ -819,16 +831,26 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 	}
 	info.StyleElementGone, _ = data["elementGone"].(bool)
 	if el, ok := data["element"].(map[string]interface{}); ok {
-		se := &styleElement{Tag: getStr(el, "tag"), ID: getStr(el, "id"), Text: getStr(el, "text")}
-		if cl, ok := el["classes"].([]interface{}); ok {
-			for _, c := range cl {
-				if cs, ok := c.(string); ok && cs != "" {
-					se.Classes = append(se.Classes, cs)
-				}
+		se := parseStyleElement(el)
+		if se.Tag != "" {
+			info.StyleElement = &se
+		}
+	}
+	if elsRaw, ok := data["elements"].([]interface{}); ok {
+		for _, item := range elsRaw {
+			em, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			se := parseStyleElement(em)
+			if se.Tag != "" || se.Selector != "" {
+				info.StyleElements = append(info.StyleElements, se)
 			}
 		}
-		if se.Tag != "" {
-			info.StyleElement = se
+	}
+	if selRaw, ok := data["selection"].(map[string]interface{}); ok {
+		if n, ok := selRaw["selected"].(float64); ok {
+			info.StyleSelection.Selected = int(n)
 		}
 	}
 
@@ -845,6 +867,24 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 			info.ScreenshotAfter = after
 		}
 	}
+}
+
+// parseStyleElement decodes one styleElement object from attachment JSON.
+func parseStyleElement(el map[string]interface{}) styleElement {
+	se := styleElement{
+		Selector: getStr(el, "selector"),
+		Tag:      getStr(el, "tag"),
+		ID:       getStr(el, "id"),
+		Text:     getStr(el, "text"),
+	}
+	if cl, ok := el["classes"].([]interface{}); ok {
+		for _, c := range cl {
+			if cs, ok := c.(string); ok && cs != "" {
+				se.Classes = append(se.Classes, cs)
+			}
+		}
+	}
+	return se
 }
 
 // getStr safely extracts a string from a map.

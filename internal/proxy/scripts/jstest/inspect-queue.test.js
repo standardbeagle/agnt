@@ -15,6 +15,7 @@ afterEach(() => { if (rt) { rt.close(); rt = null; } });
 const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; column-gap: 16px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
+  <div class="card" id="c" style="width: 120px; height: 40px">C</div>
   <div class="tile" id="t1">T1</div>
   <div class="tile" id="t2">T2</div>
   <div class="grid-box" id="g" style="width: 200px; height: 80px">G</div>
@@ -43,6 +44,7 @@ async function boot() {
   const rects = {
     a: { left: 20, top: 20, width: 200, height: 80 },
     b: { left: 300, top: 200, width: 120, height: 40 },
+    c: { left: 440, top: 200, width: 120, height: 40 },
     t1: { left: 20, top: 300, width: 100, height: 40 },
     t2: { left: 200, top: 300, width: 100, height: 40 },
     g: { left: 20, top: 400, width: 200, height: 80 },
@@ -249,15 +251,32 @@ const KINDS = [
     value: '24px',
     shows: (t) => t.el('g').style.getPropertyValue('column-gap') === '24px',
   },
+  {
+    name: 'multi (per element)',
+    targets: ['a', 'b', 'c'],
+    setup: (t) => t.se.setSelection([t.el('a'), t.el('b'), t.el('c')]),
+    make: (t) => palEdit(t, 'padding', '20'),
+    prop: 'padding', scope: 'inline', value: '20px',
+    showsFor: (t, id) => t.el(id).style.getPropertyValue('padding') === '20px',
+    shows: (t) => ['a', 'b', 'c'].every((id) => t.el(id).style.getPropertyValue('padding') === '20px'),
+  },
 ];
 
-function queued(t, k) {
-  return t.se.getChanges().find((c) => c.property === k.prop && c.scope === k.scope);
+function queued(t, k, el) {
+  const list = el ? t.se.getChanges(el) : t.se.getChanges();
+  return list.find((c) => c.property === k.prop && c.scope === k.scope);
 }
 function attachedChange(t, k) {
   for (const a of t.attached) {
     const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
     if (c) return c;
+  }
+  return null;
+}
+function attachedBlockFor(t, k) {
+  for (const a of t.attached) {
+    const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
+    if (c) return { change: c, data: a.data };
   }
   return null;
 }
@@ -267,9 +286,33 @@ function attachedChange(t, k) {
 // the page, out of the queue, in an attachment).
 function agree(t, k, want, step) {
   const label = `${k.name} after ${step}`;
-  const q = queued(t, k);
   const a = attachedChange(t, k);
   expect(sentEdits(), `${label}: nothing goes to the AI outside Attach`).toHaveLength(0);
+  if (k.targets && k.targets.length > 1) {
+    const blk = attachedBlockFor(t, k);
+    for (const id of k.targets) {
+      const el = t.el(id);
+      const qEl = queued(t, k, el);
+      const shown = k.showsFor ? k.showsFor(t, id) : k.shows(t);
+      if (want === 'queued') {
+        expect(shown, `${label} (#${id}): the page shows it`).toBe(true);
+        expect(qEl && qEl.current, `${label} (#${id}): the queue holds it`).toBe(k.value);
+        expect(a, `${label} (#${id}): not attached yet`).toBeNull();
+      } else if (want === 'none') {
+        expect(shown, `${label} (#${id}): the page no longer shows it`).toBe(false);
+        expect(qEl, `${label} (#${id}): the queue no longer holds it`).toBeUndefined();
+        expect(a, `${label} (#${id}): nothing attached`).toBeNull();
+      } else if (want === 'attached') {
+        expect(shown, `${label} (#${id}): the page shows it`).toBe(true);
+        expect(qEl, `${label} (#${id}): out of the queue`).toBeUndefined();
+        expect(blk && blk.change.current, `${label} (#${id}): the attachment carries it`).toBe(k.value);
+        const ids = (blk && blk.data.elements || []).map((e) => e.id);
+        expect(ids, `${label} (#${id}): listed in grouped attachment`).toContain(id);
+      }
+    }
+    return;
+  }
+  const q = queued(t, k);
   if (want === 'queued') {
     expect(k.shows(t), `${label}: the page shows it`).toBe(true);
     expect(q && q.current, `${label}: the queue holds it`).toBe(k.value);

@@ -3880,6 +3880,140 @@
     } catch (e) { /* decoration only */ }
   }
 
+  var MAX_MESSAGE_BYTES = 64 * 1024;
+
+  function utf8ByteLength(str) {
+    var s = String(str || '');
+    var bytes = 0;
+    for (var i = 0; i < s.length; i++) {
+      var cp = s.charCodeAt(i);
+      if (cp < 0x80) bytes += 1;
+      else if (cp < 0x800) bytes += 2;
+      else if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
+    }
+    return bytes;
+  }
+
+  function quoteStyleText(text) {
+    return '"' + String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  }
+
+  function truncateStyleElementText(text, maxRunes) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    var chars = Array.from ? Array.from(s) : s.split('');
+    if (chars.length <= maxRunes) return s;
+    return chars.slice(0, maxRunes).join('') + '\u2026';
+  }
+
+  function describeStyleElementTag(el) {
+    var tag = '<' + (el.tag || '');
+    if (el.id) tag += ' id="' + el.id + '"';
+    if (el.classes && el.classes.length) tag += ' class="' + el.classes.join(' ') + '"';
+    tag += '>';
+    if (el.text) tag += ' ' + quoteStyleText(el.text);
+    return tag;
+  }
+
+  function describeGroupedStyleElementJS(el) {
+    var copy = {
+      selector: el.selector || '',
+      tag: el.tag || '',
+      id: el.id || '',
+      classes: el.classes || [],
+      text: el.text ? truncateStyleElementText(el.text, 40) : ''
+    };
+    var tag = describeStyleElementTag(copy);
+    if (copy.selector) return copy.selector + ' ' + tag;
+    return tag;
+  }
+
+  // formatStyleEditBlock formats a style-edit attachment identically to
+  // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
+  function formatStyleEditBlock(data) {
+    var d = data || {};
+    var lines = [];
+    lines.push('style-edit: ' + (d.selector || ''));
+    if (d.elementGone) {
+      lines.push('  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below');
+    }
+    if (d.elements && d.elements.length > 0) {
+      var selCount = d.selection && typeof d.selection.selected === 'number' ? d.selection.selected : 0;
+      if (selCount > d.elements.length) {
+        lines.push('  elements (' + d.elements.length + ' of ' + selCount + ' selected):');
+      } else {
+        lines.push('  elements (' + d.elements.length + '):');
+      }
+      for (var ei = 0; ei < d.elements.length; ei++) {
+        lines.push('    ' + describeGroupedStyleElementJS(d.elements[ei]));
+      }
+    } else if (d.element && d.element.tag) {
+      lines.push('  element: ' + describeStyleElementTag(d.element));
+    }
+    var seChanges = d.changes || [];
+    for (var sci = 0; sci < seChanges.length; sci++) {
+      var sc = seChanges[sci];
+      var scope = sc.scope || 'inline';
+      var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
+      lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + scope + ')' + how);
+      if (sc.fixedNote) {
+        lines.push('    ' + sc.fixedNote);
+      }
+      if (sc.resize === 'move' && sc.property === 'transform') {
+        lines.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
+      }
+      if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
+        lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
+      }
+      if (sc.token) {
+        lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
+      }
+      if (sc.tracksNote) {
+        lines.push('    tracks: ' + sc.tracksNote);
+      }
+      if (sc.layersOff && sc.layersOff.length) {
+        for (var loi = 0; loi < sc.layersOff.length; loi++) {
+          if (sc.layersOff[loi] && sc.layersOff[loi].css) {
+            lines.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
+          }
+        }
+      }
+      if (sc.fontNote) {
+        lines.push('    font: ' + sc.fontNote);
+      }
+      if (sc.source) {
+        if (sc.source.selector) {
+          lines.push('    rule: ' + sc.source.selector +
+            (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
+            (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
+            (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
+            ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
+            (sc.source.important ? ' !important' : '') +
+            (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
+            (sc.source.base ? '; there is no ' + scope + ' rule for it yet' : ''));
+          if (sc.source.shared > 0) {
+            lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
+          }
+        } else if (sc.source.unreadable > 0) {
+          lines.push('    rule: not found in the page\'s readable stylesheets (' + sc.source.unreadable + ' cross-origin sheet(s) could not be read)');
+        } else if (sc.source.none) {
+          lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
+        }
+      }
+    }
+    if (d.reactProps && d.reactProps.component) {
+      lines.push('  component: ' + d.reactProps.component + (d.reactProps.source ? ' (' + d.reactProps.source + ')' : ''));
+    }
+    if (d.screenshots) {
+      if (d.screenshots.before) lines.push('  before: ' + d.screenshots.before);
+      if (d.screenshots.after) lines.push('  after: ' + d.screenshots.after);
+    }
+    return lines.join('\n');
+  }
+
   // Send message - assembles everything into a structured message
   function handleSend() {
     var textarea = getInMount('__devtool-message');
@@ -3920,58 +4054,7 @@
         } else if (att.type === 'sketch') {
           parts.push('- Sketch `' + att.id + '`: ' + att.summary);
         } else if (att.type === 'style-edit') {
-          var seChanges = att.data && att.data.changes || [];
-          var seSelector = att.data && att.data.selector || '';
-          var seHeader = '- Style edit `' + seSelector + '`: ' + seChanges.length + ' CSS change' + (seChanges.length !== 1 ? 's' : '');
-          if (att.data && att.data.reactProps && att.data.reactProps.component) {
-            seHeader += ', React ' + att.data.reactProps.component + ' props attached';
-          }
-          parts.push(seHeader);
-          if (att.data && att.data.elementGone) parts.push('  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below');
-          var seEl = att.data && att.data.element;
-          if (seEl && seEl.tag) {
-            parts.push('  element: <' + seEl.tag + (seEl.id ? ' id="' + seEl.id + '"' : '') +
-              (seEl.classes && seEl.classes.length ? ' class="' + seEl.classes.join(' ') + '"' : '') + '>' +
-              (seEl.text ? ' "' + seEl.text + '"' : ''));
-          }
-          for (var sci = 0; sci < seChanges.length; sci++) {
-            var sc = seChanges[sci];
-            parts.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + sc.scope + ')' +
-              (sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '')));
-            if (sc.resize === 'move' && sc.property === 'transform') {
-              parts.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
-            }
-            if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
-            if (sc.tracksNote) parts.push('    tracks: ' + sc.tracksNote);
-            if (sc.layersOff && sc.layersOff.length) {
-              for (var loi = 0; loi < sc.layersOff.length; loi++) {
-                if (sc.layersOff[loi] && sc.layersOff[loi].css) {
-                  parts.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
-                }
-              }
-            }
-            if (sc.fontNote) parts.push('    font: ' + sc.fontNote);
-            if (sc.source && sc.source.selector) {
-              parts.push('    rule: ' + sc.source.selector + (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
-                (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
-                ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value + (sc.source.important ? ' !important' : '') +
-                (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
-                (sc.source.base ? '; there is no ' + sc.scope + ' rule for it yet' : ''));
-              if (sc.source.shared) parts.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
-            } else if (sc.source && sc.source.none) {
-              parts.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
-            }
-          }
-          if (att.data && att.data.screenshots) {
-            var seBefore = att.data.screenshots.before;
-            var seAfter = att.data.screenshots.after;
-            if (seBefore || seAfter) {
-              var ssIds = [];
-              if (seBefore) ssIds.push('`' + seBefore + '`');
-              if (seAfter) ssIds.push('`' + seAfter + '`');
-              parts.push('  Before/after screenshots: ' + ssIds.join(', '));
-            }
-          }
+          parts.push(formatStyleEditBlock(att.data));
         } else if (att.type === 'audit') {
           // Format audit result as actionable markdown summary
           parts.push('');
@@ -3984,6 +4067,22 @@
     }
 
     var fullMessage = parts.join('\n');
+
+    var messageBytes = utf8ByteLength(fullMessage);
+    if (messageBytes > MAX_MESSAGE_BYTES) {
+      var kb = Math.ceil(messageBytes / 1024);
+      var sizeReason = 'Message is ' + kb + ' KB, over the 64 KB limit. Remove some attachments and send them in separate messages.';
+      state.lastSendError = sizeReason;
+      var toast = window.__devtool_toast;
+      if (toast && typeof toast.show === 'function') {
+        toast.show({ type: 'error', title: 'Message too large', message: sizeReason });
+      }
+      if (typeof showMicroToast === 'function') {
+        showMicroToast(sizeReason);
+      }
+      return false;
+    }
+    state.lastSendError = null;
 
     // Send via panel_message. core.send returns false when the socket is not
     // open (e.g. reconnecting); the message did not go out, so keep the text,
@@ -5436,6 +5535,7 @@
     // surfaces to avoid.
     footprint: footprint,
     addAttachment: addAttachment,
+    formatStyleEdit: formatStyleEditBlock,
     showMicroToast: showMicroToast,
     logHistoryEvent: logHistoryEvent,
     // Move the bug's home (the spot placement returns to) and the bug with it,

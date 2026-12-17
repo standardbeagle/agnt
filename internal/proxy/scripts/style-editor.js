@@ -56,10 +56,22 @@
     }
   };
 
+  var SELECTION_CAP = 200;
+
+  var STRUCTURED_PROPERTIES = {
+    'box-shadow': true,
+    'text-shadow': true,
+    'background-image': true,
+    'grid-template-columns': true,
+    'grid-template-rows': true,
+    'font-family': true
+  };
+
   // SVG icons (inline, matching indicator.js patterns)
   var ICONS = {
     pin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></svg>',
     pinFilled: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></svg>',
+    selectMatching: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
     reselect: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
@@ -71,11 +83,17 @@
     selecting: false,
     pinned: false,
     selectedElement: null,
+    // Ordered list of selected DOM elements. selection[0] is the primary.
+    selection: [],
+    // Per-element change ledgers: [{element, selector, xpath, beforeScreenshotId, changes, originalValues}].
+    ledgers: [],
     selector: null,
     xpath: null,
     beforeScreenshotId: null,
     panel: null,
     overlay: null,
+    outlineContainer: null,
+    outlineRaf: 0,
     escapeHandler: null,
     outsideClickHandler: null,
     panelEscapeHandler: null,
@@ -88,9 +106,9 @@
     boxModelContainer: null,
     prevFocus: null,
     // One undo history for every style edit made while Inspect is open,
-    // from the panel or the palette, across re-selections. Entries:
-    // {element, property, prevInline, at}.
+    // from the panel or the palette, across re-selections.
     history: [],
+    historySeq: 1,
     undoing: false,
     // Steps Ctrl+Z took back, newest last, for Ctrl+Shift+Z. A new edit
     // clears it. Entries: {kind, element, ...what to apply again}.
@@ -108,6 +126,696 @@
     activeGradientRefresh: null,
     activeGridRefresh: null
   };
+
+  var cssomScratchEl = null;
+
+  function nextHistoryId() {
+    return 'h-' + (state.historySeq++);
+  }
+
+  function clearInlineProperty(el, prop) {
+    if (!el || !el.style || !prop) return;
+    el.style.removeProperty(prop);
+    if (prop.indexOf('--') !== 0) {
+      try { el.style[cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
+    }
+  }
+
+  function showNotice(type, title, message) {
+    var toast = window.__devtool_toast;
+    if (toast && typeof toast.show === 'function') {
+      toast.show({ type: type || 'warning', title: title || '', message: message });
+    } else if (toast && typeof toast[type] === 'function') {
+      toast[type](message, title || '');
+    } else {
+      console.warn('[StyleEditor] ' + (title ? title + ': ' : '') + message);
+    }
+  }
+
+  // normaliseCssValue sets value on a detached scratch element's style and
+  // reads it back so CSSOM-equivalent values (#fff vs rgb(255, 255, 255),
+  // 0 vs 0px) compare equal.
+  function normaliseCssValue(property, value) {
+    var raw = String(value === null || value === undefined ? '' : value).trim();
+    if (!raw || !property || property.indexOf('--') === 0) return raw;
+    if (!cssomScratchEl) cssomScratchEl = document.createElement('div');
+    try {
+      cssomScratchEl.style.cssText = '';
+      cssomScratchEl.style.setProperty(property, raw);
+      var norm = cssomScratchEl.style.getPropertyValue(property).trim();
+      if (norm) return norm;
+    } catch (e) { /* fall through */ }
+    return raw;
+  }
+
+  function safeGenerateSelector(element) {
+    if (!element) return '';
+    try {
+      var utils = getUtils();
+      if (utils && typeof utils.generateSelector === 'function') {
+        return utils.generateSelector(element);
+      }
+    } catch (e) { /* fallback */ }
+    return element.tagName ? element.tagName.toLowerCase() : '';
+  }
+
+  // getLedger finds or creates the per-element change ledger keyed by DOM node.
+  function getLedger(element, create) {
+    if (!element) return null;
+    for (var i = 0; i < state.ledgers.length; i++) {
+      if (state.ledgers[i].element === element) return state.ledgers[i];
+    }
+    if (!create) return null;
+    var ledger = {
+      element: element,
+      selector: safeGenerateSelector(element),
+      xpath: generateXPath(element),
+      beforeScreenshotId: null,
+      changes: [],
+      originalValues: {}
+    };
+    state.ledgers.push(ledger);
+    return ledger;
+  }
+
+  // syncPrimaryLedger keeps state.selectedElement, state.changes and
+  // state.originalValues bound to selection[0]'s ledger so all single-element
+  // code paths continue to work unchanged.
+  function syncPrimaryLedger() {
+    var primary = state.selection.length > 0 ? state.selection[0] : null;
+    state.selectedElement = primary;
+    if (!primary) {
+      state.selector = null;
+      state.xpath = null;
+      state.beforeScreenshotId = null;
+      state.changes = [];
+      state.originalValues = {};
+      return null;
+    }
+    var ledger = getLedger(primary, true);
+    state.selector = ledger.selector;
+    state.xpath = ledger.xpath;
+    state.beforeScreenshotId = ledger.beforeScreenshotId;
+    state.changes = ledger.changes;
+    state.originalValues = ledger.originalValues;
+    return ledger;
+  }
+
+  function allLedgersWithChanges() {
+    var out = [];
+    for (var i = 0; i < state.ledgers.length; i++) {
+      if (state.ledgers[i].changes && state.ledgers[i].changes.length > 0) {
+        out.push(state.ledgers[i]);
+      }
+    }
+    return out;
+  }
+
+  function totalPendingChanges() {
+    var total = 0;
+    for (var i = 0; i < state.ledgers.length; i++) {
+      if (state.ledgers[i].changes) total += state.ledgers[i].changes.length;
+    }
+    return total;
+  }
+
+  function activeSelection() {
+    if (state.selection && state.selection.length > 0) return state.selection.slice();
+    if (state.selectedElement) return [state.selectedElement];
+    return [];
+  }
+
+  function isInSelection(element) {
+    if (!element) return false;
+    for (var i = 0; i < state.selection.length; i++) {
+      if (state.selection[i] === element) return true;
+    }
+    return false;
+  }
+
+  function clearSelectionOutlines() {
+    if (state.outlineRaf) {
+      cancelAnimationFrame(state.outlineRaf);
+      state.outlineRaf = 0;
+    }
+    if (state.outlineContainer && state.outlineContainer.parentNode) {
+      state.outlineContainer.parentNode.removeChild(state.outlineContainer);
+    }
+    state.outlineContainer = null;
+  }
+
+  function updateSelectionOutlines() {
+    var sel = activeSelection();
+    if (!state.isOpen || sel.length === 0) {
+      clearSelectionOutlines();
+      return;
+    }
+    var mount = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+    if (!mount) return;
+    if (!state.outlineContainer || !state.outlineContainer.isConnected) {
+      var cont = document.createElement('div');
+      cont.id = '__devtool-selection-outlines';
+      cont.style.cssText = [
+        'position: fixed',
+        'top: 0',
+        'left: 0',
+        'width: 0',
+        'height: 0',
+        'pointer-events: none',
+        'z-index: ' + (SE_Z.panel - 2)
+      ].join(';');
+      mount.appendChild(cont);
+      state.outlineContainer = cont;
+    }
+    var container = state.outlineContainer;
+    container.innerHTML = '';
+    for (var i = 0; i < sel.length; i++) {
+      var el = sel[i];
+      if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') continue;
+      var rect = el.getBoundingClientRect();
+      var box = document.createElement('div');
+      box.setAttribute('data-selection-outline', '1');
+      if (i === 0) box.setAttribute('data-primary', '1');
+      box.style.cssText = [
+        'position: fixed',
+        'left: ' + rect.left + 'px',
+        'top: ' + rect.top + 'px',
+        'width: ' + rect.width + 'px',
+        'height: ' + rect.height + 'px',
+        'box-sizing: border-box',
+        'border: ' + (i === 0 ? '2px solid #2563eb' : '2px dashed #6366f1'),
+        'background: rgba(99, 102, 241, 0.06)',
+        'pointer-events: none',
+        'border-radius: 2px'
+      ].join(';');
+      container.appendChild(box);
+    }
+  }
+
+  function scheduleOutlineUpdate() {
+    if (state.outlineRaf) return;
+    state.outlineRaf = requestAnimationFrame(function() {
+      state.outlineRaf = 0;
+      updateSelectionOutlines();
+    });
+  }
+
+  function updatePanelHeader() {
+    if (!state.panel) return;
+    var disp = state.panel.querySelector('[data-selector-display]');
+    if (!disp) return;
+    var primary = state.selectedElement;
+    if (!primary) {
+      disp.textContent = 'No selection';
+      disp.title = '';
+      return;
+    }
+    var baseName = displayName(primary, state.selector);
+    if (state.selection.length > 1) {
+      disp.textContent = baseName + ' (' + state.selection.length + ' selected)';
+      disp.title = state.selection.length + ' elements selected (primary: ' + (state.selector || baseName) + ')';
+    } else {
+      disp.textContent = baseName;
+      disp.title = state.selector || '';
+    }
+  }
+
+  function populatePanelContent(panel, element) {
+    var content = panel ? panel.querySelector('#__devtool-style-content') : null;
+    if (!content) return;
+    content.innerHTML = '';
+    state.sections = [];
+    if (!element) return;
+    state.boxModelContainer = renderBoxModel(element, scrollToBoxModelInput);
+    content.appendChild(state.boxModelContainer);
+
+    var variables = discoverCSSVariables(element);
+    var varUsage = buildVariableUsageMap(element, variables);
+    var varSection = renderCSSVariablesSection(variables, varUsage);
+    if (varSection) {
+      content.appendChild(varSection);
+    }
+
+    var computedStyles = extractComputedStyles(element);
+    var computedSections = renderComputedStylesSections(computedStyles);
+    for (var csi = 0; csi < computedSections.length; csi++) {
+      content.appendChild(computedSections[csi]);
+    }
+
+    var reactSection = renderReactComponentSection(element);
+    if (reactSection) {
+      content.appendChild(reactSection);
+    }
+  }
+
+  function refreshSelectionUI(opts) {
+    syncPrimaryLedger();
+    updatePanelHeader();
+    updateAttachButton();
+    applyForcedState();
+    updateSelectionOutlines();
+    if (state.panel && state.selectedElement) {
+      populatePanelContent(state.panel, state.selectedElement);
+    }
+    if (state.selectedElement && !(opts && opts.skipPalette)) {
+      dispatchPaletteShow(state.selectedElement);
+    }
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:selection-change', {
+        detail: { selection: state.selection.slice(), primary: state.selectedElement }
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  // setSelection replaces the selection list (enforcing SELECTION_CAP).
+  // Returns true on success, false if refused.
+  function setSelection(elements, opts) {
+    var list = [];
+    var arr = elements || [];
+    for (var i = 0; i < arr.length; i++) {
+      var el = arr[i];
+      if (!el || el.nodeType !== 1 || !el.isConnected) continue;
+      if (isAgntDOMNode(el)) continue;
+      if (list.indexOf(el) === -1) list.push(el);
+    }
+    if (list.length > SELECTION_CAP) {
+      showNotice(
+        'warning',
+        'Selection limit reached',
+        'Cannot select ' + list.length + ' elements: selection is capped at ' + SELECTION_CAP + '.'
+      );
+      return false;
+    }
+    state.selection = list;
+    for (var j = 0; j < list.length; j++) {
+      getLedger(list[j], true);
+    }
+    refreshSelectionUI(opts);
+    return true;
+  }
+
+  function addToSelection(element) {
+    if (!element || element.nodeType !== 1 || !element.isConnected) return false;
+    if (isAgntDOMNode(element)) return false;
+    if (isInSelection(element)) return true;
+    if (state.selection.length >= SELECTION_CAP) {
+      showNotice(
+        'warning',
+        'Selection limit reached',
+        'Selection is capped at ' + SELECTION_CAP + ' elements (' + state.selection.length + ' selected; cannot add more).'
+      );
+      return false;
+    }
+    state.selection.push(element);
+    getLedger(element, true);
+    refreshSelectionUI();
+    return true;
+  }
+
+  function removeFromSelection(element) {
+    var idx = state.selection.indexOf(element);
+    if (idx === -1) return false;
+    state.selection.splice(idx, 1);
+    refreshSelectionUI();
+    return true;
+  }
+
+  function narrowSelectionToPrimary(noticeMsg) {
+    if (state.selection.length <= 1) return false;
+    var prevCount = state.selection.length;
+    var primary = state.selection[0];
+    state.selection = [primary];
+    refreshSelectionUI();
+    if (noticeMsg) {
+      showNotice('info', 'Selection narrowed', noticeMsg);
+    } else {
+      showNotice(
+        'info',
+        'Selection narrowed',
+        'Narrowed selection from ' + prevCount + ' elements to primary (' + displayName(primary, state.selector) + ').'
+      );
+    }
+    return true;
+  }
+
+  function showAtThisWidth() {
+    if (!state.isOpen || !state.selectedElement) return false;
+    var narrowed = false;
+    if (state.selection.length > 1) {
+      var prevCount = state.selection.length;
+      var primary = state.selection[0];
+      var msg = 'Narrowed selection from ' + prevCount + ' elements to primary (' +
+        displayName(primary, state.selector) + ') for Show at this width.';
+      narrowSelectionToPrimary(msg);
+      var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
+      if (note) note.textContent = msg;
+      narrowed = true;
+    }
+    return narrowed;
+  }
+
+  function getSelection() {
+    return state.selection.slice();
+  }
+
+  function parseNumericUnit(str) {
+    var s = String(str === null || str === undefined ? '' : str).trim();
+    if (!s || !NUMERIC_VALUE_RE.test(s)) return null;
+    var m = /^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/.exec(s);
+    if (!m) return null;
+    return { num: parseFloat(m[1]), unit: m[2] || '' };
+  }
+
+  // readElementPropertyForMulti reads the most authored/current value for one
+  // element so multi-select can detect mixed values and mixed units accurately.
+  function readElementPropertyForMulti(el, property) {
+    if (!el) return '';
+    var label = editScopeLabel();
+    var ledger = getLedger(el, false);
+    if (ledger) {
+      for (var i = 0; i < ledger.changes.length; i++) {
+        if (ledger.changes[i].property === property && ledger.changes[i].scope === label) {
+          return String(ledger.changes[i].current || '').trim();
+        }
+      }
+    }
+    if (label !== 'inline') {
+      var sv = getScopedValue(el, label, property);
+      if (sv) return sv.trim();
+    } else {
+      var inl = el.style ? el.style.getPropertyValue(property).trim() : '';
+      if (inl) return inl;
+    }
+    if (STRUCTURED_PROPERTIES[property]) {
+      if (property === 'font-family') {
+        try {
+          var fsrc = authoredSourceFor(el, property, label === 'inline' ? '' : label);
+          if (fsrc && fsrc.selector && !fsrc.via && fsrc.value && fsrc.value.indexOf('var(') === -1) {
+            return fsrc.value.trim();
+          }
+        } catch (e) { /* fallback */ }
+        return getComputedStyle(el).getPropertyValue(property).trim();
+      }
+      var vis = readVisualSourceValue(el, property);
+      if (vis) return String(vis).trim();
+    } else {
+      try {
+        var src = authoredSourceFor(el, property, label === 'inline' ? '' : label);
+        if (src && src.selector && !src.via && src.value && src.value.indexOf('var(') === -1) {
+          return src.value.trim();
+        }
+      } catch (e2) { /* fallback */ }
+    }
+    return getComputedStyle(el).getPropertyValue(property).trim();
+  }
+
+  function inspectMultiProperty(property) {
+    var sel = activeSelection();
+    if (sel.length <= 1) {
+      var singleVal = sel[0] ? readElementPropertyForMulti(sel[0], property) : '';
+      var sp = parseNumericUnit(singleVal);
+      return {
+        mixed: false,
+        mixedUnits: false,
+        commonUnit: sp ? sp.unit : null,
+        distinctCount: 1,
+        primaryValue: singleVal,
+        values: [singleVal]
+      };
+    }
+    var values = [];
+    var distinctKeys = {};
+    var distinctCount = 0;
+    var unitsSeen = {};
+    var unitCount = 0;
+    var allNumeric = true;
+    var firstUnit = null;
+    for (var i = 0; i < sel.length; i++) {
+      var v = readElementPropertyForMulti(sel[i], property);
+      values.push(v);
+      var parsed = parseNumericUnit(v);
+      var key;
+      if (!STRUCTURED_PROPERTIES[property] && parsed) {
+        if (firstUnit === null) firstUnit = parsed.unit;
+        if (!unitsSeen[parsed.unit]) {
+          unitsSeen[parsed.unit] = true;
+          unitCount++;
+        }
+        // Keep unit separate so 16px and 1rem are treated as distinct/mixed.
+        key = parsed.num + '|' + parsed.unit;
+      } else {
+        allNumeric = false;
+        var norm = normaliseCssValue(property, v);
+        key = norm.replace(/\s+/g, ' ').trim();
+      }
+      if (!distinctKeys[key]) {
+        distinctKeys[key] = true;
+        distinctCount++;
+      }
+    }
+    return {
+      mixed: distinctCount > 1,
+      mixedUnits: !allNumeric || unitCount > 1,
+      commonUnit: (allNumeric && unitCount === 1) ? firstUnit : null,
+      distinctCount: distinctCount,
+      primaryValue: values[0] || '',
+      values: values
+    };
+  }
+
+  // Select matching chooser helpers
+  function escapeCssIdent(str) {
+    if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(str);
+    return String(str).replace(/([^\w-])/g, '\\$1');
+  }
+
+  function queryPageElements(selectorStr) {
+    if (!selectorStr) return [];
+    var nodes;
+    try { nodes = document.querySelectorAll(selectorStr); } catch (e) { return []; }
+    var out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (!isAgntDOMNode(nodes[i])) out.push(nodes[i]);
+    }
+    return out;
+  }
+
+  function openSelectMatchingChooser(tickAll) {
+    if (!state.isOpen || !state.panel || !state.selectedElement) return;
+    if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+
+    var primary = state.selectedElement;
+    var tag = primary.tagName ? primary.tagName.toLowerCase() : '';
+    var classes = Array.prototype.slice.call(primary.classList || []).filter(function(c) {
+      return c && c.indexOf('__devtool') !== 0;
+    });
+
+    var anchor = state.panel.querySelector('[data-select-matching]') || state.panel;
+    var chooser = document.createElement('div');
+    chooser.setAttribute('data-select-matching-chooser', '1');
+    chooser.setAttribute('role', 'dialog');
+    chooser.setAttribute('aria-label', 'Select matching elements');
+    chooser.tabIndex = -1;
+    chooser.style.cssText = [
+      'position: fixed',
+      'z-index: ' + (SE_Z.panel + 2),
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.md,
+      'box-shadow: 0 8px 24px rgba(0,0,0,0.18)',
+      'padding: 10px 12px',
+      'min-width: 220px',
+      'max-width: 300px',
+      'display: flex',
+      'flex-direction: column',
+      'gap: 6px',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'outline: none'
+    ].join(';');
+
+    var heading = document.createElement('div');
+    heading.style.cssText = 'font-weight: 600; font-size: 12px;';
+    heading.textContent = 'Select matching';
+    chooser.appendChild(heading);
+
+    var listEl = document.createElement('div');
+    listEl.style.cssText = 'display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto;';
+    chooser.appendChild(listEl);
+
+    var checkboxes = [];
+
+    function addOption(kind, token, selectorPart) {
+      var count = queryPageElements(selectorPart).length;
+      var row = document.createElement('label');
+      row.setAttribute('data-match-option', token);
+      row.style.cssText = 'display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; border-radius: 4px;';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!tickAll;
+      cb.setAttribute('data-match-kind', kind);
+      cb.setAttribute('data-match-token', token);
+      cb.setAttribute('data-match-count', String(count));
+      var nameSpan = document.createElement('span');
+      nameSpan.style.cssText = 'flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px;';
+      nameSpan.textContent = token;
+      var countSpan = document.createElement('span');
+      countSpan.setAttribute('data-match-item-count', '1');
+      countSpan.style.cssText = 'font-family: ui-monospace, monospace; font-size: 11px; color: ' + TOKENS.colors.textMuted + ';';
+      countSpan.textContent = String(count);
+      row.appendChild(cb);
+      row.appendChild(nameSpan);
+      row.appendChild(countSpan);
+      listEl.appendChild(row);
+      checkboxes.push({ cb: cb, kind: kind, selectorPart: selectorPart });
+    }
+
+    if (tag) addOption('tag', tag, tag);
+    for (var ci = 0; ci < classes.length; ci++) {
+      addOption('class', '.' + classes[ci], '.' + escapeCssIdent(classes[ci]));
+    }
+
+    var countRow = document.createElement('div');
+    countRow.setAttribute('data-select-matching-count', '1');
+    countRow.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; padding-top: 2px;';
+    chooser.appendChild(countRow);
+
+    var noticeRow = document.createElement('div');
+    noticeRow.setAttribute('data-select-matching-notice', '1');
+    noticeRow.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.error + '; display: none;';
+    chooser.appendChild(noticeRow);
+
+    var actionsRow = document.createElement('div');
+    actionsRow.style.cssText = 'display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px;';
+
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.setAttribute('data-select-matching-cancel', '1');
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.style.cssText = [
+      'padding: 4px 10px', 'font-size: 11px', 'background: transparent',
+      'color: ' + TOKENS.colors.textMuted, 'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm, 'cursor: pointer'
+    ].join(';');
+
+    var applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.setAttribute('data-select-matching-apply', '1');
+    applyBtn.textContent = 'Select';
+    applyBtn.style.cssText = [
+      'padding: 4px 10px', 'font-size: 11px', 'background: ' + TOKENS.colors.primary,
+      'color: ' + TOKENS.colors.textInverse, 'border: none',
+      'border-radius: ' + TOKENS.radius.sm, 'cursor: pointer', 'font-weight: 600'
+    ].join(';');
+
+    actionsRow.appendChild(cancelBtn);
+    actionsRow.appendChild(applyBtn);
+    chooser.appendChild(actionsRow);
+
+    function currentMatches() {
+      var tagSel = '';
+      var clsSel = '';
+      for (var i = 0; i < checkboxes.length; i++) {
+        if (!checkboxes[i].cb.checked) continue;
+        if (checkboxes[i].kind === 'tag') tagSel = checkboxes[i].selectorPart;
+        else clsSel += checkboxes[i].selectorPart;
+      }
+      var combined = tagSel + clsSel;
+      if (!combined) return [];
+      return queryPageElements(combined);
+    }
+
+    function updateCount() {
+      var matched = currentMatches();
+      if (matched.length > SELECTION_CAP) {
+        countRow.textContent = matched.length + ' matching (cap is ' + SELECTION_CAP + ')';
+        noticeRow.textContent = 'Cannot select ' + matched.length + ' elements: selection is capped at ' + SELECTION_CAP + '.';
+        noticeRow.style.display = 'block';
+      } else {
+        countRow.textContent = matched.length + ' matching';
+        noticeRow.textContent = '';
+        noticeRow.style.display = 'none';
+      }
+      applyBtn.disabled = matched.length === 0;
+    }
+
+    for (var bi = 0; bi < checkboxes.length; bi++) {
+      checkboxes[bi].cb.addEventListener('change', updateCount);
+    }
+    updateCount();
+
+    var outsideDown = null;
+    function closeChooser(restoreFocus) {
+      if (chooser.parentNode) chooser.parentNode.removeChild(chooser);
+      if (outsideDown) {
+        document.removeEventListener('mousedown', outsideDown, true);
+        outsideDown = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-select-matching');
+      }
+      if (state.activeMenuCloser === closeChooser) state.activeMenuCloser = null;
+      if (restoreFocus && anchor && typeof anchor.focus === 'function') {
+        try { anchor.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    chooser._closeMenu = function() { closeChooser(true); };
+    chooser.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeChooser(true);
+      }
+    });
+    cancelBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      closeChooser(true);
+    });
+    applyBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var matched = currentMatches();
+      if (matched.length === 0) return;
+      if (matched.length > SELECTION_CAP) {
+        noticeRow.textContent = 'Cannot select ' + matched.length + ' elements: selection is capped at ' + SELECTION_CAP + '.';
+        noticeRow.style.display = 'block';
+        showNotice('warning', 'Selection limit reached', noticeRow.textContent);
+        return;
+      }
+      // Keep the current primary first when it is part of the match.
+      var pIdx = matched.indexOf(primary);
+      if (pIdx > 0) {
+        matched.splice(pIdx, 1);
+        matched.unshift(primary);
+      }
+      closeChooser(false);
+      setSelection(matched);
+    });
+
+    state.panel.appendChild(chooser);
+    state.activeMenuCloser = closeChooser;
+    placeMenu(anchor, chooser, state.panel);
+
+    if (window.__devtoolOverlayStack) {
+      window.__devtoolOverlayStack.push('style-editor-select-matching', function() {
+        closeChooser(true);
+      });
+    }
+
+    outsideDown = function(e) {
+      var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+      if (path) {
+        if (path.indexOf(chooser) !== -1 || path.indexOf(anchor) !== -1) return;
+      } else if (chooser.contains(e.target) || anchor.contains(e.target)) {
+        return;
+      }
+      closeChooser(false);
+    };
+    document.addEventListener('mousedown', outsideDown, true);
+  }
+
+  window.addEventListener('scroll', scheduleOutlineUpdate, true);
+  window.addEventListener('resize', scheduleOutlineUpdate);
 
   // Notify the indicator (shell frame under always-wrap, else this window)
   // that inspect-mode open/close state changed, so its inspect button can
@@ -418,7 +1126,7 @@
       // clamp it anyway; the bar renders above overlay siblings by DOM order.
       'z-index: ' + SE_Z.critical
     ].join(';');
-    instructions.textContent = 'Click an element to inspect styles \u2022 ESC to cancel';
+    instructions.textContent = 'Click an element to inspect \u2022 Shift+click to add/remove \u2022 ESC to finish';
     overlay.appendChild(instructions);
 
     var hoveredElement = null;
@@ -429,17 +1137,22 @@
     var rafId = 0;
     var pendingMove = null;
 
+    function hitTest(x, y) {
+      overlay.style.pointerEvents = 'none';
+      var el = document.elementFromPoint(x, y);
+      overlay.style.pointerEvents = 'auto';
+      if (!el || (el.id && el.id.indexOf('__devtool') === 0) || isAgntDOMNode(el)) return null;
+      return el;
+    }
+
     function processPendingMove() {
       rafId = 0;
       var move = pendingMove;
       pendingMove = null;
       if (!move) return;
 
-      overlay.style.pointerEvents = 'none';
-      var el = document.elementFromPoint(move.x, move.y);
-      overlay.style.pointerEvents = 'auto';
-
-      if (!el || (el.id && el.id.indexOf('__devtool') === 0)) {
+      var el = hitTest(move.x, move.y);
+      if (!el) {
         highlight.style.display = 'none';
         tooltip.style.display = 'none';
         hoveredElement = null;
@@ -476,13 +1189,35 @@
       pendingMove = null;
     };
 
+    function updatePickingInstructions() {
+      var n = state.selection.length;
+      if (n > 0) {
+        instructions.textContent = n + ' selected \u2022 Shift+click to add/remove \u2022 ESC to finish';
+      } else {
+        instructions.textContent = 'Click an element to inspect \u2022 Shift+click to add/remove \u2022 ESC to finish';
+      }
+    }
+
     overlay.addEventListener('click', function(e) {
       e.preventDefault();
       e.stopPropagation();
 
-      if (!hoveredElement) return;
-
       var element = hoveredElement;
+      if (!element && (typeof e.clientX === 'number' || typeof e.clientY === 'number')) {
+        element = hitTest(e.clientX || 0, e.clientY || 0);
+      }
+      if (!element) return;
+
+      if (e.shiftKey) {
+        if (isInSelection(element)) {
+          removeFromSelection(element);
+        } else {
+          addToSelection(element);
+        }
+        updatePickingInstructions();
+        return;
+      }
+
       var selector = getUtils().generateSelector(element);
       var xpath = generateXPath(element);
 
@@ -496,12 +1231,21 @@
       }
     });
 
-    function handleEscape(e) {
-      if (e.key === 'Escape') {
-        removeOverlay();
-        if (state.isOpen && !state.panel) {
+    function finishOnEscape() {
+      removeOverlay();
+      if (state.isOpen && !state.panel) {
+        if (state.selection.length > 0 && state.selectedElement) {
+          showPanel(state.selectedElement, state.selector);
+          dispatchPaletteShow(state.selectedElement);
+        } else {
           state.isOpen = false;
         }
+      }
+    }
+
+    function handleEscape(e) {
+      if (e.key === 'Escape') {
+        finishOnEscape();
       }
     }
 
@@ -526,10 +1270,7 @@
     // document listener is the fallback when ui-tokens failed to load.
     if (window.__devtoolOverlayStack) {
       window.__devtoolOverlayStack.push('style-editor-select', function() {
-        removeOverlay();
-        if (state.isOpen && !state.panel) {
-          state.isOpen = false;
-        }
+        finishOnEscape();
       });
     } else {
       document.addEventListener('keydown', handleEscape);
@@ -611,6 +1352,7 @@
 
     // Selector display
     var selectorDisplay = document.createElement('div');
+    selectorDisplay.setAttribute('data-selector-display', '1');
     selectorDisplay.style.cssText = [
       'flex: 1',
       'min-width: 0',
@@ -622,9 +1364,23 @@
       'text-overflow: ellipsis',
       'font-weight: 600'
     ].join(';');
-    selectorDisplay.textContent = displayName(state.selectedElement, selector);
-    selectorDisplay.title = selector || '';
+    var baseTitleName = displayName(state.selectedElement, selector);
+    if (state.selection.length > 1) {
+      selectorDisplay.textContent = baseTitleName + ' (' + state.selection.length + ' selected)';
+      selectorDisplay.title = state.selection.length + ' elements selected (primary: ' + (selector || baseTitleName) + ')';
+    } else {
+      selectorDisplay.textContent = baseTitleName;
+      selectorDisplay.title = selector || '';
+    }
     titleBar.appendChild(selectorDisplay);
+
+    // Select matching button
+    var selectMatchingBtn = createTitleButton(ICONS.selectMatching, 'Select matching', function(e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      openSelectMatchingChooser(false);
+    });
+    selectMatchingBtn.setAttribute('data-select-matching', '1');
+    titleBar.appendChild(selectMatchingBtn);
 
     // Pin button
     var pinBtn = createTitleButton(ICONS.pin, 'Pin panel open', function() {
@@ -639,16 +1395,14 @@
     var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
       if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
       startSelection(function(el, sel, xpath, screenshotId) {
-        if (el !== state.selectedElement) attachPending();
-        state.selectedElement = el;
-        state.selector = sel;
-        state.xpath = xpath;
-        state.beforeScreenshotId = screenshotId;
-        // The ledger belongs to one element. Changes not attached stay on the
-        // old element's page; carrying them over would send them to the AI
-        // under the new element's selector.
-        state.changes = [];
-        state.originalValues = {};
+        if (el !== state.selectedElement || state.selection.length > 1) attachPending();
+        state.selection = [el];
+        state.ledgers = [];
+        var ledger = getLedger(el, true);
+        ledger.selector = sel;
+        ledger.xpath = xpath;
+        ledger.beforeScreenshotId = screenshotId;
+        syncPrimaryLedger();
         state.shadowModels = [];
         updateAttachButton();
         // A new element starts at its base style, not the last one's state.
@@ -662,33 +1416,9 @@
             updatePanelGripSide(state.panel, moved.x);
           }
         }
-        selectorDisplay.textContent = displayName(el, sel);
-        selectorDisplay.title = sel;
-        // Refresh content sections (panel-scoped — see showPanel note)
-        var contentEl = state.panel ? state.panel.querySelector('#__devtool-style-content') : null;
-        if (contentEl) {
-          contentEl.innerHTML = '';
-          state.sections = [];
-          // Box model diagram at the top
-          state.boxModelContainer = renderBoxModel(el, scrollToBoxModelInput);
-          contentEl.appendChild(state.boxModelContainer);
-
-          var variables = discoverCSSVariables(el);
-          var varUsage = buildVariableUsageMap(el, variables);
-          var varSection = renderCSSVariablesSection(variables, varUsage);
-          if (varSection) {
-            contentEl.appendChild(varSection);
-          }
-          var computedStyles = extractComputedStyles(el);
-          var computedSections = renderComputedStylesSections(computedStyles);
-          for (var csi = 0; csi < computedSections.length; csi++) {
-            contentEl.appendChild(computedSections[csi]);
-          }
-          var reactSection = renderReactComponentSection(el);
-          if (reactSection) {
-            contentEl.appendChild(reactSection);
-          }
-        }
+        updatePanelHeader();
+        populatePanelContent(state.panel, el);
+        updateSelectionOutlines();
         // Every selection path moves the palette and the resize handles to
         // the element (they follow palette-show). state.selectedElement is
         // already el, so the palette's "select" echo does not rebuild us.
@@ -812,6 +1542,7 @@
 
     // Wire drag behavior on title bar
     setupDrag(titleBar, panel);
+    panel.addEventListener('keydown', onSelectAllKey);
 
     return panel;
   }
@@ -1145,30 +1876,8 @@
 
     // Populate content sections (panel-scoped lookup — getElementById cannot
     // see into the shadow-root mount)
-    var content = panel.querySelector('#__devtool-style-content');
-    if (content && element) {
-      // Box model diagram at the top
-      state.boxModelContainer = renderBoxModel(element, scrollToBoxModelInput);
-      content.appendChild(state.boxModelContainer);
-
-      var variables = discoverCSSVariables(element);
-      var varUsage = buildVariableUsageMap(element, variables);
-      var varSection = renderCSSVariablesSection(variables, varUsage);
-      if (varSection) {
-        content.appendChild(varSection);
-      }
-
-      var computedStyles = extractComputedStyles(element);
-      var computedSections = renderComputedStylesSections(computedStyles);
-      for (var csi = 0; csi < computedSections.length; csi++) {
-        content.appendChild(computedSections[csi]);
-      }
-
-      var reactSection = renderReactComponentSection(element);
-      if (reactSection) {
-        content.appendChild(reactSection);
-      }
-    }
+    populatePanelContent(panel, element);
+    updateSelectionOutlines();
 
     // Set up outside-click-to-close (when not pinned)
     // Use setTimeout to avoid the current click event from triggering dismissal
@@ -2101,14 +2810,21 @@
       '[data-property-control="' + property + '"]'
     );
     if (!controlContainer) return;
+    var rowEl = controlContainer.parentNode;
     // Re-render with the new value pulled live from the element. The
     // control rebuild path mirrors Reset's behaviour so we know it
     // produces a control consistent with the rest of the panel.
     var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(property);
+    var multiInfo = inspectMultiProperty(property);
+    if (rowEl && rowEl.setAttribute) {
+      if (multiInfo.mixed) rowEl.setAttribute('data-mixed', '1');
+      else rowEl.removeAttribute('data-mixed');
+    }
     controlContainer.innerHTML = '';
-    var freshControl = renderControl(property, liveValue, function(newValue, opts) {
+    var freshControl = renderControlForRow(property, liveValue, function(newValue, opts) {
       applyInlineStyleEdit(property, newValue, undefined, undefined, opts);
-    });
+      refreshRowForProperty(property);
+    }, multiInfo);
     controlContainer.appendChild(freshControl);
   }
 
@@ -2157,11 +2873,11 @@
         applyingRemoteDesignState = true;
         try {
           attachPending();
-          state.selectedElement = e.detail.element;
-          state.selector = e.detail.selector || (getUtils() && getUtils().generateSelector
-            ? getUtils().generateSelector(e.detail.element) : null);
-          state.changes = [];
-          state.originalValues = {};
+          state.selection = [e.detail.element];
+          state.ledgers = [];
+          var nl = getLedger(e.detail.element, true);
+          nl.selector = e.detail.selector || safeGenerateSelector(e.detail.element);
+          syncPrimaryLedger();
           // Re-render panel content for the new element. hidePanel +
           // showPanel rebuilds sections from scratch, which is the
           // simplest correct behaviour and matches what open() does.
@@ -2718,20 +3434,22 @@
     return prev;
   }
 
-  // applyForcedState shows a state scope on the selected element without
+  // applyForcedState shows a state scope on every selected element without
   // the pointer: the scoped rule also matches [data-agnt-force-state].
   function applyForcedState() {
-    var el = state.selectedElement;
+    var sel = activeSelection();
     var prev = document.querySelectorAll('[' + FORCE_STATE_ATTR + ']');
     for (var i = 0; i < prev.length; i++) {
-      if (prev[i] !== el || state.scope.charAt(0) !== ':') prev[i].removeAttribute(FORCE_STATE_ATTR);
+      if (sel.indexOf(prev[i]) === -1 || state.scope.charAt(0) !== ':') prev[i].removeAttribute(FORCE_STATE_ATTR);
     }
     var forcedCss = '';
-    if (el && state.scope.charAt(0) === ':') {
-      el.setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
-      forcedCss = pageStateCss(el, state.scope);
+    if (sel.length > 0 && state.scope.charAt(0) === ':') {
+      for (var j = 0; j < sel.length; j++) {
+        sel[j].setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
+        forcedCss += pageStateCss(sel[j], state.scope);
+      }
     }
-    // The page's own rules for that state, copied onto the forced element,
+    // The page's own rules for that state, copied onto the forced elements,
     // so the preview starts from the page's hover style (agnt's scoped
     // edits come after and win).
     var forcedEl = document.getElementById('__devtool_forced_state');
@@ -2760,83 +3478,173 @@
     return prev;
   }
 
-  // queueResize takes a finished resize or move from the handles
-  // (transform.js) into the change queue: it is attached with the style
-  // edits, in order, and undone like one. info: {element, oid, kind, props,
-  // before, prevRule, scope, scopedPrev, tokens}. Returns false when the
-  // editor is not editing that element (the caller then sends it itself).
-  function queueResize(info) {
-    if (!state.isOpen || !info || !info.element || info.element !== state.selectedElement || !info.props) return false;
+  // applyResizeToLedger records one element's resize/move props into its ledger.
+  function applyResizeToLedger(ledger, info, label) {
     var el = info.element;
-    var label = info.scope && info.scope !== 'inline' ? info.scope : 'inline';
     var keys = Object.keys(info.props);
-    // The ledger as it was, so undo puts back exactly this.
-    var snap = snapshotLedger(keys, label);
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       var key = k + '|' + label;
-      if (!state.originalValues[key]) {
+      if (!ledger.originalValues[key]) {
         var orig;
         if (k === 'transform') orig = (info.prevRule && info.prevRule.transform) || 'none';
         else orig = info.before && info.before[k] ? info.before[k] : getComputedStyle(el).getPropertyValue(k).trim();
-        // Where the value is authored, for the scope being edited: a
-        // :hover or @media resize names that rule (or the base one, marked).
         var src = null;
         if (k !== 'transform') {
           try { src = label === 'inline' ? authoredSourceFor(el, k) : authoredSource(el, k, '', label); } catch (e) { src = null; }
           if (src && src.selector && !src.base && src.value && label !== 'inline') orig = src.value;
         }
-        state.originalValues[key] = {
+        ledger.originalValues[key] = {
           value: orig, scopeElement: el, inline: '', source: src, resize: true,
           oid: info.oid, prevRuleValue: info.prevRule && info.prevRule[k] ? info.prevRule[k] : '',
           scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
         };
       }
       var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k));
+      var fixedNote = info.fixedNotes && info.fixedNotes[k] ? String(info.fixedNotes[k]) : '';
       var found = false;
-      for (var c = 0; c < state.changes.length; c++) {
-        if (state.changes[c].property === k && state.changes[c].scope === label) {
-          state.changes[c].current = info.props[k];
-          state.changes[c].token = token;
-          state.changes[c].resize = info.kind || 'resize';
+      for (var c = 0; c < ledger.changes.length; c++) {
+        if (ledger.changes[c].property === k && ledger.changes[c].scope === label) {
+          ledger.changes[c].current = info.props[k];
+          ledger.changes[c].token = token;
+          ledger.changes[c].resize = info.kind || 'resize';
+          if (fixedNote) ledger.changes[c].fixedNote = fixedNote;
           found = true;
           break;
         }
       }
       if (!found) {
-        state.changes.push({
-          property: k, scope: label, original: state.originalValues[key].value,
-          current: info.props[k], token: token, source: state.originalValues[key].source,
+        var entry = {
+          property: k, scope: label, original: ledger.originalValues[key].value,
+          current: info.props[k], token: token, source: ledger.originalValues[key].source,
           resize: info.kind || 'resize'
-        });
+        };
+        if (fixedNote) entry.fixedNote = fixedNote;
+        ledger.changes.push(entry);
       }
     }
+  }
+
+  // queueResize takes a finished resize or move from the handles
+  // (transform.js) into the change queue: it is attached with the style
+  // edits, in order, and undone like one. info: {element, oid, kind, props,
+  // before, prevRule, scope, scopedPrev, tokens, fixedNotes}. Returns false
+  // when the editor is not editing that element.
+  function queueResize(info) {
+    if (!state.isOpen || !info || !info.element || info.element !== state.selectedElement || !info.props) return false;
+    var el = info.element;
+    var ledger = getLedger(el, true);
+    var label = info.scope && info.scope !== 'inline' ? info.scope : 'inline';
+    var keys = Object.keys(info.props);
+    var snap = snapshotLedgerFor(ledger, keys, label);
+    applyResizeToLedger(ledger, info, label);
     if (!state.redoing) state.redo = [];
-    state.history.push({ element: el, resize: true, queued: true, kind: info.kind || 'resize', oid: info.oid,
+    state.history.push({ id: nextHistoryId(), element: el, resize: true, queued: true, kind: info.kind || 'resize', oid: info.oid,
       prevRule: info.prevRule, before: info.before, props: info.props, scope: label,
-      scopedPrev: info.scopedPrev || null, ledger: snap, at: Date.now() });
+      scopedPrev: info.scopedPrev || null, fixedNotes: info.fixedNotes || null, ledger: snap, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
     updateAttachButton();
     refreshRowForProperty('width');
     refreshRowForProperty('height');
     if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+    updateSelectionOutlines();
     return true;
   }
 
-  // snapshotLedger copies the changes and original values for these
-  // properties in one scope, with each change's position.
-  function snapshotLedger(props, label) {
+  // queueMultiResize takes a finished multi-element resize or move drag as ONE
+  // history step covering every element in the drag.
+  function queueMultiResize(multiInfo) {
+    if (!state.isOpen || !multiInfo || !multiInfo.items || multiInfo.items.length === 0) return false;
+    var label = multiInfo.scope && multiInfo.scope !== 'inline' ? multiInfo.scope : 'inline';
+    var dragKind = multiInfo.kind || 'resize';
+    var subs = [];
+    var fixedList = [];
+    for (var i = 0; i < multiInfo.items.length; i++) {
+      var item = multiInfo.items[i];
+      if (!item || !item.element || !item.props) continue;
+      var ledger = getLedger(item.element, true);
+      var keys = Object.keys(item.props);
+      var snap = snapshotLedgerFor(ledger, keys, label);
+      applyResizeToLedger(ledger, {
+        element: item.element,
+        oid: item.oid,
+        kind: dragKind,
+        props: item.props,
+        before: item.before,
+        prevRule: item.prevRule,
+        scope: label,
+        scopedPrev: item.scopedPrev || null,
+        tokens: item.tokens || null,
+        fixedNotes: item.fixedNotes || null
+      }, label);
+      subs.push({
+        type: 'change',
+        elementRef: item.element,
+        oid: item.oid,
+        props: item.props,
+        before: item.before,
+        prevRule: item.prevRule,
+        scopedPrev: item.scopedPrev || null,
+        tokens: item.tokens || null,
+        fixedNotes: item.fixedNotes || null,
+        ledger: snap
+      });
+      if (item.fixedNotes) {
+        var fParts = [];
+        for (var fk in item.fixedNotes) {
+          if (Object.prototype.hasOwnProperty.call(item.fixedNotes, fk) && item.fixedNotes[fk]) {
+            fParts.push(fk + ': ' + item.fixedNotes[fk]);
+          }
+        }
+        if (fParts.length) {
+          fixedList.push(displayName(item.element, ledger.selector) + ' (' + fParts.join(', ') + ')');
+        }
+      }
+    }
+    if (subs.length === 0) return false;
+    if (!state.redoing) state.redo = [];
+    state.history.push({
+      id: nextHistoryId(),
+      multi: true,
+      resize: true,
+      queued: true,
+      kind: dragKind,
+      scope: label,
+      element: subs[0].elementRef,
+      subs: subs,
+      at: Date.now()
+    });
+    if (state.history.length > 200) state.history.shift();
+    if (fixedList.length > 0 && !state.redoing) {
+      showNotice(
+        'info',
+        'Converted to fixed px',
+        'Switched to fixed px on: ' + fixedList.join('; ')
+      );
+    }
+    updateAttachButton();
+    refreshRowForProperty('width');
+    refreshRowForProperty('height');
+    if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+    updateSelectionOutlines();
+    return true;
+  }
+
+  // snapshotLedgerFor copies the changes and original values for these
+  // properties in one scope of one ledger, with each change's position.
+  function snapshotLedgerFor(ledger, props, label) {
     var snap = { changes: [], originals: {} };
-    for (var i = 0; i < state.changes.length; i++) {
-      var ch = state.changes[i];
+    if (!ledger) return snap;
+    for (var i = 0; i < ledger.changes.length; i++) {
+      var ch = ledger.changes[i];
       if (ch.scope === label && props.indexOf(ch.property) >= 0) {
         snap.changes.push({ at: i, change: JSON.parse(JSON.stringify(ch)) });
       }
     }
     for (var j = 0; j < props.length; j++) {
       var key = props[j] + '|' + label;
-      if (state.originalValues[key]) {
-        var o = state.originalValues[key];
+      if (ledger.originalValues[key]) {
+        var o = ledger.originalValues[key];
         snap.originals[key] = { value: o.value, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
           resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
       }
@@ -2844,22 +3652,31 @@
     return snap;
   }
 
-  // restoreLedger puts a snapshot back: the changes for those properties
-  // return to what (and where) they were, or leave the queue.
-  function restoreLedger(props, label, snap) {
-    for (var i = state.changes.length - 1; i >= 0; i--) {
-      var ch = state.changes[i];
-      if (ch.scope === label && props.indexOf(ch.property) >= 0) state.changes.splice(i, 1);
+  function snapshotLedger(props, label) {
+    return snapshotLedgerFor(getLedger(state.selectedElement, true), props, label);
+  }
+
+  // restoreLedgerFor puts a snapshot back into one ledger: the changes for
+  // those properties return to what (and where) they were, or leave the queue.
+  function restoreLedgerFor(ledger, props, label, snap) {
+    if (!ledger || !snap) return;
+    for (var i = ledger.changes.length - 1; i >= 0; i--) {
+      var ch = ledger.changes[i];
+      if (ch.scope === label && props.indexOf(ch.property) >= 0) ledger.changes.splice(i, 1);
     }
     for (var j = 0; j < snap.changes.length; j++) {
-      var at = Math.min(snap.changes[j].at, state.changes.length);
-      state.changes.splice(at, 0, snap.changes[j].change);
+      var at = Math.min(snap.changes[j].at, ledger.changes.length);
+      ledger.changes.splice(at, 0, JSON.parse(JSON.stringify(snap.changes[j].change)));
     }
     for (var p = 0; p < props.length; p++) {
       var key = props[p] + '|' + label;
-      if (snap.originals[key]) state.originalValues[key] = snap.originals[key];
-      else delete state.originalValues[key];
+      if (snap.originals[key]) ledger.originalValues[key] = snap.originals[key];
+      else delete ledger.originalValues[key];
     }
+  }
+
+  function restoreLedger(props, label, snap) {
+    restoreLedgerFor(getLedger(state.selectedElement, true), props, label, snap);
   }
 
   // dropQueuedResizeHistory removes a property from the unattached queued
@@ -2868,7 +3685,21 @@
   function dropQueuedResizeHistory(element, property, label) {
     for (var i = state.history.length - 1; i >= 0; i--) {
       var h = state.history[i];
-      if (!h.resize || !h.queued || h.attached || h.element !== element || (h.scope || 'inline') !== label) continue;
+      if (!h.resize || !h.queued || h.attached || (h.scope || 'inline') !== label) continue;
+      if (h.multi && h.subs) {
+        for (var si = h.subs.length - 1; si >= 0; si--) {
+          var sub = h.subs[si];
+          if (sub.elementRef !== element) continue;
+          if (sub.props && Object.prototype.hasOwnProperty.call(sub.props, property)) {
+            var snp = {};
+            for (var sk in sub.props) if (sk !== property && Object.prototype.hasOwnProperty.call(sub.props, sk)) snp[sk] = sub.props[sk];
+            if (Object.keys(snp).length) sub.props = snp; else h.subs.splice(si, 1);
+          }
+        }
+        if (h.subs.length === 0) state.history.splice(i, 1);
+        continue;
+      }
+      if (h.element !== element) continue;
       if (h.props && Object.prototype.hasOwnProperty.call(h.props, property)) {
         var np = {};
         for (var k in h.props) if (k !== property && Object.prototype.hasOwnProperty.call(h.props, k)) np[k] = h.props[k];
@@ -2954,6 +3785,11 @@
     } catch (e) { /* the palette shows no badge */ }
     var sel = state.panel ? state.panel.querySelector('#__devtool-style-scope') : null;
     if (sel && sel.value !== state.scope) sel.value = state.scope;
+    var widthBtn = state.panel ? state.panel.querySelector('[data-show-at-width]') : null;
+    if (widthBtn) {
+      var isWidthScope = state.scope !== 'base' && state.scope.charAt(0) !== ':';
+      widthBtn.style.display = isWidthScope ? 'inline-block' : 'none';
+    }
     var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
     if (note) {
       note.textContent = state.scope === 'base' ? '' :
@@ -2998,11 +3834,263 @@
     sel.value = state.scope;
     sel.addEventListener('change', function() { setScope(sel.value); });
     bar.appendChild(sel);
+    var widthBtn = document.createElement('button');
+    widthBtn.type = 'button';
+    widthBtn.setAttribute('data-show-at-width', '1');
+    widthBtn.textContent = 'Show at this width';
+    var showWidthBtnNow = state.scope !== 'base' && state.scope.charAt(0) !== ':';
+    widthBtn.style.cssText = [
+      'font-size: 11px', 'padding: 2px 8px', 'border-radius: ' + TOKENS.radius.sm,
+      'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
+      'color: ' + TOKENS.colors.primary, 'cursor: pointer',
+      'display: ' + (showWidthBtnNow ? 'inline-block' : 'none')
+    ].join(';');
+    widthBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      showAtThisWidth();
+    });
+    bar.appendChild(widthBtn);
     var note = document.createElement('span');
     note.id = '__devtool-style-scope-note';
     note.style.cssText = 'flex-basis: 100%; font-size: 11px';
     bar.appendChild(note);
     return bar;
+  }
+
+  // applyMultiStyleEdit applies one user edit across multiple selected elements
+  // as ONE history step whose subs cover every element (per-element ledgers).
+  function applyMultiStyleEdit(targets, property, valuesByIndex, beforePrimary, inlineBeforePrimary, opts) {
+    var label = editScopeLabel();
+    var isScoped = state.scope !== 'base';
+    var now = Date.now();
+    var hasShadowMeta = !!(opts && (opts.layersOff !== undefined || opts.shadowModel !== undefined));
+    var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
+    var tracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
+    var hasTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
+    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
+
+    var subs = [];
+    var anyChanged = false;
+    var primaryValue = valuesByIndex[0];
+
+    for (var ti = 0; ti < targets.length; ti++) {
+      var el = targets[ti];
+      if (!el || !el.isConnected) continue;
+      var newValue = valuesByIndex[ti];
+      var ledger = getLedger(el, true);
+      var isPrimary = (el === state.selectedElement);
+      var before = isPrimary ? beforePrimary : undefined;
+      var inlineBefore = isPrimary ? inlineBeforePrimary : undefined;
+
+      if (isScoped) {
+        if (inlineBefore !== undefined) {
+          if (inlineBefore) el.style.setProperty(property, inlineBefore);
+          else el.style.removeProperty(property);
+        }
+        var skey = property + '|' + label;
+        var sSnap = snapshotLedgerFor(ledger, [property], label);
+        if (!ledger.originalValues[skey]) {
+          ledger.originalValues[skey] = {
+            value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(el).getPropertyValue(property).trim(),
+            scopeElement: el,
+            inline: '',
+            source: authoredSource(el, property, '', label)
+          };
+          var ss0 = ledger.originalValues[skey].source;
+          if (ss0 && ss0.selector && !ss0.base && ss0.value) ledger.originalValues[skey].value = ss0.value;
+        }
+        var prevScopedShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
+          ? cloneShadowLayers(opts.prevShadowModel)
+          : getSavedShadowModel(el, property, label);
+        var prevScoped = setScopedValue(el, label, property, newValue);
+        if (opts && opts.shadowModel !== undefined) {
+          setSavedShadowModel(el, property, label, opts.shadowModel);
+        }
+        var stoken = tokenFor(el, newValue, property);
+        var sfound = false;
+        for (var si = 0; si < ledger.changes.length; si++) {
+          if (ledger.changes[si].property === property && ledger.changes[si].scope === label) {
+            ledger.changes[si].current = newValue;
+            ledger.changes[si].token = stoken;
+            if (fontNote) ledger.changes[si].fontNote = fontNote;
+            else if (property === 'font-family') delete ledger.changes[si].fontNote;
+            if (tracksNote) ledger.changes[si].tracksNote = tracksNote;
+            else if (hasTracksNoteOpt) delete ledger.changes[si].tracksNote;
+            if (nextLayersOff) ledger.changes[si].layersOff = nextLayersOff;
+            else if (opts && opts.layersOff !== undefined) delete ledger.changes[si].layersOff;
+            sfound = true;
+            break;
+          }
+        }
+        if (!sfound) {
+          var sEntry = {
+            property: property,
+            scope: label,
+            original: ledger.originalValues[skey].value,
+            current: newValue,
+            token: stoken,
+            source: ledger.originalValues[skey].source
+          };
+          if (fontNote) sEntry.fontNote = fontNote;
+          if (tracksNote) sEntry.tracksNote = tracksNote;
+          if (nextLayersOff) sEntry.layersOff = nextLayersOff;
+          ledger.changes.push(sEntry);
+        }
+        subs.push({
+          type: 'change',
+          elementRef: el,
+          property: property,
+          scope: label,
+          before: prevScoped,
+          after: newValue,
+          prevShadowModel: prevScopedShadowModel,
+          ledgerSnap: sSnap
+        });
+        anyChanged = true;
+        continue;
+      }
+
+      // Base (inline) scope
+      var key = property + '|inline';
+      var inlineNow = inlineBefore !== undefined ? String(inlineBefore) : el.style.getPropertyValue(property);
+      if (!ledger.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
+        var shownNow = getComputedStyle(el).getPropertyValue(property).trim();
+        if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) {
+          continue;
+        }
+      }
+      var iSnap = snapshotLedgerFor(ledger, [property], 'inline');
+      var prevShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
+        ? cloneShadowLayers(opts.prevShadowModel)
+        : getSavedShadowModel(el, property, 'inline');
+
+      var ov = ledger.originalValues[key];
+      if (ov && ov.resize) {
+        ov.resize = false;
+        ov.inline = inlineNow ? String(inlineNow).trim() : '';
+        rememberWritten(el, property, ov.inline, ov.source);
+        for (var rc = 0; rc < ledger.changes.length; rc++) {
+          if (ledger.changes[rc].property === property && ledger.changes[rc].scope === 'inline') delete ledger.changes[rc].resize;
+        }
+      }
+
+      if (!ledger.originalValues[key]) {
+        var rec0 = writtenRecord(el, property);
+        var prevInlineOrig = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
+        var src0 = rec0 ? rec0.source : authoredSource(el, property, prevInlineOrig);
+        ledger.originalValues[key] = {
+          value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(el).getPropertyValue(property).trim(),
+          scopeElement: el,
+          inline: prevInlineOrig,
+          source: src0
+        };
+        rememberWritten(el, property, prevInlineOrig, src0);
+      }
+
+      el.style.setProperty(property, newValue);
+      if (opts && opts.shadowModel !== undefined) {
+        setSavedShadowModel(el, property, 'inline', opts.shadowModel);
+      }
+      try {
+        var ostore = window.__devtool_override_store;
+        var ooid = el.getAttribute('data-devtool-oid');
+        var orule = ostore && ooid ? ostore.read(ooid) : null;
+        if (orule && Object.prototype.hasOwnProperty.call(orule, property)) {
+          delete orule[property];
+          ostore.pop(ooid);
+          if (Object.keys(orule).length) ostore.upsert(ooid, orule);
+        }
+      } catch (e) { /* optional */ }
+
+      var token = tokenFor(el, newValue, property);
+      var found = false;
+      for (var ci = 0; ci < ledger.changes.length; ci++) {
+        if (ledger.changes[ci].property === property && ledger.changes[ci].scope === 'inline') {
+          found = true;
+          if (String(newValue).trim() === ledger.changes[ci].original && !nextLayersOff) {
+            ledger.changes.splice(ci, 1);
+            break;
+          }
+          ledger.changes[ci].current = newValue;
+          ledger.changes[ci].token = token;
+          if (fontNote) ledger.changes[ci].fontNote = fontNote;
+          else if (property === 'font-family') delete ledger.changes[ci].fontNote;
+          if (tracksNote) ledger.changes[ci].tracksNote = tracksNote;
+          else if (hasTracksNoteOpt) delete ledger.changes[ci].tracksNote;
+          if (nextLayersOff) ledger.changes[ci].layersOff = nextLayersOff;
+          else if (opts && opts.layersOff !== undefined) delete ledger.changes[ci].layersOff;
+          break;
+        }
+      }
+      if (!found) {
+        if (String(newValue).trim() !== ledger.originalValues[key].value || nextLayersOff) {
+          var entryObj = {
+            property: property,
+            scope: 'inline',
+            original: ledger.originalValues[key].value,
+            current: newValue,
+            token: token,
+            source: ledger.originalValues[key].source
+          };
+          if (fontNote) entryObj.fontNote = fontNote;
+          if (tracksNote) entryObj.tracksNote = tracksNote;
+          if (nextLayersOff) entryObj.layersOff = nextLayersOff;
+          ledger.changes.push(entryObj);
+        }
+      }
+      subs.push({
+        type: 'change',
+        elementRef: el,
+        property: property,
+        scope: 'inline',
+        before: inlineNow || '',
+        after: newValue,
+        prevShadowModel: prevShadowModel,
+        ledgerSnap: iSnap
+      });
+      anyChanged = true;
+    }
+
+    if (!anyChanged || subs.length === 0) return;
+
+    if (!state.undoing) {
+      var top = state.history[state.history.length - 1];
+      var canCoalesce = !(opts && opts.commitStep) && top && top.multi && !top.resize &&
+        top.property === property && (top.scope || 'inline') === label &&
+        ((opts && opts.coalesceWithTop) || (now - top.at < 800)) &&
+        top.subs && top.subs.length === subs.length;
+      if (canCoalesce) {
+        for (var k = 0; k < subs.length; k++) {
+          if (top.subs[k].elementRef !== subs[k].elementRef) { canCoalesce = false; break; }
+        }
+      }
+      if (canCoalesce) {
+        top.at = now;
+        for (var u = 0; u < subs.length; u++) {
+          top.subs[u].after = subs[u].after;
+        }
+      } else {
+        if (!state.redoing) state.redo = [];
+        state.history.push({
+          id: nextHistoryId(),
+          kind: isScoped ? 'multi-scoped' : 'multi-inline',
+          multi: true,
+          property: property,
+          scope: label,
+          element: subs[0].elementRef,
+          subs: subs,
+          at: now
+        });
+        if (state.history.length > 200) state.history.shift();
+      }
+    }
+
+    updateAttachButton();
+    if (state.boxModelContainer && state.boxModelContainer.refresh) {
+      state.boxModelContainer.refresh();
+    }
+    updateSelectionOutlines();
+    if (!isScoped) dispatchDesignStateEdit(property, primaryValue);
   }
 
   // before/inlineBefore: the element's computed and inline values before this
@@ -3011,6 +4099,12 @@
   function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
     var element = state.selectedElement;
     if (!element) return;
+    if (state.selection.length > 1) {
+      var vals = [];
+      for (var mi = 0; mi < state.selection.length; mi++) vals.push(newValue);
+      applyMultiStyleEdit(state.selection, property, vals, before, inlineBefore, opts);
+      return;
+    }
     if (state.scope !== 'base') {
       applyScopedEdit(element, property, newValue, before, inlineBefore, opts);
       return;
@@ -3265,6 +4359,81 @@
   function undo() {
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.multi && entry.subs && entry.subs.length > 0) {
+      var againMulti = redoRecordFor(entry);
+      if (againMulti) { state.redo.push(againMulti); if (state.redo.length > 200) state.redo.shift(); }
+      state.undoing = true;
+      try {
+        var anyLive = false;
+        for (var mi = entry.subs.length - 1; mi >= 0; mi--) {
+          var sub = entry.subs[mi];
+          var sel = sub.elementRef;
+          if (!sel || !sel.isConnected) continue;
+          anyLive = true;
+          var sLedger = getLedger(sel, true);
+          if (entry.resize && entry.queued) {
+            var mrProps = Object.keys(sub.props || {});
+            if (entry.scope && entry.scope !== 'inline') {
+              for (var mrk = 0; mrk < mrProps.length; mrk++) {
+                setScopedValue(sel, entry.scope, mrProps[mrk], sub.scopedPrev && sub.scopedPrev[mrProps[mrk]] ? sub.scopedPrev[mrProps[mrk]] : '');
+              }
+            } else {
+              var trm = window.__devtool_transform;
+              if (trm && typeof trm.restorePreview === 'function') trm.restorePreview(sel, sub.oid, sub.prevRule, sub.props);
+            }
+            if (!entry.attached && sub.ledger) {
+              restoreLedgerFor(sLedger, mrProps, entry.scope || 'inline', sub.ledger);
+            }
+          } else if (entry.scope && entry.scope !== 'inline') {
+            setScopedValue(sel, entry.scope, sub.property, sub.before);
+            if (sub.prevShadowModel !== undefined) {
+              setSavedShadowModel(sel, sub.property, entry.scope, sub.prevShadowModel);
+            }
+            if (!entry.attached && sub.ledgerSnap) {
+              restoreLedgerFor(sLedger, [sub.property], entry.scope, sub.ledgerSnap);
+            }
+          } else {
+            if (sub.before) sel.style.setProperty(sub.property, sub.before);
+            else clearInlineProperty(sel, sub.property);
+            if (sub.prevShadowModel !== undefined) {
+              setSavedShadowModel(sel, sub.property, 'inline', sub.prevShadowModel);
+            }
+            if (!entry.attached && sub.ledgerSnap) {
+              restoreLedgerFor(sLedger, [sub.property], 'inline', sub.ledgerSnap);
+            }
+          }
+        }
+        if (!anyLive) {
+          state.undoing = false;
+          return undo();
+        }
+        updateAttachButton();
+        if (entry.resize) {
+          refreshRowForProperty('width');
+          refreshRowForProperty('height');
+        } else if (entry.property) {
+          refreshRowForProperty(entry.property);
+          if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
+          if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
+          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
+        }
+        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+        updateSelectionOutlines();
+        if (entry.property && !entry.resize && (!entry.scope || entry.scope === 'inline')) {
+          var primSub = entry.subs[0];
+          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '');
+        }
+        if (state.selectedElement) notifyTransformMoved(state.selectedElement);
+        if (entry.attached) {
+          warnUndoneOnPageOnly(entry.resize
+            ? ('The ' + (entry.kind === 'move' ? 'move' : 'resize'))
+            : (entry.property + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : '')));
+        }
+      } finally {
+        state.undoing = false;
+      }
+      return true;
+    }
     var el = entry.element;
     if (!el || !el.isConnected) return undo();
     // What to apply again on Ctrl+Shift+Z: the value the step set, read
@@ -3438,6 +4607,62 @@
 
   // redoRecordFor reads what an undo step is about to take back.
   function redoRecordFor(entry) {
+    if (entry.multi && entry.subs && entry.subs.length > 0) {
+      if (entry.resize && entry.queued) {
+        var rItems = [];
+        for (var ri = 0; ri < entry.subs.length; ri++) {
+          var rsub = entry.subs[ri];
+          rItems.push({
+            element: rsub.elementRef,
+            oid: rsub.oid,
+            props: rsub.props,
+            before: rsub.before,
+            prevRule: rsub.prevRule,
+            scopedPrev: rsub.scopedPrev,
+            tokens: rsub.tokens,
+            fixedNotes: rsub.fixedNotes
+          });
+        }
+        return {
+          multi: true,
+          kind: 'multi-resize',
+          dragKind: entry.kind,
+          scope: entry.scope || 'inline',
+          element: entry.element,
+          items: rItems
+        };
+      }
+      var mSubs = [];
+      var mScope = entry.scope || 'inline';
+      for (var mi = 0; mi < entry.subs.length; mi++) {
+        var msub = entry.subs[mi];
+        var mel = msub.elementRef;
+        var mVal = '';
+        if (mel && mel.isConnected) {
+          if (mScope !== 'inline') {
+            var mOid = mel.getAttribute(SCOPE_OID_ATTR);
+            var mRule = mOid && scopedRules[mOid] && scopedRules[mOid][mScope] ? scopedRules[mOid][mScope] : {};
+            mVal = mRule[msub.property] || '';
+          } else {
+            mVal = mel.style.getPropertyValue(msub.property).trim() || msub.after || '';
+          }
+        }
+        mSubs.push({
+          elementRef: mel,
+          property: msub.property,
+          value: mVal,
+          shadowModel: mel ? getSavedShadowModel(mel, msub.property, mScope) : null
+        });
+      }
+      return {
+        multi: true,
+        kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
+        property: entry.property,
+        scope: mScope,
+        element: entry.element,
+        subs: mSubs
+      };
+    }
     var el = entry.element;
     if (entry.resize && entry.queued) {
       return { kind: 'resize', element: el, info: { element: el, oid: entry.oid, kind: entry.kind, props: entry.props,
@@ -3480,6 +4705,55 @@
   function redo() {
     var r = state.redo.pop();
     if (!r) return false;
+    if (r.multi) {
+      var mWhy = '';
+      var mScope = r.scope || 'inline';
+      var mTargets = [];
+      var mValues = [];
+      if (r.kind === 'multi-resize') {
+        for (var i0 = 0; i0 < r.items.length; i0++) {
+          if (!r.items[i0].element || !r.items[i0].element.isConnected) { mWhy = 'an element has left the page'; break; }
+          if (!isInSelection(r.items[i0].element)) { mWhy = 'the selection has changed'; break; }
+        }
+        if (!mWhy && mScope !== editScopeLabel()) mWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + mScope;
+      } else {
+        for (var i1 = 0; i1 < r.subs.length; i1++) {
+          var subEl = r.subs[i1].elementRef;
+          if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
+          if (!isInSelection(subEl)) { mWhy = 'the selection has changed'; break; }
+          mTargets.push(subEl);
+          mValues.push(r.subs[i1].value);
+        }
+        if (!mWhy && r.kind === 'multi-scoped' && editScopeLabel() !== mScope) mWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + mScope;
+        if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Edit is set to ' + editScopeLabel() + ', not the base style';
+      }
+      if (mWhy) {
+        showNotice('warning', 'Nothing redone', 'Redo skipped: ' + mWhy + '.');
+        return true;
+      }
+      state.redoing = true;
+      try {
+        if (r.kind === 'multi-resize') {
+          var rStore = window.__devtool_override_store;
+          for (var i2 = 0; i2 < r.items.length; i2++) {
+            var it = r.items[i2];
+            if (mScope !== 'inline') {
+              it.scopedPrev = scopeResize(it.element, it.props) || {};
+            } else if (rStore && it.oid) {
+              rStore.upsert(it.oid, it.props);
+            }
+          }
+          queueMultiResize({ kind: r.dragKind, scope: mScope, items: r.items });
+          if (state.selectedElement) notifyTransformMoved(state.selectedElement);
+        } else {
+          applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true });
+          refreshRowForProperty(r.property);
+        }
+      } finally {
+        state.redoing = false;
+      }
+      return true;
+    }
     var el = r.element;
     var why = '';
     if (!el || !el.isConnected) why = 'the element has left the page';
@@ -3559,6 +4833,37 @@
   }
   document.addEventListener('keydown', onUndoKey, true);
 
+  // Ctrl/Cmd+A while focus is in the panel (and not in a text field) opens
+  // Select matching with everything ticked. In a text field it selects text as normal.
+  function onSelectAllKey(e) {
+    if (!state.isOpen || !state.panel || !state.selectedElement) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (!(e.key === 'a' || e.key === 'A')) return;
+    var path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    var t = path && path.length ? path[0] : e.target;
+    var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+    var type = t && t.type ? String(t.type).toLowerCase() : '';
+    if (tag === 'textarea' || (t && t.isContentEditable) ||
+        (tag === 'input' && /^(text|search|number|email|url|tel|password|)$/.test(type))) {
+      return;
+    }
+    var inPanel = (path && path.indexOf(state.panel) !== -1) ||
+      (t && state.panel.contains && state.panel.contains(t));
+    if (!inPanel) {
+      var active = document.activeElement;
+      try {
+        var root = state.panel.getRootNode ? state.panel.getRootNode() : document;
+        if (root && root.activeElement) active = root.activeElement;
+      } catch (err) { /* ignore */ }
+      inPanel = !!(active && (active === state.panel || (state.panel.contains && state.panel.contains(active))));
+    }
+    if (!inPanel) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openSelectMatchingChooser(true);
+  }
+  document.addEventListener('keydown', onSelectAllKey, true);
+
   // Alt+Shift+I toggles Inspect from the page (matched by key position, so
   // a Mac's Option character does not matter). A text field keeps the key.
   function onInspectKey(e) {
@@ -3572,73 +4877,76 @@
   }
   window.addEventListener('keydown', onInspectKey, true);
 
-  // Check whether an inline style property has been edited.
+  // Check whether an inline style property has been edited on any selected element.
   function isInlineStyleEdited(property) {
-    for (var i = 0; i < state.changes.length; i++) {
-      if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
-        return true;
+    var sel = activeSelection();
+    for (var s = 0; s < sel.length; s++) {
+      var ledger = getLedger(sel[s], false);
+      if (!ledger) continue;
+      for (var i = 0; i < ledger.changes.length; i++) {
+        if (ledger.changes[i].property === property && ledger.changes[i].scope === 'inline') {
+          return true;
+        }
       }
     }
     return false;
   }
 
-  // Reset a single inline style edit: removes the inline override and
-  // removes the entry from the changes array.
+  // Reset a single inline style edit across all selected elements: removes
+  // the override and removes the entry from each element's ledger.
   function resetInlineStyleEdit(property) {
-    var element = state.selectedElement;
-    if (!element) return;
+    var targets = activeSelection();
+    if (targets.length === 0) return;
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
-    setSavedShadowModel(element, property, scope, null);
-    if (scope !== 'inline') {
-      var sorig = state.originalValues[property + '|' + scope];
-      setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
-      if (sorig && sorig.resize) dropQueuedResizeHistory(element, property, scope);
-      notifyTransformMoved(element);
-      delete state.originalValues[property + '|' + scope];
-      for (var si = state.changes.length - 1; si >= 0; si--) {
-        if (state.changes[si].property === property && state.changes[si].scope === scope) { state.changes.splice(si, 1); break; }
+    for (var ti = 0; ti < targets.length; ti++) {
+      var element = targets[ti];
+      var ledger = getLedger(element, true);
+      setSavedShadowModel(element, property, scope, null);
+      if (scope !== 'inline') {
+        var sorig = ledger.originalValues[property + '|' + scope];
+        setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
+        if (sorig && sorig.resize) dropQueuedResizeHistory(element, property, scope);
+        notifyTransformMoved(element);
+        delete ledger.originalValues[property + '|' + scope];
+        for (var si = ledger.changes.length - 1; si >= 0; si--) {
+          if (ledger.changes[si].property === property && ledger.changes[si].scope === scope) { ledger.changes.splice(si, 1); break; }
+        }
+        continue;
       }
-      updateAttachButton();
-      return;
-    }
 
-    var key = property + '|inline';
-    var orig = state.originalValues[key];
-    if (orig && orig.resize) {
-      // A queued resize of this property: the base preview goes back to
-      // what it held before the first queued one; nothing was sent.
-      var trr = window.__devtool_transform;
-      var one = {}; one[property] = 1;
-      var pr = {}; if (orig.prevRuleValue) pr[property] = orig.prevRuleValue;
-      if (trr && typeof trr.restorePreview === 'function') trr.restorePreview(element, orig.oid, pr, one);
-      delete state.originalValues[key];
-      for (var ri2 = state.changes.length - 1; ri2 >= 0; ri2--) {
-        if (state.changes[ri2].property === property && state.changes[ri2].scope === 'inline') { state.changes.splice(ri2, 1); break; }
+      var key = property + '|inline';
+      var orig = ledger.originalValues[key];
+      if (orig && orig.resize) {
+        var trr = window.__devtool_transform;
+        var one = {}; one[property] = 1;
+        var pr = {}; if (orig.prevRuleValue) pr[property] = orig.prevRuleValue;
+        if (trr && typeof trr.restorePreview === 'function') trr.restorePreview(element, orig.oid, pr, one);
+        delete ledger.originalValues[key];
+        for (var ri2 = ledger.changes.length - 1; ri2 >= 0; ri2--) {
+          if (ledger.changes[ri2].property === property && ledger.changes[ri2].scope === 'inline') { ledger.changes.splice(ri2, 1); break; }
+        }
+        dropQueuedResizeHistory(element, property, 'inline');
+        notifyTransformMoved(element);
+        continue;
       }
-      dropQueuedResizeHistory(element, property, 'inline');
-      updateAttachButton();
-      if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-      notifyTransformMoved(element);
-      return;
-    }
-    var rec = writtenRecord(element, property);
-    if (orig) {
-      delete state.originalValues[key];
-    }
+      var rec = writtenRecord(element, property);
+      if (orig) {
+        delete ledger.originalValues[key];
+      }
 
-    // Put back what the element had before agnt's edit, not nothing; and
-    // leave alone an inline value agnt never wrote.
-    var hadInline = orig ? orig.inline : (rec ? rec.origInline : null);
-    if (hadInline === null) return;
-    if (hadInline) element.style.setProperty(property, hadInline);
-    else element.style.removeProperty(property);
+      var hadInline = orig ? orig.inline : (rec ? rec.origInline : null);
+      if (hadInline !== null) {
+        if (hadInline) element.style.setProperty(property, hadInline);
+        else clearInlineProperty(element, property);
+      }
 
-    for (var i = state.changes.length - 1; i >= 0; i--) {
-      if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
-        state.changes.splice(i, 1);
-        break;
+      for (var i = ledger.changes.length - 1; i >= 0; i--) {
+        if (ledger.changes[i].property === property && ledger.changes[i].scope === 'inline') {
+          ledger.changes.splice(i, 1);
+          break;
+        }
       }
     }
 
@@ -3646,6 +4954,7 @@
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
     }
+    updateSelectionOutlines();
   }
 
   // Count inline style edits for a given category.
@@ -3763,6 +5072,11 @@
           nameEl.title = entry.property;
           row.appendChild(nameEl);
 
+          var multiInfo = inspectMultiProperty(entry.property);
+          if (multiInfo.mixed) {
+            row.setAttribute('data-mixed', '1');
+          }
+
           // WYSIWYG scrubber: for numeric rows, turn the property-name label
           // into a drag/wheel handle so users can adjust the value without
           // typing. Detection mirrors detectControlType so we only attach
@@ -3771,22 +5085,62 @@
           // the per-row controls use), so the design-state event dispatches
           // and the mini palette mirrors the change in real time.
           var scrubDetected = detectControlType(entry.property, entry.value);
-          if (scrubDetected.type === 'numeric') {
+          var isMultiNumeric = false;
+          if (scrubDetected.type !== 'numeric' && !STRUCTURED_PROPERTIES[entry.property] && state.selection.length > 1) {
+            for (var mni = 0; mni < multiInfo.values.length; mni++) {
+              if (parseNumericUnit(multiInfo.values[mni])) { isMultiNumeric = true; break; }
+            }
+          }
+          if (scrubDetected.type === 'numeric' || isMultiNumeric) {
             // Step heuristic: opacity / line-height want 0.01 per pixel of
             // drag for fine-grained control; integer-valued properties get
             // 1 per pixel which feels natural for px / % / rem ranges
             // typical of the panel.
             var scrubStep = (scrubDetected.config && scrubDetected.config.range && scrubDetected.config.range.step < 1) ? 0.01 : 1;
+            var multiScrubCtx = null;
             attachScrubber(nameEl, {
+              onBeforeStart: function() {
+                multiScrubCtx = null;
+                if (state.selection.length <= 1) return true;
+                var sel = state.selection.slice();
+                var nums = [];
+                var commonU = null;
+                for (var si = 0; si < sel.length; si++) {
+                  var p = parseNumericUnit(readElementPropertyForMulti(sel[si], entry.property));
+                  if (!p) {
+                    showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
+                    return false;
+                  }
+                  if (commonU === null) commonU = p.unit;
+                  else if (p.unit !== commonU) {
+                    showNotice('warning', 'Cannot scrub mixed units', 'Mixed units; type a value to set all');
+                    return false;
+                  }
+                  nums.push(p.num);
+                }
+                multiScrubCtx = { elements: sel, startNums: nums, unit: commonU || '', started: false };
+                return true;
+              },
               readValue: function() {
                 // Read from the live element rather than the cached entry
                 // value so the scrubber composes with mid-session edits
                 // (palette changes, undo, the per-row reset button).
                 if (!state.selectedElement) return entry.value;
-                return getComputedStyle(state.selectedElement).getPropertyValue(entry.property).trim();
+                return readElementPropertyForMulti(state.selectedElement, entry.property);
               },
-              onScrub: function(newValue) {
-                applyInlineStyleEdit(entry.property, newValue);
+              onScrub: function(newValue, delta) {
+                if (multiScrubCtx && multiScrubCtx.elements.length > 1) {
+                  var vals = [];
+                  for (var i = 0; i < multiScrubCtx.elements.length; i++) {
+                    var n = Math.round((multiScrubCtx.startNums[i] + (delta || 0)) * 100) / 100;
+                    vals.push(multiScrubCtx.unit ? (n + multiScrubCtx.unit) : String(n));
+                  }
+                  applyMultiStyleEdit(multiScrubCtx.elements, entry.property, vals, undefined, undefined,
+                    multiScrubCtx.started ? { coalesceWithTop: true } : { commitStep: true });
+                  multiScrubCtx.started = true;
+                } else {
+                  applyInlineStyleEdit(entry.property, newValue);
+                }
                 dot.style.display = 'inline-block';
                 resetBtn.style.display = 'inline-block';
                 section.updateChanged(countCategoryChanges(entries));
@@ -3794,12 +5148,33 @@
                 // full row rebuild — keeps the scrub feel snappy.
                 refreshRowForProperty(entry.property);
               },
-              onCommit: function(newValue) {
-                applyInlineStyleEdit(entry.property, newValue);
+              onCommit: function(newValue, delta) {
+                if (multiScrubCtx && multiScrubCtx.elements.length > 1) {
+                  var vals = [];
+                  for (var i = 0; i < multiScrubCtx.elements.length; i++) {
+                    var n = Math.round((multiScrubCtx.startNums[i] + (delta || 0)) * 100) / 100;
+                    vals.push(multiScrubCtx.unit ? (n + multiScrubCtx.unit) : String(n));
+                  }
+                  applyMultiStyleEdit(multiScrubCtx.elements, entry.property, vals, undefined, undefined,
+                    multiScrubCtx.started ? { coalesceWithTop: true } : { commitStep: true });
+                  multiScrubCtx = null;
+                } else {
+                  applyInlineStyleEdit(entry.property, newValue);
+                }
                 refreshRowForProperty(entry.property);
               },
               onRevert: function(originalValue) {
-                applyInlineStyleEdit(entry.property, originalValue);
+                if (multiScrubCtx && multiScrubCtx.elements.length > 1) {
+                  var vals = [];
+                  for (var i = 0; i < multiScrubCtx.elements.length; i++) {
+                    var n = Math.round(multiScrubCtx.startNums[i] * 100) / 100;
+                    vals.push(multiScrubCtx.unit ? (n + multiScrubCtx.unit) : String(n));
+                  }
+                  applyMultiStyleEdit(multiScrubCtx.elements, entry.property, vals, undefined, undefined, { coalesceWithTop: true });
+                  multiScrubCtx = null;
+                } else {
+                  applyInlineStyleEdit(entry.property, originalValue);
+                }
                 refreshRowForProperty(entry.property);
               },
               step: scrubStep
@@ -3852,12 +5227,13 @@
           resetBtn.onmouseenter = function() { resetBtn.style.opacity = '1'; };
           resetBtn.onmouseleave = function() { resetBtn.style.opacity = '0.6'; };
 
-          var control = renderControl(entry.property, entry.value, function(newValue, opts) {
+          var control = renderControlForRow(entry.property, entry.value, function(newValue, opts) {
             applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
             dot.style.display = 'inline-block';
             resetBtn.style.display = 'inline-block';
             section.updateChanged(countCategoryChanges(entries));
-          });
+            if (state.selection.length > 1) refreshRowForProperty(entry.property);
+          }, multiInfo);
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
 
@@ -3885,13 +5261,17 @@
             resetBtn.style.display = 'none';
             // Replace control with fresh one showing restored value
             var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(entry.property);
+            var nextMulti = inspectMultiProperty(entry.property);
+            if (nextMulti.mixed) row.setAttribute('data-mixed', '1');
+            else row.removeAttribute('data-mixed');
             controlContainer.innerHTML = '';
-            var freshControl = renderControl(entry.property, liveValue, function(newValue, opts) {
+            var freshControl = renderControlForRow(entry.property, liveValue, function(newValue, opts) {
               applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
               dot.style.display = 'inline-block';
               resetBtn.style.display = 'inline-block';
               section.updateChanged(countCategoryChanges(entries));
-            });
+              if (state.selection.length > 1) refreshRowForProperty(entry.property);
+            }, nextMulti);
             controlContainer.appendChild(freshControl);
             section.updateChanged(countCategoryChanges(entries));
           });
@@ -3962,15 +5342,19 @@
             if (!edited && state.selectedElement) {
               // Re-render control with restored computed value
               var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(ctrl.property);
+              var mInfo = inspectMultiProperty(ctrl.property);
+              if (mInfo.mixed) ctrl.row.setAttribute('data-mixed', '1');
+              else ctrl.row.removeAttribute('data-mixed');
               ctrl.controlContainer.innerHTML = '';
-              var freshControl = renderControl(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
+              var freshControl = renderControlForRow(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
                 return function(newValue, opts) {
                   applyInlineStyleEdit(prop, newValue, undefined, undefined, opts);
                   dot.style.display = 'inline-block';
                   resetBtn.style.display = 'inline-block';
                   section.updateChanged(countCategoryChanges(entries));
+                  if (state.selection.length > 1) refreshRowForProperty(prop);
                 };
-              })(ctrl.property, ctrl.dot, ctrl.resetBtn));
+              })(ctrl.property, ctrl.dot, ctrl.resetBtn), mInfo);
               ctrl.controlContainer.appendChild(freshControl);
             }
           }
@@ -4646,6 +6030,9 @@
     var wheelIdleTimer = null;
 
     function startSession() {
+      if (typeof opts.onBeforeStart === 'function' && opts.onBeforeStart() === false) {
+        return false;
+      }
       var initial = parseNumeric(readValue());
       session = {
         startNum: initial.num,
@@ -4654,16 +6041,18 @@
         originalStr: formatNumeric(initial.num, initial.unit)
       };
       attachKeydown();
+      return true;
     }
 
     function endSession(commit) {
       if (!session) return;
       var finalStr = formatNumeric(session.currentNum, session.unit);
+      var delta = session.currentNum - session.startNum;
       var s = session;
       session = null;
       detachKeydown();
       if (commit) {
-        onCommit(finalStr);
+        onCommit(finalStr, delta);
       } else {
         onRevert(s.originalStr);
       }
@@ -4691,7 +6080,7 @@
         }
         endSession(true);
       }
-      startSession();
+      if (!startSession()) return;
       dragStartX = e.clientX;
       pointerCaptured = false;
       try {
@@ -4713,7 +6102,7 @@
       // Shift accelerates by 10×, matching Chrome devtools and Figma.
       var step = stepBase * (e.shiftKey ? 10 : 1);
       session.currentNum = session.startNum + dx * step;
-      onScrub(formatNumeric(session.currentNum, session.unit));
+      onScrub(formatNumeric(session.currentNum, session.unit), session.currentNum - session.startNum);
     }
 
     function onPointerUp(e) {
@@ -4744,7 +6133,7 @@
       var focused = false;
       try { focused = target.getRootNode().activeElement === target; } catch (err) { focused = false; }
       if (!e.altKey && !focused && !session) return;
-      if (!session) startSession();
+      if (!session && !startSession()) return;
       // deltaY > 0 means scrolling down; convention matches Chrome
       // devtools where down decrements. Inverted on macOS natural
       // scroll? No — we use the raw direction; users with natural
@@ -4753,7 +6142,7 @@
       var direction = e.deltaY > 0 ? -1 : 1;
       var step = stepBase * (e.shiftKey ? 10 : 1);
       session.currentNum = session.currentNum + direction * step;
-      onScrub(formatNumeric(session.currentNum, session.unit));
+      onScrub(formatNumeric(session.currentNum, session.unit), session.currentNum - session.startNum);
       if (e.preventDefault) e.preventDefault();
       // Reset the idle timer on every tick; commit ~250ms after the
       // last tick so a continuous spin batches into one logical edit.
@@ -14333,6 +15722,153 @@
     }
   }
 
+  // renderControlForRow wraps renderControl with Mixed states when multiple
+  // selected elements disagree on a property.
+  function renderControlForRow(property, value, onChange, multiInfo) {
+    if (!multiInfo || !multiInfo.mixed) {
+      return renderControl(property, value, onChange);
+    }
+
+    // Structured row: show "Mixed: N different values" with two choices.
+    if (STRUCTURED_PROPERTIES[property]) {
+      var sWrap = document.createElement('div');
+      sWrap.setAttribute('data-mixed-structured', '1');
+      sWrap.setAttribute('data-mixed-count', String(multiInfo.distinctCount));
+      sWrap.style.cssText = 'display: flex; flex-direction: column; gap: 4px; width: 100%;';
+
+      var labelEl = document.createElement('span');
+      labelEl.setAttribute('data-mixed-label', '1');
+      labelEl.style.cssText = [
+        'font-size: 11px',
+        'font-style: italic',
+        'color: ' + TOKENS.colors.textMuted
+      ].join(';');
+      labelEl.textContent = 'Mixed: ' + multiInfo.distinctCount + ' different values';
+      sWrap.appendChild(labelEl);
+
+      var btnRow = document.createElement('div');
+      btnRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;';
+
+      var setAllBtn = document.createElement('button');
+      setAllBtn.type = 'button';
+      setAllBtn.setAttribute('data-mixed-set-all', '1');
+      setAllBtn.textContent = "Set all to this element's value";
+      setAllBtn.style.cssText = [
+        'font-size: 10px', 'padding: 2px 6px', 'cursor: pointer',
+        'border-radius: ' + TOKENS.radius.sm,
+        'border: 1px solid ' + TOKENS.colors.primary,
+        'background: ' + TOKENS.colors.surface,
+        'color: ' + TOKENS.colors.primary
+      ].join(';');
+      setAllBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var primary = state.selectedElement;
+        if (!primary) return;
+        var primaryVal = readElementPropertyForMulti(primary, property);
+        if (!primaryVal) primaryVal = getComputedStyle(primary).getPropertyValue(property).trim();
+        if (typeof onChange === 'function') {
+          onChange(primaryVal, { commitStep: true });
+        }
+      });
+
+      var editOneBtn = document.createElement('button');
+      editOneBtn.type = 'button';
+      editOneBtn.setAttribute('data-mixed-edit-one', '1');
+      editOneBtn.textContent = 'Edit one at a time';
+      editOneBtn.style.cssText = [
+        'font-size: 10px', 'padding: 2px 6px', 'cursor: pointer',
+        'border-radius: ' + TOKENS.radius.sm,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'background: transparent',
+        'color: ' + TOKENS.colors.textMuted
+      ].join(';');
+      editOneBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        narrowSelectionToPrimary();
+      });
+
+      btnRow.appendChild(setAllBtn);
+      btnRow.appendChild(editOneBtn);
+      sWrap.appendChild(btnRow);
+      return sWrap;
+    }
+
+    var detected = detectControlType(property, value);
+    if (detected.type === 'dropdown') {
+      var sel = DropdownControl(property, '', onChange);
+      sel.setAttribute('data-mixed-input', '1');
+      var mixedOpt = document.createElement('option');
+      mixedOpt.value = '';
+      mixedOpt.textContent = 'Mixed';
+      mixedOpt.disabled = true;
+      mixedOpt.selected = true;
+      sel.insertBefore(mixedOpt, sel.firstChild);
+      return sel;
+    }
+
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-mixed-scalar', '1');
+    wrap.style.cssText = 'display: flex; align-items: center; gap: 4px; width: 100%;';
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = '';
+    input.placeholder = 'Mixed';
+    input.setAttribute('data-mixed-input', '1');
+    input.style.cssText = [
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'outline: none',
+      'flex: 1',
+      'min-width: 0',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var badge = document.createElement('span');
+    badge.setAttribute('data-mixed-badge', '1');
+    badge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+    badge.textContent = 'Mixed';
+
+    var committed = '';
+    function commitMixed() {
+      var raw = String(input.value || '').trim();
+      if (!raw || raw === committed) return;
+      var out = raw;
+      if (detected.type === 'numeric' && /^-?\d+\.?\d*$/.test(raw) && multiInfo.commonUnit) {
+        out = raw + multiInfo.commonUnit;
+      }
+      committed = raw;
+      if (typeof onChange === 'function') {
+        onChange(out, { commitStep: true });
+      }
+    }
+
+    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
+    input.addEventListener('blur', function() {
+      input.style.borderColor = TOKENS.colors.border;
+      commitMixed();
+    });
+    input.addEventListener('change', function() { commitMixed(); });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        commitMixed();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        input.value = '';
+        input.blur();
+      }
+    });
+
+    wrap.appendChild(input);
+    wrap.appendChild(badge);
+    return wrap;
+  }
+
   // Apply a CSS variable edit: sets the property on the scope element,
   // captures the original value on first edit, and updates the changes array.
   function applyVariableEdit(name, newValue, scopeElement, scopeSelector) {
@@ -14404,24 +15940,34 @@
     updateAttachButton();
   }
 
-  // Reset all CSS variable edits: removes all inline overrides and
-  // clears the changes array.
+  // Reset all CSS variable and style edits across every ledger: removes all
+  // unattached overrides and clears every ledger.
   function resetAllVariables() {
-    var keys = Object.keys(state.originalValues);
-    for (var i = 0; i < keys.length; i++) {
-      var orig = state.originalValues[keys[i]];
-      var parts = keys[i].split('|');
-      var name = parts[0], scope = parts.slice(1).join('|');
-      if (orig.resize && scope === 'inline') continue; // the base preview: below
-      if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
-        if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
-        else orig.scopeElement.style.removeProperty(name);
-      } else if (scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope) || scope.indexOf('@media') === 0) {
-        // A state or breakpoint edit: drop it from the scoped preview rules.
-        setScopedValue(orig.scopeElement, scope, name, '');
-      } else {
-        orig.scopeElement.style.removeProperty(name);
+    var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
+      element: state.selectedElement,
+      changes: state.changes,
+      originalValues: state.originalValues
+    }];
+    for (var li = 0; li < ledgersToReset.length; li++) {
+      var ledger = ledgersToReset[li];
+      var keys = Object.keys(ledger.originalValues || {});
+      for (var i = 0; i < keys.length; i++) {
+        var orig = ledger.originalValues[keys[i]];
+        var parts = keys[i].split('|');
+        var name = parts[0], scope = parts.slice(1).join('|');
+        if (orig.resize && scope === 'inline') continue; // the base preview: below
+        if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
+          if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
+          else clearInlineProperty(orig.scopeElement, name);
+        } else if (scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope) || scope.indexOf('@media') === 0) {
+          // A state or breakpoint edit: drop it from the scoped preview rules.
+          setScopedValue(orig.scopeElement, scope, name, '');
+        } else {
+          orig.scopeElement.style.removeProperty(name);
+        }
       }
+      ledger.originalValues = {};
+      ledger.changes = [];
     }
     // Queued resizes and moves not yet attached go too: the base preview
     // returns to the rule from before the first of them (the scoped ones
@@ -14429,27 +15975,61 @@
     // sent now. Attached ones are the AI's and stay, as attached style
     // edits do.
     try {
-      var rel = state.selectedElement;
-      var first = null, props = {};
+      var tr = window.__devtool_transform;
+      var earliestByEl = [];
+      function recordEarliest(el, oid, prevRule, props) {
+        if (!el) return;
+        var found = null;
+        for (var ei = 0; ei < earliestByEl.length; ei++) {
+          if (earliestByEl[ei].el === el) { found = earliestByEl[ei]; break; }
+        }
+        if (!found) {
+          found = { el: el, oid: oid, prevRule: prevRule, props: {} };
+          earliestByEl.push(found);
+        } else {
+          found.oid = oid;
+          found.prevRule = prevRule;
+        }
+        for (var pk in (props || {})) {
+          if (Object.prototype.hasOwnProperty.call(props, pk)) found.props[pk] = props[pk];
+        }
+      }
       for (var ri = state.history.length - 1; ri >= 0; ri--) {
         var he = state.history[ri];
-        if (!he.resize || !he.queued || he.attached || he.element !== rel) continue;
+        if (!he.resize || !he.queued || he.attached) continue;
+        if (he.multi && he.subs) {
+          if (!he.scope || he.scope === 'inline') {
+            for (var ms = 0; ms < he.subs.length; ms++) {
+              recordEarliest(he.subs[ms].elementRef, he.subs[ms].oid, he.subs[ms].prevRule, he.subs[ms].props);
+            }
+          }
+          state.history.splice(ri, 1);
+          continue;
+        }
+        if (he.element !== state.selectedElement && !isInSelection(he.element)) continue;
         if (!he.scope || he.scope === 'inline') {
-          first = he;
-          for (var pk in (he.props || {})) props[pk] = he.props[pk];
+          recordEarliest(he.element, he.oid, he.prevRule, he.props);
         }
         state.history.splice(ri, 1);
       }
-      var tr = window.__devtool_transform;
-      if (first && tr && typeof tr.restorePreview === 'function') {
-        tr.restorePreview(rel, first.oid, first.prevRule, props);
+      if (tr && typeof tr.restorePreview === 'function') {
+        for (var rj = 0; rj < earliestByEl.length; rj++) {
+          var rec = earliestByEl[rj];
+          tr.restorePreview(rec.el, rec.oid, rec.prevRule, rec.props);
+        }
       }
-      if (rel) notifyTransformMoved(rel);
+      // Also strip unattached non-resize history entries for reset elements so
+      // undo after Reset All does not revive cleared edits.
+      for (var hi = state.history.length - 1; hi >= 0; hi--) {
+        if (!state.history[hi].attached) state.history.splice(hi, 1);
+      }
+      state.redo = [];
+      if (state.selectedElement) notifyTransformMoved(state.selectedElement);
     } catch (e) { console.error('[StyleEditor] Reset All could not restore the resize preview', e); }
-    state.originalValues = {};
-    state.changes = [];
+    syncPrimaryLedger();
     state.shadowModels = [];
     updateAttachButton();
+    updateSelectionOutlines();
   }
 
   // Check whether a variable has been edited
@@ -15045,7 +16625,7 @@
   function updateAttachButton() {
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
-      btn.textContent = 'Attach Changes (' + state.changes.length + ')';
+      btn.textContent = 'Attach Changes (' + totalPendingChanges() + ')';
     }
   }
 
@@ -15067,18 +16647,27 @@
     announceUndoOwner(true);
 
     if (element) {
-      state.selectedElement = element;
-      state.selector = getUtils().generateSelector(element);
-      state.xpath = generateXPath(element);
-      state.beforeScreenshotId = captureElementScreenshot(element);
+      state.selection = [element];
+      state.ledgers = [];
+      var l0 = getLedger(element, true);
+      l0.selector = getUtils().generateSelector(element);
+      l0.xpath = generateXPath(element);
+      l0.beforeScreenshotId = captureElementScreenshot(element);
+      syncPrimaryLedger();
       showPanel(element, state.selector);
       dispatchPaletteShow(element);
     } else {
+      state.selection = [];
+      state.ledgers = [];
+      syncPrimaryLedger();
       startSelection(function(el, selector, xpath, screenshotId) {
-        state.selectedElement = el;
-        state.selector = selector;
-        state.xpath = xpath;
-        state.beforeScreenshotId = screenshotId;
+        state.selection = [el];
+        state.ledgers = [];
+        var l1 = getLedger(el, true);
+        l1.selector = selector;
+        l1.xpath = xpath;
+        l1.beforeScreenshotId = screenshotId;
+        syncPrimaryLedger();
         showPanel(el, selector);
         dispatchPaletteShow(el);
       });
@@ -15108,6 +16697,8 @@
     state.isOpen = false;
     notifyInspectState();
     state.selectedElement = null;
+    state.selection = [];
+    state.ledgers = [];
     state.selector = null;
     state.xpath = null;
     state.beforeScreenshotId = null;
@@ -15119,6 +16710,7 @@
     state.pinned = false;
     state.scope = 'base';
     applyForcedState();
+    clearSelectionOutlines();
     announceUndoOwner(false);
 
     // Notify the mini palette so it can hide in sync. Only dispatch when
@@ -15173,19 +16765,194 @@
       selecting: state.selecting,
       pinned: state.pinned,
       hasSelection: !!state.selectedElement,
+      selectionCount: state.selection.length,
       selector: state.selector,
       xpath: state.xpath,
       beforeScreenshotId: state.beforeScreenshotId,
-      changesCount: state.changes.length
+      changesCount: totalPendingChanges()
     };
+  }
+
+  function truncateGroupText(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    // Cut to 40 code points, marked with ellipsis.
+    var chars = Array.from ? Array.from(s) : s.split('');
+    if (chars.length <= 40) return s;
+    return chars.slice(0, 40).join('') + '\u2026';
+  }
+
+  function describeElementForGroup(element, selector) {
+    if (!element || !element.tagName) {
+      return { selector: selector || '', tag: '', id: '', classes: [], text: '' };
+    }
+    var cls = Array.prototype.slice.call(element.classList || []).filter(function(c) {
+      return c && c.indexOf('__devtool') !== 0;
+    });
+    return {
+      selector: selector || safeGenerateSelector(element),
+      tag: element.tagName.toLowerCase(),
+      id: element.id || '',
+      classes: cls,
+      text: truncateGroupText(element.textContent || '')
+    };
+  }
+
+  function sourceRuleKey(src) {
+    if (!src) return '';
+    if (src.selector) {
+      return [
+        src.selector,
+        src.nestedIn || '',
+        src.sheet || '',
+        src.media || '',
+        src.via || '',
+        src.important ? '1' : '0',
+        src.base ? '1' : '0'
+      ].join('\x1f');
+    }
+    if (src.unreadable) return 'unreadable:' + src.unreadable;
+    if (src.none) return 'none';
+    return '';
+  }
+
+  function changeGroupKey(ch) {
+    var normOrig = normaliseCssValue(ch.property, ch.original);
+    var normCur = normaliseCssValue(ch.property, ch.current);
+    var layersKey = '';
+    if (ch.layersOff && ch.layersOff.length) {
+      var lp = [];
+      for (var i = 0; i < ch.layersOff.length; i++) {
+        lp.push((ch.layersOff[i].id || '') + ':' + (ch.layersOff[i].css || '') + ':' + (ch.layersOff[i].index || 0));
+      }
+      layersKey = lp.join(',');
+    }
+    return [
+      ch.property || '',
+      ch.scope || 'inline',
+      normOrig,
+      normCur,
+      sourceRuleKey(ch.source),
+      ch.resize || '',
+      ch.fixedNote || '',
+      ch.token || '',
+      ch.fontNote || '',
+      ch.tracksNote || '',
+      layersKey
+    ].join('\x1e');
+  }
+
+  // buildGroupedAttachments groups identical per-element changes (compared after
+  // CSSOM normalisation) across all ledgers into minimal style-edit blocks.
+  function buildGroupedAttachments(forcedGone) {
+    var ledgers = allLedgersWithChanges();
+    if (ledgers.length === 0) return [];
+
+    // 1. Group identical changes across elements.
+    var changeGroups = [];
+    var groupByKey = {};
+    for (var li = 0; li < ledgers.length; li++) {
+      var ledger = ledgers[li];
+      for (var ci = 0; ci < ledger.changes.length; ci++) {
+        var ch = ledger.changes[ci];
+        var key = changeGroupKey(ch);
+        var grp = groupByKey[key];
+        if (!grp) {
+          grp = { key: key, change: ch, ledgers: [] };
+          groupByKey[key] = grp;
+          changeGroups.push(grp);
+        }
+        if (grp.ledgers.indexOf(ledger) === -1) {
+          grp.ledgers.push(ledger);
+        }
+      }
+    }
+
+    // 2. Merge change groups that share the exact same ordered element list
+    //    into one style-edit block (preserving change order).
+    var blocks = [];
+    for (var gi = 0; gi < changeGroups.length; gi++) {
+      var cg = changeGroups[gi];
+      var merged = null;
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var blk = blocks[bi];
+        if (blk.ledgers.length !== cg.ledgers.length) continue;
+        var same = true;
+        for (var k = 0; k < blk.ledgers.length; k++) {
+          if (blk.ledgers[k] !== cg.ledgers[k]) { same = false; break; }
+        }
+        if (same) { merged = blk; break; }
+      }
+      if (merged) {
+        merged.changes.push(cg.change);
+      } else {
+        blocks.push({ ledgers: cg.ledgers.slice(), changes: [cg.change] });
+      }
+    }
+
+    var selectedCount = state.selection.length > 0 ? state.selection.length : (state.selectedElement ? 1 : 0);
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      var cCount = b.changes.length;
+      if (b.ledgers.length === 1) {
+        var single = b.ledgers[0];
+        var isGone = forcedGone === true || (single.element && !single.element.isConnected);
+        var afterScreenshotId = isGone ? null : captureElementScreenshot(single.element);
+        var selLabel = single.selector || 'element';
+        out.push({
+          label: selLabel + ': ' + cCount + ' change' + (cCount !== 1 ? 's' : ''),
+          summary: selLabel + ': ' + cCount + ' style change' + (cCount !== 1 ? 's' : ''),
+          selector: single.selector,
+          element: elementContext(single.element),
+          reactProps: reactContext(single.element),
+          changes: b.changes.slice(),
+          elementGone: isGone ? true : undefined,
+          screenshots: { before: single.beforeScreenshotId, after: afterScreenshotId }
+        });
+      } else {
+        var elDescs = [];
+        var anyGone = forcedGone === true;
+        for (var ei = 0; ei < b.ledgers.length; ei++) {
+          var lg = b.ledgers[ei];
+          if (lg.element && !lg.element.isConnected) anyGone = true;
+          elDescs.push(describeElementForGroup(lg.element, lg.selector));
+        }
+        var groupSel = (b.ledgers[0].selector || displayName(b.ledgers[0].element, '')) +
+          ' (+' + (b.ledgers.length - 1) + ' more)';
+        out.push({
+          label: b.ledgers.length + ' elements: ' + cCount + ' change' + (cCount !== 1 ? 's' : ''),
+          summary: b.ledgers.length + ' elements: ' + cCount + ' style change' + (cCount !== 1 ? 's' : ''),
+          selector: groupSel,
+          elements: elDescs,
+          selection: { selected: Math.max(selectedCount, b.ledgers.length) },
+          changes: b.changes.slice(),
+          elementGone: anyGone ? true : undefined
+        });
+      }
+    }
+    return out;
   }
 
   // Build and return a style-edit attachment from current changes
   function attachChanges() {
-    if (!state.selectedElement || state.changes.length === 0) {
+    if (!state.selectedElement || totalPendingChanges() === 0) {
       return null;
     }
 
+    var blocks = buildGroupedAttachments(false);
+    if (blocks.length === 0) return null;
+    if (blocks.length === 1) {
+      var first = blocks[0];
+      return {
+        type: 'style-edit',
+        selector: first.selector,
+        elements: first.elements,
+        selection: first.selection,
+        changes: first.changes,
+        screenshots: first.screenshots || { before: state.beforeScreenshotId, after: null }
+      };
+    }
     return {
       type: 'style-edit',
       selector: state.selector,
@@ -15194,48 +16961,59 @@
     };
   }
 
-  // Capture an "after" screenshot and add a style-edit attachment to the indicator
+  // Capture an "after" screenshot and add style-edit attachment(s) to the indicator
   function attachStyleEdits(gone) {
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
-    if (!state.selectedElement || state.changes.length === 0) return;
+    var pendingLedgers = allLedgersWithChanges();
+    if (pendingLedgers.length === 0) return;
 
+    var totalChanges = totalPendingChanges();
     var indicator = window.__devtool_indicator;
     if (!indicator || !indicator.addAttachment) {
       // Nowhere to attach to: say so rather than drop the changes.
-      console.error('[StyleEditor] agnt\'s message panel is not loaded; ' + state.changes.length + ' change(s) were not attached');
+      console.error('[StyleEditor] agnt\'s message panel is not loaded; ' + totalChanges + ' change(s) were not attached');
       return;
     }
 
-    var afterScreenshotId = gone === true ? null : captureElementScreenshot(state.selectedElement);
-    var changeCount = state.changes.length;
-    var selectorLabel = state.selector || 'element';
+    var blocks = buildGroupedAttachments(gone);
+    for (var bi = 0; bi < blocks.length; bi++) {
+      indicator.addAttachment('style-edit', blocks[bi]);
+    }
 
-    indicator.addAttachment('style-edit', {
-      label: selectorLabel + ': ' + changeCount + ' change' + (changeCount !== 1 ? 's' : ''),
-      summary: selectorLabel + ': ' + changeCount + ' style change' + (changeCount !== 1 ? 's' : ''),
-      selector: state.selector,
-      element: elementContext(state.selectedElement),
-      reactProps: reactContext(state.selectedElement),
-      changes: state.changes.slice(),
-      elementGone: gone === true ? true : undefined,
-      screenshots: { before: state.beforeScreenshotId, after: afterScreenshotId }
-    });
     // Undoing one of these later changes the page but not the attachment.
-    // That covers queued resizes and moves, state and width edits, and
-    // token edits (whose element is the token's scope, not this one).
+    // That covers multi-element steps, queued resizes and moves, state and
+    // width edits, and token edits.
+    var attachedEls = [];
+    for (var li = 0; li < pendingLedgers.length; li++) {
+      attachedEls.push(pendingLedgers[li].element);
+    }
     for (var hi = 0; hi < state.history.length; hi++) {
       var he = state.history[hi];
-      if ((he.element === state.selectedElement && (!he.resize || he.queued)) || he.variable) he.attached = true;
+      if (he.variable) {
+        he.attached = true;
+      } else if (he.multi && he.subs) {
+        for (var si = 0; si < he.subs.length; si++) {
+          if (attachedEls.indexOf(he.subs[si].elementRef) !== -1) {
+            he.attached = true;
+            break;
+          }
+        }
+      } else if (attachedEls.indexOf(he.element) !== -1 && (!he.resize || he.queued)) {
+        he.attached = true;
+      }
     }
-    // Attached changes are the AI's now: start a fresh ledger, so a second
-    // attach sends only what changed since (from the value the first one set)
-    // and never the same change twice.
-    state.changes = [];
-    state.originalValues = {};
+
+    // Attached changes are the AI's now: clear all ledgers so a second attach
+    // sends only what changed since and never the same change twice.
+    for (var cl = 0; cl < state.ledgers.length; cl++) {
+      state.ledgers[cl].changes = [];
+      state.ledgers[cl].originalValues = {};
+    }
+    syncPrimaryLedger();
     updateAttachButton();
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
-      btn.textContent = 'Attached ' + changeCount + ' \u2713';
+      btn.textContent = 'Attached ' + totalChanges + ' \u2713';
       setTimeout(function() { updateAttachButton(); }, 1600);
     }
   }
@@ -15262,9 +17040,14 @@
   // made them, and the page alone no longer shows them. The attachment says
   // the element is gone, and a toast says what happened.
   function attachPending() {
-    if (!state.selectedElement || state.changes.length === 0) return;
-    var gone = !state.selectedElement.isConnected;
-    var n = state.changes.length;
+    var pendingLedgers = allLedgersWithChanges();
+    if (pendingLedgers.length === 0) return;
+    var goneCount = 0;
+    var n = totalPendingChanges();
+    for (var i = 0; i < pendingLedgers.length; i++) {
+      if (pendingLedgers[i].element && !pendingLedgers[i].element.isConnected) goneCount++;
+    }
+    var gone = goneCount > 0;
     // No toast for a connected element: it would cover the page being
     // edited. The Attach button reads "Attached N" and the message panel
     // shows the attachment.
@@ -15283,7 +17066,7 @@
   // panel; when the panel itself unloads with the page (no agnt shell
   // around it), the browser is asked to confirm leaving.
   window.addEventListener('beforeunload', function(e) {
-    if (!state.selectedElement || state.changes.length === 0) return;
+    if (totalPendingChanges() === 0) return;
     try { attachPending(); } catch (err) { console.error('[StyleEditor] attaching before unload failed', err); }
     // No agnt shell around this page: the panel holding the attachment
     // unloads with it.
@@ -15303,8 +17086,12 @@
     return state.isOpen;
   }
 
-  // Return a copy of the current changes array
-  function getChanges() {
+  // Return a copy of the changes array for element (or primary when omitted).
+  function getChanges(element) {
+    if (element) {
+      var ledger = getLedger(element, false);
+      return ledger ? ledger.changes.slice() : [];
+    }
     return state.changes.slice();
   }
 
@@ -15399,6 +17186,12 @@
     toggle: toggle,
     getState: getState,
     getChanges: getChanges,
+    getSelection: getSelection,
+    setSelection: setSelection,
+    addToSelection: addToSelection,
+    removeFromSelection: removeFromSelection,
+    narrowSelectionToPrimary: narrowSelectionToPrimary,
+    showAtThisWidth: showAtThisWidth,
     attachChanges: attachChanges,
     attachStyleEdits: attachStyleEdits,
     isOpen: isOpen,
@@ -15416,6 +17209,7 @@
     editVariable: applyVariableEdit,
     scopeResize: scopeResize,
     queueResize: queueResize,
+    queueMultiResize: queueMultiResize,
     setScope: setScope,
     editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,
@@ -15436,6 +17230,8 @@
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
     _placeMenu: placeMenu,
+    _normaliseCssValue: normaliseCssValue,
+    _historyLength: function() { return state.history.length; },
     _css: cssApi
   };
 
