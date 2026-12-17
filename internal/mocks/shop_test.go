@@ -35,6 +35,8 @@ type shop struct {
 	seen      map[string]bool
 	plan      string
 	planID    string
+	periods   int
+	paidInv   map[string]bool
 	n         int
 	client    *http.Client
 }
@@ -51,7 +53,7 @@ type shopOrder struct {
 }
 
 func newShop(bugs ...string) *shop {
-	s := &shop{bugs: map[string]bool{}, orders: map[string]*shopOrder{}, byPI: map[string]string{}, seen: map[string]bool{}, plan: "none", client: &http.Client{Timeout: 8 * time.Second}}
+	s := &shop{bugs: map[string]bool{}, orders: map[string]*shopOrder{}, byPI: map[string]string{}, seen: map[string]bool{}, plan: "none", paidInv: map[string]bool{}, client: &http.Client{Timeout: 8 * time.Second}}
 	for _, b := range bugs {
 		s.bugs[b] = true
 	}
@@ -292,8 +294,15 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		code, sub, _ := s.stripeCall("POST", "/v1/subscriptions", url.Values{"customer": {fmt.Sprint(c["id"])}, "items[0][price]": {"price_plan"}, "default_payment_method": {pm}}, "")
 		s.planID, _ = sub["id"].(string)
 		reply(code, map[string]any{"id": "acct1"})
+	case p == "/subscribe_trial":
+		_, c, _ := s.stripeCall("POST", "/v1/customers", url.Values{"email": {"trial@example.com"}}, "")
+		code, sub, _ := s.stripeCall("POST", "/v1/subscriptions", url.Values{"customer": {fmt.Sprint(c["id"])}, "items[0][price]": {"price_plan"}, "trial_period_days": {"7"},
+			"payment_behavior": {"default_incomplete"}, "trial_settings[end_behavior][missing_payment_method]": {"pause"}}, "")
+		s.planID, _ = sub["id"].(string)
+		s.plan = "trialing"
+		reply(code, map[string]any{"id": "acct1"})
 	case p == "/account/acct1":
-		reply(200, map[string]any{"plan": s.plan})
+		reply(200, map[string]any{"plan": s.plan, "periods": s.periods})
 	case p == "/notify":
 		for _, to := range []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com"} {
 			s.mail(to, "News", "news-"+to)
@@ -424,8 +433,18 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 	case !handled && s.bugs["unknown_500"]:
 		reply(500, map[string]any{"error": "unhandled event " + typ})
 		return
-	case typ == "invoice.paid":
+	case typ == "invoice.paid" || typ == "invoice.payment_succeeded":
+		// One paid invoice is one period, however many events say so; the
+		// double_provisions bug grants one per event.
 		s.plan = "active"
+		if inv := str(obj["id"]); s.bugs["double_provisions"] || !s.paidInv[inv] {
+			s.paidInv[inv] = true
+			s.periods++
+		}
+	case typ == "customer.subscription.updated" && obj["status"] == "unpaid" && !s.bugs["keeps_access_after_unpaid"]:
+		s.plan = "unpaid"
+	case typ == "customer.subscription.paused" && !s.bugs["ignores_trial_end"]:
+		s.plan = "paused"
 	case typ == "customer.subscription.deleted" && !s.bugs["ignore_cancel"]:
 		s.plan = "canceled"
 	case typ == "invoice.payment_failed" && !s.bugs["ignore_failed_renewal"]:
@@ -486,7 +505,8 @@ const shopAppJSON = `{
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
   "account_id": "id",
-  "account": {"path": "/account/{account}", "field": "plan", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"]}},
+  "account": {"path": "/account/{account}", "field": "plan", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"]}},
+  "subscribe_trial": {"method": "POST", "path": "/subscribe_trial"},
   "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
   "wait_seconds": 1
 }`
@@ -612,6 +632,10 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"unknown-event", "unknown_500", "The app accepts an event type it does not handle"},
 		{"refund-fails-later", "ignore_refund_failed", "The order is not left refunded when the refund fails"},
 		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
+		{"renewal-retry-recovers", "ignore_failed_renewal", "The app shows the failed renewal"},
+		{"renewal-retry-recovers", "double_provisions", "The recovered period is granted once"},
+		{"dunning-unpaid", "keeps_access_after_unpaid", "Access ends when the subscription is unpaid"},
+		{"trial-ends-no-card", "ignores_trial_end", "The app no longer treats the trial as running"},
 		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
 		{"discount-total", "pre_discount_total", "The order's total is Stripe's total"},
 		{"card-declined", "decline_fails_order", "The order stays payable after a decline"},

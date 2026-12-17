@@ -186,7 +186,9 @@ func (s *stripe) dunning(inv, pi object) (exhausted bool) {
 		inv["_first_fail"] = now
 	}
 	if code := str(dig(pi, "last_payment_error", "decline_code")); slices.Contains(hardDeclines, code) || slices.Contains(hardDeclines, str(dig(pi, "last_payment_error", "code"))) {
-		inv["_hard_pm"] = pi["payment_method"]
+		// The refusal has already cleared the intent's payment_method; the
+		// error names the one that was declined.
+		inv["_hard_pm"] = str(dig(pi, "last_payment_error", "payment_method", "id"))
 	}
 	n := int(toInt(inv["attempt_count"])) // failed attempts so far, the first included
 	var next int64

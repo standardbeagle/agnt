@@ -297,3 +297,35 @@ func TestAdvanceTimeRenewsSubscriptions(t *testing.T) {
 		t.Errorf("%d invoices, want 3 (the first and two renewals)", n)
 	}
 }
+
+// After a hard decline the retries keep their schedule and count, but charge
+// nothing until the customer has a new payment method.
+func TestTestClockHardDeclineWaitsForNewCard(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	id := str(r.must(r.stripe("POST", "/v1/subscriptions", "customer="+cus+"&items[0][price]="+r.price), 200)["id"])
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	s := srv.prov.(*stripe)
+	lost := s.keep(s.newPM(testCards["4000000000009987"]))
+	lost["customer"] = cus
+	s.objs[id]["default_payment_method"] = lost["id"]
+	srv.mu.Unlock()
+	end := periodEnd(r.sub(id))
+	r.advance(end + 60)
+	r.advance(end + 6*oneDay)
+	inv := asMap(r.sub(id)["latest_invoice"])
+	failed := strings.Count(strings.Join(r.events(), " "), "charge.failed")
+	if toInt(inv["attempt_count"]) < 3 || failed != 1 {
+		t.Fatalf("after a lost-card decline: %v attempts, %d charges failed (want several attempts and one charge)", inv["attempt_count"], failed)
+	}
+	srv.mu.Lock()
+	good := s.keep(s.newPM(testCards["4242424242424242"]))
+	good["customer"] = cus
+	s.objs[id]["default_payment_method"] = good["id"]
+	srv.mu.Unlock()
+	r.advance(end + 9*oneDay)
+	if st := r.sub(id); st["status"] != "active" || dig(st, "latest_invoice", "status") != "paid" {
+		t.Fatalf("after the new card: %v, invoice %v", st["status"], dig(st, "latest_invoice", "status"))
+	}
+}

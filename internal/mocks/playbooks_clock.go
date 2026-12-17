@@ -1,0 +1,171 @@
+package mocks
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Playbooks that move the clock: the subscription's own renewals, retries and
+// trial end run from the mock's schedule as the clock passes them
+// (clock.go, stripe_clock.go), in the order Stripe would run them.
+
+var clockPlaybooks = []playbook{
+	{PlaybookInfo{"renewal-retry-recovers", "A renewal fails, and a retry pays after the card is changed", "A month passes and the renewal is declined. The customer adds a working card; Stripe's next scheduled retry pays the invoice. The paid period is granted once.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalRetryRecovers},
+	{PlaybookInfo{"dunning-unpaid", "Every retry fails and the subscription becomes unpaid", "The account is set to mark subscriptions unpaid when the retries run out (Stripe's other setting besides cancel). The renewal and three retries fail: the subscription is unpaid, not deleted.", []string{"stripe", "webhook", "subscribe"}, "stripe"}, dunningUnpaid},
+	{PlaybookInfo{"trial-ends-no-card", "A free trial ends with no card", "A trial started without a payment method reaches its end. Stripe cancels it, pauses it or leaves an unpaid invoice, as the subscription's trial_settings say; the app must stop treating it as a trial.", []string{"stripe", "webhook", "trial"}, "stripe"}, trialEndsNoCard},
+}
+
+func init() { playbooks = append(playbooks, clockPlaybooks...) }
+
+// pass moves the clock and runs the mocks' scheduled work on the way, then
+// sends the webhooks it made.
+func (r *Run) pass(d time.Duration, what string) {
+	_, to, ran := r.set.moveClock(d)
+	r.step("%s (the clock is now %s; %d scheduled steps ran)", what, to.UTC().Format("2006-01-02 15:04"), len(ran[r.pay.srv.cfg.Name]))
+	r.tookAll(r.flush())
+}
+
+// cardFor makes a published test card the subscription's payment method.
+func (r *Run) cardFor(sub object, number string) {
+	s := r.pay.stripe()
+	r.pay.with(func() {
+		pm := s.keep(s.newPM(testCards[number]))
+		pm["customer"], pm["_set_up"] = sub["customer"], true
+		sub["default_payment_method"] = pm["id"]
+	})
+}
+
+// untilRenewal is how far the clock must move to pass the subscription's
+// period end.
+func (r *Run) untilRenewal(sub object) time.Duration {
+	var end int64
+	r.pay.with(func() { end = periodEnd(sub) })
+	return time.Unix(end, 0).Sub(r.set.Now()) + time.Hour
+}
+
+// periods reads how many paid periods the app granted, when app.json says
+// where (account.fulfilled).
+func (r *Run) periods(vars map[string]string, name string, want int64, why string) {
+	if r.app.Account.Fulfilled == "" {
+		r.skip(name, "account.fulfilled is not set in "+AppFile+": name where the account reading says how many paid periods were granted.")
+		return
+	}
+	a := r.ask(&r.app.Account.appRequest, vars)
+	if !a.ok() {
+		r.skip(name, a.String())
+		return
+	}
+	v := dig(a.body, strings.Split(r.app.Account.Fulfilled, ".")...)
+	var n int64
+	switch x := v.(type) {
+	case float64:
+		n = int64(x)
+	case string:
+		i, err := strconv.ParseInt(x, 10, 64)
+		if err != nil {
+			r.skip(name, fmt.Sprintf("%s = %v is not a whole number", r.app.Account.Fulfilled, v))
+			return
+		}
+		n = i
+	default:
+		r.skip(name, fmt.Sprintf("%s = %v is not a whole number", r.app.Account.Fulfilled, v))
+		return
+	}
+	r.check(name, n == want, fmt.Sprintf("%d periods granted", n), why)
+}
+
+func renewalRetryRecovers(r *Run) error {
+	sub, vars, err := r.subscribeActive()
+	if err != nil || sub == nil {
+		return err
+	}
+	r.pay.with(func() { r.pay.stripe().retry = retrySettings{outcome: "cancel"} }) // Smart Retries
+	r.cardFor(sub, "4000000000000341")
+	r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined")
+	if len(r.app.Account.Values["past_due"]) == 0 {
+		r.skip("The app shows the failed renewal", "account.values.past_due is not set in "+AppFile+".")
+	} else {
+		got := r.until(r.app.Account, vars, "past_due")
+		r.check("The app shows the failed renewal", got == "past_due", got, "The customer is not asked for a new card.")
+	}
+	r.cardFor(sub, cardGood)
+	r.pass(2*24*time.Hour, "the customer adds a working card; two days later Stripe's next retry runs")
+	var status any
+	r.pay.with(func() { status = sub["status"] })
+	if status != "active" {
+		return fmt.Errorf("the retry did not pay the invoice at the mock (the subscription is %v)", status)
+	}
+	got := r.until(r.app.Account, vars, "active")
+	r.check("The subscription is active after the retry pays", got == "active", got, "The customer paid and is still shown as past due, or locked out.")
+	r.periods(vars, "The recovered period is granted once", 2,
+		"Stripe sends invoice.paid and invoice.payment_succeeded for the one payment; an app that grants a period on both gives the customer two.")
+	return nil
+}
+
+func dunningUnpaid(r *Run) error {
+	sub, vars, err := r.subscribeActive()
+	if err != nil || sub == nil {
+		return err
+	}
+	r.pay.with(func() { r.pay.stripe().retry = retrySettings{days: []int{1, 2, 3}, outcome: "unpaid"} })
+	r.cardFor(sub, "4000000000000341")
+	r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined")
+	r.pass(7*24*time.Hour, "a week of retries (1, 2 and 3 days apart) all fail; the account marks the subscription unpaid")
+	var status any
+	r.pay.with(func() { status = sub["status"] })
+	if status != "unpaid" {
+		return fmt.Errorf("the subscription is %v at the mock after the retries, not unpaid", status)
+	}
+	if len(r.app.Account.Values["unpaid"]) == 0 {
+		r.skip("Access ends when the subscription is unpaid", "account.values.unpaid is not set in "+AppFile+": name the values the app shows for a subscription that is unpaid (or ended).")
+		return nil
+	}
+	got := r.until(r.app.Account, vars, "unpaid")
+	r.check("Access ends when the subscription is unpaid", got == "unpaid", got,
+		"Stripe does not delete an unpaid subscription, so no customer.subscription.deleted comes; an app that only ends access on deletion keeps serving a customer who stopped paying.")
+	return nil
+}
+
+func trialEndsNoCard(r *Run) error {
+	a := r.ask(r.app.SubscribeTrial, nil)
+	r.step("customer starts a free trial with no card: %s", a)
+	if !a.ok() {
+		return fmt.Errorf("the app's subscribe_trial request failed before any fault: %s", a)
+	}
+	s := r.pay.stripe()
+	var sub object
+	r.pay.with(func() {
+		for i := len(s.order) - 1; i >= 0; i-- {
+			if o := s.get(s.order[i], "subscription"); o != nil {
+				sub = o
+				return
+			}
+		}
+	})
+	if sub == nil || sub["status"] != "trialing" || s.subPM(sub) != "" {
+		return fmt.Errorf("subscribe_trial did not start a trial without a payment method at the mock")
+	}
+	vars := map[string]string{"account": str(dig(a.body, strings.Split(orDefault(r.app.AccountID, "id"), ".")...))}
+	r.tookAll(r.flush())
+	var left time.Duration
+	r.pay.with(func() { left = time.Unix(toInt(sub["trial_end"]), 0).Sub(r.set.Now()) })
+	r.pass(left+time.Hour, "the trial ends with no card")
+	var status, behaviour any
+	r.pay.with(func() {
+		status, behaviour = sub["status"], dig(sub, "trial_settings", "end_behavior", "missing_payment_method")
+	})
+	want := map[any]string{"canceled": "canceled", "paused": "paused", "past_due": "past_due"}[status]
+	if want == "" {
+		return fmt.Errorf("the trial ended as %v at the mock", status)
+	}
+	if len(r.app.Account.Values[want]) == 0 {
+		r.skip("The app no longer treats the trial as running", fmt.Sprintf("account.values.%s is not set in %s: Stripe %s the subscription (missing_payment_method=%v).", want, AppFile, status, behaviour))
+		return nil
+	}
+	got := r.until(r.app.Account, vars, want)
+	r.check("The app no longer treats the trial as running", got == want, got,
+		fmt.Sprintf("Stripe set the subscription %v when the trial ended without a card (missing_payment_method=%v), and the app still shows the trial or the paid plan.", status, behaviour))
+	return nil
+}

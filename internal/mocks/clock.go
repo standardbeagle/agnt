@@ -164,9 +164,19 @@ func (s *Set) advanceTime(params map[string]any) (any, error) {
 	if d > maxAdvance {
 		return nil, fmt.Errorf("by is at most %s (five years) in one step", maxAdvance)
 	}
-	from := s.Now()
-	to := from.Add(d)
-	ran := map[string][]string{}
+	from, to, ran := s.moveClock(d)
+	s.changed()
+	out := map[string]any{"from": from.UTC().Format(time.RFC3339), "now": to.UTC().Format(time.RFC3339), "ran": ran,
+		"note": "the mocks share one clock, so every service moved. Scheduled work runs only when the clock is moved with advance_time"}
+	return out, nil
+}
+
+// moveClock moves the shared clock forward by d and runs every service's work
+// that falls due on the way. A playbook uses it directly.
+func (s *Set) moveClock(d time.Duration) (from, to time.Time, ran map[string][]string) {
+	from = s.Now()
+	to = from.Add(d)
+	ran = map[string][]string{}
 	for _, name := range s.order {
 		srv := s.servers[name]
 		srv.mu.Lock()
@@ -184,11 +194,5 @@ func (s *Set) advanceTime(params map[string]any) (any, error) {
 	s.pin = time.Time{}
 	s.offset += d
 	s.mu.Unlock()
-	s.changed()
-	out := map[string]any{"from": from.UTC().Format(time.RFC3339), "now": to.UTC().Format(time.RFC3339), "ran": ran,
-		"note": "the mocks share one clock, so every service moved. Scheduled work runs only when the clock is moved with advance_time"}
-	if len(ran) == 0 {
-		out["ran"] = map[string][]string{}
-	}
-	return out, nil
+	return from, to, ran
 }

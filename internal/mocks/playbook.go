@@ -64,6 +64,9 @@ type appSpec struct {
 	Refund         *appRequest `json:"refund"`
 	Order          *appState   `json:"order"`
 	Subscribe      *appRequest `json:"subscribe"`
+	// SubscribeTrial starts a free trial without a payment method; its answer
+	// has the account's id where account_id says, like subscribe's.
+	SubscribeTrial *appRequest `json:"subscribe_trial"`
 	AccountID      string      `json:"account_id"`
 	Account        *appState   `json:"account"`
 	Notify         *struct {
@@ -104,7 +107,7 @@ func loadApp(dir string) (*appSpec, error) {
 		}
 		return nil
 	}
-	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe}
+	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "subscribe_trial": a.SubscribeTrial}
 	if a.Order != nil {
 		reqs["order"] = &a.Order.appRequest
 	}
@@ -335,6 +338,10 @@ func (r *Run) choose(pb playbook, service string) error {
 		case "subscribe":
 			if r.app.Subscribe == nil || r.app.Account == nil {
 				missing = "subscribe and account"
+			}
+		case "trial":
+			if r.app.SubscribeTrial == nil || r.app.Account == nil {
+				missing = "subscribe_trial (a request that starts a free trial with no card) and account"
 			}
 		case "notify":
 			if r.app.Notify == nil || len(r.app.Notify.Recipients) < 3 {
