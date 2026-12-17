@@ -3,6 +3,8 @@ package outbox
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"mime"
@@ -172,9 +174,18 @@ func RebuildRFC822(m *Message) []byte {
 		add("Date", m.ReceivedAt.Format(time.RFC1123Z))
 	}
 	b.WriteString("MIME-Version: 1.0\r\n")
-	const boundary = "agnt-outbox-rebuilt"
 	switch {
 	case m.HTML != "" && m.Text != "":
+		// A boundary in either decoded part could cut the message short.
+		var boundary string
+		for {
+			var buf [16]byte
+			rand.Read(buf[:])
+			boundary = hex.EncodeToString(buf[:])
+			if !strings.Contains(m.Text, boundary) && !strings.Contains(m.HTML, boundary) {
+				break
+			}
+		}
 		b.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"\r\n\r\n")
 		b.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + m.Text + "\r\n")
 		b.WriteString("--" + boundary + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + m.HTML + "\r\n")

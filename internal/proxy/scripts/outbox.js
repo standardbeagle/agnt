@@ -690,18 +690,52 @@
       if (cr.error) wrap.appendChild(el('p', 'agnt-outbox-note', cr.error));
       else {
         var ct = el('table', 'agnt-outbox-check');
-        (cr.clients || []).forEach(function(cl) {
+        var clients = cr.clients || [];
+        var full = 0, worst = null;
+        clients.forEach(function(cl) {
+          if (cl.unsupported && (!worst || cl.unsupported > worst.unsupported)) worst = cl;
           var tr = el('tr');
           tr.appendChild(el('th', null, cl.name));
           var td = el('td');
-          if (!cl.unsupported && !cl.partial && !cl.unknown) td.appendChild(el('div', 'agnt-outbox-note', 'Everything used is supported'));
+          if (!cl.unsupported && !cl.partial && !cl.unknown) {
+            full++;
+            td.appendChild(el('div', 'agnt-outbox-note', 'Everything used is supported'));
+          }
           if (cl.unsupported) td.appendChild(el('div', 'agnt-outbox-problem', 'Not supported (' + cl.unsupported + '): ' + (cl.unsupported_features || []).join(', ')));
           if (cl.partial) td.appendChild(el('div', 'agnt-outbox-note', 'Partly supported (' + cl.partial + '): ' + (cl.partial_features || []).join(', ')));
           if (cl.unknown) td.appendChild(el('div', 'agnt-outbox-note', 'Support unknown or not tested (' + cl.unknown + '): ' + (cl.unknown_features || []).join(', ')));
           tr.appendChild(td);
           ct.appendChild(tr);
         });
+        var overall = full + ' of ' + clients.length + ' clients support everything this email uses';
+        if (worst) overall += '; the most problems are in ' + worst.name + ' (' + worst.unsupported + ' not supported)';
+        wrap.appendChild(el('p', 'agnt-outbox-note', overall));
         wrap.appendChild(ct);
+
+        if (cr.features && cr.features.length) {
+          wrap.appendChild(el('h3', 'agnt-outbox-coltitle', 'Features used'));
+          var features = el('ul');
+          cr.features.forEach(function(feature) {
+            var item = el('li');
+            var title = el('span', null, feature.title);
+            if (typeof feature.url === 'string' && feature.url.startsWith('https://www.caniemail.com/')) {
+              title = el('a', null, feature.title);
+              title.href = feature.url;
+              title.target = '_blank';
+              title.rel = 'noopener noreferrer';
+            }
+            item.appendChild(title);
+            item.appendChild(el('span', null, ' (' + feature.count + ')'));
+            clients.forEach(function(cl) {
+              var support = feature.support && feature.support[cl.name];
+              if (support && support.indexOf('supported') !== 0) {
+                item.appendChild(el('div', 'agnt-outbox-note', cl.name + ': ' + support));
+              }
+            });
+            features.appendChild(item);
+          });
+          wrap.appendChild(features);
+        }
         if (cr.not_checked) wrap.appendChild(el('p', 'agnt-outbox-note', 'Not checked: ' + cr.not_checked + '.'));
         if (cr.data) wrap.appendChild(el('p', 'agnt-outbox-note', 'Source: ' + cr.data + '.'));
       }

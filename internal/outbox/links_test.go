@@ -2,6 +2,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -281,7 +282,7 @@ func TestLinkCheck_MockTrackingLinksAreFollowedAndJudgedByTarget(t *testing.T) {
 func TestLinkCheck_CapListsTheRestAsNotChecked(t *testing.T) {
 	var b strings.Builder
 	for i := 0; i < maxCheckedLinks+5; i++ {
-		b.WriteString(`<a href="mailto:a@example.com">a</a>`)
+		b.WriteString(`<a href="mailto:a` + itoa(i) + `@example.com">a</a>`)
 	}
 	rep := CheckLinks(context.Background(), &Message{HTML: b.String()}, LinkCheckOptions{})
 	if len(rep.Links) != maxCheckedLinks+5 {
@@ -378,5 +379,97 @@ func TestLinkCheck_RedirectTargets(t *testing.T) {
 	rep = CheckLinks(context.Background(), &Message{Text: prod + "/insecure"}, opts)
 	if f := findLink(t, rep, prod+"/insecure"); f.Result != LinkWarn || !hasProblem(f, "uses http, not https") {
 		t.Errorf("redirect to http without production-url: %+v", f)
+	}
+}
+
+func TestLinkCheck_ShownAddresses(t *testing.T) {
+	for _, ext := range strings.Fields("PDF zip csv txt doc docx xls xlsx ppt pptx png jpg jpeg gif webp svg ics json xml html htm eml") {
+		if host := looksLikeAddress("invoice." + ext); host != "" {
+			t.Errorf("a file name was read as a host: %s", host)
+		}
+	}
+	for _, tt := range []struct {
+		label, host string
+		warn        bool
+	}{
+		{"bank.example.com", "evil.bank.example.com.attacker.net", true},
+		{"example.com", "mail.example.com", false},
+		{"bank.example.co.uk", "mail.example.co.uk", false},
+		{"bank.co.uk", "other.co.uk", true},
+		{"shop.github.io", "other.github.io", true},
+		{"Confirm at bank.example.com", "attacker.net", false},
+	} {
+		m := &Message{HTML: `<a href="https://` + tt.host + `/">` + tt.label + `</a>`}
+		f := CheckLinks(context.Background(), m, LinkCheckOptions{}).Links[0]
+		if hasProblem(f, "phishing") != tt.warn {
+			t.Errorf("wrong phishing verdict: %+v", f)
+		}
+	}
+}
+
+func TestLinkCheck_OneRequestPerKindAndURL(t *testing.T) {
+	const address = "https://example.com/logo"
+	m := &Message{HTML: `<a href="` + address + `">logo</a>
+		<a href="` + address + `">bank.example.org</a>
+		<a href="` + address + `">bank.example.org</a>
+		<a href="` + address + `">shop.example.net</a>
+		<img src="` + address + `">`, Text: address + " " + address}
+	hits := 0
+	rt := serveLinks(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "image/png")
+		w.WriteHeader(200)
+	})
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{External: true, Transport: rt})
+	if hits != 2 || len(rep.Links) != 2 || rep.OK != 1 || rep.Warnings != 1 || rep.Links[1].Kind != "image" {
+		t.Fatalf("got %d requests and report %+v", hits, rep)
+	}
+	f := rep.Links[0]
+	if f.Part != "html, text" || len(f.Problems) != 2 || !hasProblem(f, "bank.example.org") || !hasProblem(f, "shop.example.net") {
+		t.Errorf("each misleading label should be reported once: %+v", f)
+	}
+}
+
+func TestLinkCheck_ImageSources(t *testing.T) {
+	m := &Message{HTML: `<style>/* url(skip) */ .hero { background: url("Hero(2).png"), url(tile.png) }</style>
+		<body background="body.jpg"><table background="table.jpg"><tr><td background="cell.jpg">
+		<div style="color:red; background: URL('cover.png') no-repeat"></div>
+		<p style="background-image:url(banner.png)"></p>
+		<picture><source srcset="small.webp 320w, large.webp 640w">
+		<img srcset="data:image/png;base64,AA== 1x, two.png 2x, three.png 3x"></picture></td></tr></table></body>`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{})
+	want := strings.Fields("Hero(2).png tile.png body.jpg table.jpg cell.jpg cover.png banner.png small.webp large.webp two.png three.png")
+	for _, raw := range want {
+		if f := findLink(t, rep, raw); f.Kind != "image" || f.Part != "html" || f.Result != LinkError || !hasProblem(f, "relative") {
+			t.Errorf("relative image: %+v", f)
+		}
+	}
+	if f := findLink(t, rep, "data:image/png;base64,AA=="); f.Result != LinkOK || len(rep.Links) != len(want)+1 {
+		t.Errorf("unexpected images: %+v", rep)
+	}
+}
+
+func TestLinkCheck_UnfetchedStylesheet(t *testing.T) {
+	m := &Message{HTML: `<link rel="stylesheet" href="https://example.org/mail.css">`}
+	f := findStylesheet(CheckLinks(context.Background(), m, LinkCheckOptions{}))
+	if f.Status != 0 || f.Result != LinkWarn || !hasProblem(f, "inline the styles") || !hasProblem(f, "not checked") {
+		t.Errorf("unfetched stylesheet: %+v", f)
+	}
+}
+
+func TestOutsideTransportRefusesLoopback(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		hits.Add(1)
+	}))
+	defer srv.Close()
+	// Bypass route so the dialer itself has to refuse the connection.
+	client := &http.Client{Transport: outsideTransport(), Timeout: linkTimeout}
+	resp, err := client.Head(srv.URL + "/")
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, errNotPublic) || hits.Load() != 0 {
+		t.Errorf("wanted a private address refusal, got %v and %d requests", err, hits.Load())
 	}
 }

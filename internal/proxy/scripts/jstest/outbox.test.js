@@ -18,7 +18,7 @@ const detail = (id, over = {}) => ({
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const REPORT = {
   id: 'm1',
-  summary: ['2 links: 1 ok, 0 with warnings, 1 broken or wrong, 0 not checked', 'compatibility: 1 feature used; most unsupported in Outlook (Windows) (1)', 'spam: spam check unavailable: install SpamAssassin'],
+  summary: ['2 links: 1 ok, 0 with warnings, 1 broken or wrong, 0 not checked', 'compatibility: 2 features used; most unsupported in Outlook (Windows) (1)', 'spam: spam check unavailable: install SpamAssassin'],
   links: { links: [
     { kind: 'link', part: 'html', url: 'http://localhost:3000/verify', result: 'ok', status: 200 },
     { kind: 'link', part: 'html', url: 'http://localhost:3000/<img src=x onerror=alert(1)>', text: '<b>hi</b>', result: 'error', status: 404, problems: ['is broken: 404'] },
@@ -27,7 +27,14 @@ const REPORT = {
     { name: 'Outlook (Windows)', unsupported: 1, partial: 0, unsupported_features: ['display:flex'] },
     { name: 'Apple Mail (Mac)', unsupported: 0, partial: 0, unknown: 0 },
     { name: 'Outlook (Mac)', unsupported: 0, partial: 0, unknown: 1, unknown_features: ['display:flex'] },
-  ], features: [] },
+    { name: 'Gmail (web)', unsupported: 0, partial: 1, partial_features: ['display:flex'] },
+  ], features: [
+    { title: 'display:flex', count: 3, url: 'https://www.caniemail.com/features/css-display-flex/', support: {
+      'Apple Mail (Mac)': 'supported', 'Outlook (Windows)': 'not supported', 'Outlook (Mac)': 'not tested',
+      'Gmail (web)': 'partly supported: as of 2019-02; <b>limited</b>',
+    } },
+    { title: '<img>', count: 1, url: 'https://www.caniemail.com.example.org/features/image/', support: {} },
+  ] },
   spam: { available: false, reason: 'spam check unavailable: install SpamAssassin' },
 };
 
@@ -260,6 +267,21 @@ describe('Outbox viewer', () => {
     expect(clientRow('Apple Mail (Mac)')).toContain('Everything used is supported');
     expect(clientRow('Outlook (Mac)')).toContain('Support unknown or not tested (1): display:flex');
     expect(clientRow('Outlook (Mac)')).not.toContain('Everything used is supported');
+    expect(text).toContain('1 of 4 clients support everything this email uses; the most problems are in Outlook (Windows) (1 not supported)');
+    const features = [...env.viewer().querySelectorAll('h3')].find((h) => h.textContent === 'Features used').nextElementSibling;
+    expect(features.previousElementSibling.previousElementSibling.tagName).toBe('TABLE');
+    expect(features.textContent).toContain('display:flex (3)');
+    expect(features.textContent).toContain('Outlook (Windows): not supported');
+    expect(features.textContent).toContain('Outlook (Mac): not tested');
+    expect(features.textContent).toContain('Gmail (web): partly supported: as of 2019-02; <b>limited</b>');
+    expect(features.textContent).not.toContain('Apple Mail (Mac)');
+    expect(features.textContent).toContain('<img> (1)');
+    expect(features.querySelectorAll('a')).toHaveLength(1);
+    const link = features.querySelector('a');
+    expect(link.textContent).toBe('display:flex');
+    expect(link.href).toBe(REPORT.compatibility.features[0].url);
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
     expect(text).toContain('install SpamAssassin');
     expect(text).toContain('caniemail.com');
     // What the message put in a link is text, never markup.

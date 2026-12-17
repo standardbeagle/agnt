@@ -553,7 +553,14 @@ var mediaFeatures = map[string]string{"prefers-color-scheme": "css-at-media-pref
 	"orientation": "css-at-media-orientation", "hover": "css-at-media-hover", "device-pixel-ratio": "css-at-media-device-pixel-ratio", "resolution": "css-at-media-device-pixel-ratio"}
 
 func (d *detector) atRule(prelude string) string {
-	name := strings.ToLower(strings.TrimPrefix(strings.Fields(prelude + " ")[0], "@"))
+	// A condition can start right after the name, as in @media(...).
+	name := strings.ToLower(strings.TrimPrefix(prelude, "@"))
+	for i, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			name = name[:i]
+			break
+		}
+	}
 	switch name {
 	case "media":
 		d.add("css-at-media", oneLineText(prelude, 60))
@@ -579,8 +586,13 @@ var (
 	minRe        = regexp.MustCompile(`(^|[^a-z-])min\(`)
 	maxRe        = regexp.MustCompile(`(^|[^a-z-])max\(`)
 	initialRe    = regexp.MustCompile(`(^|[\s,])initial($|[\s,;!])`)
-	cssURLRe     = regexp.MustCompile(`url\(\s*['"]?([^'")]+)`)
+	cssURLRe     = regexp.MustCompile(`(?i)\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^'"()\s]+))\s*\)`)
 )
+
+// Quoted URLs may contain parentheses. Only one of the three forms matches.
+func cssURL(match []string) string {
+	return match[1] + match[2] + match[3]
+}
 
 // selectors reads a rule's selector list.
 func (d *detector) selectors(list string) {
@@ -749,26 +761,35 @@ func (d *detector) declarations(block string, fontFace bool) {
 		}
 		ex := oneLineText(prop+": "+value, 60)
 		lv := strings.ToLower(value)
+		// A property and its value can name the same feature, and a
+		// shorthand can use the same unit several times.
+		seen := map[string]bool{}
+		add := func(slug string) {
+			if !seen[slug] {
+				seen[slug] = true
+				d.add(slug, ex)
+			}
+		}
 		if data != nil && data.bySlug["css-"+prop] != nil {
-			d.add("css-"+prop, ex)
+			add("css-" + prop)
 		}
 		if s := propSlug(prop); s != "" {
-			d.add(s, ex)
+			add(s)
 		}
 		if strings.Contains(lv, "!important") {
-			d.add("css-important", ex)
+			add("css-important")
 		}
 		if strings.Contains(lv, "var(") {
-			d.add("css-variables", ex)
+			add("css-variables")
 		}
 		if prop == "display" {
 			switch strings.TrimSpace(strings.ReplaceAll(lv, "!important", "")) {
 			case "flex", "inline-flex":
-				d.add("css-display-flex", ex)
+				add("css-display-flex")
 			case "grid", "inline-grid":
-				d.add("css-display-grid", ex)
+				add("css-display-grid")
 			case "none":
-				d.add("css-display-none", ex)
+				add("css-display-none")
 			}
 		}
 		for fn, slug := range map[string]string{"linear-gradient(": "css-linear-gradient", "radial-gradient(": "css-radial-gradient",
@@ -776,28 +797,28 @@ func (d *detector) declarations(block string, fontFace bool) {
 			"max(": "css-function-max", "clamp(": "css-function-clamp", "light-dark(": "css-function-light-dark"} {
 			if strings.Contains(lv, fn) && !(fn == "rgb(" && !rgbRe.MatchString(lv)) &&
 				!(fn == "min(" && !minRe.MatchString(lv)) && !(fn == "max(" && !maxRe.MatchString(lv)) {
-				d.add(slug, ex)
+				add(slug)
 			}
 		}
 		if modernRe.MatchString(lv) {
-			d.add("css-modern-color", ex)
+			add("css-modern-color")
 		}
 		if strings.Contains(lv, "system-ui") {
-			d.add("css-sytem-ui", ex)
+			add("css-sytem-ui")
 		}
 		if initialRe.MatchString(lv) {
-			d.add("css-unit-initial", ex)
+			add("css-unit-initial")
 		}
 		for _, m := range unitRe.FindAllStringSubmatch(lv, -1) {
 			unit := strings.ToLower(m[1])
 			if unit == "%" {
 				unit = "percent"
 			}
-			d.add("css-unit-"+unit, ex)
+			add("css-unit-" + unit)
 		}
 		if strings.Contains(lv, "url(") && (prop == "background" || prop == "background-image") {
 			if m := cssURLRe.FindStringSubmatch(value); m != nil {
-				d.image(m[1])
+				d.image(cssURL(m))
 			}
 		}
 	}

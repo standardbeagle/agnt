@@ -16,6 +16,7 @@ import (
 
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"golang.org/x/net/publicsuffix"
 )
 
 // Link check limits. A message with more links than maxCheckedLinks has the
@@ -38,10 +39,10 @@ const (
 
 // LinkFinding is one link in a message and what the check found.
 type LinkFinding struct {
-	// Kind is "link" (an href), "image" (an img src) or "stylesheet" (a
+	// Kind is "link" (an href), "image" (an image source) or "stylesheet" (a
 	// linked stylesheet, which many mail clients drop).
 	Kind string `json:"kind"`
-	// Part is "html" or "text": where the link was found.
+	// Part is "html", "text" or "html, text": where the link was found.
 	Part string `json:"part"`
 	URL  string `json:"url"`
 	// Text is the link's visible text (HTML links only), cut to one line.
@@ -110,19 +111,47 @@ var textURL = regexp.MustCompile(`https?://[^\s<>"'()\[\]{}]+`)
 // URLs written in the text part.
 func ExtractLinks(m *Message) []LinkFinding {
 	var out []LinkFinding
+	image := func(raw string) {
+		out = append(out, LinkFinding{Kind: "image", Part: "html", URL: strings.TrimSpace(raw)})
+	}
+	cssImages := func(css string) {
+		for _, m := range cssURLRe.FindAllStringSubmatch(css, -1) {
+			image(cssURL(m))
+		}
+	}
 	if m.HTML != "" {
 		if root, err := xhtml.Parse(strings.NewReader(m.HTML)); err == nil {
 			var walk func(*xhtml.Node)
 			walk = func(n *xhtml.Node) {
 				if n.Type == xhtml.ElementNode {
+					if style, ok := attr(n, "style"); ok {
+						for _, decl := range splitTop(cssComment.ReplaceAllString(style, " "), ';') {
+							prop, value, _ := strings.Cut(decl, ":")
+							switch strings.ToLower(strings.TrimSpace(prop)) {
+							case "background", "background-image":
+								cssImages(value)
+							}
+						}
+					}
 					switch n.DataAtom {
+					case atom.Style:
+						cssImages(cssComment.ReplaceAllString(nodeText(n), " "))
+					case atom.Table, atom.Td, atom.Body:
+						if v, ok := attr(n, "background"); ok {
+							image(v)
+						}
 					case atom.A, atom.Area:
 						if v, ok := attr(n, "href"); ok {
 							out = append(out, LinkFinding{Kind: "link", Part: "html", URL: strings.TrimSpace(v), Text: oneLineText(nodeText(n), 120)})
 						}
 					case atom.Img:
 						if v, ok := attr(n, "src"); ok {
-							out = append(out, LinkFinding{Kind: "image", Part: "html", URL: strings.TrimSpace(v)})
+							image(v)
+						}
+						fallthrough
+					case atom.Source:
+						if v, ok := attr(n, "srcset"); ok {
+							srcsetImages(v, image)
 						}
 					case atom.Link:
 						rel, _ := attr(n, "rel")
@@ -143,6 +172,29 @@ func ExtractLinks(m *Message) []LinkFinding {
 		out = append(out, LinkFinding{Kind: "link", Part: "text", URL: u})
 	}
 	return out
+}
+
+// A srcset URL runs to whitespace. Commas inside it belong to the
+// address (especially a data URL), while trailing commas end a candidate.
+func srcsetImages(srcset string, image func(string)) {
+	const space = " \t\r\n\f"
+	for {
+		srcset = strings.TrimLeft(srcset, space+",")
+		if srcset == "" {
+			return
+		}
+		end := strings.IndexAny(srcset, space)
+		if end < 0 {
+			image(strings.TrimRight(srcset, ","))
+			return
+		}
+		raw := srcset[:end]
+		image(strings.TrimRight(raw, ","))
+		srcset = srcset[end:]
+		if !strings.HasSuffix(raw, ",") {
+			_, srcset, _ = strings.Cut(srcset, ",") // skip the width or pixel density
+		}
+	}
 }
 
 func attr(n *xhtml.Node, key string) (string, bool) {
@@ -187,19 +239,40 @@ func oneLineText(s string, max int) string {
 // person would, so it cannot spend a one-time token unless the app spends it
 // on HEAD (the scanner bug the link-scanner playbook catches).
 func CheckLinks(ctx context.Context, m *Message, opts LinkCheckOptions) LinkReport {
-	links := ExtractLinks(m)
 	rep := LinkReport{Links: []LinkFinding{}}
+	// Fetch once, but keep every label: two links to the same place can
+	// make different promises about where they lead.
+	type key struct{ kind, url string }
+	seen := map[key]int{}
+	labels := map[int][]string{}
+	for _, f := range ExtractLinks(m) {
+		k := key{f.Kind, f.URL}
+		i, found := seen[k]
+		if !found {
+			i = len(rep.Links)
+			seen[k] = i
+			rep.Links = append(rep.Links, f)
+		} else if rep.Links[i].Part != f.Part {
+			rep.Links[i].Part = "html, text"
+		}
+		if f.Text != "" {
+			labels[i] = append(labels[i], f.Text)
+		}
+	}
 	c := newLinkChecker(opts)
 	ctx, cancel := context.WithTimeout(ctx, linkBudget)
 	defer cancel()
 	devHosts := map[string]bool{}
-	for i := range links {
-		f := links[i]
+	for i := range rep.Links {
+		f := &rep.Links[i]
+		f.Result = LinkOK
+		if f.Kind == "stylesheet" {
+			f.problem(LinkWarn, "is a linked stylesheet; Gmail and other clients drop these, so inline the styles")
+		}
 		if i >= maxCheckedLinks {
-			f.Result = LinkSkipped
-			f.Problems = []string{fmt.Sprintf("not checked: the check stops after %d links", maxCheckedLinks)}
+			f.problem(LinkSkipped, "not checked: the check stops after %d links", maxCheckedLinks)
 		} else {
-			c.check(ctx, &f)
+			c.check(ctx, f, labels[i])
 		}
 		if u, err := url.Parse(f.URL); err == nil && isDevHost(u.Hostname()) {
 			devHosts[u.Host] = true
@@ -214,10 +287,9 @@ func CheckLinks(ctx context.Context, m *Message, opts LinkCheckOptions) LinkRepo
 		default:
 			rep.Skipped++
 		}
-		rep.Links = append(rep.Links, f)
 	}
-	if len(links) > maxCheckedLinks {
-		rep.Notes = append(rep.Notes, fmt.Sprintf("%d links; the first %d were checked and the rest are listed as not checked", len(links), maxCheckedLinks))
+	if len(rep.Links) > maxCheckedLinks {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("%d links; the first %d were checked and the rest are listed as not checked", len(rep.Links), maxCheckedLinks))
 	}
 	if opts.ProductionURL == "" && len(devHosts) > 0 {
 		hosts := slices.Sorted(func(yield func(string) bool) {
@@ -272,11 +344,15 @@ func newLinkChecker(opts LinkCheckOptions) *linkChecker {
 	c.local = &http.Client{Transport: local, CheckRedirect: noFollow, Timeout: linkTimeout}
 	outside := opts.Transport
 	if outside == nil {
-		d := &net.Dialer{Timeout: linkTimeout, Control: publicOnly}
-		outside = &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: d.DialContext, ResponseHeaderTimeout: linkTimeout, TLSHandshakeTimeout: linkTimeout}
+		outside = outsideTransport()
 	}
 	c.outside = &http.Client{Transport: outside, CheckRedirect: noFollow, Timeout: linkTimeout}
 	return c
+}
+
+func outsideTransport() *http.Transport {
+	d := &net.Dialer{Timeout: linkTimeout, Control: publicOnly}
+	return &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: d.DialContext, ResponseHeaderTimeout: linkTimeout, TLSHandshakeTimeout: linkTimeout}
 }
 
 // errNotPublic refuses a connection to a non-public address on the outside
@@ -341,8 +417,7 @@ func rank(r string) int {
 }
 
 // check runs the static checks, then fetches what may be fetched.
-func (c *linkChecker) check(ctx context.Context, f *LinkFinding) {
-	f.Result = LinkOK
+func (c *linkChecker) check(ctx context.Context, f *LinkFinding, labels []string) {
 	raw := f.URL
 	if raw == "" || raw == "#" {
 		f.problem(LinkWarn, "goes nowhere (an empty link)")
@@ -395,11 +470,14 @@ func (c *linkChecker) check(ctx context.Context, f *LinkFinding) {
 	if svc := trackingService(u.Hostname()); svc != "" {
 		f.problem(LinkSkipped, "is wrapped in %s click tracking; where it leads cannot be checked without the service", svc)
 	}
-	// A mock tracking link is compared by where it leads, once fetch knows.
-	if !(c.mocks[host] && strings.HasPrefix(u.Path, mockTrackPrefix)) {
-		c.textMismatch(f)
-	}
 	c.fetch(ctx, f, u)
+	// Only the mock's redirect tells us where its tracking link leads.
+	if c.mocks[host] && strings.HasPrefix(u.Path, mockTrackPrefix) && f.Target == "" {
+		return
+	}
+	for _, label := range labels {
+		textMismatch(f, label)
+	}
 }
 
 // checkAddress checks the address a recipient would visit, before route
@@ -418,14 +496,12 @@ func (c *linkChecker) checkAddress(f *LinkFinding, u *url.URL) {
 	}
 }
 
-// textMismatch flags a link whose visible text is an address on another host
+// textMismatch flags a link whose visible text is an address on another site
 // than the one it goes to: what phishing looks like, and what spam filters
-// score. A tracking redirect is compared by where it leads.
-func (c *linkChecker) textMismatch(f *LinkFinding) {
-	if f.Kind != "link" || f.Part != "html" || f.Text == "" {
-		return
-	}
-	shown := looksLikeAddress(f.Text)
+// score. A tracking redirect is compared by where it leads. Only a whole
+// address counts, so "Confirm at bank.example.com" is not checked.
+func textMismatch(f *LinkFinding, label string) {
+	shown := looksLikeAddress(label)
 	if shown == "" {
 		return
 	}
@@ -450,15 +526,27 @@ var shownAddress = regexp.MustCompile(`(?i)^(?:https?://)?((?:[a-z0-9-]+\.)+[a-z
 func looksLikeAddress(text string) string {
 	t := strings.TrimSpace(text)
 	if m := shownAddress.FindStringSubmatch(t); m != nil {
-		return strings.ToLower(m[1])
+		host := strings.ToLower(m[1])
+		// A download often shows the file name instead of the site's address.
+		switch host[strings.LastIndexByte(host, '.')+1:] {
+		case "pdf", "zip", "csv", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+			"png", "jpg", "jpeg", "gif", "webp", "svg", "ics", "json", "xml", "html", "htm", "eml":
+			return ""
+		}
+		return host
 	}
 	return ""
 }
 
-// sameSite compares hosts ignoring a leading www.
+// sameSite groups subdomains by the domain a site can register.
 func sameSite(a, b string) bool {
-	a, b = strings.TrimPrefix(strings.ToLower(a), "www."), strings.TrimPrefix(strings.ToLower(b), "www.")
-	return a == b || strings.HasSuffix(b, "."+a) || strings.HasSuffix(a, "."+b)
+	a, b = strings.ToLower(strings.TrimSuffix(a, ".")), strings.ToLower(strings.TrimSuffix(b, "."))
+	if a == b {
+		return true
+	}
+	left, errA := publicsuffix.EffectiveTLDPlusOne(a)
+	right, errB := publicsuffix.EffectiveTLDPlusOne(b)
+	return errA == nil && errB == nil && left == right
 }
 
 func trackingService(host string) string {
@@ -525,7 +613,6 @@ func (c *linkChecker) fetch(ctx context.Context, f *LinkFinding, u *url.URL) {
 			c.checkAddress(f, next)
 			if strings.HasPrefix(u.Path, mockTrackPrefix) && c.mocks[strings.ToLower(u.Host)] {
 				f.Target = next.String()
-				c.textMismatch(f)
 			}
 			f.Redirects = append(f.Redirects, next.String())
 			u = next
@@ -544,9 +631,6 @@ func (c *linkChecker) fetch(ctx context.Context, f *LinkFinding, u *url.URL) {
 			f.problem(LinkError, "fails on the server: %d", resp.StatusCode)
 		case resp.StatusCode >= 400:
 			f.problem(LinkWarn, "answered %d (it may need the person to be signed in)", resp.StatusCode)
-		}
-		if f.Kind == "stylesheet" {
-			f.problem(LinkWarn, "is a linked stylesheet; Gmail and other clients drop these, so inline the styles")
 		}
 		if f.Kind == "image" && resp.StatusCode < 300 {
 			if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "image/") {

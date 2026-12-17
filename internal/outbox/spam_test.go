@@ -1,13 +1,17 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
+	"mime"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/cryptotest"
 	"time"
 )
 
@@ -61,7 +65,7 @@ func TestSpam_UnavailableSaysSoAndNeverGuesses(t *testing.T) {
 
 func TestSpam_ScoresThroughSpamc(t *testing.T) {
 	stdin, args := fakeSpamc(t, fakeSpamReport, 1) // spamc -R exits 1 for spam
-	m := &Message{From: "shop@example.com", To: []string{"a@example.com"}, Subject: "BUY NOW", Text: "plain", HTML: "<p>html</p>",
+	m := &Message{From: "shop@example.com", To: []string{"a@example.com"}, Subject: "BUY NOW", Text: "plain\r\n--agnt-outbox-rebuilt\r\nmore", HTML: "<p>html</p>",
 		Headers: []Header{{"From", "shop@example.com"}, {"Content-Type", "multipart/alternative; boundary=X"}, {"X-Mailer", "app"}}, ReceivedAt: time.Now()}
 	rep := CheckSpam(context.Background(), m, SpamCheckOptions{Spamd: "127.0.0.1:7830"})
 	if !rep.Available || rep.Score != 6.3 || rep.Threshold != 5 || !rep.Spam {
@@ -71,7 +75,11 @@ func TestSpam_ScoresThroughSpamc(t *testing.T) {
 		t.Errorf("rules: %+v", rep.Rules)
 	}
 	sent, _ := os.ReadFile(stdin)
-	for _, want := range []string{"From: shop@example.com", "X-Mailer: app", "multipart/alternative; boundary=\"agnt-outbox-rebuilt\"", "<p>html</p>", "plain"} {
+	boundary := messageBoundary(t, sent)
+	if strings.Contains(m.Text, boundary) || strings.Contains(m.HTML, boundary) || boundary == messageBoundary(t, RebuildRFC822(m)) {
+		t.Errorf("boundary %q occurs in the message or was reused", boundary)
+	}
+	for _, want := range []string{"From: shop@example.com", "X-Mailer: app", "--" + boundary + "--", m.HTML, m.Text} {
 		if !strings.Contains(string(sent), want) {
 			t.Errorf("spamc's input lacks %q:\n%s", want, sent)
 		}
@@ -105,5 +113,32 @@ func TestSpam_HeaderValuesStayOnOneLine(t *testing.T) {
 	out := string(RebuildRFC822(&Message{Subject: "a", Headers: []Header{{"X-Evil", "v\r\nBcc: victim@example.com"}}}))
 	if strings.Contains(out, "\r\nBcc:") {
 		t.Errorf("a header value added a header:\n%s", out)
+	}
+}
+
+func messageBoundary(t *testing.T, raw []byte) string {
+	t.Helper()
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/alternative" || params["boundary"] == "" {
+		t.Fatalf("missing multipart boundary: %v, %v", msg.Header, err)
+	}
+	return params["boundary"]
+}
+
+func TestSpam_BoundarySkipsBothParts(t *testing.T) {
+	// Replay the same random choices with the first two already in the body.
+	cryptotest.SetGlobalRandom(t, 42)
+	m := &Message{Text: "plain", HTML: "<p>html</p>"}
+	first := messageBoundary(t, RebuildRFC822(m))
+	second := messageBoundary(t, RebuildRFC822(m))
+	m.Text += "\r\n--" + first
+	m.HTML += "\r\n--" + second
+	cryptotest.SetGlobalRandom(t, 42)
+	if got := messageBoundary(t, RebuildRFC822(m)); got == first || got == second {
+		t.Errorf("the boundary %q is already in the message", got)
 	}
 }

@@ -207,3 +207,19 @@ func TestCompat_EmptyDeclarationsDoNotPanic(t *testing.T) {
 		t.Fatalf("an empty declaration: %+v", rep)
 	}
 }
+
+func TestCompat_OncePerDeclaration(t *testing.T) {
+	got := featureSlugs(CheckCompat(&Message{HTML: `<p style="border-radius:6px; margin:2px 4px">Hi</p>`}))
+	if got["css-border-radius"].Count != 1 || got["css-unit-px"].Count != 2 {
+		t.Errorf("radius and pixels: %+v, %+v", got["css-border-radius"], got["css-unit-px"])
+	}
+}
+
+func TestCompat_MediaWithoutSpace(t *testing.T) {
+	got := featureSlugs(CheckCompat(&Message{HTML: `<style>@media(max-width:600px){.card{display:flex}}</style>`}))
+	for _, slug := range []string{"css-at-media", "css-display-flex"} {
+		if got[slug].Count != 1 {
+			t.Errorf("wanted one %s, got %+v", slug, got[slug])
+		}
+	}
+}
