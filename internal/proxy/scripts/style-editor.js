@@ -100,7 +100,11 @@
     // state (':hover', ':focus-visible', ':active') or a breakpoint
     // ('max' / 'min' at scopeWidth) writes a scoped preview rule instead.
     scope: 'base',
-    scopeWidth: 0
+    scopeWidth: 0,
+    // Per-(element, property, scope) shadow layer models (including ids and
+    // turned-off layers) preserved across popover close/reopen and undo/redo.
+    shadowModels: [],
+    activeShadowRefresh: null
   };
 
   // Notify the indicator (shell frame under always-wrap, else this window)
@@ -631,6 +635,7 @@
 
     // Re-select button
     var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
+      if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
       startSelection(function(el, sel, xpath, screenshotId) {
         if (el !== state.selectedElement) attachPending();
         state.selectedElement = el;
@@ -642,6 +647,7 @@
         // under the new element's selector.
         state.changes = [];
         state.originalValues = {};
+        state.shadowModels = [];
         updateAttachButton();
         // A new element starts at its base style, not the last one's state.
         setScope('base');
@@ -2917,6 +2923,7 @@
   }
 
   function setScope(scope) {
+    if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     state.scope = scope || 'base';
     state.scopeWidth = Math.round(window.innerWidth);
     applyForcedState();
@@ -2992,20 +2999,28 @@
     var key = property + '|inline';
 
     var inlineNow = inlineBefore !== undefined ? String(inlineBefore) : element.style.getPropertyValue(property);
+    var hasShadowMeta = !!(opts && (opts.layersOff !== undefined || opts.shadowModel !== undefined));
     // An "edit" that sets the value already shown (a blur, a click on a
     // label) is no edit: nothing enters the ledger or the history.
-    if (!state.originalValues[key] && before === undefined && inlineBefore === undefined) {
+    if (!state.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
       var shownNow = getComputedStyle(element).getPropertyValue(property).trim();
       if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) return;
     }
     var prevFontNote = '';
+    var prevLayersOff = null;
     for (var fi = 0; fi < state.changes.length; fi++) {
       if (state.changes[fi].property === property && state.changes[fi].scope === 'inline') {
         prevFontNote = state.changes[fi].fontNote || '';
+        if (state.changes[fi].layersOff && state.changes[fi].layersOff.length) {
+          prevLayersOff = cloneLayersOff(state.changes[fi].layersOff);
+        }
         break;
       }
     }
-    recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote);
+    var prevShadowModel = (opts && opts.prevShadowModel !== undefined)
+      ? cloneShadowLayers(opts.prevShadowModel)
+      : getSavedShadowModel(element, property, 'inline');
+    recordHistory(element, property, inlineNow, opts && opts.commitStep ? true : false, prevFontNote, prevLayersOff, prevShadowModel);
 
     // A typed value over a queued resize of the same property: the change
     // becomes an ordinary inline one (the preview below goes), keeping the
@@ -3038,6 +3053,9 @@
     }
 
     element.style.setProperty(property, newValue);
+    if (opts && opts.shadowModel !== undefined) {
+      setSavedShadowModel(element, property, 'inline', opts.shadowModel);
+    }
     // A resize preview (the override store's !important rule) would beat
     // this inline value: the typed value is the newer intent, so it goes.
     try {
@@ -3052,12 +3070,13 @@
     } catch (e) { /* no store: nothing previews over this edit */ }
 
     var fontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
+    var nextLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
         found = true;
-        if (String(newValue).trim() === state.changes[i].original) {
+        if (String(newValue).trim() === state.changes[i].original && !nextLayersOff) {
           // Back where it started: no longer a change.
           state.changes.splice(i, 1);
           break;
@@ -3066,20 +3085,25 @@
         state.changes[i].token = token;
         if (fontNote) state.changes[i].fontNote = fontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
+        if (nextLayersOff) state.changes[i].layersOff = nextLayersOff;
+        else if (opts && opts.layersOff !== undefined) delete state.changes[i].layersOff;
         break;
       }
     }
     if (!found) {
-      var entryObj = {
-        property: property,
-        scope: 'inline',
-        original: state.originalValues[key].value,
-        current: newValue,
-        token: token,
-        source: state.originalValues[key].source
-      };
-      if (fontNote) entryObj.fontNote = fontNote;
-      state.changes.push(entryObj);
+      if (String(newValue).trim() !== state.originalValues[key].value || nextLayersOff) {
+        var entryObj = {
+          property: property,
+          scope: 'inline',
+          original: state.originalValues[key].value,
+          current: newValue,
+          token: token,
+          source: state.originalValues[key].source
+        };
+        if (fontNote) entryObj.fontNote = fontNote;
+        if (nextLayersOff) entryObj.layersOff = nextLayersOff;
+        state.changes.push(entryObj);
+      }
     }
 
     updateAttachButton();
@@ -3116,13 +3140,23 @@
       if (ss0 && ss0.selector && !ss0.base && ss0.value) state.originalValues[key].value = ss0.value;
     }
     var prevScopedFontNote = '';
+    var prevScopedLayersOff = null;
     for (var sfi = 0; sfi < state.changes.length; sfi++) {
       if (state.changes[sfi].property === property && state.changes[sfi].scope === label) {
         prevScopedFontNote = state.changes[sfi].fontNote || '';
+        if (state.changes[sfi].layersOff && state.changes[sfi].layersOff.length) {
+          prevScopedLayersOff = cloneLayersOff(state.changes[sfi].layersOff);
+        }
         break;
       }
     }
+    var prevScopedShadowModel = (opts && opts.prevShadowModel !== undefined)
+      ? cloneShadowLayers(opts.prevShadowModel)
+      : getSavedShadowModel(element, property, label);
     var prev = setScopedValue(element, label, property, newValue);
+    if (opts && opts.shadowModel !== undefined) {
+      setSavedShadowModel(element, property, label, opts.shadowModel);
+    }
     if (!state.undoing) {
       var now = Date.now();
       var top = state.history[state.history.length - 1];
@@ -3132,10 +3166,13 @@
         if (!state.redoing) state.redo = [];
         var hRec = { element: element, property: property, scope: label, prevScoped: prev, at: now };
         if (prevScopedFontNote) hRec.prevFontNote = prevScopedFontNote;
+        if (prevScopedLayersOff && prevScopedLayersOff.length) hRec.prevLayersOff = prevScopedLayersOff;
+        if (prevScopedShadowModel !== null && prevScopedShadowModel !== undefined) hRec.prevShadowModel = prevScopedShadowModel;
         state.history.push(hRec);
       }
     }
     var scopedFontNote = opts && opts.fontNote ? String(opts.fontNote) : '';
+    var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
     var token = tokenFor(element, newValue, property);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
@@ -3144,6 +3181,8 @@
         state.changes[i].token = token;
         if (scopedFontNote) state.changes[i].fontNote = scopedFontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
+        if (nextScopedLayersOff) state.changes[i].layersOff = nextScopedLayersOff;
+        else if (opts && opts.layersOff !== undefined) delete state.changes[i].layersOff;
         found = true;
         break;
       }
@@ -3158,6 +3197,7 @@
         source: state.originalValues[key].source
       };
       if (scopedFontNote) sEntry.fontNote = scopedFontNote;
+      if (nextScopedLayersOff) sEntry.layersOff = nextScopedLayersOff;
       state.changes.push(sEntry);
     }
     updateAttachButton();
@@ -3165,7 +3205,7 @@
 
   // recordHistory adds an undo step. A run of edits to the same property of
   // the same element (a slider drag, typing digits) is one step.
-  function recordHistory(element, property, prevInline, forceNewStep, prevFontNote) {
+  function recordHistory(element, property, prevInline, forceNewStep, prevFontNote, prevLayersOff, prevShadowModel) {
     if (state.undoing) return;
     var now = Date.now();
     var top = state.history[state.history.length - 1];
@@ -3176,6 +3216,8 @@
     if (!state.redoing) state.redo = [];
     var rec = { element: element, property: property, prevInline: prevInline || '', at: now };
     if (prevFontNote) rec.prevFontNote = prevFontNote;
+    if (prevLayersOff && prevLayersOff.length) rec.prevLayersOff = cloneLayersOff(prevLayersOff);
+    if (prevShadowModel !== null && prevShadowModel !== undefined) rec.prevShadowModel = cloneShadowLayers(prevShadowModel);
     state.history.push(rec);
     if (state.history.length > 200) state.history.shift();
   }
@@ -3250,45 +3292,94 @@
       }
       if (entry.scope) {
         setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
+        if (entry.prevShadowModel !== undefined) {
+          setSavedShadowModel(el, entry.property, entry.scope, entry.prevShadowModel);
+        }
         if (el === state.selectedElement) {
+          var prevScopedHasOff = !!(entry.prevLayersOff && entry.prevLayersOff.length);
+          var foundScoped = false;
           for (var si = 0; si < state.changes.length; si++) {
             var sch = state.changes[si];
             if (sch.property !== entry.property || sch.scope !== entry.scope) continue;
-            if (!entry.prevScoped) {
+            foundScoped = true;
+            if (!entry.prevScoped && !prevScopedHasOff) {
               state.changes.splice(si, 1);
               delete state.originalValues[entry.property + '|' + entry.scope];
             } else {
               sch.current = entry.prevScoped;
               if (entry.prevFontNote) sch.fontNote = entry.prevFontNote;
               else delete sch.fontNote;
+              if (prevScopedHasOff) sch.layersOff = cloneLayersOff(entry.prevLayersOff);
+              else delete sch.layersOff;
             }
             break;
           }
+          if (!foundScoped && !entry.attached && (entry.prevScoped || prevScopedHasOff)) {
+            var sOrig = state.originalValues[entry.property + '|' + entry.scope];
+            if (sOrig) {
+              var reScoped = {
+                property: entry.property,
+                scope: entry.scope,
+                original: sOrig.value,
+                current: entry.prevScoped || sOrig.value,
+                token: tokenFor(el, entry.prevScoped || sOrig.value, entry.property),
+                source: sOrig.source
+              };
+              if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
+              if (prevScopedHasOff) reScoped.layersOff = cloneLayersOff(entry.prevLayersOff);
+              state.changes.push(reScoped);
+            }
+          }
           updateAttachButton();
+          refreshRowForProperty(entry.property);
+          if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
         }
         if (entry.attached || el !== state.selectedElement) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
         return true;
       }
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
       else el.style.removeProperty(entry.property);
+      if (entry.prevShadowModel !== undefined) {
+        setSavedShadowModel(el, entry.property, 'inline', entry.prevShadowModel);
+      }
       if (el === state.selectedElement) {
         var key = entry.property + '|inline';
         var orig = state.originalValues[key];
+        var prevHasOff = !!(entry.prevLayersOff && entry.prevLayersOff.length);
+        var foundInline = false;
         for (var i = 0; i < state.changes.length; i++) {
           var ch = state.changes[i];
           if (ch.property !== entry.property || ch.scope !== 'inline') continue;
-          if (orig && (entry.prevInline || '') === orig.inline) {
+          foundInline = true;
+          if (orig && (entry.prevInline || '') === orig.inline && !prevHasOff) {
             state.changes.splice(i, 1);
             delete state.originalValues[key];
           } else {
             ch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
             if (entry.prevFontNote) ch.fontNote = entry.prevFontNote;
             else delete ch.fontNote;
+            if (prevHasOff) ch.layersOff = cloneLayersOff(entry.prevLayersOff);
+            else delete ch.layersOff;
           }
           break;
         }
+        if (!foundInline && !entry.attached && orig && (prevHasOff || (entry.prevInline || '') !== orig.inline)) {
+          var restoredVal = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
+          var reInline = {
+            property: entry.property,
+            scope: 'inline',
+            original: orig.value,
+            current: restoredVal,
+            token: tokenFor(el, restoredVal, entry.property),
+            source: orig.source
+          };
+          if (entry.prevFontNote) reInline.fontNote = entry.prevFontNote;
+          if (prevHasOff) reInline.layersOff = cloneLayersOff(entry.prevLayersOff);
+          state.changes.push(reInline);
+        }
         updateAttachButton();
         refreshRowForProperty(entry.property);
+        if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         dispatchDesignStateEdit(entry.property, entry.prevInline || '');
       }
@@ -3312,21 +3403,26 @@
         value: el.style.getPropertyValue(entry.property).trim() };
     }
     var curFontNote = '';
+    var curLayersOff = null;
     var targetScope = entry.scope || 'inline';
     if (el === state.selectedElement) {
       for (var ci = 0; ci < state.changes.length; ci++) {
         if (state.changes[ci].property === entry.property && state.changes[ci].scope === targetScope) {
           curFontNote = state.changes[ci].fontNote || '';
+          if (state.changes[ci].layersOff && state.changes[ci].layersOff.length) {
+            curLayersOff = cloneLayersOff(state.changes[ci].layersOff);
+          }
           break;
         }
       }
     }
+    var curShadowModel = getSavedShadowModel(el, entry.property, targetScope);
     if (entry.scope) {
       var oid = el.getAttribute(SCOPE_OID_ATTR);
       var rule = oid && scopedRules[oid] && scopedRules[oid][entry.scope] ? scopedRules[oid][entry.scope] : {};
-      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote };
+      return { kind: 'scope', element: el, property: entry.property, scope: entry.scope, value: rule[entry.property] || '', fontNote: curFontNote, layersOff: curLayersOff, shadowModel: curShadowModel };
     }
-    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote };
+    return { kind: 'inline', element: el, property: entry.property, value: el.style.getPropertyValue(entry.property).trim(), fontNote: curFontNote, layersOff: curLayersOff, shadowModel: curShadowModel };
   }
 
   // redo applies the last undone step again, through the same path as the
@@ -3353,11 +3449,21 @@
     state.redoing = true;
     try {
       if (r.kind === 'inline') {
-        applyInlineStyleEdit(r.property, r.value, undefined, undefined, r.fontNote ? { fontNote: r.fontNote, commitStep: true } : { commitStep: true });
+        var rOpts = { commitStep: true };
+        if (r.fontNote) rOpts.fontNote = r.fontNote;
+        if (r.layersOff !== null && r.layersOff !== undefined) rOpts.layersOff = r.layersOff;
+        if (r.shadowModel !== null && r.shadowModel !== undefined) rOpts.shadowModel = r.shadowModel;
+        applyInlineStyleEdit(r.property, r.value, undefined, undefined, rOpts);
         refreshRowForProperty(r.property);
+        if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
       } else if (r.kind === 'scope') {
-        applyScopedEdit(el, r.property, r.value, undefined, undefined, r.fontNote ? { fontNote: r.fontNote, commitStep: true } : { commitStep: true });
+        var rsOpts = { commitStep: true };
+        if (r.fontNote) rsOpts.fontNote = r.fontNote;
+        if (r.layersOff !== null && r.layersOff !== undefined) rsOpts.layersOff = r.layersOff;
+        if (r.shadowModel !== null && r.shadowModel !== undefined) rsOpts.shadowModel = r.shadowModel;
+        applyScopedEdit(el, r.property, r.value, undefined, undefined, rsOpts);
         refreshRowForProperty(r.property);
+        if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
       } else if (r.kind === 'variable') {
         applyVariableEdit(r.property, r.value, el, r.scopeSelector);
         for (var ss = 0; ss < state.sections.length; ss++) {
@@ -3430,6 +3536,7 @@
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
+    setSavedShadowModel(element, property, scope, null);
     if (scope !== 'inline') {
       var sorig = state.originalValues[property + '|' + scope];
       setScopedValue(element, scope, property, sorig && sorig.resize ? sorig.scopedPrev || '' : '');
@@ -7054,6 +7161,2074 @@
     return wrap;
   }
 
+  // ---------------------------------------------------------------------------
+  // E2a: Shared visual-editor base — CSS Syntax Level 3 tokenizer, shadow
+  // parser/serialiser, open guard, emit guard, and per-element shadow models.
+  // ---------------------------------------------------------------------------
+
+  function cssIsDigit(ch) {
+    return ch >= '0' && ch <= '9';
+  }
+
+  function cssIsHexDigit(ch) {
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+  }
+
+  function cssIsWhitespace(ch) {
+    return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+  }
+
+  function cssIsNewline(ch) {
+    return ch === '\n' || ch === '\r' || ch === '\f';
+  }
+
+  function cssIsIdentStartChar(ch) {
+    if (!ch) return false;
+    var code = ch.charCodeAt(0);
+    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code >= 128;
+  }
+
+  function cssIsIdentChar(ch) {
+    if (!ch) return false;
+    return cssIsIdentStartChar(ch) || cssIsDigit(ch) || ch === '-';
+  }
+
+  function cssIsValidEscape(str, idx) {
+    if (str.charAt(idx) !== '\\') return false;
+    if (idx + 1 >= str.length) return true;
+    return !cssIsNewline(str.charAt(idx + 1));
+  }
+
+  function cssStartsIdent(str, idx) {
+    var c0 = str.charAt(idx);
+    if (!c0) return false;
+    if (c0 === '-') {
+      var c1 = str.charAt(idx + 1);
+      if (!c1) return false;
+      return cssIsIdentStartChar(c1) || c1 === '-' || cssIsValidEscape(str, idx + 1);
+    }
+    if (cssIsIdentStartChar(c0)) return true;
+    return cssIsValidEscape(str, idx);
+  }
+
+  function cssStartsNumber(str, idx) {
+    var c0 = str.charAt(idx);
+    if (cssIsDigit(c0)) return true;
+    if (c0 === '.') return cssIsDigit(str.charAt(idx + 1));
+    if (c0 === '+' || c0 === '-') {
+      var c1 = str.charAt(idx + 1);
+      if (cssIsDigit(c1)) return true;
+      if (c1 === '.' && cssIsDigit(str.charAt(idx + 2))) return true;
+    }
+    return false;
+  }
+
+  function cssCodePointToString(cp) {
+    if (cp === 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
+    if (cp <= 0xFFFF) return String.fromCharCode(cp);
+    cp -= 0x10000;
+    return String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+  }
+
+  // CSS Syntax Level 3 tokenizer. Strips comments, keeps ident case, decodes
+  // escapes, and emits number/dimension/percentage/hash/string/url/function/
+  // ident/comma/whitespace/bracket/delim tokens with start/end source offsets.
+  function cssTokenize(input) {
+    var str = String(input === null || input === undefined ? '' : input);
+    var len = str.length;
+    var pos = 0;
+    var tokens = [];
+
+    function consumeEscape() {
+      // Assumes str.charAt(pos) === '\\'
+      pos++;
+      if (pos >= len) return '\uFFFD';
+      var ch = str.charAt(pos);
+      if (cssIsHexDigit(ch)) {
+        var hex = '';
+        var count = 0;
+        while (pos < len && count < 6 && cssIsHexDigit(str.charAt(pos))) {
+          hex += str.charAt(pos);
+          pos++;
+          count++;
+        }
+        // Optional single whitespace after hex escape
+        if (pos < len && cssIsWhitespace(str.charAt(pos))) {
+          if (str.charAt(pos) === '\r' && str.charAt(pos + 1) === '\n') pos += 2;
+          else pos++;
+        }
+        return cssCodePointToString(parseInt(hex, 16));
+      }
+      pos++;
+      return ch;
+    }
+
+    function consumeName() {
+      var out = '';
+      while (pos < len) {
+        var ch = str.charAt(pos);
+        if (cssIsIdentChar(ch)) {
+          out += ch;
+          pos++;
+        } else if (cssIsValidEscape(str, pos)) {
+          out += consumeEscape();
+        } else {
+          break;
+        }
+      }
+      return out;
+    }
+
+    function consumeBadUrlRemnants() {
+      while (pos < len) {
+        var ch = str.charAt(pos);
+        if (ch === ')') {
+          pos++;
+          return;
+        }
+        if (cssIsValidEscape(str, pos)) {
+          consumeEscape();
+        } else {
+          pos++;
+        }
+      }
+    }
+
+    function consumeUrl(startPos) {
+      // Skip leading whitespace
+      while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
+      var val = '';
+      while (pos < len) {
+        var ch = str.charAt(pos);
+        if (ch === ')') {
+          pos++;
+          return { type: 'url', value: val, start: startPos, end: pos };
+        }
+        if (cssIsWhitespace(ch)) {
+          while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
+          if (pos >= len) {
+            return { type: 'url', value: val, start: startPos, end: pos };
+          }
+          if (str.charAt(pos) === ')') {
+            pos++;
+            return { type: 'url', value: val, start: startPos, end: pos };
+          }
+          consumeBadUrlRemnants();
+          return { type: 'bad-url', value: val, start: startPos, end: pos };
+        }
+        var code = ch.charCodeAt(0);
+        if (ch === '"' || ch === '\'' || ch === '(' ||
+            (code <= 0x08) || code === 0x0B || (code >= 0x0E && code <= 0x1F) || code === 0x7F) {
+          consumeBadUrlRemnants();
+          return { type: 'bad-url', value: val, start: startPos, end: pos };
+        }
+        if (ch === '\\') {
+          if (cssIsValidEscape(str, pos)) {
+            val += consumeEscape();
+          } else {
+            consumeBadUrlRemnants();
+            return { type: 'bad-url', value: val, start: startPos, end: pos };
+          }
+        } else {
+          val += ch;
+          pos++;
+        }
+      }
+      return { type: 'url', value: val, start: startPos, end: pos };
+    }
+
+    while (pos < len) {
+      // Strip CSS comments /* ... */
+      if (str.charAt(pos) === '/' && str.charAt(pos + 1) === '*') {
+        pos += 2;
+        while (pos < len) {
+          if (str.charAt(pos) === '*' && str.charAt(pos + 1) === '/') {
+            pos += 2;
+            break;
+          }
+          pos++;
+        }
+        continue;
+      }
+
+      var start = pos;
+      var ch = str.charAt(pos);
+
+      // Whitespace
+      if (cssIsWhitespace(ch)) {
+        while (pos < len && cssIsWhitespace(str.charAt(pos))) pos++;
+        tokens.push({ type: 'whitespace', value: str.slice(start, pos), start: start, end: pos });
+        continue;
+      }
+
+      // String
+      if (ch === '"' || ch === '\'') {
+        var quote = ch;
+        pos++;
+        var sval = '';
+        var badStr = false;
+        while (pos < len) {
+          var sc = str.charAt(pos);
+          if (sc === quote) {
+            pos++;
+            break;
+          }
+          if (cssIsNewline(sc)) {
+            badStr = true;
+            break;
+          }
+          if (sc === '\\') {
+            if (pos + 1 >= len) {
+              pos++;
+              break;
+            }
+            var nextC = str.charAt(pos + 1);
+            if (cssIsNewline(nextC)) {
+              // Escaped newline is ignored
+              pos += (nextC === '\r' && str.charAt(pos + 2) === '\n') ? 3 : 2;
+            } else {
+              sval += consumeEscape();
+            }
+          } else {
+            sval += sc;
+            pos++;
+          }
+        }
+        tokens.push({ type: badStr ? 'bad-string' : 'string', value: sval, start: start, end: pos });
+        continue;
+      }
+
+      // Hash
+      if (ch === '#') {
+        pos++;
+        if (pos < len && (cssIsIdentChar(str.charAt(pos)) || cssIsValidEscape(str, pos))) {
+          var hFlag = cssStartsIdent(str, pos) ? 'id' : 'unrestricted';
+          var hVal = consumeName();
+          tokens.push({ type: 'hash', value: hVal, flag: hFlag, start: start, end: pos });
+        } else {
+          tokens.push({ type: 'delim', value: '#', start: start, end: pos });
+        }
+        continue;
+      }
+
+      // Number / Dimension / Percentage
+      if (cssStartsNumber(str, pos)) {
+        var isFloat = false;
+        if (str.charAt(pos) === '+' || str.charAt(pos) === '-') pos++;
+        while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
+        if (str.charAt(pos) === '.' && cssIsDigit(str.charAt(pos + 1))) {
+          isFloat = true;
+          pos++;
+          while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
+        }
+        if ((str.charAt(pos) === 'e' || str.charAt(pos) === 'E')) {
+          var expIdx = pos + 1;
+          if (str.charAt(expIdx) === '+' || str.charAt(expIdx) === '-') expIdx++;
+          if (cssIsDigit(str.charAt(expIdx))) {
+            isFloat = true;
+            pos = expIdx;
+            while (pos < len && cssIsDigit(str.charAt(pos))) pos++;
+          }
+        }
+        var repr = str.slice(start, pos);
+        var num = parseFloat(repr);
+        if (cssStartsIdent(str, pos)) {
+          var unit = consumeName();
+          tokens.push({ type: 'dimension', value: num, repr: repr, unit: unit, start: start, end: pos });
+        } else if (str.charAt(pos) === '%') {
+          pos++;
+          tokens.push({ type: 'percentage', value: num, repr: repr, start: start, end: pos });
+        } else {
+          tokens.push({ type: 'number', value: num, repr: repr, flag: isFloat ? 'number' : 'integer', start: start, end: pos });
+        }
+        continue;
+      }
+
+      // Ident / Function / URL
+      if (cssStartsIdent(str, pos)) {
+        var ident = consumeName();
+        if (str.charAt(pos) === '(') {
+          pos++;
+          if (ident.toLowerCase() === 'url') {
+            var look = pos;
+            while (look < len && cssIsWhitespace(str.charAt(look))) look++;
+            var nextCh = str.charAt(look);
+            if (nextCh === '"' || nextCh === '\'') {
+              tokens.push({ type: 'function', value: ident, start: start, end: pos });
+            } else {
+              tokens.push(consumeUrl(start));
+            }
+          } else {
+            tokens.push({ type: 'function', value: ident, start: start, end: pos });
+          }
+        } else {
+          tokens.push({ type: 'ident', value: ident, start: start, end: pos });
+        }
+        continue;
+      }
+
+      // Punctuation & delimiters
+      pos++;
+      if (ch === ',') tokens.push({ type: 'comma', value: ',', start: start, end: pos });
+      else if (ch === ':') tokens.push({ type: 'colon', value: ':', start: start, end: pos });
+      else if (ch === ';') tokens.push({ type: 'semicolon', value: ';', start: start, end: pos });
+      else if (ch === '(' || ch === ')' || ch === '[' || ch === ']' || ch === '{' || ch === '}') {
+        tokens.push({ type: ch, value: ch, start: start, end: pos });
+      } else {
+        tokens.push({ type: 'delim', value: ch, start: start, end: pos });
+      }
+    }
+
+    return tokens;
+  }
+
+  var SHADOW_LENGTH_UNITS = {
+    px: true, em: true, rem: true, ex: true, ch: true,
+    vw: true, vh: true, vmin: true, vmax: true,
+    svw: true, svh: true, lvw: true, lvh: true, dvw: true, dvh: true,
+    vi: true, vb: true, lh: true, rlh: true,
+    cqw: true, cqh: true, cqi: true, cqb: true, cqmin: true, cqmax: true,
+    cm: true, mm: true, q: true, 'in': true, pt: true, pc: true
+  };
+
+  var SHADOW_COLOR_FUNCTIONS = {
+    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
+    lab: true, lch: true, oklab: true, oklch: true,
+    color: true, 'color-mix': true, 'light-dark': true, 'var': true
+  };
+
+  var SHADOW_NESTED_COLOR_FUNCTIONS = {
+    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
+    lab: true, lch: true, oklab: true, oklch: true,
+    color: true, 'color-mix': true, 'light-dark': true, 'var': true,
+    calc: true
+  };
+
+  var shadowLayerSeq = 1;
+  function nextShadowLayerId() {
+    return 'sh-' + (shadowLayerSeq++);
+  }
+
+  function cloneShadowLength(len) {
+    if (!len) return { value: 0, unit: '' };
+    return { value: len.value, unit: len.unit || '' };
+  }
+
+  function cloneShadowLayer(layer) {
+    if (!layer) return null;
+    if (layer.token) {
+      var tc = { id: layer.id, on: layer.on !== false, token: layer.token };
+      if (layer.fallback) tc.fallback = layer.fallback;
+      return tc;
+    }
+    var out = {
+      id: layer.id,
+      on: layer.on !== false,
+      x: cloneShadowLength(layer.x),
+      y: cloneShadowLength(layer.y),
+      blur: cloneShadowLength(layer.blur),
+      color: layer.color || ''
+    };
+    if (Object.prototype.hasOwnProperty.call(layer, 'inset')) out.inset = !!layer.inset;
+    if (Object.prototype.hasOwnProperty.call(layer, 'spread')) out.spread = cloneShadowLength(layer.spread);
+    return out;
+  }
+
+  function cloneShadowLayers(layers) {
+    if (!layers || !layers.length) return [];
+    var res = [];
+    for (var i = 0; i < layers.length; i++) {
+      res.push(cloneShadowLayer(layers[i]));
+    }
+    return res;
+  }
+
+  function cloneLayersOff(arr) {
+    if (!arr || !arr.length) return [];
+    var res = [];
+    for (var i = 0; i < arr.length; i++) {
+      res.push({ id: arr[i].id, css: arr[i].css, index: arr[i].index });
+    }
+    return res;
+  }
+
+  function getSavedShadowModel(element, property, scopeLabel) {
+    if (!element || !property) return null;
+    var sc = scopeLabel || 'inline';
+    for (var i = 0; i < state.shadowModels.length; i++) {
+      var m = state.shadowModels[i];
+      if (m.element === element && m.property === property && m.scope === sc) {
+        return cloneShadowLayers(m.layers);
+      }
+    }
+    return null;
+  }
+
+  function setSavedShadowModel(element, property, scopeLabel, layers) {
+    if (!element || !property) return;
+    var sc = scopeLabel || 'inline';
+    for (var i = 0; i < state.shadowModels.length; i++) {
+      var m = state.shadowModels[i];
+      if (m.element === element && m.property === property && m.scope === sc) {
+        if (layers === null || layers === undefined) {
+          state.shadowModels.splice(i, 1);
+        } else {
+          m.layers = cloneShadowLayers(layers);
+        }
+        return;
+      }
+    }
+    if (layers !== null && layers !== undefined) {
+      state.shadowModels.push({ element: element, property: property, scope: sc, layers: cloneShadowLayers(layers) });
+    }
+  }
+
+  function trimTokenSlice(tokens) {
+    var s = 0;
+    var e = tokens.length;
+    while (s < e && tokens[s].type === 'whitespace') s++;
+    while (e > s && tokens[e - 1].type === 'whitespace') e--;
+    return tokens.slice(s, e);
+  }
+
+  function isCssNamedColor(ident) {
+    var low = ident.toLowerCase();
+    return low === 'currentcolor' || NAMED_COLORS[low] !== undefined;
+  }
+
+  function parseShadow(cssText, isTextShadow) {
+    var raw = String(cssText === null || cssText === undefined ? '' : cssText);
+    var tokens = cssTokenize(raw);
+    var trimmed = trimTokenSlice(tokens);
+    if (trimmed.length === 0) {
+      return { layers: [] };
+    }
+    if (trimmed.length === 1 && trimmed[0].type === 'ident' && trimmed[0].value.toLowerCase() === 'none') {
+      return { layers: [] };
+    }
+
+    // Split top-level tokens by commas, checking balanced parens/brackets/braces.
+    var segments = [];
+    var current = [];
+    var depth = 0;
+    for (var i = 0; i < trimmed.length; i++) {
+      var tk = trimmed[i];
+      if (tk.type === 'bad-string' || tk.type === 'bad-url') return null;
+      if (tk.type === 'function' || tk.type === '(' || tk.type === '[' || tk.type === '{') {
+        depth++;
+        current.push(tk);
+      } else if (tk.type === ')' || tk.type === ']' || tk.type === '}') {
+        depth--;
+        if (depth < 0) return null;
+        current.push(tk);
+      } else if (tk.type === 'comma' && depth === 0) {
+        var seg = trimTokenSlice(current);
+        if (seg.length === 0) return null;
+        segments.push(seg);
+        current = [];
+      } else {
+        current.push(tk);
+      }
+    }
+    if (depth !== 0) return null;
+    var lastSeg = trimTokenSlice(current);
+    if (lastSeg.length === 0) return null;
+    segments.push(lastSeg);
+
+    var layers = [];
+    for (var si = 0; si < segments.length; si++) {
+      var segTokens = segments[si];
+
+      // Check whole-layer var(--x[, fallback]) token layer
+      if (segTokens[0].type === 'function' && segTokens[0].value.toLowerCase() === 'var') {
+        var vDepth = 0;
+        var vCloseIdx = -1;
+        for (var vi = 0; vi < segTokens.length; vi++) {
+          var vtk = segTokens[vi];
+          if (vtk.type === 'function' || vtk.type === '(') vDepth++;
+          else if (vtk.type === ')') {
+            vDepth--;
+            if (vDepth === 0) { vCloseIdx = vi; break; }
+          }
+        }
+        if (vCloseIdx === segTokens.length - 1) {
+          var inner = trimTokenSlice(segTokens.slice(1, vCloseIdx));
+          if (inner.length === 0 || inner[0].type !== 'ident' || inner[0].value.indexOf('--') !== 0) {
+            return null;
+          }
+          var varName = inner[0].value;
+          var fallback = '';
+          if (inner.length > 1) {
+            var restIdx = 1;
+            while (restIdx < inner.length && inner[restIdx].type === 'whitespace') restIdx++;
+            if (restIdx >= inner.length || inner[restIdx].type !== 'comma') return null;
+            var fbTokens = trimTokenSlice(inner.slice(restIdx + 1));
+            if (fbTokens.length === 0) return null;
+            // Disallow env() or unknown functions in fallback
+            for (var fbi = 0; fbi < fbTokens.length; fbi++) {
+              if (fbTokens[fbi].type === 'function' && !SHADOW_NESTED_COLOR_FUNCTIONS[fbTokens[fbi].value.toLowerCase()]) {
+                return null;
+              }
+            }
+            fallback = raw.slice(fbTokens[0].start, fbTokens[fbTokens.length - 1].end);
+          }
+          var tLayer = { id: nextShadowLayerId(), on: true, token: varName };
+          if (fallback) tLayer.fallback = fallback;
+          layers.push(tLayer);
+          continue;
+        }
+      }
+
+      // Normal shadow layer: inset? && <length>{2,4} (or {2,3} for text-shadow) && <color>?
+      var inset = false;
+      var sawInset = false;
+      var color = '';
+      var sawColor = false;
+      var lengths = [];
+      var inLengths = false;
+      var lengthsDone = false;
+
+      var idx = 0;
+      while (idx < segTokens.length) {
+        var t = segTokens[idx];
+        if (t.type === 'whitespace') { idx++; continue; }
+
+        // inset keyword
+        if (t.type === 'ident' && t.value.toLowerCase() === 'inset') {
+          if (isTextShadow || sawInset) return null;
+          if (inLengths) lengthsDone = true;
+          sawInset = true;
+          inset = true;
+          idx++;
+          continue;
+        }
+
+        // Length: dimension with CSS length unit OR unitless 0
+        if (t.type === 'dimension') {
+          if (!SHADOW_LENGTH_UNITS[t.unit.toLowerCase()]) return null;
+          if (lengthsDone) return null;
+          inLengths = true;
+          lengths.push({ value: t.value, unit: t.unit });
+          if (lengths.length > (isTextShadow ? 3 : 4)) return null;
+          idx++;
+          continue;
+        }
+        if (t.type === 'number') {
+          if (t.value !== 0) return null;
+          if (lengthsDone) return null;
+          inLengths = true;
+          lengths.push({ value: 0, unit: '' });
+          if (lengths.length > (isTextShadow ? 3 : 4)) return null;
+          idx++;
+          continue;
+        }
+
+        // Color: hash
+        if (t.type === 'hash') {
+          if (sawColor) return null;
+          if (!/^([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t.value)) return null;
+          if (inLengths) lengthsDone = true;
+          sawColor = true;
+          color = '#' + t.value;
+          idx++;
+          continue;
+        }
+
+        // Color: named keyword / currentColor
+        if (t.type === 'ident') {
+          if (!isCssNamedColor(t.value)) return null;
+          if (sawColor) return null;
+          if (inLengths) lengthsDone = true;
+          sawColor = true;
+          color = t.value;
+          idx++;
+          continue;
+        }
+
+        // Color: allowed color function (rejects env() and unknown functions)
+        if (t.type === 'function') {
+          var fnLow = t.value.toLowerCase();
+          if (!SHADOW_COLOR_FUNCTIONS[fnLow]) return null;
+          if (sawColor) return null;
+          if (inLengths) lengthsDone = true;
+          var fnStart = t.start;
+          var fnDepth = 1;
+          idx++;
+          while (idx < segTokens.length && fnDepth > 0) {
+            var ft = segTokens[idx];
+            if (ft.type === 'function') {
+              if (!SHADOW_NESTED_COLOR_FUNCTIONS[ft.value.toLowerCase()]) return null;
+              fnDepth++;
+            } else if (ft.type === '(') {
+              fnDepth++;
+            } else if (ft.type === ')') {
+              fnDepth--;
+              if (fnDepth === 0) {
+                color = raw.slice(fnStart, ft.end);
+                sawColor = true;
+                idx++;
+                break;
+              }
+            }
+            idx++;
+          }
+          if (!sawColor) return null;
+          continue;
+        }
+
+        // Any other token is invalid for a shadow layer
+        return null;
+      }
+
+      if (lengths.length < 2) return null;
+      var xLen = lengths[0];
+      var yLen = lengths[1];
+      var blurLen = lengths.length >= 3 ? lengths[2] : { value: 0, unit: '' };
+      if (blurLen.value < 0) return null;
+
+      if (isTextShadow) {
+        layers.push({
+          id: nextShadowLayerId(),
+          on: true,
+          x: xLen,
+          y: yLen,
+          blur: blurLen,
+          color: color
+        });
+      } else {
+        var spreadLen = lengths.length >= 4 ? lengths[3] : { value: 0, unit: '' };
+        layers.push({
+          id: nextShadowLayerId(),
+          on: true,
+          inset: inset,
+          x: xLen,
+          y: yLen,
+          blur: blurLen,
+          spread: spreadLen,
+          color: color
+        });
+      }
+    }
+
+    return { layers: layers };
+  }
+
+  function formatShadowLength(len) {
+    if (!len || typeof len.value !== 'number' || isNaN(len.value)) return '0';
+    var v = len.value;
+    // Avoid -0
+    if (v === 0) v = 0;
+    var u = len.unit || '';
+    if (v === 0) return u ? ('0' + u) : '0';
+    return String(v) + (u || 'px');
+  }
+
+  function serialiseShadowLayer(layer, isTextShadow) {
+    if (!layer) return '';
+    if (layer.token) {
+      return layer.fallback ? ('var(' + layer.token + ', ' + layer.fallback + ')') : ('var(' + layer.token + ')');
+    }
+    var parts = [];
+    if (!isTextShadow && layer.inset) parts.push('inset');
+    parts.push(formatShadowLength(layer.x));
+    parts.push(formatShadowLength(layer.y));
+    var hasSpread = !isTextShadow && layer.spread && (layer.spread.value !== 0 || (layer.spread.unit && layer.spread.unit !== ''));
+    var hasBlur = layer.blur && (layer.blur.value !== 0 || (layer.blur.unit && layer.blur.unit !== ''));
+    if (hasSpread) {
+      parts.push(formatShadowLength(layer.blur || { value: 0, unit: '' }));
+      parts.push(formatShadowLength(layer.spread));
+    } else if (hasBlur) {
+      parts.push(formatShadowLength(layer.blur));
+    }
+    if (layer.color) parts.push(layer.color);
+    return parts.join(' ');
+  }
+
+  function serialiseShadow(model, isTextShadow) {
+    var list = Array.isArray(model) ? model : (model && Array.isArray(model.layers) ? model.layers : []);
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].on !== false) {
+        var s = serialiseShadowLayer(list[i], isTextShadow);
+        if (s) out.push(s);
+      }
+    }
+    return out.length > 0 ? out.join(', ') : 'none';
+  }
+
+  function computeLayersOff(layers, isTextShadow) {
+    var off = [];
+    if (!layers) return off;
+    for (var i = 0; i < layers.length; i++) {
+      if (layers[i] && layers[i].on === false) {
+        off.push({
+          id: layers[i].id,
+          css: serialiseShadowLayer(layers[i], isTextShadow),
+          index: i
+        });
+      }
+    }
+    return off;
+  }
+
+  function shadowLengthsEqual(a, b) {
+    var av = a ? a.value : 0;
+    var bv = b ? b.value : 0;
+    if (av !== bv) return false;
+    var au = (a && a.unit ? a.unit : '').toLowerCase();
+    var bu = (b && b.unit ? b.unit : '').toLowerCase();
+    if (av === 0) {
+      // CSSOM normalizes unitless 0 to 0px; treat '' and 'px' as equivalent for zero.
+      if (au === '') au = 'px';
+      if (bu === '') bu = 'px';
+    }
+    return au === bu;
+  }
+
+  function shadowColorsEqual(a, b) {
+    var sa = String(a || '').trim();
+    var sb = String(b || '').trim();
+    if (sa === sb) return true;
+    if (!sa || !sb) return false;
+    var pa = parseColor(sa);
+    var pb = parseColor(sb);
+    if (pa && pb) {
+      return pa.r === pb.r && pa.g === pb.g && pa.b === pb.b &&
+        Math.round(pa.a * 1000) === Math.round(pb.a * 1000);
+    }
+    return sa.replace(/\s+/g, ' ') === sb.replace(/\s+/g, ' ');
+  }
+
+  function shadowModelsEqual(a, b, isTextShadow) {
+    if (!a || !b) return false;
+    var la = (Array.isArray(a) ? a : a.layers || []).filter(function(l) { return l && l.on !== false; });
+    var lb = (Array.isArray(b) ? b : b.layers || []).filter(function(l) { return l && l.on !== false; });
+    if (la.length !== lb.length) return false;
+    for (var i = 0; i < la.length; i++) {
+      var x = la[i], y = lb[i];
+      if (!!x.token !== !!y.token) return false;
+      if (x.token) {
+        if (x.token !== y.token) return false;
+        if ((x.fallback || '') !== (y.fallback || '')) return false;
+        continue;
+      }
+      if (!isTextShadow && !!x.inset !== !!y.inset) return false;
+      if (!shadowLengthsEqual(x.x, y.x)) return false;
+      if (!shadowLengthsEqual(x.y, y.y)) return false;
+      if (!shadowLengthsEqual(x.blur, y.blur)) return false;
+      if (!isTextShadow && !shadowLengthsEqual(x.spread, y.spread)) return false;
+      if (!shadowColorsEqual(x.color, y.color)) return false;
+    }
+    return true;
+  }
+
+  // Exported for tests on window.__devtool_style_editor._css
+  var cssApi = {
+    tokenize: cssTokenize,
+    parseShadow: parseShadow,
+    serialiseShadow: serialiseShadow
+  };
+
+  function cssPropToCamel(prop) {
+    return String(prop || '').replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+  }
+
+  function isElementAnimatingProperty(element, property) {
+    if (!element || typeof element.getAnimations !== 'function') return false;
+    var anims;
+    try { anims = element.getAnimations(); } catch (e) { return false; }
+    if (!anims || !anims.length) return false;
+    var camel = cssPropToCamel(property);
+    for (var i = 0; i < anims.length; i++) {
+      var a = anims[i];
+      if (!a) continue;
+      if (a.playState && a.playState !== 'running') continue;
+      if (a.transitionProperty === property || a.transitionProperty === 'all' || a.property === property) {
+        return true;
+      }
+      if (a.effect && typeof a.effect.getKeyframes === 'function') {
+        try {
+          var kfs = a.effect.getKeyframes();
+          for (var ki = 0; ki < kfs.length; ki++) {
+            if (kfs[ki] && (Object.prototype.hasOwnProperty.call(kfs[ki], camel) ||
+                Object.prototype.hasOwnProperty.call(kfs[ki], property))) {
+              return true;
+            }
+          }
+        } catch (e2) { /* ignore */ }
+      }
+    }
+    return false;
+  }
+
+  function isWidthScopeInactive() {
+    if (state.scope === 'base' || state.scope.charAt(0) === ':') return false;
+    var label = editScopeLabel();
+    if (label.indexOf('@media ') !== 0) return false;
+    var cond = label.slice(7).trim();
+    if (typeof window.matchMedia === 'function') {
+      try { return !window.matchMedia(cond).matches; } catch (e) { return true; }
+    }
+    return true;
+  }
+
+  function getScopedValue(element, label, property) {
+    if (!element) return '';
+    var oid = element.getAttribute(SCOPE_OID_ATTR);
+    if (!oid || !scopedRules[oid] || !scopedRules[oid][label]) return '';
+    return scopedRules[oid][label][property] || '';
+  }
+
+  // Spec §0 I6: read the most authored value available for (element, property).
+  function readVisualSourceValue(element, property) {
+    var scopeLabel = editScopeLabel();
+    // 1. Queued current in state.changes
+    for (var i = 0; i < state.changes.length; i++) {
+      if (state.changes[i].property === property && state.changes[i].scope === scopeLabel) {
+        return state.changes[i].current;
+      }
+    }
+    // 2. Scoped preview rule (when in state/width scope)
+    if (scopeLabel !== 'inline') {
+      var scopedVal = getScopedValue(element, scopeLabel, property);
+      if (scopedVal) return scopedVal;
+      var sSrc = null;
+      try { sSrc = authoredSource(element, property, '', scopeLabel); } catch (e) { sSrc = null; }
+      if (sSrc && !sSrc.none && sSrc.value) return sSrc.value;
+      return getComputedStyle(element).getPropertyValue(property).trim();
+    }
+    // 3. Inline style
+    var inlineVal = element.style ? element.style.getPropertyValue(property).trim() : '';
+    if (inlineVal) return inlineVal;
+    // 4. authoredSource(...).value
+    var src = null;
+    try { src = authoredSource(element, property, ''); } catch (e2) { src = null; }
+    if (src && !src.none && src.value) return src.value;
+    // 5. Fallback to computed value
+    return getComputedStyle(element).getPropertyValue(property).trim();
+  }
+
+  function pickShadowSentinel(c0, s0) {
+    var a = '0 1px 1px rgb(1, 2, 3)';
+    var b = '1px 2px 3px rgb(4, 5, 6)';
+    if (c0 === a || s0 === a) return b;
+    return a;
+  }
+
+  function verifyCssomSpecified(property, value) {
+    try {
+      var scratch = document.createElement('div');
+      scratch.style.setProperty(property, value);
+      return scratch.style.getPropertyValue(property).trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // Open guard per spec §2.0 (rev 7).
+  function runVisualOpenGuard(element, property, opts) {
+    var parser = opts.parse;
+    var serialiser = opts.serialise;
+    var equalsFn = opts.equals;
+
+    // 1. Refuse unrendered elements
+    if (!element || !element.isConnected || typeof element.getClientRects !== 'function' || element.getClientRects().length === 0) {
+      return { ok: false, reason: 'unrendered', notice: 'this element is not rendered; edit it where it is visible' };
+    }
+
+    // 2. Refuse animated properties without probing
+    if (isElementAnimatingProperty(element, property)) {
+      return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
+    }
+
+    var S0 = readVisualSourceValue(element, property);
+    var C0 = getComputedStyle(element).getPropertyValue(property).trim();
+    var parsedS0 = parser(S0);
+    if (!parsedS0) {
+      return { ok: false, reason: 'unparseable', notice: 'this value cannot be edited visually; edit it as text' };
+    }
+
+    var roundTrip = serialiser(parsedS0);
+
+    // Inactive @media width scope: check model round-trip only
+    if (isWidthScopeInactive()) {
+      var reParsedInactive = parser(roundTrip);
+      if (!reParsedInactive || !equalsFn(parsedS0, reParsedInactive)) {
+        return { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
+      }
+      return {
+        ok: true,
+        parsed: parsedS0,
+        sourceValue: S0,
+        notice: 'checked without the page: this width is not active here',
+        uncheckedPage: true
+      };
+    }
+
+    var scopeLabel = editScopeLabel();
+    var isScoped = scopeLabel !== 'inline';
+    var origInlineVal = element.style.getPropertyValue(property);
+    var origInlinePrio = element.style.getPropertyPriority(property);
+    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
+
+    var sentinel = pickShadowSentinel(C0, S0);
+    var result;
+
+    try {
+      // Step 2: Sentinel write through the same preview path and priority
+      if (isScoped) {
+        setScopedValue(element, scopeLabel, property, sentinel);
+      } else {
+        element.style.setProperty(property, sentinel, '');
+      }
+      var cSent = getComputedStyle(element).getPropertyValue(property).trim();
+      if (cSent === C0) {
+        result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
+      } else {
+        // Step 3: Write serialise(parse(S0)) and check C1 === C0 and re-parse of specified value
+        var specifiedAfter = '';
+        if (isScoped) {
+          setScopedValue(element, scopeLabel, property, roundTrip);
+          specifiedAfter = verifyCssomSpecified(property, roundTrip);
+        } else {
+          element.style.removeProperty(property);
+          element.style.setProperty(property, roundTrip, '');
+          specifiedAfter = element.style.getPropertyValue(property).trim();
+        }
+        var C1 = getComputedStyle(element).getPropertyValue(property).trim();
+        var cMatches = (C1 === C0) || (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
+        var reParsed = specifiedAfter ? parser(specifiedAfter) : null;
+        if (!cMatches || !specifiedAfter || !reParsed || !equalsFn(parsedS0, reParsed)) {
+          result = { ok: false, reason: 'roundtrip', notice: 'this value cannot be edited visually; edit it as text' };
+        } else {
+          result = { ok: true, parsed: parsedS0, sourceValue: S0 };
+        }
+      }
+    } finally {
+      // Step 4: Restore inline (value AND priority) or scoped declaration exactly
+      if (isScoped) {
+        setScopedValue(element, scopeLabel, property, origScopedVal);
+      } else {
+        if (origInlineVal) {
+          element.style.setProperty(property, origInlineVal, origInlinePrio);
+        } else {
+          element.style.removeProperty(property);
+        }
+      }
+    }
+
+    return result;
+  }
+
+  // Emit guard per spec §2.0.
+  function runVisualEmitGuard(element, property, model, out, opts) {
+    var parser = opts.parse;
+    var equalsFn = opts.equals;
+
+    // 1. Model check: parse(out) must equal model (ignoring layer ids and off layers)
+    var parsedOut = parser(out);
+    if (!parsedOut || !equalsFn(model, parsedOut)) {
+      return { ok: false, reason: 'model-mismatch', notice: 'could not apply value: output did not match model' };
+    }
+
+    // Inactive @media width scope: skip page checks
+    if (isWidthScopeInactive()) {
+      return { ok: true, notice: 'checked without the page: this width is not active here', uncheckedPage: true };
+    }
+
+    if (!element || !element.isConnected) {
+      return { ok: false, reason: 'disconnected', notice: 'the element left the page' };
+    }
+
+    var scopeLabel = editScopeLabel();
+    var isScoped = scopeLabel !== 'inline';
+    var origInlineVal = element.style.getPropertyValue(property);
+    var origInlinePrio = element.style.getPropertyPriority(property);
+    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
+
+    var cBefore = getComputedStyle(element).getPropertyValue(property).trim();
+    var sentinel = pickShadowSentinel(cBefore, out);
+    var result;
+
+    try {
+      // 2. Re-run sentinel through the same preview path and priority
+      if (isScoped) {
+        setScopedValue(element, scopeLabel, property, sentinel);
+      } else {
+        element.style.setProperty(property, sentinel, '');
+      }
+      var cSent = getComputedStyle(element).getPropertyValue(property).trim();
+      if (cSent === cBefore) {
+        result = { ok: false, reason: 'sentinel', notice: 'this property cannot be previewed on this element' };
+      } else {
+        // 3. Browser accepted `out`: clear then write `out`, verify specified is non-empty and re-parses to model
+        var specifiedAfter = '';
+        if (isScoped) {
+          setScopedValue(element, scopeLabel, property, out);
+          specifiedAfter = verifyCssomSpecified(property, out);
+        } else {
+          element.style.removeProperty(property);
+          element.style.setProperty(property, out, '');
+          specifiedAfter = element.style.getPropertyValue(property).trim();
+        }
+        var parsedAfter = specifiedAfter ? parser(specifiedAfter) : null;
+        if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter)) {
+          result = { ok: false, reason: 'cssom-rejected', notice: 'the browser rejected this shadow value' };
+        } else {
+          result = { ok: true };
+        }
+      }
+    } finally {
+      if (isScoped) {
+        setScopedValue(element, scopeLabel, property, origScopedVal);
+      } else {
+        if (origInlineVal) {
+          element.style.setProperty(property, origInlineVal, origInlinePrio);
+        } else {
+          element.style.removeProperty(property);
+        }
+      }
+    }
+
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // E2b: box-shadow / text-shadow visual editor
+  // ---------------------------------------------------------------------------
+
+  function defaultShadowColorForElement(element) {
+    var textCol = '';
+    if (element) {
+      try { textCol = getComputedStyle(element).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
+    }
+    if (!textCol && document.body) {
+      try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
+    }
+    var parsed = parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
+    return 'rgba(' + parsed.r + ', ' + parsed.g + ', ' + parsed.b + ', 0.2)';
+  }
+
+  function makeDefaultShadowLayer(element, isTextShadow) {
+    var col = defaultShadowColorForElement(element);
+    if (isTextShadow) {
+      return {
+        id: nextShadowLayerId(),
+        on: true,
+        x: { value: 0, unit: '' },
+        y: { value: 2, unit: 'px' },
+        blur: { value: 4, unit: 'px' },
+        color: col
+      };
+    }
+    return {
+      id: nextShadowLayerId(),
+      on: true,
+      inset: false,
+      x: { value: 0, unit: '' },
+      y: { value: 2, unit: 'px' },
+      blur: { value: 4, unit: 'px' },
+      spread: { value: 0, unit: '' },
+      color: col
+    };
+  }
+
+  // Reconstruct the full shadow layer list (active + off layers in their exact
+  // positions, preserving ids) for (element, property, scope).
+  function loadShadowLayersForSession(element, property, parsedActive, isTextShadow) {
+    var scopeLabel = editScopeLabel();
+    var saved = element ? getSavedShadowModel(element, property, scopeLabel) : null;
+    if (saved && shadowModelsEqual(saved, parsedActive, isTextShadow)) {
+      return saved;
+    }
+
+    // Merge active layers with any layersOff stored on the current change entry
+    var active = parsedActive && parsedActive.layers ? cloneShadowLayers(parsedActive.layers) : [];
+    var offList = null;
+    for (var i = 0; i < state.changes.length; i++) {
+      if (state.changes[i].property === property && state.changes[i].scope === scopeLabel) {
+        if (state.changes[i].layersOff && state.changes[i].layersOff.length) {
+          offList = state.changes[i].layersOff.slice();
+        }
+        break;
+      }
+    }
+    if (!offList || offList.length === 0) {
+      return active;
+    }
+    offList.sort(function(a, b) { return a.index - b.index; });
+    var merged = active.slice();
+    for (var oi = 0; oi < offList.length; oi++) {
+      var off = offList[oi];
+      var parsedOff = cssApi.parseShadow(off.css, isTextShadow);
+      if (parsedOff && parsedOff.layers && parsedOff.layers.length > 0) {
+        var offLayerObj = parsedOff.layers[0];
+        offLayerObj.id = off.id || offLayerObj.id;
+        offLayerObj.on = false;
+        var pos = Math.max(0, Math.min(off.index, merged.length));
+        merged.splice(pos, 0, offLayerObj);
+      }
+    }
+    return merged;
+  }
+
+  function makeShadowGuardOpts(isTextShadow) {
+    return {
+      parse: function(s) { return cssApi.parseShadow(s, isTextShadow); },
+      serialise: function(m) { return cssApi.serialiseShadow(m, isTextShadow); },
+      equals: function(a, b) { return shadowModelsEqual(a, b, isTextShadow); }
+    };
+  }
+
+  function buildShadowTextFallbackRow(value, noticeText, onChange) {
+    var fallbackWrap = document.createElement('div');
+    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+    fallbackWrap.appendChild(TextInput(value, onChange));
+    if (noticeText) {
+      var notice = document.createElement('div');
+      notice.setAttribute('data-shadow-notice', '1');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = noticeText;
+      notice.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      fallbackWrap.appendChild(notice);
+    }
+    return fallbackWrap;
+  }
+
+  function ShadowControl(property, value, onChange) {
+    var isTextShadow = property === 'text-shadow';
+    var guardOpts = makeShadowGuardOpts(isTextShadow);
+    var el = state.selectedElement;
+
+    // Run open guard when we have a live element; otherwise validate parseability.
+    if (el) {
+      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
+      if (!initialGuard.ok) {
+        return buildShadowTextFallbackRow(value, initialGuard.notice, onChange);
+      }
+    } else if (!cssApi.parseShadow(value, isTextShadow)) {
+      return buildShadowTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
+    }
+
+    var lastApplied = String(value || '').trim();
+    if (!lastApplied) lastApplied = 'none';
+
+    var outer = document.createElement('div');
+    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+
+    var wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'display: flex',
+      'align-items: center',
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0'
+    ].join(';');
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = lastApplied;
+    input.title = lastApplied;
+    input.setAttribute('data-shadow-input', '1');
+    input.style.cssText = [
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'outline: none',
+      'flex: 1',
+      'min-width: 0',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var shadowBtn = document.createElement('button');
+    shadowBtn.type = 'button';
+    shadowBtn.setAttribute('data-shadow-button', '1');
+    shadowBtn.setAttribute('aria-haspopup', 'dialog');
+    shadowBtn.setAttribute('aria-expanded', 'false');
+    shadowBtn.textContent = '\u25E7 \u25BE';
+    shadowBtn.title = 'Edit ' + property;
+    shadowBtn.style.cssText = [
+      'font-size: 11px',
+      'font-weight: 500',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'cursor: pointer',
+      'flex-shrink: 0',
+      'white-space: nowrap',
+      'line-height: 1.4'
+    ].join(';');
+
+    wrap.appendChild(input);
+    wrap.appendChild(shadowBtn);
+    outer.appendChild(wrap);
+
+    var rowNoticeEl = null;
+    function setRowNotice(msg) {
+      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
+      rowNoticeEl = null;
+      if (!msg) return;
+      rowNoticeEl = document.createElement('div');
+      rowNoticeEl.setAttribute('data-shadow-notice', '1');
+      rowNoticeEl.setAttribute('role', 'alert');
+      rowNoticeEl.textContent = msg;
+      rowNoticeEl.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      outer.appendChild(rowNoticeEl);
+    }
+
+    function downgradeToTextRow(noticeMsg) {
+      if (shadowBtn.parentNode) shadowBtn.parentNode.removeChild(shadowBtn);
+      setRowNotice(noticeMsg);
+    }
+
+    function commitTypedShadow() {
+      var v = String(input.value || '').trim();
+      if (v === lastApplied) return;
+      if (!v) {
+        input.value = lastApplied;
+        return;
+      }
+      lastApplied = v;
+      input.title = v;
+      if (state.selectedElement) {
+        var parsedTyped = cssApi.parseShadow(v, isTextShadow);
+        setSavedShadowModel(state.selectedElement, property, editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
+      }
+      if (typeof onChange === 'function') {
+        onChange(v, { commitStep: true });
+      }
+    }
+
+    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
+    input.addEventListener('blur', function() {
+      input.style.borderColor = TOKENS.colors.border;
+      commitTypedShadow();
+    });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTypedShadow();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        input.value = lastApplied;
+        input.blur();
+      }
+    });
+
+    var openPopover = null;
+    var outsideDownHandler = null;
+    var openColorMenu = null;
+    var activeDragCancel = null;
+
+    function closeColorMenu() {
+      if (!openColorMenu) return;
+      var cm = openColorMenu;
+      openColorMenu = null;
+      if (cm.parentNode) cm.parentNode.removeChild(cm);
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-shadow-color');
+      }
+    }
+
+    function closeShadowPopover(restoreFocus) {
+      closeColorMenu();
+      if (typeof activeDragCancel === 'function') {
+        activeDragCancel();
+        activeDragCancel = null;
+      }
+      if (!openPopover) return;
+      var p = openPopover;
+      openPopover = null;
+      if (p.parentNode) p.parentNode.removeChild(p);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-shadow-editor');
+      }
+      shadowBtn.setAttribute('aria-expanded', 'false');
+      if (state.activeMenuCloser === closeShadowPopover) {
+        state.activeMenuCloser = null;
+      }
+      if (state.activeShadowRefresh === refreshOpenPopover) {
+        state.activeShadowRefresh = null;
+      }
+      if (restoreFocus && typeof shadowBtn.focus === 'function') {
+        try { shadowBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    var currentLayers = [];
+    var renderLayersFn = null;
+    var popoverNoticeEl = null;
+
+    function refreshOpenPopover(prop) {
+      if (prop && prop !== property) return;
+      if (!openPopover || !state.selectedElement) return;
+      var s0 = readVisualSourceValue(state.selectedElement, property);
+      var parsed = cssApi.parseShadow(s0, isTextShadow);
+      if (!parsed) {
+        closeShadowPopover(false);
+        return;
+      }
+      currentLayers = loadShadowLayersForSession(state.selectedElement, property, parsed, isTextShadow);
+      lastApplied = cssApi.serialiseShadow({ layers: currentLayers }, isTextShadow);
+      input.value = lastApplied;
+      input.title = lastApplied;
+      if (typeof renderLayersFn === 'function') renderLayersFn();
+    }
+
+    function showPopoverNotice(msg) {
+      if (popoverNoticeEl) {
+        popoverNoticeEl.textContent = msg;
+        popoverNoticeEl.style.display = msg ? 'block' : 'none';
+      }
+      if (msg) {
+        var toast = window.__devtool_toast;
+        if (toast && typeof toast.show === 'function') {
+          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
+        }
+      }
+    }
+
+    function openShadowPopover() {
+      if (openPopover) {
+        closeShadowPopover(true);
+        return;
+      }
+      if (typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var curEl = state.selectedElement;
+      var parsedInitial = null;
+      var openNotice = '';
+      if (curEl) {
+        var guard = runVisualOpenGuard(curEl, property, guardOpts);
+        if (!guard.ok) {
+          downgradeToTextRow(guard.notice);
+          return;
+        }
+        parsedInitial = guard.parsed;
+        openNotice = guard.notice || '';
+      } else {
+        parsedInitial = cssApi.parseShadow(lastApplied, isTextShadow);
+        if (!parsedInitial) {
+          downgradeToTextRow('this value cannot be edited visually; edit it as text');
+          return;
+        }
+      }
+
+      currentLayers = loadShadowLayersForSession(curEl, property, parsedInitial, isTextShadow);
+      if (curEl) {
+        setSavedShadowModel(curEl, property, editScopeLabel(), currentLayers);
+      }
+
+      var popover = document.createElement('div');
+      popover.setAttribute('data-shadow-editor', '1');
+      popover.setAttribute('data-shadow-property', property);
+      popover.setAttribute('role', 'dialog');
+      popover.setAttribute('aria-label', property + ' editor');
+      popover.tabIndex = -1;
+      var contentW = state.panelWidth ? Math.max(240, state.panelWidth - 24) : 320;
+      popover.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'box-shadow: 0 6px 20px rgba(0,0,0,0.18)',
+        'padding: 8px',
+        'width: ' + contentW + 'px',
+        'max-height: 380px',
+        'display: flex',
+        'flex-direction: column',
+        'gap: 6px',
+        'box-sizing: border-box',
+        'outline: none',
+        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        'font-size: 12px',
+        'color: ' + TOKENS.colors.text
+      ].join(';');
+
+      // Header
+      var header = document.createElement('div');
+      header.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;';
+      var title = document.createElement('span');
+      title.style.cssText = 'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600;';
+      title.textContent = property;
+      header.appendChild(title);
+
+      var hdrActions = document.createElement('div');
+      hdrActions.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+
+      var addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.setAttribute('data-shadow-add', '1');
+      addBtn.textContent = '+ Add shadow';
+      addBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 2px 6px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surfaceAlt,
+        'color: ' + TOKENS.colors.text,
+        'cursor: pointer'
+      ].join(';');
+      hdrActions.appendChild(addBtn);
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.textContent = '\u00D7';
+      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
+      closeBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        closeShadowPopover(true);
+      });
+      hdrActions.appendChild(closeBtn);
+      header.appendChild(hdrActions);
+      popover.appendChild(header);
+
+      // Notice banner
+      popoverNoticeEl = document.createElement('div');
+      popoverNoticeEl.setAttribute('data-shadow-editor-notice', '1');
+      popoverNoticeEl.setAttribute('role', 'alert');
+      popoverNoticeEl.style.cssText = [
+        'display: ' + (openNotice ? 'block' : 'none'),
+        'padding: 5px 8px',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: #fef2f2',
+        'border: 1px solid ' + TOKENS.colors.error,
+        'color: ' + TOKENS.colors.error,
+        'font-size: 11px',
+        'line-height: 1.35',
+        'flex-shrink: 0'
+      ].join(';');
+      popoverNoticeEl.textContent = openNotice;
+      popover.appendChild(popoverNoticeEl);
+
+      // Layers container
+      var listEl = document.createElement('div');
+      listEl.setAttribute('data-shadow-list', '1');
+      listEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      popover.appendChild(listEl);
+
+      function previewLive(layersSnapshot) {
+        var target = state.selectedElement;
+        if (!target || !target.isConnected) return;
+        var out = cssApi.serialiseShadow({ layers: layersSnapshot }, isTextShadow);
+        var scopeLabel = editScopeLabel();
+        if (scopeLabel !== 'inline') {
+          setScopedValue(target, scopeLabel, property, out);
+        } else {
+          target.style.setProperty(property, out);
+        }
+        input.value = out;
+        input.title = out;
+      }
+
+      function commitLayers(nextLayers, prevLayersSnapshot, restoreBeforeCommit) {
+        var target = state.selectedElement;
+        if (target && !target.isConnected) {
+          showPopoverNotice('the element left the page');
+          closeShadowPopover(false);
+          attachPending();
+          return false;
+        }
+
+        // Restore live preview before emit guard + applyInlineStyleEdit so the
+        // guard checks against the pre-drag state and history records the true
+        // pre-drag value.
+        if (typeof restoreBeforeCommit === 'function') {
+          restoreBeforeCommit();
+        }
+
+        var nextModel = { layers: nextLayers };
+        var out = cssApi.serialiseShadow(nextModel, isTextShadow);
+
+        if (target) {
+          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          if (!emitRes.ok) {
+            showPopoverNotice(emitRes.notice);
+            // Revert UI to previous committed layers
+            currentLayers = cloneShadowLayers(prevLayersSnapshot);
+            renderLayers();
+            return false;
+          }
+          if (emitRes.notice) showPopoverNotice(emitRes.notice);
+          else showPopoverNotice('');
+        }
+
+        currentLayers = cloneShadowLayers(nextLayers);
+        lastApplied = out;
+        input.value = out;
+        input.title = out;
+
+        var layersOff = computeLayersOff(currentLayers, isTextShadow);
+        if (typeof onChange === 'function') {
+          onChange(out, {
+            commitStep: true,
+            layersOff: layersOff,
+            shadowModel: cloneShadowLayers(currentLayers),
+            prevShadowModel: cloneShadowLayers(prevLayersSnapshot)
+          });
+        }
+        renderLayers();
+        return true;
+      }
+
+      addBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        var prev = cloneShadowLayers(currentLayers);
+        var next = cloneShadowLayers(currentLayers);
+        next.push(makeDefaultShadowLayer(state.selectedElement, isTextShadow));
+        commitLayers(next, prev);
+      });
+
+      function openLayerColorMenu(anchorBtn, layerId) {
+        closeColorMenu();
+        var layerIdx = -1;
+        for (var i = 0; i < currentLayers.length; i++) {
+          if (currentLayers[i].id === layerId) { layerIdx = i; break; }
+        }
+        if (layerIdx < 0) return;
+        var layer = currentLayers[layerIdx];
+        var initialColor = layer.color || defaultShadowColorForElement(state.selectedElement);
+
+        var menu = document.createElement('div');
+        menu.setAttribute('data-shadow-color-menu', '1');
+        menu.setAttribute('role', 'dialog');
+        menu.setAttribute('aria-label', 'Shadow colour');
+        menu.style.cssText = [
+          'position: fixed',
+          'z-index: ' + (SE_Z.panel + 2),
+          'background: ' + TOKENS.colors.surface,
+          'border: 1px solid ' + TOKENS.colors.border,
+          'border-radius: ' + TOKENS.radius.sm,
+          'box-shadow: 0 6px 20px rgba(0,0,0,0.2)',
+          'padding: 8px',
+          'width: 220px',
+          'box-sizing: border-box'
+        ].join(';');
+
+        var cp = ColorPicker(initialColor, function(newColor) {
+          var prev = cloneShadowLayers(currentLayers);
+          var next = cloneShadowLayers(currentLayers);
+          for (var li = 0; li < next.length; li++) {
+            if (next[li].id === layerId) {
+              next[li].color = newColor;
+              break;
+            }
+          }
+          commitLayers(next, prev);
+        });
+        menu.appendChild(cp);
+
+        menu.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeColorMenu();
+            if (typeof anchorBtn.focus === 'function') {
+              try { anchorBtn.focus(); } catch (err) { /* ignore */ }
+            }
+          }
+        });
+
+        var host = popover.parentNode || document.body;
+        host.appendChild(menu);
+        openColorMenu = menu;
+        placeMenu(anchorBtn, menu, state.panel);
+
+        if (window.__devtoolOverlayStack) {
+          window.__devtoolOverlayStack.push('style-editor-shadow-color', function() {
+            closeColorMenu();
+          });
+        }
+      }
+
+      function createLengthField(layer, fieldKey, labelText, minVal) {
+        var lenObj = layer[fieldKey] || { value: 0, unit: '' };
+        var box = document.createElement('div');
+        box.style.cssText = 'display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0;';
+
+        var lbl = document.createElement('span');
+        lbl.textContent = labelText;
+        lbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; cursor: ew-resize; user-select: none;';
+        lbl.title = labelText + ': drag to scrub (Esc to cancel)';
+        box.appendChild(lbl);
+
+        var row = document.createElement('div');
+        row.style.cssText = 'display: flex; align-items: center; gap: 2px;';
+
+        var numInput = document.createElement('input');
+        numInput.type = 'number';
+        numInput.step = 'any';
+        if (minVal !== null && minVal !== undefined) numInput.min = String(minVal);
+        numInput.value = String(lenObj.value);
+        numInput.disabled = (layer.on === false);
+        numInput.setAttribute('data-shadow-field', fieldKey);
+        numInput.setAttribute('data-shadow-layer-id', layer.id);
+        numInput.style.cssText = [
+          'width: 100%',
+          'min-width: 0',
+          'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+          'font-size: 11px',
+          'padding: 2px 4px',
+          'border: 1px solid ' + TOKENS.colors.border,
+          'border-radius: 4px',
+          'background: ' + TOKENS.colors.surface,
+          'color: ' + TOKENS.colors.text,
+          'box-sizing: border-box'
+        ].join(';');
+
+        var unitTag = document.createElement('span');
+        unitTag.setAttribute('data-shadow-unit', fieldKey);
+        unitTag.textContent = lenObj.unit || 'px';
+        unitTag.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+
+        row.appendChild(numInput);
+        row.appendChild(unitTag);
+        box.appendChild(row);
+
+        function commitField() {
+          var rawNum = parseFloat(numInput.value);
+          if (isNaN(rawNum)) {
+            numInput.value = String(lenObj.value);
+            return;
+          }
+          if (minVal !== null && minVal !== undefined && rawNum < minVal) rawNum = minVal;
+          numInput.value = String(rawNum);
+          if (rawNum === lenObj.value) return;
+          var prev = cloneShadowLayers(currentLayers);
+          var next = cloneShadowLayers(currentLayers);
+          for (var i = 0; i < next.length; i++) {
+            if (next[i].id === layer.id) {
+              var keptUnit = (next[i][fieldKey] && next[i][fieldKey].unit) ? next[i][fieldKey].unit : (rawNum === 0 ? '' : 'px');
+              next[i][fieldKey] = { value: rawNum, unit: keptUnit };
+              break;
+            }
+          }
+          commitLayers(next, prev);
+        }
+
+        numInput.addEventListener('change', commitField);
+        numInput.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitField();
+          }
+        });
+
+        // Label drag scrub: live preview during pointermove, ONE history step on pointerup, Escape cancels
+        lbl.addEventListener('pointerdown', function(ev) {
+          if (layer.on === false) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          var startX = ev.clientX;
+          var startVal = lenObj.value;
+          var startUnit = lenObj.unit || '';
+          var prevSnapshot = cloneShadowLayers(currentLayers);
+          var draftVal = startVal;
+          var moved = false;
+
+          var target = state.selectedElement;
+          var scopeLabel = editScopeLabel();
+          var origInlineVal = target ? target.style.getPropertyValue(property) : '';
+          var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
+          var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, property) : '';
+
+          function restorePreview() {
+            if (!target) return;
+            if (scopeLabel !== 'inline') {
+              setScopedValue(target, scopeLabel, property, origScopedVal);
+            } else {
+              if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
+              else target.style.removeProperty(property);
+            }
+          }
+
+          function cleanupDrag() {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onCancel);
+            if (activeDragCancel === onCancel) activeDragCancel = null;
+          }
+
+          function onMove(me) {
+            var dx = Math.round(me.clientX - startX);
+            if (dx === 0 && !moved) return;
+            moved = true;
+            var nextVal = startVal + dx;
+            if (minVal !== null && minVal !== undefined && nextVal < minVal) nextVal = minVal;
+            draftVal = nextVal;
+            numInput.value = String(draftVal);
+            var live = cloneShadowLayers(prevSnapshot);
+            for (var i = 0; i < live.length; i++) {
+              if (live[i].id === layer.id) {
+                live[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
+                break;
+              }
+            }
+            previewLive(live);
+          }
+
+          function onUp() {
+            cleanupDrag();
+            if (!moved || draftVal === startVal) {
+              restorePreview();
+              return;
+            }
+            var finalLayers = cloneShadowLayers(prevSnapshot);
+            for (var i = 0; i < finalLayers.length; i++) {
+              if (finalLayers[i].id === layer.id) {
+                finalLayers[i][fieldKey] = { value: draftVal, unit: startUnit || (draftVal === 0 ? '' : 'px') };
+                break;
+              }
+            }
+            commitLayers(finalLayers, prevSnapshot, restorePreview);
+          }
+
+          function onCancel() {
+            cleanupDrag();
+            restorePreview();
+            numInput.value = String(startVal);
+            input.value = lastApplied;
+            input.title = lastApplied;
+          }
+
+          activeDragCancel = onCancel;
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          document.addEventListener('pointercancel', onCancel);
+        });
+
+        return box;
+      }
+
+      function renderLayers() {
+        listEl.innerHTML = '';
+        if (currentLayers.length === 0) {
+          var empty = document.createElement('div');
+          empty.setAttribute('data-shadow-empty', '1');
+          empty.style.cssText = 'padding: 12px 6px; text-align: center; color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
+          empty.textContent = 'No shadow layers. Click "+ Add shadow" to add one.';
+          listEl.appendChild(empty);
+          return;
+        }
+
+        for (var i = 0; i < currentLayers.length; i++) {
+          (function(layer, idx) {
+            var card = document.createElement('div');
+            card.setAttribute('data-shadow-layer', layer.id);
+            card.setAttribute('data-shadow-on', layer.on === false ? 'false' : 'true');
+            card.style.cssText = [
+              'border: 1px solid ' + TOKENS.colors.border,
+              'border-radius: ' + TOKENS.radius.sm,
+              'padding: 6px',
+              'display: flex',
+              'flex-direction: column',
+              'gap: 6px',
+              'background: ' + TOKENS.colors.surfaceAlt,
+              layer.on === false ? 'opacity: 0.55' : ''
+            ].join(';');
+
+            // Top bar: toggle, label, up, down, remove
+            var topBar = document.createElement('div');
+            topBar.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+
+            var toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.setAttribute('data-shadow-toggle', layer.id);
+            toggleBtn.setAttribute('aria-pressed', layer.on === false ? 'false' : 'true');
+            toggleBtn.title = layer.on === false ? 'Turn layer on' : 'Turn layer off';
+            toggleBtn.textContent = layer.on === false ? 'Off' : 'On';
+            toggleBtn.style.cssText = [
+              'font-size: 10px',
+              'padding: 1px 5px',
+              'border: 1px solid ' + (layer.on === false ? TOKENS.colors.border : TOKENS.colors.primary),
+              'border-radius: 4px',
+              'background: ' + (layer.on === false ? TOKENS.colors.surface : TOKENS.colors.primary),
+              'color: ' + (layer.on === false ? TOKENS.colors.textMuted : TOKENS.colors.textInverse),
+              'cursor: pointer'
+            ].join(';');
+            toggleBtn.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              var prev = cloneShadowLayers(currentLayers);
+              var next = cloneShadowLayers(currentLayers);
+              next[idx].on = (next[idx].on === false) ? true : false;
+              commitLayers(next, prev);
+            });
+            topBar.appendChild(toggleBtn);
+
+            var nameSpan = document.createElement('span');
+            nameSpan.style.cssText = 'flex: 1; min-width: 0; font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+            nameSpan.textContent = layer.token ? ('Token ' + layer.token) : ('Layer ' + (idx + 1));
+            topBar.appendChild(nameSpan);
+
+            var upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.setAttribute('data-shadow-up', layer.id);
+            upBtn.textContent = '\u2191';
+            upBtn.title = 'Move up';
+            upBtn.disabled = (idx === 0);
+            upBtn.style.cssText = 'font-size: 11px; padding: 1px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+            upBtn.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              if (idx <= 0) return;
+              var prev = cloneShadowLayers(currentLayers);
+              var next = cloneShadowLayers(currentLayers);
+              var tmp = next[idx - 1];
+              next[idx - 1] = next[idx];
+              next[idx] = tmp;
+              commitLayers(next, prev);
+            });
+            topBar.appendChild(upBtn);
+
+            var downBtn = document.createElement('button');
+            downBtn.type = 'button';
+            downBtn.setAttribute('data-shadow-down', layer.id);
+            downBtn.textContent = '\u2193';
+            downBtn.title = 'Move down';
+            downBtn.disabled = (idx === currentLayers.length - 1);
+            downBtn.style.cssText = 'font-size: 11px; padding: 1px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+            downBtn.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              if (idx >= currentLayers.length - 1) return;
+              var prev = cloneShadowLayers(currentLayers);
+              var next = cloneShadowLayers(currentLayers);
+              var tmp = next[idx + 1];
+              next[idx + 1] = next[idx];
+              next[idx] = tmp;
+              commitLayers(next, prev);
+            });
+            topBar.appendChild(downBtn);
+
+            var removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.setAttribute('data-shadow-remove', layer.id);
+            removeBtn.textContent = '\u00D7';
+            removeBtn.title = 'Remove layer';
+            removeBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+            removeBtn.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              var prev = cloneShadowLayers(currentLayers);
+              var next = cloneShadowLayers(currentLayers);
+              next.splice(idx, 1);
+              commitLayers(next, prev);
+            });
+            topBar.appendChild(removeBtn);
+
+            card.appendChild(topBar);
+
+            // Token layer chip (toggled/reordered/removed only; not field-edited)
+            if (layer.token) {
+              var resolvedVal = '';
+              if (state.selectedElement) {
+                try { resolvedVal = getComputedStyle(state.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
+              }
+              var chip = document.createElement('div');
+              chip.setAttribute('data-shadow-token-chip', layer.token);
+              chip.style.cssText = [
+                'display: flex',
+                'flex-direction: column',
+                'gap: 2px',
+                'padding: 4px 6px',
+                'border-radius: 4px',
+                'border: 1px solid ' + TOKENS.colors.border,
+                'background: ' + TOKENS.colors.surface,
+                'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                'font-size: 11px'
+              ].join(';');
+              var chipName = document.createElement('span');
+              chipName.style.cssText = 'color: ' + TOKENS.colors.primary + '; font-weight: 600;';
+              chipName.textContent = serialiseShadowLayer(layer, isTextShadow);
+              chip.appendChild(chipName);
+              if (resolvedVal) {
+                var chipResolved = document.createElement('span');
+                chipResolved.setAttribute('data-shadow-token-resolved', '1');
+                chipResolved.style.cssText = 'color: ' + TOKENS.colors.textMuted + '; font-size: 10px;';
+                chipResolved.textContent = resolvedVal;
+                chip.appendChild(chipResolved);
+              }
+              card.appendChild(chip);
+            } else {
+              // Fields row: x, y, blur, (spread for box-shadow)
+              var fieldsRow = document.createElement('div');
+              fieldsRow.style.cssText = 'display: flex; gap: 4px; align-items: flex-end;';
+              fieldsRow.appendChild(createLengthField(layer, 'x', 'X', null));
+              fieldsRow.appendChild(createLengthField(layer, 'y', 'Y', null));
+              fieldsRow.appendChild(createLengthField(layer, 'blur', 'Blur', 0));
+              if (!isTextShadow) {
+                fieldsRow.appendChild(createLengthField(layer, 'spread', 'Spread', null));
+              }
+              card.appendChild(fieldsRow);
+
+              // Colour + Inset row
+              var metaRow = document.createElement('div');
+              metaRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+
+              var colorBtn = document.createElement('button');
+              colorBtn.type = 'button';
+              colorBtn.setAttribute('data-shadow-color-btn', layer.id);
+              colorBtn.disabled = (layer.on === false);
+              colorBtn.style.cssText = [
+                'flex: 1',
+                'min-width: 0',
+                'display: flex',
+                'align-items: center',
+                'gap: 5px',
+                'padding: 3px 6px',
+                'border: 1px solid ' + TOKENS.colors.border,
+                'border-radius: 4px',
+                'background: ' + TOKENS.colors.surface,
+                'color: ' + TOKENS.colors.text,
+                'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                'font-size: 11px',
+                'cursor: pointer',
+                'text-align: left'
+              ].join(';');
+
+              var sw = document.createElement('span');
+              sw.style.cssText = 'width: 12px; height: 12px; border-radius: 2px; border: 1px solid ' + TOKENS.colors.border + '; flex-shrink: 0; background: ' + (layer.color || 'currentColor') + ';';
+              var colText = document.createElement('span');
+              colText.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+              colText.textContent = layer.color || 'currentColor';
+              colorBtn.appendChild(sw);
+              colorBtn.appendChild(colText);
+              colorBtn.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                openLayerColorMenu(colorBtn, layer.id);
+              });
+              metaRow.appendChild(colorBtn);
+
+              if (!isTextShadow) {
+                var insetBtn = document.createElement('button');
+                insetBtn.type = 'button';
+                insetBtn.setAttribute('data-shadow-inset', layer.id);
+                insetBtn.setAttribute('aria-pressed', layer.inset ? 'true' : 'false');
+                insetBtn.disabled = (layer.on === false);
+                insetBtn.textContent = 'Inset';
+                insetBtn.style.cssText = [
+                  'font-size: 11px',
+                  'padding: 3px 6px',
+                  'border: 1px solid ' + (layer.inset ? TOKENS.colors.primary : TOKENS.colors.border),
+                  'border-radius: 4px',
+                  'background: ' + (layer.inset ? TOKENS.colors.primary : TOKENS.colors.surface),
+                  'color: ' + (layer.inset ? TOKENS.colors.textInverse : TOKENS.colors.text),
+                  'cursor: pointer',
+                  'flex-shrink: 0'
+                ].join(';');
+                insetBtn.addEventListener('click', function(ev) {
+                  ev.stopPropagation();
+                  var prev = cloneShadowLayers(currentLayers);
+                  var next = cloneShadowLayers(currentLayers);
+                  next[idx].inset = !next[idx].inset;
+                  commitLayers(next, prev);
+                });
+                metaRow.appendChild(insetBtn);
+              }
+
+              card.appendChild(metaRow);
+            }
+
+            listEl.appendChild(card);
+          })(currentLayers[i], i);
+        }
+      }
+
+      renderLayersFn = renderLayers;
+      renderLayers();
+
+      popover.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (openColorMenu) {
+            closeColorMenu();
+          } else if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+          } else {
+            closeShadowPopover(true);
+          }
+        }
+      });
+      popover._closeMenu = function() { closeShadowPopover(true); };
+
+      var hostPanel = (shadowBtn && shadowBtn.closest && shadowBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && shadowBtn && state.panel.contains(shadowBtn) ? state.panel : null);
+      var popoverHost = hostPanel || (shadowBtn && shadowBtn.isConnected ? document.body : outer);
+      popoverHost.appendChild(popover);
+
+      openPopover = popover;
+      state.activeMenuCloser = closeShadowPopover;
+      state.activeShadowRefresh = refreshOpenPopover;
+      shadowBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(shadowBtn, popover, hostPanel || state.panel);
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {
+          if (openColorMenu) {
+            closeColorMenu();
+            return;
+          }
+          if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+            // Re-push popover since Escape only cancelled the drag
+            window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {
+              closeShadowPopover(true);
+            });
+            return;
+          }
+          closeShadowPopover(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(popover) !== -1 || path.indexOf(shadowBtn) !== -1 ||
+              (openColorMenu && path.indexOf(openColorMenu) !== -1)) {
+            return;
+          }
+        } else if (popover.contains(e.target) || shadowBtn.contains(e.target) ||
+            (openColorMenu && openColorMenu.contains(e.target))) {
+          return;
+        }
+        closeShadowPopover(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    shadowBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      openShadowPopover();
+    });
+
+    return outer;
+  }
+
   // Shorthand CSS properties that accept multi-value (top right bottom left) input.
   var SHORTHAND_PROPERTIES = [
     'margin', 'padding'
@@ -7076,6 +9251,11 @@
     // 0. font-family -> FontPicker
     if (property === 'font-family') {
       return { type: 'font', config: {} };
+    }
+
+    // 0b. box-shadow and text-shadow -> ShadowControl
+    if (property === 'box-shadow' || property === 'text-shadow') {
+      return { type: 'shadow', config: { isTextShadow: property === 'text-shadow' } };
     }
 
     // 1. Enum properties -> DropdownControl
@@ -7125,6 +9305,8 @@
     switch (detected.type) {
       case 'font':
         return FontPicker(value, onChange);
+      case 'shadow':
+        return ShadowControl(property, value, onChange);
       case 'dropdown':
         return DropdownControl(property, value, onChange);
       case 'multivalue':
@@ -7255,6 +9437,7 @@
     } catch (e) { console.error('[StyleEditor] Reset All could not restore the resize preview', e); }
     state.originalValues = {};
     state.changes = [];
+    state.shadowModels = [];
     updateAttachButton();
   }
 
@@ -7919,6 +10102,7 @@
     state.beforeScreenshotId = null;
     state.changes = [];
     state.originalValues = {};
+    state.shadowModels = [];
     state.history = [];
     state.redo = [];
     state.pinned = false;
@@ -8001,6 +10185,7 @@
 
   // Capture an "after" screenshot and add a style-edit attachment to the indicator
   function attachStyleEdits(gone) {
+    if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     if (!state.selectedElement || state.changes.length === 0) return;
 
     var indicator = window.__devtool_indicator;
@@ -8239,7 +10424,8 @@
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
-    _placeMenu: placeMenu
+    _placeMenu: placeMenu,
+    _css: cssApi
   };
 
   // Attach the cross-surface design-state listener at module load. Idempotent

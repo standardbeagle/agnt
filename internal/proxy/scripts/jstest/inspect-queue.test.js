@@ -12,7 +12,7 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="tile" id="t1">T1</div>
@@ -47,8 +47,9 @@ async function boot() {
   };
   for (const id of Object.keys(rects)) {
     const r = rects[id];
-    win.document.getElementById(id).getBoundingClientRect = () =>
-      ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top });
+    const box = { ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top };
+    win.document.getElementById(id).getBoundingClientRect = () => box;
+    win.document.getElementById(id).getClientRects = () => [box];
   }
   const root = win.__devtoolGetMountRoot();
   const attached = [];
@@ -187,6 +188,26 @@ const KINDS = [
     make: (t) => dragHandle(t, 'move', [120, 60], [160, 60]),
     prop: 'transform', scope: 'inline', value: 'translate(40px, 0px)',
     shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
+  },
+  {
+    name: 'box-shadow (base)',
+    setup: () => {},
+    make: (t) => {
+      press(t.win, t.panel().querySelector('[data-property-control="box-shadow"] [data-shadow-button]'));
+      press(t.win, t.root.querySelector('[data-shadow-editor] [data-shadow-add]'));
+    },
+    prop: 'box-shadow', scope: 'inline', value: '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
+    shows: (t) => t.el('a').style.getPropertyValue('box-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
+  },
+  {
+    name: 'text-shadow (base)',
+    setup: () => {},
+    make: (t) => {
+      press(t.win, t.panel().querySelector('[data-property-control="text-shadow"] [data-shadow-button]'));
+      press(t.win, t.root.querySelector('[data-shadow-editor] [data-shadow-add]'));
+    },
+    prop: 'text-shadow', scope: 'inline', value: '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
+    shows: (t) => t.el('a').style.getPropertyValue('text-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
   },
 ];
 

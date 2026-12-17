@@ -3942,6 +3942,13 @@
               parts.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
             }
             if (sc.token) parts.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
+            if (sc.layersOff && sc.layersOff.length) {
+              for (var loi = 0; loi < sc.layersOff.length; loi++) {
+                if (sc.layersOff[loi] && sc.layersOff[loi].css) {
+                  parts.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
+                }
+              }
+            }
             if (sc.fontNote) parts.push('    font: ' + sc.fontNote);
             if (sc.source && sc.source.selector) {
               parts.push('    rule: ' + sc.source.selector + (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') + (sc.source.sheet ? ' in ' + sc.source.sheet : '') +

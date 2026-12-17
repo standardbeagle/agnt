@@ -265,6 +265,11 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 				if ch.Token != "" {
 					b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
 				}
+				for _, ol := range ch.LayersOff {
+					if ol.CSS != "" {
+						b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
+					}
+				}
 				if ch.FontNote != "" {
 					b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
 				}

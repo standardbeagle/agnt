@@ -1027,3 +1027,37 @@ func TestFormatPanelMessageBody_StyleEditFontNote(t *testing.T) {
 			"    font: Fraunces is declared in /fonts.css and was loaded for this preview\n"+
 			"    rule: .hero-title in /styles.css sets font-family: Georgia, serif\n")
 }
+
+func TestFormatPanelMessageBody_StyleEditLayersOff(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "div", "classes": []interface{}{"card"}, "text": "Card"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property": "box-shadow",
+				"scope":    "inline",
+				"original": "0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)",
+				"current":  "0 2px 4px rgba(0,0,0,.1)",
+				"token":    "--shadow-sm",
+				"layersOff": []interface{}{
+					map[string]interface{}{"id": "sh-2", "css": "0 8px 24px rgba(0,0,0,.2)", "index": float64(1)},
+				},
+				"source": map[string]interface{}{"selector": ".card", "sheet": "/styles.css", "value": "0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)"},
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "div.card"}
+	extractStyleEditData(&info, data)
+	if len(info.StyleChanges) != 1 || len(info.StyleChanges[0].LayersOff) != 1 {
+		t.Fatalf("expected 1 LayersOff entry, got %+v", info.StyleChanges)
+	}
+	ol := info.StyleChanges[0].LayersOff[0]
+	if ol.ID != "sh-2" || ol.CSS != "0 8px 24px rgba(0,0,0,.2)" || ol.Index != 1 {
+		t.Fatalf("unexpected LayersOff entry: %+v", ol)
+	}
+	result := formatPanelMessageBody("p1", "http://localhost/", "Drop outer shadow", nil, []attachmentInfo{info})
+	assertContains(t, result, "  box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2) → 0 2px 4px rgba(0,0,0,.1) (inline)\n")
+	assertContains(t, result,
+		"    token: the new value equals var(--shadow-sm), a token named for this kind of property; write the token\n"+
+			"    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)\n"+
+			"    rule: .card in /styles.css sets box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)\n")
+}

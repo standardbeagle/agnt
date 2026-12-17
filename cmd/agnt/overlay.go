@@ -663,6 +663,13 @@ func (o *Overlay) IsForwardingPaused() bool {
 	return o.forwardPaused.Load()
 }
 
+// offLayer records a shadow layer the user turned off, with its original position.
+type offLayer struct {
+	ID    string `json:"id"`
+	CSS   string `json:"css"`
+	Index int    `json:"index"`
+}
+
 // styleChange represents a single CSS property change in a style-edit attachment.
 type styleChange struct {
 	Property string `json:"property"`
@@ -671,6 +678,8 @@ type styleChange struct {
 	Current  string `json:"current"`
 	// Token is the CSS custom property whose value equals Current ("--ink").
 	Token string `json:"token"`
+	// LayersOff holds shadow layers the user turned off, with their position among all layers.
+	LayersOff []offLayer `json:"layersOff,omitempty"`
 	// FontNote records when a declared web font was loaded for this preview.
 	FontNote string `json:"fontNote"`
 	// Source is the authored declaration the edit replaces, when the page's
@@ -763,6 +772,24 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				Token:    getStr(cm, "token"),
 				FontNote: getStr(cm, "fontNote"),
 				Resize:   getStr(cm, "resize"),
+			}
+			if loRaw, ok := cm["layersOff"].([]interface{}); ok {
+				for _, item := range loRaw {
+					lm, ok := item.(map[string]interface{})
+					if !ok {
+						continue
+					}
+					ol := offLayer{
+						ID:  getStr(lm, "id"),
+						CSS: getStr(lm, "css"),
+					}
+					if idx, ok := lm["index"].(float64); ok {
+						ol.Index = int(idx)
+					}
+					if ol.CSS != "" {
+						sc.LayersOff = append(sc.LayersOff, ol)
+					}
+				}
 			}
 			if src, ok := cm["source"].(map[string]interface{}); ok {
 				ss := &styleSource{
