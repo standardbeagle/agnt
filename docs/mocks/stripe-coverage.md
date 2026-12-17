@@ -71,7 +71,7 @@ The pricing playbooks also use `priced_checkout`, a request whose body may use `
 | AS2, AS3 | T1. | | | | P2 |
 | AS4 | `capture_method=manual`, a partial capture, and an authorisation that expires. | `payments/place-a-hold-on-a-payment-method` ("If the authorization expires before you capture the funds, the funds are released and the payment status changes to canceled") | `auth-capture`: "The customer is charged the captured amount"; "The order is not paid after the authorization expires" | `captures_full`, `captures_late` | next. Blockers: `app.json` has no capture request, and the mock has no authorisation-expiry event. |
 | AS6 | `POST /v1/checkout/sessions/{id}/expire` on a priced checkout. | `api/checkout/sessions/expire` | `checkout-expired`: "The order is not paid after the session expires" | `expired_is_pending` | next. Blocker: none. |
-| AS7 | Card `4000000000009995` (insufficient funds). | `testing` (declined payments) | `card-declined`: "The order stays payable after a decline" | `decline_fails_order` | next. Blocker: none. |
+| AS7 | Card `4000000000009995` (insufficient funds), then a good card. | `testing` (declined payments) | `card-declined`: "The order stays payable after a decline"; "The next card pays the order"; "The customer is charged once" | `decline_fails_order` (marks the order failed) | P2 |
 | AS8 | Cancel the order in the app, then settle a processing debit. | `payments/paymentintents/lifecycle` | `paid-after-cancel`: "Money taken for a canceled order is refunded or the order reinstated" | `keeps_money` | next. Blocker: `app.json` has no cancel-order request. |
 | AS9 | An off-session renewal with a card that requires authentication: `invoice.payment_action_required` (a spec3 event type). | `billing/subscriptions/overview` | `renewal-needs-auth`: "The customer is asked to authenticate"; "Access is restored after they do" | `action_is_decline` | next. Blocker: the mock doesn't emit `invoice.payment_action_required` on renewal. |
 
@@ -120,7 +120,7 @@ The pricing playbooks also use `priced_checkout`, a request whose body may use `
 | Row | Trigger | Evidence | Checks | Caught mistakes | Status |
 |---|---|---|---|---|---|
 | RV1 | A half refund. | `refunds` | `refund-then-dispute`: "A partial refund does not mark the order fully refunded" | `partial_is_full` | have |
-| RV2 | Refund more than remains. | `refunds` | `refund-too-much` | `records_refused_refund` | next. Blocker: none. |
+| RV2 | The app refunds 75% of the charge, then asks for 50% more. | `refunds` | `refund-too-much`: "Stripe refunded only what was asked and allowed"; "A refused refund does not mark the order refunded" | `records_refused_refund` (marks the order refunded whatever Stripe answered) | P2 |
 | RV3 | Card `4000000000005126`, a full refund. The refund starts `succeeded`; then `refund.failed`, with the charge's `refunded` back to false. The playbook sends the bank's answer. | `testing` ("Asynchronous failure 4000 0000 0000 5126 … its status begins as succeeded. After a few minutes, its status transitions to failed and sends a refund.failed event") | `refund-fails-later`: "The order shows the refund"; "The order is not left refunded when the refund fails" | `no_refund_state` fails the first; `ignore_refund_failed` fails the second | P2 |
 | RV4 | Dispute test values and the `dispute` event. Dispute statuses in spec3: `needs_response`, `under_review`, `won`, `lost`, and `warning_*` for inquiries. | `testing` (disputes); `disputes/how-disputes-work` | `refund-then-dispute`: "The app accepts the dispute webhook", plus the disputed-state check | `dispute_500` | partial: won, lost, the evidence deadline and `ignores_dispute_outcome` are next. Blocker: the mock has no event to close a dispute as won or lost. |
 | RV6 | A full refund, then partial refunds that add up to the whole, then one more that is refused. | `refunds` | `refund-in-parts` | `partial_is_full`, `records_refused_refund` | next. Blocker: none. |
@@ -165,10 +165,10 @@ The unit is a catalogue row. Traps that map onto rows are counted once; T2 has n
 | Status | Count | Rows |
 |---|---|---|
 | have | 7 | CB1, CB2, CB4, AS1, SU2, RV1, ID1 |
-| P2 | 9 | CB4b, CB7, CB8, AS2, AS3, PR2, DI1, DI7, RV3 |
+| P2 | 11 | CB4b, CB7, CB8, AS2, AS3, AS7, PR2, DI1, DI7, RV2, RV3 |
 | partial | 8 | CB3, CB5, PR1, DI6, SU3, RV4, ID6, EL5 |
 | limit | 1 | PR6 |
-| next | 41 | T2, CB6, CB9, CB10, AS4, AS6, AS7, AS8, AS9, PR3, PR5, PR7, PR8, PR9, PR10, PR11, DI2, DI3, DI4, DI5, SU1, SU4, SU5, SU6, SU7, SU8, RV2, RV6, RV7, ID2, ID3, ID4, ID7, EL1, EL2, EL3, EL4, VA1, VA2, VA3, VA5 |
+| next | 39 | T2, CB6, CB9, CB10, AS4, AS6, AS8, AS9, PR3, PR5, PR7, PR8, PR9, PR10, PR11, DI2, DI3, DI4, DI5, SU1, SU4, SU5, SU6, SU7, SU8, RV6, RV7, ID2, ID3, ID4, ID7, EL1, EL2, EL3, EL4, VA1, VA2, VA3, VA5 |
 
 Limits are 1 of 66 (1.5%).
 

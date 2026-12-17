@@ -36,6 +36,8 @@ var paymentPlaybooks = []playbook{
 	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "The order is refunded in full. The refund starts out succeeded, and days later the bank sends it back as failed.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundFailsLater},
 	{PlaybookInfo{"renewal-lost", "Renewal declined and never recovered", "A subscription's renewal is declined, every retry fails, and Stripe cancels it (the account setting this playbook uses; unpaid and past_due are the others).", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalLost},
 	{PlaybookInfo{"zero-decimal", "A price in a zero-decimal currency", "The customer buys something for 500 JPY. In yen the amount Stripe takes is 500, not 50000. A 20.00 USD purchase comes first, for comparison.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, zeroDecimal},
+	{PlaybookInfo{"card-declined", "The card is declined, then another one works", "The customer's card is declined for insufficient funds. The order must stay payable, and the next card must work.", []string{"stripe", "webhook", "checkout", "order"}, "stripe"}, cardDeclined},
+	{PlaybookInfo{"refund-too-much", "A refund for more than is left", "The app refunds 15.00 of a 20.00 order, then asks for 10.00 more. Stripe refuses the second.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundTooMuch},
 	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, discountTotal},
 }
 
@@ -483,4 +485,61 @@ func sameEventTwice(r *Run, p *purchase, before answered) {
 	}
 	r.check("A second event for the same payment changes nothing", same(before.body, after.body), "before: "+clip(before.raw, 200)+" after: "+clip(after.raw, 200),
 		"The app dedupes on the event id only. Stripe can send two events for one payment; dedupe on the payment and the event type, or make fulfilment idempotent.")
+}
+
+const cardInsufficientFunds = "4000000000009995"
+
+func cardDeclined(r *Run) error {
+	p, err := r.buy()
+	if err != nil {
+		return err
+	}
+	if err := r.customerPays(p, cardInsufficientFunds); err == nil {
+		return fmt.Errorf("the published insufficient-funds card %s was not declined", cardInsufficientFunds)
+	}
+	r.step("the customer's card is declined: insufficient funds")
+	r.tookAll(r.deliver(r.ours()))
+	got, a := r.state(r.app.Order, p.vars)
+	switch {
+	case !a.ok():
+		r.skip("The order stays payable after a decline", unreadable(r.app.Order, got, a))
+	case len(r.app.Order.Values["unpaid"]) == 0:
+		r.skip("The order stays payable after a decline", "order.values.unpaid is not set in "+AppFile+".")
+	default:
+		r.check("The order stays payable after a decline", got == "unpaid", got,
+			"A declined card is a normal event: the customer tries another one. An order marked failed or canceled cannot be paid. If this reading means waiting for payment, add it to order.values.unpaid.")
+	}
+	if err := r.customerPays(p, cardGood); err != nil {
+		r.check("The next card pays the order", false, err.Error(), "After a decline the payment cannot be retried.")
+		return nil
+	}
+	r.tookAll(r.deliver(r.ours()))
+	got = r.orderIs(p, "paid")
+	r.check("The next card pays the order", got == "paid", got, "The customer paid with a working card and the order does not show it.")
+	r.onePayment()
+	return nil
+}
+
+func refundTooMuch(r *Run) error {
+	p, ev, err := r.paidBy()
+	if err != nil {
+		return err
+	}
+	r.tookAll(r.deliver(ev))
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return fmt.Errorf("the order was not paid to begin with (%s); run webhook-late first", got)
+	}
+	full := r.pay.charged(p)
+	first, second := full*3/4, full/2
+	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(first)})
+	r.step("the app refunds %d of %d: %s", first, full, a)
+	r.tookAll(r.flush())
+	a = r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(second)})
+	r.step("the app asks to refund %d more; %d is left: %s", second, full-first, a)
+	r.tookAll(r.flush())
+	left := r.pay.charged(p)
+	r.check("Stripe refunded only what was asked and allowed", left == full-first, fmt.Sprintf("%d of %d left", left, full), "More money went back than the app meant to refund.")
+	r.isNot("A refused refund does not mark the order refunded", r.app.Order, p.vars, "refunded",
+		"Stripe refused the second refund: it was more than was left on the charge. The order says refunded and the customer still has money coming that never will. Record a refund only from Stripe's answer or its webhook.")
+	return nil
 }

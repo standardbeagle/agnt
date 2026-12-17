@@ -270,7 +270,10 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o := s.orders[strings.TrimPrefix(p, "/refund/")]
 		var in struct{ Amount string }
 		json.NewDecoder(r.Body).Decode(&in)
-		code, _, _ := s.stripeCall("POST", "/v1/refunds", url.Values{"payment_intent": {o.PI}, "amount": {in.Amount}}, "refund-"+o.ID)
+		code, _, _ := s.stripeCall("POST", "/v1/refunds", url.Values{"payment_intent": {o.PI}, "amount": {in.Amount}}, "refund-"+o.ID+"-"+in.Amount)
+		if s.bugs["records_refused_refund"] {
+			o.Status = "refunded"
+		}
 		reply(code, map[string]any{})
 	case p == "/subscribe":
 		_, c, _ := s.stripeCall("POST", "/v1/customers", url.Values{"email": {"sub@example.com"}, "payment_method": {"pm_card_visa"}}, "")
@@ -436,6 +439,8 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		}
 		s.credit(o, newly)
 		s.receipt(o)
+	case typ == "payment_intent.payment_failed" && s.bugs["decline_fails_order"]:
+		o.Status = "failed"
 	case typ == "payment_intent.requires_action" && s.bugs["action_is_paid"]:
 		s.fulfil(o)
 	case typ == "payment_intent.processing":
@@ -590,6 +595,8 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
 		{"zero-decimal", "times_100", "The customer is charged 500 JPY, not 50000"},
 		{"discount-total", "pre_discount_total", "The order's total is Stripe's total"},
+		{"card-declined", "decline_fails_order", "The order stays payable after a decline"},
+		{"refund-too-much", "records_refused_refund", "A refused refund does not mark the order refunded"},
 		{"discount-total", "pre_discount_total", "A fixed discount's total is Stripe's"},
 		{"discount-total", "local_discount", "An inactive code gives no discount"},
 	}

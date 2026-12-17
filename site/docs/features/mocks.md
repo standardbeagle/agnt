@@ -155,7 +155,9 @@ finish, then checks what the app did about it.
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
-| `discount-total` | A promotion code takes 15% off 20.00 USD; the order must record Stripe's 17.00 |
+| `discount-total` | Promotion codes for 15% and 3.00 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
+| `card-declined` | The card is declined for insufficient funds; the order stays payable and the next card works |
+| `refund-too-much` | The app refunds 75%, then asks for 50% more; Stripe refuses the second |
 
 Each payment playbook checks the app's own state afterwards: the order's
 status, the total it recorded against what Stripe charged, and that it charged
