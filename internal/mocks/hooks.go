@@ -339,7 +339,11 @@ func (h *Hooks) sendCtx(ctx context.Context, e *Event, attempt int) Delivery {
 			// Real time, not the mocks' clock: a receiver checks a signature's
 			// age against its own clock, and a playbook may have moved ours.
 			for k, v := range e.Sign(e.Body, time.Now()) {
-				req.Header.Set(k, v)
+				// An empty value leaves the header out: a playbook's forgery
+				// that has no signature at all.
+				if v != "" {
+					req.Header.Set(k, v)
+				}
 			}
 		}
 		var resp *http.Response

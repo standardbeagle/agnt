@@ -200,7 +200,9 @@ func processingThenFailed(r *Run) error {
 				"The app ships on processing. A bank debit can still fail days later, and then the goods are gone and the money is not there.")
 			if len(r.app.Order.Values["unpaid"]) == 0 {
 				r.skip("The order is waiting, not failed, while the debit is processing", "order.values.unpaid is not set in "+AppFile+".")
-			} else if got != "paid" {
+			} else if got == "paid" {
+				r.skip("The order is waiting, not failed, while the debit is processing", "The order already reads paid, which the check above fails.")
+			} else {
 				// Any reading other than unpaid (an unlisted "failed", say)
 				// is the app giving up on a payment that is still running.
 				r.check("The order is waiting, not failed, while the debit is processing", got == "unpaid", got,
@@ -646,6 +648,7 @@ func cardDeclined(r *Run) error {
 	}
 	r.step("the customer's card is declined: insufficient funds")
 	r.tookAll(r.deliver(r.ours()))
+	r.quiet()
 	got, a := r.state(r.app.Order, p.vars)
 	switch {
 	case !a.ok():
