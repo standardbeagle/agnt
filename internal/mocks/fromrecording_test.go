@@ -2,10 +2,13 @@ package mocks
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/replaytest"
 )
@@ -53,7 +56,7 @@ func weatherScenario() *replaytest.Scenario {
 	// A value the request sent comes back.
 	rec(sc, weather, "POST", "/v1/alerts", "", `{"place":"Leeds-001","email":"ann@corp.test"}`, 201,
 		map[string]string{"Content-Type": "application/json", "Set-Cookie": "sid=abc", "X-Api-Key": "k", "Location": "/v1/alerts/77"},
-		`{"id":"al_1","place":"Leeds-001","notify":"ann@corp.test","access_token":"tok_live_123","note":"use {{name}} here"}`)
+		`{"id":"al_1","place":"Leeds-001","notify":"ops@corp.test","access_token":"tok_live_123","note":"use {{name}} here"}`)
 	// Calls a mock file cannot hold.
 	r := rec(sc, weather, "GET", "/v1/map", "", "", 200, map[string]string{"Content-Type": "image/png"}, "iVBORw0KGgo=")
 	r.BodyEncoding = "base64"
@@ -124,7 +127,7 @@ func TestFromRecordingWritesALoadableMock(t *testing.T) {
 	r.must(r.do("weather", "GET", "/v1/status", ""), 503)
 	r.must(r.do("weather", "GET", "/v1/status", ""), 200)
 	r.must(r.do("weather", "GET", "/v1/status", ""), 200)
-	out := r.do("weather", "POST", "/v1/alerts", `{"place":"York-002","email":"x@example.com"}`)
+	out := r.do("weather", "POST", "/v1/alerts", `{"place":"York-002","email":"x@client.test"}`)
 	got := r.must(out, 201)
 	if got["place"] != "York-002" {
 		t.Errorf("the request's place was not echoed: %v", got)
@@ -518,5 +521,247 @@ func TestFromRecordingEchoPaths(t *testing.T) {
 	got := templateEchoes(response, req)
 	if s := string(jsonBytes(got)); s != `["{{body.longName}}","{{body.a.b.c.qty}}",1234.0,"deep","invalid","array"]` {
 		t.Error(s)
+	}
+}
+
+func TestFromRecordingJSONScalars(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	bodies := []string{`"ready"`, `42`, `false`, `null`, `"{{body.foo}}"`}
+	const ct = "application/vnd.shop+json"
+	for i, b := range bodies {
+		rec(sc, weather, "GET", fmt.Sprintf("/scalar%d", i), "", "", 200, map[string]string{"Content-Type": ct, "Etag": "v1"}, b)
+	}
+	rec(sc, weather, "GET", "/untyped", "", "", 200, map[string]string{}, `"ready"`)
+	r, res := openRecordedMock(t, sc)
+	if out := r.do("shop", "GET", "/untyped", ""); out.Raw != `"ready"` || out.Header.Get("Content-Type") != "application/json" || !strings.Contains(strings.Join(res.Guesses, " "), "/untyped: no Content-Type") {
+		t.Errorf("untyped scalar: %+v, guesses %v", out, res.Guesses)
+	}
+	for i, b := range bodies {
+		out := r.do("shop", "GET", fmt.Sprintf("/scalar%d", i), "")
+		if out.Code != 200 || out.Raw != b || out.Header.Get("Content-Type") != ct || out.Header.Get("Etag") != "v1" {
+			t.Errorf("want %s, got %+v", b, out)
+		}
+	}
+}
+
+func TestFromRecordingBodyConditions(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	cases := map[string][]string{
+		"/null":    {`{"x":null}`, `{}`},
+		"/account": {`{"account":9007199254740992}`, `{"account":9007199254740993}`},
+	}
+	for path, bodies := range cases {
+		for i, b := range bodies {
+			rec(sc, weather, "POST", path, "", b, 200+i, nil, `{}`)
+		}
+	}
+	r, res := openRecordedMock(t, sc)
+	for path, bodies := range cases {
+		t.Run(path[1:], func(t *testing.T) {
+			client := &rig{t: t, set: r.set}
+			for i := 1; i >= 0; i-- {
+				client.must(client.do("shop", "POST", path, bodies[i]), 200+i)
+			}
+			client.must(client.do("shop", "POST", path, `{"account":1,"x":"null"}`), 501)
+		})
+	}
+	if res.Routes != 4 || !strings.Contains(strings.Join(res.Guesses, "\n"), "2 recorded values of body.account") {
+		t.Error(res)
+	}
+}
+
+func TestFromRecordingCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, query string
+		decide            bool
+	}{
+		{"object", `{"x":{}}`, "", false}, {"array", `{"x":[]}`, "", false}, {"repeated", "", "x=a&x=b", false},
+		{"format", "", "format=a", true}, {"paid", "", "paid=a", true}, {"createdAt", "", "createdAt=a", false}, {"user_id", "", "user_id=a", false},
+		{"nonceField", "", "myNONCEkey=a", false}, {"marker", "", "x=[REDACTED]", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+			q, b := "", `{"x":1}`
+			if tc.query != "" {
+				k, _, _ := strings.Cut(tc.query, "=")
+				q, b = k+"=other", ""
+			}
+			rec(sc, weather, "POST", "/choose", tc.query, tc.body, 200, nil, `{}`)
+			rec(sc, weather, "POST", "/choose", q, b, 201, nil, `{}`)
+			r, res := openRecordedMock(t, sc)
+			if tc.decide {
+				r.must(r.do("shop", "POST", "/choose?"+q, b), 201)
+			} else if res.Routes != 1 || !strings.Contains(strings.Join(res.Guesses, " "), "recorded order") {
+				t.Error(res)
+			}
+		})
+	}
+}
+
+func TestFromRecordingManyToOne(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	queries := []string{"a=1&b=x", "a=1&b=y", "a=2&b=x", "a=1&b=x"}
+	for i, q := range queries {
+		status := 200
+		if i == 0 || i == 3 {
+			status = 201
+		}
+		rec(sc, weather, "GET", "/pair", q, "", status, nil, `{}`)
+		rec(sc, weather, "GET", "/single", fmt.Sprintf("mode=%d", i%3), "", status, nil, `{}`)
+		rec(sc, weather, "GET", "/unique", fmt.Sprintf("mode=%d", i), "", status, nil, `{}`)
+	}
+	r, res := openRecordedMock(t, sc)
+	for i := 2; i >= 0; i-- {
+		status := 200
+		if i == 0 {
+			status = 201
+		}
+		r.must(r.do("shop", "GET", "/pair?"+queries[i], ""), status)
+		r.must(r.do("shop", "GET", fmt.Sprintf("/single?mode=%d", i), ""), status)
+	}
+	r.must(r.do("shop", "GET", "/pair?a=2&b=y", ""), 501)
+	r.must(r.do("shop", "GET", "/single?mode=4", ""), 501)
+	g := strings.Join(res.Guesses, "\n")
+	for _, s := range []string{"3 recorded combinations of query.a and query.b", "3 recorded values of query.mode", "/unique: 2 different answers come in recorded order"} {
+		if !strings.Contains(g, s) {
+			t.Errorf("missing %s in %s", s, g)
+		}
+	}
+}
+
+func TestFromRecordingEchoGuesses(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	for _, q := range []string{"mode=a", "mode=b"} {
+		rec(sc, weather, "POST", "/echo", q, `{"customer":{"name":"Ada Lee"},"qty":9007199254740993,"field":"[REDACTED]"}`, 200, nil, `{"a":["Ada Lee",9007199254740993,"[REDACTED]"],"mode":"`+q+`"}`)
+	}
+	r, res := openRecordedMock(t, sc)
+	if strings.Count(strings.Join(res.Guesses, "\n"), "POST /echo: response values equal to the request's body.customer.name, body.qty were made placeholders") != 2 {
+		t.Error(res.Guesses)
+	}
+	out := r.do("shop", "POST", "/echo?mode=b", `{"customer":{"name":"New Name"},"qty":1234,"field":"other"}`)
+	if !strings.Contains(out.Raw, `["New Name",1234,"[REDACTED]"]`) {
+		t.Error(out.Raw)
+	}
+}
+
+func TestCustomMockRouteValidation(t *testing.T) {
+	for _, tc := range []struct{ want, doc string }{
+		{"also hit", `{"routes":[{"path":"/teams/:team/users/me","fault":{"type":"lost_response"}},{"path":"/teams/acme/users/:id"}]}`},
+		{"collections.items", `{"collections":{"items":{"path":"/items"}},"routes":[{"path":"/items/:id","fault":{"type":"lost_response"}}]}`},
+		{"collections.items", `{"collections":{"items":{"path":"/items"}},"routes":[{"method":"POST","path":"/{name}","fault":{"type":"lost_response"}}]}`},
+		{"Set-Cookie", `{"routes":[{"path":"/","headers":{"Set-Cookie":"a=b"}}]}`},
+		{"Refresh", `{"routes":[{"path":"/","responses":[{"headers":{"Refresh":"1"}}]}]}`},
+		{"typo", `{"routes":[{"path":"/:id","when":{"path":{"typo":"x"}}}]}`},
+	} {
+		var f customFile
+		if err := strictJSON([]byte(tc.doc), &f); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.check(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want %s for %s, got %v", tc.want, tc.doc, err)
+		}
+	}
+	var f customFile
+	for i := range 21 {
+		f.Routes = append(f.Routes, customRoute{Path: fmt.Sprintf("/p%d", i), Fault: &FaultSpec{Type: "lost_response"}})
+	}
+	if err := f.check(); err == nil || !strings.Contains(err.Error(), "20") {
+		t.Errorf("21 faults: %v", err)
+	}
+}
+
+func TestCustomMockEmbeddedEmpty(t *testing.T) {
+	q := &Req{Form: map[string]any{"x": "", "y": "end"}}
+	if got := new(custom).fill(q, "{{body.x}}-{{body.y}}"); got != "-end" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFromRecordingExclusiveCreate(t *testing.T) {
+	dir := t.TempDir()
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			results <- writeConfined(dir, "mock.json", []byte("first"), false)
+		}()
+	}
+	close(start)
+	successes := 0
+	for range cap(results) {
+		if err := <-results; err == nil {
+			successes++
+		} else if !errors.Is(err, os.ErrExist) {
+			t.Errorf("expected exclusive creation error, got %v", err)
+		}
+	}
+	if successes != 1 {
+		t.Errorf("%d writers succeeded", successes)
+	}
+	if err := writeConfined(dir, "mock.json", []byte("second"), true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "mock.json")); err != nil || string(b) != "second" {
+		t.Errorf("overwrite: %s %v", b, err)
+	}
+}
+
+func TestFaultOperationsWaitForRouteReload(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[{"path":"/"}]}`)
+	set, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "m", File: "m.json"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	srv := set.Server("m")
+	for name, op := range map[string]func() error{
+		"list":  func() error { set.Faults(); return nil },
+		"clear": func() error { return set.ClearFaults("m", "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv.mu.Lock()
+			started, done := make(chan struct{}), make(chan error, 1)
+			go func() {
+				close(started)
+				done <- op()
+			}()
+			<-started
+			select {
+			case err := <-done:
+				srv.mu.Unlock()
+				t.Fatalf("finished during reload: %v", err)
+			case <-time.After(25 * time.Millisecond):
+				srv.mu.Unlock()
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("blocked after reload")
+			}
+		})
+	}
+}
+
+// A file's number matches a request's number by value, and a 64-bit one exactly.
+func TestCustomMockNumbersMatchByValue(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "m.json", `{"routes":[{"method":"POST","path":"/q","when":{"body":{"qty":1.0,"acct":9007199254740993}},"body":"hit"},
+	 {"method":"POST","path":"/q","body":"miss"}]}`)
+	set, err := Open(Options{ProjectDir: dir, Services: []ServiceConfig{{Name: "m", File: "m.json"}}, Warn: func(_, m string) { t.Error(m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	r := &rig{t: t, set: set}
+	if out := r.do("m", "POST", "/q", `{"qty":1,"acct":9007199254740993}`); out.Raw != "hit" {
+		t.Errorf("1 against 1.0: %s", out.Raw)
+	}
+	if out := r.do("m", "POST", "/q", `{"qty":1,"acct":9007199254740992}`); out.Raw != "miss" {
+		t.Errorf("a different 64-bit id matched: %s", out.Raw)
 	}
 }

@@ -173,7 +173,7 @@ func faultRule(f FaultSpec) (*proxy.ChaosRule, error) {
 func (f FaultSpec) forRoute(method, path string) FaultSpec {
 	segs := strings.Split(path, "/")
 	for i, s := range segs {
-		if strings.HasPrefix(s, ":") || (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
+		if routeParam(s) {
 			segs[i] = "[^/]+"
 		} else {
 			segs[i] = regexp.QuoteMeta(s)
@@ -218,28 +218,29 @@ func (s *Set) ClearFaults(service, id string) error {
 	if name := s.State().Running; name != "" {
 		return fmt.Errorf("the playbook %s is running and sets its own faults; wait for its report", name)
 	}
+	if strings.HasPrefix(id, routeFaultPrefix) {
+		return fmt.Errorf("%s is declared on a route in the mock's file; remove it there", clip(id, 40))
+	}
 	found := false
 	for _, n := range s.order {
 		if service != "" && n != service {
 			continue
 		}
+		srv := s.servers[n]
+		srv.mu.Lock()
 		if id == "" {
-			for _, r := range s.servers[n].faults.Snapshot().Rules {
-				s.faultWarnings.Delete(r.ID)
-			}
-			// A route's fault comes from the project's mock file and stays
-			// while the file declares it.
-			for _, r := range s.servers[n].faults.Snapshot().Rules {
+			// File faults stay installed with their current hit counts.
+			for _, r := range srv.faults.Snapshot().Rules {
 				if !strings.HasPrefix(r.ID, routeFaultPrefix) {
-					s.servers[n].faults.RemoveRule(r.ID)
+					srv.faults.RemoveRule(r.ID)
+					s.faultWarnings.Delete(r.ID)
 				}
 			}
-		} else if strings.HasPrefix(id, routeFaultPrefix) {
-			return fmt.Errorf("%s is declared on a route in the mock's file; remove it there", clip(id, 40))
-		} else if s.servers[n].faults.RemoveRule(id) {
+		} else if srv.faults.RemoveRule(id) {
 			s.faultWarnings.Delete(id)
 			found = true
 		}
+		srv.mu.Unlock()
 	}
 	if id != "" && !found {
 		return fmt.Errorf("there is no fault %q; status lists the faults", clip(id, 40))
@@ -252,7 +253,10 @@ func (s *Set) ClearFaults(service, id string) error {
 func (s *Set) Faults() map[string][]Fault {
 	out := map[string][]Fault{}
 	for _, n := range s.order {
-		snap := s.servers[n].faults.Snapshot()
+		srv := s.servers[n]
+		srv.mu.Lock()
+		snap := srv.faults.Snapshot()
+		srv.mu.Unlock()
 		if !snap.Enabled {
 			continue
 		}

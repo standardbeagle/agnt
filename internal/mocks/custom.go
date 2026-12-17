@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math/big"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -236,6 +238,7 @@ func (f *customFile) check() error {
 		}
 		return templates(at, a.Body)
 	}
+	faultCount := 0
 	for i := range f.Routes {
 		r := &f.Routes[i]
 		r.Method = strings.ToUpper(orDefault(r.Method, "GET"))
@@ -252,6 +255,13 @@ func (f *customFile) check() error {
 		if err := r.When.check(at); err != nil {
 			return err
 		}
+		if r.When != nil {
+			for key := range r.When.Path {
+				if !hasRouteParam(r.Path, key) {
+					return fmt.Errorf("%s: when.path %q is not a parameter of this route", at, key)
+				}
+			}
+		}
 		if sc := r.Scenario; sc != nil {
 			if !scenarioName.MatchString(sc.Name) || !scenarioName.MatchString(sc.State) || (sc.Next != "" && !scenarioName.MatchString(sc.Next)) {
 				return fmt.Errorf("%s: scenario name, state and next are letters, digits, - and _ (up to 64)", at)
@@ -264,14 +274,28 @@ func (f *customFile) check() error {
 			if r.When != nil || r.Scenario != nil {
 				return fmt.Errorf("%s: a fault acts on every request to its method and path, so it cannot sit on a route with when or scenario; give it a route of its own", at)
 			}
-			rule, err := faultRule(r.Fault.forRoute(r.Method, r.Path))
+			faultCount++
+			if faultCount > maxFaults {
+				return fmt.Errorf("%s: a mock file can declare at most %d route faults", at, maxFaults)
+			}
+			_, err := faultRule(r.Fault.forRoute(r.Method, r.Path))
 			if err != nil {
 				return fmt.Errorf("%s: fault: %v", at, err)
 			}
-			re := regexp.MustCompile(rule.URLPattern)
 			for j, o := range f.Routes {
-				if j != i && strings.EqualFold(orDefault(o.Method, "GET"), r.Method) && re.MatchString(sampleRoutePath(o.Path)) {
+				if j != i && strings.EqualFold(orDefault(o.Method, "GET"), r.Method) && routesOverlap(r.Path, o.Path) {
 					return fmt.Errorf("%s: its fault would also hit routes[%d] (%s); a fault needs its method and path to itself", at, j, o.Path)
+				}
+			}
+			for name, col := range f.Collections {
+				if col == nil {
+					continue
+				}
+				base := strings.TrimSuffix(col.Path, "/")
+				list := r.Method == "GET" || r.Method == "POST"
+				item := r.Method == "GET" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE"
+				if list && routesOverlap(r.Path, base) || item && routesOverlap(r.Path, base+"/{id}") {
+					return fmt.Errorf("%s: its fault would also hit collections.%s (%s)", at, name, col.Path)
 				}
 			}
 		}
@@ -345,6 +369,9 @@ func (w *customWhen) check(at string) error {
 // header name that is not a token.
 func headerTemplates(at string, h map[string]string) error {
 	for k, v := range h {
+		if !customHeaderOK(k) {
+			return fmt.Errorf("%s: a project's own mock may not set header %s", at, k)
+		}
 		if !tmplName.MatchString(k) {
 			return fmt.Errorf("%s: %q is not a header name", at, clip(k, 60))
 		}
@@ -506,6 +533,18 @@ func (srv *Server) routeFaults() {
 }
 
 func (c *custom) Before(q *Req) *Reply {
+	// The shared decoder uses float64. Read JSON objects again with
+	// UseNumber so when.body and echoes see the exact recorded number.
+	if raw := bytes.TrimSpace(q.Raw); len(raw) > 0 && raw[0] == '{' {
+		ct, _, _ := mime.ParseMediaType(q.Header.Get("Content-Type"))
+		if ct == "" || strings.HasSuffix(ct, "json") {
+			var fields map[string]any
+			if err := strictJSON(raw, &fields); err != nil {
+				return &Reply{Status: 400, Body: object{"error": "the JSON body is malformed"}}
+			}
+			q.Form = fields
+		}
+	}
 	if a := c.file.Auth; a != nil {
 		v := q.Header.Get(a.Header)
 		if v == "" || !strings.HasPrefix(v, a.Prefix) {
@@ -714,7 +753,7 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 	}
 	for k, v := range r.When.Body {
 		got, ok := digOK(q.Form, strings.Split(k, ".")...)
-		if !ok || string(jsonBytes(got)) != string(jsonBytes(v)) {
+		if !ok || !sameJSONValue(got, v) {
 			return false
 		}
 	}
@@ -768,6 +807,31 @@ func refValue(q *Req, ref string) (string, bool) {
 	return string(jsonBytes(v)), true
 }
 
+// sameJSONValue compares two decoded JSON values, numbers by value: a file's
+// 1.0 matches a request's 1, and a 64-bit id compares exactly.
+func sameJSONValue(a, b any) bool {
+	na, aok := jsonNumberText(a)
+	nb, bok := jsonNumberText(b)
+	if aok && bok {
+		x, ok1 := new(big.Rat).SetString(na)
+		y, ok2 := new(big.Rat).SetString(nb)
+		if ok1 && ok2 {
+			return x.Cmp(y) == 0
+		}
+	}
+	return string(jsonBytes(a)) == string(jsonBytes(b))
+}
+
+func jsonNumberText(v any) (string, bool) {
+	switch t := v.(type) {
+	case json.Number:
+		return t.String(), true
+	case float64:
+		return strconv.FormatFloat(t, 'g', -1, 64), true
+	}
+	return "", false
+}
+
 // digOK is dig that tells a missing field from one that is null.
 func digOK(v any, keys ...string) (any, bool) {
 	for _, k := range keys {
@@ -782,16 +846,31 @@ func digOK(v any, keys ...string) (any, bool) {
 	return v, true
 }
 
-// sampleRoutePath fills a route path's parameters with a sample segment, to
-// test whether a pattern reaches it.
-func sampleRoutePath(p string) string {
-	segs := strings.Split(p, "/")
-	for i, s := range segs {
-		if strings.HasPrefix(s, ":") || (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
-			segs[i] = "x1"
+func hasRouteParam(path, name string) bool {
+	for _, seg := range strings.Split(colonRe.ReplaceAllString(path, "{$1}"), "/") {
+		if name != "" && strings.HasPrefix(seg, "{"+name+"}") {
+			return true
 		}
 	}
-	return strings.Join(segs, "/")
+	return false
+}
+
+func routeParam(seg string) bool {
+	return strings.HasPrefix(seg, ":") || strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}")
+}
+
+// Two patterns overlap unless a pair of literal segments disagrees.
+func routesOverlap(a, b string) bool {
+	left, right := strings.Split(strings.Trim(a, "/"), "/"), strings.Split(strings.Trim(b, "/"), "/")
+	if len(left) != len(right) {
+		return false
+	}
+	for i, s := range left {
+		if s != right[i] && !routeParam(s) && !routeParam(right[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // fill replaces placeholders. A string that is one placeholder keeps the
@@ -804,10 +883,7 @@ func (c *custom) fill(q *Req, v any) any {
 		}
 		return tmplRe.ReplaceAllStringFunc(t, func(s string) string {
 			x := c.value(q, tmplRe.FindStringSubmatch(s)[1])
-			if s := str(x); s != "" || x == nil {
-				return s
-			}
-			return string(jsonBytes(x))
+			return textOf(x)
 		})
 	case map[string]any:
 		m := make(map[string]any, len(t))

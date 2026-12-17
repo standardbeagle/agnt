@@ -106,8 +106,12 @@ Describe a service in `.agnt/mocks/inventory.json` and name the file in
 `.agnt.kdl`:
 
 ```kdl
-inventory {
-    file ".agnt/mocks/inventory.json"
+mocks {
+    services {
+        inventory {
+            file ".agnt/mocks/inventory.json"
+        }
+    }
 }
 ```
 
@@ -130,8 +134,10 @@ A collection answers list, create, read, update and delete. A route can have
 one repeating. `{{path.x}}`, `{{query.x}}`, `{{header.X}}`, `{{body.x}}`, `{{seq}}`,
 `{{uuid}}`, `{{now}}`, `{{now.unix}}` and `{{now.unix_ms}}` are filled in, the time
 from the mocks' clock; `{{literal.open}}` and `{{literal.close}}` write `{{` and
-`}}`. The file is data: nothing in it runs, and it is read again when you save
-it. A broken file is refused with the reason, never half-used.
+`}}`. The file contains only data. When you save it, the mock reloads it on
+the next request. A successful reload restores collections to their seed rows,
+restarts response sequences and scenarios, and resets route faults’ hit counts.
+If the edit is invalid, agnt reports why and keeps the last working version.
 
 ### Matching, scenarios and faults {#own-mock-matching}
 
@@ -159,8 +165,9 @@ A route's `fault` is acted out by the same engine as the
 [`fault` action](#faults) (`http_error`, `latency`, `packet_loss`,
 `lost_response`), on every request to that route's method and path, so it
 needs that method and path to itself: a fault on a route with `when` or
-`scenario`, or one whose path would also reach another route, is refused when
-the file loads. Like every fault it is Pro: without it the request is refused
+`scenario`, or one whose path overlaps another route or collection endpoint
+for the same method, is refused when the file loads. A file can declare up
+to 20 route faults. Like every fault it is Pro: without it the request is refused
 with the Pro message, not answered as if the fault were not there. Clearing
 faults with the tool leaves a file's faults as they are, hit counts included;
 a reset re-arms them.
@@ -168,8 +175,10 @@ a reset re-arms them.
 A route with `responses` gives each response's own status, headers, body,
 delay and webhook; the same fields on the route beside them are refused.
 
-A project's own mock may not set cookies, CORS or security-policy headers, and
-its answers are served sandboxed. A placeholder in `Content-Type` is refused
+A project's own mock serves sandboxed responses. When the file loads, agnt
+refuses forbidden response header names such as `Set-Cookie`,
+`Access-Control-Allow-Origin` and `Content-Security-Policy`. Each `when.path`
+key must name a parameter of that route. A placeholder in `Content-Type` is refused
 (the request must not choose how the answer is read), and a filled-in header
 loses control characters.
 
@@ -186,16 +195,24 @@ mocks {action: "from_recording", service: "weather", scenario: "checkout", origi
 Set `origin` to a third-party origin the page called or to `app` for the
 app's own API. agnt groups its calls by method and path. It looks for a path id,
 query value or JSON or form field that explains which answer to give.
-A missing field can matter too, as on a first page without a cursor.
+A missing field can matter too, as on a first page without a cursor. JSON
+`null` counts as present. agnt skips a query key repeated in any call and a
+body field that ever holds an object or array.
 Flows keep path ids, while replay tests keep only `:id`. agnt skips fields
 that change on every call, such as timestamps and nonces. If no single field
-works and there are at most 12 candidates, agnt tries pairs. If neither
-works, the mock gives the answers in recorded order.
+works and there are at most 12 candidates, agnt tries pairs.
+
+Each recorded value or pair must always give the same answer. Several values
+can share an answer if at least one value repeats. The same rule applies to
+pairs. The mock gets one route per distinct value or pair and returns 501 for
+an unseen value or combination. If no condition works, the mock gives the
+answers in recorded order.
 
 When a JSON response repeats a request body value, agnt can replace it with
 a placeholder such as `{{body.customer.name}}`. It looks up to four fields
 deep in objects, skipping arrays. Strings need at least four characters
-and numbers need at least four digits.
+and numbers need at least four digits. The result and the file’s `source`
+list the placeholders inferred for each route in `guesses`.
 
 - Everything is redacted again with agnt's built-in rules, even when the
   project turned them off for replay tests, because the file is meant to be

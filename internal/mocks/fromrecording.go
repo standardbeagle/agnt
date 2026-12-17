@@ -60,10 +60,7 @@ type FromRecordingResult struct {
 	Left []string `json:"left_out,omitempty"`
 	// Headers lists response header names that were not carried over.
 	Headers []string `json:"headers_dropped,omitempty"`
-	// Guesses lists where the mock answers more than the recording showed:
-	// a route recorded with one answer gives it for every request to that
-	// path; answers that differed by something the recording did not keep
-	// come in recorded order.
+	// Guesses lists inferred conditions, placeholders and fallback behavior.
 	Guesses []string `json:"guesses,omitempty"`
 	// Incomplete is set when the recording itself says it is missing calls
 	// or bodies: the mock cannot answer what was never recorded.
@@ -228,25 +225,28 @@ func writeConfined(dir, rel string, data []byte, overwrite bool) error {
 		return err
 	}
 	defer root.Close()
-	if _, err := root.Lstat(rel); err == nil && !overwrite {
-		return fmt.Errorf("%s already exists; pass overwrite: true to replace it", rel)
-	}
 	if err := root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Dir(rel), err)
 	}
-	tmp := filepath.Join(filepath.Dir(rel), fmt.Sprintf(".tmp-%d", time.Now().UnixNano()))
+	tmp := rel
+	if overwrite {
+		tmp = filepath.Join(filepath.Dir(rel), fmt.Sprintf(".tmp-%d", time.Now().UnixNano()))
+	}
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
+		if !overwrite && errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%s already exists; pass overwrite: true to replace it: %w", rel, err)
+		}
 		return err
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	if !overwrite {
+		return nil
 	}
 	defer root.Remove(tmp)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
 	return root.Rename(tmp, rel)
 }
 
@@ -419,6 +419,9 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 		keys := make([]answerKey, len(g.calls))
 		for i, e := range g.calls {
 			answers[i] = recordedAnswer(e, dropped)
+			if e.ctype == "" && headerGet(e.headers, "Content-Type") == "" && e.body != "" && json.Valid([]byte(e.body)) {
+				guesses = append(guesses, k+": no Content-Type was recorded, so the valid JSON response is served as application/json")
+			}
 			keys[i] = answerKey{strconv.Itoa(answers[i].Status), string(jsonBytes(answers[i].Body)), string(jsonBytes(answers[i].Headers))}
 		}
 		distinct := map[answerKey]bool{}
@@ -436,11 +439,14 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 			continue
 		}
 		if fields := splitBy(g.calls, keys, len(distinct)); len(fields) > 0 {
-			routes = append(routes, conditional(base, answers, keys, fields)...)
+			split := conditional(base, answers, g.calls, fields)
+			routes = append(routes, split...)
 			if len(fields) == 2 {
-				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded combinations of %s.%s and %s.%s; another combination gets 501", g.method, g.path, len(distinct), fields[0].source, fields[0].name, fields[1].source, fields[1].name))
+				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded combinations of %s.%s and %s.%s; another combination gets 501", g.method, g.path, len(split), fields[0].source, fields[0].name, fields[1].source, fields[1].name))
 			} else if fields[0].source == "path" {
-				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded %s values; another one gets 501", g.method, g.path, len(distinct), fields[0].name))
+				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded %s values; another one gets 501", g.method, g.path, len(split), fields[0].name))
+			} else {
+				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded values of %s.%s; another value gets 501", g.method, g.path, len(split), fields[0].source, fields[0].name))
 			}
 			continue
 		}
@@ -463,11 +469,44 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 		}
 		routes = append(routes, r)
 	}
+	for _, r := range routes {
+		if names := routeEchoes(r); len(names) > 0 {
+			guesses = append(guesses, fmt.Sprintf("%s %s: response values equal to the request's %s were made placeholders", r.Method, r.Path, strings.Join(names, ", ")))
+		}
+	}
 	for h := range dropped {
 		droppedHeaders = append(droppedHeaders, h)
 	}
 	sort.Strings(droppedHeaders)
 	return routes, left, droppedHeaders, guesses
+}
+
+// Collect from the final routes so repeated and sequenced answers are
+// reported once per route. Recorded literal braces have already been escaped.
+func routeEchoes(r customRoute) []string {
+	names := map[string]bool{}
+	var visit func(any)
+	visit = func(v any) {
+		switch x := v.(type) {
+		case string:
+			if strings.HasPrefix(x, "{{body.") && strings.HasSuffix(x, "}}") {
+				names[x[2:len(x)-2]] = true
+			}
+		case map[string]any:
+			for _, child := range x {
+				visit(child)
+			}
+		case []any:
+			for _, child := range x {
+				visit(child)
+			}
+		}
+	}
+	visit(r.Body)
+	for _, a := range r.Responses {
+		visit(a.Body)
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 func plural(n int) string {
@@ -494,11 +533,15 @@ type splitField struct {
 	values       []string
 }
 
-// Each distinct answer has exactly one matching combination of values.
-func conditional(base customRoute, answers []customAnswer, keys []answerKey, fields []splitField) []customRoute {
+// Several recorded combinations may give the same answer.
+func conditional(base customRoute, answers []customAnswer, calls []exchange, fields []splitField) []customRoute {
 	var out []customRoute
-	done := map[answerKey]bool{}
-	for i, key := range keys {
+	done := map[[2]string]bool{}
+	for i := range answers {
+		var key [2]string
+		for j, f := range fields {
+			key[j] = f.values[i]
+		}
 		if done[key] {
 			continue
 		}
@@ -518,9 +561,8 @@ func conditional(base customRoute, answers []customAnswer, keys []answerKey, fie
 			case "query":
 				w.Query[f.name] = v
 			case "body":
-				var x any
-				_ = json.Unmarshal([]byte(v), &x)
-				w.Body[f.name] = x
+				// Reuse the typed value, including JSON null and exact numbers.
+				w.Body[f.name] = requestFields(calls[i].reqBody)[f.name]
 			}
 		}
 		r.When = w
@@ -532,7 +574,7 @@ func conditional(base customRoute, answers []customAnswer, keys []answerKey, fie
 // volatileField names fields whose values change on every call (a cache
 // buster, a time, a request id, a nonce): they would split recorded calls
 // into routes no later request ever matches.
-var volatileField = regexp.MustCompile(`(?i)^(_|t|ts|cb|v|ver|version|rev|time|timestamp|date|now|nonce|.*nonce|id|.*[_-]id|.*Id|.*ID|request.?id|trace.?id|idempotency.?key|.*_at|.*At)$`)
+var volatileField = regexp.MustCompile(`(?i:^(_|t|ts|cb|v|ver|version|rev|time|timestamp|date|now|id|request_?id|trace_?id|idempotency_?key)$|nonce)|(_at|_id|-id|[a-z0-9](At|Id|ID))$`)
 
 // splitBy prefers a single field to any pair, then path, query and body
 // fields in name order. Keep only enough columns for the bounded pair search.
@@ -544,6 +586,7 @@ func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
 		value func(exchange, string) (string, bool)
 	}{{"path", pathValue}, {"query", queryValue}, {"body", bodyValue}} {
 		names := map[string]bool{}
+		excluded := map[string]bool{}
 		for _, e := range calls {
 			switch src.name {
 			case "path":
@@ -551,14 +594,19 @@ func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
 					names[k] = true
 				}
 			case "query":
-				for k := range e.query {
+				for k, values := range e.query {
+					if len(values) != 1 {
+						excluded[k] = true
+					}
 					names[k] = true
 				}
 			case "body":
 				for k, v := range requestFields(e.reqBody) {
 					switch v.(type) {
-					case string, float64, bool:
+					case nil, string, json.Number, bool:
 						names[k] = true
+					default:
+						excluded[k] = true
 					}
 				}
 			}
@@ -566,7 +614,7 @@ func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
 	fields:
 		for _, name := range slices.Sorted(maps.Keys(names)) {
 			// A path parameter is an id by nature.
-			if name == "" || src.name != "path" && volatileField.MatchString(name) {
+			if name == "" || excluded[name] || src.name != "path" && volatileField.MatchString(name) {
 				continue
 			}
 			f := splitField{src.name, name, make([]string, len(calls))}
@@ -576,7 +624,7 @@ func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
 					v = absentValue
 				}
 				// Redacted values and replaced emails cannot match the original request.
-				if strings.Contains(v, "[redacted") || strings.Contains(v, "agnt-redacted") || emailRe.MatchString(v) {
+				if strings.Contains(strings.ToLower(v), "redacted") || emailRe.MatchString(v) {
 					continue fields
 				}
 				f.values[i] = v
@@ -601,7 +649,8 @@ func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
 	return nil
 }
 
-// Each combination must give one answer and each answer have one combination.
+// A combination must give one answer. A different combination on every
+// call explains nothing unless all the answers are different too.
 func decides(keys []answerKey, distinct int, first, second []string) bool {
 	byValue := map[[2]string]answerKey{}
 	for i, key := range keys {
@@ -614,13 +663,13 @@ func decides(keys []answerKey, distinct int, first, second []string) bool {
 		}
 		byValue[pair] = key
 	}
-	return len(byValue) == distinct
+	return len(byValue) < len(keys) || len(byValue) == distinct
 }
 
 // requestFields reads a JSON object or form body's top-level fields.
 func requestFields(body string) map[string]any {
 	var m map[string]any
-	if json.Unmarshal([]byte(body), &m) == nil {
+	if strictJSON([]byte(body), &m) == nil {
 		return m
 	}
 	vals, err := url.ParseQuery(body)
@@ -681,7 +730,7 @@ func bodyValue(e exchange, k string) (string, bool) {
 		return "", false
 	}
 	switch v.(type) {
-	case string, float64, bool:
+	case nil, string, json.Number, bool:
 		return string(jsonBytes(v)), true
 	}
 	return "", false
@@ -709,31 +758,27 @@ func recordedAnswer(e exchange, dropped map[string]bool) customAnswer {
 	if e.body == "" {
 		return a
 	}
-	reqFields := requestFields(e.reqBody)
+	ctype := orDefault(e.ctype, a.Headers["Content-Type"])
 	var doc any
-	dec := json.NewDecoder(strings.NewReader(e.body))
-	dec.UseNumber() // a 64-bit id is not rounded through float64
-	if strings.Contains(strings.ToLower(e.ctype), "json") && dec.Decode(&doc) == nil && !dec.More() {
-		// The Content-Type comes from the body being JSON.
-		delete(a.Headers, "Content-Type")
-		if len(a.Headers) == 0 {
-			a.Headers = nil
-		}
-		if doc == nil {
-			// A JSON null cannot be a mock body (no body means none): it is
-			// sent as the text it was.
-			a.Headers = map[string]string{"Content-Type": orDefault(e.ctype, "application/json")}
-			a.Body = "null"
+	if (ctype == "" || strings.Contains(strings.ToLower(ctype), "json")) && strictJSON([]byte(e.body), &doc) == nil {
+		switch doc.(type) {
+		case map[string]any, []any:
+			delete(a.Headers, "Content-Type")
+			if len(a.Headers) == 0 {
+				a.Headers = nil
+			}
+			a.Body = templateEchoes(escapeAll(doc), requestFields(e.reqBody))
 			return a
+		default:
+			// Serve scalars as raw JSON text, including quotes around strings.
+			ctype = orDefault(ctype, "application/json")
 		}
-		a.Body = templateEchoes(escapeAll(doc), reqFields)
-		return a
 	}
 	if a.Headers == nil {
 		a.Headers = map[string]string{}
 	}
 	if a.Headers["Content-Type"] == "" {
-		a.Headers["Content-Type"] = orDefault(e.ctype, "text/plain; charset=utf-8")
+		a.Headers["Content-Type"] = orDefault(ctype, "text/plain; charset=utf-8")
 	}
 	a.Body = escapeTemplates(e.body)
 	return a
@@ -763,16 +808,15 @@ func templateEchoes(v any, req map[string]any) any {
 				}
 				continue
 			case string:
-				if len(x) < echoMin || strings.Contains(x, "redacted") {
+				if len(x) < echoMin || strings.Contains(strings.ToLower(x), "redacted") {
 					continue
 				}
-			case float64:
-				text := strconv.FormatFloat(x, 'f', -1, 64)
+			case json.Number:
+				text, _, _ := strings.Cut(strings.ToLower(x.String()), "e")
 				digits := len(strings.TrimPrefix(text, "-")) - strings.Count(text, ".")
 				if digits < echoMin {
 					continue
 				}
-				value = json.Number(text)
 			default:
 				continue
 			}
