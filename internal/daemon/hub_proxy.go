@@ -244,6 +244,18 @@ func (d *Daemon) stopProxyResolved(ctx context.Context, p *proxy.ProxyServer, ca
 	if seams.Enabled {
 		seams.At("proxy.stop.begin")
 	}
+	// Stop what the registry holds under the id now. A restart that replaced
+	// the resolved server is finished first (it holds the gate from its swap
+	// to its bookkeeping); stopping in between used to stop the new server and
+	// unpersist it, and the restart then persisted it again.
+	unlock := d.resourceOps.lock("proxy:" + p.ID)
+	defer unlock()
+	if seams.Enabled {
+		seams.At("proxy.stop.locked")
+	}
+	if cur, ok := d.exactProxy(p.ID); ok {
+		p = cur
+	}
 	// Stop using the resolved full ID. The manager deregisters the proxy even
 	// when its shutdown reports an error, so the rest of the cleanup runs
 	// either way: skipping it left the proxy in persisted state (back on the
@@ -584,6 +596,23 @@ func (d *Daemon) hubHandleProxyRestart(ctx context.Context, conn *hubpkg.Connect
 func (d *Daemon) restartProxy(ctx context.Context, p *proxy.ProxyServer, callerSession string) (*proxy.ProxyServer, error) {
 	if seams.Enabled {
 		seams.At("proxy.restart.begin")
+	}
+	// One stop-or-replace of a proxy id at a time, looked up again under the
+	// gate. Replace's compare-and-swap kept a second restart's server out, but
+	// not its bookkeeping: a restart of a server another restart had already
+	// replaced found it stopped (no error), retired the new server's incident
+	// owner and admin entry, and lost the swap. The proxy then ran with no
+	// owner, and every incident it raised was dropped.
+	unlock := d.resourceOps.lock("proxy:" + p.ID)
+	defer unlock()
+	if seams.Enabled {
+		seams.At("proxy.restart.locked")
+	}
+	if cur, ok := d.exactProxy(p.ID); !ok {
+		return nil, fmt.Errorf("proxy %s was stopped before it could be restarted: %w", p.ID, proxy.ErrProxyNotFound)
+	} else if cur != p {
+		// Another restart replaced it: that is this restart's work done.
+		return cur, nil
 	}
 	// The proxy's own id is the only one that may be used. A caller's argument
 	// may be a single component of a compound id -- "dev" for

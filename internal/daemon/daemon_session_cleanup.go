@@ -25,6 +25,10 @@ const defaultCleanupGracePeriod = 5 * time.Second
 // the pgid is therefore teardown work, commonly a backgrounded process.
 const sessionPGIDGracePeriod = 2 * time.Second
 
+// sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
+// waits for and takes key's mutex, and the returned func releases it. A key's
+// entry exists only while someone holds or waits for it. The daemon keeps one
+// set per kind of key (session code, project path, resource).
 type sessionLifecycleGate struct {
 	mu   sync.Mutex
 	refs int
