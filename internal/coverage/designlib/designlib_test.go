@@ -203,6 +203,27 @@ func TestSummarize_ComponentFamiliesAndVariants(t *testing.T) {
 	}
 }
 
+func TestFamilyAndVariantNames(t *testing.T) {
+	if got := familyName(map[string]int{"btn-primary": 9, "btn-ghost": 6, "pay-btn": 1}, "button"); got != "btn" {
+		t.Errorf("family %q, want btn", got)
+	}
+	if got := familyName(map[string]int{"primary": 5, "ghost": 5}, "button"); got != "button" {
+		t.Errorf("family %q, want the kind", got)
+	}
+	comps := []Component{{Name: "btn", Kind: "button", Variants: []Variant{
+		{Name: "btn-primary", Style: Style{BG: "#2563eb"}}, {Name: "btn-ghost"}, {Name: "button", Style: Style{BG: "#ffffff"}}, {Name: "btn-ghost"}}}}
+	nameVariants(comps, []Token{{Value: "#ffffff", Name: "background"}})
+	var got []string
+	for _, v := range comps[0].Variants {
+		got = append(got, v.Name)
+	}
+	// Own names stay; a clash or a classless variant is named by what tells
+	// it apart.
+	if strings.Join(got, ",") != "btn-primary,btn-outline,btn-background,btn-outline-2" {
+		t.Errorf("variant names %v", got)
+	}
+}
+
 func TestSummarize_SiteVarNamesWin(t *testing.T) {
 	pages := shop(t)
 	pages[0].Obs.Vars = map[string]string{"--brand-blue": "#2563EB", "--space-4": "16px", "--radius-lg": "8px"}

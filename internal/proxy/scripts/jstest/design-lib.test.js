@@ -102,6 +102,19 @@ describe('design-lib extract', () => {
     expect(win.document.querySelector(primary.sel).textContent).toBe('Buy');
   });
 
+  it('cards with different contents are one card; a button with an icon is its own family', () => {
+    const win = boot();
+    const main = win.document.querySelector('main');
+    main.insertAdjacentHTML('beforeend', '<div class="card"><h2>Other</h2><p>x</p><ul><li>a</li></ul></div><button class="btn btn-primary"><svg></svg>Go</button>');
+    const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;
+    const cards = comps.filter((c) => c.kind === 'card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].n).toBe(4);
+    const primaries = comps.filter((c) => c.kind === 'button' && c.style.bg === '#2563eb');
+    expect(primaries).toHaveLength(2);
+    expect(primaries[0].family).not.toBe(primaries[1].family);
+  });
+
   it('a near-miss: a plain paragraph is not a component', () => {
     const win = boot();
     const comps = win.__devtool_designlib.extract({ ignoreLayout: true }).components;

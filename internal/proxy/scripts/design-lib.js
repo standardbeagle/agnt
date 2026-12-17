@@ -154,10 +154,17 @@
     return 'card';
   }
 
+  // CONTAINERS hold content that differs from one use to the next (a card's
+  // text, a table's rows): their family is the box itself, so three cards
+  // with different contents are one card. Controls keep their inner shape
+  // (a button with an icon is not a plain button).
+  var CONTAINERS = { card: 1, 'list-item': 1, table: 1, form: 1, dialog: 1, sidebar: 1, header: 1, footer: 1, nav: 1 };
+
   // structure is a component's shape without its text: its tag, role, and
-  // the tags of its children and grandchildren in order (capped).
-  function structure(el) {
+  // for a control the tags of its children and grandchildren in order (capped).
+  function structure(el, kind) {
     var parts = [el.localName + (el.getAttribute('role') ? '[' + el.getAttribute('role') + ']' : '')];
+    if (CONTAINERS[kind]) return parts[0];
     var kids = el.children;
     for (var i = 0; i < kids.length && i < 8; i++) {
       var k = kids[i];
@@ -256,7 +263,7 @@
 
       var kind = kindOf(el, cs, rect, vw, vh, opts);
       if (!kind) return;
-      var fam2 = fnv(kind + '|' + structure(el));
+      var fam2 = fnv(kind + '|' + structure(el, kind));
       var st = styleOf(cs);
       var height = opts.ignoreLayout ? 0 : Math.round(rect.height / 2) * 2;
       var vkey = fam2 + '|' + st.bg + '|' + st.color + '|' + st.border + '|' + st.radius + '|' + st.padding + '|' + st.font + '|' + st.shadow + '|' + (kind === 'button' || kind === 'input' || kind === 'badge' ? height : '');

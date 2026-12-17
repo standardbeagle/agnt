@@ -433,6 +433,7 @@ func components(pages []Page, shots map[string]bool) []Component {
 			va.v.Routes = sortedRoutes(va.routes)
 			va.v.Shot = shots[va.v.FP]
 			va.v.Contrast = contrastOf(va.v.Style)
+			va.v.Name = va.name // its own class name; nameVariants settles clashes
 			comp.Variants = append(comp.Variants, va.v)
 			comp.Uses += va.v.Uses
 			comp.Kind = va.kind
@@ -442,13 +443,7 @@ func components(pages []Page, shots map[string]bool) []Component {
 			}
 		}
 		comp.Pages = len(pages)
-		best := ""
-		for n, u := range names {
-			if best == "" || u > names[best] || (u == names[best] && n < best) {
-				best = n
-			}
-		}
-		comp.Name = best
+		comp.Name = familyName(names, comp.Kind)
 		sort.Slice(comp.Variants, func(i, j int) bool {
 			if comp.Variants[i].Uses != comp.Variants[j].Uses {
 				return comp.Variants[i].Uses > comp.Variants[j].Uses
@@ -930,7 +925,42 @@ func nameFamilies(list []Token) {
 	}
 }
 
-// nameVariants names a family's variants by what tells them apart: the
+// familyName names a family from its variants' own names: the one name
+// when there is one; else the first word they share ("btn" for btn-primary
+// and btn-ghost) when it covers most uses; else the kind ("button").
+func familyName(names map[string]int, kind string) string {
+	if len(names) == 1 {
+		for n := range names {
+			return n
+		}
+	}
+	first := map[string]int{}
+	sharing := map[string]int{} // distinct names starting with the word
+	total := 0
+	for n, u := range names {
+		w, _, _ := strings.Cut(n, "-")
+		w, _, _ = strings.Cut(w, "_")
+		first[w] += u
+		sharing[w]++
+		total += u
+	}
+	best := ""
+	for w, u := range first {
+		if sharing[w] < 2 {
+			continue
+		}
+		if best == "" || u > first[best] || (u == first[best] && w < best) {
+			best = w
+		}
+	}
+	if len(best) >= 3 && best != kind && 2*first[best] >= total {
+		return best
+	}
+	return kind
+}
+
+// nameVariants keeps each variant's own class name when it is distinct in
+// its family, and otherwise names it by what tells it apart: the
 // background's token name when it differs, else a number.
 func nameVariants(comps []Component, colors []Token) {
 	byValue := map[string]string{}
@@ -940,8 +970,16 @@ func nameVariants(comps []Component, colors []Token) {
 	for ci := range comps {
 		c := &comps[ci]
 		used := map[string]bool{}
+		own := map[string]int{}
+		for _, v := range c.Variants {
+			own[v.Name]++
+		}
 		for vi := range c.Variants {
 			v := &c.Variants[vi]
+			if v.Name != "" && v.Name != c.Kind && own[v.Name] == 1 && !used[v.Name] {
+				used[v.Name] = true
+				continue
+			}
 			if vi == 0 {
 				v.Name = uniq(used, c.Name)
 				continue
