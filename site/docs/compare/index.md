@@ -18,7 +18,7 @@ cases during development, and says what each is best at.
 
 | You want to | Good fits | Compare page |
 |---|---|---|
-| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
+| Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships (basic Stripe, email and SMS free; other gateways Pro) | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |

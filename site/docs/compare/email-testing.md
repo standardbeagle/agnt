@@ -86,13 +86,20 @@ these paths locally:
   fault lets the mock capture the message and drop the connection. Your app can
   then ask the mock's Postmark Messages API whether the message already went,
   the same call it would make to Postmark.
-- **Links opened the way they really get opened** *(Pro)*. Six `link-*`
-  playbooks start your sign-up, reset or sign-in flow, take the link out of
-  the email any email mock captured, and open it: first as a mail scanner
-  (HEAD, then GET, no cookies), after a resend, cut short, twice, expired, on a
-  device with no session or someone else's, at a bounced address, and under a
-  resend flood with account probing. Each then checks your app's state, for
-  example that the scanner's visit did not use up the token.
+- **Links opened the way they really get opened** *(Pro)*. The `link-*`
+  playbooks start your sign-up, reset or sign-in flow, take the link from the
+  email any of the email mocks captured, open it, then check your app's state:
+
+  | Playbook | How the link is opened |
+  |---|---|
+  | `link-scanner` | By a mail scanner first: HEAD, then GET, no cookies. The visit must not finish the flow or use up the link |
+  | `link-superseded` | After the person asks for another email; the older link must stop working |
+  | `link-bad-token` | Cut short, used twice, or expired |
+  | `link-other-device` | On a phone with no session, and on a computer where someone else is signed in |
+  | `link-undeliverable` | Never: the address bounces, and the app must say so |
+  | `link-resend-abuse` | Eight resends in a row, and probing which addresses have accounts |
+
+  [Set up the flows](/features/mocks#link-flows) in `.agnt/mocks/app.json`.
 - **What was sent, read by your AI** (free). Every call, request and response is
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and

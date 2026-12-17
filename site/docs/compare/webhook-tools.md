@@ -24,7 +24,7 @@ playbooks test.
 | Receives real provider webhooks | Yes, forwarded to localhost (`hookdeck listen`) | Yes, through a public URL | Yes, at a unique URL | Yes, at a unique URL | Only through a [tunnel](/features/reverse-proxy) to your dev proxy |
 | Inspect requests | Yes | Yes, at `localhost:4040` | Yes | Yes | Yes, for webhooks its mocks send, with your app's answer |
 | Replay a captured real request | Yes | Yes, including edited requests | Not found in docs | Not found in docs | No; it sends a mock event again with `mocks {action: "event"}` |
-| Production delivery (queues, retries, rate control) | Yes, as a gateway | Not its job | Not its job | Not its job | No; development only |
+| Production delivery (queues, retries, rate control) | Yes, as a gateway | Not found in docs | Not found in docs | Not found in docs | No; development only |
 | Duplicate, late, out-of-order or lost webhook as a scenario | Replay by hand | Replay by hand | Not found in docs | Not found in docs | Playbooks *(Pro)* |
 | Checks your app's resulting state | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
 | Needs an account | Optional (guest account) | Yes, for an authtoken | No | No | No |

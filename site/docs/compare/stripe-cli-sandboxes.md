@@ -27,7 +27,7 @@ slug: /compare/stripe-cli-sandboxes
 | Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([coverage](/features/mock-coverage)) |
 | Account and network | Needed | Needed | Needed | Not needed; runs on `127.0.0.1` |
 | Lost response | Not found in docs | Not found in docs | Not found in docs | `lost_response` fault *(Pro)* |
-| Forced API errors | Not found in docs | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
+| Forced API errors | Test cards force declines and 3-D Secure | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
 | Outage or slow responses | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
 | Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
 | Checks app state | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
@@ -165,13 +165,14 @@ mocks {action: "report"}
 
 Each check in the report has a name, a result, what agnt saw and why it
 matters. For an app that sends a fresh idempotency key on its retry, one check
-reads (the `saw` value depends on your app):
+reads like this (`saw` holds the two keys your app sent, partly hidden in the
+log; shown here as placeholders):
 
 ```json
 {
   "name": "The retry carries the same idempotency key",
   "result": "failed",
-  "saw": "…",
+  "saw": "first \"<key 1>\", then \"<key 2>\"",
   "why": "Without the same key the provider cannot tell a retry from a new payment, and does the work twice."
 }
 ```

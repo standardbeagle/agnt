@@ -12,7 +12,8 @@ slug: /compare/wiremock-mockoon
 your own or one agnt does not ship. Choose agnt, an open-source local tool
 your AI coding assistant drives, when the API is a payment, email or SMS
 provider it ships and you want that provider's behaviour without writing the
-stubs yourself. Its failure cases (faults and playbooks) are agnt Pro. They also work together:
+stubs yourself. The basic Stripe mock and the email and SMS mocks are free; the
+other gateways, faults and playbooks are agnt Pro. They also work together:
 agnt can run your own JSON-described mocks, and nothing stops you running
 WireMock beside it for everything else.
 
@@ -21,7 +22,7 @@ WireMock beside it for everything else.
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
 | Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
-| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | Mock samples | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
+| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | A library of mock samples for public APIs | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
 | State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
 | Webhooks and callbacks | Yes | Yes | OpenAPI callbacks | Not found in docs | Provider webhooks, signed where the provider signs them |
 | Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses *(Pro)* |
@@ -76,7 +77,6 @@ so a coding assistant can drive it too.
   or captured the email, and your app sees only a failure. WireMock can reset a connection
   and keep scenario state, so you can build this, but you script both halves
   yourself: the stored result and the dropped reply.
-
 - **The page loads Stripe.js or the PayPal SDK.** Opened through agnt's proxy,
   the page gets agnt's stand-in for the Payment Element and PayPal's
   buttons, talking to the same mock as your server.
