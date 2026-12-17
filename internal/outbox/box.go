@@ -131,6 +131,7 @@ type Box struct {
 	refused     int
 	lastRefusal string
 	smtpAddr    string
+	checks      CheckSettings
 	onChange    func()
 
 	// limiter is shared by every way in, so the cap is per project.
