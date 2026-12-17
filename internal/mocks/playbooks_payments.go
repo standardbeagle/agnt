@@ -133,8 +133,23 @@ func processingThenFailed(r *Run) error {
 			return err
 		}
 		r.tookAll(r.deliver(r.ours()))
-		r.isNot("The order is not paid while the debit is processing", r.app.Order, p.vars, "paid",
-			"The app ships on processing. A bank debit can still fail days later, and then the goods are gone and the money is not there.")
+		got, a := r.state(r.app.Order, p.vars)
+		switch {
+		case !a.ok():
+			r.skip("The order is not paid while the debit is processing", unreadable(r.app.Order, got, a))
+			r.skip("The order is waiting, not failed, while the debit is processing", unreadable(r.app.Order, got, a))
+		default:
+			r.check("The order is not paid while the debit is processing", got != "paid", got,
+				"The app ships on processing. A bank debit can still fail days later, and then the goods are gone and the money is not there.")
+			if len(r.app.Order.Values["unpaid"]) == 0 {
+				r.skip("The order is waiting, not failed, while the debit is processing", "order.values.unpaid is not set in "+AppFile+".")
+			} else if got != "paid" {
+				// Any reading other than unpaid (an unlisted "failed", say)
+				// is the app giving up on a payment that is still running.
+				r.check("The order is waiting, not failed, while the debit is processing", got == "unpaid", got,
+					"The customer has paid by bank debit and is told it failed. Processing takes days; show it as waiting. If this reading means waiting, add it to order.values.unpaid.")
+			}
+		}
 		r.settle(p)
 		if c.paid {
 			r.step("the bank settles the debit")
@@ -213,7 +228,18 @@ func webhookForged(r *Run) error {
 	if err := r.customerPays(p, cardGood); err != nil {
 		return fmt.Errorf("the customer could not pay: %w", err)
 	}
-	r.accepts("The app accepts the real, signed webhook", r.deliver(r.ours()), "The app refuses every webhook, the forged ones and the real ones alike. Stripe retries, then disables the endpoint.")
+	// While a secret is being rolled, "multiple secrets are active for the
+	// endpoint" and Stripe signs with each (docs.stripe.com/webhooks), so the
+	// header carries a v1 per secret, the old one first here.
+	real := r.ours()
+	for _, e := range real {
+		e.Sign = func(b []byte, at time.Time) map[string]string {
+			old := strings.TrimPrefix(strings.SplitN(stripeSig("whsec_rolled_out_secret", b, at), ",", 2)[1], "v1=")
+			return map[string]string{"Stripe-Signature": strings.Replace(stripeSig(secret, b, at), ",v1=", ",v1="+old+",v1=", 1)}
+		}
+	}
+	r.step("the shop is rolling its webhook secret: every real event is signed with the old secret and the new one")
+	r.accepts("The app accepts the real, signed webhook", r.deliver(real), "The app refuses real webhooks: every one, or any whose header carries a signature per secret while a secret is being rolled. Check every v1 in the header. Stripe retries, then disables the endpoint.")
 	got := r.orderIs(p, "paid")
 	r.check("The real payment completes the order", got == "paid", got, "The money was taken and the order does not show it.")
 	return nil
@@ -276,10 +302,11 @@ func refundFailsLater(r *Run) error {
 	}
 	r.tookAll(r.flush())
 	if len(r.app.Order.Values["refunded"]) == 0 {
+		r.skip("The order shows the refund", "order.values.refunded is not set in "+AppFile+".")
 		r.skip("The order is not left refunded when the refund fails", "order.values.refunded is not set in "+AppFile+".")
 		return nil
 	}
-	if got := r.orderIs(p, "refunded"); got != "refunded" {
+	if got := r.orderIs(p, "refunded"); !r.check("The order shows the refund", got == "refunded", got, "Stripe refunded the whole charge and the order does not say so.") {
 		r.skip("The order is not left refunded when the refund fails", "The order did not show the refund to begin with ("+got+"), so its failure cannot be judged.")
 		return nil
 	}

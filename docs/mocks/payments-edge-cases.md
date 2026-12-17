@@ -73,7 +73,7 @@ Each cell means:
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | PR1 | **Minor units.** Amounts are integers in the currency's minor unit, not decimals or floats. | Send minor units. Use no float arithmetic on money. | Charged = expected minor units. | Checkout in a 2-decimal currency at a price that floats round wrong (19.99 × 3). | ✓ | ✓ | — | ✓ | ✓ | — | — |
 | PR2 | **Zero-decimal currency** (JPY, KRW and others): ¥500 is `500`, not `50000`. | Look up the currency's exponent. Never multiply by 100 blindly. | Charged = ¥500. | Checkout in JPY. | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| PR3 | **Three-decimal currency** (BHD, JOD, KWD, OMR, TND), where the gateway supports it. | Use the gateway's documented exponent and rounding. | Charged = expected. | Checkout in KWD or BHD where supported. | — | ? | ? | ? | ✓ | ? | ? |
+| PR3 | **Three-decimal currency** (BHD, JOD, KWD, OMR, TND), where the gateway supports it. | Use the gateway's documented exponent and rounding. | Charged = expected. | Checkout in KWD or BHD where supported. | ✓ | ? | ? | ? | ✓ | ? | ? |
 | PR11 | **Special-case currencies** whose API representation differs from their real exponent (Stripe: ISK and UGX are written as two-decimal with `00`). | Use the gateway's table, not ISO 4217's. | Charged = expected; fractions refused. | Checkout in ISK. | ✓ | ? | ? | ? | ? | ? | ? |
 | PR4 | **Decimal-string amounts** (PayPal `"20.00"`, Mollie `"10.00"`) with currency precision rules. | Format exactly, with the right number of decimals per currency. | Accepted; charged = expected. | Checkout in USD and JPY. | — | — | ✓ | — | — | ✓ | ✓ |
 | PR5 | **Tax exclusive versus inclusive.** | Charge and record the gateway's total, not the app's pre-tax price. | Recorded total = gateway total. | Price with an exclusive and an inclusive tax rate. | ✓ | ✓ | — | ? | — | — | — |
@@ -206,9 +206,8 @@ These come from each provider's integration, going-live and webhook docs. Each i
 
 ## Free and Pro
 
-The split is unchanged (memory note `mocks-free-pro-split`):
-- **Free:** basic happy-path Stripe, including reading what the app did.
-- **Pro:** other gateways, Stripe depth beyond a plain payment (subscriptions, coupons, disputes), every fault and every playbook.
+- **Free:** basic Stripe: card payments, refunds, and reading what the app did.
+- **Pro (`advanced_testing`):** the other gateways; Stripe beyond a plain payment (subscriptions, coupons and promotion codes, disputes); every fault, every `mocks` event and every playbook.
 
 The playbooks in this catalogue are Pro.
 

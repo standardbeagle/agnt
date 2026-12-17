@@ -327,11 +327,38 @@ func (s *shop) signed(h string, body []byte) bool {
 	if s.bugs["refuses_all"] {
 		return false
 	}
-	t, sig, ok := strings.Cut(strings.TrimPrefix(h, "t="), ",v1=")
+	if s.bugs["trusts_header_shape"] {
+		// The mistake: the header looks right and is recent, so it is taken
+		// as proof, without the HMAC over the body.
+		t, sig, ok := strings.Cut(strings.TrimPrefix(h, "t="), ",v1=")
+		at, err := strconv.ParseInt(t, 10, 64)
+		return ok && len(sig) == 64 && err == nil && time.Since(time.Unix(at, 0)).Abs() <= 5*time.Minute
+	}
+	// The header is t=…,v1=…[,v1=…]: one v1 per active secret while one is
+	// being rolled. Any of them may be ours.
+	var t string
+	var sigs []string
+	for _, part := range strings.Split(h, ",") {
+		k, v, _ := strings.Cut(part, "=")
+		switch k {
+		case "t":
+			t = v
+		case "v1":
+			sigs = append(sigs, v)
+		}
+	}
+	if s.bugs["first_v1_only"] && len(sigs) > 1 {
+		sigs = sigs[:1]
+	}
 	m := hmac.New(sha256.New, []byte(s.secret))
 	m.Write([]byte(t + "."))
 	m.Write(body)
-	if !ok || !hmac.Equal([]byte(sig), []byte(hex.EncodeToString(m.Sum(nil)))) {
+	want := hex.EncodeToString(m.Sum(nil))
+	ok := false
+	for _, sig := range sigs {
+		ok = ok || hmac.Equal([]byte(sig), []byte(want))
+	}
+	if t == "" || !ok {
 		return false
 	}
 	at, err := strconv.ParseInt(t, 10, 64)
@@ -424,7 +451,7 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 		}
 	case typ == "payment_intent.created" && s.bugs["trusts_order"]:
 		o.Status = "pending"
-	case typ == "charge.refunded" && (s.bugs["partial_is_full"] || obj["refunded"] == true):
+	case typ == "charge.refunded" && !s.bugs["no_refund_state"] && (s.bugs["partial_is_full"] || obj["refunded"] == true):
 		o.Status = "refunded"
 	}
 	reply(200, map[string]any{})
@@ -554,6 +581,10 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"webhook-forged", "no_verify", "The app refuses a webhook with a bad signature"},
 		{"webhook-forged", "no_verify", "A forged webhook does not mark the order paid"},
 		{"webhook-forged", "no_tolerance", "The app refuses a stale webhook"},
+		{"webhook-forged", "trusts_header_shape", "The app refuses a webhook whose body was changed"},
+		{"webhook-forged", "first_v1_only", "The app accepts the real, signed webhook"},
+		{"processing-then-failed", "late_failed", "The order is waiting, not failed, while the debit is processing"},
+		{"refund-fails-later", "no_refund_state", "The order shows the refund"},
 		{"unknown-event", "unknown_500", "The app accepts an event type it does not handle"},
 		{"refund-fails-later", "ignore_refund_failed", "The order is not left refunded when the refund fails"},
 		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
