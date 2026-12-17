@@ -29,7 +29,7 @@ These are settled and are house rules for reviews of this spec:
 | Headless crawl and navigation guard | `internal/daemon/designlib.go:452` `startDesignCrawl`, `:822` `guardNavigation` | A Chrome session through the dev proxy. Document navigations off-origin or unsafe by `SkipReason` are failed with `BlockedByClient` (`:839`). The crawl starts only from a project proxy (`:464-478`). |
 | Scripted browser steps | `internal/replaytest/scenario.go:10-17` (`navigate`, `click`, `input`, `submit`), `Step` at `:33`, `Scenario` at `:176` | A step format the AI can write and a driver can replay. It has volatile-value controls: `IgnoreBodyFields`, `IgnoreQuery`, `IgnoreErrors`, `DOMSimilarity`. |
 | Live driver | `internal/replaytest/driver.go:36` `Driver.Live` | Runs a scenario's steps against the real backend through the proxy. Today this is the "live lane" of `compare`. |
-| Mocks and their state | `internal/mocks`: `Set.AddFault` `faults.go:66`, `Set.Trigger` `web.go:112`, `Set.Start` (playbooks) `playbook.go:207`, `Set.Reset` `mocks.go:485`, `Set.Calls` `mocks.go:513`, `Set.Origins` `mocks.go:452`, `Set.Now` `mocks.go:471` and the unexported `advance` `:477` (the `advance_time` event that exposes it is being built by the time-control work and is not on main yet) | Every state primitive the crawl needs from the provider side: faults, events (dispute, bounce, open, renewal), scenario playbooks, reset with a seed, the call log, and the mock clock. |
+| Mocks and their state | `internal/mocks`: `Set.AddFault` `faults.go:66`, `Set.Trigger` `web.go:112`, `Set.Start` (playbooks) `playbook.go:223`, `Set.Reset` `mocks.go:496`, `Set.Calls` `mocks.go:528`, `Set.Origins` `mocks.go:460`, `Set.Now` `mocks.go:479`, and the shared clock's `advance_time` event (`clock.go:167`, through `Set.Trigger`) | Every state primitive the crawl needs from the provider side: faults, events (dispute, bounce, open, renewal), scenario playbooks, reset with a seed, the call log, and the mock clock. |
 | Mock env injection | `internal/daemon/outbox.go:223` `launchEnviron`, `internal/daemon/mocks.go:154` `mocksEnv` | Scripts agnt launches receive `AGNT_MOCK_<SERVICE>_URL` and the related variables. A script whose own env overrides one is logged as `mocks_env_overridden` (`mocks.go:174`). |
 | Live-key refusal | `internal/mocks/redact.go:19` `liveKeyRe`, `:32` `liveKey` | A mock refuses a request that carries a live key. |
 | App entry points | `internal/mocks/playbook.go:55` `appSpec` (`.agnt/mocks/app.json`); link flows `playbook_links.go:34-61` | Declared app requests (checkout, complete, refund, subscribe, order and account state, link flows with `setup`/`start`/`confirm`/`state`). |
@@ -98,7 +98,7 @@ Breakable is reached only if every preflight check passes (all passive: no reque
 - **B7 canary.**
   - **Declared:** each declared provider names a canary in `.agnt.kdl`, so it is bound to `agnt allow`. It is not declared in `app.json`, which is unbound by design (AGENTS.md rule 9). The form is `canary "stripe" path="/api/products"`.
   - **GET only:** the method is always GET. A canary with any other method is refused at load.
-  - **The check:** verify calls `Set.Reset(run_seed)`, sends the canary through the proxy, then requires at least one new call on that provider's mock (`Set.Calls`, `mocks.go:513`).
+  - **The check:** verify calls `Set.Reset(run_seed)`, sends the canary through the proxy, then requires at least one new call on that provider's mock (`Set.Calls`, `mocks.go:528`).
   - **Attribution:** for the whole run the crawl holds an exclusive **mocks lease** on the project. During the lease, the `mocks` tool's mutating actions, the panel and playbooks refuse with "a crawl owns the mocks until <time>". Reads still work. Calls the app makes on its own, from background jobs or a user's own tab, can still land. So a canary's calls are counted only if they carry the canary's run nonce: the crawl sends `X-Agnt-Crawl-Run`, and the app must forward it to providers. Without that, B7 passes with "attribution: unverified", and the report says so.
   - **What it proves:** B7 only shows the app is wired to the mock. A GET against the real provider with a test credential (B4) has no effect, so even a wrong result is safe.
 - **Run receipt.** On success, the run records:
@@ -117,7 +117,7 @@ Breakable is reached only if every preflight check passes (all passive: no reque
 - **Origin allowlist.** The crawl's browser enables `Fetch` for every resource type (with `Target.setAutoAttach` for iframes, popups and workers) and fails every request to an origin other than:
   - the proxy origin;
   - the dev-oidc issuer;
-  - mock origins (`Set.Origins`, `mocks.go:452`);
+  - mock origins (`Set.Origins`, `mocks.go:460`);
   - B2-verified `api-origin`s.
   
   WebSockets cannot be filtered by `Fetch`. The crawl watches `Network.webSocketCreated`, and a socket to any origin off the allowlist stops the run.
@@ -185,7 +185,7 @@ The AI writes ordinary statewalk. The parts this integration relies on, all exis
 | `action … environment=#true` | Something that happens to the app: a webhook arrives late, twice or out of order; a card is declined; an email arrives; a bounce. The bindings map each to a mock operation. |
 | `clock by=` / `clock to=` on an environment action | Time passing on the provider side: the shared mock clock's `advance_time`. |
 | `invariant` | What must always hold. Checked by `statewalk check` and TLC over the model, and against observed `fields` after every step at run time. |
-| `move … surface="api"` | A move the UI offers no control for; on the `ui` adapter it is passed over and counted `no_surface` (`cli.md:291-293`). |
+| `move … surface="api"` | A move the UI offers no control for. On the `ui` adapter a move that changes nothing is passed over and counted `no_surface`; one that changes something stops the scenario as NOT CHECKED (`cli.md:291-294`). Use it for no-op self-loops. |
 
 ### The bindings (`<name>.agnt.json`)
 
@@ -195,33 +195,55 @@ The AI writes ordinary statewalk. The parts this integration relies on, all exis
   "model": "checkout",
   "roles": {"customer": {"persona": "member"}, "manager": {"persona": "admin"}},
   "fixtures": {"one-cart-item": {"seed": "seed-cart", "start": "/cart"}},
+  "instants": {"deadline": "P7D"},
   "machines": {
     "Order": {
-      "instances": {"o1": {"locate": {"framework": "redux", "path": "$.orders.byId[0]"}}},
+      "instances": {"o1": {"scope": "[data-order-slot='1']", "redux": "$.orders.byId[0]"}},
       "states": {
-        "Draft":     {"route": "/cart", "framework": {"redux": "$.orders.byId[0].status == 'draft'"}},
-        "Declined":  {"route": "/checkout", "dom": "[role=alert][data-reason=declined]"},
-        "Paid":      {"route": "/orders/:id", "beacon": "Order.o1 = Paid"}
+        "None":     {"absent": true},
+        "Draft":    {"redux": {"path": "@.status", "eq": "draft"}, "dom": {"route": "/cart", "present": "[data-testid=checkout]"}},
+        "Declined": {"dom": {"route": "/checkout", "present": "[role=alert][data-reason=declined]"}},
+        "Paid":     {"beacon": "Paid", "dom": {"route": "/orders/:id", "present": "[data-status=paid]"}}
       },
-      "fields": {"total": {"dom": "[data-testid=order-total]", "parse": "money-minor"}},
+      "fields": {"total": {"redux": "@.totalMinor", "dom": {"text": "[data-testid=order-total]", "parse": "money-minor"}}},
       "actions": {
-        "submit":  {"steps": [{"control": "Checkout"}, {"fill": "#card", "value": "{{test.stripe.card_visa}}"}, {"control": "Pay"}]},
-        "decline": {"environment": {"fill": "#card", "value": "{{test.stripe.card_declined}}", "then": {"control": "Pay"}}},
-        "webhookLate":     {"environment": {"mock": {"event": {"service": "stripe", "name": "webhooks_hold"}}}},
-        "webhookArrives":  {"environment": {"mock": {"event": {"service": "stripe", "name": "webhooks_release"}}}},
-        "renew":   {"clock": {"service": "stripe"}}
+        "submit":  {"steps": [{"control": "Checkout"}, {"fill": "#card", "value": "{{test.stripe.card_visa}}"}, {"control": "Pay"}], "providers": ["stripe"]},
+        "decline": {"steps": [{"fill": "#card", "value": "{{test.stripe.card_declined}}"}, {"control": "Pay"}], "providers": ["stripe"]},
+        "addNote": {"steps": [{"fill": "#note", "value": "{{args.note}}"}, {"control": "Save note"}]},
+        "webhookLate":    {"mock": {"event": {"service": "stripe", "name": "webhooks_hold"}}},
+        "webhookArrives": {"mock": {"event": {"service": "stripe", "name": "webhooks_release"}}},
+        "verifyEmail":    {"steps": [{"open_link": {"to": "{{persona.member.email}}", "subject": "Verify", "link": "/verify/", "as": "member"}}]},
+        "renew":   {"clock": {"service": "stripe", "default": "P30D"}},
+        "approve": {"steps": [{"control": "Approve"}], "absent_is_refusal": true}
       },
-      "refusals": {"order_paid": {"dom": "[role=alert][data-code=order_paid]"}}
+      "refusals": {"order_paid": {"dom": {"present": "[role=alert][data-code=order_paid]"}}},
+      "reports": {}
     }
-  }
+  },
+  "unbound": [{"element": "Order.reopen", "reason": "admin console only; not in this app's UI"}],
+  "exclusions": []
 }
 ```
 
-Rules, each checked when the bindings load (an error names the path in the file):
-- **Every model element the run needs is bound,** or listed in `"unbound"` with a reason. An unbound allowed step is answered `unsupported` (statewalk then reports it NOT CHECKED, never passed: `statewalk/README.md:162-166`).
-- **`control`** clicks the element whose role and accessible name match the model's control name, found through the browser's accessibility tree (CDP `Accessibility.queryAXTree`). Zero or several matches fail the step and name the control. Selectors (`fill`, `click`) follow the earlier rule: `data-testid`, `id`, role plus accessible name, or `nth-of-type`; never text that varies.
-- **Placeholders** keep the earlier forms (`{{test.<provider>.<name>}}`, `{{persona.<name>.<claim>}}`, `{{run.<name>}}`, `{{mockcall…}}`); a missing value fails the step and names it.
-- **State predicates** (§ 4) are evaluated in a fixed order: beacon, then framework adapter, then route and DOM. A state's predicate may combine them; all its parts must hold.
+**Predicate grammar.** Each state binds up to three **layers**, each a predicate object. The kinds:
+
+| Layer | Form | Holds when |
+|---|---|---|
+| `beacon` | a state name | The newest beacon this document received for this instance names that state (§ 4). |
+| an adapter (`redux`, `xstate`) | `{"path": "<path>", "eq" \| "ne" \| "in" \| "exists": …}` | The value at `path` in the adapter's newest snapshot compares as stated. `path` is a JSONPath subset: `$` (store root), `@` (the instance's `locate` root), `.name`, `[n]`, `['key']`. Comparisons are on JSON values: strings, numbers and booleans by equality; `in` takes a list. |
+| `dom` | `{"route": "<template>", "present": "<selector>", "absent": "<selector>", "text": {"<selector>": "<regex>"}}` | Every listed part holds: the current route matches the template (`internal/coverage/template.go`); each `present` selector matches at least one visible element inside the instance's `scope` (the whole page when there is no `scope`); each `absent` selector matches none; each `text` regex matches the element's text. |
+
+Rules:
+- **A missing value never holds and never errors.** An absent store path, no snapshot yet, or no beacon this document: the predicate is false, and the evidence records why.
+- **Instances** are located per layer: `scope` (a DOM root), and an adapter path stated per adapter (`"redux": "$.orders.byId[0]"`, used as `@`). A state marked `"absent": true` holds when the instance's locator finds nothing. This is how statewalk's `unborn` states and terminal states that leave the page are observed.
+- **`observe-as`** states share one binding: the binding is written on the state they are observed as.
+- **Fields** have a typed source per layer and a `parse` for DOM text: `int`, `minutes` (`H:MM`), `money-minor` (a price in minor units), or `string`. An unparseable value is left out of the reply, so statewalk does not compare it (`statewalk/README.md:154-155`), and it is listed as a bindings issue.
+- **Parameters and reports.** `{{args.<name>}}` reads the action's statewalk `param` from the perform request. `reports` maps a model `report` to a layer path, returned in `done.fields`.
+- **Every model element the run needs is bound,** or listed in `unbound` with a reason. An unbound allowed step is answered `unsupported`, so statewalk reports it NOT CHECKED, never passed (`statewalk/README.md:162-166`).
+- **`control`** clicks the element whose role and accessible name match, found through the accessibility tree (CDP `Accessibility.queryAXTree`), inside the instance's `scope`. Zero matches or several matches is a **driver fault** naming the control. A missing control is a bindings or render problem, never a refusal, **unless** the action sets `"absent_is_refusal": true`, which the model's author uses when the product refuses by not offering the control.
+- **Placeholders** keep the earlier forms (`{{test.<provider>.<name>}}`, `{{persona.<name>.<claim>}}`, `{{run.<name>}}`, `{{mockcall…}}`) and add `{{args.<name>}}`. A missing value is a driver fault naming it.
+- **`providers`** on an action is the list C1's in-run check uses: that action must cause at least one call on each named mock (§ 11).
+- **Load-time checks** cover every rule above, against the model (`statewalk contract --json` gives the elements) and the `.agnt.kdl` `crawl` block. An error names the JSON path in the file.
 
 ### `.agnt.kdl` additions
 
@@ -242,70 +264,80 @@ crawl {
 
 ## 3. agnt as statewalk's `ui` driver
 
-`agnt crawl driver` is a statewalk driver (protocol v1, JSON lines on stdin and stdout: `statewalk/docs/cli.md:247-266`). statewalk starts it: `statewalk run models/checkout.kdl models/out/checkout --driver "agnt crawl driver --run <run_id>" --adapter ui`. It talks to the daemon over IPC, so it is a thin process; the browser, mocks and run state stay in the daemon.
+`agnt crawl driver` is a statewalk driver (protocol v1, JSON lines on stdin and stdout: `statewalk/docs/cli.md:247-266`). `agnt crawl run` starts statewalk, which starts the driver: `statewalk run <model> <features> --driver "agnt crawl driver --run <run_id>" --adapter ui --refusals --json --coverage <file> --junit <file> --deadline 300`. The driver is a thin process that talks to the daemon over IPC; the browser, mocks and run state stay in the daemon. It requires statewalk 1.1.0 or later, protocol 1 (`statewalk --version --json`, `cli.md:241-245`), for `advance`, `no_surface` and `fixture-unsupported`.
 
-The protocol types move from `models/driver/main.go:32-72` into a new package, `internal/statewalk/proto` (request, reply, predicted). `models/driver` keeps its own copy, because it must never import agnt's internals (`models/driver/main.go:5-7`).
+The protocol types are written fresh in a new package, `internal/statewalk/proto`, covering every v1 field including `clockBy` and `clockTo`. They follow `models/driver/main.go:32-72`, which predates `advance` and lacks those fields. `models/driver` keeps its own copy, because it must never import agnt's internals (`models/driver/main.go:5-7`).
 
-**Every verb runs inside a C1 crawl run** (`agnt crawl run` creates it; the driver attaches by `--run`). A driver started with no run refuses `hello` with a fault naming `agnt crawl run`. The run state decides what each verb may do, per C1's permission table (§ 1): in `guarded`, only `hello` and `observe` work, and `perform`, `reset` and `advance` answer `unsupported` with "needs breakable" (statewalk lists them NOT CHECKED).
+**Every verb runs inside a C1 crawl run.** `agnt crawl run` creates it, and the driver attaches with `--run`. A driver started with no run answers `hello` with a fault naming `agnt crawl run`. The run state decides what each verb may do, per C1's permission table (§ 1): in `guarded`, only `hello` and `observe` work, and `reset`, `perform` and `advance` answer `unsupported` with "needs breakable", which statewalk records as NOT CHECKED.
+
+**Scenario boundaries.** Protocol v1 has no "scenario ended" message. `reset` carries only the fixture (`cli.md:250`), and `bye` ends the driver (`models/driver/main.go:160-174`). So the driver numbers scenarios by its own resets:
+
+- each `reset` after the first first **closes the previous scenario**: it runs the reset hook and `Set.Reset(run_seed)` (C1's reset after every script);
+- `bye` closes the last one the same way, then exits.
+
+A failed close stops the run, per C1. statewalk's confirmation replays (`reproduced`, `cli.md:173-175`) are scenarios like any other, with their own resets.
+
+**Lazy sign-in.** `reset` signs nobody in. It leaves the browser signed out on the fixture's `start` page, so an `observe` before any action sees the anonymous view. The first `perform` by an actor signs in that actor's persona (State setup, below). A later `perform` by a different actor switches persona the same way.
 
 | Verb | agnt does | Answers |
 |---|---|---|
-| `hello` | Reports `adapters: ["ui"]` and `capabilities`, which include `clock` only when a declared provider's mock has time-based behaviour (the shared clock, `internal/mocks/clock.go`). | `ok` |
-| `reset {fixture}` | C2's per-scenario setup, in order: the reset hook, `Set.Reset(run_seed)` (`mocks.go:496`), clear browser storage for the proxy origin, the fixture's seed script, sign-in of the scenario's first actor's persona (C2 persona sign-in, unchanged), then navigate to the fixture's `start`. | `ok`; `unsupported` when the fixture has no binding or seed (statewalk: `fixture-unsupported`, `cli.md:251-253`); `fault` when the reset or seed fails (this also stops the run, per C1). |
-| `perform {machine, action, instance, actor, role, args, expect}` | Switches to the actor's persona if it differs (C2 sign-in). Runs the action's bound steps. For an environment action, performs its mock operation (`Set.AddFault` `faults.go:66`, `Set.Trigger` `web.go:112`, `Set.Start` `playbook.go:223`, or an `open_link`). Then waits, up to the step timeout, until the predicted states in `expect` are observed, or a bound refusal is. statewalk never waits on a timer; waiting is the driver's job (`statewalk/README.md:169-171`). | `done`; `refused {code}` when a bound refusal's evidence appears; `refused {uncoded: true}` when the control is disabled or absent and no code is visible; `unsupported` when the action has no binding; `fault` when the driver breaks (never a product verdict). |
-| `advance {clockBy, clockTo}` | `Set.Trigger(<service>, "advance_time", {"by": …})` (`clock.go:167`), then waits for the bound states as for `perform`. `clockTo` names an instant the bindings resolve. | `done`; `unsupported` when no clock binding exists. **Only provider-side time moves.** The app's own timers and cron jobs do not; a model step that needs them is NOT CHECKED, and the report says so. |
-| `observe {machine, instance}` | Evaluates the instance's state predicates (§ 4) and its bound fields. Stages a capture of the page under the state (Captures, below). | `ok {state, fields}`; when **no** predicate matches, `ok {state: "?unmatched"}` plus the evidence, which statewalk reports as a mismatch and the audit (§ 7) records; when **several** match, `fault` "ambiguous bindings: Draft and Paid both match", a bindings bug and never a product verdict. |
-| `bye` | Ends the scenario; the run's next `reset` starts the next one. | — |
+| `hello` | Reports `adapters: ["ui"]`, and `capabilities: ["clock"]` when the project's mocks are on: the shared mock clock always exists then (`internal/mocks/clock.go`). | `ok` |
+| `reset {fixture}` | Closes the previous scenario (above). Then: clear browser storage for the proxy origin and the dev-oidc cookie; run the fixture's seed script; navigate to the fixture's `start`. | `ok`. `unsupported` when the fixture has no binding (statewalk: `fixture-unsupported`, `cli.md:153-155`). `fault` when the close or the seed fails; a failed close also stops the run, per C1. |
+| `perform {machine, action, instance, actor, role, args, expect}` | 1. **Precondition:** observe the instance. If no state matches, or several do, answer `fault` naming the problem; the driver never attempts an action on a page it cannot identify.<br>2. Switch persona if needed.<br>3. Run the bound steps (or the mock operation: `Set.AddFault` `faults.go:66`, `Set.Trigger` `web.go:112`, `Set.Start` `playbook.go:223`).<br>4. **Wait** for the outcome, up to 30 s: either every instance in `expect` shows its predicted state, or a bound refusal's evidence appears, or the instance shows a different identifiable state (statewalk then reports the mismatch). statewalk never waits on a timer; waiting is the driver's job (`statewalk/README.md:169-171`). | `done`, with `fields` for any `reports`. `refused {code}` when a bound refusal's evidence appears. `refused {uncoded: true}` only when the step's control is present and disabled (`disabled` or `aria-disabled="true"`), or absent with `absent_is_refusal`. `unsupported` when the action has no binding. `fault` for a missing control, a missing placeholder, a precondition failure, or a timeout: never a product verdict. |
+| `advance {clockBy, clockTo}` | Converts the requested time to `advance_time`'s `by`. `clockBy` is ISO 8601 (`P7D`, `PT36H`), converted to whole seconds, because `parseBy` takes seconds or `36h`/`3d` and not ISO 8601 (`internal/mocks/clock.go:118-161`). `clockTo` resolves through the bindings' `instants`. A bare clock uses the action's `clock.default`. Then `Set.Trigger(<service>, "advance_time", {"by": <seconds>})` (`clock.go:167`), and the same wait as `perform`. | `done`. `unsupported` when the action has no clock binding, or the instant has no binding. **Only provider-side time moves.** The app's own timers and cron jobs do not, so a model step that needs them is NOT CHECKED, and the report says so. |
+| `observe {machine, instance}` | Evaluates the instance's state predicates (§ 4) and its bound fields. | `ok {state, fields}`. When no state matches: `ok {state: "?unmatched"}`, and the evidence is recorded for the audit. statewalk reports a state mismatch, which § 7 classifies, never as a defect. When several states match: `ok {state: "?ambiguous"}`, the same way; § 7 classifies it as a bindings gap or contradictory app state, never a defect. |
+| `bye` | Closes the last scenario, then publishes the run's staged captures (below). | `ok`, then the driver exits. |
+
+**Captures.** At each `observe` and each completed `perform`, the driver stages a capture of the page **only if** the instance's observed state equals what the model predicted for that step. That is the `expect` entry for a `perform`, or, for an `observe`, the state of the instance's latest `expect` entry. A capture is therefore taken only when the product agreed with the model, and it needs no scenario verdict, which protocol v1 does not send.
+
+Captures are keyed by the coverage map's `TargetKey`, with `p=<persona>`, `d=@seed:<fixture>` and `u=<Machine>.<State>`. They are deduplicated by key (newest wins), and published when the scenario that staged them closes successfully. They feed the design library and the coverage map, one entry per model state.
+
+**Roles and personas.** Each model role maps to a dev-oidc persona. An actor whose role has no persona binding is a bindings load error.
+
+**One scenario at a time.** Scenarios run serially, as C2 required: the database, the mocks `Set` and the outbox are shared.
 
 ### State setup (from the C2 design, unchanged except where noted)
 
-The driver's `reset` and `perform` use this setup. What this section calls a script is one statewalk scenario.
+The driver's `reset`, `perform` and scenario close (§ 3) use this setup. One statewalk scenario plays the part a script did.
 
-**Persona sign-in.** The script's persona signs in at the start, and so does each `persona` step. Each sign-in does this:
+**Persona sign-in.** The first `perform` by an actor signs in that actor's persona, and a `perform` by a different actor switches to that actor's persona (§ 3, lazy sign-in). Each sign-in does this:
 
 1. **Clear state.** For the proxy origin: storage (`Storage.clearDataForOrigin`: cookies, localStorage, sessionStorage, IndexedDB) and the dev-oidc persona cookie. A fresh profile is already clear for the first sign-in.
 2. **Get same-origin.** Load the proxy origin's dev-oidc page (`/__agnt/oidc/…`, `issuer.go:27`, served on the proxy by `internal/proxy/devoidc.go:98`). The next POST is then same-origin, as `switchPersona` requires (`handler.go:391`).
 3. **Switch persona.** Submit `persona=<name>&client=<id>` to the switch endpoint from that page. The crawl's caller is local, so every declared persona is allowed (`issuer.go:96-100`). dev-oidc sets its persona cookie, clears the app's session cookies, and sends a 303 to the client's `login-path` (`handler.go:405-409`).
 4. **Follow the login.** If the login page shows a button rather than redirecting, the crawler clicks `persona-login-click`. The browser then goes through dev-oidc's authorize to the app's callback, waiting on `wait for=url` for the callback, with a 15 s limit.
-5. **Prove the identity.** `persona-check` must return that persona's `email` claim. Anything else is `setup_failed: signed in as <got>, expected <persona>`. A script never runs as an unproven persona. `anon` skips steps 3–5, and its check must return no identity.
+5. **Prove the identity.** `persona-check` must return that persona's `email` claim. Anything else is `setup_failed: signed in as <got>, expected <persona>`. No action is performed as an unproven persona, and a failed sign-in is a driver fault. `anon` skips steps 3–5, and its check must return no identity.
 
-**Seed.** `crawl.seed` names a `seed` entry. The declared script runs through the process manager and must exit 0 within `seed-timeout`.
+**Seed.** A model fixture binds to a `seed` entry (§ 2). The declared script runs through the process manager and must exit 0 within `seed-timeout`.
 
-**Reset.** This is required in breakable mode: B1 refuses `breakable` without a `reset`. It runs before the first script and after every script, whether it passed, failed, timed out or was cancelled. Cancellation waits for the reset, up to a 120 s deadline. A reset that fails or overruns stops the run.
+**Reset.** This is required in breakable mode: B1 refuses `breakable` without a `reset`. It runs before the first scenario and when each scenario closes (the next `reset`, or `bye`), whatever the scenario's outcome. Cancellation waits for the reset, up to a 120 s deadline. A reset that fails or overruns stops the run.
 
-**Mock state.** Bound environment actions call `Set.AddFault`, `Set.Trigger` and `Set.Start`, and `advance_time` once that lands.
+**Mock state.** Bound environment actions call `Set.AddFault`, `Set.Trigger` and `Set.Start`.
 
 - **`advance_time`** has landed (`internal/mocks/clock.go:167`); a model's clocked environment actions use it through the driver's `advance`.
-- **Between scripts:** `Set.Reset(run_seed)` runs after every script (`mocks.go:485`). It clears faults, the call log and idempotency state, sets the clock offset to 0, and reseeds ids. Every script therefore starts from the same mock state.
+- **Between scripts:** `Set.Reset(run_seed)` runs at every scenario close (`mocks.go:496`). It clears faults, the call log and idempotency state, sets the clock offset to 0, and reseeds ids. Every scenario therefore starts from the same mock state.
 - **Declines:** a decline comes from a published test value, as on the provider's sandbox, not from a fault.
 
-**Outbox.** Mail the mocks accept is added to the project's outbox (`daemon/mocks.go:61-65`) only when `.agnt.kdl` has an `outbox` block. A model with an `open_link` binding therefore needs one. Preflight checks this and refuses the script with `setup_failed: no outbox block`. At script start the crawler records the outbox's message count. An `open_link` binding (an action step `{"open_link": {"to", "subject", "link", "as"}}`) then works like this:
+**Outbox.** Mail the mocks accept is added to the project's outbox (`daemon/mocks.go:61-65`) only when `.agnt.kdl` has an `outbox` block. A model with an `open_link` binding therefore needs one. The bindings load check refuses the model with "no outbox block". At each `reset` the driver records the outbox's message count. An `open_link` binding (an action step `{"open_link": {"to", "subject", "link", "as"}}`) then works like this:
 
 - **Which message:** it takes the newest message **after** that cursor, addressed to `to`, whose subject matches. It waits for one up to the step timeout.
 - **Which link:** the link must match `link`. Zero or several matching links fail the step.
 - **How it opens:** it uses `playbook_links.go`'s link capture and opens the link as the given device:
-  - `scanner`: no cookies, HEAD then GET, as in the link playbooks;
+  - `scanner`: no cookies, HEAD then GET, as in the link playbooks. Both requests go through the crawl browser, so C1's origin allowlist applies: a link to any other origin stops the run;
   - `anon`: a fresh context;
   - a persona: that persona's signed-in context.
 
-**Order for one script:**
+**Order for one scenario:**
 
-1. Check the receipt. Before the first script only, run the reset hook and `Set.Reset(run_seed)`, so the first script starts clean.
-2. Seed.
-3. Sign in the persona.
-4. Run the steps.
-5. Reset: the hook, then `Set.Reset`.
-6. Publish the staged captures, only if every step passed **and** the reset succeeded (Captures, below).
+1. Check the receipt. Before the first scenario only, run the reset hook and `Set.Reset(run_seed)`, so the first scenario starts clean.
+2. `reset`: clear the browser and seed, then go to the fixture's `start`.
+3. The scenario's `perform`, `advance` and `observe` steps. Sign-in happens lazily at the first `perform`.
+4. Close at the next `reset`, or at `bye`. The close runs the reset hook, then `Set.Reset`.
+5. Publish that scenario's staged captures, but only if the close succeeded (§ 3, Captures).
 
-A failure is recorded with its stage. A failed script publishes nothing.
+A failure is recorded with its stage. A scenario whose close fails publishes nothing, and the run stops.
 
-**Serial execution.** A breakable run executes one script at a time. The app's database, the mocks `Set` and the outbox are shared, so a breakable run never runs sessions in parallel. Guarded link walks keep today's two sessions.
-
-**Roles and personas.** Each model role maps to a dev-oidc persona; an actor whose role has no persona binding is a bindings load error. Sign-in follows the State setup subsection above (switch, follow the login, prove with `persona-check`).
-
-**One scenario at a time.** Scenarios run serially, as C2 required: the database, the mocks `Set` and the outbox are shared.
-
-**Captures** are staged at every `observe` and keyed by the coverage map's `TargetKey` with `p=<persona>`, `d=@seed:<fixture>`, and `u=<Machine>.<State>`. They publish only when the scenario passes and the reset after it succeeds (unchanged C2 rule), feeding the design library and the coverage map one entry per model state.
+**Serial execution.** A breakable run executes one scenario at a time. The app's database, the mocks `Set` and the outbox are shared, so a breakable run never runs sessions in parallel. Guarded link walks keep today's two sessions.
 
 ## 4. Identifying the current state: framework-level
 
@@ -328,6 +360,27 @@ A failure is recorded with its stage. A failed script publishes nothing.
 | Browser (all apps) | The Navigation API (`window.navigation`, `currententrychange`, `navigatesuccess`) sees same-document navigations, including `pushState`. Fallback: History API plus `popstate`, which does not fire on `pushState`, so agnt also wraps `pushState` and `replaceState`. | `navigation`: built in, always on. It supplies route changes to the route-and-DOM layer. | No | [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API), [popstate](https://developer.mozilla.org/en-US/docs/Web/API/Window/popstate_event) |
 
 So, in practice: **Redux, Zustand and XState apps get framework-level state with little or no change. Every other app gets it through the beacon (one call per state change) or falls back to route and DOM (`dom-only`).** The live panel and the audit say which layer identified each state.
+
+**Which layer decides.** When a page shows one instance:
+
+1. **Choose the layer.** `observe` uses the highest layer available for that instance on this document: the beacon, if this document has sent a beacon for the instance; otherwise an adapter, if it has a snapshot; otherwise `dom`.
+2. **Match within that layer.** A state matches when its predicate holds in the chosen layer. The other layers are not combined into the verdict. So the same bindings identify a state by beacon in a beacon build and by DOM in a vanilla build, and C3's two-build test relies on this.
+3. **Cross-check the lower layers.** When a lower layer is bound too, agnt evaluates it as well. If it names a *different* state, that is a **layer disagreement**. It is recorded with both layers' evidence for the audit (§ 7), and the chosen layer's answer stands.
+
+**Beacon lifetime.** A beacon value belongs to the document that sent it. It is dropped:
+- on a navigation that replaces the document;
+- when a newer beacon arrives for the same instance;
+- when the app sends `state: null` for the instance, which means gone (`absent`).
+
+A single-page app that changes route keeps its beacons until it sends new ones. A stale beacon then shows up as a layer disagreement, not as a silent wrong state.
+
+**Adapter snapshots** have the same lifetime. The newest `send` (Redux) or `@xstate.snapshot` event replaces the previous one.
+
+**Redux needs one check before C3 builds it.** The adapter implements the documented client API (`connect`, `init`, `send`, in Methods.md). Redux Toolkit's `configureStore` reaches DevTools through its own integration, and C3 must confirm, from Redux Toolkit's and Redux DevTools' documentation, which documented global that integration calls.
+- **If it calls a documented one,** the adapter implements it.
+- **If it calls only an undocumented one,** Redux Toolkit apps use the beacon, and the adapter covers only apps that call `connect` directly.
+
+The spec claims no more than that until the check is done.
 
 Every adapter runs in the page through agnt's injected script, reads only, and reports untrusted values; a hook that is absent makes the adapter report `unavailable`, never a guess.
 
@@ -353,7 +406,7 @@ agnt calls no model; the user's own AI does the authoring (house rule). Its loop
 
 **The independent denominator** (kept from the previous § 4, now measured against models): the AI's model is checked against inputs it does not write. Routes the coverage map has observed and the discovery link walk finds; personas declared in dev-oidc; and provider edge cases from the machine-readable catalogues (`internal/mocks/catalog/<provider>.json`, C4) whose client operation appears in the app's mock call log. Anything in those inputs that no model state or environment action covers is **unmodelled**, and that is a gap. A deliberate omission is listed in the bindings' `"exclusions"` with a reason and an `until` date.
 
-A crawl setup is **complete** when: every model passes `statewalk check`; statewalk coverage shows every transition and refusal `covered` or `no_surface` (pairs are reported, not required); and nothing is unmodelled or past its exclusion date.
+A crawl setup is **complete** when: every model passes `statewalk check`; statewalk coverage shows every transition `covered` or `no_surface`, and every refusal `covered`, `no_surface` or `no_route` (`no_route` is the model's own statement that a role cannot attempt it); `unsupported` refusals and pairs are reported, and pairs are not required; and nothing is unmodelled or past its exclusion date.
 
 ## 6. The live state graph
 
@@ -367,55 +420,75 @@ This is a framework-level integration: it is only as good as the state identific
 
 **Without a model.** The panel shows an **observed, not modelled** graph, labelled as such on every node. Nodes are (route template, persona, and the beacon or adapter state when present, else a DOM-signature cluster); edges are the interaction (`interaction.js`) or navigation that preceded the change. `crawl draft` exports it as a draft model and bindings. A DOM-signature cluster is shown as a guess with its member count, never as a state.
 
-**Budgets.** Predicates are evaluated on navigation and on DOM mutation, debounced to at most once every 250 ms, and an evaluation that takes over 20 ms is cut, reported in the panel ("state check took too long; showing last match"), and retried on the next change. The observed graph keeps at most 500 nodes; past that, the panel says so and stops adding nodes.
+**Budgets.** Beacon and adapter events are evaluated as they arrive, so no beacon- or adapter-identified state is skipped. DOM predicates are evaluated on navigation and on DOM mutation, debounced to at most once every 250 ms; a DOM-only state that lasts less than that can be missed, so drift between two DOM-only states is shown as "possible drift (DOM-only)", and an evaluation that takes over 20 ms is cut, reported in the panel ("state check took too long; showing last match"), and retried on the next change. The observed graph keeps at most 500 nodes; past that, the panel says so and stops adding nodes.
 
 **Free and Pro.** The live panel for the current page (with or without a model) is free, like the other per-page audits. App-wide runs, the audit (§ 7) across the app, and CI are Pro (`whole_site`).
 
 ## 7. The state-model audit: unexplained UI is a finding
 
-When a project's UI cannot be matched to a state model, that is itself worth reporting: state that lives in ad hoc booleans and conditionals is where impossible and unreachable states come from. The audit reports it, and is careful about what "unexplained" means.
+When a project's UI cannot be matched to a state model, that is itself worth reporting. State kept in ad hoc booleans and conditionals is where impossible and unreachable states come from. The audit reports it, and is careful about what "unexplained" means.
 
-**Measure: state-model coverage.** Over a crawl run (or a session's live panel), the share of observed UI states and transitions that some model explains:
-- **explained**: the observation matched exactly one bound state, and the transition is a model move;
-- **unexplained**: no bound state matched (`?unmatched`), or the change has no model move (drift).
+**Measure: state-model coverage.** Over a crawl run, or a session's live panel, this is the share of observed UI states and transitions that some model explains:
+- **Explained:** the observation matched exactly one bound state, and the change between observations is a model move.
+- **Unexplained:** `?unmatched`, `?ambiguous`, a layer disagreement, or a change that has no model move (drift).
 
-**Each unexplained item is listed with its evidence:** route template, persona, fixture, the control or environment action that preceded it, the beacon and adapter values, and the DOM signature. Then a classification, by rule:
+**Each unexplained item is listed with its evidence:**
+- route template, persona and fixture;
+- the control or environment action that came just before it;
+- the beacon and adapter values;
+- the DOM signature;
+- the statewalk failure, when there is one.
 
-| Evidence | Says | Wording |
+Each item then gets a classification, by rule. A **defect** is claimed only when both of these hold:
+
+1. **statewalk failed the scenario with one of these `failure.kind`s** (`cli.md:161-163`), where the observed state was a named model state:
+   - `accepted-forbidden`, `refusal-changed-state` or `refusal-changed-data`: the product accepted, or changed state on, something the model forbids;
+   - `invariant`: an invariant broke on observed fields;
+   - `state-mismatch` or `data-mismatch`: the product showed a different model state or value than the model predicted.
+2. **The failure was reproduced.** statewalk's confirmation replay ran (CI never passes `--no-confirm`), and its `reproduced` sentence says the shortest path from a fresh reset failed the same way (`cli.md:173-175`). For a data failure, statewalk replays the run's own path ("the run took this path"). The audit reports that as a **data defect, replayed on the run's path**, and says the path was not shortened.
+
+Everything else is reported with its evidence, as a risk or a gap, never as a defect:
+
+| Evidence | Class | Wording |
 |---|---|---|
-| The model's own run failed: statewalk reports a refusal the model expects that the app did not make, a move to a state the model forbids, or an invariant broken by observed fields, each with its reproduced shortest path (`cli.md` § `reproduced`). | **App defect.** The only case the audit calls a bug. | "The app did X where the model forbids it; reproduced by: <path>." |
-| The beacon or a framework adapter reports a state value the model does not have, reached by a declared control, reproducibly. | **Model gap** (most likely). | "State the app names but the model lacks: Order = 'refund_pending'." |
-| Adapter or beacon values that the model's states make mutually exclusive are both true, e.g. `isPaid` and `isPaymentFailed`. | **Implicit-state risk.** | "Contradictory state observed: isPaid and isPaymentFailed both true on /orders/:id. The app or the model may be wrong; no defect is claimed." |
-| A state identifiable only from the DOM (`dom-only`), or a `?unmatched` page with no beacon or adapter state. | **Unidentifiable state.** | "This UI state has no named state in the app or the model; it can only be told apart by its markup." |
-| A model state never reached in a complete run. | **Unreached** (model gap or dead code). | "Never reached: Subscription.Paused. Either the app cannot get there, or the bindings cannot." |
+| A failure that meets rule 1 but was not reproduced | **Unconfirmed** | "Seen once, not reproduced from a fresh reset: <path>." |
+| `refused-allowed` or `wrong-refusal` | **Defect or bindings gap** | "The UI refused an action the model allows (or with another code). Either the app is wrong or the binding misses how the UI offers it." |
+| `?unmatched` | **Unexplained state** | "This UI state matches no state in the model. It is either a state the model lacks or app state with no name." |
+| A beacon or adapter value the model does not have, reached through a declared control, reproducibly | **Model gap** (most likely) | "State the app names but the model lacks: Order = 'refund_pending'." |
+| `?ambiguous`, or a layer disagreement | **Contradictory state or bindings gap** | "Two states match at once (or the beacon says Paid while the page shows Declined). The app or the bindings may be wrong; no defect is claimed." |
+| A state identifiable only by `dom` | **Unidentifiable state** | "This UI state has no named state in the app; it is told apart only by its markup." |
+| A model state never reached in a complete run | **Unreached** | "Never reached: Subscription.Paused. Either the app cannot get there, or the bindings cannot." |
 
-The audit **never claims a bug** without the first row: a refused or invariant-breaking transition that statewalk reproduced. Everything else is stated as a risk or a gap, with the evidence, and says that the model may be what is wrong.
+A **vanilla project** (no beacon, no adapter) gets the same audit. Its identification is mostly `dom`, and the report's first line gives the share of states identified only by `dom`. That way a low coverage number is not read as a sign of a low-quality app.
 
-A **vanilla project** (no beacon, no adapter) gets the same audit. Its identification is mostly `dom-only`, and the report says so in its first line, with the share of states that are `dom-only`, so a low coverage number is not read as a low-quality app.
-
-Per-page audit (the current page's states, drift and contradictions, in the live panel) is free; app-wide audit is Pro.
+The per-page audit is free: the current page's states, drift and contradictions, shown in the live panel. The app-wide audit is Pro.
 
 ## 8. CI
 
-`agnt crawl run --ci` (C1 preflight and verify unchanged), then, with no model call on any path:
+`agnt crawl run --ci` runs these steps. The C1 preflight and verify are unchanged. No step calls a model.
 
-1. Check statewalk is installed and its `--version` is at least the pinned minimum (`statewalk.version/1`, `cli.md` § `statewalk.version/1`); otherwise exit 2 with the install command.
-2. For each model: `statewalk check` (and `tlc` when `crawl { tlc }` is set and docker is present), then `statewalk gen`, then `statewalk run … --driver "agnt crawl driver --run <id>" --adapter ui --refusals --coverage <file> --junit <file>`.
+1. **Check statewalk.** It must be installed, at 1.1.0 or later, protocol 1. Otherwise the run exits 2 with the install command.
+2. **For each model:**
+   - `statewalk check`;
+   - `statewalk tlc`, when `crawl { tlc }` is set. If `tlc` is set and docker is unavailable, the run exits 2 and names docker; it never skips silently;
+   - `statewalk gen`;
+   - `statewalk run` with the flags in § 3, including `--json`, which agnt reads.
 3. The discovery link walk and the independent denominator (unchanged).
 4. The audit (§ 7) over the run.
 
-**Exit codes**, highest precedence first (1, then 2, then 3, then 0):
+**Exit codes.** agnt classifies statewalk's JSON result itself. It does not pass statewalk's exit code through, because statewalk exits 1 for `?unmatched` mismatches too, and those are not defects. Precedence runs 1, then 2, then 3, then 0.
 
 | Outcome | Exit |
 |---|---|
-| statewalk exit 1 (a failed scenario, a model or TLC finding) | 1 |
-| C1 stop, setup failure | 1 |
-| statewalk exit 2 (model or scenario error), bindings load error, no models | 2 |
-| statewalk exit 3 (driver fault) | 2, reported as an agnt driver fault to fix |
-| A transition or refusal `missing`; anything unmodelled; an expired exclusion; NOT CHECKED steps (`needs breakable`, `unsupported`); `dom-only` share above `crawl { max-dom-only }` when set | 3 |
+| A **defect** under § 7: rule 1 plus rule 2, including a reproduced data defect | 1 |
+| A model or TLC finding from `statewalk check` or `tlc` | 1 |
+| A C1 stop, or a setup failure | 1 |
+| statewalk exit 2 (a model or scenario error), a bindings load error, no models, `tlc` without docker, statewalk missing or too old | 2 |
+| A driver fault (`error` outcome) | 2, reported as an agnt driver fault to fix |
+| Any of these gaps:<ul><li>a transition `missing`;</li><li>a refusal neither `covered`, `no_surface` nor `no_route`;</li><li>a scenario `not_checked`;</li><li>an unexplained, unconfirmed, ambiguous or unreached item;</li><li>an item that no model covers;</li><li>an expired exclusion;</li><li>the share of states identified only by `dom` above `crawl { max-dom-only }`, when that is set.</li></ul> | 3 |
 | Clean | 0 |
 
-CI writes `.agnt/crawl/runs/<run_id>/gaps.json` (now listing statewalk's missing items, NOT CHECKED steps, unmodelled items and audit findings) for the next AI session. CI never edits a model or bindings file.
+CI writes `.agnt/crawl/runs/<run_id>/gaps.json`. It lists statewalk's missing items, the not-checked scenarios, the items no model covers and the audit's findings, for the next AI session. CI never edits a model or a bindings file.
 
 ## 9. Free and Pro
 
@@ -429,16 +502,16 @@ C1 is unchanged (§ 1, § 11 below). All tests use the synthetic fixture app `te
 
 | Phase | Scope | Done when |
 |---|---|---|
-| C2. Driver core | `internal/statewalk/proto`; `agnt crawl driver`; the five verbs; bindings schema and load checks; persona, fixture, reset, mock and clock mapping; staged captures | On the fixture, `statewalk run` with the agnt driver covers every transition and refusal of `checkout.kdl` (the handoff, a decline, a 3-D Secure challenge, a late webhook, the email-verify landing, a delete), and the database checksum equals the reset baseline after every scenario. Tests: `TestCrawlDriver_HelloNeedsRun`, `_GuardedPerformUnsupported`, `_ObserveAmbiguousIsFault`, `_ObserveUnmatchedReports`, `_RefusalCodedAndUncoded`, `_AdvanceMovesMockClockOnly`, `_UnboundStepIsUnsupported`, `_FailedScenarioPublishesNothing`, `_PersonaSwitchMidScenario`. Each mutation-checked. |
-| C3. State identification | the beacon; the framework adapters marked buildable in § 4; predicate order; `dom-only` marking | With the beacon build, every state is identified by beacon; with the vanilla build, the same states are identified `dom-only` and the run still passes. Each adapter's test page proves its hook (present and absent). Tests: `TestStateBeacon_NoopWithoutAgnt`, `_UntrustedValuesLabelled`, `TestAdapter_<name>_Absent`, `_ReadOnly`. |
-| C4. Authoring and CI | `model_check`, `bindings_check`, `bind_try`, `scenario_try`, `plan`, `draft`; the denominator and catalogues; `--ci` exit table; `gaps.json` | Planted cases give the exit codes in § 8 (`TestCrawlCI_NoModelPath` pins no model call). A route the walk finds and no model covers is `unmodelled`. |
+| C2. Driver core | `internal/statewalk/proto`; `agnt crawl driver`; the five verbs; bindings schema and load checks; persona, fixture, reset, mock and clock mapping; staged captures | On the fixture, `statewalk run` with the agnt driver covers every transition and refusal of `checkout.kdl` (the handoff, a decline, a 3-D Secure challenge, a late webhook, the email-verify landing, a delete), and the database checksum equals the reset baseline after every scenario. Tests: `TestCrawlDriver_HelloNeedsRun`, `_GuardedPerformUnsupported`, `_PerformNeedsIdentifiedState`, `_ObserveUnmatchedAndAmbiguous`, `_MissingControlIsFaultNotRefusal`, `_DisabledControlIsUncodedRefusal`, `_ISO8601ClockConverted`, `_AdvanceMovesMockClockOnly`, `_UnboundStepIsUnsupported`, `_ScenarioClosesOnNextResetAndBye`, `_CaptureOnlyWhenObservationAgrees`, `_FailedCloseStopsRunAndPublishesNothing`, `_LazySignInAndPersonaSwitch`. Each mutation-checked. |
+| C3. State identification | the beacon; the framework adapters marked buildable in § 4; predicate order; `dom-only` marking | With the beacon build, every state is identified by beacon; with the vanilla build, the same states are identified `dom-only` and the run still passes. Each adapter's test page proves its hook (present and absent). Tests: `TestStateBeacon_NoopWithoutAgnt`, `_UntrustedValuesLabelled`, `_DroppedOnDocumentReplace`, `_NullMeansAbsent`, `TestStateLayers_HighestLayerDecides`, `_DisagreementRecorded`, `TestAdapter_<name>_Absent`, `_ReadOnly`, `TestPredicate_MissingValueIsFalse`. The Redux Toolkit check (§ 4) is done before the redux adapter is built. |
+| C4. Authoring and CI | `model_check`, `bindings_check`, `bind_try`, `scenario_try`, `plan`, `draft`; the denominator and catalogues; `--ci` exit table; `gaps.json` | Planted cases give the exit codes in § 8 (`TestCrawlCI_NoModelPath` pins no model call; `_UnmatchedIsGapNotDefect`; `_UnreproducedIsUnconfirmed`; `_TLCWithoutDockerExits2`; `_StatewalkTooOldExits2`). A route the walk finds and no model covers is `unmodelled`. |
 | C5. Live graph and audit | the overlay panel; drift; observed graph and `draft` export; the audit with its classification rules | On the fixture: a planted drift (a control that skips a state) is drawn and listed; a planted contradiction (two exclusive flags) is reported as implicit-state risk, never as a defect; a planted model violation is the only thing reported as a defect. Budget tests: 500-node cap, 20 ms evaluation cut. |
 
 C2 needs C1 shipped. C5 needs C3.
 
 ## 11. What changes in C1
 
-Nothing in C1's contract changes. Two wording changes only, applied in § 1: "Scripts never run guarded" now reads "Scenarios never perform, reset or advance in guarded", and the in-run check that read a script's `needs.providers` now reads the providers its model's bindings name. C1's tests and its run-state table are unchanged.
+Nothing in C1's contract changes. Two wording changes only, applied in § 1: "Scripts never run guarded" now reads "Scenarios never perform, reset or advance in guarded", and the in-run check that read a script's `needs.providers` now reads the `providers` of the action being performed (§ 2): that action must cause at least one call on each named mock. C1's tests and its run-state table are unchanged.
 
 ## Open questions for the user
 
