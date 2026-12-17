@@ -276,6 +276,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 							base = fmt.Sprintf("; there is no %s rule for it yet", scope)
 						}
 						b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
+						if src.Shared > 0 {
+							b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
+						}
 					case src.Unreadable > 0:
 						b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
 					case src.None:
@@ -956,8 +959,8 @@ func formatDesignEditText(event ProxyEvent) string {
 		}
 	}
 	if t := data.Deltas["transform"]; strings.HasPrefix(t, "translate(") {
-		extra.WriteString("**Move:** the element was dragged by " + strings.TrimSuffix(strings.TrimPrefix(t, "translate("), ")") +
-			" (x, y). The translate is only the preview: make the layout put it there (margin, gap, order, alignment or position), not a transform, unless a transform is what the page uses\n")
+		extra.WriteString("**Move:** the element now sits " + strings.TrimSuffix(strings.TrimPrefix(t, "translate("), ")") +
+			" (x, y) from where it started, counting every move so far (not just this drag). The translate is only the preview: make the layout put it there (margin, gap, order, alignment or position), not a transform, unless a transform is what the page uses\n")
 	}
 	if data.Scope != "" && data.Scope != "inline" {
 		extra.WriteString(fmt.Sprintf("**Applies:** only %s; write it in a %s rule for this element, leaving the base rule alone\n", data.Scope, data.Scope))

@@ -12,7 +12,7 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } @media (min-width: 1px) { #b.card { padding: 6px; } } @media (max-width: 767px) { .card { padding: 2px; } } .card { padding: 4px; box-sizing: border-box; } .card:hover { padding: 9px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } @media (min-width: 1px) { #b.card { padding: 6px; } } @media (max-width: 767px) { .card { padding: 2px; } } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; } .card:hover { padding: 9px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <a id="cta" href="#" style="display: inline-block; padding: 8px 12px; background-color: rgb(184, 190, 200); color: rgb(255, 255, 255)">Book</a>
@@ -903,5 +903,137 @@ describe('Inspect: token menus and the scope badge', () => {
     expect(css()).toContain('width: 240px');
     press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
     expect(css()).not.toContain('width');
+  });
+});
+
+describe('Inspect: CSS nesting', () => {
+  it('a style rule that carries a (nesting) cssRules list is still scanned for variables', async () => {
+    const t = await boot();
+    const proto = t.win.CSSStyleRule && t.win.CSSStyleRule.prototype;
+    if (!proto) throw new Error('premise broken: jsdom has no CSSStyleRule');
+    // What Chrome does with CSS nesting: every style rule has a cssRules list.
+    Object.defineProperty(proto, 'cssRules', { configurable: true, get() { return []; } });
+    try {
+      const v = t.se.discoverCSSVariables(t.el('a')).find((x) => x.name === '--card-pad');
+      expect(v).toBeTruthy();
+      expect(v.scopeSelector).not.toBe(':root');
+    } finally {
+      delete proto.cssRules;
+    }
+  });
+});
+
+describe('Inspect: round-4 fixes', () => {
+  const ev = (t, type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+  const dragSE = (t) => {
+    t.handle('se').dispatchEvent(ev(t, 'pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev(t, 'pointermove', 261, 119));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
+  };
+  const sentEdits = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit').map((m) => m.data);
+  const scoped = (t) => (t.win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '';
+
+  it('a row reset in Hover clears the hover edit, not the base style', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope(':hover');
+    const input = t.root.querySelector('#__devtool-palette [data-palette-ctl="padding"] input');
+    input.value = '30';
+    input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    await tick(10);
+    expect(scoped(t)).toContain('padding: 30px');
+    t.el('a').style.setProperty('opacity', '0.8'); // the page's own inline value, not agnt's
+    const reset = t.panel().querySelector('[data-property-row="padding"] button[title="Reset to original"]');
+    expect(reset).not.toBeNull();
+    reset.click();
+    expect(scoped(t)).not.toContain('padding: 30px');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.el('a').style.opacity).toBe('0.8');
+  });
+
+  it('em is the element\'s font size and % the parent\'s width when switching units', async () => {
+    const t = await boot();
+    t.el('h').getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 55, right: 400, bottom: 55 });
+    t.se.open(t.el('h'));
+    await tick(10);
+    const ctl = t.se.renderControl('padding-left', '25px', () => {});
+    const unit = ctl.querySelector('select');
+    const num = ctl.querySelector('input[type=number]');
+    unit.value = 'em';
+    unit.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    expect(num.value).toBe('0.5'); // 25px / 50px font size
+  });
+
+  it('a hex typed into a colour field is sent as hex', async () => {
+    const t = await boot();
+    let out = '';
+    const ctl = t.se.renderControl('color', 'rgb(1, 2, 3)', (v) => { out = v; });
+    const hex = ctl.querySelector('input[type=text]');
+    hex.value = '#1B2A4A';
+    hex.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(out).toBe('#1b2a4a');
+  });
+
+  it('a source rule that styles other elements says how many', async () => {
+    const t = await boot();
+    const src = t.se.authoredSource(t.el('a'), 'padding', '');
+    expect(src.selector).toBe('.card');
+    expect(src.shared).toBe(1); // #b.card too
+  });
+
+  it('undoing a first move asks to remove the transform', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.handle('move').dispatchEvent(ev(t, 'pointerdown', 120, 60));
+    t.win.document.dispatchEvent(ev(t, 'pointermove', 160, 60));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 60 }));
+    t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    const last = sentEdits().at(-1);
+    expect(last.revert).toBe(true);
+    expect(last.deltas.transform).toBe('none');
+  });
+
+  it('a resize while editing a width goes into that @media rule', async () => {
+    const t = await boot();
+    t.win.innerWidth = 768;
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.se.setScope('max');
+    dragSE(t);
+    expect(scoped(t)).toContain('@media (max-width: 767px)');
+    expect(scoped(t)).toContain('width: 240px');
+    expect(sentEdits().at(-1).scope).toBe('@media (max-width: 767px)');
+  });
+
+  it('Reset All after a resize sends the AI the earlier size as an undo', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    dragSE(t);
+    press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
+    const last = sentEdits().at(-1);
+    expect(last.revert).toBe(true);
+    expect(last.deltas.width).toBe('200px');
+  });
+
+  it('the palette steps aside during a drag; a frame outlines the selection', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const pal = t.root.querySelector('#__devtool-palette');
+    t.handle('se').dispatchEvent(ev(t, 'pointerdown', 220, 100));
+    expect(pal.style.opacity).toBe('0');
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 220, clientY: 100 }));
+    expect(pal.style.opacity).toBe('');
+    const frame = t.root.querySelector('[data-transform-frame]');
+    expect(frame && frame.style.display).toBe('block');
+  });
+
+  it('padding gets one four-side row', async () => {
+    const t = await boot();
+    const rows = t.se.extractComputedStyles(t.el('cta')).filter((e) => e.category === 'Spacing').map((e) => e.property);
+    expect(rows[0]).toBe('padding');
   });
 });

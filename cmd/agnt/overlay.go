@@ -694,6 +694,8 @@ type styleSource struct {
 	// None: no readable stylesheet rule sets the property (inherited or the
 	// browser default).
 	None bool
+	// Shared is how many other elements the rule also styles.
+	Shared int
 }
 
 // styleElement is what the element is, for finding it in the source.
@@ -760,6 +762,9 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				ss.Via = getStr(src, "via")
 				ss.Base, _ = src["base"].(bool)
 				ss.None, _ = src["none"].(bool)
+				if n, ok := src["shared"].(float64); ok {
+					ss.Shared = int(n)
+				}
 				if n, ok := src["unreadable"].(float64); ok {
 					ss.Unreadable = int(n)
 				}

@@ -40,11 +40,14 @@ an element under them can be picked.
   the rest), and the panel's title names the element by tag and classes
   (`h1.hero-title`).
 - **Tokens**: a row whose property has fitting design tokens (colours for a
-  colour, spacing tokens for padding and gaps, and so on) has a small ◇ menu;
-  pick a token to apply `var(--token)`. A colour field also takes
+  colour, spacing tokens for padding and gaps, and so on) has a small
+  **token** menu; pick a token to apply `var(--token)`. A colour field also takes
   `var(--token)` typed in. The page's tokens are in the folded
   **CSS Variables** group; editing one there changes every element that uses
   it.
+- **Padding and margin** each have one row with all four sides (linked or
+  not) above the per-side rows. Switching a value's unit converts it against
+  this element: em from its font size, % from its parent's width.
 - **Flex and grid**: a container's **Layout** group lists direction, wrap,
   `justify-content`, `align-items`, `align-self`, `gap` and the grid
   properties it uses.
@@ -93,6 +96,8 @@ style-edit: html > body > main > section > h1
 - **token** names the design token whose value the new one equals, so your
   assistant can write `var(--ink)` instead of a raw colour. A resize that
   snapped to a size token says so too.
+- When the rule also styles other elements, a **shared** line says how many,
+  since the page preview changed only this one.
 - When the value was written through a shorthand (`background: var(--x)`),
   the rule line names the shorthand. A hover or focus edit names the page's
   `:hover` rule, or says there is none yet. A property no rule sets says so.

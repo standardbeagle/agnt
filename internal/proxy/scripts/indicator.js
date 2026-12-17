@@ -3896,6 +3896,7 @@
                 ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value + (sc.source.important ? ' !important' : '') +
                 (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
                 (sc.source.base ? '; there is no ' + sc.scope + ' rule for it yet' : ''));
+              if (sc.source.shared) parts.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
             } else if (sc.source && sc.source.none) {
               parts.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
             }

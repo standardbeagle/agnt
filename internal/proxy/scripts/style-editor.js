@@ -1186,10 +1186,11 @@
     for (var ri = 0; ri < rules.length; ri++) {
       var rule = rules[ri];
 
-      // Handle nested rules (@media, @supports, @layer, etc.)
-      if (rule.cssRules) {
+      // Handle nested rules (@media, @supports, @layer, CSS nesting). With
+      // CSS nesting every style rule has a cssRules list (usually empty), so
+      // a style rule is scanned itself as well as its nested rules.
+      if (rule.cssRules && rule.cssRules.length) {
         scanRules(rule.cssRules, ancestors, found);
-        continue;
       }
 
       // Only process style rules with selectors
@@ -1289,9 +1290,8 @@
     function scanRulesForUsage(rules) {
       for (var ri = 0; ri < rules.length; ri++) {
         var rule = rules[ri];
-        if (rule.cssRules) {
+        if (rule.cssRules && rule.cssRules.length) {
           scanRulesForUsage(rule.cssRules);
-          continue;
         }
         if (rule.type !== CSSRule.STYLE_RULE) continue;
         var rs = rule.style;
@@ -1625,6 +1625,24 @@
       });
     }
 
+    // The four-side shorthands a design panel edits as one box: padding and
+    // margin get a row of their own (top right bottom left, linked or not)
+    // when any side is set, above the per-side rows.
+    var shorthandRows = [['padding', 'Spacing'], ['margin', 'Spacing']];
+    for (var shi = 0; shi < shorthandRows.length; shi++) {
+      var shp = shorthandRows[shi][0], shc = shorthandRows[shi][1];
+      var anySet = false;
+      for (var sgi = 0; sgi < groups[shc].length; sgi++) {
+        if (groups[shc][sgi].property.indexOf(shp + '-') === 0 && !groups[shc][sgi].isDefault) { anySet = true; break; }
+      }
+      if (!anySet) continue;
+      var shv = computed.getPropertyValue(shp);
+      if (!shv) {
+        shv = ['top', 'right', 'bottom', 'left'].map(function(sd) { return computed.getPropertyValue(shp + '-' + sd) || '0px'; }).join(' ');
+      }
+      groups[shc].push({ category: shc, property: shp, value: shv.trim(), isDefault: false });
+    }
+
     // Flatten in category order; within a category, in the order a design
     // panel shows them (DESIGN_ORDER), then alphabetical.
     var result = [];
@@ -1652,7 +1670,7 @@
     'grid-template-columns', 'grid-template-rows', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'aspect-ratio', 'box-sizing',
     'position', 'top', 'right', 'bottom', 'left', 'z-index', 'overflow', 'overflow-x', 'overflow-y',
-    'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
     'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'color', 'text-align', 'text-transform', 'text-decoration-line',
     'background-color', 'background-image',
     'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
@@ -1717,9 +1735,8 @@
   function scanRulesForImportant(rules, element, result) {
     for (var ri = 0; ri < rules.length; ri++) {
       var rule = rules[ri];
-      if (rule.cssRules) {
+      if (rule.cssRules && rule.cssRules.length) {
         scanRulesForImportant(rule.cssRules, element, result);
-        continue;
       }
       if (rule.type !== CSSRule.STYLE_RULE) continue;
       var ruleStyle = rule.style;
@@ -2079,6 +2096,13 @@
     }
     delete best.spec;
     delete best.order;
+    // How many other elements the same rule styles: editing a shared rule
+    // changes them too, which the page preview (one element) does not show.
+    try {
+      var countSel = stateScope ? best.selector.split(stateScope).join('') : best.selector;
+      var n = document.querySelectorAll(countSel || '*').length;
+      if (n > 1) best.shared = n - 1;
+    } catch (e) { /* a selector querySelectorAll cannot take */ }
     return best;
   }
 
@@ -2130,11 +2154,11 @@
     sel.title = 'Use a design token';
     sel.setAttribute('aria-label', 'Design token for ' + property);
     sel.dataset.tokenFor = property;
-    sel.style.cssText = 'max-width: 22px; font-size: 11px; padding: 0; border: 1px solid ' + TOKENS.colors.border +
+    sel.style.cssText = 'max-width: 58px; font-size: 11px; padding: 0 2px; border: 1px solid ' + TOKENS.colors.border +
       '; border-radius: ' + TOKENS.radius.sm + '; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; flex-shrink: 0; cursor: pointer';
     var first = document.createElement('option');
     first.value = '';
-    first.textContent = '\u25C7';
+    first.textContent = 'token';
     sel.appendChild(first);
     for (var i = 0; i < toks.length; i++) {
       var o = document.createElement('option');
@@ -2369,6 +2393,16 @@
       else mount.appendChild(forcedEl);
     }
     if (forcedEl) forcedEl.textContent = forcedCss;
+  }
+
+  // scopeResize puts a resize made while editing a state or a width into
+  // that scoped preview rule (transform.js calls it on release).
+  function scopeResize(element, props) {
+    var label = editScopeLabel();
+    if (label === 'inline' || !element || !props) return;
+    for (var k in props) {
+      if (Object.prototype.hasOwnProperty.call(props, k)) setScopedValue(element, label, k, props[k]);
+    }
   }
 
   // pageStateCss copies the declarations of the page's rules for `pseudo`
@@ -2759,13 +2793,29 @@
     var element = state.selectedElement;
     if (!element) return;
 
+    // In a state or width scope the row's reset undoes that scoped edit.
+    var scope = editScopeLabel();
+    if (scope !== 'inline') {
+      setScopedValue(element, scope, property, '');
+      delete state.originalValues[property + '|' + scope];
+      for (var si = state.changes.length - 1; si >= 0; si--) {
+        if (state.changes[si].property === property && state.changes[si].scope === scope) { state.changes.splice(si, 1); break; }
+      }
+      updateAttachButton();
+      return;
+    }
+
     var key = property + '|inline';
-    var hadInline = state.originalValues[key] ? state.originalValues[key].inline : '';
-    if (state.originalValues[key]) {
+    var orig = state.originalValues[key];
+    var rec = writtenRecord(element, property);
+    if (orig) {
       delete state.originalValues[key];
     }
 
-    // Put back what the element had before agnt's edit, not nothing.
+    // Put back what the element had before agnt's edit, not nothing; and
+    // leave alone an inline value agnt never wrote.
+    var hadInline = orig ? orig.inline : (rec ? rec.origInline : null);
+    if (hadInline === null) return;
     if (hadInline) element.style.setProperty(property, hadInline);
     else element.style.removeProperty(property);
 
@@ -2992,6 +3042,7 @@
           // A token menu: the page's design tokens that fit this property.
           var tokSel = tokenSelect(entry.property, function(v) {
             applyInlineStyleEdit(entry.property, v);
+            refreshRowForProperty(entry.property);
             dot.style.display = 'inline-block';
             resetBtn.style.display = 'inline-block';
             section.updateChanged(countCategoryChanges(entries));
@@ -3519,6 +3570,14 @@
         if (typeof onChange === 'function') onChange(hexInput.value.trim());
         return;
       }
+      // A hex typed in is sent as typed, not converted to rgb().
+      var typedHex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexInput.value.trim()) ? hexInput.value.trim().toLowerCase() : '';
+      if (typedHex && !hasAlpha) {
+        var tp = parseColor(typedHex);
+        if (tp) { parsed = tp; syncControls(parsed); }
+        if (typeof onChange === 'function') onChange(typedHex);
+        return;
+      }
       var newParsed = parseColor(hexInput.value);
       if (newParsed) {
         if (hasAlpha) {
@@ -3645,11 +3704,32 @@
   // Convert a numeric value from one unit to another.
   // Both units must be keys in UNIT_PX_FACTORS.
   // For '%' conversion, the value is kept as-is (no meaningful px equivalent).
-  function convertUnit(value, fromUnit, toUnit) {
+  // unitPx: how many px one `unit` is for the selected element and
+  // property: rem from the root's font size, em from the element's own (its
+  // parent's for font-size), % from the parent's width (its font size for
+  // font-size, its own for line-height).
+  function unitPx(unit, property) {
+    var el = state.selectedElement;
+    var fs = function(n) { try { return parseFloat(getComputedStyle(n).fontSize) || 16; } catch (e) { return 16; } };
+    if (unit === 'px' || !unit) return 1;
+    if (unit === 'rem') return fs(document.documentElement);
+    if (!el) return UNIT_PX_FACTORS[unit] || 1;
+    var parent = el.parentElement || document.documentElement;
+    if (unit === 'em') return property === 'font-size' ? fs(parent) : fs(el);
+    if (unit === '%') {
+      if (property === 'font-size') return fs(parent) / 100;
+      if (property === 'line-height') return fs(el) / 100;
+      var w = parent.getBoundingClientRect ? parent.getBoundingClientRect().width : 0;
+      return w > 0 ? w / 100 : 1;
+    }
+    return UNIT_PX_FACTORS[unit] || 1;
+  }
+
+  function convertUnit(value, fromUnit, toUnit, property) {
     if (fromUnit === toUnit) return value;
     // Convert to px first, then to target unit
-    var pxValue = value * (UNIT_PX_FACTORS[fromUnit] || 1);
-    var result = pxValue / (UNIT_PX_FACTORS[toUnit] || 1);
+    var pxValue = value * unitPx(fromUnit, property);
+    var result = pxValue / unitPx(toUnit, property);
     // Round to avoid floating point noise
     return Math.round(result * 100) / 100;
   }
@@ -4058,7 +4138,7 @@
     if (unitSelect) {
       unitSelect.addEventListener('change', function() {
         var newUnit = unitSelect.value;
-        numValue = convertUnit(numValue, currentUnit, newUnit);
+        numValue = convertUnit(numValue, currentUnit, newUnit, property);
         currentUnit = newUnit;
 
         // Recalculate range heuristics scaled to the new unit
@@ -4403,7 +4483,7 @@
     unitSelect.addEventListener('change', function() {
       var newUnit = unitSelect.value;
       for (var si = 0; si < 4; si++) {
-        sideValues[si] = convertUnit(sideValues[si], currentUnit, newUnit);
+        sideValues[si] = convertUnit(sideValues[si], currentUnit, newUnit, property);
         sideInputs[si].value = String(sideValues[si]);
       }
       currentUnit = newUnit;
@@ -4710,11 +4790,27 @@
         orig.scopeElement.style.removeProperty(name);
       }
     }
-    // A resize preview on the selected element goes too.
+    // A resize preview on the selected element goes too. Resizes were sent
+    // when they were made, so the AI gets the size from before the first of
+    // them, marked as an undo.
     try {
-      var rstore = window.__devtool_override_store;
-      var roid = state.selectedElement && state.selectedElement.getAttribute('data-devtool-oid');
-      if (rstore && roid && rstore.read(roid)) rstore.pop(roid);
+      var rel = state.selectedElement;
+      var first = null, props = {};
+      for (var ri = state.history.length - 1; ri >= 0; ri--) {
+        var he = state.history[ri];
+        if (!he.resize || he.element !== rel) continue;
+        first = he;
+        for (var pk in (he.props || {})) props[pk] = he.props[pk];
+        state.history.splice(ri, 1);
+      }
+      var tr = window.__devtool_transform;
+      if (first && tr && typeof tr.revert === 'function') {
+        tr.revert(rel, first.oid, first.prevRule, first.before, props);
+      } else {
+        var rstore = window.__devtool_override_store;
+        var roid = rel && rel.getAttribute('data-devtool-oid');
+        if (rstore && roid && rstore.read(roid)) rstore.pop(roid);
+      }
     } catch (e) { /* no store */ }
     state.originalValues = {};
     state.changes = [];
@@ -5635,6 +5731,7 @@
     authoredSource: authoredSource,
     authoredSourceFor: authoredSourceFor,
     undo: undo,
+    scopeResize: scopeResize,
     setScope: setScope,
     editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,

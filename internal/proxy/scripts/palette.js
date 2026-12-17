@@ -980,6 +980,14 @@
       show(e.detail.element);
     };
     document.addEventListener('devtool:palette-show', state.selectionListener);
+    // A handle drag grows the element under the palette: step aside until
+    // it ends, then find a clear place again.
+    document.addEventListener('devtool:transform-drag', function(e) {
+      if (!state.paletteEl || !e || !e.detail) return;
+      state.paletteEl.style.opacity = e.detail.on ? '0' : '';
+      state.paletteEl.style.pointerEvents = e.detail.on ? 'none' : '';
+      if (!e.detail.on) scheduleReposition();
+    });
     // A resize-handle release (transform.js) changes the element's box: the
     // palette moves off it instead of ending up on top of the new size.
     document.addEventListener('devtool:transform-resized', function(e) {
@@ -1022,7 +1030,8 @@
       // re-dispatch and create a feedback loop.
       // An empty value (an undo back to no inline style) shows what the
       // element shows now, as the fields do when the palette opens.
-      var shownV = value || computedValue(state.selectedElement, descriptor.prop);
+      // A token (var(--x)) or nothing shows as the value it resolves to.
+      var shownV = value && !/^var\(/.test(String(value)) ? value : computedValue(state.selectedElement, descriptor.prop);
       if (input.tagName === 'INPUT' && input.type === 'number') {
         var stripped = parseFloat(shownV);
         if (descriptor.prop === 'lineHeight' && /px$/.test(String(shownV))) {

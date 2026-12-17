@@ -147,7 +147,8 @@ func TestFormatDesignEditText_MoveAsksForLayout(t *testing.T) {
 		"metadata": map[string]interface{}{"tag": "div"},
 	})
 	result := formatDesignEditText(event)
-	assertContains(t, result, "**Move:** the element was dragged by 24px, 0px (x, y). The translate is only the preview: make the layout put it there")
+	assertContains(t, result, "**Move:** the element now sits 24px, 0px (x, y) from where it started, counting every move so far")
+	assertContains(t, result, "The translate is only the preview: make the layout put it there")
 }
 
 func TestFormatDesignEditText_Revert(t *testing.T) {
@@ -346,6 +347,8 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 				"source": map[string]interface{}{"selector": ".cta", "sheet": "/styles.css", "value": "#f26b1d", "base": true}},
 			map[string]interface{}{"property": "letter-spacing", "scope": "inline", "original": "normal", "current": "0.5px",
 				"source": map[string]interface{}{"selector": "", "none": true}},
+			map[string]interface{}{"property": "padding-top", "scope": "inline", "original": "18px", "current": "24px",
+				"source": map[string]interface{}{"selector": ".steps article", "sheet": "/styles.css", "value": "18px", "shared": float64(2)}},
 		},
 	}
 	info := attachmentInfo{Type: "style-edit", Selector: "a.cta"}
@@ -354,6 +357,7 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
 	assertContains(t, result, "    rule: .cta in /styles.css sets background-color: #f26b1d; there is no :hover rule for it yet\n")
 	assertContains(t, result, "    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
+	assertContains(t, result, "    shared: that rule also styles 2 other element(s); the user saw only this one change.")
 }
 
 // A state or breakpoint edit says where it applies, so the AI writes a

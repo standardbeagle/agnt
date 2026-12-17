@@ -109,7 +109,8 @@
           var px = toPx(val, rootPx);
           if (px != null) {
             out.push(px);
-            if (!out.names[px]) out.names[px] = name;
+            // Only a token named for a size is offered for a width/height.
+            if (!out.names[px] && /size|width|height|media|w-|h-|container|screen|col|max|min/i.test(name)) out.names[px] = name;
           }
         }
       }
@@ -188,6 +189,14 @@
       'z-index: ' + Z_INDEX
     ].join(';');
 
+    // A thin frame around the selection, like a design tool's, under the
+    // handles and never in the pointer's way.
+    var frame = document.createElement('div');
+    frame.dataset.transformFrame = 'true';
+    frame.style.cssText = 'position: fixed; box-sizing: border-box; border: 1px solid #2563eb; pointer-events: none; display: none';
+    container.appendChild(frame);
+    state.frame = frame;
+
     HANDLES.forEach(function(def) {
       var h = makeHandle(def);
       state.handles[def.key] = h;
@@ -245,6 +254,23 @@
   function showHandles() {
     eachHandle(function(h) { h.style.display = 'block'; });
     if (state.moveGrip) state.moveGrip.style.display = 'block';
+    if (state.frame) state.frame.style.display = 'block';
+    watchMoves();
+  }
+
+  // watchMoves keeps the handles on the box when the page moves it without
+  // a size change (a sibling grows, content loads above): a light check of
+  // the box each 200ms while something is selected.
+  function watchMoves() {
+    if (state.moveTimer) return;
+    var last = '';
+    state.moveTimer = setInterval(function() {
+      if (!state.element) { clearInterval(state.moveTimer); state.moveTimer = null; return; }
+      if (state.dragging) return;
+      var r = state.element.getBoundingClientRect();
+      var key = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
+      if (key !== last) { last = key; scheduleReposition(); }
+    }, 200);
   }
 
   function hide() {
@@ -256,6 +282,8 @@
     observeSize(null);
     eachHandle(function(h) { h.style.display = 'none'; });
     if (state.moveGrip) state.moveGrip.style.display = 'none';
+    if (state.frame) state.frame.style.display = 'none';
+    if (state.moveTimer) { clearInterval(state.moveTimer); state.moveTimer = null; }
   }
 
   function eachHandle(fn) {
@@ -273,6 +301,12 @@
       return;
     }
     var rect = state.element.getBoundingClientRect();
+    if (state.frame) {
+      state.frame.style.left = rect.left + 'px';
+      state.frame.style.top = rect.top + 'px';
+      state.frame.style.width = rect.width + 'px';
+      state.frame.style.height = rect.height + 'px';
+    }
     HANDLES.forEach(function(def) {
       var h = state.handles[def.key];
       if (!h) return;
@@ -337,6 +371,9 @@
       props: null
     };
 
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:transform-drag', { detail: { on: true, element: state.element } }));
+    } catch (e) { /* the palette stays where it is */ }
     try { handleEl.setPointerCapture(ev.pointerId); } catch (e) { /* non-fatal */ }
     capture = { el: handleEl, pointerId: ev.pointerId };
     document.addEventListener('pointermove', onDragMove, true);
@@ -365,6 +402,9 @@
     var d = state.dragging;
     teardownDragListeners();
     removeReadout();
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:transform-drag', { detail: { on: false, element: state.element } }));
+    } catch (e) { /* nothing to restore */ }
     if (!d) return;
     state.dragging = null;
 
@@ -579,6 +619,13 @@
     var clientId = newClientId();
     var label = describeEdit(state.selector, cs);
 
+    // While the style editor edits a state or a width, the resize belongs
+    // there: its preview moves from the base override into that scoped rule.
+    var scope = editScope();
+    var se = window.__devtool_style_editor;
+    if (scope && scope !== 'inline' && se && typeof se.scopeResize === 'function') {
+      try { se.scopeResize(state.element, d.props); store.pop(oid); if (d.prevRule) store.upsert(oid, d.prevRule); } catch (e) { /* keep the base preview */ }
+    }
     var sent = core.send('design_edit', {
       client_id: clientId,
       selector: state.selector,
@@ -589,7 +636,7 @@
       computedAfter: { width: cs.width, height: cs.height },
       sources: d.sources,
       tokens: sizeTokens(deltas, d.dimCandidates),
-      scope: editScope(),
+      scope: scope,
       metadata: buildMetadata(state.element)
     });
     if (!sent) {
@@ -619,7 +666,7 @@
     var deltas = {};
     for (var k in (props || {})) {
       if (!Object.prototype.hasOwnProperty.call(props, k)) continue;
-      deltas[k] = prevRule && prevRule[k] ? prevRule[k] : (before && before[k] ? before[k] : '');
+      deltas[k] = prevRule && prevRule[k] ? prevRule[k] : (before && before[k] ? before[k] : (k === 'transform' ? 'none' : ''));
     }
     scheduleReposition();
     if (!core || !core.send) return true;
