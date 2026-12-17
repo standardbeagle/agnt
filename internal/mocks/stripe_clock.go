@@ -110,7 +110,7 @@ func (s *stripe) planSub(sub object) {
 			})
 		}
 		s.schedule(line, end, "trial ends "+id, func() { s.trialEnds(sub, end, line) })
-	case "active", "past_due":
+	case "active", "past_due", "unpaid":
 		end := periodEnd(sub)
 		key := fmt.Sprintf("renew:%d", end)
 		if end == 0 || sub["_planned"] == key {
@@ -118,11 +118,14 @@ func (s *stripe) planSub(sub object) {
 		}
 		sub["_planned"] = key
 		s.schedule(line, end, "renewal "+id, func() {
-			if periodEnd(sub) != end || str(sub["test_clock"]) != line || sub["status"] != "active" && sub["status"] != "past_due" {
+			if periodEnd(sub) != end || str(sub["test_clock"]) != line {
 				return // moved on, ended, or replanned
 			}
-			s.renew(sub)
-			s.planSub(sub)
+			delete(sub, "_planned")
+			switch sub["status"] {
+			case "active", "past_due", "unpaid":
+				s.renewPeriod(sub, true)
+			}
 		})
 	}
 }
@@ -146,6 +149,7 @@ func (s *stripe) trialEnds(sub object, end int64, line string) {
 	if sub["status"] != "trialing" || toInt(sub["trial_end"]) != end || str(sub["test_clock"]) != line {
 		return
 	}
+	delete(sub, "_planned")
 	if s.subPM(sub) == "" {
 		switch dig(sub, "trial_settings", "end_behavior", "missing_payment_method") {
 		case "cancel":
@@ -159,17 +163,27 @@ func (s *stripe) trialEnds(sub object, end int64, line string) {
 			s.emit("customer.subscription.updated", sub, object{"status": "trialing"})
 			return
 		}
-		// create_invoice: the new period starts, its invoice can't be paid.
-		s.renew(sub)
-		if sub["status"] == "active" {
-			sub["status"] = "past_due"
-			s.emit("customer.subscription.updated", sub, object{"status": "active"})
-		}
-		s.planSub(sub)
-		return
 	}
-	s.renew(sub)
-	s.planSub(sub)
+	s.renewPeriod(sub, true)
+}
+
+// planFinalization collects a scheduled invoice using the payment method
+// available when the draft window closes.
+func (s *stripe) planFinalization(inv object) {
+	line := str(inv["test_clock"])
+	at := toInt(inv["automatically_finalizes_at"])
+	s.schedule(line, at, "finalize "+str(inv["id"]), func() {
+		sub := s.get(str(inv["_sub"]), "subscription")
+		if sub == nil || str(inv["test_clock"]) != line || inv["status"] != "draft" || inv["automatically_finalizes_at"] != at {
+			return
+		}
+		if inv["auto_advance"] != true || sub["status"] != "active" && sub["status"] != "past_due" {
+			inv["automatically_finalizes_at"] = nil
+			return
+		}
+		s.finalize(inv)
+		s.autoPay(inv)
+	})
 }
 
 // dunning plans what follows a failed renewal payment: the next retry on the
@@ -180,7 +194,6 @@ func (s *stripe) dunning(inv, pi object) (exhausted bool) {
 	if sub == nil {
 		return false
 	}
-	line := str(sub["test_clock"])
 	now := s.now()
 	if inv["_first_fail"] == nil {
 		inv["_first_fail"] = now
@@ -204,9 +217,18 @@ func (s *stripe) dunning(inv, pi object) (exhausted bool) {
 		return true
 	}
 	inv["next_payment_attempt"] = next
+	s.planRetry(inv)
+	return false
+}
+
+// Moving an invoice to another clock preserves the original retry deadline.
+func (s *stripe) planRetry(inv object) {
+	line := str(inv["test_clock"])
+	next := toInt(inv["next_payment_attempt"])
 	invID := str(inv["id"])
 	s.schedule(line, next, "retry "+invID, func() {
-		if inv["status"] != "open" || str(sub["test_clock"]) != line || toInt(inv["next_payment_attempt"]) != next {
+		sub := s.get(str(inv["_sub"]), "subscription")
+		if sub == nil || sub["status"] != "past_due" || inv["status"] != "open" || str(sub["test_clock"]) != line || toInt(inv["next_payment_attempt"]) != next {
 			return
 		}
 		pm := s.subPM(sub)
@@ -221,9 +243,8 @@ func (s *stripe) dunning(inv, pi object) (exhausted bool) {
 			}
 			return
 		}
-		s.payInvoice(inv, pm, true, false)
+		s.autoPay(inv)
 	})
-	return false
 }
 
 // exhausted is the account's outcome once every retry has failed.
@@ -271,6 +292,20 @@ func (s *stripe) createClock(q *Req) Reply {
 	s.emit("test_helpers.test_clock.created", c, nil)
 	if cus != nil {
 		cus["test_clock"] = c["id"]
+		defer s.on(str(c["id"]))()
+		for _, oid := range s.order {
+			inv := s.get(oid, "invoice")
+			if inv == nil || inv["customer"] != cus["id"] {
+				continue
+			}
+			inv["test_clock"] = c["id"]
+			if inv["status"] == "open" && inv["next_payment_attempt"] != nil {
+				s.planRetry(inv)
+			}
+			if inv["status"] == "draft" && inv["automatically_finalizes_at"] != nil {
+				s.planFinalization(inv)
+			}
+		}
 		for _, sub := range s.subsOf(str(cus["id"])) {
 			sub["test_clock"], sub["_planned"] = c["id"], nil
 			s.planSub(sub)
@@ -332,7 +367,7 @@ func (s *stripe) advanceLimit(c object) (int64, string) {
 			if rec == nil {
 				continue
 			}
-			if l := addPeriod(addPeriod(frozen, rec), rec); !found || l < limit {
+			if l := periodAt(frozen, rec, 2); !found || l < limit {
 				limit, found = l, true
 				why = fmt.Sprintf("two intervals of the shortest subscription on the clock (%v %v)", rec["interval_count"], rec["interval"])
 			}
@@ -353,6 +388,9 @@ func (s *stripe) advanceClock(q *Req) Reply {
 	}
 	if !ok {
 		return s.missing("frozen_time")
+	}
+	if c["status"] == "internal_failure" {
+		return s.Fail(q, FailUnsupported, 501, "agnt mock: this test clock stopped at the scheduled job limit")
 	}
 	if c["status"] != "ready" {
 		return s.err(400, "invalid_request_error", "", "", "agnt mock: the test clock is still advancing. Wait for test_helpers.test_clock.ready, or poll the clock until its status is ready")
@@ -377,19 +415,23 @@ func (s *stripe) advanceClock(q *Req) Reply {
 	return s.done(q, c)
 }
 
-// runClock runs the clock's work due by to, in time order, then marks it
-// ready. The caller holds the service's lock.
+// runClock runs jobs in time order, stopping at the last completed job if
+// the cap is reached. The caller holds the service's lock.
 func (s *stripe) runClock(c object, to int64) {
 	line := str(c["id"])
-	prev := s.at
-	s.srv.runDue(line, to, func(at int64) {
+	defer s.on(line)()
+	_, stopped := s.srv.runDue(line, to, func(at int64) {
 		s.at = at
 		c["frozen_time"] = at
 	})
+	if stopped {
+		c["status"], c["status_details"] = "internal_failure", object{}
+		s.emit("test_helpers.test_clock.internal_failure", c, nil)
+		return
+	}
 	s.at = to
 	c["frozen_time"], c["status"], c["status_details"] = to, "ready", object{}
 	s.emit("test_helpers.test_clock.ready", c, nil)
-	s.at = prev
 }
 
 func (s *stripe) deleteClock(q *Req) Reply {
@@ -400,9 +442,15 @@ func (s *stripe) deleteClock(q *Req) Reply {
 	}
 	// Deleting the clock deletes its customers and their subscriptions
 	// (same page). Nothing more is sent for them.
-	for _, oid := range slices.Clone(s.order) {
+	customers := map[string]bool{}
+	for _, oid := range s.order {
+		if o := s.get(oid, "customer"); o != nil && o["test_clock"] == id {
+			customers[oid] = true
+		}
+	}
+	for _, oid := range s.order {
 		o := s.objs[oid]
-		if o != nil && o["test_clock"] == id && o["object"] != clockKind {
+		if o != nil && (o["test_clock"] == id || customers[str(o["customer"])]) {
 			delete(s.objs, oid)
 		}
 	}

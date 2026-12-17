@@ -445,6 +445,7 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 	if cs["status"] != "open" {
 		return "This checkout session is no longer open."
 	}
+	defer s.on(s.lineOf(str(cs["customer"])))()
 	kind := orDefault(c.kind, "card")
 	if !slices.Contains(strs(asList(cs["payment_method_types"])), kind) {
 		return "This checkout session does not take " + kind + "; its payment_method_types are " + strings.Join(strs(asList(cs["payment_method_types"])), ", ") + "."
@@ -510,7 +511,11 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 			items = append(items, object{"price": dig(l, "price", "id"), "quantity": dig(l, "quantity")})
 		}
 		d := asMap(cs["_sub_data"])
-		sub := s.newSub(cus, items, str(pm["id"]), atoi(str(d["trial_period_days"])))
+		var trialEnd int64
+		if days := int64(atoi(str(d["trial_period_days"]))); days > 0 {
+			trialEnd = s.now() + days*86400
+		}
+		sub := s.newSub(cus, items, str(pm["id"]), trialEnd)
 		if m := asMap(d["metadata"]); m != nil {
 			sub["metadata"] = m
 		}
@@ -518,6 +523,7 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 			s.endSub(sub)
 			return str(dig(bad.Body, "error", "message"))
 		}
+		s.planSub(sub)
 		cs["subscription"], cs["invoice"] = sub["id"], sub["latest_invoice"]
 	}
 	cs["customer"], cs["status"], cs["url"], cs["payment_status"] = orNil(cus), "complete", nil, "paid"
@@ -535,7 +541,12 @@ func (s *stripe) paySession(cs object, c *testCard, email string, authed bool) s
 // --- subscriptions and invoices ---------------------------------------
 
 func addPeriod(t int64, rec object) int64 {
-	n := int(toInt(rec["interval_count"]))
+	return periodAt(t, rec, 1)
+}
+
+// Count from the anchor so a short February never shifts later periods.
+func periodAt(t int64, rec object, periods int64) int64 {
+	n := int(toInt(rec["interval_count"]) * periods)
 	at := time.Unix(t, 0).UTC()
 	switch rec["interval"] {
 	case "day":
@@ -543,7 +554,7 @@ func addPeriod(t int64, rec object) int64 {
 	case "week":
 		return at.AddDate(0, 0, 7*n).Unix()
 	case "year":
-		return at.AddDate(n, 0, 0).Unix()
+		n *= 12
 	}
 	// The last day of a short month, not the first days of the next.
 	next := at.AddDate(0, n, 0)
@@ -553,7 +564,7 @@ func addPeriod(t int64, rec object) int64 {
 	return next.Unix()
 }
 
-func (s *stripe) newSub(cus string, items []any, pm string, trial int) object {
+func (s *stripe) newSub(cus string, items []any, pm string, trialEnd int64) object {
 	now := s.now()
 	id := s.id("sub_")
 	var data []any
@@ -565,8 +576,8 @@ func (s *stripe) newSub(cus string, items []any, pm string, trial int) object {
 		}
 		cur = str(p["currency"])
 		end := addPeriod(now, asMap(p["recurring"]))
-		if trial > 0 {
-			end = now + int64(trial)*86400
+		if trialEnd != 0 {
+			end = trialEnd
 		}
 		qty := int64(1)
 		if n := toInt(dig(it, "quantity")); n > 0 {
@@ -576,8 +587,8 @@ func (s *stripe) newSub(cus string, items []any, pm string, trial int) object {
 			"discounts": []any{}, "metadata": object{}, "price": clone(p), "quantity": qty, "subscription": id, "tax_rates": []any{}})
 	}
 	var ts, te any
-	if trial > 0 {
-		ts, te = now, now+int64(trial)*86400
+	if trialEnd != 0 {
+		ts, te = now, trialEnd
 	}
 	return s.keep(object{"id": id, "object": "subscription", "application": nil, "application_fee_percent": nil, "automatic_tax": object{"disabled_reason": nil, "enabled": false, "liability": nil},
 		"billing_cycle_anchor": now, "billing_cycle_anchor_config": nil, "billing_mode": object{"type": "flexible"}, "billing_schedules": []any{}, "billing_thresholds": nil, "cancel_at": nil,
@@ -612,6 +623,11 @@ func (s *stripe) createSub(q *Req) Reply {
 			return s.err(400, "invalid_request_error", "", "customer", fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs))
 		}
 	}
+	for _, k := range []string{"billing_cycle_anchor", "cancel_at", "pause_collection"} {
+		if s.arg(q, k) != nil {
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: "+k+" on subscription creation is not supported")
+		}
+	}
 	missingPM := "create_invoice"
 	if v := dig(asMap(s.arg(q, "trial_settings")), "end_behavior", "missing_payment_method"); v != nil {
 		missingPM = str(v)
@@ -623,6 +639,7 @@ func (s *stripe) createSub(q *Req) Reply {
 	if len(items) == 0 {
 		return s.missing("items")
 	}
+	var recurring object
 	for i, it := range items {
 		at := "items[" + str(float64(i)) + "][price]"
 		id := str(dig(it, "price"))
@@ -636,6 +653,11 @@ func (s *stripe) createSub(q *Req) Reply {
 		if p["recurring"] == nil {
 			return s.err(400, "invalid_request_error", "", at, "The price specified is set to `type=one_time` but this field only accepts prices with `type=recurring`.")
 		}
+		rec := asMap(p["recurring"])
+		if recurring != nil && (rec["interval"] != recurring["interval"] || toInt(rec["interval_count"]) != toInt(recurring["interval_count"])) {
+			return s.Fail(q, FailUnsupported, 501, "agnt mock: a subscription whose prices bill on different intervals is not supported")
+		}
+		recurring = rec
 		if n := atoi(str(dig(it, "quantity"))); n > 0 {
 			it.(object)["quantity"] = int64(n)
 		}
@@ -658,9 +680,27 @@ func (s *stripe) createSub(q *Req) Reply {
 		}
 		pm = str(o["id"])
 	}
-	trial, _, bad := s.whole(q, "trial_period_days")
+	days, hasDays, bad := s.whole(q, "trial_period_days")
 	if bad != nil {
 		return *bad
+	}
+	var trialEnd int64
+	if s.arg(q, "trial_end") != nil {
+		if hasDays {
+			return s.err(400, "invalid_request_error", "", "trial_end", "Specify only one of trial_end and trial_period_days.")
+		}
+		if s.text(q, "trial_end") != "now" {
+			end, ok, bad := s.whole(q, "trial_end")
+			if bad != nil {
+				return *bad
+			}
+			if !ok || end <= s.now() {
+				return s.err(400, "invalid_request_error", "", "trial_end", "trial_end must be a future timestamp or now.")
+			}
+			trialEnd = end
+		}
+	} else if days > 0 {
+		trialEnd = s.now() + days*86400
 	}
 	var first int64
 	cur := ""
@@ -681,7 +721,7 @@ func (s *stripe) createSub(q *Req) Reply {
 		return *bad
 	}
 	before := len(s.order)
-	sub := s.newSub(cus, items, pm, int(trial))
+	sub := s.newSub(cus, items, pm, trialEnd)
 	sub["trial_settings"] = object{"end_behavior": object{"missing_payment_method": missingPM}}
 	s.meta(q, sub)
 	sub["description"] = orNil(s.text(q, "description"))
@@ -691,13 +731,13 @@ func (s *stripe) createSub(q *Req) Reply {
 	if save != "" {
 		sub["payment_settings"].(object)["save_default_payment_method"] = save
 	}
-	if s.subPM(sub) == "" && behaviour != "default_incomplete" && trial == 0 {
+	if s.subPM(sub) == "" && behaviour != "default_incomplete" && trialEnd == 0 {
 		s.forget(before)
 		return s.err(400, "invalid_request_error", "resource_missing", "", "This customer has no attached payment source or default payment method. Please consider adding a default payment method.")
 	}
 	s.give(sub, deals, cus, "subscription")
 	if behaviour == "default_incomplete" {
-		if trial > 0 {
+		if trialEnd != 0 {
 			sub["status"] = "trialing"
 		}
 		s.emit("customer.subscription.created", sub, nil)
@@ -748,15 +788,37 @@ func (s *stripe) payInvoice(inv object, pm string, off, authed bool) *Reply {
 	return s.charge(pi, chargeOpts{offSession: off, authed: authed})
 }
 
+// autoPay marks the attempt while charge calls back into settlement or failure.
+func (s *stripe) autoPay(inv object) *Reply {
+	inv["_automatic"] = true
+	defer delete(inv, "_automatic")
+	pm := s.invoicePM(inv)
+	if pm == "" && inv["status"] == "open" {
+		s.invoiceFailed(s.objs[str(inv["_pi"])])
+	}
+	return s.payInvoice(inv, pm, true, false)
+}
+
+// Only the first manual attempt can advance the retry schedule.
+func countAttempt(inv object) bool {
+	n := toInt(inv["attempt_count"])
+	if n > 0 && inv["_automatic"] != true {
+		return false
+	}
+	inv["attempted"], inv["attempt_count"] = true, n+1
+	return true
+}
+
 func (s *stripe) invoiceFailed(pi object) {
 	inv := s.objs[str(pi["_invoice"])]
 	if inv == nil || inv["status"] != "open" {
 		return
 	}
-	inv["attempted"], inv["attempt_count"] = true, toInt(inv["attempt_count"])+1
+	counted := countAttempt(inv)
 	// The next retry is on the invoice when invoice.payment_failed is sent
 	// (docs.stripe.com/billing/revenue-recovery/smart-retries).
-	exhausted := inv["billing_reason"] == "subscription_cycle" && s.dunning(inv, pi)
+	retryable := inv["_sub"] != nil && inv["billing_reason"] != "subscription_create" && inv["collection_method"] == "charge_automatically"
+	exhausted := counted && retryable && s.dunning(inv, pi)
 	s.emit("invoice.payment_failed", inv, nil)
 	sub := s.objs[str(inv["_sub"])]
 	if sub != nil && sub["status"] == "active" {
@@ -770,23 +832,49 @@ func (s *stripe) invoiceFailed(pi object) {
 
 // renew moves a subscription into its next period and bills it.
 func (s *stripe) renew(sub object) *Reply {
+	return s.renewPeriod(sub, false)
+}
+
+func (s *stripe) renewPeriod(sub object, scheduled bool) *Reply {
 	if sub["cancel_at_period_end"] == true {
 		s.endSub(sub)
 		return nil
 	}
-	for _, it := range asMap(sub["items"])["data"].([]any) {
-		m := asMap(it)
-		m["current_period_start"] = m["current_period_end"]
-		m["current_period_end"] = addPeriod(toInt(m["current_period_start"]), asMap(dig(m, "price", "recurring")))
-	}
+	prev := object{"latest_invoice": sub["latest_invoice"]}
 	if sub["status"] == "trialing" {
+		prev["status"] = "trialing"
 		sub["status"] = "active"
+		s.newPeriod(sub, periodEnd(sub))
+	} else {
+		n := toInt(sub["_periods"]) + 1
+		sub["_periods"] = n
+		var old []any
+		for _, it := range asList(dig(sub, "items", "data")) {
+			m := asMap(it)
+			old = append(old, object{"current_period_start": m["current_period_start"], "current_period_end": m["current_period_end"]})
+			m["current_period_start"] = m["current_period_end"]
+			m["current_period_end"] = periodAt(toInt(sub["billing_cycle_anchor"]), asMap(dig(m, "price", "recurring")), n+1)
+		}
+		prev["items"] = object{"data": old}
 	}
 	if d := asList(sub["discounts"]); d == nil {
 		sub["discounts"] = []any{}
 	}
-	s.emit("customer.subscription.updated", sub, object{})
-	return s.payInvoice(s.subInvoice(sub, "subscription_cycle", true), s.subPM(sub), true, false)
+	inv := s.draftSubInvoice(sub, "subscription_cycle", true)
+	if sub["status"] == "unpaid" {
+		inv["auto_advance"] = false
+	} else if scheduled {
+		inv["automatically_finalizes_at"] = s.now() + 3600
+		s.planFinalization(inv)
+	}
+	s.emit("customer.subscription.updated", sub, prev)
+	s.emit("invoice.created", inv, nil)
+	s.planSub(sub)
+	if scheduled || sub["status"] == "unpaid" {
+		return nil
+	}
+	s.finalize(inv)
+	return s.autoPay(inv)
 }
 
 // giveUp is the end of dunning, when every retry of a past_due subscription's
@@ -874,10 +962,11 @@ func (s *stripe) updateSub(q *Req) Reply {
 	}
 	s.meta(q, sub)
 	if trialEnd == "now" && sub["status"] == "trialing" {
+		prev["latest_invoice"] = sub["latest_invoice"]
 		prev["status"], prev["trial_end"] = "trialing", sub["trial_end"]
 		sub["status"], sub["trial_end"] = "active", s.now()
 		s.newPeriod(sub, s.now())
-		s.payInvoice(s.subInvoice(sub, "subscription_update", true), s.subPM(sub), true, false)
+		s.autoPay(s.subInvoice(sub, "subscription_update", true))
 	}
 	s.emit("customer.subscription.updated", sub, prev)
 	s.planSub(sub)

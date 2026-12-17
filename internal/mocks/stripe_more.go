@@ -164,13 +164,23 @@ func (s *stripe) processing(pi, pm object, c *testCard) {
 	if c.stall {
 		return // the published "processing" account never settles
 	}
+	// Preserve the attempt type across the asynchronous bank response.
+	if inv := s.objs[str(pi["_invoice"])]; inv != nil {
+		pi["_automatic"] = inv["_automatic"]
+	}
 	s.srv.after(d, func() { s.settleDebit(pi) })
 }
 
 // settleDebit is the bank's answer to a debit.
 func (s *stripe) settleDebit(pi object) bool {
-	if pi["status"] != "processing" {
+	if pi["status"] != "processing" || s.objs[str(pi["id"])] == nil {
 		return false
+	}
+	defer s.on(s.lineOf(str(pi["customer"])))()
+	defer delete(pi, "_automatic")
+	if inv := s.objs[str(pi["_invoice"])]; inv != nil && pi["_automatic"] == true {
+		inv["_automatic"] = true
+		defer delete(inv, "_automatic")
 	}
 	pm, ch := s.objs[str(pi["payment_method"])], s.objs[str(pi["latest_charge"])]
 	c := source(pm)

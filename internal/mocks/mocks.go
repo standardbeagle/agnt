@@ -240,6 +240,7 @@ type Options struct {
 
 // Set is one project's mocks.
 type Set struct {
+	moveMu sync.Mutex // serializes shared clock moves, including job pins
 	// faultSeq names the faults AddFault installs, across every service.
 	faultSeq atomic.Int64
 	// faultMu makes "no playbook runs" and the fault change one step, for

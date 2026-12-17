@@ -302,7 +302,11 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.plan = "trialing"
 		reply(code, map[string]any{"id": "acct1"})
 	case p == "/account/acct1":
-		reply(200, map[string]any{"plan": s.plan, "periods": s.periods})
+		plan := s.plan
+		if s.bugs["always_ended"] {
+			plan = "canceled"
+		}
+		reply(200, map[string]any{"plan": plan, "periods": s.periods})
 	case p == "/notify":
 		for _, to := range []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com"} {
 			s.mail(to, "News", "news-"+to)
@@ -433,7 +437,12 @@ func (s *shop) stripeEvent(ev map[string]any, reply func(int, any)) {
 	case !handled && s.bugs["unknown_500"]:
 		reply(500, map[string]any{"error": "unhandled event " + typ})
 		return
+	case typ == "customer.subscription.updated" && s.bugs["grants_on_period_change"] && dig(ev, "data", "previous_attributes", "items", "data") != nil:
+		s.periods++
 	case typ == "invoice.paid" || typ == "invoice.payment_succeeded":
+		if obj["billing_reason"] == "subscription_create" && toInt(obj["amount_due"]) == 0 && s.plan == "trialing" {
+			break
+		}
 		// One paid invoice is one period, however many events say so; the
 		// double_provisions bug grants one per event.
 		s.plan = "active"
@@ -633,6 +642,8 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"refund-fails-later", "ignore_refund_failed", "The order is not left refunded when the refund fails"},
 		{"renewal-lost", "ignore_cancel", "Access ends when the retries run out"},
 		{"renewal-retry-recovers", "ignore_failed_renewal", "The app shows the failed renewal"},
+		{"renewal-retry-recovers", "grants_on_period_change", "Nothing is granted for a failed renewal"},
+		{"trial-ends-no-card", "always_ended", "The app shows the trial before it ends"},
 		{"renewal-retry-recovers", "double_provisions", "The recovered period is granted once"},
 		{"dunning-unpaid", "keeps_access_after_unpaid", "Access ends when the subscription is unpaid"},
 		{"trial-ends-no-card", "ignores_trial_end", "The app no longer treats the trial as running"},

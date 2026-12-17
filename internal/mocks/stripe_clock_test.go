@@ -187,14 +187,14 @@ func TestTestClockDunningSmartRetries(t *testing.T) {
 		t.Fatalf("the first payment: %v", sub["status"])
 	}
 	end := periodEnd(sub)
-	r.advance(end + 60)
+	r.advance(end + 3660)
 	s := r.sub(id)
 	inv := asMap(s["latest_invoice"])
 	if s["status"] != "past_due" || toInt(inv["attempt_count"]) != 1 {
 		t.Fatalf("after the failed renewal: %v attempts %v", s["status"], inv["attempt_count"])
 	}
-	if next := toInt(inv["next_payment_attempt"]); next != end+smartWindow/smartRetries {
-		t.Errorf("next_payment_attempt %d, want %d", next, end+smartWindow/smartRetries)
+	if next := toInt(inv["next_payment_attempt"]); next != end+3600+smartWindow/smartRetries {
+		t.Errorf("next_payment_attempt %d, want %d", next, end+3600+smartWindow/smartRetries)
 	}
 	r.advance(end + 13*oneDay)
 	s = r.sub(id)
@@ -226,11 +226,10 @@ func TestTestClockCustomRetriesRecoverAndUnpaid(t *testing.T) {
 	id := str(r.must(r.stripe("POST", "/v1/subscriptions", "customer="+cus+"&items[0][price]="+r.price), 200)["id"])
 	r.switchCard(cus, "pm_card_chargeCustomerFail")
 	end := periodEnd(r.sub(id))
-	r.advance(end + 60)
-	// The retry is 3 days after the failed attempt, which ran at the period's
-	// end.
-	if toInt(dig(r.sub(id), "latest_invoice", "next_payment_attempt")) != end+3*oneDay {
-		t.Errorf("next_payment_attempt %v, want %d", dig(r.sub(id), "latest_invoice", "next_payment_attempt"), end+3*oneDay)
+	r.advance(end + 3660)
+	// The retry is 3 days after the failed attempt, one hour after the period ended.
+	if toInt(dig(r.sub(id), "latest_invoice", "next_payment_attempt")) != end+3600+3*oneDay {
+		t.Errorf("next_payment_attempt %v, want %d", dig(r.sub(id), "latest_invoice", "next_payment_attempt"), end+3600+3*oneDay)
 	}
 	// A new card before the first retry: the retry pays.
 	r.switchCard(cus, "pm_card_visa")
@@ -245,7 +244,7 @@ func TestTestClockCustomRetriesRecoverAndUnpaid(t *testing.T) {
 	id2 := str(r.must(r.stripe("POST", "/v1/subscriptions", "customer="+cus2+"&items[0][price]="+r.price), 200)["id"])
 	r.switchCard(cus2, "pm_card_chargeCustomerFail")
 	end2 := periodEnd(r.sub(id2))
-	r.advance(end2 + 60)
+	r.advance(end2 + 3660)
 	r.advance(end2 + 9*oneDay)
 	if s := r.sub(id2); s["status"] != "unpaid" || toInt(dig(s, "latest_invoice", "attempt_count")) != 3 {
 		t.Fatalf("after the custom retries: %v attempts %v", s["status"], dig(s, "latest_invoice", "attempt_count"))
@@ -268,10 +267,14 @@ func TestTestClockTrialWithoutCard(t *testing.T) {
 			t.Errorf("%s: %v, want %s", b, got, want[b])
 		}
 	}
+	inv := asMap(r.sub(ids[2])["latest_invoice"])
+	if inv["status"] != "open" || toInt(inv["attempt_count"]) != 1 || toInt(inv["next_payment_attempt"]) != r.start+7*oneDay+3600+smartWindow/smartRetries || !slices.Contains(r.events(), "invoice.payment_failed") {
+		t.Fatalf("trial without card: %v %v %v", inv["status"], inv["attempt_count"], inv["next_payment_attempt"])
+	}
 	if !slices.Contains(r.events(), "customer.subscription.paused") {
 		t.Error("no customer.subscription.paused")
 	}
-	if p := r.stripe("POST", "/v1/subscriptions", "customer=cus_x&items[0][price]="+r.price+"&trial_period_days=7&trial_settings[end_behavior][missing_payment_method]=nap"); p.Code != 400 && p.Code != 404 {
+	if p := r.stripe("POST", "/v1/subscriptions", "customer="+str(r.sub(ids[0])["customer"])+"&items[0][price]="+r.price+"&trial_period_days=7&trial_settings[end_behavior][missing_payment_method]=nap"); p.Code != 400 || !strings.Contains(p.Raw, "missing_payment_method") {
 		t.Errorf("an unknown end behaviour: %d", p.Code)
 	}
 }
@@ -289,8 +292,8 @@ func TestAdvanceTimeRenewsSubscriptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ran := out.(map[string]any)["ran"].(map[string][]string)["stripe"]; len(ran) != 2 {
-		t.Errorf("ran %v, want two weekly renewals", ran)
+	if ran := out.(map[string]any)["ran"].(map[string][]string)["stripe"]; len(ran) != 4 {
+		t.Errorf("ran %v, want two weekly renewals and two finalizations", ran)
 	}
 	l := r.must(r.stripe("GET", "/v1/invoices?subscription="+id, ""), 200)
 	if n := len(asList(l["data"])); n != 3 {
@@ -312,7 +315,7 @@ func TestTestClockHardDeclineWaitsForNewCard(t *testing.T) {
 	s.objs[id]["default_payment_method"] = lost["id"]
 	srv.mu.Unlock()
 	end := periodEnd(r.sub(id))
-	r.advance(end + 60)
+	r.advance(end + 3660)
 	r.advance(end + 6*oneDay)
 	inv := asMap(r.sub(id)["latest_invoice"])
 	failed := strings.Count(strings.Join(r.events(), " "), "charge.failed")
@@ -327,5 +330,312 @@ func TestTestClockHardDeclineWaitsForNewCard(t *testing.T) {
 	r.advance(end + 9*oneDay)
 	if st := r.sub(id); st["status"] != "active" || dig(st, "latest_invoice", "status") != "paid" {
 		t.Fatalf("after the new card: %v, invoice %v", st["status"], dig(st, "latest_invoice", "status"))
+	}
+}
+
+// runTo skips the API's real-time delay for tests of individual jobs.
+func (r *clockRig) runTo(to int64) {
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	s := srv.prov.(*stripe)
+	s.runClock(s.objs[r.clock], to)
+}
+
+func (r *clockRig) subscribe(cus, extra string) object {
+	r.t.Helper()
+	return r.must(r.stripe("POST", "/v1/subscriptions", "customer="+cus+"&items[0][price]="+r.price+extra), 200)
+}
+
+func TestTestClockDraftAndPreviousAttributes(t *testing.T) {
+	for _, trial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("trial=%v", trial), func(t *testing.T) {
+			r := newClockRig(t)
+			extra := "&items[1][price]=" + r.price
+			if trial {
+				extra += "&trial_period_days=5"
+			}
+			sub := r.subscribe(r.customer("pm_card_visa"), extra)
+			id, end := str(sub["id"]), periodEnd(sub)
+			if dig(r.sub(id), "latest_invoice", "status") != "paid" {
+				t.Fatal("first invoice not paid immediately")
+			}
+			r.runTo(end + 3599)
+			inv := asMap(r.sub(id)["latest_invoice"])
+			if inv["status"] != "draft" || toInt(inv["automatically_finalizes_at"]) != end+3600 || inv["attempted"] != false {
+				t.Fatalf("draft: %v %v %v", inv["status"], inv["automatically_finalizes_at"], inv["attempted"])
+			}
+			var prev object
+			var created bool
+			for _, e := range asList(r.must(r.stripe("GET", "/v1/events?limit=100", ""), 200)["data"]) {
+				o := asMap(dig(e, "data", "object"))
+				if dig(e, "type") == "customer.subscription.updated" && o["id"] == id && o["latest_invoice"] == inv["id"] {
+					prev = asMap(dig(e, "data", "previous_attributes"))
+				}
+				if dig(e, "type") == "invoice.created" && o["id"] == inv["id"] && o["status"] == "draft" && toInt(o["automatically_finalizes_at"]) == end+3600 {
+					created = true
+				}
+			}
+			if !created || len(prev) != 2 || prev["latest_invoice"] != sub["latest_invoice"] {
+				t.Fatalf("created=%t previous=%v", created, prev)
+			}
+			if trial {
+				if prev["status"] != "trialing" {
+					t.Fatalf("trial conversion %v", prev)
+				}
+			} else {
+				items := asList(dig(prev, "items", "data"))
+				if len(items) != 2 {
+					t.Fatalf("old items %v", items)
+				}
+				for _, it := range items {
+					if len(asMap(it)) != 2 || toInt(dig(it, "current_period_start")) != r.start || toInt(dig(it, "current_period_end")) != end {
+						t.Fatalf("old period %v", it)
+					}
+				}
+			}
+			r.runTo(end + 3601)
+			paid := asMap(r.sub(id)["latest_invoice"])
+			if paid["status"] != "paid" || toInt(dig(paid, "status_transitions", "finalized_at")) != end+3600 {
+				t.Fatalf("finalization %v %v", paid["status"], paid["status_transitions"])
+			}
+		})
+	}
+}
+
+func TestTestClockMissingMethodAndManualAttempts(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("")
+	sub := r.subscribe(cus, "&payment_behavior=default_incomplete")
+	id, end := str(sub["id"]), periodEnd(sub)
+	r.must(r.stripe("POST", "/v1/invoices/"+str(sub["latest_invoice"])+"/pay", "paid_out_of_band=true"), 200)
+	r.runTo(end + 3600)
+	got := r.sub(id)
+	inv := asMap(got["latest_invoice"])
+	next := end + 3600 + smartWindow/smartRetries
+	if got["status"] != "past_due" || inv["status"] != "open" || toInt(inv["attempt_count"]) != 1 || toInt(inv["next_payment_attempt"]) != next || !slices.Contains(r.events(), "invoice.payment_failed") {
+		t.Fatalf("missing method: %v %v %v %v", got["status"], inv["status"], inv["attempt_count"], inv["next_payment_attempt"])
+	}
+	pay := "/v1/invoices/" + str(inv["id"]) + "/pay"
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	r.runTo(end + oneDay)
+	r.must(r.stripe("POST", pay, ""), 402)
+	inv = asMap(r.sub(id)["latest_invoice"])
+	if toInt(inv["attempt_count"]) != 1 || toInt(inv["next_payment_attempt"]) != next {
+		t.Fatalf("manual failure: %v %v", inv["attempt_count"], inv["next_payment_attempt"])
+	}
+	r.switchCard(cus, "pm_card_visa")
+	paid := r.must(r.stripe("POST", pay, ""), 200)
+	if toInt(paid["attempt_count"]) != 1 || paid["next_payment_attempt"] != nil {
+		t.Fatalf("manual success: %v %v", paid["attempt_count"], paid["next_payment_attempt"])
+	}
+}
+
+func TestTestClockCanceledBeforeRetry(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	sub := r.subscribe(cus, "")
+	id := str(sub["id"])
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	r.runTo(periodEnd(sub) + 3600)
+	next := toInt(dig(r.sub(id), "latest_invoice", "next_payment_attempt"))
+	if next == 0 {
+		t.Fatal("no retry")
+	}
+	r.must(r.stripe("DELETE", "/v1/subscriptions/"+id, ""), 200)
+	r.switchCard(cus, "pm_card_visa")
+	r.runTo(next)
+	if inv := asMap(r.sub(id)["latest_invoice"]); inv["status"] != "open" || toInt(inv["attempt_count"]) != 1 {
+		t.Fatalf("stale retry: %v %v", inv["status"], inv["attempt_count"])
+	}
+}
+
+func TestTestClockAnchor(t *testing.T) {
+	r := newClockRig(t)
+	date := func(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 12, 0, 0, 0, time.UTC).Unix() }
+	r.runTo(date(2027, 1, 31))
+	sub := r.subscribe(r.customer("pm_card_visa"), "")
+	feb := date(2027, 2, 28)
+	if periodEnd(sub) != feb {
+		t.Fatal("January did not clamp to February 28")
+	}
+	r.runTo(feb)
+	if periodEnd(r.sub(str(sub["id"]))) != date(2027, 3, 31) {
+		t.Fatal("March lost the anchor day")
+	}
+	rec := newRecurring("year", 1)
+	leap := date(2028, 2, 29)
+	if addPeriod(leap, rec) != date(2029, 2, 28) || periodAt(leap, rec, 4) != date(2032, 2, 29) {
+		t.Fatal("yearly leap day anchor")
+	}
+}
+
+func TestTestClockUnpaidDraftsAndRecovery(t *testing.T) {
+	r := newClockRig(t)
+	if _, err := r.set.Trigger("stripe", "retry_settings", map[string]any{"days": []any{1.0}, "outcome": "unpaid"}); err != nil {
+		t.Fatal(err)
+	}
+	cus := r.customer("pm_card_visa")
+	sub := r.subscribe(cus, "")
+	id := str(sub["id"])
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	r.runTo(periodEnd(sub) + 2*oneDay)
+	sub = r.sub(id)
+	open := str(dig(sub, "latest_invoice", "id"))
+	r.switchCard(cus, "pm_card_visa")
+	for range 2 {
+		end := periodEnd(sub)
+		r.runTo(end + oneDay)
+		sub = r.sub(id)
+		inv := asMap(sub["latest_invoice"])
+		if sub["status"] != "unpaid" || periodEnd(sub) <= end || inv["status"] != "draft" || inv["automatically_finalizes_at"] != nil || toInt(inv["attempt_count"]) != 0 {
+			t.Fatalf("unpaid: %v %v %v", sub["status"], periodEnd(sub), inv["status"])
+		}
+	}
+	r.must(r.stripe("POST", "/v1/invoices/"+open+"/pay", ""), 200)
+	end := periodEnd(sub)
+	r.runTo(end + oneDay)
+	if got := r.sub(id); got["status"] != "active" || periodEnd(got) <= end || dig(got, "latest_invoice", "status") != "paid" {
+		t.Fatalf("recovery: %v %v", got["status"], periodEnd(got))
+	}
+}
+
+func TestTestClockMovePendingRetry(t *testing.T) {
+	r := newClockRig(t)
+	cus := str(r.must(r.stripe("POST", "/v1/customers", ""), 200)["id"])
+	r.switchCard(cus, "pm_card_visa")
+	id := str(r.subscribe(cus, "")["id"])
+	r.switchCard(cus, "pm_card_chargeCustomerFail")
+	if _, err := r.set.Trigger("stripe", "renew", map[string]any{"subscription": id}); err != nil {
+		t.Fatal(err)
+	}
+	next := toInt(dig(r.sub(id), "latest_invoice", "next_payment_attempt"))
+	if next == 0 {
+		t.Fatal("direct renewal did not charge immediately")
+	}
+	frozen := r.set.Now().Unix() + 600
+	r.clock = str(r.must(r.stripe("POST", "/v1/test_helpers/test_clocks", fmt.Sprintf("customer=%s&frozen_time=%d", cus, frozen)), 200)["id"])
+	r.switchCard(cus, "pm_card_visa")
+	if _, err := r.set.Trigger("stripe", "advance_time", map[string]any{"by": "2d"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.sub(id); got["status"] != "past_due" || toInt(dig(got, "latest_invoice", "next_payment_attempt")) != next {
+		t.Fatal("retry moved or ran on shared clock")
+	}
+	r.runTo(next)
+	if got := r.sub(id); got["status"] != "active" || toInt(dig(got, "latest_invoice", "attempt_count")) != 2 {
+		t.Fatal("retry did not run on customer's clock")
+	}
+}
+
+func TestTestClockCheckoutAndDeletion(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("")
+	keep := r.must(r.stripe("POST", "/v1/customers", ""), 200)["id"]
+	cs := r.must(r.stripe("POST", "/v1/checkout/sessions", "mode=subscription&success_url=http://shop.example/ok&customer="+cus+"&line_items[0][quantity]=1&line_items[0][price]="+r.price), 200)
+	r.must(r.do("stripe", "POST", "/pay/"+str(cs["id"]), "do=pay&card=4242424242424242"), 303)
+	paid := r.must(r.stripe("GET", "/v1/checkout/sessions/"+str(cs["id"]), ""), 200)
+	id := str(paid["subscription"])
+	sub := r.sub(id)
+	if toInt(sub["created"]) != r.start || sub["test_clock"] != r.clock {
+		t.Fatalf("checkout subscription: %v %v", sub["created"], sub["test_clock"])
+	}
+	r.runTo(periodEnd(sub) + 3601)
+	if got := r.sub(id); periodEnd(got) <= periodEnd(sub) || dig(got, "latest_invoice", "status") != "paid" {
+		t.Fatal("Checkout did not renew")
+	}
+	r.must(r.stripe("POST", "/v1/invoiceitems", "customer="+cus+"&amount=100&currency=usd"), 200)
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	s := srv.prov.(*stripe)
+	owned := map[string]string{}
+	for oid, o := range s.objs {
+		if o["customer"] == cus {
+			owned[str(o["object"])] = oid
+		}
+	}
+	srv.mu.Unlock()
+	r.must(r.stripe("DELETE", "/v1/test_helpers/test_clocks/"+r.clock, ""), 200)
+	r.must(r.stripe("GET", "/v1/subscriptions/"+id, ""), 404)
+	r.must(r.stripe("GET", "/v1/customers/"+str(keep), ""), 200)
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for _, kind := range []string{"payment_method", "payment_intent", "charge", "invoice", "invoiceitem", "checkout.session", "subscription"} {
+		if oid := owned[kind]; oid == "" || s.objs[oid] != nil {
+			t.Errorf("%s was not created and removed (%s)", kind, oid)
+		}
+	}
+}
+
+func TestTestClockUpdateDunning(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_chargeCustomerFail")
+	first := r.subscribe(cus, "")
+	if got := r.sub(str(first["id"])); got["status"] != "incomplete" || dig(got, "latest_invoice", "next_payment_attempt") != nil {
+		t.Fatal("first invoice went into dunning")
+	}
+	id := str(r.subscribe(cus, "&trial_period_days=5")["id"])
+	r.must(r.stripe("POST", "/v1/subscriptions/"+id, "trial_end=now"), 200)
+	next := r.start + smartWindow/smartRetries
+	if got := r.sub(id); got["status"] != "past_due" || toInt(dig(got, "latest_invoice", "next_payment_attempt")) != next {
+		t.Fatal("no dunning on trial_end=now")
+	}
+	r.switchCard(cus, "pm_card_visa")
+	r.runTo(next)
+	if r.sub(id)["status"] != "active" {
+		t.Fatal("retry did not pay the update invoice")
+	}
+}
+
+func TestTestClockScheduleCap(t *testing.T) {
+	r := newClockRig(t)
+	old := maxDue
+	maxDue = 1
+	defer func() { maxDue = old }()
+	r.subscribe(r.customer("pm_card_visa"), "&trial_period_days=7")
+	r.runTo(r.start + 8*oneDay)
+	clock := r.must(r.stripe("GET", "/v1/test_helpers/test_clocks/"+r.clock, ""), 200)
+	if clock["status"] != "internal_failure" || toInt(clock["frozen_time"]) != r.start+4*oneDay || !slices.Contains(r.events(), "test_helpers.test_clock.internal_failure") {
+		t.Fatalf("cap: %v %v", clock["status"], clock["frozen_time"])
+	}
+	r.must(r.stripe("POST", "/v1/test_helpers/test_clocks/"+r.clock+"/advance", fmt.Sprintf("frozen_time=%d", r.start+8*oneDay)), 501)
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if j := srv.next(r.clock, r.start+8*oneDay); j == nil || j.at != r.start+7*oneDay {
+		t.Fatal("lost unrun trial end")
+	}
+}
+
+func TestTestClockCreateParametersAndLimit(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	create := func(extra string) reply {
+		return r.stripe("POST", "/v1/subscriptions", "customer="+cus+"&items[0][price]="+r.price+extra)
+	}
+	for _, extra := range []string{"&billing_cycle_anchor=1893456000", "&cancel_at=1893456000", "&pause_collection[behavior]=void"} {
+		if p := create(extra); p.Code != 501 || !strings.Contains(p.Raw, "agnt mock:") {
+			t.Errorf("%s: %d %s", extra, p.Code, p.Raw)
+		}
+	}
+	for _, interval := range []string{"year", "month&recurring[interval_count]=2"} {
+		price := r.must(r.stripe("POST", "/v1/prices", "currency=usd&unit_amount=500&product_data[name]=Other&recurring[interval]="+interval), 200)
+		if p := create("&items[1][price]=" + str(price["id"])); p.Code != 501 || !strings.Contains(p.Raw, "agnt mock: a subscription whose prices bill on different intervals is not supported") {
+			t.Errorf("mixed intervals: %d %s", p.Code, p.Raw)
+		}
+	}
+	r.must(create("&trial_end=now&trial_period_days=2"), 400)
+	r.must(create(fmt.Sprintf("&trial_end=%d", r.start)), 400)
+	end := r.start + 123456
+	sub := r.must(create(fmt.Sprintf("&trial_end=%d", end)), 200)
+	if sub["status"] != "trialing" || periodEnd(sub) != end || toInt(sub["trial_end"]) != end {
+		t.Fatalf("timestamp trial: %v %v", sub["status"], sub["trial_end"])
+	}
+	if sub := r.must(create("&trial_end=now"), 200); sub["status"] != "active" || sub["trial_end"] != nil {
+		t.Fatal("trial_end=now started trial")
+	}
+	r.must(create(""), 200)
+	if p := create(""); p.Code != 400 || !strings.Contains(p.Raw, "at most 3 subscriptions") {
+		t.Errorf("fourth subscription: %d %s", p.Code, p.Raw)
 	}
 }

@@ -101,3 +101,27 @@ func TestACHMicrodepositAttempts(t *testing.T) {
 		t.Errorf("after too many attempts: %v", got)
 	}
 }
+
+func TestACHRenewalOnTestClock(t *testing.T) {
+	r := newClockRig(t)
+	cus := r.customer("pm_card_visa")
+	sub := r.subscribe(cus, "")
+	id := str(sub["id"])
+	r.switchCard(cus, "pm_usBankAccount_insufficientFunds")
+	frozen := periodEnd(sub) + 7200
+	r.runTo(frozen)
+	got := r.sub(id)
+	if got["status"] != "active" {
+		t.Fatal("bank answered during the advance")
+	}
+	srv := r.set.Server("stripe")
+	srv.mu.Lock()
+	inv := srv.prov.(*stripe).objs[str(dig(got, "latest_invoice", "id"))]
+	pi := str(inv["_pi"])
+	srv.mu.Unlock()
+	r.waitPI(pi, "requires_payment_method")
+	got = r.sub(id)
+	if got["status"] != "past_due" || toInt(dig(got, "latest_invoice", "next_payment_attempt")) != frozen+smartWindow/smartRetries {
+		t.Fatalf("bank failure: %v, retry %v", got["status"], dig(got, "latest_invoice", "next_payment_attempt"))
+	}
+}

@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -50,6 +51,12 @@ func TestAdvanceTimeRunsDueJobsInOrder(t *testing.T) {
 	if strings.Join(saw, ",") != "first,second,later" {
 		t.Fatalf("ran %v after the second advance", saw)
 	}
+	srv.mu.Lock()
+	err = srv.plan("", at(120*time.Hour), "pending", func() { t.Error("ran after reset") })
+	srv.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	set.Reset(0)
 	if len(srv.jobs) != 0 {
 		t.Error("reset keeps scheduled jobs")
@@ -92,5 +99,31 @@ func TestScheduleFullIsLoud(t *testing.T) {
 	}
 	if err := srv.plan("", 1, "x", func() {}); err != errScheduleFull {
 		t.Fatalf("plan past the limit: %v", err)
+	}
+}
+
+func TestAdvanceTimeConcurrentMoves(t *testing.T) {
+	set := openWith(t, ServiceConfig{Name: "stripe"})
+	srv := set.Server("stripe")
+	start := set.Now()
+	var moves sync.WaitGroup
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv.mu.Lock()
+	err := srv.plan("", start.Add(time.Hour).Unix(), "hold pin", func() { close(entered); <-release })
+	srv.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moves.Add(1)
+	go func() { defer moves.Done(); set.moveClock(24 * time.Hour) }()
+	<-entered
+	from := make(chan time.Time, 1)
+	go func() { f, _, _ := set.moveClock(time.Hour); from <- f }()
+	// Give the second move time to read a stale pin if moves can overlap.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	moves.Wait()
+	if got := <-from; got.Before(start.Add(24 * time.Hour)) {
+		t.Fatalf("second move started at %v during first move", got)
 	}
 }

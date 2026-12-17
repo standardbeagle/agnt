@@ -170,6 +170,10 @@ func (s *stripe) Before(q *Req) *Reply {
 			if k == "expand" || k == "client_secret" {
 				continue
 			}
+			// createSub explicitly refuses this update-only option as a mock limitation.
+			if op == "POST /v1/subscriptions" && k == "pause_collection" {
+				continue
+			}
 			if !slices.Contains(spec, k) {
 				r := s.err(400, "invalid_request_error", "parameter_unknown", k, "Received unknown parameter: "+k)
 				return &r

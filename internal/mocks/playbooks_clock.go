@@ -47,15 +47,15 @@ func (r *Run) untilRenewal(sub object) time.Duration {
 
 // periods reads how many paid periods the app granted, when app.json says
 // where (account.fulfilled).
-func (r *Run) periods(vars map[string]string, name string, want int64, why string) {
+func (r *Run) periods(vars map[string]string, name string) (int64, bool) {
 	if r.app.Account.Fulfilled == "" {
 		r.skip(name, "account.fulfilled is not set in "+AppFile+": name where the account reading says how many paid periods were granted.")
-		return
+		return 0, false
 	}
 	a := r.ask(&r.app.Account.appRequest, vars)
 	if !a.ok() {
 		r.skip(name, a.String())
-		return
+		return 0, false
 	}
 	v := dig(a.body, strings.Split(r.app.Account.Fulfilled, ".")...)
 	var n int64
@@ -66,14 +66,14 @@ func (r *Run) periods(vars map[string]string, name string, want int64, why strin
 		i, err := strconv.ParseInt(x, 10, 64)
 		if err != nil {
 			r.skip(name, fmt.Sprintf("%s = %v is not a whole number", r.app.Account.Fulfilled, v))
-			return
+			return 0, false
 		}
 		n = i
 	default:
 		r.skip(name, fmt.Sprintf("%s = %v is not a whole number", r.app.Account.Fulfilled, v))
-		return
+		return 0, false
 	}
-	r.check(name, n == want, fmt.Sprintf("%d periods granted", n), why)
+	return n, true
 }
 
 func renewalRetryRecovers(r *Run) error {
@@ -82,6 +82,12 @@ func renewalRetryRecovers(r *Run) error {
 		return err
 	}
 	r.pay.with(func() { r.pay.stripe().retry = retrySettings{outcome: "cancel"} }) // Smart Retries
+	const failed = "Nothing is granted for a failed renewal"
+	const recovered = "The recovered period is granted once"
+	before, known := r.periods(vars, failed)
+	if !known {
+		r.skip(recovered, "The initial period count is unavailable.")
+	}
 	r.cardFor(sub, "4000000000000341")
 	r.pass(r.untilRenewal(sub), "a month passes; the renewal is declined")
 	if len(r.app.Account.Values["past_due"]) == 0 {
@@ -89,6 +95,11 @@ func renewalRetryRecovers(r *Run) error {
 	} else {
 		got := r.until(r.app.Account, vars, "past_due")
 		r.check("The app shows the failed renewal", got == "past_due", got, "The customer is not asked for a new card.")
+	}
+	if known {
+		if n, ok := r.periods(vars, failed); ok {
+			r.check(failed, n == before, fmt.Sprintf("%d periods before, %d after", before, n), "A new billing period began but the payment failed.")
+		}
 	}
 	r.cardFor(sub, cardGood)
 	r.pass(2*24*time.Hour, "the customer adds a working card; two days later Stripe's next retry runs")
@@ -99,8 +110,12 @@ func renewalRetryRecovers(r *Run) error {
 	}
 	got := r.until(r.app.Account, vars, "active")
 	r.check("The subscription is active after the retry pays", got == "active", got, "The customer paid and is still shown as past due, or locked out.")
-	r.periods(vars, "The recovered period is granted once", 2,
-		"Stripe sends invoice.paid and invoice.payment_succeeded for the one payment; an app that grants a period on both gives the customer two.")
+	if known {
+		if n, ok := r.periods(vars, recovered); ok {
+			r.check(recovered, n == before+1, fmt.Sprintf("%d periods before, %d after", before, n),
+				"Stripe sends invoice.paid and invoice.payment_succeeded for the one payment; an app that grants a period on both gives the customer two.")
+		}
+	}
 	return nil
 }
 
@@ -139,16 +154,25 @@ func trialEndsNoCard(r *Run) error {
 	r.pay.with(func() {
 		for i := len(s.order) - 1; i >= 0; i-- {
 			if o := s.get(s.order[i], "subscription"); o != nil {
-				sub = o
+				if o["status"] == "trialing" && s.subPM(o) == "" {
+					sub = o
+				}
 				return
 			}
 		}
 	})
-	if sub == nil || sub["status"] != "trialing" || s.subPM(sub) != "" {
+	if sub == nil {
 		return fmt.Errorf("subscribe_trial did not start a trial without a payment method at the mock")
 	}
 	vars := map[string]string{"account": str(dig(a.body, strings.Split(orDefault(r.app.AccountID, "id"), ".")...))}
 	r.tookAll(r.flush())
+	const trial = "The app shows the trial before it ends"
+	if len(r.app.Account.Values["trialing"]) == 0 {
+		r.skip(trial, "account.values.trialing is not set in "+AppFile+".")
+	} else {
+		got := r.until(r.app.Account, vars, "trialing")
+		r.check(trial, got == "trialing", got, "The customer has a trial but the app does not show it.")
+	}
 	var left time.Duration
 	r.pay.with(func() { left = time.Unix(toInt(sub["trial_end"]), 0).Sub(r.set.Now()) })
 	r.pass(left+time.Hour, "the trial ends with no card")

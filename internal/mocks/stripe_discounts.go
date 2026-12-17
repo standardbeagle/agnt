@@ -434,6 +434,7 @@ func (s *stripe) retotal(inv object) {
 // finalize opens an invoice, with a payment intent when money is due. One
 // with nothing to pay is paid at once.
 func (s *stripe) finalize(inv object) {
+	inv["automatically_finalizes_at"] = nil
 	cus := s.objs[str(inv["customer"])]
 	seq := toInt(cus["next_invoice_sequence"])
 	cus["next_invoice_sequence"] = seq + 1
@@ -466,6 +467,13 @@ func (s *stripe) finalize(inv object) {
 // subInvoice bills a subscription: its current period when whole is set, and
 // whatever is waiting.
 func (s *stripe) subInvoice(sub object, why string, whole bool) object {
+	inv := s.draftSubInvoice(sub, why, whole)
+	s.emit("invoice.created", inv, nil)
+	s.finalize(inv)
+	return inv
+}
+
+func (s *stripe) draftSubInvoice(sub object, why string, whole bool) object {
 	inv := s.draftInvoice(s.objs[str(sub["customer"])], str(sub["currency"]), why, sub)
 	inv["collection_method"] = sub["collection_method"]
 	trial := sub["status"] == "trialing"
@@ -488,8 +496,6 @@ func (s *stripe) subInvoice(sub object, why string, whole bool) object {
 	}
 	s.retotal(inv)
 	sub["latest_invoice"] = inv["id"]
-	s.emit("invoice.created", inv, nil)
-	s.finalize(inv)
 	return inv
 }
 
@@ -524,13 +530,14 @@ func (s *stripe) settle(inv object) {
 		p := asMap(x)
 		p["status"], p["amount_paid"] = "paid", inv["amount_due"]
 		p["status_transitions"].(object)["paid_at"] = s.now()
-		inv["attempt_count"] = toInt(inv["attempt_count"]) + 1
+		countAttempt(inv)
 	}
 	s.emit("invoice.paid", inv, nil)
 	s.emit("invoice.payment_succeeded", inv, nil)
-	if sub := s.objs[str(inv["_sub"])]; sub != nil && (sub["status"] == "incomplete" || sub["status"] == "past_due") {
+	if sub := s.objs[str(inv["_sub"])]; sub != nil && (sub["status"] == "incomplete" || sub["status"] == "past_due" || sub["status"] == "unpaid") {
 		prev := sub["status"]
 		sub["status"] = "active"
+		s.planSub(sub)
 		s.emit("customer.subscription.updated", sub, object{"status": prev})
 	}
 }
@@ -689,8 +696,8 @@ func (s *stripe) finalizeOp(q *Req, inv object) *Reply {
 	}
 	s.finalize(inv)
 	if inv["status"] == "open" && inv["collection_method"] == "charge_automatically" && inv["auto_advance"] == true {
-		if pm := s.invoicePM(inv); pm != "" {
-			s.payInvoice(inv, pm, true, false) // a decline leaves it open, as at Stripe
+		if inv["_sub"] != nil || s.invoicePM(inv) != "" {
+			s.autoPay(inv) // a decline leaves it open, as at Stripe
 		}
 	}
 	return nil
@@ -1004,7 +1011,7 @@ func (s *stripe) changeItems(q *Req, sub object, in []any) *Reply {
 		return nil
 	}
 	// A decline leaves the invoice open and the subscription past due.
-	s.payInvoice(s.subInvoice(sub, "subscription_update", reset), s.subPM(sub), true, false)
+	s.autoPay(s.subInvoice(sub, "subscription_update", reset))
 	return nil
 }
 
@@ -1015,4 +1022,5 @@ func (s *stripe) newPeriod(sub object, now int64) {
 		m["current_period_start"], m["current_period_end"] = now, addPeriod(now, asMap(dig(m, "price", "recurring")))
 	}
 	sub["billing_cycle_anchor"] = now
+	delete(sub, "_periods")
 }

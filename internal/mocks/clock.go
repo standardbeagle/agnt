@@ -35,6 +35,8 @@ type job struct {
 // a job dropped silently would be a renewal that never happens.
 const maxJobs = 20000
 
+var maxDue = maxJobs
+
 // maxAdvance is the furthest advance_time moves the shared clock in one step.
 const maxAdvance = 5 * 366 * 24 * time.Hour
 
@@ -66,20 +68,20 @@ func (srv *Server) next(line string, to int64) *job {
 // runDue runs every job on a timeline due by to, in time order. A job may
 // plan more; one due by to runs in this pass too. pin sets the timeline's time
 // while a job runs. The caller holds srv.mu. It returns what ran, as
-// "<RFC3339> <name>".
-func (srv *Server) runDue(line string, to int64, pin func(int64)) []string {
+// "<RFC3339> <name>", and whether the run hit the cap.
+func (srv *Server) runDue(line string, to int64, pin func(int64)) ([]string, bool) {
 	var ran []string
 	for n := 0; ; n++ {
 		j := srv.next(line, to)
 		if j == nil {
-			return ran
+			return ran, false
+		}
+		if n >= maxDue {
+			// Jobs that keep planning jobs due at once would never end.
+			ran = append(ran, "stopped: more than "+strconv.Itoa(maxDue)+" jobs fell due in one advance")
+			return ran, true
 		}
 		srv.jobs = slices.DeleteFunc(srv.jobs, func(x *job) bool { return x == j })
-		if n >= maxJobs {
-			// Jobs that keep planning jobs due at once would never end.
-			ran = append(ran, "stopped: more than "+strconv.Itoa(maxJobs)+" jobs fell due in one advance")
-			return ran
-		}
 		pin(j.at)
 		j.run()
 		ran = append(ran, time.Unix(j.at, 0).UTC().Format(time.RFC3339)+" "+j.name)
@@ -174,13 +176,15 @@ func (s *Set) advanceTime(params map[string]any) (any, error) {
 // moveClock moves the shared clock forward by d and runs every service's work
 // that falls due on the way. A playbook uses it directly.
 func (s *Set) moveClock(d time.Duration) (from, to time.Time, ran map[string][]string) {
+	s.moveMu.Lock()
+	defer s.moveMu.Unlock()
 	from = s.Now()
 	to = from.Add(d)
 	ran = map[string][]string{}
 	for _, name := range s.order {
 		srv := s.servers[name]
 		srv.mu.Lock()
-		got := srv.runDue("", to.Unix(), func(at int64) {
+		got, _ := srv.runDue("", to.Unix(), func(at int64) {
 			s.mu.Lock()
 			s.pin = time.Unix(at, 0)
 			s.mu.Unlock()
