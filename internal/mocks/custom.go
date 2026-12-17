@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,7 +23,10 @@ import (
 // customFile is a user-written mock: .agnt/mocks/<name>.json. It is data.
 // Nothing in it runs.
 type customFile struct {
-	Title       string                       `json:"title"`
+	Title string `json:"title"`
+	// Source says where a generated file came from (from_recording). The
+	// mock does not read it.
+	Source      *customSource                `json:"source,omitempty"`
 	Routes      []customRoute                `json:"routes"`
 	Collections map[string]*customCollection `json:"collections"`
 	// Auth, when set, is a header every request must carry.
@@ -35,27 +39,53 @@ type customFile struct {
 }
 
 type customRoute struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	When   *struct {
-		Query  map[string]string `json:"query"`
-		Header map[string]string `json:"header"`
-		Body   map[string]any    `json:"body"`
-	} `json:"when"`
+	Method string      `json:"method"`
+	Path   string      `json:"path"`
+	When   *customWhen `json:"when,omitempty"`
+	// Scenario makes the route stateful: it answers only while the named
+	// scenario is in state (every scenario starts in "start"), and moves it
+	// to next when it does.
+	Scenario *customScenario `json:"scenario,omitempty"`
+	// Fault is a fault on every request to this route's method and path,
+	// acted out by the same engine as the mocks tool's fault action (Pro).
+	Fault *FaultSpec `json:"fault,omitempty"`
 	customAnswer
 	// Responses are given in turn; the last one repeats.
-	Responses []customAnswer `json:"responses"`
+	Responses []customAnswer `json:"responses,omitempty"`
+}
+
+// customWhen narrows a route. Every condition must hold. A reference names
+// where a value is: query.<name>, header.<Name> or body.<dot.path>.
+type customWhen struct {
+	// Path matches the route's own :parameters by name.
+	Path   map[string]string `json:"path,omitempty"`
+	Query  map[string]string `json:"query,omitempty"`
+	Header map[string]string `json:"header,omitempty"`
+	Body   map[string]any    `json:"body,omitempty"`
+	// Regex maps a reference to a regular expression its value must match.
+	Regex map[string]string `json:"regex,omitempty"`
+	// Present and Absent list references that must be there, or not.
+	Present []string `json:"present,omitempty"`
+	Absent  []string `json:"absent,omitempty"`
+
+	res map[string]*regexp.Regexp
+}
+
+type customScenario struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Next  string `json:"next,omitempty"`
 }
 
 type customAnswer struct {
-	Status  int               `json:"status"`
-	Headers map[string]string `json:"headers"`
-	Body    any               `json:"body"`
-	DelayMS int               `json:"delay_ms"`
+	Status  int               `json:"status,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    any               `json:"body,omitempty"`
+	DelayMS int               `json:"delay_ms,omitempty"`
 	Webhook *struct {
 		Type string `json:"type"`
 		Body any    `json:"body"`
-	} `json:"webhook"`
+	} `json:"webhook,omitempty"`
 }
 
 // customCollection is a list the mock keeps: GET, POST, PUT, PATCH, DELETE.
@@ -87,6 +117,10 @@ type custom struct {
 	hits   map[int]int
 	rows   map[string][]map[string]any
 	seq    int
+	// states is each scenario's state; a scenario not in it is in "start".
+	states map[string]string
+	// gone is set once the file could not be read, so that is said once.
+	gone bool
 }
 
 // readConfined reads a file that must be inside dir once links are followed.
@@ -116,6 +150,8 @@ func readConfined(dir, rel string) ([]byte, error) {
 func strictJSON(b []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
+	// Numbers stay as written: a 64-bit id is not rounded through float64.
+	d.UseNumber()
 	if err := d.Decode(v); err != nil {
 		return err
 	}
@@ -184,6 +220,20 @@ func (f *customFile) check() error {
 				return err
 			}
 		}
+		if err := headerTemplates(at, a.Headers); err != nil {
+			return err
+		}
+		if len(a.Headers) > 0 {
+			canon := make(map[string]string, len(a.Headers))
+			for k, v := range a.Headers {
+				ck := http.CanonicalHeaderKey(k)
+				if _, dup := canon[ck]; dup {
+					return fmt.Errorf("%s: header %s is given twice", at, ck)
+				}
+				canon[ck] = v
+			}
+			a.Headers = canon
+		}
 		return templates(at, a.Body)
 	}
 	for i := range f.Routes {
@@ -196,8 +246,34 @@ func (f *customFile) check() error {
 		if !strings.HasPrefix(r.Path, "/") {
 			return fmt.Errorf("%s: path must start with /", at)
 		}
-		if len(r.Responses) > 0 && (r.Body != nil || r.Status != 0) {
-			return fmt.Errorf("%s: give either responses or a status and body, not both", at)
+		if len(r.Responses) > 0 && (r.Body != nil || r.Status != 0 || len(r.Headers) > 0 || r.DelayMS != 0 || r.Webhook != nil) {
+			return fmt.Errorf("%s: give either responses or the route's own status, headers, body, delay_ms and webhook, not both; put them in each response", at)
+		}
+		if err := r.When.check(at); err != nil {
+			return err
+		}
+		if sc := r.Scenario; sc != nil {
+			if !scenarioName.MatchString(sc.Name) || !scenarioName.MatchString(sc.State) || (sc.Next != "" && !scenarioName.MatchString(sc.Next)) {
+				return fmt.Errorf("%s: scenario name, state and next are letters, digits, - and _ (up to 64)", at)
+			}
+		}
+		if r.Fault != nil {
+			if r.Fault.Path != "" || len(r.Fault.Methods) > 0 {
+				return fmt.Errorf("%s: a route's fault takes the route's own method and path; leave its path and methods out", at)
+			}
+			if r.When != nil || r.Scenario != nil {
+				return fmt.Errorf("%s: a fault acts on every request to its method and path, so it cannot sit on a route with when or scenario; give it a route of its own", at)
+			}
+			rule, err := faultRule(r.Fault.forRoute(r.Method, r.Path))
+			if err != nil {
+				return fmt.Errorf("%s: fault: %v", at, err)
+			}
+			re := regexp.MustCompile(rule.URLPattern)
+			for j, o := range f.Routes {
+				if j != i && strings.EqualFold(orDefault(o.Method, "GET"), r.Method) && re.MatchString(sampleRoutePath(o.Path)) {
+					return fmt.Errorf("%s: its fault would also hit routes[%d] (%s); a fault needs its method and path to itself", at, j, o.Path)
+				}
+			}
 		}
 		if err := answer(at, &r.customAnswer); err != nil {
 			return err
@@ -226,7 +302,76 @@ func (f *customFile) check() error {
 }
 
 var tmplRe = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
-var tmplOK = regexp.MustCompile(`^(uuid|now|seq|path\.[\w-]+|query\.[\w-]+|body(\.[\w-]+)+)$`)
+var tmplOK = regexp.MustCompile(`^(uuid|now|now\.unix|now\.unix_ms|seq|literal\.open|literal\.close|path\.[\w-]+|query\.[\w-]+|header\.[\w-]+|body(\.[\w-]+)+)$`)
+
+var scenarioName = regexp.MustCompile(`^[\w-]{1,64}$`)
+
+// refRe is a reference in when: query.<name>, header.<Name>, body.<dot.path>.
+var refRe = regexp.MustCompile(`^(path\.[\w-]+|query\.[^.\s]+|header\.[\w-]+|body(\.[^.\s]+)+)$`)
+
+// maxWhenRegex bounds a when regex. Go's regexp runs in linear time, so the
+// bound is on the pattern, which is compiled once, at load.
+const maxWhenRegex = 256
+
+func (w *customWhen) check(at string) error {
+	if w == nil {
+		return nil
+	}
+	refs := append(append([]string{}, w.Present...), w.Absent...)
+	for k := range w.Regex {
+		refs = append(refs, k)
+	}
+	for _, r := range refs {
+		if len(r) > 256 || !refRe.MatchString(r) {
+			return fmt.Errorf("%s: when: %q is not a reference. Use path.<name>, query.<name>, header.<Name> or body.<dot.path>", at, clip(r, 80))
+		}
+	}
+	w.res = map[string]*regexp.Regexp{}
+	for k, p := range w.Regex {
+		if len(p) > maxWhenRegex {
+			return fmt.Errorf("%s: when.regex %s is over %d characters", at, k, maxWhenRegex)
+		}
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return fmt.Errorf("%s: when.regex %s is not a regular expression: %v", at, k, err)
+		}
+		w.res[k] = re
+	}
+	return nil
+}
+
+// headerTemplates refuses what a header must not carry: a placeholder in
+// Content-Type (a request could choose how its echo is rendered) or a
+// header name that is not a token.
+func headerTemplates(at string, h map[string]string) error {
+	for k, v := range h {
+		if !tmplName.MatchString(k) {
+			return fmt.Errorf("%s: %q is not a header name", at, clip(k, 60))
+		}
+		if strings.EqualFold(k, "Content-Type") && tmplRe.MatchString(v) {
+			return fmt.Errorf("%s: Content-Type cannot hold a placeholder; the request must not choose how the answer is read", at)
+		}
+		if err := templates(at+" header "+k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// headerValue makes a filled-in header value safe to send: no control
+// characters (a CR or LF would end the header), at most 4096 bytes.
+func headerValue(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\t' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > 4096 {
+		s = s[:4096]
+	}
+	return s
+}
 
 // templates refuses a placeholder the mock does not know.
 func templates(at string, v any) error {
@@ -234,7 +379,7 @@ func templates(at string, v any) error {
 	case string:
 		for _, m := range tmplRe.FindAllStringSubmatch(t, -1) {
 			if !tmplOK.MatchString(m[1]) {
-				return fmt.Errorf("%s: {{%s}} is not a placeholder. Use uuid, now, seq, path.x, query.x or body.x", at, m[1])
+				return fmt.Errorf("%s: {{%s}} is not a placeholder. Use uuid, now, now.unix, now.unix_ms, seq, path.x, query.x, header.X, body.x, literal.open or literal.close", at, m[1])
 			}
 		}
 	case map[string]any:
@@ -272,7 +417,7 @@ func (c *custom) Env() [][2]string {
 func (c *custom) Idempotency() *Idempotency { return nil }
 
 func (c *custom) Reset() {
-	c.hits, c.rows, c.seq = map[int]int{}, map[string][]map[string]any{}, 0
+	c.hits, c.rows, c.seq, c.states = map[int]int{}, map[string][]map[string]any{}, 0, map[string]string{}
 	if c.file == nil {
 		return
 	}
@@ -291,7 +436,15 @@ func (c *custom) Fail(q *Req, why Failure, status int, msg string) Reply {
 // working version and says so; a file that never worked is tried again.
 func (c *custom) refresh() {
 	st, err := os.Stat(filepath.Join(c.dir, c.rel))
-	if err != nil || st.ModTime().Equal(c.mtime) && st.Size() == c.size {
+	if err != nil {
+		if !c.gone {
+			c.gone = true
+			c.srv.set.opts.Warn(c.srv.cfg.Name, c.rel+" cannot be read ("+err.Error()+"), so the version read last still answers")
+		}
+		return
+	}
+	c.gone = false
+	if st.ModTime().Equal(c.mtime) && st.Size() == c.size {
 		return
 	}
 	c.mtime, c.size = st.ModTime(), st.Size()
@@ -306,6 +459,50 @@ func (c *custom) refresh() {
 	}
 	c.broken = ""
 	c.srv.setRoutes(c.ops)
+	c.srv.routeFaults()
+}
+
+// routeFaultPrefix names the faults a project's own mock file declares on its
+// routes. The mocks tool's fault action numbers its own (fault-N).
+const routeFaultPrefix = "route-"
+
+// routeFaults installs the faults a project's own mock file declares on its
+// routes, replacing the ones it installed before: at start, when the file
+// changes, and after a reset. They are acted out by the same engine as the
+// tool's faults, so the per-request Pro check applies to them too. The caller
+// holds srv.mu, or srv is not serving yet.
+func (srv *Server) routeFaults() {
+	c, ok := srv.prov.(*custom)
+	if !ok || srv.faults == nil {
+		return
+	}
+	for _, r := range srv.faults.Snapshot().Rules {
+		if strings.HasPrefix(r.ID, routeFaultPrefix) {
+			srv.faults.RemoveRule(r.ID)
+		}
+	}
+	if c.file == nil {
+		return
+	}
+	added := false
+	for i, r := range c.file.Routes {
+		if r.Fault == nil {
+			continue
+		}
+		rule, err := faultRule(r.Fault.forRoute(r.Method, r.Path))
+		if err != nil {
+			continue // checked when the file was loaded
+		}
+		rule.ID = fmt.Sprintf("%s%d", routeFaultPrefix, i)
+		if err := srv.faults.AddRule(rule); err != nil {
+			srv.set.opts.Warn(srv.cfg.Name, fmt.Sprintf("the fault on routes[%d] in %s could not be installed: %v", i, c.rel, err))
+			continue
+		}
+		added = true
+	}
+	if added {
+		srv.faults.Enable()
+	}
 }
 
 func (c *custom) Before(q *Req) *Reply {
@@ -430,6 +627,14 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 		if !c.applies(q, r) {
 			continue
 		}
+		if sc := r.Scenario; sc != nil {
+			if orDefault(c.states[sc.Name], "start") != sc.State {
+				continue
+			}
+			if sc.Next != "" {
+				c.states[sc.Name] = sc.Next
+			}
+		}
 		a := r.customAnswer
 		if len(r.Responses) > 0 {
 			a = r.Responses[min(c.hits[i], len(r.Responses)-1)]
@@ -438,7 +643,7 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 		c.seq++
 		h := map[string]string{}
 		for k, v := range a.Headers {
-			h[k] = str(c.fill(q, v))
+			h[k] = headerValue(textOf(c.fill(q, v)))
 		}
 		rep := Reply{Status: a.Status, Header: h, Delay: time.Duration(a.DelayMS) * time.Millisecond}
 		if a.Body != nil {
@@ -447,10 +652,10 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 				if isHTML(rep.Type) {
 					// What the request says goes into a page as text, never markup.
 					rep.Raw = []byte(tmplRe.ReplaceAllStringFunc(s, func(m string) string {
-						return html.EscapeString(fmt.Sprint(c.fill(q, m)))
+						return html.EscapeString(textOf(c.fill(q, m)))
 					}))
 				} else {
-					rep.Raw = []byte(fmt.Sprint(c.fill(q, s)))
+					rep.Raw = []byte(textOf(c.fill(q, s)))
 				}
 			} else {
 				rep.Body = c.fill(q, a.Body)
@@ -462,8 +667,20 @@ func (c *custom) route(q *Req, routes []customRoute, idx []int) Reply {
 		}
 		return rep
 	}
-	q.Note("the path is in %s, but none of its `when` conditions match", c.rel)
+	q.Note("the path is in %s, but none of its routes applies: their `when` conditions do not match, or their scenario is in another state", c.rel)
 	return Reply{Status: 501, Body: object{"error": "agnt mock: no route's conditions match this request"}}
+}
+
+// textOf writes a filled-in value as text: a missing one is empty, a number
+// is written as JSON writes it (never 1e+06), anything else as JSON.
+func textOf(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	}
+	return string(jsonBytes(v))
 }
 
 func (c *custom) sign(body []byte, at time.Time) map[string]string {
@@ -478,22 +695,103 @@ func (c *custom) applies(q *Req, r *customRoute) bool {
 	if r.When == nil {
 		return true
 	}
+	for k, v := range r.When.Path {
+		if q.Path[k] != v {
+			return false
+		}
+	}
 	for k, v := range r.When.Query {
-		if q.Query.Get(k) != v {
+		got, ok := q.Query[k]
+		if !ok || len(got) == 0 || got[0] != v {
 			return false
 		}
 	}
 	for k, v := range r.When.Header {
-		if q.Header.Get(k) != v {
+		got := q.Header.Values(k)
+		if len(got) == 0 || got[0] != v {
 			return false
 		}
 	}
 	for k, v := range r.When.Body {
-		if string(jsonBytes(dig(q.Form, strings.Split(k, ".")...))) != string(jsonBytes(v)) {
+		got, ok := digOK(q.Form, strings.Split(k, ".")...)
+		if !ok || string(jsonBytes(got)) != string(jsonBytes(v)) {
+			return false
+		}
+	}
+	for _, ref := range r.When.Present {
+		if _, ok := refValue(q, ref); !ok {
+			return false
+		}
+	}
+	for _, ref := range r.When.Absent {
+		if _, ok := refValue(q, ref); ok {
+			return false
+		}
+	}
+	for ref, re := range r.When.res {
+		v, ok := refValue(q, ref)
+		if !ok || !re.MatchString(v) {
 			return false
 		}
 	}
 	return true
+}
+
+// refValue reads a when reference from the request: its value as text, and
+// whether it is there at all.
+func refValue(q *Req, ref string) (string, bool) {
+	src, rest, _ := strings.Cut(ref, ".")
+	switch src {
+	case "path":
+		v, ok := q.Path[rest]
+		return v, ok && v != ""
+	case "query":
+		v, ok := q.Query[rest]
+		if !ok || len(v) == 0 {
+			return "", false
+		}
+		return v[0], true
+	case "header":
+		v := q.Header.Values(rest)
+		if len(v) == 0 {
+			return "", false
+		}
+		return v[0], true
+	}
+	v, ok := digOK(q.Form, strings.Split(rest, ".")...)
+	if !ok {
+		return "", false
+	}
+	if s, ok := v.(string); ok {
+		return s, true
+	}
+	return string(jsonBytes(v)), true
+}
+
+// digOK is dig that tells a missing field from one that is null.
+func digOK(v any, keys ...string) (any, bool) {
+	for _, k := range keys {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if v, ok = m[k]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+// sampleRoutePath fills a route path's parameters with a sample segment, to
+// test whether a pattern reaches it.
+func sampleRoutePath(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if strings.HasPrefix(s, ":") || (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
+			segs[i] = "x1"
+		}
+	}
+	return strings.Join(segs, "/")
 }
 
 // fill replaces placeholders. A string that is one placeholder keeps the
@@ -533,15 +831,35 @@ func (c *custom) value(q *Req, name string) any {
 		return c.srv.set.ids.uuid()
 	case "now":
 		return c.srv.set.Now().UTC().Format(time.RFC3339)
+	case "now.unix":
+		return c.srv.set.Now().Unix()
+	case "now.unix_ms":
+		return c.srv.set.Now().UnixMilli()
 	case "seq":
 		return c.seq
+	case "literal.open":
+		return "{{"
+	case "literal.close":
+		return "}}"
 	}
 	src, rest, _ := strings.Cut(name, ".")
+	var v any
+	var ok bool
 	switch src {
 	case "path":
-		return q.Path[rest]
+		v, ok = q.Path[rest]
 	case "query":
-		return q.Query.Get(rest)
+		_, ok = q.Query[rest]
+		v = q.Query.Get(rest)
+	case "header":
+		_, ok = q.Header[http.CanonicalHeaderKey(rest)]
+		v = q.Header.Get(rest)
+	default:
+		v, ok = digOK(q.Form, strings.Split(rest, ".")...)
 	}
-	return dig(q.Form, strings.Split(rest, ".")...)
+	if !ok {
+		// Left empty, but said: a misspelt placeholder must not pass unseen.
+		q.Note("{{%s}} has no value in this request, so it was left empty", clip(name, 60))
+	}
+	return v
 }

@@ -179,13 +179,17 @@ func (s *Store) EndCrawl(c Crawl) {
 	// Only a whole-app crawl (from "/") that finished can tell a route is
 	// gone; a route that failed this time keeps its last good reading.
 	whole := len(c.Start) == 1 && c.Start[0] == "/"
-	if c.Stopped == "done" && whole {
-		failed := map[string]bool{}
+	// A capped list cannot tell us which other routes were skipped.
+	if c.Stopped == "done" && whole && c.UnvisitedCount <= len(c.Unvisited) {
+		keep := map[string]bool{}
 		for _, r := range c.FailedRoutes {
-			failed[r] = true
+			keep[r] = true
+		}
+		for _, r := range c.Unvisited {
+			keep[r] = true
 		}
 		for r, p := range s.data.Pages {
-			if p.Gen < s.data.Gen && !failed[r] {
+			if p.Gen < s.data.Gen && !keep[r] {
 				delete(s.data.Pages, r)
 				c.Pruned = append(c.Pruned, r)
 			}
@@ -424,11 +428,11 @@ func (s *Store) Summary() *Summary {
 		crawl = &c
 	}
 	evicted, evictedRoutes := s.data.Evicted, append([]string(nil), s.data.EvictedRoutes...)
-	s.mu.Unlock()
 	shotGen := make(map[string]int, len(s.data.ShotGen))
 	for fp, g := range s.data.ShotGen {
 		shotGen[fp] = g
 	}
+	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {

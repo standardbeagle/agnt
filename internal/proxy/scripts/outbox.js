@@ -416,6 +416,7 @@
     var views = [];
     var hover = null;
     var status = '';
+    var checks = {};      // id -> { report, note, error, busy }
     var opener = root.activeElement || document.activeElement;
 
     var scrim = el('div', 'agnt-outbox-scrim');
@@ -545,9 +546,10 @@
         if (current.has_html) seg.appendChild(segment('HTML', part === 'html', function() { part = 'html'; }, 'The message as a mail app shows it'));
         seg.appendChild(segment('Text', part === 'text', function() { part = 'text'; }, 'The plain text version'));
         if ((m.headers || []).length) seg.appendChild(segment('Headers', part === 'headers', function() { part = 'headers'; }, 'The message headers'));
+        if (m.kind === 'email') seg.appendChild(segment('Checks', part === 'checks', function() { part = 'checks'; runCheck(false); }, 'Links, email-client compatibility and spam score'));
         tools.appendChild(seg);
       }
-      if (part !== 'headers') {
+      if (part !== 'headers' && part !== 'checks') {
         var width = el('div', 'agnt-outbox-seg');
         width.appendChild(segment('Wide', !phone, function() { phone = false; }, 'Full width'));
         width.appendChild(segment('Phone', phone, function() { phone = true; }, 'Phone width, 375 pixels'));
@@ -592,6 +594,10 @@
         pair('After', after, false);
         return;
       }
+      if (part === 'checks') {
+        renderChecks();
+        return;
+      }
       if (part === 'headers') {
         var table = el('table', 'agnt-outbox-headers');
         current.message.headers.forEach(function(h) {
@@ -611,6 +617,109 @@
       listen(view);
       views.push(view);
       paper.appendChild(view.stage);
+    }
+
+    // runCheck asks for the message's checks once (again when asked).
+    function runCheck(again) {
+      var id = currentId;
+      var c = checks[id];
+      if (c && (c.busy || (c.report && !again))) return;
+      checks[id] = { busy: true };
+      request('check', { id: id }).then(function(r) {
+        checks[id] = { report: r };
+        if (currentId === id && part === 'checks' && viewer === api) renderPaper();
+      }, function(e) {
+        checks[id] = { error: e.message };
+        if (currentId === id && part === 'checks' && viewer === api) renderPaper();
+      });
+    }
+
+    function renderChecks() {
+      var c = checks[currentId] || {};
+      var wrap = el('div', 'agnt-outbox-checks');
+      wrap.setAttribute('aria-live', 'polite');
+      paper.appendChild(wrap);
+      if (c.busy || (!c.report && !c.error)) {
+        wrap.appendChild(el('p', 'agnt-outbox-note', 'Checking links (HEAD requests, as a mail scanner makes them), compatibility and spam…'));
+        return;
+      }
+      var again = button('Check again', function() { runCheck(true); renderPaper(); });
+      if (c.error) {
+        var f = el('p', 'agnt-outbox-fail', 'The checks did not run: ' + c.error);
+        f.setAttribute('role', 'alert');
+        wrap.appendChild(f);
+        wrap.appendChild(again);
+        return;
+      }
+      var r = c.report;
+      var top = el('div', 'agnt-outbox-bar');
+      var sum = el('ul', 'agnt-outbox-summary');
+      (r.summary || []).forEach(function(line) { sum.appendChild(el('li', null, line)); });
+      top.appendChild(sum);
+      top.appendChild(again);
+      wrap.appendChild(top);
+
+      wrap.appendChild(el('h3', 'agnt-outbox-coltitle', 'Links'));
+      (r.links.notes || []).forEach(function(n) { wrap.appendChild(el('p', 'agnt-outbox-note', n)); });
+      var links = r.links.links || [];
+      if (!links.length) wrap.appendChild(el('p', 'agnt-outbox-note', 'No links or images.'));
+      else {
+        var lt = el('table', 'agnt-outbox-check');
+        links.forEach(function(l) {
+          var tr = el('tr');
+          var res = el('td', 'agnt-outbox-result', l.result);
+          res.setAttribute('data-result', l.result);
+          tr.appendChild(res);
+          var td = el('td');
+          td.appendChild(el('div', 'agnt-outbox-url', (l.kind === 'image' ? 'Image ' : '') + (l.url || '(empty)')));
+          if (l.text) td.appendChild(el('div', 'agnt-outbox-note', 'Text: ' + l.text));
+          var how = [];
+          if (l.status) how.push('HTTP ' + l.status);
+          if (l.target) how.push('leads to ' + l.target);
+          else if ((l.redirects || []).length) how.push('redirects to ' + l.redirects[l.redirects.length - 1]);
+          if (how.length) td.appendChild(el('div', 'agnt-outbox-note', how.join(' · ')));
+          (l.problems || []).forEach(function(p) { td.appendChild(el('div', 'agnt-outbox-problem', p)); });
+          tr.appendChild(td);
+          lt.appendChild(tr);
+        });
+        wrap.appendChild(lt);
+      }
+
+      wrap.appendChild(el('h3', 'agnt-outbox-coltitle', 'Email clients'));
+      var cr = r.compatibility || {};
+      if (cr.error) wrap.appendChild(el('p', 'agnt-outbox-note', cr.error));
+      else {
+        var ct = el('table', 'agnt-outbox-check');
+        (cr.clients || []).forEach(function(cl) {
+          var tr = el('tr');
+          tr.appendChild(el('th', null, cl.name));
+          var td = el('td');
+          if (!cl.unsupported && !cl.partial) td.appendChild(el('div', 'agnt-outbox-note', 'Everything used is supported'));
+          if (cl.unsupported) td.appendChild(el('div', 'agnt-outbox-problem', 'Not supported (' + cl.unsupported + '): ' + (cl.unsupported_features || []).join(', ')));
+          if (cl.partial) td.appendChild(el('div', 'agnt-outbox-note', 'Partly supported (' + cl.partial + '): ' + (cl.partial_features || []).join(', ')));
+          tr.appendChild(td);
+          ct.appendChild(tr);
+        });
+        wrap.appendChild(ct);
+        if (cr.not_checked) wrap.appendChild(el('p', 'agnt-outbox-note', 'Not checked: ' + cr.not_checked + '.'));
+        if (cr.data) wrap.appendChild(el('p', 'agnt-outbox-note', 'Source: ' + cr.data + '.'));
+      }
+
+      wrap.appendChild(el('h3', 'agnt-outbox-coltitle', 'Spam score'));
+      var sp = r.spam || {};
+      if (!sp.available) wrap.appendChild(el('p', 'agnt-outbox-note', sp.reason || 'The spam check did not run.'));
+      else {
+        wrap.appendChild(el('p', sp.spam ? 'agnt-outbox-problem' : 'agnt-outbox-note',
+          'SpamAssassin: ' + sp.score + ' (' + (sp.spam ? 'at or above' : 'below') + ' the threshold ' + sp.threshold + ')'));
+        var st = el('table', 'agnt-outbox-check');
+        (sp.rules || []).forEach(function(rule) {
+          var tr = el('tr');
+          tr.appendChild(el('td', 'agnt-outbox-result', String(rule.points)));
+          tr.appendChild(el('td', null, rule.name + ': ' + rule.description));
+          st.appendChild(tr);
+        });
+        wrap.appendChild(st);
+      }
     }
 
     function pair(label, m, marked) {
@@ -873,6 +982,16 @@
       '.agnt-outbox-headers { border-collapse: collapse; ' + type('mono') + ' }',
       '.agnt-outbox-headers th { text-align: left; vertical-align: top; padding: 3px 16px 3px 0; white-space: nowrap; color: ' + V.textSecondary + '; }',
       '.agnt-outbox-headers td { padding: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }',
+      '.agnt-outbox-checks { max-width: 900px; margin: 0 auto; padding: 16px 20px; border-radius: 8px; background: ' + V.surface + '; box-shadow: 0 0 0 1px ' + V.hairline + '; }',
+      '.agnt-outbox-checks .agnt-outbox-coltitle { margin-top: 16px; }',
+      '.agnt-outbox-summary { margin: 0; padding-left: 18px; ' + type('control') + ' }',
+      '.agnt-outbox-check { width: 100%; border-collapse: collapse; ' + type('control') + ' }',
+      '.agnt-outbox-check th, .agnt-outbox-check td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-top: 1px solid ' + V.hairline + '; }',
+      '.agnt-outbox-check th { white-space: nowrap; color: ' + V.textSecondary + '; font-weight: 600; }',
+      '.agnt-outbox-result { white-space: nowrap; font-weight: 600; color: ' + V.textSecondary + '; }',
+      '.agnt-outbox-result[data-result="error"] { color: #b91c1c; } .agnt-outbox-result[data-result="warning"] { color: #a16207; }',
+      '.agnt-outbox-url { overflow-wrap: anywhere; ' + type('mono') + ' }',
+      '.agnt-outbox-problem { ' + type('meta') + ' color: #b91c1c; margin: 2px 0 0; overflow-wrap: anywhere; }',
       // Narrow: the corrections go under the message.
       '@container agnt-outbox (max-width: 760px) {',
       '  .agnt-outbox-main { flex-direction: column; overflow: auto; } .agnt-outbox-paper { flex: 0 0 auto; padding: 12px; overflow: visible; }',

@@ -21,8 +21,9 @@ type Example struct {
 // Token is one value across the library.
 type Token struct {
 	Value    string         `json:"value"`
-	Name     string         `json:"name"`          // the token's name in the exported system
-	Var      string         `json:"var,omitempty"` // the site's own custom property holding it
+	Name     string         `json:"name"`              // the token's name in the exported system
+	Var      string         `json:"var,omitempty"`     // the site's own custom property holding it
+	Aliases  []string       `json:"aliases,omitempty"` // other custom properties holding the same value
 	Roles    map[string]int `json:"roles,omitempty"`
 	Uses     int            `json:"uses"`
 	Pages    int            `json:"pages"`
@@ -58,9 +59,11 @@ type Variant struct {
 	Shot    bool     `json:"shot"`
 	// ShotStale: the screenshot is from an earlier crawl (this one did not
 	// retake it), so it may not show the variant as it is now.
-	ShotStale bool    `json:"shot_stale,omitempty"`
-	Contrast  float64 `json:"contrast,omitempty"` // text on background, when both are opaque
-	Height    int     `json:"height,omitempty"`
+	ShotStale bool             `json:"shot_stale,omitempty"`
+	Contrast  float64          `json:"contrast,omitempty"` // text on background, when both are opaque
+	Height    int              `json:"height,omitempty"`
+	State     string           `json:"state,omitempty"`  // "open" when it only appears in an opened menu
+	States    map[string]Style `json:"states,omitempty"` // hover/focus styles when they differ from base
 }
 
 // Component is a family of variants sharing one structure.
@@ -86,8 +89,8 @@ type Outlier struct {
 	NearestUses int      `json:"nearest_uses"`
 	NearestVar  string   `json:"nearest_var,omitempty"` // the site's custom property holding the nearest value
 	// Confidence is "high" when the value is all but certainly drift (an
-	// imperceptible colour difference, a sub-pixel size, a variant one near
-	// value off), else "review": likely drift a person should confirm.
+	// imperceptible colour difference, a sub-pixel size, a large
+	// usage gap), else "review": likely drift a person should confirm.
 	Confidence string `json:"confidence"`
 	// For a variant: the variant it nearly is, and where to see it.
 	TargetFP      string    `json:"target_fp,omitempty"`
@@ -136,6 +139,7 @@ type Summary struct {
 	Spacing     []Token     `json:"spacing"`
 	SpacingGrid Scale       `json:"spacing_grid"`
 	Radii       []Token     `json:"radii"`
+	Gradients   []Token     `json:"gradients"`
 	Shadows     []Token     `json:"shadows"`
 	Components  []Component `json:"components"`
 	Outliers    []Outlier   `json:"outliers"`
@@ -239,8 +243,7 @@ func toTokens(m map[string]*acc) []Token {
 func Summarize(pages []Page, shots map[string]bool) *Summary {
 	sort.Slice(pages, func(i, j int) bool { return pages[i].Route < pages[j].Route })
 	s := &Summary{GeneratedAt: time.Now().UTC(), Pages: len(pages)}
-	colorVars := map[string][]string{}  // #hex -> custom properties resolving to it
-	lengthVars := map[string][]string{} // "16px" -> custom properties resolving to it
+	colorVars, lengthVars, gradientVars := varIndex{}, varIndex{}, varIndex{}
 	for _, p := range pages {
 		comps := 0
 		for range p.Obs.Components {
@@ -252,13 +255,7 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 			s.Gaps = append(s.Gaps, p.Path+": "+n)
 		}
 		s.Routes = append(s.Routes, ri)
-		names := make([]string, 0, len(p.Obs.Vars))
-		for k := range p.Obs.Vars {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		for _, k := range names {
-			vv := p.Obs.Vars[k]
+		for k, vv := range p.Obs.Vars {
 			col, ln := vv.Color, vv.Length
 			if col == "" && ln == "" { // a reading that did not resolve: the raw text
 				if n := strings.ToLower(normalizeVarValue(vv.Raw)); strings.HasPrefix(n, "#") {
@@ -267,16 +264,27 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 					ln = n
 				}
 			}
-			if col != "" && !slicesContains(colorVars[col], k) {
-				colorVars[col] = append(colorVars[col], k)
-			}
-			if ln != "" && !slicesContains(lengthVars[ln], k) {
-				lengthVars[ln] = append(lengthVars[ln], k)
-			}
+			colorVars.add(col, k, vv.Uses)
+			lengthVars.add(ln, k, vv.Uses)
+			gradientVars.add(cleanGradient(vv.Raw), k, nil)
 		}
 	}
-	s.Vars = len(colorVars) + len(lengthVars)
-
+	s.Vars = len(colorVars) + len(lengthVars) + len(gradientVars)
+	s.Gradients = toTokens(collect(pages, map[string]string{"gradient": ""}))
+	used := map[string]bool{}
+	for i := range s.Gradients {
+		g := &s.Gradients[i]
+		for name := range gradientVars[g.Value] {
+			if g.Var == "" || name < g.Var {
+				g.Var = name
+			}
+		}
+		name := strings.TrimPrefix(g.Var, "--")
+		if name == "" {
+			name = fmt.Sprintf("gradient-%d", i+1)
+		}
+		g.Name = uniq(used, name)
+	}
 	s.Colors = colorTokens(pages)
 	s.Families = toTokens(collect(pages, map[string]string{"font_family": ""}))
 	s.FontSizes = toTokens(collect(pages, map[string]string{"font_size": ""}))
@@ -287,18 +295,57 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 	s.TextStyles = textStyles(pages)
 	s.Components = components(pages, shots)
 
-	// A colour is named by any property holding it; a length only by a
-	// property whose name says what kind of length it is, so --radius-md
-	// (12px) never names 12px of padding.
 	for i := range s.Colors {
-		s.Colors[i].Var = varFor(colorVars[strings.ToLower(s.Colors[i].Value)], nil)
+		t := &s.Colors[i]
+		vars := colorVars[strings.ToLower(t.Value)]
+		role := "text"
+		for _, r := range []string{"background", "border"} {
+			if t.Roles[r] > t.Roles[role] {
+				role = r
+			}
+		}
+		if role == "text" {
+			role = "color"
+		}
+		var names []string
+		for name := range vars {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if contains(vars[name], role) {
+				t.Var = name
+				break
+			}
+		}
+		if t.Var == "" && len(names) > 0 {
+			t.Var = names[0]
+		}
+		for _, name := range names {
+			if name != t.Var {
+				t.Aliases = append(t.Aliases, name)
+			}
+		}
 	}
 	for _, k := range []struct {
 		list []Token
+		kind string
 		re   *regexp.Regexp
-	}{{s.Spacing, spacingVarRe}, {s.Radii, radiusVarRe}, {s.FontSizes, fontSizeVarRe}} {
+	}{{s.Spacing, "spacing", spacingVarRe}, {s.Radii, "radius", radiusVarRe}, {s.FontSizes, "font_size", fontSizeVarRe}} {
 		for i := range k.list {
-			k.list[i].Var = varFor(lengthVars[k.list[i].Value], k.re)
+			t := &k.list[i]
+			var fallback string
+			for name, uses := range lengthVars[t.Value] {
+				if contains(uses, k.kind) && (t.Var == "" || name < t.Var) {
+					t.Var = name
+				}
+				if len(uses) == 0 && k.re.MatchString(name) && (fallback == "" || name < fallback) {
+					fallback = name
+				}
+			}
+			if t.Var == "" {
+				t.Var = fallback
+			}
 		}
 	}
 	s.SpacingGrid = grid(s.Spacing)
@@ -400,23 +447,21 @@ var (
 	fontSizeVarRe = regexp.MustCompile(`(?i)font|text|fs-|size|type|heading`)
 )
 
-// varFor picks the first property name (sorted) that fits the kind.
-func varFor(names []string, re *regexp.Regexp) string {
-	for _, n := range names {
-		if re == nil || re.MatchString(n) {
-			return n
-		}
-	}
-	return ""
-}
+// Merge uses across pages only where the property resolves to the same value.
+type varIndex map[string]map[string][]string
 
-func slicesContains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
+func (idx varIndex) add(value, name string, uses []string) {
+	if value == "" {
+		return
 	}
-	return false
+	if idx[value] == nil {
+		idx[value] = map[string][]string{}
+	}
+	all := idx[value][name]
+	for _, use := range uses {
+		all = appendOnce(all, use)
+	}
+	idx[value][name] = all
 }
 
 // pageNotes says what of one page's reading is partial.
@@ -430,6 +475,15 @@ func pageNotes(o PageObs) []string {
 	}
 	if o.LinksTotal > len(o.Links) {
 		notes = append(notes, fmt.Sprintf("followed %d of %d links", len(o.Links), o.LinksTotal))
+	}
+	if contains(o.Truncated, "selectors") {
+		notes = append(notes, "some selectors were shortened and may no longer match")
+	}
+	if contains(o.Truncated, "states") {
+		notes = append(notes, "the page limit for hover and focus checks left some components unchecked")
+	}
+	if contains(o.Truncated, "links") && o.LinksTotal <= len(o.Links) {
+		notes = append(notes, "some links were shortened")
 	}
 	if contains(o.Truncated, "values") {
 		notes = append(notes, fmt.Sprintf("kept %d values per token kind; more were in use", MaxValuesPerKind))
@@ -607,7 +661,7 @@ func components(pages []Page, shots map[string]bool) []Component {
 			}
 			va := vs[c.FP]
 			if va == nil {
-				va = &vacc{v: Variant{FP: c.FP, Style: c.Style, Example: Example{Route: p.Route, Path: p.Path, Sel: c.Sel}},
+				va = &vacc{v: Variant{FP: c.FP, Style: c.Style, State: c.State, States: c.States, Example: Example{Route: p.Route, Path: p.Path, Sel: c.Sel}},
 					routes: map[string]bool{}, kind: c.Kind, name: c.Name}
 				if c.Rect != nil {
 					va.v.Height = c.Rect.H
@@ -871,7 +925,8 @@ func nearestAnchor(list []Token, v Token, dist func(a, b Token) float64) (Token,
 	var best Token
 	bestD := math.Inf(1)
 	for _, a := range list {
-		if a.Value == v.Value || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses {
+		// An anchor that is itself off-system is no fix.
+		if a.Value == v.Value || a.Outlier || a.Uses < minAnchorUses || a.Uses < nearRatio*v.Uses {
 			continue
 		}
 		d := dist(v, a)
@@ -1022,9 +1077,16 @@ func variantOutliers(s *Summary) []Outlier {
 				if vr := varOf[want]; vr != "" {
 					fix = fmt.Sprintf("give it %s's %s: var(%s) (%s) instead of %s", m.Name, field, vr, want, got)
 				}
+				confidence := ratioConfidence(m.Uses, v.Uses)
+				if field == "background" || field == "text colour" {
+					confidence = "review"
+					if DeltaE(got, want) <= highColorDE00 {
+						confidence = "high"
+					}
+				}
 				ex := m.Example
 				out = append(out, Outlier{Kind: "variant", FP: v.FP, Value: v.Name, Nearest: m.Name, TargetFP: m.FP, TargetExample: &ex,
-					Uses: v.Uses, NearestUses: m.Uses, Confidence: "high", Fix: fix,
+					Uses: v.Uses, NearestUses: m.Uses, Confidence: confidence, Fix: fix,
 					Why:    fmt.Sprintf("%s %s is %s with one change: its %s is %s instead of %s", c.Kind, v.Name, m.Name, field, got, want),
 					Routes: v.Routes, Examples: []Example{v.Example}})
 				break
@@ -1048,7 +1110,7 @@ func trimFloat(f float64) string { return strconv.FormatFloat(math.Round(f*100)/
 // when it differs in exactly one and by a near value.
 func oneNearDifference(a, b Style) (field, va, vb string, ok bool) {
 	type f struct{ name, a, b string }
-	fields := []f{{"background", a.BG, b.BG}, {"text colour", a.Color, b.Color}, {"border", a.Border, b.Border},
+	fields := []f{{"background", a.BG, b.BG}, {"background image", a.BGImage, b.BGImage}, {"text colour", a.Color, b.Color}, {"border", a.Border, b.Border},
 		{"radius", a.Radius, b.Radius}, {"padding", a.Padding, b.Padding}, {"font", a.Font, b.Font}, {"shadow", a.Shadow, b.Shadow}}
 	var diff []f
 	for _, x := range fields {

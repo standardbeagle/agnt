@@ -1,0 +1,301 @@
+package outbox
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// findLink returns the finding for url, failing the test when it is missing.
+func findLink(t *testing.T, rep LinkReport, url string) LinkFinding {
+	t.Helper()
+	for _, f := range rep.Links {
+		if f.URL == url {
+			return f
+		}
+	}
+	t.Fatalf("no finding for %s in %+v", url, rep.Links)
+	return LinkFinding{}
+}
+
+func hasProblem(f LinkFinding, sub string) bool {
+	for _, p := range f.Problems {
+		if strings.Contains(p, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// appServer stands in for the dev proxy in front of the app.
+func appServer(t *testing.T, methods *[]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if methods != nil {
+			*methods = append(*methods, r.Method)
+		}
+		switch r.URL.Path {
+		case "/ok", "/verify":
+			w.WriteHeader(200)
+		case "/logo.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(200)
+		case "/page-as-image":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(200)
+		case "/moved":
+			http.Redirect(w, r, "/ok", http.StatusFound)
+		case "/loop":
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		case "/boom":
+			w.WriteHeader(500)
+		case "/nohead":
+			w.WriteHeader(405)
+		case "/private":
+			w.WriteHeader(401)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestLinkCheck_AppLinksGoThroughTheProxyWithHEADOnly(t *testing.T) {
+	var methods []string
+	proxy := appServer(t, &methods)
+	m := &Message{HTML: `<a href="http://localhost:3000/ok">ok</a>
+		<a href="http://localhost:3000/missing">gone</a>
+		<a href="http://localhost:3000/moved">moved</a>
+		<a href="http://localhost:3000/loop">loop</a>
+		<a href="http://localhost:3000/boom">boom</a>
+		<a href="http://localhost:3000/nohead">nohead</a>
+		<a href="http://localhost:3000/private">account</a>
+		<img src="http://localhost:3000/logo.png"><img src="http://localhost:3000/page-as-image">
+		<link rel="stylesheet" href="http://localhost:3000/ok">`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{AppOrigins: []string{"http://localhost:3000"}, ProxyOrigin: proxy.URL})
+
+	for _, meth := range methods {
+		if meth != http.MethodHead {
+			t.Fatalf("the check sent %s; it must only ever send HEAD", meth)
+		}
+	}
+	if f := findLink(t, rep, "http://localhost:3000/ok"); f.Result != LinkOK || f.Status != 200 {
+		t.Errorf("ok link: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/missing"); f.Result != LinkError || !hasProblem(f, "broken: 404") {
+		t.Errorf("missing link: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/moved"); f.Result != LinkOK || len(f.Redirects) != 1 || !strings.HasSuffix(f.Redirects[0], "/ok") {
+		t.Errorf("redirect not followed: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/loop"); f.Result != LinkError || !hasProblem(f, "redirects more than") {
+		t.Errorf("redirect loop: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/boom"); f.Result != LinkError || !hasProblem(f, "fails on the server") {
+		t.Errorf("500: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/nohead"); f.Result != LinkWarn || !hasProblem(f, "HEAD") {
+		t.Errorf("405 to HEAD: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/private"); f.Result != LinkWarn {
+		t.Errorf("401: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/logo.png"); f.Result != LinkOK {
+		t.Errorf("image: %+v", f)
+	}
+	if f := findLink(t, rep, "http://localhost:3000/page-as-image"); f.Result != LinkError || !hasProblem(f, "used as an image") {
+		t.Errorf("html as image: %+v", f)
+	}
+	if f := findStylesheet(rep); f.Result != LinkWarn || !hasProblem(f, "inline the styles") || f.Status != 200 {
+		t.Errorf("linked stylesheet: %+v", f)
+	}
+	if rep.OK+rep.Warnings+rep.Errors+rep.Skipped != len(rep.Links) {
+		t.Errorf("counts do not add up: %+v", rep)
+	}
+}
+
+func TestLinkCheck_OtherSitesAreNotFetchedUnlessTurnedOn(t *testing.T) {
+	var hits atomic.Int32
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		hits.Add(1)
+		return &http.Response{StatusCode: 200, Body: http.NoBody, Header: http.Header{}, Request: r}, nil
+	})
+	m := &Message{HTML: `<a href="https://example.com/x">x</a>`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{Transport: rt})
+	if f := findLink(t, rep, "https://example.com/x"); f.Result != LinkSkipped || !hasProblem(f, "check-external-links") {
+		t.Errorf("an outside link was not left unchecked: %+v", f)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("premise: no request may leave with External off, got %d", hits.Load())
+	}
+	rep = CheckLinks(context.Background(), m, LinkCheckOptions{Transport: rt, External: true})
+	if f := findLink(t, rep, "https://example.com/x"); f.Result != LinkOK || hits.Load() != 1 {
+		t.Errorf("with External on the link is fetched: %+v hits=%d", f, hits.Load())
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLinkCheck_PrivateAddressesAreRefusedEvenWithExternalOn(t *testing.T) {
+	if err := publicOnly("tcp", "169.254.169.254:80", nil); err == nil {
+		t.Error("the metadata address was allowed")
+	}
+	if err := publicOnly("tcp", "10.1.2.3:443", nil); err == nil {
+		t.Error("a private address was allowed")
+	}
+	if err := publicOnly("tcp", "100.70.0.1:443", nil); err == nil {
+		t.Error("a CGNAT (tailnet) address was allowed")
+	}
+	if err := publicOnly("tcp", "93.184.216.34:443", nil); err != nil {
+		t.Errorf("a public address was refused: %v", err)
+	}
+	// A development host that is neither the app nor a mock is never fetched.
+	m := &Message{HTML: `<a href="http://127.0.0.1:631/admin">printer</a>`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{External: true})
+	if f := findLink(t, rep, "http://127.0.0.1:631/admin"); f.Result != LinkSkipped {
+		t.Errorf("an unrelated loopback port was fetched: %+v", f)
+	}
+}
+
+func TestLinkCheck_StaticProblems(t *testing.T) {
+	m := &Message{HTML: `
+		<a href="mailto:help@example.com?subject=Hi">mail</a>
+		<a href="mailto:not an address">bad mail</a>
+		<a href="mailto:">empty mail</a>
+		<a href="tel:+1 (555) 010-0199">call</a>
+		<a href="tel:call-us">bad tel</a>
+		<a href="javascript:alert(1)">js</a>
+		<a href="/account">relative</a>
+		<a href="">empty</a>
+		<a href="#top">anchor</a>
+		<img src="cid:missing">
+		<img src="data:image/png;base64,iVBORw0KGgo=">
+		<a href="http://shop.example.com/a">plain http</a>
+		<a href="https://evil.example.net/login">https://bank.example.com/login</a>
+		<a href="https://www.example.com/a">example.com</a>
+		<a href="https://click.pstmrk.it/abc">tracked</a>`,
+		Text: "Reset here: https://example.com/reset?t=1. Thanks"}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{})
+	want := map[string]struct{ result, problem string }{
+		"mailto:help@example.com?subject=Hi": {LinkOK, ""},
+		"mailto:not an address":              {LinkError, "malformed address"},
+		"mailto:":                            {LinkError, "no address"},
+		"tel:+1 (555) 010-0199":              {LinkOK, ""},
+		"tel:call-us":                        {LinkError, "malformed number"},
+		"javascript:alert(1)":                {LinkError, "javascript:"},
+		"/account":                           {LinkError, "relative"},
+		"":                                   {LinkWarn, "goes nowhere"},
+		"#top":                               {LinkWarn, "anchor"},
+		"cid:missing":                        {LinkError, "not attached"},
+		"data:image/png;base64,iVBORw0KGgo=": {LinkOK, ""},
+		"http://shop.example.com/a":          {LinkWarn, "uses http"},
+		"https://evil.example.net/login":     {LinkWarn, "phishing"},
+		"https://www.example.com/a":          {LinkSkipped, ""},
+		"https://click.pstmrk.it/abc":        {LinkSkipped, "Postmark click tracking"},
+		"https://example.com/reset?t=1":      {LinkSkipped, ""},
+	}
+	for url, w := range want {
+		f := findLink(t, rep, url)
+		if f.Result != w.result || (w.problem != "" && !hasProblem(f, w.problem)) {
+			t.Errorf("%q: got %s %v, want %s with %q", url, f.Result, f.Problems, w.result, w.problem)
+		}
+	}
+	if f := findLink(t, rep, "https://www.example.com/a"); hasProblem(f, "phishing") {
+		t.Errorf("www. and the bare domain are the same site: %+v", f)
+	}
+	if f := findLink(t, rep, "https://example.com/reset?t=1"); f.Part != "text" {
+		t.Errorf("a URL in the text part was not found as text: %+v", f)
+	}
+}
+
+func TestLinkCheck_ProductionURLFlagsDevelopmentAddresses(t *testing.T) {
+	proxy := appServer(t, nil)
+	m := &Message{HTML: `<a href="http://localhost:3000/ok">dev</a><a href="https://app.example.com/verify">prod</a><a href="http://app.example.com/ok">http prod</a>`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{AppOrigins: []string{"http://localhost:3000"}, ProxyOrigin: proxy.URL, ProductionURL: "https://app.example.com"})
+	if f := findLink(t, rep, "http://localhost:3000/ok"); f.Result != LinkError || !hasProblem(f, "development address") {
+		t.Errorf("a development address in production mail: %+v", f)
+	}
+	// A link to the production origin is checked against the app.
+	if f := findLink(t, rep, "https://app.example.com/verify"); f.Result != LinkOK || f.Status != 200 {
+		t.Errorf("a production link is checked through the proxy: %+v", f)
+	}
+	if f := findLink(t, rep, "http://app.example.com/ok"); f.Result != LinkWarn || !hasProblem(f, "http on an https site") {
+		t.Errorf("http on an https site: %+v", f)
+	}
+	// Without production-url the development address is a note, not an error.
+	rep = CheckLinks(context.Background(), m, LinkCheckOptions{AppOrigins: []string{"http://localhost:3000"}, ProxyOrigin: proxy.URL})
+	if f := findLink(t, rep, "http://localhost:3000/ok"); f.Result != LinkOK {
+		t.Errorf("without production-url a dev link is fine: %+v", f)
+	}
+	if len(rep.Notes) == 0 || !strings.Contains(rep.Notes[0], "development address") {
+		t.Errorf("no note about development addresses: %v", rep.Notes)
+	}
+}
+
+func TestLinkCheck_MockTrackingLinksAreFollowedAndJudgedByTarget(t *testing.T) {
+	proxy := appServer(t, nil)
+	var mockMethods []string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockMethods = append(mockMethods, r.Method)
+		switch r.URL.Path {
+		case mockTrackPrefix + "m1/0":
+			http.Redirect(w, r, "http://localhost:3000/verify", http.StatusFound)
+		case mockTrackPrefix + "m1/1":
+			http.Redirect(w, r, "https://other.example.org/", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+	m := &Message{HTML: `<a href="` + mock.URL + mockTrackPrefix + `m1/0">localhost:3000/verify</a>` +
+		`<a href="` + mock.URL + mockTrackPrefix + `m1/1">app.example.com/verify</a>` +
+		`<a href="` + mock.URL + mockTrackPrefix + `gone/9">x</a>`}
+	rep := CheckLinks(context.Background(), m, LinkCheckOptions{AppOrigins: []string{"http://localhost:3000"}, ProxyOrigin: proxy.URL, MockOrigins: []string{mock.URL}})
+	ok := findLink(t, rep, mock.URL+mockTrackPrefix+"m1/0")
+	if ok.Result != LinkOK || ok.Target != "http://localhost:3000/verify" || ok.Status != 200 {
+		t.Errorf("tracking link to the app: %+v", ok)
+	}
+	if hasProblem(ok, "phishing") {
+		t.Errorf("a tracking link was compared by its own host, not where it leads: %+v", ok)
+	}
+	if f := findLink(t, rep, mock.URL+mockTrackPrefix+"m1/1"); !hasProblem(f, "phishing") {
+		t.Errorf("a tracking link whose text names another site: %+v", f)
+	}
+	if f := findLink(t, rep, mock.URL+mockTrackPrefix+"gone/9"); f.Result != LinkError || !hasProblem(f, "no longer knows") {
+		t.Errorf("a stale tracking link: %+v", f)
+	}
+	for _, meth := range mockMethods {
+		if meth != http.MethodHead {
+			t.Fatalf("the check sent %s to the mock; a GET would record a click", meth)
+		}
+	}
+}
+
+func TestLinkCheck_CapListsTheRestAsNotChecked(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < maxCheckedLinks+5; i++ {
+		b.WriteString(`<a href="mailto:a@example.com">a</a>`)
+	}
+	rep := CheckLinks(context.Background(), &Message{HTML: b.String()}, LinkCheckOptions{})
+	if len(rep.Links) != maxCheckedLinks+5 {
+		t.Fatalf("links were dropped: %d", len(rep.Links))
+	}
+	if rep.Skipped != 5 || len(rep.Notes) == 0 || !strings.Contains(rep.Notes[0], "not checked") {
+		t.Errorf("the cap is not said: skipped=%d notes=%v", rep.Skipped, rep.Notes)
+	}
+}
+
+func findStylesheet(rep LinkReport) LinkFinding {
+	for _, f := range rep.Links {
+		if f.Kind == "stylesheet" {
+			return f
+		}
+	}
+	return LinkFinding{}
+}

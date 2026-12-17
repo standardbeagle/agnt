@@ -31,6 +31,7 @@
   var MAX_LINKS = 1000;
   var MAX_VARS = 400;
   var MAX_EXAMPLES = 2;
+  var MAX_DISCLOSURES = 5;
 
   function pageDom() { return window.__devtool_page; }
 
@@ -192,9 +193,26 @@
 
   // --- visibility -----------------------------------------------------------
 
+  function inClosedDetails(el) {
+    var cur = el;
+    while (cur && cur.parentElement) {
+      var parent = cur.parentElement;
+      if (parent.localName === 'details' && !parent.open) {
+        var firstSummary = null;
+        for (var c = parent.firstElementChild; c; c = c.nextElementSibling) {
+          if (c.localName === 'summary') { firstSummary = c; break; }
+        }
+        if (cur !== firstSummary) return true;
+      }
+      cur = parent;
+    }
+    return false;
+  }
+
   function visible(el, cs, opts) {
     if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
     if (parseFloat(cs.opacity) === 0) return false;
+    if (inClosedDetails(el)) return false;
     if (opts.ignoreLayout) return true;
     var r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
@@ -220,9 +238,17 @@
 
   var SEMANTIC = { nav: 'nav', header: 'header', footer: 'footer', aside: 'sidebar', table: 'table', dialog: 'dialog', form: 'form' };
 
+  function gradientOf(cs) {
+    var bi = cs && cs.backgroundImage;
+    if (!bi || bi === 'none') return '';
+    bi = ('' + bi).trim();
+    if (bi.toLowerCase().indexOf('gradient(') < 0) return '';
+    return bi.slice(0, 300);
+  }
+
   function boxed(cs) {
     var b = borderOf(cs);
-    return !!(colorHex(cs.backgroundColor) || (b && b.color) || (cs.boxShadow && cs.boxShadow !== 'none'));
+    return !!(colorHex(cs.backgroundColor) || gradientOf(cs) || (b && b.color) || (cs.boxShadow && cs.boxShadow !== 'none'));
   }
 
   // kindOf classifies a candidate, or returns '' for an element that is not a
@@ -268,7 +294,7 @@
   function boxShape(cs) {
     var sides = '';
     for (var i = 0; i < 4; i++) sides += drawn(cs, i) ? '1' : '0';
-    return (colorHex(cs.backgroundColor) ? 'bg' : '') + '|' + sides + '|' + (cs.boxShadow && cs.boxShadow !== 'none' ? 'sh' : '') +
+    return (colorHex(cs.backgroundColor) || gradientOf(cs) ? 'bg' : '') + '|' + sides + '|' + (cs.boxShadow && cs.boxShadow !== 'none' ? 'sh' : '') +
       '|' + (pxNum(corners(cs)[0]) > 0 ? 'r' : '');
   }
 
@@ -296,6 +322,7 @@
   function styleOf(cs) {
     return {
       bg: colorHex(cs.backgroundColor),
+      bg_image: gradientOf(cs),
       color: colorHex(cs.color),
       border: bordersAll(cs),
       radius: radiusOf(cs),
@@ -303,6 +330,14 @@
       font: family(cs.fontFamily) + ' ' + (pxNum(cs.fontSize) !== null ? pxToken(pxNum(cs.fontSize)) : '') + ' ' + weight(cs.fontWeight),
       shadow: cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow.slice(0, 120) : ''
     };
+  }
+
+  function styleFor(sel) {
+    if (!sel) return null;
+    var pd = pageDom();
+    var el = pd.query(sel);
+    if (!el) return null;
+    try { return styleOf(pd.computed(el)); } catch (e) { return null; }
   }
 
   // nameOf picks a readable name from the element's own classes: the longest
@@ -351,10 +386,77 @@
     return /^-?[\d.]+(px|rem|em|%|vh|vw|ch)$/.test(value);
   }
 
+  function varUseKind(prop) {
+    var p = ('' + (prop || '')).trim().toLowerCase();
+    if (!p || p.indexOf('--') === 0) return '';
+    if (p === 'color') return 'color';
+    if (p === 'background' || p === 'background-color') return 'background';
+    if (/^border(?:-[a-z]+)*-radius$/.test(p)) return 'radius';
+    if (p === 'border' || p === 'outline-color' || /^border(?:-[a-z]+)*-color$/.test(p) ||
+        /^border-(?:top|right|bottom|left|inline|block)$/.test(p)) return 'border';
+    if (/^(?:padding|margin|inset)(?:-|$)/.test(p) || p === 'gap' || p === 'row-gap' || p === 'column-gap' ||
+        p === 'top' || p === 'left' || p === 'right' || p === 'bottom') return 'spacing';
+    if (p === 'font-size') return 'font_size';
+    if (p === 'box-shadow') return 'shadow';
+    return '';
+  }
+
+  function collectVarUses(pd) {
+    var uses = {};
+    var record = function(prop, val) {
+      if (!val || val.indexOf('var(') < 0) return;
+      var kind = varUseKind(prop);
+      if (!kind) return;
+      var re = /var\(\s*(--[A-Za-z0-9_-]+)\s*[,)]/g;
+      var m;
+      while ((m = re.exec(val)) !== null) {
+        var vn = m[1];
+        if (!uses[vn]) uses[vn] = {};
+        uses[vn][kind] = true;
+      }
+    };
+    var scanStyle = function(st) {
+      if (!st) return;
+      for (var i = 0; i < st.length; i++) {
+        var prop = st[i];
+        record(prop, st.getPropertyValue(prop));
+      }
+      var raw = st.cssText;
+      if (raw && raw.indexOf('var(') >= 0) {
+        var decls = raw.split(';');
+        for (var j = 0; j < decls.length; j++) {
+          var d = decls[j];
+          var idx = d.indexOf(':');
+          if (idx <= 0) continue;
+          record(d.slice(0, idx), d.slice(idx + 1));
+        }
+      }
+    };
+    var visit = function(rules) {
+      if (!rules) return;
+      for (var r = 0; r < rules.length; r++) {
+        var rule = rules[r];
+        if (rule.style) scanStyle(rule.style);
+        if (rule.cssRules) {
+          try { visit(rule.cssRules); } catch (e) { /* skip */ }
+        }
+      }
+    };
+    try { visit(pd.cssRules()); } catch (e) { /* ignore */ }
+    return uses;
+  }
+
   // --- extraction -----------------------------------------------------------
 
-  function selectorOf(el) {
-    try { return window.__devtool_utils.generateSelector(el).slice(0, 300); } catch (e) { return ''; }
+  function selectorOf(el, truncated) {
+    try {
+      var s = window.__devtool_utils.generateSelector(el) || '';
+      if (s.length > 300) {
+        if (truncated) truncated.push('selectors');
+        return s.slice(0, 300);
+      }
+      return s;
+    } catch (e) { return ''; }
   }
 
   function extract(opts) {
@@ -367,23 +469,18 @@
     var maxNodes = opts.maxNodes || MAX_NODES;
 
     var colors = { text: {}, background: {}, border: {}, all: {} };
-    var tokens = { font_family: {}, text_style: {}, font_size: {}, font_weight: {}, spacing: {}, radius: {}, shadow: {} };
+    var tokens = { font_family: {}, text_style: {}, font_size: {}, font_weight: {}, spacing: {}, radius: {}, shadow: {}, gradient: {} };
     var comps = {};
     var compOrder = [];
     var styled = 0, truncated = [], variantsSeen = 0;
+    var seenEls = typeof Set === 'function' ? new Set() : null;
+    var knownFPs = {};
 
-    pd.walk(function(el) {
-      if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
-        return el.localName === 'html' ? undefined : undefined;
-      }
-      if (styled >= maxNodes) { truncated.push('nodes'); return false; }
-      var cs;
-      try { cs = pd.computed(el); } catch (e) { return; }
-      if (!visible(el, cs, opts)) return;
-      styled++;
-      var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
+    function recordTokens(el, cs) {
+      var tag = el.localName;
+      var isField = tag === 'input' || tag === 'select' || tag === 'textarea';
       var text = hasDirectText(el);
-      if (text) {
+      if (text || isField) {
         var tc = colorHex(cs.color);
         bump(colors.text, tc, el, 'color');
         bump(colors.all, tc, el);
@@ -394,10 +491,22 @@
         bump(tokens.font_weight, weight(cs.fontWeight), el);
         var lh = pxNum(cs.lineHeight);
         bump(tokens.text_style, fam + ' ' + (size !== null ? pxToken(size) : '?') + '/' + (lh !== null ? pxToken(lh) : 'normal') + ' ' + weight(cs.fontWeight), el);
+        if (isField && el.getAttribute('placeholder')) {
+          try {
+            var pcs = pd.computed(el, '::placeholder');
+            var pc = colorHex(pcs && pcs.color);
+            if (pc && pc !== tc) {
+              bump(colors.text, pc, el, 'placeholder-color');
+              bump(colors.all, pc, el);
+            }
+          } catch (e) { /* unsupported pseudo */ }
+        }
       }
       var bgc = colorHex(cs.backgroundColor);
       bump(colors.background, bgc, el, 'background-color');
       bump(colors.all, bgc, el);
+      var grad = gradientOf(cs);
+      if (grad) bump(tokens.gradient, grad, el, 'background-image');
       for (var bi = 0; bi < 4; bi++) {
         if (drawn(cs, bi)) {
           var bc = colorHex(cs['border' + SIDES[bi] + 'Color']);
@@ -416,144 +525,278 @@
         if (rn !== null ? rn > 0 : (r && r !== '0px' && /%$/.test(r))) bump(tokens.radius, r, el, 'border-radius');
       });
       if (cs.boxShadow && cs.boxShadow !== 'none') bump(tokens.shadow, cs.boxShadow.slice(0, 300), el, 'box-shadow');
+    }
 
+    function recordComponent(el, cs, rect, openState) {
       var kind = kindOf(el, cs, rect, vw, vh, opts);
       if (!kind) return;
       var fam2 = fnv(kind + '|' + structure(el, kind, cs));
       var st = styleOf(cs);
       var height = opts.ignoreLayout ? 0 : Math.round(rect.height / 2) * 2;
-      var vkey = fam2 + '|' + st.bg + '|' + st.color + '|' + st.border + '|' + st.radius + '|' + st.padding + '|' + st.font + '|' + st.shadow + '|' + (kind === 'button' || kind === 'input' || kind === 'badge' ? height : '');
+      var vkey = fam2 + '|' + st.bg + '|' + st.bg_image + '|' + st.color + '|' + st.border + '|' + st.radius + '|' + st.padding + '|' + st.font + '|' + st.shadow + '|' + (kind === 'button' || kind === 'input' || kind === 'badge' ? height : '');
       var fp = fnv(vkey);
+      if (openState && knownFPs[fp]) return;
       var c = comps[fp];
       if (!c) {
         variantsSeen++;
         c = comps[fp] = { fp: fp, family: fam2, kind: kind, name: nameOf(el, kind), style: st, n: 0, el: el,
+          state: openState ? 'open' : '',
           rect: opts.ignoreLayout ? null : { x: Math.round(rect.left + sx), y: Math.round(rect.top + sy), w: Math.round(rect.width), h: Math.round(rect.height) } };
         compOrder.push(fp);
       }
       c.n++;
-    });
-
-    // Most-used variants first; a page keeps MAX_COMPONENTS.
-    compOrder.sort(function(a, b) { return comps[b].n - comps[a].n; });
-    if (compOrder.length > MAX_COMPONENTS) { truncated.push('components'); compOrder.length = MAX_COMPONENTS; }
-    var components = compOrder.map(function(fp) {
-      var c = comps[fp];
-      return { fp: c.fp, family: c.family, kind: c.kind, name: c.name, style: c.style, n: c.n, sel: selectorOf(c.el), rect: c.rect };
-    });
-
-    var outTokens = {};
-    var finish = function(map) {
-      var out = {};
-      Object.keys(map).forEach(function(k) {
-        out[k] = { n: map[k].n, ex: map[k].ex.map(selectorOf).filter(Boolean), props: Object.keys(map[k].props || {}) };
-      });
-      return out;
-    };
-    outTokens.color_text = finish(colors.text);
-    outTokens.color_background = finish(colors.background);
-    outTokens.color_border = finish(colors.border);
-    // color_all counts each element once per colour, whatever its roles: the
-    // colour's use count (an element with text and border in one colour is
-    // one use).
-    outTokens.color_all = finish(colors.all);
-    Object.keys(tokens).forEach(function(k) { outTokens[k] = finish(tokens[k]); });
-
-    var links = [];
-    var linksTotal = 0;
-    var seen = {};
-    var anchors = pd.queryAll('a[href]');
-    var origin = '';
-    try { origin = win.location.origin; } catch (e) { origin = ''; }
-    var linksUnsafe = 0;
-    for (var i = 0; i < anchors.length; i++) {
-      var u;
-      var a = anchors[i];
-      // A link that says it is not a plain page load (Rails/Laravel
-      // data-method, a download) is never followed.
-      var dm = (a.getAttribute('data-method') || a.getAttribute('data-turbo-method') || '').toLowerCase();
-      if ((dm && dm !== 'get') || a.hasAttribute('download') ||
-          a.hasAttribute('hx-post') || a.hasAttribute('hx-put') || a.hasAttribute('hx-patch') || a.hasAttribute('hx-delete') ||
-          a.hasAttribute('data-confirm') || a.hasAttribute('data-turbo-confirm')) { linksUnsafe++; continue; }
-      try { u = new URL(a.getAttribute('href'), win.location.href); } catch (e) { continue; }
-      if (u.origin !== origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
-      u.searchParams.delete('__devtool_frame');
-      var p = u.pathname + u.search;
-      if (seen[p]) continue;
-      seen[p] = true;
-      linksTotal++;
-      if (links.length >= MAX_LINKS) { truncated.push('links'); continue; }
-      links.push(p.slice(0, 512));
+      if (!openState) knownFPs[fp] = true;
     }
 
-    // Each custom property is resolved where the page resolves it (on the
-    // root) through a probe element, so "1rem", "hsl(...)" and "oklch(...)"
-    // come back as the px and #hex the tokens are keyed by.
-    var vars = {}, varsTotal = 0;
-    try {
-      var declared = pd.customProperties();
-      var names = Object.keys(declared).sort();
-      varsTotal = names.length;
-      if (names.length > MAX_VARS) truncated.push('vars');
-      var probe = doc.createElement('span');
-      probe.setAttribute('data-agnt-ui', '');
-      probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0';
-      (doc.body || doc.documentElement).appendChild(probe);
-      names.slice(0, MAX_VARS).forEach(function(name) {
-        var raw = ('' + (pd.computed(pd.html()).getPropertyValue(name) || declared[name] || '')).trim();
-        var entry = { raw: raw.slice(0, 200) };
-        // A var() that is invalid for a property makes it inherit, so only
-        // a value that is a colour (or a length) is resolved as one.
-        if (supports('color', raw)) {
-          probe.style.color = 'var(' + name + ')';
-          var cc = pd.computed(probe).color;
-          // An engine that does not resolve var() in computed values (jsdom)
-          // answers the raw value instead.
-          var col = colorHex(/var\(/.test(cc) ? raw : cc);
-          if (col) entry.color = col;
-          probe.style.color = '';
-        }
-        if (supports('width', raw)) {
-          probe.style.width = 'var(' + name + ')';
-          var cw = pd.computed(probe).width;
-          var w = pxNum(/var\(/.test(cw) ? raw : cw);
-          if (w !== null) entry.length = pxToken(w);
-          probe.style.width = '0';
-        }
-        vars[name.slice(0, 64)] = entry;
-      });
-      probe.remove();
-    } catch (e) { truncated.push('vars'); }
+    pd.walk(function(el) {
+      if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
+        return el.localName === 'html' ? undefined : undefined;
+      }
+      if (styled >= maxNodes) { truncated.push('nodes'); return false; }
+      var cs;
+      try { cs = pd.computed(el); } catch (e) { return; }
+      if (!visible(el, cs, opts)) return;
+      styled++;
+      if (seenEls) seenEls.add(el);
+      var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
+      recordTokens(el, cs);
+      recordComponent(el, cs, rect, false);
+    });
 
-    var path = '';
-    // The content frame's URL carries agnt's frame marker; it is not the app's.
-    try {
-      var here = new URL(win.location.href);
-      here.searchParams.delete('__devtool_frame');
-      path = here.pathname + here.search;
-    } catch (e) { path = ''; }
-    return {
-      v: 1,
-      url: path.slice(0, 2048),
-      title: (doc.title || '').slice(0, 120),
-      w: vw, h: vh,
-      doc_h: Math.round((doc.documentElement && doc.documentElement.scrollHeight) || 0),
-      nodes: styled,
-      // Every element of the page (agnt's excluded), styled or not: the
-      // denominator of a "read N of M elements" note.
-      elements_total: pd.queryAll('*').length,
-      components_total: variantsSeen,
-      links_total: linksTotal,
-      links_unsafe: linksUnsafe,
-      vars_total: varsTotal,
-      unparsed_colors: Object.keys(unparsed).length,
-      status: docStatus(win),
-      truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),
-      tokens: outTokens,
-      vars: vars,
-      components: components,
-      links: links
+    function finalize() {
+      // Most-used variants first; a page keeps MAX_COMPONENTS.
+      compOrder.sort(function(a, b) { return comps[b].n - comps[a].n; });
+      if (compOrder.length > MAX_COMPONENTS) { truncated.push('components'); compOrder.length = MAX_COMPONENTS; }
+      var components = compOrder.map(function(fp) {
+        var c = comps[fp];
+        var out = { fp: c.fp, family: c.family, kind: c.kind, name: c.name, style: c.style, n: c.n, sel: selectorOf(c.el, truncated), rect: c.rect };
+        if (c.state) out.state = c.state;
+        return out;
+      });
+
+      var outTokens = {};
+      var finish = function(map) {
+        var out = {};
+        Object.keys(map).forEach(function(k) {
+          out[k] = { n: map[k].n, ex: map[k].ex.map(function(el) { return selectorOf(el, truncated); }).filter(Boolean), props: Object.keys(map[k].props || {}) };
+        });
+        return out;
+      };
+      outTokens.color_text = finish(colors.text);
+      outTokens.color_background = finish(colors.background);
+      outTokens.color_border = finish(colors.border);
+      // color_all counts each element once per colour, whatever its roles: the
+      // colour's use count (an element with text and border in one colour is
+      // one use).
+      outTokens.color_all = finish(colors.all);
+      Object.keys(tokens).forEach(function(k) { outTokens[k] = finish(tokens[k]); });
+
+      var links = [];
+      var linksTotal = 0;
+      var seen = {};
+      var anchors = pd.queryAll('a[href]');
+      var origin = '';
+      try { origin = win.location.origin; } catch (e) { origin = ''; }
+      var linksUnsafe = 0;
+      for (var i = 0; i < anchors.length; i++) {
+        var u;
+        var a = anchors[i];
+        // A link that says it is not a plain page load (Rails/Laravel
+        // data-method, a download) is never followed.
+        var dm = (a.getAttribute('data-method') || a.getAttribute('data-turbo-method') || '').toLowerCase();
+        if ((dm && dm !== 'get') || a.hasAttribute('download') ||
+            a.hasAttribute('hx-post') || a.hasAttribute('hx-put') || a.hasAttribute('hx-patch') || a.hasAttribute('hx-delete') ||
+            a.hasAttribute('data-confirm') || a.hasAttribute('data-turbo-confirm')) { linksUnsafe++; continue; }
+        try { u = new URL(a.getAttribute('href'), win.location.href); } catch (e) { continue; }
+        if (u.origin !== origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
+        u.searchParams.delete('__devtool_frame');
+        var p = u.pathname + u.search;
+        if (seen[p]) continue;
+        seen[p] = true;
+        linksTotal++;
+        if (links.length >= MAX_LINKS) { truncated.push('links'); continue; }
+        if (p.length > 512) { truncated.push('links'); p = p.slice(0, 512); }
+        links.push(p);
+      }
+
+      // Each custom property is resolved where the page resolves it (on the
+      // root) through a probe element, so "1rem", "hsl(...)" and "oklch(...)"
+      // come back as the px and #hex the tokens are keyed by.
+      var vars = {}, varsTotal = 0;
+      var varUses = collectVarUses(pd);
+      try {
+        var declared = pd.customProperties();
+        var names = Object.keys(declared).sort();
+        varsTotal = names.length;
+        if (names.length > MAX_VARS) truncated.push('vars');
+        var probe = doc.createElement('span');
+        probe.setAttribute('data-agnt-ui', '');
+        probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0';
+        (doc.body || doc.documentElement).appendChild(probe);
+        names.slice(0, MAX_VARS).forEach(function(name) {
+          var raw = ('' + (pd.computed(pd.html()).getPropertyValue(name) || declared[name] || '')).trim();
+          var entry = { raw: raw.slice(0, 200) };
+          // A var() that is invalid for a property makes it inherit, so only
+          // a value that is a colour (or a length) is resolved as one.
+          // A reference to another property (var(--x)) is resolved through
+          // that property; probing it here would read an inherited colour.
+          if (!/var\(/.test(raw) && supports('color', raw)) {
+            probe.style.color = 'var(' + name + ')';
+            var cc = pd.computed(probe).color;
+            // An engine that does not resolve var() in computed values (jsdom)
+            // answers the raw value instead.
+            var col = colorHex(/var\(/.test(cc) ? raw : cc);
+            if (col) entry.color = col;
+            probe.style.color = '';
+          }
+          if (!/var\(/.test(raw) && supports('width', raw)) {
+            probe.style.width = 'var(' + name + ')';
+            var cw = pd.computed(probe).width;
+            var w = pxNum(/var\(/.test(cw) ? raw : cw);
+            if (w !== null) entry.length = pxToken(w);
+            probe.style.width = '0';
+          }
+          if (varUses[name]) {
+            var uList = Object.keys(varUses[name]).sort();
+            if (uList.length) entry.uses = uList;
+          }
+          vars[name.slice(0, 64)] = entry;
+        });
+        probe.remove();
+      } catch (e) { truncated.push('vars'); }
+
+      var path = '';
+      // The content frame's URL carries agnt's frame marker; it is not the app's.
+      try {
+        var here = new URL(win.location.href);
+        here.searchParams.delete('__devtool_frame');
+        path = here.pathname + here.search;
+      } catch (e) { path = ''; }
+      return {
+        v: 1,
+        url: path.slice(0, 2048),
+        title: (doc.title || '').slice(0, 120),
+        w: vw, h: vh,
+        doc_h: Math.round((doc.documentElement && doc.documentElement.scrollHeight) || 0),
+        nodes: styled,
+        // Every element of the page (agnt's excluded), styled or not: the
+        // denominator of a "read N of M elements" note.
+        elements_total: pd.queryAll('*').length,
+        components_total: variantsSeen,
+        links_total: linksTotal,
+        links_unsafe: linksUnsafe,
+        vars_total: varsTotal,
+        unparsed_colors: Object.keys(unparsed).length,
+        status: docStatus(win),
+        truncated: truncated.filter(function(x, i, a) { return a.indexOf(x) === i; }),
+        tokens: outTokens,
+        vars: vars,
+        components: components,
+        links: links
+      };
+    }
+
+    if (opts.openMenus !== true) {
+      return finalize();
+    }
+
+    // Open up to MAX_DISCLOSURES closed disclosures (summary / buttons only,
+    // never links), wait for the DOM to settle, record new components with
+    // state:"open" and their tokens, then restore.
+    var candidates = [];
+    var seenTriggers = typeof Set === 'function' ? new Set() : null;
+    var isLink = function(el) {
+      return !el || el.localName === 'a' || !!(el.closest && el.closest('a[href]'));
     };
+    var detailsList = pd.queryAll('details:not([open])');
+    for (var di = 0; di < detailsList.length && candidates.length < MAX_DISCLOSURES; di++) {
+      var det = detailsList[di];
+      var sum = null;
+      for (var dc = det.firstElementChild; dc; dc = dc.nextElementSibling) {
+        if (dc.localName === 'summary') { sum = dc; break; }
+      }
+      if (!sum || isLink(sum)) continue;
+      try { if (!visible(sum, pd.computed(sum), opts)) continue; } catch (e) { continue; }
+      if (seenTriggers) seenTriggers.add(sum);
+      candidates.push({ kind: 'details', details: det, trigger: sum });
+    }
+    if (candidates.length < MAX_DISCLOSURES) {
+      var btns = pd.queryAll('[aria-haspopup], [aria-expanded="false"]');
+      for (var bi2 = 0; bi2 < btns.length && candidates.length < MAX_DISCLOSURES; bi2++) {
+        var b = btns[bi2];
+        if (seenTriggers && seenTriggers.has(b)) continue;
+        if (isLink(b)) continue;
+        var bRole = (b.getAttribute('role') || '').toLowerCase();
+        if (b.localName !== 'button' && bRole !== 'button') continue;
+        // A button that would submit a form is never pressed: that sends it.
+        if (b.localName === 'button' && b.form && (b.getAttribute('type') || 'submit').toLowerCase() === 'submit') continue;
+        if (b.getAttribute('aria-expanded') === 'true') continue;
+        try { if (!visible(b, pd.computed(b), opts)) continue; } catch (e) { continue; }
+        if (seenTriggers) seenTriggers.add(b);
+        candidates.push({ kind: 'button', trigger: b });
+      }
+    }
+
+    if (candidates.length === 0) {
+      return Promise.resolve(finalize());
+    }
+
+    var opened = [];
+    for (var oi = 0; oi < candidates.length; oi++) {
+      var item = candidates[oi];
+      try {
+        item.trigger.click();
+        if (item.kind === 'details' && !item.details.open) item.details.open = true;
+        opened.push(item);
+      } catch (e) { /* skip failing trigger */ }
+    }
+
+    function restoreOpened() {
+      for (var ri = opened.length - 1; ri >= 0; ri--) {
+        var it = opened[ri];
+        try {
+          if (it.kind === 'details') {
+            if (it.details.open) {
+              it.trigger.click();
+              if (it.details.open) it.details.open = false;
+            }
+          } else {
+            if (it.trigger.getAttribute('aria-expanded') !== 'false') {
+              it.trigger.click();
+            }
+            try {
+              it.trigger.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            } catch (e) { /* ignore */ }
+          }
+        } catch (e) { /* ignore */ }
+      }
+    }
+
+    return settle({ quietMs: 300, maxMs: 2000 }).then(function() {
+      try {
+        pd.walk(function(el) {
+          if (el === doc.documentElement || el.localName === 'head' || el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript' || el.localName === 'template') {
+            return el.localName === 'html' ? undefined : undefined;
+          }
+          if (styled >= maxNodes) { truncated.push('nodes'); return false; }
+          var cs;
+          try { cs = pd.computed(el); } catch (e) { return; }
+          if (!visible(el, cs, opts)) return;
+          var isNew = !seenEls || !seenEls.has(el);
+          if (isNew) {
+            styled++;
+            if (seenEls) seenEls.add(el);
+            recordTokens(el, cs);
+          }
+          var rect = opts.ignoreLayout ? { x: 0, y: 0, width: 0, height: 0 } : el.getBoundingClientRect();
+          recordComponent(el, cs, rect, true);
+        });
+        return finalize();
+      } finally {
+        restoreOpened();
+      }
+    });
   }
 
   // docStatus is the HTTP status the page's document was served with
@@ -602,10 +845,11 @@
 
   function settleAndExtract(opts) {
     return settle(opts).then(function(s) {
-      var obs = extract(opts);
-      obs.settle = s.settled;
-      obs.settle_ms = s.ms;
-      return obs;
+      return Promise.resolve(extract(opts)).then(function(obs) {
+        obs.settle = s.settled;
+        obs.settle_ms = s.ms;
+        return obs;
+      });
     });
   }
 
@@ -640,6 +884,7 @@
   window.__devtool_designlib = {
     version: 1,
     extract: extract,
+    styleFor: styleFor,
     settle: settle,
     settleAndExtract: settleAndExtract,
     shotRect: shotRect,

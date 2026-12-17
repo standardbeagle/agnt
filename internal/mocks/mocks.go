@@ -407,6 +407,7 @@ func (s *Set) start(c ServiceConfig) error {
 	}
 	srv.setRoutes(ops)
 	srv.faults = proxy.NewChaosEngine(nil)
+	srv.routeFaults()
 	if !s.opts.NoListen {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
 		if err != nil && c.Port != 0 {
@@ -454,6 +455,18 @@ func (s *Set) Server(name string) *Server { return s.servers[name] }
 // Services lists the running services in declared order.
 func (s *Set) Services() []string { return append([]string(nil), s.order...) }
 
+// Origins are the running services' base URLs, for the outbox's link check
+// (a tracking redirect a mock wrote is followed to its target).
+func (s *Set) Origins() []string {
+	var out []string
+	for _, name := range s.order {
+		if srv := s.servers[name]; srv != nil && srv.ln != nil {
+			out = append(out, srv.URL())
+		}
+	}
+	return out
+}
+
 // URL is the service's base URL, with no trailing slash.
 func (srv *Server) URL() string {
 	if srv.ln == nil {
@@ -489,8 +502,9 @@ func (s *Set) Reset(seed uint64) {
 		srv.gen++
 		srv.idem, srv.keys, srv.inflight = map[string]*idemEntry{}, nil, map[string]bool{}
 		srv.jobs = nil
-		srv.mu.Unlock()
 		srv.faults.Clear()
+		srv.routeFaults()
+		srv.mu.Unlock()
 	}
 	s.faultWarnings.Clear()
 	s.mu.Lock()

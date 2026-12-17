@@ -121,16 +121,29 @@ func DesignMD(s *Summary, name string) []byte {
 			fmt.Fprintf(&b, "  %s: %s\n", yk(sp.Name), yq(sp.Value))
 		}
 	}
-	var comps []Component
-	for _, c := range s.Components {
-		if c.Uses >= 2 && len(comps) < exportComponents && c.Kind != "link" {
-			comps = append(comps, c)
-		}
-	}
 	drifted := map[string]bool{}
 	for _, o := range s.Outliers {
 		if o.Kind == "variant" {
 			drifted[o.FP] = true
+		}
+	}
+	var comps []Component
+	for _, c := range s.Components {
+		if c.Kind == "link" || c.Uses < 2 {
+			continue
+		}
+		var variants []Variant
+		for _, v := range c.Variants {
+			if v.Uses >= 2 && !drifted[v.FP] {
+				variants = append(variants, v)
+			}
+		}
+		if len(variants) > 0 {
+			c.Variants = variants
+			comps = append(comps, c)
+			if len(comps) == exportComponents {
+				break
+			}
 		}
 	}
 	if len(comps) > 0 {
@@ -138,14 +151,18 @@ func DesignMD(s *Summary, name string) []byte {
 		keys := map[string]bool{}
 		for _, c := range comps {
 			for _, v := range c.Variants {
-				// Only system variants: used twice or more, and not drifted
-				// (a drifted one is a Don't, not a token).
-				if v.Uses < 2 || drifted[v.FP] {
-					continue
-				}
 				fmt.Fprintf(&b, "  %s:\n", yk(uniq(keys, sanitizeName(v.Name))))
 				if v.Style.BG != "" {
 					fmt.Fprintf(&b, "    backgroundColor: %s\n", yq(orRef(ref, v.Style.BG)))
+				}
+				if v.Style.BGImage != "" {
+					fmt.Fprintf(&b, "    backgroundImage: %s\n", yq(v.Style.BGImage))
+				}
+				if v.Style.Border != "" {
+					fmt.Fprintf(&b, "    border: %s\n", yq(v.Style.Border))
+				}
+				if v.Style.Shadow != "" {
+					fmt.Fprintf(&b, "    shadow: %s\n", yq(v.Style.Shadow))
 				}
 				if v.Style.Color != "" {
 					fmt.Fprintf(&b, "    textColor: %s\n", yq(orRef(ref, v.Style.Color)))
@@ -224,9 +241,7 @@ func DesignMD(s *Summary, name string) []byte {
 	for _, c := range comps {
 		var vn []string
 		for _, v := range c.Variants {
-			if !drifted[v.FP] {
-				vn = append(vn, code(v.Name))
-			}
+			vn = append(vn, code(v.Name))
 		}
 		fmt.Fprintf(&b, "- **%s** (%s): %s; used %d× on %d pages; example %s on %s.\n",
 			md(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))

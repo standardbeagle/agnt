@@ -57,6 +57,7 @@ func ParseEmail(raw []byte, envFrom string, envTo []string) Message {
 	p.part(textproto.MIMEHeader(msg.Header), msg.Body, 0)
 	m.Text = strings.Join(p.text, "\n")
 	m.HTML = p.inlineImages(strings.Join(p.html, "\n"))
+	m.CIDImages = p.cidImages
 	return m
 }
 
@@ -98,6 +99,8 @@ type mimeParser struct {
 	html  []string
 	text  []string
 	cids  map[string]string // content id -> data: URL
+	// cidImages counts the cid: references replaced by data: URLs.
+	cidImages int
 }
 
 func (p *mimeParser) warn(format string, args ...any) {
@@ -292,6 +295,7 @@ func (p *mimeParser) inlineImages(doc string) string {
 			break
 		}
 		size += len(data)
+		p.cidImages++
 		out.WriteString(doc[last:loc[0]])
 		out.WriteString(data)
 		last = loc[1]

@@ -16,6 +16,19 @@ const detail = (id, over = {}) => ({
   has_html: true, has_text: true, images: {}, view: '/x',
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const REPORT = {
+  id: 'm1',
+  summary: ['2 links: 1 ok, 0 with warnings, 1 broken or wrong, 0 not checked', 'compatibility: 1 feature used; most unsupported in Outlook (Windows) (1)', 'spam: spam check unavailable: install SpamAssassin'],
+  links: { links: [
+    { kind: 'link', part: 'html', url: 'http://localhost:3000/verify', result: 'ok', status: 200 },
+    { kind: 'link', part: 'html', url: 'http://localhost:3000/<img src=x onerror=alert(1)>', text: '<b>hi</b>', result: 'error', status: 404, problems: ['is broken: 404'] },
+  ], notes: ['links point at a development address (localhost:3000)'] },
+  compatibility: { data: 'caniemail.com data of 2026-09-16 (MIT)', not_checked: 'AMP and BIMI', clients: [
+    { name: 'Outlook (Windows)', unsupported: 1, partial: 0, unsupported_features: ['display:flex'] },
+    { name: 'Apple Mail (Mac)', unsupported: 0, partial: 0 },
+  ], features: [] },
+  spam: { available: false, reason: 'spam check unavailable: install SpamAssassin' },
+};
 
 async function panel(list = [summary('m1')]) {
   const rt = await loadIndicator({ role: 'chrome' });
@@ -33,7 +46,7 @@ async function panel(list = [summary('m1')]) {
         const asked = sock.sent.filter((f) => f.type === 'outbox_request').slice(answered);
         answered += asked.length;
         for (const { data } of asked) {
-          const result = { list: { messages: env.list, state: {} }, get: data.params && detail(data.params.id), notes: { message: 'x' }, clear: { cleared: 1 } }[data.action];
+          const result = { list: { messages: env.list, state: {} }, get: data.params && detail(data.params.id), notes: { message: 'x' }, clear: { cleared: 1 }, check: env.report || REPORT }[data.action];
           const error = env.fail[data.action];
           env.push({ type: 'outbox_response', request_id: data.request_id, ...(error ? { error } : { result }) });
         }
@@ -228,6 +241,45 @@ describe('Outbox viewer', () => {
     expect(p.root.querySelector('.agnt-outbox-frame').getAttribute('src')).toContain('/view/m4');
     expect(p.root.querySelector('.agnt-outbox-banner').hidden).toBe(true);
     p.close();
+  });
+
+  it('checks the message on request and shows what the check found as text', async () => {
+    const env = await panel();
+    await env.open('m1');
+    expect(env.requests('check')).toHaveLength(0);
+    env.button('Checks').click();
+    expect(env.viewer().textContent).toContain('Checking links');
+    await env.answer();
+    expect(env.requests('check')).toEqual([expect.objectContaining({ params: { id: 'm1' } })]);
+    const text = env.viewer().textContent;
+    expect(text).toContain('is broken: 404');
+    expect(text).toContain('development address');
+    expect(text).toContain('Not supported (1): display:flex');
+    expect(text).toContain('Everything used is supported');
+    expect(text).toContain('install SpamAssassin');
+    expect(text).toContain('caniemail.com');
+    // What the message put in a link is text, never markup.
+    expect(env.viewer().querySelector('.agnt-outbox-checks img, .agnt-outbox-checks b')).toBeNull();
+    const bad = [...env.viewer().querySelectorAll('.agnt-outbox-result')].find((n) => n.textContent === 'error');
+    expect(bad.getAttribute('data-result')).toBe('error');
+    // Shown again from the answer already held; asked again only on request.
+    env.button('HTML').click();
+    env.button('Checks').click();
+    await env.answer();
+    expect(env.requests('check')).toHaveLength(1);
+    env.button('Check again').click();
+    await env.answer();
+    expect(env.requests('check')).toHaveLength(2);
+  });
+
+  it('says when the checks could not run', async () => {
+    const env = await panel();
+    await env.open('m1');
+    env.fail.check = 'that message is no longer held';
+    env.button('Checks').click();
+    await env.answer();
+    const alert = env.viewer().querySelector('[role="alert"]');
+    expect(alert && alert.textContent).toContain('The checks did not run: that message is no longer held');
   });
 
   it('closes on Escape and when the outbox goes away', async () => {

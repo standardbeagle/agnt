@@ -13,6 +13,9 @@ import (
 	"sync"
 	"time"
 
+	proto "github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/css"
+	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -127,6 +130,7 @@ type designQuery struct {
 	TimeoutS  int      `json:"timeout_seconds"`
 	NoShots   bool     `json:"no_shots"`
 	Section   string   `json:"section"`
+	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
 	Name      string   `json:"name"`
 	Path      string   `json:"path"`
@@ -172,7 +176,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			if err != nil {
 				return nil, err
 			}
-			return designSection(st.Summary(), q.Section, q.Limit, q.Name)
+			return designSection(st.Summary(), q.Section, q.Limit, q.Offset, q.Name)
 		}),
 		"EXPORT": on(func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
 			st, err := d.designStore(project)
@@ -300,7 +304,7 @@ func (d *Daemon) designViewURLs(project string) []string {
 // designSection returns one part of the summary. Every list is capped at
 // limit and says so: "<list>_total" is its full length and "truncated" lists
 // the lists cut, so a capped answer is never read as the whole library.
-func designSection(s *designlib.Summary, section string, limit int, name string) (any, error) {
+func designSection(s *designlib.Summary, section string, limit, offset int, name string) (any, error) {
 	if limit <= 0 {
 		limit = 40
 	}
@@ -310,26 +314,30 @@ func designSection(s *designlib.Summary, section string, limit int, name string)
 	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt,
 		"complete": s.Complete, "gaps": s.Gaps}
 	var truncated []string
-	put := func(key string, n int, cut func(int) any) {
+	offset = max(offset, 0)
+	bounds := func(key string, n, cap int) (int, int) {
+		start := min(offset, n)
+		end := min(start+cap, n)
 		head[key+"_total"] = n
-		if n > limit {
+		head[key+"_offset"] = start
+		if end < n {
+			head[key+"_next_offset"] = end
 			truncated = append(truncated, key)
-			head[key] = cut(limit)
-			return
 		}
-		head[key] = cut(n)
+		return start, end
 	}
 	switch section {
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
-			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "components": len(s.Components), "off_system": len(s.Outliers)}
+			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers)}
 		head["spacing_grid"] = s.SpacingGrid
-		n := min(len(s.Outliers), 10)
-		head["top_outliers"] = s.Outliers[:n]
-		head["top_outliers_note"] = fmt.Sprintf("%d of %d off-system values; section outliers lists them all", n, len(s.Outliers))
+		lo, hi := bounds("top_outliers", len(s.Outliers), min(limit, 10))
+		head["top_outliers"] = s.Outliers[lo:hi]
+		head["top_outliers_note"] = fmt.Sprintf("%d of %d off-system values; section outliers lists them all", hi-lo, len(s.Outliers))
 		head["crawl"] = s.Crawl
 		var comps []map[string]any
-		for _, c := range s.Components[:min(len(s.Components), 12)] {
+		lo, hi = bounds("top_components", len(s.Components), min(limit, 12))
+		for _, c := range s.Components[lo:hi] {
 			var vs []string
 			for _, v := range c.Variants {
 				vs = append(vs, v.Name)
@@ -339,18 +347,19 @@ func designSection(s *designlib.Summary, section string, limit int, name string)
 		head["top_components"] = comps
 		head["top_components_note"] = fmt.Sprintf("%d of %d components; section components lists them all", len(comps), len(s.Components))
 	case "colors":
-		put("colors", len(s.Colors), func(n int) any { return s.Colors[:n] })
+		head["gradients"] = designSlice(bounds, "gradients", s.Gradients, limit)
+		head["colors"] = designSlice(bounds, "colors", s.Colors, limit)
 	case "typography":
-		put("text_styles", len(s.TextStyles), func(n int) any { return s.TextStyles[:n] })
-		put("font_families", len(s.Families), func(n int) any { return s.Families[:n] })
-		put("font_sizes", len(s.FontSizes), func(n int) any { return s.FontSizes[:n] })
-		put("font_weights", len(s.FontWeights), func(n int) any { return s.FontWeights[:n] })
+		head["text_styles"] = designSlice(bounds, "text_styles", s.TextStyles, limit)
+		head["font_families"] = designSlice(bounds, "font_families", s.Families, limit)
+		head["font_sizes"] = designSlice(bounds, "font_sizes", s.FontSizes, limit)
+		head["font_weights"] = designSlice(bounds, "font_weights", s.FontWeights, limit)
 	case "spacing":
-		put("spacing", len(s.Spacing), func(n int) any { return s.Spacing[:n] })
+		head["spacing"] = designSlice(bounds, "spacing", s.Spacing, limit)
 		head["spacing_grid"] = s.SpacingGrid
 	case "shapes":
-		put("radii", len(s.Radii), func(n int) any { return s.Radii[:n] })
-		put("shadows", len(s.Shadows), func(n int) any { return s.Shadows[:n] })
+		head["radii"] = designSlice(bounds, "radii", s.Radii, limit)
+		head["shadows"] = designSlice(bounds, "shadows", s.Shadows, limit)
 	case "components":
 		if name != "" {
 			// A family by name or fingerprint, or the family holding a
@@ -403,22 +412,40 @@ func designSection(s *designlib.Summary, section string, limit int, name string)
 			}
 			return nil, fmt.Errorf("no component or variant %q; the library has: %s", name, strings.Join(names, "; "))
 		}
-		put("components", len(s.Components), func(n int) any { return s.Components[:n] })
+		head["components"] = designSlice(bounds, "components", s.Components, limit)
 	case "outliers":
-		put("outliers", len(s.Outliers), func(n int) any { return s.Outliers[:n] })
+		head["outliers"] = designSlice(bounds, "outliers", s.Outliers, limit)
 	case "pages":
-		put("routes", len(s.Routes), func(n int) any { return s.Routes[:n] })
+		head["routes"] = designSlice(bounds, "routes", s.Routes, limit)
 		head["crawl"] = s.Crawl
 	case "all":
-		head["library"] = s
+		library := *s
+		library.Gradients = designSlice(bounds, "gradients", s.Gradients, limit)
+		library.Colors = designSlice(bounds, "colors", s.Colors, limit)
+		library.TextStyles = designSlice(bounds, "text_styles", s.TextStyles, limit)
+		library.Families = designSlice(bounds, "font_families", s.Families, limit)
+		library.FontSizes = designSlice(bounds, "font_sizes", s.FontSizes, limit)
+		library.FontWeights = designSlice(bounds, "font_weights", s.FontWeights, limit)
+		library.Spacing = designSlice(bounds, "spacing", s.Spacing, limit)
+		library.Radii = designSlice(bounds, "radii", s.Radii, limit)
+		library.Shadows = designSlice(bounds, "shadows", s.Shadows, limit)
+		library.Components = designSlice(bounds, "components", s.Components, limit)
+		library.Outliers = designSlice(bounds, "outliers", s.Outliers, limit)
+		library.Routes = designSlice(bounds, "routes", s.Routes, limit)
+		head["library"] = &library
 	default:
 		return nil, fmt.Errorf("unknown section %q (overview, colors, typography, spacing, shapes, components, outliers, pages, all)", section)
 	}
 	if len(truncated) > 0 {
 		head["truncated"] = truncated
-		head["truncated_note"] = fmt.Sprintf("lists cut at limit %d: %s; ask with a larger limit (up to 500)", limit, strings.Join(truncated, ", "))
+		head["truncated_note"] = "For more items, pass the list’s next_offset as offset."
 	}
 	return head, nil
+}
+
+func designSlice[T any](bounds func(string, int, int) (int, int), key string, list []T, limit int) []T {
+	lo, hi := bounds(key, len(list), limit)
+	return list[lo:hi]
 }
 
 // startDesignCrawl starts a crawl in the background and returns at once.
@@ -575,12 +602,13 @@ func (c *designCrawlState) visitedCount() int {
 // designVisitor loads one page through the proxy in headless Chrome, reads
 // it with design-lib.js, and screenshots its new component variants.
 type designVisitor struct {
-	sess  *chromedp.AutomationSession
-	base  string
-	store *designlib.Store
-	shots bool
-	state *designCrawlState
-	taken int
+	sess       *chromedp.AutomationSession
+	base       string
+	store      *designlib.Store
+	shots      bool
+	state      *designCrawlState
+	taken      int
+	cssEnabled bool
 	// unshot holds variants a budget or a failed capture left without a
 	// screenshot, by fingerprint, so one variant on many pages counts once.
 	unshot    map[string]bool
@@ -673,7 +701,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	var ok bool
 	_ = cdp.Run(navCtx, cdp.Evaluate(hideAgntChrome, &ok))
 	var raw []byte
-	err := cdp.Run(navCtx, cdp.Evaluate(`window.__devtool_designlib.settleAndExtract({quietMs: 400, maxMs: 5000})`, &raw,
+	err := cdp.Run(navCtx, cdp.Evaluate(`window.__devtool_designlib.settleAndExtract({quietMs: 400, maxMs: 5000, openMenus: true})`, &raw,
 		func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) }))
 	if err != nil {
 		return nil, fmt.Errorf("read page: %w", err)
@@ -685,6 +713,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	if err := json.Unmarshal(raw, &obs); err != nil {
 		return nil, fmt.Errorf("page reading: %w", err)
 	}
+	v.readStates(navCtx, &obs)
 	if err := obs.Validate(); err != nil {
 		return nil, err
 	}
@@ -701,6 +730,88 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 		v.shoot(navCtx, obs)
 	}
 	return obs.Links, nil
+}
+
+// The shell runs the reader, but pseudo-classes must be forced on nodes
+// belonging to the app's document.
+func designContentDocument(node *proto.Node) *proto.Node {
+	if node.LocalName == "iframe" && node.AttributeValue("id") == "__devtool_content_frame" {
+		return node.ContentDocument
+	}
+	for _, child := range node.Children {
+		if doc := designContentDocument(child); doc != nil {
+			return doc
+		}
+	}
+	return nil
+}
+
+func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) {
+	const maxChecks = 24
+	var controls []*designlib.PageComponent
+	capped := false
+	for i := range obs.Components {
+		c := &obs.Components[i]
+		c.States = nil
+		if c.Sel == "" || (c.Kind != "button" && c.Kind != "link" && c.Kind != "input") {
+			continue
+		}
+		if len(controls) == maxChecks {
+			capped = true
+			continue
+		}
+		controls = append(controls, c)
+	}
+	if capped {
+		obs.Truncated = append(obs.Truncated, "states")
+	}
+	if len(controls) == 0 {
+		return
+	}
+	// A detached node or unsupported CSS domain must not lose the page.
+	_ = cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
+		if !v.cssEnabled {
+			if err := css.Enable().Do(ctx); err != nil {
+				return err
+			}
+			v.cssEnabled = true
+		}
+		root, err := dom.GetDocument().WithDepth(-1).WithPierce(true).Do(ctx)
+		if err != nil {
+			return err
+		}
+		doc := designContentDocument(root)
+		if doc == nil {
+			return nil
+		}
+		for _, c := range controls {
+			id, err := dom.QuerySelector(doc.NodeID, c.Sel).Do(ctx)
+			if err != nil || id == 0 {
+				continue
+			}
+			readDesignControl(ctx, id, c)
+		}
+		return nil
+	}))
+}
+
+func readDesignControl(ctx context.Context, id proto.NodeID, c *designlib.PageComponent) {
+	defer css.ForcePseudoState(id, []string{}).Do(ctx)
+	sel, _ := json.Marshal(c.Sel)
+	expr := "window.__devtool_designlib.styleFor(" + string(sel) + ")"
+	for _, state := range []string{"hover", "focus"} {
+		if err := css.ForcePseudoState(id, []string{state}).Do(ctx); err != nil {
+			continue
+		}
+		var style *designlib.Style
+		if err := cdp.Evaluate(expr, &style).Do(ctx); err != nil || style == nil || *style == c.Style {
+			continue
+		}
+		if c.States == nil {
+			c.States = map[string]designlib.Style{}
+		}
+		c.States[state] = *style
+	}
 }
 
 // guardNavigation makes the browser refuse, before it is sent, every
@@ -740,6 +851,9 @@ func (v *designVisitor) blockedNav(u string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if len(v.blocked) < 20 {
+		if i := strings.IndexAny(u, "?#"); i >= 0 {
+			u = u[:i]
+		}
 		v.blocked = append(v.blocked, u)
 	}
 }
@@ -765,40 +879,7 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 			}
 			return
 		}
-		var rect struct {
-			X, Y, W, H float64
-			Clipped    bool `json:"clipped"`
-		}
-		var raw []byte
-		sel, _ := json.Marshal(c.Sel)
-		// shotRectPainted scrolls it into view and answers after two frames,
-		// so the capture sees the scrolled page.
-		if err := cdp.Run(ctx, cdp.Evaluate(`window.__devtool_designlib.shotRectPainted(`+string(sel)+`).then(function(r){return JSON.stringify(r)})`, &raw,
-			func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
-			v.missShot(c.FP)
-			continue
-		}
-		var s string
-		if json.Unmarshal(raw, &s) != nil || s == "null" || json.Unmarshal([]byte(s), &rect) != nil {
-			v.missShot(c.FP)
-			continue
-		}
-		if rect.W < designMinShotPx || rect.H < designMinShotPx {
-			v.missShot(c.FP)
-			continue
-		}
-		pad := 4.0
-		vp := &page.Viewport{X: max(0, rect.X-pad), Y: max(0, rect.Y-pad), Width: rect.W + 2*pad, Height: rect.H + 2*pad, Scale: 1}
-		var png []byte
-		if err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
-			var err error
-			png, err = page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithClip(vp).Do(ctx)
-			return err
-		})); err != nil {
-			v.missShot(c.FP)
-			continue
-		}
-		if err := v.store.PutShot(c.FP, png); err != nil {
+		if !v.captureDesignShot(ctx, c) {
 			v.missShot(c.FP)
 			continue
 		}
@@ -808,4 +889,53 @@ func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 		v.state.shots++
 		v.state.mu.Unlock()
 	}
+}
+
+func (v *designVisitor) captureDesignShot(ctx context.Context, c designlib.PageComponent) bool {
+	var rect struct {
+		X, Y, W, H float64
+		Clipped    bool `json:"clipped"`
+	}
+	var raw []byte
+	sel, _ := json.Marshal(c.Sel)
+	// The reader restores disclosures before returning. Reveal the native
+	// disclosure for this shot only, without clicking a trigger again.
+	if c.State == "open" {
+		const disclosure = `(s,open)=>{const el=window.__devtool_page.query(s);const d=el&&el.closest("details");if(!d||d.open===open)return false;d.open=open;return true}`
+		toggle := func(open bool) bool {
+			var changed bool
+			expr := fmt.Sprintf("(%s)(%s,%t)", disclosure, sel, open)
+			return cdp.Run(ctx, cdp.Evaluate(expr, &changed)) == nil && changed
+		}
+		if toggle(true) {
+			defer toggle(false)
+		}
+	}
+	// shotRectPainted scrolls it into view and answers after two frames,
+	// so the capture sees the scrolled page.
+	if err := cdp.Run(ctx, cdp.Evaluate(`window.__devtool_designlib.shotRectPainted(`+string(sel)+`).then(function(r){return JSON.stringify(r)})`, &raw,
+		func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
+		return false
+	}
+	var s string
+	if json.Unmarshal(raw, &s) != nil || s == "null" || json.Unmarshal([]byte(s), &rect) != nil {
+		return false
+	}
+	if rect.W < designMinShotPx || rect.H < designMinShotPx {
+		return false
+	}
+	pad := 4.0
+	vp := &page.Viewport{X: max(0, rect.X-pad), Y: max(0, rect.Y-pad), Width: rect.W + 2*pad, Height: rect.H + 2*pad, Scale: 1}
+	var png []byte
+	if err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
+		var err error
+		png, err = page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithClip(vp).Do(ctx)
+		return err
+	})); err != nil {
+		return false
+	}
+	if err := v.store.PutShot(c.FP, png); err != nil {
+		return false
+	}
+	return true
 }

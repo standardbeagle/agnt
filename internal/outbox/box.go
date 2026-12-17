@@ -80,6 +80,9 @@ type Message struct {
 	// URL is where a notification leads, Icon its image.
 	URL  string `json:"url,omitempty"`
 	Icon string `json:"icon,omitempty"`
+	// CIDImages counts the cid: images inlined into HTML as data: URLs, so
+	// the compatibility check does not count them as base64 images.
+	CIDImages int `json:"cid_images,omitempty"`
 	// Warnings names what could not be decoded or was left out.
 	Warnings []string `json:"warnings,omitempty"`
 	Size     int      `json:"size"`
@@ -128,6 +131,7 @@ type Box struct {
 	refused     int
 	lastRefusal string
 	smtpAddr    string
+	checks      CheckSettings
 	onChange    func()
 
 	// limiter is shared by every way in, so the cap is per project.

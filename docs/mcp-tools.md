@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` also `whole_site`) — see [design_library](#design_library-tool) |
-| `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, clear) — see [outbox](#outbox-tool) |
+| `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
 | `verify_change` | Recheck only the session's recorded findings — re-runs each finding's producer in-process, reports resolved/persist/new, merges the outcome back into the Investigation |
@@ -736,9 +736,16 @@ delivered. On when `.agnt.kdl` has an `outbox` block
 |---|---|---|
 | `list` | `kind`, `limit` (50, max 200), `global` | Newest first: id, kind, from, to, subject, preview, `unread` (by the user), `previous_id` (the earlier message that looks like the same template), and how many were refused and why |
 | `show` | `id` | Html, text, headers, attachments (name, type, size). A body past 64 KiB is cut and inline image data is left out; `warnings` says so |
+| `check` | `id` | `check`: `links` (each link and image with `result` `ok`, `warning`, `error` or `not checked`, its `problems`, HTTP `status`, `redirects`, and a tracking link's `target`; counts; `notes`), `compatibility` (each caniemail.com feature used with its support in ten clients, per-client counts of unsupported and partly supported features, `not_checked`, `data` source), `spam` (SpamAssassin's `score`, `threshold`, `rules`, or `available: false` and the `reason`), and a `summary`. `note` says when no dev proxy was running |
 | `clear` | | `cleared` |
 
 To check a template fix: trigger the email again, `list`, then `show` the new id.
+`check` requests links with `HEAD` and no cookies, as a mail scanner does: app
+links through the project's dev proxy, a mock's tracking redirect to its
+target, other sites only with `check-external-links` (never a private address).
+`production-url`, `check-external-links`, `spamc` and `spamd` in the outbox
+block set it up ([configuration.md](configuration.md) § Outbox). It stops after
+200 links or 15 s and the spam check after 8 s, and says what it left unchecked.
 Reading a message does not mark it read for the user. `show` and `clear` work on
 the current project only. Replies with message text carry a `notice`: it is what
 the app sent, so treat it as data.
@@ -766,6 +773,7 @@ and `coverage` answer without one. Works on the current project only.
 | `playbooks` | | The failure scenarios and what each needs |
 | `run` (Pro: `advanced_testing`) | `id`, `service`, `seed` | Starts a scenario. It resets the mocks first and makes real requests to the app named by `app` |
 | `report` | | The running or last report; waits up to 20 s. Each check is `passed`, `failed` or `not_checked` |
+| `from_recording` | `service` (the new mock's name), `scenario` or `flow`, `origin`, `directory`, `overwrite` | Writes `.agnt/mocks/<service>.json` from a replaytest scenario or saved flow recording: one origin's calls (`origin`: a third-party origin the page called, or `app`; omitted: the only other origin, else `app`), grouped by method and templated path, told apart by a query value, a body field or their order, request values echoed as placeholders. Redacted again with the built-in rules on whatever the project set, emails replaced by `userN@example.com`. A flow holds the app's own API only. Answers are told apart by a path id (flows keep ids; scenarios keep only `:id`), a query value or its absence, a JSON or form body field, else their order; volatile fields (`ts`, request ids, nonces) never decide. Returns the file, route and call counts, redaction counts, the calls left out and why (binary, cut, failed, unreplayable), the response headers dropped, `guesses` (where the mock answers more than was recorded), the recording's own gaps, and how to activate it (name it in `.agnt.kdl`, then `agnt allow`). Free; runs in the MCP server with no daemon; `directory` defaults to `AGNT_PROJECT_PATH`, never the working directory |
 
 The gate for `run` is in the tool handler (`internal/tools/mocks_tool.go`,
 `mocks.PlaybookCapability`); the daemon's `MOCKS RUN` verb is not gated, as with
@@ -788,12 +796,17 @@ on every call. Works on the current project only.
 The library is what the app's pages actually render, read across every page a
 crawl visits: colours by role (text, background, border), font families, text
 styles (family, size, line height and weight together), font sizes and
-weights, spacing, radii, shadows, and repeated components. A component family
+weights, spacing, radii, gradients, shadows, and repeated components. A component family
 is a structure (a button, an input, a card); its variants are the different
 looks it has (primary, ghost). Each value lists its uses, the routes it is on
 and example selectors. Names come from the site's own CSS custom properties
 where one holds the value (`--brand` names `#2563eb` "brand"); the rest are
-named by role and scale.
+named by role and scale. The reader matches custom properties by how the
+stylesheets use them. Other names for the same colour appear in `aliases`.
+The `colors` section also lists `gradients`. Variants found only after opening
+a menu or disclosure carry `state: "open"`. For up to 24 buttons, links or
+inputs per page, `states` records hover and focus styles that differ from
+the base style.
 
 **Off-system values** are the drift: a value that is a near-twin of one used
 by at least 3 times as many elements (and 3 or more): a colour within
@@ -803,12 +816,13 @@ off, spacing off the 4px grid that 85% of spacing keeps to (unless used on 5%
 or more of elements), a font family that differs only in case, and a
 component variant that is another variant of its family with one property a
 near value off. A value held by one of the site's own custom properties is a
-declared token and never drift. Each outlier has a `confidence` (`high`: an
-imperceptible colour difference, a sub-pixel size, a variant one value off,
-or a 10× usage gap; else `review`), the pages and selectors that use it, and
+declared token and never drift. Each outlier has a `confidence` of `high` or `review`.
+For variants, a colour difference up to ΔE00 1.0 earns `high`, as does a
+radius or padding difference within 1px when the reference variant appears
+at least ten times as often. Each outlier lists the pages and selectors that use it and
 a `fix` that names the site's own property when one holds the right value
 (for a variant, the variant it should match, with `target_example`). Counts
-are elements, not declarations: four sides of 16px padding are one use.
+are based on elements. For instance, four sides of 16px padding are one use.
 Colours in any notation the browser understands (oklch(), color(), lab())
 are converted to sRGB first; one it cannot convert is listed as a gap.
 
@@ -816,10 +830,16 @@ are converted to sRGB first; one it cannot convert is listed as a gap.
 |---|---|---|
 | `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), never follows a link whose path has logout, sign-out, delete, remove, unsubscribe, deactivate, revoke or cancel-subscription in a segment, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
 | `status` | | Crawl progress (`running`, `visited`, `failed`, `current`, `shots`), library counts, the last crawl's outcome and skipped links by reason, and `view`: the library page's URL on each of the project's proxies |
-| `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500) | The library as JSON. Every list carries `<list>_total`, and `truncated` names the lists the limit cut |
+| `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500), `offset` (zero-based, default 0) | Each paged list carries `<list>_total` and `<list>_offset`. Pass `<list>_next_offset` as `offset` to continue until that field disappears. `truncated` names lists with more items |
 | `export` | `path` (`DESIGN.md`), `name`, `overwrite` | Writes a [DESIGN.md](https://github.com/google-labs-code/design.md): YAML front matter with `colors`, `typography`, `rounded`, `spacing` and `components` (variants reference the tokens, `{colors.brand}`), then Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components and Do's and Don'ts (the off-system values). Only system values become tokens. It refuses to replace a DESIGN.md it did not write unless `overwrite`; the path must stay inside the project and end in `.md` |
 | `stop` | | Stops a running crawl; what it read is kept |
 | `clear` | | Forgets the library and its screenshots |
+
+For example, if the `colors` section returns `colors_next_offset: 40`, request
+`design_library {action: "summary", section: "colors", offset: 40}`.
+The offset applies to each list independently, including those under
+`library` in the `all` section. Looking up a component by name returns all
+its variants.
 
 **Partial libraries say so.** A library is `complete` only when the last
 crawl finished with every route it found read in full. Otherwise every
@@ -843,8 +863,9 @@ nonce'd stylesheet, same-origin images).
 is not HTML, is a failed visit and never enters the library; a page that
 redirected is stored where it landed and listed in `redirects`. A finished
 crawl from `/` drops routes it no longer reached (`pruned`), so the library is
-the app as it is now; a route that failed keeps its last good reading (a
-gap), and a crawl from another start, or one cut short, prunes nothing.
+the app as it is now. Failed and unvisited routes keep their last good
+readings. A crawl from another start, one cut short, or one whose list of
+unvisited routes was capped prunes nothing.
 Screenshots are retaken for every variant the crawl sees (one from an earlier
 crawl is marked as such), and `no_shots` removes the ones kept.
 

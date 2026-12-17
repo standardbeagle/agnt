@@ -27,7 +27,7 @@ bounces, rate limits and outages on demand are agnt Pro.
 | Real addresses that receive from anywhere | No | Not found in docs | Yes | Yes | No; everything stays on your machine |
 | SMS | Not found in docs | Not found in docs | Yes, real numbers | Yes, real numbers | Twilio SMS mock; texts appear in the Outbox |
 | Opens emailed links like a mail scanner, another device or a reused link | Not found in docs | Not found in docs | Not found in docs | Not found in docs | `link-*` playbooks *(Pro)* |
-| HTML compatibility, spam and link checks | Yes | HTML and spam checkers | Message analysis | Email quality checks | No |
+| HTML compatibility, spam and link checks | Yes | HTML and spam checkers | Message analysis | Email quality checks | Yes, per message: links (HEAD, as a mail scanner), compatibility in 10 clients from caniemail.com data, and a SpamAssassin score when it is installed |
 | Failure injection | SMTP errors (Chaos) | Not found in docs | Not found in docs | Not found in docs | Provider errors, bounces, outages *(Pro)* |
 | Provider bounce and delivery webhooks to your app | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Yes, for Postmark, SendGrid, Resend and Mailgun |
 | Open source | Yes | No, hosted | No, hosted | No, hosted | Yes; Pro features are paid |
@@ -108,6 +108,22 @@ these paths locally:
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and
   your AI gets the correction with where the text sits in the template.
+- **Checks on each message, for you and your AI** (free). The Outbox's
+  [Checks](/features/outbox#check-a-message) request every link and image the
+  way a mail scanner does (`HEAD`, no cookies), so a check does not use up a
+  one-time link unless the app spends tokens on `HEAD`, which is the scanner
+  bug itself. They flag broken, relative and `http` links, malformed
+  `mailto:` and `tel:` links, link text that names a different site, and, with
+  `production-url` set, links to `localhost` that would ship in production
+  mail. They list the HTML and CSS features the message uses that Gmail,
+  Outlook, Apple Mail, Yahoo! Mail or Samsung Email do not support
+  ([caniemail.com](https://www.caniemail.com) data, bundled), and score it with
+  SpamAssassin if you have it installed. Links to other sites are checked only
+  when you turn that on. Mailpit's checks cover the same ground for mail it
+  catches over SMTP (its HTML check also uses caniemail.com data, its link
+  check also sends HEAD), and add what agnt's do not: an overall compatibility
+  score, remote stylesheets inlined before the check, and Rspamd as well as
+  SpamAssassin.
 
 ## Using an email catcher and agnt together {#using-them-together}
 

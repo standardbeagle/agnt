@@ -28,10 +28,12 @@ func ViewCSP(nonce string) string {
 // Page-authored values reach the stylesheet only through these checks: no
 // quote, semicolon, brace, backslash or angle bracket can pass.
 var (
-	cssValueRe  = regexp.MustCompile(`^[#a-zA-Z0-9 .,%()/-]{1,160}$`)
-	cssFamilyRe = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,60}$`)
-	cssLenRe    = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,2})?(px|%)$`)
-	weightRe    = regexp.MustCompile(`^[1-9]00$`)
+	cssValueRe    = regexp.MustCompile(`^[#a-zA-Z0-9 .,%()/-]{1,160}$`)
+	cssGradientRe = regexp.MustCompile(`^(?i)(?:linear|radial|conic)-gradient\(([#a-zA-Z0-9 .,%()/-]{1,280})\)$`)
+	cssFuncCallRe = regexp.MustCompile(`([a-zA-Z-]+)\s*\(`)
+	cssFamilyRe   = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,60}$`)
+	cssLenRe      = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,2})?(px|%)$`)
+	weightRe      = regexp.MustCompile(`^[1-9]00$`)
 )
 
 func safeVal(v string) bool {
@@ -43,6 +45,44 @@ func safeVal(v string) bool {
 	l := strings.ToLower(v)
 	for _, bad := range []string{"url", "image", "expression", "var(", "attr(", "env(", "src("} {
 		if strings.Contains(l, bad) {
+			return false
+		}
+	}
+	return true
+}
+
+func safeGradient(v string) bool {
+	v = strings.TrimSpace(v)
+	if len(v) == 0 || len(v) > 300 || !cssGradientRe.MatchString(v) {
+		return false
+	}
+	depth := 0
+	openAt := strings.IndexByte(v, '(')
+	for i := openAt; i < len(v); i++ {
+		switch v[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 || (depth == 0 && i != len(v)-1) {
+				return false
+			}
+		}
+	}
+	if depth != 0 {
+		return false
+	}
+	for i, m := range cssFuncCallRe.FindAllStringSubmatch(strings.ToLower(v), -1) {
+		fn := m[1]
+		if i == 0 {
+			if fn != "linear-gradient" && fn != "radial-gradient" && fn != "conic-gradient" {
+				return false
+			}
+			continue
+		}
+		switch fn {
+		case "rgb", "rgba", "hsl", "hsla", "oklch", "oklab", "lab", "lch":
+		default:
 			return false
 		}
 	}
@@ -91,14 +131,26 @@ type viewLen struct {
 	Bar   int
 }
 
+type viewStateItem struct {
+	SwatchClass string
+	Label       string
+	Value       string
+}
+
+type viewState struct {
+	Label string
+	Items []viewStateItem
+}
+
 type viewVariant struct {
 	Variant
-	Class   string
-	ShotURL string
-	BGClass string
-	FGClass string
-	AA      string // "AA", "AA large", "fails AA", ""
-	Off     string // why this variant is off-system, or ""
+	Class      string
+	ShotURL    string
+	BGClass    string
+	FGClass    string
+	AA         string // "AA", "AA large", "fails AA", ""
+	Off        string // why this variant is off-system, or ""
+	ViewStates []viewState
 }
 
 type viewComponent struct {
@@ -119,6 +171,7 @@ type viewData struct {
 	CSS         template.CSS
 	Nonce       string
 	Colors      []viewSwatch
+	Gradients   []viewSwatch
 	Styles      []viewStyle
 	Spacing     []viewLen
 	Radii       []viewLen
@@ -163,6 +216,36 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 			light = luminance(rgb) > 0.85 || rgb.a < 0.5
 		}
 		d.Colors = append(d.Colors, viewSwatch{Token: c, Class: cls, Near: near[c.Value], Light: light})
+	}
+	for i, g := range s.Gradients {
+		cls := fmt.Sprintf("g%d", i)
+		css.rule(cls, decl("background-image", g.Value, safeGradient))
+		d.Gradients = append(d.Gradients, viewSwatch{Token: g, Class: cls})
+	}
+	stateColorSeq := 0
+	swatchClassFor := func(val string) string {
+		if val == "" || !safeVal(val) {
+			return ""
+		}
+		if cls, ok := colorClass[val]; ok {
+			return cls
+		}
+		cls := fmt.Sprintf("sc%d", stateColorSeq)
+		stateColorSeq++
+		css.rule(cls, decl("background", val, safeVal))
+		colorClass[val] = cls
+		return cls
+	}
+	borderColorSwatch := func(border string) string {
+		fields := strings.Fields(border)
+		if len(fields) == 0 {
+			return ""
+		}
+		last := fields[len(fields)-1]
+		if _, ok := parseHex(last); ok {
+			return swatchClassFor(last)
+		}
+		return ""
 	}
 	for i, t := range s.TextStyles {
 		cls := fmt.Sprintf("t%d", i)
@@ -220,7 +303,7 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 			if st.Border != "" && safeVal(st.Border) {
 				border = "border:" + st.Border
 			}
-			css.rule(cls, decl("background", st.BG, safeVal), decl("color", st.Color, safeVal), decl("border-radius", st.Radius, safeLen), border)
+			css.rule(cls, decl("background", st.BG, safeVal), decl("background-image", st.BGImage, safeGradient), decl("color", st.Color, safeVal), decl("border-radius", st.Radius, safeLen), border)
 			vv := viewVariant{Variant: v, Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color], Off: offVariant[v.FP]}
 			if v.Shot {
 				vv.ShotURL = ShotsPath + v.FP + ".png"
@@ -233,6 +316,48 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 				vv.AA = "AA large only"
 			default:
 				vv.AA = "fails AA"
+			}
+			for _, sk := range []struct{ key, label string }{{"hover", "on hover"}, {"focus", "on focus"}} {
+				sv, ok := v.States[sk.key]
+				if !ok {
+					continue
+				}
+				var items []viewStateItem
+				if sv.BG != "" && sv.BG != st.BG {
+					items = append(items, viewStateItem{SwatchClass: swatchClassFor(sv.BG), Label: "background", Value: sv.BG})
+				}
+				if sv.BGImage != "" && sv.BGImage != st.BGImage {
+					val := sv.BGImage
+					if len(val) > 60 {
+						val = val[:60] + "…"
+					}
+					items = append(items, viewStateItem{Label: "gradient", Value: val})
+				}
+				if sv.Color != "" && sv.Color != st.Color {
+					items = append(items, viewStateItem{SwatchClass: swatchClassFor(sv.Color), Label: "text", Value: sv.Color})
+				}
+				if sv.Border != "" && sv.Border != st.Border {
+					items = append(items, viewStateItem{SwatchClass: borderColorSwatch(sv.Border), Label: "border", Value: sv.Border})
+				}
+				if sv.Radius != "" && sv.Radius != st.Radius {
+					items = append(items, viewStateItem{Label: "radius", Value: sv.Radius})
+				}
+				if sv.Padding != "" && sv.Padding != st.Padding {
+					items = append(items, viewStateItem{Label: "padding", Value: sv.Padding})
+				}
+				if sv.Font != "" && sv.Font != st.Font {
+					items = append(items, viewStateItem{Label: "font", Value: sv.Font})
+				}
+				if sv.Shadow != "" && sv.Shadow != st.Shadow {
+					val := sv.Shadow
+					if len(val) > 60 {
+						val = val[:60] + "…"
+					}
+					items = append(items, viewStateItem{Label: "shadow", Value: val})
+				}
+				if len(items) > 0 {
+					vv.ViewStates = append(vv.ViewStates, viewState{Label: sk.label, Items: items})
+				}
 			}
 			vc.Variants = append(vc.Variants, vv)
 		}
@@ -368,6 +493,7 @@ const viewHTML = `<!DOCTYPE html>
 <nav class="side">
 <a href="#overview">Overview</a>
 <a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
+{{if .Gradients}}<a href="#gradients">Gradients <span class="n">{{len .Gradients}}</span></a>{{end}}
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
 <a href="#spacing">Spacing <span class="n">{{len .Spacing}}</span></a>
 <a href="#shapes">Radii &amp; shadows <span class="n">{{len .Radii}} · {{len .Shadows}}</span></a>
@@ -395,11 +521,24 @@ const viewHTML = `<!DOCTYPE html>
 <div class="sw{{if .Light}} light{{end}}{{if .Outlier}} off{{end}}" id="c-{{.Class}}"><div class="chip {{.Class}}"></div><div class="info">
 <div class="name">{{.Name}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div>
 <div class="mono">{{.Value}}{{if .Var}} · {{.Var}}{{end}}</div>
+{{if .Aliases}}<div class="mono dim">also {{join .Aliases}}</div>{{end}}
 <div class="dim">{{roles .Roles}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</div>
 {{if .Near}}<div class="dim">≈ <span class="mono">{{.Near}}</span></div>{{end}}
 <details><summary class="dim">where</summary>{{range .Examples}}<div class="mono">{{.Path}} · {{.Sel}}</div>{{end}}{{if .Props}}<div class="dim">{{join .Props}}</div>{{end}}</details>
 </div></div>{{end}}
 </div></section>
+
+{{if .Gradients}}<section id="gradients"><h2>Gradients</h2>
+<p class="lede">Background gradients in use, most used first.</p>
+<div class="swatches">{{range .Gradients}}
+<div class="sw" id="g-{{.Class}}"><div class="chip {{.Class}}"></div><div class="info">
+<div class="name">{{.Name}}</div>
+<div class="mono">{{short .Value 80}}{{if .Var}} · {{.Var}}{{end}}</div>
+{{if .Aliases}}<div class="mono dim">also {{join .Aliases}}</div>{{end}}
+<div class="dim">{{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</div>
+<details><summary class="dim">where</summary>{{range .Examples}}<div class="mono">{{.Path}} · {{.Sel}}</div>{{end}}{{if .Props}}<div class="dim">{{join .Props}}</div>{{end}}</details>
+</div></div>{{end}}
+</div></section>{{end}}
 
 <section id="type"><h2>Typography</h2>
 <p class="lede">Text styles (family, size, line height and weight used together), largest first.</p>
@@ -425,15 +564,17 @@ const viewHTML = `<!DOCTYPE html>
 {{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
-{{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
+{{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
+{{if .Style.BGImage}}<dt>gradient</dt><dd class="mono">{{short .Style.BGImage 60}}</dd>{{end}}
 {{if .Style.Color}}<dt>text</dt><dd class="mono"><span class="dot {{.FGClass}}"></span>{{.Style.Color}}</dd>{{end}}
 {{if .Style.Border}}<dt>border</dt><dd class="mono">{{.Style.Border}}</dd>{{end}}
 <dt>radius</dt><dd class="mono">{{.Style.Radius}}</dd>
 <dt>padding</dt><dd class="mono">{{.Style.Padding}}</dd>
 <dt>font</dt><dd class="mono">{{.Style.Font}}</dd>
 {{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
+{{range .ViewStates}}<dt>{{.Label}}</dt><dd class="mono">{{range $i, $it := .Items}}{{if $i}} · {{end}}{{if $it.SwatchClass}}<span class="dot {{$it.SwatchClass}}"></span>{{end}}{{$it.Label}} {{$it.Value}}{{end}}</dd>{{end}}
 <dt>example</dt><dd class="mono">{{.Example.Path}} · {{.Example.Sel}}</dd>
 </dl></div>{{end}}</div></div>{{end}}
 </section>

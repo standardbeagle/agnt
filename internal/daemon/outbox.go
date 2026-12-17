@@ -75,6 +75,8 @@ func (d *Daemon) applyOutbox(projectPath string, cfg *config.AgntConfig) (change
 		}
 		next.hook = hook
 	}
+	next.box.SetCheckSettings(outbox.CheckSettings{ProductionURL: cfg.Outbox.ProductionURL, ExternalLinks: cfg.Outbox.ChecksExternalLinks(),
+		Spamc: cfg.Outbox.Spamc, Spamd: cfg.Outbox.Spamd})
 	if d.outboxes == nil {
 		d.outboxes = map[string]*projectOutbox{}
 	}

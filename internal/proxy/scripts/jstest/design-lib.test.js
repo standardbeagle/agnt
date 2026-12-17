@@ -248,4 +248,150 @@ describe('design-lib extract', () => {
     win.clearInterval(t);
     expect(s.settled).toBe('low');
   });
+
+  it('reads text colour, typography and placeholder colour from form fields', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<input class="in-a" type="text" placeholder="Boat name" style="color:#0f172a;font-family:Mono,monospace;font-size:15px;font-weight:500;line-height:22px">' +
+      '<input class="in-same" type="text" placeholder="Same" style="color:#0f172a">' +
+      '<select style="color:#1e293b;font-size:13px"></select>' +
+      '<textarea style="color:#334155;font-size:17px"></textarea>');
+    // jsdom does not implement getComputedStyle(el, pseudo); stub ::placeholder
+    // so we verify the reader queries it and skips when it equals el color.
+    const origGCS = win.getComputedStyle.bind(win);
+    win.getComputedStyle = (el, pseudo) => {
+      if (pseudo === '::placeholder') {
+        if (el.classList.contains('in-a')) return { color: 'rgb(148, 163, 184)' };
+        if (el.classList.contains('in-same')) return { color: 'rgb(15, 23, 42)' };
+      }
+      return origGCS(el, pseudo);
+    };
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.tokens.color_text['#0f172a'].props).toContain('color');
+    expect(obs.tokens.color_text['#1e293b'].n).toBe(1);
+    expect(obs.tokens.color_text['#334155'].n).toBe(1);
+    expect(obs.tokens.font_family.Mono.n).toBe(1);
+    expect(obs.tokens.font_size['15px'].n).toBe(1);
+    expect(obs.tokens.font_size['13px'].n).toBe(1);
+    expect(obs.tokens.font_size['17px'].n).toBe(1);
+    expect(obs.tokens.font_weight['500'].n).toBe(1);
+    expect(obs.tokens.text_style['Mono 15px/22px 500'].n).toBe(1);
+    expect(obs.tokens.color_text['#94a3b8'].n).toBe(1);
+    expect(obs.tokens.color_text['#94a3b8'].props).toContain('placeholder-color');
+    expect(obs.tokens.color_all['#94a3b8'].n).toBe(1);
+    expect(obs.tokens.color_text['#0f172a'].props).not.toContain('placeholder-color');
+  });
+
+  it('captures gradients as tokens, style.bg_image, and treats gradient links as buttons', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<span class="promo" style="display:inline-block;padding:2px 8px;border-radius:9999px;background-image:linear-gradient(90deg,#2563eb,#7c3aed);color:#fff;font-size:12px">Summer</span>' +
+      '<a class="grad-cta" href="/go" style="padding:8px 16px;background-image:linear-gradient(90deg,#2563eb,#7c3aed);color:#fff">Go</a>');
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    const gradKeys = Object.keys(obs.tokens.gradient);
+    expect(gradKeys).toHaveLength(1);
+    expect(gradKeys[0]).toContain('linear-gradient(');
+    expect(obs.tokens.gradient[gradKeys[0]].n).toBe(2);
+    expect(obs.tokens.gradient[gradKeys[0]].props).toContain('background-image');
+    const promo = obs.components.find((c) => c.name === 'promo');
+    expect(promo.kind).toBe('badge');
+    expect(promo.style.bg_image).toBe(gradKeys[0]);
+    const cta = obs.components.find((c) => c.name === 'grad-cta');
+    expect(cta.kind).toBe('button');
+    expect(cta.style.bg_image).toBe(gradKeys[0]);
+  });
+
+  it('styleFor returns the component style object or null', () => {
+    const win = boot();
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    const primary = obs.components.find((c) => c.name === 'btn-primary');
+    expect(win.__devtool_designlib.styleFor('.btn-primary')).toEqual(primary.style);
+    expect(win.__devtool_designlib.styleFor('.does-not-exist')).toBeNull();
+  });
+
+  it('openMenus finds a closed details panel with state "open", restores it, and never clicks links', async () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<details class="menu"><summary class="btn btn-ghost">More</summary>' +
+      '<div class="menu-panel" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:8px;box-shadow:0 4px 12px rgba(15,23,42,0.12)">' +
+      '<a class="menu-item" href="/about">Team</a></div></details>' +
+      '<a id="tricky-link" href="/danger" role="button" aria-haspopup="true">Trap</a>');
+    let linkClicked = false;
+    win.document.getElementById('tricky-link').addEventListener('click', (e) => {
+      e.preventDefault();
+      linkClicked = true;
+    });
+    const det = win.document.querySelector('details.menu');
+    expect(det.open).toBe(false);
+
+    // Without openMenus, extract is synchronous and hides the closed details panel.
+    const syncObs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(typeof syncObs.then).toBe('undefined');
+    expect(syncObs.components.find((c) => c.name === 'menu-panel')).toBeUndefined();
+
+    // With openMenus: true, extract returns a Promise, records the panel as state:"open",
+    // records its tokens, and closes the details afterwards.
+    const p = win.__devtool_designlib.extract({ ignoreLayout: true, openMenus: true });
+    expect(typeof p.then).toBe('function');
+    const obs = await p;
+    const panel = obs.components.find((c) => c.name === 'menu-panel');
+    expect(panel).toBeDefined();
+    expect(panel.state).toBe('open');
+    expect(Object.keys(obs.tokens.shadow).some((k) => k.includes('12px'))).toBe(true);
+    expect(obs.components.find((c) => c.name === 'btn-primary').state).toBeUndefined();
+    expect(det.open).toBe(false);
+    expect(linkClicked).toBe(false);
+
+    // settleAndExtract passes openMenus through.
+    const settled = await win.__devtool_designlib.settleAndExtract({ ignoreLayout: true, openMenus: true, quietMs: 20, maxMs: 500 });
+    expect(settled.settle).toBe('high');
+    expect(settled.components.find((c) => c.name === 'menu-panel').state).toBe('open');
+    expect(det.open).toBe(false);
+  });
+
+  it('records vars[name].uses across regular and nested @media rules', () => {
+    const win = boot();
+    const st = win.document.createElement('style');
+    st.textContent = `
+      :root { --accent: #2563eb; --line: #e2e8f0; --gap: 8px; --rad: 6px; --fs: 14px; --sh: 0 1px 2px rgba(0,0,0,0.1); }
+      .a { color: var(--accent); background-color: var(--accent); border: 1px solid var(--line); padding-top: var(--gap); border-top-left-radius: var(--rad); }
+      @media (min-width: 1px) {
+        .b { outline-color: var(--accent); row-gap: var(--gap); top: var(--gap); font-size: var(--fs); box-shadow: var(--sh); }
+      }
+    `;
+    win.document.head.appendChild(st);
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.vars['--accent'].uses).toEqual(['background', 'border', 'color']);
+    expect(obs.vars['--line'].uses).toEqual(['border']);
+    expect(obs.vars['--gap'].uses).toEqual(['spacing']);
+    expect(obs.vars['--rad'].uses).toEqual(['radius']);
+    expect(obs.vars['--fs'].uses).toEqual(['font_size']);
+    expect(obs.vars['--sh'].uses).toEqual(['shadow']);
+  });
+
+  it('records selectors and links truncation when values are cut', () => {
+    const win = boot();
+    const longPath = '/' + 'a'.repeat(600);
+    win.document.querySelector('nav').insertAdjacentHTML('beforeend', `<a href="${longPath}">Long</a>`);
+    const origGen = win.__devtool_utils.generateSelector;
+    win.__devtool_utils.generateSelector = (el) => {
+      if (el.classList && el.classList.contains('off')) return 'main > ' + 'div > '.repeat(60) + 'p.off';
+      return origGen(el);
+    };
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    expect(obs.truncated).toContain('selectors');
+    expect(obs.truncated).toContain('links');
+    expect(obs.tokens.color_text['#343434'].ex[0].length).toBe(300);
+    expect(obs.links.find((l) => l.startsWith('/aaa')).length).toBe(512);
+  });
+
+  it('never presses a menu button that would submit a form', async () => {
+    const win = boot();
+    let submitted = 0;
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<form id="f"><button aria-haspopup="true" class="btn">Options</button></form>');
+    win.document.getElementById('f').addEventListener('submit', (e) => { submitted++; e.preventDefault(); });
+    await win.__devtool_designlib.extract({ ignoreLayout: true, openMenus: true });
+    expect(submitted).toBe(0);
+  });
 });

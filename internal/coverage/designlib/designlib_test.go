@@ -721,3 +721,140 @@ func TestSummary_VarCapIsAGap(t *testing.T) {
 		t.Errorf("gaps %v", s.Gaps)
 	}
 }
+
+// Summary is read while a crawl writes screenshots (status polling):
+// under -race this fails if the summary reads the store's maps unlocked.
+func TestStore_SummaryWhileShotsAreWritten(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	st.BeginCrawl([]string{"/"}, false)
+	st.Add(page(t, "/", nil, btn("0000cccc", "#2563eb", 1)), time.Now())
+	png := append([]byte("\x89PNG\r\n\x1a\n"), 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			st.PutShot(fmt.Sprintf("%08x", i), png)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		_ = st.Summary()
+	}
+	<-done
+}
+
+// The fix for a drifted value is never another drifted value.
+func TestSummarize_AnchorIsNeverOffSystem(t *testing.T) {
+	o := page(t, "/", map[string]map[string]TokenUse{"font_size": {"14px": use(100), "14.5px": use(30), "14.75px": use(8)}})
+	s := Summarize([]Page{{Route: "/", Path: "/", VisitedAt: time.Now(), Obs: o}}, nil)
+	for _, x := range s.Outliers {
+		if x.Nearest == "14.5px" {
+			t.Errorf("%s is told to become %s, itself off-system", x.Value, x.Nearest)
+		}
+	}
+}
+
+func TestUsageNamesAndGradientStates(t *testing.T) {
+	const gradient = "linear-gradient(red, blue)"
+	c := btn("abcd0001", "#123456", 3)
+	c.State = "open"
+	c.Style.BGImage = gradient
+	c.Style.Border = "1px solid red"
+	c.Style.Shadow = "0px 1px 2px black"
+	c.States = map[string]Style{"hover": {BG: " #abcdef ", BGImage: "none"}, "active": {}}
+	c.Sel = strings.Repeat("a", 301)
+	o := page(t, "/", map[string]map[string]TokenUse{
+		"spacing": {"16px": use(4), "8px": use(2)}, "radius": {"16px": use(3)},
+		"color_text": {"#123456": use(2)}, "color_background": {"#123456": use(5)},
+		"gradient": {gradient: use(3), "none": use(1), gradient + strings.Repeat("x", 300): use(1)},
+	}, c)
+	o.Vars = map[string]VarValue{
+		"--abstand-m": {Length: "16px", Uses: []string{"spacing", "bad", "spacing"}},
+		"--space-s":   {Length: "8px"},
+		"--radius":    {Length: "16px", Uses: []string{"font_size"}},
+		"--a":         {Color: "#123456", Uses: []string{"color"}},
+		"--z":         {Color: "#123456", Uses: []string{"background"}},
+		"--b":         {Color: "#123456", Uses: []string{"background"}},
+	}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(o.Vars["--abstand-m"].Uses, []string{"spacing"}) {
+		t.Fatal(o.Vars)
+	}
+	s := Summarize([]Page{{Route: "/", Path: "/", Obs: o}}, nil)
+	if s.Spacing[0].Var != "--abstand-m" || s.Spacing[1].Var != "--space-s" || s.Radii[0].Var != "" {
+		t.Fatalf("spacing %v radii %v", s.Spacing, s.Radii)
+	}
+	if v := s.Colors[0]; v.Var != "--b" || !reflect.DeepEqual(v.Aliases, []string{"--a", "--z"}) {
+		t.Fatal(v)
+	}
+	if len(s.Gradients) != 1 || s.Gradients[0].Name != "gradient-1" || s.Gradients[0].Value != gradient {
+		t.Fatal(s.Gradients)
+	}
+	if !strings.Contains(strings.Join(s.Gaps, " "), "selectors") {
+		t.Fatal(s.Gaps)
+	}
+	v := s.Components[0].Variants[0]
+	if v.State != "open" || len(v.States) != 1 || v.States["hover"] != (Style{BG: "#abcdef"}) {
+		t.Fatal(v)
+	}
+	md := string(DesignMD(s, "Test"))
+	for _, want := range []string{`border: "1px solid red"`, `shadow: "0px 1px 2px black"`, `backgroundImage: "linear-gradient(red, blue)"`} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %s in %s", want, md)
+		}
+	}
+}
+
+func TestVariantConfidence(t *testing.T) {
+	if got := fmt.Sprintf("%.1f", DeltaE("#808080", "#848484")); got != "1.5" {
+		t.Fatal(got)
+	}
+	for _, tc := range []struct {
+		style Style
+		uses  int
+		want  string
+	}{
+		{Style{BG: "#848484", Radius: "8px"}, 12, "review"},
+		{Style{BG: "#808080", Radius: "9px"}, 9, "review"},
+		{Style{BG: "#808080", Radius: "9px"}, 10, "high"},
+	} {
+		s := &Summary{Components: []Component{{Variants: []Variant{
+			{Style: Style{BG: "#808080", Radius: "8px"}, Uses: tc.uses},
+			{Style: tc.style, Uses: 1},
+		}}}}
+		if out := variantOutliers(s); len(out) != 1 || out[0].Confidence != tc.want {
+			t.Errorf("%+v: %+v", tc, out)
+		}
+	}
+}
+
+func TestStore_UnvisitedRoutes(t *testing.T) {
+	for _, count := range []int{1, 2} {
+		st, err := Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.BeginCrawl([]string{"/"}, false)
+		for _, path := range []string{"/keep", "/other"} {
+			st.Add(page(t, path, nil), time.Now())
+		}
+		st.EndCrawl(Crawl{Stopped: "done"})
+		st.BeginCrawl([]string{"/"}, false)
+		st.EndCrawl(Crawl{Stopped: "done", Unvisited: []string{"/keep"}, UnvisitedCount: count})
+		if pages := st.Pages(); len(pages) != count || pages[0].Route != "/keep" {
+			t.Errorf("count %d: %v", count, pages)
+		}
+	}
+}
+
+func TestDesignMD_OmittedFamiliesAndStyles(t *testing.T) {
+	s := &Summary{Components: []Component{{Kind: "button", Uses: 2, Variants: []Variant{{Uses: 1}, {Uses: 1}}}}}
+	for i := 0; i <= exportTextStyles; i++ {
+		s.TextStyles = append(s.TextStyles, TextStyle{Name: fmt.Sprint(i), Uses: 2})
+	}
+	md := string(DesignMD(s, "Test"))
+	if !strings.Contains(md, "0 of 1 components") || !strings.Contains(md, "24 of 25 text styles") {
+		t.Fatal(md)
+	}
+}

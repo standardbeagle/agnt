@@ -1382,6 +1382,10 @@ func ParseAgntConfig(data string) (*AgntConfig, error) {
 		return nil, err
 	}
 
+	if err := validateOutbox(cfg.Outbox); err != nil {
+		return nil, err
+	}
+
 	// Validate channel config fields if present.
 	if err := validateChannelConfig(cfg.Channel); err != nil {
 		return nil, err
