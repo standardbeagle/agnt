@@ -708,7 +708,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - postmark.js: new ServerClient(token, &#123;requestHost: '127.0.0.1:&lt;port>', useHttps: false&#125;)
 - postmarker (Python) and the Ruby gem take a host setting; check the one you use
 
-**Webhooks:** Bounce, Delivery, SpamComplaint, SubscriptionChange, Open and Click webhooks, shaped like Postmark's documented examples. Postmark does not sign webhooks, so neither does the mock. A non-2xx answer is retried on Postmark's documented schedule (1, 5, 10, 10, 10, 15 minutes) compressed to seconds, with X-PM-Retries-Remaining and a stable X-PM-Webhook-Trace-Id
+**Webhooks:** Bounce, Delivery, SpamComplaint, SubscriptionChange, Open and Click webhooks, shaped like Postmark's documented examples. Postmark does not sign webhooks, so neither does the mock. A 5xx, 408 or 429 answer or a network failure is retried (any other 4xx is dropped, as documented) on Postmark's documented schedule (1, 5, 10, 10, 10, 15 minutes) compressed to seconds, with X-PM-Retries-Remaining and a stable X-PM-Webhook-Trace-Id
 
 **Different from the real service**
 
@@ -716,15 +716,19 @@ Pro operation; the free basic Stripe operations are unmarked.
 - Any From address is accepted unless mocks.services.postmark.senders lists the confirmed ones; then any other From is 422 ErrorCode 400, as Postmark answers an unconfirmed sender
 - A server token is accepted when it is POSTMARK_API_TEST or the service's declared token (mocks.services.postmark.token); any other is 401 with ErrorCode 10. With no token declared the mock cannot know which token is right, so it accepts any shaped like a Postmark token (a GUID)
 - A bounce is reported 3 seconds after the send (Postmark took about a minute, observed); until then the message is Sent and the address still takes mail. A delivered message can bounce later with the bounce mocks event. Hold and release the webhooks (webhooks_hold, webhooks_release) for a longer wait
-- With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it); each visit records a click for the message's first recipient
+- With TrackLinks on, links are wrapped in tracking redirects through the mock's own address (Postmark uses click.pstmrk.it). The redirect always works; recording the visit as a Click for the message's first recipient is Pro. One message keeps at most 1000 opens and 1000 clicks; past that a visit still redirects and records nothing, and an open or click event is refused
+- A bounce-testing message has no Transient entries in MessageEvents before its bounce; Postmark showed several (observed, Q2_details_transient)
+- A suppression made through the API takes effect at once; Postmark took up to a minute (observed, R7)
+- An unknown status value in a message search is refused with 422 ErrorCode 700; Postmark ignored it and returned every message (observed, Q1)
+- A bounce comes 3 seconds after the send, so to receive it late or out of order, hold the webhooks, send, wait until the Bounce is held (the status shows the held webhooks), then release them
 - inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event
 - Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams
 - A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model
 - InlineCss is accepted and does nothing
 - The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message
-- A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second
-- Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends
+- On the search endpoints (messages, bounces, opens, clicks, suppressions), a query parameter the endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second. Endpoints that take no query parameters ignore them, as Postmark does
+- Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable, with their links. What kept messages hold besides bodies (senders, subjects, metadata, links) is capped at 32 MB, past which a send is refused. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends
 
 | Supported operation | Tier | Note |
 |---|---|---|

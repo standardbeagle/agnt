@@ -119,6 +119,9 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(m.opens) >= pmMaxTracking {
+			return nil, fmt.Errorf("message %s already has %d opens, the mock's limit for one message; reset the mocks", msgID, pmMaxTracking)
+		}
 		if !m.trackOpens {
 			return nil, fmt.Errorf("message %s was sent with TrackOpens off, so Postmark records no open for it", msgID)
 		}
@@ -140,8 +143,11 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 			return nil, err
 		}
 		kind := pmKindOf(orDefault(str(params["type"]), "HardBounce"))
-		if kind == nil {
+		switch {
+		case kind == nil:
 			return nil, fmt.Errorf("type %q is not a Postmark bounce type; see GET /bounces' Type values (HardBounce, SoftBounce, Transient, …)", str(params["type"]))
+		case pmNotLaterBounce[kind.Type] != "":
+			return nil, fmt.Errorf("type %s is not a bounce a delivered message comes back with: %s", kind.Type, pmNotLaterBounce[kind.Type])
 		}
 		if p.size() >= maxObjects {
 			return nil, fmt.Errorf("the Postmark mock holds %d bounces, suppressions and templates, its limit; reset the mocks", maxObjects)
@@ -159,6 +165,9 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 		if link == "" {
 			return nil, fmt.Errorf("click needs link: the address that was clicked")
 		}
+		if len(m.clicks) >= pmMaxTracking {
+			return nil, fmt.Errorf("message %s already has %d clicks, the mock's limit for one message; reset the mocks", msgID, pmMaxTracking)
+		}
 		where, err := m.clickLocation(link)
 		if err != nil {
 			return nil, err
@@ -169,18 +178,35 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 	return nil, errNoEvent
 }
 
+// pmNotLaterBounce lists the Bounce API types that the bounce event refuses,
+// and what to use instead: each has its own record and webhook, or is not
+// about outbound mail.
+var pmNotLaterBounce = map[string]string{
+	"SpamComplaint":           "use the spam_complaint event, which deactivates the address and sends the SpamComplaint webhook",
+	"Unsubscribe":             "use the unsubscribe event, which suppresses the address on its stream",
+	"Subscribe":               "it is a list request, not a delivery failure",
+	"ManuallyDeactivated":     "suppress the address through POST /message-streams/{stream}/suppressions",
+	"InboundError":            "it is about inbound mail",
+	"SMTPApiError":            "it happens while accepting a send, not after delivery",
+	"TemplateRenderingFailed": "it happens while accepting a template send, not after delivery",
+}
+
 // clickLocation is the body part a click on link is recorded from, as
 // Postmark tracks it: TrackLinks decides which parts' links are replaced
 // (documented, "Link Tracking Options"), and a link in a part that is not
 // tracked records no click.
 func (m *pmMessage) clickLocation(link string) (string, error) {
-	inHTML := strings.Contains(m.html, link) || m.html == pmBodyDropped
-	inText := strings.Contains(m.text, link) || m.text == pmBodyDropped
+	// The links as a mail client reads them: hrefs unescaped, trailing
+	// punctuation off. A part of a link, or plain text, is not a link.
+	inHTML := slices.Contains(m.htmlLinks, link)
+	inText := slices.Contains(m.textLinks, link)
 	switch {
 	case m.trackLinks == "HtmlOnly" && inHTML, m.trackLinks == "HtmlAndText" && inHTML:
 		return "HTML", nil
 	case m.trackLinks == "TextOnly" && inText, m.trackLinks == "HtmlAndText" && inText:
 		return "Text", nil
+	case !inHTML && !inText && m.linksCut:
+		return "", fmt.Errorf("%q is not among the first %d links of each part of message %s, all the mock keeps", link, maxLinks, m.id)
 	case !inHTML && !inText:
 		return "", fmt.Errorf("%q is not a link in message %s", link, m.id)
 	}

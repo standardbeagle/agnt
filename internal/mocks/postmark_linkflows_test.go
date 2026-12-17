@@ -185,3 +185,89 @@ func TestPostmarkOpensAPIView(t *testing.T) {
 		}
 	}
 }
+
+// W1: the Delivery webhook has the documented example's shape, and its
+// Metadata is redacted like every other webhook's.
+func TestPostmarkDeliveryWebhookShape(t *testing.T) {
+	r := newRig(t, "postmark")
+	r.pmSend("d@example.com", `"Metadata":{"key":"sk_test_abcdefghijkl123"}`)
+	h := r.pmHook("Delivery")
+	pmSameShape(t, "Delivery webhook", h, pmFixture(t, "W1_Delivery").Payload)
+	if m := asMap(h["Metadata"]); strings.Contains(str(m["key"]), "abcdefghijkl") {
+		t.Fatalf("the Delivery webhook's Metadata is not redacted: %v", m)
+	}
+}
+
+// R5/R6: an unsubscribe outlives a later hard bounce being reactivated: the
+// reactivation lifts the bounce, and the address stays unsubscribed.
+func TestPostmarkUnsubscribeSurvivesReactivation(t *testing.T) {
+	r := newRig(t, "postmark")
+	sent := r.pmSend("u@example.com")
+	if _, err := r.set.Trigger("postmark", "unsubscribe", map[string]any{"message_id": sent["MessageID"]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.set.Trigger("postmark", "bounce", map[string]any{"message_id": sent["MessageID"]}); err != nil {
+		t.Fatal(err)
+	}
+	b := pmBounceByEmail(t, r, "u@example.com")
+	r.must(r.postmark("PUT", fmt.Sprintf("/bounces/%v/activate", b["ID"]), ""), 200)
+	if p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"u@example.com","Subject":"s","TextBody":"t"}`); p.JSON["ErrorCode"] != float64(406) {
+		t.Fatalf("reactivating the bounce made an unsubscribed address mailable again: %s", p.Raw)
+	}
+	if got := r.must(r.postmark("GET", fmt.Sprintf("/bounces/%v", b["ID"]), ""), 200); got["Inactive"] != false {
+		t.Fatalf("the reactivated bounce still says Inactive: %v", got["Inactive"])
+	}
+	srv := r.set.Server("postmark")
+	srv.mu.Lock()
+	s, _ := srv.prov.(*postmark).suppressedOn("outbound", "u@example.com")
+	srv.mu.Unlock()
+	if s.Reason != "ManualSuppression" {
+		t.Fatalf("the unsubscribe underneath is back: %+v", s)
+	}
+}
+
+// A click names a whole link the message had, even after its body was
+// dropped from memory.
+func TestPostmarkClickNeedsARealLinkAfterBodiesDrop(t *testing.T) {
+	old := pmOutboundBytes
+	pmOutboundBytes = 1
+	t.Cleanup(func() { pmOutboundBytes = old })
+	r := newRig(t, "postmark")
+	first := r.pmSend("a@example.com", `"TrackLinks":"HtmlOnly","HtmlBody":"<a href='https://example.org/real'>x</a>"`)
+	r.pmSend("b@example.com") // pushes the first message's body out
+	if _, err := r.set.Trigger("postmark", "click", map[string]any{"message_id": first["MessageID"], "link": "https://example.org/never-sent"}); err == nil {
+		t.Fatal("a click on a link the message never had was accepted after its body was dropped")
+	}
+	if _, err := r.set.Trigger("postmark", "click", map[string]any{"message_id": first["MessageID"], "link": "https://example.org/real"}); err != nil {
+		t.Fatalf("the real link: %v", err)
+	}
+	d := r.must(r.postmark("GET", fmt.Sprintf("/messages/outbound/%v/details", first["MessageID"]), ""), 200)
+	var summary string
+	for _, e := range asList(d["MessageEvents"]) {
+		if em := asMap(e); em["Type"] == "LinkClicked" {
+			summary = str(asMap(em["Details"])["Summary"])
+		}
+	}
+	if summary != "Tracked Link 'https://example.org/real' was clicked from the HTMLBody." {
+		t.Fatalf("LinkClicked summary, worded as documented: %q", summary)
+	}
+}
+
+// Section 3: wrong types are refused loudly; limits count characters.
+func TestPostmarkRefusesWrongTypes(t *testing.T) {
+	r := newRig(t, "postmark")
+	for name, extra := range map[string]string{
+		"TextBody a number":     `"TextBody":5`,
+		"a header not an obj":   `"Headers":["X-A: 1"]`,
+		"a header with no name": `"Headers":[{"Value":"1"}]`,
+		"a header value number": `"Headers":[{"Name":"X-A","Value":1}]`,
+		"MessageStream a list":  `"MessageStream":["outbound"]`,
+	} {
+		p := r.postmark("POST", "/email", `{"From":"shop@example.com","To":"w@example.com","Subject":"s","HtmlBody":"h",`+extra+`}`)
+		if p.Code < 400 || p.Code >= 500 {
+			t.Errorf("%s: %d %s, want a 4xx", name, p.Code, p.Raw)
+		}
+	}
+	jp := strings.Repeat("日", 30) // 30 characters, 90 bytes: within 80 characters
+	r.pmSend("j@example.com", `"Metadata":{"note":"`+jp+`"}`)
+}
