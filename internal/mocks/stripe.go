@@ -69,13 +69,15 @@ func (s *stripe) Info() Info {
 		Webhooks: "Stripe-Signature: t=<unix time>,v1=<HMAC-SHA256 of \"t.body\">, secret in STRIPE_WEBHOOK_SECRET",
 		Limits: []string{
 			"Objects have the shape of API version " + stripeVersion,
-			"Cards, SEPA Direct Debit and iDEAL, and only Stripe's published test cards and German test IBANs. No wallets, taxes, Connect, metered or tiered prices",
+			"Cards, SEPA Direct Debit, iDEAL and ACH Direct Debit (us_bank_account), and only Stripe's published test cards, German test IBANs and US test account numbers. No wallets, taxes, Connect, metered or tiered prices",
 			"A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)",
-			"Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule",
+			"Draft invoices you make yourself are not finalized by themselves. Subscriptions renew, end their trials and retry failed renewals on a schedule that runs only when time moves: a test clock's advance, or the advance_time event for the shared mock clock. A renewal or trial-end invoice is charged at once, not about an hour later",
+			"Smart Retries are 8 retries within 2 weeks spaced evenly (Stripe picks the times with a model); set a custom schedule or the outcome with the retry_settings event. A retry that charges nothing after a hard decline sends invoice.updated",
+			"Test clocks: advancing takes about 1.5 seconds; at most two intervals of the shortest subscription, or two years with none (the API reference; the guide says six years). An unpaid subscription does not renew. Deleting a clock sends no events for its customers",
 			"Radar, fees, payouts and the balance are not simulated",
 			"A Checkout Session offers card, plus sepa_debit and ideal in euros, narrowed by allowed_payment_method_types; its hosted page takes the published test cards only, so a playbook pays a session by bank debit itself. A session paid by debit completes unpaid until the bank answers",
 			"A Checkout Session takes one discount (payment mode only; subscription mode refuses it with 501), redeemed when the session is paid; a discount that brings the total to 0, and allow_promotion_codes, are refused with 501. Stripe does not document how a percentage discount's fraction of a minor unit is rounded; the mock rounds half away from zero on the total and gives the remainder to the last line",
-			"Dunning does not run by itself: the renew event with retries_exhausted ends it as cancel, unpaid or past_due, the three settings Stripe offers",
+			"The renew event renews a subscription at once; with retries_exhausted it ends dunning as cancel, unpaid or past_due, the three settings Stripe offers",
 		},
 	}
 }

@@ -3,6 +3,23 @@
 ## [Unreleased]
 
 ### Added
+- **Mocks: time control.** The Stripe mock serves Stripe's test clock API
+  (`/v1/test_helpers/test_clocks`): customers join a clock, and advancing it runs
+  trial-ending warnings, trial ends, renewals and failed-renewal retries in time
+  order, with Stripe's limits and list rules. Subscriptions without a clock run
+  on the mocks' shared clock, which the new `advance_time` event moves. Failed
+  renewals are retried on a schedule (Smart Retries, or a custom one set with
+  `retry_settings`), hard declines wait for a new payment method, and the
+  account's outcome (cancel, unpaid or past_due) follows the last retry. A trial
+  that ends without a card is canceled, paused or left past due as its
+  `trial_settings` say. New playbooks: `renewal-retry-recovers`,
+  `dunning-unpaid` and `trial-ends-no-card`; `app.json` gains `subscribe_trial`
+  and `account.fulfilled`. Other mocks can schedule time-based work with the
+  same shared schedule (Pro).
+- **Mocks: Stripe ACH Direct Debit.** `us_bank_account` payment methods from the
+  published test account numbers and tokens, microdeposit verification
+  (`verify_microdeposits`) for accounts entered by hand, then processing and the
+  documented failure codes (Pro).
 - **Inspect: one queue for resizes, moves and style edits.** Letting go of a
   resize or move handle no longer sends the new size on release: it joins the
   element's changes, for the state or width being edited, and goes out with

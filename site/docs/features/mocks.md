@@ -154,6 +154,9 @@ finish, then checks what the app did about it.
 | `unknown-event` | A signed event type the app has no handler for (`charge.updated`) |
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
+| `renewal-retry-recovers` | A month passes on the mock's clock and the renewal is declined; the customer adds a card and Stripe's next scheduled retry pays. The paid period must be granted once |
+| `dunning-unpaid` | Every retry fails and the account marks the subscription unpaid, which sends no deletion event |
+| `trial-ends-no-card` | A free trial started with no card ends as its `trial_settings` say: canceled, paused or past due. Needs `subscribe_trial` in `app.json` |
 | `zero-decimal` | 20.00 USD, then 500 JPY: in yen the amount Stripe takes is 500, not 50000 |
 | `discount-total` | Promotion codes for 15% and 4.50 off 20.00 USD, and a switched-off one; the order must record Stripe's total |
 | `card-declined` | The card is declined for insufficient funds; the order stays payable and the next card works |
@@ -372,6 +375,29 @@ GET  /bounces?count=50&offset=0&inactive=true        # find the bounce ID
 PUT  /bounces/{ID}/activate                          # 422/1003 if it cannot be reactivated
 GET  /messages/outbound?count=1&offset=0&metadata_order=o-17   # did it already send?
 ```
+
+## Time: test clocks and advance_time {#time}
+
+*Pro.* Subscriptions on the Stripe mock run on a schedule: the trial-ending
+warning three days before a trial ends, the trial's end, each renewal, and the
+retries of a failed renewal (Smart Retries by default, 8 within 2 weeks, or a
+schedule you set with the `retry_settings` event). Nothing on the schedule runs
+until time moves:
+
+- **Stripe's test clocks.** Your own tests can use `/v1/test_helpers/test_clocks`
+  as they would on Stripe: attach customers with `test_clock`, advance the clock,
+  and wait for `test_helpers.test_clock.ready` or poll until the clock's status
+  is `ready`. Stripe's limits apply: three customers per clock, three
+  subscriptions each, and at most two billing intervals per advance.
+- **The shared mock clock.** `mocks {action: "event", service: "stripe", event:
+  "advance_time", params: {by: "32d"}}` moves the clock every mock shares and
+  runs everything that falls due on the way, oldest first. The answer lists what
+  ran.
+
+ACH Direct Debit uses Stripe's published US test account numbers (routing
+`110000000`) and `pm_usBankAccount_` tokens. An account entered by hand is
+verified with microdeposits first (`SM11AA`, or 32 and 45); the debit is then
+processing, and succeeds or fails later with the documented code.
 
 ## Free and Pro
 

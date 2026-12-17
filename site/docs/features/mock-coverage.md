@@ -40,7 +40,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [SendGrid](#sendgrid) | 1 of 388 | free + Pro | [the whole API](https://github.com/twilio/sendgrid-oai) |
 | [Amazon SES (API v2)](#ses) | 1 of 117 | free + Pro | [the SES API v2 (sesv2)](https://github.com/boto/botocore) |
 | [Square](#square) | 9 of 332 | Pro | [the whole API](https://github.com/square/connect-api-specification) |
-| [Stripe](#stripe) | 82 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
+| [Stripe](#stripe) | 88 of 612 | free + Pro | [the whole API](https://github.com/stripe/openapi) |
 | [Twilio SMS](#twilio) | 2 of 196 | free + Pro | [the 2010-04-01 API (twilio_api_v2010)](https://github.com/twilio/twilio-oai) |
 
 ## Adyen (Checkout API v72) {#adyen}
@@ -1883,13 +1883,15 @@ Pro operation; the free basic Stripe operations are unmarked.
 **Different from the real service**
 
 - Objects have the shape of API version 2026-09-30.endive
-- Cards, SEPA Direct Debit and iDEAL, and only Stripe's published test cards and German test IBANs. No wallets, taxes, Connect, metered or tiered prices
+- Cards, SEPA Direct Debit, iDEAL and ACH Direct Debit (us_bank_account), and only Stripe's published test cards, German test IBANs and US test account numbers. No wallets, taxes, Connect, metered or tiered prices
 - A bank debit settles after 2 seconds (3 minutes for the numbers Stripe documents as delayed)
-- Draft invoices are not finalized by themselves, and failed renewals are not retried on a schedule
+- Draft invoices you make yourself are not finalized by themselves. Subscriptions renew, end their trials and retry failed renewals on a schedule that runs only when time moves: a test clock's advance, or the advance_time event for the shared mock clock. A renewal or trial-end invoice is charged at once, not about an hour later
+- Smart Retries are 8 retries within 2 weeks spaced evenly (Stripe picks the times with a model); set a custom schedule or the outcome with the retry_settings event. A retry that charges nothing after a hard decline sends invoice.updated
+- Test clocks: advancing takes about 1.5 seconds; at most two intervals of the shortest subscription, or two years with none (the API reference; the guide says six years). An unpaid subscription does not renew. Deleting a clock sends no events for its customers
 - Radar, fees, payouts and the balance are not simulated
 - A Checkout Session offers card, plus sepa_debit and ideal in euros, narrowed by allowed_payment_method_types; its hosted page takes the published test cards only, so a playbook pays a session by bank debit itself. A session paid by debit completes unpaid until the bank answers
 - A Checkout Session takes one discount (payment mode only; subscription mode refuses it with 501), redeemed when the session is paid; a discount that brings the total to 0, and allow_promotion_codes, are refused with 501. Stripe does not document how a percentage discount's fraction of a minor unit is rounded; the mock rounds half away from zero on the total and gives the remainder to the last line
-- Dunning does not run by itself: the renew event with retries_exhausted ends it as cancel, unpaid or past_due, the three settings Stripe offers
+- The renew event renews a subscription at once; with retries_exhausted it ends dunning as cancel, unpaid or past_due, the three settings Stripe offers
 
 | Supported operation | Tier | Note |
 |---|---|---|
@@ -1941,6 +1943,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `POST /v1/payment_intents/{intent}/cancel` | free |  |
 | `POST /v1/payment_intents/{intent}/capture` | free |  |
 | `POST /v1/payment_intents/{intent}/confirm` | free | 3-D Secure is a mock page. |
+| `POST /v1/payment_intents/{intent}/verify_microdeposits` | Pro | The published descriptor codes and amounts: SM11AA or 32 and 45 verify. |
 | `GET /v1/payment_methods` | free |  |
 | `POST /v1/payment_methods` | free | Published test cards only. |
 | `GET /v1/payment_methods/{payment_method}` | free |  |
@@ -1975,9 +1978,14 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `DELETE /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
 | `GET /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
 | `POST /v1/subscriptions/{subscription_exposed_id}` | Pro |  |
+| `GET /v1/test_helpers/test_clocks` | Pro |  |
+| `POST /v1/test_helpers/test_clocks` | Pro | Up to three customers, three subscriptions each. |
+| `DELETE /v1/test_helpers/test_clocks/{test_clock}` | Pro | Deletes the clock's customers and subscriptions. |
+| `GET /v1/test_helpers/test_clocks/{test_clock}` | Pro |  |
+| `POST /v1/test_helpers/test_clocks/{test_clock}/advance` | Pro | Advancing for about 1.5 seconds, then ready. Runs renewals, trial ends and retries in time order. |
 
 <details>
-<summary>530 not supported</summary>
+<summary>524 not supported</summary>
 
 - `GET /v1/account`
 - `POST /v1/account_links`
@@ -2246,7 +2254,6 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /v1/payment_intents/{intent}/amount_details_line_items`
 - `POST /v1/payment_intents/{intent}/apply_customer_balance`
 - `POST /v1/payment_intents/{intent}/increment_authorization`
-- `POST /v1/payment_intents/{intent}/verify_microdeposits`
 - `GET /v1/payment_links`
 - `POST /v1/payment_links`
 - `GET /v1/payment_links/{payment_link}`
@@ -2433,11 +2440,6 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `POST /v1/test_helpers/terminal/readers/{reader}/present_payment_method`
 - `POST /v1/test_helpers/terminal/readers/{reader}/succeed_input_collection`
 - `POST /v1/test_helpers/terminal/readers/{reader}/timeout_input_collection`
-- `GET /v1/test_helpers/test_clocks`
-- `POST /v1/test_helpers/test_clocks`
-- `DELETE /v1/test_helpers/test_clocks/{test_clock}`
-- `GET /v1/test_helpers/test_clocks/{test_clock}`
-- `POST /v1/test_helpers/test_clocks/{test_clock}/advance`
 - `POST /v1/test_helpers/treasury/inbound_transfers/{id}/fail`
 - `POST /v1/test_helpers/treasury/inbound_transfers/{id}/return`
 - `POST /v1/test_helpers/treasury/inbound_transfers/{id}/succeed`

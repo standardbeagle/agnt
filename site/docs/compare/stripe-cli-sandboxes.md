@@ -56,7 +56,7 @@ agnt's Stripe mock. For general-purpose API mocks, see
 | Outage or slow responses | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
 | Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
 | Checks app state | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
-| Subscription time travel | Test clocks | Not found in docs | Not found in docs; simulator runs subscription scenarios instead | No general clock; playbooks move the mock's clock themselves |
+| Subscription time travel | Test clocks | Not found in docs | Not found in docs; simulator runs subscription scenarios instead | Stripe's test clock API on the mock *(Pro)*, plus `advance_time` for the shared mock clock |
 | Trigger events | `stripe trigger` | Webhook simulator | Webhook simulator | From mock state, or `mocks {action: "event"}` |
 | Browser SDK | Real Stripe.js | Real PayPal SDK | Real Paddle.js | Stand-ins for Stripe.js and PayPal buttons; not Paddle.js |
 
@@ -81,8 +81,12 @@ done.*
   shows both), and they work in the sandbox. agnt's mock accepts the same
   published cards, but the failing ones are agnt Pro.
 - **Stripe test clocks.** Advance a subscription through trials, renewals and
-  failed renewal payments without waiting. agnt has no clock you control; the
-  `renewal-recovered` playbook moves the mock's clock forward inside its own run.
+  failed renewal payments without waiting. agnt's Stripe mock serves the same
+  test clock API (`/v1/test_helpers/test_clocks`, Pro), so a test suite written
+  against Stripe's clocks runs against the mock too. Advancing runs trial ends,
+  renewals and Smart Retries in time order, with Stripe's documented limits.
+  The mock spaces Smart Retries evenly, where Stripe picks the times with a
+  model, so the exact retry times differ.
 - **PayPal's negative testing.** A `PayPal-Mock-Response` header makes the
   sandbox return a named error, such as `INSTRUMENT_DECLINED`, against the real
   API.
