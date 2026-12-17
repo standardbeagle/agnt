@@ -2,7 +2,7 @@
 title: "agnt vs Stripe CLI and payment sandboxes"
 sidebar_label: "vs Stripe CLI and sandboxes"
 description: "Stripe's sandbox and CLI test the real service. agnt mocks Stripe, PayPal, Paddle and more on your machine, with failures on demand. How to use both."
-keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
+keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, mock Stripe API locally, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
 slug: /compare/stripe-cli-sandboxes
 ---
 
@@ -20,11 +20,33 @@ slug: /compare/stripe-cli-sandboxes
 - **Cost:** a plain successful Stripe payment is free to mock; the failures and
   checks are agnt Pro, $19 per seat per month.
 
-## At a glance
+## How to test Stripe webhooks locally {#test-stripe-webhooks-locally}
+
+Two ways, and many teams use both:
+
+- **Against the Stripe sandbox:** run `stripe listen --forward-to
+  localhost:3000/api/webhooks/stripe`, then trigger events with
+  `stripe trigger` or by using your app. The events come from Stripe's
+  sandbox.
+- **Against a local mock, with no account:** agnt's Stripe mock sends signed
+  events to the `webhook` URL in your `.agnt.kdl` as your app creates
+  payments, with the secret in `STRIPE_WEBHOOK_SECRET`. With agnt Pro the same
+  events can arrive twice, late, out of order or never.
+
+### What about stripe-mock? {#stripe-mock}
+
+[stripe-mock](https://github.com/stripe/stripe-mock) is Stripe's official mock
+server. It is stateless: its README says it does not reproduce Stripe's
+behaviour, and data you send is not kept. It suits SDK tests that only check a
+request is well formed. If you want a stripe-mock alternative that keeps the
+PaymentIntent you created, refuses non-test cards and sends webhooks, that is
+agnt's Stripe mock.
+
+## Stripe CLI, PayPal and Paddle sandboxes vs agnt {#at-a-glance}
 
 | | Stripe sandbox + CLI | PayPal sandbox | Paddle sandbox | agnt |
 |---|---|---|---|---|
-| Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([coverage](/features/mock-coverage)) |
+| Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([mock coverage](/features/mock-coverage)) |
 | Account and network | Needed | Needed | Needed | Not needed; runs on `127.0.0.1` |
 | Lost response | Not found in docs | Not found in docs | Not found in docs | `lost_response` fault *(Pro)* |
 | Forced API errors | Test cards force declines and 3-D Secure | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
@@ -46,7 +68,7 @@ slug: /compare/stripe-cli-sandboxes
 "Not found in docs" means we looked and did not find it, not that it cannot be
 done.*
 
-## What the sandboxes do better
+## When the payment sandbox is the better choice {#what-the-sandboxes-do-better}
 
 - **They are the real thing.** Responses come from the provider's own
   service, so the fields, statuses and rules are the ones production uses. agnt's mocks cover part of each API; an operation they do
@@ -67,7 +89,7 @@ done.*
 - **Payment methods.** Local payment methods, wallets and regional flows are in
   the sandboxes; agnt's mocks are mostly cards.
 
-## What agnt adds
+## Testing payment failures the sandboxes do not produce {#what-agnt-adds}
 
 Stripe [documents](https://docs.stripe.com/webhooks) that events can arrive
 more than once and out of order, and you can resend one by hand with
@@ -108,20 +130,20 @@ Stripe-only playbooks go further into the cases that trip integrations:
 Each run reports every check as passed, failed or not checked, with what agnt
 saw and why it matters. The same `seed` replays the same ids and faults. The
 payment playbooks run against the Stripe mock; the webhook, timeout and
-outage ones also run against PayPal. The [mocks page](/features/mocks#playbooks)
+outage ones also run against PayPal. [Mock services](/features/mocks#playbooks)
 lists them all.
 
-## Using both
+## Using the Stripe CLI and agnt together {#using-both}
 
 1. **While building:** point your app at agnt's mocks and have your AI run the
    playbooks until they pass.
 2. **Before launch:** run the same flows in the provider's sandbox, with the
    CLI or simulator for webhooks and test clocks for subscriptions.
 3. **To get real sandbox webhooks to your machine:** `stripe listen
-   --forward-to` does this for Stripe. agnt's [tunnel](/features/reverse-proxy)
+   --forward-to` does this for Stripe. [agnt's tunnel](/features/reverse-proxy)
    can expose your dev proxy for providers without a CLI.
 
-## Try it
+## Try agnt's Stripe mock {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add this
 to `.agnt.kdl`:
@@ -142,7 +164,7 @@ SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`; a live key is
 refused, and only Stripe's published test cards work. **Free first run:** pay
 with `4242 4242 4242 4242`, then ask your AI to read the call and the webhook
 your app received with `mocks {action: "log"}`. With Pro, tell agnt how to start a checkout and read an order in
-`.agnt/mocks/app.json` ([full format](/features/mocks#playbooks)):
+`.agnt/mocks/app.json` ([app.json format](/features/mocks#playbooks)):
 
 ```json
 {

@@ -2,13 +2,14 @@
 title: "agnt vs WireMock and Mockoon for payment API mocks"
 sidebar_label: "vs WireMock and Mockoon"
 description: "WireMock and Mockoon mock any HTTP API from stubs you write. agnt ships stateful payment and email mocks with failures on demand. When to choose each."
-keywords: [WireMock alternative, Mockoon alternative, mock Stripe API locally, mock payment API, API mocking tool, stripe-mock alternative, Prism mock server]
+keywords: [WireMock alternative, Mockoon alternative, mock payment API, API mocking tool, Prism mock server, mock Stripe API]
 slug: /compare/wiremock-mockoon
 ---
 
 # agnt vs WireMock and Mockoon for payment API mocks
 
-**Short answer:** choose WireMock or Mockoon to mock *any* HTTP API, especially
+**Short answer:** if you are looking for a WireMock or Mockoon alternative for
+payment APIs, it depends on the API. Choose WireMock or Mockoon to mock *any* HTTP API, especially
 your own or one agnt does not ship. Choose agnt, an open-source local tool
 your AI coding assistant drives, when the API is a payment, email or SMS
 provider it ships and you want that provider's behaviour without writing the
@@ -17,7 +18,7 @@ other gateways, faults and playbooks are agnt Pro. They also work together:
 agnt can run your own JSON-described mocks, and nothing stops you running
 WireMock beside it for everything else.
 
-## At a glance
+## WireMock, Mockoon, Prism and agnt at a glance {#at-a-glance}
 
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
@@ -41,7 +42,7 @@ WireMock beside it for everything else.
 [callbacks guide](https://github.com/stoplightio/prism/blob/master/docs/guides/04-callbacks.md),
 [stripe-mock](https://github.com/stripe/stripe-mock).*
 
-## When WireMock or Mockoon is the better choice
+## When WireMock or Mockoon is the better choice {#when-wiremock-or-mockoon-is-the-better-choice}
 
 - **The API is yours, or one agnt does not ship.** WireMock and Mockoon mock
   anything with an HTTP interface, and WireMock also does gRPC, GraphQL and
@@ -60,7 +61,7 @@ WireMock beside it for everything else.
 WireMock Cloud also offers an [MCP server](https://docs.wiremock.io/ai-mcp/mcp-installation),
 so a coding assistant can drive it too.
 
-## When agnt is the better choice
+## When agnt is the better choice for payment API mocks {#when-agnt-is-the-better-choice}
 
 - **You do not want to write the provider.** A WireMock stub for
   `POST /v1/payment_intents` answers what you told it to. agnt's Stripe mock
@@ -84,14 +85,14 @@ so a coding assistant can drive it too.
   `charge-timeout-retry` drives your app through the failure and reports
   whether it charged once. *(Pro)*
 
-## Using them together
+## Using WireMock and agnt together {#using-them-together}
 
 agnt does not take over your traffic: your app reaches each mock through an
 address in its environment (`AGNT_MOCK_STRIPE_URL` and so on), so a WireMock
 server for your internal APIs can run beside it. A common split is agnt for the
 payment and email providers it ships, and WireMock or Mockoon for the rest.
 
-## Try it
+## Mock the Stripe API locally with agnt {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add a
 `mocks` block to `.agnt.kdl`:
@@ -109,12 +110,12 @@ mocks {
 
 Approve it with `agnt allow`, restart your app's script, and point your Stripe
 SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`
-([how, per library](/features/mocks)). Pay with `4242 4242 4242 4242`: the
+([point each SDK at the mock](/features/mocks)). Pay with `4242 4242 4242 4242`: the
 mock creates the PaymentIntent, and your AI can read the call and the webhook
 your app received with `mocks {action: "log"}`.
 
 The basic Stripe mock is free; faults, playbooks, the other gateways and the
 rest of Stripe are agnt Pro at $19 per seat per month.
-[Coverage](/features/mock-coverage) lists every supported operation.
+The [mock coverage page](/features/mock-coverage) lists every supported operation.
 
 Other comparisons: [Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes), [email testing tools](/compare/email-testing), [webhook tools](/compare/webhook-tools); or back to the [overview](/compare).

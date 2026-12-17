@@ -1,22 +1,24 @@
 ---
-title: "agnt vs Mailpit, Mailosaur and MailSlurp for email testing"
+title: "agnt vs Mailpit, Mailosaur and MailSlurp"
 sidebar_label: "vs email testing tools"
 description: "Mailpit and Mailtrap catch SMTP; Mailosaur and MailSlurp give real inboxes. agnt mocks Postmark, SendGrid and other email APIs, with bounces and outages."
 keywords: [Mailpit alternative, Mailosaur alternative, MailSlurp alternative, test transactional email in development, email API mock, test Postmark locally, test email bounces]
 slug: /compare/email-testing
 ---
 
-# agnt vs Mailpit, Mailosaur and MailSlurp for email testing
+# agnt vs Mailpit, Mailosaur and MailSlurp for testing transactional email
 
-**Short answer:** if your app sends mail over SMTP and you want to see it,
+**Short answer:** to test transactional email in development, start from how
+your app sends it. If your app sends mail over SMTP and you want to see it,
 Mailpit is excellent and free. If you need real addresses or phone numbers that
 receive mail and texts from anywhere, use Mailosaur or MailSlurp. Choose agnt,
-an open-source local tool your AI coding assistant drives, when your app sends
+an open-source local tool your AI coding assistant drives, as a Mailpit
+alternative when your app sends
 through an email *API* (Postmark, SendGrid, Resend, Mailgun, Amazon SES) and you
 need that provider's answers on your machine. The email API mocks are free;
 bounces, rate limits and outages on demand are agnt Pro.
 
-## At a glance
+## Email testing tools at a glance {#at-a-glance}
 
 | | Mailpit | Mailtrap sandbox | Mailosaur | MailSlurp | agnt |
 |---|---|---|---|---|---|
@@ -39,7 +41,7 @@ bounces, rate limits and outages on demand are agnt Pro.
 and did not find it, not that it cannot be done. For pricing, see each
 vendor's site.*
 
-## What the others do better
+## When Mailpit, Mailosaur or MailSlurp is the better choice {#what-the-others-do-better}
 
 - **Mailpit** is a small, fast SMTP catcher with a web UI, an API, an HTML
   compatibility checker, a link checker and spam scoring. Its Chaos feature
@@ -66,7 +68,7 @@ vendor's site.*
 - **Deliverability.** Whether your mail lands in the inbox depends on DNS,
   reputation and content. A local mock cannot tell you that.
 
-## What agnt adds
+## Testing bounces, outages and emailed links {#what-agnt-adds}
 
 If your app calls an email provider's HTTP API, an SMTP catcher never sees
 those calls, so it cannot show how your code handles the provider's answers.
@@ -99,20 +101,20 @@ these paths locally:
   | `link-undeliverable` | Never: the address bounces, and the app must say so |
   | `link-resend-abuse` | Eight resends in a row, and probing which addresses have accounts |
 
-  [Set up the flows](/features/mocks#link-flows) in `.agnt/mocks/app.json`.
+  [Set up the link flows](/features/mocks#link-flows) in `.agnt/mocks/app.json`.
 - **What was sent, read by your AI** (free). Every call, request and response is
   in the log the `mocks` tool reads, and the Outbox shows each message as a
   mail app would, at full or phone width. Mark a mistake in the message and
   your AI gets the correction with where the text sits in the template.
 
-## Using them together
+## Using an email catcher and agnt together {#using-them-together}
 
 agnt's Outbox and Mailpit do the same job for SMTP, so you need one of them.
 agnt's email API mocks and Mailosaur or MailSlurp do different jobs: mocks for
 the provider's answers and failures while you build, real inboxes for
 end-to-end runs in staging.
 
-## Try it
+## Test transactional email locally with agnt {#try-it}
 
 [Install agnt](/getting-started) and connect your AI assistant, then add this
 to `.agnt.kdl`:
@@ -132,7 +134,7 @@ mocks {
 
 Approve it with `agnt allow` and restart your app's script. SMTP mail now lands
 in the Outbox. For Postmark, point your client at `AGNT_MOCK_POSTMARK_URL` (for
-postmark.js, the `requestHost` option; [details](/features/mock-coverage#postmark))
+postmark.js, the `requestHost` option; [Postmark mock setup](/features/mock-coverage#postmark))
 with the token `POSTMARK_API_TEST`, send a receipt, and ask your AI to read it
 with `mocks {action: "log"}`.
 

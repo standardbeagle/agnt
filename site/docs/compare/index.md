@@ -11,10 +11,12 @@ slug: /compare
 The bugs that hurt in production rarely come from a payment that worked. They
 come from the webhook that arrived twice, the charge that went through while
 the answer was lost, the address that bounced, or the email provider that said
-429 halfway through a batch. This page sorts the tools that help you test those
-cases during development, and says what each is best at.
+429 halfway through a batch. This page compares the tools for payment webhook
+testing and email testing in development: API mocking tools, a mock payment
+gateway you run locally, provider sandboxes, email catchers and webhook tools.
+It says what each is best at.
 
-## Which tool does what
+## Payment and email testing tools by task {#which-tool-does-what}
 
 | You want to | Good fits | Compare page |
 |---|---|---|
@@ -31,7 +33,7 @@ Pro it can make them fail on demand. Its mocks cover part of each provider's
 API, so you still test in the provider's sandbox before launch. Where another
 tool is the better choice, the pages below say so.
 
-## Four kinds of tool
+## API mocks, sandboxes, email catchers and webhook tools {#four-kinds-of-tool}
 
 **General API mocks** (WireMock, Mockoon, Prism, stripe-mock) answer HTTP
 requests from stubs, OpenAPI documents or templates. They work for any API.
@@ -53,7 +55,7 @@ give you real addresses and phone numbers.
 and ngrok forward them to your machine and replay them; webhook.site and Svix
 Play give you a URL that shows what arrived.
 
-## Where agnt fits
+## Where agnt fits: a local mock payment gateway and email API {#where-agnt-fits}
 
 agnt starts mocks for Stripe, PayPal, Paddle, Square, Adyen, Mollie,
 Braintree, Postmark, SendGrid, Resend, Mailgun, Amazon SES and Twilio SMS on
@@ -62,7 +64,7 @@ state and honours idempotency keys where the provider has them. All but
 Braintree and Amazon SES send the provider's webhooks to your app, signed where
 the provider signs them. Every operation a mock does not support answers `501`
 with a message starting "agnt mock", and the
-[coverage page](/features/mock-coverage), generated from the code, lists every
+[mock coverage page](/features/mock-coverage), generated from the code, lists every
 supported and unsupported operation.
 
 What sets it apart:
@@ -121,7 +123,7 @@ payment gateways, Stripe declines, 3-D Secure, subscriptions and the rest of
 its depth, and the bounce test addresses. The full split is on the
 [mocks page](/features/mocks#free-and-pro).
 
-## Try it
+## Try agnt {#try-it}
 
 1. [Install agnt](/getting-started) and connect your AI assistant
    ([Claude Code](/guides/ai-tools/claude-code), [Codex](/guides/ai-tools/codex),
