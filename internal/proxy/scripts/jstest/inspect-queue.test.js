@@ -12,7 +12,7 @@ import { loadModules, moduleOrder } from './load-bundle.js';
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="tile" id="t1">T1</div>
@@ -208,6 +208,17 @@ const KINDS = [
     },
     prop: 'text-shadow', scope: 'inline', value: '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
     shows: (t) => t.el('a').style.getPropertyValue('text-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
+  },
+  {
+    name: 'gradient (base)',
+    setup: () => {},
+    make: (t) => {
+      press(t.win, t.panel().querySelector('[data-property-control="background-image"] [data-gradient-button]'));
+      press(t.win, t.root.querySelector('[data-gradient-editor] [data-gradient-add]'));
+    },
+    prop: 'background-image', scope: 'inline',
+    value: 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
+    shows: (t) => t.el('a').style.getPropertyValue('background-image') === 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
   },
 ];
 

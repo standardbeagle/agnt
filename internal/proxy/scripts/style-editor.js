@@ -104,7 +104,8 @@
     // Per-(element, property, scope) shadow layer models (including ids and
     // turned-off layers) preserved across popover close/reopen and undo/redo.
     shadowModels: [],
-    activeShadowRefresh: null
+    activeShadowRefresh: null,
+    activeGradientRefresh: null
   };
 
   // Notify the indicator (shell frame under always-wrap, else this window)
@@ -2369,6 +2370,24 @@
             value = r.style.getPropertyValue(shorthands[sh]);
             if (value) { via = shorthands[sh]; prioProp = via; }
           }
+        } else if (shorthands.length) {
+          // CSSOM expands shorthands (such as `background`) into their
+          // longhands, so getPropertyValue(property) returns the expanded
+          // longhand even when the rule authored the shorthand. Detect that
+          // shorthand unless cssText explicitly declares the longhand.
+          var cssTxt = typeof r.style.cssText === 'string' ? r.style.cssText : '';
+          var explicitLonghand = cssTxt && new RegExp('(?:^|[;\\s])' + property.replace(/-/g, '\\-') + '\\s*:', 'i').test(cssTxt);
+          if (!explicitLonghand) {
+            for (var sh2 = 0; sh2 < shorthands.length; sh2++) {
+              var shVal = r.style.getPropertyValue(shorthands[sh2]);
+              if (shVal) {
+                via = shorthands[sh2];
+                prioProp = via;
+                value = shVal;
+                break;
+              }
+            }
+          }
         }
         if (!value) continue;
         var parts = splitSelectorList(resolved);
@@ -3333,6 +3352,7 @@
           updateAttachButton();
           refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
+          if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
         }
         if (entry.attached || el !== state.selectedElement) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
         return true;
@@ -3380,6 +3400,7 @@
         updateAttachButton();
         refreshRowForProperty(entry.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
+        if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         dispatchDesignStateEdit(entry.property, entry.prevInline || '');
       }
@@ -3456,6 +3477,7 @@
         applyInlineStyleEdit(r.property, r.value, undefined, undefined, rOpts);
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
+        if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
       } else if (r.kind === 'scope') {
         var rsOpts = { commitStep: true };
         if (r.fontNote) rsOpts.fontNote = r.fontNote;
@@ -3464,6 +3486,7 @@
         applyScopedEdit(el, r.property, r.value, undefined, undefined, rsOpts);
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
+        if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
       } else if (r.kind === 'variable') {
         applyVariableEdit(r.property, r.value, el, r.scopeSelector);
         for (var ss = 0; ss < state.sections.length; ss++) {
@@ -7922,11 +7945,788 @@
     return true;
   }
 
+  // ---------------------------------------------------------------------------
+  // E3: background-image & gradient parser / serialiser (CSS Images 3 & 4)
+  // ---------------------------------------------------------------------------
+
+  var GRADIENT_ANGLE_UNITS = { deg: true, rad: true, grad: true, turn: true };
+
+  var GRADIENT_RECT_SPACES = {
+    srgb: true, 'srgb-linear': true, 'display-p3': true, 'a98-rgb': true,
+    'prophoto-rgb': true, rec2020: true, lab: true, oklab: true,
+    xyz: true, 'xyz-d50': true, 'xyz-d65': true
+  };
+
+  var GRADIENT_POLAR_SPACES = {
+    hsl: true, hwb: true, lch: true, oklch: true
+  };
+
+  var GRADIENT_HUE_METHODS = {
+    shorter: true, longer: true, increasing: true, decreasing: true
+  };
+
+  var GRADIENT_RADIAL_SIZES = {
+    'closest-side': true, 'closest-corner': true,
+    'farthest-side': true, 'farthest-corner': true
+  };
+
+  var GRADIENT_POS_KEYWORDS = {
+    left: true, right: true, top: true, bottom: true, center: true
+  };
+
+  var GRADIENT_MATH_FUNCTIONS = {
+    calc: true, min: true, max: true, clamp: true
+  };
+
+  var GRADIENT_OTHER_IMAGE_FUNCTIONS = {
+    'image-set': true, '-webkit-image-set': true,
+    'cross-fade': true, image: true, element: true, paint: true, 'var': true
+  };
+
+  var GRADIENT_OTHER_NESTED_FUNCTIONS = {
+    url: true, type: true, 'image-set': true, '-webkit-image-set': true,
+    'cross-fade': true, image: true, element: true, paint: true, 'var': true,
+    'linear-gradient': true, 'repeating-linear-gradient': true,
+    'radial-gradient': true, 'repeating-radial-gradient': true,
+    'conic-gradient': true, 'repeating-conic-gradient': true,
+    rgb: true, rgba: true, hsl: true, hsla: true, hwb: true,
+    lab: true, lch: true, oklab: true, oklch: true,
+    color: true, 'color-mix': true, 'light-dark': true,
+    calc: true, min: true, max: true, clamp: true
+  };
+
+  var GRADIENT_FUNCTION_MAP = {
+    'linear-gradient': { type: 'linear', repeating: false },
+    'repeating-linear-gradient': { type: 'linear', repeating: true },
+    'radial-gradient': { type: 'radial', repeating: false },
+    'repeating-radial-gradient': { type: 'radial', repeating: true },
+    'conic-gradient': { type: 'conic', repeating: false },
+    'repeating-conic-gradient': { type: 'conic', repeating: true }
+  };
+
+  function splitTopLevelCommas(tokens) {
+    var segments = [];
+    var current = [];
+    var depth = 0;
+    for (var i = 0; i < tokens.length; i++) {
+      var tk = tokens[i];
+      if (tk.type === 'bad-string' || tk.type === 'bad-url') return null;
+      if (tk.type === 'function' || tk.type === '(' || tk.type === '[' || tk.type === '{') {
+        depth++;
+        current.push(tk);
+      } else if (tk.type === ')' || tk.type === ']' || tk.type === '}') {
+        depth--;
+        if (depth < 0) return null;
+        current.push(tk);
+      } else if (tk.type === 'comma' && depth === 0) {
+        var seg = trimTokenSlice(current);
+        if (seg.length === 0) return null;
+        segments.push(seg);
+        current = [];
+      } else {
+        current.push(tk);
+      }
+    }
+    if (depth !== 0) return null;
+    var lastSeg = trimTokenSlice(current);
+    if (lastSeg.length === 0) return null;
+    segments.push(lastSeg);
+    return segments;
+  }
+
+  // Group top-level tokens of a segment (stripping whitespace), keeping each
+  // function call together as { kind:'fn', name, tokens, start, end }.
+  function groupSegmentItems(tokens) {
+    var items = [];
+    var i = 0;
+    while (i < tokens.length) {
+      var t = tokens[i];
+      if (t.type === 'whitespace') { i++; continue; }
+      if (t.type === 'bad-string' || t.type === 'bad-url') return null;
+      if (t.type === 'function') {
+        var fnStart = i;
+        var depth = 1;
+        i++;
+        while (i < tokens.length && depth > 0) {
+          var ft = tokens[i];
+          if (ft.type === 'bad-string' || ft.type === 'bad-url') return null;
+          if (ft.type === 'function' || ft.type === '(') depth++;
+          else if (ft.type === ')') depth--;
+          i++;
+        }
+        if (depth !== 0) return null;
+        var slice = tokens.slice(fnStart, i);
+        items.push({
+          kind: 'fn',
+          name: t.value.toLowerCase(),
+          rawName: t.value,
+          tokens: slice,
+          start: slice[0].start,
+          end: slice[slice.length - 1].end
+        });
+        continue;
+      }
+      if (t.type === '(' || t.type === ')' || t.type === '[' || t.type === ']' || t.type === '{' || t.type === '}') {
+        return null;
+      }
+      items.push({ kind: 'tok', token: t, start: t.start, end: t.end });
+      i++;
+    }
+    return items;
+  }
+
+  function validateNestedFunctions(tokens, allowedMap) {
+    for (var i = 0; i < tokens.length; i++) {
+      var tk = tokens[i];
+      if (tk.type === 'bad-string' || tk.type === 'bad-url') return false;
+      if (tk.type === 'function') {
+        var low = tk.value.toLowerCase();
+        if (low === 'env' || !allowedMap[low]) return false;
+      }
+    }
+    return true;
+  }
+
+  function isGradientAngleItem(item, raw) {
+    if (!item) return false;
+    if (item.kind === 'tok') {
+      var t = item.token;
+      if (t.type === 'dimension' && GRADIENT_ANGLE_UNITS[t.unit.toLowerCase()]) return true;
+      if (t.type === 'number' && t.value === 0) return true;
+      return false;
+    }
+    if (item.kind === 'fn' && GRADIENT_MATH_FUNCTIONS[item.name]) {
+      return validateNestedFunctions(item.tokens, GRADIENT_MATH_FUNCTIONS);
+    }
+    return false;
+  }
+
+  function isGradientLengthItem(item) {
+    if (!item) return false;
+    if (item.kind === 'tok') {
+      var t = item.token;
+      if (t.type === 'dimension' && SHADOW_LENGTH_UNITS[t.unit.toLowerCase()]) return true;
+      if (t.type === 'number' && t.value === 0) return true;
+      return false;
+    }
+    if (item.kind === 'fn' && GRADIENT_MATH_FUNCTIONS[item.name]) {
+      return validateNestedFunctions(item.tokens, GRADIENT_MATH_FUNCTIONS);
+    }
+    return false;
+  }
+
+  function isGradientLengthPctItem(item) {
+    if (!item) return false;
+    if (item.kind === 'tok' && item.token.type === 'percentage') return true;
+    return isGradientLengthItem(item);
+  }
+
+  function isGradientAnglePctItem(item, raw) {
+    if (!item) return false;
+    if (item.kind === 'tok' && item.token.type === 'percentage') return true;
+    return isGradientAngleItem(item, raw);
+  }
+
+  function isGradientColorItem(item) {
+    if (!item) return false;
+    if (item.kind === 'tok') {
+      var t = item.token;
+      if (t.type === 'hash') {
+        return /^([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t.value);
+      }
+      if (t.type === 'ident') {
+        return isCssNamedColor(t.value);
+      }
+      return false;
+    }
+    if (item.kind === 'fn') {
+      if (!SHADOW_COLOR_FUNCTIONS[item.name]) return false;
+      return validateNestedFunctions(item.tokens, SHADOW_NESTED_COLOR_FUNCTIONS);
+    }
+    return false;
+  }
+
+  function itemRaw(item, raw) {
+    return raw.slice(item.start, item.end);
+  }
+
+  function tryConsumeInterpolation(items, idx) {
+    if (idx >= items.length) return null;
+    var cur = items[idx];
+    if (cur.kind !== 'tok' || cur.token.type !== 'ident' || cur.token.value.toLowerCase() !== 'in') {
+      return null;
+    }
+    if (idx + 1 >= items.length) return { error: true };
+    var sp = items[idx + 1];
+    if (sp.kind !== 'tok' || sp.token.type !== 'ident') return { error: true };
+    var spLow = sp.token.value.toLowerCase();
+    var parts = ['in', sp.token.value];
+    var nextIdx = idx + 2;
+    if (GRADIENT_RECT_SPACES[spLow]) {
+      return { value: parts.join(' '), nextIdx: nextIdx };
+    }
+    if (GRADIENT_POLAR_SPACES[spLow]) {
+      if (nextIdx + 1 < items.length &&
+          items[nextIdx].kind === 'tok' && items[nextIdx].token.type === 'ident' &&
+          GRADIENT_HUE_METHODS[items[nextIdx].token.value.toLowerCase()] &&
+          items[nextIdx + 1].kind === 'tok' && items[nextIdx + 1].token.type === 'ident' &&
+          items[nextIdx + 1].token.value.toLowerCase() === 'hue') {
+        parts.push(items[nextIdx].token.value);
+        parts.push(items[nextIdx + 1].token.value);
+        nextIdx += 2;
+      }
+      return { value: parts.join(' '), nextIdx: nextIdx };
+    }
+    return { error: true };
+  }
+
+  function tryConsumeAtPosition(items, idx, raw) {
+    if (idx >= items.length) return null;
+    var cur = items[idx];
+    if (cur.kind !== 'tok' || cur.token.type !== 'ident' || cur.token.value.toLowerCase() !== 'at') {
+      return null;
+    }
+    var posParts = [];
+    var nextIdx = idx + 1;
+    while (nextIdx < items.length && posParts.length < 4) {
+      var it = items[nextIdx];
+      if (it.kind === 'tok' && it.token.type === 'ident') {
+        var low = it.token.value.toLowerCase();
+        if (low === 'in') break;
+        if (!GRADIENT_POS_KEYWORDS[low]) return { error: true };
+        posParts.push(it.token.value);
+        nextIdx++;
+      } else if (isGradientLengthPctItem(it)) {
+        posParts.push(itemRaw(it, raw));
+        nextIdx++;
+      } else {
+        break;
+      }
+    }
+    if (posParts.length === 0) return { error: true };
+    return { value: posParts.join(' '), nextIdx: nextIdx };
+  }
+
+  function parseLinearPrelude(items, raw) {
+    var angle = '';
+    var interpolation = '';
+    var idx = 0;
+    while (idx < items.length) {
+      var interp = tryConsumeInterpolation(items, idx);
+      if (interp) {
+        if (interp.error || interpolation) return { error: true };
+        interpolation = interp.value;
+        idx = interp.nextIdx;
+        continue;
+      }
+      var it = items[idx];
+      if (it.kind === 'tok' && it.token.type === 'ident' && it.token.value.toLowerCase() === 'to') {
+        if (angle) return { error: true };
+        idx++;
+        if (idx >= items.length || items[idx].kind !== 'tok' || items[idx].token.type !== 'ident') {
+          return { error: true };
+        }
+        var d1 = items[idx].token.value;
+        var d1Low = d1.toLowerCase();
+        var isH1 = (d1Low === 'left' || d1Low === 'right');
+        var isV1 = (d1Low === 'top' || d1Low === 'bottom');
+        if (!isH1 && !isV1) return { error: true };
+        idx++;
+        var dirParts = ['to', d1];
+        if (idx < items.length && items[idx].kind === 'tok' && items[idx].token.type === 'ident') {
+          var d2 = items[idx].token.value;
+          var d2Low = d2.toLowerCase();
+          var isH2 = (d2Low === 'left' || d2Low === 'right');
+          var isV2 = (d2Low === 'top' || d2Low === 'bottom');
+          if ((isH1 && isV2) || (isV1 && isH2)) {
+            dirParts.push(d2);
+            idx++;
+          } else if (d2Low !== 'in') {
+            return { error: true };
+          }
+        }
+        angle = dirParts.join(' ');
+        continue;
+      }
+      if (isGradientAngleItem(it, raw)) {
+        if (angle) return { error: true };
+        angle = itemRaw(it, raw);
+        idx++;
+        continue;
+      }
+      // If we already parsed part of a prelude, an unexpected trailing item is a syntax error.
+      if (angle || interpolation) return { error: true };
+      return null;
+    }
+    if (!angle && !interpolation) return null;
+    return { angle: angle, interpolation: interpolation };
+  }
+
+  function parseRadialPrelude(items, raw) {
+    var shape = '';
+    var size = '';
+    var position = '';
+    var interpolation = '';
+    var sawSpatial = false;
+    var sawAt = false;
+    var idx = 0;
+
+    while (idx < items.length) {
+      var interp = tryConsumeInterpolation(items, idx);
+      if (interp) {
+        if (interp.error || interpolation) return { error: true };
+        interpolation = interp.value;
+        idx = interp.nextIdx;
+        continue;
+      }
+      var atPos = tryConsumeAtPosition(items, idx, raw);
+      if (atPos) {
+        if (atPos.error || position) return { error: true };
+        position = atPos.value;
+        sawAt = true;
+        sawSpatial = true;
+        idx = atPos.nextIdx;
+        continue;
+      }
+      if (sawAt) return { error: true };
+
+      var it = items[idx];
+      if (it.kind === 'tok' && it.token.type === 'ident') {
+        var low = it.token.value.toLowerCase();
+        if (low === 'circle' || low === 'ellipse') {
+          if (shape) return { error: true };
+          shape = low;
+          sawSpatial = true;
+          idx++;
+          continue;
+        }
+        if (GRADIENT_RADIAL_SIZES[low]) {
+          if (size) return { error: true };
+          size = low;
+          sawSpatial = true;
+          idx++;
+          continue;
+        }
+      }
+      if (isGradientLengthPctItem(it)) {
+        if (size) return { error: true };
+        var sParts = [itemRaw(it, raw)];
+        idx++;
+        if (idx < items.length && isGradientLengthPctItem(items[idx])) {
+          sParts.push(itemRaw(items[idx], raw));
+          idx++;
+        }
+        // Single percentage without second length-percentage is invalid as a circle radius
+        if (sParts.length === 1 && it.kind === 'tok' && it.token.type === 'percentage') {
+          return { error: true };
+        }
+        size = sParts.join(' ');
+        sawSpatial = true;
+        continue;
+      }
+      if (sawSpatial || interpolation) return { error: true };
+      return null;
+    }
+
+    if (!shape && !size && !position && !interpolation) return null;
+    return { shape: shape, size: size, position: position, interpolation: interpolation };
+  }
+
+  function parseConicPrelude(items, raw) {
+    var from = '';
+    var position = '';
+    var interpolation = '';
+    var sawFromOrAt = false;
+    var idx = 0;
+
+    while (idx < items.length) {
+      var interp = tryConsumeInterpolation(items, idx);
+      if (interp) {
+        if (interp.error || interpolation) return { error: true };
+        // CSS Images 4: `in <space>` cannot appear between `from` and `at`.
+        interpolation = interp.value;
+        idx = interp.nextIdx;
+        continue;
+      }
+      var it = items[idx];
+      if (it.kind === 'tok' && it.token.type === 'ident' && it.token.value.toLowerCase() === 'from') {
+        if (from || position) return { error: true };
+        if (idx + 1 >= items.length || !isGradientAngleItem(items[idx + 1], raw)) return { error: true };
+        from = itemRaw(items[idx + 1], raw);
+        sawFromOrAt = true;
+        idx += 2;
+        continue;
+      }
+      var atPos = tryConsumeAtPosition(items, idx, raw);
+      if (atPos) {
+        if (atPos.error || position) return { error: true };
+        // `in` between `from` and `at` is invalid in CSS Images 4.
+        if (from && interpolation) return { error: true };
+        position = atPos.value;
+        sawFromOrAt = true;
+        idx = atPos.nextIdx;
+        continue;
+      }
+      if (sawFromOrAt || interpolation) return { error: true };
+      return null;
+    }
+
+    if (!from && !position && !interpolation) return null;
+    return { from: from, position: position, interpolation: interpolation };
+  }
+
+  function parseGradientFunction(fnItem, raw) {
+    var meta = GRADIENT_FUNCTION_MAP[fnItem.name];
+    if (!meta) return null;
+    var innerTokens = trimTokenSlice(fnItem.tokens.slice(1, fnItem.tokens.length - 1));
+    if (innerTokens.length === 0) return null;
+
+    var argSegments = splitTopLevelCommas(innerTokens);
+    if (!argSegments || argSegments.length < 2) return null;
+
+    var layer = {
+      kind: 'gradient',
+      type: meta.type,
+      repeating: meta.repeating,
+      angle: '',
+      shape: '',
+      size: '',
+      position: '',
+      from: '',
+      interpolation: '',
+      stops: []
+    };
+
+    var firstItems = groupSegmentItems(argSegments[0]);
+    if (!firstItems || firstItems.length === 0) return null;
+
+    var startIdx = 0;
+    var prelude = null;
+    if (meta.type === 'linear') prelude = parseLinearPrelude(firstItems, raw);
+    else if (meta.type === 'radial') prelude = parseRadialPrelude(firstItems, raw);
+    else if (meta.type === 'conic') prelude = parseConicPrelude(firstItems, raw);
+
+    if (prelude) {
+      if (prelude.error) return null;
+      if (prelude.angle) layer.angle = prelude.angle;
+      if (prelude.shape) layer.shape = prelude.shape;
+      if (prelude.size) layer.size = prelude.size;
+      if (prelude.position) layer.position = prelude.position;
+      if (prelude.from) layer.from = prelude.from;
+      if (prelude.interpolation) layer.interpolation = prelude.interpolation;
+      startIdx = 1;
+    }
+
+    var isConic = meta.type === 'conic';
+    var pendingHint = '';
+
+    for (var ai = startIdx; ai < argSegments.length; ai++) {
+      var segItems = groupSegmentItems(argSegments[ai]);
+      if (!segItems || segItems.length === 0) return null;
+
+      // Colour hint: a bare single position between two colour stops
+      if (segItems.length === 1 && !isGradientColorItem(segItems[0])) {
+        var isHintPos = isConic ? isGradientAnglePctItem(segItems[0], raw) : isGradientLengthPctItem(segItems[0]);
+        if (!isHintPos) return null;
+        if (layer.stops.length === 0 || pendingHint) return null;
+        pendingHint = itemRaw(segItems[0], raw);
+        continue;
+      }
+
+      // Colour stop: <color> [ <pos> [ <pos2> ]? ]?
+      if (!isGradientColorItem(segItems[0])) return null;
+      if (segItems.length > 3) return null;
+
+      var stop = { color: itemRaw(segItems[0], raw) };
+      if (segItems.length >= 2) {
+        var ok1 = isConic ? isGradientAnglePctItem(segItems[1], raw) : isGradientLengthPctItem(segItems[1]);
+        if (!ok1) return null;
+        stop.pos = itemRaw(segItems[1], raw);
+      }
+      if (segItems.length === 3) {
+        var ok2 = isConic ? isGradientAnglePctItem(segItems[2], raw) : isGradientLengthPctItem(segItems[2]);
+        if (!ok2) return null;
+        stop.pos2 = itemRaw(segItems[2], raw);
+      }
+      if (pendingHint) {
+        stop.hint = pendingHint;
+        pendingHint = '';
+      }
+      layer.stops.push(stop);
+    }
+
+    if (pendingHint || layer.stops.length < 2) return null;
+    return layer;
+  }
+
+  function parseBackgroundImage(cssText) {
+    var raw = String(cssText === null || cssText === undefined ? '' : cssText);
+    var tokens = cssTokenize(raw);
+    var trimmed = trimTokenSlice(tokens);
+    if (trimmed.length === 0) {
+      return { layers: [] };
+    }
+    if (trimmed.length === 1 && trimmed[0].type === 'ident' && trimmed[0].value.toLowerCase() === 'none') {
+      return { layers: [] };
+    }
+
+    var segments = splitTopLevelCommas(trimmed);
+    if (!segments) return null;
+
+    var layers = [];
+    for (var si = 0; si < segments.length; si++) {
+      var seg = segments[si];
+      var items = groupSegmentItems(seg);
+      if (!items || items.length !== 1) return null;
+      var item = items[0];
+
+      // Multi-layer `none`
+      if (item.kind === 'tok' && item.token.type === 'ident' && item.token.value.toLowerCase() === 'none') {
+        layers.push({ kind: 'other', raw: 'none' });
+        continue;
+      }
+
+      // Unquoted url(...)
+      if (item.kind === 'tok' && item.token.type === 'url') {
+        layers.push({
+          kind: 'url',
+          raw: itemRaw(item, raw),
+          url: item.token.value
+        });
+        continue;
+      }
+
+      // Quoted url("...") or url('...')
+      if (item.kind === 'fn' && item.name === 'url') {
+        var urlInner = trimTokenSlice(item.tokens.slice(1, item.tokens.length - 1));
+        if (urlInner.length !== 1 || urlInner[0].type !== 'string') return null;
+        layers.push({
+          kind: 'url',
+          raw: itemRaw(item, raw),
+          url: urlInner[0].value
+        });
+        continue;
+      }
+
+      // Gradient function
+      if (item.kind === 'fn' && GRADIENT_FUNCTION_MAP[item.name]) {
+        var grad = parseGradientFunction(item, raw);
+        if (!grad) return null;
+        layers.push(grad);
+        continue;
+      }
+
+      // Other standard CSS <image> functions (rejecting env() and unknown functions)
+      if (item.kind === 'fn' && GRADIENT_OTHER_IMAGE_FUNCTIONS[item.name]) {
+        if (!validateNestedFunctions(item.tokens, GRADIENT_OTHER_NESTED_FUNCTIONS)) return null;
+        if (item.name === 'var') {
+          var vInner = trimTokenSlice(item.tokens.slice(1, item.tokens.length - 1));
+          if (vInner.length === 0 || vInner[0].type !== 'ident' || vInner[0].value.indexOf('--') !== 0) {
+            return null;
+          }
+        }
+        layers.push({
+          kind: 'other',
+          raw: itemRaw(item, raw)
+        });
+        continue;
+      }
+
+      // Reject unknown functions, env(), or arbitrary tokens
+      return null;
+    }
+
+    return { layers: layers };
+  }
+
+  function serialiseGradientLayer(layer) {
+    if (!layer) return '';
+    if (layer.kind === 'url') {
+      if (layer.raw) return layer.raw;
+      return 'url("' + String(layer.url || '').replace(/"/g, '\\"') + '")';
+    }
+    if (layer.kind === 'other') {
+      return String(layer.raw || '');
+    }
+    if (layer.kind !== 'gradient') return '';
+
+    var fnName = (layer.repeating ? 'repeating-' : '') + layer.type + '-gradient';
+    var preludeParts = [];
+    if (layer.type === 'linear') {
+      if (layer.angle) preludeParts.push(String(layer.angle).trim());
+      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
+    } else if (layer.type === 'radial') {
+      if (layer.shape) preludeParts.push(String(layer.shape).trim());
+      if (layer.size) preludeParts.push(String(layer.size).trim());
+      if (layer.position) preludeParts.push('at ' + String(layer.position).trim());
+      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
+    } else if (layer.type === 'conic') {
+      if (layer.from) preludeParts.push('from ' + String(layer.from).trim());
+      if (layer.position) preludeParts.push('at ' + String(layer.position).trim());
+      if (layer.interpolation) preludeParts.push(String(layer.interpolation).trim());
+    }
+
+    var args = [];
+    if (preludeParts.length > 0) {
+      args.push(preludeParts.join(' '));
+    }
+    var stops = layer.stops || [];
+    for (var i = 0; i < stops.length; i++) {
+      var st = stops[i];
+      if (!st) continue;
+      if (i > 0 && st.hint) {
+        args.push(String(st.hint).trim());
+      }
+      var stopStr = String(st.color || '').trim();
+      if (st.pos) stopStr += ' ' + String(st.pos).trim();
+      if (st.pos2) stopStr += ' ' + String(st.pos2).trim();
+      args.push(stopStr);
+    }
+
+    return fnName + '(' + args.join(', ') + ')';
+  }
+
+  function serialiseBackgroundImage(model) {
+    var list = Array.isArray(model) ? model : (model && Array.isArray(model.layers) ? model.layers : []);
+    if (list.length === 0) return 'none';
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var s = serialiseGradientLayer(list[i]);
+      if (s) out.push(s);
+    }
+    return out.length > 0 ? out.join(', ') : 'none';
+  }
+
+  function cloneBackgroundLayers(layers) {
+    if (!layers || !layers.length) return [];
+    var res = [];
+    for (var i = 0; i < layers.length; i++) {
+      var l = layers[i];
+      if (!l) continue;
+      if (l.kind === 'url') {
+        res.push({ kind: 'url', raw: l.raw || '', url: l.url || '' });
+      } else if (l.kind === 'other') {
+        res.push({ kind: 'other', raw: l.raw || '' });
+      } else if (l.kind === 'gradient') {
+        var stopsCopy = [];
+        var srcStops = l.stops || [];
+        for (var si = 0; si < srcStops.length; si++) {
+          var sc = { color: srcStops[si].color };
+          if (srcStops[si].pos !== undefined && srcStops[si].pos !== '') sc.pos = srcStops[si].pos;
+          if (srcStops[si].pos2 !== undefined && srcStops[si].pos2 !== '') sc.pos2 = srcStops[si].pos2;
+          if (srcStops[si].hint !== undefined && srcStops[si].hint !== '') sc.hint = srcStops[si].hint;
+          stopsCopy.push(sc);
+        }
+        res.push({
+          kind: 'gradient',
+          type: l.type,
+          repeating: !!l.repeating,
+          angle: l.angle || '',
+          shape: l.shape || '',
+          size: l.size || '',
+          position: l.position || '',
+          from: l.from || '',
+          interpolation: l.interpolation || '',
+          stops: stopsCopy
+        });
+      }
+    }
+    return res;
+  }
+
+  function normGradSpace(s) {
+    return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function normLinearAngle(a) {
+    var v = normGradSpace(a);
+    if (!v || v === 'to bottom' || v === '180deg') return '180deg';
+    return v;
+  }
+
+  function normGradPosition(p) {
+    var v = normGradSpace(p);
+    if (!v || v === 'center' || v === 'center center' || v === '50% 50%') return '50% 50%';
+    return v;
+  }
+
+  function normConicFrom(f) {
+    var v = normGradSpace(f);
+    if (!v || v === '0deg' || v === '0') return '0deg';
+    return v;
+  }
+
+  function normStopPos(p) {
+    var v = normGradSpace(p);
+    if (v === '0px') return '0px';
+    return v;
+  }
+
+  function gradientModelsEqual(a, b) {
+    if (!a || !b) return false;
+    var la = Array.isArray(a) ? a : (a.layers || []);
+    var lb = Array.isArray(b) ? b : (b.layers || []);
+    if (la.length !== lb.length) return false;
+    for (var i = 0; i < la.length; i++) {
+      var x = la[i], y = lb[i];
+      if (!x || !y || x.kind !== y.kind) return false;
+      if (x.kind === 'url') {
+        if ((x.url || '') !== (y.url || '')) return false;
+        continue;
+      }
+      if (x.kind === 'other') {
+        if (normGradSpace(x.raw) !== normGradSpace(y.raw)) return false;
+        continue;
+      }
+      if (x.type !== y.type) return false;
+      if (!!x.repeating !== !!y.repeating) return false;
+      if (normGradSpace(x.interpolation) !== normGradSpace(y.interpolation)) return false;
+      if (x.type === 'linear') {
+        if (normLinearAngle(x.angle) !== normLinearAngle(y.angle)) return false;
+      } else if (x.type === 'radial') {
+        var sx = normGradSpace(x.shape) || 'ellipse';
+        var sy = normGradSpace(y.shape) || 'ellipse';
+        if (sx !== sy) return false;
+        var zx = normGradSpace(x.size) || 'farthest-corner';
+        var zy = normGradSpace(y.size) || 'farthest-corner';
+        if (zx !== zy) return false;
+        if (normGradPosition(x.position) !== normGradPosition(y.position)) return false;
+      } else if (x.type === 'conic') {
+        if (normConicFrom(x.from) !== normConicFrom(y.from)) return false;
+        if (normGradPosition(x.position) !== normGradPosition(y.position)) return false;
+      }
+      var xStops = x.stops || [];
+      var yStops = y.stops || [];
+      if (xStops.length !== yStops.length) return false;
+      for (var si = 0; si < xStops.length; si++) {
+        var xs = xStops[si], ys = yStops[si];
+        if (!shadowColorsEqual(xs.color, ys.color)) return false;
+        if (normStopPos(xs.pos) !== normStopPos(ys.pos)) return false;
+        if (normStopPos(xs.pos2) !== normStopPos(ys.pos2)) return false;
+        if (normStopPos(xs.hint) !== normStopPos(ys.hint)) return false;
+      }
+    }
+    return true;
+  }
+
+  function pickGradientSentinel(c0, s0) {
+    var a = 'linear-gradient(red, red)';
+    var aNorm = 'linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0))';
+    var lc = normGradSpace(c0);
+    var ls = normGradSpace(s0);
+    if (lc === a || lc === aNorm || ls === a || ls === aNorm) {
+      return 'none';
+    }
+    return a;
+  }
+
   // Exported for tests on window.__devtool_style_editor._css
   var cssApi = {
     tokenize: cssTokenize,
     parseShadow: parseShadow,
-    serialiseShadow: serialiseShadow
+    serialiseShadow: serialiseShadow,
+    parseBackgroundImage: parseBackgroundImage,
+    serialiseBackgroundImage: serialiseBackgroundImage
   };
 
   function cssPropToCamel(prop) {
@@ -7994,16 +8794,20 @@
       if (scopedVal) return scopedVal;
       var sSrc = null;
       try { sSrc = authoredSource(element, property, '', scopeLabel); } catch (e) { sSrc = null; }
-      if (sSrc && !sSrc.none && sSrc.value) return sSrc.value;
+      if (sSrc && !sSrc.none && sSrc.value && !sSrc.via) return sSrc.value;
       return getComputedStyle(element).getPropertyValue(property).trim();
     }
     // 3. Inline style
     var inlineVal = element.style ? element.style.getPropertyValue(property).trim() : '';
     if (inlineVal) return inlineVal;
-    // 4. authoredSource(...).value
+    // 4. authoredSource(...).value (when authored via shorthand, read the resolved longhand)
     var src = null;
     try { src = authoredSource(element, property, ''); } catch (e2) { src = null; }
-    if (src && !src.none && src.value) return src.value;
+    if (src && !src.none && src.value) {
+      if (!src.via) return src.value;
+      var compVia = getComputedStyle(element).getPropertyValue(property).trim();
+      if (compVia) return compVia;
+    }
     // 5. Fallback to computed value
     return getComputedStyle(element).getPropertyValue(property).trim();
   }
@@ -8071,7 +8875,9 @@
     var origInlinePrio = element.style.getPropertyPriority(property);
     var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
 
-    var sentinel = pickShadowSentinel(C0, S0);
+    var sentinel = (opts && typeof opts.pickSentinel === 'function')
+      ? opts.pickSentinel(C0, S0)
+      : pickShadowSentinel(C0, S0);
     var result;
 
     try {
@@ -8147,7 +8953,9 @@
     var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
 
     var cBefore = getComputedStyle(element).getPropertyValue(property).trim();
-    var sentinel = pickShadowSentinel(cBefore, out);
+    var sentinel = (opts && typeof opts.pickSentinel === 'function')
+      ? opts.pickSentinel(cBefore, out)
+      : pickShadowSentinel(cBefore, out);
     var result;
 
     try {
@@ -8173,7 +8981,7 @@
         }
         var parsedAfter = specifiedAfter ? parser(specifiedAfter) : null;
         if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter)) {
-          result = { ok: false, reason: 'cssom-rejected', notice: 'the browser rejected this shadow value' };
+          result = { ok: false, reason: 'cssom-rejected', notice: (opts && opts.rejectNotice) || 'the browser rejected this shadow value' };
         } else {
           result = { ok: true };
         }
@@ -9229,6 +10037,1823 @@
     return outer;
   }
 
+  // ---------------------------------------------------------------------------
+  // E3: Gradient visual editor (background-image)
+  // ---------------------------------------------------------------------------
+
+  var GRADIENT_INTERPOLATION_OPTIONS = [
+    { value: '', label: 'Default' },
+    { value: 'in srgb', label: 'in srgb' },
+    { value: 'in srgb-linear', label: 'in srgb-linear' },
+    { value: 'in display-p3', label: 'in display-p3' },
+    { value: 'in a98-rgb', label: 'in a98-rgb' },
+    { value: 'in prophoto-rgb', label: 'in prophoto-rgb' },
+    { value: 'in rec2020', label: 'in rec2020' },
+    { value: 'in lab', label: 'in lab' },
+    { value: 'in oklab', label: 'in oklab' },
+    { value: 'in xyz', label: 'in xyz' },
+    { value: 'in xyz-d50', label: 'in xyz-d50' },
+    { value: 'in xyz-d65', label: 'in xyz-d65' },
+    { value: 'in hsl', label: 'in hsl' },
+    { value: 'in hsl shorter hue', label: 'in hsl shorter hue' },
+    { value: 'in hsl longer hue', label: 'in hsl longer hue' },
+    { value: 'in hsl increasing hue', label: 'in hsl increasing hue' },
+    { value: 'in hsl decreasing hue', label: 'in hsl decreasing hue' },
+    { value: 'in hwb', label: 'in hwb' },
+    { value: 'in lch', label: 'in lch' },
+    { value: 'in oklch', label: 'in oklch' },
+    { value: 'in oklch shorter hue', label: 'in oklch shorter hue' },
+    { value: 'in oklch longer hue', label: 'in oklch longer hue' },
+    { value: 'in oklch increasing hue', label: 'in oklch increasing hue' },
+    { value: 'in oklch decreasing hue', label: 'in oklch decreasing hue' }
+  ];
+
+  function formatRgbOrRgba(r, g, b, a) {
+    if (a !== undefined && a < 1) {
+      var cleanA = Math.round(a * 1000) / 1000;
+      return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + cleanA + ')';
+    }
+    return 'rgb(' + r + ', ' + g + ', ' + b + ')';
+  }
+
+  // Empty-start default gradient per spec §2b:
+  // linear-gradient(180deg, <bg colour>, <bg colour darkened 10%>)
+  // If background colour is transparent, use element text colour at 15% and 30% alpha.
+  function makeDefaultGradientLayer(element) {
+    var bgCol = '';
+    if (element) {
+      try { bgCol = getComputedStyle(element).getPropertyValue('background-color').trim(); } catch (e) { bgCol = ''; }
+    }
+    var parsedBg = parseColor(bgCol);
+    var c1 = '';
+    var c2 = '';
+
+    if (parsedBg && parsedBg.a > 0) {
+      c1 = formatRgbOrRgba(parsedBg.r, parsedBg.g, parsedBg.b, parsedBg.a);
+      var hsl = rgbToHsl(parsedBg.r, parsedBg.g, parsedBg.b);
+      var darkRgb = hslToRgb(hsl.h, hsl.s, Math.max(0, hsl.l - 10));
+      c2 = formatRgbOrRgba(darkRgb.r, darkRgb.g, darkRgb.b, parsedBg.a);
+    } else {
+      var textCol = '';
+      if (element) {
+        try { textCol = getComputedStyle(element).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
+      }
+      if (!textCol && document.body) {
+        try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e3) { textCol = ''; }
+      }
+      var pt = parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
+      c1 = 'rgba(' + pt.r + ', ' + pt.g + ', ' + pt.b + ', 0.15)';
+      c2 = 'rgba(' + pt.r + ', ' + pt.g + ', ' + pt.b + ', 0.3)';
+    }
+
+    return {
+      kind: 'gradient',
+      type: 'linear',
+      repeating: false,
+      angle: '180deg',
+      shape: '',
+      size: '',
+      position: '',
+      from: '',
+      interpolation: '',
+      stops: [
+        { color: c1 },
+        { color: c2 }
+      ]
+    };
+  }
+
+  function makeGradientGuardOpts() {
+    return {
+      parse: function(s) { return cssApi.parseBackgroundImage(s); },
+      serialise: function(m) { return cssApi.serialiseBackgroundImage(m); },
+      equals: function(a, b) { return gradientModelsEqual(a, b); },
+      pickSentinel: pickGradientSentinel,
+      rejectNotice: 'the browser rejected this gradient value'
+    };
+  }
+
+  function gradientAngleToDeg(angleStr) {
+    var s = normGradSpace(angleStr);
+    if (!s || s === 'to bottom') return 180;
+    if (s === 'to top') return 0;
+    if (s === 'to right') return 90;
+    if (s === 'to left') return 270;
+    if (s === 'to top right' || s === 'to right top') return 45;
+    if (s === 'to bottom right' || s === 'to right bottom') return 135;
+    if (s === 'to bottom left' || s === 'to left bottom') return 225;
+    if (s === 'to top left' || s === 'to left top') return 315;
+    var m = /^(-?\d+(?:\.\d+)?|\.\d+)(deg|rad|grad|turn)?$/i.exec(s);
+    if (!m) return 180;
+    var num = parseFloat(m[1]);
+    var unit = (m[2] || 'deg').toLowerCase();
+    if (unit === 'rad') return Math.round(num * 180 / Math.PI);
+    if (unit === 'grad') return Math.round(num * 0.9);
+    if (unit === 'turn') return Math.round(num * 360);
+    return Math.round(num);
+  }
+
+  function parseStopPercent(posStr, isConic) {
+    if (!posStr) return null;
+    var s = String(posStr).trim();
+    var pctMatch = /^(-?\d+(?:\.\d+)?|\.\d+)%$/.exec(s);
+    if (pctMatch) return clampNum(parseFloat(pctMatch[1]), 0, 100);
+    if (isConic) {
+      var degMatch = /^(-?\d+(?:\.\d+)?|\.\d+)(deg|rad|grad|turn)$/i.exec(s);
+      if (degMatch) {
+        var v = parseFloat(degMatch[1]);
+        var u = degMatch[2].toLowerCase();
+        var d = u === 'turn' ? v * 360 : (u === 'rad' ? v * 180 / Math.PI : (u === 'grad' ? v * 0.9 : v));
+        return clampNum((d / 360) * 100, 0, 100);
+      }
+    }
+    return null;
+  }
+
+  // Compute display percentages (0..100) for every stop in a gradient layer
+  // following CSS Images stop-position distribution without mutating authored stops.
+  function computeStopDisplayPercents(stops, isConic) {
+    var n = stops.length;
+    var vals = [];
+    for (var i = 0; i < n; i++) {
+      vals.push(parseStopPercent(stops[i].pos, isConic));
+    }
+    if (n > 0 && vals[0] === null) vals[0] = 0;
+    if (n > 1 && vals[n - 1] === null) vals[n - 1] = 100;
+    var idx = 0;
+    while (idx < n) {
+      if (vals[idx] !== null) { idx++; continue; }
+      var start = idx - 1;
+      var end = idx;
+      while (end < n && vals[end] === null) end++;
+      var vStart = vals[start];
+      var vEnd = vals[end];
+      var span = end - start;
+      for (var k = 1; k < span; k++) {
+        vals[start + k] = vStart + (vEnd - vStart) * (k / span);
+      }
+      idx = end;
+    }
+    return vals;
+  }
+
+  function parsePositionToPercent(posStr) {
+    var s = normGradSpace(posStr);
+    if (!s || s === 'center' || s === 'center center') return { x: 50, y: 50 };
+    var parts = s.split(' ');
+    var x = 50;
+    var y = 50;
+    function kwToPct(k) {
+      if (k === 'left' || k === 'top') return 0;
+      if (k === 'right' || k === 'bottom') return 100;
+      if (k === 'center') return 50;
+      var pm = /^(-?\d+(?:\.\d+)?)%$/.exec(k);
+      if (pm) return clampNum(parseFloat(pm[1]), 0, 100);
+      return null;
+    }
+    if (parts.length === 1) {
+      if (parts[0] === 'top' || parts[0] === 'bottom') {
+        y = kwToPct(parts[0]);
+      } else {
+        var px1 = kwToPct(parts[0]);
+        if (px1 !== null) x = px1;
+      }
+    } else if (parts.length >= 2) {
+      var a = parts[0], b = parts[1];
+      if ((a === 'top' || a === 'bottom') && (b === 'left' || b === 'right' || b === 'center')) {
+        y = kwToPct(a);
+        x = kwToPct(b);
+      } else {
+        var px = kwToPct(a);
+        var py = kwToPct(b);
+        if (px !== null) x = px;
+        if (py !== null) y = py;
+      }
+    }
+    return { x: x, y: y };
+  }
+
+  function buildGradientTextFallbackRow(value, noticeText, onChange) {
+    var fallbackWrap = document.createElement('div');
+    fallbackWrap.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+    fallbackWrap.appendChild(TextInput(value, onChange));
+    if (noticeText) {
+      var notice = document.createElement('div');
+      notice.setAttribute('data-gradient-notice', '1');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = noticeText;
+      notice.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      fallbackWrap.appendChild(notice);
+    }
+    return fallbackWrap;
+  }
+
+  function GradientControl(property, value, onChange) {
+    var guardOpts = makeGradientGuardOpts();
+    var el = state.selectedElement;
+
+    if (el) {
+      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
+      if (!initialGuard.ok) {
+        return buildGradientTextFallbackRow(value, initialGuard.notice, onChange);
+      }
+    } else if (!cssApi.parseBackgroundImage(value)) {
+      return buildGradientTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
+    }
+
+    var lastApplied = String(value || '').trim();
+    if (!lastApplied) lastApplied = 'none';
+
+    var outer = document.createElement('div');
+    outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
+
+    var wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'display: flex',
+      'align-items: center',
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0'
+    ].join(';');
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.value = lastApplied;
+    input.title = lastApplied;
+    input.setAttribute('data-gradient-input', '1');
+    input.style.cssText = [
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 12px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'outline: none',
+      'flex: 1',
+      'min-width: 0',
+      'box-sizing: border-box'
+    ].join(';');
+
+    var gradBtn = document.createElement('button');
+    gradBtn.type = 'button';
+    gradBtn.setAttribute('data-gradient-button', '1');
+    gradBtn.setAttribute('aria-haspopup', 'dialog');
+    gradBtn.setAttribute('aria-expanded', 'false');
+    gradBtn.textContent = '\u25D0 \u25BE';
+    gradBtn.title = 'Edit ' + property;
+    gradBtn.style.cssText = [
+      'font-size: 11px',
+      'font-weight: 500',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 6px',
+      'cursor: pointer',
+      'flex-shrink: 0',
+      'white-space: nowrap',
+      'line-height: 1.4'
+    ].join(';');
+
+    wrap.appendChild(input);
+    wrap.appendChild(gradBtn);
+    outer.appendChild(wrap);
+
+    var rowNoticeEl = null;
+    function setRowNotice(msg) {
+      if (rowNoticeEl && rowNoticeEl.parentNode) rowNoticeEl.parentNode.removeChild(rowNoticeEl);
+      rowNoticeEl = null;
+      if (!msg) return;
+      rowNoticeEl = document.createElement('div');
+      rowNoticeEl.setAttribute('data-gradient-notice', '1');
+      rowNoticeEl.setAttribute('role', 'alert');
+      rowNoticeEl.textContent = msg;
+      rowNoticeEl.style.cssText = [
+        'font-size: 11px',
+        'color: ' + TOKENS.colors.error,
+        'line-height: 1.3',
+        'white-space: normal',
+        'word-break: break-word'
+      ].join(';');
+      outer.appendChild(rowNoticeEl);
+    }
+
+    function downgradeToTextRow(noticeMsg) {
+      if (gradBtn.parentNode) gradBtn.parentNode.removeChild(gradBtn);
+      setRowNotice(noticeMsg);
+    }
+
+    function commitTypedGradient() {
+      var v = String(input.value || '').trim();
+      if (v === lastApplied) return;
+      if (!v) {
+        input.value = lastApplied;
+        return;
+      }
+      lastApplied = v;
+      input.title = v;
+      if (typeof onChange === 'function') {
+        onChange(v, { commitStep: true });
+      }
+    }
+
+    input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
+    input.addEventListener('blur', function() {
+      input.style.borderColor = TOKENS.colors.border;
+      commitTypedGradient();
+    });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTypedGradient();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        input.value = lastApplied;
+        input.blur();
+      }
+    });
+
+    var openPopover = null;
+    var outsideDownHandler = null;
+    var openColorMenu = null;
+    var crosshairOverlay = null;
+    var activeDragCancel = null;
+
+    function closeColorMenu() {
+      if (!openColorMenu) return;
+      var cm = openColorMenu;
+      openColorMenu = null;
+      if (cm.parentNode) cm.parentNode.removeChild(cm);
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-gradient-color');
+      }
+    }
+
+    function closeCrosshair() {
+      if (!crosshairOverlay) return;
+      var ch = crosshairOverlay;
+      crosshairOverlay = null;
+      if (ch.parentNode) ch.parentNode.removeChild(ch);
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-gradient-crosshair');
+      }
+    }
+
+    function closeGradientPopover(restoreFocus) {
+      closeColorMenu();
+      closeCrosshair();
+      if (typeof activeDragCancel === 'function') {
+        activeDragCancel();
+        activeDragCancel = null;
+      }
+      if (!openPopover) return;
+      var p = openPopover;
+      openPopover = null;
+      if (p.parentNode) p.parentNode.removeChild(p);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-gradient-editor');
+      }
+      gradBtn.setAttribute('aria-expanded', 'false');
+      if (state.activeMenuCloser === closeGradientPopover) {
+        state.activeMenuCloser = null;
+      }
+      if (state.activeGradientRefresh === refreshOpenPopover) {
+        state.activeGradientRefresh = null;
+      }
+      if (restoreFocus && typeof gradBtn.focus === 'function') {
+        try { gradBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    var currentLayers = [];
+    var selectedLayerIdx = -1;
+    var selectedStopIdx = 0;
+    var renderBodyFn = null;
+    var popoverNoticeEl = null;
+
+    function ensureSelectedIndices() {
+      if (selectedLayerIdx < 0 || selectedLayerIdx >= currentLayers.length ||
+          currentLayers[selectedLayerIdx].kind !== 'gradient') {
+        selectedLayerIdx = -1;
+        for (var i = 0; i < currentLayers.length; i++) {
+          if (currentLayers[i].kind === 'gradient') {
+            selectedLayerIdx = i;
+            break;
+          }
+        }
+      }
+      if (selectedLayerIdx >= 0) {
+        var stops = currentLayers[selectedLayerIdx].stops || [];
+        if (selectedStopIdx < 0 || selectedStopIdx >= stops.length) {
+          selectedStopIdx = 0;
+        }
+      } else {
+        selectedStopIdx = 0;
+      }
+    }
+
+    function refreshOpenPopover(prop) {
+      if (prop && prop !== property) return;
+      if (!openPopover || !state.selectedElement) return;
+      var s0 = readVisualSourceValue(state.selectedElement, property);
+      var parsed = cssApi.parseBackgroundImage(s0);
+      if (!parsed) {
+        closeGradientPopover(false);
+        return;
+      }
+      currentLayers = cloneBackgroundLayers(parsed.layers);
+      ensureSelectedIndices();
+      lastApplied = cssApi.serialiseBackgroundImage({ layers: currentLayers });
+      input.value = lastApplied;
+      input.title = lastApplied;
+      if (typeof renderBodyFn === 'function') renderBodyFn();
+    }
+
+    function showPopoverNotice(msg) {
+      if (popoverNoticeEl) {
+        popoverNoticeEl.textContent = msg;
+        popoverNoticeEl.style.display = msg ? 'block' : 'none';
+      }
+      if (msg) {
+        var toast = window.__devtool_toast;
+        if (toast && typeof toast.show === 'function') {
+          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
+        }
+      }
+    }
+
+    function openGradientPopover() {
+      if (openPopover) {
+        closeGradientPopover(true);
+        return;
+      }
+      if (typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var curEl = state.selectedElement;
+      var parsedInitial = null;
+      var openNotice = '';
+      if (curEl) {
+        var guard = runVisualOpenGuard(curEl, property, guardOpts);
+        if (!guard.ok) {
+          downgradeToTextRow(guard.notice);
+          return;
+        }
+        parsedInitial = guard.parsed;
+        openNotice = guard.notice || '';
+      } else {
+        parsedInitial = cssApi.parseBackgroundImage(lastApplied);
+        if (!parsedInitial) {
+          downgradeToTextRow('this value cannot be edited visually; edit it as text');
+          return;
+        }
+      }
+
+      currentLayers = cloneBackgroundLayers(parsedInitial.layers);
+      selectedLayerIdx = -1;
+      selectedStopIdx = 0;
+      ensureSelectedIndices();
+
+      var popover = document.createElement('div');
+      popover.setAttribute('data-gradient-editor', '1');
+      popover.setAttribute('data-gradient-property', property);
+      popover.setAttribute('role', 'dialog');
+      popover.setAttribute('aria-label', property + ' editor');
+      popover.tabIndex = -1;
+      var contentW = state.panelWidth ? Math.max(240, state.panelWidth - 24) : 320;
+      popover.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'box-shadow: 0 6px 20px rgba(0,0,0,0.18)',
+        'padding: 8px',
+        'width: ' + contentW + 'px',
+        'max-height: 440px',
+        'display: flex',
+        'flex-direction: column',
+        'gap: 6px',
+        'box-sizing: border-box',
+        'outline: none',
+        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        'font-size: 12px',
+        'color: ' + TOKENS.colors.text
+      ].join(';');
+
+      // Header
+      var header = document.createElement('div');
+      header.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;';
+      var title = document.createElement('span');
+      title.style.cssText = 'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600;';
+      title.textContent = property;
+      header.appendChild(title);
+
+      var hdrActions = document.createElement('div');
+      hdrActions.style.cssText = 'display: flex; align-items: center; gap: 4px;';
+
+      var addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.setAttribute('data-gradient-add', '1');
+      addBtn.textContent = '+ Add gradient';
+      addBtn.style.cssText = [
+        'font-size: 11px',
+        'padding: 2px 6px',
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: ' + TOKENS.colors.surfaceAlt,
+        'color: ' + TOKENS.colors.text,
+        'cursor: pointer'
+      ].join(';');
+      hdrActions.appendChild(addBtn);
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.textContent = '\u00D7';
+      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
+      closeBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        closeGradientPopover(true);
+      });
+      hdrActions.appendChild(closeBtn);
+      header.appendChild(hdrActions);
+      popover.appendChild(header);
+
+      // Notice banner
+      popoverNoticeEl = document.createElement('div');
+      popoverNoticeEl.setAttribute('data-gradient-editor-notice', '1');
+      popoverNoticeEl.setAttribute('role', 'alert');
+      popoverNoticeEl.style.cssText = [
+        'display: ' + (openNotice ? 'block' : 'none'),
+        'padding: 5px 8px',
+        'border-radius: ' + TOKENS.radius.sm,
+        'background: #fef2f2',
+        'border: 1px solid ' + TOKENS.colors.error,
+        'color: ' + TOKENS.colors.error,
+        'font-size: 11px',
+        'line-height: 1.35',
+        'flex-shrink: 0'
+      ].join(';');
+      popoverNoticeEl.textContent = openNotice;
+      popover.appendChild(popoverNoticeEl);
+
+      // Scrollable body
+      var bodyEl = document.createElement('div');
+      bodyEl.setAttribute('data-gradient-body', '1');
+      bodyEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      popover.appendChild(bodyEl);
+
+      function capturePreviewState() {
+        var target = state.selectedElement;
+        var scopeLabel = editScopeLabel();
+        var origInlineVal = target ? target.style.getPropertyValue(property) : '';
+        var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
+        var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, property) : '';
+        return function restorePreview() {
+          if (!target) return;
+          if (scopeLabel !== 'inline') {
+            setScopedValue(target, scopeLabel, property, origScopedVal);
+          } else {
+            if (origInlineVal) target.style.setProperty(property, origInlineVal, origInlinePrio);
+            else target.style.removeProperty(property);
+          }
+        };
+      }
+
+      function previewLive(layersSnapshot) {
+        var target = state.selectedElement;
+        if (!target || !target.isConnected) return;
+        var out = cssApi.serialiseBackgroundImage({ layers: layersSnapshot });
+        var scopeLabel = editScopeLabel();
+        if (scopeLabel !== 'inline') {
+          setScopedValue(target, scopeLabel, property, out);
+        } else {
+          target.style.setProperty(property, out);
+        }
+        input.value = out;
+        input.title = out;
+      }
+
+      function commitLayers(nextLayers, prevLayersSnapshot, restoreBeforeCommit) {
+        var target = state.selectedElement;
+        if (target && !target.isConnected) {
+          showPopoverNotice('the element left the page');
+          closeGradientPopover(false);
+          attachPending();
+          return false;
+        }
+
+        if (typeof restoreBeforeCommit === 'function') {
+          restoreBeforeCommit();
+        }
+
+        var nextModel = { layers: nextLayers };
+        var out = cssApi.serialiseBackgroundImage(nextModel);
+
+        if (target) {
+          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          if (!emitRes.ok) {
+            showPopoverNotice(emitRes.notice);
+            currentLayers = cloneBackgroundLayers(prevLayersSnapshot);
+            ensureSelectedIndices();
+            renderBody();
+            return false;
+          }
+          if (emitRes.notice) showPopoverNotice(emitRes.notice);
+          else showPopoverNotice('');
+        }
+
+        currentLayers = cloneBackgroundLayers(nextLayers);
+        ensureSelectedIndices();
+        lastApplied = out;
+        input.value = out;
+        input.title = out;
+
+        if (typeof onChange === 'function') {
+          onChange(out, { commitStep: true });
+        }
+        renderBody();
+        return true;
+      }
+
+      addBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        var prev = cloneBackgroundLayers(currentLayers);
+        var next = cloneBackgroundLayers(currentLayers);
+        next.push(makeDefaultGradientLayer(state.selectedElement));
+        selectedLayerIdx = next.length - 1;
+        selectedStopIdx = 0;
+        commitLayers(next, prev);
+      });
+
+      function openStopColorMenu(anchorBtn, layerIndex, stopIndex) {
+        closeColorMenu();
+        var layer = currentLayers[layerIndex];
+        if (!layer || layer.kind !== 'gradient' || !layer.stops[stopIndex]) return;
+        var initialColor = layer.stops[stopIndex].color || '#000000';
+
+        var menu = document.createElement('div');
+        menu.setAttribute('data-gradient-color-menu', '1');
+        menu.setAttribute('role', 'dialog');
+        menu.setAttribute('aria-label', 'Gradient stop colour');
+        menu.style.cssText = [
+          'position: fixed',
+          'z-index: ' + (SE_Z.panel + 2),
+          'background: ' + TOKENS.colors.surface,
+          'border: 1px solid ' + TOKENS.colors.border,
+          'border-radius: ' + TOKENS.radius.sm,
+          'box-shadow: 0 6px 20px rgba(0,0,0,0.2)',
+          'padding: 8px',
+          'width: 220px',
+          'box-sizing: border-box'
+        ].join(';');
+
+        var cp = ColorPicker(initialColor, function(newColor) {
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          if (next[layerIndex] && next[layerIndex].stops && next[layerIndex].stops[stopIndex]) {
+            next[layerIndex].stops[stopIndex].color = newColor;
+            commitLayers(next, prev);
+          }
+        });
+        menu.appendChild(cp);
+
+        menu.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeColorMenu();
+            if (typeof anchorBtn.focus === 'function') {
+              try { anchorBtn.focus(); } catch (err) { /* ignore */ }
+            }
+          }
+        });
+
+        var host = popover.parentNode || document.body;
+        host.appendChild(menu);
+        openColorMenu = menu;
+        placeMenu(anchorBtn, menu, state.panel);
+
+        if (window.__devtoolOverlayStack) {
+          window.__devtoolOverlayStack.push('style-editor-gradient-color', function() {
+            closeColorMenu();
+          });
+        }
+      }
+
+      function toggleCrosshairForLayer(layerIndex) {
+        if (crosshairOverlay) {
+          closeCrosshair();
+          return;
+        }
+        var target = state.selectedElement;
+        if (!target || !target.isConnected) return;
+        var layer = currentLayers[layerIndex];
+        if (!layer || layer.kind !== 'gradient') return;
+
+        var rect = target.getBoundingClientRect();
+        var cs = getComputedStyle(target);
+        var bl = parseFloat(cs.borderLeftWidth) || 0;
+        var bt = parseFloat(cs.borderTopWidth) || 0;
+        var br = parseFloat(cs.borderRightWidth) || 0;
+        var bb = parseFloat(cs.borderBottomWidth) || 0;
+        var padLeft = rect.left + bl;
+        var padTop = rect.top + bt;
+        var padW = Math.max(1, rect.width - bl - br);
+        var padH = Math.max(1, rect.height - bt - bb);
+
+        var chEl = document.createElement('div');
+        chEl.setAttribute('data-gradient-crosshair', '1');
+        chEl.style.cssText = [
+          'position: fixed',
+          'left: ' + padLeft + 'px',
+          'top: ' + padTop + 'px',
+          'width: ' + padW + 'px',
+          'height: ' + padH + 'px',
+          'z-index: ' + (SE_Z.panel + 1),
+          'cursor: crosshair',
+          'border: 1px dashed ' + TOKENS.colors.primary,
+          'background: rgba(99, 102, 241, 0.06)',
+          'box-sizing: border-box'
+        ].join(';');
+
+        var curPct = parsePositionToPercent(layer.position);
+        var dot = document.createElement('div');
+        dot.setAttribute('data-gradient-crosshair-dot', '1');
+        dot.style.cssText = [
+          'position: absolute',
+          'width: 12px',
+          'height: 12px',
+          'margin-left: -6px',
+          'margin-top: -6px',
+          'border-radius: 50%',
+          'border: 2px solid ' + TOKENS.colors.primary,
+          'background: #ffffff',
+          'left: ' + curPct.x + '%',
+          'top: ' + curPct.y + '%',
+          'pointer-events: none',
+          'box-sizing: border-box'
+        ].join(';');
+        chEl.appendChild(dot);
+
+        function coordsToPct(clientX, clientY) {
+          var xp = clampNum(Math.round(((clientX - padLeft) / padW) * 100), 0, 100);
+          var yp = clampNum(Math.round(((clientY - padTop) / padH) * 100), 0, 100);
+          return { x: xp, y: yp, text: xp + '% ' + yp + '%' };
+        }
+
+        chEl.addEventListener('pointerdown', function(ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var prevSnapshot = cloneBackgroundLayers(currentLayers);
+          var restorePreview = capturePreviewState();
+          var latest = coordsToPct(ev.clientX, ev.clientY);
+
+          function applyLive(p) {
+            dot.style.left = p.x + '%';
+            dot.style.top = p.y + '%';
+            var live = cloneBackgroundLayers(prevSnapshot);
+            if (live[layerIndex]) live[layerIndex].position = p.text;
+            previewLive(live);
+          }
+
+          applyLive(latest);
+
+          function cleanup() {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onCancel);
+            if (activeDragCancel === onCancel) activeDragCancel = null;
+          }
+
+          function onMove(me) {
+            latest = coordsToPct(me.clientX, me.clientY);
+            applyLive(latest);
+          }
+
+          function onUp(ue) {
+            cleanup();
+            if (typeof ue.clientX === 'number' && typeof ue.clientY === 'number') {
+              latest = coordsToPct(ue.clientX, ue.clientY);
+            }
+            var finalLayers = cloneBackgroundLayers(prevSnapshot);
+            if (finalLayers[layerIndex]) finalLayers[layerIndex].position = latest.text;
+            commitLayers(finalLayers, prevSnapshot, restorePreview);
+          }
+
+          function onCancel() {
+            cleanup();
+            restorePreview();
+            var origPct = parsePositionToPercent(prevSnapshot[layerIndex] ? prevSnapshot[layerIndex].position : '');
+            dot.style.left = origPct.x + '%';
+            dot.style.top = origPct.y + '%';
+            input.value = lastApplied;
+            input.title = lastApplied;
+          }
+
+          activeDragCancel = onCancel;
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          document.addEventListener('pointercancel', onCancel);
+        });
+
+        var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+        mountRoot.appendChild(chEl);
+        crosshairOverlay = chEl;
+
+        if (window.__devtoolOverlayStack) {
+          window.__devtoolOverlayStack.push('style-editor-gradient-crosshair', function() {
+            closeCrosshair();
+          });
+        }
+      }
+
+      function createAngleDial(degValue, dataAttr, onLiveDeg, onCommitDeg) {
+        var dial = document.createElement('div');
+        dial.setAttribute(dataAttr, '1');
+        dial.title = 'Drag to set angle';
+        dial.style.cssText = [
+          'position: relative',
+          'width: 28px',
+          'height: 28px',
+          'border-radius: 50%',
+          'border: 1px solid ' + TOKENS.colors.border,
+          'background: ' + TOKENS.colors.surface,
+          'cursor: grab',
+          'flex-shrink: 0',
+          'user-select: none',
+          'box-sizing: border-box'
+        ].join(';');
+
+        var hand = document.createElement('div');
+        hand.style.cssText = [
+          'position: absolute',
+          'left: 50%',
+          'top: 2px',
+          'width: 2px',
+          'height: 11px',
+          'margin-left: -1px',
+          'background: ' + TOKENS.colors.primary,
+          'transform-origin: 50% 11px',
+          'transform: rotate(' + degValue + 'deg)',
+          'pointer-events: none'
+        ].join(';');
+        dial.appendChild(hand);
+
+        dial.addEventListener('pointerdown', function(ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var prevSnapshot = cloneBackgroundLayers(currentLayers);
+          var restorePreview = capturePreviewState();
+          var rect = dial.getBoundingClientRect();
+          var cx = rect.width > 0 ? rect.left + rect.width / 2 : ev.clientX;
+          var cy = rect.height > 0 ? rect.top + rect.height / 2 : ev.clientY;
+          var draftDeg = degValue;
+          var moved = false;
+
+          function angleFromEvent(e) {
+            var dx = e.clientX - cx;
+            var dy = e.clientY - cy;
+            if (dx === 0 && dy === 0) return draftDeg;
+            return Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360);
+          }
+
+          function cleanup() {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onCancel);
+            if (activeDragCancel === onCancel) activeDragCancel = null;
+          }
+
+          function onMove(me) {
+            moved = true;
+            draftDeg = angleFromEvent(me);
+            hand.style.transform = 'rotate(' + draftDeg + 'deg)';
+            onLiveDeg(draftDeg, prevSnapshot);
+          }
+
+          function onUp(ue) {
+            cleanup();
+            if (moved) {
+              draftDeg = angleFromEvent(ue);
+              onCommitDeg(draftDeg, prevSnapshot, restorePreview);
+            } else {
+              restorePreview();
+            }
+          }
+
+          function onCancel() {
+            cleanup();
+            restorePreview();
+            hand.style.transform = 'rotate(' + degValue + 'deg)';
+            input.value = lastApplied;
+            input.title = lastApplied;
+          }
+
+          activeDragCancel = onCancel;
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          document.addEventListener('pointercancel', onCancel);
+        });
+
+        return dial;
+      }
+
+      function renderBody() {
+        bodyEl.innerHTML = '';
+
+        // 1. Layer tabs + fixed url()/other chips in exact layer order
+        if (currentLayers.length > 0) {
+          var tabsRow = document.createElement('div');
+          tabsRow.setAttribute('data-gradient-tabs', '1');
+          tabsRow.style.cssText = 'display: flex; flex-wrap: wrap; align-items: center; gap: 4px;';
+
+          var gradCount = 0;
+          for (var li = 0; li < currentLayers.length; li++) {
+            (function(layer, idx) {
+              if (layer.kind === 'gradient') {
+                gradCount++;
+                var isActive = (idx === selectedLayerIdx);
+                var tabBtn = document.createElement('button');
+                tabBtn.type = 'button';
+                tabBtn.setAttribute('data-gradient-tab', String(idx));
+                tabBtn.setAttribute('data-gradient-tab-active', isActive ? 'true' : 'false');
+                tabBtn.textContent = layer.type.charAt(0).toUpperCase() + layer.type.slice(1) + ' ' + gradCount;
+                tabBtn.style.cssText = [
+                  'font-size: 11px',
+                  'padding: 2px 7px',
+                  'border-radius: 4px',
+                  'border: 1px solid ' + (isActive ? TOKENS.colors.primary : TOKENS.colors.border),
+                  'background: ' + (isActive ? TOKENS.colors.primary : TOKENS.colors.surfaceAlt),
+                  'color: ' + (isActive ? TOKENS.colors.textInverse : TOKENS.colors.text),
+                  'cursor: pointer'
+                ].join(';');
+                tabBtn.addEventListener('click', function(ev) {
+                  ev.stopPropagation();
+                  closeCrosshair();
+                  selectedLayerIdx = idx;
+                  selectedStopIdx = 0;
+                  renderBody();
+                });
+                tabsRow.appendChild(tabBtn);
+              } else {
+                var chip = document.createElement('span');
+                chip.setAttribute('data-gradient-chip', String(idx));
+                chip.setAttribute('data-gradient-chip-kind', layer.kind);
+                chip.title = layer.raw || layer.url || '';
+                var chipLabel = layer.kind === 'url' ? ('url(' + (layer.url || '') + ')') : (layer.raw || 'other');
+                if (chipLabel.length > 26) chipLabel = chipLabel.slice(0, 23) + '...';
+                chip.textContent = chipLabel;
+                chip.style.cssText = [
+                  'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  'font-size: 10px',
+                  'padding: 2px 6px',
+                  'border-radius: 4px',
+                  'border: 1px solid ' + TOKENS.colors.border,
+                  'background: ' + TOKENS.colors.surfaceAlt,
+                  'color: ' + TOKENS.colors.textMuted,
+                  'white-space: nowrap'
+                ].join(';');
+                tabsRow.appendChild(chip);
+              }
+            })(currentLayers[li], li);
+          }
+          bodyEl.appendChild(tabsRow);
+        }
+
+        // Empty state when no gradient layer exists
+        if (selectedLayerIdx < 0 || !currentLayers[selectedLayerIdx] || currentLayers[selectedLayerIdx].kind !== 'gradient') {
+          var empty = document.createElement('div');
+          empty.setAttribute('data-gradient-empty', '1');
+          empty.style.cssText = 'padding: 12px 6px; text-align: center; color: ' + TOKENS.colors.textMuted + '; font-size: 11px;';
+          empty.textContent = 'No gradient layers. Click "+ Add gradient" to add one.';
+          bodyEl.appendChild(empty);
+          return;
+        }
+
+        var layerIdx = selectedLayerIdx;
+        var layer = currentLayers[layerIdx];
+        var isConic = layer.type === 'conic';
+
+        // Find adjacent gradient layer indices for reordering among gradient layers only
+        var prevGradIdx = -1;
+        var nextGradIdx = -1;
+        for (var gi = 0; gi < currentLayers.length; gi++) {
+          if (currentLayers[gi].kind === 'gradient') {
+            if (gi < layerIdx) prevGradIdx = gi;
+            else if (gi > layerIdx && nextGradIdx === -1) nextGradIdx = gi;
+          }
+        }
+
+        var editorBox = document.createElement('div');
+        editorBox.setAttribute('data-gradient-layer-editor', String(layerIdx));
+        editorBox.style.cssText = [
+          'border: 1px solid ' + TOKENS.colors.border,
+          'border-radius: ' + TOKENS.radius.sm,
+          'padding: 8px',
+          'display: flex',
+          'flex-direction: column',
+          'gap: 8px',
+          'background: ' + TOKENS.colors.surfaceAlt
+        ].join(';');
+
+        // Layer action bar: type, repeating, reorder, remove
+        var layerBar = document.createElement('div');
+        layerBar.style.cssText = 'display: flex; align-items: center; gap: 4px; flex-wrap: wrap;';
+
+        var typeSel = document.createElement('select');
+        typeSel.setAttribute('data-gradient-type', '1');
+        typeSel.style.cssText = 'font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+        var typeChoices = ['linear', 'radial', 'conic'];
+        for (var ti = 0; ti < typeChoices.length; ti++) {
+          var topt = document.createElement('option');
+          topt.value = typeChoices[ti];
+          topt.textContent = typeChoices[ti];
+          if (layer.type === typeChoices[ti]) topt.selected = true;
+          typeSel.appendChild(topt);
+        }
+        typeSel.addEventListener('change', function() {
+          var nt = typeSel.value;
+          if (nt === layer.type) return;
+          closeCrosshair();
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          var l = next[layerIdx];
+          l.type = nt;
+          l.angle = nt === 'linear' ? '180deg' : '';
+          l.shape = '';
+          l.size = '';
+          l.position = '';
+          l.from = '';
+          commitLayers(next, prev);
+        });
+        layerBar.appendChild(typeSel);
+
+        var repBtn = document.createElement('button');
+        repBtn.type = 'button';
+        repBtn.setAttribute('data-gradient-repeating', '1');
+        repBtn.setAttribute('aria-pressed', layer.repeating ? 'true' : 'false');
+        repBtn.textContent = 'Repeat';
+        repBtn.style.cssText = [
+          'font-size: 11px',
+          'padding: 2px 6px',
+          'border-radius: 4px',
+          'border: 1px solid ' + (layer.repeating ? TOKENS.colors.primary : TOKENS.colors.border),
+          'background: ' + (layer.repeating ? TOKENS.colors.primary : TOKENS.colors.surface),
+          'color: ' + (layer.repeating ? TOKENS.colors.textInverse : TOKENS.colors.text),
+          'cursor: pointer'
+        ].join(';');
+        repBtn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          next[layerIdx].repeating = !next[layerIdx].repeating;
+          commitLayers(next, prev);
+        });
+        layerBar.appendChild(repBtn);
+
+        var spacer = document.createElement('span');
+        spacer.style.cssText = 'flex: 1;';
+        layerBar.appendChild(spacer);
+
+        var prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.setAttribute('data-gradient-layer-prev', '1');
+        prevBtn.textContent = '\u2190';
+        prevBtn.title = 'Move gradient layer earlier';
+        prevBtn.disabled = (prevGradIdx < 0);
+        prevBtn.style.cssText = 'font-size: 11px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+        prevBtn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          if (prevGradIdx < 0) return;
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          var tmp = next[prevGradIdx];
+          next[prevGradIdx] = next[layerIdx];
+          next[layerIdx] = tmp;
+          selectedLayerIdx = prevGradIdx;
+          commitLayers(next, prev);
+        });
+        layerBar.appendChild(prevBtn);
+
+        var nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.setAttribute('data-gradient-layer-next', '1');
+        nextBtn.textContent = '\u2192';
+        nextBtn.title = 'Move gradient layer later';
+        nextBtn.disabled = (nextGradIdx < 0);
+        nextBtn.style.cssText = 'font-size: 11px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+        nextBtn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          if (nextGradIdx < 0) return;
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          var tmp = next[nextGradIdx];
+          next[nextGradIdx] = next[layerIdx];
+          next[layerIdx] = tmp;
+          selectedLayerIdx = nextGradIdx;
+          commitLayers(next, prev);
+        });
+        layerBar.appendChild(nextBtn);
+
+        var remLayerBtn = document.createElement('button');
+        remLayerBtn.type = 'button';
+        remLayerBtn.setAttribute('data-gradient-layer-remove', '1');
+        remLayerBtn.textContent = '\u00D7';
+        remLayerBtn.title = 'Remove gradient layer';
+        remLayerBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+        remLayerBtn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          closeCrosshair();
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          next.splice(layerIdx, 1);
+          selectedLayerIdx = -1;
+          selectedStopIdx = 0;
+          commitLayers(next, prev);
+        });
+        layerBar.appendChild(remLayerBtn);
+
+        editorBox.appendChild(layerBar);
+
+        // Type-specific controls row
+        var paramsRow = document.createElement('div');
+        paramsRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
+
+        if (layer.type === 'linear') {
+          var curDeg = gradientAngleToDeg(layer.angle);
+          var angleNum = document.createElement('input');
+          angleNum.type = 'number';
+          angleNum.step = '1';
+          angleNum.value = String(curDeg);
+          angleNum.setAttribute('data-gradient-angle-input', '1');
+          angleNum.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+
+          var dial = createAngleDial(
+            curDeg,
+            'data-gradient-angle-dial',
+            function(deg, prevSnap) {
+              angleNum.value = String(deg);
+              var live = cloneBackgroundLayers(prevSnap);
+              if (live[layerIdx]) live[layerIdx].angle = deg + 'deg';
+              previewLive(live);
+            },
+            function(deg, prevSnap, restorePreview) {
+              var next = cloneBackgroundLayers(prevSnap);
+              if (next[layerIdx]) next[layerIdx].angle = deg + 'deg';
+              commitLayers(next, prevSnap, restorePreview);
+            }
+          );
+
+          function commitAngleNum() {
+            var v = parseFloat(angleNum.value);
+            if (isNaN(v)) {
+              angleNum.value = String(curDeg);
+              return;
+            }
+            var rounded = Math.round(v);
+            var nextAngle = rounded + 'deg';
+            if (nextAngle === layer.angle) return;
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].angle = nextAngle;
+            commitLayers(next, prev);
+          }
+          angleNum.addEventListener('change', commitAngleNum);
+          angleNum.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') { e.preventDefault(); commitAngleNum(); }
+          });
+
+          paramsRow.appendChild(dial);
+          paramsRow.appendChild(angleNum);
+          var degLbl = document.createElement('span');
+          degLbl.textContent = layer.angle && /^to\s/i.test(layer.angle) ? ('deg (' + layer.angle + ')') : 'deg';
+          degLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + ';';
+          paramsRow.appendChild(degLbl);
+        } else if (layer.type === 'radial') {
+          var shapeSel = document.createElement('select');
+          shapeSel.setAttribute('data-gradient-shape', '1');
+          shapeSel.style.cssText = 'font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          var shapes = [
+            { value: '', label: 'Shape (auto)' },
+            { value: 'ellipse', label: 'ellipse' },
+            { value: 'circle', label: 'circle' }
+          ];
+          for (var shi = 0; shi < shapes.length; shi++) {
+            var sopt = document.createElement('option');
+            sopt.value = shapes[shi].value;
+            sopt.textContent = shapes[shi].label;
+            if ((layer.shape || '') === shapes[shi].value) sopt.selected = true;
+            shapeSel.appendChild(sopt);
+          }
+          shapeSel.addEventListener('change', function() {
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].shape = shapeSel.value;
+            commitLayers(next, prev);
+          });
+          paramsRow.appendChild(shapeSel);
+
+          var sizeSel = document.createElement('select');
+          sizeSel.setAttribute('data-gradient-size', '1');
+          sizeSel.style.cssText = 'font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          var sizes = ['', 'farthest-corner', 'closest-side', 'closest-corner', 'farthest-side'];
+          if (layer.size && sizes.indexOf(layer.size) === -1) sizes.push(layer.size);
+          for (var szi = 0; szi < sizes.length; szi++) {
+            var zopt = document.createElement('option');
+            zopt.value = sizes[szi];
+            zopt.textContent = sizes[szi] || 'Size (auto)';
+            if ((layer.size || '') === sizes[szi]) zopt.selected = true;
+            sizeSel.appendChild(zopt);
+          }
+          sizeSel.addEventListener('change', function() {
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].size = sizeSel.value;
+            commitLayers(next, prev);
+          });
+          paramsRow.appendChild(sizeSel);
+        } else if (layer.type === 'conic') {
+          var curFrom = layer.from ? gradientAngleToDeg(layer.from) : 0;
+          var fromNum = document.createElement('input');
+          fromNum.type = 'number';
+          fromNum.step = '1';
+          fromNum.value = String(curFrom);
+          fromNum.setAttribute('data-gradient-from-input', '1');
+          fromNum.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+
+          var fromDial = createAngleDial(
+            curFrom,
+            'data-gradient-from-dial',
+            function(deg, prevSnap) {
+              fromNum.value = String(deg);
+              var live = cloneBackgroundLayers(prevSnap);
+              if (live[layerIdx]) live[layerIdx].from = deg + 'deg';
+              previewLive(live);
+            },
+            function(deg, prevSnap, restorePreview) {
+              var next = cloneBackgroundLayers(prevSnap);
+              if (next[layerIdx]) next[layerIdx].from = deg + 'deg';
+              commitLayers(next, prevSnap, restorePreview);
+            }
+          );
+
+          function commitFromNum() {
+            var v = parseFloat(fromNum.value);
+            if (isNaN(v)) {
+              fromNum.value = String(curFrom);
+              return;
+            }
+            var nextFrom = Math.round(v) + 'deg';
+            if (nextFrom === layer.from) return;
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].from = nextFrom;
+            commitLayers(next, prev);
+          }
+          fromNum.addEventListener('change', commitFromNum);
+          fromNum.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') { e.preventDefault(); commitFromNum(); }
+          });
+
+          var fromLbl = document.createElement('span');
+          fromLbl.textContent = 'from';
+          fromLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + ';';
+          paramsRow.appendChild(fromLbl);
+          paramsRow.appendChild(fromDial);
+          paramsRow.appendChild(fromNum);
+        }
+
+        // Position + on-page crosshair for radial & conic
+        if (layer.type === 'radial' || layer.type === 'conic') {
+          var posInput = document.createElement('input');
+          posInput.type = 'text';
+          posInput.value = layer.position || '';
+          posInput.placeholder = '50% 50%';
+          posInput.setAttribute('data-gradient-position-input', '1');
+          posInput.style.cssText = 'width: 84px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          function commitPosInput() {
+            var nv = String(posInput.value || '').trim();
+            if (nv === (layer.position || '')) return;
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].position = nv;
+            commitLayers(next, prev);
+          }
+          posInput.addEventListener('change', commitPosInput);
+          posInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') { e.preventDefault(); commitPosInput(); }
+          });
+
+          var chBtn = document.createElement('button');
+          chBtn.type = 'button';
+          chBtn.setAttribute('data-gradient-crosshair-btn', '1');
+          chBtn.textContent = '\u2316';
+          chBtn.title = 'Set position on page';
+          chBtn.style.cssText = 'font-size: 12px; padding: 1px 6px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+          chBtn.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            toggleCrosshairForLayer(layerIdx);
+          });
+
+          paramsRow.appendChild(posInput);
+          paramsRow.appendChild(chBtn);
+        }
+
+        editorBox.appendChild(paramsRow);
+
+        // Interpolation menu (CSS Color 4 spaces)
+        var interpRow = document.createElement('div');
+        interpRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+        var interpLbl = document.createElement('span');
+        interpLbl.textContent = 'Space';
+        interpLbl.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+        var interpSel = document.createElement('select');
+        interpSel.setAttribute('data-gradient-interpolation', '1');
+        interpSel.style.cssText = 'flex: 1; min-width: 0; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+        var hasCurrentInterp = false;
+        for (var ii = 0; ii < GRADIENT_INTERPOLATION_OPTIONS.length; ii++) {
+          var optDef = GRADIENT_INTERPOLATION_OPTIONS[ii];
+          var iopt = document.createElement('option');
+          iopt.value = optDef.value;
+          iopt.textContent = optDef.label;
+          if ((layer.interpolation || '') === optDef.value) {
+            iopt.selected = true;
+            hasCurrentInterp = true;
+          }
+          interpSel.appendChild(iopt);
+        }
+        if (!hasCurrentInterp && layer.interpolation) {
+          var customOpt = document.createElement('option');
+          customOpt.value = layer.interpolation;
+          customOpt.textContent = layer.interpolation;
+          customOpt.selected = true;
+          interpSel.appendChild(customOpt);
+        }
+        interpSel.addEventListener('change', function() {
+          var nv = interpSel.value;
+          if (nv === (layer.interpolation || '')) return;
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          next[layerIdx].interpolation = nv;
+          commitLayers(next, prev);
+        });
+        interpRow.appendChild(interpLbl);
+        interpRow.appendChild(interpSel);
+        editorBox.appendChild(interpRow);
+
+        // Stop bar
+        var stopBarWrap = document.createElement('div');
+        stopBarWrap.style.cssText = 'position: relative; padding: 10px 6px 12px 6px;';
+
+        var stopBar = document.createElement('div');
+        stopBar.setAttribute('data-gradient-stop-bar', '1');
+        var previewStops = [];
+        for (var psi = 0; psi < layer.stops.length; psi++) {
+          var ps = layer.stops[psi];
+          if (psi > 0 && ps.hint) previewStops.push(ps.hint);
+          previewStops.push(ps.color + (ps.pos ? ' ' + ps.pos : '') + (ps.pos2 ? ' ' + ps.pos2 : ''));
+        }
+        stopBar.style.cssText = [
+          'position: relative',
+          'height: 18px',
+          'border-radius: 4px',
+          'border: 1px solid ' + TOKENS.colors.border,
+          'background: linear-gradient(90deg, ' + previewStops.join(', ') + ')',
+          'cursor: crosshair',
+          'user-select: none'
+        ].join(';');
+
+        var displayPcts = computeStopDisplayPercents(layer.stops, isConic);
+
+        // Clicking empty space on the stop bar adds a stop
+        stopBar.addEventListener('click', function(ev) {
+          if (ev.target !== stopBar) return;
+          ev.stopPropagation();
+          var bRect = stopBar.getBoundingClientRect();
+          var pct = bRect.width > 0
+            ? clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+            : 50;
+          var insertIdx = layer.stops.length;
+          for (var si = 0; si < displayPcts.length; si++) {
+            if (pct < displayPcts[si]) { insertIdx = si; break; }
+          }
+          var sampleStop = layer.stops[Math.max(0, insertIdx - 1)] || layer.stops[0];
+          var newColor = sampleStop ? sampleStop.color : '#888888';
+          var prev = cloneBackgroundLayers(currentLayers);
+          var next = cloneBackgroundLayers(currentLayers);
+          next[layerIdx].stops.splice(insertIdx, 0, { color: newColor, pos: pct + '%' });
+          selectedStopIdx = insertIdx;
+          commitLayers(next, prev);
+        });
+
+        // Render colour hints (diamonds) and stop handles (single or double)
+        function attachStopHandleDrag(handleEl, stopIdx, whichPos, startPct) {
+          handleEl.addEventListener('pointerdown', function(ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectedStopIdx = stopIdx;
+            var bRect = stopBar.getBoundingClientRect();
+            var startX = ev.clientX;
+            var startY = ev.clientY;
+            var prevSnapshot = cloneBackgroundLayers(currentLayers);
+            var restorePreview = capturePreviewState();
+            var draftPct = Math.round(startPct);
+            var moved = false;
+            var removing = false;
+            var canRemove = (prevSnapshot[layerIdx].stops.length > 2);
+
+            function computePct(clientX) {
+              if (bRect.width > 0) {
+                return clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
+              }
+              return clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
+            }
+
+            function isOffBar(clientY) {
+              if (bRect.height > 0) {
+                return clientY < bRect.top - 24 || clientY > bRect.bottom + 24;
+              }
+              return Math.abs(clientY - startY) > 36;
+            }
+
+            function buildDraftLayers() {
+              var draft = cloneBackgroundLayers(prevSnapshot);
+              var stList = draft[layerIdx].stops;
+              if (removing && canRemove) {
+                stList.splice(stopIdx, 1);
+                if (stList.length > 0 && stList[0].hint) delete stList[0].hint;
+              } else {
+                stList[stopIdx][whichPos] = draftPct + '%';
+              }
+              return draft;
+            }
+
+            function cleanup() {
+              document.removeEventListener('pointermove', onMove);
+              document.removeEventListener('pointerup', onUp);
+              document.removeEventListener('pointercancel', onCancel);
+              if (activeDragCancel === onCancel) activeDragCancel = null;
+            }
+
+            function onMove(me) {
+              moved = true;
+              draftPct = computePct(me.clientX);
+              removing = canRemove && isOffBar(me.clientY);
+              if (removing) {
+                handleEl.setAttribute('data-gradient-stop-removing', '1');
+                handleEl.style.opacity = '0.35';
+              } else {
+                handleEl.removeAttribute('data-gradient-stop-removing');
+                handleEl.style.opacity = '1';
+                handleEl.style.left = draftPct + '%';
+              }
+              previewLive(buildDraftLayers());
+            }
+
+            function onUp() {
+              cleanup();
+              if (!moved) {
+                restorePreview();
+                renderBody();
+                return;
+              }
+              if (!removing && draftPct === Math.round(startPct)) {
+                restorePreview();
+                return;
+              }
+              var finalLayers = buildDraftLayers();
+              if (removing && canRemove) {
+                selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, finalLayers[layerIdx].stops.length - 1));
+              }
+              commitLayers(finalLayers, prevSnapshot, restorePreview);
+            }
+
+            function onCancel() {
+              cleanup();
+              restorePreview();
+              handleEl.removeAttribute('data-gradient-stop-removing');
+              handleEl.style.opacity = '1';
+              handleEl.style.left = startPct + '%';
+              input.value = lastApplied;
+              input.title = lastApplied;
+            }
+
+            activeDragCancel = onCancel;
+            document.addEventListener('pointermove', onMove);
+            document.addEventListener('pointerup', onUp);
+            document.addEventListener('pointercancel', onCancel);
+          });
+        }
+
+        for (var si = 0; si < layer.stops.length; si++) {
+          (function(stopObj, sIdx) {
+            var p1 = displayPcts[sIdx];
+            var isSel = (sIdx === selectedStopIdx);
+
+            // Colour hint diamond between stop (sIdx - 1) and sIdx
+            if (sIdx > 0 && stopObj.hint) {
+              var hintPct = parseStopPercent(stopObj.hint, isConic);
+              if (hintPct === null) hintPct = (displayPcts[sIdx - 1] + p1) / 2;
+              var diamond = document.createElement('div');
+              diamond.setAttribute('data-gradient-hint', String(sIdx));
+              diamond.title = 'Colour hint: ' + stopObj.hint;
+              diamond.style.cssText = [
+                'position: absolute',
+                'left: ' + hintPct + '%',
+                'top: -6px',
+                'width: 8px',
+                'height: 8px',
+                'margin-left: -4px',
+                'background: ' + TOKENS.colors.surface,
+                'border: 1.5px solid ' + TOKENS.colors.primary,
+                'transform: rotate(45deg)',
+                'cursor: ew-resize',
+                'box-sizing: border-box',
+                'z-index: 2'
+              ].join(';');
+              diamond.addEventListener('click', function(ev) { ev.stopPropagation(); });
+              diamond.addEventListener('pointerdown', function(ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var bRect = stopBar.getBoundingClientRect();
+                var startX = ev.clientX;
+                var startY = ev.clientY;
+                var prevSnapshot = cloneBackgroundLayers(currentLayers);
+                var restorePreview = capturePreviewState();
+                var draftPct = Math.round(hintPct);
+                var moved = false;
+                var removingHint = false;
+
+                function cleanup() {
+                  document.removeEventListener('pointermove', onMove);
+                  document.removeEventListener('pointerup', onUp);
+                  document.removeEventListener('pointercancel', onCancel);
+                  if (activeDragCancel === onCancel) activeDragCancel = null;
+                }
+                function buildDraft() {
+                  var d = cloneBackgroundLayers(prevSnapshot);
+                  if (removingHint) delete d[layerIdx].stops[sIdx].hint;
+                  else d[layerIdx].stops[sIdx].hint = draftPct + '%';
+                  return d;
+                }
+                function onMove(me) {
+                  moved = true;
+                  draftPct = bRect.width > 0
+                    ? clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+                    : clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
+                  removingHint = bRect.height > 0
+                    ? (me.clientY < bRect.top - 24 || me.clientY > bRect.bottom + 24)
+                    : (Math.abs(me.clientY - startY) > 36);
+                  diamond.style.left = draftPct + '%';
+                  diamond.style.opacity = removingHint ? '0.35' : '1';
+                  previewLive(buildDraft());
+                }
+                function onUp() {
+                  cleanup();
+                  if (!moved) { restorePreview(); return; }
+                  commitLayers(buildDraft(), prevSnapshot, restorePreview);
+                }
+                function onCancel() {
+                  cleanup();
+                  restorePreview();
+                  diamond.style.left = hintPct + '%';
+                  diamond.style.opacity = '1';
+                  input.value = lastApplied;
+                  input.title = lastApplied;
+                }
+                activeDragCancel = onCancel;
+                document.addEventListener('pointermove', onMove);
+                document.addEventListener('pointerup', onUp);
+                document.addEventListener('pointercancel', onCancel);
+              });
+              stopBar.appendChild(diamond);
+            }
+
+            function makeHandle(pctVal, handleNum, posField) {
+              var h = document.createElement('div');
+              h.setAttribute('data-gradient-stop', String(sIdx));
+              h.setAttribute('data-gradient-stop-handle', String(handleNum));
+              h.setAttribute('data-gradient-stop-selected', isSel ? 'true' : 'false');
+              h.title = stopObj.color + (stopObj[posField] ? ' ' + stopObj[posField] : '');
+              h.style.cssText = [
+                'position: absolute',
+                'left: ' + pctVal + '%',
+                'bottom: -7px',
+                'width: 12px',
+                'height: 12px',
+                'margin-left: -6px',
+                'border-radius: 50%',
+                'border: 2px solid ' + (isSel ? TOKENS.colors.primary : '#ffffff'),
+                'box-shadow: 0 0 0 1px rgba(0,0,0,0.35)',
+                'background: ' + stopObj.color,
+                'cursor: grab',
+                'box-sizing: border-box',
+                'z-index: ' + (isSel ? '3' : '2')
+              ].join(';');
+              h.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                selectedStopIdx = sIdx;
+                renderBody();
+              });
+              attachStopHandleDrag(h, sIdx, posField, pctVal);
+              return h;
+            }
+
+            stopBar.appendChild(makeHandle(p1, 1, 'pos'));
+
+            // Double-position stop renders a second handle for the same stop
+            if (stopObj.pos2) {
+              var p2 = parseStopPercent(stopObj.pos2, isConic);
+              if (p2 === null) p2 = p1;
+              stopBar.appendChild(makeHandle(p2, 2, 'pos2'));
+            }
+          })(layer.stops[si], si);
+        }
+
+        stopBarWrap.appendChild(stopBar);
+        editorBox.appendChild(stopBarWrap);
+
+        // Selected stop detail controls
+        var selStop = layer.stops[selectedStopIdx];
+        if (selStop) {
+          var stopRow = document.createElement('div');
+          stopRow.setAttribute('data-gradient-stop-inspector', String(selectedStopIdx));
+          stopRow.style.cssText = 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;';
+
+          var colorBtn = document.createElement('button');
+          colorBtn.type = 'button';
+          colorBtn.setAttribute('data-gradient-color-btn', String(selectedStopIdx));
+          colorBtn.style.cssText = [
+            'flex: 1',
+            'min-width: 90px',
+            'display: flex',
+            'align-items: center',
+            'gap: 5px',
+            'padding: 3px 6px',
+            'border: 1px solid ' + TOKENS.colors.border,
+            'border-radius: 4px',
+            'background: ' + TOKENS.colors.surface,
+            'color: ' + TOKENS.colors.text,
+            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            'font-size: 11px',
+            'cursor: pointer',
+            'text-align: left'
+          ].join(';');
+          var sw = document.createElement('span');
+          sw.style.cssText = 'width: 12px; height: 12px; border-radius: 2px; border: 1px solid ' + TOKENS.colors.border + '; flex-shrink: 0; background: ' + selStop.color + ';';
+          var colTxt = document.createElement('span');
+          colTxt.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+          colTxt.textContent = selStop.color;
+          colorBtn.appendChild(sw);
+          colorBtn.appendChild(colTxt);
+          colorBtn.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            openStopColorMenu(colorBtn, layerIdx, selectedStopIdx);
+          });
+          stopRow.appendChild(colorBtn);
+
+          var pos1Input = document.createElement('input');
+          pos1Input.type = 'text';
+          pos1Input.value = selStop.pos || '';
+          pos1Input.placeholder = 'pos';
+          pos1Input.setAttribute('data-gradient-stop-pos', '1');
+          pos1Input.style.cssText = 'width: 54px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
+          function commitPos1() {
+            var nv = String(pos1Input.value || '').trim();
+            if (nv === (selStop.pos || '')) return;
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            if (nv) next[layerIdx].stops[selectedStopIdx].pos = nv;
+            else delete next[layerIdx].stops[selectedStopIdx].pos;
+            commitLayers(next, prev);
+          }
+          pos1Input.addEventListener('change', commitPos1);
+          pos1Input.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitPos1(); } });
+          stopRow.appendChild(pos1Input);
+
+          var removeStopBtn = document.createElement('button');
+          removeStopBtn.type = 'button';
+          removeStopBtn.setAttribute('data-gradient-stop-remove', '1');
+          removeStopBtn.textContent = '\u00D7';
+          removeStopBtn.title = 'Remove stop';
+          removeStopBtn.disabled = (layer.stops.length <= 2);
+          removeStopBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+          removeStopBtn.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            if (layer.stops.length <= 2) return;
+            var prev = cloneBackgroundLayers(currentLayers);
+            var next = cloneBackgroundLayers(currentLayers);
+            next[layerIdx].stops.splice(selectedStopIdx, 1);
+            if (next[layerIdx].stops.length > 0 && next[layerIdx].stops[0].hint) {
+              delete next[layerIdx].stops[0].hint;
+            }
+            selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, next[layerIdx].stops.length - 1));
+            commitLayers(next, prev);
+          });
+          stopRow.appendChild(removeStopBtn);
+
+          editorBox.appendChild(stopRow);
+        }
+
+        bodyEl.appendChild(editorBox);
+      }
+
+      renderBodyFn = renderBody;
+      renderBody();
+
+      popover.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (openColorMenu) {
+            closeColorMenu();
+          } else if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+          } else if (crosshairOverlay) {
+            closeCrosshair();
+          } else {
+            closeGradientPopover(true);
+          }
+        }
+      });
+      popover._closeMenu = function() { closeGradientPopover(true); };
+
+      var hostPanel = (gradBtn && gradBtn.closest && gradBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && gradBtn && state.panel.contains(gradBtn) ? state.panel : null);
+      var popoverHost = hostPanel || (gradBtn && gradBtn.isConnected ? document.body : outer);
+      popoverHost.appendChild(popover);
+
+      openPopover = popover;
+      state.activeMenuCloser = closeGradientPopover;
+      state.activeGradientRefresh = refreshOpenPopover;
+      gradBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(gradBtn, popover, hostPanel || state.panel);
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
+          if (openColorMenu) {
+            closeColorMenu();
+            return;
+          }
+          if (typeof activeDragCancel === 'function') {
+            activeDragCancel();
+            window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
+              closeGradientPopover(true);
+            });
+            return;
+          }
+          if (crosshairOverlay) {
+            closeCrosshair();
+            window.__devtoolOverlayStack.push('style-editor-gradient-editor', function() {
+              closeGradientPopover(true);
+            });
+            return;
+          }
+          closeGradientPopover(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(popover) !== -1 || path.indexOf(gradBtn) !== -1 ||
+              (openColorMenu && path.indexOf(openColorMenu) !== -1) ||
+              (crosshairOverlay && path.indexOf(crosshairOverlay) !== -1)) {
+            return;
+          }
+        } else if (popover.contains(e.target) || gradBtn.contains(e.target) ||
+            (openColorMenu && openColorMenu.contains(e.target)) ||
+            (crosshairOverlay && crosshairOverlay.contains(e.target))) {
+          return;
+        }
+        closeGradientPopover(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    gradBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      openGradientPopover();
+    });
+
+    return outer;
+  }
+
   // Shorthand CSS properties that accept multi-value (top right bottom left) input.
   var SHORTHAND_PROPERTIES = [
     'margin', 'padding'
@@ -9243,7 +11868,7 @@
   var NUMERIC_VALUE_RE = /^-?\d+\.?\d*(px|rem|em|%|vw|vh)?$/;
 
   // Detect the appropriate control type for a CSS property and value.
-  // Returns {type: 'font'|'color'|'numeric'|'multivalue'|'dropdown'|'text', config: {...}}
+  // Returns {type: 'font'|'shadow'|'gradient'|'color'|'numeric'|'multivalue'|'dropdown'|'text', config: {...}}
   // where config contains control-specific parameters.
   function detectControlType(property, value) {
     var v = (value || '').trim();
@@ -9256,6 +11881,11 @@
     // 0b. box-shadow and text-shadow -> ShadowControl
     if (property === 'box-shadow' || property === 'text-shadow') {
       return { type: 'shadow', config: { isTextShadow: property === 'text-shadow' } };
+    }
+
+    // 0c. background-image -> GradientControl
+    if (property === 'background-image') {
+      return { type: 'gradient', config: {} };
     }
 
     // 1. Enum properties -> DropdownControl
@@ -9307,6 +11937,8 @@
         return FontPicker(value, onChange);
       case 'shadow':
         return ShadowControl(property, value, onChange);
+      case 'gradient':
+        return GradientControl(property, value, onChange);
       case 'dropdown':
         return DropdownControl(property, value, onChange);
       case 'multivalue':
