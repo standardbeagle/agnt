@@ -13,8 +13,8 @@ Mailpit is excellent and free. If you need real addresses or phone numbers that
 receive mail and texts from anywhere, use Mailosaur or MailSlurp. Choose agnt,
 an open-source local tool your AI coding assistant drives, when your app sends
 through an email *API* (Postmark, SendGrid, Resend, Mailgun, Amazon SES) and you
-need that provider's answers, including, with agnt Pro, bounces, inactive
-recipients, rate limits and outages on demand.
+need that provider's answers on your machine. The email API mocks are free;
+bounces, rate limits and outages on demand are agnt Pro.
 
 ## At a glance
 
@@ -48,6 +48,14 @@ vendor's site.*
   you can test mail and texts that cross the internet: from staging, from a
   device farm, or from a third-party service that sends on your behalf. agnt
   only sees what your app sends to it locally.
+- **The providers' own test addresses.** Postmark's
+  [bounce-testing domain](https://postmarkapp.com/developer/user-guide/sandbox-mode/generate-fake-bounces),
+  Resend's [test recipients](https://resend.com/docs/dashboard/emails/send-test-emails)
+  (`delivered@`, `bounced@` and `complained@resend.dev`) and Amazon SES's
+  [mailbox simulator](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html)
+  produce real bounces and complaints from the real service, in your own
+  account. Use them before launch; agnt's bounce test addresses give you the
+  same paths offline.
 - **Mailtrap** adds device previews and HTML and spam checkers to its hosted
   sandbox.
 - **Sign-in and reset links.** MailSlurp's

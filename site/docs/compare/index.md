@@ -14,22 +14,22 @@ the answer was lost, the address that bounced, or the email provider that said
 429 halfway through a batch. This page sorts the tools that help you test those
 cases during development, and says what each is best at.
 
-agnt is one of them: an open-source local tool that your AI coding assistant
-(Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
-stand-ins for payment, email and SMS providers on your machine, and with agnt
-Pro it can make them fail on demand. Its mocks cover part of each provider's
-API, so you still test in the provider's sandbox before launch. Where another
-tool is the better choice, the pages below say so.
-
 ## Which tool does what
 
 | You want to | Good fits | Compare page |
 |---|---|---|
 | Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism; agnt for the 13 payment, email and SMS providers it ships | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
-| Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox, Adyen test | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
+| Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
 | See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Reproduce a provider failure and check the resulting order | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Worked example](#a-worked-example-the-answer-that-never-came) |
+| Check a timed-out charge, a lost webhook or a lost email answer | agnt Pro (WireMock Cloud and Mailpit inject some failures) | [Payment playbooks](/compare/stripe-cli-sandboxes#what-agnt-adds), [email example](#a-worked-example-the-answer-that-never-came) |
+
+agnt is one of these tools: an open-source local tool that your AI coding assistant
+(Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
+stand-ins for payment, email and SMS providers on your machine, and with agnt
+Pro it can make them fail on demand. Its mocks cover part of each provider's
+API, so you still test in the provider's sandbox before launch. Where another
+tool is the better choice, the pages below say so.
 
 ## Four kinds of tool
 

@@ -23,8 +23,7 @@ playbooks test.
 |---|---|---|---|---|---|
 | Receives real provider webhooks | Yes, forwarded to localhost (`hookdeck listen`) | Yes, through a public URL | Yes, at a unique URL | Yes, at a unique URL | Only through a [tunnel](/features/reverse-proxy) to your dev proxy |
 | Inspect requests | Yes | Yes, at `localhost:4040` | Yes | Yes | Yes, for webhooks its mocks send, with your app's answer |
-| Replay a captured real request | Yes | Yes, including edited requests | Not found in docs | Not found in docs | No |
-| Send a mock event again | No (not a mock) | No (not a mock) | No (not a mock) | No (not a mock) | `mocks {action: "event"}` |
+| Replay a captured real request | Yes | Yes, including edited requests | Not found in docs | Not found in docs | No; it sends a mock event again with `mocks {action: "event"}` |
 | Production delivery (queues, retries, rate control) | Yes, as a gateway | Not its job | Not its job | Not its job | No; development only |
 | Duplicate, late, out-of-order or lost webhook as a scenario | Replay by hand | Replay by hand | Not found in docs | Not found in docs | Playbooks *(Pro)* |
 | Checks your app's resulting state | Not found in docs | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
@@ -74,8 +73,7 @@ handler that fails before its retry.
 
 ## Using them together
 
-Both inspect webhooks, so for a quick look either will do. They part ways
-after that: a webhook tool shows and replays what a real provider sent, while
+Both inspect webhooks, but different ones: a webhook tool shows and replays what a real provider sent, while
 agnt's playbooks produce bad delivery on purpose and check your handler's
 result. During development, use agnt for the failure cases and a webhook tool
 when you want to see a real provider event. In production, a gateway such as
@@ -83,8 +81,7 @@ Hookdeck delivers; agnt has no part there.
 
 ## Try it
 
-[Install agnt](/getting-started) and connect your AI assistant. Before running
-a playbook *(Pro)*:
+[Install agnt](/getting-started) and connect your AI assistant, then:
 
 1. Point a mock's webhook at your handler in `.agnt.kdl`:
 
@@ -101,19 +98,15 @@ a playbook *(Pro)*:
 
 2. Approve it with `agnt allow`, restart your app's script, and point your
    Stripe SDK at `AGNT_MOCK_STRIPE_URL` ([how, per library](/features/mocks)).
-3. Describe how to start a checkout and read an order in
-   `.agnt/mocks/app.json` ([format](/features/mocks#playbooks)).
+3. **Free:** pay with `4242 4242 4242 4242` and ask your AI for
+   `mocks {action: "log"}` to see the webhook and your handler's answer.
+4. **Pro ($19 per seat per month):** describe how to start a checkout and read
+   an order in `.agnt/mocks/app.json` ([format](/features/mocks#playbooks)),
+   then ask your AI to run a playbook:
 
-Then ask your AI to run one:
-
-```text
-mocks {action: "run", id: "webhook-duplicate"}
-mocks {action: "report"}
-```
-
-The webhook log and the basic Stripe mock are free; playbooks are agnt Pro at
-$19 per seat per month. **Free first run:** after step 2, pay with
-`4242 4242 4242 4242` and ask your AI for `mocks {action: "log"}` to see the
-webhook and your handler's answer.
+   ```text
+   mocks {action: "run", id: "webhook-duplicate"}
+   mocks {action: "report"}
+   ```
 
 Other comparisons: [WireMock and Mockoon](/compare/wiremock-mockoon), [Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes), [email testing tools](/compare/email-testing); or back to the [overview](/compare).

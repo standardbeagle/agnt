@@ -27,9 +27,10 @@ slug: /compare/stripe-cli-sandboxes
 | Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([coverage](/features/mock-coverage)) |
 | Account and network | Needed | Needed | Needed | Not needed; runs on `127.0.0.1` |
 | Lost response | Not found in docs | Not found in docs | Not found in docs | `lost_response` fault *(Pro)* |
-| Outage, 429 or latency | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
+| Forced API errors | Not found in docs | Negative testing: `PayPal-Mock-Response` header | Not found in docs | `http_error` fault *(Pro)* |
+| Outage or slow responses | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
 | Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
-| Checks app state | No | No | No | Playbooks *(Pro)* |
+| Checks app state | Not found in docs | Not found in docs | Not found in docs | Playbooks *(Pro)* |
 | Subscription time travel | Test clocks | Not found in docs | Not found in docs; simulator runs subscription scenarios instead | No general clock; playbooks move the mock's clock themselves |
 | Trigger events | `stripe trigger` | Webhook simulator | Webhook simulator | From mock state, or `mocks {action: "event"}` |
 | Browser SDK | Real Stripe.js | Real PayPal SDK | Real Paddle.js | Stand-ins for Stripe.js and PayPal buttons; not Paddle.js |
@@ -39,6 +40,7 @@ slug: /compare/stripe-cli-sandboxes
 [Stripe CLI trigger](https://docs.stripe.com/cli/trigger),
 [Stripe billing tests and test clocks](https://docs.stripe.com/billing/testing/test-clocks),
 [PayPal webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator/),
+[PayPal negative testing](https://developer.paypal.com/api/rest/sandbox/negative-testing/request-headers),
 [Paddle sandbox](https://developer.paddle.com/build/tools/sandbox),
 [Paddle webhook simulator](https://developer.paddle.com/webhooks/test-webhooks).
 "Not found in docs" means we looked and did not find it, not that it cannot be
@@ -56,6 +58,9 @@ done.*
 - **Stripe test clocks.** Advance a subscription through trials, renewals and
   failed renewal payments without waiting. agnt has no clock you control; the
   `renewal-recovered` playbook moves the mock's clock forward inside its own run.
+- **PayPal's negative testing.** A `PayPal-Mock-Response` header makes the
+  sandbox return a named error, such as `INSTRUMENT_DECLINED`, against the real
+  API.
 - **Paddle's simulator scenarios.** Paddle's webhook simulator can send
   multi-event subscription scenarios, including payment failure and dunning
   exhaustion.
@@ -122,13 +127,39 @@ Approve it with `agnt allow`, restart your app's script, and point your Stripe
 SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`; a live key is
 refused, and only Stripe's published test cards work. **Free first run:** pay
 with `4242 4242 4242 4242`, then ask your AI to read the call and the webhook
-your app received with `mocks {action: "log"}`. With Pro, describe your
-checkout in `.agnt/mocks/app.json` ([format](/features/mocks#playbooks)) and ask
-your AI to run a playbook:
+your app received with `mocks {action: "log"}`. With Pro, tell agnt how to start a checkout and read an order in
+`.agnt/mocks/app.json` ([full format](/features/mocks#playbooks)):
+
+```json
+{
+  "checkout": { "method": "POST", "path": "/api/checkout", "body": { "sku": "mug" } },
+  "order_id": "order.id",
+  "order": {
+    "path": "/api/orders/{order}",
+    "field": "status",
+    "values": { "paid": ["paid"], "unpaid": ["pending"] }
+  }
+}
+```
+
+Then ask your AI to run a playbook:
 
 ```text
 mocks {action: "run", id: "charge-timeout-retry"}
 mocks {action: "report"}
+```
+
+Each check in the report has a name, a result, what agnt saw and why it
+matters. For an app that sends a fresh idempotency key on its retry, one check
+reads (the `saw` value depends on your app):
+
+```json
+{
+  "name": "The retry carries the same idempotency key",
+  "result": "failed",
+  "saw": "…",
+  "why": "Without the same key the provider cannot tell a retry from a new payment, and does the work twice."
+}
 ```
 
 The basic Stripe mock is free; declines, 3-D Secure, subscriptions, the other

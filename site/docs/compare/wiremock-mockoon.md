@@ -21,10 +21,10 @@ WireMock beside it for everything else.
 | | WireMock | Mockoon | Prism | stripe-mock | agnt |
 |---|---|---|---|---|---|
 | Mocks any HTTP API | Yes | Yes | Yes, from OpenAPI | Stripe only | Your own, from a JSON file; plus 13 built-in providers |
-| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | Mock samples | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency, bounces, test cards |
+| Built-in provider behaviour | Templates (the library includes Stripe and PayPal) | Mock samples | From the OpenAPI document | Stripe's OpenAPI fixtures, stateless | Stateful mocks with provider rules: idempotency keys and test cards (free for a plain Stripe payment); declines, bounces and other gateways *(Pro)* |
 | State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
-| Webhooks and callbacks | Yes | Yes | No | No | Provider webhooks, signed where the provider signs them |
-| Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | No | No | Error statuses, latency, dropped requests, lost responses *(Pro)* |
+| Webhooks and callbacks | Yes | Yes | OpenAPI callbacks | Not found in docs | Provider webhooks, signed where the provider signs them |
+| Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | Not found in docs | Not found in docs | Error statuses, latency, dropped requests, lost responses *(Pro)* |
 | What you can verify | Requests made to the mock | Request log | Requests and responses against the OpenAPI document | No | Call and webhook log with your app's answers; playbooks also check your app's resulting state *(Pro)* |
 | Record and playback | Yes | Yes | No | No | No |
 | GUI | WireMock Cloud | Desktop app | No | No | Panel tab in the browser, plus your AI via MCP |
@@ -36,7 +36,8 @@ WireMock beside it for everything else.
 [WireMock templates](https://www.wiremock.io/templates),
 [WireMock Cloud chaos](https://www.wiremock.io/post/testing-api-client-code-resiliency-with-wiremock-cloud),
 [Mockoon features](https://mockoon.com/features/),
-[Prism](https://github.com/stoplightio/prism),
+[Prism](https://github.com/stoplightio/prism) and its
+[callbacks guide](https://github.com/stoplightio/prism/blob/master/docs/guides/04-callbacks.md),
 [stripe-mock](https://github.com/stripe/stripe-mock).*
 
 ## When WireMock or Mockoon is the better choice
@@ -71,8 +72,8 @@ so a coding assistant can drive it too.
   reactivated *(Pro)*. Writing that as stubs means modelling the bounce list yourself.
 
 - **You want to lose an answer** *(Pro)*. A `lost_response` fault lets the
-  mock do the work, then drops the connection: the charge or email really
-  happened, and your app sees only a failure. WireMock can reset a connection
+  mock do the work, then drops the connection: the mock has stored the charge
+  or captured the email, and your app sees only a failure. WireMock can reset a connection
   and keep scenario state, so you can build this, but you script both halves
   yourself: the stored result and the dropped reply.
 
