@@ -64,6 +64,19 @@ The client's state is checked, not just its calls: the playbooks (`internal/mock
 
 Each gateway gets a coverage contract (`docs/mocks/<gateway>-coverage.md`) listing these cases with their triggers, evidence and tests, in the shape of the Postmark one.
 
+## Flows that go through an email or text link
+
+Sign-up verification, magic-link sign-in, password reset, double opt-in, invites, "pay this invoice" links, receipts and SMS codes are flows the app owns but the user finishes from their inbox. The email and SMS mocks, together with the outbox, must make every one of them face the real-world ways these break, and the playbooks must follow the link the way a person (or a mail scanner) would and check the app's state afterwards:
+
+- **The message never arrives**, arrives late, or arrives after a newer one, so the old link is used after a resend. The app must offer a resend and refuse superseded tokens.
+- **The link is opened twice, or by a mail scanner first.** Security scanners and link previews GET every link before the person does. A GET must not consume a one-time token or complete the action. Confirming takes a deliberate step.
+- **The link is opened somewhere else:** another browser or device with no session, logged in as someone else, or after the session expired. The app must handle each without leaking or mixing accounts.
+- **The token expires,** is malformed or truncated (line-wrapped by the mail client, or a tracking-redirect wrapper such as Postmark `TrackLinks`), or is reused after success.
+- **The address bounces** or is suppressed, so the flow can never finish by email. The app must surface it rather than wait forever.
+- **Resend abuse.** Rate limits on resend, and enumeration: the reply must not reveal whether an account exists.
+
+Each of these needs a trigger, evidence and a test, like any other edge case. Each also needs a buggy-app variant the playbook catches: one that consumes the token on GET, one that trusts any link, one that leaks existence. The outbox already sanitises and shows links (`internal/outbox/view.go`). A playbook step that opens a captured link does so through the dev proxy, as a scanner (no cookies, HEAD then GET) or as the user (with or without the session).
+
 ## Reference
 
 `docs/mocks/postmark-coverage.md` is the worked example of a coverage contract. Write one in the same shape for each mock as its edge-case coverage is brought up to this standard.
