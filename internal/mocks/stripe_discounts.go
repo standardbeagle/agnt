@@ -349,7 +349,7 @@ func (s *stripe) draftInvoice(cus object, cur, why string, sub object) object {
 		"post_payment_credit_notes_amount": 0, "pre_payment_credit_notes_amount": 0, "receipt_number": nil, "rendering": nil, "shipping_cost": nil, "shipping_details": nil,
 		"starting_balance": toInt(cus["balance"]), "statement_descriptor": nil, "status": "draft",
 		"status_transitions": object{"finalized_at": nil, "marked_uncollectible_at": nil, "paid_at": nil, "voided_at": nil},
-		"subtotal":           0, "subtotal_excluding_tax": 0, "test_clock": nil, "total": 0, "total_discount_amounts": []any{}, "total_excluding_tax": 0,
+		"subtotal":           0, "subtotal_excluding_tax": 0, "test_clock": orNil(str(cus["test_clock"])), "total": 0, "total_discount_amounts": []any{}, "total_excluding_tax": 0,
 		"total_pretax_credit_amounts": []any{}, "total_taxes": []any{}, "webhooks_delivered_at": nil, "_pi": nil, "_sub": nil,
 		"_payments": object{"object": "list", "has_more": false, "url": "/v1/invoice_payments", "data": []any{}}}
 	if sub != nil {
@@ -753,7 +753,7 @@ func (s *stripe) invoiceLines(q *Req) Reply {
 func (s *stripe) newItem(cus, cur, desc string, amount, qty int64, price, sub object, start, end int64, proration bool) object {
 	it := object{"id": s.id("ii_"), "object": "invoiceitem", "amount": amount, "currency": cur, "customer": cus, "customer_account": nil, "date": s.now(), "description": orNil(desc),
 		"discountable": !proration && amount > 0, "discounts": []any{}, "invoice": nil, "livemode": false, "metadata": object{}, "net_amount": amount, "parent": nil,
-		"period": object{"start": start, "end": end}, "pricing": nil, "proration": proration, "quantity": qty, "quantity_decimal": str(float64(qty)), "tax_rates": []any{}, "test_clock": nil}
+		"period": object{"start": start, "end": end}, "pricing": nil, "proration": proration, "quantity": qty, "quantity_decimal": str(float64(qty)), "tax_rates": []any{}, "test_clock": orNil(s.lineOf(cus))}
 	if price != nil {
 		it["pricing"] = object{"type": "price_details", "price_details": object{"price": price["id"], "product": price["product"]}, "unit_amount_decimal": price["unit_amount_decimal"]}
 	}

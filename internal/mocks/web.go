@@ -146,8 +146,13 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds), and advance_time (by: seconds or a duration such as 3d); postmark has %s", service, event, pmEvents)
 	}
 	st, _ := srv.prov.(*stripe)
+	if st != nil && event == "retry_settings" {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return st.retrySettingsEvent(params)
+	}
 	if st == nil || event != "dispute" && event != "renew" {
-		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds), and advance_time (by: seconds or a duration such as 3d); stripe also has dispute (charge, reason) and renew (subscription; retries_exhausted: true ends a past_due one's dunning with outcome cancel, unpaid or past_due, the three settings Stripe offers)", service, event)
+		return nil, fmt.Errorf("%s has no event %q. Every service has redeliver (event_id), webhooks_hold and webhooks_release (order: sent or reverse, delay_seconds), and advance_time (by: seconds or a duration such as 3d); stripe also has retry_settings (days: up to three retries, each some days after the last, or leave it out for Smart Retries; outcome: cancel, unpaid or past_due), dispute (charge, reason) and renew (subscription; retries_exhausted: true ends a past_due one's dunning with outcome cancel, unpaid or past_due, the three settings Stripe offers)", service, event)
 	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
@@ -175,6 +180,7 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		return map[string]any{"subscription": st.out(sub, nil)}, nil
 	}
 	// The subscription's own period moves on; the mock's clock does not.
+	defer st.planSub(sub)
 	if bad := st.renew(sub); bad != nil {
 		return map[string]any{"subscription": st.out(sub, nil), "declined": dig(bad.Body, "error", "message"), "at": time.Now().UTC()}, nil
 	}

@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -55,8 +56,18 @@ func (s *stripe) setCustomer(q *Req, c object) *Reply {
 }
 
 func (s *stripe) createCustomer(q *Req) Reply {
+	clock, bad := s.clockCustomer(q)
+	if bad != nil {
+		return *bad
+	}
+	if clock != nil {
+		defer s.on(str(clock["id"]))()
+	}
 	before := len(s.order)
 	c := s.newCustomer(s.id("cus_"))
+	if clock != nil {
+		c["test_clock"] = clock["id"]
+	}
 	if bad := s.setCustomer(q, c); bad != nil {
 		s.forget(before)
 		return *bad
@@ -576,7 +587,7 @@ func (s *stripe) newSub(cus string, items []any, pm string, trial int) object {
 		"items":          object{"object": "list", "data": data, "has_more": false, "url": "/v1/subscription_items?subscription=" + id},
 		"latest_invoice": nil, "livemode": false, "metadata": object{}, "next_pending_invoice_item_invoice": nil, "on_behalf_of": nil, "pause_collection": nil,
 		"payment_settings":              object{"payment_method_options": nil, "payment_method_types": nil, "save_default_payment_method": "off"},
-		"pending_invoice_item_interval": nil, "pending_setup_intent": nil, "pending_update": nil, "schedule": nil, "start_date": now, "status": "incomplete", "test_clock": nil,
+		"pending_invoice_item_interval": nil, "pending_setup_intent": nil, "pending_update": nil, "schedule": nil, "start_date": now, "status": "incomplete", "test_clock": orNil(s.lineOf(cus)),
 		"transfer_data": nil, "trial_end": te, "trial_settings": object{"end_behavior": object{"missing_payment_method": "create_invoice"}}, "trial_start": ts})
 }
 
@@ -594,6 +605,19 @@ func (s *stripe) createSub(q *Req) Reply {
 	}
 	if cus == "" {
 		return s.missing("customer")
+	}
+	if line := s.lineOf(cus); line != "" {
+		defer s.on(line)()
+		if len(s.subsOf(cus)) >= clockSubs {
+			return s.err(400, "invalid_request_error", "", "customer", fmt.Sprintf("A customer on a test clock can have at most %d subscriptions.", clockSubs))
+		}
+	}
+	missingPM := "create_invoice"
+	if v := dig(asMap(s.arg(q, "trial_settings")), "end_behavior", "missing_payment_method"); v != nil {
+		missingPM = str(v)
+		if missingPM != "cancel" && missingPM != "pause" && missingPM != "create_invoice" {
+			return s.err(400, "invalid_request_error", "", "trial_settings[end_behavior][missing_payment_method]", "Invalid trial_settings[end_behavior][missing_payment_method]: must be one of cancel, create_invoice, or pause")
+		}
 	}
 	items := asList(s.arg(q, "items"))
 	if len(items) == 0 {
@@ -658,6 +682,7 @@ func (s *stripe) createSub(q *Req) Reply {
 	}
 	before := len(s.order)
 	sub := s.newSub(cus, items, pm, int(trial))
+	sub["trial_settings"] = object{"end_behavior": object{"missing_payment_method": missingPM}}
 	s.meta(q, sub)
 	sub["description"] = orNil(s.text(q, "description"))
 	if s.text(q, "cancel_at_period_end") == "true" {
@@ -683,6 +708,7 @@ func (s *stripe) createSub(q *Req) Reply {
 			sub["pending_setup_intent"] = si["id"]
 			s.emit("setup_intent.created", si, nil)
 		}
+		s.planSub(sub)
 		return s.done(q, sub)
 	}
 	if bad := s.startSub(sub, false); bad != nil && behaviour == "error_if_incomplete" {
@@ -690,6 +716,7 @@ func (s *stripe) createSub(q *Req) Reply {
 		s.endSub(sub)
 		return *bad
 	}
+	s.planSub(sub)
 	return s.done(q, sub)
 }
 
@@ -727,13 +754,17 @@ func (s *stripe) invoiceFailed(pi object) {
 		return
 	}
 	inv["attempted"], inv["attempt_count"] = true, toInt(inv["attempt_count"])+1
-	if inv["billing_reason"] == "subscription_cycle" {
-		inv["next_payment_attempt"] = s.now() + 3*86400
-	}
+	// The next retry is on the invoice when invoice.payment_failed is sent
+	// (docs.stripe.com/billing/revenue-recovery/smart-retries).
+	exhausted := inv["billing_reason"] == "subscription_cycle" && s.dunning(inv, pi)
 	s.emit("invoice.payment_failed", inv, nil)
-	if sub := s.objs[str(inv["_sub"])]; sub != nil && sub["status"] == "active" {
+	sub := s.objs[str(inv["_sub"])]
+	if sub != nil && sub["status"] == "active" {
 		sub["status"] = "past_due"
 		s.emit("customer.subscription.updated", sub, object{"status": "active"})
+	}
+	if exhausted && sub != nil {
+		s.exhausted(sub)
 	}
 }
 
@@ -786,6 +817,7 @@ func (s *stripe) updateSub(q *Req) Reply {
 	if sub == nil {
 		return s.noSuch("subscription", id, "")
 	}
+	defer s.on(str(sub["test_clock"]))()
 	if sub["status"] == "canceled" {
 		return s.err(400, "invalid_request_error", "", "", "A canceled subscription can only update its cancellation_details and metadata.")
 	}
@@ -848,6 +880,7 @@ func (s *stripe) updateSub(q *Req) Reply {
 		s.payInvoice(s.subInvoice(sub, "subscription_update", true), s.subPM(sub), true, false)
 	}
 	s.emit("customer.subscription.updated", sub, prev)
+	s.planSub(sub)
 	return s.done(q, sub)
 }
 
@@ -867,6 +900,7 @@ func (s *stripe) cancelSub(q *Req) Reply {
 	if sub == nil || sub["status"] == "canceled" {
 		return s.noSuch("subscription", id, "")
 	}
+	defer s.on(str(sub["test_clock"]))()
 	for _, k := range []string{"prorate", "invoice_now"} {
 		if s.text(q, k) == "true" {
 			return s.Fail(q, FailUnsupported, 501, "agnt mock: "+k+" when cancelling a subscription is not supported")
@@ -892,6 +926,7 @@ func (s *stripe) payInvoiceOp(q *Req) Reply {
 	if inv == nil {
 		return s.noSuch("invoice", q.Path["invoice"], "")
 	}
+	defer s.on(s.lineOf(str(inv["customer"])))()
 	if inv["status"] == "draft" {
 		s.finalize(inv)
 	}

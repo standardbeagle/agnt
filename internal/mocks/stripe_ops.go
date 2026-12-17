@@ -25,7 +25,14 @@ func (s *stripe) listOp(kind, url string, filters ...string) func(*Req) Reply {
 				want[f] = v
 			}
 		}
+		// List calls leave out what test clocks made unless the query names a
+		// clause that reaches it: the customer, the subscription or the clock
+		// (docs.stripe.com/billing/testing/test-clocks/api-advanced-usage).
+		clause := want["customer"] != "" || want["subscription"] != "" || want["test_clock"] != ""
 		return s.list(q, kind, url, func(o object) bool {
+			if !clause && o["test_clock"] != nil && (kind == "customer" || kind == "subscription" || kind == "invoice") {
+				return false
+			}
 			for f, v := range want {
 				if f == "subscription" {
 					if str(o["_sub"]) != v {
@@ -93,7 +100,7 @@ func (s *stripe) Ops() []Op {
 		{Method: "POST", Path: "/v1/disputes/{dispute}/close", Do: s.closeDispute, Pro: true},
 
 		{Method: "POST", Path: "/v1/customers", Do: s.createCustomer},
-		{Method: "GET", Path: "/v1/customers", Do: s.listOp("customer", "/v1/customers", "email")},
+		{Method: "GET", Path: "/v1/customers", Do: s.listOp("customer", "/v1/customers", "email", "test_clock")},
 		{Method: "GET", Path: "/v1/customers/{customer}", Do: s.getOp("customer", "customer"), Note: "A deleted customer is not found; Stripe returns a deleted stub."},
 		{Method: "POST", Path: "/v1/customers/{customer}", Do: s.updateCustomer},
 		{Method: "DELETE", Path: "/v1/customers/{customer}", Do: s.deleteCustomer},
@@ -116,8 +123,13 @@ func (s *stripe) Ops() []Op {
 
 		// Subscriptions, invoices, invoice items and the billing portal are
 		// Stripe depth beyond a plain payment: Pro.
+		{Method: "POST", Path: "/v1/test_helpers/test_clocks", Do: s.createClock, Pro: true, Note: "Up to three customers, three subscriptions each."},
+		{Method: "GET", Path: "/v1/test_helpers/test_clocks", Do: s.listOp(clockKind, "/v1/test_helpers/test_clocks"), Pro: true},
+		{Method: "GET", Path: "/v1/test_helpers/test_clocks/{test_clock}", Do: s.getOp(clockKind, "test_clock"), Pro: true},
+		{Method: "DELETE", Path: "/v1/test_helpers/test_clocks/{test_clock}", Do: s.deleteClock, Pro: true, Note: "Deletes the clock's customers and subscriptions."},
+		{Method: "POST", Path: "/v1/test_helpers/test_clocks/{test_clock}/advance", Do: s.advanceClock, Pro: true, Note: "Advancing for about 1.5 seconds, then ready. Runs renewals, trial ends and retries in time order."},
 		{Method: "POST", Path: "/v1/subscriptions", Do: s.createSub, Pro: true, Note: "No taxes or send_invoice."},
-		{Method: "GET", Path: "/v1/subscriptions", Do: s.listOp("subscription", "/v1/subscriptions", "customer", "status"), Pro: true},
+		{Method: "GET", Path: "/v1/subscriptions", Do: s.listOp("subscription", "/v1/subscriptions", "customer", "status", "test_clock"), Pro: true},
 		{Method: "GET", Path: "/v1/subscriptions/{subscription_exposed_id}", Do: s.getOp("subscription", "subscription_exposed_id"), Pro: true},
 		{Method: "POST", Path: "/v1/subscriptions/{subscription_exposed_id}", Do: s.updateSub, Pro: true},
 		{Method: "DELETE", Path: "/v1/subscriptions/{subscription_exposed_id}", Do: s.cancelSub, Pro: true},

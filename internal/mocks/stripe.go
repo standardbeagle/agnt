@@ -34,6 +34,11 @@ type stripe struct {
 	secret string
 	// used collects the parameters the running operation acts on.
 	used map[string]bool
+	// at is a test clock's frozen time while its objects are worked on
+	// (stripe_clock.go); 0 means the shared mock clock.
+	at int64
+	// retry is the account's retry schedule for failed renewals.
+	retry retrySettings
 }
 
 func newStripe(srv *Server) Provider {
@@ -81,6 +86,7 @@ func (s *stripe) Env() [][2]string {
 
 func (s *stripe) Reset() {
 	s.objs, s.order, s.events, s.gone = map[string]object{}, nil, nil, map[string]object{}
+	s.at, s.retry = 0, retrySettings{outcome: "cancel"}
 	s.seed()
 }
 
@@ -374,7 +380,6 @@ func (s *stripe) expand(v any, path []string) {
 // --- objects ----------------------------------------------------------
 
 func (s *stripe) id(prefix string) string { return prefix + s.srv.set.ids.str(alnum, 24) }
-func (s *stripe) now() int64              { return s.srv.set.Now().Unix() }
 
 func (s *stripe) keep(o object) object {
 	id := str(o["id"])
