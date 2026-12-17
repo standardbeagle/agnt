@@ -422,3 +422,101 @@ func TestCustomMockRound1Fixes(t *testing.T) {
 	}
 	r.must(r.do("m", "GET", "/f", ""), 200)
 }
+
+func openRecordedMock(t *testing.T, sc *replaytest.Scenario) (*rig, *FromRecordingResult) {
+	t.Helper()
+	dir := t.TempDir()
+	saveScenario(t, dir, sc)
+	res, err := FromRecording(FromRecordingInput{Dir: dir, Scenario: sc.Name, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := Open(Options{ProjectDir: dir, Services: []ServiceConfig{{Name: "shop", File: res.File}}, Warn: func(_, m string) { t.Error(m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(set.Close)
+	return &rig{t: t, set: set}, res
+}
+
+func TestFromRecordingTwoFields(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	cases := []struct {
+		body  string
+		price float64
+	}{
+		{`{"plan":"basic","period":"month"}`, 5},
+		{`{"plan":"basic","period":"year"}`, 50},
+		{`{"plan":"pro","period":"month"}`, 19},
+		{`{"plan":"pro","period":"year"}`, 190},
+	}
+	for _, c := range cases {
+		rec(sc, weather, "POST", "/v1/price", "", c.body, 200, nil, string(jsonBytes(map[string]float64{"price": c.price})))
+	}
+	r, _ := openRecordedMock(t, sc)
+	// Ask in reverse order so a sequence cannot pass.
+	for i := len(cases) - 1; i >= 0; i-- {
+		c := cases[i]
+		if got := r.must(r.do("shop", "POST", "/v1/price", c.body), 200); got["price"] != c.price {
+			t.Errorf("%s: got %v, want price %v", c.body, got, c.price)
+		}
+	}
+	r.must(r.do("shop", "POST", "/v1/price", `{"plan":"basic","period":"week"}`), 501)
+}
+
+func TestFromRecordingNestedEcho(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	rec(sc, weather, "POST", "/v1/order", "", `{"customer":{"name":"Zed Quinn","ref":"CUST-0042"},"qty":12345}`, 200, nil, `{"name":"Zed Quinn","ref":"CUST-0042","qty":12345,"text":"12345"}`)
+	rec(sc, weather, "POST", "/v1/small", "", `{"qty":123}`, 200, nil, `{"qty":123}`)
+	r, _ := openRecordedMock(t, sc)
+	got := r.must(r.do("shop", "POST", "/v1/order", `{"customer":{"name":"Ada Lee","ref":"CUST-0077"},"qty":67890}`), 200)
+	if got["name"] != "Ada Lee" || got["ref"] != "CUST-0077" || got["qty"] != 67890.0 || got["text"] != "12345" {
+		t.Error(got)
+	}
+	if got := r.must(r.do("shop", "POST", "/v1/small", `{"qty":456}`), 200); got["qty"] != 123.0 {
+		t.Error(got)
+	}
+}
+
+func TestFromRecordingHeaderGuess(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	rec(sc, weather, "GET", "/v1/greeting", "", "", 200, nil, `{"hello":"Hello"}`)
+	rec(sc, weather, "GET", "/v1/greeting", "", "", 200, nil, `{"hello":"Bonjour"}`)
+	_, res := openRecordedMock(t, sc)
+	g := strings.Join(res.Guesses, "\n")
+	if !strings.Contains(g, "may depend on request headers, which recordings do not keep") || !strings.Contains(g, "when.header by hand") {
+		t.Errorf("guesses: %v", res.Guesses)
+	}
+}
+
+func TestFromRecordingPairLimit(t *testing.T) {
+	sc := &replaytest.Scenario{Name: "rec", Version: replaytest.ScenarioVersion, Blobs: map[string]string{}}
+	// Ten constant fields plus the optional query field and the body field.
+	common := "a=1&b=1&c=1&d=1&e=1&f=1&g=1&h=1&i=1&j=1"
+	for _, path := range []string{"/twelve", "/thirteen"} {
+		query := common
+		if path == "/thirteen" {
+			query += "&k=1"
+		}
+		rec(sc, weather, "POST", path, query, `{"plan":"basic"}`, 200, nil, `{"price":5}`)
+		rec(sc, weather, "POST", path, query, `{"plan":"pro"}`, 200, nil, `{"price":19}`)
+		rec(sc, weather, "POST", path, query+"&annual=yes", `{"plan":"pro"}`, 200, nil, `{"price":190}`)
+	}
+	r, _ := openRecordedMock(t, sc)
+	if got := r.must(r.do("shop", "POST", "/twelve?annual=yes", `{"plan":"pro"}`), 200); got["price"] != 190.0 {
+		t.Error(got)
+	}
+	r.must(r.do("shop", "POST", "/twelve?annual=yes", `{"plan":"basic"}`), 501)
+	if got := r.must(r.do("shop", "POST", "/thirteen?annual=yes", `{"plan":"pro"}`), 200); got["price"] != 5.0 {
+		t.Errorf("expected recorded order above the pair limit, got %v", got)
+	}
+}
+
+func TestFromRecordingEchoPaths(t *testing.T) {
+	req := requestFields(`{"z":"same","longName":"same","a":{"b":{"c":{"qty":1234,"d":{"x":"deep"}}},"x":"same"},"bad.key":{"x":"invalid"},"list":[{"x":"array"}]}`)
+	response := []any{"same", json.Number("1234"), json.Number("1234.0"), "deep", "invalid", "array"}
+	got := templateEchoes(response, req)
+	if s := string(jsonBytes(got)); s != `["{{body.longName}}","{{body.a.b.c.qty}}",1234.0,"deep","invalid","array"]` {
+		t.Error(s)
+	}
+}

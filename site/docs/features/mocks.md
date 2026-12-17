@@ -183,16 +183,19 @@ agnt can write the file for you from traffic it recorded: a
 mocks {action: "from_recording", service: "weather", scenario: "checkout", origin: "https://api.weather.example"}
 ```
 
-It takes one API's calls (a third-party origin the page called, or `app` for
-the app's own API), groups them by method and path, with ids as `:id`
-parameters, and works out what tells their answers apart: the id itself (a
-flow recording keeps it; a replay test scenario keeps only `:id`), a query
-value or its absence (a first page without a cursor), a JSON or form body
-field, or failing all of those the order they came in. Fields whose values
-change on every call (`ts`, a request id, a nonce) never decide. A top-level
-string field the request sent (4 characters or more) that comes back in the
-answer becomes a `{{body.x}}` placeholder; numbers and nested fields stay as
-recorded.
+Set `origin` to a third-party origin the page called or to `app` for the
+app's own API. agnt groups its calls by method and path. It looks for a path id,
+query value or JSON or form field that explains which answer to give.
+A missing field can matter too, as on a first page without a cursor.
+Flows keep path ids, while replay tests keep only `:id`. agnt skips fields
+that change on every call, such as timestamps and nonces. If no single field
+works and there are at most 12 candidates, agnt tries pairs. If neither
+works, the mock gives the answers in recorded order.
+
+When a JSON response repeats a request body value, agnt can replace it with
+a placeholder such as `{{body.customer.name}}`. It looks up to four fields
+deep in objects, skipping arrays. Strings need at least four characters
+and numbers need at least four digits.
 
 - Everything is redacted again with agnt's built-in rules, even when the
   project turned them off for replay tests, because the file is meant to be
@@ -213,9 +216,18 @@ recorded.
 What it can record is what agnt's proxy sees. A replay test scenario holds the
 app's own API and the calls the page made to other origins; a flow recording
 holds the app's own API only. Calls your server makes to a provider do not pass
-through agnt, and agnt's mocks never forward to a real provider. Credentials
-and email addresses are replaced; names, phone numbers and postal addresses are
-not detected, so read the file before you commit it.
+through agnt, and agnt's mocks never forward to a real provider.
+
+#### Check it before you turn it on
+
+Read `guesses`, `left_out` and `headers_dropped` to see what might differ.
+Credentials and email addresses are already replaced, but names, phone
+numbers and postal addresses are not detected: search the file for them and
+remove any before you commit it.
+Name the file in `.agnt.kdl` and run `agnt allow`.
+Call `mocks {action: "status"}`. If the file fails to load, look for
+`Not usable yet: <reason>`.
+Send one recorded request to the mock and compare its answer with the recording.
 
 ## Playbooks: what if it fails? {#playbooks}
 

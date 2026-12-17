@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -434,43 +435,23 @@ func buildRoutes(calls []exchange) (routes []customRoute, left, droppedHeaders, 
 			}
 			continue
 		}
-		if field, vals := splitBy(g.calls, keys, pathValue); field != "" {
-			routes = append(routes, conditional(base, g.calls, answers, vals, func(r *customRoute, v string) {
-				r.When = &customWhen{Path: map[string]string{field: v}}
-			})...)
-			guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded %s values; another one gets 501", g.method, g.path, len(distinct), field))
+		if fields := splitBy(g.calls, keys, len(distinct)); len(fields) > 0 {
+			routes = append(routes, conditional(base, answers, keys, fields)...)
+			if len(fields) == 2 {
+				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded combinations of %s.%s and %s.%s; another combination gets 501", g.method, g.path, len(distinct), fields[0].source, fields[0].name, fields[1].source, fields[1].name))
+			} else if fields[0].source == "path" {
+				guesses = append(guesses, fmt.Sprintf("%s %s: answers only the %d recorded %s values; another one gets 501", g.method, g.path, len(distinct), fields[0].name))
+			}
 			continue
 		}
-		if field, vals := splitBy(g.calls, keys, queryValue); field != "" {
-			routes = append(routes, conditional(base, g.calls, answers, vals, func(r *customRoute, v string) {
-				if v == absentValue {
-					r.When = &customWhen{Absent: []string{"query." + field}}
-				} else {
-					r.When = &customWhen{Query: map[string]string{field: v}}
-				}
-			})...)
-			continue
-		}
-		if field, vals := splitBy(g.calls, keys, bodyValue); field != "" {
-			routes = append(routes, conditional(base, g.calls, answers, vals, func(r *customRoute, v string) {
-				if v == absentValue {
-					r.When = &customWhen{Absent: []string{"body." + field}}
-					return
-				}
-				var x any
-				_ = json.Unmarshal([]byte(v), &x)
-				r.When = &customWhen{Body: map[string]any{field: x}}
-			})...)
-			continue
-		}
-		// Nothing the recording kept tells them apart: answer in recorded
+		// No matching condition was found: answer in recorded
 		// order, a call recorded twice in a row taking two turns, the last
 		// repeating. Said so, since the real API answered by something else.
-		why := "nothing in the requests the recording kept tells them apart"
+		why := "agnt found no condition that tells them apart"
 		if strings.Contains(g.path, ":") && g.calls[0].rawPath == "" {
 			why = "they may differ by the id in the path, which this recording keeps only as :id"
 		}
-		guesses = append(guesses, fmt.Sprintf("%s %s: %d different answers come in recorded order, whatever is asked: %s", g.method, g.path, len(distinct), why))
+		guesses = append(guesses, fmt.Sprintf("%s %s: %d different answers come in recorded order, whatever is asked: %s. Answers may depend on request headers, which recordings do not keep. Add when.header by hand if needed.", g.method, g.path, len(distinct), why))
 		r := base
 		for i, a := range answers {
 			if g.calls[i].hits > 20 {
@@ -508,17 +489,41 @@ func hasQueryOrBody(calls []exchange) bool {
 // absentValue stands for a field a call did not send.
 const absentValue = "\x00absent"
 
-func conditional(base customRoute, calls []exchange, answers []customAnswer, vals []string, set func(*customRoute, string)) []customRoute {
+type splitField struct {
+	source, name string
+	values       []string
+}
+
+// Each distinct answer has exactly one matching combination of values.
+func conditional(base customRoute, answers []customAnswer, keys []answerKey, fields []splitField) []customRoute {
 	var out []customRoute
-	done := map[string]bool{}
-	for i := range calls {
-		if done[vals[i]] {
+	done := map[answerKey]bool{}
+	for i, key := range keys {
+		if done[key] {
 			continue
 		}
-		done[vals[i]] = true
+		done[key] = true
 		r := base
 		r.customAnswer = answers[i]
-		set(&r, vals[i])
+		w := &customWhen{Path: map[string]string{}, Query: map[string]string{}, Body: map[string]any{}}
+		for _, f := range fields {
+			v := f.values[i]
+			if v == absentValue {
+				w.Absent = append(w.Absent, f.source+"."+f.name)
+				continue
+			}
+			switch f.source {
+			case "path":
+				w.Path[f.name] = v
+			case "query":
+				w.Query[f.name] = v
+			case "body":
+				var x any
+				_ = json.Unmarshal([]byte(v), &x)
+				w.Body[f.name] = x
+			}
+		}
+		r.When = w
 		out = append(out, r)
 	}
 	return out
@@ -529,76 +534,87 @@ func conditional(base customRoute, calls []exchange, answers []customAnswer, val
 // into routes no later request ever matches.
 var volatileField = regexp.MustCompile(`(?i)^(_|t|ts|cb|v|ver|version|rev|time|timestamp|date|now|nonce|.*nonce|id|.*[_-]id|.*Id|.*ID|request.?id|trace.?id|idempotency.?key|.*_at|.*At)$`)
 
-// splitBy finds a field whose value, in every call, decides the answer: each
-// value always gets the same answer and each answer comes from one value, so
-// the routes it writes are the recording's answers, one each. Redacted values
-// and volatile fields never decide.
-func splitBy(calls []exchange, keys []answerKey, value func(exchange, string) (string, bool)) (string, []string) {
-	answers := map[answerKey]bool{}
-	for _, k := range keys {
-		answers[k] = true
-	}
-	cands := map[string]bool{}
-	for _, e := range calls {
-		for _, f := range fieldsOf(e, value) {
-			// A path parameter is an id by nature; it decides an answer only
-			// through the bijection below.
-			if _, isPath := value(e, "\x00path"); isPath || !volatileField.MatchString(f) {
-				cands[f] = true
+// splitBy prefers a single field to any pair, then path, query and body
+// fields in name order. Keep only enough columns for the bounded pair search.
+func splitBy(calls []exchange, keys []answerKey, distinct int) []splitField {
+	const maxPairFields = 12
+	var candidates []splitField
+	for _, src := range []struct {
+		name  string
+		value func(exchange, string) (string, bool)
+	}{{"path", pathValue}, {"query", queryValue}, {"body", bodyValue}} {
+		names := map[string]bool{}
+		for _, e := range calls {
+			switch src.name {
+			case "path":
+				for _, k := range pathNames(e) {
+					names[k] = true
+				}
+			case "query":
+				for k := range e.query {
+					names[k] = true
+				}
+			case "body":
+				for k, v := range requestFields(e.reqBody) {
+					switch v.(type) {
+					case string, float64, bool:
+						names[k] = true
+					}
+				}
+			}
+		}
+	fields:
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			// A path parameter is an id by nature.
+			if name == "" || src.name != "path" && volatileField.MatchString(name) {
+				continue
+			}
+			f := splitField{src.name, name, make([]string, len(calls))}
+			for i, e := range calls {
+				v, ok := src.value(e, name)
+				if !ok {
+					v = absentValue
+				}
+				// Redacted values and replaced emails cannot match the original request.
+				if strings.Contains(v, "[redacted") || strings.Contains(v, "agnt-redacted") || emailRe.MatchString(v) {
+					continue fields
+				}
+				f.values[i] = v
+			}
+			if decides(keys, distinct, f.values, nil) {
+				return []splitField{f}
+			}
+			if len(candidates) <= maxPairFields {
+				candidates = append(candidates, f)
 			}
 		}
 	}
-	names := make([]string, 0, len(cands))
-	for f := range cands {
-		names = append(names, f)
-	}
-	sort.Strings(names)
-	for _, f := range names {
-		vals := make([]string, len(calls))
-		byVal := map[string]answerKey{}
-		ok := true
-		for i, e := range calls {
-			v, has := value(e, f)
-			if !has {
-				v = absentValue
+	if len(candidates) <= maxPairFields {
+		for i, a := range candidates {
+			for _, b := range candidates[i+1:] {
+				if decides(keys, distinct, a.values, b.values) {
+					return []splitField{a, b}
+				}
 			}
-			// A redacted value is not the one the app sends, and an email
-			// is replaced in the file: neither can be a condition.
-			if strings.Contains(v, "[redacted") || strings.Contains(v, "agnt-redacted") || emailRe.MatchString(v) {
-				ok = false
-				break
-			}
-			if prev, seen := byVal[v]; seen && prev != keys[i] {
-				ok = false
-				break
-			}
-			byVal[v], vals[i] = keys[i], v
-		}
-		if ok && len(byVal) == len(answers) {
-			return f, vals
 		}
 	}
-	return "", nil
+	return nil
 }
 
-func fieldsOf(e exchange, value func(exchange, string) (string, bool)) []string {
-	var out []string
-	if _, ok := value(e, "\x00path"); ok {
-		return pathNames(e)
-	}
-	if _, ok := value(e, "\x00query"); ok {
-		for k := range e.query {
-			out = append(out, k)
+// Each combination must give one answer and each answer have one combination.
+func decides(keys []answerKey, distinct int, first, second []string) bool {
+	byValue := map[[2]string]answerKey{}
+	for i, key := range keys {
+		pair := [2]string{first[i], ""}
+		if second != nil {
+			pair[1] = second[i]
 		}
-		return out
-	}
-	for k, v := range requestFields(e.reqBody) {
-		switch v.(type) {
-		case string, float64, bool:
-			out = append(out, k)
+		if prev, seen := byValue[pair]; seen && prev != key {
+			return false
 		}
+		byValue[pair] = key
 	}
-	return out
+	return len(byValue) == distinct
 }
 
 // requestFields reads a JSON object or form body's top-level fields.
@@ -635,10 +651,7 @@ func pathNames(e exchange) []string {
 }
 
 func pathValue(e exchange, k string) (string, bool) {
-	if k == "\x00path" {
-		return "", true
-	}
-	if k == "\x00query" || e.rawPath == "" {
+	if e.rawPath == "" {
 		return "", false
 	}
 	tmpl, raw := strings.Split(pathParams(e.path), "/"), strings.Split(e.rawPath, "/")
@@ -655,12 +668,6 @@ func pathValue(e exchange, k string) (string, bool) {
 }
 
 func queryValue(e exchange, k string) (string, bool) {
-	if k == "\x00query" {
-		return "", true
-	}
-	if k == "\x00path" {
-		return "", false
-	}
 	v, ok := e.query[k]
 	if !ok || len(v) != 1 {
 		return "", false
@@ -669,9 +676,6 @@ func queryValue(e exchange, k string) (string, bool) {
 }
 
 func bodyValue(e exchange, k string) (string, bool) {
-	if k == "\x00query" || k == "\x00path" {
-		return "", false
-	}
 	v, ok := requestFields(e.reqBody)[k]
 	if !ok {
 		return "", false
@@ -743,23 +747,49 @@ func templateEchoes(v any, req map[string]any) any {
 	if len(req) == 0 {
 		return v
 	}
-	echo := map[string]string{}
-	keys := make([]string, 0, len(req))
-	for k := range req {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys) // two fields with one value: the first name wins, every run
-	for _, k := range keys {
-		if s, ok := req[k].(string); ok && len(s) >= echoMin && !strings.Contains(s, "redacted") && tmplName.MatchString(k) && echo[s] == "" {
-			echo[s] = "{{body." + k + "}}"
+	// string and json.Number keys stay distinct even with identical text.
+	echo := map[any]string{}
+	var collect func(map[string]any, string, int)
+	collect = func(obj map[string]any, prefix string, depth int) {
+		for name, value := range obj {
+			if !tmplName.MatchString(name) {
+				continue
+			}
+			path := prefix + name
+			switch x := value.(type) {
+			case map[string]any:
+				if depth < 4 {
+					collect(x, path+".", depth+1)
+				}
+				continue
+			case string:
+				if len(x) < echoMin || strings.Contains(x, "redacted") {
+					continue
+				}
+			case float64:
+				text := strconv.FormatFloat(x, 'f', -1, 64)
+				digits := len(strings.TrimPrefix(text, "-")) - strings.Count(text, ".")
+				if digits < echoMin {
+					continue
+				}
+				value = json.Number(text)
+			default:
+				continue
+			}
+			old := echo[value]
+			oldDepth := strings.Count(old, ".") + 1
+			if old == "" || depth < oldDepth || depth == oldDepth && path < old {
+				echo[value] = path
+			}
 		}
 	}
+	collect(req, "", 1)
 	var walk func(any) any
 	walk = func(v any) any {
 		switch t := v.(type) {
-		case string:
+		case string, json.Number:
 			if p, ok := echo[t]; ok {
-				return p
+				return "{{body." + p + "}}"
 			}
 		case map[string]any:
 			for k, x := range t {
