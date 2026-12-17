@@ -63,11 +63,11 @@ func (p *postmark) event(name string, params map[string]any) (any, error) {
 			return "", fmt.Errorf("there is no captured Postmark message %q", msgID)
 		}
 		r := strings.ToLower(bare(str(params["recipient"])))
-		if r == "" {
-			r = m.recipients[0]
+		if r == "" && len(m.delivered) > 0 {
+			r = m.delivered[0]
 		}
-		if !slices.Contains(m.recipients, r) {
-			return "", fmt.Errorf("%q is not a recipient of message %s", r, msgID)
+		if !slices.Contains(m.delivered, r) {
+			return "", fmt.Errorf("%q is not a recipient message %s was delivered to (an inactive recipient is skipped, so it cannot open, click or complain)", r, msgID)
 		}
 		return r, nil
 	}

@@ -28,6 +28,15 @@ func header(m outbox.Message, name string) string {
 	return ""
 }
 
+// pmMake makes standard templates with these aliases: a template send must
+// name a made template, as on Postmark.
+func (r *rig) pmMake(aliases ...string) {
+	r.t.Helper()
+	for _, a := range aliases {
+		r.must(r.postmark("POST", "/templates", `{"Name":"`+a+`","Alias":"`+a+`","Subject":"Template `+a+`","TextBody":"{{name}} {{link}}"}`), 200)
+	}
+}
+
 func pmCode(t *testing.T, p reply, status, code int) {
 	t.Helper()
 	if p.Code != status || p.JSON["ErrorCode"] != float64(code) {
@@ -40,6 +49,7 @@ func pmCode(t *testing.T, p reply, status, code int) {
 // Postmark is tested.
 func TestPostmarkTemplateSendCapturesAliasAndModel(t *testing.T) {
 	r := newFreeRig(t, "postmark")
+	r.pmMake("invitation")
 	ok := r.must(r.postmark("POST", "/email/withTemplate",
 		`{"From":"a@example.com","To":"ada@example.com","Cc":"c@example.com","ReplyTo":"help@example.com","Tag":"invite","MessageStream":"outbound","InlineCss":true,
 		  "TemplateAlias":"invitation","TemplateModel":{"name":"Ada","link":"https://x.test/i/1"},"Metadata":{"bifrost-event-id":"7"}}`), 200)
@@ -57,7 +67,7 @@ func TestPostmarkTemplateSendCapturesAliasAndModel(t *testing.T) {
 	if err := json.Unmarshal([]byte(header(m, pmModelHeader)), &model); err != nil || model["name"] != "Ada" || model["link"] != "https://x.test/i/1" {
 		t.Fatalf("model header %q does not carry the TemplateModel", header(m, pmModelHeader))
 	}
-	if m.Subject != "Template invitation" || !strings.Contains(m.Text, `"name":"Ada"`) || m.MessageID != str(ok["MessageID"]) {
+	if m.Subject != "Template invitation" || m.Text != "Ada https://x.test/i/1" || m.MessageID != str(ok["MessageID"]) {
 		t.Fatalf("captured message: subject %q text %q", m.Subject, m.Text)
 	}
 	if len(m.Cc) != 1 || m.ReplyTo != "help@example.com" {
@@ -67,6 +77,7 @@ func TestPostmarkTemplateSendCapturesAliasAndModel(t *testing.T) {
 
 func TestPostmarkTemplateSendErrors(t *testing.T) {
 	r := newRig(t, "postmark")
+	r.pmMake("welcome")
 	base := `"From":"a@example.com","To":"ada@example.com"`
 	cases := []struct {
 		name, body string
@@ -163,6 +174,7 @@ func TestPostmarkTemplateCreateRefusals(t *testing.T) {
 
 func TestPostmarkBatchWithTemplates(t *testing.T) {
 	r := newFreeRig(t, "postmark")
+	r.pmMake("w", "welcome", "reset")
 	p := r.postmark("POST", "/email/batchWithTemplates", `{"Messages":[
 		{"From":"a@example.com","To":"ada@example.com","TemplateAlias":"welcome","TemplateModel":{"n":1}},
 		{"From":"a@example.com","To":"bo@example.com","TemplateAlias":"welcome"},
@@ -190,6 +202,7 @@ func TestPostmarkBatchWithTemplates(t *testing.T) {
 // becomes inactive.
 func TestPostmarkInactiveRecipient(t *testing.T) {
 	r := newRig(t, "postmark")
+	r.pmMake("w", "welcome", "reset")
 	senderOf(r.set.servers["postmark"].prov).bounces = []string{"gone@example.com"}
 	r.must(r.postmark("POST", "/email", `{"From":"a@example.com","To":"gone@example.com","Subject":"s","TextBody":"t"}`), 200)
 	pmCode(t, r.postmark("POST", "/email/withTemplate", `{"From":"a@example.com","To":"Gone <gone@example.com>","TemplateAlias":"w","TemplateModel":{}}`), 422, 406)

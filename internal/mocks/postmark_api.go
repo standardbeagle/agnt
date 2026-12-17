@@ -31,6 +31,7 @@ type pmMessage struct {
 	from, subject, tag, stream string
 	to, cc                     []string
 	recipients                 []string // lower-cased bare addresses
+	delivered                  []string // the recipients that were not inactive
 	trackOpens                 bool
 	trackLinks                 string
 	events                     []object
@@ -588,7 +589,10 @@ func (p *postmark) activateBounce(q *Req) Reply {
 	before := object{}
 	maps.Copy(before, b.info)
 	stream := str(b.info["MessageStream"])
-	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason != "SpamComplaint" {
+	// Only the hard bounce's own suppression is lifted: an unsubscribe or a
+	// complaint on the same address stays (documented: deleting a HardBounce
+	// suppression is the equivalent of reactivating the bounce).
+	if s, ok := p.suppressedOn(stream, b.email); ok && s.Reason == "HardBounce" {
 		p.unsuppress(stream, b.email)
 		p.subscriptionChange(stream, b.email, "", false, "", "Customer")
 	}

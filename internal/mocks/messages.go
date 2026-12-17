@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"mime"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -543,7 +544,7 @@ func (p *postmark) Info() Info {
 			"Bounces happen at once; on Postmark they arrive about a minute after the send, after Transient delivery events. Hold and release the webhooks (mocks events webhooks_hold, webhooks_release) to test a late bounce",
 			"inboundError@bounce-testing.postmarkapp.com produces no bounce and spamcomplaint@ produces a HardBounce, as observed on sandbox; a real SpamComplaint comes from the spam_complaint mocks event",
 			"Sending to an archived message stream could not be observed (Postmark refused to archive a test stream); the mock has no archived streams",
-			"Template sends accept any TemplateAlias until a template is made with POST /templates; from then on an alias or id that names none is 1101, as on Postmark. A TemplateId must always name a made template",
+			"A template send must name a template made with POST /templates (as on Postmark, an unknown alias or id is 1101); an app whose templates live in Postmark's dashboard makes them through the API in its test setup",
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader,
 			"InlineCss is accepted and does nothing",
 			"The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message",
@@ -565,8 +566,8 @@ func (p *postmark) bodyLimit(path string) int {
 
 func (p *postmark) Ops() []Op {
 	return []Op{{Method: "POST", Path: "/email", Do: p.send}, {Method: "POST", Path: "/email/batch", Do: p.batch},
-		{Method: "POST", Path: "/email/withTemplate", Do: p.sendTemplate, Note: "Any alias until a template is made; see the limits above."},
-		{Method: "POST", Path: "/email/batchWithTemplates", Do: p.batchTemplates, Note: "Any alias until a template is made; see the limits above."},
+		{Method: "POST", Path: "/email/withTemplate", Do: p.sendTemplate},
+		{Method: "POST", Path: "/email/batchWithTemplates", Do: p.batchTemplates},
 		{Method: "POST", Path: "/templates", Do: p.createTemplate},
 		{Method: "POST", Path: "/templates/validate", Do: p.validateTemplate},
 		{Method: "GET", Path: "/templates", Do: p.listTemplates},
@@ -616,7 +617,7 @@ func (p *postmark) Fail(q *Req, why Failure, status int, msg string) Reply {
 }
 
 func (p *postmark) Before(q *Req) *Reply {
-	if len(q.Raw) > 0 && !strings.Contains(strings.ToLower(q.Header.Get("Content-Type")), "json") {
+	if mt, _, _ := mime.ParseMediaType(q.Header.Get("Content-Type")); len(q.Raw) > 0 && mt != "application/json" {
 		// Observed: Postmark answers 415 to a body without a JSON Content-Type.
 		r := pmErr(415, 0, "agnt mock: Postmark's API takes a JSON body (Content-Type: application/json); Postmark answers 415 Unsupported Media Type.")
 		return &r
@@ -658,6 +659,20 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	}
 	if !validAddr(str(m["From"])) {
 		return fail(300, "Invalid 'From' value: '"+clip(redact(str(m["From"])), 100)+"'.")
+	}
+	for _, k := range []string{"To", "Cc", "Bcc", "ReplyTo", "Subject", "Tag"} {
+		if v, ok := m[k]; ok && v != nil {
+			if _, isStr := v.(string); !isStr {
+				return fail(403, "Invalid request field(s): Request."+k+" (agnt mock: Postmark takes a string here; several addresses are comma-separated)")
+			}
+		}
+	}
+	for _, k := range []string{"TrackOpens", "InlineCss"} {
+		if v, ok := m[k]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return fail(403, "Invalid request field(s): Request."+k)
+			}
+		}
 	}
 	to, cc, bcc := addrs(m["To"]), addrs(m["Cc"]), addrs(m["Bcc"])
 	all := slices.Concat(to, cc, bcc)
@@ -715,6 +730,9 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 		meta = object{}
 	}
 	msg := p.record(id, m, at, to, cc, bcc)
+	for _, a := range active {
+		msg.delivered = append(msg.delivered, strings.ToLower(bare(a)))
+	}
 	for i, a := range active {
 		var e object
 		ev := object{"Recipient": bare(a), "Type": "Delivered", "ReceivedAt": pmTime(at), "Details": object{"DeliveryMessage": "smtp;250 2.0.0 OK (agnt mock)", "DestinationServer": "", "DestinationIP": ""}}
@@ -811,6 +829,11 @@ func (p *postmark) batch(q *Req) Reply {
 		mm := asMap(m)
 		if mm == nil {
 			out = append(out, object{"ErrorCode": 402, "Message": "Invalid JSON"})
+			continue
+		}
+		if len(jsonBytes(mm)) > 10<<20 {
+			// Postmark's documented limit is 10 MB per message, in a batch too.
+			out = append(out, object{"ErrorCode": 300, "Message": "agnt mock: this message is over 10 MB, Postmark's limit per message."})
 			continue
 		}
 		r, _ := p.one(q, mm)

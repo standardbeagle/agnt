@@ -115,6 +115,9 @@ func (s *Set) Trigger(service, event string, params map[string]any) (any, error)
 		return nil, fmt.Errorf("%q is not in the mocks block of .agnt.kdl. There are: %s", service, strings.Join(s.order, ", "))
 	}
 	if event == "redeliver" {
+		if !s.advanced() {
+			return nil, fmt.Errorf("redeliver (a webhook sent twice) %s", proGate)
+		}
 		e := s.hooks.find(service, str(params["event_id"]))
 		if e == nil {
 			return nil, fmt.Errorf("no event %q to send again: the mock keeps the newest %d", str(params["event_id"]), maxKept)
@@ -203,19 +206,11 @@ func (s *Set) webhookControl(service, event string, params map[string]any) (any,
 	if order == "reverse" {
 		slices.Reverse(held)
 	}
-	ids := []string{}
-	for _, e := range held {
-		ids = append(ids, e.Service+":"+e.ID)
+	queued, dropped := s.hooks.release(held, time.Duration(delay*float64(time.Second)))
+	out := map[string]any{"released": queued, "order": order, "delay_seconds": delay}
+	if len(dropped) > 0 {
+		out["dropped"] = dropped
+		out["note"] = "the delivery queue was full; the dropped events were not sent (see the delivery log)"
 	}
-	release := func() {
-		for _, e := range held {
-			s.hooks.enqueue(e)
-		}
-	}
-	if delay == 0 {
-		release()
-	} else {
-		time.AfterFunc(time.Duration(delay*float64(time.Second)), release)
-	}
-	return map[string]any{"released": ids, "order": order, "delay_seconds": delay}, nil
+	return out, nil
 }
