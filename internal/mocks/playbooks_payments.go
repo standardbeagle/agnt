@@ -102,7 +102,24 @@ func (g *gateway) intentOf(p *purchase) string {
 	return p.id
 }
 
-// charged is what the customer paid for a purchase, in minor units.
+// gross is what the customer was charged for a purchase, before any refund,
+// and how many successful charges that took.
+func (g *gateway) gross(p *purchase) (n int64, charges int) {
+	g.with(func() {
+		s := g.stripe()
+		pi := g.intentOf(p)
+		for _, o := range s.objs {
+			if o["object"] == "charge" && o["status"] == "succeeded" && o["payment_intent"] == pi {
+				n += toInt(o["amount"])
+				charges++
+			}
+		}
+	})
+	return n, charges
+}
+
+// charged is what the customer has paid for a purchase net of refunds, in
+// minor units.
 func (g *gateway) charged(p *purchase) (n int64) {
 	g.with(func() {
 		s := g.stripe()
@@ -128,7 +145,9 @@ func (r *Run) count(p *purchase, path string) (int64, string) {
 	v := dig(a.body, strings.Split(path, ".")...)
 	switch n := v.(type) {
 	case float64:
-		return int64(n), ""
+		if n == float64(int64(n)) {
+			return int64(n), ""
+		}
 	case string:
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil {
 			return i, ""
@@ -170,6 +189,7 @@ func processingThenFailed(r *Run) error {
 		}
 		r.tookAll(r.deliver(r.ours()))
 		r.quiet()
+		r.fulfilledTimes(p, "Nothing is fulfilled while the debit is processing", 0, "The goods went out while the money was still on its way, and it may never arrive.")
 		got, a := r.state(r.app.Order, p.vars)
 		switch {
 		case !a.ok():
@@ -197,6 +217,8 @@ func processingThenFailed(r *Run) error {
 		if c.paid {
 			got := r.orderIs(p, "paid")
 			r.check(c.check, got == "paid", got, "The money arrived and the order never completes.")
+			r.quiet()
+			r.fulfilledTimes(p, "The settled order is fulfilled once", 1, "The order shipped twice: once from payment_intent.succeeded and once from checkout.session.async_payment_succeeded, or not at all.")
 		} else {
 			r.quiet()
 			r.isNot(c.check, r.app.Order, p.vars, "paid", "The debit failed. The order is paid in the app, and no money came.")
@@ -249,10 +271,10 @@ func webhookForged(r *Run) error {
 	typ := "payment_intent.succeeded"
 	switch pi["object"] {
 	case "payment_intent":
-		pi["status"], pi["amount_received"] = "succeeded", pi["amount"]
+		pi["status"], pi["amount_received"], pi["latest_charge"] = "succeeded", pi["amount"], "ch_"+r.nonce+"forged"
 	case "checkout.session":
 		typ = "checkout.session.completed"
-		pi["status"], pi["payment_status"] = "complete", "paid"
+		pi["status"], pi["payment_status"], pi["payment_intent"] = "complete", "paid", "pi_"+r.nonce+"forged"
 	default:
 		return fmt.Errorf("the app made a %v", pi["object"])
 	}
@@ -260,6 +282,8 @@ func webhookForged(r *Run) error {
 		name, why string
 		sign      func([]byte) string
 	}{
+		{"The app refuses a webhook with no signature", "An app that verifies only when the header is there accepts anything sent without it.",
+			func([]byte) string { return "" }},
 		{"The app refuses a webhook with a bad signature", "Anyone who can reach the webhook URL can mark orders paid.",
 			func(b []byte) string { return stripeSig("whsec_not_the_secret", b, time.Now()) }},
 		{"The app refuses a stale webhook", "A signed event captured once can be replayed forever. Stripe's libraries refuse one older than 5 minutes.",
@@ -274,7 +298,9 @@ func webhookForged(r *Run) error {
 		r.step("someone posts a forged "+typ+": %s", orDefault(d.Error, fmt.Sprintf("the app answered %d", d.Status)))
 		r.check(c.name, d.State == "refused" && d.Status >= 400 && d.Status < 500, orDefault(d.Error, fmt.Sprint(d.Status)), c.why+" Answer 400 for an event that fails verification.")
 	}
+	r.quiet()
 	r.isNot("A forged webhook does not mark the order paid", r.app.Order, p.vars, "paid", "The order is paid and no money moved.")
+	r.fulfilledTimes(p, "A forged webhook fulfils nothing", 0, "Goods went out for a payment that never happened.")
 	if err := r.customerPays(p, cardGood); err != nil {
 		return fmt.Errorf("the customer could not pay: %w", err)
 	}
@@ -306,12 +332,17 @@ func unknownEvent(r *Run) error {
 	}
 	_, before := r.state(r.app.Order, p.vars)
 	s := r.pay.stripe()
+	var made bool
 	r.pay.with(func() {
 		if ch := s.objs[str(s.objs[r.pay.intentOf(p)]["latest_charge"])]; ch != nil {
+			made = true
 			ch["description"] = "updated by the bank"
 			s.emit("charge.updated", ch, object{"description": nil})
 		}
 	})
+	if !made {
+		return fmt.Errorf("the payment has no charge, so there is no charge.updated to send")
+	}
 	r.accepts("The app accepts an event type it does not handle", r.deliver(r.ours()),
 		"Stripe adds event types and sends whatever the endpoint subscribes to. A refused event is retried for days and then the endpoint is disabled, taking every other event with it.")
 	r.quiet()
@@ -373,8 +404,9 @@ func refundFailsLater(r *Run) error {
 	r.step("the customer's bank sends the refund back: refund.failed")
 	r.tookAll(r.flush())
 	r.sleep(time.Duration(r.app.WaitSeconds) * time.Second / 4)
-	r.isNot("The order is not left refunded when the refund fails", r.app.Order, p.vars, "refunded",
-		"The customer was told the money is on its way, and it never arrived. Nobody at the shop knows.")
+	got := r.until(r.app.Order, p.vars, "paid")
+	r.check("The order is not left refunded when the refund fails", got == "paid", got,
+		"The refund failed, so the shop still has the money and the order is paid. Left refunded, nobody at the shop knows the customer never got it back; marked anything but paid, the books lose a sale.")
 	return nil
 }
 
@@ -454,14 +486,32 @@ func (r *Run) totals(p *purchase, currency string, want int64, label, charged, r
 		r.check(recorded+" in the right currency", cur == currency, fmt.Sprintf("the order says %q, the customer paid in %q", cur, currency),
 			"An amount without its currency means nothing: 500 is five dollars in cents and five hundred yen.")
 	}
-	got := r.pay.charged(p)
-	r.check(charged, got == want, fmt.Sprintf("charged %d minor units", got), fmt.Sprintf("The customer should pay %s (%d minor units). %s", label, want, why))
+	got, charges := r.pay.gross(p)
+	r.check(charged, got == want && charges == 1, fmt.Sprintf("charged %d minor units in %d charge(s)", got, charges), fmt.Sprintf("The customer should pay %s (%d minor units), once. %s", label, want, why))
 	n, bad := r.total(p)
 	if bad != "" {
 		r.skip(recorded, bad)
 		return
 	}
-	r.check(recorded, n == got, fmt.Sprintf("the order says %d, Stripe charged %d", n, got), "The order's total is not what the customer paid, so receipts, refunds and the books are wrong.")
+	r.check(recorded, n == want, fmt.Sprintf("the order says %d; the price is %d and Stripe charged %d", n, want, got), "The order's total is not what the customer owes, so receipts, refunds and the books are wrong.")
+}
+
+// discounted checks that Stripe, not the app, took the discount off: the
+// Checkout Session (or invoice) carries it.
+func (r *Run) discounted(p *purchase, want int64) {
+	var off int64
+	var kind string
+	r.pay.with(func() {
+		o := r.pay.stripe().objs[p.id]
+		kind = str(o["object"])
+		off = toInt(dig(o, "total_details", "amount_discount"))
+	})
+	if kind != "checkout.session" {
+		r.skip("Stripe applied the discount", "The app made a "+kind+"; a PaymentIntent cannot carry a discount, so only the amount can be checked.")
+		return
+	}
+	r.check("Stripe applied the discount", off == want, fmt.Sprintf("the session's discount is %d", off),
+		"The app took the discount off its own price and sent Stripe the lower amount. Stripe then never redeems the code, so its expiry, redemption limit and restrictions are not enforced.")
 }
 
 func zeroDecimal(r *Run) error {
@@ -507,12 +557,14 @@ func discountTotal(r *Run) error {
 	}
 	r.totals(p, "usd", 1700, "17.00 USD after 15% off 20.00", "The customer is charged Stripe's discounted total", "The order's total is Stripe's total",
 		"Stripe applies the discount; the app must take its total from the session or invoice, never from its own list price.")
+	r.discounted(p, 300)
 
 	code = r.promo("save450", object{"amount_off": int64(450), "currency": "usd"}, true)
 	r.step("the shop has a promotion code %s for 4.50 USD off", code)
 	if p, err = r.priced("usd", "20.00", code); err != nil {
 		return err
 	}
+	r.discounted(p, 450)
 	r.totals(p, "usd", 1550, "15.50 USD after 4.50 off 20.00", "The customer is charged Stripe's total after a fixed discount", "A fixed discount's total is Stripe's",
 		"Stripe applies the discount; the app must take its total from Stripe.")
 
@@ -630,9 +682,16 @@ func refundTooMuch(r *Run) error {
 	r.step("the app refunds %d of %d: %s", first, full, a)
 	r.tookAll(r.flush())
 	r.quiet()
-	r.isNot("A partial refund does not mark the order refunded", r.app.Order, p.vars, "refunded", "A quarter of the money is still the shop's; the order says all of it went back.")
+	if got, a := r.state(r.app.Order, p.vars); !a.ok() {
+		r.skip("A partial refund does not mark the order refunded", unreadable(r.app.Order, got, a))
+	} else {
+		r.check("A partial refund does not mark the order refunded", got == "paid" || got == "partially_refunded", got,
+			"A quarter of the money is still the shop's; the order says otherwise. If this reading means partly refunded, list it under order.values.partially_refunded.")
+	}
 	a = r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(second)})
 	r.step("the app asks to refund %d more; %d is left: %s", second, full-first, a)
+	r.check("The app reports the refused refund as failed", a.err == nil && a.status >= 400, a.String(),
+		"Stripe refused the refund and the app answered as if it worked, so whoever asked for it believes the money went back.")
 	r.tookAll(r.flush())
 	r.quiet()
 	left := r.pay.charged(p)

@@ -180,7 +180,16 @@ Tell agnt how to use your app in `.agnt/mocks/app.json`:
 
 PayPal also needs `complete`, the request on which your app captures the order.
 Refunds, subscriptions and batches use `refund`, `subscribe` with `account`, and
-`notify`. If one is missing, the playbook says which.
+`notify`. If one is missing, the playbook says which. `refund` may use `{order}`
+and `{amount}`, which here is in the currency's minor units (`"1500"` for 15.00),
+as a refund amount is read off the charge:
+
+```json
+{ "refund": { "path": "/api/orders/{order}/refund", "body": { "amount": "{amount}" } } }
+```
+
+A partly refunded order can be listed under `order.values.partially_refunded`;
+the refund playbooks accept it, or `paid`, after a partial refund.
 
 `zero-decimal`, `discount-total` and `processing-then-failed` need two more entries. `priced_checkout`
 starts a checkout at a price the playbook picks: its path and body may use

@@ -281,6 +281,9 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.bugs["records_refused_refund"] {
 			o.Status = "refunded"
 		}
+		if s.bugs["swallows_refund_error"] {
+			code = 200
+		}
 		reply(code, map[string]any{})
 	case p == "/subscribe":
 		_, c, _ := s.stripeCall("POST", "/v1/customers", url.Values{"email": {"sub@example.com"}, "payment_method": {"pm_card_visa"}}, "")
@@ -332,7 +335,7 @@ func (s *shop) ppToken() string {
 }
 
 func (s *shop) signed(h string, body []byte) bool {
-	if s.bugs["no_verify"] {
+	if s.bugs["no_verify"] || s.bugs["verify_if_present"] && h == "" {
 		return true
 	}
 	if s.bugs["refuses_all"] {
@@ -609,6 +612,10 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		{"refund-too-much", "records_refused_refund", "A refused refund does not mark the order refunded"},
 		{"discount-total", "pre_discount_total", "A fixed discount's total is Stripe's"},
 		{"zero-decimal", "records_usd", "The order records 500 JPY in the right currency"},
+		{"webhook-forged", "verify_if_present", "The app refuses a webhook with no signature"},
+		{"refund-too-much", "swallows_refund_error", "The app reports the refused refund as failed"},
+		{"discount-total", "local_discount", "Stripe applied the discount"},
+		{"webhook-forged", "no_verify", "A forged webhook fulfils nothing"},
 		{"zero-decimal", "charges_usd", "The customer is charged 500 JPY, not 50000 in JPY"},
 		{"processing-then-failed", "completed_is_paid", "The order is not paid while the debit is processing"},
 		{"refund-too-much", "partial_is_full", "A partial refund does not mark the order refunded"},
