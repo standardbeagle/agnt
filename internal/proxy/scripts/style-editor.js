@@ -1788,6 +1788,15 @@
       if (e.detail.source === 'panel') return;
       if (!state.isOpen) return;
 
+      if (e.detail.kind === 'resize') {
+        // A resize went to the AI: one more step for Ctrl+Z.
+        if (!state.undoing && e.detail.element) {
+          state.history.push({ element: e.detail.element, resize: true, oid: e.detail.oid,
+            prevRule: e.detail.prevRule, before: e.detail.before, props: e.detail.props, at: Date.now() });
+        }
+        return;
+      }
+
       if (e.detail.kind === 'deselect') {
         // The palette hid (Escape, a press on the page, delete). A palette
         // hide never closes the editor: the editor has its own outside-click
@@ -2392,6 +2401,12 @@
     if (!el || !el.isConnected) return undo();
     state.undoing = true;
     try {
+      if (entry.resize) {
+        var tr = window.__devtool_transform;
+        if (tr && typeof tr.revert === 'function') tr.revert(el, entry.oid, entry.prevRule, entry.before, entry.props);
+        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+        return true;
+      }
       if (entry.scope) {
         setScopedValue(el, entry.scope, entry.property, entry.prevScoped);
         if (el === state.selectedElement) {

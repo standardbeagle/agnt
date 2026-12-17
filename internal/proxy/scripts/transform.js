@@ -329,6 +329,11 @@
       sources: authoredSources(state.element, ['width', 'height']),
       dimCandidates: collectTokens(),
       guides: collectGuides(state.element),
+      // The preview rule before this drag, for undo.
+      prevRule: (function() {
+        var st = getStore(), o = state.element.getAttribute('data-devtool-oid');
+        return st && o ? st.read(o) : null;
+      })(),
       props: null
     };
 
@@ -579,6 +584,50 @@
       return;
     }
     awaitAck(clientId, label);
+    // Tell the other surfaces a resize went out, so the style editor's undo
+    // history can take it back (and tell the AI).
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:design-state', {
+        detail: { source: 'transform', kind: 'resize', element: state.element, oid: oid,
+          prevRule: d.prevRule, before: d.before, props: d.props }
+      }));
+    } catch (e) { /* no CustomEvent: no undo for this resize */ }
+  }
+
+  // revert takes a sent resize back: the preview returns to its rule before
+  // the drag, and the AI gets a design_edit marked revert with the earlier
+  // size, so the source goes back too.
+  function revert(element, oid, prevRule, before, props) {
+    var store = getStore();
+    var core = getCore();
+    if (!store || !element || !oid) return false;
+    store.pop(oid);
+    if (prevRule && Object.keys(prevRule).length) store.upsert(oid, prevRule);
+    var deltas = {};
+    for (var k in (props || {})) {
+      if (!Object.prototype.hasOwnProperty.call(props, k)) continue;
+      deltas[k] = prevRule && prevRule[k] ? prevRule[k] : (before && before[k] ? before[k] : '');
+    }
+    scheduleReposition();
+    if (!core || !core.send) return true;
+    var cs = getComputedStyle(element);
+    var clientId = newClientId();
+    var sel = safeSelector(element);
+    var sent = core.send('design_edit', {
+      client_id: clientId,
+      selector: sel,
+      xpath: generateXPath(element),
+      oid: oid,
+      deltas: deltas,
+      computedBefore: { width: cs.width, height: cs.height },
+      computedAfter: before || {},
+      revert: true,
+      scope: editScope(),
+      metadata: buildMetadata(element)
+    });
+    if (sent) awaitAck(clientId, 'the undo of the resize');
+    else notify('error', 'agnt is not connected to the proxy, so the undo was not sent to your AI.', 'Undo not sent');
+    return true;
   }
 
   // ── Delivery outcome ───────────────────────────────────────────────────────
@@ -742,6 +791,7 @@
   window.__devtool_transform = {
     select: select,
     hide: hide,
+    revert: revert,
     // isVisible: handles are on screen for an element.
     isVisible: function() { return !!state.element; },
     // Pure snap helpers exposed for standalone unit testing.

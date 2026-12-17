@@ -661,6 +661,7 @@ func parseDesignEdit(data map[string]interface{}, id string, timestamp time.Time
 		edit.Tokens = toks
 	}
 	edit.Scope = getStringField(data, "scope")
+	edit.Revert, _ = data["revert"].(bool)
 	if srcs, ok := data["sources"].(map[string]interface{}); ok {
 		for prop, raw := range srcs {
 			m, ok := raw.(map[string]interface{})

@@ -49,8 +49,10 @@ an element under them can be picked.
   page is that wide (try it in responsive mode). Picking another element
   starts again at the base style.
 - **Undo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the editor or
-  the palette, one property at a time, across re-selections. In a text field,
-  Ctrl+Z undoes your typing instead.
+  the palette, one property at a time, across re-selections. It undoes a
+  resize too: the page goes back, and since the resize was already sent, your
+  assistant gets the earlier size marked as an undo. In a text field, Ctrl+Z
+  undoes your typing instead.
 
 ## Send to your AI
 
@@ -93,13 +95,12 @@ style-edit: html > body > main > section > h1
 ## Limits
 
 - One element at a time. There is no multi-select yet.
-- Undo covers style edits. A resize is sent when you let go; to take one
-  back, drag again or tell your assistant. A delete is on the page only and
-  is not sent.
+- A delete is on the page only and is not sent, and it cannot be undone
+  without a reload.
+- A move (the grip above the element) previews as a `transform`; your
+  assistant is told to change the layout so the element lands there.
 - There are no visual editors yet for shadows, gradients or grid tracks;
   their rows take typed values.
-- A move (the grip at the element's centre) is sent as a `transform`, not as a
-  change to the layout around it.
 - Values from a cross-origin stylesheet are edited and sent, but without the
   rule they came from.
 

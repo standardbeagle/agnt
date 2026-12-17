@@ -910,6 +910,7 @@ func formatDesignEditText(event ProxyEvent) string {
 		} `json:"sources"`
 		Tokens map[string]string `json:"tokens"`
 		Scope  string            `json:"scope"`
+		Revert bool              `json:"revert"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse design_edit: %v", err)
@@ -954,11 +955,21 @@ func formatDesignEditText(event ProxyEvent) string {
 			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s is var(%s)\n", prop, prop, tok))
 		}
 	}
+	if t := data.Deltas["transform"]; strings.HasPrefix(t, "translate(") {
+		extra.WriteString("**Move:** the element was dragged by " + strings.TrimSuffix(strings.TrimPrefix(t, "translate("), ")") +
+			" (x, y). The translate is only the preview: make the layout put it there (margin, gap, order, alignment or position), not a transform, unless a transform is what the page uses\n")
+	}
 	if data.Scope != "" && data.Scope != "inline" {
 		extra.WriteString(fmt.Sprintf("**Applies:** only %s; write it in a %s rule for this element, leaving the base rule alone\n", data.Scope, data.Scope))
 	}
 
-	return fmt.Sprintf(`[📐 Design Mode: Geometry Edit Committed]
+	header := "[📐 Design Mode: Geometry Edit Committed]"
+	if data.Revert {
+		header = "[📐 Design Mode: Geometry Edit Undone]"
+		extra.WriteString("**Undo:** the user undid their last resize of this element. Put the values below back in the source, replacing the ones the resize set\n")
+	}
+
+	return fmt.Sprintf(`%s
 
 **Element:** %s (%s)
 %s**OID:** %s
@@ -978,7 +989,7 @@ override stylesheet — it is a non-destructive preview only.
 Locate the source if needed:
 - Screenshot current state: proxy {action: "exec", id: "%s", code: "__devtool.screenshot('geometry-edit')"}
 - Recent edits: proxylog {proxy_id: "%s", types: ["design_edit"], limit: 10}`,
-		target, data.Metadata.Tag, extra.String(), valueOr(data.OID, "(none)"),
+		header, target, data.Metadata.Tag, extra.String(), valueOr(data.OID, "(none)"),
 		formatDeltaLines(data.Deltas),
 		valueOr(data.ComputedBefore["width"], "?"), valueOr(data.ComputedAfter["width"], "?"),
 		valueOr(data.ComputedBefore["height"], "?"), valueOr(data.ComputedAfter["height"], "?"),

@@ -138,6 +138,31 @@ func TestFormatDesignEditText_NamesElementAndAuthoredRules(t *testing.T) {
 	assertContains(t, result, "**Applies:** only @media (max-width: 767px);")
 }
 
+// A move is a layout change the preview shows as a translate; the message
+// says to make the layout put it there.
+func TestFormatDesignEditText_MoveAsksForLayout(t *testing.T) {
+	event := makeEvent("design_edit", "proxy-1", map[string]interface{}{
+		"selector": ".card",
+		"deltas":   map[string]string{"transform": "translate(24px, 0px)"},
+		"metadata": map[string]interface{}{"tag": "div"},
+	})
+	result := formatDesignEditText(event)
+	assertContains(t, result, "**Move:** the element was dragged by 24px, 0px (x, y). The translate is only the preview: make the layout put it there")
+}
+
+func TestFormatDesignEditText_Revert(t *testing.T) {
+	event := makeEvent("design_edit", "proxy-1", map[string]interface{}{
+		"selector": ".hero-shot",
+		"deltas":   map[string]string{"width": "164px", "height": "236px"},
+		"revert":   true,
+		"metadata": map[string]interface{}{"tag": "img"},
+	})
+	result := formatDesignEditText(event)
+	assertContains(t, result, "[📐 Design Mode: Geometry Edit Undone]")
+	assertContains(t, result, "**Undo:** the user undid their last resize of this element.")
+	assertContains(t, result, "width: 164px")
+}
+
 func TestFormatDesignEditText_FallsBackToXPathAndDefaults(t *testing.T) {
 	// No selector, no oid, empty deltas → falls back to xpath, "(none)", "(no delta)".
 	event := makeEvent("design_edit", "proxy-2", map[string]interface{}{

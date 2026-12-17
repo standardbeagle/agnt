@@ -836,7 +836,11 @@ func TestParseDesignEdit_Sources(t *testing.T) {
 	}
 	data["tokens"] = map[string]interface{}{"width": "--media-md"}
 	data["scope"] = ":hover"
+	data["revert"] = true
 	edit := parseDesignEdit(data, "metric-18", testTS, testURL)
+	if !edit.Revert {
+		t.Error("revert flag lost")
+	}
 	if edit.Tokens["width"] != "--media-md" || edit.Scope != ":hover" {
 		t.Errorf("tokens/scope = %v / %q", edit.Tokens, edit.Scope)
 	}

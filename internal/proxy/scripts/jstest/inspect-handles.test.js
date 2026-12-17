@@ -723,3 +723,26 @@ describe('Inspect: layout controls for flex containers', () => {
     expect(t.root.querySelector('#__devtool-palette [data-palette-ctl="align-pad"]')).toBeNull();
   });
 });
+
+describe('Inspect: undoing a resize', () => {
+  it('Ctrl+Z after a resize puts the preview back and sends the AI the earlier size, marked revert', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const h = t.handle('se');
+    const ev = (type, x, y) => new t.win.MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y });
+    h.dispatchEvent(ev('pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev('pointermove', 261, 119));
+    t.win.document.dispatchEvent(new t.win.MouseEvent('pointerup', { bubbles: true, clientX: 261, clientY: 119 }));
+    const edits = () => rt.sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'design_edit');
+    expect(edits()).toHaveLength(1);
+    const css = () => (t.win.document.getElementById('__devtool_overrides') || {}).textContent || '';
+    expect(css()).toContain('width: 240px');
+    t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(css()).not.toContain('width: 240px');
+    expect(edits()).toHaveLength(2);
+    const undo = edits()[1].data;
+    expect(undo.revert).toBe(true);
+    expect(undo.deltas).toEqual({ width: '200px', height: '80px' });
+  });
+});

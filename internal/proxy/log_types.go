@@ -668,6 +668,9 @@ type DesignEdit struct {
 	// Scope is the style editor's edit scope at the time: "" or "inline"
 	// for the base style, else ":hover" or "@media (...)".
 	Scope string `json:"scope,omitempty"`
+	// Revert marks the undo of an earlier resize: the deltas are the values
+	// from before it.
+	Revert bool `json:"revert,omitempty"`
 }
 
 // DesignSource is where a CSS value was authored on the page.
