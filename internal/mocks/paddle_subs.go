@@ -16,6 +16,7 @@ type pdSub struct {
 	anchor                    int
 	start, end                time.Time
 	pending                   []any
+	updateMode                string // last committed item change, for the upgrade playbook
 	continuePeriod, pausedDue bool
 }
 

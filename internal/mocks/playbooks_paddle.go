@@ -200,3 +200,135 @@ func returnUnpaid(r *Run) error {
 	r.onePayment()
 	return nil
 }
+
+func (r *Run) paddleAnswerTime() {
+	const name = "The app answers Paddle's webhooks within five seconds"
+	var slowest float64
+	failed := false
+	for _, d := range r.set.Deliveries(r.pay.srv.cfg.Name, maxDeliveries) {
+		if d.AnswerMS == 0 {
+			continue
+		}
+		slowest = max(slowest, d.AnswerMS)
+		failed = failed || d.State == "failed" && strings.Contains(d.Error, "deadline exceeded")
+	}
+	if slowest == 0 {
+		r.notApplicable(name, "No Paddle webhooks were delivered for timing.")
+		return
+	}
+	r.check(name, !failed && slowest <= 5000, fmt.Sprintf("slowest attempt %.2f ms", slowest), "Paddle retries unanswered webhooks. Acknowledge within five seconds and process asynchronously.")
+}
+
+func (r *Run) paddleRetryChecks(p *purchase) error {
+	r.notApplicable("The retry carries the same idempotency key", "Paddle documents no idempotency key for POST /transactions")
+	pd := r.pay.paddle()
+	n := 0
+	r.pay.with(func() {
+		for _, id := range pd.order {
+			t := pd.ents[id]
+			if strings.HasPrefix(id, "txn_") && t["status"] == "completed" && (id == p.id || dig(t, "custom_data", "order") == p.order) {
+				n++
+			}
+		}
+	})
+	r.check("Only one transaction for the order is paid", n == 1, fmt.Sprintf("%d completed transactions", n), "Reconcile a lost answer before collecting payment again.")
+	got := r.orderIs(p, "paid")
+	r.check("The order ends up paid", got == "paid", got, "The money was taken and the order does not show it.")
+	return nil
+}
+
+func paddleTaxTotal(r *Run) error {
+	pd := r.pay.paddle()
+	var saved pdSettings
+	r.pay.with(func() { saved = pd.settings })
+	defer r.pay.with(func() { pd.settings = saved })
+	for _, tc := range []struct{ mode, label string }{{"external", "added"}, {"internal", "included"}} {
+		if _, err := r.set.Trigger(r.pay.srv.cfg.Name, "settings", object{"tax_rate": "0.2", "account_tax_mode": tc.mode}); err != nil {
+			return err
+		}
+		r.step("tax %s using agnt's 20%% test rate, not Paddle's rate", tc.label)
+		p, ev, err := r.paidBy()
+		if err != nil {
+			return err
+		}
+		r.tookAll(r.deliver(ev))
+		name := "The order total is Paddle's grand total (tax " + tc.label + ")"
+		if got := r.orderIs(p, "paid"); got != "paid" {
+			r.skip(name, "The order did not reach paid ("+got+").")
+			continue
+		}
+		var total int64
+		applies := true
+		r.pay.with(func() {
+			t := pd.ents[p.id]
+			total = pdAmount(dig(t, "details", "totals", "grand_total"))
+			for _, it := range asList(t["items"]) {
+				mode := dig(it, "price", "tax_mode")
+				if mode != "account_setting" && mode != tc.mode {
+					applies = false
+				}
+			}
+		})
+		if !applies {
+			r.skip(name, "Use account_setting prices so the test can switch between tax added and tax included.")
+			continue
+		}
+		r.paddleTotal(r.app.Order, p.vars, "order", name, total)
+	}
+	return nil
+}
+
+// Server.after suppresses timers during a playbook. Deliver the pending
+// event first, then review just the next adjustment for this transaction.
+func (r *Run) paddleReview(p *purchase, reject bool) error {
+	r.tookAll(r.flush())
+	pd := r.pay.paddle()
+	var status string
+	r.pay.with(func() {
+		for _, id := range pd.order {
+			a := pd.ents[id]
+			if strings.HasPrefix(id, "adj_") && a["transaction_id"] == p.id && a["status"] == "pending_approval" {
+				pd.finishAdjustment(a, reject)
+				status = str(a["status"])
+				return
+			}
+		}
+	})
+	if status == "" {
+		return fmt.Errorf("no pending Paddle refund for %s", p.id)
+	}
+	if reject && status != "rejected" || !reject && status != "approved" {
+		return fmt.Errorf("agnt mock: unexpected adjustment status %s", status)
+	}
+	r.step("Paddle sends adjustment.updated with status %s", status)
+	return nil
+}
+
+func paddleRefundRejected(r *Run) error {
+	p, ev, err := r.paidBy()
+	if err != nil {
+		return err
+	}
+	r.tookAll(r.deliver(ev))
+	if got := r.orderIs(p, "paid"); got != "paid" {
+		return fmt.Errorf("order was not initially paid (%s)", got)
+	}
+	full := r.pay.charged(p)
+	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(full)})
+	r.step("the app requests a full refund of %d: %s", full, a)
+	if err := r.paddleReview(p, true); err != nil {
+		return err
+	}
+	if r.pay.charged(p) != full {
+		return fmt.Errorf("agnt mock: rejected adjustment changed the transaction total")
+	}
+	r.tookAll(r.flush())
+	r.quiet()
+	const name = "The order is not left refunded when the refund fails"
+	if len(r.app.Order.Values["refunded"]) == 0 {
+		r.skip(name, "Set order.values.refunded in "+AppFile+".")
+		return nil
+	}
+	r.isNot(name, r.app.Order, p.vars, "refunded", "Paddle rejected the adjustment. Wait for approval before recording the refund.")
+	return nil
+}

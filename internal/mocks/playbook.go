@@ -41,7 +41,7 @@ type appState struct {
 	appRequest
 	Field  string              `json:"field"`
 	Values map[string][]string `json:"values"` // paid: ["paid","complete"], ...
-	// Total is where the order's reading has the total the app recorded, in
+	// Total is where the order or account reading has the total the app recorded, in
 	// the currency's minor units. The pricing playbooks compare it with the
 	// gateway's.
 	Total string `json:"total"`
@@ -63,6 +63,7 @@ type appSpec struct {
 	Complete       *appRequest `json:"complete"`
 	Refund         *appRequest `json:"refund"`
 	Order          *appState   `json:"order"`
+	Upgrade        *appRequest `json:"upgrade"`
 	Subscribe      *appRequest `json:"subscribe"`
 	// SubscribeTrial starts a free trial without a payment method; its answer
 	// has the account's id where account_id says, like subscribe's.
@@ -107,7 +108,7 @@ func loadApp(dir string) (*appSpec, error) {
 		}
 		return nil
 	}
-	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "subscribe_trial": a.SubscribeTrial}
+	reqs := map[string]*appRequest{"checkout": a.Checkout, "priced_checkout": a.PricedCheckout, "complete": a.Complete, "refund": a.Refund, "subscribe": a.Subscribe, "upgrade": a.Upgrade, "subscribe_trial": a.SubscribeTrial}
 	if a.Order != nil {
 		reqs["order"] = &a.Order.appRequest
 	}
@@ -164,10 +165,11 @@ func (pb playbook) gateways() []string {
 
 // Check is one thing the app should have done.
 type Check struct {
-	Name   string `json:"name"`
-	Result string `json:"result"` // passed, failed, not_checked
-	Saw    string `json:"saw,omitempty"`
-	Why    string `json:"why,omitempty"`
+	Name          string `json:"name"`
+	Result        string `json:"result"` // passed, failed, not_checked
+	Saw           string `json:"saw,omitempty"`
+	Why           string `json:"why,omitempty"`
+	NotApplicable bool   `json:"not_applicable,omitempty"`
 }
 
 // Report is what a playbook found.
@@ -401,6 +403,9 @@ func (r *Run) execute(pb playbook) {
 	s.Reset(0)
 	s.hooks.hold(true)
 	err := r.guarded(pb)
+	if r.pay != nil && r.pay.paddle() != nil {
+		r.paddleAnswerTime()
+	}
 	for _, srv := range s.servers {
 		srv.faults.Clear()
 	}
@@ -413,7 +418,7 @@ func (r *Run) execute(pb playbook) {
 	r.mu.Lock()
 	rep := r.report
 	rep.Millis = time.Since(r.began).Milliseconds()
-	// passed means every check was made and passed. A check that could not be
+	// passed means every applicable check was made and passed. A check that could not be
 	// made (a reading app.json does not give, an answer that could not be
 	// read) leaves the run incomplete, never passed: the edge case it stands
 	// for is not covered.
@@ -422,6 +427,9 @@ func (r *Run) execute(pb playbook) {
 	for _, c := range rep.Checks {
 		if c.Result == "failed" {
 			rep.Result = "failed"
+		}
+		if c.NotApplicable {
+			continue
 		}
 		if c.Result != "not_checked" {
 			made++
@@ -512,8 +520,13 @@ func (r *Run) check(name string, ok bool, saw, why string) bool {
 	if ok {
 		res, why = "passed", ""
 	}
-	r.add(Check{name, res, redact(saw), why})
+	r.add(Check{Name: name, Result: res, Saw: redact(saw), Why: why})
 	return ok
+}
+
+// An inapplicable check leaves no gap in coverage. Missing readings still do.
+func (r *Run) notApplicable(name, why string) {
+	r.add(Check{Name: name, Result: "not_checked", Why: why, NotApplicable: true})
 }
 
 func (r *Run) skip(name, why string) { r.add(Check{Name: name, Result: "not_checked", Why: why}) }

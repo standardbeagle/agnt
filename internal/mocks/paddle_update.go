@@ -186,6 +186,9 @@ func (p *paddle) updateSub(preview bool) func(*Req) Reply {
 		}
 		maps.Copy(s.data, sub)
 		s.pending = pending
+		if hasMode {
+			s.updateMode = str(mode)
+		}
 		p.updated(s)
 		if immediate != nil && failure == "apply_change" {
 			p.bill(s, "subscription_update", period, immediate, false)

@@ -35,6 +35,10 @@ type shop struct {
 	pdURL     string
 	pdSecret  string
 	pdPrice   string
+	pdBasic   string
+	pdPro     string
+	pdTotal   int64
+	pdBlocked bool
 	appURL    string
 	orders    map[string]*shopOrder
 	byPI      map[string]string
@@ -89,6 +93,9 @@ func (s *shop) call(method, u string, body io.Reader, hdr map[string]string) (in
 		}
 		var resp *http.Response
 		if resp, err = s.client.Do(req); err != nil {
+			if s.gw == "paddle" && method == "POST" && u == s.pdURL+"/transactions" {
+				return 0, nil, err // reconcile before retrying a create without an idempotency key
+			}
 			continue
 		}
 		out = nil
@@ -560,8 +567,9 @@ const shopAppJSON = `{
   "order": {"path": "/orders/{order}", "field": "status", "total": "total", "currency": "currency", "fulfilled": "shipments", "values": {"paid": ["paid"], "unpaid": ["pending"], "refunded": ["refunded"], "disputed": ["disputed"]}},
   "refund": {"path": "/refund/{order}", "body": {"amount": "{amount}"}},
   "subscribe": {"method": "POST", "path": "/subscribe"},
+  "upgrade": {"method":"POST", "path":"/upgrade/{account}"},
   "account_id": "id",
-  "account": {"path": "/account/{account}", "field": "plan", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"], "action_required": ["action_required"]}},
+  "account": {"path": "/account/{account}", "field": "plan", "total":"total", "fulfilled": "periods", "values": {"active": ["active"], "past_due": ["past_due"], "canceled": ["canceled"], "unpaid": ["unpaid"], "paused": ["paused"], "trialing": ["trialing"], "action_required": ["action_required"]}},
   "subscribe_trial": {"method": "POST", "path": "/subscribe_trial"},
   "notify": {"method": "POST", "path": "/notify", "recipients": ["a@example.com", "b@example.com", "c@example.com", "d@example.com"]},
   "wait_seconds": 1
@@ -751,6 +759,16 @@ func TestPlaybooksCatchTheirBug(t *testing.T) {
 		covered[id] = true
 		t.Run(c.playbook+"/"+c.bug, func(t *testing.T) {
 			rep := play(t, openShopOn(t, gw, strings.Split(c.bug, ",")...), id, 7)
+			if gw == "paddle" && slices.Contains([]string{"renewal-retry-recovers", "dunning-canceled", "upgrade-prorated", "tax-total", "charge-timeout-retry", "refund-too-much", "refund-fails-later"}, id) {
+				if rep.Result != "failed" {
+					t.Fatalf("expected a failed run: %s", dump(rep))
+				}
+				for _, k := range rep.Checks {
+					if k.Result == "failed" && k.Name != c.check {
+						t.Errorf("unexpected failure %q: %s", k.Name, dump(rep))
+					}
+				}
+			}
 			for _, k := range rep.Checks {
 				if k.Name == c.check && k.Result == "failed" && k.Why != "" {
 					return

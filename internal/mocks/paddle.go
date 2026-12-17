@@ -69,7 +69,7 @@ func (p *paddle) Info() Info {
 			"The mock sends no dunning email. Dunning retries on days 1, 3, 5, 7, 14, 21 and 28 up to the window end. settings.dunning_end defaults to cancel. Dunning leaves unpaid transactions past_due even on pause or cancellation. Stay continues renewals. Updating the card pays other outstanding transactions immediately",
 			"A specified pause policy carries over unless overridden on resume. Resume charges use subscription_recurring. Recovery emits subscription.updated. Immediate changes use the renewal payment sequence. Failed prevent_change transactions are canceled, apply_change enters dunning. Where the references give no subscription error code the mock uses 400 invalid_field",
 			"Proration uses remaining whole minutes divided by period minutes and negative quantities for old items, with no separate credit adjustments (empty preview adjustments). Credit results show an unsigned amount with action credit. Net credits carry by customer and currency, applied at billing or checkout. Deferred lines use the tax setting when billed. Pausing forgives a net deferred credit. Full next period and do not bill both charge only new recurring items at renewal. Refunds on credited or prorated transactions answer 501",
-			"Refund amounts must include tax. Refund adjustments are approved after 2 seconds. Partial refunds allocate tax proportionally with cumulative half-up rounding",
+			"Refund amounts must include tax. Refund adjustments are approved after 2 seconds except when refund-fails-later forces rejection. Partial refunds allocate tax proportionally with cumulative half-up rounding",
 			"Webhooks require HTTP 200 within five seconds. Sandbox attempts at 0s, 20s and about 1m 3s are compressed to waits of 1s and 5s after failures",
 			"Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that",
 		},
@@ -172,7 +172,7 @@ func (p *paddle) Ops() []Op {
 		{Method: "GET", Path: "/portal/{subscription_id}", Own: true, Do: func(*Req) Reply {
 			return Reply{Status: 501, Type: "text/plain", Raw: []byte("The customer portal is not stood in for by the Paddle mock.")}
 		}},
-		{Method: "POST", Path: "/adjustments", Do: p.createAdjustment, Note: "Refunds only; approved 2 seconds later."},
+		{Method: "POST", Path: "/adjustments", Do: p.createAdjustment, Note: "Refunds only; reviewed 2 seconds later."},
 		{Method: "GET", Path: "/adjustments", Do: p.list("adj_", []string{"transaction_id", "status"})},
 		{Method: "GET", Path: "/checkout/{transaction_id}", Do: p.checkoutPage, Own: true},
 		{Method: "POST", Path: "/checkout/{transaction_id}", Do: p.checkoutPay, Own: true},
@@ -660,17 +660,29 @@ func (p *paddle) createAdjustment(q *Req) Reply {
 		"payout_totals": nil, "tax_rates_used": []any{object{"tax_rate": asMap(asList(dig(t, "details", "tax_rates_used"))[0])["tax_rate"], "totals": object{"subtotal": pdMoney(sum - sumTax), "tax": pdMoney(sumTax), "total": pdMoney(sum)}}}, "created_at": now, "updated_at": now}
 	p.keep(a)
 	p.emit("adjustment.created", a)
-	p.srv.after(asyncDelay, func() {
-		if a["status"] == "pending_approval" {
-			a["status"], a["updated_at"] = "approved", p.now()
-			adj := asMap(dig(t, "details", "adjusted_totals"))
-			for k, n := range map[string]int64{"subtotal": sum - sumTax, "tax": sumTax, "total": sum, "grand_total": sum, "grand_total_tax": sumTax} {
-				adj[k] = pdMoney(pdAmount(adj[k]) - n)
-			}
-			p.emit("adjustment.updated", a)
-		}
-	})
+	p.srv.after(asyncDelay, func() { p.finishAdjustment(a, false) })
 	return p.done(201, a)
+}
+
+// OpenAPI AdjustmentStatus: a pending refund can be rejected on review.
+// Only approval changes the transaction's adjusted totals.
+func (p *paddle) finishAdjustment(a object, reject bool) {
+	if a["status"] != "pending_approval" {
+		return
+	}
+	a["updated_at"] = p.now()
+	if reject {
+		a["status"] = "rejected"
+	} else {
+		a["status"] = "approved"
+		t := p.ents[str(a["transaction_id"])]
+		sum, sumTax := pdAmount(dig(a, "totals", "total")), pdAmount(dig(a, "totals", "tax"))
+		adj := asMap(dig(t, "details", "adjusted_totals"))
+		for k, n := range map[string]int64{"subtotal": sum - sumTax, "tax": sumTax, "total": sum, "grand_total": sum, "grand_total_tax": sumTax} {
+			adj[k] = pdMoney(pdAmount(adj[k]) - n)
+		}
+	}
+	p.emit("adjustment.updated", a)
 }
 
 // emit sends a webhook in Paddle's event shape, signed as Paddle documents

@@ -33,11 +33,11 @@ var paymentPlaybooks = []playbook{
 	{PlaybookInfo{"processing-then-failed", "A bank debit is processing, then fails", "The customer pays 20.00 EUR by SEPA Direct Debit, through the app's checkout (a Checkout Session completes unpaid). The payment is processing for a while; one debit settles, the next fails. Processing is not paid.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, processingThenFailed},
 	{PlaybookInfo{"webhook-forged", "Forged, stale and tampered webhooks", "Someone posts a payment-succeeded event for an unpaid order: with a wrong signature, with a ten-minute-old one, and with a signature over a different body. Then the real payment comes.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, webhookForged},
 	{PlaybookInfo{"unknown-event", "An event type the app does not handle", "Providers add event types. A signed event the app has no handler for arrives for a paid order.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, unknownEvent},
-	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "The order is refunded in full. The refund starts out succeeded, and days later the bank sends it back as failed.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundFailsLater},
+	{PlaybookInfo{"refund-fails-later", "A refund is accepted, then fails", "A bank returns a Stripe refund or Paddle rejects a pending adjustment.", []string{"payments", "webhook", "checkout", "order", "refund"}, "stripe, paddle"}, refundFailsLater},
 	{PlaybookInfo{"renewal-lost", "Renewal declined and never recovered", "A subscription's renewal is declined, every retry fails, and Stripe cancels it (the account setting this playbook uses; unpaid and past_due are the others).", []string{"stripe", "webhook", "subscribe"}, "stripe"}, renewalLost},
 	{PlaybookInfo{"zero-decimal", "A price in a zero-decimal currency", "The customer buys something for 500 JPY. In yen the amount Stripe takes is 500, not 50000. A 20.00 USD purchase comes first, for comparison.", []string{"stripe", "webhook", "priced", "order"}, "stripe"}, zeroDecimal},
 	{PlaybookInfo{"card-declined", "The card is declined, then another one works", "The customer's card is declined (insufficient funds on Stripe; Paddle's published declined card). The order must stay payable, and the next card must work.", []string{"payments", "webhook", "checkout", "order"}, "stripe, paddle"}, cardDeclined},
-	{PlaybookInfo{"refund-too-much", "A refund for more than is left", "The app refunds 15.00 of a 20.00 order, then asks for 10.00 more. Stripe refuses the second.", []string{"stripe", "webhook", "checkout", "order", "refund"}, "stripe"}, refundTooMuch},
+	{PlaybookInfo{"refund-too-much", "A refund for more than is left", "The app refunds 75% of the order, then asks for another 50%. The provider refuses the second request.", []string{"payments", "webhook", "checkout", "order", "refund"}, "stripe, paddle"}, refundTooMuch},
 	{PlaybookInfo{"discount-total", "A promotion code takes 15% off", "The customer enters a promotion code for 15% off a 20.00 USD purchase. The app must charge and record Stripe's total.", []string{"stripe", "webhook", "priced", "promo", "order"}, "stripe"}, discountTotal},
 }
 
@@ -122,6 +122,10 @@ func (g *gateway) gross(p *purchase) (n int64, charges int) {
 // minor units.
 func (g *gateway) charged(p *purchase) (n int64) {
 	g.with(func() {
+		if pd := g.paddle(); pd != nil {
+			n = pdAmount(dig(pd.ents[p.id], "details", "adjusted_totals", "grand_total"))
+			return
+		}
 		s := g.stripe()
 		pi := g.intentOf(p)
 		for _, o := range s.objs {
@@ -138,7 +142,11 @@ func (r *Run) total(p *purchase) (int64, string) { return r.count(p, r.app.Order
 
 // count reads a whole number from the order at a path.
 func (r *Run) count(p *purchase, path string) (int64, string) {
-	a := r.ask(&r.app.Order.appRequest, p.vars)
+	return r.readCount(r.app.Order, p.vars, path)
+}
+
+func (r *Run) readCount(st *appState, vars map[string]string, path string) (int64, string) {
+	a := r.ask(&st.appRequest, vars)
 	if !a.ok() {
 		return 0, a.String()
 	}
@@ -365,6 +373,9 @@ func unknownEvent(r *Run) error {
 }
 
 func refundFailsLater(r *Run) error {
+	if r.pay.paddle() != nil {
+		return paddleRefundRejected(r)
+	}
 	p, err := r.buy()
 	if err != nil {
 		return err
@@ -693,6 +704,13 @@ func refundTooMuch(r *Run) error {
 	first, second := full*3/4, full/2
 	a := r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(first)})
 	r.step("the app refunds %d of %d: %s", first, full, a)
+	provider := "Stripe"
+	if r.pay.paddle() != nil {
+		provider = "Paddle"
+		if err := r.paddleReview(p, false); err != nil {
+			return err
+		}
+	}
 	r.tookAll(r.flush())
 	r.quiet()
 	if got, a := r.state(r.app.Order, p.vars); !a.ok() {
@@ -704,12 +722,12 @@ func refundTooMuch(r *Run) error {
 	a = r.ask(r.app.Refund, map[string]string{"order": p.order, "amount": fmt.Sprint(second)})
 	r.step("the app asks to refund %d more; %d is left: %s", second, full-first, a)
 	r.check("The app reports the refused refund as failed", a.err == nil && a.status >= 400, a.String(),
-		"Stripe refused the refund and the app answered as if it worked, so whoever asked for it believes the money went back.")
+		provider+" refused the refund and the app answered as if it worked, so whoever asked for it believes the money went back.")
 	r.tookAll(r.flush())
 	r.quiet()
 	left := r.pay.charged(p)
-	r.check("Stripe refunded only what was asked and allowed", left == full-first, fmt.Sprintf("%d of %d left", left, full), "More money went back than the app meant to refund.")
+	r.check(provider+" refunded only what was asked and allowed", left == full-first, fmt.Sprintf("%d of %d left", left, full), "More money went back than the app meant to refund.")
 	r.isNot("A refused refund does not mark the order refunded", r.app.Order, p.vars, "refunded",
-		"Stripe refused the second refund: it was more than was left on the charge. The order says refunded and the customer still has money coming that never will. Record a refund only from Stripe's answer or its webhook.")
+		provider+" refused the second refund: it was more than was left on the charge. The order says refunded and the customer still has money coming that never will. Record a refund only from the provider's answer or its webhook.")
 	return nil
 }

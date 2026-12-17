@@ -33,7 +33,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | [Braintree (GraphQL)](#braintree) | 7 of 143 | Pro | [the GraphQL API (Query and Mutation fields)](https://github.com/braintree/graphql-api) |
 | [Mailgun](#mailgun) | 1 of 6 | free + Pro | [the Messages section of the API reference](https://documentation.mailgun.com/docs/mailgun/api-reference) |
 | [Mollie (Payments API v2)](#mollie) | 9 of 169 | Pro | [the Mollie API (specs.yaml)](https://github.com/mollie/openapi) |
-| [Paddle Billing](#paddle) | 14 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
+| [Paddle Billing](#paddle) | 22 of 126 | Pro | [the Billing API](https://github.com/PaddleHQ/paddle-openapi) |
 | [PayPal](#paypal) | 13 of 19 | Pro | [Orders v2 and Payments v2](https://github.com/paypal/paypal-rest-api-specifications) |
 | [Postmark](#postmark) | 28 of 52 | free + Pro | [server API](https://postmarkapp.com/swagger/server.yml, plus the Message Streams and Suppressions APIs (https://postmarkapp.com/developer/api/message-streams-api, https://postmarkapp.com/developer/api/suppressions-api), which server.yml leaves out) |
 | [Resend](#resend) | 3 of 145 | free + Pro | [the whole API](https://github.com/resend/resend-openapi) |
@@ -513,12 +513,15 @@ Pro operation; the free basic Stripe operations are unmarked.
 
 **Different from the real service**
 
-- Catalog prices only, one-time: a recurring price or a non-catalog item answers 501, as do manual (invoice) collection, subscriptions and discounts
-- No tax: tax is 0, total equals subtotal, and fees and earnings are null
-- A transaction is ready when it has a customer and draft otherwise; either can be paid at its checkout.url. A paid transaction is completed at once
-- The card with 3D Secure is approved without a challenge; the 'initial success, subsequent decline' card succeeds, since there are no renewals
-- Refund adjustments only. They are approved 2 seconds after they are made
-- A webhook the app refuses or doesn't answer is tried 3 times in all, as Paddle's sandbox does (developer.paddle.com/webhooks/respond-to-webhooks), but 1 and 5 seconds apart instead of within about two minutes. Live accounts retry up to 60 times over about two days
+- Catalog prices and automatic collection only. Trials, discounts, invoices, non-catalog items, item changes while paused, changes of currency or billing cycle and the customer portal answer 501
+- Tax uses agnt's test rate (settings.tax_rate, decimal 0 to 1, default 0), never local rates. account_tax_mode defaults to external. Location pricing answers 501. Tax and minute proration round half-up per line. Fees and earnings are null
+- Up to 100 items, 10^13 minor units per line before tax, 1000 deferred lines and cycles up to 100 years. Calendar renewals clamp to month end and return to the anchor day. Billing uses UTC seconds
+- A customer makes a transaction ready. Checkout supplies missing subscription address IDs. Supplied address and business IDs are passed through without lookup. Payment completes in the same step. The 3DS card skips the challenge. 4000002760003184 declines every subsequent automatic charge, including retries
+- The mock sends no dunning email. Dunning retries on days 1, 3, 5, 7, 14, 21 and 28 up to the window end. settings.dunning_end defaults to cancel. Dunning leaves unpaid transactions past_due even on pause or cancellation. Stay continues renewals. Updating the card pays other outstanding transactions immediately
+- A specified pause policy carries over unless overridden on resume. Resume charges use subscription_recurring. Recovery emits subscription.updated. Immediate changes use the renewal payment sequence. Failed prevent_change transactions are canceled, apply_change enters dunning. Where the references give no subscription error code the mock uses 400 invalid_field
+- Proration uses remaining whole minutes divided by period minutes and negative quantities for old items, with no separate credit adjustments (empty preview adjustments). Credit results show an unsigned amount with action credit. Net credits carry by customer and currency, applied at billing or checkout. Deferred lines use the tax setting when billed. Pausing forgives a net deferred credit. Full next period and do not bill both charge only new recurring items at renewal. Refunds on credited or prorated transactions answer 501
+- Refund amounts must include tax. Refund adjustments are approved after 2 seconds except when refund-fails-later forces rejection. Partial refunds allocate tax proportionally with cumulative half-up rounding
+- Webhooks require HTTP 200 within five seconds. Sandbox attempts at 0s, 20s and about 1m 3s are compressed to waits of 1s and 5s after failures
 - Paddle.js and its browser events (checkout.completed) are not stood in for: fulfil from transaction.completed or an API read, as Paddle recommends, and the return-unpaid playbook checks that
 
 **Every operation of this mock needs [agnt Pro](#tiers) (`advanced_testing`).**
@@ -526,7 +529,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 | Supported operation | Tier | Note |
 |---|---|---|
 | `GET /adjustments` | Pro |  |
-| `POST /adjustments` | Pro | Refunds only; approved 2 seconds later. |
+| `POST /adjustments` | Pro | Refunds only; reviewed 2 seconds later. |
 | `GET /customers` | Pro |  |
 | `POST /customers` | Pro |  |
 | `GET /customers/{customer_id}` | Pro |  |
@@ -536,12 +539,20 @@ Pro operation; the free basic Stripe operations are unmarked.
 | `GET /products` | Pro |  |
 | `POST /products` | Pro |  |
 | `GET /products/{product_id}` | Pro |  |
+| `GET /subscriptions` | Pro |  |
+| `GET /subscriptions/{subscription_id}` | Pro |  |
+| `PATCH /subscriptions/{subscription_id}` | Pro |  |
+| `POST /subscriptions/{subscription_id}/cancel` | Pro |  |
+| `POST /subscriptions/{subscription_id}/pause` | Pro |  |
+| `PATCH /subscriptions/{subscription_id}/preview` | Pro |  |
+| `POST /subscriptions/{subscription_id}/resume` | Pro |  |
+| `GET /subscriptions/{subscription_id}/update-payment-method-transaction` | Pro |  |
 | `GET /transactions` | Pro |  |
-| `POST /transactions` | Pro | Catalog one-time prices; automatic collection. |
+| `POST /transactions` | Pro | Catalog prices; automatic collection. |
 | `GET /transactions/{transaction_id}` | Pro |  |
 
 <details>
-<summary>112 not supported</summary>
+<summary>104 not supported</summary>
 
 - `GET /`
 - `GET /account`
@@ -637,18 +648,10 @@ Pro operation; the free basic Stripe operations are unmarked.
 - `GET /simulations/{simulation_id}/runs/{simulation_run_id}/events`
 - `GET /simulations/{simulation_id}/runs/{simulation_run_id}/events/{simulation_event_id}`
 - `POST /simulations/{simulation_id}/runs/{simulation_run_id}/events/{simulation_event_id}/replay`
-- `GET /subscriptions`
-- `GET /subscriptions/{subscription_id}`
-- `PATCH /subscriptions/{subscription_id}`
 - `POST /subscriptions/{subscription_id}/activate`
-- `POST /subscriptions/{subscription_id}/cancel`
 - `POST /subscriptions/{subscription_id}/charge`
 - `POST /subscriptions/{subscription_id}/charge/preview`
 - `GET /subscriptions/{subscription_id}/history`
-- `POST /subscriptions/{subscription_id}/pause`
-- `PATCH /subscriptions/{subscription_id}/preview`
-- `POST /subscriptions/{subscription_id}/resume`
-- `GET /subscriptions/{subscription_id}/update-payment-method-transaction`
 - `POST /transactions/preview`
 - `PATCH /transactions/{transaction_id}`
 - `GET /transactions/{transaction_id}/invoice`

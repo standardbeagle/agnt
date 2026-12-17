@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- **Paddle Billing mocks and playbooks.** Advance subscriptions through renewals,
+  payment recovery and cancellation. Check prorated upgrades, totals with tax
+  added or included, lost checkout responses, refused or rejected refunds and
+  the five-second webhook deadline. The mock also supports scheduled pauses
+  and resumes, plan previews and configurable tax and dunning settings.
 - **Mocks: time control.** The Stripe mock serves Stripe's test clock API
   (`/v1/test_helpers/test_clocks`): customers join a clock, and advancing it runs
   trial-ending warnings, trial ends, renewals and failed-renewal retries in time
