@@ -101,6 +101,10 @@ func (srv *Server) serveTracked(w http.ResponseWriter, r *http.Request) bool {
 // redirects but records no click (Info().Limits says so).
 const pmMaxTracking = 1000
 
+// pmMaxTracked caps the tracking links the mock keeps across messages; past
+// it a send with TrackLinks on is refused.
+const pmMaxTracked = 200000
+
 // pmBounceAfter is how long after the send the mock reports a bounce.
 // Postmark took about a minute for its bounce-testing addresses (observed,
 // docs/mocks/postmark-observed.md R1); the mock compresses that to seconds.

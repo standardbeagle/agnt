@@ -138,6 +138,9 @@ func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			u = &account{status: "pending", asker: a.signIn(w, email)}
 			a.users[email] = u
 		}
+		if a.bugs["resets_on_resend"] {
+			u.status = "pending"
+		}
 		tok := randHex(16)
 		if !a.bugs["accepts_old_token"] && u.latest != "" {
 			a.tokens[u.latest].expired = true
@@ -145,8 +148,12 @@ func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u.latest = tok
 		a.tokens[tok] = &linkToken{email: email}
 		a.mu.Unlock()
-		if code := a.mail(email, "Confirm your address", "Confirm your address to finish signing up.", "/verify?token="+tok); code != 200 && a.bugs["crash_on_406"] {
-			reply(500, map[string]string{"error": "email provider failed"})
+		if code := a.mail(email, "Confirm your address", "Confirm your address to finish signing up.", "/verify?token="+tok); code == 422 {
+			if a.bugs["crash_on_406"] {
+				reply(500, map[string]string{"error": "email provider failed"})
+				return
+			}
+			reply(422, map[string]string{"error": "we cannot send email to this address; check it and try again"})
 			return
 		}
 		reply(200, map[string]string{"status": "check your email"})
@@ -349,6 +356,7 @@ func TestLinkPlaybooksCatchTheirBug(t *testing.T) {
 		{"link-other-device", "verifies_session_user", "The signed-in account is not changed by someone else's link"},
 		{"link-undeliverable", "ignores_bounce", "The app tells the person the email could not be delivered"},
 		{"link-undeliverable", "crash_on_406", "Asking again for a bounced address is handled"},
+		{"link-undeliverable", "resets_on_resend", "Asking again for a bounced address is handled"},
 		{"link-other-device", "takes_over_session", "The person signed in on the shared computer stays signed in as themselves"},
 		{"link-resend-abuse", "leaks_account", "The reply does not show whether an account exists"},
 		{"link-resend-abuse", "no_resend_limit", "Resends are rate-limited"},
@@ -437,14 +445,20 @@ func TestSameReplyIgnoresWhatVaries(t *testing.T) {
 	k := ans(200, `{"status":"sent","request_id":"r1","to":"k@x.test"}`)
 	a1 := ans(200, `{"status":"sent","request_id":"r2","to":"u1@x.test"}`)
 	a2 := ans(200, `{"status":"sent","request_id":"r3","to":"u2@x.test"}`)
-	if same, saw := sameReply(k, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); !same {
-		t.Fatalf("a request id that varies counted as a difference: %s", saw)
+	if v, saw := sameReply(k, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); v != "same" {
+		t.Fatalf("a request id that varies counted as a difference: %s %s", v, saw)
 	}
 	leak := ans(200, `{"status":"already registered","request_id":"r1","to":"k@x.test"}`)
-	if same, _ := sameReply(leak, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); same {
-		t.Fatal("a different message for an existing account was not caught")
+	if v, _ := sameReply(leak, "k@x.test", a1, "u1@x.test", a2, "u2@x.test"); v != "differs" {
+		t.Fatalf("a different message for an existing account: %s", v)
 	}
-	if same, _ := sameReply(ans(409, `{}`), "k@x.test", ans(200, `{}`), "u1@x.test", ans(200, `{}`), "u2@x.test"); same {
-		t.Fatal("a different status was not caught")
+	if v, _ := sameReply(ans(409, `{}`), "k@x.test", ans(200, `{}`), "u1@x.test", ans(200, `{}`), "u2@x.test"); v != "differs" {
+		t.Fatalf("a different status: %s", v)
+	}
+	if v, _ := sameReply(ans(500, `{}`), "k@x.test", ans(500, `{}`), "u1@x.test", ans(500, `{}`), "u2@x.test"); v != "unknown" {
+		t.Fatalf("three failures are no evidence: %s", v)
+	}
+	if v, _ := sameReply(ans(200, `<p>no account</p>`), "k@x.test", ans(200, `<p>sent, csrf 1</p>`), "u1@x.test", ans(200, `<p>sent, csrf 2</p>`), "u2@x.test"); v != "unknown" {
+		t.Fatalf("pages that vary by request are not evidence of sameness: %s", v)
 	}
 }

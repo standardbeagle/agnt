@@ -727,7 +727,7 @@ Pro operation; the free basic Stripe operations are unmarked.
 - A captured template send carries the template and its TemplateModel (JSON) in the outbox headers X-Agnt-Mock-Template and X-Agnt-Mock-Template-Model
 - InlineCss is accepted and does nothing
 - The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message
-- A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second
+- On the search endpoints (messages, bounces, opens, clicks, suppressions), a query parameter the endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second. Endpoints that take no query parameters ignore them, as Postmark does
 - Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends
 
 | Supported operation | Tier | Note |

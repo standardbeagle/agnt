@@ -110,6 +110,9 @@ func pmIsTestAddress(addr string) bool {
 type pmSupp struct {
 	Reason, Origin string
 	At             time.Time
+	// under is the weaker suppression this one replaced (an unsubscribe a
+	// hard bounce came on top of). Reactivating the bounce brings it back.
+	under *pmSupp
 }
 
 func (p *postmark) suppressedOn(stream, email string) (pmSupp, bool) {
@@ -132,7 +135,11 @@ func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) 
 	if p.supp[stream] == nil {
 		p.supp[stream] = map[string]pmSupp{}
 	}
-	p.supp[stream][strings.ToLower(bare(email))] = pmSupp{Reason: reason, Origin: origin, At: at}
+	next := pmSupp{Reason: reason, Origin: origin, At: at}
+	if have, ok := p.suppressedOn(stream, email); ok {
+		next.under = &have
+	}
+	p.supp[stream][strings.ToLower(bare(email))] = next
 	return true
 }
 
@@ -141,6 +148,12 @@ func (p *postmark) suppress(stream, email, reason, origin string, at time.Time) 
 // reactivating the associated Bounce" (Suppressions API).
 func (p *postmark) unsuppress(stream, email string) {
 	e := strings.ToLower(bare(email))
+	if s, ok := p.supp[stream][e]; ok && s.under != nil && s.Reason == "HardBounce" {
+		// Reactivating a hard bounce lifts the bounce, not an unsubscribe
+		// that was there before it: the address stays suppressed for that.
+		p.supp[stream][e] = *s.under
+		return
+	}
 	delete(p.supp[stream], e)
 	for _, b := range p.bounceLog {
 		if b.email == e && str(b.info["MessageStream"]) == stream {

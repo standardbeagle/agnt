@@ -269,6 +269,13 @@ List each flow under `links`:
 
 Each check needs evidence: a check whose email never arrived, or whose state
 your app's answer does not name, is reported as not checked rather than passed.
+A link that must not work has to be refused: a crash (5xx) fails the check. A
+used link answered with a success page is not judged unless `session` shows it
+signed someone in; answer a used link with a 4xx (`410 Gone`) and it is
+checked. The account-probing check compares status and body; it does not
+compare headers, so a cookie set only for new accounts is not caught. The
+case of a session that expired before the link was opened is not played: the
+playbook cannot expire your app's session.
 
 Then ask your AI to run one:
 

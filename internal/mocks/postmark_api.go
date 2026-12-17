@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/mail"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Postmark's Messages API (search, details, dump) and Bounce API, built from
@@ -37,6 +39,11 @@ type pmMessage struct {
 	events                     []object
 	opens, clicks              []object
 	size                       int // bytes counted toward pmOutboundBytes
+	// htmlLinks and textLinks are the links of each part as sent, kept
+	// when the bodies are dropped, so a click can only name a link the
+	// message had.
+	htmlLinks, textLinks []string
+	linksCut             bool // more than maxLinks in a part
 }
 
 // pmBounce is one bounce as the Bounce API reports it.
@@ -96,6 +103,21 @@ const (
 // a send the mock accepted. A variable so tests can lower it.
 var pmMaxOutbound = 10000
 
+// pmOtherLimit caps what a kept message holds besides its bodies (From,
+// Subject, Metadata, its links), which are never dropped: past it a send is
+// refused loudly, like pmMaxOutbound.
+var pmOtherLimit = 32 << 20
+
+// pmOtherBytes is what a message keeps besides its bodies.
+func pmOtherBytes(m object) int {
+	meta, _ := json.Marshal(m["Metadata"])
+	n := len(str(m["From"])) + len(str(m["Subject"])) + len(str(m["Tag"])) + len(meta)
+	for _, l := range slices.Concat(messageLinksOf(str(m["HtmlBody"]), ""), messageLinksOf("", str(m["TextBody"]))) {
+		n += len(l)
+	}
+	return n
+}
+
 func pmLogFull() (object, bool) {
 	return pmFail(300, fmt.Sprintf("agnt mock: the Postmark mock has recorded %d messages, its limit, so this send was refused rather than forgetting older ones (a lost-response check must be able to find every send). Reset the mocks to go on.", pmMaxOutbound))
 }
@@ -124,6 +146,11 @@ func (p *postmark) record(id string, m object, at time.Time, to, cc, bcc []strin
 			"Attachments": pmAttachments(m["Attachments"]), "Status": "Sent", "TrackOpens": m["TrackOpens"] == true, "TrackLinks": trackLinks,
 			"Metadata": pmRedactMeta(meta), "Sandboxed": false}}
 	msg.size = len(msg.text) + len(msg.html)
+	var cutH, cutT bool
+	msg.htmlLinks, cutH = allLinks(str(m["HtmlBody"]), "")
+	msg.textLinks, cutT = allLinks("", str(m["TextBody"]))
+	msg.linksCut = cutH || cutT
+	p.outboundOther += pmOtherBytes(m)
 	p.outbound = append(p.outbound, msg)
 	p.outboundBytes += msg.size
 	// Over the byte budget: drop the oldest bodies, never the messages.
@@ -248,7 +275,7 @@ func pmCheckFields(m object) (int, string) {
 			return 300, "The value for 'TrackLinks' is not valid. Valid options are: null, 'None', 'HtmlAndText', 'HtmlOnly', 'TextOnly'"
 		}
 	}
-	if len(str(m["Tag"])) > 1000 {
+	if utf8.RuneCountInString(str(m["Tag"])) > 1000 {
 		return 300, "Invalid 'Tag' value. It should be up to 1000 characters in length."
 	}
 	for _, k := range []string{"TextBody", "HtmlBody"} {
@@ -272,8 +299,22 @@ func pmCheckFields(m object) (int, string) {
 			return 300, "Maximum of 10 metadata fields allowed per email message."
 		}
 		for _, k := range slices.Sorted(maps.Keys(mm)) {
-			if s, isStr := mm[k].(string); len(k) > 20 || isStr && len(s) > 80 {
+			if s, isStr := mm[k].(string); utf8.RuneCountInString(k) > 20 || isStr && utf8.RuneCountInString(s) > 80 {
 				return 300, "Invalid metadata content. Field names are limited to 20 characters and field values are limited to 80 characters in length. The '" + clip(redact(k), 40) + "' field in your metadata content exceeds these limits."
+			}
+		}
+	}
+	for _, h := range asList(m["Headers"]) {
+		hm, ok := h.(map[string]any)
+		if !ok {
+			return 403, "Invalid request field(s): Request.Headers (agnt mock: each header is an object with Name and Value)"
+		}
+		if _, ok := hm["Name"].(string); !ok || str(hm["Name"]) == "" {
+			return 403, "Invalid request field(s): Request.Headers (agnt mock: a header needs a Name)"
+		}
+		if v, ok := hm["Value"]; ok && v != nil {
+			if _, isStr := v.(string); !isStr {
+				return 403, "Invalid request field(s): Request.Headers (agnt mock: a header's Value is a string)"
 			}
 		}
 	}
@@ -491,11 +532,20 @@ func (p *postmark) outboundDetails(q *Req) Reply {
 	}
 	d["Body"] = pmMIME(m)
 	events := append([]object(nil), m.events...)
+	// MessageEvents' times are Eastern with an offset, like the delivery
+	// events, and the summaries are worded as in the documented example.
+	eastern := func(v any) string {
+		if t, err := time.Parse(time.RFC3339Nano, str(v)); err == nil {
+			return pmTime(t)
+		}
+		return str(v)
+	}
 	for _, o := range m.opens {
-		events = append(events, object{"Recipient": o["Recipient"], "Type": "Opened", "ReceivedAt": o["ReceivedAt"], "Details": object{"Summary": "Email opened with " + str(asMap(o["Client"])["Name"])}})
+		events = append(events, object{"Recipient": o["Recipient"], "Type": "Opened", "ReceivedAt": eastern(o["ReceivedAt"]), "Details": object{"Summary": "Email opened with " + str(o["UserAgent"])}})
 	}
 	for _, c := range m.clicks {
-		events = append(events, object{"Recipient": c["Recipient"], "Type": "LinkClicked", "ReceivedAt": c["ReceivedAt"], "Details": object{"Summary": "Clicked " + str(c["OriginalLink"]), "Link": c["OriginalLink"], "ClickLocation": c["ClickLocation"]}})
+		part := map[string]string{"HTML": "HTMLBody", "Text": "TextBody"}[str(c["ClickLocation"])]
+		events = append(events, object{"Recipient": c["Recipient"], "Type": "LinkClicked", "ReceivedAt": eastern(c["ReceivedAt"]), "Details": object{"Summary": "Tracked Link '" + str(c["OriginalLink"]) + "' was clicked from the " + part + ".", "Link": c["OriginalLink"], "ClickLocation": c["ClickLocation"]}})
 	}
 	if events == nil {
 		events = []object{}

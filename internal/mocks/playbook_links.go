@@ -222,8 +222,12 @@ func (l *linkRun) vars(email string) map[string]string {
 
 // start asks the app to send the message, from a device. The first time an
 // address is used, setup (if any) makes its account first.
-func (l *linkRun) start(d *device, email string) answered {
-	if l.f.Setup != nil && !l.set[email] {
+func (l *linkRun) start(d *device, email string) answered { return l.startAs(d, email, true) }
+
+// startAs is start; setup false asks for an address that has no account (a
+// stranger probing), so setup is not run for it.
+func (l *linkRun) startAs(d *device, email string, setup bool) answered {
+	if setup && l.f.Setup != nil && !l.set[email] {
 		if l.set == nil {
 			l.set = map[string]bool{}
 		}
@@ -294,6 +298,8 @@ func (l *linkRun) link(m *Sent) (link string, bad string) {
 		return "", fmt.Sprintf("the email's link goes to %s, not the app being tested (%s). Links in a test email must point at the app that sent them; a hard-coded production host sends testers to the live site", strings.Join(slices.Compact(elsewhere), ", "), l.r.set.opts.App)
 	case len(m.Links) == 0:
 		return "", "the email has no link"
+	case m.LinksCut:
+		return "", fmt.Sprintf("none of the email's first %d links (all the mock keeps) starts with %s", maxLinks, l.f.Link)
 	}
 	return "", fmt.Sprintf("none of the email's %d links starts with %s (links.%s.link in %s)", len(m.Links), l.f.Link, l.f.Name, AppFile)
 }
@@ -431,6 +437,17 @@ func (l *linkRun) stays(name, email, want, why string) bool {
 	return l.r.check(name, got == want, fmt.Sprintf("%s: %s is %s", l.f.Name, email, got), why)
 }
 
+// refused checks a bad link was refused: the person's confirming request
+// was answered (a crash or a dropped connection is not a refusal), and the
+// flow did not finish.
+func (l *linkRun) refused(name, email string, conf answered, why string) {
+	if conf.err != nil || conf.status >= 500 {
+		l.r.check(name, false, fmt.Sprintf("%s: confirming answered %s", l.f.Name, conf), "A link that must not work has to be refused with a page that says so (and a way to get a new one); a crash or a dropped connection is not a refusal.")
+		return
+	}
+	l.stays(name, email, "pending", why)
+}
+
 // signedIn reads who is signed in on a device, when app.json says how.
 func (l *linkRun) signedIn(d *device) (who string, readable bool) {
 	if l.f.Session == nil {
@@ -443,7 +460,11 @@ func (l *linkRun) signedIn(d *device) (who string, readable bool) {
 	if a.status == 401 || a.status == 403 {
 		return "", true
 	}
-	return strings.ToLower(str(dig(a.body, strings.Split(l.f.Session.Field, ".")...))), true
+	v := dig(a.body, strings.Split(l.f.Session.Field, ".")...)
+	if v == nil {
+		return "", false // no such field: not evidence of anything
+	}
+	return strings.ToLower(str(v)), true
 }
 
 // --- the playbooks -----------------------------------------------------
@@ -486,8 +507,8 @@ func linkSuperseded(r *Run) error {
 		if l.dest(second) == l.dest(first) {
 			l.r.skip("The older link stops working after a resend", l.f.Name+": the resend carried the same link, so there is no older link to refuse.")
 		} else {
-			l.follow(l.r.device("their phone", true), first, email)
-			l.stays("The older link stops working after a resend", email, "pending",
+			_, conf := l.follow(l.r.device("their phone", true), first, email)
+			l.refused("The older link stops working after a resend", email, conf,
 				"Once a new email is sent, the link in the old one must stop working. Otherwise every email ever sent stays a live key to the account, and an old email in a shared or stolen inbox still works.")
 		}
 		l.follow(l.home, second, email)
@@ -506,16 +527,15 @@ func linkBadToken(r *Run) error {
 		}
 		// Find where the link lands (a tracking redirect is followed) and
 		// cut that page's token short.
-		land := l.r.device("a mail client", false).open(http.MethodGet, link, nil)
 		short := ""
-		if land.page != nil {
-			short, ok = cut(land.page, l.f.Token)
+		if u, err := url.Parse(l.dest(link)); err == nil {
+			short, ok = cut(u, l.f.Token)
 		}
 		if short == "" || !ok {
-			l.r.skip("A cut-off link does not finish the flow", l.f.Name+": the link's token is too short to cut, or the link did not open: "+land.String())
+			l.r.skip("A cut-off link does not finish the flow", l.f.Name+": the link's token is too short to cut: "+l.dest(link))
 		} else {
-			l.follow(l.r.device("a narrow mail client", true), short, email)
-			l.stays("A cut-off link does not finish the flow", email, "pending",
+			_, conf := l.follow(l.r.device("a narrow mail client", true), short, email)
+			l.refused("A cut-off link does not finish the flow", email, conf,
 				"Mail clients wrap long lines and people copy links by hand, so links arrive cut short. A token has to be matched whole; matching a prefix, or finding the account by the email address in the link, lets a guessed or partial token in.")
 		}
 		l.follow(l.home, link, email)
@@ -531,8 +551,10 @@ func linkBadToken(r *Run) error {
 			l.r.check(reuse, false, fmt.Sprintf("%s: the second use of the link answered %s", l.f.Name, conf), "A used link has to be refused with a page that says so; a crash or a dropped connection is not a refusal.")
 		case conf.status >= 400:
 			l.r.check(reuse, true, fmt.Sprintf("%s: the second use was refused: %s", l.f.Name, conf), "")
+		case readable && who == strings.ToLower(email):
+			l.r.check(reuse, false, fmt.Sprintf("%s: the second use answered %s, and %s is then signed in as %s", l.f.Name, conf, again.name, who), reuseWhy)
 		case readable:
-			l.r.check(reuse, who != strings.ToLower(email), fmt.Sprintf("%s: the second use answered %s, and %s is then signed in as %q", l.f.Name, conf, again.name, who), reuseWhy)
+			l.r.skip(reuse, fmt.Sprintf("%s: the second use answered %s and signed nobody in, but whether it repeated the action cannot be told from a success answer. Answer a used link with a 4xx (410 Gone), and this is checked.", l.f.Name, conf))
 		default:
 			l.r.skip("A used link does not work twice", fmt.Sprintf("%s: the second use answered %s, and app.json has no links.%s.session to read whether it signed anyone in. Add session (who is signed in on a device), and this is checked.", l.f.Name, conf, l.f.Name))
 		}
@@ -552,8 +574,8 @@ func linkBadToken(r *Run) error {
 			l.r.skip("An expired link does not finish the flow", fmt.Sprintf("%s: the expire request answered %s, so the link may not have expired.", l.f.Name, a))
 			continue
 		}
-		l.follow(l.home, old, late)
-		l.stays("An expired link does not finish the flow", late, "pending", "An expired link must be refused, with a way to ask for a new one.")
+		_, conf = l.follow(l.home, old, late)
+		l.refused("An expired link does not finish the flow", late, conf, "An expired link must be refused, with a way to ask for a new one.")
 	}
 	return nil
 }
@@ -610,7 +632,11 @@ func (l *linkRun) sharedComputer() {
 		l.r.skip(stays, l.f.Name+": app.json has no links."+l.f.Name+".session, so who is signed in on the shared computer afterwards cannot be read.")
 		return
 	}
-	after, _ := l.signedIn(shared)
+	after, ok := l.signedIn(shared)
+	if !ok {
+		l.r.skip(stays, l.f.Name+": who is signed in on the shared computer afterwards could not be read.")
+		return
+	}
 	l.r.check(stays, after == other || after == "", fmt.Sprintf("%s: the shared computer was signed in as %s; after %s's link it is signed in as %q", l.f.Name, other, owner, after),
 		"Opening a link must not swap the session of whoever is at the computer for the link owner's: the next person to sit down is in the owner's account. Finish the owner's flow, and let them sign in themselves (or sign the other person out first).")
 }
@@ -684,11 +710,17 @@ func linkResendAbuse(r *Run) error {
 			if got := l.r.until(l.f.State, l.vars(known), "done"); got != "done" {
 				l.r.skip(enumeration, fmt.Sprintf("%s: %s did not become an account (it is %s), so there is no known account to probe for.", l.f.Name, known, got))
 			} else {
+				// The stranger's addresses have no account: setup is not run
+				// for them.
 				u1, u2 := l.address("unknown"), l.address("unknown")
-				k, a1, a2 := l.start(probe, known), l.start(probe, u1), l.start(probe, u2)
-				same, saw := sameReply(k, known, a1, u1, a2, u2)
-				l.r.check(enumeration, same, fmt.Sprintf("%s: %s", l.f.Name, saw),
-					"The answer to \"send me the link\" must read the same whether or not the address has an account, or anyone can test a list of addresses against the app. Send a different email instead (\"you already have an account\").")
+				k, a1, a2 := l.startAs(probe, known, false), l.startAs(probe, u1, false), l.startAs(probe, u2, false)
+				switch verdict, saw := sameReply(k, known, a1, u1, a2, u2); verdict {
+				case "unknown":
+					l.r.skip(enumeration, fmt.Sprintf("%s: %s", l.f.Name, saw))
+				default:
+					l.r.check(enumeration, verdict == "same", fmt.Sprintf("%s: %s", l.f.Name, saw),
+						"The answer to \"send me the link\" must read the same whether or not the address has an account, or anyone can test a list of addresses against the app. Send a different email instead (\"you already have an account\").")
+				}
 			}
 		}
 		flood := l.address("flood")
@@ -707,33 +739,41 @@ func linkResendAbuse(r *Run) error {
 			l.r.skip(limited, fmt.Sprintf("%s: %d of %d requests for %s failed outright, so whether the app limits them is not known.", l.f.Name, broken, asks, flood))
 			continue
 		}
-		// Give every accepted request time to send its email.
+		// Give every accepted request the whole wait to send its email: a
+		// slow mail queue is not a limit.
 		end := time.Now().Add(time.Duration(l.r.app.WaitSeconds) * time.Second)
 		for len(l.sentTo(flood)) < asks-refused && time.Now().Before(end) && l.r.ctx.Err() == nil {
 			l.r.sleep(200 * time.Millisecond)
 		}
 		got := len(l.sentTo(flood))
-		if got == 0 && refused == 0 {
-			l.r.skip(limited, fmt.Sprintf("%s: %d requests for %s sent no email and none was refused, so whether the app limits them is not known.", l.f.Name, asks, flood))
+		if got == 0 {
+			l.r.skip(limited, fmt.Sprintf("%s: %d requests for %s sent no email at all (%d refused), so whether the app limits them is not known.", l.f.Name, asks, flood, refused))
 			continue
 		}
-		l.r.check(limited, refused > 0 || got < asks, fmt.Sprintf("%s: %d requests for %s in a row sent %d emails within %ds; %d were refused with 429", l.f.Name, asks, flood, got, l.r.app.WaitSeconds, refused),
-			"Each request sends an email from your domain. Without a limit, anyone can flood an inbox in your name and spend your sending reputation and quota.")
+		l.r.check(limited, got <= asks-refused && got < asks, fmt.Sprintf("%s: %d requests for %s in a row sent %d emails within %ds; %d were answered 429", l.f.Name, asks, flood, got, l.r.app.WaitSeconds, refused),
+			"Each request sends an email from your domain. Without a limit, anyone can flood an inbox in your name and spend your sending reputation and quota. A request answered 429 must not send an email.")
 	}
 	return nil
 }
 
 // sameReply compares the reply for an address with an account against the
-// replies for two without. What differs between the two without (a request
-// id, a timestamp) is not evidence and is left out; the address itself is
-// normalised away.
-func sameReply(k answered, known string, a1 answered, u1 string, a2 answered, u2 string) (bool, string) {
-	saw := fmt.Sprintf("for an address with an account: %s; for one without: %s", k, a1)
-	if k.err != nil || a1.err != nil || a2.err != nil {
-		return false, saw
+// replies for two without: "same", "differs", or "unknown" when the replies
+// carry no evidence (an error, or text that varies from request to request).
+// What differs between the two without (a request id, a time) is not
+// evidence and is left out; the address itself is normalised away. Headers,
+// such as a cookie set for a new account only, are not compared.
+func sameReply(k answered, known string, a1 answered, u1 string, a2 answered, u2 string) (string, string) {
+	saw := fmt.Sprintf("for an address with an account: %s; for ones without: %s, %s", k, a1, a2)
+	for _, a := range []answered{k, a1, a2} {
+		if a.err != nil || a.status >= 500 {
+			return "unknown", saw + " (a request failed, so the replies show nothing)"
+		}
+	}
+	if a1.status != a2.status {
+		return "unknown", saw + " (two addresses without an account got different statuses, so the app's replies vary for some other reason)"
 	}
 	if k.status != a1.status {
-		return false, saw
+		return "differs", saw
 	}
 	norm := func(a answered, addr string) any {
 		var v any
@@ -753,12 +793,18 @@ func sameReply(k answered, known string, a1 answered, u1 string, a2 answered, u2
 				delete(mk, key)
 			}
 		}
-		return reflect.DeepEqual(mk, m1), saw
+		if reflect.DeepEqual(mk, m1) {
+			return "same", saw
+		}
+		return "differs", saw
 	}
-	if !reflect.DeepEqual(n1, n2) { // a text reply that varies by request: compare status only
-		return true, saw
+	if !reflect.DeepEqual(n1, n2) {
+		return "unknown", saw + " (the reply is a page that changes from request to request, so only its status could be compared; the statuses match)"
 	}
-	return reflect.DeepEqual(nk, n1), saw
+	if reflect.DeepEqual(nk, n1) {
+		return "same", saw
+	}
+	return "differs", saw
 }
 
 // --- links in captured messages ------------------------------------------
@@ -768,18 +814,34 @@ var (
 	urlRe  = regexp.MustCompile(`https?://[^\s"'<>]+`)
 )
 
-// maxLinks caps the links kept per message.
-const maxLinks = 50
+// maxLinks caps the links kept per message part. A message with more says
+// so (Sent.LinksCut), and a search for a later link says why it is missing.
+const maxLinks = 1000
 
 // messageLinks lists the http(s) links in a message: the HTML part's hrefs,
 // then the text part's addresses, without repeats.
 func messageLinks(htmlBody, text string) []string {
-	var out []string
+	out, _ := allLinks(htmlBody, text)
+	return out
+}
+
+// messageLinksOf is messageLinks for byte counts.
+func messageLinksOf(htmlBody, text string) []string { return messageLinks(htmlBody, text) }
+
+// allLinks is messageLinks, and whether it stopped at maxLinks.
+func allLinks(htmlBody, text string) (out []string, cut bool) {
+	seen := map[string]bool{}
 	add := func(s string) {
 		s = strings.TrimRight(strings.TrimSpace(s), ".,;:!?)]}")
-		if (strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")) && !slices.Contains(out, s) && len(out) < maxLinks {
-			out = append(out, s)
+		if !(strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")) || seen[s] {
+			return
 		}
+		if len(out) >= maxLinks {
+			cut = true
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
 	}
 	for _, m := range hrefRe.FindAllStringSubmatch(htmlBody, -1) {
 		add(html.UnescapeString(m[1] + m[2]))
@@ -787,7 +849,7 @@ func messageLinks(htmlBody, text string) []string {
 	for _, m := range urlRe.FindAllString(text, -1) {
 		add(m)
 	}
-	return out
+	return out, cut
 }
 
 // clickTarget resolves a click-tracking address a mock wrote into a message

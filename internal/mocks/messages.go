@@ -37,7 +37,8 @@ type Sent struct {
 	// Links are the http(s) links in the message as the recipient sees them
 	// (after any click-tracking wrapper), in order. Playbooks open them; the
 	// outbox shows the message itself.
-	Links []string
+	Links    []string
+	LinksCut bool // the message had more links than maxLinks
 }
 
 // maxMessages is how many messages a mock keeps for lookups and playbooks.
@@ -60,12 +61,12 @@ func (b *sender) Idempotency() *Idempotency { return nil }
 // deliver records a message and shows it in the outbox.
 func (b *sender) deliver(q *Req, id, kind string, m outbox.Message) *Sent {
 	m.Kind, m.Source = kind, outbox.SourceHook
-	links := messageLinks(m.HTML, m.Text)
+	links, cut := allLinks(m.HTML, m.Text)
 	m.From, m.Subject, m.HTML, m.Text = redact(m.From), redact(m.Subject), redact(m.HTML), redact(m.Text)
 	m.MessageID = id
 	m.ReceivedAt = time.Now()
 	m.Size = len(m.HTML) + len(m.Text)
-	s := &Sent{ID: id, Service: b.srv.cfg.Name, Kind: kind, From: m.From, Subject: m.Subject, To: slices.Concat(m.To, m.Cc, m.Bcc), Key: q.Header.Get("Idempotency-Key"), Links: links}
+	s := &Sent{ID: id, Service: b.srv.cfg.Name, Kind: kind, From: m.From, Subject: m.Subject, To: slices.Concat(m.To, m.Cc, m.Bcc), Key: q.Header.Get("Idempotency-Key"), Links: links, LinksCut: cut}
 	if len(b.sent) >= maxMessages {
 		old := b.sent[0]
 		b.sent = slices.Delete(b.sent, 0, 1)
@@ -529,6 +530,7 @@ type postmark struct {
 	bounceLog     []*pmBounce
 	nextBounce    int64
 	outboundBytes int
+	outboundOther int // pmOtherBytes of the kept messages
 	// tracked maps a click-tracking path the mock wrote into a message
 	// (TrackLinks) to the link it replaced (postmark_tracking.go).
 	tracked map[string]pmTracked
@@ -545,7 +547,7 @@ func (p *postmark) Reset() {
 	p.sender.Reset()
 	p.templates, p.nextTemplate, p.supp = nil, 0, nil
 	p.outbound, p.bounceLog, p.outboundBytes, p.nextBounce = nil, nil, 0, 0
-	p.tracked = nil
+	p.tracked, p.outboundOther = nil, 0
 }
 
 func (p *postmark) Info() Info {
@@ -568,7 +570,7 @@ func (p *postmark) Info() Info {
 			"A captured template send carries the template and its TemplateModel (JSON) in the outbox headers " + pmTemplateHeader + " and " + pmModelHeader,
 			"InlineCss is accepted and does nothing",
 			"The rate-limit (429) body is not documented by Postmark; an injected 429 carries ErrorCode 0 and the fault's message",
-			"A query parameter an endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second",
+			"On the search endpoints (messages, bounces, opens, clicks, suppressions), a query parameter the endpoint does not take, or one given twice, is refused with 501; Postmark ignores the first and matches nothing for the second. Endpoints that take no query parameters ignore them, as Postmark does",
 			"Message bodies past 64 MB in all lose their text (a marker says so); the messages stay findable. Past 10,000 messages (all a search can page through) a send is refused until a reset, rather than forgetting old sends",
 		}}
 }
@@ -681,7 +683,7 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	if !validAddr(str(m["From"])) {
 		return fail(300, "Invalid 'From' value: '"+clip(redact(str(m["From"])), 100)+"'.")
 	}
-	for _, k := range []string{"To", "Cc", "Bcc", "ReplyTo", "Subject", "Tag"} {
+	for _, k := range []string{"To", "Cc", "Bcc", "ReplyTo", "Subject", "Tag", "TextBody", "HtmlBody", "MessageStream", "TrackLinks"} {
 		if v, ok := m[k]; ok && v != nil {
 			if _, isStr := v.(string); !isStr {
 				return fail(403, "Invalid request field(s): Request."+k+" (agnt mock: Postmark takes a string here; several addresses are comma-separated)")
@@ -734,8 +736,11 @@ func (p *postmark) capture(q *Req, m object, needBody bool, hdrs []outbox.Header
 	if len(active) == 0 {
 		return fail(406, "You tried to send to recipient(s) that have been marked as inactive. Found inactive addresses: "+redact(strings.Join(inactive, ", "))+". Inactive recipients are ones that have generated a hard bounce, a spam complaint, or a manual suppression.")
 	}
-	if len(p.outbound) >= pmMaxOutbound {
+	if len(p.outbound) >= pmMaxOutbound || p.outboundOther+pmOtherBytes(m) > pmOtherLimit {
 		return pmLogFull()
+	}
+	if orDefault(str(m["TrackLinks"]), "None") != "None" && len(p.tracked) >= pmMaxTracked {
+		return fail(300, fmt.Sprintf("agnt mock: the Postmark mock holds %d tracking links, its limit, so this send was refused. Reset the mocks to go on.", pmMaxTracked))
 	}
 	if p.size() >= maxObjects {
 		return fail(300, fmt.Sprintf("agnt mock: the Postmark mock holds %d bounces, suppressions and templates, its limit, so this send was refused. Reset the mocks to go on.", maxObjects))

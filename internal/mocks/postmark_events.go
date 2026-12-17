@@ -198,13 +198,15 @@ var pmNotLaterBounce = map[string]string{
 func (m *pmMessage) clickLocation(link string) (string, error) {
 	// The links as a mail client reads them: hrefs unescaped, trailing
 	// punctuation off. A part of a link, or plain text, is not a link.
-	inHTML := slices.Contains(messageLinks(m.html, ""), link) || m.html == pmBodyDropped
-	inText := slices.Contains(messageLinks("", m.text), link) || m.text == pmBodyDropped
+	inHTML := slices.Contains(m.htmlLinks, link)
+	inText := slices.Contains(m.textLinks, link)
 	switch {
 	case m.trackLinks == "HtmlOnly" && inHTML, m.trackLinks == "HtmlAndText" && inHTML:
 		return "HTML", nil
 	case m.trackLinks == "TextOnly" && inText, m.trackLinks == "HtmlAndText" && inText:
 		return "Text", nil
+	case !inHTML && !inText && m.linksCut:
+		return "", fmt.Errorf("%q is not among the first %d links of each part of message %s, all the mock keeps", link, maxLinks, m.id)
 	case !inHTML && !inText:
 		return "", fmt.Errorf("%q is not a link in message %s", link, m.id)
 	}
