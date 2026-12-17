@@ -2,7 +2,7 @@
 title: "Payment and email testing tools compared"
 sidebar_label: "Overview"
 description: "Compare tools for testing payment and email edge cases in development: API mocks, gateway sandboxes, email catchers and webhook tools, and where agnt fits."
-keywords: [mock payment gateway, test payment webhooks locally, email testing tools, API mocking tools, Stripe webhook testing, payment edge cases]
+keywords: [mock payment gateway, test payment webhooks locally, payment webhook testing, email testing tools, API mocking tools, payment edge cases]
 slug: /compare
 ---
 
@@ -14,10 +14,11 @@ the answer was lost, the address that bounced, or the email provider that said
 429 halfway through a batch. This page sorts the tools that help you test those
 cases during development, and says what each is best at.
 
-agnt is one of them: a local tool, driven by your AI coding assistant, that runs
-stateful stand-ins for payment, email and SMS providers on your machine and can
-make them fail on demand. Where another tool is the better choice, the pages
-below say so.
+agnt is one of them: an open-source local tool that your AI coding assistant
+(Claude Code, Codex, Cursor and other MCP clients) drives. It runs stateful
+stand-ins for payment, email and SMS providers on your machine, and with agnt
+Pro it can make them fail on demand. Where another tool is the better choice,
+the pages below say so.
 
 ## Which tool does what
 
@@ -25,16 +26,17 @@ below say so.
 |---|---|---|
 | Mock any HTTP API, with stubs you write or templates you import | WireMock, Mockoon, Prism | [agnt vs WireMock and Mockoon](/compare/wiremock-mockoon) |
 | Test against the real payment provider before launch | Stripe sandbox and CLI, PayPal sandbox, Paddle sandbox, Adyen test | [agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes) |
-| See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs Mailpit, Mailosaur and MailSlurp](/compare/email-testing) |
+| See the email your app sends, or test real delivery | Mailpit, Mailtrap, Mailosaur, MailSlurp | [agnt vs email testing tools](/compare/email-testing) |
 | Receive, inspect and replay webhooks from a provider | Hookdeck, ngrok, webhook.site, Svix Play | [agnt vs webhook tools](/compare/webhook-tools) |
-| Make a provider fail the way it fails in production, and check what your app did | agnt; partly WireMock Cloud's chaos mode and Mailpit's SMTP chaos | All four |
+| Reproduce a provider failure and check the resulting order or email | WireMock Cloud's chaos mode and Mailpit's SMTP chaos for parts of it; agnt Pro for provider failures with checks | [Worked example](#a-worked-example-the-answer-that-never-came) |
 
 ## Four kinds of tool
 
 **General API mocks** (WireMock, Mockoon, Prism, stripe-mock) answer HTTP
 requests from stubs, OpenAPI documents or templates. They work for any API.
 How closely a mock behaves like Stripe depends on the stubs: stripe-mock, for
-example, is stateless by design and its own README says it does not reproduce
+example, is stateless by design, and its
+[README](https://github.com/stripe/stripe-mock) says it does not reproduce
 Stripe's behaviour.
 
 **Provider sandboxes** (Stripe, PayPal, Paddle, Adyen) are the real service in
@@ -42,32 +44,35 @@ test mode. Nothing else matches their behaviour, and they are the last check
 before launch. They need an account and a network connection, and their
 failure cases are the ones the provider chose to expose.
 
-**Email catchers and inbox services** (Mailpit, Mailtrap, Mailosaur, MailSlurp)
-catch or receive what your app sends. Catchers like Mailpit sit on SMTP;
-inbox services give you real addresses and phone numbers.
+**Email catchers and inbox services** catch or receive what your app sends.
+Catchers like Mailpit sit on SMTP; inbox services like Mailosaur and MailSlurp
+give you real addresses and phone numbers.
 
-**Webhook tools** (Hookdeck, ngrok, webhook.site, Svix Play) carry, inspect
-and replay webhooks that a real provider sends.
+**Webhook tools** carry and inspect webhooks a real provider sends. Hookdeck
+and ngrok forward them to your machine and replay them; webhook.site and Svix
+Play give you a URL that shows what arrived.
 
 ## Where agnt fits
 
 agnt starts mocks for Stripe, PayPal, Paddle, Square, Adyen, Mollie,
 Braintree, Postmark, SendGrid, Resend, Mailgun, Amazon SES and Twilio SMS on
 `127.0.0.1`, from a `mocks` block in your project's `.agnt.kdl`. Each one keeps
-state and honours idempotency keys where the provider has them, and most send
-the provider's webhooks to your app, signed where the provider signs them. Every operation it does not support answers `501` with a message
-starting "agnt mock", and the [coverage page](/features/mock-coverage) lists
-every supported and unsupported operation, generated from the code.
+state and honours idempotency keys where the provider has them. All but
+Braintree and Amazon SES send the provider's webhooks to your app, signed where
+the provider signs them. Every operation a mock does not support answers `501`
+with a message starting "agnt mock", and the
+[coverage page](/features/mock-coverage), generated from the code, lists every
+supported and unsupported operation.
 
 What sets it apart:
 
-- **Failures on demand.** A fault makes one mock answer with an error status,
-  slow down, drop the connection, or do the work and lose the answer. *(Pro)*
-- **Playbooks that check your app.** A playbook drives your running app
+- **Failures on demand** *(Pro)*. A fault makes one mock answer with an error
+  status, slow down, drop the connection, or do the work and lose the answer.
+- **Playbooks that check your app** *(Pro)*. A playbook drives your running app
   through one failure, such as a webhook that never arrives, and reports
-  whether the order ended in the right state. *(Pro)*
-- **Your AI does the work.** The `mocks` tool gives your coding assistant the
-  call log, the webhooks and your app's answers, so it can find and fix the
+  whether the order ended in the right state.
+- **Your AI reads the evidence.** The `mocks` tool gives your coding assistant
+  every call, every webhook and your app's answers, so it can find and fix the
   handling.
 
 What it is not: a replacement for the provider's own sandbox. Its mocks cover
@@ -77,8 +82,9 @@ part of each API, so test in the provider's sandbox before you launch.
 
 Your app sends a receipt through Postmark. Postmark sends it, but the
 connection drops before your app hears back. Postmark has no idempotency key,
-so an app that simply retries sends the receipt twice. A correct app looks
-first:
+so an app that simply retries can send the receipt twice. One recovery path is
+to look for the original send before retrying. Here is how to test that path
+with agnt Pro. Your AI makes this `mocks` tool call:
 
 ```text
 mocks {action: "fault", service: "postmark", fault: {type: "lost_response", path: "^/email", max_hits: 1}}
@@ -86,33 +92,50 @@ mocks {action: "fault", service: "postmark", fault: {type: "lost_response", path
 
 Trigger the send. Your app gets a dropped connection, while the mock has
 captured the message. If the app tagged the send with `Metadata` such as
-`{"order": "o-17"}`, it can ask before retrying whether the message already
-went:
+`{"order": "o-17"}`, it can ask whether the message already went:
 
 ```text
 GET /messages/outbound?count=1&offset=0&metadata_order=o-17
 ```
 
-The mock answers with the message it captured, as Postmark would. Your AI reads
-the call log with `mocks {action: "log"}` and can see whether the app checked
-before it retried. A general mock would need you to script both the dropped
-connection and the stored message; a sandbox cannot drop the connection for
-you.
+The mock answers with the message it captured, as Postmark would, so a correct
+app finds it and does not send again. Your AI reads the call log with
+`mocks {action: "log"}` and sees whether the app looked before it retried.
+With a general mock you would script both the dropped connection and the stored
+message; we found no documented way to make a provider's sandbox drop the
+connection on request.
 
 ## Pricing
 
-agnt is open source. The free tier covers the basic Stripe mock, the email and
-SMS mocks, the browser stand-ins for Stripe.js and PayPal, mocks you write
-yourself, the mail catcher and the call log. Faults, playbooks, the other
-payment gateways and Stripe beyond a plain payment are agnt Pro, at $19 per
-seat per month. The full split is on the [mocks page](/features/mocks#free-and-pro).
+agnt is open source, and the free tier covers the basic Stripe mock (a plain
+successful payment), the email and SMS mocks, the browser stand-ins for
+Stripe.js and PayPal, mocks you write yourself, the mail catcher and the call
+log. agnt Pro, at $19 per seat per month, adds faults, playbooks, the other
+payment gateways, Stripe declines, 3-D Secure, subscriptions and the rest of
+its depth, and the bounce test addresses. The full split is on the
+[mocks page](/features/mocks#free-and-pro).
+
+## Try it
+
+1. [Install agnt](/getting-started) and connect your AI assistant
+   ([Claude Code](/guides/ai-tools/claude-code), [Codex](/guides/ai-tools/codex),
+   [Cursor](/guides/ai-tools/cursor) and others).
+2. Add a `mocks` block to `.agnt.kdl` and approve it with `agnt allow`.
+3. Point your SDK at the address agnt gives your app (`AGNT_MOCK_STRIPE_URL`
+   and so on), as [Mock services](/features/mocks) shows for each library.
+
+Then read the comparison that matches your question:
+[WireMock and Mockoon](/compare/wiremock-mockoon),
+[Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes),
+[email testing tools](/compare/email-testing) or
+[webhook tools](/compare/webhook-tools).
 
 ## Also out there
 
-Several AI skill registries now publish instructions for writing payment tests
-(for example the [tessl registry](https://tessl.io/registry/testland/payment-webhook-replay)).
-These teach a coding assistant what to test; they do not run mocks or faults.
-They can pair with any of the tools above.
+Some AI skill registries publish instructions for writing payment tests, for
+example the [tessl registry](https://tessl.io/registry/testland/payment-webhook-replay).
+These teach a coding assistant what to test; they do not run mocks or faults,
+and they pair with any of the tools above.
 
 *Competitor details on these pages were checked against each vendor's public
 documentation in December 2026. Products change; follow the links for the

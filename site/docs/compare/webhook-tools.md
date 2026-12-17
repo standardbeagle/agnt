@@ -8,12 +8,14 @@ slug: /compare/webhook-tools
 
 # agnt vs Hookdeck, ngrok and webhook.site for webhook testing
 
-**Short answer:** Hookdeck, ngrok and webhook.site move and show *real*
-webhooks: they get a provider's events to your laptop, let you inspect them and
-replay them. agnt's mocks *produce* the webhooks, so they can send one late,
-twice, out of order or never, and then check what your app did. If your
-question is "what did Stripe send me?", use a webhook tool. If it is "does my
-app survive what Stripe can send me?", that is what agnt's playbooks test.
+**Short answer:** use webhook.site or Svix Play to see a real webhook at a
+temporary URL. Use Hookdeck or ngrok to forward real webhooks to your machine
+and replay them. Choose agnt, an open-source local tool your AI coding
+assistant drives, when you want a mock provider to send a webhook twice, late,
+out of order or not at all, and check what your app did; those playbooks are
+agnt Pro. If your question is "what did Stripe send me?", use a webhook tool.
+If it is "does my app survive what Stripe can send me?", that is what agnt's
+playbooks test.
 
 ## At a glance
 
@@ -23,7 +25,7 @@ app survive what Stripe can send me?", that is what agnt's playbooks test.
 | Inspect requests | Yes | Yes, at `localhost:4040` | Yes | Yes | Yes, for webhooks its mocks send, with your app's answer |
 | Replay | Yes | Yes, including modified requests | Not checked | Not checked | `mocks {action: "event"}` sends one again |
 | Production delivery (queues, retries, rate control) | Yes, as a gateway | No | No | No | No |
-| Duplicates, delays, wrong order, never arriving, on demand | No | No | No | No | Playbooks *(Pro)* |
+| Duplicates, delays, wrong order or a lost webhook, as a scenario | Manual replay | Manual replay | No scenario found | No scenario found | Playbooks *(Pro)* |
 | Checks your app's resulting state | No | No | No | No | Playbooks *(Pro)* |
 | Needs an account | Optional (guest account) | Yes, for an authtoken | No | No | No |
 
@@ -46,7 +48,8 @@ confirm it in their docs.*
 - **ngrok's replay of modified requests** lets you edit a captured webhook and
   send it again, which is quick for poking at one handler.
 
-Hookdeck also offers an MCP integration, so a coding assistant can query it.
+Hookdeck also offers an [MCP integration](https://hookdeck.com/docs/retries),
+so a coding assistant can query it.
 
 ## What agnt adds
 
@@ -77,26 +80,34 @@ your handler's logic against bad delivery, the other delivers.
 
 ## Try it
 
-Point a mock's webhook at your handler in `.agnt.kdl`:
+[Install agnt](/getting-started) and connect your AI assistant. Before running
+a playbook *(Pro)*:
 
-```kdl
-mocks {
-    app "http://localhost:3000"
-    services {
-        stripe {
-            webhook "http://localhost:3000/api/webhooks/stripe"
-        }
-    }
-}
-```
+1. Point a mock's webhook at your handler in `.agnt.kdl`:
 
-Then ask your AI to run a playbook:
+   ```kdl
+   mocks {
+       app "http://localhost:3000"
+       services {
+           stripe {
+               webhook "http://localhost:3000/api/webhooks/stripe"
+           }
+       }
+   }
+   ```
+
+2. Approve it with `agnt allow`, restart your app's script, and point your
+   Stripe SDK at `AGNT_MOCK_STRIPE_URL` ([how, per library](/features/mocks)).
+3. Describe how to start a checkout and read an order in
+   `.agnt/mocks/app.json` ([format](/features/mocks#playbooks)).
+
+Then ask your AI to run one:
 
 ```text
 mocks {action: "run", id: "webhook-duplicate"}
 mocks {action: "report"}
 ```
 
-Playbooks also need `.agnt/mocks/app.json` to say how to start a checkout and
-read an order; [Mock services](/features/mocks#playbooks) shows the file.
-Back to the [comparison overview](/compare).
+The webhook log and the basic Stripe mock are free; playbooks are agnt Pro at
+$19 per seat per month. Back to the [comparison overview](/compare), or see
+[agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes).

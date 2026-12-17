@@ -9,9 +9,10 @@ slug: /compare/wiremock-mockoon
 # agnt vs WireMock and Mockoon for payment API mocks
 
 **Short answer:** choose WireMock or Mockoon to mock *any* HTTP API, especially
-your own or one agnt does not ship. Choose agnt when the API is a payment,
-email or SMS provider it ships, and you want that provider's behaviour and its
-failure cases without writing the stubs yourself. They also work together:
+your own or one agnt does not ship. Choose agnt, an open-source local tool
+your AI coding assistant drives, when the API is a payment, email or SMS
+provider it ships and you want that provider's behaviour without writing the
+stubs yourself. Its failure cases (faults and playbooks) are agnt Pro. They also work together:
 agnt can run your own JSON-described mocks, and nothing stops you running
 WireMock beside it for everything else.
 
@@ -24,7 +25,7 @@ WireMock beside it for everything else.
 | State across calls | Scenarios (state machines); Cloud adds persistent state | CRUD on JSON data | No | No | Yes, per provider |
 | Webhooks and callbacks | Yes | Yes | No | No | Provider webhooks, signed where the provider signs them |
 | Failure injection | Delays, empty or malformed responses, connection reset; Cloud adds a chaos mode | Latency, rule-based or random responses | No | No | Error statuses, latency, dropped requests, lost responses *(Pro)* |
-| Checks what your app did | Request verification | Request log | Validation proxy | No | Playbooks check your app's resulting state *(Pro)* |
+| What you can verify | Requests made to the mock | Request log | Requests and responses against the OpenAPI document | No | Call and webhook log with your app's answers; playbooks also check your app's resulting state *(Pro)* |
 | Record and playback | Yes | Yes | No | No | No |
 | GUI | WireMock Cloud | Desktop app | No | No | Panel tab in the browser, plus your AI via MCP |
 | Licence | Open source; Cloud has paid plans | Open source; Pro has paid plans | Open source | Open source | Open source; Pro is paid |
@@ -53,8 +54,8 @@ WireMock beside it for everything else.
   to click a mock together.
 - **Your tests run on the JVM.** WireMock's JUnit integration is hard to beat.
 
-WireMock Cloud also offers an MCP integration, so a coding assistant can drive
-it too.
+WireMock Cloud also offers an [MCP integration](https://www.wiremock.io/templates),
+so a coding assistant can drive it too.
 
 ## When agnt is the better choice
 
@@ -67,8 +68,8 @@ it too.
   recipient at `inactive.agnt.test` hard-bounces, and the next send to that
   address is refused with Postmark's ErrorCode 406 until the bounce is
   reactivated *(Pro)*. Writing that as stubs means modelling the bounce list yourself.
-- **You want to lose an answer, not just fail a request.** A `lost_response`
-  fault lets the mock do the work and then drops the connection, so your app
+- **You want to lose an answer, not just fail a request** *(Pro)*. A
+  `lost_response` fault lets the mock do the work and then drops the connection, so your app
   sees a failure while the charge or email really happened. A stub that returns
   an error does not reproduce that, because nothing was done.
 - **The page loads Stripe.js or the PayPal SDK.** Opened through agnt's proxy,
@@ -87,8 +88,8 @@ payment and email providers it ships, and WireMock or Mockoon for the rest.
 
 ## Try it
 
-Add a `mocks` block to `.agnt.kdl`, approve it with `agnt allow`, and restart
-your app's script:
+[Install agnt](/getting-started) and connect your AI assistant, then add a
+`mocks` block to `.agnt.kdl`:
 
 ```kdl
 mocks {
@@ -101,6 +102,14 @@ mocks {
 }
 ```
 
-The basic Stripe mock is free. Read [Mock services](/features/mocks) for the
-setup and [Coverage](/features/mock-coverage) for every supported operation.
-Back to the [comparison overview](/compare).
+Approve it with `agnt allow`, restart your app's script, and point your Stripe
+SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`
+([how, per library](/features/mocks)). Pay with `4242 4242 4242 4242`: the
+mock creates the PaymentIntent, and your AI can read the call and the webhook
+your app received with `mocks {action: "log"}`.
+
+The basic Stripe mock is free; faults, playbooks, the other gateways and the
+rest of Stripe are agnt Pro at $19 per seat per month.
+[Coverage](/features/mock-coverage) lists every supported operation. Back to
+the [comparison overview](/compare), or see
+[agnt vs Stripe CLI and sandboxes](/compare/stripe-cli-sandboxes).

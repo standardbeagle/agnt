@@ -1,7 +1,7 @@
 ---
 title: "agnt vs Stripe CLI and payment sandboxes"
 sidebar_label: "vs Stripe CLI and sandboxes"
-description: "Stripe's sandbox and CLI test the real service. agnt mocks Stripe, PayPal, Paddle and more locally, with failures on demand. How to use both before launch."
+description: "Stripe's sandbox and CLI test the real service. agnt mocks Stripe, PayPal, Paddle and more on your machine, with failures on demand. How to use both."
 keywords: [test Stripe webhooks locally, Stripe CLI trigger, Stripe test clocks, stripe-mock alternative, PayPal webhook simulator, Paddle sandbox, payment sandbox testing]
 slug: /compare/stripe-cli-sandboxes
 ---
@@ -9,33 +9,38 @@ slug: /compare/stripe-cli-sandboxes
 # agnt vs Stripe CLI and payment sandboxes
 
 **Short answer:** you need the provider's sandbox. It is the real service in
-test mode, and it is the check you run before launch. agnt does a different
-job: it runs on your machine, needs no account, and makes the provider fail in
-ways a sandbox will not on request (a lost answer, a webhook that never
-arrives, an outage mid-checkout), then checks what your app did about it. Use
-agnt while you build the handling; use the sandbox to confirm it against the
-real thing.
+test mode, and it is the check you run before launch. agnt, an open-source
+local tool your AI coding assistant drives, does a different job: it runs on
+your machine with no account and, with agnt Pro, makes the provider fail in
+ways we found no way to request from a sandbox (a lost answer, a webhook that
+never arrives, an outage mid-checkout), then checks what your app did about it.
+Use agnt while you build the handling; use the sandbox to confirm it against
+the real thing. A plain successful Stripe payment is free to mock; the failures
+and checks are agnt Pro, $19 per seat per month.
 
 ## At a glance
 
 | | Stripe sandbox + CLI | PayPal sandbox | Paddle sandbox | agnt |
 |---|---|---|---|---|
 | Real provider behaviour | Yes | Yes | Yes | A mock of part of each API ([coverage](/features/mock-coverage)) |
-| Needs an account and network | Yes | Yes | Yes | No; runs on `127.0.0.1` |
-| Trigger webhooks | `stripe trigger` sends synthetic events | Webhook simulator sends mock events | Webhook simulator, with subscription scenarios | Events from the mock's own state; `mocks {action: "event"}` |
-| Time travel for subscriptions | Test clocks | No | Simulated scenarios | No |
-| Webhook duplicates, delays, wrong order, never arriving | Can happen; not on demand | Not on demand | Not on demand | Playbooks, on demand *(Pro)* |
-| Lost answer (work done, reply lost) | No | No | No | `lost_response` fault *(Pro)* |
-| Provider outage, 429, slow responses | No | No | No | Faults *(Pro)* |
-| Checks your app's resulting state | No | No | No | Playbooks *(Pro)* |
+| Account and network | Needed | Needed | Needed | Not needed; runs on `127.0.0.1` |
+| Lost response | Not found in docs | Not found in docs | Not found in docs | `lost_response` fault *(Pro)* |
+| Outage, 429 or latency | Not found in docs | Not found in docs | Not found in docs | Faults *(Pro)* |
+| Webhook failure scenarios (duplicate, late, out of order, lost) | Resend by hand; no scenario found | No scenario found | No scenario found | Playbooks *(Pro)* |
+| Checks app state | No | No | No | Playbooks *(Pro)* |
+| Subscription time travel | Test clocks | Not found in docs | Subscription scenarios | No |
+| Trigger events | `stripe trigger` | Webhook simulator | Webhook simulator | From mock state, or `mocks {action: "event"}` |
 | Browser SDK | Real Stripe.js | Real PayPal SDK | Real Paddle.js | Stand-ins for Stripe.js and PayPal buttons; not Paddle.js |
 
 *Checked against the providers' documentation in December 2026:
 [Stripe webhooks](https://docs.stripe.com/webhooks),
+[Stripe CLI trigger](https://docs.stripe.com/cli/trigger),
 [Stripe billing tests and test clocks](https://docs.stripe.com/billing/testing/test-clocks),
 [PayPal webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator/),
 [Paddle sandbox](https://developer.paddle.com/build/tools/sandbox),
-[Paddle webhook simulator](https://developer.paddle.com/webhooks/test-webhooks).*
+[Paddle webhook simulator](https://developer.paddle.com/webhooks/test-webhooks).
+"Not found in docs" means we looked and did not find it, not that it cannot be
+done.*
 
 ## What the sandboxes do better
 
@@ -47,22 +52,22 @@ real thing.
 - **Paddle's simulator scenarios.** Paddle's webhook simulator can send
   multi-event subscription scenarios, including payment failure and dunning
   exhaustion.
-- **Full coverage of payment methods.** Local payment methods, wallets and
-  regional flows are in the sandboxes; agnt's mocks are mostly
-  cards.
+- **Payment methods.** Local payment methods, wallets and regional flows are in
+  the sandboxes; agnt's mocks are mostly cards.
 
 ## What agnt adds
 
-The sandboxes deliver webhooks the way production does, which means a
-duplicate or an out-of-order event can happen but you cannot ask for one.
-Stripe's own docs warn that events can arrive more than once and out of
-order, and that synthetic `stripe trigger` events "don't validate the complete
-subscription lifecycle". PayPal's simulated events cannot be verified through
-PayPal's verify-webhook-signature endpoint or resent.
+Stripe [documents](https://docs.stripe.com/webhooks) that events can arrive
+more than once and out of order, and you can resend one by hand with
+`stripe events resend`. Stripe also notes that synthetic `stripe trigger`
+events "don't validate the complete subscription lifecycle". PayPal's simulated
+events cannot be verified through PayPal's verify-webhook-signature endpoint or
+resent. What we did not find in any sandbox's docs is a repeatable scenario
+that delivers webhooks badly and then checks the app's state.
 
-agnt makes those cases happen when you ask:
+That is what agnt's playbooks do *(Pro)*:
 
-| Playbook *(Pro)* | What happens | What it checks |
+| Playbook | What happens | What it checks |
 |---|---|---|
 | `webhook-duplicate` | Every webhook arrives twice | The second delivery changes nothing, and no message is sent twice |
 | `webhook-out-of-order` | Webhooks arrive newest first | The order still ends up paid |
@@ -82,19 +87,43 @@ lists them all.
 
 ## Using both
 
-1. **While building:** point your app at agnt's mocks (`AGNT_MOCK_STRIPE_URL`
-   and so on) and have your AI run the playbooks until they pass.
+1. **While building:** point your app at agnt's mocks and have your AI run the
+   playbooks until they pass.
 2. **Before launch:** run the same flows in the provider's sandbox, with the
    CLI or simulator for webhooks and test clocks for subscriptions.
-3. **For production webhooks to a local server:** `stripe listen
+3. **To get real sandbox webhooks to your machine:** `stripe listen
    --forward-to` does this for Stripe. agnt's [tunnel](/features/reverse-proxy)
    can expose your dev proxy for providers without a CLI.
 
-## Setting up
+## Try it
 
-The Stripe mock takes any key starting `sk_test_` and only Stripe's published
-test cards; a live key is refused. The basic Stripe mock (a plain successful
-payment) is free; declines, 3-D Secure, subscriptions, the other gateways,
-faults and playbooks are agnt Pro at $19 per seat per month. See
-[Mock services](/features/mocks) for the `.agnt.kdl` block and how to point
-each SDK at the mock. Back to the [comparison overview](/compare).
+[Install agnt](/getting-started) and connect your AI assistant, then add this
+to `.agnt.kdl`:
+
+```kdl
+mocks {
+    app "http://localhost:3000"
+    services {
+        stripe {
+            webhook "http://localhost:3000/api/webhooks/stripe"
+        }
+    }
+}
+```
+
+Approve it with `agnt allow`, restart your app's script, and point your Stripe
+SDK at `AGNT_MOCK_STRIPE_URL` with any key starting `sk_test_`; a live key is
+refused, and only Stripe's published test cards work. With Pro, describe your
+checkout in `.agnt/mocks/app.json` ([format](/features/mocks#playbooks)) and ask
+your AI to run a playbook:
+
+```text
+mocks {action: "run", id: "charge-timeout-retry"}
+mocks {action: "report"}
+```
+
+The basic Stripe mock is free; declines, 3-D Secure, subscriptions, the other
+gateways, faults and playbooks are agnt Pro at $19 per seat per month. Back to
+the [comparison overview](/compare), or compare with
+[WireMock and Mockoon](/compare/wiremock-mockoon) and
+[webhook tools](/compare/webhook-tools).
