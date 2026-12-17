@@ -23,11 +23,11 @@ make test-ssh         # SSH harness + containerized sshd smoke (loud skip withou
 make test-chrome-e2e  # real-Chrome tests — unloaded machine only, never alongside other runs
 make test-js          # vitest + jsdom tier for injected scripts (loud skip without npm); JSFILTER=name narrows, npm ci runs only when the lockfile changed
 make cross-compile-check   # windows/amd64 + darwin/arm64 build (no make: `tman cross-compile-check`)
-make install-hooks    # once per clone: core.hooksPath=.githooks
 ```
 
 - **Full-suite gate is `go test -p 1 ./...`** (serial packages). Parallel `./...` fails on cross-package port contention, not product bugs. CI runs it with `go vet ./...` and `make vendor-check` on every push and pull request (`.github/workflows/test-linux.yml`).
-- The pre-commit hook (`.githooks/pre-commit`) runs gofmt, `go vet`, and `go test -race -p 1` on staged packages and blocks on failure. `--no-verify` is allowed in exactly two cases — see `.claude/rules/testing-parallel-package-flakes.md` § Sanctioned `--no-verify` cases.
+- There is no pre-commit hook. While working, run focused tests as needed (`make test-pkg`, on a fleet runner via `fleet-run` for anything heavy); CI runs on every push.
+- **Batch the gate before a deploy.** Do not re-gate per commit or after every rebase. Before any deploy (a fleet install, `make install-local` to shared machines, a release), run one batched gate on a runner over everything since the last deploy: `go test -race -p 1 ./...`, `go vet ./...`, `make vendor-check`, `make cross-compile-check`, plus `make test-js` and `make test-chrome-e2e` (unloaded runner) when browser code changed. Deploy only from a green batch.
 - Tests that start real OS processes must not use `t.Parallel()`.
 - Daemon tests use `NewForTest`, never `Start()`.
 

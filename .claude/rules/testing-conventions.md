@@ -59,5 +59,5 @@ Real-Chrome tests are `//go:build chromee2e` and loud-skip without a browser (`s
 
 ## See also
 
-- `testing-parallel-package-flakes.md` — `-p 1` gate and the sanctioned `--no-verify` cases.
+- `testing-parallel-package-flakes.md` — `-p 1` gate; no pre-commit hook; the full gate is batched before a deploy.
 - `flake-triage` skill — diagnosing a failing or flaky test.

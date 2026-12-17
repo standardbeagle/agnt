@@ -1,4 +1,4 @@
-.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows install-hooks run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk
+.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk
 
 # Binary names
 BINARY := devtool-mcp
@@ -315,12 +315,6 @@ clean-zombies:
 		fi; \
 		echo "Done."; \
 	fi
-
-# Point git at the tracked hook directory (.githooks/pre-commit). Idempotent —
-# run once per clone, or again to refresh after pulling a hook change.
-install-hooks:
-	git config core.hooksPath .githooks
-	@echo "core.hooksPath -> .githooks (tracked pre-commit hook is now active)"
 
 # Install to GOPATH/bin (all binaries)
 install: build

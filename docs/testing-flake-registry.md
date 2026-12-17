@@ -8,7 +8,7 @@ the durable record; the epic's task comments are the working log.
 
 **General suite = `go test -p 1 ./...`** (serial packages), not the Go
 default `go test ./...` (parallel packages, `-p = GOMAXPROCS`). This matches
-the pre-commit hook (`.git/hooks/pre-commit`, `AGENTS.md` § Testing).
+the batched pre-deploy gate on a fleet runner (`AGENTS.md` § Build and test; the pre-commit hook was removed 2026-12-17).
 
 Why: parallel-package runs surface **cross-package port/resource
 contention** (multiple `daemon.test` binaries racing for explicit listen
