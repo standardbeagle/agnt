@@ -110,8 +110,9 @@ these paths locally:
   your AI gets the correction with where the text sits in the template.
 - **Checks on each message, for you and your AI** (free). The Outbox's
   [Checks](/features/outbox#check-a-message) request every link and image the
-  way a mail scanner does (`HEAD`, no cookies), so a check never uses up a
-  one-time link. They flag broken, relative and `http` links, malformed
+  way a mail scanner does (`HEAD`, no cookies), so a check does not use up a
+  one-time link unless the app spends tokens on `HEAD`, which is the scanner
+  bug itself. They flag broken, relative and `http` links, malformed
   `mailto:` and `tel:` links, link text that names a different site, and, with
   `production-url` set, links to `localhost` that would ship in production
   mail. They list the HTML and CSS features the message uses that Gmail,

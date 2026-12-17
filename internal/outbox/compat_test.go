@@ -154,3 +154,11 @@ func TestCompat_VersionOrder(t *testing.T) {
 		}
 	}
 }
+
+// An unfinished template must not crash the check.
+func TestCompat_EmptyDeclarationsDoNotPanic(t *testing.T) {
+	rep := CheckCompat(&Message{HTML: `<div style="display:; color:; :red; ;">x</div><style>p{display:}</style>`})
+	if rep.Error != "" {
+		t.Fatalf("an empty declaration: %+v", rep)
+	}
+}

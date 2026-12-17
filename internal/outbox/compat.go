@@ -733,7 +733,7 @@ func (d *detector) declarations(block string, fontFace bool) {
 			d.add("css-variables", ex)
 		}
 		if prop == "display" {
-			switch strings.Fields(strings.ReplaceAll(lv, "!important", "") + " ")[0] {
+			switch strings.TrimSpace(strings.ReplaceAll(lv, "!important", "")) {
 			case "flex", "inline-flex":
 				d.add("css-display-flex", ex)
 			case "grid", "inline-grid":

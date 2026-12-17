@@ -59,8 +59,10 @@ received. Your AI gets the same report with `outbox {action: "check", id: "m3"}`
 The checks are free.
 
 **Links.** Every link, image and linked stylesheet is listed and requested the way a mail scanner
-requests it: `HEAD` only, with no cookies, so checking a link never opens it as
-the person would. Links to your app go through agnt's dev proxy and show in its
+requests it: `HEAD` only, with no cookies, so checking a link does not open it
+as the person would. An app that spends a one-time token on `HEAD` (some
+frameworks answer `HEAD` with the `GET` handler) has the mail-scanner bug, and
+the check spends it too; the `link-scanner` playbook catches that bug. Links to your app go through agnt's dev proxy and show in its
 traffic; a click-tracking link from an agnt mock is followed to where it leads.
 The check flags:
 
