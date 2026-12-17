@@ -229,13 +229,28 @@ func TestABrokenCustomMockStartsWhenFixed(t *testing.T) {
 // runs, no type is guessed, no cookie is set, and request text is escaped.
 func TestCustomRepliesAreInert(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "m.json", `{"routes":[{"path":"/page","headers":{"Content-Type":"text/html","Set-Cookie":"session=evil","Content-Security-Policy":"default-src *"},
+	// A file that sets a cookie or a security policy is refused when it
+	// loads, naming the header; nothing in it is served.
+	write(t, dir, "bad.json", `{"routes":[{"path":"/page","headers":{"Content-Type":"text/html","Set-Cookie":"session=evil"},"body":"x"}]}`)
+	bad, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "b", File: "bad.json"}}, Warn: func(string, string) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(bad.Close)
+	if out := (&rig{t: t, set: bad}).do("b", "GET", "/page", ""); out.Code != 503 || !strings.Contains(out.Raw, "may not set header Set-Cookie") {
+		t.Errorf("a cookie-setting file was not refused: %d %s", out.Code, out.Raw)
+	}
+	write(t, dir, "m.json", `{"routes":[{"path":"/page","headers":{"Content-Type":"text/html"},
 	 "body":"<p>Hello {{query.name}}</p>"}]}`)
 	set, err := Open(Options{ProjectDir: dir, NoListen: true, Services: []ServiceConfig{{Name: "m", File: "m.json"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(set.Close)
+	// The serve-time filter stays as a second layer.
+	if customHeaderOK("Set-Cookie") || customHeaderOK("Content-Security-Policy") {
+		t.Error("the serve-time header filter lets a cookie or policy through")
+	}
 	// Through the proxy's path, as the browser reaches it.
 	q := httptest.NewRequest("GET", "http://localhost:3000"+WebPrefix+"m/page?name=%3Cscript%3Ealert(1)%3C/script%3E", nil)
 	w := httptest.NewRecorder()

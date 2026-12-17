@@ -191,7 +191,9 @@ func FromRecording(in FromRecordingInput) (*FromRecordingResult, error) {
 	// percent-encoded ones) become example.com ones, the same address the
 	// same each time. JSON never escapes '@', and the replacement holds no
 	// character JSON would.
-	data = []byte(emailMapper(res.Redacted).text(string(data)))
+	if data, err = mapEmails(data, emailMapper(res.Redacted)); err != nil {
+		return nil, err
+	}
 	if len(data)+1 > maxBody {
 		return nil, fmt.Errorf("the mock would be %d bytes, over the %d a mock file may be; record less, or pick one origin's calls", len(data)+1, maxBody)
 	}
@@ -250,6 +252,37 @@ func writeConfined(dir, rel string, data []byte, overwrite bool) error {
 	return root.Rename(tmp, rel)
 }
 
+// mapEmails replaces email addresses in every string and object key of a
+// JSON document, on decoded values so an escape sequence is never touched.
+func mapEmails(data []byte, m *emails) ([]byte, error) {
+	var doc any
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	var walk func(any) any
+	walk = func(v any) any {
+		switch t := v.(type) {
+		case string:
+			return m.text(t)
+		case map[string]any:
+			out := make(map[string]any, len(t))
+			for k, x := range t {
+				out[m.text(k)] = walk(x)
+			}
+			return out
+		case []any:
+			for i, x := range t {
+				t[i] = walk(x)
+			}
+			return t
+		}
+		return v
+	}
+	return json.MarshalIndent(walk(doc), "", "  ")
+}
+
 func originLabel(o string) string {
 	if o == "app" {
 		return "the app's own API"
@@ -306,7 +339,6 @@ func flowExchanges(s *flowhistory.Saved, rules replaytest.RedactRules, counts ma
 	}
 	incomplete = append(incomplete, "a flow recording keeps no response headers but Content-Type, so answers carry no Location, Cache-Control or other headers the API sent")
 	sc := replaytest.Scenario{Blobs: map[string]string{}}
-	raw := map[int]string{}
 	for i, c := range rec.Calls {
 		if c.Kind != "call" {
 			continue
@@ -314,14 +346,17 @@ func flowExchanges(s *flowhistory.Saved, rules replaytest.RedactRules, counts ma
 		u, err := url.Parse(c.URL)
 		if err != nil || u.Host != "" {
 			// A flow records the proxied app's own calls by path.
-			incomplete = append(incomplete, fmt.Sprintf("call %d (%s) has a URL a flow recording does not make; it is left out", c.Seq, clip(c.URL, 80)))
+			// The URL is not quoted: it has not been redacted yet.
+			incomplete = append(incomplete, fmt.Sprintf("call %d has a URL a flow recording does not make; it is left out", c.Seq))
 			continue
 		}
-		raw[len(sc.Recordings)] = u.EscapedPath()
 		ref := strconv.Itoa(i)
 		sc.Blobs[ref] = c.Body
 		sc.Recordings = append(sc.Recordings, replaytest.Recording{Match: replaytest.MatchKey{Method: c.Method, Path: replaytest.TemplatePath(u.EscapedPath()), Query: u.Query()},
-			RequestBody: c.RequestBody, Status: c.Status, Headers: map[string]string{"Content-Type": c.ContentType}, BodyRef: ref, Truncated: c.BodyTruncated})
+			// The raw path (with its ids) rides in Referer, which the redactor
+			// rewrites as a URL, so a token in a path segment is redacted
+			// before any segment can become a condition.
+			RequestBody: c.RequestBody, Status: c.Status, Headers: map[string]string{"Content-Type": c.ContentType, rawPathHeader: u.EscapedPath()}, BodyRef: ref, Truncated: c.BodyTruncated})
 		if c.BodyDropped {
 			sc.Recordings[len(sc.Recordings)-1].Unreplayable = "its body was not kept (over the recording's budget)"
 		}
@@ -331,13 +366,21 @@ func flowExchanges(s *flowhistory.Saved, rules replaytest.RedactRules, counts ma
 		counts[k] += v
 	}
 	var out []exchange
-	for i, r := range sc.Recordings {
-		out = append(out, exchange{method: r.Match.Method, path: r.Match.Path, rawPath: raw[i], query: r.Match.Query, reqBody: r.RequestBody,
+	for _, r := range sc.Recordings {
+		rawPath := r.Headers[rawPathHeader]
+		delete(r.Headers, rawPathHeader)
+		out = append(out, exchange{method: r.Match.Method, path: r.Match.Path, rawPath: rawPath, query: r.Match.Query, reqBody: r.RequestBody,
 			status: r.Status, headers: r.Headers, ctype: r.Headers["Content-Type"], body: sc.Blobs[r.BodyRef],
 			cut: r.Truncated, broken: r.Unreplayable, hits: 1})
 	}
 	return out, incomplete
 }
+
+// pathToken is a path segment long enough to be a credential rather than an id.
+var pathToken = regexp.MustCompile(`^[A-Za-z0-9_~+/=.-]{32,}$`)
+
+// rawPathHeader carries a flow call's raw path through redaction.
+const rawPathHeader = "Referer"
 
 func headerGet(h map[string]string, name string) string {
 	for k, v := range h {
@@ -704,11 +747,20 @@ func pathValue(e exchange, k string) (string, bool) {
 		return "", false
 	}
 	tmpl, raw := strings.Split(pathParams(e.path), "/"), strings.Split(e.rawPath, "/")
-	if len(tmpl) != len(raw) {
+	orig := strings.Split(e.path, "/")
+	if len(tmpl) != len(raw) || len(orig) != len(raw) {
 		return "", false
 	}
 	for i, seg := range tmpl {
 		if seg == ":"+k {
+			if orig[i] == ":jwt" {
+				return "", false // a token in the path never becomes a condition
+			}
+			if v, err := url.PathUnescape(raw[i]); err == nil && pathToken.MatchString(v) {
+				// 32+ characters of a token alphabet may be a signed link or
+				// a key: never written into a file meant to be committed.
+				return "", false
+			}
 			v, err := url.PathUnescape(raw[i])
 			return v, err == nil && v != ""
 		}

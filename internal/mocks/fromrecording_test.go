@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/flowhistory"
+	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/replaytest"
 )
 
@@ -763,5 +765,52 @@ func TestCustomMockNumbersMatchByValue(t *testing.T) {
 	}
 	if out := r.do("m", "POST", "/q", `{"qty":1,"acct":9007199254740992}`); out.Raw != "miss" {
 		t.Errorf("a different 64-bit id matched: %s", out.Raw)
+	}
+}
+
+// A token in a flow's path is redacted before any segment can become a
+// condition, and an email next to an escape sequence keeps the JSON valid.
+func TestFromRecordingFlowPathsAreRedacted(t *testing.T) {
+	dir := t.TempDir()
+	jwt := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJlLXZhbHVl"
+	rec := &proxy.FlowRecording{Name: "f", Calls: []proxy.FlowCall{
+		{Seq: 1, Kind: "call", Method: "GET", URL: "/api/share/" + jwt, Status: 200, ContentType: "application/json", Body: `{"n":1}`},
+		{Seq: 2, Kind: "call", Method: "GET", URL: "/api/share/" + jwt[:len(jwt)-2] + "xx", Status: 200, ContentType: "application/json", Body: `{"n":2}`},
+		{Seq: 3, Kind: "call", Method: "GET", URL: "/api/note", Status: 200, ContentType: "application/json", Body: `{"text":"line\nalice@corp.test"}`},
+	}}
+	if _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := FromRecording(FromRecordingInput{Dir: dir, Flow: "f", Name: "share"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, res.File))
+	if strings.Contains(string(raw), "eyJ") || strings.Contains(string(raw), "alice@") {
+		t.Errorf("a token or email reached the file: %s", raw)
+	}
+	var f customFile
+	if err := strictJSON(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFromRecordingLongPathTokensNeverDecide(t *testing.T) {
+	dir := t.TempDir()
+	tok1, tok2 := "Zk3mQ9xPq2Lw7Rt5Yb8Nc4Vd6Hf1Gj0K", "Ab9cD8eF7gH6iJ5kL4mN3oP2qR1sT0uV"
+	rec := &proxy.FlowRecording{Name: "f", Calls: []proxy.FlowCall{
+		{Seq: 1, Kind: "call", Method: "GET", URL: "/api/files/" + tok1, Status: 200, ContentType: "application/json", Body: `{"n":1}`},
+		{Seq: 2, Kind: "call", Method: "GET", URL: "/api/files/" + tok2, Status: 200, ContentType: "application/json", Body: `{"n":2}`},
+	}}
+	if _, err := flowhistory.Save(dir, &flowhistory.Saved{Recording: rec}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := FromRecording(FromRecordingInput{Dir: dir, Flow: "f", Name: "files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, res.File))
+	if strings.Contains(string(raw), tok1) || strings.Contains(string(raw), tok2) {
+		t.Errorf("a path token became a condition: %s", raw)
 	}
 }
