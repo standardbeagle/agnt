@@ -916,7 +916,11 @@ func (g *gateway) paid() (n int) {
 			}
 			return
 		}
-		n = len(g.paypal().captures)
+		for _, c := range g.paypal().captures {
+			if c["status"] != "PENDING" && c["status"] != "DECLINED" {
+				n++
+			}
+		}
 	})
 	return n
 }

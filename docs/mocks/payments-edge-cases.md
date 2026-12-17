@@ -179,7 +179,7 @@ These come from each provider's integration, going-live and webhook docs. Each i
   - Tax-inclusive prices.
   - `past_due` and dunning.
   - Webhook signature (`Paddle-Signature`).
-- **PayPal:**
+- **PayPal** (the `PENDING` capture confirmed on 2026-12-17 from the `capture_status` enum and `capture_status_details.reason` in PayPal's published Orders v2 spec, `paypal/paypal-rest-api-specifications`, and the `PAYMENT.CAPTURE.PENDING` webhook on developer.paypal.com/api/rest/webhooks/event-names; built as `capture-pending`. The payer returning without approving is built as `return-unpaid`):
   - Create, approve and capture are separate steps.
   - The capture can come back `PENDING`.
   - Webhooks are not IPN.

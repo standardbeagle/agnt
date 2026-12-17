@@ -30,6 +30,9 @@ type paypal struct {
 	refunds   map[string]object
 	tokens    map[string]bool
 	webhookID string
+	// pendNext, set by a playbook, makes the next order capture come back
+	// PENDING with this status_details.reason.
+	pendNext string
 
 	once sync.Once
 	key  *rsa.PrivateKey
@@ -44,6 +47,7 @@ func newPayPal(srv *Server) Provider {
 
 func (p *paypal) Reset() {
 	p.orders, p.captures, p.auths, p.refunds, p.tokens = map[string]object{}, map[string]object{}, map[string]object{}, map[string]object{}, map[string]bool{}
+	p.pendNext = ""
 }
 
 func (p *paypal) Info() Info {
@@ -59,6 +63,7 @@ func (p *paypal) Info() Info {
 			"Orders paid with a PayPal account. No card fields, vaulting, subscriptions, payouts or disputes",
 			"The certificate is made by agnt, not signed by PayPal's authority, so a library that checks the chain refuses it",
 			"A repeated PayPal-Request-Id gets the first answer again; PayPal documents that it answers with the request's current status",
+			"A PENDING capture happens only inside the capture-pending playbook: PayPal documents the status and its webhook but publishes no sandbox value that causes one",
 		},
 	}
 }
@@ -430,10 +435,33 @@ func (p *paypal) capture(q *Req) Reply {
 		m["payments"] = object{"captures": []any{c}}
 	}
 	o["status"], o["update_time"] = "COMPLETED", p.now()
+	reason := p.pendNext
+	p.pendNext = ""
 	for _, u := range o["purchase_units"].([]any) {
-		p.emit("PAYMENT.CAPTURE.COMPLETED", "capture", "Payment completed", asMap(asMap(asMap(u)["payments"])["captures"].([]any)[0]))
+		c := asMap(asMap(asMap(u)["payments"])["captures"].([]any)[0])
+		if reason != "" {
+			// The order is COMPLETED and its capture is PENDING: the money
+			// has not moved yet (the capture_status enum and
+			// capture_status_details.reason in PayPal's published Orders v2
+			// spec; the PAYMENT.CAPTURE.PENDING webhook).
+			c["status"], c["status_details"] = "PENDING", object{"reason": reason}
+			p.emit("PAYMENT.CAPTURE.PENDING", "capture", "Payment pending", c)
+			continue
+		}
+		p.emit("PAYMENT.CAPTURE.COMPLETED", "capture", "Payment completed", c)
 	}
 	return p.answer(q, 201, o)
+}
+
+// settleCapture ends a PENDING capture: COMPLETED, or DECLINED.
+func (p *paypal) settleCapture(c object, status string) {
+	c["status"], c["update_time"] = status, p.now()
+	delete(c, "status_details")
+	if status == "COMPLETED" {
+		p.emit("PAYMENT.CAPTURE.COMPLETED", "capture", "Payment completed", c)
+		return
+	}
+	p.emit("PAYMENT.CAPTURE.DECLINED", "capture", "Payment declined", c)
 }
 
 func (p *paypal) newCapture(unit, order object, auth string) object {

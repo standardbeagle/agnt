@@ -230,6 +230,7 @@ Each playbook runs on the payment mocks it names:
 - on Stripe and Paddle: `webhook-forged`, `unknown-event` and `card-declined`;
 - on PayPal, Paddle and Mollie: `return-unpaid`;
 - on Mollie: `payment-expired` and `webhook-id-only`;
+- on PayPal: `capture-pending`;
 - on Stripe: the rest of the payment playbooks.
 
 Pick the mock with `service` when the project has more than one.
@@ -253,6 +254,7 @@ Pick the mock with `service` when the project has more than one.
 | `return-unpaid` | The customer opens the app's return or success page before paying. The order must stay unpaid until the provider says otherwise |
 | `payment-expired` | The customer picks iDEAL and never comes back from the bank; Mollie expires the payment. The order must not be paid, and must say so (`order.values.expired`) |
 | `webhook-id-only` | Someone posts the id of an open, unpaid payment to the Mollie webhook. The app must fetch the payment, not take the call as news of a payment |
+| `capture-pending` | PayPal's order is COMPLETED but its capture comes back PENDING for review. The first capture completes later, the second is declined; the order is paid only when the money really moves |
 | `refund-fails-later` | A full refund starts out succeeded, then the bank sends it back as failed |
 | `renewal-lost` | A renewal is declined, every retry fails, and the subscription is canceled |
 | `renewal-retry-recovers` | A month passes on the mock's clock and the renewal is declined; the customer adds a card and Stripe's next scheduled retry pays. The paid period must be granted once |

@@ -263,7 +263,15 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(502, out)
 			return
 		}
-		s.fulfil(o)
+		var st any
+		if u := asList(out["purchase_units"]); len(u) > 0 {
+			if c := asList(dig(u[0], "payments", "captures")); len(c) > 0 {
+				st = asMap(c[0])["status"]
+			}
+		}
+		if st == "COMPLETED" || s.bugs["pending_is_paid"] {
+			s.fulfil(o)
+		}
 		reply(200, map[string]any{"order": o.ID})
 	case s.bugs["read_500"] && (strings.HasPrefix(p, "/orders/") || strings.HasPrefix(p, "/account/")):
 		reply(500, map[string]any{"error": "the database is down"})
@@ -346,7 +354,7 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var ev map[string]any
 		json.Unmarshal(b, &ev)
-		if o := s.orders[s.byPI[fmt.Sprint(dig(ev, "resource", "supplementary_data", "related_ids", "order_id"))]]; o != nil && ev["event_type"] == "PAYMENT.CAPTURE.COMPLETED" {
+		if o := s.orders[s.byPI[fmt.Sprint(dig(ev, "resource", "supplementary_data", "related_ids", "order_id"))]]; o != nil && ev["event_type"] == "PAYMENT.CAPTURE.COMPLETED" && !s.bugs["ignores_capture_completed"] {
 			s.fulfil(o)
 			s.receipt(o)
 		}

@@ -83,3 +83,57 @@ func webhookIDOnly(r *Run) error {
 	r.onePayment()
 	return nil
 }
+
+// capturePending is PayPal's trap: the order is COMPLETED, its capture is
+// PENDING (PayPal's Orders v2 capture_status; the PAYMENT.CAPTURE.PENDING
+// webhook), and the money moves only when the capture completes. The second
+// purchase's pending capture is declined (PAYMENT.CAPTURE.DECLINED).
+func capturePending(r *Run) error {
+	pp := r.pay.paypal()
+	for i, end := range []string{"COMPLETED", "DECLINED"} {
+		p, err := r.buy()
+		if err != nil {
+			return err
+		}
+		r.pay.with(func() { pp.pendNext = "PENDING_REVIEW" })
+		if err := r.customerPays(p, cardGood); err != nil {
+			return fmt.Errorf("the customer could not pay: %w", err)
+		}
+		r.step("purchase %d: the capture comes back PENDING (PENDING_REVIEW)", i+1)
+		r.tookAll(r.deliver(r.ours()))
+		r.quiet()
+		r.isNot("The order is not paid while the capture is pending", r.app.Order, p.vars, "paid",
+			"A PENDING capture has not moved the money; it may still be declined. Fulfil on PAYMENT.CAPTURE.COMPLETED, or when the capture reads COMPLETED.")
+		var capture object
+		r.pay.with(func() {
+			for _, c := range pp.captures {
+				if dig(c, "supplementary_data", "related_ids", "order_id") == p.id {
+					capture = c
+				}
+			}
+			if capture != nil {
+				pp.settleCapture(capture, end)
+			}
+		})
+		if capture == nil {
+			return fmt.Errorf("the app made no capture for order %s", p.id)
+		}
+		r.step("the capture is %s", end)
+		r.tookAll(r.deliver(r.ours()))
+		if end == "COMPLETED" {
+			got := r.orderIs(p, "paid")
+			r.check("The order is paid once the capture completes", got == "paid", got, "The money arrived and the order does not show it.")
+			continue
+		}
+		r.quiet()
+		r.isNot("The order is not paid after the capture is declined", r.app.Order, p.vars, "paid", "The capture was declined: no money arrived.")
+		r.fulfilledTimes(p, "Nothing is fulfilled for a declined capture", 0, "Goods went out for a capture that was declined.")
+	}
+	return nil
+}
+
+func init() {
+	playbooks = append(playbooks, playbook{PlaybookInfo{"capture-pending", "PayPal's capture comes back pending",
+		"The customer approves and the app captures. The order is COMPLETED but the capture is PENDING for review. The first purchase's capture completes later; the second one's is declined.",
+		[]string{"payments", "webhook", "checkout", "complete", "order"}, "paypal"}, capturePending})
+}

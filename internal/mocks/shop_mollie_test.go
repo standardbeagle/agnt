@@ -22,6 +22,9 @@ var mollieBugCases = []struct{ playbook, bug, check string }{
 	{"payment-expired@mollie", "expired_is_paid", "The order is not paid after the payment expires"},
 	{"webhook-id-only@mollie", "webhook_means_paid", "A webhook for an unpaid payment does not mark the order paid"},
 	{"webhook-id-only@mollie", "webhook_means_paid", "A webhook for an unpaid payment fulfils nothing"},
+	{"capture-pending@paypal", "pending_is_paid", "The order is not paid while the capture is pending"},
+	{"capture-pending@paypal", "pending_is_paid", "The order is not paid after the capture is declined"},
+	{"capture-pending@paypal", "ignores_capture_completed", "The order is paid once the capture completes"},
 }
 
 func (s *shop) moCall(method, path string, body any) (int, map[string]any, error) {
