@@ -498,6 +498,62 @@ describe('Inspect panel layout: placeMenu never leaves the content box', () => {
     return { doc, panel, content, menu };
   }
 
+  function editor(t, top, height) {
+    const { panel, content, menu, doc } = rig(t);
+    panel.style.top = top + 'px';
+    panel.style.maxHeight = height + 'px';
+    panel.getBoundingClientRect = () => ({
+      top: parseFloat(panel.style.top), height: parseFloat(panel.style.maxHeight), width: 320
+    });
+    content.getBoundingClientRect = () => ({
+      left: 100, top: parseFloat(panel.style.top) + 80,
+      width: 320, height: parseFloat(panel.style.maxHeight) - 129
+    });
+    menu.dataset.uiKit = 'popover';
+    t.se._placeMenu(doc.createElement('button'), menu, panel);
+    return { panel, menu };
+  }
+
+  it('grows a low panel past 70vh before placing the sheet and restores it on close', async () => {
+    const t = await boot({ innerHeight: 600 });
+    const { panel, menu } = editor(t, 300, 292);
+    expect(panel.style.top).toBe('143px');
+    expect(panel.style.maxHeight).toBe('449px');
+    expect(menu.style.top).toBe('223px');
+    expect(menu.style.height).toBe('320px');
+    menu.remove();
+    await tick();
+    expect(panel.style.top).toBe('300px');
+    expect(panel.style.maxHeight).toBe('292px');
+  });
+
+  it('uses all available room between the window margins on a short screen', async () => {
+    const t = await boot({ innerHeight: 340 });
+    const { panel, menu } = editor(t, 92, 240);
+    expect(panel.style.top).toBe('8px');
+    expect(panel.style.maxHeight).toBe('324px');
+    expect(menu.style.height).toBe('195px');
+  });
+
+  it('leaves a panel with enough room alone', async () => {
+    const t = await boot({ innerHeight: 900 });
+    const { panel, menu } = editor(t, 200, 500);
+    expect(panel.style.top).toBe('200px');
+    expect(panel.style.maxHeight).toBe('500px');
+    expect(menu.style.height).toBe('371px');
+  });
+
+  it('keeps the user’s new position and height after a drag', async () => {
+    const t = await boot({ innerHeight: 600 });
+    const { panel, menu } = editor(t, 300, 292);
+    panel.style.top = '240px';
+    panel.style.maxHeight = '352px';
+    menu.remove();
+    await tick();
+    expect(panel.style.top).toBe('240px');
+    expect(panel.style.maxHeight).toBe('352px');
+  });
+
   it('keeps secondary text legible and title and row controls at least 24px', async () => {
     const t = await boot();
     t.se.open(t.el('a'));

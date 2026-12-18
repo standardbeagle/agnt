@@ -48,6 +48,26 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
+it('shares the 40px header with the tabs when a separate strip would leave under 96px', async () => {
+  await open();
+  const panel = find('#__devtool-style-panel');
+  const content = find('#__devtool-style-content');
+  let height = 195;
+  content.getBoundingClientRect = () => ({ top: 88, left: 0, width: 320, height });
+  const header = pop().querySelector('[data-ui-kit="header"]');
+  panel.style.top = '8px';
+  await Promise.resolve();
+  expect(header.style.height).toBe('40px');
+  expect(header.querySelector('[role=tablist]')).toBeTruthy();
+  expect(header.lastElementChild.hasAttribute('data-popover-close')).toBe(true);
+  click('Children');
+  expect(header.querySelector('[aria-selected=true]').textContent).toBe('Children');
+  height = 320;
+  panel.style.top = '9px';
+  await Promise.resolve();
+  expect(header.nextElementSibling.querySelector('[role=tablist]')).toBeTruthy();
+});
+
 it('switches the sheet body and footer between Areas and Children', async () => {
   await open();
   const body = pop().querySelector('[data-popover-scroll]');
@@ -55,7 +75,6 @@ it('switches the sheet body and footer between Areas and Children', async () => 
   expect(body.querySelector('[data-area-child]')).toBeNull();
   const footer = pop().lastElementChild;
   expect(body.parentNode.nextElementSibling).toBe(footer);
-  // The low 1280×600 sheet has 76px for a 28px row and the card/body insets.
   expect(body.style.paddingBottom).toBe('12px');
   expect(pop().style.overflow).toBe('hidden');
   expect(body.style.minHeight).toBe('0px');

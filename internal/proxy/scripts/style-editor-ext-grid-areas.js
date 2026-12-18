@@ -148,6 +148,20 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop.setAttribute('aria-label', 'Grid areas');
     pop._closeMenu = function() { close(true); };
     var tabs = ui.popover(pop, 'Grid areas', close);
+    var header = tabs.previousElementSibling;
+    var toolbarStyle = tabs.style.cssText;
+    pop._fitHeader = function(height) {
+      // Keep 96px for the scrolling rows after the borders and fixed strips.
+      var compact = height < 2 + 40 + 36 + 45 + 96;
+      if (compact === (tabs.parentNode === header)) return;
+      if (compact) {
+        tabs.style.cssText = ui.row + 'flex:none';
+        header.insertBefore(tabs, header.lastElementChild);
+      } else {
+        tabs.style.cssText = toolbarStyle;
+        pop.insertBefore(tabs, header.nextSibling);
+      }
+    };
     var tab = 'Areas', css;
     var form = document.createElement('div');
     form.style.cssText = line;

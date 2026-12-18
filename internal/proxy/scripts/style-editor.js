@@ -1308,10 +1308,11 @@
     return { x: x, y: y };
   }
 
-  function fitPanelHeight(panel, y) {
+  function fitPanelHeight(panel, y, sheetHeight) {
     if (!panel) return;
-    var room = Math.max(PANEL_MIN_H, window.innerHeight - y - 8);
-    panel.style.maxHeight = Math.min(Math.round(window.innerHeight * 0.7), room) + 'px';
+    var room = Math.max(sheetHeight ? 0 : PANEL_MIN_H, window.innerHeight - y - 8);
+    var cap = Math.max(Math.round(window.innerHeight * 0.7), sheetHeight || 0);
+    panel.style.maxHeight = Math.min(cap, room) + 'px';
   }
 
   // Default position: right side of viewport, vertically centered
@@ -2446,12 +2447,38 @@
     });
   }
 
+  // Borrow room only for the lifetime of the editor. Editors have several
+  // close paths (including removal by another editor), all of which detach it.
+  function growForSheet(panel, menu, content, panelRect, rect) {
+    if (!content || !rect.width || rect.height >= 320 || panel._sheetGrowth) return rect;
+    var height = Math.ceil(panelRect.height - rect.height + 320);
+    var y = Math.min(panelRect.top, Math.max(8, window.innerHeight - height - 8));
+    var style = panel.style;
+    var top = style.top, maxHeight = style.maxHeight, left = style.left;
+    style.top = y + 'px';
+    fitPanelHeight(panel, y, height);
+    var fittedTop = style.top, fittedMax = style.maxHeight;
+    function restore() {
+      if (panel.contains(menu)) return;
+      observer.disconnect();
+      panel._sheetGrowth = null;
+      if (style.top !== fittedTop || style.left !== left || style.maxHeight !== fittedMax) return;
+      style.top = top;
+      style.maxHeight = maxHeight;
+    }
+    var observer = new MutationObserver(restore);
+    observer.observe(panel, { childList: true });
+    panel._sheetGrowth = restore;
+    return content.getBoundingClientRect();
+  }
+
   function fitSheet(menu, rect) {
     var style = menu.style;
     style.left = rect.left + 'px';
     style.top = rect.top + 'px';
     style.maxWidth = style.width = rect.width + 'px';
     style.maxHeight = style.height = rect.height + 'px';
+    if (menu._fitHeader) menu._fitHeader(rect.height);
   }
 
   // revealInPanel makes an element inside the panel visible before a menu
@@ -2484,6 +2511,8 @@
 
   function placeMenu(anchorEl, menuEl, panelEl) {
     var pEl = panelEl || state.panel || null;
+    // A replacement can open before the removal observer runs.
+    if (pEl && pEl._sheetGrowth) pEl._sheetGrowth();
     if (pEl && pEl.contains && pEl.contains(anchorEl)) revealInPanel(anchorEl, pEl);
     var boundsEl = (pEl && pEl.querySelector) ? pEl.querySelector('#__devtool-style-content') : null;
     var cRect = boundsEl ? boundsEl.getBoundingClientRect() : null;
@@ -2521,6 +2550,7 @@
     // fit calculation and the fallback Back action below.
     if (menuEl.getAttribute('data-ui-kit') === 'popover') {
       style.overflow = 'hidden';
+      cRect = growForSheet(pEl, menuEl, boundsEl, pRect, cRect);
       fitSheet(menuEl, cRect);
       menuEl.setAttribute('data-menu-mode', 'sheet');
       Array.prototype.forEach.call(menuEl.querySelectorAll('[data-popover-scroll]'), watchMenuScroll);

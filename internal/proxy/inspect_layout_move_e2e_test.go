@@ -102,7 +102,7 @@ main div{height:90px;width:140px;background:#eee}
       var count=se._historyLength();
       return !layout.move(__i.page('beta'),__i.page('list'),null) &&
         se._historyLength()===count && se.getChanges().length===1 && se.getChanges(__i.page('beta')).length===0 &&
-        __i.panel().querySelector('[data-layout-notice]').textContent.indexOf('Attach or undo')===0;
+        __i.panel().querySelector('[data-layout-notice]').textContent.indexOf('Undo the previous move')===0;
     })()`, &refused, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
 					require.True(t, refused)
 				}
@@ -135,7 +135,11 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	var ignored any
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor;
 	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 0, y: 0, w: 360}));
-	  se.open(cw.document.getElementById('l1')); })()`, &ignored), cdp.Sleep(600*time.Millisecond)))
+	  se.open(cw.document.getElementById('l1'));
+	  // The panel now avoids wide selections on its own; pin it over the
+	  // element's top-left corner, the case this test is about.
+	  var p = __i.panel(); p.style.left = '0px'; p.style.top = '0px';
+	  cw.dispatchEvent(new cw.Event('scroll')); cw.dispatchEvent(new cw.Event('resize')); })()`, &ignored), cdp.Sleep(600*time.Millisecond)))
 	var covered bool
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), l = __i.page('l1').getBoundingClientRect();
 	  return p.left <= l.left + 26 && p.right >= l.left + 26 && p.top <= l.top + 6 && p.bottom >= l.top + 26;`, &covered)
