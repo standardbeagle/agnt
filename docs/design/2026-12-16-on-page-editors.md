@@ -1,6 +1,6 @@
-# On-page editors: multi-select, visual effect editors, font picker, breakpoint preview, panel layout
+# On-page editors: multi-select, visual effect editors, font picker, breakpoint preview, panel layout, layers, layout moves, source mapping
 
-Status: spec for review, revision 5 (2026-12-17). This revision closes the ship-safety findings from round 4: scoped rule edits, revalidation, probe and emit expectations, font detection, frame barriers, and the JS contracts. The items marked † were changed after round 4. Nothing here is built.
+Status: built (revision 6, 2026-12-18). Sections 0–8 are the editors specified on 2026-12-17; sections 9–13 were added on 2026-12-18 with the features they describe. Every section describes what ships; limits are stated where they apply.
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
@@ -716,10 +716,9 @@ Already covered by existing controls, so not part of this spec: padding and marg
 
 These are left out on purpose, not overlooked:
 - numeric grid item placement and span (named areas are covered in §13);
-- `filter` and `backdrop-filter` editors (their rows stay text);
 - align and distribute across a selection;
 - copy and paste of styles;
-- animation;
+- keyframe editing (an animation's name, timing and playback are edited in §12; the `@keyframes` rule itself is not);
 - component variants;
 - multi-select inside the responsive frame;
 - editing a cross-origin rule in place.
@@ -859,46 +858,6 @@ or “unmapped”. Hover for the reason. Both message formatters put one
 `source:` line after the change's `rule:` line, including for rule edits.
 The shared `source-map` and `rule-edit` fixtures define the exact wording.
 
-## 13. Grid template areas
-
-On a grid or inline grid, **Areas** on the `grid-template-areas` row or in
-the grid track editor opens the same panel popover. The first click loads
-the `grid-areas` extension through §10. The text row remains available.
-
-The editor reads the value in I6 order and uses the §2.0 preview guards.
-It parses single- or double-quoted rows. A run of dots is one empty cell.
-With no map, the matrix starts from computed row and column sizes, ignoring
-line names. An empty axis gets one starter cell. An authored map keeps its
-shape even when implicit or repeated tracks give a different resolved count.
-A notice gives both dimensions. The page overlay uses the resolved tracks,
-gaps and direction, with a visible count above 48 tracks per axis.
-
-Choose a name, enter a CSS identifier with **New area**, or choose `.` to
-clear. A drag paints the rectangle between its first and last cells. Named
-rectangles carry their labels in the matrix and on the page. All rows must
-have equal length. For each name, the number of occupied cells must equal
-the area of its bounding rectangle. Invalid cells stay outlined in red
-with a message such as `header is not a rectangle`. Nothing is committed
-until the map is valid. Pointer release commits one history step, including
-any repairs. Cancelling a drag restores its starting matrix.
-
-Adding or removing a row or column at either edge changes only the map.
-One cell per axis is the minimum. If an axis outgrows a fixed track list
-(including numeric repeats), **Add a track** appends one `1fr` track through
-the grid editor as a separate step. Track sizes remain in the grid editor.
-
-Each element child shows its computed `grid-area`. Choose names in the
-selects and press **Assign children** to commit the selected placements
-in one multi-element history step. Undo and redo keep the grid selected.
-Attach groups the children's own changes in the usual way. Close responsive
-editing before assigning children.
-
-Unedited CSS retains its original bytes. Edited maps use one double-quoted
-string per row, single spaces between cells, right padding for column
-alignment and `.` for empty cells. Both AI formatters keep the exact value
-and derive an additional line from it, for example
-`    areas: "head head" / "side main" (2 rows × 2 columns)`.
-
 ## 12. Filter, transform and motion editors
 
 The first **Edit** click on an effects row loads the shared `effects` extension
@@ -961,3 +920,43 @@ target the dialog explains why there is nothing to transition between.
 Animation **Preview** temporarily sets animation-name to none, flushes style
 and restores it. Neither action queues an edit or changes classes.
 The dialog reports matching reduced-motion rules in readable sheets.
+
+## 13. Grid template areas
+
+On a grid or inline grid, **Areas** on the `grid-template-areas` row or in
+the grid track editor opens the same panel popover. The first click loads
+the `grid-areas` extension through §10. The text row remains available.
+
+The editor reads the value in I6 order and uses the §2.0 preview guards.
+It parses single- or double-quoted rows. A run of dots is one empty cell.
+With no map, the matrix starts from computed row and column sizes, ignoring
+line names. An empty axis gets one starter cell. An authored map keeps its
+shape even when implicit or repeated tracks give a different resolved count.
+A notice gives both dimensions. The page overlay uses the resolved tracks,
+gaps and direction, with a visible count above 48 tracks per axis.
+
+Choose a name, enter a CSS identifier with **New area**, or choose `.` to
+clear. A drag paints the rectangle between its first and last cells. Named
+rectangles carry their labels in the matrix and on the page. All rows must
+have equal length. For each name, the number of occupied cells must equal
+the area of its bounding rectangle. Invalid cells stay outlined in red
+with a message such as `header is not a rectangle`. Nothing is committed
+until the map is valid. Pointer release commits one history step, including
+any repairs. Cancelling a drag restores its starting matrix.
+
+Adding or removing a row or column at either edge changes only the map.
+One cell per axis is the minimum. If an axis outgrows a fixed track list
+(including numeric repeats), **Add a track** appends one `1fr` track through
+the grid editor as a separate step. Track sizes remain in the grid editor.
+
+Each element child shows its computed `grid-area`. Choose names in the
+selects and press **Assign children** to commit the selected placements
+in one multi-element history step. Undo and redo keep the grid selected.
+Attach groups the children's own changes in the usual way. Close responsive
+editing before assigning children.
+
+Unedited CSS retains its original bytes. Edited maps use one double-quoted
+string per row, single spaces between cells, right padding for column
+alignment and `.` for empty cells. Both AI formatters keep the exact value
+and derive an additional line from it, for example
+`    areas: "head head" / "side main" (2 rows × 2 columns)`.
