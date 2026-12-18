@@ -658,3 +658,18 @@ it('probes one swap and one addition in a single Attach toggle', async () => {
   expect(el.className).toBe('p-4');
   expect(attached[0].changes.map(ch => ch.sourceMap.kind)).toEqual(['class-swap','class-add']);
 });
+
+it('places a new scoped rule at the mapped source of the matching base rule', async () => {
+  const {se,el,win,root,attached} = await boot(sheet(inline(raw)), 'x featured');
+  se.open(el);
+  se.setScope(':hover');
+  root.querySelector('[data-edit-target]').click();
+  const input = root.querySelector('[data-target-selector]');
+  input.value = '.x.featured';
+  input.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Enter'}));
+  se.editProperty('padding','24px');
+  expect(se.getRuleEdits()[0].rule.selectorText).toBe('.x.featured:hover');
+  await se.attachStyleEdits();
+  expect(attached[0]).toMatchObject({type:'style-new-rule',scope:':hover',
+    placement: "in src/Button.module.css:2 after .primary (the rule that styles these elements), from the stylesheet's source map"});
+});

@@ -244,6 +244,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"style-edit_capture": (*wsConnState).handleStyleEditCapture,
 	// A rule edit for a multi-selection (style-editor.js E7b) is attached as
 	// its own type; without this entry ws_handler.go dropped its capture.
+	"style-new-rule_capture":  (*wsConnState).handleStyleRuleEditCapture,
 	"style-rule-edit_capture": (*wsConnState).handleStyleRuleEditCapture,
 	"design_state":            (*wsConnState).handleDesignState,
 	"design_request":          (*wsConnState).handleDesignRequest,
@@ -1064,7 +1065,7 @@ func (c *wsConnState) handleStyleEditCapture(msg *wsMessage) {
 // rule's edits for a multi-selection (style-editor.js, E7b). It is logged
 // with the style-edit captures, tagged by its capture type.
 func (c *wsConnState) handleStyleRuleEditCapture(msg *wsMessage) {
-	capture := parseGenericCapture("style-rule-edit", msg.Data, c.timestamp, msg.URL)
+	capture := parseGenericCapture(strings.TrimSuffix(msg.Type, "_capture"), msg.Data, c.timestamp, msg.URL)
 	c.record(LogEntry{Type: LogTypeStyleEditCapture, StyleEditCapture: &capture})
 }
 

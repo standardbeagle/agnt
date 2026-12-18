@@ -661,7 +661,7 @@
       function mapChange(ch, el, slot) {
         var source = ch.source || {};
         var pseudo = /^:/.test(ch.scope) ? ch.scope : '';
-        var rule = ch.rule;
+        var rule = ch.kind === 'new-rule' ? ch.evidence && ch.evidence.rule : ch.rule;
         if (!rule) {
           if (!el || !el.isConnected) return miss('the element is no longer available');
           if (source.unreadable) return miss('the stylesheet is on another origin');

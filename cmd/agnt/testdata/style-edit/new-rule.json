@@ -1,0 +1,14 @@
+{
+  "type": "style-new-rule",
+  "selector": ".card.featured",
+  "scope": "@media (min-width: 768px)",
+  "matches": 2,
+  "declarations": [{"property": "padding", "current": "20px"}],
+  "placement": "in src/components/Card.module.css:14 after .card (the rule that styles these elements), from the stylesheet's source map",
+  "overriddenCount": 1,
+  "overriddenBy": [{"element": "#c6", "selector": "#c6", "sheet": "/styles.css"}],
+  "members": [
+    {"selector": "#c1", "tag": "div", "id": "c1", "classes": ["card", "featured"]},
+    {"selector": "#c6", "tag": "div", "id": "c6", "classes": ["card", "featured"]}
+  ]
+}

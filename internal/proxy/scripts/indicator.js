@@ -3710,15 +3710,15 @@
         elements.length + ' element' + (elements.length !== 1 ? 's' : '') + '\n' +
         escapeHtml(attachment.summary || '');
       popup.appendChild(sketchInfo);
-    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit') && attachment.data) {
+    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') && attachment.data) {
       // Style-edit / style-rule-edit preview - show diff of original -> current values
       var styleInfo = document.createElement('div');
       styleInfo.style.cssText = STYLES.attachmentPreviewElement;
-      var changes = attachment.data.changes || [];
+      var changes = attachment.data.changes || attachment.data.declarations || [];
       var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
       for (var ci = 0; ci < changes.length; ci++) {
         var c = changes[ci];
-        lines.push(escapeHtml(c.property) + ': ' + escapeHtml(c.original) + ' \u2192 ' + escapeHtml(c.current));
+        lines.push(escapeHtml(c.property) + ': ' + (c.original ? escapeHtml(c.original) + ' \u2192 ' : '') + escapeHtml(c.current));
       }
       styleInfo.innerHTML = lines.join('\n');
       popup.appendChild(styleInfo);
@@ -3786,7 +3786,7 @@
     if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
     else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
     else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit') iconSvg = ICONS.styleEdit;
+    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') iconSvg = ICONS.styleEdit;
     icon.innerHTML = iconSvg;
     chip.appendChild(icon);
 
@@ -4124,19 +4124,31 @@
     var selector = d.selector || '';
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
-    lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
-    if (d.unreadable > 0) {
-      lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
-        ' could not be read; the change was verified on the page');
+    if (d.type === 'style-new-rule') {
+      lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
+      if (d.scope) lines.push('  scope: ' + d.scope);
+      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); });
+      lines.push('  place: ' + d.placement);
+    } else {
+      lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+      if (d.unreadable > 0) {
+        lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
+          ' could not be read; the change was verified on the page');
+      }
+      if (d.scope) {
+        var kind = d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
+        lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
+      }
+      if (d.source && d.source.selector) {
+        var topWhere = styleRuleLocation(d.source);
+        lines.push('  rule: ' + topWhere);
+      }
     }
-    if (d.scope) {
-      var kind = d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
-      lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
-    }
-    if (d.source && d.source.selector) {
-      var topWhere = styleRuleLocation(d.source);
-      lines.push('  rule: ' + topWhere);
-    }
+    var losses = d.overriddenBy || [];
+    losses.forEach(function(loss) {
+      lines.push('  not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
+    });
+    if (d.overriddenCount > losses.length) lines.push('  not applied on: ' + (d.overriddenCount - losses.length) + ' more');
     if (d.members && d.members.length > 0) {
       lines.push('  members (' + d.members.length + '):');
       for (var mi = 0; mi < d.members.length; mi++) {
@@ -4219,7 +4231,7 @@
           parts.push('- Sketch `' + att.id + '`: ' + att.summary);
         } else if (att.type === 'style-edit') {
           parts.push(formatStyleEditBlock(att.data));
-        } else if (att.type === 'style-rule-edit') {
+        } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule') {
           parts.push(formatStyleRuleEditBlock(att.data));
         } else if (att.type === 'audit') {
           // Format audit result as actionable markdown summary
@@ -5703,6 +5715,7 @@
     addAttachment: addAttachment,
     formatStyleEdit: formatStyleEditBlock,
     formatStyleRuleEdit: formatStyleRuleEditBlock,
+    formatStyleNewRule: formatStyleRuleEditBlock,
     showMicroToast: showMicroToast,
     logHistoryEvent: logHistoryEvent,
     // Move the bug's home (the spot placement returns to) and the bug with it,

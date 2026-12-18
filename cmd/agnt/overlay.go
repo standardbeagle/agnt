@@ -730,9 +730,17 @@ type styleSourceMap struct {
 	Classes   []string `json:"classes"`
 }
 
+type styleOverride struct {
+	Element, Selector, Sheet string
+}
+
 // styleRuleEdit holds parsed data for a style-rule-edit attachment (§1).
 type styleRuleEdit struct {
-	Selector string
+	NewRule         bool
+	Placement       string
+	OverriddenBy    []styleOverride
+	OverriddenCount int
+	Selector        string
 	// Scope is the state or condition the rule edit applies to (":hover",
 	// "@media (min-width: 768px)", "@container card (min-width: 400px)"),
 	// "" for the base rule.
@@ -995,7 +1003,23 @@ func extractStyleRuleEditData(info *attachmentInfo, data map[string]interface{})
 	if src, ok := data["source"].(map[string]interface{}); ok {
 		re.Source = parseStyleSource(src)
 	}
-	if changesRaw, ok := data["changes"].([]interface{}); ok {
+	key := "changes"
+	if info.Type == "style-new-rule" || getStr(data, "type") == "style-new-rule" {
+		re.NewRule = true
+		key = "declarations"
+		re.Placement = getStr(data, "placement")
+	}
+	if n, ok := data["overriddenCount"].(float64); ok {
+		re.OverriddenCount = int(n)
+	}
+	if losses, ok := data["overriddenBy"].([]interface{}); ok {
+		for _, item := range losses {
+			if loss, ok := item.(map[string]interface{}); ok {
+				re.OverriddenBy = append(re.OverriddenBy, styleOverride{Element: getStr(loss, "element"), Selector: getStr(loss, "selector"), Sheet: getStr(loss, "sheet")})
+			}
+		}
+	}
+	if changesRaw, ok := data[key].([]interface{}); ok {
 		re.Changes = parseStyleChanges(changesRaw)
 	}
 	if memsRaw, ok := data["members"].([]interface{}); ok {

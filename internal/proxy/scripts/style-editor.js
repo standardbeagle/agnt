@@ -151,6 +151,7 @@
     applyingFrameOp: false,
     applyingFramePreview: false,
     // §1 In-place rule edits with their scope labels and source context.
+    editTarget: null,
     ruleEdits: [],
     ruleEditSeq: 1,
     ruleEditObserver: null,
@@ -329,7 +330,9 @@
   }
 
   function updateSelectionOutlines() {
-    var sel = activeSelection();
+    var sel = targetMembers(), losses = targetLosses();
+    updateTargetLabel(sel, losses);
+    sel = sel.slice(0, SELECTION_CAP);
     if (!state.isOpen || sel.length === 0) {
       clearSelectionOutlines();
       return;
@@ -372,8 +375,12 @@
         'pointer-events: none',
         'border-radius: 2px'
       ].join(';');
+      if (losses.has(el)) {
+        box.dataset.targetOverridden = losses.get(el).selector;
+        box.style.border = '2px dashed #d97706';
+      }
       container.appendChild(box);
-      if (sel.length === 1 && state.scope === 'base') {
+      if (!state.editTarget && sel.length === 1 && state.scope === 'base') {
         var grip = document.createElement('button');
         grip.textContent = '⠿';
         grip.title = 'Drag to move in the layout';
@@ -551,7 +558,7 @@
   function commitExtensionProperties(prop, edits) {
     var subs = [], targets = getSelection();
     edits.forEach(function(edit) {
-      var single = edits.length === 1 || (state.frameClient && state.frameClient.active);
+      var single = state.editTarget || edits.length === 1 || (state.frameClient && state.frameClient.active);
       var options = single ? { commitStep: true } : { collect: subs };
       if (edit.off) {
         options.shadowModel = edit.off;
@@ -685,6 +692,7 @@
       attachPending();
       state.ledgers = [];
     }
+    state.editTarget = null;
     state.selection = [el];
     var ledger = getLedger(el, true);
     ledger.selector = sel;
@@ -751,6 +759,7 @@
   }
 
   function refreshSelectionUI(opts) {
+    state.editTarget = null;
     syncPrimaryLedger();
     if ((state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, activeSelection())) ||
         !activeSelection().every(function(el) { return relevantState(el, state.scope); })) setScope('base');
@@ -926,6 +935,18 @@
 
   function inspectMultiProperty(property) {
     var sel = activeSelection();
+    if (state.editTarget) {
+      var pending = state.ruleEdits.filter(function(re) { return targetsEdit(re) && re.property === property; });
+      var last = pending[pending.length - 1];
+      var match = state.editTarget.match;
+      var decl = match && readRuleDeclForProp(match.rule, property);
+      var chosen = last ? last.current : decl ? decl.value : '';
+      if (chosen) {
+        var numeric = parseNumericUnit(chosen);
+        return { mixed: false, mixedUnits: false, commonUnit: numeric ? numeric.unit : null,
+          distinctCount: 1, primaryValue: chosen, values: [chosen] };
+      }
+    }
     if (sel.length <= 1) {
       var singleVal = sel[0] ? readElementPropertyForMulti(sel[0], property) : '';
       var sp = parseNumericUnit(singleVal);
@@ -993,6 +1014,290 @@
       if (!isAgntDOMNode(nodes[i])) out.push(nodes[i]);
     }
     return out;
+  }
+
+  // A target never changes the selection or the ledgers that belong to it.
+  function targetMembers() {
+    return state.editTarget ? queryPageElements(state.editTarget.selector) : activeSelection();
+  }
+
+  function targetsEdit(re) {
+    var target = state.editTarget;
+    return target && !re.converted && re.scope === ruleScope() &&
+      (target.match ? target.match.rule === re.rule : selectorKey(re.resolvedSelector) === target.key);
+  }
+
+  function targetLosses() {
+    var losses = new Map();
+    if (!state.editTarget) return losses;
+    var refused = state.editTarget.refused;
+    if (refused && refused.scope === ruleScope()) {
+      refused.losingMembers.forEach(function(el, i) { losses.set(el, refused.overrides[i]); });
+    }
+    state.ruleEdits.forEach(function(re) {
+      if (!re.targeted || !targetsEdit(re)) return;
+      re.losingMembers.forEach(function(el, i) { losses.set(el, re.overrides[i]); });
+    });
+    return losses;
+  }
+
+  function updateTargetLabel(members, losses) {
+    var button = state.panel && state.panel.querySelector('[data-edit-target]');
+    if (!button) return;
+    var target = state.editTarget;
+    button.dataset.editTarget = target ? target.kind : 'elements';
+    var name = !target ? 'Selected elements' : target.match ?
+      ruleLabel(target.match) + ' · ' + sheetLabel(target.match.sheet) : target.selector;
+    button.textContent = 'Target · ' + name + ' · ' + members.length +
+      (members.length === 1 ? ' match' : ' matches') +
+      (members.length > SELECTION_CAP ? ' · Only the first ' + SELECTION_CAP + ' outlined!' : '') +
+      (losses.size ? ' · ' + losses.size + ' overridden' : '');
+    button.style.color = members.length > SELECTION_CAP || losses.size ? '#b45309' : TOKENS.colors.text;
+  }
+
+  function chooseTarget(target) {
+    if (state.activeMenuCloser) state.activeMenuCloser(false);
+    if (target) {
+      target.selector = canonicalSelector(target.selector);
+      target.key = selectorKey(target.selector);
+    }
+    state.editTarget = target;
+    clearRuleLosingBanner();
+    applyForcedState();
+    updateSelectionOutlines();
+    populatePanelContent(state.panel, state.selectedElement);
+  }
+
+  function proposedSelectors() {
+    var sel = activeSelection(), el = sel[0], choices = [];
+    function add(s) { if (s && choices.indexOf(s) < 0) choices.push(s); }
+    function cls(name) { return '.' + escapeCssIdent(name); }
+    var names = Array.prototype.slice.call(el.classList);
+    var common = names.filter(function(name) {
+      return sel.every(function(node) { return node.classList.contains(name); });
+    });
+    add(common.map(cls).join(''));
+    common.forEach(function(name) { add(cls(name)); });
+    var anchor = el.parentElement;
+    while (anchor && !(anchor.classList.length &&
+        (anchor.__vueParentComponent || anchor.__vue__ || detectReactComponent(anchor)))) {
+      anchor = anchor.parentElement;
+    }
+    if (anchor) add(cls(anchor.classList[0]));
+    else names.some(function(name) {
+      if (queryPageElements(cls(name)).length < 2) return false;
+      add(cls(name));
+      return true;
+    });
+    if (names.length) add(el.tagName.toLowerCase() + cls(common[0] || names[0]));
+    return choices;
+  }
+
+  function createTargetButton() {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.editTarget = 'elements';
+    button.textContent = 'Target · Selected elements';
+    button.style.cssText = 'flex:none;text-align:left;padding:6px 12px;background:transparent;border:0;cursor:pointer;overflow-wrap:anywhere;font:500 12px system-ui';
+    button.onclick = function() {
+      var pop = document.createElement('div');
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'Edit target');
+      pop.dataset.targetPopover = '';
+      ui.popover(pop, 'Edit target', function() { pop._closeMenu(); button.focus(); });
+      var body = ui.body(pop);
+      function option(kind, text, pick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.targetKind = kind;
+        b.textContent = text;
+        b.style.cssText = 'text-align:left;font:inherit;color:inherit;cursor:pointer;padding:5px;background:transparent;border:1px solid ' + TOKENS.colors.border + ';border-radius:4px;overflow-wrap:anywhere';
+        b.onclick = pick;
+        body.appendChild(b);
+        return b;
+      }
+      option('elements', 'Selected elements', function() { chooseTarget(null); });
+      body.appendChild(ui.caption('A selector'));
+      var input = document.createElement('input');
+      input.dataset.targetSelector = '';
+      input.placeholder = 'Type a selector';
+      input.setAttribute('aria-label', 'CSS selector');
+      if (state.editTarget) input.value = state.editTarget.selector;
+      body.appendChild(input);
+      var error = document.createElement('span');
+      error.setAttribute('role', 'alert');
+      error.style.color = '#b45309';
+      body.appendChild(error);
+      function submit() {
+        var selector = input.value.trim();
+        try { document.querySelectorAll(selector); }
+        catch (e) { error.textContent = 'Invalid CSS selector'; return; }
+        chooseTarget({ kind: 'selector', selector: selector });
+      }
+      input.onkeydown = function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      };
+      option('selector', 'Use selector', submit);
+      proposedSelectors().forEach(function(selector) {
+        option('selector', selector, function() { chooseTarget({ kind: 'selector', selector: selector }); });
+      });
+      body.appendChild(ui.caption('A rule'));
+      var list = findCandidateRulesForSelection('');
+      list.candidates.forEach(function(match) {
+        var b = option('rule', ruleLabel(match) + ' · ' + match.sheetName, function() {
+          chooseTarget({ kind: 'rule', selector: match.resolvedSelector, match: match });
+        });
+        if (match.disabledReason) { b.disabled = true; b.title = match.disabledReason; }
+      });
+      if (list.unreadable) body.appendChild(ui.caption(list.unreadable + ' stylesheets could not be read'));
+      targetLosses().forEach(function(loss) {
+        body.appendChild(ui.caption(loss.element + ' · ' + loss.selector + ' wins · ' + loss.sheet));
+      });
+      mountRuleEditDialog(pop, button);
+    };
+    return button;
+  }
+
+  // Browsers serialize selectorText, but some CSSOM implementations retain
+  // author spacing. Preserve escapes and strings, including attribute values.
+  function selectorKey(selector) {
+    return selector.trim().replace(/\\(?:[\da-f]{1,6}\s?|.)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\s*([,>+~])\s*|\s+/gi,
+      function(token, combinator) { return combinator || (/^\s/.test(token) ? ' ' : token); });
+  }
+
+  function canonicalSelector(selector) {
+    try {
+      var sheet = new CSSStyleSheet();
+      sheet.insertRule(selector + '{}', 0);
+      return sheet.cssRules[0].selectorText;
+    } catch (e) { return selector; }
+  }
+
+  // Keep CSSRule identity stable when flushScoped rebuilds element previews.
+  var targetStyle;
+  function isTargetSheet(sheet) { return targetStyle && sheet === targetStyle.sheet; }
+
+  function insertTargetRule(selector, scope) {
+    if (!targetStyle || !targetStyle.isConnected) {
+      targetStyle = document.createElement('style');
+      targetStyle.id = '__devtool_scoped_targets';
+      document.head.appendChild(targetStyle);
+    }
+    var sheet = targetStyle.sheet;
+    var written = splitSelectorList(selector).map(function(part) {
+      return part.trim() + (scope.charAt(0) === ':' ? scope : '');
+    }).join(', ');
+    var css = written + ' {}';
+    if (scope.charAt(0) === '@') css = scope + ' { ' + css + ' }';
+    var index = sheet.insertRule(css, sheet.cssRules.length);
+    var outer = sheet.cssRules[index];
+    return scope.charAt(0) === '@' ? outer.cssRules[0] : outer;
+  }
+
+  function discardEmptyTargetRule(rule) {
+    if (!targetStyle || !targetStyle.sheet || rule.style.length) return;
+    var sheet = targetStyle.sheet;
+    for (var i = 0; i < sheet.cssRules.length; i++) {
+      var outer = sheet.cssRules[i];
+      if (outer === rule || (outer.cssRules && outer.cssRules[0] === rule)) {
+        sheet.deleteRule(i);
+        return;
+      }
+    }
+  }
+
+  function selectorMatch(selector, scope) {
+    var key = selectorKey(selector), found;
+    var info = walkReadableRules(function(ctx) {
+      if (!ruleInScope(ctx, scope)) return;
+      var base = scopeSelectorForRule(ctx, scope);
+      if (!base || selectorKey(base) !== key) return;
+      if (splitSelectorList(ctx.resolvedSelector).length !== splitSelectorList(base).length) return;
+      found = Object.assign({}, ctx, { scope: scope, selector: ctx.writtenSelector,
+        resolvedSelector: base, nestedIn: ctx.parentSelector });
+    });
+    if (!found) {
+      var rule = insertTargetRule(selector, scope);
+      var loc = isRuleInDocument(rule);
+      found = Object.assign({}, loc, { scope: scope, selector: rule.selectorText,
+        resolvedSelector: scopeSelectorForRule(loc, scope) });
+    }
+    found.unreadable = info.unreadable;
+    return found;
+  }
+
+  function placementEvidence(members, property, scope) {
+    var winner = findWinningRuleForElement(members[0], property, scope, true);
+    if (winner.rule && !isTargetSheet(winner.sheet)) return winner;
+    var best = null, count = 0;
+    walkReadableRules(function(ctx) {
+      if (isTargetSheet(ctx.sheet) || !ctx.rule.style.length ||
+          !(ruleInScope(ctx, scope) || ruleInScope(ctx, ''))) return;
+      var selector = (ruleInScope(ctx, scope) && scopeSelectorForRule(ctx, scope)) || scopeSelectorForRule(ctx, '');
+      if (!selector) return;
+      var n = members.filter(function(el) { return matchesSelectorSafe(el, selector); }).length;
+      if (n > count) { count = n; best = ctx; }
+    });
+    return best;
+  }
+
+  function placementText(evidence, map) {
+    if (!evidence) return "no readable stylesheet styles these elements; put it with the component's styles";
+    var mapped = map && map.file && map.line;
+    var where = mapped ? map.file + ':' + map.line : sheetLabel(evidence.sheet);
+    return 'in ' + where + ' after ' + (mapped && map.selector || evidence.writtenSelector) +
+      ' (the rule that styles these elements)' + (mapped ? ", from the stylesheet's source map" : '');
+  }
+
+  function describeLosses(re) {
+    re.overrides = re.losingMembers.map(function(el) {
+      var winner = findWinningRuleForElement(el, re.property, re.scope, true);
+      var inline = !re.scope && el.style.getPropertyValue(re.property) &&
+        (!winner.important || el.style.getPropertyPriority(re.property) === 'important');
+      return { element: el.id ? '#' + escapeCssIdent(el.id) : safeGenerateSelector(el),
+        selector: inline ? 'inline style' : winner.rule && winner.rule !== re.rule ? winner.selector : 'unknown rule',
+        sheet: inline ? 'style attribute' : winner.rule && winner.rule !== re.rule ? winner.sheetName : 'unavailable' };
+    });
+  }
+
+  function editTargetProperty(property, value, opts) {
+    var target = state.editTarget, members = targetMembers();
+    var anchor = state.panel.querySelector('[data-edit-target]');
+    if (!members.length || members.some(isElementLockedByFrame)) {
+      showNotice('warning', 'Cannot preview edit', members.length ? 'A match is open in responsive mode.' : 'No elements match this selector.');
+      return;
+    }
+    function commit(mode) {
+      if (target !== state.editTarget) return;
+      var match;
+      try { match = target.match || selectorMatch(target.selector, ruleScope()); }
+      catch (e) { showNotice('warning', 'Cannot preview selector', e.message); return; }
+      target.refused = null;
+      var result = applyRuleEditCore(match, property, value, {
+        targeted: true, overlapMode: mode, gesture: opts && opts.gesture
+      });
+      if (!result.ok) {
+        discardEmptyTargetRule(match.rule);
+        if (result.losingMembers) {
+          target.refused = { property: property, scope: ruleScope(), losingMembers: result.losingMembers };
+          describeLosses(target.refused);
+          updateSelectionOutlines();
+          return;
+        }
+        showNotice('warning', 'Cannot preview rule edit', result.reason);
+      }
+    }
+    function proceed() {
+      if (findOverlappingPerElementChanges(members, property).length) {
+        openRuleOverlapDialog(anchor, property, target.selector, commit);
+      } else commit('');
+    }
+    // Typing a selector explicitly chooses its whole match set. A rule
+    // picked by name still needs the shared-rule breadth confirmation.
+    var confirm = target.match && checkUtilityConfirmNeeded(target.match, activeSelection());
+    if (confirm && confirm.needed && target.confirmedCount !== members.length) {
+      openRuleUtilityConfirmDialog(anchor, confirm, function() { target.confirmedCount = members.length; proceed(); });
+    } else proceed();
   }
 
   function openSelectMatchingChooser(tickAll) {
@@ -1933,6 +2238,7 @@
     slot.style.cssText = 'display:none;flex:0 0 36px';
     panel.appendChild(slot);
     panel.appendChild(createScopeBar());
+    panel.appendChild(createTargetButton());
     var summary = document.createElement('div');
     summary.setAttribute('data-rule-summary', '1');
     summary.style.cssText = 'white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; font-size: 11px; overflow: auto; max-height: 72px';
@@ -3709,12 +4015,15 @@
     );
     if (!controlContainer) return;
     var rowEl = controlContainer.parentNode;
+    // Keep the live field mounted through a drag or a run of typed digits.
+    if (state.editTarget && !state.undoing && !state.redoing &&
+        controlContainer.contains(controlContainer.getRootNode().activeElement)) return;
     // Re-render with the new value pulled live from the element. The
     // control rebuild path mirrors Reset's behaviour so we know it
     // produces a control consistent with the rest of the panel.
     var liveValue = rowStyle(state.selectedElement).getPropertyValue(property);
     var multiInfo = inspectMultiProperty(property);
-    if (ruleScope() && !multiInfo.mixed) liveValue = multiInfo.primaryValue;
+    if ((state.editTarget || ruleScope()) && !multiInfo.mixed) liveValue = multiInfo.primaryValue;
     if (rowEl && rowEl.setAttribute) {
       if (multiInfo.mixed) rowEl.setAttribute('data-mixed', '1');
       else rowEl.removeAttribute('data-mixed');
@@ -4317,7 +4626,7 @@
     var sheets = document.styleSheets || [];
     for (var i = 0; i < sheets.length; i++) {
       var sh = sheets[i];
-      if (!sh || isAgntSheet(sh)) continue;
+      if (!sh || (isAgntSheet(sh) && !isTargetSheet(sh))) continue;
       if (out.indexOf(sh) === -1) out.push(sh);
     }
     var adopted = document.adoptedStyleSheets;
@@ -5084,7 +5393,8 @@
   }
 
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
-    var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected + ' selected elements';
+    var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected +
+      (state.editTarget ? ' matching elements' : ' selected elements');
     showNotice('warning', 'Rule overridden on some elements', msg);
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
@@ -5171,7 +5481,8 @@
         !ruleInScope(loc, scope) || scopeSelectorForRule(loc, scope) !== ruleMatch.resolvedSelector) {
       return { ok: false, reason: 'rule-not-in-document' };
     }
-    var sel = activeSelection();
+    var sel = opts.targeted ? queryPageElements(ruleMatch.resolvedSelector) : activeSelection();
+    if (sel.some(isElementLockedByFrame)) return { ok: false, reason: 'frame-locked' };
     if (sel.length === 0) return { ok: false, reason: 'no-selection' };
 
     if (state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, sel)) {
@@ -5202,6 +5513,8 @@
       }
     }
 
+    var newRule = !!isTargetSheet(loc.sheet);
+    var evidence = newRule && (existingRe ? existingRe.evidence : placementEvidence(sel, property, scope));
     var beforeDecl = readRuleDeclForProp(rule, property);
     var beforeVal = beforeDecl ? beforeDecl.value : (rule.style.getPropertyValue(property) || '').trim();
     var beforePrio = beforeDecl ? beforeDecl.priority : (rule.style.getPropertyPriority(property) || '');
@@ -5293,8 +5606,11 @@
       return { ok: false, reason: 'not-effective', losingMembers: losingMembers };
     }
 
-    var allMatched = queryPageElements(resolvedSel);
-    var stepId = nextHistoryId();
+    var allMatched = opts.targeted ? sel : queryPageElements(resolvedSel);
+    var top = state.history[state.history.length - 1];
+    var coalesce = opts.gesture && existingRe && top && !top.attached && top.ruleEditId === existingRe.id &&
+      !droppedSubs.length && top.gesture === opts.gesture;
+    var stepId = coalesce ? top.id : nextHistoryId();
     var memberSnaps = [];
     for (var mi = 0; mi < effectiveMembers.length; mi++) {
       var mel = effectiveMembers[mi];
@@ -5316,7 +5632,7 @@
       re.effectiveMembers = effectiveMembers.slice();
       re.losingMembers = losingMembers.slice();
       re.memberSnapshots = memberSnaps;
-      re.steps.push({ historyStep: stepId, props: savedProps });
+      if (!coalesce) re.steps.push({ historyStep: stepId, props: savedProps });
     } else {
       re = {
         id: 're-' + (state.ruleEditSeq++),
@@ -5345,6 +5661,13 @@
     }
 
     re.unreadable = ruleMatch.unreadable || 0;
+    re.targeted = !!opts.targeted;
+    if (newRule) {
+      re.kind = 'new-rule';
+      re.evidence = evidence;
+      re.placement = placementText(evidence);
+    }
+    if (re.targeted) describeLosses(re);
 
     // If overlapping per-element changes were kept, mark overridesRuleEdit and
     // ensure their inline preview wins (including !important when needed).
@@ -5378,6 +5701,8 @@
       savedProps: savedProps,
       prevReExisted: prevReExisted,
       ruleMatchSnap: {
+        targeted: re.targeted,
+        newRule: newRule,
         unreadable: re.unreadable,
         rule: rule,
         sheet: loc.sheet,
@@ -5399,9 +5724,15 @@
 
     if (!state.undoing) {
       if (!state.redoing) state.redo = [];
-      state.history.push({
+      if (coalesce) {
+        var last = top.subs[top.subs.length - 1];
+        last.after = newValStr;
+        last.afterPriority = priority;
+        top.at = Date.now();
+      } else state.history.push({
         id: stepId,
-        kind: 'rule-edit',
+        kind: newRule ? 'new-rule' : 'rule-edit',
+        gesture: opts.gesture,
         isRuleEdit: true,
         ruleEditId: re.id,
         property: property,
@@ -6110,11 +6441,11 @@
       toolbar.textContent = editScopeLabel() === 'inline' ? 'Base style' : editScopeLabel();
       var body = ui.body(pop);
       var list = cascadeEntries(state.selectedElement, property);
-      var action = resolveRuleEditAction(property);
+      var scan = scanUtilities();
       if (!list.entries.length) body.textContent = 'No matching readable declarations.';
       list.entries.forEach(function(item, index) {
-        var eligible = !item.from && action.mode === 'apply' && action.rule === item.rule &&
-          !action.disabledReason && !isAnySelectionFrameLocked();
+        var eligible = item.rule && item.scope === ruleScope() &&
+          !utilityEditReason(item, scan) && !isAnySelectionFrameLocked();
         var line = document.createElement(eligible ? 'button' : 'div');
         line.setAttribute('data-cascade-rule', item.selector);
         line.style.cssText = 'flex:none;text-align:left;white-space:pre-wrap;font:inherit;color:inherit;background:none;border:0;padding:6px 0;overflow-wrap:anywhere';
@@ -6126,13 +6457,14 @@
           (item.from ? '\ninherited from ' + item.from : '');
         if (eligible) {
           line.type = 'button';
-          line.title = 'Select for Apply to the rule';
+          line.title = 'Use this rule as the edit target';
           line.style.cursor = 'pointer';
           line.onclick = function() {
             pop._closeMenu();
-            populateRuleEditSlot(slot, property, item.rule);
-            var apply = slot.querySelector('[data-apply-to-rule]');
-            if (apply) apply.focus();
+            item.selector = item.writtenSelector;
+            item.unreadable = list.unreadable;
+            chooseTarget({ kind: 'rule', selector: item.resolvedSelector, match: item });
+            state.panel.querySelector('[data-edit-target]').focus();
           };
         }
         body.appendChild(line);
@@ -6158,6 +6490,9 @@
   // Offering it on every row filled the panel with buttons, one or many
   // elements selected.
   function rowHasQueuedChange(property, includeAttached) {
+    if (state.editTarget) return state.ruleEdits.some(function(re) {
+      return targetsEdit(re) && re.property === property && (!re.attached || includeAttached);
+    });
     var sel = activeSelection();
     for (var i = 0; i < sel.length; i++) {
       var ledger = getLedger(sel[i], false);
@@ -6194,6 +6529,7 @@
   function populateRuleEditSlot(slot, property, target) {
     if (!slot) return;
     slot.innerHTML = '';
+    if (state.editTarget) { slot.style.display = 'none'; return; }
     if (target) slot._targetRule = target;
     if (!slot._targetRule && !rowHasQueuedChange(property, true)) {
       slot.style.display = 'none';
@@ -6403,7 +6739,7 @@
   // applyForcedState shows a state scope on every selected element without
   // the pointer: the scoped rule also matches [data-agnt-force-state].
   function applyForcedState() {
-    var sel = activeSelection();
+    var sel = targetMembers();
     var force = isSelectorScope(state.scope) && !isPseudoElement(state.scope);
     var prev = document.querySelectorAll('[' + FORCE_STATE_ATTR + ']');
     for (var i = 0; i < prev.length; i++) {
@@ -6911,6 +7247,7 @@
       return;
     }
     state.scope = scope || 'base';
+    if (state.editTarget && state.editTarget.match && previousScope !== state.scope) state.editTarget = null;
     updateSelectionOutlines();
     state.scopeWidth = Math.round(window.innerWidth);
     applyForcedState();
@@ -7078,7 +7415,7 @@
       if (!isPseudoElement(scope) || isAnySelectionFrameLocked()) return;
       var missing = missingPseudo(activeSelection(), scope);
       if (!missing.length) return;
-      if (state.selection.length === 1) applyInlineStyleEdit('content', '""');
+      if (state.editTarget || state.selection.length === 1) applyInlineStyleEdit('content', '""');
       else applyMultiStyleEdit(missing, 'content', missing.map(function() { return '""'; }));
       refreshScopeOptions(sel);
       populatePanelContent(state.panel, state.selectedElement);
@@ -7363,6 +7700,10 @@
   // edit, when the caller already wrote it (the palette writes the inline
   // style first, so reading computed here would see the new value).
   function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
+    if (state.editTarget && !state.redoing && !state.applyingFrameOp) {
+      editTargetProperty(property, newValue, opts);
+      return;
+    }
     if (state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, activeSelection())) {
       if (inlineBefore !== undefined && state.selectedElement) {
         if (inlineBefore) state.selectedElement.style.setProperty(property, inlineBefore);
@@ -7644,7 +7985,7 @@
     if (state.undoing) return;
     var now = Date.now();
     var top = state.history[state.history.length - 1];
-    if (!forceNewStep && top && !top.attached && top.element === element && top.property === property && !top.scope && now - top.at < 800) {
+    if (!forceNewStep && top && !top.isRuleEdit && !top.attached && top.element === element && top.property === property && !top.scope && now - top.at < 800) {
       top.at = now;
       return;
     }
@@ -7697,6 +8038,10 @@
       for (var hc = 0; hc < entry.subs.length; hc++) {
         if (entry.subs[hc] && entry.subs[hc].type === 'convert') { hadConvert = true; break; }
       }
+      if (state.editTarget) {
+        state.editTarget.refused = null;
+        clearRuleLosingBanner();
+      }
       var againRule = !hadConvert ? redoRecordFor(entry) : null;
       state.undoing = true;
       try {
@@ -7734,11 +8079,12 @@
             if (!hadConvert) {
               if (isRuleInDocument(rsub.rule)) {
                 restoreRuleProps(rsub.rule, rsub.savedProps, rsub.property);
+                discardEmptyTargetRule(rsub.rule);
               } else {
                 ruleWasGone = true;
               }
             }
-            if (!entry.attached) {
+            if (!entry.attached || rsub.ruleMatchSnap.targeted) {
               for (var ridx = state.ruleEdits.length - 1; ridx >= 0; ridx--) {
                 var reObj = state.ruleEdits[ridx];
                 if (reObj && reObj.id === rsub.ruleEditId) {
@@ -8213,7 +8559,10 @@
     if (r.kind === 'rule-edit') {
       var rWhy = '';
       if (ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
-      else if (!isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
+      else if (r.ruleMatchSnap.newRule && !isRuleInDocument(r.rule)) {
+        r.ruleMatchSnap = selectorMatch(r.ruleMatchSnap.resolvedSelector, ruleScope());
+        r.ruleMatchSnap.targeted = true;
+      } else if (!isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
       if (rWhy) {
         showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
         return true;
@@ -8221,6 +8570,7 @@
       state.redoing = true;
       try {
         applyRuleEditCore(r.ruleMatchSnap, r.property, r.value, {
+          targeted: r.ruleMatchSnap.targeted,
           priority: r.priority,
           overlapMode: r.overlapMode,
           confirmedUtility: true
@@ -8449,7 +8799,7 @@
     for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
       var re = state.ruleEdits[rei];
       if (!re || re.attached || re.converted || re.property !== property || re.scope !== ruleScope()) continue;
-      if (!targets.some(function(el) { return matchesSelectorSafe(el, re.resolvedSelector); })) continue;
+      if (state.editTarget ? !targetsEdit(re) : !targets.some(function(el) { return matchesSelectorSafe(el, re.resolvedSelector); })) continue;
       if (isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
         var firstProps = re.steps[0].props;
         if (re.shorthandOrigin && re.shorthandOrigin.shorthand) {
@@ -8477,10 +8827,19 @@
           state.history.splice(hi, 1);
         }
       }
+      discardEmptyTargetRule(re.rule);
       state.ruleEdits.splice(rei, 1);
     }
     if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
     if (scope.charAt(0) === ':') applyForcedState();
+    if (state.editTarget) {
+      state.editTarget.refused = null;
+      clearRuleLosingBanner();
+      updateAttachButton();
+      updateSelectionOutlines();
+      refreshRowForProperty(property);
+      return;
+    }
     for (var ti = 0; ti < targets.length; ti++) {
       var element = targets[ti];
       var ledger = getLedger(element, true);
@@ -8806,11 +9165,12 @@
             // 1 per pixel which feels natural for px / % / rem ranges
             // typical of the panel.
             var scrubStep = (scrubDetected.config && scrubDetected.config.range && scrubDetected.config.range.step < 1) ? 0.01 : 1;
-            var multiScrubCtx = null;
+            var multiScrubCtx = null, ruleScrub;
             attachScrubber(nameEl, {
               onBeforeStart: function() {
                 multiScrubCtx = null;
-                if (state.selection.length <= 1) return true;
+                ruleScrub = state.editTarget ? { gesture: {} } : null;
+                if (state.editTarget || state.selection.length <= 1) return true;
                 var sel = state.selection.slice();
                 var nums = [];
                 var commonU = null;
@@ -8848,7 +9208,7 @@
                     multiScrubCtx.started ? { coalesceWithTop: true } : { commitStep: true });
                   multiScrubCtx.started = true;
                 } else {
-                  applyInlineStyleEdit(entry.property, newValue);
+                  applyInlineStyleEdit(entry.property, newValue, undefined, undefined, ruleScrub);
                 }
                 dot.style.display = 'inline-block';
                 resetBtn.style.display = 'inline-block';
@@ -8868,7 +9228,7 @@
                     multiScrubCtx.started ? { coalesceWithTop: true } : { commitStep: true });
                   multiScrubCtx = null;
                 } else {
-                  applyInlineStyleEdit(entry.property, newValue);
+                  applyInlineStyleEdit(entry.property, newValue, undefined, undefined, ruleScrub);
                 }
                 refreshRowForProperty(entry.property);
               },
@@ -8882,7 +9242,10 @@
                   applyMultiStyleEdit(multiScrubCtx.elements, entry.property, vals, undefined, undefined, { coalesceWithTop: true });
                   multiScrubCtx = null;
                 } else {
-                  applyInlineStyleEdit(entry.property, originalValue);
+                  if (ruleScrub) {
+                    var top = state.history[state.history.length - 1];
+                    if (top && top.gesture === ruleScrub.gesture) undo();
+                  } else applyInlineStyleEdit(entry.property, originalValue);
                 }
                 refreshRowForProperty(entry.property);
               },
@@ -10290,11 +10653,19 @@
       return rounded + u;
     }
 
+    var gesture;
+    function endGesture() { gesture = null; }
     function debouncedOnChange() {
       clearTimeout(debounceTimer);
+      // One history step per field commit or slider gesture, even on a
+      // slow drag. Capture the target before the delayed callback.
+      var target = state.editTarget;
+      if (!gesture) gesture = {};
+      var options = target ? { gesture: gesture } : undefined;
       debounceTimer = setTimeout(function() {
-        if (typeof onChange === 'function') {
-          onChange(formatOutput(numValue, currentUnit));
+        if (typeof onChange === 'function' && target === state.editTarget) {
+          if (options) onChange(formatOutput(numValue, currentUnit), options);
+          else onChange(formatOutput(numValue, currentUnit));
         }
       }, 16);
     }
@@ -10430,6 +10801,8 @@
       numberInput.step = String(range.step);
     }
 
+    slider.addEventListener('change', endGesture);
+    numberInput.addEventListener('change', endGesture);
     if (keyword && unitBtn) unitBtn.hidden = true;
 
     // Slider input
@@ -19252,6 +19625,7 @@
   // renderControlForRow wraps renderControl with Mixed states when multiple
   // selected elements disagree on a property.
   function renderControlForRow(property, value, onChange, multiInfo) {
+    if (state.editTarget && multiInfo && !multiInfo.mixed) value = multiInfo.primaryValue;
     if (!multiInfo || !multiInfo.mixed) {
       if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|translate|rotate|scale)$/.test(property)) {
         return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
@@ -19572,11 +19946,13 @@
       if (!re.converted && isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
         restoreRuleProps(re.rule, re.steps[0].props, re.property);
       }
+      discardEmptyTargetRule(re.rule);
       state.ruleEdits.splice(rei, 1);
     }
     if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
     if (state.scope.charAt(0) === ':') applyForcedState();
     clearRuleLosingBanner();
+    if (state.editTarget) state.editTarget.refused = null;
     state.narrowOnly = {};
     state.shadowModels = [];
     bumpAllFrameRevisions();
@@ -20217,6 +20593,7 @@
         if (closed) return;
         delete slot.reason;
         Object.assign(slot, m);
+        if (ch.kind === 'new-rule' && ch.sourceMap === slot) ch.placement = placementText(ch.evidence, slot);
       }
       function reject(err) {
         resolve({ kind: 'unmapped', reason: err.message || 'source mapping failed' });
@@ -20359,6 +20736,7 @@
     state.selectedElement = null;
     state.selection = [];
     state.ledgers = [];
+    state.editTarget = null;
     state.ruleEdits = [];
     stopRuleEditRevalidation();
     state.narrowOnly = {};
@@ -20644,7 +21022,15 @@
     for (var i = 0; i < pending.length; i++) {
       var re = pending[i];
       var effectiveSnaps = re.memberSnapshots || [];
-      if (runToggleAtAttach) {
+      if (runToggleAtAttach && re.targeted) {
+        var matches = queryPageElements(re.resolvedSelector);
+        if (matches.length) {
+          var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, []);
+          re.losingMembers = checked.losing;
+          describeLosses(re);
+          effectiveSnaps = checked.effective.map(function(el) { return { element: el, selector: safeGenerateSelector(el) }; });
+        }
+      } else if (runToggleAtAttach) {
         var liveMembers = [];
         var keepSet = [];
         for (var mi = 0; mi < effectiveSnaps.length; mi++) {
@@ -20693,11 +21079,20 @@
           selector: re.selector,
           source: re.source,
           matches: allMatched.length || re.matches || effectiveSnaps.length,
+          newRule: re.kind === 'new-rule',
+          evidence: re.evidence,
+          overrides: new Map(),
           memberSnaps: [],
           memberEls: [],
           changes: []
         };
         groups.push(grp);
+      }
+      (re.overrides || []).forEach(function(loss, i) { grp.overrides.set(re.losingMembers[i], loss); });
+      if (grp.newRule) {
+        effectiveSnaps = queryPageElements(re.resolvedSelector).slice(0, 20).map(function(el) {
+          return { element: el, selector: safeGenerateSelector(el) };
+        });
       }
       grp.unreadable = Math.max(grp.unreadable || 0, re.unreadable || 0);
       for (var ms = 0; ms < effectiveSnaps.length; ms++) {
@@ -20718,12 +21113,14 @@
       included.push(re);
     }
 
-    var atts = [];
+    var atts = [], placements = [];
     for (var ai = 0; ai < groups.length; ai++) {
       var g = groups[ai];
       var cc = g.changes.length;
-      atts.push({
-        type: 'style-rule-edit',
+      var overrides = [];
+      g.overrides.forEach(function(loss) { if (overrides.length < 20) overrides.push(loss); });
+      var block = {
+        type: g.newRule ? 'style-new-rule' : 'style-rule-edit',
         scope: g.scope,
         label: ruleLabel(g) + ': ' + cc + ' rule change' + (cc !== 1 ? 's' : ''),
         summary: ruleLabel(g) + ' (styles ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
@@ -20732,10 +21129,19 @@
         matches: g.matches,
         unreadable: g.unreadable,
         members: g.memberSnaps,
-        changes: g.changes
-      });
+        overriddenBy: overrides,
+        overriddenCount: g.overrides.size
+      };
+      if (g.newRule) {
+        delete block.source;
+        block.declarations = g.changes.map(function(ch) { return { property: ch.property, current: ch.current, scope: ch.scope }; });
+        block.placement = placementText(g.evidence, g.changes[0].sourceMap);
+        // The mapper may still be loading when the queue is drained.
+        if (g.evidence) placements.push({ block: block, evidence: g.evidence, map: g.changes[0].sourceMap });
+      } else block.changes = g.changes;
+      atts.push(block);
     }
-    return { attachments: atts, includedRuleEdits: included };
+    return { attachments: atts, includedRuleEdits: included, placements: placements };
   }
 
   // Build and return a style-edit (or style-rule-edit) attachment from current changes
@@ -20866,7 +21272,8 @@
         wait.stop();
       }
       blocks.forEach(function(block) { indicator.addAttachment('style-edit', block); });
-      ruleRes.attachments.forEach(function(block) { indicator.addAttachment('style-rule-edit', block); });
+      (ruleRes.placements || []).forEach(function(p) { p.block.placement = placementText(p.evidence, p.map); });
+      ruleRes.attachments.forEach(function(block) { indicator.addAttachment(block.type, block); });
       updateAttachButton();
       var btn = state.panel && state.panel.querySelector('#__devtool-style-attach-btn');
       if (btn && !mappingSends.length && !totalPendingChanges()) {

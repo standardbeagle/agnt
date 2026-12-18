@@ -1123,7 +1123,7 @@ describe('E7b: In-place rule edits', () => {
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
 
-    for (const name of ['rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container', 'style-edit-pseudo']) {
+    for (const name of ['new-rule', 'rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container', 'style-edit-pseudo']) {
       const file = path.join(path.dirname(jsonPath), name);
       const data = JSON.parse(fs.readFileSync(file + '.json', 'utf8'));
       const format = data.type === 'style-edit' ? ind.formatStyleEdit : ind.formatStyleRuleEdit;
@@ -1221,12 +1221,10 @@ describe('Inspect pseudo-elements and cascade', () => {
     expect(lines.map(l => l.dataset.cascadeRule)).toEqual(['#c1::before', '.card::before']);
     expect(lines[1].style.textDecoration).toBe('line-through');
     lines[0].click();
-    expect(t.panel().querySelector('[data-apply-to-rule]').dataset.ruleSelector).toBe('#c1::before');
+    expect(t.panel().querySelector('[data-edit-target]').textContent).toContain('#c1::before');
     expect(t.se.getRuleEdits()).toHaveLength(0);
-    t.panel().querySelector('[data-apply-to-rule]').click();
-    expect(t.panel().querySelector('[data-rule-value-input]').value).toBe('red');
     t.se.editProperty('background-color', 'green');
-    expect(t.el('__devtool_scoped_edits').textContent).toMatch(/\]::before \{ background-color: green !important;/);
+    expect(t.se.getRuleEdits()[0].rule.style.backgroundColor).toBe('green');
     expect(el.style.backgroundColor).toBe('');
     expect(t.el('__devtool_forced_state')?.textContent || '').toBe('');
   });
@@ -1291,4 +1289,155 @@ it('orders layers before specificity and reverses layer order for important rule
     expect(entries[0].textContent).toContain('@layer ' + layer);
     expect(t.se.authoredSource(t.el('c1'), property, '').selector).toBe(entries[0].dataset.cascadeRule);
   }
+});
+
+function typeTarget(t, selector) {
+  t.panel().querySelector('[data-edit-target]').click();
+  const input = t.panel().querySelector('[data-target-selector]');
+  input.value = selector;
+  input.dispatchEvent(new t.win.KeyboardEvent('keydown', {key: 'Enter'}));
+}
+
+describe('Edit target', () => {
+  it('proposes common classes and pairs, validates input and flags every losing match', async () => {
+    const t = await boot(PAGE);
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c3')]);
+    const button = t.panel().querySelector('[data-edit-target]');
+    expect(button.dataset.editTarget).toBe('elements');
+    typeTarget(t, '[');
+    expect(t.panel().querySelector('[data-target-popover] [role="alert"]').textContent).toContain('Invalid');
+    expect(button.dataset.editTarget).toBe('elements');
+    const options = [...t.panel().querySelectorAll('[data-target-kind="selector"]')];
+    expect(options.map(b => b.textContent)).toEqual(expect.arrayContaining(['.card', 'div.card']));
+    options.find(b => b.textContent === '.card').click();
+    expect(button.textContent).toContain('.card · 6 matches');
+    expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(6);
+    t.se.editProperty('padding', '20px');
+    expect(t.root.querySelector('[data-target-overridden="#c6"]').style.borderStyle).toBe('dashed');
+    button.click();
+    expect(t.panel().querySelector('[data-target-popover]').textContent).toContain('#c6 wins');
+    t.panel().querySelector('#__devtool-style-attach-btn').click();
+    expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
+      overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}});
+  });
+
+  it('creates one preview rule, undoes declarations separately and places it after the winner', async () => {
+    const t = await boot(PAGE);
+    t.se.open(t.el('c1'));
+    await tick();
+    typeTarget(t, '.card.featured');
+    t.se.editProperty('padding', '21px');
+    t.se.editProperty('margin', '7px');
+    const rules = t.el('__devtool_scoped_targets').sheet.cssRules;
+    expect(rules).toHaveLength(1);
+    expect(rules[0].style.padding).toBe('21px');
+    t.se.undo();
+    expect(rules[0].style.margin).toBe('');
+    t.se.undo();
+    expect(rules).toHaveLength(0);
+    t.se.redo();
+    t.panel().querySelector('#__devtool-style-attach-btn').click();
+    expect(t.attached[0]).toMatchObject({type:'style-new-rule',data:{matches:2,
+      declarations:[{property:'padding',current:'21px'}],placement:expect.stringContaining('after .card ')}});
+  });
+
+  it('caps outlines and member descriptions with an honest no-stylesheet fallback', async () => {
+    const t = await boot('<!doctype html><body>' + '<article class="item"></article>'.repeat(202));
+    t.se.open(t.win.document.querySelector('article'));
+    await tick();
+    typeTarget(t, '.item');
+    expect(t.panel().querySelector('[data-edit-target]').textContent).toMatch(/202 matches.*200 outlined/);
+    expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(200);
+    t.se.editProperty('padding', '16px');
+    t.panel().querySelector('#__devtool-style-attach-btn').click();
+    expect(t.attached[0].data.members).toHaveLength(20);
+    expect(t.attached[0].data.placement).toContain('no readable stylesheet');
+  });
+});
+
+describe('Target resolution', () => {
+  it('uses the same selector only in the chosen scope and normalizes combinators', async () => {
+    const t = await boot(PAGE.replace('</style>', 'body > .card {padding:5px}</style>'));
+    t.win.matchMedia = () => ({ matches: false });
+    t.se.open(t.el('c1'));
+    await tick();
+    typeTarget(t, 'body>.card');
+    t.se.editProperty('padding', '18px');
+    expect(t.se.attachChanges()).toMatchObject({type:'style-rule-edit',selector:'body > .card'});
+    t.se.undo();
+    t.se.setScope('mq:(min-width: 9999px)');
+    t.se.editProperty('padding', '25px');
+    expect(t.se.attachChanges()).toMatchObject({type:'style-new-rule',scope:'@media (min-width: 9999px)'});
+    expect(t.el('__devtool_scoped_targets').sheet.cssRules[0].cssRules[0].style.padding).toBe('25px');
+    t.se.undo();
+    typeTarget(t, '.card');
+    t.se.editProperty('padding', '24px');
+    expect(t.se.attachChanges()).toMatchObject({type:'style-rule-edit',scope:'@media (min-width: 9999px)'});
+    expect(findCardRule(t.win).style.padding).toBe('4px');
+  });
+
+  it('asks before editing a broad cascade rule, preserving selection and inline overrides', async () => {
+    const t = await boot(PAGE);
+    t.el('c3').style.padding = '13px';
+    t.se.open(t.el('c6'));
+    await tick();
+    t.panel().querySelector('[data-cascade-button="padding"]').click();
+    t.panel().querySelector('[data-cascade-rule=".card"]').click();
+    expect(t.panel().querySelector('[data-edit-target]').dataset.editTarget).toBe('rule');
+    t.se.editProperty('padding', '25px');
+    expect(findCardRule(t.win).style.padding).toBe('4px');
+    t.panel().querySelector('[data-rule-utility-accept]').click();
+    expect(findCardRule(t.win).style.padding).toBe('25px');
+    expect(t.se.attachChanges().overriddenBy).toMatchObject([
+      {element:'#c3',selector:'inline style'}, {element:'#c6',selector:'#c6'}
+    ]);
+    t.panel().querySelector('[data-edit-target]').click();
+    t.panel().querySelector('[data-target-kind="elements"]').click();
+    t.se.editProperty('margin', '10px');
+    expect(t.el('c6').style.margin).toBe('10px');
+    expect(t.el('c1').style.margin).toBe('');
+  });
+
+  it('offers a component anchor and bounds the override list while rechecking at Attach', async () => {
+    const t = await boot('<!doctype html><style>.blocked {padding:5px!important}</style>' +
+      '<section class="product"><div id="lead" class="card"></div>' +
+      '<div class="card blocked"></div>'.repeat(22) + '</section>');
+    t.el('lead').parentElement.__vueParentComponent = {};
+    t.se.open(t.el('lead'));
+    await tick();
+    t.panel().querySelector('[data-edit-target]').click();
+    const choices = [...t.panel().querySelectorAll('[data-target-kind="selector"]')];
+    expect(choices.map(b => b.textContent)).toContain('.product');
+    choices.find(b => b.textContent === '.card').click();
+    t.se.editProperty('padding', '20px');
+    expect(t.se.attachChanges().overriddenCount).toBe(22);
+    t.el('lead').nextElementSibling.classList.remove('blocked');
+    attach(t);
+    expect(t.attached[0].data.overriddenCount).toBe(21);
+    expect(t.attached[0].data.overriddenBy).toHaveLength(20);
+    expect(t.attached[0].data.placement).toContain('after .blocked');
+  });
+});
+
+it('keeps a target row focused and undoes each committed number in one step', async () => {
+  const t = await boot(PAGE);
+  t.se.open(t.el('c1'));
+  await tick();
+  typeTarget(t, '.card');
+  const input = t.panel().querySelector('[data-property-control="padding"] input[type="number"]');
+  input.focus();
+  for (const n of ['2', '25', '30']) {
+    input.value = n;
+    input.dispatchEvent(new t.win.Event('input'));
+    await tick(35);
+    expect(input.isConnected).toBe(true);
+    expect(findCardRule(t.win).style.padding).toBe(n + 'px');
+    if (n === '25') input.dispatchEvent(new t.win.Event('change'));
+  }
+  t.se.undo();
+  expect(findCardRule(t.win).style.padding).toBe('25px');
+  t.se.undo();
+  expect(findCardRule(t.win).style.padding).toBe('4px');
 });

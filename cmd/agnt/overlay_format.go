@@ -129,7 +129,7 @@ func processAttachments(attachments []struct {
 					}
 					if att.Type == "style-edit" {
 						extractStyleEditData(&info, dataFields)
-					} else if att.Type == "style-rule-edit" {
+					} else if att.Type == "style-rule-edit" || att.Type == "style-new-rule" {
 						extractStyleRuleEditData(&info, dataFields)
 					}
 				}
@@ -242,7 +242,7 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 		case "style-edit":
 			b.WriteString("\n" + formatStyleEditAttachment(att))
 
-		case "style-rule-edit":
+		case "style-rule-edit", "style-new-rule":
 			b.WriteString("\n" + formatStyleRuleEditAttachment(att))
 
 		case "error":
@@ -1427,26 +1427,46 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	if matches == 1 {
 		elemWord = "element"
 	}
-	b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
-	if re != nil && re.Unreadable > 0 {
-		sheet := "stylesheet"
-		if re.Unreadable != 1 {
-			sheet = "stylesheets"
+	if re != nil && re.NewRule {
+		fmt.Fprintf(&b, "style-new-rule: %s (matches %d %s; the user chose this selector)\n", selector, matches, elemWord)
+		if scope != "" {
+			fmt.Fprintf(&b, "  scope: %s\n", scope)
 		}
-		fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read; the change was verified on the page\n", re.Unreadable, sheet)
-	}
-	if scope != "" {
-		kind := "condition"
-		if strings.HasPrefix(scope, "::") {
-			kind = "pseudo-element"
-		} else if strings.HasPrefix(scope, ":") {
-			kind = "state"
+		for _, ch := range changes {
+			fmt.Fprintf(&b, "  add: %s: %s\n", ch.Property, ch.Current)
 		}
-		b.WriteString(fmt.Sprintf("  scope: %s; this edits the rule for that %s only, not the base rule\n", scope, kind))
+		fmt.Fprintf(&b, "  place: %s\n", re.Placement)
+		changes = nil
+	} else {
+		b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+		if re != nil && re.Unreadable > 0 {
+			sheet := "stylesheet"
+			if re.Unreadable != 1 {
+				sheet = "stylesheets"
+			}
+			fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read; the change was verified on the page\n", re.Unreadable, sheet)
+		}
+		if scope != "" {
+			kind := "condition"
+			if strings.HasPrefix(scope, "::") {
+				kind = "pseudo-element"
+			} else if strings.HasPrefix(scope, ":") {
+				kind = "state"
+			}
+			b.WriteString(fmt.Sprintf("  scope: %s; this edits the rule for that %s only, not the base rule\n", scope, kind))
+		}
+		if source != nil && source.Selector != "" {
+			where := styleRuleLocation(source)
+			b.WriteString("  rule: " + where + "\n")
+		}
 	}
-	if source != nil && source.Selector != "" {
-		where := styleRuleLocation(source)
-		b.WriteString("  rule: " + where + "\n")
+	if re != nil {
+		for _, loss := range re.OverriddenBy {
+			fmt.Fprintf(&b, "  not applied on: %s (%s wins, %s)\n", loss.Element, loss.Selector, loss.Sheet)
+		}
+		if n := re.OverriddenCount - len(re.OverriddenBy); n > 0 {
+			fmt.Fprintf(&b, "  not applied on: %d more\n", n)
+		}
 	}
 	if len(members) > 0 {
 		b.WriteString(fmt.Sprintf("  members (%d):\n", len(members)))

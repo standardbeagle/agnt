@@ -112,8 +112,8 @@ an excerpt and its source.
   the winning declaration in the selected scope. Overridden declarations
   appear crossed out. Each entry shows its stylesheet and any enclosing
   queries or layers. Inherited values name the ancestor. Inspect counts
-  sheets the browser cannot read. Select an eligible winner to target it
-  with **Apply to the rule**. Selecting it leaves the page unchanged.
+  sheets the browser cannot read. Select a readable declaration to make
+  its rule the target for subsequent edits. Selecting it leaves the page unchanged.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide. It remembers the width and leaves space for the agnt launcher.
   On wide selections the panel favours keeping the left edge visible.
@@ -200,6 +200,28 @@ an excerpt and its source.
   assistant to put the previous value back. Inspect skips redo and explains
   why if you switched elements, states or widths. In a text field, Ctrl+Z
   undoes your typing instead.
+
+### Edit target: elements, a rule, or a selector
+
+Open **Target** below **Edit** to choose where the next property change goes.
+
+- **Selected elements** is the default. Each element gets its own preview.
+  Inspect groups matching changes in a `style-edit` message for your AI.
+- **A rule** shows the selector, stylesheet and enclosing conditions. You
+  can also pick a declaration under **Rules**. Each edit changes that rule
+  in place and sends a `style-rule-edit` message.
+- **A selector** lets you pick a suggested class or type CSS such as
+  `.card.featured`. Press Enter or choose **Use selector**. Invalid CSS
+  leaves the previous target in place. An exact rule in the current scope
+  gets a `style-rule-edit`. Otherwise Inspect previews a new rule and sends
+  `style-new-rule` with the declarations, scope, match count, up to 20
+  examples and a suggested location based on the page's stylesheets.
+  When a source map identifies the file and line, Inspect includes them.
+
+The count covers every match. Inspect outlines up to 200 and checks all
+of them. A dashed amber outline means another declaration wins. Open
+**Target** to see which one. Your AI gets the count and up to 20 examples
+of overrides. Use **Selected elements** to resume individual edits.
 
 ### Grid areas
 

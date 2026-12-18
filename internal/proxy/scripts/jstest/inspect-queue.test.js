@@ -60,6 +60,9 @@ async function boot(withIndicator = false) {
         if (prop === 'getPropertyValue') {
           return (p) => {
             if (p === 'padding' && !el.style.getPropertyValue('padding') && el.classList && el.classList.contains('card')) {
+              const preview = win.document.getElementById('__devtool_scoped_targets')?.sheet;
+              const added = [...(preview?.cssRules || [])].find(r => el.matches(r.selectorText) && r.style.padding);
+              if (added) return added.style.padding;
               const sheet = win.document.styleSheets && win.document.styleSheets[0];
               if (sheet && sheet.cssRules) {
                 for (let i = 0; i < sheet.cssRules.length; i++) {
@@ -452,6 +455,24 @@ const KINDS = [
     showsFor: (t, id) => t.el(id).style.getPropertyValue('padding') === '20px',
     shows: (t) => ['a', 'b', 'c'].every((id) => t.el(id).style.getPropertyValue('padding') === '20px'),
   },
+  ...['rule target', 'new-rule'].map(name => ({
+    name, isRuleEdit: true, targets: ['a', 'b', 'c'],
+    prop: 'padding', scope: '', value: '20px',
+    setup(t) {
+      t.panel().querySelector('[data-edit-target]').click();
+      if (name === 'rule target') {
+        t.panel().querySelector('[data-target-kind="rule"]').click();
+      } else {
+        const input = t.panel().querySelector('[data-target-selector]');
+        input.value = 'div.card';
+        input.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Enter'}));
+      }
+    },
+    make(t) { t.se.editProperty('padding', '20px'); },
+    showsFor(t, id) {
+      return t.win.getComputedStyle(t.el(id)).getPropertyValue('padding') === '20px' && !t.el(id).style.padding;
+    },
+  })),
   {
     name: 'rule edit (base)',
     isRuleEdit: true,
@@ -507,14 +528,14 @@ function queued(t, k, el) {
 }
 function attachedChange(t, k) {
   for (const a of t.attached) {
-    const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
+    const c = (a.data.changes || a.data.declarations || []).find((x) => x.property === k.prop && x.scope === k.scope);
     if (c) return c;
   }
   return null;
 }
 function attachedBlockFor(t, k) {
   for (const a of t.attached) {
-    const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
+    const c = (a.data.changes || a.data.declarations || []).find((x) => x.property === k.prop && x.scope === k.scope);
     if (c) return { type: a.type, change: c, data: a.data };
   }
   return null;
