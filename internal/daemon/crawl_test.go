@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/go-cli-server/process"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,8 +78,14 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	require.False(t, allowed("http://localhost:3000/save?token=private", "POST", false))
 	require.False(t, allowed("http://localhost:3000/logout", "GET", true))
 	require.False(t, allowed("http://localhost:3001/frame", "GET", false))
+	// agnt's own routes are answered by the proxy, so even a POST there is
+	// allowed and not listed; an unregistered /__devtool path reaches the app.
+	require.True(t, allowed("http://localhost:3000/__devtool_beacon", "POST", false))
+	require.True(t, allowed("http://localhost:3000/__devtool_mocks/stripe/v1/payment_intents", "POST", false))
+	require.False(t, allowed("http://localhost:3000/__devtool_unknown", "POST", false))
+	require.False(t, allowed("http://localhost:3001/__devtool_beacon", "POST", false))
 	require.Empty(t, stopped)
-	require.Equal(t, []string{"http://localhost:3000/save", "http://localhost:3000/logout", "http://localhost:3001/frame"}, blocked)
+	require.Equal(t, []string{"http://localhost:3000/save", "http://localhost:3000/logout", "http://localhost:3001/frame", "http://localhost:3000/__devtool_unknown", "http://localhost:3001/__devtool_beacon"}, blocked)
 	set, err := mocks.Open(mocks.Options{NoListen: true, Services: []mocks.ServiceConfig{{Name: "postmark"}}})
 	require.NoError(t, err)
 	defer set.Close()
@@ -152,45 +158,41 @@ func crawlProject(t *testing.T) string {
 }
 
 // Keep the shell alive as the managed wrapper. Only its child listens.
+// crawlBackendEnv makes the test binary run as the crawl tests' dev backend
+// (runCrawlBackend, Unix TestMain).
+const crawlBackendEnv = "AGNT_TEST_CRAWL_BACKEND"
+
 func crawlBackend(t *testing.T, d *Daemon, dir string, port int) (*process.ManagedProcess, int) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("requires sh wrapper")
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("fixture app requires python3")
-	}
-	code := `import http.server, os, sys, urllib.request
-class App(http.server.BaseHTTPRequestHandler):
- def do_GET(self):
-  with open("hits","a") as f: f.write(self.path+"\n")
-  if self.path=="/canary":
-   req=urllib.request.Request(os.environ["POSTMARK_URL"]+"/templates?Count=10&Offset=0", headers={"X-Postmark-Server-Token":"POSTMARK_API_TEST","X-Agnt-Crawl-Run":self.headers["X-Agnt-Crawl-Run"]})
-   with urllib.request.urlopen(req,timeout=4) as res: res.read()
-  self.send_response(200)
-  self.end_headers()
-server=http.server.HTTPServer(("127.0.0.1",int(sys.argv[1])),App)
-with open("port","w") as f: f.write(str(server.server_port))
-server.serve_forever()`
+	self, err := os.Executable()
+	require.NoError(t, err)
 	file := filepath.Join(dir, "port")
 	os.Remove(file)
 	id := makeProcessID(dir, "web")
-	env := []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST"}
+	env := []string{"POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST", crawlBackendEnv + "=" + strconv.Itoa(port)}
 	if m := d.mocksFor(dir); m != nil {
 		env = append(env, "POSTMARK_URL="+m.Server("postmark").URL())
 	}
-	p, failure := d.startScriptWithRetry(t.Context(), id, dir, dir, "sh", []string{"-c", `"$@" & wait`, "wrapper", python, "-c", code, strconv.Itoa(port)}, env, nil, false)
+	// The shell stays as the managed wrapper; only its child, the re-executed
+	// test binary (crawl_backend_helper_test.go), listens.
+	p, failure := d.startScriptWithRetry(t.Context(), id, dir, dir, "sh", []string{"-c", `"$@" & wait`, "wrapper", self, "-test.run=^$"}, env, nil, false)
 	require.Nil(t, failure)
 	t.Cleanup(func() { d.hub.ProcessManager().StopProcess(context.Background(), p) })
-	require.Eventually(t, func() bool {
+	ok := assert.Eventually(t, func() bool {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			return false
 		}
 		port, err = strconv.Atoi(string(b))
 		return err == nil && port > 0
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 20*time.Second, 25*time.Millisecond)
+	if !ok {
+		out, _ := p.CombinedOutput()
+		t.Fatalf("the crawl backend never wrote its port; its output:\n%s", out)
+	}
 	return p, port
 }
 

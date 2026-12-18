@@ -36,6 +36,10 @@ func TestMain(m *testing.M) {
 		runPortHolder(port)
 		return
 	}
+	if port := os.Getenv(crawlBackendEnv); port != "" {
+		runCrawlBackend(port)
+		return
+	}
 	// Note: there is NO global test-only fence for startupOrphanPGIDScan
 	// here. The scan is gated via DaemonConfig.OrphanScanEnabled, which
 	// defaults to false (zero value = scan disabled). Any test that uses
