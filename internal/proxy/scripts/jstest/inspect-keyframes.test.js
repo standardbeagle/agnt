@@ -69,6 +69,24 @@ it('previews a fork, names other users, seeks and restores the page', async () =
   expect(t.rule.cssText).toBe(css);
 });
 
+it('uses curve fields for cubic easing and raw text for steps', async () => {
+  const t = await boot(false);
+  t.q('[data-stop="40"]').click();
+  const raw = () => t.pop.querySelector('input[aria-label="animation-timing-function"]');
+  expect(raw().value).toContain('steps');
+  t.change('Easing', 'cubic-bezier');
+  expect(t.q('[data-motion-curve]')).toBeTruthy();
+  expect(raw()).toBeNull();
+  for (const name of ['x1', 'y1', 'x2', 'y2']) expect(t.pop.querySelector('[aria-label="' + name + '"]')).toBeTruthy();
+  const before = t.block().css;
+  t.change('Easing', 'Custom');
+  expect(raw().value).toContain('cubic-bezier');
+  expect(t.block().css).toBe(before);
+  t.change('Easing', 'steps');
+  expect(raw().value).toContain('steps');
+  expect(t.q('[data-motion-curve]')).toBeNull();
+});
+
 it('commits one history step per stop operation, field and easing choice', async () => {
   const t = await boot(false);
   function step(action) {

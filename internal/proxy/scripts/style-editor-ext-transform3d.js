@@ -162,6 +162,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       };
     });
     (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(svg);
+    var restoreHandles = host.claimHandles(el);
     place();
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
@@ -169,6 +170,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       if (stop) stop();
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
+      restoreHandles();
       svg.remove();
     } };
   }

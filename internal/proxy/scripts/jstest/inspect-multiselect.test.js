@@ -575,7 +575,7 @@ describe('E7a: Mixed values (scalar typing, scrubbing units refusal, structured 
     const row = t.panel().querySelector('[data-property-row="padding-top"]');
     expect(row).not.toBeNull();
     expect(row.getAttribute('data-mixed')).toBe('1');
-    expect(row.textContent).toContain('Mixed');
+    expect(row.textContent).not.toContain('Mixed');
     const mixedInput = row.querySelector('[data-mixed-input]');
     expect(mixedInput.placeholder).toBe('Mixed');
 

@@ -385,6 +385,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     if (ident(initialArea) && areaMap(getComputedStyle(parent).gridTemplateAreas || '').boxes[initialArea]) property = area;
     var index = property === axes[1] ? 1 : 0, allow = false, drag, overlay, ctx, ms, box, others, geo;
     grid.menu(close, refresh);
+    var restoreHandles = host.claimHandles(el);
     var pop = node(panel, 'div');
     pop.setAttribute('data-grid-place-editor', '');
     pop.setAttribute('role', 'dialog');
@@ -405,6 +406,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       window.removeEventListener('blur', cancel);
       if (stack) stack.pop('grid-place');
       if (overlay) overlay.remove();
+      restoreHandles();
       if (pop._releaseGrid) pop._releaseGrid();
       pop.remove();
       pop = null;
@@ -620,6 +622,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       if (getComputedStyle(parent).writingMode && getComputedStyle(parent).writingMode !== 'horizontal-tb') {
         return warn('Use the fields for this writing direction. Dragging is unavailable.');
       }
+      // Keep the two label gutters clear of each other at the corner.
+      var above = rect.top >= 18;
+      var left = rect.left >= 52 || rect.left >= window.innerWidth - rect.right;
       geo.forEach(function(g, i) {
         if (!g) return;
         var a = ctx.axes[i];
@@ -635,7 +640,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             'background:' + (outside ? colors.error : colors.primary));
           var tag = node(rule, 'span', 'position:absolute;white-space:nowrap;font:11px/16px ' + ui.mono +
             ';padding:0 3px;border-radius:3px;background:' + colors.surface + ';color:' + colors.text +
-            (i ? ';left:0;top:1px' : ';top:' + (rect.top >= 18 ? -18 : 1) + 'px;transform:translateX(-30%)'), label);
+            (i ? (above ? ';top:0' : ';bottom:0') + (left ? ';right:100%' : ';left:100%') :
+              ';transform:translateX(-30%);' + (above ? 'bottom:100%' : 'top:100%')), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
         }
       });

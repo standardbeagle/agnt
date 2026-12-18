@@ -514,3 +514,56 @@ func TestE2E_Inspect_UnitMenuAfterResize(t *testing.T) {
 			})()`, width), nil)))
 	}
 }
+
+func TestE2E_Inspect_ExclusiveHandles(t *testing.T) {
+	const page = `<!doctype html><style>
+	#layout { margin:60px; width:360px; display:grid; grid-template-columns:180px 180px; grid-template-rows:140px }
+	#item { grid-column:1 / 3; grid-row:1 / 2; background:teal }
+	</style><div id="layout"><div id="item">Item</div></div>`
+	ctx := startInspectFixture(t, 1280, 800, page, "item")
+	const generic = `(function() {
+	  const root = __i.croot(), visible = n => n && n.getClientRects().length;
+	  if (!visible(root.querySelector('[data-selection-outline]'))) return -1;
+	  return [...root.querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].filter(visible).length;
+	})()`
+	for _, tc := range []struct{ name, style, trigger, special string }{
+		{"placement", "", "[data-grid-place-button=grid-column]", "[data-grid-place-handle]"},
+		{"clip", "clip-path:polygon(0% 0%,50% 0%,100% 20%,100% 80%,80% 100%,20% 100%,0% 80%,0% 20%)", "[data-clip-button]", "[data-clip-handle]"},
+		{"rotation", "transform:rotateY(28deg)", "[data-property-control=transform] [data-transform-button]", "[data-rotation-ring]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(fmt.Sprintf(`(function(){
+				  const w = __i.cw(), se = w.__devtool_style_editor, el = w.document.getElementById('item');
+				  if (se.isOpen()) se.close();
+				  el.style.cssText = %q;
+				  se.open(el);
+				})()`, tc.style), nil),
+				cdp.Poll(generic+" === 10", nil),
+				cdp.Evaluate(fmt.Sprintf(`__i.panel().querySelector(%q).click()`, tc.trigger), nil),
+				cdp.Poll(fmt.Sprintf(`!!__i.croot().querySelector(%q) && %s === 0`, tc.special, generic), nil)))
+			if tc.name == "placement" {
+				require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
+				  const grid = __i.cw().document.getElementById('layout').getBoundingClientRect();
+				  const labels = [...__i.croot().querySelectorAll('[data-grid-place-line]')];
+				  return labels.length >= 5 && labels.every(label => {
+				    const r = label.getBoundingClientRect();
+				    return r.right <= grid.left || r.bottom <= grid.top || r.left >= grid.right || r.top >= grid.bottom;
+				  });
+				})()`, nil)))
+			}
+			if tc.name == "clip" {
+				require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
+				  const sheet = __i.panel().querySelector('[data-clip-editor]');
+				  const body = sheet.querySelector('[data-popover-scroll]');
+				  const fade = sheet.querySelector('[data-fade-edge=bottom]');
+				  return body.scrollHeight > body.clientHeight && fade.getBoundingClientRect().height === 12 &&
+				    __i.cw().getComputedStyle(fade).backgroundImage.includes('linear-gradient');
+				})()`, nil)))
+			}
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`__i.panel().querySelector('[data-popover-close]').click()`, nil),
+				cdp.Poll(fmt.Sprintf(`!__i.croot().querySelector(%q) && %s === 10`, tc.special, generic), nil)))
+		})
+	}
+}

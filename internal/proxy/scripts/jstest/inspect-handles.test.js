@@ -758,7 +758,14 @@ describe('Inspect: the page\'s own breakpoints', () => {
     const opts = [...t.panel().querySelectorAll('#__devtool-style-scope option')].map((o) => o.value);
     expect(opts).toContain('mq:(max-width: 767px)');
     expect(opts).toContain('mq:(min-width: 1px)');
+    t.win.matchMedia = query => ({ matches: query === '(max-width: 767px)' && t.win.innerWidth <= 767 });
     t.se.setScope('mq:(max-width: 767px)');
+    const note = t.panel().querySelector('#__devtool-style-scope-note');
+    expect(note.textContent).toContain('responsive mode');
+    t.win.innerWidth = 640;
+    t.win.dispatchEvent(new t.win.Event('resize'));
+    expect(note.textContent).toContain('Showing now at 640px.');
+    expect(note.textContent).not.toContain('responsive mode');
     expect(t.se.editScopeLabel()).toBe('@media (max-width: 767px)');
   });
 });

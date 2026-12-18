@@ -258,8 +258,9 @@
   }
 
   function showHandles() {
-    eachHandle(function(h) { h.style.display = 'block'; });
-    if (state.moveGrip) state.moveGrip.style.display = 'block';
+    var display = state.suppressed === state.element ? 'none' : 'block';
+    eachHandle(function(h) { h.style.display = display; });
+    if (state.moveGrip) state.moveGrip.style.display = display;
     if (state.frame) state.frame.style.display = 'block';
     watchMoves();
   }
@@ -1148,11 +1149,15 @@
 
   window.__devtool_transform = {
     select: select,
+    suppressHandles: function(element) {
+      state.suppressed = element;
+      if (state.element) showHandles();
+    },
     hide: hide,
     revert: revert,
     restorePreview: restorePreview,
     // isVisible: handles are on screen for an element.
-    isVisible: function() { return !!state.element; },
+    isVisible: function() { return !!state.element && state.suppressed !== state.element; },
     // Pure snap helpers exposed for standalone unit testing.
     snapValue: snapValue,
     gridCandidates: gridCandidates

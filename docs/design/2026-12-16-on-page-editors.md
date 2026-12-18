@@ -307,7 +307,7 @@ Offer **Focus within** for elements with a focusable descendant, **Checked** for
 
 ### Row cascade
 
-Each property's 24px **Rules** button opens a kit popover. Use the same readable stylesheet walk, scope checks and precedence comparison as rule edits. Show the winner first and strike through overridden declarations. Include selector, value, priority, sheet, enclosing queries and layers, inheritance source and the number of unreadable sheets. Selecting an eligible declaration sets **Target** to its rule. The next property edit changes it.
+Each property's 24px **Rules** button opens a kit popover. Use the same readable stylesheet walk, scope checks and precedence comparison as rule edits. Mark the first declaration **wins**. Strike through only the overridden declarations. Keep source locations readable and style eligible rows as buttons. Include selector, value, priority, sheet, enclosing queries and layers, inheritance source and the number of unreadable sheets. Selecting an eligible declaration sets **Target** to its rule. The next property edit changes it.
 
 ### Grouping, so a 200-element edit is one message, not 200
 
@@ -809,7 +809,9 @@ Children so the final row can scroll fully into view.
 
 **Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The caption in §3 names the rendered family and explains any fallback. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
-**Editor sheets.** Shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
+**On-page handles.** Grid placement, clip points and 3D rotation keep the selection outline and hide the selected element’s resize, offset and layout controls. Closing the editor or changing selection restores the applicable controls. Grid line numbers sit outside the grid.
+
+**Editor sheets.** Edit target, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
 Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 

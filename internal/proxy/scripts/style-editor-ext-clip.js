@@ -283,6 +283,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       if (stack) stack.pop(id);
       else document.removeEventListener('keydown', escape, true);
       anchor.setAttribute('aria-expanded', 'false');
+      restoreHandles();
       layer.remove();
       pop.remove();
       release();
@@ -555,6 +556,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
 
     release = host.watchMenu(close, refresh);
+    var restoreHandles = host.claimHandles(el);
     pop._closeMenu = function() { close(true); };
     anchor.setAttribute('aria-expanded', 'true');
     panel.appendChild(pop);

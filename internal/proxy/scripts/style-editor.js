@@ -334,6 +334,20 @@
     return extensions.layout ? extensions.layout.visualTarget(el) : el;
   }
 
+  // Keep the selection intact while an editor owns the on-page controls.
+  var handleOwner;
+  function claimHandles(el) {
+    function change(owner) {
+      handleOwner = owner;
+      var transform = window.__devtool_transform;
+      if (transform && transform.suppressHandles) transform.suppressHandles(owner && owner.element);
+      updateSelectionOutlines();
+    }
+    var claim = { element: el };
+    change(claim);
+    return function() { if (handleOwner === claim) change(null); };
+  }
+
   function updateSelectionOutlines() {
     var sel = targetMembers(), losses = targetLosses();
     updateTargetLabel(sel, losses);
@@ -385,7 +399,7 @@
         box.style.border = '2px dashed #d97706';
       }
       container.appendChild(box);
-      if (!state.editTarget && sel.length === 1 && state.scope === 'base') {
+      if ((!handleOwner || handleOwner.element !== el) && !state.editTarget && sel.length === 1 && state.scope === 'base') {
         var grip = document.createElement('button');
         grip.textContent = '⠿';
         grip.title = 'Drag to move in the layout';
@@ -549,6 +563,7 @@
       },
       selectedElement: function() { return state.selectedElement; },
       visualTarget: visualTarget,
+      claimHandles: claimHandles,
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
       select: function(el) {
@@ -853,6 +868,7 @@
   }
 
   function refreshSelectionUI(opts) {
+    if (handleOwner && state.activeMenuCloser) state.activeMenuCloser(false);
     state.editTarget = null;
     syncPrimaryLedger();
     if ((state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, activeSelection())) ||
@@ -1197,8 +1213,13 @@
       pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', 'Edit target');
       pop.dataset.targetPopover = '';
-      ui.popover(pop, 'Edit target', function() { pop._closeMenu(); button.focus(); });
+      ui.popover(pop, 'Edit target', function() { pop._closeMenu(); button.focus(); }).remove();
       var body = ui.body(pop);
+      function heading(text) {
+        var h = body.appendChild(document.createElement('h3'));
+        h.style.cssText = 'margin:0;font:600 12px/16px system-ui;color:inherit';
+        h.textContent = text;
+      }
       function option(kind, text, pick) {
         var b = document.createElement('button');
         b.type = 'button';
@@ -1209,8 +1230,9 @@
         body.appendChild(b);
         return b;
       }
-      option('elements', 'Selected elements', function() { chooseTarget(null); });
-      body.appendChild(ui.caption('A selector'));
+      heading('Selected elements');
+      option('elements', 'Edit individually', function() { chooseTarget(null); });
+      heading('A selector');
       var input = document.createElement('input');
       input.dataset.targetSelector = '';
       input.placeholder = 'Type a selector';
@@ -1219,12 +1241,13 @@
       body.appendChild(input);
       var error = document.createElement('span');
       error.setAttribute('role', 'alert');
+      error.hidden = true;
       error.style.color = '#b45309';
       body.appendChild(error);
       function submit() {
         var selector = input.value.trim();
         try { document.querySelectorAll(selector); }
-        catch (e) { error.textContent = 'Invalid CSS selector'; return; }
+        catch (e) { error.hidden = false; error.textContent = 'Invalid CSS selector'; return; }
         chooseTarget({ kind: 'selector', selector: selector });
       }
       input.onkeydown = function(e) {
@@ -1234,7 +1257,7 @@
       proposedSelectors().forEach(function(selector) {
         option('selector', selector, function() { chooseTarget({ kind: 'selector', selector: selector }); });
       });
-      body.appendChild(ui.caption('A rule'));
+      heading('A rule');
       var list = findCandidateRulesForSelection('');
       list.candidates.forEach(function(match) {
         var b = option('rule', ruleLabel(match) + ' · ' + match.sheetName, function() {
@@ -1243,7 +1266,9 @@
         if (match.disabledReason) { b.disabled = true; b.title = match.disabledReason; }
       });
       if (list.unreadable) body.appendChild(ui.caption(list.unreadable + ' stylesheets could not be read'));
-      targetLosses().forEach(function(loss) {
+      var losses = targetLosses();
+      if (losses.size) heading('Overridden on');
+      losses.forEach(function(loss) {
         body.appendChild(ui.caption(loss.element + ' · ' + loss.selector + ' wins · ' + loss.sheet));
       });
       mountRuleEditDialog(pop, button);
@@ -1777,6 +1802,7 @@
     var panel = state.panel;
     if (!panel) return;
     refreshWidths();
+    if (editScopeLabel().indexOf('@media ') === 0) updateScopeNote();
     var anchor = panel._anchor;
     if (!anchor) { refitPanel(); return; }
     var x = anchor.right ? window.innerWidth - state.panelWidth - anchor.inset : anchor.inset;
@@ -2259,6 +2285,7 @@
       '#__devtool-style-panel [data-property-row] button:is([data-unit-button],[data-compound-summary]) { min-height:28px !important; }',
       '#__devtool-style-panel:focus, #__devtool-style-panel [data-menu-mode]:focus { outline: none !important; }',
       '#__devtool-style-panel[data-keyboard-focus]:focus-visible, #__devtool-style-panel[data-keyboard-focus] [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + ' !important; outline-offset: -2px; }',
+      '#__devtool-style-panel [data-ui-kit=body] > * { flex-shrink: 0; }',
       '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
       '#__devtool-style-panel [data-scroll-fade]:not([data-ui-kit=body])::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
       // Leave the underlying controls in layout, out of sight and out of
@@ -2648,11 +2675,13 @@
       frame.appendChild(list);
       ['top', 'bottom'].forEach(function(edge) {
         var fade = make('div', '', 'position:absolute;left:0;right:0;height:12px;pointer-events:none;z-index:1;' +
-          edge + ':0;background:linear-gradient(to ' + edge + ',transparent,' + c.surface + ')');
+          edge + ':0;background:linear-gradient(to ' + edge + ',transparent,' + c.surface + ' 85%);box-shadow:inset 0 ' +
+          (edge === 'top' ? '1px' : '-1px') + ' 0 ' + c.border);
         fade.setAttribute('data-fade-edge', edge);
         fade.hidden = true;
         frame.appendChild(fade);
       });
+      watchMenuScroll(list);
       return list;
     }
     function caption(text) {
@@ -5592,15 +5621,6 @@
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
     var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected +
       (state.editTarget ? ' matching elements' : ' selected elements');
-    // The toast belongs to this banner: clearing the banner (a new target,
-    // selection or value) dismisses it, so it never outlives what it describes.
-    var toast = window.__devtool_toast;
-    if (toast && typeof toast.show === 'function') {
-      state.ruleLosingToast = toast.show({ type: 'warning', title: 'Rule overridden on some elements', message: msg,
-        key: 'style-editor-rule-losing' });
-    } else {
-      showNotice('warning', 'Rule overridden on some elements', msg);
-    }
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -5633,11 +5653,6 @@
   }
 
   function clearRuleLosingBanner() {
-    if (state.ruleLosingToast !== undefined && state.ruleLosingToast !== null) {
-      var toast = window.__devtool_toast;
-      if (toast && typeof toast.dismiss === 'function') toast.dismiss(state.ruleLosingToast);
-      state.ruleLosingToast = null;
-    }
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -6656,17 +6671,23 @@
       list.entries.forEach(function(item, index) {
         var eligible = item.rule && item.scope === ruleScope() &&
           !utilityEditReason(item, scan) && !isAnySelectionFrameLocked();
-        var line = document.createElement(eligible ? 'button' : 'div');
+        var line = eligible ? ui.button('') : document.createElement('div');
         line.setAttribute('data-cascade-rule', item.selector);
-        line.style.cssText = 'flex:none;text-align:left;white-space:pre-wrap;font:inherit;color:inherit;background:none;border:0;padding:6px 0;overflow-wrap:anywhere';
-        if (index) line.style.textDecoration = 'line-through';
-        line.textContent = item.selector + ' { ' + (item.via || property) + ': ' + item.value +
-          (item.important ? ' !important' : '') + ' }' +
-          (item.sheet ? '\n' + sheetLabel(item.sheet, item.rule) : '') +
+        line.style.cssText += ';flex:none;height:auto;text-align:left;white-space:pre-wrap;font:inherit;color:inherit;padding:6px;overflow-wrap:anywhere';
+        line.appendChild(document.createTextNode(item.selector + ' { '));
+        var declaration = line.appendChild(document.createElement('span'));
+        declaration.textContent = (item.via || property) + ': ' + item.value + (item.important ? ' !important' : '');
+        if (index) declaration.style.textDecoration = 'line-through';
+        line.appendChild(document.createTextNode(' }'));
+        if (!index) {
+          var wins = line.appendChild(ui.caption('wins'));
+          wins.style.cssText += ';margin-left:6px;padding:1px 4px;border-radius:4px;background:' +
+            TOKENS.colors.primaryDark + ';color:' + TOKENS.colors.textInverse;
+        }
+        line.appendChild(document.createTextNode((item.sheet ? '\n' + sheetLabel(item.sheet, item.rule) : '') +
           (item.conditionText ? ' ' + item.conditionText : '') +
-          (item.from ? '\ninherited from ' + item.from : '');
+          (item.from ? '\ninherited from ' + item.from : '')));
         if (eligible) {
-          line.type = 'button';
           line.title = 'Use this rule as the edit target';
           line.style.cursor = 'pointer';
           line.onclick = function() {
@@ -7514,6 +7535,13 @@
       var isWidthScope = editScopeLabel().indexOf('@media ') === 0;
       widthBtn.style.display = isWidthScope && !state.frameClient ? 'inline-block' : 'none';
     }
+    updateScopeNote();
+    refreshScopeOptions(sel);
+    refreshAllRuleEditSlots();
+    refreshSourceRows();
+  }
+
+  function updateScopeNote() {
     var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
     if (note && state.scope.indexOf('cq:') === 0) {
       var matches = activeSelection().every(function(el) { return containerMatches(el, editScopeLabel()); });
@@ -7523,11 +7551,10 @@
       note.textContent = isPseudoElement(state.scope) ? 'Editing the ' + state.scope + ' pseudo-element.' :
         state.scope === 'base' ? '' :
         (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the ' + state.scope + ' values.' :
-          'Applies in ' + editScopeLabel() + '. It shows when the page is that wide; resize the window or use responsive mode to see it.');
+          'Applies in ' + editScopeLabel() + '. ' + (isWidthScopeInactive() ?
+            'It shows when the page is that wide. Resize the window or use responsive mode to see it.' :
+            'Showing now at ' + window.innerWidth + 'px.'));
     }
-    refreshScopeOptions(sel);
-    refreshAllRuleEditSlots();
-    refreshSourceRows();
   }
 
   function containerWarning(key) {
@@ -20177,11 +20204,6 @@
       'box-sizing: border-box'
     ].join(';');
 
-    var badge = document.createElement('span');
-    badge.setAttribute('data-mixed-badge', '1');
-    badge.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
-    badge.textContent = 'Mixed';
-
     var committed = '';
     function commitMixed() {
       var raw = String(input.value || '').trim();
@@ -20213,7 +20235,6 @@
     });
 
     wrap.appendChild(input);
-    wrap.appendChild(badge);
     return wrap;
   }
 

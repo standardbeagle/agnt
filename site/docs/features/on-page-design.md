@@ -118,10 +118,10 @@ an excerpt and its source.
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
 - **Where a value comes from** — Open **Rules** beside a property to see
-  the winning declaration in the selected scope. Overridden declarations
+  the declaration marked **wins** in the selected scope. Overridden declarations
   appear crossed out. Each entry shows its stylesheet and any enclosing
   queries or layers. Inherited values name the ancestor. Inspect counts
-  sheets the browser cannot read. Select a readable declaration to make
+  sheets the browser cannot read. Select a declaration shown as a button to make
   its rule the target for subsequent edits. Selecting it leaves the page unchanged.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide. It remembers the width and leaves space for the agnt launcher.
@@ -140,9 +140,10 @@ an excerpt and its source.
   8px to spare at the bottom of the window. An editor sheet can expand the
   panel upward to make room for about 320px of content. Closing the sheet
   restores the previous size and position unless you moved the panel.
-  The unit menu opens against its button. Other popovers span the panel's content width. A fade at the bottom means
-  there's more to scroll. When a popover fills the area above the footer,
-  use **← Back** to return to the panel.
+  Use **×** in the sheet header to return to the panel. A fade at the top
+  or bottom means there’s more to scroll in that direction. The unit menu
+  and font picker open beside their buttons when space allows. If they
+  need the full panel content height, use **← Back** to close them.
 - **Fonts**: the family summary on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
@@ -240,7 +241,8 @@ Open **Target** below **Edit** to choose where the next property change goes.
 The count covers every match. Inspect outlines up to 200 and checks all
 of them. A dashed amber outline means another declaration wins. Open
 **Target** to see which one. Your AI gets the count and up to 20 examples
-of overrides for each property. Use **Selected elements** to resume individual edits.
+of overrides for each property. Choose **Edit individually** under **Selected
+elements** to resume individual edits.
 
 ### Grid areas
 
@@ -464,8 +466,11 @@ to put the element back.
 - **Attach Changes** in the editor adds the element's changes to agnt's
   message panel and starts a fresh list for the next edits. Changes you have
   not attached are attached for you when you pick another element, close the
-  editor, or leave or reload the page, so nothing you see on the page is left
-  out. If the element left the page first (a client-side navigation
+  editor, or leave or reload the page. Inspect excludes stale layout moves
+  with a notice. If a source lookup takes longer than 3 seconds, the edit
+  goes through without a source mapping. Messages over 64 KB are refused.
+  Send their attachments one at a time.
+  If the element left the page first (a client-side navigation
   re-rendered it), its changes are still attached, marked as such, and a
   warning says so. Without agnt's shell around the page, the browser asks
   before a reload discards changes. Then add a line in the panel and
@@ -559,11 +564,12 @@ Inspect reports the count and skips the class suggestion.
 The check includes each node’s `::before` and `::after`. Inspect pauses
 running page animations for the comparison and restores their playback
 state and time. It skips the suggestion if that fails, a selector could
-reach beyond the sampled siblings, the edits mix scopes, or a required
+reach beyond the sampled siblings, or a required
 media or container query is inactive. It temporarily disables transitions
 only on nodes whose transition list covers a property the classes can change.
-Inspect tries all proposed classes for the element together, removing
-their previews and forcing the chosen state. It restores the exact class
+Inspect removes the previews and checks each forced state in turn with
+all proposed class changes applied together, even when edits span scopes
+such as inline styles and a media query. It restores the exact class
 and style attributes and scoped previews before paint. Page MutationObservers
 see the class changes. If the combination changes the result, the hint
 names the affected node and property.

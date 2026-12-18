@@ -41,8 +41,9 @@ it('scales by the correct axis and the normalized diagonal for circle radii', as
   expect(move('inset(20%)', [1,2])).toEqual(['20%','10%','5%','20%']);
 });
 
-async function edit(prop, css) {
+async function edit(prop, css, handles = false) {
   await boot();
+  if (handles) rt.win.eval(shipped('transform.js'));
   const el = rt.el('card');
   el.style.setProperty(prop, css);
   el.getBoundingClientRect = () => ({left:10, top:20, width:200, height:100, right:210, bottom:120});
@@ -53,6 +54,38 @@ async function edit(prop, css) {
   await new Promise(resolve => setTimeout(resolve, 10));
   return {el, get};
 }
+
+it('keeps the outline and restores generic handles when clipping closes', async () => {
+  const {get, el} = await edit('clip-path', 'circle(30% at 50% 50%)', true);
+  rt.win.__devtool_transform.select(el);
+  expect(get('[data-selection-outline]')).toBeTruthy();
+  expect(get('[data-layout-move-grip]')).toBeNull();
+  expect(rt.win.__devtool_transform.isVisible()).toBe(false);
+  expect(get('[data-transform-handle=move]').style.display).toBe('none');
+  const body = get('[data-clip-editor] [data-popover-scroll]');
+  Object.defineProperties(body, { clientHeight: {value: 80}, scrollHeight: {value: 240} });
+  body.appendChild(rt.win.document.createElement('div'));
+  await Promise.resolve();
+  expect(get('[data-clip-editor] [data-fade-edge=bottom]').hidden).toBe(false);
+  get('[data-clip-editor] [data-popover-close]').click();
+  expect(get('[data-layout-move-grip]')).toBeTruthy();
+  expect(rt.win.__devtool_transform.isVisible()).toBe(true);
+  expect(get('[data-transform-handle=move]').style.display).toBe('block');
+});
+
+it.each(['Escape', 'selection change'])('releases clip handles on %s', async action => {
+  const {get} = await edit('clip-path', 'circle(30% at 50% 50%)', true);
+  expect(get('[data-clip-handle]')).toBeTruthy();
+  if (action === 'Escape') {
+    rt.win.document.dispatchEvent(new rt.win.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  } else {
+    const other = rt.win.document.body.appendChild(rt.win.document.createElement('div'));
+    rt.se.setSelection([other]);
+  }
+  expect(get('[data-clip-editor]')).toBeNull();
+  expect(get('[data-layout-move-grip]')).toBeTruthy();
+  expect(get('[data-transform-handle=nw]').style.display).toBe('block');
+});
 
 it.each([['clip-path','path("M0 0")'], ['mask-image','url("mask.svg")']])('keeps unsupported %s read-only', async (prop, css) => {
   const {get} = await edit(prop, css);

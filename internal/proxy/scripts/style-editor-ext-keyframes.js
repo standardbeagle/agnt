@@ -547,16 +547,25 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
       if (selected === 100) return;
       card.body.appendChild(ui.caption('Outgoing easing'));
       var timing = stop.props[easing] || 'Inherit';
-      var options = ['Inherit', 'ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'step-start', 'step-end',
-        'cubic-bezier(0.25, 0.1, 0.25, 1)', 'steps(2, end)', 'linear(0, 0.5 50%, 1)'];
-      if (options.indexOf(timing) < 0) options.push(timing);
+      var options = ['Inherit', 'ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'step-start', 'step-end'];
+      var defaults = { 'cubic-bezier': 'cubic-bezier(0.25, 0.1, 0.25, 1)', steps: 'steps(2, end)', 'linear()': 'linear(0, 0.5 50%, 1)' };
+      var match = /^cubic-bezier\((.+)\)$/i.exec(timing);
+      var points = match && match[1].split(',');
+      var curve = points && points.length === 4 && points.every(function(v) { return v.trim() && isFinite(+v); });
+      var mode = curve ? 'cubic-bezier' : /^steps\(/.test(timing) ? 'steps' :
+        /^linear\(/.test(timing) ? 'linear()' : options.indexOf(timing) >= 0 ? timing : 'Custom';
       function setTiming(v, live) { setProp(easing, v === 'Inherit' ? null : v, live); }
-      select(card.body, 'Easing', options, timing, setTiming);
-      if (timing !== 'Inherit') field(row(card.body), easing, timing, setTiming);
-      var match = /^cubic-bezier\((.+)\)$/.exec(timing);
-      if (match && match[1].split(',').every(function(v) { return isFinite(+v); })) {
-        effects.drawCurve(card.body, match[1].split(',').map(Number), setTiming, function(fn) { cancelDrag = fn; }, invalid);
+      var raw;
+      function showRaw() {
+        if (!raw) raw = field(row(card.body), easing, timing === 'Inherit' ? '' : timing, setTiming);
+        return raw;
       }
+      select(card.body, 'Easing', options.concat(Object.keys(defaults), 'Custom'), mode, function(v) {
+        if (v === 'Custom') return showRaw().focus();
+        setTiming(defaults[v] || v);
+      });
+      if (curve) effects.drawCurve(card.body, points.map(Number), setTiming, function(fn) { cancelDrag = fn; }, invalid);
+      else if (mode !== 'Inherit') showRaw();
     }
     function render() {
       if (closed) return;

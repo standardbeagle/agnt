@@ -432,7 +432,7 @@ describe('E7b: In-place rule edits', () => {
     expect(t.el('c6').style.getPropertyValue('padding')).toBe('20px');
   });
 
-  it('the overridden toast never outlives its banner', async () => {
+  it('reports overrides in the panel without a duplicate toast', async () => {
     const t = await boot();
     const shown = [], dismissed = [];
     t.win.__devtool_toast = { show: (o) => { shown.push(o); return shown.length; }, dismiss: (id) => dismissed.push(id) };
@@ -441,10 +441,10 @@ describe('E7b: In-place rule edits', () => {
     t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c6')]);
     await tick();
     expect(t.se.addToRule(findCardRule(t.win), 'padding', '20px', { confirmedUtility: true }).losingMembers.length).toBe(1);
-    expect(shown.map((o) => o.title)).toEqual(['Rule overridden on some elements']);
-    expect(shown[0].key).toBe('style-editor-rule-losing');
+    expect(shown).toEqual([]);
+    expect(t.panel().querySelector('[data-rule-losing-banner]')).toBeTruthy();
     t.se.close();
-    expect(dismissed).toEqual([1]);
+    expect(dismissed).toEqual([]);
     expect(t.panel()?.querySelector('[data-rule-losing-banner]') || null).toBeNull();
   });
 
@@ -1237,7 +1237,11 @@ describe('Inspect pseudo-elements and cascade', () => {
     t.panel().querySelector('[data-cascade-button="background-color"]').click();
     const lines = [...t.panel().querySelectorAll('[data-cascade-rule]')];
     expect(lines.map(l => l.dataset.cascadeRule)).toEqual(['#c1::before', '.card::before']);
-    expect(lines[1].style.textDecoration).toBe('line-through');
+    expect(lines[0].dataset.uiKit).toBe('button');
+    expect(lines[0].textContent).toContain('wins');
+    expect(lines[1].style.textDecoration).toBe('');
+    expect(lines[1].querySelector('span').style.textDecoration).toBe('line-through');
+    expect(lines[1].querySelector('span').textContent).toMatch(/^background-color:/);
     lines[0].click();
     expect(t.panel().querySelector('[data-edit-target]').textContent).toContain('#c1::before');
     expect(t.se.getRuleEdits()).toHaveLength(0);
@@ -1335,7 +1339,11 @@ describe('Edit target', () => {
     t.se.editProperty('padding', '20px');
     expect(t.root.querySelector('[data-target-overridden="#c6"]').style.borderStyle).toBe('dashed');
     button.click();
-    expect(t.panel().querySelector('[data-target-popover]').textContent).toContain('#c6 wins');
+    const sheet = t.panel().querySelector('[data-target-popover]');
+    expect(sheet.querySelector('[data-ui-kit=toolbar]')).toBeNull();
+    expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(
+      ['Selected elements', 'A selector', 'A rule', 'Overridden on']);
+    expect(sheet.querySelector('[data-popover-scroll]').textContent).toContain('#c6 wins');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
     expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
       changes:[{property:'padding',overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
