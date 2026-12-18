@@ -83,18 +83,20 @@ type Rect struct {
 
 // PageComponent is one component variant as one page uses it.
 type PageComponent struct {
-	// Only the current crawl can supply a rendering baseline.
-	Baseline string           `json:"-"`
-	FP       string           `json:"fp"`     // variant fingerprint: structure + style
-	Family   string           `json:"family"` // structure fingerprint: variants of one component share it
-	Kind     string           `json:"kind"`
-	Name     string           `json:"name"`
-	State    string           `json:"state,omitempty"`
-	States   map[string]Style `json:"states,omitempty"`
-	Style    Style            `json:"style"`
-	N        int              `json:"n"`
-	Sel      string           `json:"sel"`
-	Rect     *Rect            `json:"rect,omitempty"`
+	// Only the current crawl can supply probe eligibility and a baseline.
+	Tag         string           `json:"-"`
+	Interactive bool             `json:"-"`
+	Baseline    string           `json:"-"`
+	FP          string           `json:"fp"`     // variant fingerprint: structure + style
+	Family      string           `json:"family"` // structure fingerprint: variants of one component share it
+	Kind        string           `json:"kind"`
+	Name        string           `json:"name"`
+	State       string           `json:"state,omitempty"`
+	States      map[string]Style `json:"states,omitempty"`
+	Style       Style            `json:"style"`
+	N           int              `json:"n"`
+	Sel         string           `json:"sel"`
+	Rect        *Rect            `json:"rect,omitempty"`
 }
 
 // PageObs is design-lib.js's reading of one rendered page.

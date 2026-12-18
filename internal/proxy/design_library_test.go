@@ -98,3 +98,21 @@ func TestDesignLibrary_NoLicenceCheckIsClosed(t *testing.T) {
 	ps.SetDesignLibrary(func() (*designlib.Store, error) { return st, nil }, nil, "Shop")
 	assert.Equal(t, http.StatusPaymentRequired, serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", localHost(t, ps)).Code)
 }
+
+func TestDesignLibrary_MatrixTrustedAndScriptless(t *testing.T) {
+	allowed := true
+	server, store := designLibProxy(t, &allowed)
+	observation := designlib.PageObs{V: 1, URL: "/", Components: []designlib.PageComponent{{Kind: "button", Name: "Save", Family: "abcdef12", FP: "12345678", Sel: "#save", N: 1}}}
+	require.NoError(t, observation.Validate())
+	store.Add(observation, time.Now())
+	path := designlib.ViewPath + "?matrix=abcdef12&x=0&y=1"
+	trusted := serveLib(server, path, "127.0.0.1:50000", localHost(t, server))
+	require.Equal(t, http.StatusOK, trusted.Code)
+	require.Contains(t, trusted.Body.String(), `id="matrix"`)
+	require.Contains(t, trusted.Body.String(), "no model bound")
+	require.NotContains(t, trusted.Body.String(), "<script")
+	require.Contains(t, trusted.Header().Get("Content-Security-Policy"), "default-src 'none'")
+	refused := serveLib(server, path, "203.0.113.9:4000", "demo.example.com")
+	require.Equal(t, http.StatusForbidden, refused.Code)
+	require.NotContains(t, refused.Body.String(), "no model bound")
+}

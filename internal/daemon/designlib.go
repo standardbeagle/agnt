@@ -130,6 +130,7 @@ type designQuery struct {
 	States    *bool    `json:"states"`
 	NoShots   bool     `json:"no_shots"`
 	Section   string   `json:"section"`
+	Family    string   `json:"family"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
 	Name      string   `json:"name"`
@@ -170,6 +171,13 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			}
 			cancel()
 			return map[string]any{"stopped": true}, nil
+		}),
+		"STATES": on(func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
+			store, err := d.designStore(project)
+			if err != nil {
+				return nil, err
+			}
+			return designStates(store, query)
 		}),
 		"SUMMARY": on(func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
 			st, err := d.designStore(project)
@@ -917,6 +925,10 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 			nodes[c] = id
 			if !v.measureBaselines {
 				continue
+			}
+			if node, err := dom.DescribeNode().WithNodeID(id).Do(ctx); err == nil && node != nil {
+				c.Tag = strings.ToLower(node.LocalName)
+				c.Interactive = interactiveRole(node.AttributeValue("role"))
 			}
 			props, err := trackedStyles(ctx, id)
 			if err == nil {

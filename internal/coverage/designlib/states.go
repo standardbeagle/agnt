@@ -229,6 +229,7 @@ type StatesPage struct {
 // StatesSummary reports LowShare over all family dimensions plus unique
 // global selectors. ThinShare uses resolved variants as its denominator.
 type StatesSummary struct {
+	RuleOrder          map[string]int    `json:"-"`
 	GlobalWitnesses    []StateWitness    `json:"globalWitnesses,omitempty"`
 	Complete           bool              `json:"complete"`
 	RuleKeys           []string          `json:"ruleKeys,omitempty"`
@@ -1752,7 +1753,13 @@ func (s *Store) States() StatesSummary {
 	atRules := map[string]bool{}
 	pseudoElements := map[StateSelector]bool{}
 	refBytes := 0
+	out.RuleOrder = map[string]int{}
 	for _, p := range pages {
+		for _, key := range p.RuleKeys {
+			if _, seen := out.RuleOrder[key]; !seen {
+				out.RuleOrder[key] = len(out.RuleOrder)
+			}
+		}
 		for k, n := range p.Counts {
 			if k != "rules" {
 				out.Counts[k] += n

@@ -166,6 +166,7 @@ type viewOutlier struct {
 }
 
 type viewData struct {
+	Matrix      *matrixView
 	S           *Summary
 	Name        string
 	CSS         template.CSS
@@ -194,8 +195,12 @@ func NewNonce() string {
 
 // RenderView renders the library page.
 func RenderView(s *Summary, name, nonce string) ([]byte, error) {
+	return renderLibrary(s, name, nonce, nil)
+}
+
+func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, error) {
 	css := &cssSheet{}
-	d := viewData{S: s, Name: name, Nonce: nonce, OffSystem: len(s.Outliers)}
+	d := viewData{Matrix: matrix, S: s, Name: name, Nonce: nonce, OffSystem: len(s.Outliers)}
 	near := map[string]string{}
 	offVariant := map[string]string{}
 	for _, o := range s.Outliers {
@@ -371,7 +376,7 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 		d.Outliers = append(d.Outliers, vo)
 	}
 	d.TopOutliers = d.Outliers[:min(len(d.Outliers), 5)]
-	d.CSS = template.CSS(baseCSS + css.b.String())
+	d.CSS = template.CSS(baseCSS + matrixCSS + css.b.String())
 	var b bytes.Buffer
 	if err := viewTmpl.Execute(&b, d); err != nil {
 		return nil, err
@@ -402,7 +407,7 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 	},
 	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
 	"join": func(l []string) string { return strings.Join(l, ", ") },
-}).Parse(viewHTML))
+}).Parse(viewHTML + matrixHTML))
 
 const baseCSS = `
 :root{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--bad:#b91c1c;--badbg:#fef2f2;--ok:#166534;--okbg:#f0fdf4}
@@ -488,7 +493,7 @@ const viewHTML = `<!DOCTYPE html>
 <body>
 <div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{if .S.Crawl}} · last crawl {{.S.Crawl.Visited}} visited{{if .S.Crawl.Failed}}, {{.S.Crawl.Failed}} failed{{end}}, stopped: {{.S.Crawl.Stopped}}{{end}}</div></div>
 {{if and .S.Gaps (gt .S.Pages 0)}}<div class="partial"><b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-{{if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
+{{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
 <div class="wrap">
 <nav class="side">
 <a href="#overview">Overview</a>
@@ -561,7 +566,7 @@ const viewHTML = `<!DOCTYPE html>
 
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
-{{range .Components}}<div class="comp"><header><h3>{{.Name}}</h3><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
+{{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>

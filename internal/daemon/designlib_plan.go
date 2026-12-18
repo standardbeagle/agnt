@@ -29,6 +29,7 @@ type Bundle struct {
 }
 
 type renderState struct {
+	intent        string
 	assignment    designlib.Assignment
 	changes       []renderChange
 	media         []designlib.MediaCondition

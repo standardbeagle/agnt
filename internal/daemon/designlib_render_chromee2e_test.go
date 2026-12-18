@@ -109,7 +109,7 @@ func renderWitness(t *testing.T, g *designlib.StateGraph, example designlib.Exam
 	t.Helper()
 	var found []designlib.Evidence
 	for _, e := range g.Evidence {
-		if e.Example == example && reflect.DeepEqual(e.Env, env) && slices.Equal(e.Assignment, designlib.NewAssignment(pairs...)) && e.Witness != nil && w.SameSelector(*e.Witness) {
+		if e.Example == example && reflect.DeepEqual(e.Env, env) && slices.Equal(e.Assignment, designlib.NewAssignment(pairs...)) && e.Witness != nil && slices.ContainsFunc(e.MatchedRules, w.SameSelector) {
 			found = append(found, e)
 		}
 	}
@@ -139,7 +139,10 @@ func TestStates_HoverWitnessRendersRuleValue(t *testing.T) {
 		r, g, b, _ := im.At(25, 25).RGBA()
 		require.Equal(t, []uint32{1, 2, 3}, []uint32{r >> 8, g >> 8, b >> 8})
 	}
-	require.Len(t, g.Edges, 2)
+	hover := renderFind(t, g, "self.pseudo.hover=on")
+	require.True(t, slices.ContainsFunc(g.Edges, func(edge designlib.Edge) bool {
+		return g.Evidence[edge.From].Key == base.Key && g.Evidence[edge.To].Key == hover.Key
+	}))
 }
 
 func TestStates_GroupHoverOnAncestor(t *testing.T) {
@@ -170,8 +173,7 @@ func TestStates_NamedContainerNeeded(t *testing.T) {
 	for _, name := range []string{"other", "card"} {
 		t.Run(name, func(t *testing.T) {
 			g := renderSite(t, rule, `<div style="container:`+name+` / inline-size;width:200px">`+renderButton+`</div>`, nil).crawl(t)
-			require.Len(t, g.Evidence, 2)
-			e := g.Evidence[1]
+			e := onlyRuleWitness(t, g)
 			if name == "other" {
 				require.Equal(t, "not_rendered: needs container card", e.Render)
 				return
@@ -186,8 +188,7 @@ func TestStates_MediaNotRealisedNotRendered(t *testing.T) {
 	// S1 drops wholly unsupported queries. The supported alternative
 	// supplies a witness, but S2 still has to check the entire list.
 	g := renderSite(t, `@media (min-width:1px), (min-resolution:5dppx){.btn{color:red}}`, renderButton, nil).crawl(t)
-	require.Len(t, g.Evidence, 2)
-	require.Equal(t, "not_rendered: media not realised", g.Evidence[1].Render)
+	require.Equal(t, "not_rendered: media not realised", onlyRuleWitness(t, g).Render)
 }
 
 func TestStates_PaddedShotIncludesRingAndShadow(t *testing.T) {
@@ -217,7 +218,7 @@ func TestStates_ImpureOnAppMutation(t *testing.T) {
 	body := renderButton + `<div id=host></div><script>const root=document.querySelector('#host').attachShadow({mode:'open'})</script>` + strings.Replace(onClass, "ACTION", "root.textContent='changed'", 1)
 	g := renderSite(t, `.btn.is-active:hover{color:red}`, body, nil).crawl(t)
 	e := renderFind(t, g, "self.class.is-active=on", "self.pseudo.hover=on")
-	require.Equal(t, "impure: page mutated", e.Render)
+	require.Equal(t, "impure: page mutated", e.Render, e.Diagnostics)
 }
 
 func TestStates_ImpureOnRequest(t *testing.T) {
@@ -277,8 +278,11 @@ func testOpenChannel(t *testing.T, script string) {
 		require.GreaterOrEqual(t, sse.Load(), int32(2))
 		require.Zero(t, ws.Load())
 	}
-	require.Len(t, g.Evidence, 2)
+	require.NotNil(t, onlyRuleWitness(t, g).Witness)
 	for _, e := range g.Evidence {
+		if e.Origin == "captured" {
+			continue
+		}
 		require.Equal(t, "not_rendered: open connection", e.Render)
 		require.Empty(t, e.Shot)
 	}
@@ -405,23 +409,31 @@ func TestStates_HarborAllPureOrNamed(t *testing.T) {
 	designSkipIfNoBrowser(t)
 	var unsafe atomic.Int32
 	f := renderProxy(t, harborSite(t, &unsafe))
+	// Hundreds of isolated probe contexts for repeated route examples.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	defer cancel()
+	f.ctx = ctx
 	g := f.crawl(t)
 	require.Zero(t, unsafe.Load())
-	planned, pure, budget := 0, 0, 0
+	planned, pure, budget, captured := 0, 0, 0, 0
 	for _, counts := range g.Skipped {
 		planned += counts.Planned
+		captured += counts.Captured
 		budget += counts.NotRendered["budget"]
 		require.Empty(t, counts.RenderedImpure)
 	}
-	require.Equal(t, planned, len(g.Evidence)+budget)
+	require.Equal(t, planned+captured, len(g.Evidence)+budget)
 	for _, e := range g.Evidence {
+		if e.Origin == "captured" {
+			continue
+		}
 		if e.Render == "pure" {
 			pure++
 			continue
 		}
 		reason, ok := strings.CutPrefix(e.Render, "not_rendered: ")
 		require.True(t, ok, "%v %v: %s", e.Example, e.Assignment, e.Render)
-		require.Contains(t, []string{"not visible", "incomplete padding", "clipped by frame or ancestor"}, reason, "%+v", e)
+		require.Contains(t, []string{"not visible", "incomplete padding", "clipped by frame or ancestor", "not keyboard-reachable"}, reason, "%+v", e)
 	}
 	require.GreaterOrEqual(t, pure, 8)
 	for _, name := range []string{"hover", "focus"} {
@@ -563,7 +575,9 @@ func TestStates_RenderContextAndMedia(t *testing.T) {
 	// S1 rejects opposite predicates before rendering.
 	require.Contains(t, f.store.States().Unsatisfiable, ".btn:disabled:enabled")
 	for _, e := range g.Evidence {
-		require.NotContains(t, e.Assignment, "self.pseudo.disabled=on")
+		if slices.Contains(e.Assignment, "self.pseudo.disabled=on") {
+			require.NotContains(t, e.Assignment, "self.pseudo.enabled=on")
+		}
 	}
 }
 
@@ -631,7 +645,9 @@ func TestStates_RenderResidue(t *testing.T) {
 }
 
 func TestStates_RenderRealisation(t *testing.T) {
-	f := renderSite(t, `body{margin:16px}.btn{display:block}.btn.is-hidden{display:none}
+	// Pin 16px of padding plus a 3px outline at the origin independently of
+	// platform-specific native control outlines and vertical placement.
+	f := renderSite(t, `body{margin:100px 19px}.btn{display:block;outline:3px solid black;outline-offset:0;box-shadow:none}.btn.is-hidden{display:none}
 	.btn[data-x="off"]{color:red}.btn[data-x="present"]{color:blue}
 	.btn[data-x="absent"]{color:red}.btn[data-x="^=lit"]{color:red}.btn[data-x^="ab"]{color:red}`, renderButton, nil)
 	r, b := f.renderer(t, "")
@@ -704,9 +720,11 @@ func TestStates_RenderNoShots(t *testing.T) {
 	require.True(t, st.Summary().Crawl.StatesRendered)
 	require.Empty(t, st.Shots())
 	require.NotNil(t, st.StateGraph())
-	require.Len(t, st.StateGraph().Evidence, 2)
+	require.Equal(t, "pure", onlyRuleWitness(t, st.StateGraph()).Render)
 	for _, e := range st.StateGraph().Evidence {
-		require.Equal(t, "pure", e.Render)
+		if e.Origin == "rendered" {
+			require.Equal(t, "pure", e.Render)
+		}
 		require.Empty(t, e.Shot)
 	}
 }
@@ -752,9 +770,9 @@ func TestStates_RenderConjunctionReadback(t *testing.T) {
 	} {
 		body := renderButton + strings.Replace(onClass, "ACTION", tc.action, 1)
 		g := renderSite(t, tc.rule+`{color:red}`, body, nil).crawl(t)
-		require.Len(t, g.Evidence, 2)
-		require.Equal(t, "not_rendered: "+tc.reason, g.Evidence[1].Render)
-		require.Contains(t, g.Evidence[1].Diagnostics, "impure: page mutated")
+		witness := onlyRuleWitness(t, g)
+		require.Equal(t, "not_rendered: "+tc.reason, witness.Render)
+		require.Contains(t, witness.Diagnostics, "impure: page mutated")
 	}
 }
 
@@ -766,8 +784,7 @@ func TestStates_RenderContainerOutcomes(t *testing.T) {
 		{"(height > 2px)", "height:40px", "not_rendered: container query not supported"},
 	} {
 		g := renderSite(t, "@container card "+tc.query+"{.btn{color:red}}", `<div style="container:card / inline-size;`+tc.style+`">`+renderButton+`</div>`, nil).crawl(t)
-		require.Len(t, g.Evidence, 2)
-		require.Equal(t, tc.want, g.Evidence[1].Render, tc.query)
+		require.Equal(t, tc.want, onlyRuleWitness(t, g).Render, tc.query)
 	}
 }
 
@@ -1104,7 +1121,7 @@ func TestStates_RenderCompoundAndContext(t *testing.T) {
 		var hits int
 		for _, e := range g.Evidence {
 
-			if !slices.Contains(e.Assignment, pair) {
+			if e.Witness == nil || !slices.Contains(e.Assignment, pair) {
 				continue
 			}
 			hits++
@@ -1191,7 +1208,15 @@ func TestStates_RenderNestedFrame(t *testing.T) {
 	f := renderSite(t, hoverRule, `<button class=btn><iframe width=40 height=20 srcdoc="<script>setInterval(()=>document.body.toggleAttribute('x'),20)</script>"></iframe></button>`, nil)
 	g := f.crawl(t)
 	for _, e := range g.Evidence {
-		require.Equal(t, "not_rendered: unobserved frame", e.Render)
+		if e.Origin == "captured" {
+			continue
+		}
+		// Focusability is checked before any geometry or frame read.
+		if e.Intent == "probe" && slices.Contains(e.Assignment, "self.keyboard-focus=on") {
+			require.Contains(t, []string{"not_rendered: not keyboard-reachable", "not_rendered: unobserved frame"}, e.Render)
+		} else {
+			require.Equal(t, "not_rendered: unobserved frame", e.Render)
+		}
 		require.Empty(t, e.Shot)
 	}
 }
@@ -1371,8 +1396,7 @@ func TestStates_R4Size(t *testing.T) {
 		t.Run(q, func(t *testing.T) {
 			g := renderSite(t, `.wrap{container:card / inline-size;width:200px}.wrap[style] .btn{background:red}
  @container card `+q+`{.btn{color:blue}}`, "<div class=wrap>"+renderButton+"</div>", nil).crawl(t)
-			require.Len(t, g.Evidence, 2)
-			e := g.Evidence[1]
+			e := onlyRuleWitness(t, g)
 			require.Equal(t, "pure", e.Render, e.Diagnostics)
 			require.Equal(t, "rgb(255, 255, 255)", e.Longhands["background-color"])
 		})

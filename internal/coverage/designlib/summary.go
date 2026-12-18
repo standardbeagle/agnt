@@ -51,16 +51,18 @@ type TextStyle struct {
 
 // Variant is one look of a component.
 type Variant struct {
-	// Only the current crawl can supply a rendering baseline.
-	Baseline string   `json:"-"`
-	FP       string   `json:"fp"`
-	Name     string   `json:"name"`
-	Style    Style    `json:"style"`
-	Uses     int      `json:"uses"`
-	Pages    int      `json:"pages"`
-	Routes   []string `json:"routes"`
-	Example  Example  `json:"example"`
-	Shot     bool     `json:"shot"`
+	// Only the current crawl can supply probe eligibility and a baseline.
+	Tag         string   `json:"-"`
+	Interactive bool     `json:"-"`
+	Baseline    string   `json:"-"`
+	FP          string   `json:"fp"`
+	Name        string   `json:"name"`
+	Style       Style    `json:"style"`
+	Uses        int      `json:"uses"`
+	Pages       int      `json:"pages"`
+	Routes      []string `json:"routes"`
+	Example     Example  `json:"example"`
+	Shot        bool     `json:"shot"`
 	// ShotStale: the screenshot is from an earlier crawl (this one did not
 	// retake it), so it may not show the variant as it is now.
 	ShotStale bool             `json:"shot_stale,omitempty"`
@@ -648,6 +650,14 @@ func px(v string) float64 {
 	return f
 }
 
+func exampleVariant(page Page, component PageComponent) Variant {
+	return Variant{
+		FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Baseline: component.Baseline,
+		Style: component.Style, State: component.State, States: component.States,
+		Example: Example{Route: page.Route, Path: page.Path, Sel: component.Sel},
+	}
+}
+
 func components(pages []Page, shots map[string]bool) []Component {
 	type vacc struct {
 		v      Variant
@@ -665,7 +675,7 @@ func components(pages []Page, shots map[string]bool) []Component {
 			}
 			va := vs[c.FP]
 			if va == nil {
-				va = &vacc{v: Variant{FP: c.FP, Baseline: c.Baseline, Style: c.Style, State: c.State, States: c.States, Example: Example{Route: p.Route, Path: p.Path, Sel: c.Sel}},
+				va = &vacc{v: exampleVariant(p, c),
 					routes: map[string]bool{}, kind: c.Kind, name: c.Name}
 				if c.Rect != nil {
 					va.v.Height = c.Rect.H

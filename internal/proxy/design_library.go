@@ -60,7 +60,7 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 	switch {
 	case r.URL.Path == designlib.ViewPath:
 		nonce := designlib.NewNonce()
-		page, err := designlib.RenderView(st.Summary(), src.name, nonce)
+		page, err := designlib.RenderLibraryView(st, src.name, nonce, r.URL.Query())
 		if err != nil {
 			http.Error(w, "agnt design library: "+err.Error(), http.StatusInternalServerError)
 			return

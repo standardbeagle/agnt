@@ -6,7 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/daemon"
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/stretchr/testify/require"
 )
 
 // Every action needs component_extract; crawl needs whole_site too. The
@@ -53,5 +57,71 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	}
 	if err := validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", States: &yes, Start: []string{"/", "/pricing"}}); err != nil {
 		t.Errorf("refused a good crawl: %v", err)
+	}
+}
+
+func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
+	project := t.TempDir()
+	t.Chdir(project)
+	store, err := designlib.Open(project)
+	require.NoError(t, err)
+	graph := designlib.NewStateGraph()
+	for _, family := range []string{"abcdef12", "abcdef34"} {
+		for _, assignment := range []designlib.Assignment{designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on")} {
+			e := designlib.Evidence{
+				Assignment: assignment, Key: assignment.LogicalKey(),
+				Example: designlib.ExampleIdentity{Family: family, BaseFP: family, Route: "/", Selector: "#save"},
+				Env:     designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"},
+				Render:  "pure", Reachable: "unknown", Origin: "rendered",
+				Longhands: map[string]string{"color": "blue"}, PadRect: designlib.Rect{W: 40, H: 20},
+			}
+			if len(assignment) > 0 {
+				e.Intent = "probe"
+			}
+			graph.Add(e)
+		}
+	}
+	require.NoError(t, store.SetStateGraph(graph))
+	require.NoError(t, store.Save())
+	socket := shortDemoSock(t)
+	daemon.NewForTest(t, daemon.DaemonConfig{SocketPath: socket, MaxClients: 10, WriteTimeout: 5 * time.Second, DesignLibrary: func() bool { return true }})
+	owner := daemonclient.NewClient(daemonclient.WithSocketPath(socket))
+	require.NoError(t, owner.Connect())
+	t.Cleanup(func() { _ = owner.Close() })
+	_, err = owner.SessionRegister("matrix", "-", project, "test", nil)
+	require.NoError(t, err)
+	tools := NewDaemonTools(daemonclient.AutoStartConfig{SocketPath: socket}, "")
+	t.Cleanup(func() { _ = tools.Close() })
+	handler := makeDesignLibraryHandler(managerWith(t, time.Now().Add(24*time.Hour), license.CapComponentExtract), tools)
+	input := DesignLibraryInput{Action: "states", Limit: 1}
+	result, output, err := handler(t.Context(), nil, input)
+	require.NoError(t, err)
+	if result != nil {
+		t.Fatalf("states failed %s", mocksText(result))
+	}
+	require.EqualValues(t, 1, output.Result["families_next_offset"])
+	// The second family starts at crawl-wide index 2. Its edge must
+	// address the full family even when only one endpoint is on the page.
+	input.Family = "abcdef34"
+	result, output, err = handler(t.Context(), nil, input)
+	require.NoError(t, err)
+	require.Nil(t, result)
+	require.EqualValues(t, 1, output.Result["evidence_next_offset"])
+	require.Equal(t, []any{map[string]any{"from": float64(0), "to": float64(1)}}, output.Result["edges"])
+	require.EqualValues(t, 2, output.Result["skipped"].(map[string]any)["rendered_pure"])
+	input.Offset = 1
+	result, output, err = handler(t.Context(), nil, input)
+	require.NoError(t, err)
+	require.Nil(t, result)
+	require.EqualValues(t, 2, output.Result["evidence_total"])
+	require.EqualValues(t, 1, output.Result["evidence_offset"])
+	require.NotContains(t, output.Result, "evidence_next_offset")
+	require.Len(t, output.Result["evidence"], 1)
+	require.Contains(t, output.Result, "findings")
+	require.Equal(t, "no model bound", output.Result["model"])
+	for _, bad := range []DesignLibraryInput{{Action: "states", Offset: -1}, {Action: "states", Family: "missing"}, {Action: "states", Global: new(true)}} {
+		result, _, err = handler(t.Context(), nil, bad)
+		require.NoError(t, err)
+		require.True(t, result.IsError)
 	}
 }

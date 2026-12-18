@@ -878,6 +878,7 @@ are converted to sRGB first; one it cannot convert is listed as a gap.
 | `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `states` (boolean), `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), never follows a link whose path has logout, sign-out, delete, remove, unsubscribe, deactivate, revoke or cancel-subscription in a segment, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
 | `status` | | Crawl progress (`running`, `visited`, `failed`, `current`, `shots`), library counts, the last crawl's outcome and skipped links by reason, and `view`: the library page's URL on each of the project's proxies |
 | `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500), `offset` (zero-based, default 0) | Each paged list carries `<list>_total` and `<list>_offset`. Pass `<list>_next_offset` as `offset` to continue until that field disappears. `truncated` names lists with more items |
+| `states` | `family` (fingerprint, optional), `offset` (0), `limit` (40 per list, maximum 500) | Lists families with counts. For a family, returns dimensions, evidence with screenshot keys, edges, findings (empty until S4), reachability counts, the skipped report and extraction diagnostics |
 | `export` | `path` (`DESIGN.md`), `name`, `overwrite` | Writes a [DESIGN.md](https://github.com/google-labs-code/design.md): YAML front matter with `colors`, `typography`, `rounded`, `spacing` and `components` (variants reference the tokens, `{colors.brand}`), then Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components and Do's and Don'ts (the off-system values). Only system values become tokens. It refuses to replace a DESIGN.md it did not write unless `overwrite`; the path must stay inside the project and end in `.md` |
 | `stop` | | Stops a running crawl; what it read is kept |
 | `clear` | | Forgets the library and its screenshots |
@@ -924,6 +925,28 @@ configuration. Explicit `states: false` skips it. The last crawl records
 means at least one measurement was recorded. Individual witnesses can
 still be impure or refused. With `no_shots`, rendering still checks pixels
 but saves no images.
+
+**Inspect CSS states.** After a crawl with rendering enabled, use
+`design_library {action: "states"}` to find a fingerprint, then
+`design_library {action: "states", family: "abcd1234", offset: 0, limit: 20}`.
+Each list uses the summary paging fields. Edge endpoints are zero-based positions
+in the family’s full evidence list. Fetch a screenshot from the same trusted
+proxy at `/__agnt/design-library/shot/<shot>.png`. The tool sends no PNG bytes.
+
+The report says **no model bound**. Reachability is captured or unknown.
+Captures preserve the original hover or focus style and mark unmeasured axes
+unknown. They cost no renders. The planner budgets 64 renders per family and
+600 per crawl. `beyond_budget` names families that received zero renders.
+`skipped` includes planned outcomes by reason, pair coverage and rules left
+without a witness. `rendered_impure` counts measurements and
+`unmeasured_impure` counts impurities detected before measurement.
+Raw, infeasible and not planned are decimal strings.
+`complete` describes CSS extraction, with `diagnostics` and `cuts` explaining
+gaps. `library_complete` describes the wider crawl. If rendering was disabled,
+dimensions and existing hover/focus captures remain available. The field
+`states_skipped` explains why there are no sealed renders.
+Open **Matrix** on a component to filter records, compare two dimensions or
+inspect the graph and matched rules.
 
 **What a crawl never does.** It never follows a link that looks
 state-changing: its decoded path has a word such as logout, sign out, delete,

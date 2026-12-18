@@ -411,3 +411,93 @@ func TestStates_RenderUnmeasuredCounts(t *testing.T) {
 	require.Equal(t, 2, c.NotRendered["invalid witness"])
 	require.NoError(t, g.validate(nil))
 }
+
+func TestStates_EdgesOnlyComparable(t *testing.T) {
+	graph := NewStateGraph()
+	graph.Add(graphEvidence())
+	graph.Add(graphEvidence("a=on"))
+	graph.Add(graphEvidence("b=on", "c=on"))
+	for _, change := range []func(*Evidence){
+		func(record *Evidence) { record.Example.Persona = "admin" },
+		func(record *Evidence) { record.Example.Fixture = "other" },
+		func(record *Evidence) { record.Env.Media = map[string]string{"forced-colors": "active"} },
+		func(record *Evidence) { record.Env.Chrome = "next" },
+	} {
+		record := graphEvidence("b=on")
+		change(&record)
+		graph.Add(record)
+	}
+	require.Equal(t, []Edge{{From: 0, To: 1}}, graph.Edges)
+}
+
+func TestStates_PlannerPublication(t *testing.T) {
+	g := NewStateGraph()
+	base := graphEvidence()
+	family := base.Example.Family
+	g.Add(base)
+	focus := graphEvidence("self.keyboard-focus=on")
+	focus.Witness, focus.MatchedRules = nil, nil
+	focus.Intent = "probe"
+	focus.Longhands = nil
+	focus.Render = "impure: container resize"
+	g.Add(focus)
+	g.Dimensions = map[string][]Dimension{family: {
+		{ID: "self.keyboard-focus", Values: []string{"base", "on"}},
+		{ID: "self.pseudo.hover", Values: []string{"base", "on"}},
+	}}
+	capture := CompleteCapture(Evidence{
+		Example: base.Example, Origin: "captured", Render: "not_rendered: captured",
+		Assignment: NewAssignment("self.pseudo.hover=on"), CapturedStyle: &Style{Color: "blue"},
+	}, g.Dimensions[family])
+	g.Add(capture)
+	counts := g.Skipped[family]
+	counts.StateCoverage = &StateCoverage{Examples: 1, Raw: "4", Infeasible: "0", NotPlanned: "2"}
+	require.Equal(t, 1, counts.UnmeasuredImpure["container resize"])
+	require.Equal(t, 1, counts.Captured)
+	require.Empty(t, g.Edges)
+	dir := t.TempDir()
+	store, err := Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, store.SetStateGraph(g))
+	require.NoError(t, store.Save())
+	reopened, err := Open(dir)
+	require.NoError(t, err)
+	require.Equal(t, g, reopened.StateGraph())
+
+	// Both identities still balance, but the saved domain has only four cells.
+	loaded := reopened.StateGraph()
+	loaded.Skipped[family].Raw, loaded.Skipped[family].NotPlanned = "5", "3"
+	require.Error(t, loaded.checkGraph(nil, true))
+}
+
+func TestStates_CaptureBudgetIndependent(t *testing.T) {
+	g := NewStateGraph()
+	e := graphEvidence()
+	capture := CompleteCapture(Evidence{
+		Example: e.Example, Origin: "captured", Render: "not_rendered: captured",
+		Assignment: NewAssignment("self.pseudo.hover=on"), CapturedStyle: &Style{Color: "blue"},
+	}, nil)
+	for range MaxFamilyEvidence + 1 {
+		g.Add(capture)
+		g.Add(e)
+	}
+	counts := g.Skipped[e.Example.Family]
+	require.Equal(t, MaxFamilyEvidence, counts.Captured)
+	require.Equal(t, MaxFamilyEvidence, counts.RenderedPure)
+	require.Equal(t, 1, counts.NotRendered["budget"])
+	require.NoError(t, g.validate(nil))
+}
+
+func TestStates_PlannerPseudoImplications(t *testing.T) {
+	for _, tc := range []struct{ on, off string }{
+		{"self.keyboard-focus", "self.pseudo.focus-within"},
+		{"self.pseudo.focus", "self.pseudo.focus-within"},
+		{"self.pseudo.user-valid", "self.pseudo.valid"},
+		{"ancestor(.group).pseudo.user-invalid", "ancestor(.group).pseudo.invalid"},
+	} {
+		a, b := StateAssignment{tc.on, "on"}, StateAssignment{tc.off, "off"}
+		require.True(t, StateConflict(a, b))
+		require.True(t, StateConflict(b, a))
+		require.False(t, StateConflict(a, StateAssignment{"sibling(.peer, adjacent).pseudo.focus-within", "off"}))
+	}
+}

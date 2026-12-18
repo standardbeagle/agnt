@@ -61,8 +61,8 @@ type stateRenderer struct {
 
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
 	states, components := v.store.RenderInputs()
-	plan := planS2(renderSummary{states, components})
-	if len(plan) == 0 {
+	planner := planStates(renderSummary{states, components}, nil)
+	if len(planner.families) == 0 {
 		return nil
 	}
 	// Reconcile the staged PNGs with the published graph on every exit,
@@ -70,12 +70,10 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	defer v.store.ReconcileShots()
 	graph := designlib.NewStateGraph()
 	r := stateRenderer{visitor: v, guard: guard}
-	for _, b := range plan {
+	for _, b := range planner.bundles {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		graph.SkipBudget(b.example.Family, b.overBudget)
-		graph.SkipInvalid(b.example.Family, b.invalidWitnesses)
 		for _, e := range r.renderBundle(ctx, b) {
 			graph.Add(e)
 		}
@@ -84,6 +82,9 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 		return err
 	}
 	graph.ResetFailed = r.resetFailed
+	if err := planner.finish(graph); err != nil {
+		return err
+	}
 	return v.store.SetStateGraph(graph)
 }
 
@@ -355,7 +356,9 @@ func (p *renderPage) prepare(b Bundle) error {
 		return errors.New("example unavailable")
 	}
 	p.style = b.style
-	if err = p.evaluate("innerWidth", &p.env.ViewportW); err != nil {
+	// Flush adoption of the freeze sheet in open shadow roots before
+	// fencing stylesheet events in each replacement context.
+	if err = p.evaluate("(renderState.element.getBoundingClientRect(), innerWidth)", &p.env.ViewportW); err != nil {
 		return err
 	}
 	// Bind the content document to this DOM session before requesting
@@ -398,6 +401,11 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 	for _, m := range s.media {
 		if m.Unsupported {
 			return "media not realised"
+		}
+	}
+	if s.intent == "probe" && slices.Contains(s.assignment, "self.keyboard-focus=on") {
+		if reason := p.keyboardProbe(); reason != "" {
+			return reason
 		}
 	}
 	if s.contradictory {
@@ -688,7 +696,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 	}
 	for i, s := range b.states {
 		isBase := len(s.assignment) == 0
-		e := designlib.Evidence{Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown", Env: designlib.Environment{ViewportW: designViewportW}}
+		e := designlib.Evidence{Intent: s.intent, Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown", Env: designlib.Environment{ViewportW: designViewportW}}
 		if s.witness.Selector != "" {
 			e.Witness = &s.witness
 		}

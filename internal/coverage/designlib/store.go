@@ -665,5 +665,22 @@ func (s *Store) RenderInputs() (StatesSummary, []Component) {
 		}
 	}
 	s.mu.Unlock()
-	return current.States(), components(current.Pages(), nil)
+	// The summary chooses one representative per variant. Keep every
+	// current route’s representative as a source of legacy captures.
+	pages := current.Pages()
+	families := components(pages, nil)
+	examples := map[[2]string][]Variant{}
+	for _, page := range pages {
+		for _, component := range page.Obs.Components {
+			key := [2]string{component.Family, component.FP}
+			examples[key] = append(examples[key], exampleVariant(page, component))
+		}
+	}
+	for index, family := range families {
+		families[index].Variants = nil
+		for _, variant := range family.Variants {
+			families[index].Variants = append(families[index].Variants, examples[[2]string{family.Family, variant.FP}]...)
+		}
+	}
+	return current.States(), families
 }

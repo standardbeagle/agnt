@@ -325,13 +325,14 @@ The planner schedules **evidence bundles**. A bundle is the set of renders on on
 | `infeasible` | Excluded by exclusive groups. Exact, because the groups are disjoint partitions |
 | `planned` | Distinct assignments in scheduled bundles |
 | `rendered_pure` | Planned and rendered pure |
-| `rendered_impure` | Planned and rendered impure, by reason |
+| `rendered_impure` | Measured but impure, by reason |
+| `unmeasured_impure` | Impurity detected before measurement, by reason |
 | `not_rendered` | Planned but not rendered, by reason: budget, needs setup, needs ancestor or sibling or container, media not realised, not forceable, open connection |
 | `not_planned` | raw − infeasible − planned |
 | `pairs` | Pairwise coverage, covered of total |
 | `rules_without_witness` | The rules left without a witness, named |
 
-The identities that must hold are planned = rendered_pure + rendered_impure + not_rendered, and raw = infeasible + planned + not_planned.
+The identities that must hold are planned = rendered_pure + rendered_impure + unmeasured_impure + not_rendered, and raw = infeasible + planned + not_planned.
 
 **`reachable`:**
 - **`captured`**: the crawl or a live session captured this assignment on its measured dimensions. Unmeasured dimensions stay `unknown`. Captured evidence takes precedence.
@@ -340,6 +341,16 @@ The identities that must hold are planned = rendered_pure + rendered_impure + no
 - **`unknown`**: everything else. Most vanilla projects are mostly `unknown`, and the report says so first.
 
 agnt sets no `pointer-events` of its own. Pointer states are never inferred to be unreachable.
+
+**S3 decisions (2026-12-18)**
+
+- Rendering stays opt-in. The planner renders each current variant’s example in fingerprint order, using the first eligible route and selector. Each gets a base, probes and its rule witnesses. Additional routes for the same variant contribute captures with their own identities, without spending the family budget on repeated probes. Native form controls get the disabled pseudo-class. Interactive roles and links, including links styled as buttons, get the ARIA probe. Only the disposable context decides Tab reachability. Source order uses the first occurrence of each S1 rule key across sorted routes. The last part of a conjunction is the last structured assignment in S1’s canonical order.
+- Rank families by mandatory bundle count, reserve the distinct renders for complete mandatory bundles across the crawl, then spend the remaining capacity on optional bundles in family order. Count assignments per example. A shared probe or partner can also carry a witness. Further selectors are visible in matched rules. A bundle that cannot fit stays outside planned. A scheduled record that cannot fit storage counts under budget. Families without any remaining allocation appear in `beyond_budget`.
+- The planner reports invalid provenance detected before scheduling in `invalid_witnesses`. A truncated rule can share an assignment with a valid rule. Count the invalid witness separately so the same assignment is charged only once. Existing S2 reports retain `not_rendered.invalid witness` for omitted records.
+- The domain product includes the number of eligible examples. Each axis starts with `base`, meaning leave the example unchanged. This occupies the ordinary off, absent or default slot unless a witness or tuple explicitly requires that value. In that case a separate intervention can turn a naturally present class off or remove an attribute. The disjoint group count allows zero or one member on. Raw, infeasible and not planned are decimal strings. Both accounting identities are checked before publication and on load.
+- Pair coverage counts scheduled feasible value pairs on the independent S1 dimensions, including base values. Probe-only and capture-only axes, tuple-bound axes and containers requiring matched-rule confirmation are outside this array. Start with the pairs already scheduled, then seed a row with an uncovered pair and greedily add compatible values. Stop at the render limit or 2,000 candidate rows. Opposite pseudo-classes on one anchor are never scheduled together.
+- No model is bound until C2. The binding hook takes complete tuples and per-dimension exhaustiveness. When rendering is off, Matrix and MCP read existing hover and focus styles without publishing a graph. A crawl capture keeps its legacy style and explicitly unknown axes, with no synthetic longhands or screenshot. Captures have their own storage ceiling of 64 per family and 600 per crawl. They cost zero renders and are counted separately. Only measured records participate in edges.
+- The Matrix uses server-rendered links, native disclosures and an HTML adjacency list. The proxy retains the trusted-caller check and script-free CSP. Both Matrix and MCP use the same stable family-local evidence indices before pagination. S4 owns finding badges and removal experiments.
 
 ## 5. Where it appears
 

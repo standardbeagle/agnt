@@ -57,7 +57,7 @@ func (a Assignment) LogicalKey() string {
 // FitsEvidence leaves room for the concrete route, selector, environment
 // and reason even when the measurement itself exceeds the record budget.
 func (a Assignment) FitsEvidence() bool {
-	if len(a) > maxFamilyDims || len(a.Canonical()) > MaxEvidenceBytes/2 {
+	if len(a) > maxGraphDims || len(a.Canonical()) > MaxEvidenceBytes/2 {
 		return false
 	}
 	prev := ""
@@ -114,6 +114,8 @@ func (m MatchedRule) Valid() bool {
 }
 
 type Evidence struct {
+	Intent           string            `json:"intent,omitempty"`
+	CapturedStyle    *Style            `json:"captured_style,omitempty"`
 	Assignment       Assignment        `json:"assignment"`
 	Key              string            `json:"key"`
 	Example          ExampleIdentity   `json:"example"`
@@ -137,6 +139,8 @@ type Edge struct {
 }
 
 type StateCounts struct {
+	*StateCoverage
+	Captured         int            `json:"captured,omitempty"`
 	Planned          int            `json:"planned"`
 	RenderedPure     int            `json:"rendered_pure"`
 	UnmeasuredImpure map[string]int `json:"unmeasured_impure,omitempty"`
@@ -145,11 +149,14 @@ type StateCounts struct {
 }
 
 type StateGraph struct {
-	Version     string                  `json:"version"`
-	Evidence    []Evidence              `json:"evidence"`
-	Edges       []Edge                  `json:"edges"`
-	Skipped     map[string]*StateCounts `json:"skipped"`
-	ResetFailed int                     `json:"resetFailed,omitempty"`
+	Dimensions   map[string][]Dimension `json:"dimensions,omitempty"`
+	BeyondBudget []string               `json:"beyond_budget,omitempty"`
+	captures     int
+	Version      string                  `json:"version"`
+	Evidence     []Evidence              `json:"evidence"`
+	Edges        []Edge                  `json:"edges"`
+	Skipped      map[string]*StateCounts `json:"skipped"`
+	ResetFailed  int                     `json:"resetFailed,omitempty"`
 }
 
 func NewStateGraph() *StateGraph {
@@ -192,7 +199,15 @@ func (g *StateGraph) Add(e Evidence) {
 	// Keep live page data from invalidating unrelated records. Actual
 	// shot metadata is checked against the store again on publication.
 	c := g.counts(e.Example.Family)
-	if len(g.Evidence) >= MaxEvidence || c.Planned-c.NotRendered["budget"]-c.NotRendered["invalid witness"] >= MaxFamilyEvidence || !e.FitsStorage() {
+	if e.Origin == "captured" {
+		if g.captures < MaxEvidence && c.Captured < MaxFamilyEvidence && e.FitsStorage() {
+			g.captures++
+			c.Captured++
+			g.Evidence = append(g.Evidence, e)
+		}
+		return
+	}
+	if len(g.Evidence)-g.captures >= MaxEvidence || c.Planned-c.NotRendered["budget"]-c.NotRendered["invalid witness"] >= MaxFamilyEvidence || !e.FitsStorage() {
 		g.SkipBudget(e.Example.Family, 1)
 		return
 	}
@@ -292,7 +307,19 @@ func (e Evidence) FitsStorage() bool {
 			return false
 		}
 	}
-	if e.Origin != "rendered" && e.Origin != "captured" || e.Reachable != "unknown" || e.Env.ViewportW < 0 || e.Env.ViewportW > 10000 || !boundedText(e.Env.Chrome, 200) || len(e.Env.Media) > maxFamilyDims {
+	if e.Origin == "captured" {
+		if e.Reachable != "captured" || e.Render != "not_rendered: captured" || e.CapturedStyle == nil || !e.CapturedStyle.Matches(*e.CapturedStyle) || e.Witness != nil || len(e.Longhands) > 0 {
+			return false
+		}
+	} else if e.Origin != "rendered" || e.CapturedStyle != nil || (e.Reachable != "unknown" && e.Reachable != "model" && e.Reachable != "not-in-model") {
+		return false
+	}
+	switch e.Intent {
+	case "", "probe", "partner", "pairwise", "model":
+	default:
+		return false
+	}
+	if e.Env.ViewportW < 0 || e.Env.ViewportW > 10000 || !boundedText(e.Env.Chrome, 200) || len(e.Env.Media) > maxFamilyDims {
 		return false
 	}
 	for k, v := range e.Env.Media {
@@ -332,7 +359,7 @@ func (e Evidence) FitsStorage() bool {
 		}
 		proof = c
 	}
-	if e.Origin == "rendered" && len(e.Assignment) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") && proof == nil {
+	if e.Origin == "rendered" && len(e.Assignment) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") && proof == nil && e.Intent == "" {
 		return false
 	}
 	if proof != nil && e.Measured() && !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
@@ -359,13 +386,19 @@ func (g *StateGraph) validate(shots map[string]int) error {
 
 func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
-	if g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+	if g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > 2*MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
 	}
 	check := NewStateGraph()
 	for f, c := range g.Skipped {
 		if !fpRe.MatchString(f) || c == nil || c.NotRendered["budget"] < 0 || c.NotRendered["budget"] > MaxPages*MaxComponents*(maxWitnesses+1) {
 			return bad
+		}
+		if c.StateCoverage != nil {
+			if err := c.CheckIdentities(); err != nil {
+				return err
+			}
+			check.counts(f).StateCoverage = c.StateCoverage
 		}
 		check.SkipBudget(f, c.NotRendered["budget"])
 		if n := c.NotRendered["invalid witness"]; n < 0 || n > MaxPages*MaxComponents*maxWitnesses {
@@ -400,6 +433,10 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 			g.Skipped = check.Skipped
 		}
 	}
+	if err := g.checkDomains(); err != nil {
+		return err
+	}
+	g.captures = check.captures
 	if !reflect.DeepEqual(g.Skipped, check.Skipped) {
 		return bad
 	}
