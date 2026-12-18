@@ -1803,8 +1803,14 @@
       menuEl.style.position = 'fixed';
       menuEl.style.left = left + 'px';
       menuEl.style.top = top + 'px';
-      menuEl.style.width = '';
-      menuEl.style.height = '';
+      // Only undo a width and height this function set for a sheet; a
+      // popover's own width stays (clearing it let content widen the
+      // shadow editor past the panel).
+      if (menuEl.getAttribute('data-sheet-sized') === '1') {
+        menuEl.style.width = '';
+        menuEl.style.height = '';
+        menuEl.removeAttribute('data-sheet-sized');
+      }
       if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
     } else if (spaceAbove >= menuH) {
       mode = 'above';
@@ -1816,8 +1822,14 @@
       menuEl.style.position = 'fixed';
       menuEl.style.left = left + 'px';
       menuEl.style.top = top + 'px';
-      menuEl.style.width = '';
-      menuEl.style.height = '';
+      // Only undo a width and height this function set for a sheet; a
+      // popover's own width stays (clearing it let content widen the
+      // shadow editor past the panel).
+      if (menuEl.getAttribute('data-sheet-sized') === '1') {
+        menuEl.style.width = '';
+        menuEl.style.height = '';
+        menuEl.removeAttribute('data-sheet-sized');
+      }
       if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
     } else {
       mode = 'sheet';
@@ -1829,6 +1841,7 @@
       menuEl.style.top = top + 'px';
       menuEl.style.width = cRect.width + 'px';
       menuEl.style.height = cRect.height + 'px';
+      menuEl.setAttribute('data-sheet-sized', '1');
       menuEl.style.maxWidth = cRect.width + 'px';
       menuEl.style.boxSizing = 'border-box';
       menuEl.style.overflowY = 'auto';
