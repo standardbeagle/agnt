@@ -430,6 +430,8 @@ Otherwise the row keeps its text editor, with a notice.
 
 ### 2b. Gradients
 
+The background row and each layer header pair a swatch with a short summary such as `linear 135° · 3 stops`. Wrap the summary when needed. Keep the full CSS in the tooltip and CSS field. Stop cards start collapsed. Select a stop to expand its fields, or click its heading again to collapse it. The angle dial and numeric field edit the same angle.
+
 **What is edited.** The editor edits `background-image` only.
 - When the value is authored through the `background` shorthand, the change is emitted as the `background-image` longhand. The AI line names the shorthand: `rule: .hero sets background: …; change only its image part`.
 - The shorthand is never rewritten, so position, size, repeat, colour and the other parts are left alone.
@@ -557,7 +559,11 @@ A family is drawn in its own face only when either:
 
 `check()` is not relied on, since it is true even for a family that does not exist. Otherwise the family is drawn in `system-ui`, labelled `loads when used`. A family neither declared nor installed is not listed.
 
-The weight strip works the same way:
+Family rows are 32px high with a name and an Aa 123 sample. A single caption under search names the rendered family and explains any fallback. Browsing a different family switches the caption to its preview name.
+
+The segmented weight control shows declared weights. **More** reveals undeclared weights disabled. System and generic families have no reliable weight inventory, so show 400, 700 and the current weight first, with other weights enabled under **More**.
+
+The weight strip uses the same loading check as the samples.
 - available weights are drawn in their face;
 - declared weights that are not loaded are labelled;
 - for a family with `@font-face` or `FontFace` entries, weights it doesn't declare are refused, since the browser would synthesise them;
@@ -703,6 +709,10 @@ Children so the final row can scroll fully into view.
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
+**Placement.** Keep a clear saved position. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. While a grid sheet overlaps the grid, **Move panel** in its header switches sides. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
+
+**Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
+
 **Panel height.** Normally the panel is limited to 70vh and the room below its top, leaving 8px below the footer. Its top stays at least 240px above the bottom of the window. An editor sheet may grow the panel upward beyond 70vh to give the sheet about 320px of content space, subject to the available window height. Closing the sheet restores the previous position and height limit unless the user moved the panel.
 
 **Sliders.** A row's range slider that shows only on hover or focus is hidden with `visibility`, not `display`. It keeps its space, so the number field and unit button never move under the pointer. With `display: none`, a slider appearing on hover pushed the unit button about 130 px to the right, and a click aimed at it landed on the slider.
@@ -711,14 +721,14 @@ Children so the final row can scroll fully into view.
 - the name, value, unit and **Rules** button (24px tall);
 - the token menu and the reset button.
 
-**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The quick palette shows a computed keyword such as `normal` as the placeholder for an empty numeric field.
+**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The panel and quick palette show a computed keyword such as `normal` as the placeholder for an empty numeric field. Disable the panel slider and hide units until a numeric edit. Opening or focusing a row must never write zero.
 
 **Long text.**
 - The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
 - Property labels keep the distinguishing edge or corner, for example `radius bottom-left`, `padding block-end` and `template columns`. Other long names use a middle ellipsis that preserves the suffix. Colliding labels wrap in full. The title and accessible label include the CSS name.
 - Quick palette fields size to the value or placeholder with a 6ch minimum. This keeps `normal` visible.
 
-**Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The weights header says which family the stack renders as. A muted line explains when the first family is unavailable. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
+**Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The caption in §3 names the rendered family and explains any fallback. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
 **Editor sheets.** Shadow, gradient, grid tracks, filter, transform, motion, grid areas and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 

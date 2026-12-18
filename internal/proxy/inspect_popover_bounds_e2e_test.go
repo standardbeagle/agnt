@@ -105,6 +105,9 @@ var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
 Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
   if (!button.getClientRects().length || button.hasAttribute('data-cascade-rule')) return;
+  if (button.querySelector('[data-font-sample]')) {
+    if (Math.abs(button.getBoundingClientRect().height - 32) > e) problems.push('family row must be 32px');
+  }
   if (button.hasAttribute('data-font-weight')) {
     var size = button.getBoundingClientRect();
     if (size.width < 24 || size.height < 24 || parseFloat(cw.getComputedStyle(button).fontSize) < 12)
@@ -129,6 +132,15 @@ Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
     problems.push('wrapped or overflowing button ' + (button.textContent || button.title) +
       ' (scrollHeight ' + button.scrollHeight + ', clientHeight ' + button.clientHeight + ')');
 });
+if (m.hasAttribute('data-gradient-editor')) {
+  var summary = p.querySelector('[data-compound-summary="background-image"]');
+  var label = summary && summary.lastElementChild;
+  var layer = m.querySelector('[data-gradient-tab]');
+  [label, layer].forEach(function(el) {
+    if (!el || !el.clientWidth || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+      problems.push('clipped gradient summary');
+  });
+}
 function checkFade(body, edge, expected) {
   var fade = body.parentNode.querySelector('[data-fade-edge="' + edge + '"]');
   if (!fade) { problems.push('missing ' + edge + ' fade'); return; }

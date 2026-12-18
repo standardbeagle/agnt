@@ -245,3 +245,23 @@ it('falls back to a single CSS input when the grid cannot be previewed', async (
   expect(row.querySelector('input').value).toBe('"a a" "b b"');
   expect(row.querySelector('[role=alert]').textContent).toContain('not rendered');
 });
+
+it('moves an area label clear of the panel and restores it on the opposite side', async () => {
+  const g = await open();
+  const panel = find('#__devtool-style-panel');
+  g.getBoundingClientRect = () => ({left:0,right:1024,top:200,bottom:500});
+  panel.getBoundingClientRect = () => {
+    const left = parseFloat(panel.style.left);
+    return {left,right:left+360,top:100,bottom:550};
+  };
+  const label = find('[data-grid-area-label]');
+  label.getBoundingClientRect = () => ({left:60,right:100,top:250,bottom:270});
+  panel.style.left = '650px';
+  await Promise.resolve();
+  const move = pop().querySelector('[data-grid-move-panel]');
+  expect(move.hidden).toBe(false);
+  move.click();
+  expect(label.style.transform).toBe('translateX(328px)');
+  move.click();
+  expect(label.style.transform).toBe('');
+});

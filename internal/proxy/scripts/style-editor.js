@@ -515,7 +515,7 @@
       grid: {
         source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
         trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
-        overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS,
+        overlay: createGridOverlay, panel: gridPanel, limit: GRID_OVERLAY_MAX_TRACKS,
         menu: function(close, refresh) {
           if (close && state.activeMenuCloser) state.activeMenuCloser(false);
           state.activeMenuCloser = close;
@@ -1301,18 +1301,65 @@
   // its top moves up. fitPanelHeight caps its height at what is left of the
   // viewport under its top, so the footer (Attach) never leaves the window.
   var PANEL_MIN_H = 240;
+  // The launcher belongs to the shell in framed mode. Map its live rect
+  // into content pixels, including the shell's zoom and frame inset.
+  function launcher() {
+    var context = window.__devtool_context;
+    var shell = context && context.shell && context.shell();
+    var owner = shell || window;
+    var root = owner.__devtoolGetMountRoot ? owner.__devtoolGetMountRoot() : owner.document;
+    var ring = root.querySelector('#__devtool-activity-ring');
+    return ring && ring.parentNode;
+  }
+
+  function panelBounds(x) {
+    var bounds = { top: 0, bottom: window.innerHeight - 8 };
+    var bug = launcher();
+    if (!bug) return bounds;
+    var r = bug.getBoundingClientRect();
+    if (!r.width || !r.height) return bounds;
+    var scale = 1, left = 0, top = 0;
+    if (bug.ownerDocument !== document) {
+      var frame = window.__devtool_context.contentFrame();
+      if (!frame || !frame.offsetWidth) return bounds;
+      var box = frame.getBoundingClientRect();
+      if (!box.width) return bounds;
+      scale = box.width / frame.offsetWidth;
+      left = box.left + frame.clientLeft * scale;
+      top = box.top + frame.clientTop * scale;
+    }
+    if (x >= (r.right - left) / scale + 8 || x + state.panelWidth <= (r.left - left) / scale - 8) return bounds;
+    var above = (r.top - top) / scale - 8, below = (r.bottom - top) / scale + 8;
+    // A dragged launcher near the top leaves more room below it.
+    if (above < PANEL_MIN_H && bounds.bottom - below > above) bounds.top = Math.max(0, below);
+    else bounds.bottom = Math.min(bounds.bottom, above);
+    return bounds;
+  }
+
   function clampPosition(x, y) {
     var panelW = state.panelWidth;
     x = Math.max(0, Math.min(x, window.innerWidth - panelW));
-    y = Math.max(0, Math.min(y, window.innerHeight - Math.min(PANEL_MIN_H, window.innerHeight) - 8));
+    var bounds = panelBounds(x);
+    y = Math.max(bounds.top, Math.min(y, bounds.bottom - PANEL_MIN_H));
     return { x: x, y: y };
   }
 
   function fitPanelHeight(panel, y, sheetHeight) {
     if (!panel) return;
-    var room = Math.max(sheetHeight ? 0 : PANEL_MIN_H, window.innerHeight - y - 8);
+    var room = Math.max(0, panelBounds(parseFloat(panel.style.left) || 0).bottom - y);
     var cap = Math.max(Math.round(window.innerHeight * 0.7), sheetHeight || 0);
     panel.style.maxHeight = Math.min(cap, room) + 'px';
+  }
+
+  function refitPanel() {
+    var panel = state.panel;
+    if (!panel) return;
+    var pos = clampPosition(state.panelPosition.x, state.panelPosition.y);
+    state.panelPosition = pos;
+    panel.style.left = pos.x + 'px';
+    panel.style.top = pos.y + 'px';
+    fitPanelHeight(panel, pos.y);
+    updatePanelGripSide(panel, pos.x);
   }
 
   // Default position: right side of viewport, vertically centered
@@ -1338,7 +1385,24 @@
   // moving down never wins just by shrinking the editor to its minimum.
   function avoidElement(pos, element) {
     if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
-    var r = visualTarget(element).getBoundingClientRect();
+    var target = visualTarget(element);
+    var r = target.getBoundingClientRect();
+    var cs = getComputedStyle(target);
+    var columns = /grid$/.test(cs.display) && parseResolvedTrackSizes(cs.gridTemplateColumns);
+    var lines = [], areas = [];
+    if (columns && columns.length) {
+      var line = r.left + target.clientLeft + (parseFloat(cs.paddingLeft) || 0);
+      columns.slice(0, GRID_OVERLAY_MAX_TRACKS).forEach(function(size) {
+        line += size;
+        if (line < r.right) lines.push(line);
+        line += parseFloat(cs.columnGap) || 0;
+      });
+      if (cs.gridTemplateAreas && cs.gridTemplateAreas !== 'none') {
+        areas = Array.prototype.slice.call(target.children, 0, GRID_OVERLAY_MAX_TRACKS).map(function(child) {
+          return child.getBoundingClientRect();
+        });
+      }
+    }
     var width = state.panelWidth, height = Math.round(window.innerHeight * 0.7);
     var right = window.innerWidth - width - 20;
     var bottom = window.innerHeight - height - 8;
@@ -1350,15 +1414,22 @@
       var top = p.y < r.top + 8 && base > r.top - 8 &&
         (spans(r.left) || spans((r.left + r.right) / 2) || spans(r.right));
       var edge = spans(r.right) && p.y < r.bottom + 8 && base > r.top - 8;
-      return { top: top, area: w * h, edge: edge };
+      // Charge extra for the reading edge, resize targets and lost areas.
+      var first = Math.max(0, Math.min(r.left + r.width / 3, end) - Math.max(r.left, p.x));
+      var cost = (w + first * 2) * h;
+      lines.forEach(function(x, i) { if (spans(x)) cost += h * (i ? 16 : 48); });
+      areas.forEach(function(a) {
+        if (a.left >= p.x && a.right <= end && a.top >= p.y && a.bottom <= base) cost += a.width * a.height;
+      });
+      return { top: top, area: cost, edge: edge };
     }
     var best = score(pos);
     if (!best.area && !best.top && !best.edge) return pos;
     [clampPosition(right, 8), clampPosition(right, bottom),
       clampPosition(20, pos.y), clampPosition(20, 8), clampPosition(20, bottom)].forEach(function(candidate) {
       var next = score(candidate);
-      if (next.top !== best.top ? !next.top :
-          next.area !== best.area ? next.area < best.area : best.edge && !next.edge) {
+      if (next.area !== best.area ? next.area < best.area :
+          next.top !== best.top ? !next.top : best.edge && !next.edge) {
         pos = candidate;
         best = next;
       }
@@ -2266,6 +2337,7 @@
       title.style.cssText = ellipsis + 'font:600 12px/16px ' + sans + ';color:' + c.text;
       if (o.select) title.style.cssText += ';height:24px;min-width:24px;padding:0;border:0;text-align:left;background:transparent;cursor:pointer';
       title.title = o.title;
+      if (o.color && /gradient\(/.test(o.color)) title.title = o.color;
       card.label = bar.appendChild(title);
       if (o.toggle) {
         var b = button('', o.toggle);
@@ -2425,6 +2497,7 @@
           applyPanelWidth(panel, nextW);
           state.panelPosition = { x: startLeft, y: startTop };
         }
+        refitPanel();
       }
 
       function onUp() {
@@ -2452,7 +2525,8 @@
   function growForSheet(panel, menu, content, panelRect, rect) {
     if (!content || !rect.width || rect.height >= 320 || panel._sheetGrowth) return rect;
     var height = Math.ceil(panelRect.height - rect.height + 320);
-    var y = Math.min(panelRect.top, Math.max(8, window.innerHeight - height - 8));
+    var bounds = panelBounds(panelRect.left);
+    var y = Math.min(panelRect.top, Math.max(8, bounds.top, bounds.bottom - height));
     var style = panel.style;
     var top = style.top, maxHeight = style.maxHeight, left = style.left;
     style.top = y + 'px';
@@ -2479,6 +2553,7 @@
     style.maxWidth = style.width = rect.width + 'px';
     style.maxHeight = style.height = rect.height + 'px';
     if (menu._fitHeader) menu._fitHeader(rect.height);
+    if (menu._syncGrid) menu._syncGrid();
   }
 
   // revealInPanel makes an element inside the panel visible before a menu
@@ -2718,6 +2793,12 @@
     // Mount into the devtool shadow root when available (style isolation).
     (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(panel);
     state.panel = panel;
+    window.addEventListener('resize', refitPanel);
+    var bug = launcher();
+    if (bug) {
+      panel._launcherObserver = new MutationObserver(refitPanel);
+      panel._launcherObserver.observe(bug, { attributes: true, attributeFilter: ['style'] });
+    }
 
     // Move focus into the panel; restore to the previously focused element
     // on hidePanel().
@@ -2777,6 +2858,8 @@
 
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
+    window.removeEventListener('resize', refitPanel);
+    if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
     layersOpen = false;
     if (extensions.layout) extensions.layout.hide();
     if (typeof state.activeMenuCloser === 'function') {
@@ -8717,7 +8800,7 @@
               if (parseNumericUnit(multiInfo.values[mni])) { isMultiNumeric = true; break; }
             }
           }
-          if (scrubDetected.type === 'numeric' || isMultiNumeric) {
+          if ((scrubDetected.type === 'numeric' && typeof scrubDetected.config.value === 'number') || isMultiNumeric) {
             // Step heuristic: opacity / line-height want 0.01 per pixel of
             // drag for fine-grained control; integer-valued properties get
             // 1 per pixel which feels natural for px / % / rem ranges
@@ -10187,8 +10270,8 @@
   // and unit menu button.  onChange receives the formatted value+unit string
   // (e.g. "16px", "1.5rem", "0.8").
   function NumericSlider(property, value, unit, onChange) {
-    var numValue = parseFloat(value);
-    if (isNaN(numValue)) numValue = 0;
+    var keyword = typeof value === 'string' && /^[a-z-]+$/i.test(value) ? value : '';
+    var numValue = parseFloat(value) || 0;
 
     var currentUnit = unit || '';
     var range = getRangeForProperty(property, numValue, currentUnit);
@@ -10241,7 +10324,8 @@
     slider.min = String(range.min);
     slider.max = String(range.max);
     slider.step = String(range.step);
-    slider.value = String(numValue);
+    slider.disabled = !!keyword;
+    if (!keyword) slider.value = String(numValue);
     slider.style.cssText = [
       'flex: 1 1 32px',
       'min-width: 0',
@@ -10258,7 +10342,8 @@
     numberInput.min = String(range.min);
     numberInput.max = String(range.max);
     numberInput.step = String(range.step);
-    numberInput.value = String(numValue);
+    numberInput.placeholder = keyword;
+    numberInput.value = keyword ? '' : String(numValue);
     numberInput.style.cssText = [
       'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       'font-size: 12px',
@@ -10274,7 +10359,7 @@
     ].join(';');
 
     function sizeNumberInput() {
-      var text = String(numberInput.value || '');
+      var text = numberInput.value || numberInput.placeholder;
       var ch = Math.max(5, Math.min(10, text.length + 2));
       // The text's own width plus the field's padding and border (border-box),
       // so a 5-10 character value is never clipped.
@@ -10297,7 +10382,7 @@
     var unitBtn = null;
 
     function applyUnitChange(newUnit) {
-      if (!newUnit) return;
+      if (!newUnit || slider.disabled) return;
       numValue = convertUnit(numValue, currentUnit, newUnit, property);
       currentUnit = newUnit;
       if (unitSelect) unitSelect.value = currentUnit;
@@ -10345,8 +10430,11 @@
       numberInput.step = String(range.step);
     }
 
+    if (keyword && unitBtn) unitBtn.hidden = true;
+
     // Slider input
     slider.addEventListener('input', function() {
+      if (slider.disabled) return;
       numValue = parseFloat(slider.value);
       numberInput.value = String(numValue);
       sizeNumberInput();
@@ -10358,6 +10446,9 @@
       sizeNumberInput();
       var parsed = parseFloat(numberInput.value);
       if (!isNaN(parsed)) {
+        slider.disabled = false;
+        numberInput.placeholder = '';
+        if (unitBtn) unitBtn.hidden = false;
         numValue = parsed;
         slider.value = String(numValue);
         debouncedOnChange();
@@ -10378,6 +10469,7 @@
   // auto and elliptical radii lossless. Each expanded side has its own row.
   function MultiValueInput(property, value, onChange) {
     var single = parseNumericUnit(value);
+    if (property === 'margin' && value === 'auto') return NumericSlider(property, value, 'px', onChange);
     if (single) return NumericSlider(property, single.num, single.unit, onChange);
     var wrap = document.createElement('div');
     wrap.style.cssText = 'display:flex;gap:4px';
@@ -11627,18 +11719,22 @@
       weightSection.setAttribute('data-font-weights', '1');
       weightSection.style.cssText = 'display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;';
 
-      var weightHeader = document.createElement('div');
-      weightHeader.style.cssText = 'display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: ' + TOKENS.colors.textMuted + ';';
-      var weightLabel = document.createElement('span');
-      weightLabel.textContent = 'Weights';
-      var weightFamilyLabel = document.createElement('span');
+      var weightFamilyLabel = document.createElement('div');
       weightFamilyLabel.setAttribute('data-font-weight-family', '1');
-      weightHeader.appendChild(weightLabel);
-      weightHeader.appendChild(weightFamilyLabel);
-      weightSection.appendChild(weightHeader);
+      weightFamilyLabel.style.cssText = 'font-size:11px;color:' + TOKENS.colors.textMuted +
+        ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      weightSection.appendChild(weightFamilyLabel);
 
       var weightStrip = document.createElement('div');
-      weightStrip.style.cssText = 'display: flex; gap: 2px; flex-wrap: nowrap;';
+      weightStrip.setAttribute('role', 'group');
+      weightStrip.setAttribute('aria-label', 'Preview weight');
+      weightStrip.style.cssText = 'display:flex;flex-wrap:wrap;row-gap:3px';
+      var more = ui.button('More', function() {
+        expandedWeights = !expandedWeights;
+        renderWeightStrip(inspectedEntry);
+      });
+      more.setAttribute('data-font-more', '');
+      var expandedWeights = false;
       var weightBtns = {};
 
       // Track which family the weight strip currently inspects
@@ -11660,13 +11756,7 @@
         if (matching.length === 1) rendered = matching[0];
       }
       var inspectedEntry = rendered;
-      if (si > 0 && stack.length) {
-        var fallback = document.createElement('div');
-        fallback.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted;
-        fallback.textContent = stack[0] + ' is not available here, so the browser shows ' +
-          (rendered ? rendered.name : 'its default font') + '.';
-        weightSection.appendChild(fallback);
-      }
+      var fallback = si > 0 && stack.length ? stack[0] + ' unavailable · ' : '';
 
       var listEl = document.createElement('div');
       listEl.setAttribute('role', 'listbox');
@@ -11681,14 +11771,23 @@
       ].join(';');
 
       function renderWeightStrip(entry) {
+        if (entry && entry !== inspectedEntry) expandedWeights = false;
         inspectedEntry = entry || inspectedEntry;
         weightFamilyLabel.textContent = inspectedEntry ?
           (inspectedEntry === rendered ? 'renders as ' : 'preview ') + inspectedEntry.name : 'browser default';
+        if (inspectedEntry === rendered && fallback) weightFamilyLabel.textContent = fallback + weightFamilyLabel.textContent;
+        weightFamilyLabel.title = weightFamilyLabel.textContent;
+        var extras = false;
         for (var wi = 0; wi < FONT_WEIGHT_STEPS.length; wi++) {
           var w = FONT_WEIGHT_STEPS[wi];
           var btn = weightBtns[w];
           if (!btn) continue;
           var isSel = (w === activeWeight);
+          var extra = inspectedEntry && inspectedEntry.declared ? !isFontWeightDeclared(inspectedEntry, w) :
+            !isSel && w !== 400 && w !== 700;
+          if (extra) extras = true;
+          btn.hidden = extra && !expandedWeights;
+          btn.setAttribute('aria-pressed', String(isSel));
           btn.innerHTML = '';
 
           var numSpan = document.createElement('span');
@@ -11754,6 +11853,9 @@
             btn.style.borderColor = isSel ? TOKENS.colors.primary : TOKENS.colors.border;
           }
         }
+        more.hidden = !extras;
+        more.textContent = expandedWeights ? 'Less' : 'More';
+        more.setAttribute('aria-expanded', String(expandedWeights));
       }
 
       for (var wi = 0; wi < FONT_WEIGHT_STEPS.length; wi++) {
@@ -11762,13 +11864,13 @@
           wb.type = 'button';
           wb.setAttribute('data-font-weight', String(w));
           wb.style.cssText = [
-            'flex: 1',
+            'flex: 1', 'margin-right:-1px',
             'min-width: 24px',
             'min-height: 24px',
             'padding: 3px 1px',
             'font-size: 12px',
             'border: 1px solid ' + TOKENS.colors.border,
-            'border-radius: 4px',
+            'border-radius: 0',
             'background: transparent',
             'color: ' + TOKENS.colors.text,
             'text-align: center',
@@ -11787,6 +11889,7 @@
         })(FONT_WEIGHT_STEPS[wi]);
       }
 
+      weightStrip.appendChild(more);
       weightSection.appendChild(weightStrip);
       picker.appendChild(weightSection);
       listEl.setAttribute('data-popover-scroll', '');
@@ -11942,7 +12045,9 @@
 
             var sampleSpan = document.createElement('span');
             sampleSpan.setAttribute('data-font-sample', '1');
-            sampleSpan.textContent = entry.name;
+            item.style.height = '32px';
+            item.style.flex = '0 0 32px';
+            sampleSpan.textContent = entry.name + '   Aa 123';
             if (ownFace) {
               sampleSpan.style.fontFamily = entry.kind === 'generic'
                 ? entry.name
@@ -15792,6 +15897,11 @@
     };
   }
 
+  function gradientSummary(layer) {
+    var angle = layer.type === 'linear' ? ' ' + gradientAngleToDeg(layer.angle) + '°' : '';
+    return layer.type + angle + ' · ' + layer.stops.filter(function(stop) { return !stop.off; }).length + ' stops';
+  }
+
   function gradientAngleToDeg(angleStr) {
     var s = normGradSpace(angleStr);
     if (!s || s === 'to bottom') return 180;
@@ -16098,7 +16208,7 @@
 
     var currentLayers = [];
     var selectedLayerIdx = -1;
-    var selectedStopIdx = 0;
+    var selectedStopIdx = -1;
     var renderBodyFn = null;
     var popoverNoticeEl = null;
 
@@ -16131,11 +16241,10 @@
       if (selectedLayerIdx >= 0) {
         var stops = currentLayers[selectedLayerIdx].stops || [];
         if (!stops[selectedStopIdx] || stops[selectedStopIdx].off) {
-          selectedStopIdx = 0;
-          while (selectedStopIdx < stops.length && stops[selectedStopIdx].off) selectedStopIdx++;
+          selectedStopIdx = -1;
         }
       } else {
-        selectedStopIdx = 0;
+        selectedStopIdx = -1;
       }
     }
 
@@ -16199,7 +16308,7 @@
 
       currentLayers = loadImage(parsedInitial);
       selectedLayerIdx = -1;
-      selectedStopIdx = 0;
+      selectedStopIdx = -1;
       ensureSelectedIndices();
 
       var popover = document.createElement('div');
@@ -16320,7 +16429,7 @@
         var next = cloneBackgroundLayers(currentLayers);
         next.push(makeDefaultGradientLayer(state.selectedElement));
         selectedLayerIdx = next.length - 1;
-        selectedStopIdx = 0;
+        selectedStopIdx = -1;
         commitLayers(next, prev);
       });
 
@@ -16628,14 +16737,14 @@
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
           var gradient = serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: gradient,
+            title: gradientSummary(l),
             color: gradient,
             expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
             select: function() {
               closeCrosshair();
               selectedLayerIdx = idx;
-              selectedStopIdx = 0;
+              selectedStopIdx = -1;
               renderBody();
             },
             on: !l.off,
@@ -16651,7 +16760,7 @@
               var next = cloneBackgroundLayers(currentLayers);
               next.splice(idx, 1);
               selectedLayerIdx = -1;
-              selectedStopIdx = 0;
+              selectedStopIdx = -1;
               commitLayers(next, currentLayers);
             }
           }));
@@ -17241,7 +17350,7 @@
             title: stop.color + (stop.pos ? ' ' + stop.pos : ''), color: stop.color, on: !stop.off,
             expanded: selectedStopIdx === index,
             select: function() {
-              selectedStopIdx = index;
+              selectedStopIdx = selectedStopIdx === index ? -1 : index;
               renderBody();
             },
             grip: { index: index, count: layer.stops.length, move: function(from, to) {
@@ -17606,6 +17715,77 @@
     return next;
   }
 
+  // Both grid sheets share the same move action and drag lifetime. The
+  // overlay stays below the controls, with its labels beside the panel.
+  function gridPanel(menu, overlay) {
+    var panel = state.panel, target = visualTarget(state.selectedElement);
+    if (!panel || !target || !/grid$/.test(getComputedStyle(target).display)) return;
+    var header = menu.querySelector('[data-ui-kit=header]');
+    var move = ui.button('Move panel', function() {
+      var right = window.innerWidth - state.panelWidth;
+      var inset = right > 40 ? 20 : 0;
+      state.panelPosition.x = state.panelPosition.x < right / 2 ? right - inset : inset;
+      refitPanel();
+      sync();
+    });
+    move.setAttribute('data-grid-move-panel', '');
+    move.style.minWidth = '28px';
+    move.style.flex = 'none';
+    header.insertBefore(move, header.lastElementChild);
+    var dragging = false;
+    function sync() {
+      var p = panel.getBoundingClientRect(), r = target.getBoundingClientRect();
+      move.hidden = !(p.left < r.right && p.right > r.left && p.top < r.bottom && p.bottom > r.top);
+      var ov = overlay();
+      if (!ov) return;
+      var labels = Array.prototype.slice.call(ov.querySelectorAll('[data-grid-area-label],[data-grid-overlay-notice],[data-grid-padlock]'));
+      labels.forEach(function(label) { label.style.transform = ''; });
+      var rects = labels.map(function(label) { return label.getBoundingClientRect(); });
+      labels.forEach(function(label, index) {
+        var b = rects[index];
+        if (b.right <= p.left || b.left >= p.right || b.bottom <= p.top || b.top >= p.bottom) return;
+        if (Math.max(p.left, window.innerWidth - p.right) >= b.right - b.left + 8) {
+          var dx = p.left > window.innerWidth - p.right ? p.left - b.right - 8 : p.right - b.left + 8;
+          label.style.transform = 'translateX(' + dx + 'px)';
+        } else {
+          var dy = p.top > window.innerHeight - p.bottom ? p.top - b.bottom - 8 : p.bottom - b.top + 8;
+          label.style.transform = 'translateY(' + dy + 'px)';
+        }
+      });
+    }
+    function down(e) {
+      var node = e.composedPath()[0];
+      if (!node.closest || !node.closest('[data-grid-boundary-locked="0"],[data-grid-gap-handle],[data-transform-handle]')) return;
+      dragging = true;
+      panel.style.opacity = '0.92';
+    }
+    function drag(e) {
+      if (!dragging) return;
+      var p = panel.getBoundingClientRect(), r = target.getBoundingClientRect();
+      var over = e.clientX >= Math.max(p.left, r.left) && e.clientX < Math.min(p.right, r.right) &&
+        e.clientY >= Math.max(p.top, r.top) && e.clientY < Math.min(p.bottom, r.bottom);
+      panel.style.opacity = over ? '0.35' : '0.92';
+      panel.style.pointerEvents = over ? 'none' : '';
+    }
+    function end(e) {
+      if (!dragging || (e && e.type === 'keydown' && e.key !== 'Escape')) return;
+      dragging = false;
+      panel.style.opacity = panel.style.pointerEvents = '';
+    }
+    var events = { pointerdown: down, pointermove: drag, pointerup: end, pointercancel: end, keydown: end };
+    Object.keys(events).forEach(function(type) { document.addEventListener(type, events[type], true); });
+    window.addEventListener('blur', end);
+    window.addEventListener('scroll', sync, true);
+    menu._syncGrid = sync;
+    menu._releaseGrid = function() {
+      end();
+      Object.keys(events).forEach(function(type) { document.removeEventListener(type, events[type], true); });
+      window.removeEventListener('blur', end);
+      window.removeEventListener('scroll', sync, true);
+    };
+    sync();
+  }
+
   function createGridOverlay(property, readOnly, isRtl, capped) {
     var ov = document.createElement('div');
     ov.setAttribute('data-grid-overlay', '1');
@@ -17810,6 +17990,7 @@
       }
       removeGridOverlay();
       if (!openPopover) return;
+      if (openPopover._releaseGrid) openPopover._releaseGrid();
       if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
       var p = openPopover;
       openPopover = null;
@@ -18695,6 +18876,7 @@
         var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
         mountRoot.appendChild(ov);
         gridOverlay = ov;
+        if (popover._syncGrid) popover._syncGrid();
       }
 
       renderBodyFn = renderBody;
@@ -18726,6 +18908,7 @@
       gridBtn.setAttribute('aria-expanded', 'true');
 
       placeMenu(gridBtn, popover, hostPanel || state.panel);
+      gridPanel(popover, function() { return gridOverlay; });
 
       if (window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
@@ -18867,6 +19050,13 @@
       return { type: 'color', config: { format: detectColorFormat(v) } };
     }
 
+    // Keep CSS keywords intact until the first numeric edit.
+    var ratio = /^(line-height|opacity|font-weight|z-index|flex-grow|flex-shrink|order)$/.test(property);
+    var length = /^(?:letter-spacing|word-spacing|font-size|(?:min-|max-)?(?:width|height)|top|left|bottom|right|(?:row-|column-)?gap|margin-.+|flex-basis|inset-.+|border-.*width)$/.test(property);
+    if ((ratio || length) && /^[a-z-]+$/i.test(v)) {
+      return { type: 'numeric', config: { value: v, unit: ratio ? '' : 'px' } };
+    }
+
     // 4. Numeric + unit values -> NumericSlider
     if (NUMERIC_VALUE_RE.test(v)) {
       var numMatch = v.match(/^(-?\d+\.?\d*)(px|rem|em|%|vw|vh)?$/);
@@ -18938,7 +19128,7 @@
       if (parts.length > 1) return count('layer');
       var model = parseBackgroundImage(raw);
       var layer = model && model.layers[0];
-      if (layer && layer.stops) return raw.split('(')[0] + ' · ' + layer.stops.length + ' stops';
+      if (layer && layer.stops) return gradientSummary(layer);
       if (/^url\(/.test(raw)) return 'Image';
     }
     if (property === 'font-family') return stripFontQuotes(parts[0].trim()) + (parts.length > 1 ? ' + ' + (parts.length - 1) : '');
@@ -19047,6 +19237,10 @@
       var label = document.createElement('span');
       label.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
       label.textContent = compoundSummary(property, text);
+      if (property === 'background-image' && /gradient\(/.test(text)) {
+        label.style.cssText = 'flex:1;white-space:normal;line-height:12px;overflow-wrap:anywhere';
+        button.style.height = 'auto';
+      }
       button.appendChild(label);
       button.appendChild(document.createTextNode('▾'));
     }

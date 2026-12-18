@@ -361,7 +361,7 @@ describe('Inspect panel layout: placeMenu', () => {
   it.each([
     [20, 80, 1160, 140, 820, 232],
     [20, 640, 1160, 100, 820, 8],
-    [20, 40, 1160, 720, 20, 232],
+    [20, 40, 1160, 720, 820, 232],
     [10, 40, 1010, 720, 820, 232]
   ])('avoids the top handles and minimizes overlap for (%i,%i,%i,%i)', async (left, top, width, height, x, y) => {
     const t = await boot({innerWidth:1200, innerHeight:800});
@@ -887,13 +887,13 @@ describe('Inspect disclosure', () => {
     el.style.backgroundImage = 'linear-gradient(45deg, red, blue, green)';
     t.se.open(el);
     for (const [prop, summary] of [['filter', 'blur 2px · saturate 120%'], ['box-shadow', '2 shadows'],
-      ['background-image', 'linear-gradient · 3 stops']]) {
+      ['background-image', 'linear 45° · 3 stops']]) {
       const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);
       expect(button, prop).not.toBeNull();
       expect(button.closest('[data-property-control]').querySelectorAll('button,input')).toHaveLength(1);
       expect(button.textContent).toContain(summary);
       expect(button.title).toBe(el.style.getPropertyValue(prop));
-      expect(button.style.height).toBe('28px');
+      expect(button.style.height).toBe(prop === 'background-image' ? 'auto' : '28px');
     }
   });
 
@@ -963,4 +963,49 @@ it('groups palette controls, keeps trash with opacity and previews gradients', a
   slider.dispatchEvent(new t.win.Event('input'));
   expect(el.style.opacity).toBe('0.45');
   expect(groups[2].querySelector('input[type=number]').value).toBe('0.45');
+});
+
+it('protects the left third of wide selections and reserves launcher clearance on the left', async () => {
+  const t = await boot({innerWidth:1200, innerHeight:800});
+  const bug = t.root.appendChild(t.win.document.createElement('div'));
+  bug.innerHTML = '<span id="__devtool-activity-ring"></span>';
+  bug.getBoundingClientRect = () => ({left:20,right:60,top:740,bottom:780,width:40,height:40});
+  const a = t.el('a');
+  a.getBoundingClientRect = () => ({left:10,right:1190,width:1180,top:280,bottom:640,height:360});
+  t.win.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:20,y:200,w:360}));
+  t.se.open(a);
+  expect(parseFloat(t.panel().style.left)).toBeGreaterThan(700);
+  t.se.close();
+  a.getBoundingClientRect = () => ({left:900,right:1190,width:290,top:280,bottom:640,height:360});
+  t.se.open(a);
+  const {top, maxHeight, left} = t.panel().style;
+  expect(left).toBe('20px');
+  expect(parseFloat(top) + parseFloat(maxHeight)).toBe(732);
+});
+
+it('leaves keyword fields empty until edited, with no implicit zero on focus or blur', async () => {
+  const t = await boot();
+  const a = t.el('a');
+  a.style.lineHeight = 'normal';
+  a.style.maxHeight = 'none';
+  a.style.marginLeft = 'auto';
+  t.se.open(a);
+  for (const [prop, value] of [['line-height','normal'], ['margin-left','auto'], ['max-height','none']]) {
+    const row = t.panel().querySelector('[data-property-row="' + prop + '"]');
+    const field = row.querySelector('input[type=number]');
+    expect(field.placeholder).toBe(value);
+    expect(field.value).toBe('');
+    expect(row.querySelector('input[type=range]').disabled).toBe(true);
+    field.focus();
+    field.blur();
+  }
+  await tick(25);
+  expect(t.se.getChanges()).toHaveLength(0);
+  const row = t.panel().querySelector('[data-property-row="line-height"]');
+  const field = row.querySelector('input[type=number]');
+  field.value = '1.4';
+  field.dispatchEvent(new t.win.Event('input'));
+  await tick(25);
+  expect(a.style.lineHeight).toBe('1.4');
+  expect(row.querySelector('input[type=range]').disabled).toBe(false);
 });

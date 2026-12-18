@@ -115,12 +115,18 @@ an excerpt and its source.
   sheets the browser cannot read. Select an eligible winner to target it
   with **Apply to the rule**. Selecting it leaves the page unchanged.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
-  wide; it remembers the width. Below 400px each row puts its token menu and
+  wide. It remembers the width and leaves space for the agnt launcher.
+  On wide selections the panel favours keeping the left edge visible.
+  When it covers part of a grid, use **Move panel** in the tracks or areas
+  editor to switch sides. Dragging a handle across the covered region fades
+  the panel and lets the pointer pass through. Grid labels move clear.
+  Below 400px each row puts its token menu and
   reset on a second line. Short labels such as `radius bottom-left` keep
   corners and edges distinct. Other long names shorten in the middle.
   Hover over a label to see the full CSS property name. Number fields grow
   with their value. Choose units from the `px ▾` menu and use Up/Down to
-  step a value (Shift for ten).
+  step a value (Shift for ten). A keyword like `normal`, `auto` or `none`
+  stays in the empty field until you enter a number. This enables the slider.
   The panel normally uses at most 70vh and fits below its top edge with
   8px to spare at the bottom of the window. An editor sheet can expand the
   panel upward to make room for about 320px of content. Closing the sheet
@@ -132,18 +138,21 @@ an excerpt and its source.
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
   opening the list fetches nothing. The editor scrolls the row into view
-  and opens the picker inside the panel. Beside the weights, **renders as**
+  and opens the picker inside the panel. Under search, **renders as**
   names the family the browser uses. If your first choice is unavailable,
-  the picker explains the fallback. A font the page declares but has not
+  the same caption explains the fallback. Browse the samples and select a
+  weight to preview it. **More** reveals the remaining weights.
+  A font the page declares but has not
   loaded asks first and says where it is declared. A weight a web font does
   not declare is unavailable, because the browser would fake it.
 - **Shadows**: the summary on `box-shadow` and `text-shadow` edits each
   layer's offset, blur, spread, colour and inset, adds, removes, reorders and
   turns layers off. A turned-off layer is sent with a note to remove it.
-- **Gradients**: the summary on `background-image` edits linear,
-  radial and conic gradients: stops on a bar (click to add, drag off to
-  remove), colour hints, an angle dial, a crosshair on the element for a
-  radial centre, repeating and the colour space. Images stay as they are. A
+- **Gradients** show a swatch and a summary like `linear 135° · 3 stops`.
+  Open it to edit linear, radial and conic gradients. Click the bar to add
+  a stop, drag a stop off to remove it, or open a stop card to edit it.
+  Turn the dial or type the angle. The editor also offers colour hints,
+  a crosshair for the radial centre, repeating and the colour space. Images stay as they are. A
   value written with the `background` shorthand is changed as
   `background-image` only.
 - **Grid tracks**: the summary on `grid-template-columns` and `-rows`

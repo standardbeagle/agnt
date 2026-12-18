@@ -211,8 +211,7 @@ describe('Inspect font picker (E5)', () => {
       html: '<!doctype html><p style="font-family:Roboto">Other</p><p style="font-family:Times New Roman">Sample</p><div id="a" style="font-family:Georgia, serif">Heading</div>' });
     t.se.open(t.el('a'));
     press(t.win, t.fontBtn());
-    expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('renders as Times New Roman');
-    expect(t.picker().textContent).toContain('Georgia is not available here, so the browser shows Times New Roman.');
+    expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('Georgia unavailable · renders as Times New Roman');
     const close = t.picker().querySelector('[data-popover-close]');
     expect(close.hidden).toBe(true);
     expect(close.style.width).toBe('24px');
@@ -455,6 +454,13 @@ describe('Inspect font picker (E5)', () => {
     expect(w900.title).toBe('not declared; the browser would fake it');
 
     expect(w400.disabled).toBe(false);
+    expect(frauncesOpt.style.height).toBe('32px');
+    expect(frauncesOpt.textContent).toContain('Aa 123');
+    expect(w300.hidden).toBe(true);
+    expect(w400.hidden || w700.hidden).toBe(false);
+    picker.querySelector('[data-font-more]').click();
+    expect(w300.hidden).toBe(false);
+    expect(w300.disabled).toBe(true);
     expect(w400.getAttribute('data-weight-state')).toBe('unloaded');
     expect(w400.title).toContain('loads when used');
     expect(w700.disabled).toBe(false);

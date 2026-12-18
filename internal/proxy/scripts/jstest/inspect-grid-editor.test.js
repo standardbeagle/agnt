@@ -996,3 +996,36 @@ it('keeps disabled tracks through a reorder, reopen and undo', async () => {
   expect(el.style.gridTemplateColumns).toBe('1fr');
   expect(find('toggle="1"').getAttribute('aria-checked')).toBe('false');
 });
+
+it('moves a covering sheet and passes through only during the covered portion of a boundary drag', async () => {
+  const t = await boot();
+  const el = t.el('lenFr');
+  el.getBoundingClientRect = () => ({left:0,top:100,right:1024,bottom:600,width:1024,height:500});
+  stubResolvedTracks(t.win, el, 'grid-template-columns', '200px 1fr', '200px 808px');
+  t.se.open(el);
+  const panel = t.panel();
+  panel.getBoundingClientRect = () => {
+    const left = parseFloat(panel.style.left);
+    return {left, right:left+360, top:100, bottom:650, width:360, height:550};
+  };
+  press(t.win, t.gridBtn());
+  const move = t.popover().querySelector('[data-grid-move-panel]');
+  expect(move.hidden).toBe(false);
+  move.click();
+  expect(panel.style.left).toBe('20px');
+  move.click();
+  expect(parseFloat(panel.style.left)).toBeGreaterThan(500);
+  const pointer = (type, x, node = t.win.document) => node.dispatchEvent(new t.win.MouseEvent(type,
+    {bubbles:true, composed:true, clientX:x, clientY:250}));
+  pointer('pointerdown', 200, t.overlay().querySelector('[data-grid-boundary="0"]'));
+  pointer('pointermove', 800);
+  expect(panel.style.opacity).toBe('0.35');
+  expect(panel.style.pointerEvents).toBe('none');
+  pointer('pointermove', 450);
+  expect(panel.style.opacity).toBe('0.92');
+  expect(panel.style.pointerEvents).toBe('');
+  pointer('pointermove', 800);
+  pointer('pointercancel', 800);
+  expect(panel.style.opacity).toBe('');
+  expect(panel.style.pointerEvents).toBe('');
+});

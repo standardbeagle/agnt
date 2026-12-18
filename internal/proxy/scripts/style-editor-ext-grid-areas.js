@@ -100,11 +100,16 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
   function rectangle(parent, name, box, maxRows, maxCols) {
     if (box.invalid || box.left >= maxCols || box.top >= maxRows) return;
     var h = hue(name);
-    node(parent, 'div', name, 'grid-column:' + (box.left + 1) + '/' + (Math.min(maxCols, box.right + 1) + 1) +
+    var area = node(parent, 'div', name, 'grid-column:' + (box.left + 1) + '/' + (Math.min(maxCols, box.right + 1) + 1) +
       ';grid-row:' + (box.top + 1) + '/' + (Math.min(maxRows, box.bottom + 1) + 1) +
       ';pointer-events:none;z-index:1;overflow:hidden;text-align:center;align-content:center;' +
       'font:600 12px system-ui;color:#162039;text-shadow:0 0 3px white;background:hsla(' + h +
       ',85%,75%,.6);box-shadow:inset 0 0 0 2px hsl(' + h + ',60%,43%);border-radius:4px');
+    if (parent.hasAttribute('data-grid-areas-overlay')) {
+      area.style.overflow = 'visible';
+      area.textContent = '';
+      node(area, 'span', name, 'display:inline-block').setAttribute('data-grid-area-label', '');
+    }
   }
 
   function trackCount(model) {
@@ -221,6 +226,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       window.removeEventListener('resize', drawPage);
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('grid-areas');
       if (overlay) overlay.remove();
+      if (pop._releaseGrid) pop._releaseGrid();
       pop.remove();
       pop = null;
       grid.menu(null, null);
@@ -300,6 +306,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length));
       });
       (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(overlay);
+      if (pop._syncGrid) pop._syncGrid();
     }
 
     function commit(previous) {
@@ -559,6 +566,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       return;
     }
     host.placeMenu(anchor, pop, panel);
+    grid.panel(pop, function() { return overlay; });
   }
 
   return { open: open, restorePlacement: restorePlacement, parse: parse, serialise: serialise, analyse: analyse };

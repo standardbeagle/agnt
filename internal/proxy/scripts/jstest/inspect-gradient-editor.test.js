@@ -677,6 +677,12 @@ it('previews a stop slider and restores its full card after a toggle', async () 
   t.se.open(el);
   press(t.win, t.gradBtn());
   const pop = t.popover();
+  expect(t.gradBtn().textContent).toContain('linear 90° · 2 stops');
+  expect(pop.querySelector('[data-ui-kit=layer-header]').textContent).toContain('linear 90° · 2 stops');
+  expect(pop.querySelector('[data-gradient-angle-dial]')).toBeTruthy();
+  expect(pop.querySelector('[data-gradient-angle-input]').value).toBe('90');
+  expect(pop.querySelectorAll('[data-gradient-stop-inspector] [aria-expanded=true]')).toHaveLength(0);
+  pop.querySelector('[data-gradient-stop-inspector] button[aria-expanded]').click();
   const slider = pop.querySelector('[data-gradient-stop-inspector] input[type=range]');
   slider.value = '25';
   slider.dispatchEvent(new t.win.Event('input'));

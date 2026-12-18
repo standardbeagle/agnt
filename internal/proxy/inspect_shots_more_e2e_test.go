@@ -217,3 +217,56 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			"\n# CSS module through the stylesheet's source map\n"+texts.Module+
 			"\n# Hover rule edit on three cards\n"+texts.Rule), 0o644))
 }
+
+func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function() {
+	  var cw = __i.cw();
+	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:20, y:262, w:380}));
+	  cw.__devtool_style_editor.open(__i.page('layout'));
+	  __i.panel().querySelector('[data-property-row="grid-template-areas"] [data-grid-areas-button]').click();
+	})()`, nil), cdp.Poll(`!!__i.panel().querySelector('[data-grid-areas-editor] [data-grid-move-panel]:not([hidden])')`, nil)))
+	checkFooter := func() {
+		t.Helper()
+		var clear bool
+		evalJSON(ctx, t, `var panel = __i.panel();
+		  var footer = panel.querySelector('#__devtool-style-attach-btn').parentElement.getBoundingClientRect();
+		  var a = __i.toShell(footer.left, footer.top), b = __i.toShell(footer.right, footer.bottom);
+		  var bug = __i.root().querySelector('#__devtool-activity-ring').parentElement.getBoundingClientRect();
+		  return !!bug.width && !!footer.height &&
+		    (b.x <= bug.left || a.x >= bug.right || b.y <= bug.top - 8 || a.y >= bug.bottom + 8);`, &clear)
+		require.True(t, clear, "launcher must stay clear of the footer")
+	}
+	for step, left := range []bool{false, true, false} {
+		var issues []string
+		evalJSON(ctx, t, fmt.Sprintf(`var panel = __i.panel(), p = panel.getBoundingClientRect(), errors = [];
+		  var side = __i.page('layout').children[1].getBoundingClientRect();
+		  if ((p.left < 720) !== %t) errors.push('wrong side');
+		  if (!%t && side.left >= p.left && side.right <= p.right && side.top >= p.top && side.bottom <= p.bottom)
+		    errors.push('side is hidden');
+		  var labels = __i.croot().querySelectorAll('[data-grid-area-label]');
+		  if (labels.length !== 4) errors.push('missing labels');
+		  labels.forEach(function(label) {
+		    var b = label.getBoundingClientRect();
+		    if (b.left < p.right && b.right > p.left && b.top < p.bottom && b.bottom > p.top) errors.push(label.textContent);
+		  });
+		  return errors;`, left, left), &issues)
+		require.Empty(t, issues)
+		checkFooter()
+		if step < 2 {
+			realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-grid-move-panel]')`, "Move panel"))
+		}
+	}
+
+	// A low, saved left placement clears the heading, so avoiding the
+	// selection alone cannot protect the launcher here.
+	var lowLeft bool
+	evalJSON(ctx, t, `var cw = __i.cw(), se = cw.__devtool_style_editor;
+	  se.close();
+	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:20, y:500, w:380}));
+	  se.open(__i.page('title'));
+	  var p = __i.panel().getBoundingClientRect();
+	  return p.left === 20 && p.top >= 400;`, &lowLeft)
+	require.True(t, lowLeft, "premise: low left placement")
+	checkFooter()
+}
