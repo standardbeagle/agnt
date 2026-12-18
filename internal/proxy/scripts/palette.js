@@ -1019,11 +1019,29 @@
       { x: rect.right + GAP, y: rect.top },
       { x: rect.left, y: rect.bottom + GAP },
       { x: rect.left, y: rect.top - h - GAP },
-      { x: rect.left - w - GAP, y: rect.top }
+      { x: rect.left - w - GAP, y: rect.top },
+      // A wide element under the panel: the same rows, at its right end.
+      { x: rect.right - w, y: rect.bottom + GAP },
+      { x: rect.right - w, y: rect.top - h - GAP }
     ];
+    if (obstacles.length > 1) {
+      // ...and just past the panel's edge, below or above the element.
+      var pr = obstacles[1];
+      tries.push({ x: pr.right + GAP, y: rect.bottom + GAP }, { x: pr.right + GAP, y: rect.top - h - GAP },
+        { x: pr.left - w - GAP, y: rect.bottom + GAP }, { x: pr.left - w - GAP, y: rect.top - h - GAP });
+    }
     for (var i = 0; i < tries.length; i++) {
       var c = fit(tries[i]);
       if (clear(c)) return c;
+    }
+    // Nothing clears both: the panel matters more (it holds Attach), so the
+    // palette may cover part of the element but never the panel.
+    if (obstacles.length > 1) {
+      obstacles = [obstacles[1]];
+      for (var j = 0; j < tries.length; j++) {
+        var d = fit(tries[j]);
+        if (clear(d)) return d;
+      }
     }
     return pos;
   }

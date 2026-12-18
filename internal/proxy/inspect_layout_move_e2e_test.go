@@ -93,6 +93,13 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), l = __i.page('l1').getBoundingClientRect();
 	  return p.left <= l.left + 26 && p.right >= l.left + 26 && p.top <= l.top + 6 && p.bottom >= l.top + 26;`, &covered)
 	require.True(t, covered, "premise: the panel covers the element's top-left corner")
+	var paletteOverPanel string
+	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), q = __i.croot().querySelector('#__devtool-palette');
+	  if (!q) return 'no palette';
+	  var r = q.getBoundingClientRect();
+	  return (r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) ?
+	    JSON.stringify({palette: [r.left, r.top, r.right, r.bottom], panel: [p.left, p.top, p.right, p.bottom]}) : '';`, &paletteOverPanel)
+	require.Empty(t, paletteOverPanel, "the quick palette stays off the panel (its footer holds Attach)")
 	grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip clear of the panel")
 	var drop hitPoint
 	evalJSON(ctx, t, `return __i.at(__i.page('l3'), 0.5, 0.8);`, &drop)
