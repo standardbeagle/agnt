@@ -227,6 +227,77 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     finally { restore(); move.store.upsert(move.oid, move.rule); }
   }
 
+  function drawCurve(parent, points, setTiming, drag, invalid) {
+    // Inset the unit square vertically to show overshoot. Captured drags
+    // can continue beyond the drawing area.
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '120');
+    svg.setAttribute('height', '120');
+    svg.setAttribute('data-motion-curve', '');
+    svg.style.cssText = 'display:block;margin:6px auto;touch-action:none;background:' + colors.surface;
+    parent.appendChild(svg);
+    function shape(tag, stroke) {
+      var n = document.createElementNS(svg.namespaceURI, tag);
+      n.setAttribute('stroke', stroke);
+      n.setAttribute('fill', 'none');
+      svg.appendChild(n);
+      return n;
+    }
+    var guides = shape('path', colors.textMuted), path = shape('path', colors.primary);
+    path.setAttribute('stroke-width', '2');
+    var handles = [], fields = row(parent);
+    function apply(live) { setTiming('cubic-bezier(' + points.join(', ') + ')', live); }
+    var numbers = ['x1', 'y1', 'x2', 'y2'].map(function(key, index) {
+      var f = field(fields, key, points[index], null, function(v) {
+        if (!v || !isFinite(+v)) return invalid();
+        points[index] = index % 2 ? +v : clamp(+v);
+        apply(false);
+      });
+      f.type = 'number';
+      f.step = '0.01';
+      f.style.fontFamily = ui.mono;
+      return f;
+    });
+    function paint() {
+      var coords = handles.map(function(h, i) {
+        var x = 6 + 108 * points[2 * i], y = 100 - 80 * points[2 * i + 1];
+        h.setAttribute('cx', x);
+        h.setAttribute('cy', y);
+        return x + ' ' + y;
+      });
+      guides.setAttribute('d', 'M6 100L' + coords[0] + 'M114 20L' + coords[1]);
+      path.setAttribute('d', 'M6 100C' + coords.join(' ') + ' 114 20');
+      numbers.forEach(function(f, i) { f.value = points[i]; });
+    }
+    [0, 2].forEach(function(index) {
+      var h = shape('circle', colors.primary);
+      handles.push(h);
+      h.setAttribute('fill', colors.primary);
+      h.setAttribute('r', '5');
+      h.style.cssText = 'cursor:grab;stroke:transparent;stroke-width:14px;pointer-events:all';
+      h.onmousedown = function(e) {
+        e.preventDefault();
+        var rect = svg.getBoundingClientRect();
+        function move(ev) {
+          points[index] = Math.round(clamp((ev.clientX - rect.left - 6) / 108) * 1000) / 1000;
+          points[index + 1] = Math.round((100 - ev.clientY + rect.top) / 80 * 1000) / 1000;
+          paint();
+          apply(true);
+        }
+        function stop() {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('mouseup', end);
+          drag(null);
+        }
+        function end() { stop(); apply(false); }
+        drag(stop);
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', end);
+      };
+    });
+    paint();
+  }
+
   function open(kind, prop, anchor, input, onChange, fallback) {
     var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
     var items, longhands, cancelDrag, restoreLive, restoreReplay, release;
@@ -711,6 +782,12 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           write(next, live, key);
         }
         var first = field(line, primary, item.fields[primary], anim ? page.names : null, function(v) { set(primary, v); });
+        if (anim && !item.off && first.value !== 'none') {
+          button(card, 'Edit keyframes', 'Edit keyframes', 'edit-keyframes', function() {
+            close(false);
+            host.openKeyframes(anchor, first.value);
+          });
+        }
         if (!anim) first.setAttribute('list', suggestions.id);
         var times = row(card);
         ['duration', 'delay'].forEach(function(key) {
@@ -738,81 +815,11 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         Object.keys(custom).forEach(function(key, index) {
           select.options[presets.length + index].textContent = key + '…';
         });
-        if (cubic) drawCurve(card, cubic[1].split(',').map(Number), setTiming);
+        if (cubic) drawCurve(card, cubic[1].split(',').map(Number), setTiming, function(fn) { cancelDrag = fn; }, invalid);
         else if (presets.indexOf(mode) < 0) field(card, 'timing-function', timing, null, setTiming);
       });
     }
 
-    function drawCurve(parent, points, setTiming) {
-      // Inset the unit square vertically to show overshoot. Captured drags
-      // can continue beyond the drawing area.
-      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('width', '120');
-      svg.setAttribute('height', '120');
-      svg.setAttribute('data-motion-curve', '');
-      svg.style.cssText = 'display:block;margin:6px auto;touch-action:none;background:' + colors.surface;
-      parent.appendChild(svg);
-      function shape(tag, stroke) {
-        var n = document.createElementNS(svg.namespaceURI, tag);
-        n.setAttribute('stroke', stroke);
-        n.setAttribute('fill', 'none');
-        svg.appendChild(n);
-        return n;
-      }
-      var guides = shape('path', colors.textMuted), path = shape('path', colors.primary);
-      path.setAttribute('stroke-width', '2');
-      var handles = [], fields = row(parent);
-      function apply(live) { setTiming('cubic-bezier(' + points.join(', ') + ')', live); }
-      var numbers = ['x1', 'y1', 'x2', 'y2'].map(function(key, index) {
-        var f = field(fields, key, points[index], null, function(v) {
-          if (!v || !isFinite(+v)) return invalid();
-          points[index] = index % 2 ? +v : clamp(+v);
-          apply(false);
-        });
-        f.type = 'number';
-        f.step = '0.01';
-        f.style.fontFamily = ui.mono;
-        return f;
-      });
-      function paint() {
-        var coords = handles.map(function(h, i) {
-          var x = 6 + 108 * points[2 * i], y = 100 - 80 * points[2 * i + 1];
-          h.setAttribute('cx', x);
-          h.setAttribute('cy', y);
-          return x + ' ' + y;
-        });
-        guides.setAttribute('d', 'M6 100L' + coords[0] + 'M114 20L' + coords[1]);
-        path.setAttribute('d', 'M6 100C' + coords.join(' ') + ' 114 20');
-        numbers.forEach(function(f, i) { f.value = points[i]; });
-      }
-      [0, 2].forEach(function(index) {
-        var h = shape('circle', colors.primary);
-        handles.push(h);
-        h.setAttribute('fill', colors.primary);
-        h.setAttribute('r', '5');
-        h.style.cssText = 'cursor:grab;stroke:transparent;stroke-width:14px;pointer-events:all';
-        h.onmousedown = function(e) {
-          e.preventDefault();
-          var rect = svg.getBoundingClientRect();
-          function move(ev) {
-            points[index] = Math.round(clamp((ev.clientX - rect.left - 6) / 108) * 1000) / 1000;
-            points[index + 1] = Math.round((100 - ev.clientY + rect.top) / 80 * 1000) / 1000;
-            paint();
-            apply(true);
-          }
-          function stop() {
-            document.removeEventListener('mousemove', move);
-            document.removeEventListener('mouseup', end);
-            cancelDrag = null;
-          }
-          function end() { stop(); apply(false); }
-          cancelDrag = stop;
-          document.addEventListener('mousemove', move);
-          document.addEventListener('mouseup', end);
-        };
-      });
-      paint();
-    }
     try {
       if (!read()) return;
     } catch (err) {
@@ -870,5 +877,5 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     }
     return page;
   }
-  return { open: open, parse: parse, serialise: serialise };
+  return { drawCurve: drawCurve, open: open, parse: parse, serialise: serialise };
 });

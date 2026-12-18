@@ -204,6 +204,8 @@ var (
 
 	//go:embed style-editor-ext-clip.js
 	styleEditorClipJS string
+	//go:embed style-editor-ext-keyframes.js
+	styleEditorKeyframesJS string
 
 	//go:embed style-editor-ext-effects.js
 	styleEditorEffectsJS string
@@ -958,6 +960,7 @@ var styleEditorExtensions = map[string]string{
 	"effects":    styleEditorEffectsJS,
 	"grid-areas": styleEditorGridAreasJS,
 	"grid-place": styleEditorGridPlaceJS,
+	"keyframes":  styleEditorKeyframesJS,
 	"layout":     styleEditorLayoutJS,
 	"source":     styleEditorSourceJS,
 }

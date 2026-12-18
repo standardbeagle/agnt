@@ -3710,18 +3710,25 @@
         elements.length + ' element' + (elements.length !== 1 ? 's' : '') + '\n' +
         escapeHtml(attachment.summary || '');
       popup.appendChild(sketchInfo);
-    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') && attachment.data) {
-      // Style-edit / style-rule-edit preview - show diff of original -> current values
-      var styleInfo = document.createElement('div');
-      styleInfo.style.cssText = STYLES.attachmentPreviewElement;
-      var changes = attachment.data.changes || attachment.data.declarations || [];
-      var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
-      for (var ci = 0; ci < changes.length; ci++) {
-        var c = changes[ci];
-        lines.push(escapeHtml(c.property) + ': ' + (c.original ? escapeHtml(c.original) + ' \u2192 ' : '') + escapeHtml(c.current));
+    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule' || attachment.type === 'style-keyframes-edit') && attachment.data) {
+      if (attachment.type === 'style-keyframes-edit') {
+        var preview = document.createElement('div');
+        preview.style.cssText = STYLES.attachmentPreviewElement;
+        preview.textContent = formatStyleRuleEditBlock(attachment.data);
+        popup.appendChild(preview);
+      } else {
+        // Style-edit / style-rule-edit preview - show diff of original -> current values
+        var styleInfo = document.createElement('div');
+        styleInfo.style.cssText = STYLES.attachmentPreviewElement;
+        var changes = attachment.data.changes || attachment.data.declarations || [];
+        var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
+        for (var ci = 0; ci < changes.length; ci++) {
+          var c = changes[ci];
+          lines.push(escapeHtml(c.property) + ': ' + (c.original ? escapeHtml(c.original) + ' \u2192 ' : '') + escapeHtml(c.current));
+        }
+        styleInfo.innerHTML = lines.join('\n');
+        popup.appendChild(styleInfo);
       }
-      styleInfo.innerHTML = lines.join('\n');
-      popup.appendChild(styleInfo);
     } else if (attachment.type === 'audit' && attachment.data) {
       // Audit preview - show summary
       var auditInfo = document.createElement('div');
@@ -3786,7 +3793,7 @@
     if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
     else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
     else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') iconSvg = ICONS.styleEdit;
+    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule' || attachment.type === 'style-keyframes-edit') iconSvg = ICONS.styleEdit;
     icon.innerHTML = iconSvg;
     chip.appendChild(icon);
 
@@ -4136,6 +4143,19 @@
   function formatStyleRuleEditBlock(data) {
     var d = data || {};
     var lines = [];
+    if (d.type === 'style-keyframes-edit') {
+      var map = d.sourceMap || {};
+      var instruction = d.choice === 'fork' ? 'fork as ' + d.forkName + ' and update animation-name only on ' + d.selector : 'change the shared rule in place';
+      lines.push('style-keyframes-edit: @keyframes ' + d.name + ' — ' + instruction);
+      lines.push('  rule: ' + d.sheet + (d.ruleCount > 1 ? ' (last of ' + d.ruleCount + ')' : ''));
+      if (map.file) lines.push('  source: ' + map.file + ':' + map.line + ':' + map.column);
+      lines.push('  users: ' + d.users.join(', '));
+      if (d.selectors.length) lines.push('  selectors: ' + d.selectors.join(', '));
+      d.diff.forEach(function(line) { lines.push('  ' + line); });
+      d.notes.forEach(function(line) { lines.push('  note: ' + line); });
+      lines.push(d.css);
+      return lines.join('\n');
+    }
     var selector = d.selector || '';
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
@@ -4247,7 +4267,7 @@
           parts.push('- Sketch `' + att.id + '`: ' + att.summary);
         } else if (att.type === 'style-edit') {
           parts.push(formatStyleEditBlock(att.data));
-        } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule') {
+        } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule' || att.type === 'style-keyframes-edit') {
           parts.push(formatStyleRuleEditBlock(att.data));
         } else if (att.type === 'audit') {
           // Format audit result as actionable markdown summary

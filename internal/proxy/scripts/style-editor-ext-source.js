@@ -145,6 +145,8 @@
       if (m.sourceRoot) path = m.sourceRoot.replace(/\/?$/, '/') + path.replace(/^\.\//, '');
       path = path.replace(/^webpack:\/\/[^/]*\//, '').replace(/^\.\//, '');
       var result = { kind: 'sourcemap', file: path, line: hit.line + 1, column: hit.column + 1 };
+      // A keyframes prelude names an at-rule. It has no selector to recover.
+      if (ctx.rule && ctx.rule.type === 7) return result;
       var content = m.sourcesContent && m.sourcesContent[hit.index];
       if (typeof content === 'string') {
         // Mask the entire file first: the mapping may follow a multiline comment.
@@ -659,6 +661,11 @@
       }
 
       function mapChange(ch, el, slot) {
+        if (ch.keyframeContext) {
+          var context = ch.keyframeContext;
+          if (!sheets.has(context.sheet)) sheets.set(context.sheet, {});
+          return then(locationFor(context), function(m) { return m || miss(noMap); });
+        }
         var source = ch.source || {};
         var pseudo = /^:/.test(ch.scope) ? ch.scope : '';
         var rule = ch.kind === 'new-rule' ? ch.evidence && ch.evidence.rule : ch.rule;

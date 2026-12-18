@@ -73,7 +73,7 @@
 
   var STRUCTURED_PROPERTIES = {
     'filter': true, 'backdrop-filter': true, 'transform': true,
-    'transition': true, 'animation': true,
+    'transition': true, 'animation': true, 'animation-name': true,
     'box-shadow': true,
     'text-shadow': true,
     'background-image': true, 'clip-path': true, 'mask-image': true,
@@ -295,7 +295,7 @@
       var re = state.ruleEdits[ri];
       if (re && !re.attached && !re.converted) total++;
     }
-    return total;
+    return total + pendingKeyframes().length;
   }
 
   function activeSelection() {
@@ -471,9 +471,39 @@
   // and queueResize so undo restores the previous override and move note.
   // savedOff keeps disabled functions available after Attach clears the queue.
   // watchMenu owns dismissal and refresh after history navigation.
+  function pendingKeyframes() {
+    return extensions && extensions.keyframes ? extensions.keyframes.pending() : [];
+  }
+
+  function openKeyframes(anchor, name) {
+    var el = state.selectedElement;
+    Promise.all([loadExtension('keyframes'), loadExtension('effects')]).then(function(apis) {
+      if (anchor.isConnected && el === state.selectedElement) apis[0].open(anchor, name, apis[1]);
+    }, function() { /* loadExtension already displayed the error */ });
+  }
+
   function extensionHost() {
     return {
       overlayZ: SE_Z.panel - 1, parseColor: parseColor, formatColor: formatRgbOrRgba,
+      openKeyframes: openKeyframes, scopedOid: scopedOid,
+      keyframeNotice: function(text) { showNotice('warning', 'Keyframes', text); },
+      keyframeBlocked: function(el, property) {
+        return el.style.getPropertyPriority(property) === 'important' || hasAnyImportantRuleForElement(el, property);
+      },
+      keyframeAllowed: function() {
+        return !state.editTarget && activeSelection().length === 1 && editScopeLabel() === 'inline' &&
+          !(state.frameClient && state.frameClient.active) && !isElementLockedByFrame(state.selectedElement);
+      },
+      recordKeyframes: function(step) {
+        state.history.push({ id: nextHistoryId(), keyframes: step });
+        state.redo = [];
+        updateAttachButton();
+      },
+      resetKeyframes: function(record) {
+        state.history = state.history.filter(function(e) { return !e.keyframes || e.keyframes.record !== record || e.attached; });
+        state.redo = state.redo.filter(function(e) { return !e.keyframes || e.keyframes.record !== record; });
+        updateAttachButton();
+      },
       ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
@@ -3829,7 +3859,7 @@
     'Effects': [
       'opacity', 'box-shadow', 'transform', 'transition', 'filter',
       'clip-path', 'mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-mode',
-      'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
+      'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'animation-name', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
     ]
   };
 
@@ -3899,7 +3929,7 @@
     // Some CSSOM implementations only enumerate set properties.
     ['position','top','right','bottom','left','gap','flex-direction','flex-wrap','justify-content',
       'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
-      'transition','animation','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode'].forEach(function(prop) {
+      'transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode'].forEach(function(prop) {
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
@@ -6779,6 +6809,7 @@
         }
       }
     }
+    if (extensions.keyframes) css += extensions.keyframes.previewCSS();
     el.textContent = css;
   }
 
@@ -7248,7 +7279,9 @@
           return { element: item.element, change: {
             kind: 'revert', selector: selector, property: ch.property, scope: ch.scope || 'inline',
             original: ch.current, current: original, source: ch.source,
-            fixedNote: ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
+            fixedNote: ch.forkName ? 'Revert the keyframes fork on ' + selector + ': restore animation-name ' +
+              ch.name + ' in place of ' + ch.forkName + ' and remove @keyframes ' + ch.forkName + ' if unused.' :
+              ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
               ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
               'Revert the change you sent for ' + selector + ': put ' + ch.property +
               ' back from ' + ch.current + ' to ' + original + '.'
@@ -8070,6 +8103,13 @@
     }
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.keyframes) {
+      if (!entry.keyframes.restore(false)) { state.history.push(entry); return false; }
+      state.redo.push(entry);
+      updateAttachButton();
+      if (entry.attached) warnUndoneOnPageOnly('The keyframes edit', entry);
+      return true;
+    }
     if (entry.requests) {
       for (var qi = 0; qi < entry.requests.length; qi++) {
         var item = entry.requests[qi];
@@ -8619,6 +8659,12 @@
     }
     var r = state.redo.pop();
     if (!r) return false;
+    if (r.keyframes) {
+      if (!r.keyframes.restore(true)) { state.redo.push(r); return false; }
+      state.history.push(r);
+      updateAttachButton();
+      return true;
+    }
     if (r.requests) {
       if (r.kind === 'remove' && (!r.element.isConnected || !isInSelection(r.element))) {
         showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
@@ -19521,6 +19567,7 @@
     if (property === 'clip-path') return { type: 'clip' };
     if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
     if (/^(transform(-origin)?|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
+    if (property === 'animation-name') return { type: 'keyframes' };
     if (/^(transition|animation)$/.test(property)) return { type: 'motion' };
     var v = (value || '').trim();
 
@@ -19612,6 +19659,14 @@
     var detected = detectControlType(property, value);
 
     switch (detected.type) {
+      case 'keyframes':
+        var wrap = document.createElement('div');
+        wrap.style.cssText = ui.row;
+        wrap.appendChild(TextInput(value, onChange)).style.minWidth = '0';
+        var edit = wrap.appendChild(ui.button('Edit keyframes'));
+        edit.setAttribute('data-keyframes-button', '');
+        edit.onclick = function() { openKeyframes(edit); };
+        return wrap;
       case 'clip': case 'filter': case 'transform': case 'motion':
         return EffectControl(property, value, onChange, detected.type);
       case 'font':
@@ -20014,6 +20069,7 @@
       sendFrameBarrier('reset');
       return;
     }
+    if (extensions.keyframes) extensions.keyframes.resetAll();
     restoreMoves();
     state.history = state.history.filter(function(entry) { return !(entry.requests && entry.kind === 'move'); });
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
@@ -20779,6 +20835,7 @@
       ledger.changes.forEach(function(ch) { mapOne(ch, ledger.element); });
     });
     pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
+    pendingKeyframes().forEach(function(record) { mapOne(record, null); });
     if (!pending.length && mapper) mapper.prove();
     refreshSourceRows();
     if (!pending.length) return;
@@ -20891,6 +20948,7 @@
       endMainFrameSession({ closeResponsive: true });
     }
     attachPending();
+    if (extensions.keyframes) extensions.keyframes.dispose();
     layersOpen = false;
     restoreMoves();
     var hadSelection = !!state.selectedElement;
@@ -21316,6 +21374,7 @@
       return null;
     }
 
+    if (pendingKeyframes().length) return extensions.keyframes.block(pendingKeyframes()[0]);
     var blocks = buildGroupedAttachments(false);
     if (blocks.length === 0) {
       var rRes = buildRuleEditAttachments(false);
@@ -21358,7 +21417,7 @@
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
     var pendingRules = pendingRuleEdits();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0 && !pendingKeyframes().length) return;
 
     var totalChanges = totalPendingChanges();
     var indicator = window.__devtool_indicator;
@@ -21373,6 +21432,21 @@
     var wait = mapPendingSources(true);
     var blocks = buildGroupedAttachments(gone);
     var ruleRes = buildRuleEditAttachments(true);
+    pendingKeyframes().forEach(function(record) {
+      var block = extensions.keyframes.block(record);
+      ruleRes.attachments.push(block);
+      state.history.forEach(function(entry) {
+        if (entry.keyframes && entry.keyframes.record === record && !entry.attached) {
+          entry.keyframes.attached = true;
+          entry.attached = true;
+          entry.sent = [{ element: record.el, selector: block.selector, change: {
+            property: '@keyframes ' + block.name, original: record.original, current: block.css,
+            forkName: block.forkName, name: block.name
+          } }];
+        }
+      });
+      record.attach();
+    });
     var attachedRuleIds = {};
     for (var ari = 0; ari < ruleRes.includedRuleEdits.length; ari++) {
       ruleRes.includedRuleEdits[ari].attached = true;
@@ -21478,7 +21552,7 @@
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
     var pendingRules = pendingRuleEdits();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0 && !pendingKeyframes().length) return;
     var goneCount = 0;
     var n = totalPendingChanges();
     for (var i = 0; i < pendingLedgers.length; i++) {

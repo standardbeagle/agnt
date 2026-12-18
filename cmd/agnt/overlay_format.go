@@ -242,7 +242,7 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 		case "style-edit":
 			b.WriteString("\n" + formatStyleEditAttachment(att))
 
-		case "style-rule-edit", "style-new-rule":
+		case "style-rule-edit", "style-new-rule", "style-keyframes-edit":
 			b.WriteString("\n" + formatStyleRuleEditAttachment(att))
 
 		case "error":
@@ -1434,9 +1434,51 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	return b.String()
 }
 
+func formatKeyframesEdit(data map[string]interface{}) string {
+	var edit struct {
+		Name, Selector, Sheet, Choice, ForkName, CSS string
+		RuleCount                                    int
+		SourceMap                                    struct {
+			File         string
+			Line, Column int
+		}
+		Users, Selectors, Diff, Notes []string
+	}
+	raw, err := json.Marshal(data)
+	if err != nil || json.Unmarshal(raw, &edit) != nil {
+		return "style-keyframes-edit: unreadable attachment\n"
+	}
+	instruction := "change the shared rule in place"
+	if edit.Choice == "fork" {
+		instruction = "fork as " + edit.ForkName + " and update animation-name only on " + edit.Selector
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "style-keyframes-edit: @keyframes %s — %s\n  rule: %s", edit.Name, instruction, edit.Sheet)
+	if edit.RuleCount > 1 {
+		fmt.Fprintf(&b, " (last of %d)", edit.RuleCount)
+	}
+	if m := edit.SourceMap; m.File != "" {
+		fmt.Fprintf(&b, "\n  source: %s:%d:%d", m.File, m.Line, m.Column)
+	}
+	b.WriteString("\n  users: " + strings.Join(edit.Users, ", "))
+	if len(edit.Selectors) > 0 {
+		b.WriteString("\n  selectors: " + strings.Join(edit.Selectors, ", "))
+	}
+	for _, line := range edit.Diff {
+		b.WriteString("\n  " + line)
+	}
+	for _, note := range edit.Notes {
+		b.WriteString("\n  note: " + note)
+	}
+	return b.String() + "\n" + edit.CSS + "\n"
+}
+
 // formatStyleRuleEditAttachment renders a style-rule-edit attachment identically
 // to indicator.js's formatStyleRuleEditBlock (invariant I4).
 func formatStyleRuleEditAttachment(att attachmentInfo) string {
+	if getStr(att.RawData, "type") == "style-keyframes-edit" || att.Type == "style-keyframes-edit" {
+		return formatKeyframesEdit(att.RawData)
+	}
 	var b strings.Builder
 	re := att.StyleRuleEdit
 	selector := att.Selector

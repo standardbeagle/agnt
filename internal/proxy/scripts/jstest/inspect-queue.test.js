@@ -6,6 +6,7 @@
 // The state-consistency sweep walks every edit kind through every step and
 // checks those three agree after each one.
 
+import { clockFor } from './keyframes-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { loadModules, shipped, moduleOrder, withLazyEditor} from './load-bundle.js';
@@ -156,6 +157,33 @@ async function reselectTo(t, id) {
 // Every edit kind: how to make it, the property and scope it lands in, the
 // value, and how to read whether the page shows it.
 const KINDS = [
+  ...[false, true].map(shared => ({
+    name: 'keyframes ' + (shared ? 'fork' : 'in place'), keyframes: true, value: '0%: opacity 1 → 0.6',
+    beforeOpen(t) {
+      const style = t.win.document.createElement('style');
+      style.textContent = '@keyframes pulse { from { opacity: 1 } to { opacity: 0 } } ' +
+        (shared ? '.card' : '#a') + ' { animation-name:pulse }';
+      t.win.document.head.appendChild(style);
+      t.keyRule = style.sheet.cssRules[0];
+      clockFor(t.win, t.el('a'));
+    },
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-effects.js'));
+      t.win.eval(shipped('style-editor-ext-keyframes.js'));
+      t.panel().querySelector('[data-keyframes-button]').click();
+      await tick();
+    },
+    make(t) {
+      const field = t.panel().querySelector('[data-keyframes-editor] [aria-label="opacity"]');
+      field.value = '0.6';
+      field.dispatchEvent(new t.win.Event('change'));
+    },
+    reset: t => t.panel().querySelector('[data-keyframes-reset]'),
+    shows(t) {
+      expect(t.keyRule.cssRules[0].style.opacity).toBe('1');
+      return scoped(t).includes('opacity: 0.6;');
+    },
+  })),
   ...[false, true].map(copy => ({
     reset: t => t.panel().querySelector('[data-changed-strip] [data-undo-move]'),
     name: copy ? 'layout move with a copy' : 'layout move with CSS order',
@@ -554,6 +582,11 @@ const KINDS = [
 ];
 
 function queued(t, k, el) {
+  if (k.keyframes) {
+    const block = t.se.attachChanges();
+    if (block) return { current: block.diff[0] };
+    return undefined;
+  }
   if (k.isRuleEdit) {
     return t.se.getRuleEdits().find((r) => !r.attached && !r.converted && r.property === k.prop);
   }
@@ -563,6 +596,13 @@ function queued(t, k, el) {
   return list.find((c) => c.property === k.prop && c.scope === k.scope);
 }
 function attachedChange(t, k) {
+  if (k.keyframes) {
+    const a = t.attached.find(x => x.type === 'style-keyframes-edit');
+    if (!a) return null;
+    expect(a.data.choice).toBe(k.name.split(' ').slice(1).join(' '));
+    expect(a.data.css).toContain('opacity: 0.6;');
+    return { current: a.data.diff[0] };
+  }
   for (const a of t.attached) {
     const c = (a.data.changes || a.data.declarations || []).find((x) => x.property === k.prop && x.scope === k.scope);
     if (c) return c;
@@ -618,7 +658,9 @@ function agree(t, k, want, step) {
     expect(q, `${label}: the queue no longer holds it`).toBeUndefined();
     expect(a, `${label}: nothing attached`).toBeNull();
   } else if (want === 'attached') {
-    expect(k.shows(t), `${label}: the page shows it`).toBe(true);
+    // Keyframe playback is session-only. Attach closes it and restores the original.
+    expect(k.shows(t), `${label}: expected page state`).toBe(!k.keyframes);
+    if (k.keyframes) expect(t.el('a').getAnimations()[0].animationName).toBe('pulse');
     expect(q, `${label}: out of the queue`).toBeUndefined();
     expect(a && a.current, `${label}: the attachment carries it`).toBe(k.value);
   }

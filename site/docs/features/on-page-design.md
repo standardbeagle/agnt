@@ -309,6 +309,33 @@ there's no hover state or a reduced-motion rule applies. Preview leaves your
 change queue alone. When the page uses separate properties, the AI sees
 which ones you changed.
 
+### Keyframes
+
+Select one visible element in the base style. Choose **Edit keyframes** on
+its **animation-name** row or inside an **animation** layer. If several
+rules define that name, Inspect identifies the last matching rule and its
+stylesheet. A sheet the browser cannot read can prevent Inspect from
+verifying the rule. In that case the editor explains why it is read-only.
+
+Select a diamond to jump to its stop. Drag it or type an offset to move it.
+Click the track to add a stop, or scrub to a time and choose **+ Add stop**.
+**Duplicate** copies all the selected stop's declarations. Use the remove
+button on the stop or beside a single property to delete it. Type a CSS
+property and value to add another. **Outgoing easing** controls the segment
+starting at this stop. Choose a preset, drag the cubic Bézier handles, or
+edit a `steps()` or `linear()` function as text.
+
+Scrub, play or loop one forward cycle at quarter, half or normal speed.
+The preview uses a temporary name on the selected element. Closing the
+editor restores its playback and keeps your edits ready to attach.
+
+Review **Used by** before sending. With multiple users, Inspect suggests
+**Fork** so the AI gives this element a separate animation. **Edit in place**
+asks the AI to update the shared rule. **Apply to the rule** also changes
+that rule on the live page for everyone using it. Undo reverses that step.
+The attachment includes the CSS, changes by stop and any warnings about
+transform lists that could interpolate unexpectedly.
+
 ### Layers
 
 Choose **Layers** beside **Re-select** to see the path from the page body to
@@ -538,8 +565,7 @@ why. Your AI gets the same explanation with the edit.
   document order instead.
 - Layout moves work on one element at a time, in the base style.
 - Matrix and 3D transforms are shown read-only in the transform editor and
-  edited as text. `@keyframes` rules are not edited; an animation's name,
-  timing and playback are.
+  edited as text.
 - `clip-path`, `mask` and `mix-blend-mode` take typed values.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.
