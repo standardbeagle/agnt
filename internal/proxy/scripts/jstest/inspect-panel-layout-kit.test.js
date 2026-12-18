@@ -11,6 +11,8 @@ async function openEditor(property, kind, value, extension) {
   a.getClientRects = () => [{ width: 120, height: 80 }];
   const q = selector => rt.root.querySelector(selector);
   if (extension) rt.win.__devtool_style_editor_ext_src[extension] = '/editor.js';
+  // The transform editor delegates its 3D layers to the transform3d extension.
+  if (property === 'transform') rt.win.__devtool_style_editor_ext_src.transform3d = '/transform3d.js';
   rt.se.open(a);
   q('#__devtool-style-content').getBoundingClientRect = () => ({left: 20, top: 80, width: 358, height: 500, right:378, bottom:580});
   const trigger = q(`[data-property-control="${property}"] [data-${kind}-button]`);
@@ -20,6 +22,12 @@ async function openEditor(property, kind, value, extension) {
     rt.win.eval(shipped(`style-editor-ext-${extension}.js`));
     await rt.se._loadExtension(extension);
     await Promise.resolve();
+    if (property === 'transform') {
+      rt.win.eval(shipped('style-editor-ext-transform3d.js'));
+      await rt.se._loadExtension('transform3d');
+      await Promise.resolve();
+      await Promise.resolve();
+    }
   }
   return q;
 }
