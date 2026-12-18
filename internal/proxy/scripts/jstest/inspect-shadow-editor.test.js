@@ -535,7 +535,7 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
 
     // Step 2: Reorder layer 0 down
     const firstId = pop.querySelectorAll('[data-shadow-layer]')[0].getAttribute('data-shadow-layer');
-    press(t.win, pop.querySelector(`[data-shadow-down="${firstId}"]`));
+    pop.querySelector(`[data-shadow-down="${firstId}"]`).dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
     const afterReorder = el.style.getPropertyValue('box-shadow');
     expect(afterReorder.startsWith('0 8px 24px 2px rgba(0, 0, 0, 0.2)')).toBe(true);
 
@@ -548,7 +548,7 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
     const lastId = pop.querySelectorAll('[data-shadow-layer]')[2].getAttribute('data-shadow-layer');
     const action = pop.querySelector('[data-shadow-remove]');
     expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
-    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
+    expect(pop.querySelector('[data-popover-close]').style.width).toBe('28px');
     press(t.win, pop.querySelector(`[data-shadow-remove="${lastId}"]`));
     expect(pop.querySelectorAll('[data-shadow-layer]')).toHaveLength(2);
 
@@ -595,7 +595,7 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
     ]);
 
     // Reorder the off layer down to index 1 -> survives by id with updated index
-    press(t.win, pop.querySelector(`[data-shadow-down="${id0}"]`));
+    pop.querySelector(`[data-shadow-down="${id0}"]`).dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
     expect(t.se.getChanges()[0].layersOff).toEqual([
       { id: id0, css: '0 2px 4px rgba(0, 0, 0, 0.1)', index: 1 },
     ]);

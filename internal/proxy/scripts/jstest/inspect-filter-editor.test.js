@@ -62,7 +62,7 @@ it('keeps locked functions and whitespace, toggles and reorders, with exact undo
   t.q('[data-filter-close]').click();
   await t.open();
   t.q('[data-filter-toggle]').click();
-  t.q('[data-filter-down]').click();
+  t.q('[data-filter-drag]').dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
   expect(t.change().current).toMatch(/^blur\(2px\) url\(#soft\)/);
   t.se.undo();
   t.se.undo();
@@ -169,11 +169,22 @@ it('refuses an adjustment when the preview path stops working', async () => {
   expect(t.change()).toBeUndefined();
 });
 
-it('gives layer actions and Close matching 24px buttons', async () => {
+it('uses a switch and a keyboard accessible grip for each function', async () => {
   const { q } = await boot('#a{filter:blur(1px) blur(2px)}');
-  for (const attr of ['filter-up', 'filter-down', 'filter-remove', 'popover-close']) {
-    const button = q('[data-' + attr + ']');
-    expect([button.style.width, button.style.height]).toEqual(['24px', '24px']);
-    expect(button.style.cssText).toBe(q('[data-filter-up]').style.cssText);
-  }
+  expect(q('[data-filter-drag]').draggable).toBe(true);
+  const toggle = () => q('[data-filter-toggle][role=switch]');
+  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  toggle().click();
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+  expect(q('[data-ui-kit=layer-body]').style.display).toBe('none');
+});
+
+it('changes an angle unit in the nested menu without closing the filter', async () => {
+  const t = await boot('#a{filter:hue-rotate(90deg)}');
+  t.q('[data-filter-editor] [data-unit-button]').click();
+  t.q('[data-unit-option=turn]').click();
+  expect(t.change().current).toBe('hue-rotate(0.25turn)');
+  expect(t.q('[data-filter-editor]')).toBeTruthy();
+  t.se.undo();
+  expect(t.change()).toBeUndefined();
 });

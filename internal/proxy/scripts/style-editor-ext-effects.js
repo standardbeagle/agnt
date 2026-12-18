@@ -146,32 +146,54 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     parent.appendChild(el);
     return el;
   }
-  var control = 'box-sizing:border-box;min-width:0;max-width:100%;font:inherit;color:inherit;background:' +
-    colors.surface + ';border:1px solid ' + colors.border + ';border-radius:4px;padding:4px';
+  var ui = host.ui;
   function row(parent) {
-    return node(parent, 'div', '', 'display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:4px 0');
+    return node(parent, 'div', '', ui.row + 'flex-wrap:wrap');
   }
   function button(parent, text, title, attr, fn) {
-    var b = node(parent, 'button', text, control + ';cursor:pointer');
-    b.type = 'button';
+    var b = parent.appendChild(ui.button(text));
+    if (parent.getAttribute('data-ui-kit') === 'toolbar') b.style.height = '24px';
     b.title = title;
-    if (/-(up|down|remove)$/.test(attr)) host.styleIconButton(b);
     b.setAttribute('aria-label', title);
     b.setAttribute('data-' + attr, '');
     b.onclick = fn;
     return b;
   }
   function field(parent, key, value, options, change) {
-    var label = node(parent, 'label', '', 'display:flex;flex:1 1 90px;flex-direction:column;gap:2px;min-width:0');
-    node(label, 'span', key, 'font-size:11px;color:' + colors.textMuted);
-    var f = node(label, options ? 'select' : 'input', '', control + ';width:100%');
+    var toolbar = parent.getAttribute('data-ui-kit') === 'toolbar';
+    var label = node(parent, 'div', '', ui.stack + 'gap:2px;flex:1 1 calc(50% - 4px)');
+    if (!toolbar) label.appendChild(ui.caption(key));
+    var dim = /^(duration|delay|x|y|blur)$/.test(key) && dimension(value);
+    var f;
+    if (dim && dim.unit) {
+      var time = /^(duration|delay)$/.test(key);
+      var units = time ? ['ms', 's'] : ['px', 'em', 'rem', 'vw', 'vh'];
+      if (units.indexOf(dim.unit) < 0) units.push(dim.unit);
+      var integrated = label.appendChild(ui.field({
+        label: key, value: dim.value, text: true, unit: dim.unit, units: units,
+        onUnit: function(u) {
+          if (u !== dim.unit) change((time ? millis(value) / (u === 's' ? 1000 : 1) : ui.convertUnit(dim.value, dim.unit, u, key)) + u);
+        }
+      }));
+      integrated.style.flex = 'none';
+      f = integrated.input;
+    } else {
+      f = node(label, options ? 'select' : 'input', '', ui.control + 'width:100%');
+      f.value = value;
+      if (toolbar) f.style.height = '24px';
+    }
+    f.setAttribute('aria-label', key);
     f.setAttribute('data-effect-field', key);
     if (options) {
       if (options.indexOf(value) < 0) options = options.concat([value]);
       options.forEach(function(opt) { node(f, 'option', opt).value = opt; });
+      f.value = value;
     }
-    f.value = value;
-    f.onchange = function() { if (f.value !== String(value)) change(f.value.trim()); };
+    f.onchange = function() {
+      var v = f.value.trim();
+      if (dim && dim.unit && v && isFinite(Number(v))) v += dim.unit;
+      if (v !== String(value)) change(v);
+    };
     f.onkeydown = function(e) { if (e.key === 'Enter') f.blur(); };
     return f;
   }
@@ -207,22 +229,18 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
 
   function open(kind, prop, anchor, input, onChange, fallback) {
     var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
-    var items, longhands, dragging, cancelDrag, restoreLive, restoreReplay, release;
+    var items, longhands, cancelDrag, restoreLive, restoreReplay, release;
     var stack = window.__devtoolOverlayStack, stackId = 'style-editor-effects';
     var pop = document.createElement('div');
     pop.setAttribute('data-' + kind + '-editor', '');
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', prop + ' editor');
-    pop.style.cssText = 'position:fixed;box-sizing:border-box;width:320px;max-height:380px;overflow:auto;' +
-      'padding:10px;border-radius:8px;font:12px/1.4 system-ui;overflow-wrap:anywhere;background:' + colors.surface +
-      ';color:' + colors.text + ';border:1px solid ' + colors.border + ';box-shadow:0 6px 20px #0003;z-index:' + (host.SE_Z.panel + 1);
-    var head = row(pop);
-    node(head, 'strong', prop, 'flex:1');
-    host.popoverClose(head, close).setAttribute('data-' + kind + '-close', '');
+    var tools = ui.popover(pop, prop, close);
+    pop.querySelector('[data-popover-close]').setAttribute('data-' + kind + '-close', '');
     var notice = node(pop, 'div');
     notice.setAttribute('role', 'status');
     notice.setAttribute('data-' + kind + '-editor-notice', '');
-    var body = node(pop, 'div');
+    var body = ui.body(pop);
 
     function restore() {
       if (restoreLive) restoreLive();
@@ -231,6 +249,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       restoreReplay = null;
     }
     function close(focus) {
+      if (pop._closeUnitMenu) pop._closeUnitMenu(false);
       if (cancelDrag) cancelDrag();
       restore();
       document.removeEventListener('mousedown', outside, true);
@@ -246,7 +265,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (path.indexOf(pop) < 0 && path.indexOf(anchor) < 0) close(false);
     }
     function escape(e) {
-      if (e && e.key !== 'Escape') return;
+      if (e && (e.key !== 'Escape' || pop._closeUnitMenu)) return;
       if (e) e.stopImmediatePropagation();
       if (cancelDrag || restoreLive) {
         if (cancelDrag) cancelDrag();
@@ -305,6 +324,12 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           });
           items.push({ fields: fields });
         }
+        var primary = prop === 'animation' ? 'name' : 'property';
+        var saved = host.savedOff(prop + '-' + primary);
+        if (saved.length && saved[0].active === longhands[primary].join(', ')) {
+          if (saved[0].empty) items = [];
+          saved.forEach(function(item) { items.splice(item.index, 0, item); });
+        }
       } else {
         var res = check(prop);
         if (!res.ok) return fail(res.notice);
@@ -312,6 +337,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         items = res.parsed;
         input.setCommittedValue(res.sourceValue);
         var disabled = change ? change.layersOff || [] : host.savedOff(prop);
+        if (kind === 'motion' && disabled.length && res.sourceValue === 'none') items = [];
         disabled.forEach(function(off) {
           var layer = parse(prop, off.css)[0];
           layer.off = true;
@@ -332,13 +358,17 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (longhands) {
         // CSS cycles shorter lists. Materialise repetitions only for a
         // changed column, preserving unused trailing values on field edits.
-        var keys = next.length && next.length !== items.length ? Object.keys(longhands) : [key];
+        var active = next.filter(function(item) { return !item.off; });
+        var primary = prop === 'animation' ? 'name' : 'property';
+        var restructure = !key || next.length !== items.length;
+        var keys = restructure ? Object.keys(longhands) : [key];
+        if (!active.length) keys = [primary];
         var edits = [];
         for (var i = 0; i < keys.length; i++) {
           var column = keys[i], old = longhands[column];
-          var values = next.map(function(item) { return item.fields[column]; });
-          if (column !== key && values.every(function(v, j) { return v === old[j % old.length]; })) continue;
-          if (items.length === next.length) values = values.concat(old.slice(items.length));
+          var values = active.map(function(item) { return item.fields[column]; });
+          if (active.length && column !== primary && column !== key && values.every(function(v, j) { return v === old[j % old.length]; })) continue;
+          if (key && items.length === next.length && active.length) values = values.concat(old.slice(active.length));
           p = prop + '-' + column;
           out = values.join(', ') || 'none';
           var checked = host.emitGuard(el, p, [{ raw: out }], out, guardOptions(p));
@@ -346,7 +376,18 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
             notice.textContent = checked.notice;
             return render();
           }
-          edits.push({ property: p, value: out });
+          var edit = { property: p, value: out };
+          // Keep disabled rows with the column that determines the layer
+          // count. Other columns still commit independently as before.
+          if (column === primary) {
+            var disabled = [];
+            next.forEach(function(item, index) {
+              if (item.off) disabled.push({ id: item.id, off: true, index: index, fields: item.fields,
+                active: out, empty: !active.length });
+            });
+            if (disabled.length || host.savedOff(p).length) edit.off = disabled;
+          }
+          edits.push(edit);
         }
         if (live) restoreLive = preview(el, p, out);
         else {
@@ -377,13 +418,13 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           prevRule: move.rule, before: move.rule, layersOff: off });
         return;
       }
-      items = next;
       input.setCommittedValue(out);
       var options = { commitStep: true };
-      if (kind !== 'motion' && prop !== 'transform-origin') {
+      if (prop !== 'transform-origin' && (kind !== 'motion' || off.length || items.some(function(item) { return item.off; }))) {
         options.layersOff = options.shadowModel = off;
         options.prevShadowModel = host.savedOff(prop);
       }
+      items = next;
       onChange(out, options);
       render();
     }
@@ -395,9 +436,11 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     }
     function render() {
       body.textContent = '';
+      tools.textContent = '';
       if (kind === 'motion') renderMotion();
       else if (prop === 'transform-origin') renderOrigin();
       else renderFunctions();
+      tools.style.display = tools.childElementCount ? 'flex' : 'none';
       if (pop.isConnected) {
         // Undo and multi-selection refresh rebuild the panel row.
         if (!anchor.isConnected) {
@@ -422,12 +465,35 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       }
       field(body, 'origin', items[0].raw, null, function(v) { replace(0, v); });
     }
-    function cardFor(item) {
-      var card = node(body, 'div', '', 'border-top:1px solid ' + colors.border + ';margin-top:6px;padding-top:5px');
+    function cardFor(item, i, title, fixed, primary) {
       if (!item.id) item.id = 'effect-' + (++seq);
-      card.setAttribute('data-' + kind + '-layer', item.id);
-      card.setAttribute('data-' + kind + '-on', String(!item.off));
-      return card;
+      var card = body.appendChild(ui.layerCard({
+        title: title, on: !item.off,
+        grip: fixed ? null : { index: i, count: items.length, move: function(from, to) {
+          var next = items.slice();
+          next.splice(to, 0, next.splice(from, 1)[0]);
+          write(next);
+        } },
+        toggle: function() {
+          var next = copy(items);
+          next[i].off = !item.off;
+          write(next);
+        },
+        remove: function() {
+          write(items.filter(function(_, j) { return i !== j; }), false, primary);
+        }
+      }));
+      var prefix = 'data-' + kind + '-';
+      card.setAttribute(prefix + 'layer', item.id);
+      card.setAttribute(prefix + 'on', String(!item.off));
+      card.toggle.setAttribute(prefix + 'toggle', '');
+      card.removeButton.setAttribute(prefix + 'remove', '');
+      if (card.grip) {
+        card.grip.setAttribute(prefix + 'drag', item.id);
+        card.grip.setAttribute(prefix + 'up', '');
+        card.grip.setAttribute(prefix + 'down', '');
+      }
+      return card.body;
     }
     function renderFunctions() {
       var individual = /^(translate|rotate|scale)$/.test(prop);
@@ -441,7 +507,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         return;
       }
       if (!individual || !items.length) {
-        var addRow = row(body);
+        var addRow = tools;
         var pick = individual ? null : field(addRow, 'function', Object.keys(menu)[0], Object.keys(menu), function() {});
         button(addRow, '+ Add', 'Add function', kind + '-add', function() {
           var name = individual ? prop : pick.value;
@@ -449,42 +515,17 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           write(items.concat(parse(prop, raw)));
         });
       }
-      function reorder(from, to) {
-        if (from === to || from < 0 || to < 0 || to >= items.length) return;
-        var next = items.slice();
-        next.splice(to, 0, next.splice(from, 1)[0]);
-        write(next);
-      }
       items.forEach(function(item, i) {
-        var card = cardFor(item), bar = row(card);
+        var card = cardFor(item, i, item.name, individual);
         var name = item.name, fn = name.toLowerCase();
         var args = individual ? item.raw : item.raw.slice(item.raw.indexOf('(') + 1, -1).trim();
         function update(value, live) {
           replace(i, individual ? value : name + '(' + value + ')', live);
         }
-        if (!individual) {
-          var grip = node(bar, 'span', '⠿', 'cursor:grab;font-size:16px');
-          grip.draggable = true;
-          grip.title = 'Drag to reorder';
-          grip.setAttribute('data-' + kind + '-drag', item.id);
-          card.ondragstart = function(e) {
-            dragging = i;
-            if (e.dataTransfer) e.dataTransfer.setData('text/plain', item.id);
-          };
-          card.ondragover = function(e) { e.preventDefault(); };
-          card.ondragend = function() { dragging = null; };
-          card.ondrop = function(e) {
-            e.preventDefault();
-            if (typeof dragging === 'number') reorder(dragging, i);
-            dragging = null;
-          };
-        }
-        node(bar, 'strong', name, 'flex:1');
-        if (!individual && items.length > 1) {
-          button(bar, '↑', 'Move up', kind + '-up', function() { reorder(i, i - 1); }).disabled = !i;
-          button(bar, '↓', 'Move down', kind + '-down', function() { reorder(i, i + 1); }).disabled = i === items.length - 1;
-        }
         function locked() {
+          var layer = card.parentNode;
+          layer.toggle.remove();
+          layer.removeButton.remove();
           node(card, 'code', item.raw);
           node(card, 'div', 'Kept as written; edit in the text row.');
         }
@@ -516,9 +557,9 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
             var unit = fn === 'blur' ? 'px' : fn === 'hue-rotate' ? 'deg' : '%';
             var factor = !d.unit && unit === '%' ? 100 : 1;
             if (d.unit && d.unit !== unit) unit = d.unit;
-            var max = fn === 'blur' ? 50 : fn === 'hue-rotate' ? 360 : /^(brightness|contrast|saturate)$/.test(fn) ? 300 : 100;
-            numberControl(card, fn, d.value * factor, unit, 0, max, function(v, live) {
-              update(factor === 100 ? String(v / 100) : v + unit, live);
+            var max = fn === 'blur' ? 50 : fn === 'hue-rotate' ? ui.turns[unit] || 360 : /^(brightness|contrast|saturate)$/.test(fn) ? 300 : 100;
+            numberControl(card, fn, d.value * factor, unit, 0, max, function(v, live, selected) {
+              update(factor === 100 ? String(v / 100) : v + (selected || unit), live);
             });
           }
         } else {
@@ -529,11 +570,11 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           values.forEach(function(v, index) {
             var dim = dimension(v), angle = /^(rotate|skew)/.test(fn);
             var unit = dim.unit || (angle ? 'deg' : /^translate/.test(fn) ? 'px' : '');
-            var range = angle ? (unit === 'turn' ? 1 : unit === 'rad' ? 6.29 : 360) : /^scale/.test(fn) ? 5 : 200;
+            var range = angle ? ui.turns[unit] || 360 : /^scale/.test(fn) ? 5 : 200;
             numberControl(fields, fn === 'rotate' ? 'angle' : index || /y$/.test(fn) ? 'y' : 'x',
-              dim.value, unit, -range, range, function(n, live) {
+              dim.value, unit, -range, range, function(n, live, selected) {
                 var next = values.slice();
-                next[index] = n + unit;
+                next[index] = n + (selected || unit);
                 update(next.join(individual ? ' ' : ', '), live);
               });
           });
@@ -543,15 +584,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
             });
           }
         }
-        var eye = button(bar, item.off ? '◌ Off' : '◉ On', 'Toggle ' + name, kind + '-toggle', function() {
-          var next = copy(items);
-          next[i].off = !item.off;
-          write(next);
-        });
-        eye.setAttribute('aria-pressed', String(!item.off));
-        button(bar, '×', 'Remove ' + name, kind + '-remove', function() {
-          write(items.filter(function(_, j) { return i !== j; }));
-        });
       });
     }
     function invalid() {
@@ -559,25 +591,25 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       render();
     }
     function numberControl(parent, key, value, unit, min, max, change) {
-      var wrap = node(parent, 'div', '', 'display:flex;align-items:center;gap:4px;flex:1 1 130px;min-width:0');
-      var slider = node(wrap, 'input', '', 'min-width:0;width:55%;accent-color:' + colors.primary);
-      slider.type = 'range';
-      slider.min = min;
-      slider.max = max;
-      slider.step = max < 10 ? 0.01 : 0.1;
-      slider.value = value;
-      slider.setAttribute('aria-label', key);
+      var units = ui.turns[unit] ? Object.keys(ui.turns) : /^(px|rem|em|vw|vh)$/.test(unit) ? ['px', 'rem', 'em', 'vw', 'vh'] : null;
+      var wrap = parent.appendChild(ui.sliderField({
+        caption: kind === 'transform' ? key : '', units: units,
+        onUnit: function(u) {
+          if (u !== unit) change(ui.convertUnit(value, unit, u, prop), false, u);
+        },
+        label: key, value: value, unit: unit, min: min, max: max, step: max < 10 ? 0.01 : 0.1,
+        onInput: function(v) { change(Number(v), true); }
+      }));
+      var slider = wrap.slider, num = wrap.field.input;
       slider.setAttribute('data-' + kind + '-slider', key);
-      var num = field(wrap, key, value, null, function(v) {
-        if (!v || !isFinite(Number(v))) return invalid();
-        change(kind === 'filter' ? Math.max(min, Math.min(max, Number(v))) : Number(v));
-      });
-      num.type = 'number';
-      num.step = 'any';
+      num.setAttribute('data-effect-field', key);
       num.setAttribute('data-' + kind + '-field', key);
       if (kind === 'filter') { num.min = min; num.max = max; }
-      node(wrap, 'span', unit);
-      slider.oninput = function() { num.value = slider.value; change(Number(slider.value), true); };
+      num.onchange = function() {
+        if (!num.value || !isFinite(Number(num.value))) return invalid();
+        change(kind === 'filter' ? Math.max(min, Math.min(max, Number(num.value))) : Number(num.value));
+      };
+      num.onkeydown = function(e) { if (e.key === 'Enter') num.blur(); };
       slider.onchange = function() { change(Number(slider.value)); };
       slider.onpointercancel = function() { restore(); render(); };
     }
@@ -585,7 +617,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function renderMotion() {
       var anim = prop === 'animation', primary = anim ? 'name' : 'property';
       var page = pageMotion(el);
-      var bar = row(body);
+      var bar = tools;
       button(bar, 'Preview', 'Preview ' + prop, 'motion-preview', function() {
         restore();
         notice.textContent = '';
@@ -624,7 +656,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       button(bar, '+ Add', 'Add ' + prop, 'motion-add', function() {
         var layer = motionLayer(prop, anim ? 'none 1s' : 'opacity 200ms');
         var next = items.slice();
-        if (next.length === 1 && next[0].fields[primary] === 'none') next = [];
+        if (next.length === 1 && !next[0].off && next[0].fields[primary] === 'none') next = [];
         if (longhands) {
           Object.keys(longhands).forEach(function(key) {
             if (key !== primary) layer.fields[key] = longhands[key][next.length % longhands[key].length];
@@ -634,7 +666,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         write(next.concat([layer]), false, primary);
       });
       if (page.reduced) node(body, 'div', 'A prefers-reduced-motion: reduce rule matches this element.');
-      node(body, 'small', longhands ? 'Editing individual longhands' : 'Editing the ' + prop + ' shorthand');
+      body.appendChild(ui.caption(longhands ? 'Editing individual longhands' : 'Editing the ' + prop + ' shorthand'));
       var suggestions = node(body, 'datalist');
       suggestions.id = 'motion-properties-' + (++seq);
       ['all', 'opacity', 'transform', 'color', 'background-color', 'box-shadow', 'filter',
@@ -642,7 +674,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         node(suggestions, 'option').value = v;
       });
       items.forEach(function(item, i) {
-        var card = cardFor(item), line = row(card);
+        var card = cardFor(item, i, item.fields[primary], false, primary), line = row(card);
         function set(key, value, live) {
           if (!validMotionField(key, value)) return invalid();
           var next = copy(items);
@@ -665,9 +697,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         }
         var first = field(line, primary, item.fields[primary], anim ? page.names : null, function(v) { set(primary, v); });
         if (!anim) first.setAttribute('list', suggestions.id);
-        button(line, '×', 'Remove layer', 'motion-remove', function() {
-          write(items.filter(function(_, j) { return j !== i; }), false, primary);
-        });
         var times = row(card);
         ['duration', 'delay'].forEach(function(key) {
           field(times, key, item.fields[key], null, function(v) { set(key, v); });
@@ -727,7 +756,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         });
         f.type = 'number';
         f.step = '0.01';
-        f.parentNode.style.flexBasis = '50px';
+        f.style.fontFamily = ui.mono;
         return f;
       });
       function paint() {
@@ -746,7 +775,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         handles.push(h);
         h.setAttribute('fill', colors.primary);
         h.setAttribute('r', '5');
-        h.style.cursor = 'grab';
+        h.style.cssText = 'cursor:grab;stroke:transparent;stroke-width:14px;pointer-events:all';
         h.onmousedown = function(e) {
           e.preventDefault();
           var rect = svg.getBoundingClientRect();

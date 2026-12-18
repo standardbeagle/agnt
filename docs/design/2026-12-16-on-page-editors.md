@@ -317,6 +317,19 @@ In v1 a multi-selection opening Show at this width narrows to the primary elemen
 
 ### 2.0 Shared base
 
+#### Visual system
+
+The popover kit in `style-editor.js` is exposed as `host.ui`. It supplies
+`popoverHeader`, `toolbar`, `layerCard`, `field`, `sliderField`, `iconButton`,
+`segmented` and `caption`. Labels use system sans with a 13/12/11px scale for
+titles, values and captions. Tabular numbers and suffixes share a 12/16px
+monospace baseline. Fields are 28px tall. Cards have 8px padding and gaps,
+6px corners and a 24px grip. Drag the grip or press Alt+Up/Down to reorder.
+A 30×18px switch inside a 30×24px button hides the disabled item's fields.
+Shadow offsets, blur and spread occupy two columns.
+
+#### Editing contracts
+
 **Tokenizer.** One CSS tokenizer (CSS Syntax Level 3) feeds one parser per editor. Idents keep their case: custom property names and grid line names are case-sensitive.
 
 **Guard on open, on the element itself, against the page's own value.** No clone is inserted, so sibling selectors, ids, observers and grid context are untouched.
@@ -647,6 +660,17 @@ The width is chosen and then verified.
 
 ## 5. Panel layout
 
+### Visual system
+
+The §2.0 kit uses a 40px header with one 28px Close or Back button, a 36px
+action strip and a scrolling body with 12px padding. Popovers have 10px
+corners. Controls use a 24px minimum target and a 2px primary focus ring.
+The kit uses `TOKENS.colors` with darker control borders (`#8795A8`) and
+captions (`#59677B`). Grid areas reserves the 45px footer height below
+Children so the final row can scroll fully into view.
+
+### Sizing and placement
+
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
 **Panel height.** The panel is at most 70vh tall and never taller than the room under its top (8 px margin), so its footer (Attach) stays in the window wherever it is placed. Its top is kept at least 240 px above the window's bottom.
@@ -671,7 +695,7 @@ The width is chosen and then verified.
 - otherwise above;
 - if neither fits, as a sheet filling the content area down to the footer.
 
-Every menu and popover aligns with both edges of the content box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
+Editors align with both edges of the content box. The unit list stays 72–96px wide and aligns to the trigger’s right edge within that box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
 
 Grid areas keeps **Assign children** in a sticky footer. Like the other popovers it shows **Close** in the header or **← Back** in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
 
@@ -1016,7 +1040,7 @@ their position, and are omitted from the page value. An empty list emits
 ### Filter
 
 Both `filter` and `backdrop-filter` have an ordered list with a drag grip,
-move buttons, an on/off control and removal. The add menu offers blur
+an on/off switch and removal. The add menu offers blur
 (0–50px), brightness, contrast and saturate (0–300%), grayscale, invert,
 opacity and sepia (0–100%), hue-rotate (0–360deg) and drop-shadow. Unitless
 ratios display as percentages. Drop-shadow uses the text-shadow parser for

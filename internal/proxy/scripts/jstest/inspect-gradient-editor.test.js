@@ -502,10 +502,10 @@ describe('E3: controls, single-step history, exact undo, empty-start defaults, a
     expect(s6).toContain('repeating-linear-gradient(45deg, rgb(255, 0, 0) 10%, rgb(0, 0, 255) 90%), linear-gradient(180deg,');
 
     // Step 7: Remove the added gradient layer
-    const action = pop.querySelector('[data-gradient-layer-remove]');
+    const action = pop.querySelector('[data-gradient-layer-editor] [data-gradient-layer-remove]');
     expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
-    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
-    press(t.win, pop.querySelector('[data-gradient-layer-remove]'));
+    expect(pop.querySelector('[data-popover-close]').style.width).toBe('28px');
+    press(t.win, pop.querySelector('[data-gradient-layer-editor] [data-gradient-layer-remove]'));
     const s7 = el.style.getPropertyValue('background-image');
     expect(pop.querySelectorAll('[data-gradient-tab]')).toHaveLength(1);
     expect(s7).toBe(s5);
@@ -556,7 +556,7 @@ describe('E3: controls, single-step history, exact undo, empty-start defaults, a
     expect(pop.querySelector('[data-gradient-interpolation]').value).toBe('in oklch');
 
     // Reorder gradient layer 1 later (swaps with gradient layer 2); url() stays at index 0
-    press(t.win, pop.querySelector('[data-gradient-layer-next]'));
+    pop.querySelector('[data-gradient-layer-next]').dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
     const reordered = el.style.getPropertyValue('background-image');
     expect(reordered.startsWith('url("https://example.com/a.png"), linear-gradient(45deg,')).toBe(true);
     expect(reordered).toContain('linear-gradient(in oklch, rgb(255, 0, 0) 10%, 30%, rgb(0, 0, 255) 50% 70%)');
@@ -669,4 +669,28 @@ describe('E3: controls, single-step history, exact undo, empty-start defaults, a
     expect(t.popover()).toBeNull();
     expect(t.panel()).not.toBeNull();
   });
+});
+
+it('previews a stop slider and restores its full card after a toggle', async () => {
+  const t = await boot();
+  const el = t.el('a');
+  t.se.open(el);
+  press(t.win, t.gradBtn());
+  const pop = t.popover();
+  const slider = pop.querySelector('[data-gradient-stop-inspector] input[type=range]');
+  slider.value = '25';
+  slider.dispatchEvent(new t.win.Event('input'));
+  expect(el.style.backgroundImage).toContain('25%');
+  expect(t.se.getChanges()).toHaveLength(0);
+  slider.dispatchEvent(new t.win.Event('change'));
+  expect(t.se.getChanges()[0].current).toContain('25%');
+  undo(t);
+  expect(t.se.getChanges()).toHaveLength(0);
+  press(t.win, pop.querySelector('[data-gradient-stop-bar]'));
+  const added = el.style.backgroundImage;
+  const toggle = () => pop.querySelector('[data-gradient-stop-toggle="1"]');
+  toggle().click();
+  expect(el.style.backgroundImage).not.toBe(added);
+  toggle().click();
+  expect(el.style.backgroundImage).toBe(added);
 });

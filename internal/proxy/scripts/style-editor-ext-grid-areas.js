@@ -2,6 +2,7 @@
 // complete rectangle edit passes both validation and the browser preview.
 window.__devtool_style_editor_ext_register('grid-areas', function(host) {
   'use strict';
+  var ui = host.ui;
   var grid = host.grid;
   var property = 'grid-template-areas';
   var colors = host.TOKENS.colors;
@@ -79,9 +80,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
   }
 
   function button(parent, text, action) {
-    var el = node(parent, 'button', text, 'font:inherit;cursor:pointer;border-radius:4px;padding:3px 6px;border:1px solid ' +
-      colors.border + ';color:' + colors.text + ';background:' + colors.surfaceAlt);
-    el.type = 'button';
+    var el = parent.appendChild(ui.button(text));
     if (action) el.addEventListener('click', action);
     return el;
   }
@@ -141,27 +140,25 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
   function open(anchor) {
     var target = host.selectedElement(), panel = host.panel();
     var rows, committed, overlay, drag, brush = '.', pending = new WeakMap(), names = [];
-    var line = 'display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:5px 0';
+    var line = ui.row + 'flex-wrap:wrap;gap:4px;flex:none';
     grid.menu(close, refresh);
-    var pop = node(panel, 'div', '', 'position:fixed;box-sizing:border-box;width:330px;height:410px;max-height:100%;display:flex;flex-direction:column;' +
-      'padding:9px;z-index:' + (host.SE_Z.panel + 1) + ';background:' + colors.surface + ';color:' + colors.text +
-      ';border:1px solid ' + colors.border + ';border-radius:8px;box-shadow:0 6px 20px #0003;font:12px/1.4 system-ui');
+    var pop = node(panel, 'div');
     pop.setAttribute('data-grid-areas-editor', '1');
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', 'Grid areas');
-    pop._closeMenu = close;
-    var head = node(pop, 'div', '', line + ';justify-content:space-between');
-    node(head, 'strong', 'Grid areas');
-    host.popoverClose(head, close);
-    head.style.flexShrink = '0';
+    pop._closeMenu = function() { close(true); };
+    var form = ui.popover(pop, 'Grid areas', close);
+    pop.style.height = '410px';
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
-    var body = node(pop, 'div', '', 'flex:1;min-height:0;overflow:auto;overscroll-behavior:contain');
-    body.setAttribute('data-popover-scroll', '');
-    var footer = node(pop, 'div', '', line + ';position:sticky;bottom:0;flex:none;background:' + colors.surface);
+    var body = ui.body(pop);
+    var footer = node(pop, 'div', '', line + ';position:sticky;bottom:0;box-sizing:border-box;height:45px;' +
+      'padding:8px 12px;border-top:1px solid ' + colors.border + ';background:' + colors.surface);
+    body.style.paddingBottom = footer.style.height;
+    footer.setAttribute('data-area-footer', '');
     var actions = node(footer, 'div');
 
-    function close() {
+    function close(restoreFocus) {
       if (!pop) return;
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('pointerup', finish, true);
@@ -173,6 +170,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       pop.remove();
       pop = null;
       grid.menu(null, null);
+      if (restoreFocus && anchor.isConnected) anchor.focus();
     }
 
     function outside(e) {
@@ -192,6 +190,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         if (!check.ok || check.parsed.rows.some(function(row) { return row.length !== check.parsed.rows[0].length; })) {
           if (check.ok) message.textContent = 'Rows must have the same number of cells. Edit the areas as text.';
           body.textContent = '';
+          form.textContent = '';
           actions.textContent = '';
           if (overlay) overlay.remove();
           rows = null;
@@ -203,6 +202,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
           if (!r || !c) {
             if (overlay) overlay.remove();
             body.textContent = '';
+            form.textContent = '';
             actions.textContent = '';
             message.textContent = 'Track sizes are unavailable. Edit the areas as text.';
             rows = null;
@@ -331,13 +331,15 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
 
     function children(boxes, invalid) {
       if (!target.children.length) return;
-      node(body, 'strong', 'Children');
+      var list = body.appendChild(ui.layerCard({ title: 'Children' }));
+      list.style.marginTop = '8px';
       var selects = [];
       Array.prototype.forEach.call(target.children, function(child, i) {
         var current = getComputedStyle(child).getPropertyValue('grid-area') || 'auto';
-        var label = node(body, 'label', '', line);
+        var label = node(list.body, 'label', '', ui.row);
+        label.setAttribute('data-area-child-row', i);
         node(label, 'span', host.safeGenerateSelector(child) + ' · ' + current, 'flex:1;overflow-wrap:anywhere');
-        var select = node(label, 'select', '', 'max-width:45%');
+        var select = node(label, 'select', '', ui.control + 'max-width:45%');
         select.setAttribute('data-area-child', i);
         node(select, 'option', 'Keep current').value = '';
         Object.keys(boxes).filter(validName).forEach(function(name) { node(select, 'option', name).value = name; });
@@ -400,6 +402,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       var info = analyse(rows), invalid = info.errors.length > 0;
       var left = matrix ? matrix.scrollLeft : 0;
       body.textContent = '';
+      if (form.parentNode !== pop) body.appendChild(form);
       actions.textContent = '';
       var chips = node(body, 'div', '', line);
       Object.keys(info.boxes).forEach(function(name) { if (names.indexOf(name) < 0) names.push(name); });
@@ -411,8 +414,11 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         if (name !== '.') chip.style.borderBottom = '3px solid hsl(' + hue(name) + ',60%,43%)';
         else chip.title = 'Clear cells';
       });
-      var form = node(body, 'div', '', line);
-      var input = node(form, 'input', '', 'min-width:0;flex:1;padding:3px');
+      form.textContent = '';
+      var field = form.appendChild(ui.field({ text: true, label: 'New area name', value: '' }));
+      var input = field.input;
+      input.style.textAlign = 'left';
+      input.style.fontFamily = 'inherit';
       input.placeholder = 'Area name';
       input.setAttribute('aria-label', 'New area name');
       function addName() {
@@ -436,7 +442,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       if (r && c && Math.max(r.length, c.length) > grid.limit) {
         node(body, 'div', 'Overlay capped at ' + grid.limit + ' tracks per axis for ' + r.length + ' × ' + c.length + ' tracks.');
       }
-      matrix = node(body, 'div', '', 'display:grid;gap:3px;overflow:auto;padding:3px;touch-action:none;user-select:none;' +
+      matrix = node(body, 'div', '', 'display:grid;flex:none;gap:4px;overflow:auto;padding:4px;touch-action:none;user-select:none;' +
         'grid-template-columns:repeat(' + rows[0].length + ',minmax(38px,1fr));grid-auto-rows:34px');
       rows.forEach(function(row, y) {
         row.forEach(function(_, x) {
@@ -464,7 +470,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       drawMatrix();
       edgeControls('rows', rows.length, invalid);
       edgeControls('columns', rows[0].length, invalid);
-      node(body, 'p', 'Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.');
+      body.appendChild(ui.caption('Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.'));
       children(info.boxes, invalid);
       matrix.scrollLeft = left;
       body.scrollTop = scroll;
@@ -482,6 +488,12 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.push('grid-areas', close);
     refresh();
     host.placeMenu(anchor, pop, panel);
+    // In a short sheet let the tools scroll away to leave room for a
+    // complete child row plus the footer clearance at the end of the list.
+    if (body.clientHeight && body.clientHeight < 96) {
+      body.insertBefore(form, body.firstChild);
+      form.style.margin = '-12px -12px 0';
+    }
   }
 
   return { open: open, restorePlacement: restorePlacement, parse: parse, serialise: serialise, analyse: analyse };

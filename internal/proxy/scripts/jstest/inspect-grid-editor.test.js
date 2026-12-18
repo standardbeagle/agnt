@@ -740,7 +740,7 @@ describe('E4: single-step history, exact undo/redo, and list editor operations',
     // Step 5: Remove track 2 -> '[MainStart] 200px minmax(0, 1fr) [GridEnd]'
     const action = pop.querySelector('[data-grid-track-remove]');
     expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
-    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
+    expect(pop.querySelector('[data-popover-close]').style.width).toBe('28px');
     press(t.win, pop.querySelector('[data-grid-track-remove="2"]'));
     const s5 = el.style.getPropertyValue('grid-template-columns');
     expect(s5).toBe('[MainStart] 200px minmax(0, 1fr) [GridEnd]');
@@ -977,4 +977,22 @@ it('offers the same unit menu for fit-content limits', async () => {
   press(t.win, t.popover().querySelector('[data-grid-track-fit-unit][data-unit-button]'));
   press(t.win, t.root.querySelector('[data-unit-option="%"]'));
   expect(t.el('intrinsic').style.gridTemplateColumns).toContain('fit-content(200%)');
+});
+
+it('keeps disabled tracks through a reorder, reopen and undo', async () => {
+  const t = await boot();
+  const el = t.el('lenFr');
+  t.se.open(el);
+  press(t.win, t.gridBtn());
+  const find = attr => t.popover().querySelector('[data-grid-track-' + attr + ']');
+  find('toggle').click();
+  expect(el.style.gridTemplateColumns).toBe('1fr');
+  find('drag').dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true }));
+  t.popover().querySelector('[data-popover-close]').click();
+  press(t.win, t.gridBtn());
+  find('toggle="1"').click();
+  expect(el.style.gridTemplateColumns).toBe('1fr 200px');
+  t.se.undo();
+  expect(el.style.gridTemplateColumns).toBe('1fr');
+  expect(find('toggle="1"').getAttribute('aria-checked')).toBe('false');
 });

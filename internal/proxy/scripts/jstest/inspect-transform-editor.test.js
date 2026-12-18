@@ -39,7 +39,7 @@ it('keeps units, changes order by drag, and restores disabled layers', async () 
   t.edit('x', '3');
   expect(t.change().current).toBe('translate(3rem, 30%) rotate(.5turn)');
   const layers = t.root.querySelectorAll('[data-transform-layer]');
-  layers[0].dispatchEvent(new t.win.Event('dragstart'));
+  layers[0].querySelector('[data-transform-drag]').dispatchEvent(new t.win.Event('dragstart'));
   layers[1].dispatchEvent(new t.win.Event('drop'));
   expect(t.change().current).toBe('rotate(.5turn) translate(3rem, 30%)');
   t.q('[data-transform-toggle]').click();

@@ -143,3 +143,19 @@ it('shows only the timing selector for presets and the matching editor for funct
   expect(t.q('[data-motion-curve]')).toBeNull();
   expect(custom()).toBeNull();
 });
+
+it('moves and switches longhand layers with their timing columns', async () => {
+  const t = await boot('#a{transition-property:opacity, color;transition-duration:2s, 3s}');
+  t.q('[data-motion-drag]').dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true }));
+  expect(t.el.style.transitionProperty).toBe('color, opacity');
+  expect(t.el.style.transitionDuration).toBe('3s, 2s');
+  t.q('[data-motion-toggle]').click();
+  expect(t.el.style.transitionProperty).toBe('opacity');
+  expect(t.el.style.transitionDuration).toBe('2s');
+  t.q('[data-motion-close]').click();
+  await t.open();
+  expect(t.q('[data-motion-on=false]')).toBeTruthy();
+  t.q('[data-motion-toggle]').click();
+  expect(t.el.style.transitionProperty).toBe('color, opacity');
+  expect(t.el.style.transitionDuration).toBe('3s, 2s');
+});

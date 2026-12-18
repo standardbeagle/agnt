@@ -14,12 +14,15 @@ package proxy
 // jsdom has no layout, so this is only proven here.
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +32,7 @@ const popoverBoundsPage = `<!DOCTYPE html>
   body { margin: 0; padding: 40px; font-family: sans-serif; }
   #grid { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: "left right" "bottom bottom"; gap: 8px; width: 420px; padding: 12px;
     background: linear-gradient(90deg, #fde68a, #a7f3d0); box-shadow: 0 2px 6px rgba(0,0,0,.3);
-    font-size: 18px; font-weight: 600; filter: blur(0.5px) saturate(120%); transform: rotate(1deg);
+    font-size: 18px; font-weight: 600; filter: blur(0.5px) saturate(120%) hue-rotate(15deg); transform: rotate(1deg);
     transition: opacity 200ms ease; }
 </style></head><body>
 <div id="grid"><div>One</div><div>Two</div><div>Three</div><div>Four</div></div>
@@ -102,6 +105,17 @@ var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
 if (m.hasAttribute('data-grid-areas-editor')) {
   var assign = m.querySelector('[data-area-assign]');
+  var body = m.querySelector('[data-popover-scroll]');
+  var children = m.querySelectorAll('[data-area-child-row]');
+  var footer = m.querySelector('[data-area-footer]');
+  if (!body || !footer || !children.length) problems.push('missing scroll body or grid children');
+  else {
+    body.scrollTop = body.scrollHeight;
+    var child = rect(children[children.length - 1]), visible = rect(body);
+    if (child.b <= child.t || child.t < visible.t - e || child.b > visible.b + e ||
+        child.l < visible.l - e || child.r > visible.r + e || child.b > rect(footer).t + e)
+      problems.push('last child clipped at end: ' + JSON.stringify({row: child, body: visible}));
+  }
   if (!assign) problems.push('missing Assign children');
   else {
     var b = rect(assign);
@@ -111,7 +125,10 @@ if (m.hasAttribute('data-grid-areas-editor')) {
 }
 if (mr.t < cr.t - e) problems.push('top ' + mr.t.toFixed(1) + ' above the content box ' + cr.t.toFixed(1) + ' (over the title bar / Edit menu)');
 if (mr.b > cr.b + e) problems.push('bottom ' + mr.b.toFixed(1) + ' below the content box ' + cr.b.toFixed(1));
-if (Math.abs(mr.l - cr.l) > 1 || Math.abs(mr.r - cr.r) > 1) problems.push('edges differ from the content box by more than 1px');
+if (m.hasAttribute('data-unit-menu')) {
+  if (mr.l < cr.l - e || mr.r > cr.r + e || mr.r - mr.l < 72 - e || mr.r - mr.l > 96 + e)
+    problems.push('unit menu must fit inside the content box at 72–96px');
+} else if (Math.abs(mr.l - cr.l) > 1 || Math.abs(mr.r - cr.r) > 1) problems.push('edges differ from the content box by more than 1px');
 if (mr.l < pr.l - e || mr.r > pr.r + e) problems.push('outside the panel horizontally');
 if (mr.t < -e || mr.l < -e || mr.b > cw.innerHeight + e || mr.r > cw.innerWidth + e) problems.push('outside the viewport');
 if (mr.b - mr.t < 20) problems.push('collapsed height ' + (mr.b - mr.t));
@@ -275,5 +292,55 @@ func TestE2E_Inspect_EditorsOpenOnTransitionedProperties(t *testing.T) {
 		evalJSON(ctx, t, `return __i.page('card').getAttribute('style');`, &style)
 		require.NoError(t, err, "%s editor opened on a transitioned property (row notice %q)", c.prop, notice)
 		require.Equal(t, "color: red;", style, "%s: the probe left the inline style as it was", c.prop)
+	}
+}
+
+// A DOM Range on an input itself measures no text. Ask Chrome for the
+// native editor's shadow root so both measurements use rendered glyphs.
+func TestE2E_Inspect_FilterUnitBaselines(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, popoverBoundsPage, "grid")
+	const fields = `__i.panel().querySelectorAll('[data-filter-editor] [data-filter-field]')`
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){
+	  var cw = __i.cw(), se = cw.__devtool_style_editor;
+	  if (se.isOpen()) se.close();
+	  se.open(cw.document.getElementById('grid'));
+	  __i.panel().querySelector('[data-property-control="filter"] [data-filter-button]').click();
+	  })()`, nil), cdp.Poll(fields+".length === 3", nil, cdp.WithPollingTimeout(10*time.Second))))
+	for i, unit := range []string{"px", "%", "deg"} {
+		var field *runtime.RemoteObject
+		var bottoms []float64
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf("%s[%d]", fields, i), &field), cdp.ActionFunc(func(ctx context.Context) error {
+			node, err := dom.DescribeNode().WithObjectID(field.ObjectID).WithDepth(1).WithPierce(true).Do(ctx)
+			if err != nil {
+				return err
+			}
+			if len(node.ShadowRoots) == 0 {
+				return fmt.Errorf("missing native input text for %s", unit)
+			}
+			root, err := dom.ResolveNode().WithBackendNodeID(node.ShadowRoots[0].BackendNodeID).Do(ctx)
+			if err != nil {
+				return err
+			}
+			return cdp.CallFunctionOn(`function(unit) {
+			    var doc = this.ownerDocument, input = this.host;
+			    var suffix = input.closest('[data-ui-kit=field]').querySelector('[data-ui-kit=suffix]');
+			    if (!suffix || suffix.textContent !== unit) throw Error('Missing suffix ' + unit);
+			    function bottom(root) {
+			      var walker = doc.createTreeWalker(root, 4), text;
+			      while ((text = walker.nextNode())) {
+			        var range = doc.createRange();
+			        range.selectNodeContents(text);
+			        var r = range.getBoundingClientRect();
+			        if (r.height && r.width) return r.bottom;
+			      }
+			      throw Error('Missing rendered text for ' + unit);
+			    }
+			    return [bottom(this), bottom(suffix)];
+			  }`, &bottoms, func(p *runtime.CallFunctionOnParams) *runtime.CallFunctionOnParams {
+				return p.WithObjectID(root.ObjectID)
+			}, unit).Do(ctx)
+		})))
+		require.Len(t, bottoms, 2)
+		require.InDelta(t, bottoms[0], bottoms[1], 1, "filter %s input and suffix text bottoms", unit)
 	}
 }
