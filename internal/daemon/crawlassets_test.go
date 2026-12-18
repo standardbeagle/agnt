@@ -134,11 +134,16 @@ func TestCrawlAssets_ReportListsEachFetch(t *testing.T) {
 type assetGuardSocket struct {
 	scriptedGuardSocket
 	sentDisposition chan struct{}
+	waitSends       int // messages sent before the last event is read (default 3)
 }
 
 func (s *assetGuardSocket) WriteJSON(v any) error {
 	err := s.scriptedGuardSocket.WriteJSON(v)
-	if len(s.sent) == 3 {
+	want := s.waitSends
+	if want == 0 {
+		want = 3
+	}
+	if len(s.sent) == want {
 		close(s.sentDisposition)
 	}
 	return err
@@ -216,9 +221,12 @@ func TestCrawlAssets_TargetOverrideAndProxyQuery(t *testing.T) {
 func TestCrawlAssets_RedirectDisposition(t *testing.T) {
 	g := guardedCrawl("http://app.test", func(raw string) { t.Errorf("blocked %s", raw) }, func(reason string) { t.Fatal(reason) })
 	g.assets = newCrawlAssets(&fakeAssetFetcher{asset: proxy.StaticAsset{Status: 301, Location: "https://cdn.test/new.css", AllowOrigin: "*"}})
-	socket := &scriptedGuardSocket{events: []string{
+	// Hold the final read until the asset worker has answered, so serve's
+	// shutdown cannot cancel the fetch first.
+	socket := &assetGuardSocket{sentDisposition: make(chan struct{}), waitSends: 2, scriptedGuardSocket: scriptedGuardSocket{events: []string{
 		`{"method":"Fetch.requestPaused","params":{"requestId":"a","resourceType":"Stylesheet","request":{"url":"https://cdn.test/old.css","method":"GET"}}}`,
-	}}
+		`{"id":2,"result":{}}`,
+	}}}
 	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
 	require.Len(t, socket.sent, 2)
 	require.JSONEq(t, `{"id":2,"method":"Fetch.fulfillRequest","params":{"requestId":"a","responseCode":301,"responseHeaders":[{"name":"Location","value":"https://cdn.test/new.css"},{"name":"Access-Control-Allow-Origin","value":"*"}]}}`, socket.sent[1])
