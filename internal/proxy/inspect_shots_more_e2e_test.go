@@ -76,12 +76,31 @@ func requirePaletteClearOfSiblings(t *testing.T, ctx context.Context, id string)
 
 func TestE2E_Inspect_PaletteClearOfSiblingCards(t *testing.T) {
 	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
-	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function() {
-	  var cw = __i.cw();
-	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:1040, y:20, w:380}));
-	  cw.__devtool_style_editor.open(__i.page('c1'));
-	})()`, nil), cdp.Poll(`!!__i.croot().querySelector('#__devtool-palette')`, nil)))
-	requirePaletteClearOfSiblings(t, ctx, "c1")
+	for _, id := range []string{"c1", "hero"} {
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function() {
+		  var cw = __i.cw();
+		  if (cw.__devtool_style_editor.isOpen()) cw.__devtool_style_editor.close();
+		  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:1040, y:20, w:380}));
+		  cw.__devtool_style_editor.open(__i.page(%q));
+		})()`, id), nil), cdp.Poll(`!!__i.croot().querySelector('#__devtool-palette')`, nil)))
+		var covered []string
+		evalJSON(ctx, t, fmt.Sprintf(`var target = __i.page(%q), doc = target.ownerDocument;
+		  var p = __i.croot().querySelector('#__devtool-palette').getBoundingClientRect();
+		  if (__i.cw().__devtool_style_editor.getSelection()[0] !== target) return ['wrong selection'];
+		  if (!p.width || !p.height) return ['empty palette'];
+		  function overlaps(r) {
+		    return r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top;
+		  }
+		  var hits = ['c2','c3'].filter(function(id) { return overlaps(__i.page(id).getBoundingClientRect()); });
+		  var walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT), range = doc.createRange(), n;
+		  while ((n = walker.nextNode())) {
+		    if (!n.data.trim() || target.contains(n) || __i.cw().__devtool_page.isAgntNode(n.parentElement)) continue;
+		    range.selectNodeContents(n);
+		    if (Array.from(range.getClientRects()).some(overlaps)) hits.push(n.data);
+		  }
+		  return hits;`, id), &covered)
+		require.Empty(t, covered, "palette for #%s covers cards or text", id)
+	}
 }
 
 func TestE2E_Inspect_EditorShotsMore(t *testing.T) {

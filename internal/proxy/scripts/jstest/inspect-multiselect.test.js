@@ -851,8 +851,8 @@ describe('Multi-select quick palette positioning', () => {
     expect(pal, 'premise broken: missing palette').not.toBeNull();
     const left = parseFloat(pal.style.left);
     const top = parseFloat(pal.style.top);
-    const width = pal.offsetWidth || parseFloat(pal.style.width) || 240;
-    const height = pal.offsetHeight || 44;
+    const width = pal.offsetWidth || parseFloat(pal.querySelector('[data-palette-bank]').style.width);
+    const height = pal.offsetHeight || 80;
     return { left, top, width, height, right: left + width, bottom: top + height };
   }
 
@@ -865,6 +865,7 @@ describe('Multi-select quick palette positioning', () => {
     t.win.innerWidth = 1280;
     t.win.innerHeight = 800;
 
+    for (const node of t.win.document.body.children) stubBox(node, 0, 0, 0, 0);
     // 1. Prefer below the union: c1 and c2 sit side by side at top=20..100.
     // Single-select placement (right of c1 at x=228) would cover c2 (x=240..440).
     const r1 = stubBox(t.el('c1'), 20, 20, 200, 80);
@@ -882,7 +883,8 @@ describe('Multi-select quick palette positioning', () => {
     expect(pBelow.right).toBeLessThanOrEqual(1280);
     expect(pBelow.bottom).toBeLessThanOrEqual(800);
 
-    // 2. No room below union -> prefer above the union.
+    // 2. No room below or beside the union.
+    stubBox(t.el('c3'), 445, 600, 800, 200);
     const r1Bot = stubBox(t.el('c1'), 20, 680, 200, 100);
     const r2Bot = stubBox(t.el('c2'), 240, 680, 200, 100);
     t.se.setSelection([t.el('c1'), t.el('c2')]);
@@ -894,6 +896,7 @@ describe('Multi-select quick palette positioning', () => {
     expect(overlaps(pAbove, r2Bot)).toBe(false);
     expect(pAbove.top).toBeGreaterThanOrEqual(0);
 
+    stubBox(t.el('c3'), 0, 0, 0, 0);
     // 3. Neither below nor above fits -> place to the side of the union.
     const r1Tall = stubBox(t.el('c1'), 300, 10, 200, 380);
     const r2Tall = stubBox(t.el('c2'), 300, 400, 200, 390);
@@ -910,45 +913,30 @@ describe('Multi-select quick palette positioning', () => {
     expect(pSide.bottom).toBeLessThanOrEqual(800);
   });
 
-  it('places palette at the viewport edge farthest from the union when no position avoids every selected rect', async () => {
+  it('docks within the panel on a dense page and expands over its content', async () => {
     const t = await boot();
-    t.win.innerWidth = 1000;
-    t.win.innerHeight = 800;
-
-    // Top edge has the largest clearance (30px vs 0px on bottom/left/right), still < 44px palette height.
-    stubBox(t.el('c1'), 0, 30, 1000, 380);
-    stubBox(t.el('c2'), 0, 410, 1000, 390);
+    stubBox(t.el('c1'), 0, 0, 1000, 400);
+    stubBox(t.el('c2'), 0, 400, 1000, 400);
     t.se.open(t.el('c1'));
-    await tick(10);
+    const p = stubBox(t.panel(), 600, 20, 360, 500);
     t.se.setSelection([t.el('c1'), t.el('c2')]);
     await tick(10);
-
-    const pTop = palRect(t.root);
-    expect(pTop.top).toBe(0);
-    expect(pTop.left).toBeGreaterThanOrEqual(0);
-    expect(pTop.right).toBeLessThanOrEqual(1000);
-
-    // Bottom edge has the largest clearance (30px vs 0px on top/left/right).
-    stubBox(t.el('c1'), 0, 0, 1000, 380);
-    stubBox(t.el('c2'), 0, 380, 1000, 390);
-    t.se.setSelection([t.el('c1'), t.el('c2')]);
-    await tick(10);
-
-    const pBot = palRect(t.root);
-    expect(pBot.bottom).toBe(800);
-
-    // Left edge has the largest clearance (120px < 240px palette width, vs 0px on right/top/bottom).
-    stubBox(t.el('c1'), 120, 0, 880, 400);
-    stubBox(t.el('c2'), 120, 400, 880, 400);
-    t.se.setSelection([t.el('c1'), t.el('c2')]);
-    await tick(10);
-
-    const pLeft = palRect(t.root);
-    expect(pLeft.left).toBe(0);
+    const pal = t.root.querySelector('#__devtool-palette');
+    const pill = pal.querySelector('[data-palette-pill]');
+    const bank = pal.querySelector('[data-palette-bank]');
+    expect(pal.dataset.docked).toBe('inside');
+    expect(pill.style.height).toBe('32px');
+    expect(bank.style.visibility).toBe('hidden');
+    pill.click();
+    expect(bank.style.visibility).toBe('visible');
+    expect(parseFloat(pal.style.left) + 180 - parseFloat(bank.style.width)).toBeGreaterThanOrEqual(p.left);
+    expect(parseFloat(pal.style.top) + parseFloat(bank.style.top) + parseFloat(bank.style.maxHeight)).toBeLessThanOrEqual(p.bottom);
+    pill.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles:true, composed:true }));
+    expect(bank.style.visibility).toBe('hidden');
   });
 });
 
-it('scores sibling cards for single and multiple selections and docks opposite a blocking panel', async () => {
+it('rejects sibling cards for single and multiple selections and docks on a blocking panel', async () => {
   const { win, el, root, se } = await boot();
   win.innerWidth = 1000;
   win.innerHeight = 800;
@@ -959,16 +947,51 @@ it('scores sibling cards for single and multiple selections and docks opposite a
   se.open(el('c1'));
   await tick(10);
   const palette = () => root.querySelector('#__devtool-palette').style;
-  expect(palette().top).toBe('188px');
+  expect(palette().top).toBe('192px');
   box(el('c3'), 20, 180, 500, 60);
   se.setSelection([el('c1'), el('c2')]);
   await tick(10);
-  expect(palette().top).toBe('48px');
+  expect(parseFloat(palette().left)).toBeGreaterThanOrEqual(452);
+  expect(parseFloat(palette().top) + 80).toBeLessThanOrEqual(180);
   box(root.querySelector('#__devtool-style-panel'), 0, 0, 350, 500);
   box(el('c1'), 0, 0, 1000, 800);
   for (const selection of [[el('c1')], [el('c1'), el('c2')]]) {
     se.setSelection(selection);
     await tick(10);
-    expect([palette().left, palette().top]).toEqual(['760px', '756px']);
+    expect(root.querySelector('#__devtool-palette').dataset.docked).toBe('inside');
+    expect(parseFloat(palette().left) + 180).toBeLessThanOrEqual(350);
   }
+});
+
+it('nudges along the same edge to clear a text fragment and rejects distant or obstructed space', async () => {
+  const { win, el } = await boot();
+  const target = el('c1');
+  const other = el('c2');
+  for (const node of win.document.body.children) node.getBoundingClientRect = () => new win.DOMRect();
+  const s = new win.DOMRect(120, 20, 100, 40);
+  const pos = () => win.__devtool_palette.computePosition(s, 640, 480, 80, [], [target], 288);
+  win.Range.prototype.getClientRects = function() {
+    return this.startContainer.parentNode === other ? [new win.DOMRect(400, 80, 50, 20)] : [];
+  };
+  expect(pos()).toEqual({ x: 104, y: 72 });
+  other.getBoundingClientRect = () => new win.DOMRect(0, 0, 640, 480);
+  expect(pos()).toBeNull();
+});
+
+it('uses free space above the panel for the pill and keeps the expanded bank right-aligned', async () => {
+  const t = await boot();
+  for (const node of t.win.document.body.children) node.getBoundingClientRect = () => new t.win.DOMRect();
+  t.el('c1').getBoundingClientRect = () => new t.win.DOMRect(0, 0, 600, 768);
+  t.se.open(t.el('c1'));
+  t.panel().getBoundingClientRect = () => new t.win.DOMRect(630, 90, 360, 520);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  await tick(20);
+  const pal = t.root.querySelector('#__devtool-palette');
+  expect(pal.dataset.docked).toBe('above');
+  expect(pal.style.top).toBe('50px');
+  pal.querySelector('[data-palette-pill]').focus();
+  const bank = pal.querySelector('[data-palette-bank]');
+  expect(bank.style.visibility).toBe('visible');
+  expect(bank.style.left).toBe('auto');
+  expect(bank.style.right).toBe('0px');
 });

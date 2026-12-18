@@ -27,7 +27,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Inspect chooses the spot beside the selection that covers the least nearby text and neighbouring content. If no nearby spot fits, the palette docks in a corner away from the panel. It may cover part of the selection only when no clear spot fits. It never covers the editor panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
+| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a compact pill docks above the panel or under its header. Hover, focus or click the pill to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the arrows in the editor's title bar) picks another element.
@@ -40,6 +40,9 @@ an excerpt and its source.
 
 ## Edit
 
+- Drag the **quick palette** by its grip to pin it for this selection.
+  Double-click the grip to restore automatic placement. Escape collapses
+  an expanded pill.
 - In the **quick palette**, a checkerboard means the fill is transparent.
   A gradient appears in the swatch itself. The colour input is disabled
   for gradients. Edit them in the panel's **Background** group.
@@ -50,7 +53,18 @@ an excerpt and its source.
   Type one number for all sides or two to four numbers in CSS shorthand
   order. For example, `8 12` sets top and bottom to 8px and both sides to
   12px. Four numbers run clockwise from the top.
-- **Type a value** in any row, drag its slider, drag its name left or right,
+- **CHANGED** appears beneath the box model after an edit. Expand it to
+  review only the modified rows, reset one property or reset the group.
+  Inspect opens up to two sections for the selection, plus sections with
+  edits. The counts show set properties out of the total.
+- Each section starts with authored values and edits. Positioning an element
+  reveals its offsets. Choosing flex or grid reveals the relevant controls.
+  Use **Show N default properties** or search by property name for the rest.
+  For padding, margin and corner radii, **Sides** switches from the shared
+  value to individual controls.
+- Click a summary such as **2 shadows** to open its editor. Hover for the
+  complete CSS value or focus the summary and press F2 to edit the CSS directly.
+- **Type a value** in a field, drag its slider, drag its name left or right,
   or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
   name to step it; a plain wheel scrolls the panel. Colours take a hex value
   or the picker. Line height keeps its unit: a `55px` line height stays in px.
@@ -92,10 +106,10 @@ an excerpt and its source.
   Hover over a label to see the full CSS property name. Number fields grow
   with their value. Choose units from the `px ▾` menu and use Up/Down to
   step a value (Shift for ten).
-  Popovers span the panel's content width. A fade at the bottom means
+  The unit menu opens against its button. Other popovers span the panel's content width. A fade at the bottom means
   there's more to scroll. When a popover fills the area above the footer,
   use **← Back** to return to the panel.
-- **Fonts**: the `Aa ▾` button on `font-family` lists the page's
+- **Fonts**: the family summary on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
   opening the list fetches nothing. The editor scrolls the row into view
@@ -104,16 +118,16 @@ an excerpt and its source.
   the picker explains the fallback. A font the page declares but has not
   loaded asks first and says where it is declared. A weight a web font does
   not declare is unavailable, because the browser would fake it.
-- **Shadows**: the `◧ ▾` button on `box-shadow` and `text-shadow` edits each
+- **Shadows**: the summary on `box-shadow` and `text-shadow` edits each
   layer's offset, blur, spread, colour and inset, adds, removes, reorders and
   turns layers off. A turned-off layer is sent with a note to remove it.
-- **Gradients**: the `◐ ▾` button on `background-image` edits linear,
+- **Gradients**: the summary on `background-image` edits linear,
   radial and conic gradients: stops on a bar (click to add, drag off to
   remove), colour hints, an angle dial, a crosshair on the element for a
   radial centre, repeating and the colour space. Images stay as they are. A
   value written with the `background` shorthand is changed as
   `background-image` only.
-- **Grid tracks**: the `▦ ▾` button on `grid-template-columns` and `-rows`
+- **Grid tracks**: the summary on `grid-template-columns` and `-rows`
   lists the tracks (lengths, `fr`, `minmax()`, `repeat()`, line names), and
   the element shows its track lines: drag a line to resize the tracks beside
   it, drag inside a gap to change the gap. Two `fr` tracks share their total
@@ -161,8 +175,8 @@ an excerpt and its source.
 
 ### Grid areas
 
-Select a grid and click **Areas** on the `grid-template-areas` row or in
-the grid track editor. Choose a name or create one with **New area**, then
+Select a grid and click the `grid-template-areas` summary or choose **Areas**
+in the grid track editor. Choose a name or create one with **New area**, then
 click or drag across cells. Choose `.` to clear cells. Each name must fill
 one rectangle. Red outlines show what to fix before the page updates.
 
@@ -175,7 +189,7 @@ below. One undo restores all those placements.
 
 ### Filters
 
-Choose **Edit** beside **filter** or **backdrop-filter**. Add a function,
+Click the **filter** or **backdrop-filter** summary. Add a function,
 drag its grip to change the order, or switch it off to compare the result.
 Use the slider or type a number. For a drop shadow, edit its offsets, blur
 and colour. Inspect keeps URL references and unfamiliar functions as written.
@@ -183,7 +197,7 @@ Use the text row to change them.
 
 ### Transforms
 
-Choose **Edit** beside **transform** to translate, rotate, scale or skew.
+Click the **transform** summary to translate, rotate, scale or skew.
 Drag functions into a different order or turn one off. Your units stay in
 place, including percentages, rem, turns and radians. A move you made with
 the handle appears here too. Use **transform-origin** to pick one of nine
@@ -191,7 +205,7 @@ positions or type a value. Matrices and 3D transforms stay in the text row.
 
 ### Transitions and animations
 
-Choose **Edit** beside **transition** or **animation** to adjust layers,
+Click the **transition** or **animation** summary to adjust layers,
 durations, delays and easing. In **timing**, pick a preset or choose
 **cubic-bezier…** to drag two points on the curve. Choose **steps…** or
 **linear()…** to edit the function as text. For animations you can also choose

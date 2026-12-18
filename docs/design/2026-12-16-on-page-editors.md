@@ -660,6 +660,16 @@ The width is chosen and then verified.
 
 ## 5. Panel layout
 
+**Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. Open it to bring the live modified rows and their individual reset controls together. Reset there affects those properties. Closing the strip returns the controls to their sections.
+
+Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides.
+
+**Controls.** Panel and quick palette labels use 12px proportional sans-serif text. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Structured values use a button with a summary, such as `2 shadows` or `blur 2px · saturate 120%`. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
+
+**Quick palette.** The 288px palette has 8px padding and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
+
+Try start, centre and end along each side, with one parallel nudge for a clip of at most 48px. Reject distances over 160px. Rank clear locations by side bias (0 below, 12 above, 24 beside), plus 1.5 times edge distance, 0.02 times transparent container overlap area and 0/6/12 for alignment. If none fit, dock a 32px pill 8px above the panel when clear and the panel top is at least 56px down. Otherwise reserve a slot under its header. Hover, focus or click expands over the panel. Escape collapses it. With the panel closed use the lower left corner clear of the launcher. Dragging pins the palette until re-selection or double-clicking its grip.
+
 ### Visual system
 
 The §2.0 kit uses a 40px header with one 28px Close or Back button, a 36px
@@ -681,7 +691,7 @@ Children so the final row can scroll fully into view.
 - the name, value and unit;
 - the token menu and the reset button.
 
-**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, Show all, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The quick palette shows a computed keyword such as `normal` as the placeholder for an empty numeric field.
+**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The quick palette shows a computed keyword such as `normal` as the placeholder for an empty numeric field.
 
 **Long text.**
 - The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
@@ -699,7 +709,7 @@ Editors align with both edges of the content box. The unit list stays 72–96px 
 
 Grid areas keeps **Assign children** in a sticky footer. Like the other popovers it shows **Close** in the header or **← Back** in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
 
-Before placing, the function reveals the anchor: it opens the folded section or the hidden "Show all" defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
+Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
 - an anchor below it opens its menu at the bottom;
 - an anchor that still has no box opens a sheet over the content.
@@ -727,7 +737,7 @@ For the panel:
 - every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Edit row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
 - no row overflows.
 
-`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, grid areas, Select matching, filter, transform and motion) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover's rect must lie inside the content box and match both horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
+`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, grid areas, Select matching, filter, transform and motion) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover must lie inside the content box. Check unit menus for a width of 72–96px and other popovers for matching horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
 
 **jsdom** covers:
 - tab order;
@@ -813,7 +823,7 @@ Copy/paste and align/distribute come first if asked for.
 
 **Drag to move in the layout** appears on a grip outside a single selection in base scope. Try the left gutter at the top, above the left and right corners, then below the left corner. Keep clear of the panel, palette, resize handles and round offset handle. Use an inside corner only if every outside position is blocked. The existing offset handle still uses a transform.
 
-The grip and quick palette score positions inside the viewport clear of the selection and panel. Minimise the total overlap area with visible siblings, the parent’s siblings and text-bearing page elements sampled at the corners and centre. Ignore agnt UI. With no clear nearby position, dock the palette at the farthest available corner from the panel, covering the selection only if necessary. Never cover the panel.
+The grip minimises overlap with siblings and text-bearing elements sampled at the corners and centre. The quick palette uses the strict clear-space checks and dock in §5.
 
 - Once the grip or a Layers row travels 3 px, fade the panel and quick palette to 0.15 opacity and disable pointer events on both. Restore both on drop or cancellation. Keep the insertion line off the panel. A label beside the pointer names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
 - A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.

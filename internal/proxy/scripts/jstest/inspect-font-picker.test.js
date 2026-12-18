@@ -276,7 +276,7 @@ describe('Inspect font picker (E5)', () => {
     expect(picker.right).toBeLessThanOrEqual(bounds.right);
   });
 
-  it('detectControlType returns font for font-family and row renders stack input + Aa button with popover lifecycle', async () => {
+  it('detectControlType returns font for font-family and row renders a font summary and stack input with popover lifecycle', async () => {
     const t = await boot();
     expect(t.se.detectControlType('font-family', 'Roboto, sans-serif').type).toBe('font');
 
@@ -286,7 +286,8 @@ describe('Inspect font picker (E5)', () => {
     const btn = t.fontBtn();
     const input = t.stackInput();
     expect(btn).not.toBeNull();
-    expect(btn.textContent).toBe('Aa \u25be');
+    expect(btn.textContent).toContain('Roboto');
+    expect(btn.title).toBe(input.value);
     expect(input).not.toBeNull();
     expect(input.value).toContain('Roboto');
 

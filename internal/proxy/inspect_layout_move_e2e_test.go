@@ -90,7 +90,7 @@ main div{height:90px;width:140px;background:#eee}
           b.right>=r.left-gap && b.left<=r.right+gap && b.bottom>=r.top-gap && b.top<=r.bottom+gap;
       }
       return intersects('[data-selection-outline]',0) && intersects('[data-layout-move-grip]',8) &&
-        intersects('#__devtool-palette',8) && intersects('[data-transform-handle="se"]',0);
+        intersects('#__devtool-palette',12) && intersects('[data-transform-handle="se"]',0);
     })()`, nil),
 						cdp.Evaluate(`__i.cw().__devtool_style_editor.editProperty('padding','17px')`, nil),
 						cdp.Poll(`__i.cw().getComputedStyle(__i.page('list').querySelector('[data-devtool-move-copy]')).paddingLeft==='17px'`, nil),
@@ -145,9 +145,11 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), q = __i.croot().querySelector('#__devtool-palette');
 	  if (!q) return 'no palette';
 	  var r = q.getBoundingClientRect();
+	  if (q.dataset.docked === 'inside' && r.height === 32 && r.left >= p.left && r.right <= p.right &&
+	      r.top >= p.top && r.bottom <= __i.panel().querySelector('#__devtool-style-content').getBoundingClientRect().top) return '';
 	  return (r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) ?
 	    JSON.stringify({palette: [r.left, r.top, r.right, r.bottom], panel: [p.left, p.top, p.right, p.bottom]}) : '';`, &paletteOverPanel)
-	require.Empty(t, paletteOverPanel, "the quick palette stays off the panel (its footer holds Attach)")
+	require.Empty(t, paletteOverPanel, "only the compact pill may dock under the header")
 	grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip clear of the panel")
 	var overlaps bool
 	evalJSON(ctx, t, `var g = __i.croot().querySelector('[data-layout-move-grip]').getBoundingClientRect(),

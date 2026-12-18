@@ -353,15 +353,15 @@ it('anchors the outline, grip, palette, handles and box model to the visible cop
   const style = selector => root.querySelector(selector).style;
   expect(style('[data-selection-outline]').top).toBe('220px');
   expect(style('[data-layout-move-grip]').top).toBe('220px');
-  expect(style('#__devtool-palette').left).toBe('218px');
-  expect(style('#__devtool-palette').top).toBe('220px');
+  expect(style('#__devtool-palette').left).toBe('80px');
+  expect(style('#__devtool-palette').top).toBe('288px');
   expect(style('[data-transform-frame]').width).toBe('130px');
   expect(style('[data-transform-handle=move]').top).toBe('190px');
   expect(root.querySelector('#__devtool-style-panel').textContent).toContain('130 × 56');
   se.undo();
   await frame();
   expect(style('[data-selection-outline]').top).toBe('0px');
-  expect(style('#__devtool-palette').left).toBe('8px');
+  expect(root.querySelector('#__devtool-palette').dataset.docked).toBe('corner');
   expect(style('[data-transform-frame]').width).toBe('0px');
 });
 

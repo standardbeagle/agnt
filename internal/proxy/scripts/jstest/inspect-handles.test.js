@@ -737,7 +737,13 @@ describe('Inspect: layout controls for flex containers', () => {
     const pal = t.root.querySelector('#__devtool-palette');
     expect(pal.querySelector('[data-palette-ctl="flex-direction"] select')).not.toBeNull();
     expect(pal.querySelector('[data-palette-ctl="gap"] input').value).toBe('8');
-    const cells = pal.querySelectorAll('[data-palette-ctl="align-pad"] button');
+    const trigger = pal.querySelector('[data-align-trigger]');
+    expect(trigger.style.width).toBe('28px');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const cells = pal.querySelectorAll('[data-palette-ctl="align-pad"] button[data-row]');
+    expect(cells[0].style.height).toBe('28px');
     expect(cells).toHaveLength(9);
     cells[5].click(); // middle row, right column
     expect(t.el('row').style.justifyContent).toBe('flex-end');

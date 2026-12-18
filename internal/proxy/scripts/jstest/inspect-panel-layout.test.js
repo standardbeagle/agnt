@@ -708,3 +708,112 @@ it('explains an important declaration from a keyboard-focusable warning', async 
   warn.click();
   expect(t.root.querySelector('#__devtool-toast-container').textContent).toContain(warn.title);
 });
+
+describe('Inspect disclosure', () => {
+  it('lists only active changes, retains the live controls and resets them', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    const strip = panel.querySelector('[data-changed-strip]');
+    expect(strip.style.display).toBe('none');
+    expect([...panel.querySelectorAll('[data-section]')].filter(s => s.contentEl.style.display !== 'none')
+      .map(s => s.dataset.section)).toEqual(['Layout', 'Spacing']);
+    t.se.editProperty('opacity', '0.45');
+    expect(strip.style.display).toBe('block');
+    expect(panel.querySelector('[data-section="Effects"]').contentEl.style.display).toBe('block');
+    strip.firstChild.click();
+    expect([...strip.querySelectorAll('[data-property-row]')].map(r => r.dataset.propertyRow)).toEqual(['opacity']);
+    expect(strip.querySelector('input[type=number]').value).toBe('0.45');
+    strip.querySelector('[title="Reset to original"]').click();
+    expect(strip.style.display).toBe('none');
+    expect(t.el('a').style.opacity).toBe('');
+  });
+
+  it('folds defaults, respects authored initial values, and unlocks layout controls on edit', async () => {
+    const t = await boot();
+    t.el('b').style.opacity = '1';
+    t.el('b').style.left = 'auto';
+    t.se.open(t.el('b'));
+    const panel = t.panel();
+    const row = prop => panel.querySelector(`[data-property-row="${prop}"]`);
+    const folded = prop => !!row(prop).closest('[data-defaults]');
+    expect(folded('opacity')).toBe(false);
+    expect(folded('left')).toBe(false);
+    expect(folded('top')).toBe(true);
+    expect(folded('gap')).toBe(true);
+    const layout = panel.querySelector('[data-section="Layout"]');
+    expect(layout.firstChild.textContent).toMatch(/\d+\/\d+/);
+    const toggle = layout.querySelector('[data-show-defaults]');
+    expect(toggle.textContent).toMatch(/^Show \d+ default properties$/);
+    toggle.click();
+    expect(row('top').closest('[data-defaults]').style.display).toBe('block');
+    toggle.click();
+    t.se.editProperty('position', 'relative');
+    expect(folded('top')).toBe(false);
+    t.se.editProperty('display', 'flex');
+    expect(folded('gap')).toBe(false);
+    expect(folded('flex-direction')).toBe(false);
+    expect(folded('grid-template-columns')).toBe(true);
+    t.se.editProperty('display', 'grid');
+    expect(folded('grid-template-columns')).toBe(false);
+    expect(row('grid-template-areas').querySelector('[data-grid-areas-button]')).not.toBeNull();
+    expect(folded('flex-direction')).toBe(true);
+  });
+
+  it.each([['padding','padding-top'], ['margin','margin-right'], ['border-radius','border-bottom-left-radius']])(
+    'shows either the %s shorthand or its sides', async (prop, side) => {
+      const t = await boot();
+      t.el('a').style[prop] = '12px';
+      t.se.open(t.el('a'));
+      const display = name => t.panel().querySelector(`[data-property-row="${name}"]`).parentNode.style.display;
+      const toggle = t.panel().querySelector(`[data-sides="${prop}"]`);
+      expect([display(prop), display(side)]).toEqual(['block', 'none']);
+      toggle.click();
+      expect([display(prop), display(side)]).toEqual(['none', 'block']);
+      toggle.click();
+      expect([display(prop), display(side)]).toEqual(['block', 'none']);
+    });
+
+  it('summarises compound values and retains the raw CSS as the title', async () => {
+    const t = await boot();
+    const el = t.el('a');
+    el.getClientRects = () => [el.getBoundingClientRect()];
+    el.style.filter = 'blur(2px) saturate(120%)';
+    el.style.boxShadow = '0 0 4px rgba(0,0,0,.2), 1px 2px 3px black';
+    el.style.backgroundImage = 'linear-gradient(45deg, red, blue, green)';
+    t.se.open(el);
+    for (const [prop, summary] of [['filter', 'blur 2px · saturate 120%'], ['box-shadow', '2 shadows'],
+      ['background-image', 'linear-gradient · 3 stops']]) {
+      const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);
+      expect(button, prop).not.toBeNull();
+      expect(button.textContent).toContain(summary);
+      expect(button.title).toBe(el.style.getPropertyValue(prop));
+      expect(button.style.height).toBe('28px');
+    }
+  });
+
+  it('right-aligns the compact unit list to its trigger', async () => {
+    const stubRect = (el, r) => { el.getBoundingClientRect = () => new t.win.DOMRect(r.left, r.top, r.width, r.height); };
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    const button = panel.querySelector('[data-property-row="width"] [data-unit-button]');
+    stubRect(panel.querySelector('#__devtool-style-content'), { left: 40, top: 80, width: 360, height: 500 });
+    stubRect(button, { left: 270, top: 120, width: 40, height: 28 });
+    button.click();
+    const menu = panel.querySelector('[data-unit-menu]');
+    expect(menu.style.width).toBe('72px');
+    expect(menu.style.left).toBe('238px');
+  });
+
+  it('uses proportional labels and comfortable inputs in the palette', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const pal = t.root.querySelector('[data-palette-bank]');
+    const label = pal.querySelector('[data-palette-ctl="padding"] span');
+    expect(label.style.fontSize).toBe('12px');
+    expect(label.style.fontFamily).toContain('system-ui');
+    expect(pal.style.padding).toBe('8px');
+    expect(pal.querySelector('input').style.height).toBe('28px');
+  });
+});

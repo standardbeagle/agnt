@@ -21,12 +21,8 @@
   // injection excluded. See TestAuditorsReadThePageThroughPageDom.
   var pageDom = window.__devtool_page;
 
-  // PALETTE_WIDTH must match the inline width set in show() — used by the
-  // positioning math (rect.right + GAP + PALETTE_WIDTH > viewport check)
-  // and by the drag clamp. Keep in sync with paletteEl.style.width below.
-  var PALETTE_WIDTH = 240;
-  var PALETTE_HEIGHT_GUESS = 44; // single row; refined after mount via offsetHeight
-  var GAP = 8;
+  var PALETTE_WIDTH = 288;
+  var PALETTE_HEIGHT_GUESS = 80;
 
   // Shared theme (light/dark) from ui-tokens.js; fallback literals only for
   // the defensive "ui-tokens failed to load" case.
@@ -40,6 +36,10 @@
     error: '#ef4444'
   };
 
+  var activeFill = paletteTheme.primarySolid || paletteTheme.primary;
+  var activeText = paletteTheme.onPrimary || paletteTheme.textInverse;
+  var dangerText = paletteTheme.dangerFg || '#b91c1c';
+
   // State
   var state = {
     paletteEl: null,
@@ -51,7 +51,6 @@
     dragOffsetY: 0,
     userMoved: false,        // true once the user has dragged; suppresses auto-reposition
     userPos: null,           // {x,y} after drag
-    repositionPending: false,
     escapeHandler: null,
     outsideClickHandler: null,
     scrollResizeHandler: null,
@@ -170,64 +169,106 @@
     return computeMultiPosition([rect], viewportW, viewportH, paletteH, obstacles, targets, width);
   }
 
-  function computeMultiPosition(rects, viewportW, viewportH, paletteH, obstacles, targets, width) {
-    if (!rects || !rects.length) return { x: 0, y: 0 };
-    var w = width || PALETTE_WIDTH, h = paletteH || PALETTE_HEIGHT_GUESS;
-    viewportW = viewportW || window.innerWidth;
-    viewportH = viewportH || window.innerHeight;
-    obstacles = obstacles || [];
-    var panel = obstacles[0];
-    var rect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-    rects.forEach(function(r) {
-      rect.left = Math.min(rect.left, r.left);
-      rect.right = Math.max(rect.right, r.right);
-      rect.top = Math.min(rect.top, r.top);
-      rect.bottom = Math.max(rect.bottom, r.bottom);
-    });
-    function fit(x, y) {
-      return { x: Math.max(0, Math.min(x, viewportW - w)), y: Math.max(0, Math.min(y, viewportH - h)) };
-    }
-    var right = rect.right + GAP, left = rect.left - w - GAP;
-    var below = rect.bottom + GAP, above = rect.top - h - GAP;
-    var mid = (rect.left + rect.right - w) / 2;
-    var candidates = rects.length === 1 ? [
-      fit(right, rect.top), fit(rect.left, below), fit(rect.left, above), fit(left, rect.top),
-      fit(rect.right - w, below), fit(rect.right - w, above)
-    ] : [
-      fit(rect.left, below), fit(rect.right - w, below), fit(mid, below),
-      fit(rect.left, above), fit(rect.right - w, above), fit(mid, above),
-      fit(right, rect.top), fit(right, rect.bottom - h), fit(left, rect.top), fit(left, rect.bottom - h)
-    ];
-    if (panel) {
-      [panel.right + GAP, panel.left - w - GAP].forEach(function(x) {
-        candidates.push(fit(x, below), fit(x, above));
-      });
-    }
-    function pick(options, avoid) {
-      return pageDom.bestPlacement(targets || [], options, w, h, viewportW, viewportH, obstacles.concat(avoid));
-    }
-    var pos = pick(candidates, rect);
-    if (pos) return pos;
+  function intersects(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
 
-    // Prefer a clear corner over covering the selection. If none exists,
-    // sacrifice selection clearance only. Never obscure the panel.
-    var corners = [fit(0, viewportH), fit(viewportW, viewportH), fit(0, 0), fit(viewportW, 0)];
-    var reference = panel || rect;
-    function distance(c) {
-      var dx = 2 * c.x + w - reference.left - reference.right;
-      var dy = 2 * c.y + h - reference.top - reference.bottom;
-      return dx * dx + dy * dy;
+  function obstacleMap(targets, vw, vh) {
+    var doc = pageDom.doc(), body = pageDom.body();
+    var map = { content: [], soft: [], full: false };
+    var view = { left: 0, top: 0, right: vw, bottom: vh };
+    function visible(r) { return r.right > r.left && r.bottom > r.top && intersects(r, view); }
+    function add(r) {
+      if (map.content.length >= 250) map.full = true; // Unknown space is unsafe.
+      else map.content.push(r);
     }
-    corners.sort(function(a, b) { return distance(b) - distance(a); });
-    if (rects.length > 1) pos = pick(candidates, rects);
-    if (pos) return pos;
-    for (var pass = 0; pass < 2; pass++) {
-      for (var i = 0; i < corners.length; i++) {
-        pos = pick([corners[i]], pass ? [] : rects);
-        if (pos) return pos;
+    if (!body) return map;
+    var walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    var range = doc.createRange(), node, el, cs, i;
+    while (range.getClientRects && !map.full && (node = walker.nextNode())) {
+      if (!/\S/.test(node.data) || pageDom.isAgntNode(node.parentElement)) continue;
+      range.selectNodeContents(node);
+      var lines = range.getClientRects();
+      for (i = 0; i < lines.length && !map.full; i++) {
+        if (!visible(lines[i])) continue;
+        cs = pageDom.win().getComputedStyle(node.parentElement);
+        if (cs.visibility === 'visible' && cs.opacity !== '0') add(lines[i]);
       }
     }
-    return null;
+    var nodes = body.getElementsByTagName('*');
+    for (i = 0; i < nodes.length && !map.full; i++) {
+      el = nodes[i];
+      var r = el.getBoundingClientRect();
+      if (!visible(r) || pageDom.isAgntNode(el) || targets.some(function(t) { return el.contains(t); })) continue;
+      cs = pageDom.win().getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.opacity === '0') continue;
+      var sibling = targets.some(function(t) { return t.parentElement === el.parentElement; });
+      var painted = (cs.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) ||
+        (cs.backgroundImage && cs.backgroundImage !== 'none') || (cs.boxShadow && cs.boxShadow !== 'none') ||
+        parseFloat(cs.borderTopWidth) || parseFloat(cs.borderBottomWidth) || parseFloat(cs.borderLeftWidth) || parseFloat(cs.borderRightWidth);
+      if (sibling || el.matches('a,button,input,select,textarea,img,svg,video,canvas,iframe,[role=button]') ||
+          (painted && r.width * r.height <= vw * vh * 0.6)) add(r);
+      else if (!painted && map.soft.length < 250) map.soft.push(r);
+    }
+    return map;
+  }
+
+  function computeMultiPosition(rects, vw, vh, h, obstacles, targets, w, map) {
+    if (!rects || !rects.length) return null;
+    w = w || PALETTE_WIDTH;
+    h = h || PALETTE_HEIGHT_GUESS;
+    vw = vw || window.innerWidth;
+    vh = vh || window.innerHeight;
+    map = map || obstacleMap(targets || [], vw, vh);
+    if (map.full) return null;
+    var s = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    rects.forEach(function(r) {
+      s.left = Math.min(s.left, r.left);
+      s.right = Math.max(s.right, r.right);
+      s.top = Math.min(s.top, r.top);
+      s.bottom = Math.max(s.bottom, r.bottom);
+    });
+    var guards = (obstacles || []).map(function(r) {
+      return { left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8 };
+    });
+    var g = { left: s.left - 12, right: s.right + 12, top: s.top - 28, bottom: s.bottom + 12 };
+    guards.push(g);
+    var best = null, lowest = Infinity;
+    function consider(x, y, horizontal, bias, nudged) {
+      var c = { left: x, top: y, right: x + w, bottom: y + h };
+      if (x < 12 || y < 12 || c.right > vw - 12 || c.bottom > vh - 12 ||
+          guards.some(function(r) { return intersects(c, r); })) return;
+      var dx = Math.max(0, s.left - c.right, x - s.right);
+      var dy = Math.max(0, s.top - c.bottom, y - s.bottom);
+      var distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance > 160) return;
+      for (var i = 0; i < map.content.length; i++) {
+        var r = map.content[i];
+        if (!intersects(c, r)) continue;
+        if (!nudged && Math.min(Math.min(c.right, r.right) - Math.max(x, r.left),
+            Math.min(c.bottom, r.bottom) - Math.max(y, r.top)) <= 48) {
+          if (horizontal) x = c.right - r.left < r.right - x ? r.left - w - 8 : r.right + 8;
+          else y = c.bottom - r.top < r.bottom - y ? r.top - h - 8 : r.bottom + 8;
+          consider(Math.max(12, Math.min(x, vw - w - 12)), Math.max(12, Math.min(y, vh - h - 12)), horizontal, bias, true);
+        }
+        return;
+      }
+      var score = bias + distance * 1.5;
+      map.soft.forEach(function(r) {
+        if (intersects(c, r)) score += 0.02 * (Math.min(c.right, r.right) - Math.max(x, r.left)) *
+          (Math.min(c.bottom, r.bottom) - Math.max(y, r.top));
+      });
+      if (score < lowest) { lowest = score; best = { x: x, y: y }; }
+    }
+    for (var i = 0; i < 3; i++) {
+      var x = s.left + i * (s.right - s.left - w) / 2;
+      var y = s.top + i * (s.bottom - s.top - h) / 2;
+      consider(x, g.bottom, true, i * 6);
+      consider(x, g.top - h, true, 12 + i * 6);
+      consider(g.right, y, false, 24 + i * 6);
+      consider(g.left - w, y, false, 24 + i * 6);
+    }
+    return best;
   }
 
   function visualTarget(el) {
@@ -485,7 +526,26 @@
 
   function buildAlignPad(element) {
     var pad = document.createElement('div');
-    pad.style.cssText = 'display:inline-grid;grid-template-columns:repeat(3,10px);gap:2px;padding:2px;border:1px solid ' + paletteTheme.border + ';border-radius:3px';
+    pad.style.cssText = 'display:none;grid-template-columns:repeat(3,28px);gap:4px;padding:5px;border:1px solid #79889c;border-radius:8px;background:' + paletteTheme.surface;
+    var trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.dataset.alignTrigger = '';
+    trigger.title = 'Align children';
+    trigger.setAttribute('aria-label', trigger.title);
+    trigger.style.cssText = 'display:grid;grid-template-columns:repeat(3,4px);gap:2px;place-content:center;width:28px;height:28px;border:1px solid #79889c;border-radius:6px;background:' + paletteTheme.surface;
+    function toggle(open) {
+      pad.style.display = open ? 'grid' : 'none';
+      trigger.setAttribute('aria-expanded', String(open));
+      var stack = window.__devtoolOverlayStack;
+      if (stack) {
+        stack.pop('palette-align');
+        if (open) stack.push('palette-align', function() { toggle(false); trigger.focus(); });
+      }
+      repositionToElement();
+    }
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.onclick = function() { toggle(pad.style.display === 'none'); };
+    pad.trigger = trigger;
     function isGrid() { return /grid/.test(computedValue(state.selectedElement || element, 'display')); }
     function axes() {
       if (isGrid()) return { x: 'justifyItems', y: 'alignItems' };
@@ -505,7 +565,8 @@
       for (var i = 0; i < pad.children.length; i++) {
         var c = pad.children[i];
         var on = vals()[c.dataset.col] === jx && vals()[c.dataset.row] === jy;
-        c.style.background = on ? paletteTheme.primary : paletteTheme.surface;
+        trigger.children[i].style.background = on ? paletteTheme.primary : '#79889c';
+        c.style.background = on ? activeFill : paletteTheme.surface;
         c.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
     }
@@ -518,7 +579,7 @@
           b.dataset.col = String(col);
           b.title = ['Top', 'Middle', 'Bottom'][row] + ' ' + ['left', 'centre', 'right'][col];
           b.setAttribute('aria-label', 'Align children: ' + b.title.toLowerCase());
-          b.style.cssText = 'width:10px;height:10px;padding:0;border:1px solid ' + paletteTheme.border + ';border-radius:2px;cursor:pointer;background:' + paletteTheme.surface;
+          b.style.cssText = 'width:28px;height:28px;padding:0;border:1px solid #79889c;border-radius:2px;cursor:pointer;background:' + paletteTheme.surface;
           b.addEventListener('click', function() {
             var a = axes();
             applyStyle(a.x, vals()[col]);
@@ -526,6 +587,9 @@
             mark();
           });
           pad.appendChild(b);
+          var dot = document.createElement('span');
+          dot.style.cssText = 'width:4px;height:4px;border-radius:50%';
+          trigger.appendChild(dot);
         })(r, c);
       }
     }
@@ -574,11 +638,11 @@
     wrap.style.cssText = [
       'display: inline-flex',
       'align-items: center',
-      'gap: 2px',
-      'padding: 2px 4px',
+      'gap: 4px',
+      'padding: 0',
       'border-radius: 4px',
-      'font-size: 11px',
-      'font-family: ui-monospace, monospace',
+      'font-size: 12px',
+      'font-family: system-ui, sans-serif',
       'color: ' + paletteTheme.text + '',
       'cursor: default',
       'user-select: none'
@@ -587,7 +651,7 @@
     var label = document.createElement('span');
     label.textContent = descriptor.label;
     wrap.title = CONTROL_TITLES[descriptor.id] || descriptor.id;
-    label.style.cssText = 'color:' + paletteTheme.textMuted + ';font-size:10px';
+    label.style.cssText = 'color:' + (paletteTheme.textSecondary || paletteTheme.textMuted) + ';font:500 12px system-ui,sans-serif';
     wrap.appendChild(label);
 
     var input;
@@ -599,7 +663,7 @@
     switch (descriptor.kind) {
       case 'scrubber':
         input = document.createElement('input');
-        input.style.cssText = 'flex:none;box-sizing:content-box;appearance:textfield;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
+        input.style.cssText = 'flex:none;box-sizing:content-box;appearance:textfield;border:1px solid #79889c;border-radius:3px;padding:1px 3px;font-size:12px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
         if (descriptor.prop === 'padding') {
           input.type = 'text';
           showPadding(input, element);
@@ -644,22 +708,22 @@
         wrap.removeChild(label);
         var isOn = toggleOn(descriptor, element);
         input.style.cssText = [
-          'border:1px solid ' + paletteTheme.border,
+          'border:1px solid #79889c',
           'border-radius:3px',
           'padding:1px 6px',
-          'font-size:11px',
+          'font-size:12px',
           'font-weight:600',
           'font-family:inherit',
           'cursor:pointer',
-          'background:' + (isOn ? paletteTheme.primary : paletteTheme.surface),
-          'color:' + (isOn ? paletteTheme.textInverse : paletteTheme.text)
+          'background:' + (isOn ? activeFill : paletteTheme.surface),
+          'color:' + (isOn ? activeText : paletteTheme.text)
         ].join(';');
         input.addEventListener('click', function() {
           var nowOn = toggleOn(descriptor, state.selectedElement);
           var next = nowOn ? descriptor.offValue : descriptor.onValue;
           applyStyle(descriptor.prop, next);
-          input.style.background = next === descriptor.onValue ? paletteTheme.primary : paletteTheme.surface;
-          input.style.color = next === descriptor.onValue ? paletteTheme.textInverse : paletteTheme.text;
+          input.style.background = next === descriptor.onValue ? activeFill : paletteTheme.surface;
+          input.style.color = next === descriptor.onValue ? activeText : paletteTheme.text;
         });
         wrap.appendChild(input);
         break;
@@ -668,8 +732,8 @@
         input = document.createElement('input');
         input.type = 'color';
         var preview = document.createElement('span');
-        preview.style.cssText = 'display:inline-flex;border:1px solid ' + paletteTheme.border + ';border-radius:3px';
-        input.style.cssText = 'width:24px;height:18px;border:none;padding:0;cursor:pointer;background:transparent';
+        preview.style.cssText = 'display:inline-flex;border:1px solid #79889c;border-radius:3px';
+        input.style.cssText = 'width:26px;height:26px;border:none;padding:0;cursor:pointer;background:transparent';
         preview.appendChild(input);
         wrap.appendChild(preview);
         showSwatch(input, element, descriptor.prop);
@@ -682,7 +746,7 @@
 
       case 'select':
         input = document.createElement('select');
-        input.style.cssText = 'border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 2px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
+        input.style.cssText = 'border:1px solid #79889c;border-radius:3px;padding:1px 2px;font-size:12px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
         descriptor.options.forEach(function(opt) {
           var option = document.createElement('option');
           option.value = opt;
@@ -698,6 +762,8 @@
 
       case 'alignpad':
         input = buildAlignPad(element);
+        wrap.removeChild(label);
+        wrap.appendChild(input.trigger);
         wrap.appendChild(input);
         break;
 
@@ -707,7 +773,7 @@
         input.textContent = descriptor.label;
         input.setAttribute('aria-label', descriptor.action === 'delete' ? 'Delete element' : descriptor.action);
         wrap.removeChild(label);
-        input.style.cssText = 'border:1px solid ' + paletteTheme.error + ';color:' + paletteTheme.error + ';background:' + paletteTheme.surface + ';border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;font-family:inherit;cursor:pointer';
+        input.style.cssText = 'border:1px solid ' + dangerText + ';color:' + dangerText + ';background:' + paletteTheme.surface + ';border-radius:3px;padding:1px 6px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer';
         if (descriptor.action === 'delete') {
           input.textContent = 'Delete';
           var cancel = document.createElement('button');
@@ -739,6 +805,17 @@
         break;
     }
 
+    if (descriptor.kind !== 'alignpad') {
+      input.style.height = descriptor.kind === 'swatch' ? '26px' : '28px';
+      if (descriptor.kind === 'scrubber') {
+        input.style.boxSizing = 'border-box';
+        input.style.minInlineSize = 'calc(6ch + 8px)';
+      }
+      input.style.minWidth = descriptor.kind === 'toggle' ? '28px' : '26px';
+      input.style.fontVariantNumeric = 'tabular-nums';
+      input.setAttribute('aria-label', input.getAttribute('aria-label') || wrap.title);
+      if (cancel) cancel.style.height = '28px';
+    }
     return wrap;
   }
 
@@ -767,25 +844,28 @@
     palette.dataset.elementType = state.elementType;
     palette.setAttribute('role', 'toolbar');
     palette.setAttribute('aria-label', 'Quick style palette');
-    palette.style.cssText = [
-      'position: fixed',
-      'top: 0px',
-      'left: 0px',
+    palette.style.cssText = 'position:fixed;z-index:' + (window.__devtoolTokens ? window.__devtoolTokens.z.panel : 2147483644);
+    var bank = document.createElement('div');
+    bank.dataset.paletteBank = '';
+    palette.appendChild(bank);
+    bank.style.cssText = [
+      'position: relative', 'box-sizing: border-box',
+
       'width: ' + PALETTE_WIDTH + 'px',
       'max-width: ' + PALETTE_WIDTH + 'px',
       'background: ' + paletteTheme.surface,
-      'border: 1px solid ' + paletteTheme.border,
-      'border-radius: 8px',
-      'padding: 4px 6px',
+      'border: 1px solid #79889c',
+      'border-radius: 10px',
+      'padding: 8px',
       'box-shadow: 0 4px 16px rgba(0,0,0,0.12)',
       'z-index: ' + (window.__devtoolTokens ? window.__devtoolTokens.z.panel : 2147483644),
       'display: flex',
       'flex-direction: row',
       'align-items: center',
-      'gap: 4px',
+      'gap: 6px',
       // Controls wrap onto a second row rather than scrolling out of sight.
       'flex-wrap: wrap',
-      'row-gap: 2px',
+      'row-gap: 6px',
       'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
     ].join(';');
 
@@ -803,17 +883,17 @@
     handle.style.cssText = [
       'cursor: grab',
       'color: ' + paletteTheme.textMuted,
-      'font-size: 10px',
-      'padding: 0 2px',
+      'font-size: 14px', 'width:24px', 'height:28px', 'line-height:28px',
+      'text-align: center',
       'user-select: none',
       'flex-shrink: 0'
     ].join(';');
-    palette.appendChild(handle);
+    bank.appendChild(handle);
 
     // Build context-aware controls.
     var controls = controlsFor(element);
     controls.forEach(function(desc) {
-      palette.appendChild(buildControl(desc, element));
+      bank.appendChild(buildControl(desc, element));
     });
     state.paletteEl = palette;
     showScopeBadge();
@@ -821,11 +901,11 @@
     // Mount into the devtool shadow root (style isolation from host page);
     // falls back to document.body when shadow-root.js is unavailable.
     var mount = pageDom.agntRoot(); // agnt's own UI root, not the page
+    installDock(palette, bank, element);
     mount.appendChild(palette);
     state.paletteEl = palette;
 
-    // Position. We measure offsetHeight after mount so the height-guess
-    // doesn't matter for the rare top-of-viewport case.
+    // Measure the full bank after mounting, including wrapped controls.
     repositionToElement();
 
     // Wire dismiss handlers (Escape, click-outside) and live-reposition
@@ -857,6 +937,10 @@
   function teardown(notify) {
     var hadSelection = !!state.selectedElement;
     if (state.paletteEl && state.paletteEl.parentNode) {
+      state.paletteEl.undock();
+      if (state.paletteEl.panelObserver) state.paletteEl.panelObserver.disconnect();
+      if (state.paletteEl.observer) state.paletteEl.observer.disconnect();
+      if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('palette-align');
       state.paletteEl.parentNode.removeChild(state.paletteEl);
     }
     state.paletteEl = null;
@@ -886,30 +970,122 @@
     });
   }
 
-  // repositionToElement reads the selected element's bbox (or all selected
-  // elements' bboxes in multi-select) and writes the palette's top/left.
-  // No-op when the user has dragged the palette.
-  function repositionToElement() {
-    if (!state.paletteEl || !state.selectedElement) return;
-    if (state.userMoved && state.userPos) {
-      state.paletteEl.style.left = state.userPos.x + 'px';
-      state.paletteEl.style.top = state.userPos.y + 'px';
-      return;
+  function installDock(palette, bank, element) {
+    var pill = document.createElement('button');
+    pill.type = 'button';
+    pill.dataset.palettePill = '';
+    pill.title = 'Quick style palette';
+    pill.style.cssText = 'display:none;align-items:center;gap:6px;width:180px;height:32px;box-sizing:border-box;padding:0 10px;border-radius:99px;cursor:pointer;font:500 12px system-ui,sans-serif;box-shadow:0 4px 12px #0002;border:1px solid #79889c;color:' + paletteTheme.text + ';background:' + paletteTheme.surface;
+    var label = document.createElement('span');
+    label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    label.textContent = getSelectedElements().length > 1 ? getSelectedElements().length + ' selected' : currentSelector() || element.localName;
+    var chip = document.createElement('span');
+    chip.style.cssText = 'width:16px;height:16px;border-radius:3px;border:1px solid #79889c;background:repeating-conic-gradient(#cbd5e1 0% 25%,white 0% 50%) 0 0/8px 8px';
+    var fill = document.createElement('span');
+    fill.style.cssText = 'display:block;height:100%';
+    chip.appendChild(fill);
+    var dot = document.createElement('span');
+    dot.style.cssText = 'flex:none;width:6px;height:6px;border-radius:50%;background:' + paletteTheme.primary;
+    pill.appendChild(dot);
+    pill.appendChild(label);
+    pill.appendChild(chip);
+    pill.appendChild(document.createTextNode('▾'));
+    palette.insertBefore(pill, bank);
+    var timer, expanded = false, slot;
+    function expand(on) {
+      clearTimeout(timer);
+      if (!palette.hasAttribute('data-docked')) return;
+      expanded = on;
+      bank.style.visibility = on ? 'visible' : 'hidden';
+      pill.setAttribute('aria-expanded', String(on));
+      var stack = window.__devtoolOverlayStack;
+      if (stack) {
+        stack.pop('palette-expand');
+        if (on) stack.push('palette-expand', function() { expand(false); });
+      }
     }
-    var h = state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS;
+    pill.onfocus = pill.onclick = function() { expand(true); };
+    palette.onmouseenter = function() {
+      clearTimeout(timer);
+      if (!expanded) timer = setTimeout(function() { expand(true); }, 120);
+    };
+    palette.onmouseleave = function() {
+      clearTimeout(timer);
+      timer = setTimeout(function() {
+        if (!palette.contains(palette.getRootNode().activeElement) || pill === palette.getRootNode().activeElement) expand(false);
+      }, 200);
+    };
+    palette.onfocusout = function(e) { if (!palette.contains(e.relatedTarget)) expand(false); };
+    palette.undock = function() {
+      expand(false);
+      if (slot) slot.style.display = 'none';
+      palette.removeAttribute('data-docked');
+      pill.style.display = 'none';
+      bank.style.position = 'relative';
+      bank.style.visibility = '';
+      bank.style.left = bank.style.top = bank.style.right = bank.style.maxHeight = bank.style.overflowY = '';
+    };
+    palette.dock = function(panel, p, map, guards) {
+      slot = panel && panel.querySelector('[data-palette-slot]');
+      var x = p ? p.right - 188 : 64, y = p ? p.top - 40 : window.innerHeight - 48;
+      var above = { left:x, top:y, right:x + 180, bottom:y + 32 };
+      var inside = p && (p.top < 56 || map.full || map.content.concat(guards).some(function(r) { return intersects(above, r); }));
+      if (slot) slot.style.display = inside ? 'block' : 'none';
+      if (inside) y = (slot && slot.getBoundingClientRect().top || p.top + 36) + 2;
+      palette.dataset.docked = inside ? 'inside' : p ? 'above' : 'corner';
+      palette.style.left = x + 'px';
+      palette.style.top = y + 'px';
+      pill.style.display = 'flex';
+      fill.style.backgroundColor = computedValue(element, 'backgroundColor');
+      bank.style.position = 'absolute';
+      bank.style.left = p ? 'auto' : '0';
+      bank.style.right = p ? '0' : 'auto';
+      bank.style.top = (p ? (inside ? 34 : 48) : -bank.offsetHeight) + 'px';
+      if (p) {
+        bank.style.maxHeight = Math.max(0, p.bottom - y - parseFloat(bank.style.top) - 8) + 'px';
+        bank.style.overflowY = 'auto';
+      }
+      if (!expanded && bank.contains(palette.getRootNode().activeElement)) expand(true);
+      bank.style.visibility = expanded ? 'visible' : 'hidden';
+      pill.setAttribute('aria-expanded', String(expanded));
+    };
+    var panel = pageDom.agntRoot().querySelector('#__devtool-style-panel');
+    if (panel && window.MutationObserver) {
+      palette.panelObserver = new MutationObserver(scheduleReposition);
+      palette.panelObserver.observe(panel, { attributes:true, attributeFilter:['style'], childList:true });
+    }
+    if (window.ResizeObserver) {
+      palette.observer = new ResizeObserver(scheduleReposition);
+      palette.observer.observe(bank);
+      if (panel) palette.observer.observe(panel);
+    }
+  }
+
+  function repositionToElement() {
+    var palette = state.paletteEl;
+    if (!palette || !palette.isConnected || !pageDom.doc() || !state.selectedElement || state.userMoved || state.dragging) return;
+    var bank = palette.querySelector('[data-palette-bank]');
     var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
     var rects = targets.map(function(el) { return el.getBoundingClientRect(); });
-    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var root = pageDom.agntRoot();
     var panel = root.querySelector('#__devtool-style-panel');
-    var obstacles = panel ? [panel.getBoundingClientRect()] : [];
-    if (obstacles.length && !obstacles[0].width) obstacles = [];
-    var pos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, h, obstacles, targets,
-      state.paletteEl.offsetWidth);
-    // No corner can fit even the palette alone beside the panel.
-    state.paletteEl.style.visibility = pos ? '' : 'hidden';
-    if (!pos) return;
-    state.paletteEl.style.left = pos.x + 'px';
-    state.paletteEl.style.top = pos.y + 'px';
+    var p = panel && panel.getBoundingClientRect();
+    if (p && !p.width) p = null;
+    var obstacles = [];
+    var ring = root.querySelector('#__devtool-activity-ring');
+    if (ring) obstacles.push(ring.parentNode.getBoundingClientRect());
+    var ui = root.querySelectorAll('[data-menu-mode],[data-unit-menu]');
+    for (var i = 0; i < ui.length; i++) {
+      var r = ui[i].getBoundingClientRect();
+      if (r.width && r.height) obstacles.push(r);
+    }
+    var map = obstacleMap(targets, window.innerWidth, window.innerHeight);
+    var pos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, bank.scrollHeight ? bank.scrollHeight + 2 : PALETTE_HEIGHT_GUESS,
+      p ? obstacles.concat(p) : obstacles, targets, bank.offsetWidth, map);
+    if (!pos) return palette.dock(panel, p, map, obstacles.concat(rects));
+    if (palette.hasAttribute('data-docked')) palette.undock();
+    palette.style.left = pos.x + 'px';
+    palette.style.top = pos.y + 'px';
   }
 
   // isAgntUIEvent: the event's real target (composedPath()[0] sees through
@@ -965,22 +1141,25 @@
     document.addEventListener('mousedown', state.outsideClickHandler);
 
     // Scroll/resize: rAF-coalesce so we don't thrash layout.
-    state.scrollResizeHandler = function() {
-      if (state.repositionPending) return;
-      state.repositionPending = true;
-      requestAnimationFrame(function() {
-        state.repositionPending = false;
-        repositionToElement();
-      });
-    };
+    state.scrollResizeHandler = scheduleReposition;
     window.addEventListener('scroll', state.scrollResizeHandler, true);
     window.addEventListener('resize', state.scrollResizeHandler);
 
+    handle.ondblclick = function() {
+      state.userMoved = false;
+      state.userPos = null;
+      repositionToElement();
+    };
     // Drag from the handle.
     handle.addEventListener('mousedown', function(e) {
       e.preventDefault();
       state.dragging = true;
-      var rect = state.paletteEl.getBoundingClientRect();
+      var rect = handle.parentNode.getBoundingClientRect();
+      if (state.paletteEl.hasAttribute('data-docked')) {
+        state.paletteEl.undock();
+        state.paletteEl.style.left = rect.left + 'px';
+        state.paletteEl.style.top = rect.top + 'px';
+      }
       state.dragOffsetX = e.clientX - rect.left;
       state.dragOffsetY = e.clientY - rect.top;
       handle.style.cursor = 'grabbing';
@@ -1139,8 +1318,8 @@
         input.value = shownV;
       } else if (input.tagName === 'BUTTON' && descriptor.kind === 'toggle') {
         var on = toggleOn(descriptor, state.selectedElement);
-        input.style.background = on ? paletteTheme.primary : paletteTheme.surface;
-        input.style.color = on ? paletteTheme.textInverse : paletteTheme.text;
+        input.style.background = on ? activeFill : paletteTheme.surface;
+        input.style.color = on ? activeText : paletteTheme.text;
       }
     }
   }
@@ -1150,14 +1329,16 @@
   function showScopeBadge() {
     if (!state.paletteEl) return;
     var b = state.paletteEl.querySelector('[data-palette-scope]');
-    if (!state.scopeLabel) { if (b) b.remove(); return; }
+    var count = getSelectedElements().length;
+    if (!state.scopeLabel && count < 2) { if (b) b.remove(); return; }
     if (!b) {
       b = document.createElement('span');
       b.dataset.paletteScope = 'true';
-      b.style.cssText = 'flex-basis:100%;font-size:10px;color:' + paletteTheme.primary + ';font-family:inherit';
-      state.paletteEl.insertBefore(b, state.paletteEl.firstChild);
+      b.style.cssText = 'flex-basis:100%;height:22px;line-height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;color:' + (paletteTheme.accentFg || paletteTheme.text) + ';background:' + (paletteTheme.accentBg || paletteTheme.surface) + ';font-family:inherit';
+      var bank = state.paletteEl.querySelector('[data-palette-bank]');
+      bank.insertBefore(b, bank.firstChild);
     }
-    b.textContent = 'Editing ' + state.scopeLabel;
+    b.textContent = state.scopeLabel ? 'Editing ' + state.scopeLabel : count + ' selected';
   }
 
   // refreshAlignPad re-marks the alignment pad after any edit.

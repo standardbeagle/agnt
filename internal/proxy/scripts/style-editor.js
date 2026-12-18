@@ -37,11 +37,6 @@
     'line-height': true
   };
 
-  // Cache for browser default computed styles per tag name.
-  // Keys are uppercase tag names (e.g. 'DIV'), values are plain objects
-  // mapping CSS property name to its default computed value string.
-  var defaultStyleCache = {};
-
   // Design tokens matching indicator.js visual language. Colors come from the
   // shared ui-tokens module (light/dark picked at load via
   // prefers-color-scheme); fallback literals only cover the defensive
@@ -742,6 +737,9 @@
 
     var computedStyles = extractComputedStyles(element);
     var computedSections = renderComputedStylesSections(computedStyles);
+    var tools = disclosure(computedSections);
+    content.insertBefore(tools[0], state.boxModelContainer.nextSibling);
+    content.insertBefore(tools[1], tools[0].nextSibling);
     for (var csi = 0; csi < computedSections.length; csi++) {
       content.appendChild(computedSections[csi]);
     }
@@ -1718,7 +1716,11 @@
     var layoutStyle = document.createElement('style');
     layoutStyle.setAttribute('data-panel-layout', '1');
     layoutStyle.textContent = [
+      '#__devtool-style-panel [data-compound]:not([data-raw]):has([data-compound-summary]:not([aria-expanded=true])) > input { display:none; }',
+      '#__devtool-style-panel [data-property-row] :is(input:not([type=range]), select, button) { min-height:28px !important; box-sizing:border-box; font-variant-numeric:tabular-nums; }',
+      '#__devtool-style-panel :is(input,select,button):not(:focus):not([data-menu-mode] *), #__devtool-style-panel [data-unit-menu] { border-color:#79889c !important; }',
       '#__devtool-style-panel [data-property-row] button, #__devtool-style-panel [data-token-for] { min-width: 24px !important; min-height: 24px !important; }',
+      '#__devtool-style-panel [data-property-row] button:is([data-unit-button],[data-compound-summary]) { min-height:28px !important; }',
       '#__devtool-style-panel:focus:not(:focus-visible), #__devtool-style-panel [data-menu-mode]:focus:not(:focus-visible) { outline: none; }',
       '#__devtool-style-panel:focus-visible, #__devtool-style-panel [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + '; outline-offset: -2px; }',
       '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
@@ -1831,6 +1833,10 @@
     titleBar.appendChild(closeBtn);
 
     panel.appendChild(titleBar);
+    var slot = document.createElement('div');
+    slot.dataset.paletteSlot = '';
+    slot.style.cssText = 'display:none;flex:0 0 36px';
+    panel.appendChild(slot);
     panel.appendChild(createScopeBar());
     var summary = document.createElement('div');
     summary.setAttribute('data-rule-summary', '1');
@@ -2558,31 +2564,11 @@
     else if (region === 'border') target = 'border-top-width';
     else return;
 
-    // Search sections for the property row. Sections track their contentEl
-    // which may be collapsed (display: none). Expand it before scrolling.
-    for (var si = 0; si < state.sections.length; si++) {
-      var sect = state.sections[si];
-      var rows = sect.contentEl.querySelectorAll('div');
-      for (var ri = 0; ri < rows.length; ri++) {
-        // The property name is in the second span (first is the dot indicator)
-        var spans = rows[ri].querySelectorAll('span');
-        var nameSpan = spans.length > 1 ? spans[1] : spans[0];
-        if (!nameSpan || nameSpan.textContent !== target) continue;
-
-        // Expand the section if collapsed
-        if (sect.contentEl.style.display === 'none') {
-          var hdr = sect.firstChild;
-          if (hdr) hdr.click();
-        }
-
-        rows[ri].scrollIntoView({ behavior: 'smooth', block: 'center' });
-        var focusTarget = rows[ri].querySelector('input, select');
-        if (focusTarget) {
-          setTimeout(function() { focusTarget.focus(); }, 150);
-        }
-        return;
-      }
-    }
+    var row = content.querySelector('[data-property-row="' + target + '"]');
+    if (!row) return;
+    revealInPanel(row, state.panel);
+    var field = row.querySelector('input, select');
+    if (field) field.focus();
   }
 
   // Show the panel in the DOM, positioned for the given element and selector
@@ -2721,6 +2707,7 @@
       'border-bottom: 1px solid ' + TOKENS.colors.border
     ].join(';');
 
+    section.dataset.section = title;
     var expanded = true;
 
     // Header
@@ -2734,6 +2721,14 @@
       'user-select: none',
       'transition: background 0.1s ease'
     ].join(';');
+    header.style.height = '32px';
+    header.style.boxSizing = 'border-box';
+    header.tabIndex = 0;
+    header.setAttribute('role', 'button');
+    header.setAttribute('aria-expanded', 'true');
+    header.onkeydown = function(e) {
+      if (e.target === header && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); header.click(); }
+    };
     header.onmouseenter = function() { header.style.background = TOKENS.colors.surfaceAlt; };
     header.onmouseleave = function() { header.style.background = 'transparent'; };
 
@@ -2766,17 +2761,18 @@
     // Count badge
     var countBadge = document.createElement('span');
     countBadge.style.cssText = [
-      'font-size: 10px',
+      'font-size: 11px',
       'color: ' + TOKENS.colors.textMuted,
       'flex-shrink: 0'
     ].join(';');
+    countBadge.style.fontVariantNumeric = 'tabular-nums';
     countBadge.textContent = typeof count === 'number' ? '(' + count + ')' : '';
     header.appendChild(countBadge);
 
     // Changed badge
     var changedBadge = document.createElement('span');
     changedBadge.style.cssText = [
-      'font-size: 10px',
+      'font-size: 11px',
       'color: ' + TOKENS.colors.text,
       'font-weight: 600',
       'flex-shrink: 0',
@@ -2795,25 +2791,18 @@
     ].join(';');
     section.appendChild(content);
 
-    // Toggle expand/collapse
-    header.addEventListener('click', function() {
-      expanded = !expanded;
-      content.style.display = expanded ? 'block' : 'none';
-      chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(-90deg)';
-    });
-
-    // Expose content element and update methods for external use
+    header.addEventListener('click', function() { section.setExpanded(!expanded); });
     section.contentEl = content;
-    // revealInPanel opens a folded section through its header, so the
-    // header's other listeners (the folded summary) stay in step.
+    // Menus opened programmatically also reveal their anchor.
     content.__devtoolReveal = function() { if (!expanded) header.click(); };
     section.setExpanded = function(on) {
       expanded = !!on;
+      header.setAttribute('aria-expanded', String(expanded));
       content.style.display = expanded ? 'block' : 'none';
       chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(-90deg)';
     };
     section.updateCount = function(newCount) {
-      countBadge.textContent = typeof newCount === 'number' ? '(' + newCount + ')' : '';
+      countBadge.textContent = String(newCount);
     };
     section.updateChanged = function(newChanged) {
       changedBadge.style.display = newChanged > 0 ? 'inline' : 'none';
@@ -3075,10 +3064,10 @@
 
   // Box model colors matching Chrome DevTools conventions.
   var BOX_MODEL_COLORS = {
-    margin:  { bg: 'rgba(246, 178, 107, 0.6)', label: '#c47a2a' },
-    border:  { bg: 'rgba(252, 220, 140, 0.6)', label: '#a38b2e' },
-    padding: { bg: 'rgba(147, 196, 125, 0.6)', label: '#4a7a2e' },
-    content: { bg: 'rgba(140, 181, 221, 0.7)', label: '#3a6a9a' }
+    margin:  { bg: 'rgba(246, 178, 107, 0.6)', label: '#192737' },
+    border:  { bg: 'rgba(252, 220, 140, 0.6)', label: '#192737' },
+    padding: { bg: 'rgba(147, 196, 125, 0.6)', label: '#192737' },
+    content: { bg: 'rgba(140, 181, 221, 0.7)', label: '#192737' }
   };
 
   // Box model property groups for reading computed values.
@@ -3099,7 +3088,7 @@
     diagram.style.cssText = [
       'position: relative',
       'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 10px',
+      'font-size: 11px',
       'line-height: 1',
       'user-select: none'
     ].join(';');
@@ -3146,7 +3135,7 @@
         'position: absolute',
         'top: 2px',
         'left: 4px',
-        'font-size: 9px',
+        'font-size: 11px',
         'color: ' + color.label,
         'font-weight: 600',
         'pointer-events: none'
@@ -3168,7 +3157,7 @@
         lbl.style.cssText = [
           'position: absolute',
           positions[li].pos,
-          'font-size: 10px',
+          'font-size: 11px',
           'color: ' + color.label,
           'font-weight: 500',
           'pointer-events: none',
@@ -3312,96 +3301,63 @@
     return null;
   }
 
-  // Get browser default computed styles for a given tag name.
-  // Creates a hidden element of the same tag, reads its computed styles,
-  // and caches the result keyed by uppercase tag name.
-  function getDefaultStyles(tagName) {
-    var key = tagName.toUpperCase();
-    if (defaultStyleCache[key]) {
-      return defaultStyleCache[key];
+  var SIDE_GROUPS = {
+    padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
+    margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius']
+  };
+
+  // Compare declarations, not resolved pixels. A browser can resolve auto to
+  // a nonzero width, and authors can explicitly choose an initial value.
+  function authoredProperties(element) {
+    var authored = Object.create(null);
+    var targets = isInSelection(element) ? activeSelection() : [element];
+    function collect(style) {
+      if (!style) return;
+      for (var i = 0; i < style.length; i++) authored[style[i]] = true;
     }
-
-    var temp = document.createElement(tagName);
-    temp.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:auto;height:auto;';
-    document.body.appendChild(temp);
-
-    var computed = getComputedStyle(temp);
-    var defaults = {};
-    for (var i = 0; i < computed.length; i++) {
-      var prop = computed[i];
-      defaults[prop] = computed.getPropertyValue(prop);
-    }
-
-    document.body.removeChild(temp);
-    defaultStyleCache[key] = defaults;
-    return defaults;
+    targets.forEach(function(el) { collect(el.style); });
+    var scope = ruleScope();
+    walkReadableRules(function(ctx) {
+      var selector = ctx.conditionsActive ? ctx.resolvedSelector : '';
+      if (scope && ruleInScope(ctx, scope)) selector = scopeSelectorForRule(ctx, scope) || selector;
+      if (selector && targets.some(function(el) { return matchesSelectorSafe(el, selector); })) collect(ctx.rule.style);
+    });
+    return authored;
   }
 
-  // Extract non-default computed styles for the given element, grouped by
-  // category.  Returns an array of {category, property, value, isDefault}
-  // for every categorized property.  Properties whose computed value
-  // matches the browser default for the element's tag have isDefault=true.
   function extractComputedStyles(element) {
     if (!element || element.nodeType !== Node.ELEMENT_NODE) return [];
-
     var computed = getComputedStyle(element);
-    var defaults = getDefaultStyles(element.tagName);
-
-    // Collect entries grouped by category
-    var groups = {};
-    for (var ci = 0; ci < CATEGORY_ORDER.length; ci++) {
-      groups[CATEGORY_ORDER[ci]] = [];
+    var authored = authoredProperties(element);
+    var seen = Object.create(null), groups = {};
+    CATEGORY_ORDER.forEach(function(cat) { groups[cat] = []; });
+    function add(prop, category, fallback) {
+      var cat = category || categorizeProperty(prop);
+      if (!cat || seen[prop]) return;
+      var entry = { category: cat, property: prop, value: computed.getPropertyValue(prop) || fallback || '',
+        isDefault: !authored[prop] };
+      seen[prop] = entry;
+      groups[cat].push(entry);
     }
-
-    for (var i = 0; i < computed.length; i++) {
-      var prop = computed[i];
-      // Skip custom properties (handled by discoverCSSVariables)
-      if (prop.indexOf('--') === 0) continue;
-
-      var cat = categorizeProperty(prop);
-      if (!cat) continue;
-
-      var value = computed.getPropertyValue(prop);
-      var isDefault = defaults[prop] !== undefined && value === defaults[prop];
-
-      groups[cat].push({
-        category: cat,
-        property: prop,
-        value: value,
-        isDefault: isDefault
+    for (var i = 0; i < computed.length; i++) add(computed[i]);
+    // Some CSSOM implementations only enumerate set properties.
+    ['position','top','right','bottom','left','gap','flex-direction','flex-wrap','justify-content',
+      'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
+      'transition','animation'].forEach(function(prop) {
+      add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
+        /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
+    });
+    Object.keys(SIDE_GROUPS).forEach(function(prop) {
+      var cat = prop === 'border-radius' ? 'Border' : 'Spacing';
+      var sides = SIDE_GROUPS[prop];
+      sides.forEach(function(side) { add(side, cat, '0px'); });
+      var values = sides.map(function(side) { return seen[side].value; });
+      add(prop, cat, values.every(function(v) { return v === values[0]; }) ? values[0] : values.join(' '));
+      sides.forEach(function(side) {
+        seen[side].group = prop;
+        if (!seen[side].isDefault) seen[prop].isDefault = false;
       });
-    }
-
-    if (/grid$/.test(computed.display) && !computed.getPropertyValue('grid-template-areas')) {
-      var layout = categorizeProperty('grid-template-areas');
-      groups[layout].push({ category: layout, property: 'grid-template-areas', value: 'none', isDefault: true });
-    }
-
-    // The four-side shorthands a design panel edits as one box: padding and
-    // margin get a row of their own (top right bottom left, linked or not)
-    // when any side is set, above the per-side rows.
-    var shorthandRows = [['padding', 'Spacing'], ['margin', 'Spacing']];
-    for (var shi = 0; shi < shorthandRows.length; shi++) {
-      var shp = shorthandRows[shi][0], shc = shorthandRows[shi][1];
-      var anySet = false;
-      for (var sgi = 0; sgi < groups[shc].length; sgi++) {
-        if (groups[shc][sgi].property.indexOf(shp + '-') === 0 && !groups[shc][sgi].isDefault) { anySet = true; break; }
-      }
-      if (!anySet) continue;
-      var shv = computed.getPropertyValue(shp);
-      if (!shv) {
-        shv = ['top', 'right', 'bottom', 'left'].map(function(sd) { return computed.getPropertyValue(shp + '-' + sd) || '0px'; }).join(' ');
-      }
-      groups[shc].push({ category: shc, property: shp, value: shv.trim(), isDefault: false });
-    }
-
-    // Browsers enumerate the motion longhands, even for a shorthand rule.
-    ['transition', 'animation'].forEach(function(prop) {
-      var rows = groups.Effects;
-      if (rows.some(function(row) { return row.property === prop; })) return;
-      var set = rows.some(function(row) { return row.property.indexOf(prop + '-') === 0 && !row.isDefault; });
-      groups.Effects.push({ category: 'Effects', property: prop,
-        value: computed.getPropertyValue(prop), isDefault: !set });
     });
 
     // Flatten in category order; within a category, in the order a design
@@ -3442,34 +3398,6 @@
   for (var dri = 0; dri < DESIGN_ORDER.length; dri++) DESIGN_RANK[DESIGN_ORDER[dri]] = dri;
   function designRank(prop) {
     return Object.prototype.hasOwnProperty.call(DESIGN_RANK, prop) ? DESIGN_RANK[prop] : DESIGN_ORDER.length;
-  }
-
-  // Key properties per category shown in collapsed summary lines.
-  var SUMMARY_PROPERTIES = {
-    'Layout': ['display', 'position', 'width', 'height'],
-    'Spacing': ['margin-top', 'margin-right', 'padding-top', 'padding-right'],
-    'Typography': ['font-size', 'font-weight', 'color', 'line-height'],
-    'Background': ['background-color', 'background-image'],
-    'Border': ['border-width', 'border-style', 'border-color', 'border-radius'],
-    'Effects': ['opacity', 'box-shadow', 'transform']
-  };
-
-  // Build a short summary string for a category's entries (shown when collapsed).
-  function buildCategorySummary(entries) {
-    var cat = entries[0] ? entries[0].category : '';
-    var keys = SUMMARY_PROPERTIES[cat] || [];
-    var parts = [];
-    for (var ki = 0; ki < keys.length && parts.length < 3; ki++) {
-      for (var ei = 0; ei < entries.length; ei++) {
-        if (entries[ei].property === keys[ki] && !entries[ei].isDefault) {
-          var val = entries[ei].value;
-          if (val.length > 24) val = val.substring(0, 21) + '...';
-          parts.push(entries[ei].property + ': ' + val);
-          break;
-        }
-      }
-    }
-    return parts.length > 0 ? parts.join(', ') : '';
   }
 
   // Scan document stylesheets for properties with !important on the selected element.
@@ -5958,13 +5886,13 @@
       if (action.disabledReason) btn.title = action.disabledReason;
       btn.disabled = !!action.disabledReason || isAnySelectionFrameLocked();
       btn.style.cssText = [
-        'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
-        'background: transparent', 'color: ' + TOKENS.colors.primary,
+        'padding: 1px 5px', 'font-size: 11px', 'line-height: 1.3',
+        'background: transparent', 'color: ' + (TOKENS.colors.accentFg || TOKENS.colors.text),
         'border: 1px solid ' + TOKENS.colors.border,
         'border-radius: ' + TOKENS.radius.sm,
         'cursor: ' + (btn.disabled ? 'not-allowed' : 'pointer'),
         'white-space: normal', 'overflow-wrap: anywhere', 'min-width: 0',
-        btn.disabled ? 'opacity: 0.5' : ''
+        btn.disabled ? 'color:' + TOKENS.colors.textMuted : ''
       ].join(';');
       btn.addEventListener('click', function(e) {
         e.stopPropagation();
@@ -5986,13 +5914,13 @@
       if (action.disabledReason) addBtn.title = action.disabledReason;
       addBtn.disabled = !!action.disabledReason || isAnySelectionFrameLocked();
       addBtn.style.cssText = [
-        'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
+        'padding: 1px 5px', 'font-size: 11px', 'line-height: 1.3',
         'background: transparent', 'color: ' + TOKENS.colors.textMuted,
         'border: 1px solid ' + TOKENS.colors.border,
         'border-radius: ' + TOKENS.radius.sm,
         'cursor: ' + (addBtn.disabled ? 'not-allowed' : 'pointer'),
         'white-space: normal', 'overflow-wrap: anywhere', 'min-width: 0',
-        addBtn.disabled ? 'opacity: 0.5' : ''
+        addBtn.disabled ? 'color:' + TOKENS.colors.textMuted : ''
       ].join(';');
       addBtn.addEventListener('click', function(e) {
         e.stopPropagation();
@@ -8233,7 +8161,7 @@
     return count;
   }
 
-  // The label column fits 20 monospace characters. Keep the edge or
+  // Keep labels to about 20 characters. Keep the edge or
   // corner visible even when the rest of a longhand needs shortening.
   var propertyLabels = {
     'grid-template-columns': 'template columns',
@@ -8261,11 +8189,85 @@
     return prop.slice(0, 18 - tail.length).replace(/-$/, '') + '-…' + tail;
   }
 
-  // Render computed styles as collapsible category sections in the panel.
-  // Returns an array of section elements (one per non-empty category).
+  function contextualProperty(prop, cs) {
+    if (/^(top|right|bottom|left)$/.test(prop)) return !!cs.position && cs.position !== 'static';
+    if (/^flex-/.test(prop)) return /flex$/.test(cs.display);
+    if (/^grid-/.test(prop)) return /grid$/.test(cs.display);
+    return /^(gap|row-gap|column-gap|justify-|align-|place-)/.test(prop) && /(flex|grid)$/.test(cs.display);
+  }
+
+  function preferredSections(element, entries) {
+    var cs = getComputedStyle(element);
+    var text = !/(grid|flex)$/.test(cs.display) &&
+      (/^inline/.test(cs.display) || /^(H[1-6]|P|SPAN|LABEL|A|STRONG|EM|LI)$/.test(element.tagName));
+    var second = 'Spacing';
+    if (!entries.some(function(e) { return e.category === 'Spacing' && !e.isDefault; })) {
+      entries.some(function(e) {
+        if (e.isDefault || !e.value || e.value === 'none') return false;
+        if (e.property === 'background-image') second = 'Background';
+        else if (/^(box-shadow|filter|transform|animation)/.test(e.property)) second = 'Effects';
+        return second !== 'Spacing';
+      });
+    }
+    return [text ? 'Typography' : 'Layout', second];
+  }
+
+  // Move the live rows into CHANGED while it is open. Each property keeps
+  // one control, one editor anchor and one reset action across both views.
+  function disclosure(sections) {
+    var strip = createSection('CHANGED', 0, 0);
+    strip.dataset.changedStrip = '';
+    strip.firstChild.style.background = TOKENS.colors.accentBg || TOKENS.colors.surfaceAlt;
+    strip.firstChild.onmouseleave = function() {
+      strip.firstChild.style.background = TOKENS.colors.accentBg || TOKENS.colors.surfaceAlt;
+    };
+    strip.setExpanded(false);
+    var changed = [], wasGrid;
+    var reset = document.createElement('button');
+    reset.type = 'button';
+    reset.textContent = 'Reset';
+    reset.style.cssText = 'min-height:24px;background:none;color:inherit;border:none;cursor:pointer';
+    reset.onclick = function(e) {
+      e.stopPropagation();
+      changed.slice().forEach(function(ctrl) { ctrl.resetBtn.click(); });
+    };
+    strip.firstChild.appendChild(reset);
+    var search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Find a property';
+    search.setAttribute('aria-label', search.placeholder);
+    search.style.cssText = 'display:block;box-sizing:border-box;margin:6px 12px;width:calc(100% - 24px);height:28px;padding:0 8px;border:1px solid #79889c;border-radius:6px;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
+    function refresh() {
+      if (!state.selectedElement) return;
+      var cs = getComputedStyle(state.selectedElement);
+      var grid = /grid$/.test(cs.display);
+      if (wasGrid !== undefined && wasGrid !== grid) refreshRowForProperty('grid-template-areas');
+      wasGrid = grid;
+      var query = search.value.trim().toLowerCase();
+      var expanded = strip.contentEl.style.display !== 'none';
+      changed = [];
+      sections.forEach(function(section) {
+        section.disclose(cs, query, changed, expanded && !query ? strip.contentEl : null);
+      });
+      strip.style.display = changed.length && !query ? 'block' : 'none';
+      strip.updateCount(changed.length);
+    }
+    search.oninput = refresh;
+    strip.firstChild.addEventListener('click', function() {
+      refresh();
+      if (strip.contentEl.style.display !== 'none') {
+        changed.forEach(function(ctrl) { refreshRowForProperty(ctrl.property); });
+      }
+    });
+    strip.refreshDisclosure = refresh;
+    refresh();
+    return [strip, search];
+  }
+
   function renderComputedStylesSections(styles) {
     if (!styles || styles.length === 0) return [];
 
+    var preferred = preferredSections(state.selectedElement, styles);
     var importantProps = scanImportantProperties(state.selectedElement);
 
     // Group styles by category for section rendering
@@ -8289,36 +8291,8 @@
           var label = propertyLabel(entry.property);
           labelCounts[label] = (labelCounts[label] || 0) + 1;
         });
-        var nonDefaultEntries = [];
-        var defaultEntries = [];
-        for (var si = 0; si < entries.length; si++) {
-          if (entries[si].isDefault) {
-            defaultEntries.push(entries[si]);
-          } else {
-            nonDefaultEntries.push(entries[si]);
-          }
-        }
-
-        var changedCount = countCategoryChanges(entries);
-        var section = createSection(cat, entries.length, changedCount);
-
-        // Summary line (visible only when section is collapsed).
-        // Inserted between header and content so it remains visible when content is hidden.
-        var summaryText = buildCategorySummary(entries);
-        var summaryEl = document.createElement('div');
-        summaryEl.style.cssText = [
-          'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-          'font-size: 11px',
-          'color: ' + TOKENS.colors.textMuted,
-          'padding: 2px 12px 6px 30px',
-          'white-space: nowrap',
-          'overflow: hidden',
-          'text-overflow: ellipsis',
-          'display: none'
-        ].join(';');
-        summaryEl.textContent = summaryText;
-        summaryEl.title = summaryText;
-        section.insertBefore(summaryEl, section.contentEl);
+        var section = createSection(cat, entries.length, 0);
+        section.setExpanded(preferred.indexOf(cat) >= 0);
 
         // Track rows and controls for refresh
         var rowControls = [];
@@ -8377,12 +8351,10 @@
           // Property name
           var nameEl = document.createElement('span');
           nameEl.style.cssText = [
-            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            'font: 500 12px system-ui, sans-serif',
             'color: ' + (entry.isDefault ? TOKENS.colors.textMuted : TOKENS.colors.text),
-            'font-weight: 500',
-            'font-size: 11px',
             'overflow-wrap: anywhere',
-            'flex: 0 1 20ch'
+            'flex: 0 1 108px'
           ].join(';');
           var label = propertyLabel(entry.property);
           nameEl.textContent = labelCounts[label] > 1 ? entry.property : label;
@@ -8549,12 +8521,10 @@
             'line-height: 1',
             'flex-shrink: 0',
             'display: ' + (isInlineStyleEdited(entry.property) ? 'inline-block' : 'none'),
-            'opacity: 0.6'
+            'opacity: 1'
           ].join(';');
           resetBtn.innerHTML = '&#x21ba;';
           resetBtn.title = 'Reset to original';
-          resetBtn.onmouseenter = function() { resetBtn.style.opacity = '1'; };
-          resetBtn.onmouseleave = function() { resetBtn.style.opacity = '0.6'; };
 
           var control = renderControlForRow(entry.property, entry.value, function(newValue, opts) {
             applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
@@ -8613,62 +8583,114 @@
           });
           row.appendChild(resetBtn);
 
-          rowControls.push({ row: row, dot: dot, resetBtn: resetBtn, controlContainer: controlContainer, ruleEditSlot: ruleEditSlot, property: entry.property });
           showRowSource(row);
-          return row;
+          return { entry: entry, row: row, dot: dot, resetBtn: resetBtn, controlContainer: controlContainer,
+            ruleEditSlot: ruleEditSlot, property: entry.property };
         }
 
-        // Render non-default rows (always visible)
-        var nonDefaultRowContainer = document.createElement('div');
-        for (var ni = 0; ni < nonDefaultEntries.length; ni++) {
-          nonDefaultRowContainer.appendChild(buildPropertyRow(nonDefaultEntries[ni]));
-        }
-        section.contentEl.appendChild(nonDefaultRowContainer);
-
-        // Render default rows (hidden by default, shown with "Show all" toggle)
-        var defaultRowContainer = document.createElement('div');
-        defaultRowContainer.style.display = 'none';
-        for (var di = 0; di < defaultEntries.length; di++) {
-          defaultRowContainer.appendChild(buildPropertyRow(defaultEntries[di]));
-        }
-        section.contentEl.appendChild(defaultRowContainer);
-
-        // "Show all" toggle (only if there are default entries)
-        if (defaultEntries.length > 0) {
-          var toggleBtn = document.createElement('button');
-          toggleBtn.style.cssText = [
-            'background: none',
-            'border: none',
-            'color: ' + TOKENS.colors.textMuted,
-            'font-size: 11px',
-            'cursor: pointer',
-            'padding: 4px 0',
-            'text-decoration: underline',
-            'transition: color 0.15s ease'
-          ].join(';');
-          toggleBtn.textContent = 'Show all (' + defaultEntries.length + ' defaults)';
-          toggleBtn.onmouseenter = function() { toggleBtn.style.color = TOKENS.colors.text; };
-          toggleBtn.onmouseleave = function() { toggleBtn.style.color = TOKENS.colors.textMuted; };
-          toggleBtn.addEventListener('click', function() {
-            showingAll = !showingAll;
-            defaultRowContainer.style.display = showingAll ? 'block' : 'none';
-            toggleBtn.textContent = showingAll
-              ? 'Hide defaults'
-              : 'Show all (' + defaultEntries.length + ' defaults)';
+        var visible = document.createElement('div');
+        var defaults = document.createElement('div');
+        defaults.dataset.defaults = '';
+        var divider = document.createElement('div');
+        divider.textContent = 'Defaults';
+        divider.style.cssText = 'font-size:11px;padding:6px 0;border-top:1px solid ' + TOKENS.colors.border;
+        defaults.appendChild(divider);
+        var toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.dataset.showDefaults = '';
+        toggle.style.cssText = 'background:none;width:100%;height:28px;border:1px dashed #79889c;border-radius:6px;font:12px system-ui;cursor:pointer;color:' + TOKENS.colors.textMuted;
+        section.contentEl.appendChild(visible);
+        section.contentEl.appendChild(defaults);
+        section.contentEl.appendChild(toggle);
+        var groups = Object.create(null), list = [];
+        entries.forEach(function(entry) {
+          var key = entry.group || entry.property;
+          var group = groups[key];
+          if (!group) {
+            group = groups[key] = { key: key, el: document.createElement('div'), controls: [], open: false };
+            list.push(group);
+          }
+          var ctrl = buildPropertyRow(entry);
+          rowControls.push(ctrl);
+          ctrl.home = document.createElement('div');
+          ctrl.home.appendChild(ctrl.row);
+          group.el.appendChild(ctrl.home);
+          group.controls.push(ctrl);
+        });
+        var lastQuery = '', previousExpanded, previousCount = 0;
+        function refresh() { state.panel.querySelector('[data-changed-strip]').refreshDisclosure(); }
+        list.forEach(function(group) {
+          if (!SIDE_GROUPS[group.key]) return;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.sides = group.key;
+          btn.style.cssText = 'float:right;position:relative;margin:3px 0 0 4px;height:28px;min-width:28px;border:1px solid #79889c;border-radius:6px;cursor:pointer;background:' + TOKENS.colors.surfaceAlt + ';color:' + TOKENS.colors.text;
+          group.el.style.overflow = 'hidden';
+          group.el.insertBefore(btn, group.el.firstChild);
+          group.button = btn;
+          btn.onclick = function() {
+            group.open = !group.open;
+            group.controls.forEach(function(ctrl) {
+              if (!!ctrl.entry.group === group.open) refreshRowForProperty(ctrl.property);
+            });
+            refresh();
+          };
+        });
+        toggle.onclick = function() { showingAll = !showingAll; refresh(); };
+        defaults.__devtoolReveal = function() { if (!showingAll) toggle.click(); };
+        section.disclose = function(cs, query, changed, destination) {
+          var count = 0, set = 0, folded = 0, matches = 0;
+          if (query && !lastQuery) previousExpanded = section.contentEl.style.display !== 'none';
+          list.forEach(function(group) {
+            var authored = false, modified = false, match = false, sideMatch = false;
+            group.controls.forEach(function(ctrl) {
+              var edited = isInlineStyleEdited(ctrl.property);
+              if (edited) { changed.push(ctrl); count++; modified = true; }
+              ctrl.dot.style.display = ctrl.resetBtn.style.display = edited ? 'inline-block' : 'none';
+              var parent = edited && destination ? destination : ctrl.home;
+              if (ctrl.row.parentNode !== parent) parent.appendChild(ctrl.row);
+              if (!ctrl.entry.isDefault || (!edited && state.selectedElement.style.getPropertyValue(ctrl.property))) authored = true;
+              if (ctrl.property.indexOf(query) !== -1) {
+                match = true;
+                if (ctrl.entry.group) sideMatch = true;
+              }
+            });
+            if (authored || modified) set++;
+            var primary = authored || modified || contextualProperty(group.key, cs);
+            var holder = primary ? visible : defaults;
+            if (group.el.parentNode !== holder) holder.appendChild(group.el);
+            if (!primary) folded++;
+            if (match) matches++;
+            group.el.hidden = !match;
+            if (!group.button) return;
+            // A group edited through CHANGED must not also show its
+            // opposite representation in the original section.
+            if (destination && modified) {
+              group.el.hidden = true;
+              return;
+            }
+            var sides = group.open || (!!query && sideMatch && group.key.indexOf(query) === -1);
+            group.button.textContent = sides ? 'All sides' : 'Sides';
+            group.button.setAttribute('aria-expanded', String(sides));
+            group.controls.forEach(function(ctrl) {
+              ctrl.home.style.display = !!ctrl.entry.group === sides ? 'block' : 'none';
+              ctrl.home.__devtoolReveal = function() { if (!!ctrl.entry.group !== group.open) group.button.click(); };
+            });
           });
-          section.contentEl.appendChild(toggleBtn);
-          defaultRowContainer.__devtoolReveal = function() { if (!showingAll) toggleBtn.click(); };
-        }
-
-        // Wire summary visibility to section collapse state
-        var header = section.firstChild;
-        if (header) {
-          header.addEventListener('click', function() {
-            // After createSection's click handler toggles display, check state
-            var contentVisible = section.contentEl.style.display !== 'none';
-            summaryEl.style.display = contentVisible ? 'none' : 'block';
-          });
-        }
+          if (query) section.setExpanded(true);
+          else if (lastQuery) section.setExpanded(previousExpanded);
+          else if (count > previousCount) section.setExpanded(true);
+          section.hidden = !matches;
+          previousCount = count;
+          lastQuery = query;
+          section.updateCount(set + '/' + list.length);
+          section.updateChanged(count);
+          defaults.style.display = showingAll || query ? 'block' : 'none';
+          divider.hidden = !!query;
+          toggle.hidden = !!query || !folded;
+          toggle.textContent = showingAll ? 'Hide defaults' : 'Show ' + folded + ' default properties';
+          toggle.setAttribute('aria-expanded', String(showingAll));
+        };
 
         // Expose a refresh method for rows (used by Reset All)
         section.refreshRows = function() {
@@ -10015,324 +10037,36 @@
     return container;
   }
 
-  // Side labels for the four sides of a box-model shorthand property.
-  var SIDE_LABELS = ['top', 'right', 'bottom', 'left'];
-
-  // Parse a CSS shorthand value (e.g. margin, padding) into four side values.
-  // Supports 1-value, 2-value, 3-value, and 4-value shorthand forms.
-  // Returns {values: [top, right, bottom, left], unit: string}.
-  // Each value is a number; unit is extracted from the first token.
-  function parseShorthand(value) {
-    if (!value || typeof value !== 'string') {
-      return { values: [0, 0, 0, 0], unit: 'px' };
-    }
-
-    var tokens = value.trim().split(/\s+/);
-    var unit = 'px';
-    var nums = [];
-
-    for (var i = 0; i < tokens.length; i++) {
-      var match = tokens[i].match(/^(-?[\d.]+)(px|rem|em|%)?$/);
-      if (match) {
-        nums.push(parseFloat(match[1]));
-        if (i === 0 && match[2]) {
-          unit = match[2];
-        }
-      } else {
-        nums.push(0);
-      }
-    }
-
-    if (nums.length === 0) return { values: [0, 0, 0, 0], unit: unit };
-    if (nums.length === 1) return { values: [nums[0], nums[0], nums[0], nums[0]], unit: unit };
-    if (nums.length === 2) return { values: [nums[0], nums[1], nums[0], nums[1]], unit: unit };
-    if (nums.length === 3) return { values: [nums[0], nums[1], nums[2], nums[1]], unit: unit };
-    return { values: [nums[0], nums[1], nums[2], nums[3]], unit: unit };
-  }
-
-  // Collapse four side values back into shortest CSS shorthand form.
-  // Returns a formatted string like "10px", "10px 20px", or "10px 20px 30px 40px".
-  function collapseShorthand(values, unit) {
-    var t = values[0], r = values[1], b = values[2], l = values[3];
-    var u = unit || 'px';
-
-    // Round to avoid floating point noise
-    t = Math.round(t * 100) / 100;
-    r = Math.round(r * 100) / 100;
-    b = Math.round(b * 100) / 100;
-    l = Math.round(l * 100) / 100;
-
-    if (t === r && r === b && b === l) {
-      return t + u;
-    }
-    if (t === b && r === l) {
-      return t + u + ' ' + r + u;
-    }
-    if (r === l) {
-      return t + u + ' ' + r + u + ' ' + b + u;
-    }
-    return t + u + ' ' + r + u + ' ' + b + u + ' ' + l + u;
-  }
-
-  // MultiValueInput(property, value, onChange) -- Reusable multi-value input
-  // for CSS shorthand properties like margin and padding.
-  // Returns a DOM element containing four linked number inputs (top, right,
-  // bottom, left), a "link all" toggle, a shared unit selector, and slider
-  // popups on individual input focus.
-  // onChange receives the collapsed shorthand string (e.g. "10px 20px").
+  // A shared field for the collapsed four-side row. Keep mixed units,
+  // auto and elliptical radii lossless. Each expanded side has its own row.
   function MultiValueInput(property, value, onChange) {
-    var parsed = parseShorthand(value);
-    var sideValues = parsed.values.slice();
-    var currentUnit = parsed.unit;
-    var linked = (sideValues[0] === sideValues[1] &&
-                  sideValues[1] === sideValues[2] &&
-                  sideValues[2] === sideValues[3]);
-    var range = getRangeForProperty(property, sideValues[0]);
+    var single = parseNumericUnit(value);
+    if (single) return NumericSlider(property, single.num, single.unit, onChange);
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;gap:4px';
+    var field = TextInput(value, function(next) {
+      onChange(next);
+      refreshRowForProperty(property);
+    });
+    field.title = value;
+    field.style.minWidth = '0';
+    wrap.appendChild(field);
+    var parts = value.trim().split(/\s+/).map(parseNumericUnit);
+    var unit = parts[0] && parts[0].unit;
     var units = ['px', 'rem', 'em', '%'];
-    var debounceTimer = null;
-    var activeSliderPopup = null;
-
-    function emitChange() {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(function() {
-        if (typeof onChange === 'function') {
-          onChange(collapseShorthand(sideValues, currentUnit));
-        }
-      }, 16);
-    }
-
-    // Container
-    var container = document.createElement('div');
-    container.style.cssText = [
-      'display: flex',
-      'flex-direction: column',
-      'gap: 4px',
-      'width: 100%',
-      'min-width: 0',
-      'box-sizing: border-box'
-    ].join(';');
-
-    // Top row: link toggle + unit selector
-    var topRow = document.createElement('div');
-    topRow.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 6px'
-    ].join(';');
-
-    // Link toggle button
-    var linkBtn = document.createElement('button');
-    linkBtn.style.cssText = [
-      'background: none',
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'cursor: pointer',
-      'padding: 2px 6px',
-      'font-size: 11px',
-      'color: ' + (linked ? TOKENS.colors.primary : TOKENS.colors.textMuted),
-      'display: flex',
-      'align-items: center',
-      'gap: 3px',
-      'transition: all 0.15s ease',
-      'flex-shrink: 0'
-    ].join(';');
-    linkBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-    linkBtn.title = linked ? 'Unlink sides' : 'Link all sides';
-    if (linked) {
-      linkBtn.style.borderColor = TOKENS.colors.primary;
-    }
-    topRow.appendChild(linkBtn);
-
-    container.appendChild(topRow);
-
-    // Grid of 4 side inputs
-    var inputGrid = document.createElement('div');
-    inputGrid.style.cssText = [
-      'display: grid',
-      'grid-template-columns: 1fr 1fr',
-      'gap: 3px'
-    ].join(';');
-
-    var sideInputs = [];
-
-    function createSideInput(index) {
-      var wrapper = document.createElement('div');
-      wrapper.style.cssText = [
-        'display: flex',
-        'align-items: center',
-        'gap: 3px',
-        'position: relative'
-      ].join(';');
-
-      var label = document.createElement('span');
-      label.style.cssText = [
-        'font-size: 10px',
-        'color: ' + TOKENS.colors.textMuted,
-        'width: 10px',
-        'text-align: right',
-        'flex-shrink: 0',
-        'text-transform: uppercase'
-      ].join(';');
-      label.textContent = SIDE_LABELS[index][0];
-      label.title = SIDE_LABELS[index];
-      wrapper.appendChild(label);
-
-      var input = document.createElement('input');
-      input.type = 'number';
-      input.step = String(range.step);
-      input.value = String(sideValues[index]);
-      input.style.cssText = [
-        'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-        'font-size: 12px',
-        'color: ' + TOKENS.colors.text,
-        'background: ' + TOKENS.colors.surface,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'border-radius: ' + TOKENS.radius.sm,
-        'padding: 2px 4px',
-        'width: 100%',
-        'min-width: 0',
-        'outline: none',
-        'box-sizing: border-box',
-        '-moz-appearance: textfield'
-      ].join(';');
-      input.addEventListener('focus', function() {
-        input.style.borderColor = TOKENS.colors.primary;
-        showSliderPopup(wrapper, index);
+    if (units.indexOf(unit) >= 0 && parts.every(function(part) { return part && part.unit === unit; })) {
+      unitButton(wrap, units, unit, function(next) {
+        var converted = parts.map(function(part) {
+          part.num = convertUnit(part.num, unit, next, property);
+          return Math.round(part.num * 100) / 100 + next;
+        }).join(' ');
+        unit = next;
+        field.title = converted;
+        field.setCommittedValue(converted);
+        onChange(converted);
       });
-      input.addEventListener('blur', function() {
-        input.style.borderColor = TOKENS.colors.border;
-        // Delay hiding to allow slider interaction
-        setTimeout(function() {
-          if (activeSliderPopup && activeSliderPopup.sideIndex === index) {
-            hideSliderPopup();
-          }
-        }, 200);
-      });
-
-      input.addEventListener('input', function() {
-        var val = parseFloat(input.value);
-        if (isNaN(val)) return;
-        if (linked) {
-          for (var si = 0; si < 4; si++) {
-            sideValues[si] = val;
-            sideInputs[si].value = String(val);
-          }
-        } else {
-          sideValues[index] = val;
-        }
-        if (activeSliderPopup && activeSliderPopup.sideIndex === index) {
-          activeSliderPopup.slider.value = String(val);
-        }
-        emitChange();
-      });
-      attachNumberStepKeys(input);
-
-      wrapper.appendChild(input);
-      sideInputs.push(input);
-      return wrapper;
     }
-
-    // Create slider popup shown on individual input focus
-    function showSliderPopup(wrapper, sideIndex) {
-      hideSliderPopup();
-
-      var popup = document.createElement('div');
-      popup.style.cssText = [
-        'position: absolute',
-        'left: 0',
-        'right: 0',
-        'top: 100%',
-        'margin-top: 2px',
-        'background: ' + TOKENS.colors.surface,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'border-radius: ' + TOKENS.radius.sm,
-        'padding: 4px 6px',
-        'box-shadow: 0 2px 8px rgba(0,0,0,0.1)',
-        'z-index: 1'
-      ].join(';');
-
-      var slider = document.createElement('input');
-      slider.type = 'range';
-      slider.min = String(range.min);
-      slider.max = String(range.max);
-      slider.step = String(range.step);
-      slider.value = String(sideValues[sideIndex]);
-      slider.style.cssText = [
-        'width: 100%',
-        'height: 4px',
-        'cursor: pointer'
-      ].join(';');
-
-      slider.addEventListener('input', function() {
-        var val = parseFloat(slider.value);
-        if (linked) {
-          for (var si = 0; si < 4; si++) {
-            sideValues[si] = val;
-            sideInputs[si].value = String(val);
-          }
-        } else {
-          sideValues[sideIndex] = val;
-          sideInputs[sideIndex].value = String(val);
-        }
-        emitChange();
-      });
-
-      // Prevent blur on slider interaction
-      slider.addEventListener('mousedown', function(e) {
-        e.preventDefault();
-      });
-
-      popup.appendChild(slider);
-      wrapper.appendChild(popup);
-      activeSliderPopup = { el: popup, slider: slider, sideIndex: sideIndex };
-    }
-
-    function hideSliderPopup() {
-      if (activeSliderPopup && activeSliderPopup.el.parentNode) {
-        activeSliderPopup.el.parentNode.removeChild(activeSliderPopup.el);
-      }
-      activeSliderPopup = null;
-    }
-
-    // Build inputs in order: top, right, bottom, left
-    for (var si = 0; si < 4; si++) {
-      inputGrid.appendChild(createSideInput(si));
-    }
-    container.appendChild(inputGrid);
-
-    // Link toggle handler
-    linkBtn.addEventListener('click', function() {
-      linked = !linked;
-      linkBtn.style.color = linked ? TOKENS.colors.primary : TOKENS.colors.textMuted;
-      linkBtn.style.borderColor = linked ? TOKENS.colors.primary : TOKENS.colors.border;
-      linkBtn.title = linked ? 'Unlink sides' : 'Link all sides';
-      if (linked) {
-        // Sync all to top value
-        var syncVal = sideValues[0];
-        for (var si = 0; si < 4; si++) {
-          sideValues[si] = syncVal;
-          sideInputs[si].value = String(syncVal);
-        }
-        emitChange();
-      }
-    });
-
-    // Unit selector: convert all values to the new unit
-    unitButton(topRow, units, currentUnit, function(newUnit) {
-      for (var si = 0; si < 4; si++) {
-        sideValues[si] = convertUnit(sideValues[si], currentUnit, newUnit, property);
-        sideInputs[si].value = String(sideValues[si]);
-      }
-      currentUnit = newUnit;
-      // Recalculate range for new unit
-      range = getRangeForProperty(property, sideValues[0]);
-      for (var ri = 0; ri < sideInputs.length; ri++) {
-        sideInputs[ri].step = String(range.step);
-      }
-      emitChange();
-    });
-
-    return container;
+    return wrap;
   }
 
   // Known enum value lists for CSS properties with discrete options.
@@ -18665,7 +18399,7 @@
 
   // Shorthand CSS properties that accept multi-value (top right bottom left) input.
   var SHORTHAND_PROPERTIES = [
-    'margin', 'padding'
+    'margin', 'padding', 'border-radius'
   ];
 
   // Properties that accept unitless 0-1 float values.
@@ -18707,7 +18441,11 @@
       var el = state.selectedElement, scope = editScopeLabel();
       button.disabled = true;
       button.textContent = 'Loading…';
-      function ready() { button.disabled = false; button.textContent = 'Edit ▾'; }
+      function ready() {
+        button.disabled = false;
+        if (button.refreshSummary) button.refreshSummary();
+        else button.textContent = 'Edit ▾';
+      }
       loadExtension('effects').then(function(api) {
         ready();
         if (button.isConnected && state.selectedElement === el && editScopeLabel() === scope) {
@@ -18824,10 +18562,106 @@
     }
   }
 
+  function compoundSummary(property, raw) {
+    if (!raw || raw === 'none') return 'None';
+    var parts = splitSelectorList(raw);
+    function count(noun) { return parts.length + ' ' + noun + (parts.length > 1 ? 's' : ''); }
+    if (/shadow$/.test(property)) return count('shadow');
+    if (property === 'background-image') {
+      if (parts.length > 1) return count('layer');
+      var model = parseBackgroundImage(raw);
+      var layer = model && model.layers[0];
+      if (layer && layer.stops) return raw.split('(')[0] + ' · ' + layer.stops.length + ' stops';
+      if (/^url\(/.test(raw)) return 'Image';
+    }
+    if (property === 'font-family') return stripFontQuotes(parts[0].trim()) + (parts.length > 1 ? ' + ' + (parts.length - 1) : '');
+    if (/^(transition|animation)$/.test(property)) {
+      if (parts.length > 1) return count(property);
+      var duration = raw.match(/\b[\d.]+m?s\b/);
+      var name = raw.replace(/\b(?:ease(?:-in-out|-in|-out)?|linear|infinite|alternate|normal|running|both|forwards|backwards|none|[\d.]+m?s)\b/g, '').trim().split(/\s+/)[0];
+      return (name || property) + (duration ? ' · ' + duration[0] : '') + (/\binfinite\b/.test(raw) ? ' ∞' : '');
+    }
+    if (property === 'grid-template-areas') {
+      var rows = raw.match(/"[^"]*"|'[^']*'/g);
+      if (rows) return rows.length + ' × ' + rows[0].slice(1, -1).trim().split(/\s+/).length + ' grid';
+    }
+    if (/^grid-template-(columns|rows)$/.test(property)) {
+      var tracks = parseTrackList(raw);
+      if (tracks && tracks.items && tracks.items.length > 2) return tracks.items.length + ' tracks';
+    }
+    if (/filter$|^transform$/.test(property)) {
+      var items = groupSegmentItems(cssTokenize(raw));
+      if (items) return items.map(function(item) {
+        return raw.slice(item.start, item.end).replace(/^([\w-]+)\((.*)\)$/, '$1 $2');
+      }).join(' · ');
+    }
+    return raw;
+  }
+
+  // Retain each editor's own input and commit/validation path. The raw
+  // field is available while editing and directly from the keyboard (F2).
+  function compoundControl(property, value, onChange) {
+    var button;
+    function commit(next, opts) {
+      if (button) paint(next);
+      onChange(next, opts);
+    }
+    var control = renderControl(property, value, commit);
+    button = control.querySelector('button[aria-haspopup]');
+    if (!button) return control; // The visual guard chose a text-only fallback.
+    var input = control.querySelector('input');
+    var wrap = button.parentNode;
+    wrap.dataset.compound = '';
+    wrap.style.flexWrap = 'wrap';
+    input.setAttribute('aria-label', property + ' CSS');
+    input.style.flex = '1 0 100%';
+    input.style.order = '1';
+    button.dataset.compoundSummary = property;
+    button.setAttribute('aria-keyshortcuts', 'F2');
+    button.onkeydown = function(e) {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        wrap.dataset.raw = '';
+        input.focus();
+        input.select();
+      }
+    };
+    input.addEventListener('blur', function() { wrap.removeAttribute('data-raw'); });
+    button.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;height:28px;min-width:0;border:1px solid #79889c;border-radius:6px;cursor:pointer;padding:0 8px;text-align:left;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
+    function paint(text) {
+      button.title = text || 'none';
+      button.textContent = '';
+      if (/shadow$|^background-image$/.test(property)) {
+        var chip = document.createElement('span');
+        chip.style.cssText = 'width:16px;height:16px;flex:none;border-radius:3px;background:repeating-conic-gradient(#cbd5e1 0% 25%,white 0% 50%) 0 0/8px 8px';
+        var preview = document.createElement('span');
+        preview.style.cssText = 'display:block;height:100%;border-radius:3px';
+        if (/gradient\(/.test(text) && !/url\(/.test(text)) preview.style.backgroundImage = text;
+        else if (/shadow$/.test(property)) {
+          var color = text.match(/rgba?\([^)]+\)|#[\da-f]+/i);
+          if (color) preview.style.backgroundColor = color[0];
+        }
+        chip.appendChild(preview);
+        button.appendChild(chip);
+      }
+      var label = document.createElement('span');
+      label.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      label.textContent = compoundSummary(property, text);
+      button.appendChild(label);
+      button.appendChild(document.createTextNode('▾'));
+    }
+    button.refreshSummary = function() { paint(input.value); };
+    paint(value || '');
+    return control;
+  }
+
   // renderControlForRow wraps renderControl with Mixed states when multiple
   // selected elements disagree on a property.
   function renderControlForRow(property, value, onChange, multiInfo) {
     if (!multiInfo || !multiInfo.mixed) {
+      if (STRUCTURED_PROPERTIES[property] || property === 'transform-origin') {
+        return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
+      }
       return renderControl(property, value, onChange);
     }
 
@@ -18856,7 +18690,7 @@
       setAllBtn.setAttribute('data-mixed-set-all', '1');
       setAllBtn.textContent = "Set all to this element's value";
       setAllBtn.style.cssText = [
-        'font-size: 10px', 'padding: 2px 6px', 'cursor: pointer',
+        'font-size: 11px', 'padding: 2px 6px', 'cursor: pointer',
         'border-radius: ' + TOKENS.radius.sm,
         'border: 1px solid ' + TOKENS.colors.primary,
         'background: ' + TOKENS.colors.surface,
@@ -18878,7 +18712,7 @@
       editOneBtn.setAttribute('data-mixed-edit-one', '1');
       editOneBtn.textContent = 'Edit one at a time';
       editOneBtn.style.cssText = [
-        'font-size: 10px', 'padding: 2px 6px', 'cursor: pointer',
+        'font-size: 11px', 'padding: 2px 6px', 'cursor: pointer',
         'border-radius: ' + TOKENS.radius.sm,
         'border: 1px solid ' + TOKENS.colors.border,
         'background: transparent',
@@ -18933,7 +18767,7 @@
 
     var badge = document.createElement('span');
     badge.setAttribute('data-mixed-badge', '1');
-    badge.style.cssText = 'font-size: 10px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+    badge.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
     badge.textContent = 'Mixed';
 
     var committed = '';
@@ -19258,18 +19092,16 @@
           'line-height: 1',
           'flex-shrink: 0',
           'display: none',
-          'opacity: 0.6'
+          'opacity: 1'
         ].join(';');
         resetBtn.innerHTML = '&#x21ba;';
         resetBtn.title = 'Reset to original';
-        resetBtn.onmouseenter = function() { resetBtn.style.opacity = '1'; };
-        resetBtn.onmouseleave = function() { resetBtn.style.opacity = '0.6'; };
         row.appendChild(resetBtn);
 
         // Scope label
         var scopeEl = document.createElement('span');
         scopeEl.style.cssText = [
-          'font-size: 10px',
+          'font-size: 11px',
           'color: ' + TOKENS.colors.textMuted,
           'white-space: nowrap',
           'flex-shrink: 0'
@@ -19373,7 +19205,7 @@
         if (props && props.length > 0) {
           var hint = document.createElement('div');
           hint.style.cssText = [
-            'font-size: 10px',
+            'font-size: 11px',
             'color: ' + TOKENS.colors.textMuted,
             'padding: 0 0 2px 18px',
             'line-height: 1.3'
@@ -19462,7 +19294,7 @@
   function createTypeBadge(type) {
     var badge = document.createElement('span');
     badge.style.cssText = [
-      'font-size: 9px',
+      'font-size: 11px',
       'color: ' + TOKENS.colors.textMuted,
       'background: ' + TOKENS.colors.surfaceAlt,
       'border: 1px solid ' + TOKENS.colors.border,
@@ -19688,6 +19520,7 @@
     var propKeys = Object.keys(info.props);
     var sectionTitle = 'React: ' + info.componentName;
     var section = createSection(sectionTitle, propKeys.length, 0);
+    section.setExpanded(false);
 
     // Source row (if available)
     if (info.source && info.source.fileName) {
@@ -19764,7 +19597,7 @@
     if (!m) return;
     var hint = document.createElement('small');
     hint.setAttribute('data-source-hint', '');
-    hint.style.cssText = 'display:block;flex-basis:100%;opacity:.7;font-size:11px;overflow-wrap:anywhere';
+    hint.style.cssText = 'display:block;flex-basis:100%;font-size:11px;overflow-wrap:anywhere';
     hint.textContent = m.file ? '→ ' + m.file.split('/').pop() + ':' + m.line :
       m.to || m.add ? '→ class ' + (m.to || m.add) : 'unmapped';
     hint.title = m.reason || m.file || hint.textContent;
@@ -19831,6 +19664,8 @@
   }
 
   function updateAttachButton() {
+    var strip = state.panel && state.panel.querySelector('[data-changed-strip]');
+    if (strip) strip.refreshDisclosure();
     var summary = state.panel && state.panel.querySelector('[data-rule-summary]');
     if (summary) {
       summary.textContent = pendingRuleEdits().map(function(re) { return ruleLabel(re) + ' · ' + re.property + ': ' + re.current; }).join('\n');

@@ -29,6 +29,13 @@ type panelLayout struct {
 const measureLayoutJS = `
 var cw = __i.cw(), p = __i.panel(), pr = p.getBoundingClientRect();
 var out = {width: pr.width, rows: 0, overflowing: [], clipped: [], menuOutside: [], menus: 0};
+// Explicitly reveal folded sections so the sizing checks still cover default rows.
+p.querySelectorAll('[data-section]').forEach(function(section) {
+  if (section.querySelector('[data-property-row]')) section.setExpanded(true);
+});
+p.querySelectorAll('[data-show-defaults]').forEach(function(button) {
+  if (!button.hidden && button.getAttribute('aria-expanded') === 'false') button.click();
+});
 var canvas = cw.document.createElement('canvas'), ctx = canvas.getContext('2d');
 [].forEach.call(p.querySelectorAll('[data-property-row]'), function (row) {
   if (!row.offsetParent) return;
