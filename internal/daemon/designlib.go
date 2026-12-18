@@ -845,7 +845,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	}
 	states := v.extractStates(navCtx, obs, headers)
 	v.store.AddWithStates(obs, time.Now(), states)
-	v.extracted = v.extracted || (states != nil && states.Failure == "" && len(states.Variants) > 0)
+	v.extracted = v.extracted || (states != nil && states.Failure == "")
 	if v.shots {
 		v.shoot(navCtx, obs)
 	}

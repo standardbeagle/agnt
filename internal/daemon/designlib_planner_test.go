@@ -154,6 +154,7 @@ func TestStates_FamiliesBeyondBudgetNamed(t *testing.T) {
 	require.Len(t, graph.BeyondBudget, 5)
 	for _, family := range graph.BeyondBudget {
 		require.Zero(t, graph.Skipped[family].Planned)
+		require.Equal(t, 1, graph.Skipped[family].UnplannedWitnesses)
 		require.Equal(t, []string{".btn.is-loading:hover"}, graph.Skipped[family].RulesWithoutWitness)
 	}
 }
@@ -249,6 +250,7 @@ func TestStates_WitnessOrderAndExclusivity(t *testing.T) {
 	plan := planStates(input, nil)
 	require.Equal(t, ".btn.is-loading:hover", plan.bundles[6].states[0].witness.Selector)
 	graph := refusedPlan(t, plan)
+	require.Equal(t, 1, graph.Skipped[testFamily].UnplannedWitnesses)
 	require.Equal(t, []string{".btn.done.is-loading"}, graph.Skipped[testFamily].RulesWithoutWitness)
 }
 

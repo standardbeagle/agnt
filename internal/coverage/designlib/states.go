@@ -27,6 +27,7 @@ const (
 	StatesVersion  = "designlib.states/1"
 	MaxStateRules  = 50000
 	MaxStatesBytes = 1536 << 10
+	maxCandidates  = 8192 // raw candidates per input bucket in css-states.js
 	maxWitnesses   = 4000
 	maxFamilyDims  = 32
 	maxDimValues   = 16
@@ -349,9 +350,72 @@ func stateNames(in []string, name string, counts map[string]int) []string {
 	return out
 }
 
+// Reject malformed fragments and top-level lists before they reach a
+// selector API. Preserve delimiters inside CSS strings and escapes.
+func validFragment(text string, path bool) bool {
+	if text == "" || strings.TrimSpace(text) != text {
+		return false
+	}
+	var stack []rune
+	var quote rune
+	escaped, needTerm := false, true
+	for _, ch := range text {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			needTerm = false
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			if len(stack) == 0 {
+				return false
+			}
+			quote = ch
+		case '(', '[':
+			if len(stack) >= 64 {
+				return false
+			}
+			stack = append(stack, ch)
+		case ')', ']':
+			if len(stack) == 0 || (ch == ')') != (stack[len(stack)-1] == '(') {
+				return false
+			}
+			stack = stack[:len(stack)-1]
+		case '{', '}', ';':
+			return false
+		case ',':
+			if len(stack) == 0 {
+				return false
+			}
+		case '>', '+', '~':
+			if len(stack) == 0 {
+				if needTerm || path && ch != '>' {
+					return false
+				}
+				needTerm = true
+				continue
+			}
+		}
+		if ch != ' ' {
+			needTerm = false
+		}
+	}
+	return !needTerm && len(stack) == 0 && quote == 0 && !escaped
+}
+
 func validPath(p ContextPath, counts map[string]int) bool {
 	rest, ok := strings.CutPrefix(p.Path, ":scope ")
-	if !ok || !stateIdentity(p.Path, counts) || rest == "" {
+	if !ok || !stateIdentity(p.Path, counts) || rest == "" || !validFragment(p.Path, true) {
 		return false
 	}
 	if p.Combinator == "child" {
@@ -500,12 +564,12 @@ func validContext(d StateTemplate, counts map[string]int) bool {
 		return d.Context != nil && validPath(*d.Context, counts)
 	case strings.HasPrefix(a, "ancestor(") && strings.HasSuffix(a, ")"):
 		target := a[len("ancestor(") : len(a)-1]
-		return target != "" && strings.TrimSpace(target) == target && d.Context != nil && validPath(*d.Context, counts)
+		return validFragment(target, false) && d.Context != nil && validPath(*d.Context, counts)
 	case strings.HasPrefix(a, "sibling("):
 		for _, suffix := range []string{", adjacent)", ", general)"} {
 			if strings.HasSuffix(a, suffix) && len(a) > len("sibling(")+len(suffix) {
 				target := a[len("sibling(") : len(a)-len(suffix)]
-				return strings.TrimSpace(target) == target && d.Context == nil
+				return validFragment(target, false) && d.Context == nil
 			}
 		}
 	}
@@ -541,7 +605,7 @@ func validTemplate(d StateTemplate, counts map[string]int) bool {
 		return slices.Equal(d.Values, mediaDomains[d.ID])
 	case "container":
 		query, ok := strings.CutPrefix(d.ID, "container."+d.Anchor+".")
-		return ok && strings.TrimSpace(query) == query && strings.Contains(query, "(") &&
+		return ok && !strings.ContainsAny(d.Anchor, " (){};,") && validFragment(query, false) && strings.Contains(query, "(") &&
 			strings.HasSuffix(query, ")") && strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(query, "("), ")")) != "" && plain && flags && d.Value == "on"
 	case "keyboard-focus":
 		return d.Anchor == "self" && d.ID == "self.keyboard-focus" && plain && flags
@@ -571,7 +635,7 @@ func validTemplate(d StateTemplate, counts map[string]int) bool {
 		if d.AttrValue {
 			kind = "attr-value"
 		}
-		return (context || d.Kind == kind) && stateAttribute.MatchString(name) && validAttribute(d)
+		return (context || d.Kind == kind) && stateAttribute.MatchString(name) && strings.IndexFunc(name, func(r rune) bool { return r >= 'A' && r <= 'Z' }) < 0 && validAttribute(d)
 	}
 	return false
 }
@@ -780,7 +844,8 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	p.Version = StatesVersion
 	counts := map[string]int{}
 	for _, k := range strings.Fields(`rules notIndexed unresolved structural structuralCut unmatched unmatchedScopedGlobal unmatchedStatic unmatchedStaticCut unread unresolvable shadowScoped shadowLocal
- global pseudoElements atRules overlong variantsCut globalCut unresolvableCut pseudoElementsCut
+ ruleKeysCut viaTextCut examplesCut anchorsCut dimsCut valuesCut valueKeysCut emptyDims sourcesCut textCut
+ candidatesCut globalCandidatesCut unmatchedShadowType global pseudoElements atRules overlong variantsCut globalCut unresolvableCut pseudoElementsCut
  shadowLocalCut shadowScopedCut atRulesCut unresolvedCut unresolvedExamples candidateErrors rejectedDims rejectedVariants
  headerDiscoveryCut compoundTermsCut observationEntriesCut nestingCut globalWitnessesCut witnessesDedup witnessesCut classCountsCut attrCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut
  static mediaSkipped unsatisfiable unsatisfiableCut disabledSheets sheetLookupCut atCut unsupported unsupportedCut`) {
@@ -822,14 +887,10 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	p.ShadowLocal = stateStrings(p.ShadowLocal, 200, "shadowLocal", counts)
 	p.ShadowScoped = stateStrings(p.ShadowScoped, 200, "shadowScoped", counts)
 	p.Unsatisfiable = stateStrings(p.Unsatisfiable, 200, "unsatisfiable", counts)
-	type globalBranch struct {
-		rule              int
-		selector, context string
-	}
-	seenGlobal := map[globalBranch]int{}
-	parts := map[globalBranch][]string{}
+	seenGlobal := map[string]int{}
+	parts := map[string][]string{}
 	var globals globalLimits
-	for _, raw := range stateLimit(wire.Global, maxWitnesses, "global", counts) {
+	for _, raw := range stateLimit(wire.Global, maxCandidates, "globalCandidates", counts) {
 		var g struct {
 			StateRecord
 			Part         string
@@ -864,7 +925,7 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 				continue
 			}
 			p.GlobalWitnesses = append(p.GlobalWitnesses, g.StateWitness)
-			branch := globalBranch{g.Rule, g.Selector, g.AtHash}
+			branch := g.Selector
 			if !slices.Contains(parts[branch], g.Part) {
 				parts[branch] = append(parts[branch], g.Part)
 			}
@@ -941,7 +1002,7 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 		v.UnresolvedExamples = min(v.UnresolvedExamples, MaxStateRules)
 		unresolvedExamples += v.UnresolvedExamples
 		required := map[string]bool{}
-		for _, raw := range stateLimit(item.Records, maxWitnesses, "witnesses", counts) {
+		for _, raw := range stateLimit(item.Records, 2*maxCandidates, "candidates", counts) {
 			var record StateRecord
 			if json.Unmarshal(raw, &record) != nil || !validRecord(&record, v.Examples, len(p.RuleKeys), counts) {
 				counts["rejectedDims"]++
@@ -1135,8 +1196,10 @@ func (index dimIndex) merge(d Dimension) {
 	if preferEvidence(d, *dst) {
 		dst.BaseClass, dst.Row, dst.Confidence = d.BaseClass, d.Row, d.Confidence
 		dst.PrefixOnly, dst.ContextOnly = d.PrefixOnly, d.ContextOnly
+		dst.OwnershipUncertain = d.OwnershipUncertain
+	} else if !preferEvidence(*dst, d) {
+		dst.OwnershipUncertain = dst.OwnershipUncertain || d.OwnershipUncertain
 	}
-	dst.OwnershipUncertain = dst.OwnershipUncertain || d.OwnershipUncertain
 	for _, path := range d.Paths {
 		if dst.seenPaths == nil {
 			dst.seenPaths = map[ContextPath]bool{}
@@ -1633,6 +1696,9 @@ func (v *variantIndex) classify(r indexedRecord, out *StatesSummary, owners clas
 			d.ValueKeys = map[string][]string{t.OperatorValue: {r.key}}
 			d.Sources[0] = stateText(source+" [op="+t.OperatorValue[:2]+"]", out.Counts)
 		}
+		if rank := confidence(&d, v, owners); stateRank[rank] < stateRank[pending.witness.Confidence] {
+			pending.witness.Confidence = rank
+		}
 		v.evidence = append(v.evidence, d)
 		pending.conditions = append(pending.conditions, t)
 	}
@@ -1697,13 +1763,20 @@ type branchKey struct {
 	selector string
 }
 
+// Selector-list position and confidence describe the source, not the
+// conjunction. All is sorted before this key is built.
+func witnessKey(w StateWitness) string {
+	key, _ := json.Marshal(StateWitness{Rule: w.Rule, Selector: w.Selector, All: w.All, Contexts: w.Contexts, At: w.At, AtHash: w.AtHash, PseudoElement: w.PseudoElement})
+	return string(key)
+}
+
 func (g *globalLimits) admit(w StateWitness, counts map[string]int) bool {
 	if g.seen == nil {
 		g.seen = map[string]bool{}
 		g.branches = map[branchKey]int{}
 	}
-	key, _ := json.Marshal(w)
-	if g.seen[string(key)] {
+	key := witnessKey(w)
+	if g.seen[key] {
 		counts["witnessesDedup"]++
 		return false
 	}
@@ -1716,7 +1789,7 @@ func (g *globalLimits) admit(w StateWitness, counts map[string]int) bool {
 		counts["globalWitnessesCut"]++
 		return false
 	}
-	g.seen[string(key)] = true
+	g.seen[key] = true
 	g.branches[branch]++
 	return true
 }
@@ -1794,7 +1867,9 @@ func (s *Store) States() StatesSummary {
 		for _, u := range p.Sheets.Unread {
 			unread[u] = true
 		}
-		for _, g := range p.Global {
+		// The display sample is independently capped. Include full validated
+		// identities and also legacy pages that only supplied the sample.
+		addGlobal := func(g StateSelector) {
 			key := g.SelectorHash
 			if len(key) != 64 {
 				key = fmt.Sprintf("%x", sha256.Sum256([]byte(g.Selector)))
@@ -1804,6 +1879,12 @@ func (s *Store) States() StatesSummary {
 				display = clean(display, 184) + "…#" + key[:12]
 			}
 			global[key] = display
+		}
+		for _, g := range p.Global {
+			addGlobal(g)
+		}
+		for _, w := range p.GlobalWitnesses {
+			addGlobal(StateSelector{Selector: w.Selector})
 		}
 		for _, u := range p.Unresolvable {
 			unresolved[u] = true
@@ -1924,7 +2005,11 @@ func (s *Store) States() StatesSummary {
 	out.ShadowScoped = diagnosticList(out.ShadowScoped, "shadowScoped", out.Counts)
 	out.Structural = diagnosticList(out.Structural, "structural", out.Counts)
 	out.UnmatchedStatic = diagnosticList(out.UnmatchedStatic, "unmatchedStatic", out.Counts)
-	out.Global = stateLimit(slices.Sorted(maps.Values(global)), 200, "global", out.Counts)
+	out.Global = slices.Sorted(maps.Values(global))
+	if len(out.Global) > 200 {
+		out.Counts["globalCut"] = max(out.Counts["globalCut"], len(out.Global)-200)
+		out.Global = out.Global[:200]
+	}
 	out.Unresolvable = stateLimit(slices.Sorted(maps.Keys(unresolved)), 200, "unresolvable", out.Counts)
 	if n := out.Counts["notIndexed"]; n > 0 {
 		out.Cuts = append(out.Cuts, fmt.Sprintf("%d rules not indexed", n))
@@ -1961,13 +2046,13 @@ func (s *Store) States() StatesSummary {
 		out.Cuts = append(out.Cuts, failure.Route+" "+failure.Reason)
 	}
 	incomplete := []string{
-		"unread", "unmatchedScopedGlobal", "unresolved", "unresolvable", "unresolvedExamples", "unresolvedVariants", "candidateErrors",
+		"unread", "unmatchedShadowType", "unmatchedScopedGlobal", "unresolved", "unresolvable", "unresolvedExamples", "unresolvedVariants", "candidateErrors",
 		"rejectedDims", "rejectedVariants", "emptyDims", "overlong", "atRulesSkipped", "media.unparsed", "mediaSkipped", "noAnchor", "prefixNotAnchor", "classUnknown", "attrUnknown", "unsupported", "unsatisfiable",
 	}
 	for _, key := range slices.Sorted(maps.Keys(out.Counts)) {
 		// Display samples do not remove any assignment or supporting rule.
 		switch key {
-		case "atCut", "shadowLocalCut", "shadowScopedCut", "sourcesCut", "mergedSourcesCut", "variantSourcesCut", "textCut",
+		case "globalCut", "atCut", "shadowLocalCut", "shadowScopedCut", "sourcesCut", "mergedSourcesCut", "variantSourcesCut", "textCut",
 			"structuralCut", "unmatchedStaticCut", "atRulesCut", "pseudoElementsCut":
 			continue
 		}
@@ -2158,12 +2243,14 @@ func (v *variantIndex) finishWitnesses(counts map[string]int) {
 		for _, condition := range pending.conditions {
 			w.All = append(w.All, StateAssignment{condition.ID, condition.Value})
 		}
-		key, _ := json.Marshal(w)
-		if _, ok := unique[string(key)]; ok {
+		key := witnessKey(w)
+		if prev, ok := unique[key]; ok {
 			counts["witnessesDedup"]++
-			continue
+			if stateRank[prev.Confidence] > stateRank[w.Confidence] || prev.Confidence == w.Confidence && prev.SelectorIndex <= w.SelectorIndex {
+				continue
+			}
 		}
-		unique[string(key)] = w
+		unique[key] = w
 	}
 	branches := map[branchKey]int{}
 	for _, key := range slices.Sorted(maps.Keys(unique)) {

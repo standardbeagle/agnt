@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,28 +19,31 @@ import (
 // navigation and publishes a seal until browser context disposal completes.
 // Neither registry is exposed to callers.
 type renderSeals struct {
-	rendering sync.Map // disposable browser contexts, registered before target creation
+	rendering sync.Map // browser context ID -> *atomic.Bool, independent worker ever attached
 	sessions  sync.Map // flattened session ID -> *renderTarget
 	sealed    sync.Map // browser context ID -> *renderSeal
 }
 
+var errUnsupportedWorker = errors.New("shared or service worker")
 var errSealIncomplete = errors.New("seal incomplete")
 
 type renderSeal struct {
-	request   func(string, string)
-	console   func()
-	uncertain atomic.Bool
+	request     func(string, string)
+	console     func()
+	uncertain   atomic.Bool
+	unsupported atomic.Bool
 }
 
 type renderTarget struct {
-	detached chan struct{}
-	flush    func(func() error) error
-	sealed   atomic.Bool
-	id       cdp.BrowserContextID
-	target   target.ID
-	kind     string
-	ready    chan struct{}
-	offline  func(func() error) error
+	detached        chan struct{}
+	flush           func(func() error) error
+	sealed          atomic.Bool
+	id              cdp.BrowserContextID
+	target          target.ID
+	kind            string
+	componentWorker bool
+	ready           chan struct{}
+	offline         func(func() error) error
 	// Only the guard reader changes the set. The renderer reads the count.
 	channels map[string]bool
 	open     atomic.Int32
@@ -69,10 +73,13 @@ const workerChannelGuard = `(()=>{
  Object.defineProperty(globalThis,'__agntSealChannels',{value:()=>sealed=true});
  for(const name of ['WebSocket','WebSocketStream','WebTransport','EventSource']){
    if(!globalThis[name]) continue;
-   globalThis[name]=new Proxy(globalThis[name],{construct(target,args,ctor){
+   const guard=new Proxy(globalThis[name],{construct(target,args,ctor){
      if(sealed){ report('sealed channel'); throw new DOMException('Sealed','NetworkError'); }
+     if(name==='WebTransport'){ report(name); throw new DOMException('Crawl refused WebTransport','SecurityError'); }
      return Reflect.construct(target,args,ctor);
    }});
+   globalThis[name]=guard;
+   if(globalThis[name]!==guard) return false;
  }
  return true;
 })()`
@@ -84,6 +91,10 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 	if p := g.session(parent); p != nil && s.id == "" {
 		s.id = p.id
 	}
+	// Chrome starts component service workers even on about:blank with
+	// --disable-extensions. Web pages cannot register this reserved scheme.
+	// Keep Fetch and offline checks for them, and require known ownership.
+	s.componentWorker = s.kind == "service_worker" && s.id != "" && strings.HasPrefix(info.URL, "chrome-extension://")
 	s.flush = func(done func() error) error {
 		return send(session, "Runtime.getIsolateId", struct{}{}, info, done)
 	}
@@ -94,7 +105,7 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 		switch s.kind {
 		case "worker":
 			return send(session, "Runtime.evaluate", map[string]string{"expression": "globalThis.__agntSealChannels()"}, info, done)
-		case "page", "iframe", "service_worker", "shared_worker":
+		case "page", "iframe", "service_worker":
 			return send(session, "Network.emulateNetworkConditions", network.EmulateNetworkConditions(true, 0, -1, -1), info, func() error {
 				return send(session, "Network.setBypassServiceWorker", network.SetBypassServiceWorker(true), info, done)
 			})
@@ -103,8 +114,17 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 		}
 	}
 	g.sessions.Store(session, s)
-	if s.unknownWorker() {
-		g.sealed.Range(func(_, v any) bool { v.(*renderSeal).checkWorker(s); return true })
+	if s.independentWorker() {
+		// These targets can retain unwrapped constructors at script
+		// startup. Remember even a short-lived worker until disposal.
+		if flag, ok := g.rendering.Load(s.id); ok {
+			flag.(*atomic.Bool).Store(true)
+		}
+		if s.id == "" {
+			g.sealed.Range(func(_, v any) bool { v.(*renderSeal).uncertain.Store(true); return true })
+		} else if seal, ok := g.sealed.Load(s.id); ok {
+			seal.(*renderSeal).unsupported.Store(true)
+		}
 	}
 	return s
 }
@@ -134,13 +154,8 @@ func (g *renderSeals) seal(id cdp.BrowserContextID, onRequest func(url, resource
 	g.sealed.Store(id, &renderSeal{request: onRequest})
 }
 
-func (s *renderTarget) unknownWorker() bool {
-	return s.id == "" && (s.kind == "service_worker" || s.kind == "shared_worker")
-}
-func (seal *renderSeal) checkWorker(s *renderTarget) {
-	if s.unknownWorker() {
-		seal.uncertain.Store(true)
-	}
+func (s *renderTarget) independentWorker() bool {
+	return s.kind == "shared_worker" || s.kind == "service_worker" && !s.componentWorker
 }
 
 func (g *renderSeals) detach(session string) {
@@ -175,13 +190,23 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 		return errSealIncomplete
 	}
 	seal := v.(*renderSeal)
+	if flag, ok := g.rendering.Load(id); ok && flag.(*atomic.Bool).Load() {
+		return errUnsupportedWorker
+	}
 	seen := map[*renderTarget]bool{}
 	for ctx.Err() == nil {
 		var main *renderTarget
 		var batch []*renderTarget
 		g.sessions.Range(func(_, v any) bool {
 			s := v.(*renderTarget)
-			seal.checkWorker(s)
+			if s.independentWorker() {
+				if s.id == "" {
+					seal.uncertain.Store(true)
+				}
+				if s.id == id {
+					seal.unsupported.Store(true)
+				}
+			}
 			if s.id == id {
 				if s.target == page {
 					main = s
@@ -192,6 +217,9 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 			}
 			return true
 		})
+		if seal.unsupported.Load() {
+			return errUnsupportedWorker
+		}
 		if main == nil || seal.uncertain.Load() {
 			return errSealIncomplete
 		}
@@ -228,6 +256,9 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 				return done()
 			})
 		})
+		if seal.unsupported.Load() {
+			return errUnsupportedWorker
+		}
 		if err != nil || ctx.Err() != nil || seal.uncertain.Load() {
 			return errSealIncomplete
 		}
@@ -344,4 +375,10 @@ func (g *renderSeals) openConnection(id cdp.BrowserContextID) bool {
 		return !open
 	})
 	return open
+}
+
+func (g *renderSeals) hasSeal() bool {
+	active := false
+	g.sealed.Range(func(_, _ any) bool { active = true; return false })
+	return active
 }

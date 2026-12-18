@@ -159,7 +159,8 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 			break
 		}
 		if !found {
-			return s, false
+			s.invalid = true
+			return s, true
 		}
 	}
 	// Keep the full query as well as the S1-selected branch. Never
@@ -190,8 +191,9 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 	if len(w.Media) > 0 && len(w.Media) != len(s.media) {
 		s.invalid = true
 	}
-	if len(pairs) == 0 {
-		return s, false
+	if len(pairs) == 0 || len(w.All) == 0 {
+		s.invalid = true
+		return s, true
 	}
 	for _, group := range groups {
 		n := 0
@@ -223,6 +225,21 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 	return s, true
 }
 
+// Synthetic probes have no authored rule. Bind extracted witnesses to
+// the summary's remapped S1 rule table before deduplication or admission.
+func (s *renderState) bindRule(w designlib.StateWitness, keys []string) {
+	if len(keys) > 0 {
+		if w.Rule < 0 || w.Rule >= len(keys) || !designlib.ValidStateRuleKey(keys[w.Rule]) {
+			s.invalid = true
+			return
+		}
+		s.witness.RuleKey = keys[w.Rule]
+	}
+	if w.Confidence != "" && !s.witness.Valid() {
+		s.invalid = true
+	}
+}
+
 func planS2(summary renderSummary) []Bundle {
 	families := slices.Clone(summary.components)
 	slices.SortFunc(families, func(a, b designlib.Component) int {
@@ -249,16 +266,16 @@ func planS2(summary renderSummary) []Bundle {
 			var touch []Bundle
 			seen := map[string]bool{}
 			schedule := func(s renderState) {
+				if s.invalid {
+					invalid++
+					return
+				}
 				requirements, _ := json.Marshal([]any{s.assignment, s.media, s.witness, s.atHash, s.changes, s.contradictory, s.invalid})
 				key := string(requirements)
 				if seen[key] {
 					return
 				}
 				seen[key] = true
-				if s.invalid {
-					invalid++
-					return
-				}
 				if used >= designlib.MaxFamilyEvidence || total >= designlib.MaxEvidence || !s.assignment.FitsEvidence() {
 					skips++
 					return
@@ -276,6 +293,7 @@ func planS2(summary renderSummary) []Bundle {
 			schedule(renderState{assignment: designlib.NewAssignment()})
 			for _, w := range dims.Witnesses {
 				if s, ok := witnessState(dims, w, summary.states.Exclusive); ok {
+					s.bindRule(w, summary.states.RuleKeys)
 					schedule(s)
 				}
 			}

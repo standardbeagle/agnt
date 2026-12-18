@@ -296,3 +296,37 @@ func TestStates_HeaderMetadataBudget(t *testing.T) {
 	_, err := marshalStateOptions(map[string]any{"texts": map[string]string{"a.css": strings.Repeat("&", maxStateOptions/6+1)}})
 	require.ErrorContains(t, err, "exceed")
 }
+
+func readStateSheet(headers []*css.StyleSheetHeader, budget *stateReadBudget, read func(css.StyleSheetID) (string, error)) (text string, err error) {
+	readStateSheets([]string{"sheet"}, map[string][]*css.StyleSheetHeader{"sheet": headers}, budget, read, func(_ string, s string, e error, _ func(string)) { text, err = s, e })
+	return
+}
+
+func TestStates_SheetReadOrderAndVariantPreflight(t *testing.T) {
+	h := newStateSheets()
+	for id, href := range map[css.StyleSheetID]string{"a": "first", "d": "first", "b": "second", "c": "import"} {
+		h.add(&css.StyleSheetHeader{FrameID: "content", StyleSheetID: id, SourceURL: href})
+	}
+	byURL, _ := h.snapshot("content")
+	var order []css.StyleSheetID
+	results := map[string]string{}
+	budget := stateReadBudget{2, 4}
+	readStateSheets([]string{"second", "first"}, byURL, &budget, func(id css.StyleSheetID) (string, error) {
+		order = append(order, id)
+		return "x", nil
+	}, func(href, text string, err error, enqueue func(string)) {
+		if href == "second" {
+			enqueue("import")
+		}
+		if err != nil {
+			require.Equal(t, "first", href)
+			require.ErrorContains(t, err, "budget")
+			return
+		}
+		results[href] = text
+	})
+	require.Equal(t, []css.StyleSheetID{"a", "b", "c", "d"}, order)
+	require.Equal(t, map[string]string{"second": "x", "import": "x"}, results)
+	_, err := marshalStateOptions(map[string]any{"variants": []*stateVariant{{Examples: []string{strings.Repeat(">", maxStateOptions/6+1)}}}})
+	require.EqualError(t, err, fmt.Sprintf("CSS state options exceed %d bytes", maxStateOptions))
+}

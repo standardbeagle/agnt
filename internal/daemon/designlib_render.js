@@ -103,19 +103,33 @@ globalThis.renderState = (() => {
     if (!entry) return false;
     const {root,sheet,name,selector}=entry;
     if (root.querySelector(selector) || !sheet.cssRules[0]?.style.inlineSize) return false;
+    let parent=parentOf(c);
+    while (parent && ['contents','inline'].includes(getComputedStyle(parent).display)) parent=parentOf(parent);
+    if (!parent) return false;
+    const padding=s=>parseFloat(s.paddingLeft)+parseFloat(s.paddingRight);
+    const edges=s=>padding(s)+parseFloat(s.borderLeftWidth)+parseFloat(s.borderRightWidth);
     const s=getComputedStyle(c);
-    const extra=s.boxSizing==='border-box' ?
-      [s.paddingLeft,s.paddingRight,s.borderLeftWidth,s.borderRightWidth].reduce((sum,v)=>sum+parseFloat(v),0) : 0;
-    const available=Math.floor(Math.min(innerWidth,c.parentElement?.clientWidth || innerWidth)-extra);
+    const extra=s.boxSizing==='border-box' ? edges(s) : 0;
+    const available=Math.floor(Math.min(viewport(document).clientWidth,
+      parent.clientWidth-padding(getComputedStyle(parent)))-edges(s));
     const upper=Math.max(lo,Math.min(hi,available));
-    const size=String(Math.round((lo+upper)/2)+extra);
+    const requested=Math.round((lo+upper)/2);
+    const size=String(requested+extra);
     const unique=()=>{
       const matches=root.querySelectorAll(selector);
       return matches.length===1 && matches[0]===c && c.getAttribute(name)===size;
     };
     snapshot(c,name);
     write(c,name,()=>c.setAttribute(name,size));
-    checks.push(['container size',unique]);
+    // Both measurement passes must see the requested content box.
+    // Computed sizes retain layout fractions. clientWidth rounds to a
+    // CSS pixel and excludes classic scrollbars.
+    checks.push(['container size',()=>{
+      const actual=getComputedStyle(c);
+      const width=parseFloat(actual.inlineSize)-(actual.boxSizing==='border-box' ? edges(actual) : 0);
+      return unique() && c.isConnected && actual.writingMode==='horizontal-tb' &&
+        Math.abs(width-requested)<=1/64 && Math.abs(c.clientWidth-padding(actual)-requested)<=0.5+1/64;
+    }]);
     return unique();
   }
   // Compare author selector membership in the same JS task, independently
@@ -126,7 +140,7 @@ globalThis.renderState = (() => {
     let budget=2000000;
     for (const root of roots) {
       const cost=root.querySelectorAll('*').length+1;
-      function visit(rules) {
+      function visit(rules,nested=false) {
         for (const r of rules) {
           if (--budget<0) throw Error('budget');
           if (r instanceof CSSStyleRule) {
@@ -138,13 +152,16 @@ globalThis.renderState = (() => {
             if (selector.includes('data-agnt-')) {
               for (const entry of sizing.values()) if (selector.includes(entry.name)) throw Error('collision');
             }
-            for (const node of root.querySelectorAll(selector)) {
+            // Relative nested selectors are only valid in the context
+            // of their parent. Keep scanning their text for collisions.
+            if (!nested) for (const node of root.querySelectorAll(selector)) {
               if (result.length>=100000) throw Error('budget');
               result.push(r,node);
             }
           }
-          if (r instanceof CSSImportRule) visit(r.styleSheet.cssRules);
-          else if (r.cssRules) visit(r.cssRules);
+          if (r instanceof CSSImportRule) {
+            if (r.styleSheet) visit(r.styleSheet.cssRules);
+          } else if (r.cssRules) visit(r.cssRules,nested || r instanceof CSSStyleRule);
         }
       }
       for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) {
@@ -226,7 +243,7 @@ globalThis.renderState = (() => {
       const conflict=()=>group.filter(name=>el.classList.contains(name));
       const active=conflict();
       if (active.length>1) return {reason:'exclusive classes '+active.join(' ')};
-      checks.push(['exclusive classes '+group.join(' '),()=>conflict().length===1]);
+      checks.unshift([()=> 'exclusive classes '+conflict().join(' '),()=>conflict().length<=1]);
     }
     for (const node of pseudos.keys()) forced.push(node);
     return {pseudos:Array.from(pseudos.values(), set=>Array.from(set))};
@@ -250,10 +267,95 @@ globalThis.renderState = (() => {
     }
     return rules;
   }
+  // Resolve CDP's transient sheet handles to S1's CSSOM identities.
+  // Equal selector lists in one sheet are ordered by authored source
+  // position, and only paired when the entire group can be accounted for.
+  const owners=new Map();
+  function bindSheet(id,node) { owners.set(id,node.sheet); }
+  // A removal changes the sheet digest. Keep the preceding witness's
+  // identities for that edit, but still resolve the live matching rules.
+  let identify;
+  function ruleSources(matches, editing) {
+    if (!editing) identify=__agnt_cssstates.sheetIdentity();
+    const index=new Map(), byURL=new Map();
+    let remaining=50000;
+    function visit(sheet,depth) {
+      if (!sheet || sheet.disabled || index.has(sheet) || sizeSheets.has(sheet) || sheet===freeze) return;
+      if (depth>64 || --remaining<0) throw Error('rule budget');
+      const id=identify(sheet), lists=new Map();
+      index.set(sheet,lists);
+      if (sheet.href || !sheet.ownerNode) {
+        const url=sheet.href || '';
+        byURL.set(url,byURL.has(url) ? null : sheet);
+      }
+      function walk(rules,path,depth) {
+        if (depth>64) throw Error('rule depth');
+        for (let i=0;i<rules.length;i++) {
+          if (--remaining<0) throw Error('rule budget');
+          const rule=rules[i], source=path+'.'+i;
+          if (rule instanceof CSSStyleRule) {
+            const key=rule.selectorText;
+            if (!lists.has(key)) lists.set(key,[]);
+            lists.get(key).push({source,rule_key:__agnt_cssstates.hash(source),rule});
+          }
+          if (rule instanceof CSSImportRule) visit(rule.styleSheet,depth+1);
+          else if (rule.cssRules) walk(rule.cssRules,source,depth+1);
+        }
+      }
+      walk(sheet.cssRules,id,depth);
+    }
+    for (const root of roots)
+      for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) visit(sheet,0);
+    const scratch=new CSSStyleSheet(), groups=new Map();
+    const result=Array(matches.length).fill(null);
+    for (const [i,m] of matches.entries()) {
+      const sheet=owners.get(m.sheet) || byURL.get(m.url);
+      scratch.replaceSync(m.selector+'{}');
+      const key=scratch.cssRules[0]?.selectorText;
+      const candidates=index.get(sheet)?.get(key);
+      if (!candidates) continue;
+      if (!groups.has(candidates)) groups.set(candidates,[]);
+      groups.get(candidates).push({...m,i});
+    }
+    function assign(candidates,items) {
+      if (candidates.length!==items.length) return;
+      items.sort((a,b)=>a.line-b.line || a.column-b.column);
+      if (items.length>1 && items.some((m,i)=>m.line<0 ||
+          i && m.line===items[i-1].line && m.column===items[i-1].column)) return;
+      items.forEach(({i},j)=>{
+        const {source,rule_key}=candidates[j];
+        result[i]={source,rule_key};
+      });
+    }
+    function context(rule) {
+      const path=[];
+      for (let r=rule.parentRule;r;r=r.parentRule) {
+        if (r instanceof CSSMediaRule) path.push('@media '+r.conditionText);
+        else if (r instanceof CSSContainerRule) path.push('@container '+r.conditionText);
+        else if (r instanceof CSSSupportsRule) path.push('@supports '+r.conditionText);
+        else if (r instanceof CSSLayerBlockRule) path.push(('@layer '+r.name).trim());
+        else if (r instanceof CSSStyleRule) path.push(r.selectorText);
+        else return null;
+      }
+      return JSON.stringify(path.reverse());
+    }
+    for (const [candidates,items] of groups) {
+      if (candidates.length===items.length) {
+        assign(candidates,items);
+        continue;
+      }
+      // Only a subset may be active under different conditions. Never
+      // guess among indistinguishable rules in an incomplete group.
+      const byPath=Map.groupBy(candidates,c=>context(c.rule));
+      for (const [path,matches] of Map.groupBy(canonicalRules(items),m=>JSON.stringify(m.at || [])))
+        assign(byPath.get(path) || [],matches);
+    }
+    return result;
+  }
   function verify() {
     for (const [what, test] of checks) {
       try { if (test()) continue; } catch (_) { /* unsupported selector */ }
-      return 'not realised '+what;
+      return typeof what==='function' ? what() : 'not realised '+what;
     }
     return '';
   }
@@ -285,7 +387,7 @@ globalThis.renderState = (() => {
           remaining-=text.length;
           if (remaining<0 || result.length>50000) return false;
           result.push(text);
-          if (rule instanceof CSSImportRule && !visit(rule.styleSheet)) return false;
+          if (rule instanceof CSSImportRule && rule.styleSheet && !visit(rule.styleSheet)) return false;
         }
         return true;
       }
@@ -341,23 +443,25 @@ globalThis.renderState = (() => {
     if (hit.id) return '#'+CSS.escape(hit.id.slice(0,200));
     return hit.localName+(hit.classList.length ? '.'+CSS.escape(hit.classList[0].slice(0,200)) : '');
   }
+  const viewport=doc=>doc.compatMode==='BackCompat' ? doc.body : doc.documentElement;
   function geometry(pad=0) {
     const r=el.getBoundingClientRect(), frame=window.frameElement;
     if (!frame || !frame.isConnected || !frame.checkVisibility({visibilityProperty:true,opacityProperty:true}))
       return {frameUnavailable:true};
     const f=frame.getBoundingClientRect(), doc=document.documentElement;
+    const view=viewport(document), outer=viewport(parent.document);
     const ox=f.left+frame.clientLeft, oy=f.top+frame.clientTop;
     const intersects=r.right+scrollX>0 && r.bottom+scrollY>0 &&
       r.left+scrollX<doc.scrollWidth && r.top+scrollY<doc.scrollHeight &&
-      r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight;
+      r.right>0 && r.bottom>0 && r.left<view.clientWidth && r.top<view.clientHeight;
     const inside=containers.every(node=>{
       const b=node.getBoundingClientRect();
       return node.isConnected && intersects &&
         r.left>=b.left-1/64 && r.right<=b.right+1/64 && r.top>=b.top-1/64 && r.bottom<=b.bottom+1/64;
     });
     let left=Math.max(0,ox), top=Math.max(0,oy);
-    let right=Math.min(parent.innerWidth,ox+Math.min(innerWidth,frame.clientWidth));
-    let bottom=Math.min(parent.innerHeight,oy+Math.min(innerHeight,frame.clientHeight));
+    let right=Math.min(outer.clientWidth,ox+Math.min(view.clientWidth,frame.clientWidth));
+    let bottom=Math.min(outer.clientHeight,oy+Math.min(view.clientHeight,frame.clientHeight));
     let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
     let transformed=false, subjectTransform=false;
     function clip(subject,x,y) {
@@ -442,7 +546,7 @@ globalThis.renderState = (() => {
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
       return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
     },
-    watch, motion, containers, coveringSelector,
+    watch, motion, containers, coveringSelector, bindSheet, ruleSources,
     get element(){return el;}, forced, apply, canonicalRules, verify, settle, geometry
   };
 })();

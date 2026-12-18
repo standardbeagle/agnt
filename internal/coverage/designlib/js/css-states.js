@@ -193,11 +193,23 @@
       budget.remaining -= size(b) + (fork ? size(a) : 0);
       if (budget.remaining < 0) throw Error('compound terms');
       const dst = fork ? {...a, classes: [...a.classes], local: [...a.local], dims: [...a.dims]} : a;
+      // A context inside :is/:where ends at this compound. Constrain
+      // that endpoint with the stable siblings outside the function.
+      const qualify = (dims, stable) => !stable ? dims : dims.map(d => {
+        if (!d.context) return d;
+        const path = d.context.path + ':is(' + stable + ')';
+        if (path.length > 65536) throw Error('compound terms');
+        return {...d, context: {...d.context, path}};
+      });
+      dst.dims = qualify(dst.dims, b.stable);
+      dst.dims.push(...qualify(b.dims, dst.stable));
       dst.stable += b.stable;
       dst.classes.push(...b.classes);
       dst.local.push(...b.local);
-      dst.dims.push(...b.dims);
       dst.pseudoElement ||= b.pseudoElement;
+      // Two type predicates must agree. Universal adds no constraint.
+      if (dst.typeName && b.typeName && dst.typeName !== b.typeName) dst.constrained = true;
+      dst.typeName ||= b.typeName;
       dst.typed ||= b.typed;
       dst.constrained ||= b.constrained;
       dst.contextual ||= b.contextual;
@@ -321,6 +333,7 @@
       a.stable = node.content;
       a.subject = true;
       a.typed = node.type === 'type' || node.type === 'universal';
+      if (node.type === 'type') a.typeName = node.content;
       a.constrained = !a.typed;
     }
     return [a];
@@ -428,7 +441,7 @@
     text = text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gs,
       token => token.startsWith('/*') ? ' ' : token);
     // Imports are allowed only in the prelude, interleaved with layer statements.
-    const pattern = /\s*(?:@charset\s+"[^"]*"\s*;|@layer\s+[\w.,\s-]+;|@import\b\s*(?:url\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\(?:[0-9a-f]{1,6}(?:\r\n|\s)?|[^0-9a-f])|[^\s()"'\\])+)\s*\)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;"'{}])*)(?:;|$))/isy;
+    const pattern = /\s*(?:@charset\s+"[^"]*"\s*;|@layer\s+[\w.,\s\x80-\uffff-]+;|@import\b\s*(?:url\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\(?:[0-9a-f]{1,6}(?:\r\n|\s)?|[^0-9a-f])|[^\s()"'\\])+)\s*\)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;"'{}])*)(?:;|$))/isy;
     for (;;) {
       const offset = pattern.lastIndex;
       const m = pattern.exec(text);
@@ -464,7 +477,13 @@
       if (layer) rest = rest.slice(layer[0].length).trim();
       let supports;
       if (/^supports\(/i.test(rest)) {
-        const group = parsel.gobbleParens(rest, 8);
+        let depth=0, end=0;
+        for (const m of rest.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g)) {
+          if (m[0]==='(') depth++;
+          if (m[0]===')' && --depth===0) { end=m.index+1; break; }
+        }
+        if (!end) throw Error('unparsed prelude');
+        const group = rest.slice(8,end);
         supports = group.slice(1, -1);
         if (!supports.trim()) {
           yield {invalid: 'empty supports()'};
@@ -518,6 +537,23 @@
     return fp.key();
   }
 
+  // Shared with the renderer. CDP stylesheet IDs are session-local.
+  function sheetIdentity() {
+    const identities = new WeakMap(), occurrences = new Map();
+    return s => {
+      if (!identities.has(s)) {
+        const digest = sheetDigest(s.cssRules);
+        if (s.href) identities.set(s, hash(s.href) + ':' + digest);
+        else {
+          const occurrence = occurrences.get(digest) || 0;
+          occurrences.set(digest, occurrence + 1);
+          identities.set(s, 'inline:' + digest + ':' + occurrence);
+        }
+      }
+      return identities.get(s);
+    };
+  }
+
   function extract(opts = {}) {
     const sheets = {read: 0, unread: [], viaText: []};
     const counts = {rules: 0, notIndexed: 0, unresolved: 0, structural: 0, unmatchedStatic: 0,
@@ -531,7 +567,9 @@
       count(name);
       // Global conjunctions are inputs to Go's validation, not display
       // entries. Apply the 200-selector limit only after normalization.
-      if (diagnostics[name].length >= (name === 'global' ? 4000 : 200)) return count(name + 'Cut');
+      if (name === 'global') {
+        if (diagnostics.global.length >= 8192) return count('globalCandidatesCut');
+      } else if (diagnostics[name].length >= 200) return count(name + 'Cut');
       retain(diagnostics[name], item);
     }
     const limit = Math.min(50000, opts.maxRules ?? 50000);
@@ -589,7 +627,7 @@
       }
       variants.push({family: v.family, fp: v.fp, els: Array.from(elements), observed: classCounts, examples: elements.size,
         unresolvedExamples, classCountsCut, attrCountsCut,
-        attrCounts: Object.fromEntries(attrCounts), records: [], total: 0});
+        attrCounts: Object.fromEntries(attrCounts), records: [], candidates: 0, anchors: 0});
     }
 
     // Bound repeated at-rule descriptions before wire serialization. Keep
@@ -628,7 +666,7 @@
     const tooLong = text => text && (text.length > 200 || encoder.encode(text).length > 200 || /[\p{Cc}\p{Cf}]/u.test(text));
     const oversizedCondition = d => [d.id, d.anchor, d.value, d.operatorValue, d.context?.path, ...d.values].some(tooLong);
 
-    function classify(t, dims, selector, ctx, root, rule, shadow, slotSelector, emitted) {
+    function classify(t, dims, selector, ctx, root, rule, shadow, slotSelector) {
       const names = Array.from(new Set(t.classes));
       if (!shadow && !names.length && !t.subject) return dims.length ? 'unresolvable' : 'unmatchedStatic';
       const candidate = t.stable || '*';
@@ -688,17 +726,17 @@
             count('static');
             continue;
           }
-          if (v.total >= 4000 || (emitted.get(v) || 0) >= 64) {
-            count('witnessesCut');
+          // Bound raw inputs separately from Go's distinct witness caps.
+          const bucket = !templates.length && names.length === 1 ? 'anchors' : 'candidates';
+          if (v[bucket]++ >= 8192) {
+            count(bucket + 'Cut');
             continue;
           }
-          emitted.set(v, (emitted.get(v) || 0) + 1);
           // Only the merge knows the final assignment (promotion,
           // focus folding and class ownership depend on other pages).
           const record = {rule, selector, requires, candidate: requires ? candidate : undefined, classes: names, carried, matched, prefix: prefix || undefined,
             shadow: shadow?.name, pseudoElement: t.pseudoElement,
             selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx), templates: templates.length ? templates : undefined};
-          v.total++;
           retain(v.records, record);
         }
       }
@@ -737,6 +775,7 @@
         if (!hosts.length) return 'shadowScoped';
         if (!localExample) return 'shadowLocal';
         const terms = product(hosts, expand(budget, suffix), (h, t) => {
+          if (t.nonAncestor && h.local.length) unsupported('multi-hop context');
           const dims = h.local.map(n => {
             const d = condition(n, 'host');
             d.context = {combinator: hostChild ? 'child' : 'descendant',
@@ -767,7 +806,14 @@
 
     function selectorRule(branch, ctx, root, rule) {
       if (hasStructural(branch)) return record('structural', branch);
-      const alternatives = choices(branch), emitted = new Map(), staged = [];
+      // Structural predicates are intentionally excluded even beyond
+      // the recursive parser's safe depth.
+      let nesting = 0;
+      for (const m of branch.matchAll(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g)) {
+        if (m[0] === '(' && ++nesting > 32) throw Error('expansion depth');
+        if (m[0] === ')') nesting--;
+      }
+      const alternatives = choices(branch), staged = [];
       let terms = 0;
       // Exhaust expansion before committing. Invalid choices consume no
       // witness slots. Canonical order also makes the per-rule cap stable.
@@ -791,7 +837,7 @@
       }
       for (const subject of staged) {
         try {
-          classifyAlternative(subject, ctx, root, rule, emitted);
+          classifyAlternative(subject, ctx, root, rule);
         } catch (err) {
           if (alternatives.length === 1) throw err;
           reportSelectorError(err, subject.selector);
@@ -825,7 +871,7 @@
       }
     }
 
-    function classifyAlternative({selector, prepared, shadow, slotSelector, scoped}, ctx, root, rule, emitted) {
+    function classifyAlternative({selector, prepared, shadow, slotSelector, scoped}, ctx, root, rule) {
       const pseudo = prepared.find(({t}) => t.pseudoElement)?.t.pseudoElement;
       if (pseudo) record('pseudoElements', {selector, part: pseudo});
       let reason = 'unmatchedStatic', owned = false;
@@ -854,7 +900,7 @@
           }
           continue;
         }
-        const result = classify(t, dims, selector, ctx, root, rule, shadow, slotSelector, emitted);
+        const result = classify(t, dims, selector, ctx, root, rule, shadow, slotSelector);
         if (result === true) owned = true;
         else if (result === 'unresolvable') {
           record(result, selector);
@@ -862,6 +908,9 @@
         } else reason = result;
       }
       if (owned) return;
+      if (root !== document && !scoped && prepared.some(({t,dims}) =>
+          t.typed && !t.classes.length && !t.constrained && !t.contextual &&
+          (dims.length || ctx.environments.some(env => env.length)))) count('unmatchedShadowType');
       if (scoped) record('shadowScoped', selector);
       else if (reason === 'unmatched') count(reason);
       else record(reason, selector);
@@ -986,12 +1035,6 @@
                     count('nestingCut', bases.length - index);
                     break;
                   }
-                  // Guard the parser itself before its recursive descent.
-                  let nesting = 0;
-                  for (const m of branch.matchAll(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g)) {
-                    if (m[0] === '(' && ++nesting > 32) throw Error('expansion depth');
-                    if (m[0] === ')') nesting--;
-                  }
                   selectorRule(branch, {...ctx, selectorIndex: branches - 1}, scope.root, keys.get(id));
                   // Only descendants consume the parent table. Classify
                   // every branch above, even after this table is full.
@@ -1107,7 +1150,7 @@
     function reach(key) {
       if (remaining.get(key)) remaining.set(key, remaining.get(key) - 1);
     }
-    const identities = new WeakMap(), occurrences = new Map();
+    const identify = sheetIdentity();
     let owner = 0;
     function sheet(s, scope, ctx, depth, imported = false) {
       if (depthExceeded(depth) || scope.sheets.has(s)) return;
@@ -1129,17 +1172,7 @@
       }
       sheets.read++;
       // Use the live CSSOM serialization, including insertRule changes.
-      let id = identities.get(s);
-      if (!id) {
-        const digest = sheetDigest(rules);
-        if (s.href) id = hash(s.href) + ':' + digest;
-        else {
-          const occurrence = occurrences.get(digest) || 0;
-          occurrences.set(digest, occurrence + 1);
-          id = 'inline:' + digest + ':' + occurrence;
-        }
-        identities.set(s, id);
-      }
+      const id = identify(s);
       walk(rules, ctx, '', scope, id, depth + 1);
     }
     function visit(root, depth) {
@@ -1191,11 +1224,12 @@
       count('attrCountsCut', v.attrCountsCut);
       delete v.els;
       delete v.observed;
-      delete v.total;
+      delete v.candidates;
+      delete v.anchors;
     }
     const result = {...accounting, ...diagnostics, sheets, variants};
     const bytes = encoder.encode(JSON.stringify(result)).length + omittedBytes;
     return bytes > maxBytes ? {...accounting, oversize: bytes} : result;
   }
-  window.__agnt_cssstates = {version: 1, extract};
+  window.__agnt_cssstates = {version: 1, extract, sheetIdentity, hash};
 })();

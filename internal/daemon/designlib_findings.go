@@ -107,7 +107,7 @@ func assignmentOf(parts []designlib.StateAssignment) designlib.Assignment {
 
 func (r orderedWitness) proof() designlib.MatchedRule {
 	w := r.witness
-	return designlib.MatchedRule{Selector: w.Selector, Index: w.SelectorIndex, At: w.At, PseudoElement: w.PseudoElement}
+	return designlib.MatchedRule{RuleKey: r.ruleKey, Selector: w.Selector, Index: w.SelectorIndex, At: w.At, PseudoElement: w.PseudoElement}
 }
 
 func (a *familyAudit) same(i, j int) bool {

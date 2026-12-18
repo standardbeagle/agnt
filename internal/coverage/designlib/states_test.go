@@ -850,6 +850,11 @@ func TestStates_BrowserTemplateContract(t *testing.T) {
 		{"operator mismatch", attr, func(d *StateTemplate) { d.OperatorValue = "~=x" }},
 		{"operator missing", attr, func(d *StateTemplate) { d.OperatorValue = "" }},
 		{"attribute tag", attr, func(d *StateTemplate) { d.AttrValue = false }},
+		{"uppercase attribute", attr, func(d *StateTemplate) { d.ID = "self.attr.data-STATE" }},
+		{"leading combinator", context, func(d *StateTemplate) { d.Anchor = "ancestor(> .a)"; d.ID = d.Anchor + ".pseudo.hover" }},
+		{"context list", context, func(d *StateTemplate) { d.Anchor = "ancestor(.a,.b)"; d.ID = d.Anchor + ".pseudo.hover" }},
+		{"path list", context, func(d *StateTemplate) { d.Context = &ContextPath{"child", ":scope > *, body"} }},
+		{"broken query", container, func(d *StateTemplate) { d.ID = "container.card.((width > 1px)" }},
 		{"stable attribute", attr, func(d *StateTemplate) { d.ID = "self.attr.href" }},
 		{"path absent", context, func(d *StateTemplate) { d.Context = nil }},
 		{"path relation", context, func(d *StateTemplate) { d.Context = &ContextPath{"descendant", ":scope > *"} }},
@@ -1224,5 +1229,75 @@ func TestStates_R4PrunedValue(t *testing.T) {
 	v := s.Families[0].Variants[16]
 	if s.Counts["valuesCut"] == 0 || len(v.Witnesses) != 0 || len(v.Dims) != 0 {
 		t.Fatal(s.Counts, v)
+	}
+}
+
+func TestStates_GlobalStatisticsBeforeDisplayLimit(t *testing.T) {
+	st := stateStore(t)
+	p := StatesPage{RuleKeys: []string{"a"}, Variants: []VariantStates{{Family: "f", FP: "v", Examples: 1, Dims: []Dimension{stateFlag("x", 5, true)}}}}
+	for i := range 201 {
+		sel := fmt.Sprintf("x-%d:hover", i)
+		p.Global = append(p.Global, StateSelector{Selector: sel})
+		p.GlobalWitnesses = append(p.GlobalWitnesses, StateWitness{Selector: sel, All: []StateAssignment{{"self.pseudo.hover", "on"}}})
+	}
+	addStatePage(t, st, "/", p)
+	s := st.States()
+	if !s.Complete || s.LowShare != 201.0/202 || len(s.Global) != 200 || s.Counts["globalCut"] != 1 {
+		t.Fatal(s.Cuts, s.LowShare, s.Counts)
+	}
+}
+func TestStates_CutPersistence(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &StatesPage{Version: StatesVersion, Counts: map[string]int{}, Variants: []VariantStates{}}
+	for _, k := range strings.Fields("ruleKeysCut viaTextCut examplesCut anchorsCut dimsCut valuesCut valueKeysCut emptyDims sourcesCut textCut candidatesCut globalCandidatesCut unmatchedShadowType") {
+		p.Counts[k] = 1
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseStatesPage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, n := range p.Counts {
+		if parsed.Counts[k] != n {
+			t.Errorf("parser lost %s", k)
+		}
+	}
+	st.AddWithStates(PageObs{V: 1, URL: "/"}, time.Now(), p)
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := reloaded.States()
+	if s.Complete || !slices.Equal(st.States().Cuts, s.Cuts) {
+		t.Fatal(s.Cuts)
+	}
+	for k, n := range p.Counts {
+		if n != s.Counts[k] {
+			t.Error(k, n, s.Counts[k])
+		}
+	}
+}
+
+func TestStates_OwnershipFollowsWinningAnchor(t *testing.T) {
+	strong, weak := stateFlag("x", 5, true), stateFlag("x", 5, true)
+	strong.Confidence, weak.Confidence, weak.OwnershipUncertain = "high", "medium", true
+	for _, ds := range [][]Dimension{{strong, weak}, {weak, strong}} {
+		dims := dimIndex{}
+		for _, d := range ds {
+			dims.merge(d)
+		}
+		if d := dims[strong.ID]; d.OwnershipUncertain || d.Confidence != "high" {
+			t.Fatal(d)
+		}
 	}
 }

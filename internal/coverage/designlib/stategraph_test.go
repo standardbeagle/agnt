@@ -3,6 +3,7 @@ package designlib
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -500,4 +501,64 @@ func TestStates_PlannerPseudoImplications(t *testing.T) {
 		require.True(t, StateConflict(b, a))
 		require.False(t, StateConflict(a, StateAssignment{"sibling(.peer, adjacent).pseudo.focus-within", "off"}))
 	}
+}
+
+func TestStates_SaveRollbackCaps(t *testing.T) {
+	for _, size := range []int{100, MaxShotBytes} {
+		dir := t.TempDir()
+		s, err := Open(dir)
+		require.NoError(t, err)
+		key, err := s.PutStateShot(renderPNG(t, 1))
+		require.NoError(t, err)
+		g := NewStateGraph()
+		e := graphEvidence()
+		e.Shot = key
+		g.Add(e)
+		require.NoError(t, s.SetStateGraph(g))
+		require.NoError(t, s.Save())
+		s.BeginCrawl([]string{"/"}, false)
+		// Populate the live inventory at each limit without allocating
+		// 48 MiB of component PNGs. gcShotsLocked retains page owners.
+		n := min(MaxShots, MaxShotsTotal/size)
+		for i := range n {
+			fp := fmt.Sprintf("%08x", i)
+			route := fmt.Sprintf("/p%d", i/MaxComponents)
+			if s.data.Pages[route] == nil {
+				s.data.Pages[route] = &Page{}
+			}
+			page := s.data.Pages[route]
+			page.Obs.Components = append(page.Obs.Components, PageComponent{FP: fp})
+			s.data.Shots[fp] = size
+		}
+		path := filepath.Join(Dir(dir), "library.json")
+		require.NoError(t, os.Remove(path))
+		require.NoError(t, os.Mkdir(path, 0700))
+		require.Error(t, s.Save())
+		require.Len(t, s.data.Shots, n)
+		require.Equal(t, key, s.StateGraph().Evidence[0].Shot)
+		require.Positive(t, s.data.Shots[key])
+		require.FileExists(t, s.ShotPath(key))
+		total := 0
+		for _, bytes := range s.data.Shots {
+			total += bytes
+		}
+		require.LessOrEqual(t, total, MaxShotsTotal)
+	}
+}
+
+func TestStates_FileBudgetShedsGraph(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	require.NoError(t, err)
+	g := NewStateGraph()
+	g.Add(graphEvidence())
+	require.NoError(t, s.SetStateGraph(g))
+	s.EndCrawl(Crawl{StatesRendered: true, Notes: []string{strings.Repeat("x", MaxFileBytes-500)}})
+	require.NoError(t, s.Save())
+	saved, err := Open(dir)
+	require.NoError(t, err)
+	require.Nil(t, saved.StateGraph())
+	require.False(t, saved.data.Crawl.StatesRendered)
+	require.Equal(t, "state graph file budget", saved.data.Crawl.StatesSkipped)
+	require.Equal(t, 1, saved.data.Crawl.Skipped["state graph file budget"])
 }

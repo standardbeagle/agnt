@@ -417,8 +417,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, code, e.Error.Message)
 		}
 		if cmd.method == "Runtime.evaluate" {
-			var reply struct{ Result struct{ Value bool } }
-			if json.Unmarshal(e.Result, &reply) != nil || !reply.Result.Value {
+			var reply struct {
+				Result           struct{ Value bool }
+				ExceptionDetails *json.RawMessage
+			}
+			if json.Unmarshal(e.Result, &reply) != nil || reply.ExceptionDetails != nil || !reply.Result.Value {
 				return errors.New("worker channel guard unavailable")
 			}
 		}
@@ -447,6 +450,13 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			}
 			session := string(a.SessionID)
 			attached := g.attachRenderTarget(session, e.Session, a.TargetInfo, send)
+			// A late independent worker cannot be sealed before its
+			// script starts. Leave it paused until context disposal.
+			if attached.independentWorker() {
+				if _, sealed := g.sealed.Load(attached.id); sealed || attached.id == "" && g.hasSeal() {
+					continue
+				}
+			}
 			resume := func() error {
 				if a.TargetInfo.TargetID == root {
 					select {
@@ -492,6 +502,9 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			}
 			var advance func() error
 			advance = func() error {
+				if _, sealed := g.sealed.Load(attached.id); sealed && attached.independentWorker() {
+					return nil
+				}
 				if len(steps) == 0 {
 					if _, sealed := g.sealed.Load(attached.id); sealed {
 						return attached.offline(func() error {
@@ -506,31 +519,30 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				next := steps[0]
 				steps = steps[1:]
 				// Chrome defers service worker Runtime and Network replies
-				// until startup resumes. Only for a known, unsealed context,
+				// until startup resumes. For a known context (site workers
+				// must still be unsealed),
 				// after Fetch and auto-attach, queue both before resume and
 				// await all replies. Sealing refuses any unfinished setup.
 				if next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
-					if _, sealed := g.sealed.Load(attached.id); !sealed {
-						remaining := 2 + len(steps)
-						ack := func() error {
-							remaining--
-							if remaining == 0 {
-								return advance()
-							}
-							return nil
+					remaining := 2 + len(steps)
+					ack := func() error {
+						remaining--
+						if remaining == 0 {
+							return advance()
 						}
-						if err := send(session, next.method, next.params, a.TargetInfo, ack); err != nil {
+						return nil
+					}
+					if err := send(session, next.method, next.params, a.TargetInfo, ack); err != nil {
+						return err
+					}
+					for _, cmd := range steps {
+						if err := send(session, cmd.method, cmd.params, a.TargetInfo, ack); err != nil {
 							return err
 						}
-						for _, cmd := range steps {
-							if err := send(session, cmd.method, cmd.params, a.TargetInfo, ack); err != nil {
-								return err
-							}
-						}
-						steps = nil
-						a.WaitingForDebugger = false
-						return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, ack)
 					}
+					steps = nil
+					a.WaitingForDebugger = false
+					return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, ack)
 				}
 				return send(session, next.method, next.params, a.TargetInfo, advance)
 			}

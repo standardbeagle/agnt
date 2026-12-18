@@ -435,9 +435,7 @@ func (s *Store) save(checkpoint bool) (err error) {
 		} else if s.data.StateGraph != s.published || s.published != nil {
 			s.data.StateGraph = s.published
 			s.gcShotsLocked()
-			for fp, n := range s.pinned {
-				s.data.Shots[fp] = n
-			}
+			s.restorePinnedLocked()
 			if c := s.data.Crawl; c != nil {
 				c.StatesRendered = false
 				c.StatesSkipped = "state graph save failed"
@@ -477,6 +475,36 @@ func (s *Store) save(checkpoint bool) (err error) {
 			return pathutil.ReplaceFile(filepath.Join(s.dir, "library.json"), ".library-*", raw, 0o600, pathutil.SyncFile)
 		}
 		s.dropOldestLocked()
+	}
+}
+
+// A replacement crawl can fill the shot budget while the old graph's
+// files are pinned outside the live inventory. Restore those first and
+// keep only component shots that still fit, in deterministic order.
+func (s *Store) restorePinnedLocked() {
+	total := 0
+	for fp, n := range s.pinned {
+		s.data.Shots[fp] = n
+		total += n
+	}
+	var components []string
+	for fp := range s.data.Shots {
+		if s.pinned[fp] == 0 {
+			components = append(components, fp)
+		}
+	}
+	sort.Strings(components)
+	kept := len(s.pinned)
+	for _, fp := range components {
+		n := s.data.Shots[fp]
+		if kept >= MaxShots || total+n > MaxShotsTotal {
+			delete(s.data.Shots, fp)
+			delete(s.data.ShotGen, fp)
+			s.removeUnpinnedLocked(fp)
+			continue
+		}
+		total += n
+		kept++
 	}
 }
 

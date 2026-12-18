@@ -123,15 +123,17 @@ func TestFinding_MissingContextProof(t *testing.T) {
 }
 
 func TestFinding_RuleAndRemovalProof(t *testing.T) {
-	for _, mode := range []string{"exact", "partner matches", "witness absent", "impure removal", "effective removal", "impure witness", "no pixels"} {
+	for _, mode := range []string{"exact", "partner matches", "different rule", "witness absent", "impure removal", "effective removal", "impure witness", "no pixels"} {
 		t.Run(mode, func(t *testing.T) {
 			input := compoundInput()
+			input.states.RuleKeys = []string{"sheet.1"}
 			plan := planStates(input, nil)
 			f := plan.families[0]
 			f.coverage.Checks = &designlib.StateChecks{}
 			g := refusedPlan(t, plan)
 			w := f.witnesses[0]
 			proof := w.proof()
+			require.Equal(t, "sheet.1", proof.RuleKey)
 			audit := familyAudit{family: f, records: g.Evidence}
 			x := f.examples[0].example
 			i, j := audit.find(x, assignmentOf(w.witness.All[:1])), audit.find(x, assignmentOf(w.witness.All))
@@ -150,6 +152,8 @@ func TestFinding_RuleAndRemovalProof(t *testing.T) {
 			switch mode {
 			case "partner matches":
 				g.Evidence[i].MatchedRules = []designlib.MatchedRule{proof}
+			case "different rule":
+				e.MatchedRules[0].RuleKey = "sheet.2"
 			case "witness absent":
 				e.MatchedRules = nil
 			case "impure removal":

@@ -17,7 +17,7 @@ const matrixHTML = `
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{with .Counts}}{{if .StateCoverage}}
 <details><summary>Coverage · {{.Pairs.Covered}} of {{.Pairs.Total}} pairs · {{len .RulesWithoutWitness}} rules without a witness</summary>
-<p>{{.Raw}} raw · {{.Infeasible}} infeasible · {{.Captured}} captures{{if .CapturesCut}} · {{.CapturesCut}} captures omitted{{end}}{{if .InvalidWitnesses}} · {{.InvalidWitnesses}} invalid witnesses{{end}}{{if .PlanningCut}} · planning time limit reached{{end}}</p>
+<p>{{.Raw}} raw · {{.Infeasible}} infeasible · {{.Captured}} captures{{if .CapturesCut}} · {{.CapturesCut}} captures omitted{{end}}{{if .InvalidWitnesses}} · {{.InvalidWitnesses}} invalid witnesses{{end}}{{if .UnplannedWitnesses}} · {{.UnplannedWitnesses}} unplanned witnesses{{end}}{{if .PlanningCut}} · planning time limit reached{{end}}</p>
 {{range .RulesWithoutWitness}}<div><code>{{.}}</code></div>{{end}}</details>
 {{end}}{{end}}
 {{with .Counts}}{{if .StateCoverage}}{{with .Checks}}<p>{{.UnusedHere}} unused here · {{.Undetermined}} contrast undetermined · {{.Removals}} removals · {{.RemovalFailed}} failed · {{.RemovalSkipped}} skipped · {{.FindingsCut}} findings omitted</p>{{end}}{{end}}{{end}}
@@ -31,7 +31,7 @@ const matrixHTML = `
 {{range .Assignment}}<div><code>{{.}}</code></div>{{end}}
 {{with .CapturedStyle}}<p>Captured style · {{.Color}} on {{.BG}} · {{.Border}} · {{.Font}} · {{.Padding}} · {{.Radius}} · {{.Shadow}} · {{.BGImage}}</p>{{end}}
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
-<h3>Matched rules</h3>{{range .MatchedRules}}<div><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> [{{.Index}}] {{.PseudoElement}}</div>{{else}}None recorded{{end}}
+<h3>Matched rules</h3>{{range .MatchedRules}}<div><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> [{{.Index}}] {{.PseudoElement}}{{if .Source}} <code>{{.Source}}</code>{{end}}</div>{{else}}None recorded{{end}}
 <h3>Longhand changes from base</h3>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
 {{with .Measurement}}<p>{{.Width}} × {{.Height}} CSS px · contrast {{if .Ratio}}{{printf "%.2f" .Ratio}}:1 ({{.Foreground}} on {{.Background}}){{else}}undetermined{{end}}</p>
 {{range .Missing}}<p>{{.}}</p>{{end}}{{range .Removals}}<div>Removal · {{.Rule}} · {{.Declaration}} · {{.Render}}{{if .Unchanged}} · unchanged{{end}}</div>{{end}}{{end}}

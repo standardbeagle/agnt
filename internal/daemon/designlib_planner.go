@@ -159,6 +159,7 @@ type stateBundle struct {
 }
 
 type orderedWitness struct {
+	ruleKey     string
 	example     int
 	witness     designlib.StateWitness
 	label       string
@@ -210,7 +211,9 @@ func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (st
 				family.coverage.PlanningCut = true
 				break
 			}
-			family.admit(bundle, &remaining)
+			if family.admit(bundle, &remaining) && bundle.rule != "" {
+				family.coverage.UnplannedWitnesses--
+			}
 		}
 		family.timeLeft -= time.Since(started)
 		family.mandatory = nil
@@ -316,7 +319,7 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 				label = strings.Join(witness.At, " ") + " " + label
 			}
 			label = designlib.StateText(label, designlib.MaxSelectorLen)
-			rules = append(rules, orderedWitness{index, witness, label, isInteractive, order})
+			rules = append(rules, orderedWitness{example: index, witness: witness, label: label, interactive: isInteractive, order: order})
 			family.rules[label] = false
 		}
 	}
@@ -359,23 +362,27 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 			cmp.Compare(left.witness.SelectorIndex, right.witness.SelectorIndex),
 			cmp.Compare(len(left.witness.All), len(right.witness.All)))
 	})
+	// Count occurrences, not unique display labels. Start with all
+	// eligible witnesses so either planning deadline and every rejected
+	// bundle leave an auditable remainder, even for repeated selectors.
+	family.coverage.UnplannedWitnesses = len(rules)
 	for _, rule := range rules {
 		if time.Now().After(deadline) {
 			family.coverage.PlanningCut = true
 			break
 		}
 		witness := rule.witness
-		if len(witness.All) == 0 {
-			continue
-		}
 		source := variants[family.examples[rule.example].example.BaseFP]
 		state, ok := witnessState(source, witness, family.groups)
+		state.bindRule(witness, summary.RuleKeys)
 		if !ok || state.invalid {
 			// S2 cannot prove a truncated condition. Keep it visible without
 			// charging a render or admitting just its partner.
 			family.coverage.InvalidWitnesses++
+			family.coverage.UnplannedWitnesses--
 			continue
 		}
+		rule.ruleKey = state.witness.RuleKey
 		family.witnesses = append(family.witnesses, rule)
 		if witness.Requires != "" {
 			state.prerequisites = []prerequisite{{witness.Candidate, "not_rendered: " + witness.Requires}}

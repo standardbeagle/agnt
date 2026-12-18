@@ -15,14 +15,16 @@ func TestDesignLibraryExclusive(t *testing.T) {
 		t.Fatalf("%+v %v", cfg.DesignLibrary, cfg.Warnings)
 	}
 	for input, want := range map[string]string{
-		`exclusive "a" ""`:        "nonempty",
-		`exclusive " " "b"`:       "nonempty",
-		`exclusive " a" "b"`:      "whitespace",
-		`exclusive "a " "b"`:      "whitespace",
-		`exclusive "a b" "c"`:     "whitespace",
-		`exclusive "a\tb" "c"`:    "whitespace",
-		`exclusive 1 "a"`:         "nonempty",
-		`exclusive "a" "b" k="c"`: "expected exclusive",
+		`exclusive "a" ""`:             "nonempty",
+		`exclusive " " "b"`:            "nonempty",
+		`exclusive " a" "b"`:           "whitespace",
+		`exclusive "a " "b"`:           "whitespace",
+		`exclusive "a b" "c"`:          "whitespace",
+		`exclusive "a\tb" "c"`:         "whitespace",
+		"exclusive \"a\\u{1b}\" \"b\"": "control",
+		"exclusive \"a\u200b\" \"b\"":  "format",
+		`exclusive 1 "a"`:              "nonempty",
+		`exclusive "a" "b" k="c"`:      "expected exclusive",
 		`exclusive "a" "b" {
  child
  }`: "expected exclusive",

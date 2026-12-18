@@ -49,6 +49,9 @@ func (c *DesignLibraryConfig) UnmarshalKDL(node *document.Node) error {
 			if strings.IndexFunc(name, unicode.IsSpace) >= 0 {
 				return fmt.Errorf("design-library exclusive group %d class names cannot contain whitespace", i+1)
 			}
+			if strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+				return fmt.Errorf("design-library exclusive group %d class names cannot contain control or format characters", i+1)
+			}
 			if prev, seen := owners[name]; seen {
 				if prev == i {
 					continue

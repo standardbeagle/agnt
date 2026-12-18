@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -107,10 +108,12 @@ type renderPage struct {
 	baseline, sheetDigest      string
 	style                      designlib.Style
 	sheetsChanged              atomic.Bool
+	sheetOwners                sync.Map // css.StyleSheetID -> sheetOwner
+	boundSheets                map[css.StyleSheetID]bool
 	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
 	sheetOverflow              atomic.Bool
 	captureTimeout             time.Duration
-	sealErr                    error
+	route                      string
 	request, resource, console atomic.Bool
 }
 
@@ -124,10 +127,14 @@ func (p *renderPage) listen(event any) {
 			p.sheetOverflow.Store(true)
 		} else {
 			p.activeSheets[e.Header.StyleSheetID] = true
+			if len(e.Header.SourceURL) <= designlib.MaxSheetFieldBytes {
+				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{e.Header.OwnerNode, e.Header.SourceURL})
+			}
 		}
 		p.sheetsChanged.Store(true)
 	case *css.EventStyleSheetRemoved:
 		delete(p.activeSheets, e.StyleSheetID)
+		p.sheetOwners.Delete(e.StyleSheetID)
 		p.sheetsChanged.Store(true)
 	case *css.EventStyleSheetChanged:
 		// CSS.enable enumerates active sheets before navigation. Blink
@@ -208,7 +215,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		}
 		return nil, err
 	}
-	r.guard.rendering.Store(id, true)
+	r.guard.rendering.Store(id, new(atomic.Bool))
 	dispose := func() {
 		stop()
 		cancel(nil)
@@ -277,7 +284,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		}
 		// Use exactly the same Style normalisation and quiet window as Visit.
 		adapter := `window.__devtool_page={doc:()=>document,query:s=>document.querySelector(s),computed:el=>getComputedStyle(el)};`
-		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+renderJS+"\n"+statePaintJS+"\n__devtool_designlib.settle()", nil)
+		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+designlib.StatesJS()+"\n"+renderJS+"\n"+statePaintJS+"\n__devtool_designlib.settle()", nil)
 	}))
 	if err != nil {
 		if cause := context.Cause(lifetime); cause != nil {
@@ -305,8 +312,7 @@ func (p *renderPage) deadline() func() {
 
 func (p *renderPage) barrier() error {
 	c := chromedp.FromContext(p.ctx)
-	p.sealErr = p.guard.sealChildren(p.ctx, c.BrowserContextID, c.Target.TargetID)
-	return p.sealErr
+	return p.guard.sealChildren(p.ctx, c.BrowserContextID, c.Target.TargetID)
 }
 
 func (p *renderPage) seal() error {
@@ -335,8 +341,19 @@ func (p *renderPage) seal() error {
 	return nil
 }
 
+// Path is the concrete landing URL recorded by the crawl. Route can
+// contain normalized path parameters, and the proxy adds a frame query.
+func (p *renderPage) sameRoute() bool {
+	var path string
+	return p.evaluate("location.pathname", &path) == nil && path == p.route
+}
+
 func (p *renderPage) prepare(b Bundle) error {
 	defer p.deadline()()
+	p.route, _, _ = strings.Cut(b.path, "?")
+	if !p.sameRoute() {
+		return errors.New("route changed")
+	}
 	if err := p.seal(); err != nil {
 		return err
 	}
@@ -438,7 +455,7 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 		case "hover", "pointer":
 		case "width":
 			width := renderWidth(c.Value)
-			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil {
+			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil || p.evaluate("innerWidth", &env.ViewportW) != nil {
 				return "media not realised"
 			}
 		default:
@@ -513,6 +530,9 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
 			parent := p.ctx
 			p.ctx = ctx
+			if !p.sameRoute() {
+				reasons = append(reasons, "not_rendered: route changed")
+			}
 			err := p.evaluate("renderState.watch()", &watch)
 			p.ctx = parent
 			cancel()
@@ -547,6 +567,10 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 		finalizeEvidence(e, reasons...)
 		p.retired = p.retired || e.Render != "pure"
 	}()
+	if !p.sameRoute() {
+		e.Render = "not_rendered: route changed"
+		return nil
+	}
 	if p.retired {
 		e.Render = "not_rendered: context retired"
 		return nil
@@ -620,7 +644,7 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 	// can exceed the wire limit even after removing all measured fields.
 	const budget = "not_rendered: evidence budget"
 	if e.Render != "pure" && e.Render != budget {
-		e.Diagnostics = append([]string{designlib.StateText(e.Render, 214)}, e.Diagnostics...)
+		e.Diagnostics = append([]string{designlib.StateText(e.Render, 214)}, e.Diagnostics[:min(15, len(e.Diagnostics))]...)
 	}
 	e.Render = budget
 	e.Measurement = nil
@@ -722,6 +746,11 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			// The design-library walk has no setup replay. Never substitute an
 			// anonymous visit for a persona or seeded fixture.
 			e.Render = "not_rendered: needs setup"
+		} else if !isBase && (r.base.sheetDigest == "" || len(r.base.evidence.Longhands) == 0) {
+			e.Render = "not_rendered: baseline unavailable"
+			if reason := r.base.evidence.Render; reason != "" && reason != "pure" {
+				e.Diagnostics = append(e.Diagnostics, reason)
+			}
 		} else if p == nil {
 			var err error
 			p, err = r.open(ctx, b)
@@ -764,6 +793,9 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				r.resetFailed++
 			}
 		}
+		if isBase && r.base.sheetDigest == "" {
+			r.base = renderSample{evidence: e}
+		}
 		if p != nil && (e.Render != "pure" || !r.reuse && !isBase || p.retired || s.touch || i+1 == len(b.states)) {
 			p.close()
 			p = nil
@@ -790,6 +822,12 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				}
 				finalizeEvidence(&e, "not_rendered: "+why)
 			}
+		}
+		// Retain refused base styles privately for subsequent fidelity
+		// checks. A refusal is never a partial public measurement.
+		if strings.HasPrefix(e.Render, "not_rendered: ") {
+			e.Longhands = nil
+			e.PadRect = designlib.Rect{}
 		}
 		out = append(out, e)
 	}

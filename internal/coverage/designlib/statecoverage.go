@@ -25,6 +25,7 @@ type StateCoverage struct {
 	NotPlanned          string       `json:"not_planned"`
 	Pairs               PairCoverage `json:"pairs"`
 	RulesWithoutWitness []string     `json:"rules_without_witness"`
+	UnplannedWitnesses  int          `json:"unplanned_witnesses,omitempty"`
 	InvalidWitnesses    int          `json:"invalid_witnesses,omitempty"`
 	ModelBound          bool         `json:"model_bound"`
 	PlanningCut         bool         `json:"planning_cut,omitempty"`
@@ -80,7 +81,7 @@ func (graph *StateGraph) checkDomains() error {
 			return bad
 		}
 		raw := big.NewInt(int64(counts.Examples))
-		if counts.InvalidWitnesses < 0 || counts.InvalidWitnesses > counts.Examples*maxWitnesses {
+		if counts.InvalidWitnesses < 0 || counts.UnplannedWitnesses < 0 || counts.InvalidWitnesses > counts.Examples*maxWitnesses-counts.UnplannedWitnesses {
 			return bad
 		}
 		seen := map[string]bool{}

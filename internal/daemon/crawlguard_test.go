@@ -320,7 +320,7 @@ func TestStates_GuardServiceWorkerStartup(t *testing.T) {
 		want    int
 	}{
 		{"waiting for fetch", false, nil, 2},
-		{"sealed waits for network", true, []int{2, 3, 4}, 5},
+		{"sealed never resumes", true, nil, 1},
 		{"waiting for network", false, []int{2, 3, 4, 6}, 6},
 		{"waiting for resume", false, []int{2, 3, 4, 5}, 6},
 		{"ready", false, []int{2, 3, 4, 6, 5}, 6},

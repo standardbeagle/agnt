@@ -441,32 +441,73 @@ type stateReadBudget struct {
 	retain, work int
 }
 
-// A URL is usable only if every live header agrees. A failed read must
-// not turn an ambiguous sheet into a guess.
-func readStateSheet(headers []*css.StyleSheetHeader, budget *stateReadBudget, read func(css.StyleSheetID) (string, error)) (string, error) {
-	if len(headers) == 0 {
-		return "", errAmbiguousSheet
+// Read the lowest currently eligible header ID, including imports as
+// soon as their parent is known. Duplicates may interleave with other
+// URLs. Only commit retained bytes and discover imports after agreement.
+func readStateSheets(urls []string, byURL map[string][]*css.StyleSheetHeader, budget *stateReadBudget, read func(css.StyleSheetID) (string, error), finish func(string, string, error, func(string))) {
+	type pending struct {
+		href, first string
+		headers     []*css.StyleSheetHeader
+		index       int
 	}
-	var first string
-	for i, header := range headers {
+	seen := map[string]bool{}
+	var queue []*pending
+	var add func(string)
+	add = func(href string) {
+		if seen[href] {
+			return
+		}
+		seen[href] = true
+		headers, exists := byURL[href]
+		if !exists {
+			finish(href, "", errors.New("no live header"), add)
+			return
+		}
+		if len(headers) == 0 {
+			finish(href, "", errAmbiguousSheet, add)
+			return
+		}
+		queue = append(queue, &pending{href: href, headers: headers})
+	}
+	for _, href := range urls {
+		add(href)
+	}
+	for len(queue) > 0 {
+		i := 0
+		for j, item := range queue {
+			if item.headers[item.index].StyleSheetID < queue[i].headers[queue[i].index].StyleSheetID {
+				i = j
+			}
+		}
+		item := queue[i]
+		header := item.headers[item.index]
+		var text string
+		var err error
 		if budget.work <= 0 || header.Length > float64(min(budget.retain, budget.work)) {
-			return "", fmt.Errorf("stylesheet text budget")
+			err = errors.New("stylesheet text budget")
+		} else {
+			text, err = read(header.StyleSheetID)
+			budget.work -= max(1, len(text), int(header.Length))
+			if err == nil && (len(text) > budget.retain || budget.work < 0) {
+				err = errors.New("stylesheet text budget")
+			}
+			if err == nil && item.index > 0 && text != item.first {
+				err = errAmbiguousSheet
+			}
 		}
-		text, err := read(header.StyleSheetID)
-		budget.work -= max(1, len(text), int(header.Length))
-		if err != nil {
-			return "", err
+		item.index++
+		if err == nil && item.index < len(item.headers) {
+			item.first = text
+			continue
 		}
-		if len(text) > budget.retain || budget.work < 0 {
-			return "", fmt.Errorf("stylesheet text budget")
+		queue = slices.Delete(queue, i, i+1)
+		if err == nil {
+			budget.retain -= len(text)
+		} else {
+			text = ""
 		}
-		if i > 0 && text != first {
-			return "", errAmbiguousSheet
-		}
-		first = text
+		finish(item.href, text, err, add)
 	}
-	budget.retain -= len(first)
-	return first, nil
 }
 
 type stateFallback struct {
@@ -524,36 +565,22 @@ func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world st
 	}
 	err = cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
 		budget := stateReadBudget{retain: maxSheetText, work: 2 * maxSheetText}
-		queued := map[string]bool{}
-		for _, u := range lookup.URLs {
-			queued[u] = true
-		}
-		for len(lookup.URLs) > 0 {
-			href := lookup.URLs[0]
-			lookup.URLs = lookup.URLs[1:]
-			headers, exists := byURL[href]
-			if !exists {
-				sheets.reasons[href] = "no live header"
-				continue
-			}
-			text, err := readStateSheet(headers, &budget, func(id css.StyleSheetID) (string, error) {
-				return css.GetStyleSheetText(id).Do(ctx)
-			})
+		readStateSheets(lookup.URLs, byURL, &budget, func(id css.StyleSheetID) (string, error) {
+			return css.GetStyleSheetText(id).Do(ctx)
+		}, func(href, text string, err error, enqueue func(string)) {
 			if err != nil {
 				v.stateNote(path, err)
 				sheets.reasons[href] = fmt.Sprintf("%.160s", err)
-				continue
+				return
 			}
 			texts[href] = text
-			invalid := walkSheetRefs(href, v.base, text, func(ref designlib.SheetRef, imported bool) {
+			sheets.RefsCut += walkSheetRefs(href, v.base, text, func(ref designlib.SheetRef, imported bool) {
 				sheets.AppendRef(ref, &sheets.refBytes, limit)
-				if _, exists := byURL[ref.Resolved]; imported && !queued[ref.Resolved] && exists {
-					queued[ref.Resolved] = true
-					lookup.URLs = append(lookup.URLs, ref.Resolved)
+				if _, exists := byURL[ref.Resolved]; imported && exists {
+					enqueue(ref.Resolved)
 				}
 			})
-			sheets.RefsCut += invalid
-		}
+		})
 		return nil
 	}))
 	if err != nil {
@@ -601,6 +628,12 @@ func (v *designVisitor) stateFailure(path string) func(string, error) *designlib
 	}
 }
 
+type stateVariant struct {
+	Family   string   `json:"family"`
+	FP       string   `json:"fp"`
+	Examples []string `json:"examples"`
+}
+
 // Count escaped sheet text before JSON encoding. The text and URL maps
 // dominate options and encoding/json can expand one byte to six. The
 // remaining fields have independent count and input-length limits.
@@ -633,6 +666,19 @@ func marshalStateOptions(options map[string]any) ([]byte, error) {
 				charge(k)
 				charge(s)
 			}
+		case []*stateVariant:
+			for _, item := range v {
+				if item == nil {
+					continue
+				}
+				remaining -= len(`{"family":"","fp":"","examples":[]}`)
+				charge(item.Family)
+				charge(item.FP)
+				for _, sel := range item.Examples {
+					remaining -= 2
+					charge(sel)
+				}
+			}
 		case []string:
 			for _, s := range v {
 				charge(s)
@@ -650,18 +696,13 @@ func marshalStateOptions(options map[string]any) ([]byte, error) {
 }
 
 func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs, headers *stateSheets) *designlib.StatesPage {
-	type variant struct {
-		Family   string   `json:"family"`
-		FP       string   `json:"fp"`
-		Examples []string `json:"examples"`
-	}
-	var variants []*variant
-	seen := map[[2]string]*variant{}
+	var variants []*stateVariant
+	seen := map[[2]string]*stateVariant{}
 	for _, c := range obs.Components {
 		key := [2]string{c.Family, c.FP}
 		item := seen[key]
 		if item == nil {
-			item = &variant{Family: c.Family, FP: c.FP}
+			item = &stateVariant{Family: c.Family, FP: c.FP}
 			seen[key] = item
 			variants = append(variants, item)
 		}

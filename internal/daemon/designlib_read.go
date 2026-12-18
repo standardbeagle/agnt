@@ -133,8 +133,14 @@ func ruleContext(r *css.Rule) ([]string, bool) {
 			byType[kind] = append(byType[kind], s)
 		}
 	}
+	outerMedia := 0
 	for _, q := range r.Media {
-		add(css.RuleTypeMediaRule, "@media "+q.Text)
+		switch q.Source {
+		case css.MediaSourceMediaRule:
+			add(css.RuleTypeMediaRule, "@media "+q.Text)
+		case css.MediaSourceLinkedSheet, css.MediaSourceInlineSheet, css.MediaSourceImportRule:
+			outerMedia++
+		}
 	}
 	for _, q := range r.ContainerQueries {
 		add(css.RuleTypeContainerRule, "@container "+strings.TrimSpace(q.Name+" "+strings.TrimPrefix(q.Text, q.Name+" ")))
@@ -160,8 +166,17 @@ func ruleContext(r *css.Rule) ([]string, bool) {
 			result = items
 		}
 	} else {
-		for _, kind := range r.RuleTypes {
+		for i, kind := range r.RuleTypes {
 			items := byType[kind]
+			// Blink versions that include sheet media in ruleTypes put
+			// those entries outside the actual grouping rules. Account
+			// for just that trailing suffix, never a missing inner rule.
+			if kind == css.RuleTypeMediaRule && len(items) == 0 && len(r.RuleTypes)-i <= outerMedia {
+				if slices.ContainsFunc(r.RuleTypes[i:], func(k css.RuleType) bool { return k != css.RuleTypeMediaRule }) {
+					return nil, false
+				}
+				break
+			}
 			if len(items) == 0 {
 				return nil, false
 			}
@@ -182,10 +197,11 @@ func ruleContext(r *css.Rule) ([]string, bool) {
 // values and escaped spaces are significant to selector identity.
 func cssWhitespace(text string) string {
 	var out strings.Builder
-	var quote rune
-	space, escape := false, false
-	for _, ch := range text {
-		if !escape && quote == 0 && strings.ContainsRune(" \n\r\t\f", ch) {
+	var quote byte
+	space := false
+	for i := 0; i < len(text); i++ {
+		ch := text[i]
+		if quote == 0 && strings.IndexByte(" \n\r\t\f", ch) >= 0 {
 			space = true
 			continue
 		}
@@ -193,15 +209,22 @@ func cssWhitespace(text string) string {
 			out.WriteByte(' ')
 		}
 		space = false
-		out.WriteRune(ch)
-		switch {
-		case escape:
-			escape = false
-		case ch == '\\':
-			escape = true
-		case quote != 0 && ch == quote:
+		out.WriteByte(ch)
+		if ch == '\\' && i+1 < len(text) {
+			start := i + 1
+			for i+1 < len(text) && i+1-start < 6 && strings.IndexByte("0123456789abcdefABCDEF", text[i+1]) >= 0 {
+				i++
+			}
+			if i < start || i+1 < len(text) && strings.IndexByte(" \n\r\t\f", text[i+1]) >= 0 {
+				i++
+				if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+					i++
+				}
+			}
+			out.WriteString(text[start : i+1])
+		} else if ch == quote {
 			quote = 0
-		case quote == 0 && (ch == '"' || ch == '\''):
+		} else if quote == 0 && (ch == '"' || ch == '\'') {
 			quote = ch
 		}
 	}
@@ -212,12 +235,56 @@ func canonicalValid(rules []designlib.MatchedRule, n int) bool {
 	return len(rules) == n+1 && n <= designlib.MaxMatchedRules && !slices.ContainsFunc(rules, func(r designlib.MatchedRule) bool { return !r.Valid() })
 }
 
+type sheetOwner struct {
+	node cdp.BackendNodeID
+	url  string
+}
+
+type matchedSource struct {
+	At       []string         `json:"at"`
+	Sheet    css.StyleSheetID `json:"sheet"`
+	URL      string           `json:"url"`
+	Selector string           `json:"selector"`
+	Line     int64            `json:"line"`
+	Column   int64            `json:"column"`
+}
+
+// Resolve each owner in the isolated world once. An imported sheet
+// without an owner can only be used if its URL identifies a unique sheet.
+func (p *renderPage) sourceFor(r *css.Rule) matchedSource {
+	id := r.StyleSheetID
+	src := matchedSource{Sheet: id, Selector: r.SelectorList.Text, Line: -1}
+	if list := r.SelectorList.Selectors; len(list) > 0 && list[0].Range != nil {
+		src.Line, src.Column = list[0].Range.StartLine, list[0].Range.StartColumn
+	}
+	raw, _ := p.sheetOwners.Load(id)
+	owner, _ := raw.(sheetOwner)
+	src.URL = owner.url
+	if owner.node != 0 && !p.boundSheets[id] {
+		node, err := dom.ResolveNode().WithBackendNodeID(owner.node).WithExecutionContextID(p.world.id).Do(p.ctx)
+		if err == nil && node != nil && node.ObjectID != "" {
+			defer runtime.ReleaseObject(node.ObjectID).Do(p.ctx)
+			key, _ := json.Marshal(id)
+			_, exception, err := runtime.CallFunctionOn("function(){renderState.bindSheet(" + string(key) + ",this)}").WithObjectID(node.ObjectID).Do(p.ctx)
+			if err == nil && exception == nil {
+				if p.boundSheets == nil {
+					p.boundSheets = map[css.StyleSheetID]bool{}
+				}
+				p.boundSheets[id] = true
+			}
+		}
+	}
+	return src
+}
+
 func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	_, _, rules, pseudos, _, _, _, _, _, _, _, _, _, _, err := css.GetMatchedStylesForNode(p.node).Do(p.ctx)
 	if err != nil {
 		return "matched styles unavailable"
 	}
 	failure := "matched rules budget"
+	var sources []matchedSource
+	var sourceIndex []int
 	collect := func(matches []*css.RuleMatch, pseudo string) bool {
 		for _, match := range matches {
 			r := match.Rule
@@ -229,6 +296,14 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				failure = "ambiguous rule context"
 				return false
 			}
+			local := len(at)
+			// Sheet/import media enclose the
+			// grouping path in S1 and must still be proved.
+			for _, q := range r.Media {
+				if (q.Source == css.MediaSourceLinkedSheet || q.Source == css.MediaSourceInlineSheet || q.Source == css.MediaSourceImportRule) && q.Text != "" {
+					at = append([]string{"@media " + q.Text}, at...)
+				}
+			}
 			for i, text := range at {
 				text = cssWhitespace(text)
 				if len(text) > 200 || text != designlib.StateText(text, 200) {
@@ -236,6 +311,12 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				}
 				at[i] = text
 			}
+			if len(r.SelectorList.Text) > designlib.MaxEvidenceBytes || len(sources) >= designlib.MaxMatchedRules {
+				return false
+			}
+			src := p.sourceFor(r)
+			src.At = at[len(at)-local:]
+			sources = append(sources, src)
 			for _, idx := range match.MatchingSelectors {
 				if idx < 0 || idx >= int64(len(r.SelectorList.Selectors)) {
 					return false
@@ -244,6 +325,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				if len(e.MatchedRules) >= designlib.MaxMatchedRules || len(at) > 64 || len(sel) > designlib.MaxSelectorLen || sel == "" || sel != designlib.StateText(sel, designlib.MaxSelectorLen) || len(pseudo) > 200 {
 					return false
 				}
+				sourceIndex = append(sourceIndex, len(sources)-1)
 				e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{Selector: designlib.StateText(sel, designlib.MaxSelectorLen), Index: idx, At: at, PseudoElement: designlib.StateText(pseudo, 200)})
 			}
 		}
@@ -255,6 +337,21 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	for _, pseudo := range pseudos {
 		if !collect(pseudo.Matches, string(pseudo.PseudoType)) {
 			return failure
+		}
+	}
+	if len(sources) > 0 {
+		data, _ := json.Marshal(sources)
+		var resolved []designlib.MatchedRule
+		expr := "renderState.ruleSources(" + string(data) + "," + strconv.FormatBool(s.removal != nil) + ")"
+		if p.evaluate(expr, &resolved) != nil || len(resolved) != len(sources) {
+			return "ambiguous rule source"
+		}
+		for i, index := range sourceIndex {
+			src := resolved[index]
+			if src.RuleKey == "" || src.Source == "" {
+				return "ambiguous rule source"
+			}
+			e.MatchedRules[i].RuleKey, e.MatchedRules[i].Source = src.RuleKey, src.Source
 		}
 	}
 	if len(s.prerequisites) > 0 && confirmWitness(s, e.MatchedRules) != "" {
@@ -347,13 +444,22 @@ func confirmWitness(s renderState, rules []designlib.MatchedRule) string {
 // Hit-test in viewport coordinates through the proxy frame. Chrome's
 // inspector includes pointer-events:none overlays that elementFromPoint
 // would skip. Resolve each distinct hit in the isolated world.
+func hitCoordinate(start, size, fraction float64) (int64, bool) {
+	lo, hi := math.Ceil(start), math.Ceil(start+size)-1
+	return int64(max(lo, min(hi, math.Floor(start+size*fraction)))), lo <= hi
+}
+
 func (p *renderPage) coverage(box renderBox) string {
 	const group = "agnt-state-hits"
 	defer runtime.ReleaseObjectGroup(group).Do(p.ctx)
 	seen := map[cdp.BackendNodeID]bool{}
 	for _, point := range [][2]float64{{.5, .5}, {.25, .25}, {.75, .25}, {.25, .75}, {.75, .75}} {
-		x, y := box.HitX+point[0]*box.Width, box.HitY+point[1]*box.Height
-		id, frame, _, err := dom.GetNodeForLocation(int64(x), int64(y)).WithIgnorePointerEventsNone(true).Do(p.ctx)
+		x, xok := hitCoordinate(box.HitX, box.Width, point[0])
+		y, yok := hitCoordinate(box.HitY, box.Height, point[1])
+		if !xok || !yok {
+			return "hit test unavailable"
+		}
+		id, frame, _, err := dom.GetNodeForLocation(x, y).WithIgnorePointerEventsNone(true).Do(p.ctx)
 		if err != nil || id == 0 {
 			return "hit test unavailable"
 		}
@@ -393,7 +499,7 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if p.evaluate("renderState.verify()", &why) != nil {
 		return box, "not_rendered: not realised state"
 	}
-	if why != "" {
+	if why != "" && why != "not realised container size" {
 		return box, "not_rendered: " + designlib.StateText(why, 200)
 	}
 	if len(s.assignment) == 0 && !p.checkBaseStyle() {
@@ -404,9 +510,15 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if why := p.matched(s, e); why != "" {
 		return box, "not_rendered: " + designlib.StateText(why, 200)
 	}
+	if why != "" {
+		return box, "not_rendered: " + why
+	}
 	props, err := trackedStyles(p.ctx, p.node)
 	if err != nil {
 		return box, "not_rendered: " + err.Error()
+	}
+	if len(s.assignment) == 0 {
+		e.Longhands = props
 	}
 	if err := p.evaluate(fmt.Sprintf("renderState.geometry(%g)", shotPadding(props)), &box); err != nil || box.FrameUnavailable {
 		return box, "not_rendered: frame unavailable"
@@ -479,40 +591,37 @@ func (p *renderPage) checkBaseStyle() bool {
 // Compare the settled, unchanged example to the original capture. A
 // refused base (e.g. hidden until activated) has no pixels to reproduce.
 func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
-	if !p.checkBaseStyle() {
-		e.Render = "not_rendered: example unavailable"
+	if base.sheetDigest == "" || len(base.evidence.Longhands) == 0 {
+		e.Render = "not_rendered: baseline unavailable"
 		return
 	}
-	props, err := trackedStyles(p.ctx, p.node)
-	if err != nil {
-		e.Render = "not_rendered: " + err.Error()
-		return
-	}
-	e.Longhands = props
-	e.Render = "not_rendered: baseline mismatch"
-	if base.sheetDigest == "" || base.sheetDigest != p.sheetDigest || p.matched(renderState{}, e) != "" || !reflect.DeepEqual(base.evidence.MatchedRules, e.MatchedRules) {
-		return
-	}
-	if len(base.evidence.Longhands) > 0 && !reflect.DeepEqual(props, base.evidence.Longhands) {
-		return
-	}
-	if len(base.png) == 0 {
-		e.Render = "pure"
-		return
-	}
-	var box renderBox
-	rect := base.evidence.PadRect
-	if p.evaluate("renderState.geometry()", &box) != nil || box.FrameUnavailable || !box.Connected || box.Transformed || box.SubjectTransform || box.HasFrame || p.coverage(box) != "" || box.Invisible || box.Clipped || !box.Intersects || paddedRect(box, props) != rect {
-		return
-	}
-	png, err := screenshot(rect).Do(p.ctx)
-	if err != nil {
-		return
-	}
-	differs, err := designlib.PixelsDiffer(base.png, png, 8)
-	if err == nil && !differs {
+	var shot []byte
+	if len(base.png) > 0 {
+		shot = p.read(renderState{}, e)
+	} else {
+		// Hidden examples can still have visible states. Require all
+		// pre-geometry proof and the same tracked style in that case.
+		_, why := p.measure(renderState{}, e)
+		if why != "" && len(e.Longhands) == 0 {
+			e.Render = why
+			return
+		}
 		e.Render = "pure"
 	}
+	if base.sheetDigest != p.sheetDigest || !reflect.DeepEqual(base.evidence.MatchedRules, e.MatchedRules) || !reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || len(base.png) > 0 && !sameCapture(base, *e, shot) {
+		if e.Render != "" && e.Render != "pure" {
+			e.Diagnostics = append(e.Diagnostics, e.Render)
+		}
+		e.Render = "not_rendered: baseline mismatch"
+	}
+}
+
+func sameCapture(base renderSample, e designlib.Evidence, shot []byte) bool {
+	if e.Render != "pure" || len(e.Diagnostics) != 0 || base.evidence.PadRect != e.PadRect {
+		return false
+	}
+	diff, err := designlib.PixelsDiffer(base.png, shot, 8)
+	return err == nil && !diff
 }
 
 func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {

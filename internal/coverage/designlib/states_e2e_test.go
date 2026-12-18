@@ -130,7 +130,7 @@ func TestStates_UniformModifierStillState(t *testing.T) {
 	p := stateHTML(t, `<style>.btn.is-loading{opacity:.5}</style><button id=a class="btn is-loading"></button><button id=b class="btn is-loading"></button>`)
 	v := stateRead(t, p, nil, []string{"#a", "#b", "#b"}).Variants[0]
 	stateIDs(t, v, "self.class.is-loading")
-	if v.Examples != 2 || v.Dims[0].Row != 5 || !v.Dims[0].ObservedHere {
+	if v.Examples != 2 || v.Dims[0].BaseClass != "btn" || v.Dims[0].Row != 5 || !v.Dims[0].ObservedHere {
 		t.Fatalf("%+v", v)
 	}
 }
@@ -590,7 +590,7 @@ func TestStates_ExampleAndWitnessCuts(t *testing.T) {
 	p := stateHTML(t, "<style>.c0:is("+strings.Join(states, ",")+"){}</style><button class='"+strings.Join(classes, " ")+"'></button>")
 	page := stateRead(t, p, nil, []string{"button", "[", "#missing", ""})
 	v := page.Variants[0]
-	if v.Examples != 1 || v.UnresolvedExamples != 3 || page.Counts["unresolvedExamples"] != 3 || page.Counts["classCountsCut"] != 1 || page.Counts["witnessesCut"] != 2 {
+	if v.Examples != 1 || v.UnresolvedExamples != 3 || page.Counts["unresolvedExamples"] != 3 || page.Counts["classCountsCut"] != 1 || len(v.Witnesses) != maxDimValues || page.Counts["witnessesCut"] != 0 {
 		t.Fatalf("%+v", page)
 	}
 }
@@ -1045,7 +1045,7 @@ func TestStates_GlobalEnvironmentAndIndependentParents(t *testing.T) {
 	:host(.theme-x), .btn { &:active{color:blue} }`)
 	v := page.Variants[0]
 	stateIDs(t, v, "self.pseudo.active", "self.pseudo.hover")
-	if len(page.Global) != 3 || len(v.Witnesses) != 2 || page.Counts["rules"] != 7 || len(page.Structural) != 2 {
+	if len(page.Global) != 2 || len(page.GlobalWitnesses) != 3 || len(v.Witnesses) != 2 || page.Counts["rules"] != 7 || len(page.Structural) != 2 {
 		t.Fatalf("%+v", page)
 	}
 }
@@ -1417,7 +1417,7 @@ func TestStates_MediaRangeAndNegatedSupportsImports(t *testing.T) {
 	parent, child := base+"/parent.css", base+"/child.css"
 	p := stateHTML(t, `<link rel=stylesheet href="`+parent+`"><button class=btn></button>`)
 	page := stateRead(t, p, map[string]string{
-		parent: `@import "child.css" supports(not selector(:focus-visible));
+		parent: `@layer été; @import "child.css" supports(content: ")"); @import "child.css" supports(not selector(:focus-visible));
   @import "child.css" supports(not font-tech(color-COLRv1));
   @import "child.css" supports(not font-format(woff2));
   @import "child.css" (768px < width > 1024px);
@@ -1425,7 +1425,7 @@ func TestStates_MediaRangeAndNegatedSupportsImports(t *testing.T) {
 		child: ".btn:hover{}",
 	}, []string{".btn"})
 	v := page.Variants[0]
-	if len(page.Sheets.Unread) != 0 || len(page.MediaUnparsed) != 1 || !strings.Contains(page.MediaUnparsed[0], "768px") || len(v.Witnesses) != 4 || !hasWitness(v, "media.width=768px<width<=1024px", "self.pseudo.hover=on") {
+	if len(page.Sheets.Unread) != 0 || len(page.MediaUnparsed) != 1 || !strings.Contains(page.MediaUnparsed[0], "768px") || len(v.Witnesses) != 5 || !hasWitness(v, "media.width=768px<width<=1024px", "self.pseudo.hover=on") {
 		t.Fatalf("%+v %+v", page, v)
 	}
 }
@@ -1514,7 +1514,7 @@ func TestStates_R4GlobalLimits(t *testing.T) {
 	if len(s.GlobalWitnesses) != 64 || s.Counts["witnessesCut"] != 1 || s.Complete {
 		t.Error(len(s.GlobalWitnesses), s.Counts)
 	}
-	p.js(`document.querySelector('style').textContent='button:focus:not(:focus){}'.repeat(201)+'a:hover{}'`)
+	p.js(`document.querySelector('style').textContent='button:focus:not(:focus){}'.repeat(4001)+'a:hover{}'`)
 	s = stateSummary(t, p)
 	if !slices.Equal(s.Global, []string{"a:hover"}) {
 		t.Error(s.Counts, s.Global)
@@ -1575,5 +1575,50 @@ func TestStates_R4PredicateSyntax(t *testing.T) {
 	v := s.Families[0].Variants[0]
 	if !hasWitness(v, "self.class.busy=off") || !hasWitness(v, "self.attr.data-ready=present") {
 		t.Error(v)
+	}
+}
+
+func TestStates_NormalizedWitnessLimits(t *testing.T) {
+	p := stateHTML(t, "<style>"+strings.Repeat(".btn{}", 4001)+".btn"+strings.Repeat(":is(:active,:focus)", 7)+"{}.btn:hover,.btn:hover{}button:hover,button:hover{}</style><button class=btn></button>")
+	s := stateSummary(t, p)
+	v := s.Families[0].Variants[0]
+	if !s.Complete || len(v.Witnesses) != 4 || !hasWitness(v, "self.pseudo.focus=on") || len(s.GlobalWitnesses) != 1 || s.Counts["witnessesDedup"] != 127 {
+		t.Fatal(s.Counts, len(v.Witnesses), len(s.GlobalWitnesses))
+	}
+}
+
+func TestStates_FunctionalContextAndStructuralPrecedence(t *testing.T) {
+	deep := strings.Repeat(":is(", 34) + ":first-child" + strings.Repeat(")", 34)
+	p := stateHTML(t, "<style>.panel:is(.group:hover .wrap) .btn{} button:is(input):hover{} .btn"+deep+"{}</style>"+`<div class=group><div class="wrap panel"><div class=group><div class=wrap><button class=btn></button></div></div></div></div>`)
+	s := stateSummary(t, p)
+	if len(s.Global) != 0 || len(s.Structural) != 1 || s.Counts["depthCut"] != 0 {
+		t.Fatal(s.Counts, s.Global)
+	}
+	w := s.Families[0].Variants[0].Witnesses[0]
+	path := w.Contexts["ancestor(.group).pseudo.hover"].Path
+	if string(p.js(`Array.from(document.querySelectorAll('.group'),g=>!!g.querySelector(`+s0JSON(path)+`))`)) != "[true,false]" {
+		t.Fatal(path)
+	}
+}
+
+func TestStates_ShadowTypeOwnership(t *testing.T) {
+	p := stateHTML(t, `<div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML="<style>:host(:hover){} input:disabled{} :host(:focus) :is(.peer + .btn){}</style><i class=peer></i><button class=btn></button>"</script>`)
+	raw := p.js(StatesJS() + `
+ window.__agnt_cssstates.extract({variants:[{family:"button",fp:"a",examples:[{host:"#h",selector:"button"}]},{family:"host",fp:"b",examples:["#h"]}]})`)
+	page, err := ParseBrowserStatesPage(raw)
+	s0Check(t, err)
+	st := stateStore(t)
+	st.AddWithStates(PageObs{V: 1, URL: "/"}, time.Now(), page)
+	s := st.States()
+	if s.Complete || s.Counts["unmatchedShadowType"] != 1 || len(s.Families[0].Dims) != 0 || !hasWitness(s.Families[1].Variants[0], "self.pseudo.hover=on") || !strings.Contains(strings.Join(s.Unsupported, " "), "multi-hop context") {
+		t.Fatal(s.Counts, s.Families, s.Unsupported)
+	}
+}
+
+func TestStates_ThinStandaloneConjunction(t *testing.T) {
+	p := stateHTML(t, `<style>.btn--primary:hover{}</style><button class="btn btn--primary"></button><button class=btn id=b></button>`)
+	v := stateRead(t, p, nil, []string{".btn--primary", "#b"}).Variants[0]
+	if len(v.Witnesses) != 1 || v.Witnesses[0].Confidence != "medium" {
+		t.Fatal(v)
 	}
 }

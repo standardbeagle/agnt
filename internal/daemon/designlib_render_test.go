@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -374,7 +375,7 @@ func TestStates_RenderWidthIntersection(t *testing.T) {
 }
 
 func TestStates_RenderRuleContextOrder(t *testing.T) {
-	r := &css.Rule{Media: []*css.Media{{Text: "screen"}}, Supports: []*css.Supports{{Text: "(display: grid)"}}}
+	r := &css.Rule{Media: []*css.Media{{Text: "screen", Source: css.MediaSourceMediaRule}, {Text: "print", Source: css.MediaSourceImportRule}, {Text: "screen", Source: css.MediaSourceLinkedSheet}}, Supports: []*css.Supports{{Text: "(display: grid)"}}}
 	for _, order := range [][]css.RuleType{nil, {css.RuleTypeMediaRule}, {css.RuleTypeMediaRule, css.RuleTypeMediaRule}} {
 		r.RuleTypes = order
 		_, ok := ruleContext(r)
@@ -384,6 +385,10 @@ func TestStates_RenderRuleContextOrder(t *testing.T) {
 	at, ok := ruleContext(r)
 	require.True(t, ok)
 	require.Equal(t, []string{"@supports (display: grid)", "@media screen"}, at)
+	r.RuleTypes = append(r.RuleTypes, css.RuleTypeMediaRule)
+	withSheet, ok := ruleContext(r)
+	require.True(t, ok)
+	require.Equal(t, at, withSheet)
 	require.Equal(t, `.a [data-x="a  b"]`, cssWhitespace(".a\n\t[data-x=\"a  b\"]"))
 	rules := []designlib.MatchedRule{{Selector: ".x"}, {Selector: ".x"}}
 	require.True(t, canonicalValid(rules, 1))
@@ -410,7 +415,7 @@ func TestStates_RenderOpenReasons(t *testing.T) {
 }
 
 func TestStates_SealRacingMembership(t *testing.T) {
-	for _, kind := range []string{"iframe", "shared_worker", "service_worker", "unknown", "cancel"} {
+	for _, kind := range []string{"iframe", "shared_worker", "service_worker", "component", "unknown", "cancel"} {
 		t.Run(kind, func(t *testing.T) {
 			g := guardedCrawl("http://app.test", nil, nil)
 			g.seal("context", func(string, string) {})
@@ -427,6 +432,10 @@ func TestStates_SealRacingMembership(t *testing.T) {
 					flushes++
 					if flushes == 2 {
 						info := &target.Info{BrowserContextID: "context", TargetID: "child", Type: kind}
+						if kind == "component" {
+							info.Type = "service_worker"
+							info.URL = "chrome-extension://component/background.js"
+						}
 						if kind == "unknown" {
 							info.BrowserContextID = ""
 							info.Type = "shared_worker"
@@ -444,6 +453,11 @@ func TestStates_SealRacingMembership(t *testing.T) {
 			err := g.sealChildren(ctx, "context", "main")
 			if kind == "unknown" || kind == "cancel" {
 				require.ErrorIs(t, err, errSealIncomplete)
+				return
+			}
+			if kind != "iframe" && kind != "component" {
+				require.ErrorIs(t, err, errUnsupportedWorker)
+				require.Empty(t, child)
 				return
 			}
 			require.NoError(t, err)
@@ -555,7 +569,7 @@ func TestStates_SealWorkerAcknowledgement(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		g := guardedCrawl("http://app.test", nil, nil)
 		id := cdp.BrowserContextID("render")
-		g.rendering.Store(id, true)
+		g.rendering.Store(id, new(atomic.Bool))
 		g.seal(id, func(string, string) {})
 		socket := &scriptedGuardSocket{events: []string{
 			`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"type":"worker","targetId":"w","browserContextId":"render"},"waitingForDebugger":true}}`,
@@ -574,4 +588,77 @@ func TestStates_SealWorkerAcknowledgement(t *testing.T) {
 		require.False(t, g.session("w").isReady())
 		require.NotContains(t, strings.Join(socket.sent, "\n"), "Runtime.runIfWaitingForDebugger")
 	}
+}
+
+func TestStates_SelectorEscapeAndHitCoordinates(t *testing.T) {
+	for _, escape := range []string{"\\31 ", "\\000031 ", "\\A0\r\n", "\\a\t"} {
+		prefix := "." + escape
+		require.Equal(t, prefix+" .btn", cssWhitespace(prefix+"   .btn"))
+		require.NotEqual(t, cssWhitespace(prefix+".btn"), cssWhitespace(prefix+" .btn"))
+	}
+	require.Equal(t, ".\\1234567 .btn", cssWhitespace(".\\1234567   .btn"))
+	x, ok := hitCoordinate(10.2, 1, 0.25)
+	require.True(t, ok)
+	require.Equal(t, int64(11), x)
+	_, ok = hitCoordinate(10.2, 0.5, 0.5)
+	require.False(t, ok)
+}
+
+func TestStates_RenderDiagnosticLimit(t *testing.T) {
+	a := designlib.NewAssignment("self.class.a=on")
+	e := designlib.Evidence{Example: designlib.ExampleIdentity{Family: testFamily, BaseFP: testFamily, Route: "/", Selector: "#b"}, Origin: "rendered", Reachable: "unknown", Assignment: a, Key: a.LogicalKey(), Render: "not_rendered: covered", Witness: &designlib.MatchedRule{Selector: ".a"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
+	for i := range 16 {
+		e.Diagnostics = append(e.Diagnostics, fmt.Sprintf("impure: reason %d", i))
+		e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{Selector: strings.Repeat(">", 200)})
+	}
+	finalizeEvidence(&e)
+	require.Equal(t, "not_rendered: evidence budget", e.Render)
+	require.Len(t, e.Diagnostics, 16)
+	require.Equal(t, "not_rendered: covered", e.Diagnostics[0])
+	require.NotNil(t, e.Witness)
+	require.Equal(t, "hover", e.Env.Media["hover"])
+	require.True(t, e.FitsStorage())
+}
+
+func TestStates_InvalidWitnessAccounting(t *testing.T) {
+	in := compoundInput()
+	in.states.RuleKeys = []string{"sheet.2"}
+	v := &in.states.Families[0].Variants[0]
+	for _, mutate := range []func(*designlib.StateWitness){
+		func(w *designlib.StateWitness) { w.All = nil },
+		func(w *designlib.StateWitness) { w.All[1].ID = "self.class.missing" },
+		func(w *designlib.StateWitness) { w.All[1].Value = "missing"; w.AtTruncated = true },
+		func(w *designlib.StateWitness) { w.Rule = 42 },
+		func(w *designlib.StateWitness) { w.SelectorIndex = -1 },
+	} {
+		w := v.Witnesses[0]
+		w.All = slices.Clone(w.All)
+		mutate(&w)
+		v.Witnesses = append(v.Witnesses, w)
+	}
+	low := v.Witnesses[0]
+	low.Confidence = "low"
+	v.Witnesses = append(v.Witnesses, low)
+	s2 := planS2(in)
+	require.Len(t, s2, 2)
+	require.Equal(t, 5, s2[1].invalidWitnesses)
+	require.Equal(t, "sheet.2", s2[0].states[1].witness.RuleKey)
+	plan := planStates(in, nil)
+	require.Equal(t, 5, refusedPlan(t, plan).Skipped[testFamily].InvalidWitnesses)
+}
+
+func TestStates_SealWorkerException(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	g.rendering.Store(cdp.BrowserContextID("c"), new(atomic.Bool))
+	g.seal("c", func(string, string) {})
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"type":"worker","targetId":"w","browserContextId":"c"},"waitingForDebugger":true}}`,
+	}}
+	for i := 2; i <= 6; i++ {
+		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+	}
+	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"result":{"result":{"value":true},"exceptionDetails":{}}}`)
+	require.ErrorContains(t, g.serve(socket, "root", make(chan struct{})), "channel guard unavailable")
+	require.False(t, g.session("w").isReady())
+	require.NotContains(t, strings.Join(socket.sent, "\n"), "Runtime.runIfWaitingForDebugger")
 }

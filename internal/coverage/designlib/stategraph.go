@@ -88,6 +88,9 @@ type Environment struct {
 }
 
 type MatchedRule struct {
+	// S1 hashes the stable stylesheet identity and CSSOM index path.
+	RuleKey       string   `json:"rule_key,omitempty"`
+	Source        string   `json:"source,omitempty"`
 	Selector      string   `json:"selector"`
 	Index         int64    `json:"index"`
 	At            []string `json:"at,omitempty"`
@@ -97,12 +100,12 @@ type MatchedRule struct {
 // SameSelector includes the index within the authored selector list,
 // subject pseudo-element and the enclosing at-rule path.
 func (m MatchedRule) SameSelector(other MatchedRule) bool {
-	return m.Index == other.Index && m.Selector == other.Selector && m.PseudoElement == other.PseudoElement && slices.Equal(m.At, other.At)
+	return m.RuleKey == other.RuleKey && m.Index == other.Index && m.Selector == other.Selector && m.PseudoElement == other.PseudoElement && slices.Equal(m.At, other.At)
 }
 
 // Valid checks the wire bounds before a rule is used as evidence.
 func (m MatchedRule) Valid() bool {
-	if m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
+	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
 		return false
 	}
 	for _, at := range m.At {
@@ -356,7 +359,7 @@ func (e Evidence) FitsStorage() bool {
 		return false
 	}
 	if c := e.CanonicalWitness; c != nil {
-		if proof == nil || !c.Valid() || c.Index != proof.Index || c.PseudoElement != proof.PseudoElement || len(c.At) != len(proof.At) {
+		if proof == nil || !c.Valid() || c.RuleKey != proof.RuleKey || c.Index != proof.Index || c.PseudoElement != proof.PseudoElement || len(c.At) != len(proof.At) {
 			return false
 		}
 		proof = c
