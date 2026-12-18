@@ -349,7 +349,8 @@ it('refuses a losing swap and restores exact attributes and other previews', asy
 });
 
 it('checks other computed properties on class addition', async () => {
-  const {el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}</style><style>[class~="p-6"]{color:red}div{color:blue}', '');
+  const {el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}</style><style>[class]{color:red}div{color:blue}', '');
+  el.removeAttribute('class');
   el.style.padding = '24px';
   expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be')});
 });
@@ -432,4 +433,45 @@ it('checks a forced state with the scoped preview removed and restores it', asyn
   expect(scoped.textContent).toBe(before);
   expect(el.className).toBe('hover:bg-blue-500');
   expect(el.getAttribute('data-agnt-force-state')).toBe('hover');
+});
+
+it.each(['.card .title', '.card .title, .banner .label'])('reads the full source selector %s from an interior column', async selector => {
+  const content = '.prev {color:red}\n'+selector+' { padding:2px }';
+  const {map} = await boot(sheet(inline({...raw,sourcesContent:[content],mappings:'AACM'})));
+  expect(map()).toMatchObject({selector,line:2,column:7});
+});
+
+it.each([
+  ['~="p-6"', 'p-6'], ['*="p-"', 'p-4'], ['^="row p-6"', 'p-6'],
+  ['$="p-4"', 'p-4'], ['|=p', 'p-4'], ['="p-6"', 'p-6']
+])('checks [class%s] even without a matching descendant', async (condition, name) => {
+  const selector = '[class'+condition+'] .badge';
+  const {map} = await boot(layer+'</style><style>'+selector+'{color:red}', 'row p-4');
+  expect(map()).toEqual({kind:'unmapped',reason:name+' is also matched by '+selector+'; swapping would change that rule too'});
+});
+
+it('checks computed styles through the 200th descendant', async () => {
+  const {el,map,win} = await boot(layer, 'p-4');
+  el.innerHTML = '<span></span>'.repeat(200);
+  const original = win.getComputedStyle;
+  win.getComputedStyle = node => node === el.lastChild && el.className === 'p-6'
+    ? {0:'color',length:1,getPropertyValue:()=> 'red'} : original(node);
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
+  expect(el.className).toBe('p-4');
+});
+
+it('reports overflow instead of silently checking only 200 descendants', async () => {
+  const {el,map} = await boot(layer, 'p-4');
+  el.innerHTML = '<span></span>'.repeat(201);
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('201 descendants')});
+});
+
+it('ignores class attribute conditions on unrelated tokens', async () => {
+  const {map} = await boot(layer+'</style><style>[class~="row"] .badge{color:red}', 'row p-4');
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+});
+
+it('checks attribute selectors before adding a class', async () => {
+  const {map} = await boot(layer+'</style><style>[class~="p-6"] .badge{color:red}', '');
+  expect(map()).toEqual({kind:'unmapped',reason:'p-6 is also matched by [class~="p-6"] .badge; adding it could change more than padding'});
 });

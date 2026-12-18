@@ -4077,8 +4077,9 @@
         if (n === 1) {
           lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
         } else if (others > 0) {
-          lines.push('    shared: that rule also styles ' + others + ' other element(s) besides the ' + n + ' listed here; the user changed only the ' +
-            n + ' selected elements. Edit the rule if all should change, or give the selected elements their own rule');
+          lines.push('    shared: that rule also styles ' + others + ' other element(s) besides the ' + n + ' listed here; this change applies to these ' +
+            n + (selCount > n ? ' (the selection has ' + selCount + ' elements)' : '') +
+            '. Edit the rule if all should change, or give these ' + n + ' their own rule');
         }
       }
     }

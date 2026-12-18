@@ -1336,7 +1336,11 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if n := len(att.StyleElements); n <= 1 {
 				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
 			} else if others := src.Shared + 1 - n; others > 0 {
-				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s) besides the %d listed here; the user changed only the %d selected elements. Edit the rule if all should change, or give the selected elements their own rule\n", others, n, n))
+				selection := ""
+				if total := att.StyleSelection.Selected; total > n {
+					selection = fmt.Sprintf(" (the selection has %d elements)", total)
+				}
+				fmt.Fprintf(&b, "    shared: that rule also styles %d other element(s) besides the %d listed here; this change applies to these %d%s. Edit the rule if all should change, or give these %d their own rule\n", others, n, n, selection, n)
 			}
 		}
 	}

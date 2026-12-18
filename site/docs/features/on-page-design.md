@@ -240,10 +240,17 @@ content to avoid loading or playing them twice.
 
 Inspect queues nothing when it can’t show the move accurately.
 
+- If any child of a flex or grid container already has a nonzero CSS
+  `order`, change the order values instead. Moving the element in the
+  source would leave those values in effect.
 - If any grid item has an explicit row, column or named area, edit
   **Grid areas** or the **grid-column** or **grid-row** setting instead.
   Inspect also rolls back a flex or grid preview if the item stays in
   place relative to its new neighbour.
+- A hidden original still counts for zebra stripes such as
+  `li:nth-child(odd)`. Inspect refuses a copy when a structural selector
+  or sibling combinator matches a child in either list. The notice names
+  the first match. This includes `:first-child`, `:empty`, `:has()`, `+` and `~`.
 - A copy loses its IDs and disables form controls. Inspect refuses the
   copy if CSS styles the element or its contents through those IDs or
   form states such as `:disabled` or `:checked`. The notice names the
@@ -344,15 +351,18 @@ Inspect checks other readable selectors before suggesting a swap. If
 `.p-4.featured` or `:has(.p-4)` also uses `p-4`, the hint names the
 conflicting selector and explains why removing the class would affect it.
 Inspect also checks the new class before a swap or addition. For example,
-adding `p-6` could activate `.featured.p-6` too. When Inspect recognizes a
-generated utility from its layer or the sheet’s `--tw-*` declarations and
+adding `p-6` could activate `.featured.p-6` or `[class~="p-6"] .badge`.
+Inspect checks class attribute selectors for both the old and new classes.
+When Inspect recognizes a generated utility from its layer or the sheet’s `--tw-*` declarations and
 rule shapes, it disables rule edits. Change the element and follow the class
 hint instead.
 
 Inspect resolves Tailwind v4 values such as `calc(var(--spacing) * 6)` and
 `var(--color-blue-500)` on a temporary hidden element in its shadow root.
 Before suggesting a swap or addition, Inspect compares every computed style
-on the edited element with the preview. It removes only that property's
+on the edited element and its descendants with the preview. If there are
+more than 200 descendants, Inspect reports the count and skips the class
+suggestion. For smaller trees it removes only that property's
 preview, toggles the class attribute for one synchronous task, then restores
 the exact class and style attributes and any scoped preview before paint.
 Page MutationObservers see the class change. Inspect forces the chosen state
@@ -364,14 +374,16 @@ can leave `p-2` winning with 8px of padding.
 When several suitable design tokens equal the new value, your AI sees up
 to five names and the total count so it can choose the name that fits.
 For a group edit, the shared-rule warning counts the other elements outside
-the group and says how many selected elements you changed. It suggests
+the group and says how many elements this block changes. If the selection
+is larger, the warning gives its total separately. It suggests
 giving those elements their own rule if the others should stay as they are.
 
 If your build emits CSS source maps, Inspect can point to the original
 selector, file, line and column, even when CSS Modules changed the class name.
-Inspect counts matches inside the same sequence of `@media`, `@container`,
-`@supports` and `@layer` blocks, allowing different spacing around combinators
-and commas. It reports the count if there isn't exactly one match.
+Inspect reads the full selector or selector list even if the mapped column
+lands in the middle. Inspect counts matches inside the same sequence of
+`@media`, `@container`, `@supports` and `@layer` blocks, allowing different
+spacing around combinators and commas. It reports the count if there isn't exactly one match.
 A source selector inside another style rule stays unmapped even without
 `&`, because the map alone cannot tell Inspect the full selector.
 Inspect cannot match equivalent media queries written differently.

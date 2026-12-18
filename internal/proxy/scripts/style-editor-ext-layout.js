@@ -10,7 +10,7 @@
     var hiddenAttr = 'data-devtool-layer-hidden';
     var sourceAttr = 'data-devtool-move-source';
     var cap = 200;
-    var copies = [];
+    var copies = [], orders = [];
 
     function visualTarget(el) {
       for (var i = 0; i < copies.length; i++) {
@@ -97,7 +97,9 @@
     var controls = 'input,select,textarea,button,fieldset';
     var controlState = /:(?:disabled|enabled|checked|default|required|optional|read-only|read-write|placeholder-shown|indeterminate)(?![\w-])/i;
 
-    function canCopy(el) {
+    var structural = /:(?:(?:nth(?:-last)?|first|last|only)-(?:child|of-type)|empty)(?![\w-])|:has\(|[+~]/i;
+
+    function canCopy(el, parent) {
       var nodes = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
       var ids = new Set(), selectors = new Set();
       nodes.forEach(function(node) {
@@ -112,14 +114,20 @@
       if (localSVG) return refuse('This SVG uses local IDs that the preview copy cannot carry; nothing was queued.');
 
       var hasControls = nodes.some(function(node) { return node.matches(controls + ',option,optgroup'); });
-      if (!ids.size && !hasControls) return true;
+      var structuralMatch;
+      var siblings = Array.prototype.slice.call(el.parentElement.children);
+      if (parent !== el.parentElement) siblings = siblings.concat(Array.prototype.slice.call(parent.children));
       host.walk(function(ctx) {
-        if (!ctx.conditionsActive) return;
+        if (structuralMatch) return;
         host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
           var sel = part.trim();
           // Ignore attribute strings such as [href="#card"]. Match the
           // whole identifier, including CSS.escape escapes, never a prefix.
           var tokens = sel.replace(/\[(?:[^\]"']|"[^"]*"|'[^']*')*\]/g, '');
+          if (!structuralMatch && structural.test(tokens.replace(/\\./g, '')) && siblings.some(function(child) {
+            try { return child.matches(sel); } catch (e) { return false; }
+          })) structuralMatch = sel;
+          if (!ctx.conditionsActive || (!ids.size && !hasControls)) return;
           var references = tokens.match(/#(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|.))+/gi) || [];
           var byID = references.some(function(id) { return ids.has(id); });
           var byState = hasControls && controlState.test(tokens);
@@ -132,6 +140,8 @@
           })) selectors.add(sel);
         });
       });
+      if (structuralMatch) return refuse('Styles in this list depend on element order (e.g. ' +
+        structuralMatch + '); a preview copy cannot show them correctly, so nothing was queued.');
       if (!selectors.size) return true;
       var first = selectors.values().next().value;
       return refuse('This element is styled through ' + first +
@@ -231,6 +241,19 @@
         (info.source.lineNumber ? ':' + info.source.lineNumber : '') + ')' : '');
     }
 
+    // Earlier drops on this list must not hide the page's own order values.
+    function usesOrder(parent) {
+      var prior = orders.filter(function(entry) { return entry.parent === parent; });
+      try {
+        prior.forEach(function(entry) { entry.style.textContent = ''; });
+        return Array.prototype.some.call(parent.children, function(child) {
+          return Number(getComputedStyle(child).order) !== 0;
+        });
+      } finally {
+        prior.forEach(function(entry) { entry.style.textContent = entry.css; });
+      }
+    }
+
     // before is the target sibling, or null to append. Keep node references
     // in the callbacks only.
     function move(el, parent, before) {
@@ -287,10 +310,14 @@
           copy = null;
           el.removeAttribute(sourceAttr);
           preview.remove();
-        } else preview.remove();
+        } else {
+          var index = orders.indexOf(active);
+          if (index !== -1) orders.splice(index, 1);
+          preview.remove();
+        }
       }
       function applyCopy() {
-        if (!canCopy(el)) return false;
+        if (!canCopy(el, parent)) return false;
         var started = Date.now();
         copy = standIn(el);
         active = { source: el, copy: copy, old: old, parent: parent };
@@ -354,6 +381,7 @@
           return refuse('The list changed. Choose the new position again.');
         }
         if (!order) return applyCopy();
+        if (usesOrder(parent)) return refuse('These items already use the CSS order property, so moving the element in the source would not put it here. Change their order values instead; nothing was queued.');
         var grid = /^(inline-)?grid$/.test(getComputedStyle(parent).display);
         if (grid && list.some(explicitlyPlaced)) return refuse(gridReason);
         // This is the new neighbour we must pass, even in reverse or
@@ -361,7 +389,9 @@
         var neighbour = list[index + (index > prior.indexOf(el) ? -1 : 1)];
         var start = el.getBoundingClientRect(), other = neighbour.getBoundingClientRect();
         preview = sheet('order');
-        preview.textContent = orderCSS(list);
+        active = { parent: parent, style: preview, css: orderCSS(list) };
+        orders.push(active);
+        preview.textContent = active.css;
         if (list.some(function(n, i) { return getComputedStyle(n).order !== String(i); })) {
           restore();
           return refuse('The page overrides the order preview. Nothing was queued.');

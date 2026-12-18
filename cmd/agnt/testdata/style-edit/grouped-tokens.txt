@@ -5,4 +5,4 @@ style-edit: #a (+1 more)
   gap: 4px → 8px (base style)
     token: the new value equals var(--gap) and var(--space-2) (2 tokens with this value); pick the one that names this use
     rule: .row sets gap: 4px
-    shared: that rule also styles 1 other element(s) besides the 2 listed here; the user changed only the 2 selected elements. Edit the rule if all should change, or give the selected elements their own rule
+    shared: that rule also styles 1 other element(s) besides the 2 listed here; this change applies to these 2 (the selection has 4 elements). Edit the rule if all should change, or give these 2 their own rule

@@ -797,9 +797,9 @@ The grip and quick palette score positions inside the viewport clear of the sele
 
 **Preview safety**, in order:
 
-1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Refuse if any grid item has a non-auto row or column start or end, including named areas. Direct the user to Grid areas or the placement rows. After applying order, check that the item moved relative to the neighbour it passed. Restore the stylesheet state and queue nothing if it did not. Ask for document order in the source and name the preview technique.
+1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Before each preview, temporarily suspend earlier order previews on that list. If any element child has a nonzero computed `order`, refuse the move and suggest editing the order values. A source move would leave those values in force. Refuse if any grid item has a non-auto row or column start or end, including named areas. Direct the user to Grid areas or the placement rows. After applying order, check that the item moved relative to the neighbour it passed. Restore the stylesheet state and queue nothing if it did not. Ask for document order in the source and name the preview technique.
 2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask for the change in the component's JSX/template. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
-3. Before making a copy, walk readable CSS rules. Refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
+3. Before making a copy, walk readable CSS rules. The hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. Refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
 4. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
 
 The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror changes to the original's inline style, styling oid and forced state onto the copy. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
@@ -913,12 +913,17 @@ all readable selectors for the same CSS identifier, including compound,
 descendant, nested and functional pseudo-class selectors. Report the first
 conflict and how many more there are. Removing the class would change those
 rules too. Before adding a class in a swap or an add, run the same check
-on the target. Another use could change more than the edited property.
+on the target. Include attribute selectors on `class` with equality, word,
+hyphen, prefix, suffix or substring tests. Check the class name and the
+full attribute before removal and after addition. Another use could
+change more than the edited property.
 
 **Preview check for swaps and additions.** Skip an inactive media query
 with `unmapped: this width is not active here`. For a state, use the editor's
 forced-state attribute and refresh its matching rules after changing classes.
-Snapshot every computed property on the edited element in browser order.
+Snapshot every computed property on the edited element and each descendant
+in browser order. Above 200 descendants, report the count as unmapped
+and skip the toggle. Compare the same nodes after the toggle.
 Remove only the edited property's inline or scoped preview, keeping other
 edits. Toggle the class attribute for one synchronous task, read all computed
 properties again and restore the exact class and style attribute strings and
@@ -955,7 +960,8 @@ mapping at the rule on that line”.
 
 Join `sourceRoot` and the named source, stripping only a `webpack://<name>/`
 prefix and leading `./`. Report one-based `line` and `column`. Read the
-original `selector` from that position up to the opening brace in
+original `selector` or selector list by scanning back from that position to
+the previous `{`, `}`, `;` or file start and forward to the opening brace in
 `sourcesContent`. Ignore block comments, line comments in SCSS and Less, and
 delimiters inside quoted strings. Preserve quoted selector values. Refuse
 empty selectors or text that crosses a rule boundary or includes a nesting
@@ -984,9 +990,9 @@ string and wording.
 For a block listing N elements, the number of other matches is
 `source.shared + 1 - N`. Omit the shared warning if none remain or the
 change is a class swap. For N greater than one, name the number outside
-the group and say “the user changed only the N selected elements”. Suggest
-editing the rule if all should change or giving the selected elements their
-own rule. Keep the single-element wording for one element. A document move
+the group and say “this change applies to these N”. Append “(the selection
+has S elements)” when S exceeds N. Suggest editing the rule if all should
+change or giving these N their own rule. Keep the single-element wording for one element. A document move
 has `source: null` and its own move instructions.
 
 The shared `source-map`, `grouped`, `grouped-tokens` and `rule-edit` fixtures

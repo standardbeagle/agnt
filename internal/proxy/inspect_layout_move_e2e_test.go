@@ -13,10 +13,17 @@ import (
 )
 
 func TestE2E_InspectLayoutMove(t *testing.T) {
-	for _, name := range []string{"flex", "block", "react"} {
+	for _, name := range []string{"flex", "block", "react", "ordered", "zebra"} {
 		t.Run(name, func(t *testing.T) {
 			display, script, extra := name, "", ""
-			if name == "block" {
+			var css, refusal string
+			switch name {
+			case "ordered":
+				display, css, refusal = "flex", "#beta{order:1}", "already use the CSS order property"
+			case "zebra":
+				display, css, refusal = "block", "main div:nth-child(even){background:gray}", "main div:nth-child("
+			}
+			if display == "block" {
 				extra = `<div id="gamma">C</div>`
 			}
 			if name == "react" {
@@ -26,7 +33,7 @@ func TestE2E_InspectLayoutMove(t *testing.T) {
 			page := `<!doctype html><html><head><style>
 body{margin:100px} main{display:` + display + `;width:320px}
 main div{height:90px;width:140px;background:#eee}
-</style></head><body><main id="list"><div id="alpha">A</div><div id="beta">B</div>` + extra + `</main>` + script + `</body></html>`
+` + css + `</style></head><body><main id="list"><div id="alpha">A</div><div id="beta">B</div>` + extra + `</main>` + script + `</body></html>`
 			ctx := startInspectFixture(t, 1280, 900, page, "beta")
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('alpha'))`, nil)))
 			grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip")
@@ -53,6 +60,15 @@ main div{height:90px;width:140px;background:#eee}
        CopyAfter:!!copy && beta.nextElementSibling===copy && copy.textContent==='A',
        OriginalsInPlace:list.firstElementChild===orig && orig.nextElementSibling===beta};`
 			evalJSON(ctx, t, check, &state)
+			if refusal != "" {
+				require.Empty(t, state.Preview)
+				require.True(t, state.OriginalsInPlace)
+				require.False(t, state.Moved || state.Hidden || state.CopyAfter)
+				var notice string
+				evalJSON(ctx, t, `return __i.croot().querySelector('[data-layout-notice]').textContent;`, &notice)
+				require.Contains(t, notice, refusal)
+				return
+			}
 			require.True(t, state.Moved)
 			switch name {
 			case "block", "react":
@@ -113,7 +129,7 @@ main div{height:90px;width:140px;background:#eee}
 // click reaches: the grip takes a position the panel and the palette
 // leave clear. It sat under the panel before, out of reach.
 func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
-	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px} li+li{width:65%}</style></head>
+	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px} #l2,#l3{width:65%}</style></head>
 <body><form id="steps"><ul id="list" style="margin:0;padding:0;list-style:none"><li id="l1">First step<input name="step" value="one"></li><li id="l2">Second step</li><li id="l3">Third step</li></ul></form></body></html>`
 	ctx := startInspectFixture(t, 1280, 800, page, "l3")
 	var ignored any

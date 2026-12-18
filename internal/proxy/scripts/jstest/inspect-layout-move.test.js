@@ -589,3 +589,31 @@ it('rechecks the root ID on redo without refusing unrelated selectors', async ()
     'This element is styled through #a, which the preview copy cannot carry; nothing was queued.');
   expect(se.getChanges()).toEqual([]);
 });
+
+it.each([0, 1])('checks sibling order %i before previewing a flex move', async order => {
+  const {win, layout, a, b, parent, root, se} = await open();
+  parent.style.display = 'flex';
+  win.document.head.appendChild(win.document.createElement('style')).textContent = 'main > div:last-child{order:'+order+'}';
+  a.getBoundingClientRect = () => new win.DOMRect(win.getComputedStyle(a).order === '1' ? 100 : 0, 0, 80, 20);
+  b.getBoundingClientRect = () => new win.DOMRect(50, 0, 40, 20);
+  layout.move(a, parent, null);
+  if (!order) {
+    expect(se.getChanges()[0].preview).toBe('order');
+    return;
+  }
+  expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('already use the CSS order property');
+  expect(se.getChanges()).toHaveLength(0);
+  expect(win.document.querySelector('[data-devtool="layout-order"]')).toBeNull();
+});
+
+it.each(['main > div:nth-child(even)', 'main div + div', 'main div ~ div', 'section span:only-child'])(
+  'refuses copy when a neighbour matches %s', async selector => {
+    const {win, layout, el, a, root, se} = await open();
+    el('target').innerHTML = '<span></span>';
+    a.removeAttribute('id');
+    win.document.head.appendChild(win.document.createElement('style')).textContent = selector+'{background:red}';
+    expect(layout.move(a, el('target'), null)).toBe(false);
+    expect(root.querySelector('[data-layout-notice]').textContent).toContain('depend on element order (e.g. '+selector+')');
+    expect(se.getChanges()).toHaveLength(0);
+    expect(win.document.querySelector('[data-devtool-move-copy]')).toBeNull();
+  });

@@ -155,12 +155,15 @@
         if (/^\s*@(?:tailwind\s+(?:utilities|components)|import\s+(["'])tailwindcss(?:\/utilities)?\1)\s*;?\s*$/.test(row)) {
           return { kind: 'directive' };
         }
-        var parents = blocks(rows.slice(0, hit.line).concat(row.slice(0, hit.column)).join('\n'));
-        rows[hit.line] = row.slice(hit.column);
-        var tail = rows.slice(hit.line).join('\n');
-        var match = /^([^;{}]+)\{/.exec(mask(tail));
-        if (!match || !match[1].trim() || /[&@]/.test(match[1]) || /^\s*["']/.test(tail)) return miss(unreadable);
-        result.selector = tail.slice(0, match[1].length).trim().replace(/[\r\n]+/g, ' ');
+        var source = rows.join('\n'), masked = mask(source);
+        var start = hit.column;
+        for (var line = 0; line < hit.line; line++) start += rows[line].length + 1;
+        while (start && !/[;{}]/.test(masked[start - 1])) start--;
+        var parents = blocks(source.slice(0, start));
+        var match = /^([^;{}]+)\{/.exec(masked.slice(start));
+        if (!match || !match[1].trim() || /[&@]/.test(match[1])) return miss(unreadable);
+        result.selector = source.slice(start, start + match[1].length).trim().replace(/[\r\n]+/g, ' ');
+        if (/^["']/.test(result.selector)) return miss(unreadable);
         for (var i = parents.length - 1; i >= 0; i--) {
           if (parents[i].charAt(0) !== '@') return miss(result.selector + ' is nested inside ' +
             parents[i] + ' in ' + path + '; its full selector cannot be read from the source map');
@@ -291,6 +294,30 @@
       var prop = ch.property, scope = ch.scope, scoped = scope && scope !== 'inline';
       var classes = el.getAttribute('class'), inline = el.getAttribute('style');
       var preview = scoped && host.getScoped(el, scope, prop);
+      var descendants = el.querySelectorAll('*');
+      if (descendants.length > 200) return miss('this element has ' + descendants.length +
+        ' descendants; Inspect can check at most 200');
+      var nodes = [el].concat(Array.prototype.slice.call(descendants));
+
+      function compareStyles(node, before, after, descendant) {
+        var diffs = Object.keys(before).concat(Object.keys(after)).filter(function(k) {
+          return before[k] !== after[k];
+        });
+        // Name the difference the user will recognise: the edited property
+        // or its physical longhands first (padding-top, not padding-block-end,
+        // whose rule a stylesheet search can name), then any other property.
+        var mine = [ch.property].concat(host.longhands[ch.property] || []);
+        var logical = /-(block|inline)(-|$)/;
+        var diff = diffs.filter(function(k) { return mine.indexOf(k) >= 0 && !logical.test(k); })[0] ||
+          diffs.filter(function(k) { return !logical.test(k); })[0] || diffs[0];
+        if (diff) {
+          var winner = host.authored(node, diff, '', scoped ? scope : '');
+          return miss((from ? 'swapping ' + from + ' → ' : 'adding ') + to +
+            ' would not reproduce the preview (' + (descendant ? 'on a descendant, ' : '') + diff + ' would be ' + (after[diff] || 'unset') +
+            (winner.selector && !winner.base ? '; ' + winner.selector + ' wins' : '') + ')');
+        }
+      }
+
       var forced, previous, force, oid;
       try {
         if (pseudo) {
@@ -306,7 +333,7 @@
           }
           forced.textContent = host.hoverCss(el, pseudo);
         }
-        var before = snapshot(el);
+        var before = nodes.map(snapshot);
         if (preview) host.flushScoped(el.getAttribute(host.oidAttribute), scope, prop);
         if (!scoped) {
           el.style.removeProperty(prop);
@@ -316,22 +343,9 @@
           if (!el.classList.replace(from, to)) return miss('the authored rule changed or is unavailable');
         } else el.classList.add(to);
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
-        var after = snapshot(el);
-        var diffs = Object.keys(before).concat(Object.keys(after)).filter(function(k) {
-          return before[k] !== after[k];
-        });
-        // Name the difference the user will recognise: the edited property
-        // or its physical longhands first (padding-top, not padding-block-end,
-        // whose rule a stylesheet search can name), then any other property.
-        var mine = [ch.property].concat(host.longhands[ch.property] || []);
-        var logical = /-(block|inline)(-|$)/;
-        var diff = diffs.filter(function(k) { return mine.indexOf(k) >= 0 && !logical.test(k); })[0] ||
-          diffs.filter(function(k) { return !logical.test(k); })[0] || diffs[0];
-        if (diff) {
-          var winner = host.authored(el, diff, '', scoped ? scope : '');
-          return miss((from ? 'swapping ' + from + ' → ' : 'adding ') + to +
-            ' would not reproduce the preview (' + diff + ' would be ' + (after[diff] || 'unset') +
-            (winner.selector && !winner.base ? '; ' + winner.selector + ' wins' : '') + ')');
+        for (var i = 0; i < nodes.length; i++) {
+          var mismatch = compareStyles(nodes[i], before[i], snapshot(nodes[i]), i > 0);
+          if (mismatch) return mismatch;
         }
       } finally {
         restore(el, 'class', classes);
@@ -373,13 +387,40 @@
       return tokens.some(function(token) { return single(token, '') === name; });
     }
 
-    function otherUse(rules, from, name, addingProperty) {
-      var others = rules.filter(function(ctx) {
-        return ctx !== from && references(ctx.resolvedSelector, name);
+    // Let the browser interpret CSS quoting, escapes, operators and case flags.
+    // A substring can span multiple tokens, so check the full attribute too.
+    function classAttribute(selector, token, full, without) {
+      var attrs = selector.match(/\\.|\[(?:\\.|[^\]"'\\]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*\]/g) || [];
+      return attrs.some(function(attr) {
+        if (!/^\[\s*class\s*[~|*^$]?=/i.test(attr)) return false;
+        return token.matches(attr) || (full.matches(attr) && !without.matches(attr));
       });
-      if (others.length) return miss(name + ' is also used by ' + others[0].resolvedSelector +
-        (others.length > 1 ? ' (and ' + (others.length - 1) + ' more)' : '') +
-        (addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
+    }
+
+    function otherUse(rules, from, name, el, addingProperty, removed) {
+      var token = document.createElement('div'), full = document.createElement('div');
+      token.className = name;
+      full.className = el.getAttribute('class') || '';
+      if (removed) full.classList.replace(removed, name);
+      else if (addingProperty) full.classList.add(name);
+      var without = full.cloneNode(false);
+      without.classList.remove(name);
+      var first, byAttribute, count = 0;
+      rules.forEach(function(ctx) {
+        if (ctx === from) return;
+        var selector = ctx.resolvedSelector;
+        var attribute = classAttribute(selector, token, full, without);
+        if (!attribute && !references(selector, name)) return;
+        if (!count++) {
+          first = selector;
+          byAttribute = attribute;
+        }
+      });
+      if (!count) return;
+      return miss(name + (byAttribute ? ' is also matched by ' : ' is also used by ') + first +
+        (count > 1 ? ' (and ' + (count - 1) + ' more)' : '') +
+        (byAttribute && (removed || !addingProperty) ? '; swapping would change that rule too' :
+          addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
     }
 
     function batch() {
@@ -472,7 +513,7 @@
           if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
             matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
           var target = matches[0];
-          var conflict = otherUse(rules, target.ctx, target.name, prop);
+          var conflict = otherUse(rules, target.ctx, target.name, el, prop, name);
           if (conflict) return conflict;
           // A sheet fetch may have outlived the breakpoint.
           if (/^@media /.test(ch.scope) && !window.matchMedia(ch.scope.slice(7)).matches) {
@@ -515,7 +556,7 @@
           if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           var evidence = proven(ctx, mapped);
           if (!ch.rule && (evidence || (!mapped && sheets.get(ctx.sheet).marker)) && atomic(rule.style, ch.property)) {
-            var conflict = otherUse(rules, ctx, single(selector, pseudo));
+            var conflict = otherUse(rules, ctx, single(selector, pseudo), el);
             if (conflict) return conflict;
           }
           if (!evidence) {
