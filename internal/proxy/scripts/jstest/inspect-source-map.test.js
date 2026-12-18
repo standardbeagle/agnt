@@ -227,7 +227,7 @@ it('flushes a pending Attach once on navigation', async () => {
 });
 
 const pair = '.p-4{padding:1rem}.p-6{padding:1.5rem}';
-const layer = '@layer utilities{' + pair + '}';
+const layer = '@layer utilities{' + pair + '*{--tw-x:0}}';
 
 it('rejects mixed globals.css components as sources, targets and rule warnings', async () => {
   const {map,api,win,el} = await boot('/*! tailwindcss */*{--tw-ring:0}' + pair +
@@ -240,7 +240,7 @@ it('rejects mixed globals.css components as sources, targets and rule warnings',
 });
 
 it('recognizes v4 utilities nested in a layer without granting the rest of globals.css provenance', async () => {
-  const {map,api,win} = await boot('/*! tailwindcss */@layer app{' + layer + '}.featured{padding:1.5rem}', 'p-4');
+  const {map,api,win} = await boot('/*! tailwindcss */@layer app{@layer utilities{' + pair + '}}.featured{padding:1.5rem}', 'p-4');
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
   const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0].cssRules[0];
   expect(api.batch()({rule,property:'padding'}).reason).toContain(".p-4 looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
@@ -280,7 +280,7 @@ it('matches the exact named, unnamed and combined container scope', async () => 
   }
 });
 
-it.each(['container','nestedIn'])('detects a stale %s at Attach', async field => {
+it.each(['container','nestedIn','layer','supports'])('detects a stale %s at Attach', async field => {
   const {api,se,el} = await boot('/*! tailwindcss */'+pair,'p-4');
   const source = {...se.authoredSource(el,'padding','','inline'), [field]:'old'};
   expect(api.batch()({property:'padding',scope:'inline',current:'24px',source},el).reason).toContain('authored rule changed');
@@ -392,7 +392,7 @@ it('cancels an oversized stylesheet stream without a content length', async () =
 });
 
 it('computes v4 spacing inside the shadow mount and removes the probe', async () => {
-  const {win,root,map,el} = await boot(':root{--spacing:.25rem}@layer utilities{.p-4{padding:calc(var(--spacing) * 4)}.p-6{padding:calc(var(--spacing) * 6)}}','p-4');
+  const {win,root,map,el} = await boot(':root{--tw-x:0;--spacing:.25rem}@layer utilities{.p-4{padding:calc(var(--spacing) * 4)}.p-6{padding:calc(var(--spacing) * 6)}}','p-4');
   const computed = win.getComputedStyle;
   let probe;
   // jsdom has no layer cascade or computed calc lengths.
@@ -450,28 +450,102 @@ it.each([
   expect(map()).toEqual({kind:'unmapped',reason:name+' is also matched by '+selector+'; swapping would change that rule too'});
 });
 
-it('checks computed styles through the 200th descendant', async () => {
+it('checks computed styles at the 200-node limit', async () => {
   const {el,map,win} = await boot(layer, 'p-4');
-  el.innerHTML = '<span></span>'.repeat(200);
+  el.innerHTML = '<span></span>'.repeat(198);
   const original = win.getComputedStyle;
-  win.getComputedStyle = node => node === el.lastChild && el.className === 'p-6'
-    ? {0:'color',length:1,getPropertyValue:()=> 'red'} : original(node);
+  win.getComputedStyle = node => node === el.lastChild
+    ? {0:'color',length:1,getPropertyValue:()=> el.className === 'p-6' ? 'red' : 'blue'} : original(node);
   expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
   expect(el.className).toBe('p-4');
 });
 
-it('reports overflow instead of silently checking only 200 descendants', async () => {
+it('reports overflow instead of silently checking only 200 nodes', async () => {
   const {el,map} = await boot(layer, 'p-4');
   el.innerHTML = '<span></span>'.repeat(201);
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('201 descendants')});
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('203 nodes')});
 });
 
-it('ignores class attribute conditions on unrelated tokens', async () => {
+it('refuses class attribute conditions matching both strings', async () => {
   const {map} = await boot(layer+'</style><style>[class~="row"] .badge{color:red}', 'row p-4');
-  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('[class~="row"]')});
 });
 
 it('checks attribute selectors before adding a class', async () => {
   const {map} = await boot(layer+'</style><style>[class~="p-6"] .badge{color:red}', '');
   expect(map()).toEqual({kind:'unmapped',reason:'p-6 is also matched by [class~="p-6"] .badge; adding it could change more than padding'});
+});
+
+it('checks the old full class value before an addition deactivates a selector', async () => {
+  const {map} = await boot('/*! tailwindcss */.m-6{margin:24px}</style><style>[class="card"] + .badge{color:red}', 'card');
+  expect(map('margin')).toMatchObject({kind:'unmapped',reason:expect.stringContaining('[class="card"] + .badge')});
+});
+
+it.each(['parent', 'previous', 'next'])('checks computed styles outside the subtree on %s', async side => {
+  const {map,el,win} = await boot(layer,'p-4');
+  el.insertAdjacentHTML('beforebegin','<section><b></b></section>');
+  el.insertAdjacentHTML('afterend','<section><b></b></section>');
+  const target = side === 'parent' ? el.parentElement : el[side+'ElementSibling'].firstChild;
+  const original = win.getComputedStyle;
+  win.getComputedStyle = node => node === target
+    ? {0:'color',length:1,getPropertyValue:()=> el.className === 'p-6' ? 'red' : 'blue'} : original(node);
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
+});
+
+it('counts siblings and their subtrees within the comparison limit', async () => {
+  const {map,el} = await boot(layer,'p-4');
+  el.insertAdjacentHTML('afterend','<section>'+'<i></i>'.repeat(198)+'</section>');
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('201 nodes')});
+});
+
+it('requires Tailwind evidence in a utilities layer', async () => {
+  const {se,el,map} = await boot('@layer utilities{'+pair+'}', 'p-4');
+  expect(map()).toEqual({kind:'unmapped',reason:'a rule in a utilities layer that Tailwind did not provably generate'});
+  se.open(el);
+  expect(se.findSharedRule('padding').disabledReason).toBeFalsy();
+});
+
+it('pauses transitions during a losing padding swap and cleans up', async () => {
+  const {win,el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}.p-2{padding:8px}.p-4{padding:16px}', 'p-2 p-4');
+  el.style.transition = 'padding 200ms';
+  el.insertAdjacentHTML('afterend','<aside><i></i></aside>');
+  const before = win.document.documentElement.outerHTML;
+  const original = win.getComputedStyle;
+  // jsdom has no transitions. Return the start snapshot until CSS disables them.
+  let start, paused = false;
+  win.getComputedStyle = node => {
+    const style = original(node);
+    if (node === el) {
+      if (el.classList.contains('p-4')) start = style;
+      else {
+        const sheet = win.document.querySelector('style#__devtool_class_probe');
+        const rule = sheet && sheet.sheet.cssRules[0];
+        paused = rule && rule.style.getPropertyValue('transition') === 'none' &&
+          rule.style.getPropertyPriority('transition') === 'important' &&
+          [el,el.parentElement,el.nextElementSibling,el.nextElementSibling.firstChild].every(n => n.matches(rule.selectorText));
+        if (!paused) return start;
+      }
+    }
+    return style;
+  };
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('.p-2 wins')});
+  expect(paused).toBe(true);
+  expect(win.document.documentElement.outerHTML).toBe(before);
+});
+
+it.each([';charset=utf8','; charset=UTF-8; version=3','; charset=utf8; base64'])('decodes inline maps with %s', async params => {
+  const payload = params.endsWith('base64') ? inline(raw).split(',')[1].replace(/^e/,'%65') : encodeURIComponent(JSON.stringify(raw));
+  const {map} = await boot(sheet('data:application/json'+params+','+payload));
+  expect(map()).toMatchObject({kind:'module',selector:'.primary'});
+});
+
+it('distinguishes unsupported data URLs from other origins', async () => {
+  const {map} = await boot(sheet('data:text/plain;charset=UTF-8,abc'));
+  expect(map()).toEqual({kind:'unmapped',reason:'unsupported source map data URL (text/plain)'});
+});
+
+it('keeps layer and supports separate from media in authored rule context', async () => {
+  const {se,el,win} = await boot('@layer components{@supports (display: grid){.x{padding:2px}}}');
+  win.CSS = {supports:()=>true};
+  expect(se.authoredSource(el,'padding','','inline')).toMatchObject({media:'',layer:'@layer components',supports:'@supports (display: grid)'});
 });

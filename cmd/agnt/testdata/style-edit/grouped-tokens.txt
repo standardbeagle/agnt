@@ -6,3 +6,8 @@ style-edit: #a (+1 more)
     token: the new value equals var(--gap) and var(--space-2) (2 tokens with this value); pick the one that names this use
     rule: .row sets gap: 4px
     shared: that rule also styles 1 other element(s) besides the 2 listed here; this change applies to these 2 (the selection has 4 elements). Edit the rule if all should change, or give these 2 their own rule
+  padding: 16px → 24px (:hover)
+    applies: only :hover; write it in a :hover rule for this element, leaving the base rule alone
+    source: swap class .hover\:p-4 → .hover\:p-6 on these 2 elements (Tailwind utility; .hover\:p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
+  padding: 0px → 13px (base style)
+    source: add class .p-\[13px\] on these 2 elements (Tailwind utility; .p-\[13px\] sets padding: 13px). Edit the class in the markup, not the stylesheet

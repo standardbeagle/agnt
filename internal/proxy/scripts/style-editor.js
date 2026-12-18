@@ -4227,7 +4227,9 @@
           parentSelector: parentSel,
           conditions: condParts,
           conditionText: condParts.map(function(c) { return c.label; }).join(' '),
-          media: condParts.filter(function(c) { return !c.isContainer; }).map(function(c) { return c.label; }).join(' '),
+          layer: condParts.filter(function(c) { return c.kind === 'layer'; }).map(function(c) { return c.label; }).join(' '),
+          supports: condParts.filter(function(c) { return c.kind === 'supports'; }).map(function(c) { return c.label; }).join(' '),
+          media: condParts.filter(function(c) { return !c.isContainer && c.kind !== 'layer' && c.kind !== 'supports'; }).map(function(c) { return c.label; }).join(' '),
           container: condParts.filter(function(c) { return c.isContainer; }).map(function(c) { return c.label; }).join(' '),
           conditionsActive: active,
           inContainer: inContainer,
@@ -4338,6 +4340,8 @@
           scope: scope,
           nestedIn: ctx.parentSelector || '',
           media: ctx.media,
+          supports: ctx.supports,
+          layer: ctx.layer,
           container: ctx.container,
           conditionText: ctx.conditionText || '',
           inContainer: ctx.inContainer,
@@ -4437,7 +4441,7 @@
     var ctx = scan.byRule.get(match.rule);
     if (!ctx) return '';
     var info = scan.sheets.get(ctx.sheet);
-    if (!ctx.utilities && !(info.pure && info.marker && singleClass(ctx.writtenSelector, ''))) return '';
+    if (!info.marker || !(ctx.utilities || (info.pure && singleClass(ctx.writtenSelector, '')))) return '';
     return ctx.writtenSelector + " is a Tailwind utility generated from your markup; change the element's class instead (the row's source hint names the class)";
   }
 
@@ -4470,6 +4474,8 @@
         scope: scope,
         nestedIn: ctx.parentSelector || '',
         media: ctx.media,
+        supports: ctx.supports,
+        layer: ctx.layer,
         container: ctx.container,
         conditionText: ctx.conditionText || '',
         totalMatches: matchedNodes.length,
@@ -4894,6 +4900,8 @@
       value: origVal || '',
       important: origPrio === 'important'
     };
+    if (ruleMatch.layer) src.layer = ruleMatch.layer;
+    if (ruleMatch.supports) src.supports = ruleMatch.supports;
     if (ruleMatch.nestedIn) src.nestedIn = ruleMatch.nestedIn;
     if (ruleMatch.via) src.via = ruleMatch.via;
     return src;
@@ -5140,6 +5148,8 @@
         nestedIn: ruleMatch.nestedIn || '',
         scope: scope,
         media: loc.media,
+        supports: loc.supports,
+        layer: loc.layer,
         container: loc.container,
         conditionText: condText,
         via: ruleMatch.via || ''
@@ -5860,6 +5870,8 @@
     var source = match.source || match;
     if (source.nestedIn) label += ' (nested inside ' + source.nestedIn + ')';
     if (source.media) label += ' (inside ' + source.media + ')';
+    if (source.layer) label += ' (inside ' + source.layer + ')';
+    if (source.supports) label += ' (inside ' + source.supports + ')';
     if (source.container) label += ' (inside ' + source.container + ')';
     return label;
   }
@@ -14385,14 +14397,14 @@
   // Shorter lists cycle against transition-property, including across a
   // removed slot. Keep functional easings containing commas intact.
   function pauseTransitions(element, property, props) {
-    var all = props.indexOf('all') !== -1;
-    if (!all && props.indexOf(property) === -1) return function() {};
+    var matches = [property, 'all'].concat(shorthandsFor(property));
+    var keep = [];
+    props.forEach(function(p, index) {
+      if (matches.indexOf(p) === -1 && touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
+    });
+    if (keep.length === props.length) return function() {};
 
     var computed = getComputedStyle(element);
-    var keep = [];
-    if (!all) props.forEach(function(p, index) {
-      if (p !== property) keep.push(index);
-    });
     var fields = ['property'];
     if (keep.length) fields.push('duration', 'delay', 'timing-function', 'behavior');
     var style = element.style;
@@ -19906,6 +19918,8 @@
         src.nestedIn || '',
         src.sheet || '',
         src.media || '',
+        src.layer || '',
+        src.supports || '',
         src.container || '',
         src.via || '',
         src.important ? '1' : '0',

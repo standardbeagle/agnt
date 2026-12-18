@@ -1140,13 +1140,40 @@ func narrowOnlyNote(changes []styleChange) string {
 	return "only on the page at narrow width"
 }
 
-// styleContainer names the @container a rule sits in, as the
-// "(inside ...)" suffix both formatters print after the rule.
-func styleContainer(src *styleSource) string {
-	if src == nil || src.Container == "" {
-		return ""
+func styleRuleLocation(src *styleSource) string {
+	where := src.Selector
+	if src.NestedIn != "" {
+		where += " (nested inside " + src.NestedIn + ")"
 	}
-	return " (inside " + src.Container + ")"
+	if src.Sheet != "" {
+		where += " in " + src.Sheet
+	}
+	for _, label := range []string{src.Media, src.Container, src.Layer, src.Supports} {
+		if label != "" {
+			where += " (inside " + label + ")"
+		}
+	}
+	return where
+}
+
+// Serialize a CSS identifier as CSS.escape does in the indicator.
+func styleClassSelector(name string) string {
+	var b strings.Builder
+	b.WriteByte('.')
+	for i, r := range name {
+		switch {
+		case r == 0:
+			b.WriteRune('\uFFFD')
+		case r < 32 || r == 127 || (r >= '0' && r <= '9' && (i == 0 || i == 1 && name[0] == '-')):
+			fmt.Fprintf(&b, "\\%x ", r)
+		case r >= 128 || r == '_' || r == '-' && name != "-" || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func tokenLine(ch styleChange) string {
@@ -1165,7 +1192,7 @@ func tokenLine(ch styleChange) string {
 }
 
 // sourceLine prints where the edit goes in the source (§11), or nothing.
-func sourceLine(ch styleChange) string {
+func sourceLine(ch styleChange, count int) string {
 	m := ch.SourceMap
 	if m == nil {
 		return ""
@@ -1175,16 +1202,21 @@ func sourceLine(ch styleChange) string {
 	case "unmapped":
 		return prefix + "unmapped: " + m.Reason + "\n"
 	case "class-swap", "class-add":
-		target, action := m.Add, "add class "+m.Add
+		on := "this element"
+		if count > 1 {
+			on = fmt.Sprintf("these %d elements", count)
+		}
+		target := styleClassSelector(m.Add)
+		action := "add class " + target
 		if m.Kind == "class-swap" {
-			target = m.To
-			action = "swap class " + m.From + " → " + target
+			target = styleClassSelector(m.To)
+			action = "swap class " + styleClassSelector(m.From) + " → " + target
 		}
 		framework := ""
 		if m.Framework == "tailwind" {
 			framework = "Tailwind "
 		}
-		return prefix + action + " on this element (" + framework + "utility; ." + target + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
+		return prefix + action + " on " + on + " (" + framework + "utility; " + target + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
 	default:
 		selector := m.Selector
 		if selector == "" {
@@ -1296,17 +1328,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if src := ch.Source; src != nil {
 			switch {
 			case src.Selector != "":
-				where := src.Selector
-				if src.NestedIn != "" {
-					where += " (nested inside " + src.NestedIn + ")"
-				}
-				if src.Sheet != "" {
-					where += " in " + src.Sheet
-				}
-				if src.Media != "" {
-					where += " (inside " + src.Media + ")"
-				}
-				where += styleContainer(src)
+				where := styleRuleLocation(src)
 				imp := ""
 				if src.Important {
 					imp = " !important"
@@ -1328,7 +1350,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 			}
 		}
-		b.WriteString(sourceLine(ch))
+		b.WriteString(sourceLine(ch, len(att.StyleElements)))
 		// A class swap changes only this element, so "edit the rule if all
 		// should change" would contradict it.
 		swap := ch.SourceMap != nil && ch.SourceMap.Kind == "class-swap"
@@ -1403,17 +1425,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		b.WriteString(fmt.Sprintf("  scope: %s; this edits the rule for that %s only, not the base rule\n", scope, kind))
 	}
 	if source != nil && source.Selector != "" {
-		where := source.Selector
-		if source.NestedIn != "" {
-			where += " (nested inside " + source.NestedIn + ")"
-		}
-		if source.Sheet != "" {
-			where += " in " + source.Sheet
-		}
-		if source.Media != "" {
-			where += " (inside " + source.Media + ")"
-		}
-		where += styleContainer(source)
+		where := styleRuleLocation(source)
 		b.WriteString("  rule: " + where + "\n")
 	}
 	if len(members) > 0 {
@@ -1438,17 +1450,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
 		}
 		if src := ch.Source; src != nil && src.Selector != "" {
-			where := src.Selector
-			if src.NestedIn != "" {
-				where += " (nested inside " + src.NestedIn + ")"
-			}
-			if src.Sheet != "" {
-				where += " in " + src.Sheet
-			}
-			if src.Media != "" {
-				where += " (inside " + src.Media + ")"
-			}
-			where += styleContainer(src)
+			where := styleRuleLocation(src)
 			imp := ""
 			if src.Important {
 				imp = " !important"
@@ -1465,7 +1467,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 				b.WriteString(fmt.Sprintf("    rule: %s (added %s)\n", where, ch.Property))
 			}
 		}
-		b.WriteString(sourceLine(ch))
+		b.WriteString(sourceLine(ch, 1))
 	}
 	return b.String()
 }

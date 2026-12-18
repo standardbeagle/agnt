@@ -738,12 +738,14 @@ type styleRuleEdit struct {
 }
 
 // styleSource is where a value was authored: the rule's selector, the
-// stylesheet (a path on the page's origin), an enclosing @media/@container,
+// stylesheet (a path on the page's origin), the enclosing at-rules,
 // and the authored value (which may be var(--x) or clamp(...)).
 type styleSource struct {
 	Selector string
 	Sheet    string
 	Media    string
+	Layer    string
+	Supports string
 	// Container is the enclosing @container ("@container card (min-width: 400px)").
 	Container  string
 	Value      string
@@ -831,6 +833,8 @@ func parseStyleSource(src map[string]interface{}) *styleSource {
 	ss.Via = getStr(src, "via")
 	ss.NestedIn = getStr(src, "nestedIn")
 	ss.Container = getStr(src, "container")
+	ss.Layer = getStr(src, "layer")
+	ss.Supports = getStr(src, "supports")
 	ss.Base, _ = src["base"].(bool)
 	ss.None, _ = src["none"].(bool)
 	if n, ok := src["shared"].(float64); ok {

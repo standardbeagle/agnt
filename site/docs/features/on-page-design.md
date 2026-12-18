@@ -261,8 +261,8 @@ Inspect queues nothing when it can’t show the move accurately.
   **Grid areas** or the **grid-column** or **grid-row** setting instead.
   Inspect also rolls back a flex or grid preview if the item stays in
   place relative to its new neighbour.
-- A hidden original still counts for zebra stripes such as
-  `li:nth-child(odd)`. Inspect refuses a copy when a structural selector
+- CSS order leaves zebra stripes such as `li:nth-child(odd)` on the original
+  children. A hidden original also counts. Inspect refuses either preview when a structural selector
   or sibling combinator matches a child in either list. The notice names
   the first match. This includes `:first-child`, `:empty`, `:has()`, `+` and `~`.
 - A copy loses its IDs and disables form controls. Inspect refuses the
@@ -283,6 +283,7 @@ order you see on the page.
 Inspect checks both lists and the insertion point when applying or redoing
 a move. If anything has shifted, choose the position again. Your AI
 assistant gets instructions to change the document order in the source.
+For a framework list rendered from data, the request suggests reordering the data.
 
 If the page re-renders the list, the copy preview goes away and the move
 stays queued. If the list re-renders within half a second, Inspect
@@ -351,7 +352,8 @@ style-edit: html > body > main > section > h1
 Inspect shows a source hint below each changed property. If you change
 padding from 16px to 24px, for example, your AI might see a suggestion to
 swap `p-4` for `p-6` in the markup. Inspect checks both classes. Each rule must be
-inside `@layer utilities`, map to a Tailwind directive or import, or come
+inside `@layer utilities` in a sheet with a Tailwind banner or `--tw-*` declaration,
+map to a Tailwind directive or import, or come
 from a sheet that looks entirely like Tailwind output. That last check
 requires a Tailwind banner or `--tw-*` variable and only base rules or
 single-class rules for one property. A component with several properties
@@ -366,17 +368,20 @@ Inspect checks other readable selectors before suggesting a swap. If
 conflicting selector and explains why removing the class would affect it.
 Inspect also checks the new class before a swap or addition. For example,
 adding `p-6` could activate `.featured.p-6` or `[class~="p-6"] .badge`.
-Inspect checks class attribute selectors for both the old and new classes.
-When Inspect recognizes a generated utility from its layer or the sheet’s `--tw-*` declarations and
-rule shapes, it disables rule edits. Change the element and follow the class
+Inspect checks selectors against the full class attribute before and after
+the edit. Adding `m-6` can also turn off `[class="card"] + .badge`.
+When a sheet has a `--tw-*` declaration, Inspect disables rule edits for
+rules in its utilities layer or for utilities in a sheet of only base and utility rules. Change the element and follow the class
 hint instead.
 
 Inspect resolves Tailwind v4 values such as `calc(var(--spacing) * 6)` and
 `var(--color-blue-500)` on a temporary hidden element in its shadow root.
 Before suggesting a swap or addition, Inspect compares every computed style
-on the edited element and its descendants with the preview. If there are
-more than 200 descendants, Inspect reports the count and skips the class
-suggestion. For smaller trees it removes only that property's
+on the element, its parent, up to 50 siblings on either side and the
+descendants of the element and those siblings. Above 200 nodes total,
+Inspect reports the count and skips the class suggestion.
+It pauses transitions on those nodes during the check so it can see the
+final values. It removes only that property's
 preview, toggles the class attribute for one synchronous task, then restores
 the exact class and style attributes and any scoped preview before paint.
 Page MutationObservers see the class change. Inspect forces the chosen state
@@ -392,6 +397,12 @@ the group and says how many elements this block changes. If the selection
 is larger, the warning gives its total separately. It suggests
 giving those elements their own rule if the others should stay as they are.
 
+The AI message shows class names as CSS selectors, such as `.hover\:p-6`,
+and gives the number of elements in a group. The rule line includes enclosing
+`@layer` and `@supports` blocks as well as media and container queries.
+
+Inspect reads inline `application/json` maps with optional parameters such
+as a charset, including base64 maps. It reports unsupported media types.
 If your build emits CSS source maps, Inspect can point to the original
 selector, file, line and column, even when CSS Modules changed the class name.
 Inspect reads the full selector or selector list even if the mapped column

@@ -797,3 +797,26 @@ it('keeps whole shadow segments together and wraps the track below the colour if
     expect(button.style.minWidth).toBe('max-content');
   }
 });
+
+it.each([['padding-top','padding'],['border-top-color','border'],['padding-top','all']])(
+  'pauses only the transition entry covering %s through %s', async (property, shorthand) => {
+    const t = await boot();
+    const el = t.el('a');
+    let guard;
+    t.win.__devtool_style_editor_ext_register('probe-test', host => {
+      guard = host.grid.openGuard;
+      return {};
+    });
+    el.style.cssText = 'transition-property:opacity,'+shorthand+',color;transition-duration:1s,2s,3s;'+
+      property+':'+(property === 'padding-top' ? '2px' : 'red');
+    const before = el.style.cssText;
+    const writes = [];
+    const set = el.style.setProperty.bind(el.style);
+    el.style.setProperty = (p,...args) => {
+      if (p === property) writes.push([el.style.transitionProperty,el.style.transitionDuration]);
+      return set(p,...args);
+    };
+    guard(el,property,{parse:v=>v,serialise:v=>v,equals:(a,b)=>a===b,pickSentinel:()=>property === 'padding-top' ? '8px' : 'blue'});
+    expect(writes[0]).toEqual(['opacity, color','1s, 3s']);
+    expect(el.style.cssText).toBe(before);
+  });

@@ -223,10 +223,15 @@
     }
 
     function load(url, base) {
-      var data = /^data:application\/json(?:;charset=utf-8)?(;base64)?,/i.exec(url);
-      if (!data) return fetchText(local(url, base), true).then(parse);
-      var raw = url.slice(data[0].length);
-      if (!data[1]) return parse(decodeURIComponent(raw));
+      if (!/^data:/i.test(url)) return fetchText(local(url, base), true).then(parse);
+      var comma = url.indexOf(',');
+      var header = url.slice(5, comma < 0 ? url.length : comma);
+      var media = header.split(';')[0].trim() || 'text/plain';
+      if (media.toLowerCase() !== 'application/json' || comma < 0) {
+        fail('unsupported source map data URL (' + media + ')');
+      }
+      var raw = decodeURIComponent(url.slice(comma + 1));
+      if (!/;\s*base64\s*$/i.test(header)) return parse(raw);
       if (raw.length > Math.ceil(limit / 3) * 4) fail(tooLarge);
       var binary = atob(raw);
       if (binary.length > limit) fail(tooLarge);
@@ -294,12 +299,26 @@
       var prop = ch.property, scope = ch.scope, scoped = scope && scope !== 'inline';
       var classes = el.getAttribute('class'), inline = el.getAttribute('style');
       var preview = scoped && host.getScoped(el, scope, prop);
-      var descendants = el.querySelectorAll('*');
-      if (descendants.length > 200) return miss('this element has ' + descendants.length +
-        ' descendants; Inspect can check at most 200');
-      var nodes = [el].concat(Array.prototype.slice.call(descendants));
+      var nodes = [], count = 0;
+      function addTree(root) {
+        var children = root.querySelectorAll('*');
+        count += 1 + children.length;
+        if (count > 200) return;
+        nodes.push(root);
+        for (var j = 0; j < children.length; j++) nodes.push(children[j]);
+      }
+      addTree(el);
+      if (el.parentElement) {
+        nodes.push(el.parentElement);
+        count++;
+      }
+      ['previousElementSibling', 'nextElementSibling'].forEach(function(key) {
+        var sibling = el[key];
+        for (var j = 0; sibling && j < 50; j++, sibling = sibling[key]) addTree(sibling);
+      });
+      if (count > 200) return miss('this comparison covers ' + count + ' nodes; Inspect can check at most 200');
 
-      function compareStyles(node, before, after, descendant) {
+      function compareStyles(node, before, after) {
         var diffs = Object.keys(before).concat(Object.keys(after)).filter(function(k) {
           return before[k] !== after[k];
         });
@@ -311,13 +330,23 @@
         var diff = diffs.filter(function(k) { return mine.indexOf(k) >= 0 && !logical.test(k); })[0] ||
           diffs.filter(function(k) { return !logical.test(k); })[0] || diffs[0];
         if (diff) {
+          var where = node === el ? '' : el.contains(node) ? 'on a descendant, ' :
+            node === el.parentElement ? 'on the parent, ' : 'in a neighbouring subtree, ';
           var winner = host.authored(node, diff, '', scoped ? scope : '');
           return miss((from ? 'swapping ' + from + ' → ' : 'adding ') + to +
-            ' would not reproduce the preview (' + (descendant ? 'on a descendant, ' : '') + diff + ' would be ' + (after[diff] || 'unset') +
+            ' would not reproduce the preview (' + where + diff + ' would be ' + (after[diff] || 'unset') +
             (winner.selector && !winner.base ? '; ' + winner.selector + ' wins' : '') + ')');
         }
       }
 
+      // Both snapshots must see the settled cascade, including on siblings.
+      var attr = 'data-devtool-class-probe';
+      var saved = nodes.map(function(node) { return node.getAttribute(attr); });
+      var pause = document.createElement('style');
+      pause.id = '__devtool_class_probe';
+      pause.textContent = '[' + attr + '] { transition: none !important; }';
+      document.head.appendChild(pause);
+      nodes.forEach(function(node) { node.setAttribute(attr, ''); });
       var forced, previous, force, oid;
       try {
         if (pseudo) {
@@ -344,7 +373,7 @@
         } else el.classList.add(to);
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
         for (var i = 0; i < nodes.length; i++) {
-          var mismatch = compareStyles(nodes[i], before[i], snapshot(nodes[i]), i > 0);
+          var mismatch = compareStyles(nodes[i], before[i], snapshot(nodes[i]));
           if (mismatch) return mismatch;
         }
       } finally {
@@ -357,6 +386,10 @@
           restore(el, host.forceAttribute, force);
           restore(el, host.oidAttribute, oid);
         }
+        // Flush restored styles before transitions resume in this same task.
+        void document.documentElement.offsetWidth;
+        pause.remove();
+        nodes.forEach(function(node, index) { restore(node, attr, saved[index]); });
       }
     }
 
@@ -389,27 +422,26 @@
 
     // Let the browser interpret CSS quoting, escapes, operators and case flags.
     // A substring can span multiple tokens, so check the full attribute too.
-    function classAttribute(selector, token, full, without) {
+    function classAttribute(selector, token, before, after) {
       var attrs = selector.match(/\\.|\[(?:\\.|[^\]"'\\]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*\]/g) || [];
       return attrs.some(function(attr) {
         if (!/^\[\s*class\s*[~|*^$]?=/i.test(attr)) return false;
-        return token.matches(attr) || (full.matches(attr) && !without.matches(attr));
+        return before.matches(attr) || after.matches(attr) || token.matches(attr);
       });
     }
 
     function otherUse(rules, from, name, el, addingProperty, removed) {
-      var token = document.createElement('div'), full = document.createElement('div');
+      var token = document.createElement('div'), before = document.createElement('div');
       token.className = name;
-      full.className = el.getAttribute('class') || '';
-      if (removed) full.classList.replace(removed, name);
-      else if (addingProperty) full.classList.add(name);
-      var without = full.cloneNode(false);
-      without.classList.remove(name);
+      restore(before, 'class', el.getAttribute('class'));
+      var after = before.cloneNode(false);
+      if (removed) after.classList.replace(removed, name);
+      else if (addingProperty) after.classList.add(name);
       var first, byAttribute, count = 0;
       rules.forEach(function(ctx) {
         if (ctx === from) return;
         var selector = ctx.resolvedSelector;
-        var attribute = classAttribute(selector, token, full, without);
+        var attribute = classAttribute(selector, token, before, after);
         if (!attribute && !references(selector, name)) return;
         if (!count++) {
           first = selector;
@@ -422,6 +454,8 @@
         (byAttribute && (removed || !addingProperty) ? '; swapping would change that rule too' :
           addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
     }
+
+    var unprovenLayer = 'a rule in a utilities layer that Tailwind did not provably generate';
 
     function batch() {
       var scan = host.scanUtilities();
@@ -439,7 +473,7 @@
             var url;
             mask(css, function(t) {
               if (/\btailwindcss\b/i.test(t)) info.marker = true;
-              var match = /^\/\*#\s*sourceMappingURL\s*=\s*(\S+?)\s*\*\/$/.exec(t);
+              var match = /^\/\*#\s*sourceMappingURL\s*=\s*([\s\S]+?)\s*\*\/$/.exec(t);
               if (match) url = match[1];
             });
             info.css = css;
@@ -461,7 +495,7 @@
       function proven(ctx, mapped) {
         var info = sheets.get(ctx.sheet);
         if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return false;
-        return ctx.utilities || (mapped ? mapped.kind === 'directive' : info.marker && info.pure);
+        return (mapped && mapped.kind === 'directive') || (info.marker && (ctx.utilities || (!mapped && info.pure)));
       }
 
       function contextOf(ctx) {
@@ -507,7 +541,9 @@
         if (name && candidates[name] !== 1) return miss('several rules set styles for ' + name);
         var pending = matches.map(function(m) { return locationFor(m.ctx); });
         function choose(mapped) {
+          var layered = matches.some(function(m) { return m.ctx.utilities; });
           matches = matches.filter(function(m, i) { return proven(m.ctx, mapped[i]); });
+          if (!matches.length && layered) return miss(unprovenLayer);
           if (!matches.length) return miss('no generated utility sets ' + prop + ': ' + ch.current +
             (from ? '; Tailwind only ships classes your source uses, so either use an arbitrary value (the AI chooses the class) or a theme step' : ''));
           if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
@@ -542,6 +578,7 @@
           var live = host.authored(el, ch.property, '', ch.scope === 'inline' ? '' : ch.scope);
           if (source.none && live.none) return utility(ch, el, null, pseudo);
           if (!live._rule || live.selector !== source.selector || live.media !== source.media ||
+              live.layer !== source.layer || live.supports !== source.supports ||
               live.container !== source.container || live.nestedIn !== source.nestedIn ||
               live.sheet !== source.sheet || live.value !== source.value || live.important !== source.important ||
               live.via !== source.via) return miss('the authored rule changed or is unavailable');
@@ -553,8 +590,9 @@
         return then(locationFor(ctx), function(mapped) {
           if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
           var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
-          if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           var evidence = proven(ctx, mapped);
+          if (ctx.utilities && !evidence) return miss(unprovenLayer);
+          if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           if (!ch.rule && (evidence || (!mapped && sheets.get(ctx.sheet).marker)) && atomic(rule.style, ch.property)) {
             var conflict = otherUse(rules, ctx, single(selector, pseudo), el);
             if (conflict) return conflict;

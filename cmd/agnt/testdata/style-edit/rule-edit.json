@@ -6,6 +6,8 @@
   "source": {
     "selector": ".card",
     "sheet": "/styles.css",
+    "layer": "@layer components",
+    "supports": "@supports (display: grid)",
     "media": "",
     "value": "4px",
     "important": false
@@ -44,6 +46,8 @@
       "source": {
         "selector": ".card",
         "sheet": "/styles.css",
+        "layer": "@layer components",
+        "supports": "@supports (display: grid)",
         "value": "4px"
       }
     }

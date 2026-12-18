@@ -7,5 +7,11 @@
     "property":"gap", "original":"4px", "current":"8px",
     "token":{"names":["--gap","--space-2"],"count":2},
     "source":{"selector":".row","value":"4px","shared":2}
+  }, {
+    "property":"padding", "original":"16px", "current":"24px", "scope":":hover",
+    "sourceMap":{"kind":"class-swap","framework":"tailwind","from":"hover:p-4","to":"hover:p-6","value":"1.5rem"}
+  }, {
+    "property":"padding", "original":"0px", "current":"13px",
+    "sourceMap":{"kind":"class-add","framework":"tailwind","add":"p-[13px]","value":"13px"}
   }]
 }

@@ -47,7 +47,7 @@ func TestE2E_InspectSourceMap(t *testing.T) {
 
 func TestE2E_InspectSourceMapUtilityCascade(t *testing.T) {
 	page := `<!doctype html><html><head><style>
-:root { font-size:16px; --spacing:.25rem }
+:root { font-size:16px; --tw-x:0; --spacing:.25rem }
 div { width:200px; height:40px }
 @layer utilities {
   .p-6 { padding:calc(var(--spacing) * 6) }
@@ -56,7 +56,7 @@ div { width:200px; height:40px }
 }
 </style></head><body>
 <div id="utility" class="p-4">Padding</div>
-<div id="conflict" class="p-2  p-4">Conflict</div></body></html>`
+<div id="conflict" style="transition: padding 200ms" class="p-2  p-4">Conflict</div></body></html>`
 	ctx := startInspectFixture(t, 1280, 900, page, "utility")
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Evaluate(`(function(){

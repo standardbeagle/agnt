@@ -14,6 +14,6 @@
     "original": "inside #list as its first child before #b",
     "current": "inside #list after #b as its last child",
     "source": null,
-    "fixedNote": "Move #a in the source: from inside #list as its first child before #b to inside #list after #b as its last child. This is a change of document order, not a position offset; do not use absolute positioning or transforms. The preview showed a copy at the new place; the page itself was not rearranged."
+    "fixedNote": "Move #a in the source: from inside #list as its first child before #b to inside #list after #b as its last child. This is a change of document order, not a position offset; do not use absolute positioning or transforms. The preview showed a copy at the new place because React renders this list; move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)."
   }]
 }

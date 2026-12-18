@@ -173,7 +173,7 @@ it('keeps the original in place through React copy, undo, redo, reset and close'
   check(true);
   const [change] = se.getChanges();
   expect(change.preview).toBe('copy');
-  expect(change.fixedNote).toContain("The preview showed a copy at the new place because React renders this list; move it in the component's JSX/template.");
+  expect(change.fixedNote).toContain("The preview showed a copy at the new place because React renders this list; move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data).");
   expect(change.fixedNote).toContain('Item renders');
   expect(change.fixedNote).toContain('List renders');
   se.undo();
@@ -593,7 +593,7 @@ it('rechecks the root ID on redo without refusing unrelated selectors', async ()
 it.each([0, 1])('checks sibling order %i before previewing a flex move', async order => {
   const {win, layout, a, b, parent, root, se} = await open();
   parent.style.display = 'flex';
-  win.document.head.appendChild(win.document.createElement('style')).textContent = 'main > div:last-child{order:'+order+'}';
+  win.document.head.appendChild(win.document.createElement('style')).textContent = 'main > #b{order:'+order+'}';
   a.getBoundingClientRect = () => new win.DOMRect(win.getComputedStyle(a).order === '1' ? 100 : 0, 0, 80, 20);
   b.getBoundingClientRect = () => new win.DOMRect(50, 0, 40, 20);
   layout.move(a, parent, null);
@@ -617,3 +617,12 @@ it.each(['main > div:nth-child(even)', 'main div + div', 'main div ~ div', 'sect
     expect(se.getChanges()).toHaveLength(0);
     expect(win.document.querySelector('[data-devtool-move-copy]')).toBeNull();
   });
+
+it.each(['flex','grid'])('refuses %s order when a neighbour matches a structural selector', async display => {
+  const {win, layout, parent, a, root, se} = await open();
+  parent.style.display = display;
+  win.document.head.appendChild(win.document.createElement('style')).textContent = 'main > div:last-child{color:red}';
+  expect(layout.move(a, parent, null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('depend on element order (e.g. main > div:last-child)');
+  expect(se.getChanges()).toHaveLength(0);
+});

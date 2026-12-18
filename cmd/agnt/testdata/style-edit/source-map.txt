@@ -1,9 +1,9 @@
 style-edit: #button
   padding: 16px → 24px (base style)
-    rule: .p-4 sets padding: 1rem
-    source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
+    rule: .p-4 (inside @layer components) (inside @supports (display: grid)) sets padding: 1rem
+    source: swap class .p-4 → .p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   margin: 0px → 24px (base style)
-    source: add class m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
+    source: add class .m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
   color: red → blue (base style)
     rule: .Button_primary__a1b2c sets color: red
     source: .primary in src/components/Button.module.css:12:3 (CSS module; generated class .Button_primary__a1b2c), from the stylesheet's source map

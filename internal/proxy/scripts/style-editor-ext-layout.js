@@ -99,8 +99,8 @@
 
     var structural = /:(?:(?:nth(?:-last)?|first|last|only)-(?:child|of-type)|empty)(?![\w-])|:has\(|[+~]/i;
 
-    function canCopy(el, parent) {
-      var nodes = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+    function canPreview(el, parent, order) {
+      var nodes = order ? [] : [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
       var ids = new Set(), selectors = new Set();
       nodes.forEach(function(node) {
         if (node.id) ids.add('#' + host.escapeIdent(node.id));
@@ -141,7 +141,7 @@
         });
       });
       if (structuralMatch) return refuse('Styles in this list depend on element order (e.g. ' +
-        structuralMatch + '); a preview copy cannot show them correctly, so nothing was queued.');
+        structuralMatch + '); the preview cannot show them correctly, so nothing was queued.');
       if (!selectors.size) return true;
       var first = selectors.values().next().value;
       return refuse('This element is styled through ' + first +
@@ -280,7 +280,7 @@
         '. This is a change of document order, not a position offset; do not use absolute positioning or transforms.';
       if (order) note += ' The preview used CSS order. Change the document order in the source.';
       else if (owner) note += " The preview showed a copy at the new place because " + owner +
-        " renders this list; move it in the component's JSX/template.";
+        " renders this list; move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data).";
       else note += ' The preview showed a copy at the new place; the page itself was not rearranged.';
       var itemComponent = component(el), parentComponent = component(parent);
       if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
@@ -317,7 +317,6 @@
         }
       }
       function applyCopy() {
-        if (!canCopy(el, parent)) return false;
         var started = Date.now();
         copy = standIn(el);
         active = { source: el, copy: copy, old: old, parent: parent };
@@ -380,6 +379,7 @@
             (old !== parent && changed(parent, destination))) {
           return refuse('The list changed. Choose the new position again.');
         }
+        if (!canPreview(el, parent, order)) return false;
         if (!order) return applyCopy();
         if (usesOrder(parent)) return refuse('These items already use the CSS order property, so moving the element in the source would not put it here. Change their order values instead; nothing was queued.');
         var grid = /^(inline-)?grid$/.test(getComputedStyle(parent).display);

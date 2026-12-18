@@ -344,7 +344,7 @@ Shadow offsets, blur and spread occupy two columns.
 3. Write `serialise(parse(S0))` through that path and read C1.
 4. Restore the inline declaration exactly as it was, value and priority.
 
-**Transitions are paused for the probe** (open and emit). Before step 2, read the computed `transition-property` list. If it includes `all`, refuse with `animating; edit when it settles` while `getAnimations()` reports any running transition. Otherwise temporarily set `transition-property: none !important` for `all`. For an explicit list, remove only the probed property, using `none` if nothing remains. Keep the corresponding duration, delay, timing function and behavior entries, cycling shorter lists by their original indexes, and write the filtered longhands inline with `!important`. Leave unrelated lists untouched. After step 4, flush the restored value before restoring each affected inline longhand and priority exactly. A transition on the probed property otherwise leaves the computed value at its start value right after a write. The probe then read "the sentinel changed nothing" and refused the editor on every element that animates that property, such as a card with `transition: box-shadow .2s`. `TestE2E_Inspect_EditorsOpenOnTransitionedProperties` proves this in Chrome for box-shadow, transform and filter. It also checks that the element's inline style is unchanged afterwards.
+**Transitions are paused for the probe** (open and emit). Before step 2, read the computed `transition-property` list. If it includes `all`, refuse with `animating; edit when it settles` while `getAnimations()` reports any running transition. Remove only entries covering the probed property, including `all` and shorthands such as `padding` for `padding-top` or `border` for `border-top-color`. Use `none` if nothing remains. Keep the corresponding duration, delay, timing function and behavior entries, cycling shorter lists by their original indexes, and write the filtered longhands inline with `!important`. Leave unrelated lists untouched. After step 4, flush the restored value before restoring each affected inline longhand and priority exactly. A transition on the probed property otherwise leaves the computed value at its start value right after a write. The probe then read "the sentinel changed nothing" and refused the editor on every element that animates that property, such as a card with `transition: box-shadow .2s`. `TestE2E_Inspect_EditorsOpenOnTransitionedProperties` proves this in Chrome for box-shadow, transform and filter. It also checks that the element's inline style is unchanged afterwards.
 
 **The outcome.** The visual editor is offered only if both hold:
 - **C1 equals C0.** The oracle is the page's own value as the browser rendered it, not a value the editor produced.
@@ -832,8 +832,8 @@ The grip minimises overlap with siblings and text-bearing elements sampled at th
 **Preview safety**, in order:
 
 1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Before each preview, temporarily suspend earlier order previews on that list. If any element child has a nonzero computed `order`, refuse the move and suggest editing the order values. A source move would leave those values in force. Refuse if any grid item has a non-auto row or column start or end, including named areas. Direct the user to Grid areas or the placement rows. After applying order, check that the item moved relative to the neighbour it passed. Restore the stylesheet state and queue nothing if it did not. Ask for document order in the source and name the preview technique.
-2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask for the change in the component's JSX/template. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
-3. Before making a copy, walk readable CSS rules. The hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. Refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
+2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask to “move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)”. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
+3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
 4. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
 
 The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror changes to the original's inline style, styling oid and forced state onto the copy. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
@@ -918,8 +918,8 @@ after delivery.
    report “N utilities set that value (a, b, c); pick one” with the full count
    and up to five names. Duplicate declarations that make a class ambiguous
    also prevent a swap.
-6. Disable Apply and Add for utilities identified synchronously by a utilities
-   layer or a utility-only sheet with a `--tw-*` declaration. If only a banner
+6. Disable Apply and Add when a sheet has a `--tw-*` declaration and the
+   rule is in a utilities layer or the whole sheet has utility and base shape. If only a banner
    or source map identifies a utility later, mark the rule edit `unmapped`
    and tell the AI to change the rule only if the project's CSS owns it.
    A CSS module identified by its original selector and file is a module rule.
@@ -929,7 +929,10 @@ and the rule-edit warning. The framework is always `tailwind`. Accept any
 of the following evidence.
 
 - The rule is inside an `@layer utilities` block, including one inside
-  another layer. This identifies only the rules in that block.
+  another layer, and the same sheet has a `tailwindcss` banner or a `--tw-*`
+  declaration. This identifies only rules in that block. Without either
+  marker or the directive mapping below, report “a rule in a utilities
+  layer that Tailwind did not provably generate”.
 - The generated selector maps to a line in `sourcesContent` containing
   `@tailwind utilities`, `@tailwind components`, or an `@import` of
   `tailwindcss` or `tailwindcss/utilities` in single or double quotes.
@@ -949,15 +952,20 @@ conflict and how many more there are. Removing the class would change those
 rules too. Before adding a class in a swap or an add, run the same check
 on the target. Include attribute selectors on `class` with equality, word,
 hyphen, prefix, suffix or substring tests. Check the class name and the
-full attribute before removal and after addition. Another use could
+full attribute both before and after a swap or addition. A match on either
+string counts, including a selector that stops matching. Another use could
 change more than the edited property.
 
 **Preview check for swaps and additions.** Skip an inactive media query
 with `unmapped: this width is not active here`. For a state, use the editor's
 forced-state attribute and refresh its matching rules after changing classes.
-Snapshot every computed property on the edited element and each descendant
-in browser order. Above 200 descendants, report the count as unmapped
-and skip the toggle. Compare the same nodes after the toggle.
+Snapshot every computed property on the edited element, its parent, up to
+50 previous and 50 next element siblings, and the subtrees of the edited
+element and those siblings. Above 200 nodes total, report the count as
+unmapped and skip the toggle. Mark each compared node with a temporary
+attribute and apply `transition: none !important` through an agnt stylesheet
+for both snapshots. Flush restored styles before removing the sheet and
+restoring the attributes in the same task.
 Remove only the edited property's inline or scoped preview, keeping other
 edits. Toggle the class attribute for one synchronous task, read all computed
 properties again and restore the exact class and style attribute strings and
@@ -972,7 +980,9 @@ Read a style element's text or fetch a linked or imported stylesheet through
 the page with same-origin credentials. Refuse other origins (“the stylesheet
 is on another origin”) and include the HTTP status on fetch failures. Use the
 last `/*# sourceMappingURL=… */` comment. Decode inline JSON data URLs
-(base64 or percent-encoded UTF-8), or resolve the URL against the stylesheet
+(any `application/json` parameters, percent-decoded UTF-8 or a final
+`;base64` flag). Report other media types as “unsupported source map data
+URL (<media type>)”. For external maps, resolve the URL against the stylesheet
 and fetch only on the same origin. For rules without a map or a more
 specific utility explanation, report “the stylesheet has no source map (enable CSS source maps in dev: Vite
 css.devSourcemap: true)”. Cache parsed maps by href or style element, text
@@ -1011,7 +1021,11 @@ classify by filename and omit the selector (“selector not in the map”).
 
 The AI message labels a base edit `(base style)` and shows the chosen state
 or query for scoped edits. A document move has no scope label. Original
-locations in the message include the one-based line and column.
+locations in the message include the one-based line and column. Rule lines
+name enclosing `@layer` and `@supports` blocks as separate “(inside …)” labels
+alongside media and container conditions. Class actions use CSS-escaped
+selectors such as `.hover\:p-6` and `.p-\[13px\]`. For a block listing N > 1
+elements, say “on these N elements”.
 
 A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
 or “unmapped”. Hover for the reason. Both message formatters put one

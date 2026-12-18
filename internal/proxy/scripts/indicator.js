@@ -3949,15 +3949,34 @@
     return 'only on the page at narrow width';
   }
 
-  function sourceLine(ch) {
+  function styleRuleLocation(src) {
+    var where = src.selector + (src.nestedIn ? ' (nested inside ' + src.nestedIn + ')' : '') +
+      (src.sheet ? ' in ' + src.sheet : '');
+    [src.media, src.container, src.layer, src.supports].forEach(function(label) {
+      if (label) where += ' (inside ' + label + ')';
+    });
+    return where;
+  }
+
+  function classSelector(name) {
+    if (window.CSS && CSS.escape) return '.' + CSS.escape(name);
+    return '.' + name.replace(/[\0-\x1f\x7f]|^-?[0-9]|^-$|[^\w\u0080-\uffff-]/g, function(c) {
+      if (c === '\0') return '\ufffd';
+      if (/[\x01-\x1f\x7f0-9]/.test(c)) return c.slice(0, -1) + '\\' + c.charCodeAt(c.length - 1).toString(16) + ' ';
+      return '\\' + c;
+    });
+  }
+
+  function sourceLine(ch, count) {
     var m = ch.sourceMap;
     var prefix = '    source: ';
     if (m.kind === 'unmapped') return prefix + 'unmapped: ' + m.reason;
     if (m.kind === 'class-swap' || m.kind === 'class-add') {
       var swap = m.kind === 'class-swap';
-      var target = swap ? m.to : m.add;
-      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target : 'add class ' + target) +
-        ' on this element (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; .' + target +
+      var target = classSelector(swap ? m.to : m.add);
+      var on = count > 1 ? 'these ' + count + ' elements' : 'this element';
+      return prefix + (swap ? 'swap class ' + classSelector(m.from) + ' → ' + target : 'add class ' + target) +
+        ' on ' + on + ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; ' + target +
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
     return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line + ':' + m.column +
@@ -4054,11 +4073,7 @@
       }
       if (sc.source) {
         if (sc.source.selector) {
-          lines.push('    rule: ' + sc.source.selector +
-            (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
-            (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
-            (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
-            (sc.source.container ? ' (inside ' + sc.source.container + ')' : '') +
+          lines.push('    rule: ' + styleRuleLocation(sc.source) +
             ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
             (sc.source.important ? ' !important' : '') +
             (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
@@ -4069,7 +4084,7 @@
           lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
         }
       }
-      if (sc.sourceMap) lines.push(sourceLine(sc));
+      if (sc.sourceMap) lines.push(sourceLine(sc, d.elements && d.elements.length));
       // A class swap changes only this element (see overlay_format.go).
       if (sc.source && sc.source.selector && sc.source.shared > 0 && !(sc.sourceMap && sc.sourceMap.kind === 'class-swap')) {
         var n = d.elements && d.elements.length || 1;
@@ -4111,11 +4126,7 @@
       lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
     }
     if (d.source && d.source.selector) {
-      var topWhere = d.source.selector +
-        (d.source.nestedIn ? ' (nested inside ' + d.source.nestedIn + ')' : '') +
-        (d.source.sheet ? ' in ' + d.source.sheet : '') +
-        (d.source.media ? ' (inside ' + d.source.media + ')' : '') +
-        (d.source.container ? ' (inside ' + d.source.container + ')' : '');
+      var topWhere = styleRuleLocation(d.source);
       lines.push('  rule: ' + topWhere);
     }
     if (d.members && d.members.length > 0) {
@@ -4144,11 +4155,7 @@
         lines.push('    font: ' + sc.fontNote);
       }
       if (sc.source && sc.source.selector) {
-        var where = sc.source.selector +
-          (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
-          (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
-          (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
-          (sc.source.container ? ' (inside ' + sc.source.container + ')' : '');
+        var where = styleRuleLocation(sc.source);
         if (sc.source.value) {
           lines.push('    rule: ' + where +
             ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
