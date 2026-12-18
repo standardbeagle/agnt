@@ -353,10 +353,11 @@ describe('Inspect: each change says where it was authored', () => {
     if (vars.includes('--space-5')) expect(ch.token).toBe('--space-5');
   });
 
-  it('the more specific rule inside a matching @media wins', async () => {
+  it('a base edit names the base rule even where a matching @media rule wins', async () => {
     const t = await boot();
     const src = t.se.authoredSource(t.el('b'), 'padding', '');
-    expect(src).toMatchObject({ selector: '#b.card', value: '6px', media: '@media (min-width: 1px)' });
+    // The @media winner is reported as "overridden at", not as the rule the base edit replaces.
+    expect(src).toMatchObject({ selector: '.card', value: '4px', media: '' });
   });
 
   it('a value from the style attribute is named as such', async () => {
@@ -739,7 +740,7 @@ describe('Inspect: authored source for states, and when none exists', () => {
     const src = t.se.authoredSource(t.el('a'), 'opacity', '', ':hover');
     expect(src).toMatchObject({ selector: '', none: true });
     const w = t.se.authoredSource(t.el('b'), 'padding', '', ':active');
-    expect(w).toMatchObject({ selector: '#b.card', base: true });
+    expect(w).toMatchObject({ selector: '.card', base: true, media: '' });
   });
 
   it('a property no rule sets is reported as such', async () => {

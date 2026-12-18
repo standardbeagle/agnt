@@ -2423,7 +2423,7 @@
     // Fit the outer sheet first, then any menu anchored inside it.
     panel._syncMenus = function() {
       Array.prototype.forEach.call(panel.querySelectorAll('[data-menu-mode]'), function(menu) {
-        if (menu.dataset.uiKit === 'popover') fitSheet(menu, content.getBoundingClientRect());
+        if (menu.dataset.uiKit === 'popover' && menu.dataset.menuMode === 'sheet') fitSheet(menu, content.getBoundingClientRect());
         else if (menu._anchorEl && panel.contains(menu._anchorEl)) placeMenu(menu._anchorEl, menu, panel);
         else if (menu._closeMenu) menu._closeMenu();
       });

@@ -239,7 +239,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	  function inSheet(node) {
 	    if (!node) return false;
 	    const r = node.getBoundingClientRect(), body = node.closest('[data-popover-scroll]').getBoundingClientRect();
-	    return r.height > 0 && r.top >= body.top && r.bottom <= body.bottom;
+	    // Scroll offsets are whole pixels; a fractional layout can leave 1px over.
+	    return r.height > 0 && r.top >= body.top - 1 && r.bottom <= body.bottom + 1;
 	  }
 	  function target(selector) {
 	    q('[data-edit-target]').click();
