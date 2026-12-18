@@ -377,3 +377,48 @@ func captureLibraryView(t *testing.T, view, out string) {
 	require.NoError(t, cdp.Run(ctx, cdp.FullScreenshot(&full, 80)))
 	require.NoError(t, os.WriteFile(filepath.Join(out, "library-full.jpg"), full, 0o644))
 }
+
+// Tailwind v4 compiles every hover: variant inside @media (hover: hover). The
+// crawl's Chrome must report a hovering pointer, or the forced :hover capture
+// never sees those rules (CSS state graph S0, TestS0_TailwindV4Compiled).
+func TestDesignLib_CapturesTailwindV4HoverVariant_RealChrome(t *testing.T) {
+	designSkipIfNoBrowser(t)
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	_, c := designDaemon(t, &lib, &site)
+	fixture := filepath.Join("..", "coverage", "designlib", "testdata", "s0", "tailwind")
+	backend := httptest.NewServer(http.FileServer(http.Dir(fixture)))
+	t.Cleanup(backend.Close)
+	dir := normalizePath(t.TempDir())
+	attachProjectSession(t, c, dir)
+	_, err := c.ProxyStart("tailwind", backend.URL, 0, 0, dir)
+	require.NoError(t, err)
+	scope := protocol.DirectoryFilter{Directory: dir}
+
+	_, err = c.DesignLibrary("CRAWL", scope, map[string]interface{}{"max_pages": 2})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		status, err := c.DesignLibrary("STATUS", scope, nil)
+		require.NoError(t, err)
+		return !status["crawl"].(map[string]interface{})["running"].(bool)
+	}, 2*time.Minute, 500*time.Millisecond)
+
+	sumAny, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "all"})
+	require.NoError(t, err)
+	raw, _ := json.Marshal(sumAny["library"])
+	var s designlib.Summary
+	require.NoError(t, json.Unmarshal(raw, &s))
+
+	var seen []string
+	for _, family := range s.Components {
+		for _, v := range family.Variants {
+			h, ok := v.States["hover"]
+			seen = append(seen, fmt.Sprintf("%s/%s base=%s hover=%s", family.Name, v.Name, v.Style.BG, h.BG))
+			if ok && h.BG != "" && h.BG != v.Style.BG {
+				return
+			}
+		}
+	}
+	t.Fatalf("no component captured the hover:bg-blue-700 background; variants: %v", seen)
+}

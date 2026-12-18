@@ -523,9 +523,26 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 		"view":   base + designlib.ViewPath}, nil
 }
 
+// crawlMouseBlinkSettings makes headless Chrome report a fine pointer that can
+// hover. Without it headless Chrome matches (hover: none) and (pointer: none),
+// so no rule inside @media (hover: hover) ever applies: every Tailwind v4
+// hover: and group-hover: variant is compiled that way, and the forced :hover
+// capture saw none of them (CSS state graph S0, TestS0_TailwindV4Compiled).
+const crawlMouseBlinkSettings = "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+
+// designBrowserFlags is the crawl guard's flags plus the mouse settings.
+func designBrowserFlags(pins map[string]string) map[string]string {
+	flags := crawlBrowserFlags(pins)
+	if flags == nil {
+		flags = map[string]string{}
+	}
+	flags["blink-settings"] = crawlMouseBlinkSettings
+	return flags
+}
+
 func newCrawlBrowser(profile string, pins crawlsafe.Pins) *chromedp.AutomationSession {
 	return chromedp.NewSession(chromedp.SessionConfig{
-		UserDataDir: profile, ExtraFlags: crawlBrowserFlags(pins.Preferred()), ID: "design-library", URL: "about:blank", Headless: true,
+		UserDataDir: profile, ExtraFlags: designBrowserFlags(pins.Preferred()), ID: "design-library", URL: "about:blank", Headless: true,
 		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
 		NoSandbox:  os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1",
 		Timeout:    designNavTimeout,

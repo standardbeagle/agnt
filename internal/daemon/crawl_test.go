@@ -100,6 +100,10 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	require.Empty(t, stopped)
 	require.Equal(t, "wss://api.test/socket", blocked[len(blocked)-1])
 	require.Equal(t, "MAP api.test 127.0.0.2, MAP app.test [::1]", crawlBrowserFlags(map[string]string{"api.test": "127.0.0.2", "app.test": "::1"})["host-resolver-rules"])
+	flags := designBrowserFlags(map[string]string{"api.test": "127.0.0.2"})
+	require.Equal(t, "MAP api.test 127.0.0.2", flags["host-resolver-rules"])
+	require.Equal(t, "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4", flags["blink-settings"])
+	require.Equal(t, crawlMouseBlinkSettings, designBrowserFlags(nil)["blink-settings"])
 }
 
 func TestCrawlSafetyDaemon_RefusesUnmanagedPort(t *testing.T) {

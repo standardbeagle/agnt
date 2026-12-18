@@ -127,7 +127,8 @@ func TestCrawlDispositionErrors(t *testing.T) {
 }
 
 func TestCrawlBrowserLaunchPins(t *testing.T) {
-	require.Empty(t, newCrawlBrowser("", nil).Config().ExtraFlags)
+	// No pins: no resolver rules, only the mouse settings every crawl launches with.
+	require.Equal(t, map[string]string{"blink-settings": crawlMouseBlinkSettings}, newCrawlBrowser("", nil).Config().ExtraFlags)
 	s := newCrawlBrowser("", crawlsafe.Pins{"app.test": {"::1", "127.0.0.2"}})
 	require.Equal(t, "MAP app.test 127.0.0.2", s.Config().ExtraFlags["host-resolver-rules"])
 }
