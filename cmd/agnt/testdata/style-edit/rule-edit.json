@@ -38,6 +38,8 @@
   "changes": [
     {
       "property": "padding",
+      "overriddenCount": 1,
+      "overriddenBy": [{"element":"#c6","selector":"#c6","sheet":"/styles.css"}],
       "scope": "",
       "original": "4px",
       "current": "20px",

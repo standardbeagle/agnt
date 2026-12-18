@@ -5,7 +5,8 @@ style-edit: #button
   gap: 0px → 8px (@media (min-width: 768px))
     applies: only @media (min-width: 768px) — the md: variant class covers it
     source: add class md:gap-2 on this element (Tailwind utility; .md\:gap-2 sets gap: 8px). Edit the class in the markup, not the stylesheet
-  padding: 16px → 24px (base style)
+  padding: 1rem → 24px (base style)
+    now: 16px
     rule: .p-4 (inside @layer components) (inside @supports (display: grid)) sets padding: 1rem
     source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   margin: 0px → 24px (base style)

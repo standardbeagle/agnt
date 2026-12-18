@@ -55,12 +55,13 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
   }
 
   function ranges(element, property) {
-    var unknownSize = false;
+    var unknownSize = false, unknownQuery = false;
     var edges = [0], queries = [], entries = [], byLabel = Object.create(null);
-    host.widthRules(element, property, entries, function(label) {
+    var incomplete = host.widthRules(element, property, entries, function(label) {
       if (label in byLabel) return;
       var q = byLabel[label] = parse(label);
       if (!q) {
+        unknownQuery = true;
         if (initialSize === null && /\dr?em\b/i.test(label)) unknownSize = true;
         return;
       }
@@ -84,24 +85,34 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
       var candidates = queries.filter(contains);
       var scope = source || (candidates.length ? candidates[0].label : '');
       return { lo: lo, hi: hi, text: text(lo, hi), source: source || 'Base', scope: scope,
-        value: winner && winner.value, base: base, winner: winner };
+        uncertain: !!incomplete || unknownQuery, value: winner && winner.value, base: base, winner: winner };
     });
   }
 
   function annotate(ch, el) {
     delete ch.widths;
     delete ch.overriddenAt;
+    delete ch.hiddenBase;
     if (/^@media /.test(ch.scope)) {
       var q = parse(ch.scope);
       if (q) ch.widths = q.text;
     } else if ((!ch.scope || ch.scope === 'inline') && el && el.isConnected) {
       var overrides = [];
-      ranges(el, ch.property).forEach(function(r) {
+      var list = ranges(el, ch.property);
+      var width = parseFloat(ch.renderedAt);
+      var covered = list.length > 0;
+      list.forEach(function(r) {
+        if (r.uncertain || !r.base || !r.winner || !r.winner.media || (ch.rule && r.base.rule !== ch.rule)) covered = false;
+        if (ch.renderedAt === width + 'px' && width >= r.lo && width <= r.hi &&
+            !r.uncertain && r.winner && r.winner.media && r.value === ch.original) {
+          ch.renderedAt += ' from ' + r.source;
+        }
         if (!r.winner || !r.winner.media || (ch.rule && (!r.base || r.base.rule !== ch.rule))) return;
         var prev = overrides[overrides.length - 1];
         if (prev && prev.hi + 1 === r.lo && prev.source === r.source) prev.hi = r.hi;
         else overrides.push(r);
       });
+      if (covered) ch.hiddenBase = true;
       if (overrides.length) ch.overriddenAt = overrides.map(function(r) {
         return text(r.lo, r.hi) + ' by ' + r.source;
       }).join(', ');

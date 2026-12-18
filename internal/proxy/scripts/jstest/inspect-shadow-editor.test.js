@@ -357,10 +357,11 @@ describe('E2a: open guard and emit guard refusals', () => {
     expect(notice.textContent).toBe('this property cannot be previewed on this element');
   });
 
-  it('a transition on the property does not refuse the editor: the probe pauses transitions and restores the inline style', async () => {
+  it.each(['box-shadow 1s ease', 'opacity 1s ease 0s'])('a transition on the property preserves exact inline style for %s', async transition => {
     const t = await boot();
     const el = t.el('a');
-    el.setAttribute('style', 'transition: box-shadow 1s ease; color: red');
+    const text = 'transition: ' + transition + ';  color:red';
+    el.setAttribute('style', text);
     const before = el.style.cssText;
     // Model a running transition: while transition-property is not none,
     // a write to box-shadow still reads the start value.
@@ -388,6 +389,7 @@ describe('E2a: open guard and emit guard refusals', () => {
     t.se.open(el);
     await tick(10);
     expect(probedWithTransitions).toBe(0);
+    expect(el.getAttribute('style')).toBe(text);
     expect(t.shadowBtn('box-shadow')).not.toBeNull();
     expect(t.row('box-shadow').querySelector('[data-shadow-notice]')).toBeNull();
     expect(el.style.cssText).toBe(before);

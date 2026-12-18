@@ -6,6 +6,7 @@ style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
   padding: 4px → 20px
+    not applied on: #c6 (#c6 wins, /styles.css)
     token: the new value equals var(--space-5) (20px, :root in /tokens.css), var(--pad) (20px, :root in /tokens.css) and var(--spacing) (20px, :root in /tokens.css); pick the one that names this use
     rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid)) sets padding: 4px
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map

@@ -3992,6 +3992,12 @@
   }
 
   function appendChangeNotes(lines, sc) {
+    var losses = sc.overriddenBy || [];
+    losses.forEach(function(loss) {
+      lines.push('    not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
+    });
+    if (sc.overriddenCount > losses.length) lines.push('    not applied on: ' + (sc.overriddenCount - losses.length) + ' more');
+    if (sc.hiddenBase) lines.push('    hidden: the page overrides this base value at every width it defines; change the breakpoint values instead (or as well)');
     appendToken(lines, sc.token);
     appendGridAreas(lines, sc);
     appendClipDescription(lines, sc);
@@ -4095,7 +4101,13 @@
       var scope = sc.scope || 'inline';
       var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
       var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
-      lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + suffix + how);
+      var src = sc.source;
+      var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
+        (!src.media || src.media === scope) && (!src.container || src.container === scope) && src.value || sc.original;
+      lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + sc.current + suffix + how);
+      var rendered = sc.rendered || sc.original;
+      if (rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
+      if (sc.resize === 'resize' && sc.box) lines.push('    box: ' + sc.box);
       if (sc.fixedNote) {
         lines.push('    ' + sc.fixedNote);
       }
@@ -4198,11 +4210,6 @@
         lines.push('  rule: ' + topWhere);
       }
     }
-    var losses = d.overriddenBy || [];
-    losses.forEach(function(loss) {
-      lines.push('  not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
-    });
-    if (d.overriddenCount > losses.length) lines.push('  not applied on: ' + (d.overriddenCount - losses.length) + ' more');
     if (d.members && d.members.length > 0) {
       lines.push('  members (' + d.members.length + '):');
       for (var mi = 0; mi < d.members.length; mi++) {

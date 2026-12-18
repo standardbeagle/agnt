@@ -1338,7 +1338,7 @@ describe('Edit target', () => {
     expect(t.panel().querySelector('[data-target-popover]').textContent).toContain('#c6 wins');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
     expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
-      overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}});
+      changes:[{property:'padding',overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
   });
 
   it('creates one preview rule, undoes declarations separately and places it after the winner', async () => {
@@ -1408,7 +1408,7 @@ describe('Target resolution', () => {
     expect(findCardRule(t.win).style.padding).toBe('4px');
     t.panel().querySelector('[data-rule-utility-accept]').click();
     expect(findCardRule(t.win).style.padding).toBe('25px');
-    expect(t.se.attachChanges().overriddenBy).toMatchObject([
+    expect(t.se.attachChanges().changes[0].overriddenBy).toMatchObject([
       {element:'#c3',selector:'inline style'}, {element:'#c6',selector:'#c6'}
     ]);
     t.panel().querySelector('[data-edit-target]').click();
@@ -1430,11 +1430,11 @@ describe('Target resolution', () => {
     expect(choices.map(b => b.textContent)).toContain('.product');
     choices.find(b => b.textContent === '.card').click();
     t.se.editProperty('padding', '20px');
-    expect(t.se.attachChanges().overriddenCount).toBe(22);
+    expect(t.se.attachChanges().declarations[0].overriddenCount).toBe(22);
     t.el('lead').nextElementSibling.classList.remove('blocked');
     attach(t);
-    expect(t.attached[0].data.overriddenCount).toBe(21);
-    expect(t.attached[0].data.overriddenBy).toHaveLength(20);
+    expect(t.attached[0].data.declarations[0].overriddenCount).toBe(21);
+    expect(t.attached[0].data.declarations[0].overriddenBy).toHaveLength(20);
     expect(t.attached[0].data.placement).toContain('after .blocked');
   });
 });
@@ -1470,4 +1470,39 @@ it('closing the editor tells the palette the scope is back to base', async () =>
   expect(labels.at(-1)).toBe('@media (min-width: 1024px)');
   t.se.close();
   expect(labels.at(-1)).toBe('');
+});
+
+it('numbers inline blocks and repeated selectors inside a block', async () => {
+  const t = await boot('<style>.card:hover{padding:1px}</style><style>.card:hover{padding:2px}.card:hover{padding:3px}</style><style>body{margin:0}</style><div id="a" class="card"></div>');
+  expect(t.se.authoredSource(t.el('a'),'padding','',':hover').sheet).toBe('the 2nd <style> block in the page (of 3) (occurrence 2 of .card:hover in that block)');
+});
+
+it.each(['@layer utilities{.card{padding:4px}}','/*! tailwindcss */.card{padding:4px}'])('avoids generated placement for %s', async css => {
+  const t = await boot('<style>'+css+'</style><div id="a" class="card featured"></div>');
+  t.se.open(t.el('a'));
+  await tick();
+  typeTarget(t,'.card.featured');
+  t.se.editProperty('padding','20px');
+  expect(t.se.attachChanges().placement).toContain("project's own CSS file");
+});
+
+it('keeps separate winners for each new declaration', async () => {
+  const t = await boot('<style>#a{padding:4px!important}#b{margin:5px!important}</style><div id="a" class="card"></div><div id="b" class="card"></div>');
+  t.se.open(t.el('a'));
+  await tick();
+  typeTarget(t,'.card');
+  t.se.editProperty('padding','20px');
+  t.se.editProperty('margin','10px');
+  expect(t.se.attachChanges().declarations.map(d=>d.overriddenBy.map(o=>o.element))).toEqual([['#a'],['#b']]);
+});
+
+it('identifies repeated selectors in a linked sheet and avoids unverified placement', async () => {
+  const t = await boot('<style>.card{padding:1px}.card{padding:2px}</style><div id="a" class="card featured"></div>');
+  Object.defineProperty(t.win.document.styleSheets[0],'href',{value:new t.win.URL('/styles.css', t.win.location.href).href});
+  expect(t.se.authoredSource(t.el('a'),'padding','','').sheet).toBe('/styles.css (occurrence 2 of .card in that sheet)');
+  t.se.open(t.el('a'));
+  await tick();
+  typeTarget(t,'.card.featured');
+  t.se.editProperty('padding','20px');
+  expect(t.se.attachChanges().placement).toContain('could not be verified');
 });

@@ -511,7 +511,7 @@
       },
       wins: declarationWins, chooseWidth: chooseWidth,
       widthRules: function(el, prop, entries, visit) {
-        findWinningRuleForElement(el, prop, '', false, entries, visit);
+        return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
       ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
@@ -1140,7 +1140,7 @@
     }
     button.dataset.editTarget = target ? target.kind : 'elements';
     var name = !target ? 'Selected elements' : target.match ?
-      ruleLabel(target.match) + ' · ' + sheetLabel(target.match.sheet) : target.selector;
+      ruleLabel(target.match) + ' · ' + sheetLabel(target.match.sheet, target.match.rule) : target.selector;
     button.textContent = 'Target · ' + name + ' · ' + members.length +
       (members.length === 1 ? ' match' : ' matches') +
       (members.length > SELECTION_CAP ? ' · Only the first ' + SELECTION_CAP + ' outlined!' : '') +
@@ -1336,8 +1336,20 @@
 
   function placementText(evidence, map) {
     if (!evidence) return "no readable stylesheet styles these elements; put it with the component's styles";
+    var sheet = evidence.sheet;
+    var node = sheet.ownerNode || Array.prototype.find.call(document.querySelectorAll('style'), function(n) { return n.sheet === sheet; });
+    var scan = scanUtilities();
+    var info = scan.sheets.get(sheet);
+    if (evidence.generated || (info && info.marker) || scan.rules.some(function(ctx) {
+      return ctx.sheet === sheet && ctx.utilities;
+    }) || /tailwindcss|tailwind[.-]|\.generated\./i.test(sheet.href || (node && node.textContent))) {
+      return "in the project's own CSS file because the matching stylesheet contains generated or utility styles";
+    }
     var mapped = map && map.file && map.line;
-    var where = mapped ? map.file + ':' + map.line : sheetLabel(evidence.sheet);
+    if (!mapped && sheet.href) {
+      return "in the project's own CSS file because the matching stylesheet's source could not be verified";
+    }
+    var where = mapped ? map.file + ':' + map.line : sheetLabel(evidence.sheet, evidence.rule);
     return 'in ' + where + ' after ' + (mapped && map.selector || evidence.writtenSelector) +
       ' (the rule that styles these elements)' + (mapped ? ", from the stylesheet's source map" : '');
   }
@@ -3628,7 +3640,7 @@
             value: ruleStyle.getPropertyValue(cp).trim(),
             scopeElement: matchedEl,
             scopeSelector: scopeLabel(matchedEl),
-            definition: { selector: rule.selectorText, sheet: sheetLabel(rule.parentStyleSheet) },
+            definition: { selector: rule.selectorText, sheet: sheetLabel(rule.parentStyleSheet, rule) },
             depth: matchedAncestorIndex
           };
         }
@@ -4338,16 +4350,40 @@
       !!(node && node.hasAttribute && (node.hasAttribute('data-devtool') || node.hasAttribute('data-agnt')));
   }
 
-  function sheetLabel(sheet) {
+  function sheetLabel(sheet, rule) {
+    var label;
     if (sheet.href) {
       try {
         var u = new URL(sheet.href, document.baseURI);
-        return u.origin === location.origin ? u.pathname : u.href;
+        label = u.origin === location.origin ? u.pathname : u.href;
       } catch (e) {
-        return sheet.href;
+        label = sheet.href;
+      }
+    } else {
+      var blocks = Array.prototype.filter.call(document.querySelectorAll('style'), function(node) {
+        return node.sheet && !isAgntSheet({ ownerNode: node });
+      });
+      var position = blocks.map(function(node) { return node.sheet; }).indexOf(sheet) + 1;
+      if (!position) return 'an unidentified stylesheet';
+      var suffix = position % 100 >= 11 && position % 100 <= 13 ? 'th' :
+        (['th', 'st', 'nd', 'rd'][position % 10] || 'th');
+      label = blocks.length === 1 ? 'a <style> block in the page' :
+        'the ' + position + suffix + ' <style> block in the page (of ' + blocks.length + ')';
+    }
+    if (!rule || !rule.selectorText) return label;
+    var same = [];
+    function collect(list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].selectorText === rule.selectorText) same.push(list[i]);
+        if (list[i].cssRules) collect(list[i].cssRules);
       }
     }
-    return 'a <style> block in the page';
+    collect(sheet.cssRules);
+    if (same.length > 1 && same.indexOf(rule) >= 0) {
+      label += ' (occurrence ' + (same.indexOf(rule) + 1) + ' of ' + rule.selectorText +
+        (sheet.href ? ' in that sheet)' : ' in that block)');
+    }
+    return label;
   }
 
   // authoredSource finds the declaration that sets `property` on `element`
@@ -5069,7 +5105,7 @@
       return { none: true, unreadable: walkInfo.unreadable };
     }
     best.unreadable = walkInfo.unreadable;
-    best.sheetName = sheetLabel(best.sheet);
+    best.sheetName = sheetLabel(best.sheet, best.rule);
     return best;
   }
 
@@ -5177,7 +5213,7 @@
       candidates.push({
         rule: ctx.rule,
         sheet: ctx.sheet,
-        sheetName: sheetLabel(ctx.sheet),
+        sheetName: sheetLabel(ctx.sheet, ctx.rule),
         selector: ctx.writtenSelector,
         writtenSelector: ctx.writtenSelector,
         resolvedSelector: baseSel,
@@ -5610,7 +5646,7 @@
   function buildRuleSourceSnapshot(ruleMatch, property, origVal, origPrio) {
     var src = {
       selector: ruleMatch.selector || ruleMatch.writtenSelector || '',
-      sheet: ruleMatch.sheetName || (ruleMatch.sheet ? sheetLabel(ruleMatch.sheet) : ''),
+      sheet: ruleMatch.sheetName || (ruleMatch.sheet ? sheetLabel(ruleMatch.sheet, ruleMatch.rule) : ''),
       media: ruleMatch.media || '',
       container: ruleMatch.container || '',
       value: origVal || '',
@@ -5879,7 +5915,7 @@
         unreadable: re.unreadable,
         rule: rule,
         sheet: loc.sheet,
-        sheetName: sheetLabel(loc.sheet),
+        sheetName: sheetLabel(loc.sheet, rule),
         selector: ruleMatch.selector || writtenSel,
         writtenSelector: writtenSel,
         resolvedSelector: resolvedSel,
@@ -6626,7 +6662,7 @@
         if (index) line.style.textDecoration = 'line-through';
         line.textContent = item.selector + ' { ' + (item.via || property) + ': ' + item.value +
           (item.important ? ' !important' : '') + ' }' +
-          (item.sheet ? '\n' + sheetLabel(item.sheet) : '') +
+          (item.sheet ? '\n' + sheetLabel(item.sheet, item.rule) : '') +
           (item.conditionText ? ' ' + item.conditionText : '') +
           (item.from ? '\ninherited from ' + item.from : '');
         if (eligible) {
@@ -6975,7 +7011,6 @@
         var src = null;
         if (k !== 'transform' || (info.before && info.before.transform && info.before.transform !== 'none')) {
           try { src = label === 'inline' ? authoredSourceFor(el, k) : authoredSource(el, k, '', label); } catch (e) { src = null; }
-          if (src && src.selector && !src.base && src.value && label !== 'inline') orig = src.value;
         }
         ledger.originalValues[key] = {
           value: orig, scopeElement: el, inline: '', source: src, resize: true,
@@ -6983,6 +7018,7 @@
           scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
         };
       }
+      var box = /^(width|height)$/.test(k) ? rowStyle(visualTarget(el)).boxSizing || 'unknown' : '';
       var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k));
       var fixedNote = info.fixedNotes && info.fixedNotes[k] ? String(info.fixedNotes[k]) : '';
       var found = false;
@@ -6994,6 +7030,7 @@
           // Successive drags share one queued change. Describe its first
           // value and final preview, including an earlier switch to px.
           var queued = ledger.changes[c];
+          if (box) queued.box = box;
           if (k !== 'transform' && (fixedNote || queued.fixedNote)) {
             queued.fixedNote = k + ' was ' + queued.original +
               (/px$/i.test(queued.current) ? ', now ' + queued.current + ' fixed' : ', kept as ' + queued.current);
@@ -7009,6 +7046,7 @@
           current: info.props[k], token: token, source: ledger.originalValues[key].source,
           resize: info.kind || 'resize'
         };
+        if (box) entry.box = box;
         if (fixedNote) entry.fixedNote = fixedNote;
         ledger.changes.push(entry);
       }
@@ -7143,7 +7181,7 @@
       var key = props[j] + '|' + label;
       if (ledger.originalValues[key]) {
         var o = ledger.originalValues[key];
-        snap.originals[key] = { value: o.value, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
+        snap.originals[key] = { value: o.value, rendered: o.rendered, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
           gridDeclarations: o.gridDeclarations, resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
       }
     }
@@ -7697,7 +7735,10 @@
             source: authoredSource(el, property, '', label)
           };
           var ss0 = ledger.originalValues[skey].source;
-          if (ss0 && ss0.selector && !ss0.base && ss0.value) ledger.originalValues[skey].value = ss0.value;
+          if (ss0 && ss0.selector && !ss0.base && ss0.value && !ss0.via) {
+            ledger.originalValues[skey].rendered = ledger.originalValues[skey].value;
+            ledger.originalValues[skey].value = ss0.value;
+          }
         }
         var prevScopedShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
           ? cloneEditorModel(opts.prevShadowModel)
@@ -8127,7 +8168,10 @@
       };
       // The page's own :hover (or @media) value is what this edit replaces.
       var ss0 = state.originalValues[key].source;
-      if (ss0 && ss0.selector && !ss0.base && ss0.value) state.originalValues[key].value = ss0.value;
+      if (ss0 && ss0.selector && !ss0.base && ss0.value && !ss0.via) {
+        state.originalValues[key].rendered = state.originalValues[key].value;
+        state.originalValues[key].value = ss0.value;
+      }
     }
     var prevScopedFontNote = '';
     var prevScopedTracksNote = '';
@@ -15502,7 +15546,13 @@
     props.forEach(function(p, index) {
       if (matches.indexOf(p) === -1 && touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
     });
-    if (keep.length === props.length) return function() {};
+    var originalStyle = element.getAttribute('style');
+    function restoreStyle() {
+      if (element.getAttribute('style') === originalStyle) return;
+      if (originalStyle === null) element.removeAttribute('style');
+      else element.setAttribute('style', originalStyle);
+    }
+    if (keep.length === props.length) return restoreStyle;
 
     var computed = rowStyle(element);
     var fields = ['property'];
@@ -15515,7 +15565,7 @@
       if (!value && field !== 'property') return;
       var list = splitSelectorList(value);
       changes.push({
-        name: name, old: style.getPropertyValue(name), priority: style.getPropertyPriority(name),
+        name: name,
         next: keep.length ? keep.map(function(index) { return list[index % list.length].trim(); }).join(', ') : 'none'
       });
     });
@@ -15523,10 +15573,7 @@
     return function() {
       // Flush the restored target before re-enabling its transition.
       try { rowStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
-      changes.forEach(function(c) {
-        if (c.old) style.setProperty(c.name, c.old, c.priority);
-        else style.removeProperty(c.name);
-      });
+      restoreStyle();
     };
   }
 
@@ -21090,18 +21137,27 @@
 
   function annotateWidths() {
     var api = extensions.widths;
-    if (!api) return;
     allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(ledger) {
-      ledger.changes.forEach(function(ch) { api.annotate(ch, ledger.element); });
+      ledger.changes.forEach(function(ch) {
+        var saved = ledger.originalValues[ch.property + '|' + ch.scope];
+        if (saved && saved.rendered) ch.rendered = saved.rendered;
+        var source = ch.source;
+        if (!ch.renderedAt && source && source.value && !source.base && !source.via &&
+            source.value !== (ch.rendered || ch.original)) {
+          ch.renderedAt = (ch.seenAt || window.innerWidth) + 'px';
+        }
+        if (api) api.annotate(ch, ledger.element);
+      });
     });
+    if (!api) return;
     pendingRuleEdits().forEach(function(re) {
       api.annotate(re, re.members[0]);
       // A shared rule can lose at different widths for different members.
       if (re.overriddenAt && re.members.some(function(el) {
         var check = { property: re.property, rule: re.rule };
         api.annotate(check, el);
-        return check.overriddenAt !== re.overriddenAt;
-      })) delete re.overriddenAt;
+        return check.overriddenAt !== re.overriddenAt || check.hiddenBase !== re.hiddenBase;
+      })) { delete re.overriddenAt; delete re.hiddenBase; }
     });
     if (state.frameClient) state.frameClient.syncedChanges.forEach(function(ch) {
       if (!ch.widths) api.annotate(ch);
@@ -21330,7 +21386,7 @@
     if (!src) return '';
     if (src.selector) {
       return [
-        src.selector,
+        src.selector, src.value || '',
         src.nestedIn || '',
         src.sheet || '',
         src.media || '',
@@ -21371,7 +21427,7 @@
       ch.fontNote || '',
       ch.tracksNote || '',
       ch.threeDNote || '',
-      ch.overriddenAt || '',
+      ch.overriddenAt || '', ch.hiddenBase || '', ch.rendered || '', ch.renderedAt || '', ch.box || '',
       ch.seenAt ? String(ch.seenAt) : '',
       ch.overridesRuleEdit || '',
       ch.overridesRuleSelector || '',
@@ -21525,7 +21581,6 @@
         if (matches.length) {
           var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, []);
           re.losingMembers = checked.losing;
-          describeLosses(re);
           effectiveSnaps = checked.effective.map(function(el) { return { element: el, selector: safeGenerateSelector(el) }; });
         }
       } else if (runToggleAtAttach) {
@@ -21579,14 +21634,13 @@
           matches: allMatched.length || re.matches || effectiveSnaps.length,
           newRule: re.kind === 'new-rule',
           evidence: re.evidence,
-          overrides: new Map(),
           memberSnaps: [],
           memberEls: [],
           changes: []
         };
         groups.push(grp);
       }
-      (re.overrides || []).forEach(function(loss, i) { grp.overrides.set(re.losingMembers[i], loss); });
+      describeLosses(re);
       if (grp.newRule) {
         effectiveSnaps = queryPageElements(re.resolvedSelector).slice(0, 20).map(function(el) {
           return { element: el, selector: safeGenerateSelector(el) };
@@ -21607,7 +21661,8 @@
         current: re.current,
         token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
         fontNote: re.fontNote, tracksNote: re.tracksNote, layersOff: re.layersOff, threeDNote: re.threeDNote,
-        widths: re.widths, overriddenAt: re.overriddenAt, seenAt: re.seenAt,
+        overriddenBy: re.overrides.slice(0, 20), overriddenCount: re.overrides.length,
+        hiddenBase: re.hiddenBase, widths: re.widths, overriddenAt: re.overriddenAt, seenAt: re.seenAt,
         source: re.source, sourceMap: re.sourceMap
       });
       included.push(re);
@@ -21617,8 +21672,6 @@
     for (var ai = 0; ai < groups.length; ai++) {
       var g = groups[ai];
       var cc = g.changes.length;
-      var overrides = [];
-      g.overrides.forEach(function(loss) { if (overrides.length < 20) overrides.push(loss); });
       var block = {
         type: g.newRule ? 'style-new-rule' : 'style-rule-edit',
         scope: g.scope,
@@ -21628,15 +21681,13 @@
         source: g.source,
         matches: g.matches,
         unreadable: g.unreadable,
-        members: g.memberSnaps,
-        overriddenBy: overrides,
-        overriddenCount: g.overrides.size
+        members: g.memberSnaps
       };
       if (g.newRule) {
         delete block.source;
         block.declarations = g.changes.map(function(ch) {
           var declaration = { property: ch.property, current: ch.current, scope: ch.scope };
-          ['widths', 'seenAt', 'token', 'fontNote', 'tracksNote', 'layersOff', 'threeDNote'].forEach(function(key) {
+          ['overriddenBy', 'overriddenCount', 'widths', 'seenAt', 'token', 'fontNote', 'tracksNote', 'layersOff', 'threeDNote'].forEach(function(key) {
             if (ch[key]) declaration[key] = ch[key];
           });
           return declaration;
@@ -22536,9 +22587,10 @@
           ? String(change.original).trim()
           : getComputedStyle(targetEl).getPropertyValue(property).trim();
         var sSrc = authoredSource(targetEl, property, '', scope);
-        if (sSrc && sSrc.selector && !sSrc.base && sSrc.value) origScoped = sSrc.value;
+        var rendered = origScoped;
+        if (sSrc && sSrc.selector && !sSrc.base && sSrc.value && !sSrc.via) origScoped = sSrc.value;
         ledger.originalValues[key] = {
-          value: origScoped,
+          value: origScoped, rendered: rendered,
           scopeElement: targetEl,
           inline: '',
           source: sSrc

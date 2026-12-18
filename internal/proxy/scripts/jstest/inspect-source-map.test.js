@@ -26,6 +26,7 @@ const sheet = (url, css = '.x{padding:2px}') => css + '/*# sourceMappingURL=' + 
 async function boot(css, classes = 'x') {
   rt = bootLayout('<!doctype html><style id="css">' + css + '</style><div id="a" class="' + classes + '">A</div>', false);
   rt.win.document.documentElement.style.fontSize = '16px';
+  rt.win.TextDecoder = TextDecoder;
   rt.win.matchMedia = () => ({ matches: true });
   rt.win.eval(shipped('style-editor-ext-source.js'));
   const api = await rt.se._loadExtension('source');
@@ -404,15 +405,16 @@ it('cancels an oversized stylesheet stream without a content length', async () =
   expect(cancel).toHaveBeenCalledOnce();
 });
 
-it('computes v4 spacing inside the shadow mount and removes the probe', async () => {
-  const {win,root,map,el} = await boot(':root{--tw-x:0;--spacing:.25rem}@layer utilities{.p-4{padding:calc(var(--spacing) * 4)}.p-6{padding:calc(var(--spacing) * 6)}}','p-4');
+it('computes v4 spacing under the themed ancestor and removes the probe', async () => {
+  const {win,map,el} = await boot(':root{--tw-x:0;--x:.25rem}@layer utilities{.p-4{padding:calc(var(--x) * 4)}.p-6{padding:calc(var(--x) * 6)}}','p-4');
   const computed = win.getComputedStyle;
+  el.parentElement.style.setProperty('--x','4px');
   let probe;
   // jsdom has no layer cascade or computed calc lengths.
   win.getComputedStyle = node => {
-    if (node.parentNode === root && node.style.padding.includes('--spacing')) {
+    if (node !== el && node.parentNode === el.parentNode && node.style.padding.includes('--x')) {
       probe = node;
-      return {getPropertyValue:()=> '24px'};
+      return {getPropertyValue:()=> parseFloat(node.parentNode.style.getPropertyValue('--x')) * 6 + 'px'};
     }
     if (node === el && node.className === 'p-6') return {0:'padding',length:1,getPropertyValue:()=> '24px'};
     if (node === el) return {0:'padding',length:1,getPropertyValue:()=> node.style.padding};
@@ -420,7 +422,7 @@ it('computes v4 spacing inside the shadow mount and removes the probe', async ()
   };
   el.style.padding = '24px';
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
-  expect(probe.style.cssText).toContain('contain: strict');
+  expect(probe.style.display).toBe('none');
   expect(probe.isConnected).toBe(false);
 });
 
@@ -744,4 +746,52 @@ it('allows unrelated sibling selectors in a long list', async () => {
   const {map,el} = await boot(layer+'</style><style>[class~="other"] ~ .badge{color:red}', 'p-4');
   el.insertAdjacentHTML('afterend','<i></i>'.repeat(51));
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+});
+
+it('reads UTF-8 source content and rejects malformed bytes', async () => {
+  const data = inline({...raw,sourcesContent:['\n  .café { padding: 2px }']});
+  const {map,el} = await boot(sheet(data));
+  expect(map().selector).toBe('.café');
+  el.ownerDocument.querySelector('#css').textContent = sheet('data:application/json;base64,/w==');
+  expect(map().reason).toContain('UTF-8');
+});
+
+it('refuses an unresolved percentage and removes the probe', async () => {
+  const {map,el} = await boot('/*! tailwindcss */.p-4{padding:16px}.half{padding:50%}', 'p-4');
+  const before = el.parentNode.innerHTML;
+  expect(map().reason).toContain('cannot resolve padding');
+  expect(el.parentNode.innerHTML).toBe(before);
+});
+
+it('restores the exact inline transition shorthand after class proof', async () => {
+  const {map,el,win} = await boot('/*! tailwindcss */.dim{opacity:0.5}.full{opacity:1}', 'dim');
+  const text = 'transition: opacity 1s ease 0s;  opacity:1';
+  el.setAttribute('style', text);
+  const computed = win.getComputedStyle;
+  let paused = false;
+  win.getComputedStyle = node => {
+    const style = computed(node);
+    if (node === el) {
+      if (el.style.transitionProperty === 'none') paused = true;
+      else style.transitionProperty = 'opacity';
+    }
+    return style;
+  };
+  map('opacity','1');
+  expect(paused).toBe(true);
+  expect(el.getAttribute('style')).toBe(text);
+});
+
+it('avoids placement at a mapped Tailwind directive without a layer or banner', async () => {
+  const data = inline({...raw,sources:['app.css'],sourcesContent:['\n  @tailwind utilities;']});
+  const {se,el,win,root,attached} = await boot(sheet(data), 'x featured');
+  se.open(el);
+  se.setScope(':hover');
+  root.querySelector('[data-edit-target]').click();
+  const input = root.querySelector('[data-target-selector]');
+  input.value = '.x.featured';
+  input.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Enter'}));
+  se.editProperty('padding','24px');
+  await se.attachStyleEdits();
+  expect(attached[0].placement).toContain("project's own CSS file");
 });

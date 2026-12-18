@@ -8,5 +8,6 @@ style-edit: #c1 (+2 more)
     rule: .card in /styles.css sets padding: 4px
     shared: that rule also styles 3 other element(s); the user changed only these 3. Keep the other elements as they are: give these 3 their own class or rule.
   width: auto → 240px (base style), resized with the handles
+    box: border-box
     was auto; now a fixed 240px
     rule: no base rule sets it; add one for this element

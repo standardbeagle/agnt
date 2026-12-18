@@ -234,11 +234,13 @@ Open **Target** below **Edit** to choose where the next property change goes.
   Each declaration includes the same notes as an individual edit,
   including matching tokens.
   When a source map identifies the file and line, Inspect includes them.
+  If the matching styles come from a generated sheet or utility layer,
+  Inspect suggests adding the rule to your project's own CSS file.
 
 The count covers every match. Inspect outlines up to 200 and checks all
 of them. A dashed amber outline means another declaration wins. Open
 **Target** to see which one. Your AI gets the count and up to 20 examples
-of overrides. Use **Selected elements** to resume individual edits.
+of overrides for each property. Use **Selected elements** to resume individual edits.
 
 ### Grid areas
 
@@ -472,7 +474,9 @@ to put the element back.
   the new size (or offset) to the element's changes, next to the typed ones,
   for the state or width you are editing. Nothing is sent until you attach;
   your assistant receives the changes in the order you made them, each
-  resize marked `resized with the handles`.
+  resize marked `resized with the handles`. The **box** line tells your AI
+  how to read the size. A `border-box` width includes padding and borders.
+  A `content-box` width excludes both.
 
 What your assistant receives for each element:
 
@@ -482,7 +486,8 @@ style-edit: html > body > main > section > h1
   font-weight: 800 → 600 (base style)
     rule: .hero-title in /styles.css sets font-weight: 800
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
-  color: rgb(138, 143, 152) → #1b2a4a (base style)
+  color: #8a8f98 → #1b2a4a (base style)
+    now: rgb(138, 143, 152)
     token: the new value equals var(--ink), a token named for this kind of property; write the token
     rule: .hero-title in /styles.css sets color: #8a8f98
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
@@ -490,6 +495,13 @@ style-edit: html > body > main > section > h1
 
 - **base style** means the change applies without a state or width condition.
   The **source** line suggests where to edit.
+- The old value comes from the declaration you changed when Inspect can
+  identify it. **now** shows what the browser rendered before the edit
+  when that differs. For example, a base size of `16px` may render as
+  `18px` at a wide breakpoint. **hidden** warns when breakpoint rules
+  override the base value across every width range.
+- With multiple inline stylesheets, Inspect numbers the page's `<style>`
+  blocks in order. It also numbers repeated selectors within a block.
 - **element** is what to search the source for: the tag, id, classes and text.
 - **rule** is the declaration the edit replaces: its selector, its stylesheet,
   any `@media` or `@container` around it, and the value as written (for

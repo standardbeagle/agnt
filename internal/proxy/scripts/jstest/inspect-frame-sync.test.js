@@ -1037,3 +1037,27 @@ it.each(['20px','medium'])('measures the initial font once for relative breakpoi
   expect(api.ranges(t.el('a'),'padding').map(r => r.lo)).toEqual(size === '20px' ? [0,768,800] : []);
   expect(calls).toBe(1);
 });
+
+it.each([['640',true,''],['639',false,''],['640',false,'@media (orientation: portrait){.card{font-size:12px}}']])(
+  'only reports hidden base with full coverage below %s (hidden %s)', async (edge,hidden,extra) => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', `
+    .card { font-size:16px }
+    ${extra}
+    @media (width < ${edge}px) { .card { font-size:14px } }
+    @media (min-width: 640px) { .card { font-size:18px } }
+    </style>`), {innerWidth:1440});
+  t.win.eval(shipped('style-editor-ext-widths.js'));
+  await t.se._loadExtension('widths');
+  t.se.open(t.el('a'));
+  // jsdom skips media rules in computed styles. Supply the active winner.
+  const computed = t.win.getComputedStyle;
+  t.win.getComputedStyle = node => {
+    const style = computed(node);
+    if (node === t.el('a') && !node.style.fontSize) style.fontSize = '18px';
+    return style;
+  };
+  t.se.editProperty('font-size','17px');
+  const change = t.se.attachChanges().changes[0];
+  expect(!!change.hiddenBase).toBe(hidden);
+  expect(change.renderedAt).toBe(extra ? '1440px' : '1440px from @media (min-width: 640px)');
+});

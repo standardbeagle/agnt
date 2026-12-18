@@ -47,6 +47,7 @@
       "original": "auto",
       "current": "240px",
       "resize": "resize",
+      "box": "border-box",
       "fixedNote": "was auto; now a fixed 240px",
       "source": {
         "selector": "",

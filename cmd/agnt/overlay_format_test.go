@@ -105,7 +105,7 @@ func TestFormatProxyEventText_DesignEditDispatches(t *testing.T) {
 		"oid":             "oid-3",
 		"deltas":          map[string]string{"width": "320px", "height": "200px"},
 		"computed_before": map[string]string{"width": "300px", "height": "180px"},
-		"computed_after":  map[string]string{"width": "320px", "height": "200px"},
+		"computed_after":  map[string]string{"width": "320px", "height": "200px", "boxSizing": "border-box"},
 		"metadata":        map[string]interface{}{"tag": "section", "id": "hero"},
 	})
 	result := formatProxyEventText(event, nil)
@@ -113,6 +113,7 @@ func TestFormatProxyEventText_DesignEditDispatches(t *testing.T) {
 	assertContains(t, result, "Geometry Edit")
 	assertContains(t, result, "width: 320px")
 	assertContains(t, result, "300px → 320px")
+	assertContains(t, result, "**Box:** border-box")
 	assertContains(t, result, "oid-3")
 }
 
@@ -330,8 +331,8 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 
 	assertContains(t, result, "style-edit: html > body > main > section > h1")
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
-	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (base style)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
-	assertContains(t, result, "    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
+	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "  font-size: 50px → 44px (base style)\n    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
 	assertContains(t, result, "    rule: not found in the page's readable stylesheets (2 cross-origin sheet(s) could not be read)")
 	if strings.Contains(result, "applies: only") {
 		t.Errorf("base (base style) edits must not carry a scope line: %q", result)

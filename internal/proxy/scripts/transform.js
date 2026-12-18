@@ -898,7 +898,7 @@
       oid: oid,
       deltas: deltas,
       computedBefore: d.before,
-      computedAfter: { width: cs.width, height: cs.height },
+      computedAfter: { width: cs.width, height: cs.height, boxSizing: cs.boxSizing },
       sources: d.sources,
       tokens: sizeTokens(deltas, d.dimCandidates),
       scope: scope,

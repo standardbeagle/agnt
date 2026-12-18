@@ -873,6 +873,9 @@ func formatDesignEditText(event ProxyEvent) string {
 	// What the element is, and the authored rules the drag replaces: the AI
 	// edits those rules rather than searching from a tag path.
 	var extra strings.Builder
+	if box := data.ComputedAfter["boxSizing"]; box != "" {
+		extra.WriteString("**Box:** " + box + "\n")
+	}
 	if len(data.Metadata.Classes) > 0 || data.Metadata.Text != "" {
 		el := &styleElement{Tag: data.Metadata.Tag, ID: data.Metadata.ID, Classes: data.Metadata.Classes, Text: data.Metadata.Text}
 		if len([]rune(el.Text)) > 80 {
@@ -1177,6 +1180,15 @@ func styleClassSelector(name string) string {
 }
 
 func appendChangeNotes(b *strings.Builder, ch styleChange) {
+	for _, loss := range ch.OverriddenBy {
+		fmt.Fprintf(b, "    not applied on: %s (%s wins, %s)\n", loss.Element, loss.Selector, loss.Sheet)
+	}
+	if n := ch.OverriddenCount - len(ch.OverriddenBy); n > 0 {
+		fmt.Fprintf(b, "    not applied on: %d more\n", n)
+	}
+	if ch.HiddenBase {
+		b.WriteString("    hidden: the page overrides this base value at every width it defines; change the breakpoint values instead (or as well)\n")
+	}
 	b.WriteString(tokenLine(ch))
 	appendGridAreas(b, ch.Property, ch.Current)
 	appendClipDescription(b, ch.Property, ch.Current)
@@ -1376,7 +1388,27 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		} else if scope == "inline" {
 			suffix = " (base style)"
 		}
-		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, ch.Original, ch.Current, suffix, how)
+		old := ch.Original
+		if src := ch.Source; ch.Kind != "revert" && src != nil && !src.Base &&
+			(src.Media == "" || src.Media == scope) && (src.Container == "" || src.Container == scope) &&
+			src.Via == "" && src.Value != "" {
+			old = src.Value
+		}
+		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, old, ch.Current, suffix, how)
+		rendered := ch.Rendered
+		if rendered == "" {
+			rendered = ch.Original
+		}
+		if rendered != "" && rendered != old {
+			b.WriteString("    now: " + rendered)
+			if ch.RenderedAt != "" {
+				b.WriteString(" at " + ch.RenderedAt)
+			}
+			b.WriteByte('\n')
+		}
+		if ch.Resize == "resize" && ch.Box != "" {
+			b.WriteString("    box: " + ch.Box + "\n")
+		}
 		if ch.FixedNote != "" {
 			b.WriteString("    " + ch.FixedNote + "\n")
 		}
@@ -1565,14 +1597,6 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		if source != nil && source.Selector != "" {
 			where := styleRuleLocation(source)
 			b.WriteString("  rule: " + where + "\n")
-		}
-	}
-	if re != nil {
-		for _, loss := range re.OverriddenBy {
-			fmt.Fprintf(&b, "  not applied on: %s (%s wins, %s)\n", loss.Element, loss.Selector, loss.Sheet)
-		}
-		if n := re.OverriddenCount - len(re.OverriddenBy); n > 0 {
-			fmt.Fprintf(&b, "  not applied on: %d more\n", n)
 		}
 	}
 	if len(members) > 0 {

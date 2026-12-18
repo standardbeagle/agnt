@@ -1,9 +1,11 @@
 style-new-rule: .card.featured (matches 2 elements; the user chose this selector)
   scope: @media (min-width: 768px)
   add: padding: 20px
+    not applied on: #c6 (#c6 wins, /styles.css)
     token: the new value equals var(--space-5), a token named for this kind of property; write the token
+  add: margin: 10px
+    not applied on: #c1 (inline style wins, style attribute)
   place: in src/components/Card.module.css:14 after .card (the rule that styles these elements), from the stylesheet's source map
-  not applied on: #c6 (#c6 wins, /styles.css)
   members (2):
     #c1 <div id="c1" class="card featured">
     #c6 <div id="c6" class="card featured">

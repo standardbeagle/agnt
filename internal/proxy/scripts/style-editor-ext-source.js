@@ -237,7 +237,12 @@
       if (raw.length > Math.ceil(limit / 3) * 4) fail(tooLarge);
       var binary = atob(raw);
       if (binary.length > limit) fail(tooLarge);
-      return parse(decodeURIComponent(escape(binary)));
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      var json;
+      try { json = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch (e) { fail('cannot decode source map as UTF-8'); }
+      return parse(json);
     }
 
     function parsed(key, css, url, base) {
@@ -273,15 +278,28 @@
       return true;
     }
 
-    function computedValue(prop, value) {
-      var root = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
-      if (!root || !root.host) return value;
-      var probe = document.createElement('div');
-      probe.style.cssText = 'position:absolute;visibility:hidden;contain:strict';
-      probe.style.setProperty(prop, value);
-      root.appendChild(probe);
-      try { return window.getComputedStyle(probe).getPropertyValue(prop) || value; }
-      finally { probe.remove(); }
+    function computedValue(el, prop, value) {
+      var parent = el.parentElement;
+      var reason = 'cannot resolve ' + prop + ': ' + value + ' in this element’s context';
+      if (!parent || !el.isConnected) fail(reason);
+      var probe = el.ownerDocument.createElement('div');
+      probe.style.cssText = 'display:none!important;transition:none!important;animation:none!important';
+      var computed = window.getComputedStyle(el);
+      if (prop !== 'font-size' && computed.fontSize) probe.style.setProperty('font-size', computed.fontSize, 'important');
+      // Include variables declared on the element itself, above sibling inheritance.
+      value.replace(/var\(\s*(--[\w-]+)/g, function(_, name) {
+        var local = computed.getPropertyValue(name);
+        if (local) probe.style.setProperty(name, local, 'important');
+        return _;
+      });
+      probe.style.setProperty(prop, value, 'important');
+      if (!probe.style.getPropertyValue(prop)) fail(reason);
+      try {
+        parent.appendChild(probe);
+        var result = window.getComputedStyle(probe).getPropertyValue(prop);
+        if (!result || /\b(?:var|calc)\(|[\d.]%/.test(result)) fail(reason);
+        return result;
+      } finally { probe.remove(); }
     }
 
     function restore(el, attr, value) {
@@ -530,7 +548,7 @@
       if (/color$|^(fill|stroke)$/.test(prop)) {
         raw = raw.replace(/^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\/\s*([\d.]+)\s*\)$/, 'rgba($1,$2,$3,$4)');
       }
-      if (/\b(?:calc|var)\(/.test(raw)) raw = computedValue(prop, raw);
+      if (/\b(?:calc|var)\(|[\d.]%/.test(raw)) raw = computedValue(el, prop, raw);
       var v = host.normalize(prop, raw);
       if (/color$|^(fill|stroke)$/.test(prop)) {
         var rgba = host.color(v);
@@ -754,6 +772,9 @@
         if (!ctx) return miss('the authored rule is unavailable');
         var selector = ctx.writtenSelector;
         return then(locationFor(ctx), function(mapped) {
+          if (ch.kind === 'new-rule' && (ctx.utilities || sheets.get(ctx.sheet).marker || (mapped && mapped.kind === 'directive'))) {
+            ch.evidence.generated = true;
+          }
           if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
           var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
           var evidence = proven(ctx, mapped);

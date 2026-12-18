@@ -678,6 +678,7 @@ type tokenDefinition struct {
 
 // styleChange represents a single CSS property change in a style-edit attachment.
 type styleChange struct {
+	Kind     string `json:"kind,omitempty"`
 	Property string `json:"property"`
 	Scope    string `json:"scope"`
 	Original string `json:"original"`
@@ -702,9 +703,15 @@ type styleChange struct {
 	Resize string `json:"resize"`
 	// FixedNote records when a resize turned a fluid axis (auto, %, fr) into a
 	// fixed px length, e.g. "was auto; now a fixed 240px".
-	FixedNote    string `json:"fixedNote"`
-	Widths       string `json:"widths,omitempty"`
-	OverriddenAt string `json:"overriddenAt,omitempty"`
+	FixedNote       string          `json:"fixedNote"`
+	Widths          string          `json:"widths,omitempty"`
+	Box             string          `json:"box,omitempty"`
+	Rendered        string          `json:"rendered,omitempty"`
+	RenderedAt      string          `json:"renderedAt,omitempty"`
+	HiddenBase      bool            `json:"hiddenBase,omitempty"`
+	OverriddenBy    []styleOverride `json:"overriddenBy,omitempty"`
+	OverriddenCount int             `json:"overriddenCount,omitempty"`
+	OverriddenAt    string          `json:"overriddenAt,omitempty"`
 	// SeenAt is the px width the edit was made at in the responsive frame (§4).
 	SeenAt int `json:"seenAt,omitempty"`
 	// OverridesRuleEdit is the ruleEditId this per-element change overrides (§1).
@@ -739,11 +746,9 @@ type styleOverride struct {
 
 // styleRuleEdit holds parsed data for a style-rule-edit attachment (§1).
 type styleRuleEdit struct {
-	NewRule         bool
-	Placement       string
-	OverriddenBy    []styleOverride
-	OverriddenCount int
-	Selector        string
+	NewRule   bool
+	Placement string
+	Selector  string
 	// Scope is the state or condition the rule edit applies to (":hover",
 	// "@media (min-width: 768px)", "@container card (min-width: 400px)"),
 	// "" for the base rule.
@@ -872,6 +877,7 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			continue
 		}
 		sc := styleChange{
+			Kind:                  getStr(cm, "kind"),
 			Property:              getStr(cm, "property"),
 			Scope:                 getStr(cm, "scope"),
 			Original:              getStr(cm, "original"),
@@ -908,6 +914,20 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 				sc.SourceMap = &sm
 			}
 		}
+		if n, ok := cm["overriddenCount"].(float64); ok {
+			sc.OverriddenCount = int(n)
+		}
+		if losses, ok := cm["overriddenBy"].([]interface{}); ok {
+			for _, item := range losses {
+				if loss, ok := item.(map[string]interface{}); ok {
+					sc.OverriddenBy = append(sc.OverriddenBy, styleOverride{Element: getStr(loss, "element"), Selector: getStr(loss, "selector"), Sheet: getStr(loss, "sheet")})
+				}
+			}
+		}
+		sc.Box = getStr(cm, "box")
+		sc.Rendered = getStr(cm, "rendered")
+		sc.RenderedAt = getStr(cm, "renderedAt")
+		sc.HiddenBase, _ = cm["hiddenBase"].(bool)
 		sc.Widths = getStr(cm, "widths")
 		sc.OverriddenAt = getStr(cm, "overriddenAt")
 		if n, ok := cm["seenAt"].(float64); ok && n > 0 {
@@ -1014,16 +1034,6 @@ func extractStyleRuleEditData(info *attachmentInfo, data map[string]interface{})
 		re.NewRule = true
 		key = "declarations"
 		re.Placement = getStr(data, "placement")
-	}
-	if n, ok := data["overriddenCount"].(float64); ok {
-		re.OverriddenCount = int(n)
-	}
-	if losses, ok := data["overriddenBy"].([]interface{}); ok {
-		for _, item := range losses {
-			if loss, ok := item.(map[string]interface{}); ok {
-				re.OverriddenBy = append(re.OverriddenBy, styleOverride{Element: getStr(loss, "element"), Selector: getStr(loss, "selector"), Sheet: getStr(loss, "sheet")})
-			}
-		}
 	}
 	if changesRaw, ok := data[key].([]interface{}); ok {
 		re.Changes = parseStyleChanges(changesRaw)

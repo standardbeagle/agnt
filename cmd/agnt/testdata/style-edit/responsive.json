@@ -3,7 +3,12 @@
   "selector": ".card",
   "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
   "changes": [
-    {"property":"font-size","original":"18px","current":"20px","scope":"inline","source":{"selector":".card","sheet":"/styles.css","value":"16px"},"overriddenAt":"1024px and up by @media (min-width: 1024px)"},
+    {"property":"padding-left","original":"4px","current":"6px","source":{"selector":".card","sheet":"/styles.css","via":"padding","value":"2px 4px"}},
+    {"property":"opacity","original":"1","current":"0.5","scope":":hover","source":{"selector":".card","sheet":"/styles.css","base":true,"value":"var(--visible)"}},
+    {"property":"margin","original":"10px","current":"8px","kind":"revert","source":{"selector":".card","sheet":"/styles.css","value":"8px"}},
+    {"property":"line-height","original":"1.5","rendered":"24px","renderedAt":"500px","current":"1.6","scope":":hover","source":{"selector":".card:hover","sheet":"/styles.css","value":"1.5"}},
+    {"property":"letter-spacing","original":"normal","current":"1px","source":{"selector":".card","sheet":"/styles.css","value":"0px"}},
+    {"property":"font-size","original":"18px","current":"17px","renderedAt":"1440px from @media (min-width: 1024px)","hiddenBase":true,"scope":"inline","source":{"selector":".card","sheet":"/styles.css","value":"16px"},"overriddenAt":"below 1024px by @media (width < 1024px), 1024px and up by @media (min-width: 1024px)"},
     {"property":"padding","original":"8px","current":"12px","scope":"inline","overriddenAt":"below 640px by @media (width < 640px)"},
     {"property":"padding","original":"4px","current":"6px","scope":"@media (width < 640px)","widths":"below 640px","seenAt":500}
   ]

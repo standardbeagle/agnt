@@ -237,6 +237,7 @@ describe('Inspect: handle drag', () => {
     ]) {
       await drag(t, 41, 19);
       release(t, 261, 119);
+      expect(sent('design_edit').at(-1).data.computedAfter.boxSizing).toBe('border-box');
       const id = sent('design_edit').at(-1).data.client_id;
       serverFrame({ type: 'panel_ack', client_id: id, status, error: status === 'failed' ? 'refused' : undefined });
       await tick(10);
@@ -348,7 +349,7 @@ describe('Inspect: each change says where it was authored', () => {
     expect(ch.property).toBe('padding');
     expect(ch.original).toBe('4px');
     expect(ch.current).toBe('20px');
-    expect(ch.source).toMatchObject({ selector: '.card', value: '4px', sheet: 'a <style> block in the page', media: '' });
+    expect(ch.source).toMatchObject({ selector: '.card', value: '4px', sheet: 'a <style> block in the page (occurrence 2 of .card in that block)', media: '' });
     const vars = t.se.discoverCSSVariables(t.el('a')).map((v) => v.name);
     if (vars.includes('--space-5')) expect(ch.token).toBe('--space-5');
   });
@@ -1144,4 +1145,17 @@ describe('Inspect: round-4 fixes', () => {
     const rows = t.se.extractComputedStyles(t.el('cta')).filter((e) => e.category === 'Spacing').map((e) => e.property);
     expect(rows[0]).toBe('padding');
   });
+});
+
+it.each([['border-box','240px'],['content-box','206px']])('sends the CSS width and box for %s', async (box,width) => {
+  const t = await boot();
+  const el = t.el('a');
+  el.style.cssText = 'box-sizing:'+box+';padding:16px;border:1px solid black';
+  t.se.open(el);
+  await tick(10);
+  const ev = (type,x) => new t.win.MouseEvent(type,{bubbles:true,composed:true,clientX:x,clientY:100});
+  t.handle('e').dispatchEvent(ev('pointerdown',220));
+  t.win.document.dispatchEvent(ev('pointermove',261));
+  t.win.document.dispatchEvent(ev('pointerup',261));
+  expect(t.se.attachChanges().changes[0]).toMatchObject({property:'width',current:width,box});
 });
