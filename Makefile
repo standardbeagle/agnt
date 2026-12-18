@@ -1,4 +1,4 @@
-.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk
+.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk seams-absent race-tests
 
 # Binary names
 BINARY := devtool-mcp
@@ -67,10 +67,27 @@ vendor-check:
 # `make release`, .github/workflows/release.yml and `go install` from the
 # module path build without the tag and never trust it.
 DEV_TAGS ?= agntdev
+# The statewalk tag compiles pause points into the daemon (internal/seams): it
+# is for the race driver's test binary only, never an installed agnt.
+ifneq (,$(findstring statewalk,$(DEV_TAGS)))
+$(error DEV_TAGS must not contain statewalk: that build has pause points and is for the race driver only)
+endif
 
 build:
 	go build -tags '$(DEV_TAGS)' -o $(AGENT_BINARY) ./cmd/agnt/
 	@cp $(AGENT_BINARY) $(BINARY)
+
+# A shipped binary must carry no pause point (internal/seams): build as `make
+# release` does and check it. TestNormalBuildHasNoSeams checks the same for the
+# dev, release and go-install builds; release.yml checks every release binary.
+seams-absent:
+	@tmp=$$(mktemp -d) && go build -ldflags="-s -w" -trimpath -o $$tmp/agnt ./cmd/agnt/ && \
+	  go run ./scripts/check.go seams $$tmp/agnt; rc=$$?; rm -rf $$tmp; exit $$rc
+
+# The tests that force each modelled race through the real code (models/races/),
+# in the only build that has pause points.
+race-tests:
+	go test -tags statewalk -count=1 -run '^TestRace' ./internal/daemon
 
 # Production release build with optimized flags
 # Strips debug info, adds version info, and removes file paths for security

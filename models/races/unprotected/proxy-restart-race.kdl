@@ -1,0 +1,122 @@
+// UNPROTECTED VARIANT of ../proxy-restart-race.kdl: restartProxy and PROXY STOP as they were before the
+// per-proxy gate. Each acts on the proxy it resolved; Replace's compare-and-swap still keeps a second
+// server out, but nothing orders the bookkeeping. `statewalk check` must report the invariants broken
+// (models/races/expect-violations.sh). Counterexamples: r1 and r2 resolve; r1 replaces and registers; r2's
+// Replace finds old already stopped, retires the owner and loses the swap: n1 runs with no owner. And: s1
+// resolves old, r1 replaces it, s1 stops n1 by id and unpersists, r1 registers and persists again.
+model "unprotected-proxy-restart-race"
+fixture "proxy-px-running"
+
+actor "daemon" role="daemon"
+
+machine "Registry" {
+    state "Old" initial=#true terminal=#true observe="proxym holds the original server"
+    state "N1" terminal=#true observe="proxym holds r1's server"
+    state "N2" terminal=#true observe="proxym holds r2's server"
+    state "Empty" terminal=#true observe="proxym holds nothing under px"
+    instance "reg"
+}
+
+machine "Book" {
+    state "Present" initial=#true terminal=#true observe="present"
+    state "Absent" terminal=#true observe="absent"
+    instance "owner" description="d.incidentProxyOwner[px]"
+    instance "persist" description="px in the state manager's proxies"
+}
+
+machine "Server" {
+    state "Unstarted" terminal=#true
+    state "Running" terminal=#true observe="answers on its listen address"
+    state "Stopped" terminal=#true observe="its listener is closed"
+    instance "old" initial="Running"
+    instance "n1" initial="Unstarted"
+    instance "n2" initial="Unstarted"
+}
+
+machine "Restart" {
+    state "Asked" initial=#true observe="parked at proxy.restart.begin"
+    state "Resolved" observe="holds the proxy it resolved, parked at proxy.restart.replacing"
+    state "Replaced" observe="its server swapped in, parked at proxy.restart.replaced"
+    state "Done" terminal=#true observe="returned its server"
+    state "Failed" terminal=#true observe="answered: stopped while being restarted"
+    instance "r1"
+    instance "r2"
+
+    action "resolve" environment=#true {
+        move from="Asked" to="Resolved"
+        roles "daemon"
+    }
+    action "replace1" environment=#true {
+        move from="Resolved" to="Replaced"
+        roles "daemon"
+        requires "self == r1 and reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="n1" from="Unstarted" to="Running"
+        effect instance="reg" from="Old" to="N1"
+    }
+    action "replace2" environment=#true {
+        move from="Resolved" to="Replaced"
+        roles "daemon"
+        requires "self == r2 and reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="n2" from="Unstarted" to="Running"
+        effect instance="reg" from="Old" to="N2"
+    }
+    action "replaceLoses" environment=#true description="old is already stopped (no error), so the owner is retired; the swap fails and the new server is stopped" {
+        move from="Resolved" to="Failed"
+        roles "daemon"
+        requires "reg in (N1, N2, Empty)" bound=#true
+        effect instance="owner" from="Present" to="Absent"
+    }
+    action "register" environment=#true {
+        move from="Replaced" to="Done"
+        roles "daemon"
+        effect instance="owner" from="Absent" to="Present"
+        effect instance="persist" from="Absent" to="Present"
+    }
+}
+
+machine "Stop" {
+    state "Asked" initial=#true observe="parked at proxy.stop.begin"
+    state "Resolved" observe="holds the proxy it resolved"
+    state "Done" terminal=#true observe="answered stopped"
+    instance "s1"
+
+    action "resolve" environment=#true {
+        move from="Asked" to="Resolved"
+        roles "daemon"
+    }
+    action "stopOld" environment=#true description="proxym.Stop(id) stops what the id holds now; the bookkeeping is retired" {
+        move from="Resolved" to="Done"
+        roles "daemon"
+        requires "reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="reg" from="Old" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+    }
+    action "stopN1" environment=#true description="proxym.Stop(id) stops what the id holds now; the bookkeeping is retired" {
+        move from="Resolved" to="Done"
+        roles "daemon"
+        requires "reg is N1" bound=#true
+        effect instance="n1" from="Running" to="Stopped"
+        effect instance="reg" from="N1" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+    }
+    action "stopN2" environment=#true description="proxym.Stop(id) stops what the id holds now; the bookkeeping is retired" {
+        move from="Resolved" to="Done"
+        roles "daemon"
+        requires "reg is N2" bound=#true
+        effect instance="n2" from="Running" to="Stopped"
+        effect instance="reg" from="N2" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+    }
+}
+
+invariant "owner-follows-registry" "count(Restart, Resolved, Replaced) + count(Stop, Resolved) == 0 => ((owner is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => owner is Present))"
+invariant "persisted-follows-registry" "count(Restart, Resolved, Replaced) + count(Stop, Resolved) == 0 => ((persist is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => persist is Present))"
+invariant "one-live" "count(Server, Running) <= 1"

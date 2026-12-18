@@ -10,6 +10,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/selflog"
 	"github.com/standardbeagle/go-cli-server/script"
 )
@@ -24,6 +25,10 @@ const defaultCleanupGracePeriod = 5 * time.Second
 // the pgid is therefore teardown work, commonly a backgrounded process.
 const sessionPGIDGracePeriod = 2 * time.Second
 
+// sessionLifecycleGates is a set of mutexes keyed by a string: lock(key)
+// waits for and takes key's mutex, and the returned func releases it. A key's
+// entry exists only while someone holds or waits for it. The daemon keeps one
+// set per kind of key (session code, project path, resource).
 type sessionLifecycleGate struct {
 	mu   sync.Mutex
 	refs int
@@ -672,6 +677,21 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		return
 	}
 
+	if seams.Enabled {
+		seams.At("session.cleanup.begin")
+	}
+	// The project's gate is held from the "last session?" scan below to the
+	// removal of this session's entry at the end, and SESSION REGISTER takes
+	// it to add a session. The session gate above covers only this code: with
+	// it alone, two sessions ending together each saw the other and neither
+	// retired the project (its processes, proxies and mocks outlived every
+	// session), and a session registering after the last one had decided had
+	// its autostart and processes torn down under it.
+	unlockProject := d.projectLifecycle.lock(projectPath)
+	defer unlockProject()
+	if seams.Enabled {
+		seams.At("session.cleanup.locked")
+	}
 	debug.Log("daemon", "cleaning up resources for session %s (project: %s)", sessionCode, projectPath)
 
 	// Reap every process in the PTY child's session pgid BEFORE we touch
@@ -723,6 +743,10 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 			hasOtherSessions = true
 			break
 		}
+	}
+
+	if seams.Enabled {
+		seams.At("session.cleanup.decided")
 	}
 
 	// Detach the ending session from the project's shim manifest entry.
@@ -921,6 +945,9 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		}
 	}
 
+	if seams.Enabled {
+		seams.At("session.cleanup.unregistering")
+	}
 	d.finalizeSessionRetirement(sessionCode, session)
 
 	debug.Log("daemon", "session %s cleanup complete", sessionCode)

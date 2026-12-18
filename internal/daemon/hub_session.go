@@ -16,6 +16,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
 
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
@@ -206,6 +207,40 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 		}
 	}()
 
+	if seams.Enabled {
+		seams.At("session.register.begin")
+	}
+	// Adding a session to a project is ordered against a cleanup deciding
+	// whether its session was the project's last (doCleanupExact holds the
+	// project gate from that scan to its own removal). Released with the
+	// session gate, before the autostart: a cleanup that runs after that sees
+	// this session registered.
+	//
+	// A re-registration may name no project ("" or "."): it then keeps the
+	// existing entry's project (below), so that is the project it joins and
+	// the gate it must hold. The session gate is held, so the entry cannot
+	// change between this lookup and the merge.
+	lockPath := session.ProjectPath
+	if lockPath == "" || lockPath == "." {
+		if existing, ok := d.sessionRegistry.Get(session.Code); ok {
+			existing.mu.RLock()
+			lockPath = existing.ProjectPath
+			existing.mu.RUnlock()
+		}
+	}
+	unlockProject := func() {}
+	if lockPath != "" && lockPath != "." {
+		unlockProject = d.projectLifecycle.lock(lockPath)
+	}
+	projectLocked := true
+	defer func() {
+		if projectLocked {
+			unlockProject()
+		}
+	}()
+	if seams.Enabled {
+		seams.At("session.register.locked")
+	}
 	if err := d.sessionRegistry.Register(session); err != nil {
 		// Only an already-exists collision is a legitimate re-registration
 		// (reconnect). Any other Register failure (e.g. empty code) is a real
@@ -320,6 +355,8 @@ func (d *Daemon) hubHandleSessionRegister(conn *hubpkg.Connection, cmd *hubproto
 	// Rebind overlay endpoints for existing proxies that may have been
 	// created before this session registered.
 	d.rebindProxyOverlays(session)
+	unlockProject()
+	projectLocked = false
 	unlockLifecycle()
 	lifecycleLocked = false
 

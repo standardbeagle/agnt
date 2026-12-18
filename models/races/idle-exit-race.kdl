@@ -1,0 +1,80 @@
+// Idle exit against a client that connects in the same moment, on an isolated daemon (AGNT_SOCKET or
+// --socket), which exits after DefaultIsolatedIdleExit with no client and nothing running
+// (internal/daemon/idle_exit.go).
+//
+// The watcher decides from busyReason(): the hub's client count, then the processes, proxies, tunnels and
+// browsers. Deciding cancels the daemon's run context; Daemon.Stop then cancels autostarts, closes mocks
+// and outboxes, and only then stops the hub, which closes the listener and kills every managed process.
+// A client accepted after the decision and before the listener closes used to be served: a `proc run`
+// was answered OK, and the process it started was killed by the shutdown a moment later, with nothing
+// telling the client.
+//
+// The protection is the command admission gate (Daemon.admission, idle_exit.go): every agnt command
+// enters it, the decision is taken under it only when no command is in flight and nothing is busy, and
+// once decided it refuses every later command with "daemon is exiting" and closes the connection, so the
+// client reconnects to a fresh daemon instead of being answered by one that is going away.
+//
+// Steps: the decision (a pause point, daemon.idle.decided, between the decision and the shutdown it
+// starts), the shutdown (the listener closed and the managed processes stopped), a client connecting
+// (the hub's accept), and its first command (the admission and, when admitted, the handler: a `RUN` of
+// a long-running process).
+//
+// Safety: work a client was told was started is never killed by an idle exit (`served-work-survives`).
+model "idle-exit-race"
+fixture "isolated-daemon-idle"
+
+actor "daemon" role="daemon"
+
+machine "Daemon" {
+    state "Serving" initial=#true terminal=#true observe="answers PING; the idle watcher has not decided"
+    state "Exiting" observe="decided to exit idle, parked at daemon.idle.decided; the listener is still open"
+    state "Gone" terminal=#true observe="Stop returned: the listener is closed"
+    instance "d"
+
+    action "decide" environment=#true description="the watcher sees no client, nothing in flight and nothing running" {
+        move from="Serving" to="Exiting"
+        roles "daemon"
+        requires "c1 in (Away, Refused) and w is None" bound=#true
+    }
+    action "stop" environment=#true description="Daemon.Stop: the listener closes, connections close, managed processes are stopped" {
+        move from="Exiting" to="Gone"
+        roles "daemon"
+        effect instance="w" from="Running" to="Killed"
+        effect instance="c1" from="Connected" to="Dropped"
+    }
+}
+
+machine "Client" {
+    state "Away" initial=#true terminal=#true observe="not connected"
+    state "Connected" observe="accepted by the hub, no command sent"
+    state "Served" terminal=#true observe="its RUN was answered with the started process"
+    state "Refused" terminal=#true observe="its RUN was refused: the daemon is exiting"
+    state "Dropped" terminal=#true observe="its connection was closed before it sent anything"
+    instance "c1"
+
+    action "connect" environment=#true description="the hub accepts the connection (the listener is open until Stop)" {
+        move from="Away" to="Connected"
+        roles "daemon"
+        requires "d in (Serving, Exiting)" bound=#true
+    }
+    action "run" environment=#true description="the admission gate lets the RUN in; it starts the process" {
+        move from="Connected" to="Served"
+        roles "daemon"
+        requires "d is Serving" bound=#true
+        effect instance="w" from="None" to="Running"
+    }
+    action "refused" environment=#true description="the admission gate refuses: the daemon is exiting" {
+        move from="Connected" to="Refused"
+        roles "daemon"
+        requires "d is Exiting" bound=#true
+    }
+}
+
+machine "Work" {
+    state "None" initial=#true terminal=#true observe="no process"
+    state "Running" terminal=#true observe="the process runs"
+    state "Killed" terminal=#true observe="the process was killed by the daemon's shutdown"
+    instance "w"
+}
+
+invariant "served-work-survives" "count(Work, Killed) == 0"

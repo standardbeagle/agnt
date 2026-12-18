@@ -1,0 +1,135 @@
+// A project's sessions ending and joining at once, against the daemon's session cleanup
+// (doCleanupExact, internal/daemon/daemon_session_cleanup.go) and SESSION REGISTER
+// (hubHandleSessionRegister, internal/daemon/hub_session.go).
+//
+// Project P has two sessions, a and b, and work the project owns (a process: what a session's autostart
+// or `proc run` started; mocks, proxies and browsers are retired by the same decision). Both sessions end
+// together (a closed window drops both connections, and both deferred cleanups fire after the same grace
+// period); a third session c joins P and starts its own work (an agent restarted the moment the old one
+// exited).
+//
+// A cleanup decides whether its session is the project's last by scanning the session registry for
+// another session of the project. When it is the last, it retires the project: it stops every process,
+// proxy and browser of the project, cancels the project's autostart and drops its mocks. Its own
+// registry entry is removed only at the very end. Each cleanup used to hold only its own session's
+// lifecycle gate, so two cleanups each saw the other and neither retired (the project's work outlives
+// every session), and a session registering after the last one decided had its work retired under it.
+//
+// The protection is the project's lifecycle gate (Daemon.projectLifecycle, keyed by the project path):
+// a cleanup holds it from the scan to the removal of its own entry, and a registration holds it while it
+// adds the session. A decision and the retirement it leads to are one critical section against every
+// other end and join of the project.
+//
+// Steps (pause points in the `statewalk` build): taking the project gate (session.cleanup.begin ->
+// session.cleanup.locked; session.register.begin -> session.register.locked), the scan
+// (-> session.cleanup.decided), the retirement (-> session.cleanup.unregistering), removing the entry
+// (which ends the cleanup and releases the gate), and adding c (releasing the gate) before c's work starts.
+//
+// Safety, whenever no cleanup is between its scan and its removal: the project's work runs exactly when
+// a session of the project is registered (`work-has-a-session`), and a session that started work still
+// has it (`joined-work-survives`).
+model "session-end-race"
+fixture "project-two-sessions"
+
+actor "daemon" role="daemon"
+
+machine "Gate" {
+    state "Free" initial=#true terminal=#true observe="no end or join of P holds the gate"
+    state "Held" observe="an end or a join of P holds the gate"
+    instance "gate"
+}
+
+machine "Session" {
+    state "Registered" terminal=#true observe="the session registry lists it"
+    state "Gone" terminal=#true observe="not listed"
+    instance "a" initial="Registered"
+    instance "b" initial="Registered"
+    instance "c" initial="Gone"
+}
+
+machine "Work" {
+    state "Unstarted" terminal=#true observe="not started"
+    state "Running" terminal=#true observe="its pid is alive"
+    state "Stopped" terminal=#true observe="its pid is gone"
+    instance "pw" initial="Running" description="the project's work from before (a's and b's)"
+    instance "cw" initial="Unstarted" description="the work c starts once registered"
+}
+
+machine "Cleanup" {
+    state "Pending" initial=#true observe="parked at session.cleanup.begin"
+    state "Locked" observe="holds the project gate, parked at session.cleanup.locked"
+    state "Kept" observe="saw another session, parked at session.cleanup.decided"
+    state "Last" observe-as="Kept" observe="saw no other session, parked at session.cleanup.decided (shown as Kept: the decision is told apart by the step that follows)"
+    state "Retired" observe="retired the project, parked at session.cleanup.unregistering"
+    state "Done" terminal=#true observe="its session is unregistered"
+    instance "ea"
+    instance "eb"
+
+    action "lock" environment=#true {
+        move from="Pending" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "seesAnother" environment=#true description="the registry lists another session of P" {
+        move from="Locked" to="Kept"
+        roles "daemon"
+        requires "(self == ea and (b is Registered or c is Registered)) or (self == eb and (a is Registered or c is Registered))" bound=#true
+    }
+    action "seesNone" environment=#true description="no other session of P is listed: this is the last" {
+        move from="Locked" to="Last"
+        roles "daemon"
+        requires "(self == ea and b is Gone and c is Gone) or (self == eb and a is Gone and c is Gone)" bound=#true
+    }
+    action "retire" environment=#true description="stops the project's processes, proxies, browsers, autostart and mocks" {
+        move from="Last" to="Retired"
+        roles "daemon"
+        effect instance="pw" from="Running" to="Stopped"
+        effect instance="cw" from="Running" to="Stopped"
+    }
+    action "unregisterA" environment=#true description="UnregisterExact; releases the gate" {
+        move from="Kept" to="Done"
+        move from="Retired" to="Done"
+        roles "daemon"
+        requires "self == ea" bound=#true
+        effect instance="a" from="Registered" to="Gone"
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "unregisterB" environment=#true {
+        move from="Kept" to="Done"
+        move from="Retired" to="Done"
+        roles "daemon"
+        requires "self == eb" bound=#true
+        effect instance="b" from="Registered" to="Gone"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+machine "Join" {
+    state "Asked" initial=#true observe="parked at session.register.begin"
+    state "Locked" observe="holds the project gate, parked at session.register.locked"
+    state "Joined" observe="c is registered; its work has not started"
+    state "Working" terminal=#true observe="c's work runs"
+    instance "jc"
+
+    action "lock" environment=#true {
+        move from="Asked" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "register" environment=#true description="adds c to the registry; releases the gate" {
+        move from="Locked" to="Joined"
+        roles "daemon"
+        effect instance="c" from="Gone" to="Registered"
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "startWork" environment=#true description="c's autostart or proc run starts its work" {
+        move from="Joined" to="Working"
+        roles "daemon"
+        effect instance="cw" from="Unstarted" to="Running"
+    }
+}
+
+invariant "work-has-a-session" "count(Cleanup, Kept, Last, Retired) == 0 => (count(Work, Running) > 0 => count(Session, Registered) > 0)"
+invariant "joined-work-survives" "count(Cleanup, Kept, Last, Retired) == 0 => (jc is Working => cw is Running)"

@@ -12,6 +12,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/sessionhost"
 	"github.com/standardbeagle/agnt/internal/shims"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
@@ -174,43 +175,38 @@ func (d *Daemon) hubHandleSessionHostCreate(conn *hubpkg.Connection, cmd *hubpro
 	// never ReplaceExact this entry. Scope the gate to the registry mutation
 	// alone: sessionhost.Create above already spawned the PTY and touches no
 	// gate, so there is no re-entrancy on this code's gate.
-	func() {
-		unlock := d.sessionLifecycle.lock(s.ID)
-		defer unlock()
-		err := d.sessionRegistry.Register(&Session{
-			Code:        s.ID,
-			ProjectPath: s.ProjectPath,
-			Command:     s.Command,
-			Args:        s.Args,
-			StartedAt:   s.StartedAt,
-			Status:      SessionStatusActive,
-			LastSeen:    s.StartedAt,
-			SessionPGID: s.SessionPGID,
-			Kind:        SessionKindSessionHost,
-		})
-		if err != nil {
-			// The session-host PTY is already spawned and tracked in
-			// d.sessionHosts, so CREATE still succeeds — but a failed shared-
-			// registry Register leaves it invisible to project-scoping helpers
-			// (SESSION LIST/FindByDirectory/hasOtherSessions). A code collision on
-			// this id is reachable (session-host and classic ids are independent
-			// counters over a user-supplied name), so a Register failure is a real
-			// anomaly, not a benign no-op, and silently swallowing it would violate
-			// the Silent Failure Prohibition (.claude/rules/daemon-architecture.md).
-			// Surface it on the agent-visible startup log (queryable via
-			// get_incidents). Scope it to the project so the owning session's default
-			// (project-scoped) query sees it; a daemon-wide (empty-ProcessID) entry
-			// would be visible only to a global query. Fall back to the daemon-wide
-			// log only when there is no project path to scope by.
-			msg := fmt.Sprintf("session-host %s live but not project-scoped: shared-registry Register failed: %v", s.ID, err)
-			debug.Warn("daemon", "%s", msg)
-			if s.ProjectPath != "" {
-				d.startupLog(s.ProjectPath).Warn(s.Name, "session_host_register_failed", msg)
-			} else {
-				d.daemonStartupLog("warning", "session_host_register_failed", msg)
-			}
+	if err := d.registerSessionHostEntry(&Session{
+		Code:        s.ID,
+		ProjectPath: s.ProjectPath,
+		Command:     s.Command,
+		Args:        s.Args,
+		StartedAt:   s.StartedAt,
+		Status:      SessionStatusActive,
+		LastSeen:    s.StartedAt,
+		SessionPGID: s.SessionPGID,
+		Kind:        SessionKindSessionHost,
+	}); err != nil {
+		// The session-host PTY is already spawned and tracked in
+		// d.sessionHosts, so CREATE still succeeds — but a failed shared-
+		// registry Register leaves it invisible to project-scoping helpers
+		// (SESSION LIST/FindByDirectory/hasOtherSessions). A code collision on
+		// this id is reachable (session-host and classic ids are independent
+		// counters over a user-supplied name), so a Register failure is a real
+		// anomaly, not a benign no-op, and silently swallowing it would violate
+		// the Silent Failure Prohibition (.claude/rules/daemon-architecture.md).
+		// Surface it on the agent-visible startup log (queryable via
+		// get_incidents). Scope it to the project so the owning session's default
+		// (project-scoped) query sees it; a daemon-wide (empty-ProcessID) entry
+		// would be visible only to a global query. Fall back to the daemon-wide
+		// log only when there is no project path to scope by.
+		msg := fmt.Sprintf("session-host %s live but not project-scoped: shared-registry Register failed: %v", s.ID, err)
+		debug.Warn("daemon", "%s", msg)
+		if s.ProjectPath != "" {
+			d.startupLog(s.ProjectPath).Warn(s.Name, "session_host_register_failed", msg)
+		} else {
+			d.daemonStartupLog("warning", "session_host_register_failed", msg)
 		}
-	}()
+	}
 
 	debug.Log("daemon", "SESSION-HOST CREATE: %s (pgid=%d, cmd=%s)", s.ID, s.SessionPGID, s.Command)
 
@@ -522,4 +518,26 @@ func streamSessionHostFrames(ctx context.Context, w sessionFrameWriter, done <-c
 			}
 		}
 	}
+}
+
+// registerSessionHostEntry adds a session-host's entry to the shared session
+// registry. It takes the per-code session gate, so registry mutations on this
+// id are serialized with any classic SESSION REGISTER / reconnect ReplaceExact,
+// and then the project's gate, so adding a session to a project is ordered
+// against a classic cleanup's "last session?" decision, as SESSION REGISTER is
+// (hub_session.go). Without the project gate a session-host joining while the
+// project's last classic session retired had its project's processes, proxies
+// and mocks torn down under it. Lock order: session gate, then project gate;
+// neither is re-entered (.claude/rules/daemon-architecture.md).
+func (d *Daemon) registerSessionHostEntry(entry *Session) error {
+	unlock := d.sessionLifecycle.lock(entry.Code)
+	defer unlock()
+	if entry.ProjectPath != "" && entry.ProjectPath != "." {
+		unlockProject := d.projectLifecycle.lock(entry.ProjectPath)
+		defer unlockProject()
+	}
+	if seams.Enabled {
+		seams.At("sessionhost.create.locked")
+	}
+	return d.sessionRegistry.Register(entry)
 }

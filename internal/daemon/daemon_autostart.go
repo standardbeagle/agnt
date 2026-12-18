@@ -918,6 +918,16 @@ func (d *Daemon) StartScriptExplicit(ctx context.Context, name string, scriptCfg
 	// Make process ID unique per project to avoid collisions between sessions
 	processID := makeProcessID(projectPath, name)
 
+	// The already-running check below and the launch are one step against
+	// every other start, restart and stop of this id. Two concurrent starts
+	// (two agents' `proc run`, or autostart beside one) both passed the check;
+	// the loser's StartOrReuse then failed with "process already exists" and
+	// marked the running script failed, or, when a stopped instance was still
+	// registered, deleted the winner's process from the registry and started
+	// a second copy.
+	unlockProc := d.lockProc(processID, projectPath)
+	defer unlockProc()
+
 	launching := false
 	defer func() {
 		if err == nil || !launching {

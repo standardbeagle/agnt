@@ -21,6 +21,7 @@ func (d *Daemon) registerAgntCommands() error {
 	registered := 0
 
 	register := func(def hubpkg.CommandDefinition) error {
+		def.Handler = d.admitted(def.Handler)
 		if err := d.hub.RegisterCommand(def); err != nil {
 			return fmt.Errorf("register %s: %w", def.Verb, err)
 		}
@@ -29,7 +30,7 @@ func (d *Daemon) registerAgntCommands() error {
 	}
 	replaceDefault := func(verb, description string, handler hubpkg.CommandHandler) error {
 		if d.hub.HasCommand(verb) {
-			if err := d.hub.ReplaceCommandHandler(verb, handler); err != nil {
+			if err := d.hub.ReplaceCommandHandler(verb, d.admitted(handler)); err != nil {
 				return fmt.Errorf("replace %s: %w", verb, err)
 			}
 			return nil
@@ -41,6 +42,7 @@ func (d *Daemon) registerAgntCommands() error {
 		})
 	}
 	extendOrReplaceProc := func(subVerb string, handler hubpkg.CommandHandler) error {
+		handler = d.admitted(handler)
 		if d.hub.HasCommand("PROC") {
 			if containsHubSubVerb(d.hub.ValidSubVerbs("PROC"), subVerb) {
 				if err := d.hub.ReplaceSubHandler("PROC", subVerb, handler); err != nil {
@@ -95,7 +97,7 @@ func (d *Daemon) registerAgntCommands() error {
 		// missing action, which it answers with a structured error sent as a
 		// JSON (success) frame. hubHandleProc refuses both through
 		// writeStructuredErr, as an ERR frame the client sees as an error.
-		if err := d.hub.ReplaceCommandHandler("PROC", d.hubHandleProc); err != nil {
+		if err := d.hub.ReplaceCommandHandler("PROC", d.admitted(d.hubHandleProc)); err != nil {
 			return fmt.Errorf("replace PROC default handler: %w", err)
 		}
 	}

@@ -144,7 +144,10 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 
 	u.log("Upgrading daemon from %s to %s...", info.Version, newVersion)
 
-	// Step 3: Request graceful shutdown
+	// Step 3: Request graceful shutdown. The pid is read first: the daemon
+	// closes its socket long before its process exits, and only the exit says
+	// it is gone (see waitForDaemonExit).
+	oldPID := DaemonPID(u.config.SocketPath)
 	u.log("Requesting graceful shutdown...")
 	if err := client.Shutdown(); err != nil {
 		client.Close()
@@ -154,7 +157,7 @@ func (u *DaemonUpgrader) Upgrade(ctx context.Context) error {
 
 	// Step 4: Wait for daemon to exit
 	u.log("Waiting for daemon to exit...")
-	if err := u.waitForDaemonExit(ctx); err != nil {
+	if err := u.waitForDaemonExit(ctx, oldPID); err != nil {
 		return fmt.Errorf("daemon did not exit: %w", err)
 	}
 
@@ -226,9 +229,19 @@ func (u *DaemonUpgrader) releaseLock() {
 	}
 }
 
-// waitForDaemonExit waits for the daemon to exit.
-func (u *DaemonUpgrader) waitForDaemonExit(ctx context.Context) error {
-	deadline := time.Now().Add(u.config.GracefulTimeout)
+// waitForDaemonExit waits for the daemon to exit: nothing accepts on its
+// socket and its process (oldPID, 0 when unknown) has exited. Waiting for the
+// socket alone returned while the old daemon was still stopping its processes;
+// the new daemon's start then took it for a zombie and killed it, leaving its
+// managed processes running untracked (models/races/daemon-replace-race.kdl).
+func (u *DaemonUpgrader) waitForDaemonExit(ctx context.Context, oldPID int) error {
+	// The daemon's own stop is bounded at 20s (its shutdown context); a short
+	// GracefulTimeout must not give up on a daemon that is stopping properly.
+	wait := u.config.GracefulTimeout
+	if wait < DaemonStopBound {
+		wait = DaemonStopBound
+	}
+	deadline := time.Now().Add(wait)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -241,8 +254,7 @@ func (u *DaemonUpgrader) waitForDaemonExit(ctx context.Context) error {
 				return errors.New("timeout waiting for daemon to exit")
 			}
 
-			// Check if daemon is still running
-			if !IsRunning(u.config.SocketPath) {
+			if daemonGone(u.config.SocketPath, oldPID) {
 				return nil
 			}
 		}

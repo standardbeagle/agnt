@@ -13,6 +13,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/seams"
 
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
@@ -343,6 +344,15 @@ func (d *Daemon) hubHandleProcStop(ctx context.Context, conn *hubpkg.Connection,
 	}
 	processID = proc.ID
 
+	// Stop what the registry holds under the id now, not the instance resolved
+	// before a concurrent restart replaced it: that stop answered "stopped"
+	// while the replacement ran on.
+	unlockProc := d.lockProc(proc.ID, proc.ProjectPath)
+	defer unlockProc()
+	if cur, err := d.hub.ProcessManager().GetByPath(proc.ID, proc.ProjectPath); err == nil {
+		proc = cur
+	}
+
 	// A process in its spawn window (Starting) is about to be published
 	// Running; treating it as already stopped would leave it running after
 	// the user stopped it. StopProcess cannot stop it yet, so wait for the
@@ -650,7 +660,32 @@ func (d *Daemon) hubHandleProcRestart(ctx context.Context, conn *hubpkg.Connecti
 // kept, so a restart from an unbound connection does not cut the process off
 // from its session's incident inbox.
 func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProcess, callerSession string) (*goprocess.ManagedProcess, error) {
+	if seams.Enabled {
+		seams.At("proc.restart.begin")
+	}
 	pm := d.hub.ProcessManager()
+
+	// One stop-and-replace of a process id at a time. Two restarts (or a
+	// restart beside a stop or a start) that resolved the same process used
+	// to act on it one after the other: the second stopped nothing, deleted
+	// the first one's new process from the registry (RemoveByPath deletes by
+	// key, not by instance) and started a third, leaving two running and one
+	// of them reachable by nothing. Under the gate the id is looked up again.
+	unlock := d.lockProc(proc.ID, proc.ProjectPath)
+	defer unlock()
+	if seams.Enabled {
+		seams.At("proc.restart.locked")
+	}
+	if cur, err := pm.GetByPath(proc.ID, proc.ProjectPath); err == nil && cur != proc {
+		switch cur.State() {
+		case goprocess.StateRunning, goprocess.StateStarting:
+			// Another restart (or a start) has already replaced the process
+			// this request resolved: that is this restart's work done.
+			return cur, nil
+		}
+		// A newer lifetime that has since stopped: restart that one.
+		proc = cur
+	}
 	processID := proc.ID
 
 	// The old lifetime's exit is part of this restart: keep the exit watcher
@@ -706,6 +741,9 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 		d.autoRestarter.Register(processID, restartConfig, command, args, restartEnv, expectedPorts, projectPath, restartDir)
 	}
 
+	if seams.Enabled {
+		seams.At("proc.restart.stopping")
+	}
 	// Stop the process if running
 	if proc.State().String() == "running" {
 		// Mark this stop as daemon-initiated so the health.OutageClassifier
@@ -746,8 +784,14 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	// the timestamp boundary.
 	d.maybeRetireOnProcStop(processID)
 
+	if seams.Enabled {
+		seams.At("proc.restart.removing")
+	}
 	// Remove the old process registration
 	pm.RemoveByPath(processID, projectPath)
+	if seams.Enabled {
+		seams.At("proc.restart.spawning")
+	}
 	d.retireIncidentProcessOwner(processID)
 	d.registerIncidentProcessOwner(processID, ownerSession)
 
@@ -767,6 +811,13 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	restoreAutoRestart()
 
 	return newProc, nil
+}
+
+// lockProc takes the operation gate of one process registry key (id and
+// project path) and returns its release. Restart, stop and start of the key
+// take it; see Daemon.resourceOps.
+func (d *Daemon) lockProc(processID, projectPath string) func() {
+	return d.resourceOps.lock("proc:" + processID + "\x00" + normalizePath(projectPath))
 }
 
 // resolveProc looks a process up for an ID-scoped PROC verb. The argument is

@@ -12,9 +12,14 @@ import (
 // socket keeps accepting after SHUTDOWN, on a fake clock that only advances
 // when the lifecycle sleeps — so a "never exits" daemon costs no wall time.
 type fakeDaemon struct {
-	connectable    bool
-	shutdownErr    error
-	aliveFor       time.Duration // < 0: never exits
+	connectable bool
+	shutdownErr error
+	aliveFor    time.Duration // < 0: never exits
+	// processFor is how long the daemon's process outlives SHUTDOWN (0: as
+	// long as its socket accepts). A real daemon closes its listener first and
+	// then stops its processes, browsers and proxies for seconds.
+	processFor     time.Duration
+	processAtStart bool
 	clock          time.Time
 	shutdownAt     time.Time
 	shutdownSent   bool
@@ -32,6 +37,20 @@ func (f *fakeDaemon) running() bool {
 	return f.clock.Sub(f.shutdownAt) < f.aliveFor
 }
 
+func (f *fakeDaemon) processRunning() bool {
+	if !f.connectable {
+		return false
+	}
+	life := f.processFor
+	if life == 0 {
+		life = f.aliveFor
+	}
+	if !f.shutdownSent || life < 0 {
+		return true
+	}
+	return f.clock.Sub(f.shutdownAt) < life
+}
+
 func (f *fakeDaemon) lifecycle() daemonLifecycle {
 	f.clock = time.Unix(1_000_000, 0)
 	return daemonLifecycle{
@@ -47,8 +66,16 @@ func (f *fakeDaemon) lifecycle() daemonLifecycle {
 		startDetached: func(string) error {
 			f.startCalls++
 			f.runningAtStart = f.running()
+			f.processAtStart = f.processRunning()
 			return nil
 		},
+		daemonPID: func(string) int {
+			if f.connectable {
+				return 4242
+			}
+			return 0
+		},
+		pidAlive:     func(pid int) bool { return pid == 4242 && f.processRunning() },
 		exitTimeout:  5 * time.Second,
 		pollInterval: 100 * time.Millisecond,
 		now:          func() time.Time { return f.clock },
@@ -121,6 +148,31 @@ func TestDaemonRestart_OldDaemonStillRunning_FailsWithoutStarting(t *testing.T) 
 	}
 	if strings.Contains(out.String(), "Daemon restarted") {
 		t.Errorf("stdout = %q; must not claim the daemon restarted", out.String())
+	}
+}
+
+// The old daemon closes its socket at once and goes on stopping its processes
+// for seconds. restart used to start the new daemon as soon as the socket went
+// quiet, and the new daemon's start killed the old one mid-stop as a zombie,
+// leaving its processes running untracked (models/races/daemon-replace-race.kdl).
+func TestDaemonRestart_WaitsForTheOldProcessNotJustItsSocket(t *testing.T) {
+	f := &fakeDaemon{connectable: true, aliveFor: 100 * time.Millisecond, processFor: 3 * time.Second}
+	var out, errb bytes.Buffer
+	if code := f.lifecycle().restart("sock", &out, &errb); code != 0 {
+		t.Fatalf("restart exit = %d, want 0 (stderr %q)", code, errb.String())
+	}
+	if f.startCalls != 1 || f.processAtStart {
+		t.Errorf("startCalls = %d, old process alive at start = %v; the new daemon must start only after the old process exited",
+			f.startCalls, f.processAtStart)
+	}
+}
+
+// stop says "Daemon stopped" only once the process is gone.
+func TestDaemonStop_WaitsForTheOldProcess(t *testing.T) {
+	f := &fakeDaemon{connectable: true, aliveFor: 100 * time.Millisecond, processFor: -1}
+	var out, errb bytes.Buffer
+	if code := f.lifecycle().stop("sock", &out, &errb); code == 0 {
+		t.Errorf("stop exit = 0 while the daemon's process still runs (stdout %q)", out.String())
 	}
 }
 

@@ -49,7 +49,7 @@ Design decisions that everything else follows:
 2. **`agnt run` injects browser events into the agent** — MCP cannot push, so a PTY wrapper writes synthetic stdin: Browser → Proxy → overlay (per-session Unix-domain socket) → PTY stdin → agent.
 3. **Agent context injection** — Claude Code via `--append-system-prompt`; other agents via their context file (`docs/agent-adapters.md`).
 4. **Daemon state is a cache; the OS is the truth.** Verify processes, ports, and proxies against the OS before reporting them.
-5. **Lock-free by default** — `sync.Map` registries, atomic state, `CompareAndSwapState()` transitions.
+5. **Lock-free by default** — `sync.Map` registries, atomic state, `CompareAndSwapState()` transitions. The sanctioned exception is the per-key operation gates that order a whole lifecycle step: `sessionLifecycle`, `projectLifecycle`, `resourceOps` (per process and per proxy) and idle-exit admission. Their lock order is in `.claude/rules/daemon-architecture.md` § Operation gates.
 6. **No silent failures** — anything declared in `.agnt.kdl` either happens or surfaces a visible event to the agent and session log; `debug.Log` alone is not enough.
 7. **Session scoping is the default; global is the audited exception** (`scope.Scope`, `resolveProjectScope`).
 8. **`internal/overlay` must not be imported by `internal/daemon`** (import cycle) — pass data over IPC, interfaces, or strings.

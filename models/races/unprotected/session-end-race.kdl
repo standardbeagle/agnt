@@ -1,0 +1,88 @@
+// UNPROTECTED VARIANT of ../session-end-race.kdl: each cleanup holds only its own session's lifecycle
+// gate, and SESSION REGISTER only the new session's, so nothing orders the "is this the last session?"
+// scan against another end or join of the project. `statewalk check` must report both invariants broken
+// (models/races/expect-violations.sh). Counterexamples: ea sees b, eb sees a, both unregister: the
+// project's work runs with no session. And: eb sees a and unregisters, ea sees none, c registers and
+// starts its work, ea retires the project: c's work is stopped under it.
+model "unprotected-session-end-race"
+fixture "project-two-sessions"
+
+actor "daemon" role="daemon"
+
+machine "Session" {
+    state "Registered" terminal=#true observe="the session registry lists it"
+    state "Gone" terminal=#true observe="not listed"
+    instance "a" initial="Registered"
+    instance "b" initial="Registered"
+    instance "c" initial="Gone"
+}
+
+machine "Work" {
+    state "Unstarted" terminal=#true observe="not started"
+    state "Running" terminal=#true observe="its pid is alive"
+    state "Stopped" terminal=#true observe="its pid is gone"
+    instance "pw" initial="Running" description="the project's work from before (a's and b's)"
+    instance "cw" initial="Unstarted" description="the work c starts once registered"
+}
+
+machine "Cleanup" {
+    state "Pending" initial=#true observe="parked at session.cleanup.begin"
+    state "Kept" observe="saw another session, parked at session.cleanup.decided"
+    state "Last" observe-as="Kept" observe="saw no other session, parked at session.cleanup.decided (shown as Kept: the decision is told apart by the step that follows)"
+    state "Retired" observe="retired the project, parked at session.cleanup.unregistering"
+    state "Done" terminal=#true observe="its session is unregistered"
+    instance "ea"
+    instance "eb"
+
+    action "seesAnother" environment=#true description="the registry lists another session of P" {
+        move from="Pending" to="Kept"
+        roles "daemon"
+        requires "(self == ea and (b is Registered or c is Registered)) or (self == eb and (a is Registered or c is Registered))" bound=#true
+    }
+    action "seesNone" environment=#true description="no other session of P is listed: this is the last" {
+        move from="Pending" to="Last"
+        roles "daemon"
+        requires "(self == ea and b is Gone and c is Gone) or (self == eb and a is Gone and c is Gone)" bound=#true
+    }
+    action "retire" environment=#true description="stops the project's processes, proxies, browsers, autostart and mocks" {
+        move from="Last" to="Retired"
+        roles "daemon"
+        effect instance="pw" from="Running" to="Stopped"
+        effect instance="cw" from="Running" to="Stopped"
+    }
+    action "unregisterA" environment=#true description="UnregisterExact" {
+        move from="Kept" to="Done"
+        move from="Retired" to="Done"
+        roles "daemon"
+        requires "self == ea" bound=#true
+        effect instance="a" from="Registered" to="Gone"
+    }
+    action "unregisterB" environment=#true {
+        move from="Kept" to="Done"
+        move from="Retired" to="Done"
+        roles "daemon"
+        requires "self == eb" bound=#true
+        effect instance="b" from="Registered" to="Gone"
+    }
+}
+
+machine "Join" {
+    state "Asked" initial=#true observe="parked at session.register.begin"
+    state "Joined" observe="c is registered; its work has not started"
+    state "Working" terminal=#true observe="c's work runs"
+    instance "jc"
+
+    action "register" environment=#true description="adds c to the registry" {
+        move from="Asked" to="Joined"
+        roles "daemon"
+        effect instance="c" from="Gone" to="Registered"
+    }
+    action "startWork" environment=#true description="c's autostart or proc run starts its work" {
+        move from="Joined" to="Working"
+        roles "daemon"
+        effect instance="cw" from="Unstarted" to="Running"
+    }
+}
+
+invariant "work-has-a-session" "count(Cleanup, Kept, Last, Retired) == 0 => (count(Work, Running) > 0 => count(Session, Registered) > 0)"
+invariant "joined-work-survives" "count(Cleanup, Kept, Last, Retired) == 0 => (jc is Working => cw is Running)"

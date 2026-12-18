@@ -546,6 +546,22 @@ type Daemon struct {
 	// sessionLifecycle serializes registration and retirement for the same
 	// session code. Different session codes use independent gates.
 	sessionLifecycle sessionLifecycleGates
+	// projectLifecycle serializes the "is this the project's last session?"
+	// decision and the retirement it leads to against every other end and
+	// registration of the same project (keyed by normalized project path).
+	// Taken after sessionLifecycle, never before it. See
+	// models/races/session-end-race.kdl.
+	projectLifecycle sessionLifecycleGates
+	// resourceOps serializes the operations that stop and replace one process
+	// ("proc:" + its registry key) or one proxy ("proxy:" + its id): restart,
+	// stop and start. Each re-resolves the resource under its gate, so a
+	// request that resolved it before another request replaced it acts on
+	// what is registered now. See models/races/proc-restart-race.kdl and
+	// proxy-restart-race.kdl.
+	resourceOps sessionLifecycleGates
+	// admission orders every agnt command against the idle-exit decision
+	// (idle_exit.go).
+	admission commandAdmission
 	// sessionControlConns records the connection that registered each classic
 	// session (code -> *hub.Connection). SESSION ATTACH binds further
 	// connections to the same code for scoping, and the hub reports every bound

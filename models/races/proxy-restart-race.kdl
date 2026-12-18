@@ -1,0 +1,170 @@
+// Two PROXY RESTART requests and one PROXY STOP for one proxy id, from different MCP clients, against
+// agnt's restartProxy and hubHandleProxyStop (internal/daemon/hub_proxy.go). Every request resolved the
+// same running proxy `old` before any acted.
+//
+// The proxy manager's registry protects itself: Replace (internal/proxy/manager.go) swaps old for the new
+// server by compare-and-swap, so a second restart of `old` cannot install its server. The daemon's
+// bookkeeping around it does not: the incident owner, the admin entry and the persisted state are keyed
+// by id only. A restart that resolved `old` after another restart replaced it still retires the
+// bookkeeping (its Replace finds old already stopped, which is "no error"), and a stop that resolved
+// `old` stops the replacement by id.
+//
+// The protection is the per-proxy operation gate (Daemon.resourceOps, keyed "proxy:<id>"): restart and
+// stop take it before acting and look the id up again under it. A restart that finds a newer server
+// answers with it (`findsNewer`); one that finds none answers not-found (`findsNone`); a stop stops what
+// the registry holds under the gate.
+//
+// Steps (each a pause point in the `statewalk` build): taking the gate (proxy.restart.begin ->
+// proxy.restart.locked, proxy.stop.begin -> proxy.stop.locked), the lookup under it (->
+// proxy.restart.replacing), Replace (stop old, retire the owner, start, compare-and-swap; ->
+// proxy.restart.replaced), registering the bookkeeping, which ends the restart and releases the gate,
+// and the stop itself.
+//
+// Safety, whenever no restart is between its lookup and its bookkeeping (a request parked before it
+// acts has changed nothing): the incident owner and the persisted entry exist exactly when
+// the registry holds a proxy (`owner-follows-registry`, `persisted-follows-registry`). A proxy running
+// with no owner has every incident dropped (stampIncidentOwner fails closed); a persisted entry with no
+// proxy brings a stopped proxy back on the next daemon start.
+model "proxy-restart-race"
+fixture "proxy-px-running"
+
+actor "daemon" role="daemon"
+
+machine "Gate" {
+    state "Free" initial=#true terminal=#true observe="no request for px holds the gate"
+    state "Held" observe="one request for px holds the gate"
+    instance "gate"
+}
+
+machine "Registry" {
+    state "Old" initial=#true terminal=#true observe="proxym holds the original server"
+    state "N1" terminal=#true observe="proxym holds r1's server"
+    state "N2" terminal=#true observe="proxym holds r2's server"
+    state "Empty" terminal=#true observe="proxym holds nothing under px"
+    instance "reg"
+}
+
+machine "Book" {
+    state "Present" initial=#true terminal=#true observe="present"
+    state "Absent" terminal=#true observe="absent"
+    instance "owner" description="d.incidentProxyOwner[px]"
+    instance "persist" description="px in the state manager's proxies"
+}
+
+machine "Server" {
+    state "Unstarted" terminal=#true
+    state "Running" terminal=#true observe="answers on its listen address"
+    state "Stopped" terminal=#true observe="its listener is closed"
+    instance "old" initial="Running"
+    instance "n1" initial="Unstarted"
+    instance "n2" initial="Unstarted"
+}
+
+machine "Restart" {
+    state "Asked" initial=#true observe="parked at proxy.restart.begin"
+    state "Locked" observe="holds the gate, parked at proxy.restart.locked"
+    state "Resolved" observe="found old still registered, parked at proxy.restart.replacing"
+    state "Replaced" observe="its server swapped in, parked at proxy.restart.replaced"
+    state "Done" terminal=#true observe="returned its server"
+    state "Coalesced" terminal=#true observe="returned the newer server"
+    state "NotFound" terminal=#true observe="answered not found"
+    instance "r1"
+    instance "r2"
+
+    action "lock" environment=#true {
+        move from="Asked" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "findsOld" environment=#true {
+        move from="Locked" to="Resolved"
+        roles "daemon"
+        requires "reg is Old" bound=#true
+    }
+    action "findsNewer" environment=#true {
+        move from="Locked" to="Coalesced"
+        roles "daemon"
+        requires "reg in (N1, N2)" bound=#true
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "findsNone" environment=#true {
+        move from="Locked" to="NotFound"
+        roles "daemon"
+        requires "reg is Empty" bound=#true
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "replace1" environment=#true description="Replace: old stops, its owner is retired, n1 starts and is swapped in" {
+        move from="Resolved" to="Replaced"
+        roles "daemon"
+        requires "self == r1 and reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="n1" from="Unstarted" to="Running"
+        effect instance="reg" from="Old" to="N1"
+    }
+    action "replace2" environment=#true {
+        move from="Resolved" to="Replaced"
+        roles "daemon"
+        requires "self == r2 and reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="n2" from="Unstarted" to="Running"
+        effect instance="reg" from="Old" to="N2"
+    }
+    action "register" environment=#true description="owner, admin entry and persisted state for the new server; releases the gate" {
+        move from="Replaced" to="Done"
+        roles "daemon"
+        effect instance="owner" from="Absent" to="Present"
+        effect instance="persist" from="Absent" to="Present"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+machine "Stop" {
+    state "Asked" initial=#true observe="parked at proxy.stop.begin"
+    state "Locked" observe="holds the gate, parked at proxy.stop.locked"
+    state "Done" terminal=#true observe="answered stopped"
+    instance "s1"
+
+    action "lock" environment=#true {
+        move from="Asked" to="Locked"
+        roles "daemon"
+        requires "gate is Free" bound=#true
+        effect instance="gate" from="Free" to="Held"
+    }
+    action "stopOld" environment=#true description="stops the server the registry holds, retires its bookkeeping, releases the gate" {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "reg is Old" bound=#true
+        effect instance="old" from="Running" to="Stopped"
+        effect instance="reg" from="Old" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "stopN1" environment=#true {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "reg is N1" bound=#true
+        effect instance="n1" from="Running" to="Stopped"
+        effect instance="reg" from="N1" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+        effect instance="gate" from="Held" to="Free"
+    }
+    action "stopN2" environment=#true {
+        move from="Locked" to="Done"
+        roles "daemon"
+        requires "reg is N2" bound=#true
+        effect instance="n2" from="Running" to="Stopped"
+        effect instance="reg" from="N2" to="Empty"
+        effect instance="owner" from="Present" to="Absent"
+        effect instance="persist" from="Present" to="Absent"
+        effect instance="gate" from="Held" to="Free"
+    }
+}
+
+invariant "owner-follows-registry" "count(Restart, Resolved, Replaced) == 0 => ((owner is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => owner is Present))"
+invariant "persisted-follows-registry" "count(Restart, Resolved, Replaced) == 0 => ((persist is Present => reg in (Old, N1, N2)) and (reg in (Old, N1, N2) => persist is Present))"
+invariant "one-live" "count(Server, Running) <= 1"

@@ -1,0 +1,334 @@
+//go:build statewalk && linux
+
+package daemon
+
+// Each test here forces one interleaving of a race the models in models/races/ describe, through the
+// pause points of package seams (compiled only into this `statewalk` build), and checks the invariant the
+// model states. Every one of them failed before its fix; the points they use all existed then.
+//
+//	go test -tags statewalk -run 'TestRace' ./internal/daemon
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
+	goprocess "github.com/standardbeagle/go-cli-server/process"
+	hubproto "github.com/standardbeagle/go-cli-server/protocol"
+)
+
+func raceWorldFor(t *testing.T) *raceWorld {
+	t.Helper()
+	seams.Reset()
+	// The caller defers w.close: a deferred call runs before NewForTest's cleanup stops the daemon, so
+	// the actors finish against a running daemon.
+	return &raceWorld{t: t, root: t.TempDir(), actors: map[string]*raceActor{}}
+}
+
+func mustAdvance(t *testing.T, a *raceActor, targets ...string) {
+	t.Helper()
+	if err := a.advance(targets...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tryAdvance is advance for a step that may block on a gate: it waits a short window, and a blocked
+// actor stays where it is (it arrives at its next point once released; the caller advances it then).
+func tryAdvance(a *raceActor, targets ...string) error {
+	saved := settleWindow
+	settleWindow = time.Second
+	defer func() { settleWindow = saved }()
+	return a.advance(targets...)
+}
+
+func liveProcs(t *testing.T, ps ...*goprocess.ManagedProcess) int {
+	t.Helper()
+	n := 0
+	seen := map[*goprocess.ManagedProcess]bool{}
+	for _, p := range ps {
+		if p != nil && !seen[p] && pidLive(p.PID()) {
+			n++
+		}
+		seen[p] = true
+	}
+	return n
+}
+
+// proc-restart-race: two PROC RESTARTs of one id, both resolved before either acts, the second sent
+// through while the first is between its stop and its spawn. Before the per-process gate the second stopped nothing, deleted the first's new process from the
+// registry and started a third: two lifetimes running, one of them reachable by nothing.
+func TestRaceProcRestartTwiceLeavesOneRegisteredProcess(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	pb := &procRestartBinding{protected: true}
+	if rep := pb.reset(w, "proc-dev-running"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	r1, r2 := w.actors["r1"], w.actors["r2"]
+	// r1 stops at removing: it has stopped the old lifetime and is about to drop it from the
+	// registry. r2 is then sent through to the end. Under the per-process gate it parks at the gate
+	// until r1 is done; without the gate it stops nothing, removes what r1 is about to replace and
+	// spawns its own lifetime beside r1's.
+	mustAdvance(t, r1, "proc.restart.removing")
+	if err := tryAdvance(r2, "end"); err == nil {
+		t.Logf("the second restart ran to the end while the first was mid-way")
+	}
+	mustAdvance(t, r1, "end")
+	if r2.at != "end" {
+		mustAdvance(t, r2, "end")
+	}
+
+	got1, _ := r1.result.(*goprocess.ManagedProcess)
+	got2, _ := r2.result.(*goprocess.ManagedProcess)
+	if got1 == nil || got2 == nil {
+		t.Fatalf("restarts returned %v and %v", r1.result, r2.result)
+	}
+	cur, err := w.d.hub.ProcessManager().GetByPath(pb.id, pb.path)
+	if err != nil {
+		t.Fatalf("no process registered under %s after two restarts: %v", pb.id, err)
+	}
+	if n := liveProcs(t, pb.old, got1, got2, cur); n != 1 {
+		t.Fatalf("%d processes of %s run after two restarts (want 1): the registry holds pid %d, the restarts returned pids %d and %d",
+			n, pb.id, cur.PID(), got1.PID(), got2.PID())
+	}
+	if got1 != cur || got2 != cur {
+		t.Fatalf("a restart returned a process the registry does not hold: registry pid %d, restarts %d and %d", cur.PID(), got1.PID(), got2.PID())
+	}
+}
+
+// proxy-restart-race: two PROXY RESTARTs of one proxy, both resolved before either acts. Before the
+// per-proxy gate the second found the old server already stopped, retired the incident owner and the
+// admin entry of the first's new server, and lost the swap: the proxy ran with no owner, so every
+// incident it raised was dropped.
+func TestRaceProxyRestartTwiceKeepsTheOwner(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	xb := &proxyRestartBinding{protected: true}
+	if rep := xb.reset(w, "proxy-px-running"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	mustAdvance(t, w.actors["r1"], "end")
+	mustAdvance(t, w.actors["r2"], "end")
+
+	cur, ok := w.d.exactProxy(xb.id)
+	if !ok || !cur.IsRunning() {
+		t.Fatalf("proxy %s is not running after two restarts", xb.id)
+	}
+	if _, ok := w.d.incidentProxyOwner.Load(xb.id); !ok {
+		t.Fatalf("proxy %s runs with no incident owner after two restarts: its incidents are dropped", xb.id)
+	}
+	if r2, ok := w.actors["r2"].result.(*proxy.ProxyServer); !ok || r2 != cur {
+		t.Fatalf("the second restart answered %v, not the running proxy", w.actors["r2"].result)
+	}
+}
+
+// proxy-restart-race: a PROXY STOP that resolved the proxy, landing between a restart's swap and its
+// bookkeeping. Before the gate the stop stopped the new server by id and unpersisted it, then the
+// restart persisted it again: a proxy nobody runs, brought back on the next daemon start.
+func TestRaceProxyStopDuringRestartLeavesNothingPersisted(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	xb := &proxyRestartBinding{protected: true}
+	if rep := xb.reset(w, "proxy-px-running"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	r1, s1 := w.actors["r1"], w.actors["s1"]
+	mustAdvance(t, r1, "proxy.restart.replaced")
+	// The stop may not act while the restart is between its swap and its bookkeeping.
+	if err := tryAdvance(s1, "end"); err == nil {
+		t.Logf("the stop ran while the restart was mid-way")
+	}
+	mustAdvance(t, r1, "end")
+	if s1.at != "end" {
+		mustAdvance(t, s1, "end")
+	}
+
+	_, running := w.d.exactProxy(xb.id)
+	persisted := false
+	for _, pc := range w.d.stateMgr.GetProxies() {
+		persisted = persisted || pc.ID == xb.id
+	}
+	_, owned := w.d.incidentProxyOwner.Load(xb.id)
+	if running || persisted || owned {
+		t.Fatalf("after stop and restart: running=%v persisted=%v owner=%v; a stopped proxy must leave none of them", running, persisted, owned)
+	}
+}
+
+// session-end-race: both sessions of a project end at once and each scans the registry before either
+// removes itself. Before the project gate each saw the other, neither retired the project, and its
+// processes outlived every session.
+func TestRaceTwoLastSessionsRetireTheProject(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	ea, eb := w.actors["ea"], w.actors["eb"]
+	mustAdvance(t, ea, "session.cleanup.decided")
+	// eb's scan must wait for ea to finish; before the gate it ran now, saw a, and kept the project.
+	_ = tryAdvance(eb, "session.cleanup.decided")
+	mustAdvance(t, ea, "end")
+	for eb.at != "end" {
+		mustAdvance(t, eb, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	if _, ok := w.d.sessionRegistry.Get("a"); ok {
+		t.Fatal("session a is still registered")
+	}
+	if _, ok := w.d.sessionRegistry.Get("b"); ok {
+		t.Fatal("session b is still registered")
+	}
+	if pidLive(sb.pw.PID()) {
+		t.Fatalf("the project's process (pid %d) runs with no session left: neither cleanup retired the project", sb.pw.PID())
+	}
+}
+
+// session-end-race: the last session's cleanup has decided to retire the project when a new session of
+// the project registers and starts work. Before the project gate the retirement stopped the new
+// session's work.
+func TestRaceJoinDuringLastSessionEndKeepsTheNewWork(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	ea, eb, jc := w.actors["ea"], w.actors["eb"], w.actors["jc"]
+	mustAdvance(t, eb, "end") // b leaves first: a is still there
+	mustAdvance(t, ea, "session.cleanup.decided")
+	// c registers now; before the gate it did, and its work started before a's cleanup retired P.
+	joined := tryAdvance(jc, "end") == nil
+	if joined {
+		if rep := sb.perform(w, swRequest{Machine: "Join", Action: "startWork", Instance: "jc"}); rep.Result != "done" {
+			t.Fatalf("start c's work: %+v", rep)
+		}
+	}
+	for ea.at != "end" {
+		mustAdvance(t, ea, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	if !joined {
+		for jc.at != "end" {
+			mustAdvance(t, jc, "session.register.locked", "end")
+		}
+		if rep := sb.perform(w, swRequest{Machine: "Join", Action: "startWork", Instance: "jc"}); rep.Result != "done" {
+			t.Fatalf("start c's work: %+v", rep)
+		}
+	}
+	if _, ok := w.d.sessionRegistry.Get("c"); !ok {
+		t.Fatal("session c is not registered")
+	}
+	if !pidLive(sb.cw.PID()) {
+		t.Fatalf("session c is registered and its work (pid %d) was stopped by a's cleanup", sb.cw.PID())
+	}
+}
+
+// idle-exit-race: an idle daemon has decided to exit when a client connects and RUNs a process. Before
+// the admission gate the RUN was answered with the started process, which the shutdown then killed.
+func TestRaceIdleExitNeverKillsServedWork(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	ib := &idleExitBinding{protected: true}
+	if rep := ib.reset(w, "isolated-daemon-idle"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	if rep := ib.perform(w, swRequest{Action: "decide"}); rep.Result != "done" {
+		t.Fatalf("decide: %+v", rep)
+	}
+	if rep := ib.perform(w, swRequest{Action: "connect"}); rep.Result != "done" {
+		t.Fatalf("connect: %+v", rep)
+	}
+	resp, runErr := ib.client.Run(hubproto.RunConfig{
+		ID: "w", Path: filepath.Join(w.root, "proj"), Mode: "background", Command: "sleep", Args: []string{"300"},
+	})
+	pid := 0
+	if runErr == nil {
+		if p, ok := resp["pid"].(float64); ok {
+			pid = int(p)
+		}
+	}
+	if rep := ib.perform(w, swRequest{Action: "stop"}); rep.Result != "done" {
+		t.Fatalf("stop: %+v", rep)
+	}
+	if runErr == nil && !pidLive(pid) {
+		t.Fatalf("RUN was answered with pid %d after the daemon decided to exit, and the exit killed it", pid)
+	}
+}
+
+// session-end-race, session-host join: a session-host registers in the project while its last classic
+// session's cleanup holds the "last session?" decision. Before the session-host path took the project
+// gate it registered mid-way, and the cleanup went on to retire the project it had just joined.
+func TestRaceSessionHostJoinWaitsForTheLastSessionsCleanup(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	armAll("sessionhost.create.locked")
+	ea, eb := w.actors["ea"], w.actors["eb"]
+	hc := newActor("hc", func() any {
+		return w.d.registerSessionHostEntry(&Session{
+			Code: "h", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(),
+			Status: SessionStatusActive, Kind: SessionKindSessionHost,
+		})
+	})
+	w.actors["hc"] = hc
+	mustAdvance(t, eb, "end") // b leaves first: a is the last classic session
+	mustAdvance(t, ea, "session.cleanup.decided")
+	if err := tryAdvance(hc, "sessionhost.create.locked", "end"); err == nil {
+		t.Fatalf("the session-host registered (at %s) while the project's last session's cleanup was mid-way", hc.at)
+	}
+	for ea.at != "end" {
+		mustAdvance(t, ea, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	for hc.at != "end" {
+		mustAdvance(t, hc, "sessionhost.create.locked", "end")
+	}
+	if err, _ := hc.result.(error); err != nil {
+		t.Fatalf("session-host register: %v", err)
+	}
+	if _, ok := w.d.sessionRegistry.Get("h"); !ok {
+		t.Fatal("the session-host is not registered after the cleanup finished")
+	}
+}
+
+// session-end-race, reconnect with no project: a re-registration naming no project keeps its existing
+// entry's project, so it joins that project and must hold its gate. Before, it locked "" (nothing) and
+// merged into the project while that project's last session's cleanup was mid-way.
+func TestRaceReconnectWithNoProjectWaitsForTheProjectsCleanup(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	sb := &sessionEndBinding{protected: true}
+	if rep := sb.reset(w, "project-two-sessions"); rep.Result != "ok" {
+		t.Fatalf("reset: %+v", rep)
+	}
+	ea, eb, jc := w.actors["ea"], w.actors["eb"], w.actors["jc"]
+	// The fixture parks c's register at session.register.begin, and one actor parks at a point at a
+	// time: let it finish so the reconnect below can reach that point.
+	mustAdvance(t, jc, "end")
+	// r is already registered in the project; its client reconnects naming no project. (The fixture
+	// parks session c's register, which holds c's session gate, so this uses another code.)
+	c := &Session{Code: "r", ProjectPath: sb.path, Command: "sh", StartedAt: time.Now(), LastSeen: time.Now(), Status: SessionStatusActive}
+	if err := w.d.sessionRegistry.Register(c); err != nil {
+		t.Fatal(err)
+	}
+	client := sb.client
+	rc := newActor("rc", func() any {
+		_, err := client.SessionRegister("r", "", "", "sh", nil)
+		return err
+	})
+	w.actors["rc"] = rc
+	mustAdvance(t, eb, "end")
+	mustAdvance(t, ea, "session.cleanup.locked")
+	if err := tryAdvance(rc, "session.register.locked", "end"); err == nil {
+		t.Fatalf("the no-project reconnect got past the project gate (at %s) while the project's cleanup held it", rc.at)
+	}
+	for ea.at != "end" {
+		mustAdvance(t, ea, "session.cleanup.locked", "session.cleanup.decided", "session.cleanup.unregistering", "end")
+	}
+	for rc.at != "end" {
+		mustAdvance(t, rc, "session.register.locked", "end")
+	}
+}

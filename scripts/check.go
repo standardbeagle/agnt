@@ -7,6 +7,7 @@
 //
 //	go run ./scripts/check.go vendor   # vendor/ must equal what go.mod resolves to
 //	go run ./scripts/check.go cross    # windows/amd64 and darwin/arm64 build
+//	go run ./scripts/check.go seams <binary>   # the binary carries no pause point
 //
 // Both are also tman aliases: `tman vendor-check`, `tman cross-compile-check`.
 package main
@@ -20,11 +21,21 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/standardbeagle/agnt/internal/seams/absence"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fail("usage: go run ./scripts/check.go vendor|cross")
+	if len(os.Args) < 2 || (os.Args[1] == "seams") != (len(os.Args) == 3) || len(os.Args) > 3 {
+		fail("usage: go run ./scripts/check.go vendor|cross|seams <binary>")
+	}
+	if os.Args[1] == "seams" {
+		// Resolve the binary before changing to the repository root.
+		abs, err := filepath.Abs(os.Args[2])
+		if err != nil {
+			fail("%v", err)
+		}
+		os.Args[2] = abs
 	}
 	root, err := output("git", "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -38,9 +49,34 @@ func main() {
 		vendorCheck()
 	case "cross":
 		crossCheck()
+	case "seams":
+		seamsCheck(os.Args[2])
 	default:
 		fail("unknown check %q", os.Args[1])
 	}
+}
+
+// seamsCheck fails when the binary carries any pause point of internal/seams:
+// one of the point names the sources use, or a symbol of the package. Only a
+// `-tags statewalk` build has them; a release that did would park on a test
+// driver that is not there. Run on every release binary and by `make
+// seams-absent`.
+func seamsCheck(binary string) {
+	points, err := absence.Points(".")
+	if err != nil {
+		fail("reading the pause points: %v", err)
+	}
+	if len(points) == 0 {
+		fail("no seams.At call found in the sources: the scan is broken")
+	}
+	found, err := absence.Inspect(binary, points)
+	if err != nil {
+		fail("%v", err)
+	}
+	if !found.Empty() {
+		fail("%s carries pause points (%s): it was built with -tags statewalk", binary, found)
+	}
+	fmt.Printf("%s carries none of the %d pause points\n", binary, len(points))
 }
 
 // crossCheck mirrors `make cross-compile-check`.
