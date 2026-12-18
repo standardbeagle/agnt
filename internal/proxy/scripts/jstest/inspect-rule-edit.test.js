@@ -832,6 +832,16 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     expect(t.se.getChanges(t.el('c2')).find((c) => c.property === 'color')?.current).toBe('rgb(10, 20, 30)');
   });
 
+  it('with one element selected, rule actions appear only on a row the user changed', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    expect(t.panel().querySelector('[data-apply-to-rule], [data-add-to-rule]')).toBeNull();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+    expect(t.panel().querySelector('[data-apply-to-rule], [data-add-to-rule]')).not.toBeNull();
+  });
+
   it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both in non-base scopes or cross-origin sheets', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));

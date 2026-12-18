@@ -86,3 +86,60 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 		cdp.Sleep(900*time.Millisecond)))
 	shot("06-multi-select")
 }
+
+// TestE2E_Inspect_EditorPopoversStayInPanel opens the font, shadow, gradient
+// and grid editors at panel widths 320 and 360, and requires each popover
+// inside both the panel and the viewport (§5).
+func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
+	skipIfNoBrowser(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(rw, shotsPage)
+	}))
+	t.Cleanup(backend.Close)
+	ps := startWrapProxy(t, backend)
+	allocCtx, allocCancel := cdp.NewExecAllocator(context.Background(),
+		append(cdp.DefaultExecAllocatorOptions[:], cdp.Flag("headless", true), cdp.Flag("no-sandbox", true),
+			cdp.Flag("disable-gpu", true), cdp.WindowSize(1440, 900))...)
+	t.Cleanup(allocCancel)
+	ctx, cancel := cdp.NewContext(allocCtx)
+	t.Cleanup(cancel)
+	ctx, tcancel := context.WithTimeout(ctx, 180*time.Second)
+	t.Cleanup(tcancel)
+	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900), cdp.Navigate("http://"+ps.ListenAddr+"/"),
+		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && c.document.getElementById('grid')); })()`,
+			nil, cdp.WithPollingTimeout(30*time.Second)),
+		cdp.Evaluate(inspectJS, &ignored)))
+	for _, pw := range []int{320, 360} {
+		for _, c := range []struct{ id, prop, btn, pop string }{
+			{"title", "font-family", "[data-font-button]", "[data-font-picker]"},
+			{"c1", "box-shadow", "[data-shadow-button]", "[data-shadow-editor]"},
+			{"hero", "background-image", "[data-gradient-button]", "[data-gradient-editor]"},
+			{"grid", "grid-template-columns", "[data-grid-button]", "[data-grid-editor]"},
+		} {
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
+			  var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
+			  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 20, y: 10, w: %d}));
+			  se.open(cw.document.getElementById(%q));
+			})()`, pw, c.id), &ignored), cdp.Sleep(400*time.Millisecond)))
+			var got struct {
+				Found  bool   `json:"found"`
+				Opened bool   `json:"opened"`
+				Where  string `json:"where"`
+			}
+			evalJSON(ctx, t, fmt.Sprintf(`var p = __i.panel(), row = p.querySelector('[data-property-row="%s"]');
+			  if (!row) return {found: false};
+			  row.scrollIntoView({block: 'center'}); var b = row.querySelector('%s'); if (!b) return {found: false};
+			  b.click(); var pop = __i.croot().querySelector('%s') || p.querySelector('%s');
+			  if (!pop) return {found: true, opened: false};
+			  var r = pop.getBoundingClientRect(), q = p.getBoundingClientRect(), cw = __i.cw();
+			  var ok = r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= 0 && r.right <= cw.innerWidth && r.top >= 0 && r.bottom <= cw.innerHeight + 0.5;
+			  return {found: true, opened: true, where: ok ? '' : JSON.stringify({l: r.left, r: r.right, t: r.top, b: r.bottom, pl: q.left, pr: q.right})};`,
+				c.prop, c.btn, c.pop, c.pop), &got)
+			require.True(t, got.Found, "%s row and editor button at panel %d", c.prop, pw)
+			require.True(t, got.Opened, "%s editor opened at panel %d", c.prop, pw)
+			require.Empty(t, got.Where, "%s editor stays inside the panel and viewport at panel %d", c.prop, pw)
+		}
+	}
+}

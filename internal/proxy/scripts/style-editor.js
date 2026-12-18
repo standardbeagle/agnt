@@ -1771,6 +1771,12 @@
       };
     }
 
+    // A menu or popover never sticks out of the panel: one wider than the
+    // content box is narrowed to it before placing.
+    if (cRect.width > 0 && menuEl.getBoundingClientRect().width > cRect.width) {
+      menuEl.style.boxSizing = 'border-box';
+      menuEl.style.width = cRect.width + 'px';
+    }
     var aRect = anchorEl.getBoundingClientRect();
     var mRect = menuEl.getBoundingClientRect();
     var menuW = mRect.width;
@@ -5095,9 +5101,32 @@
     return slot;
   }
 
+  // rowHasQueuedChange: with one element selected, a rule action belongs on
+  // a row the user has changed or already took to a rule (it turns that
+  // change into a rule change). Offering it on every row of an untouched
+  // element filled the panel with buttons.
+  function rowHasQueuedChange(property) {
+    var sel = activeSelection();
+    // With several elements selected, rule edits are the point of the row.
+    if (sel.length > 1) return true;
+    for (var i = 0; i < sel.length; i++) {
+      var ledger = getLedger(sel[i], false);
+      var list = ledger ? ledger.changes : (sel[i] === state.selectedElement ? state.changes : null);
+      if (!list) continue;
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].property === property && (list[j].scope === 'inline' || !list[j].scope)) return true;
+      }
+    }
+    for (var k = 0; k < (state.ruleEdits || []).length; k++) {
+      if (state.ruleEdits[k].property === property) return true;
+    }
+    return false;
+  }
+
   function populateRuleEditSlot(slot, property) {
     if (!slot) return;
     slot.innerHTML = '';
+    if (!rowHasQueuedChange(property)) return;
     var action = resolveRuleEditAction(property);
     if (action.mode === 'apply') {
       var btn = document.createElement('button');
