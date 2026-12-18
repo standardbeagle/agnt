@@ -54,17 +54,18 @@ func TestCrawlProviderURLProof(t *testing.T) {
 	table := ProviderTable(cfg)
 	mock := func(string) string { return "http://localhost:3123" }
 	rec := EnvRecord{"web": {"AGNT_MOCK_STRIPE_URL": mock(""), "STRIPE_API_BASE": mock("")}}
-	r := B5([]string{"stripe", "postmark"}, table, mock, rec, nil, "")
+	r := B5(&config.CrawlConfig{Providers: []string{"stripe", "postmark"}}, table, mock, rec, nil)
 	require.Equal(t, "unverified", r.Status)
 	for _, name := range []string{"stripe", "postmark"} {
 		require.Contains(t, r.Refusal, fmt.Sprintf("declare base-url-env for %s: the variable your app reads its %s base URL from", name, name))
 	}
 	rec["web"]["MAIL_URL"] = "HTTP://LOCALHOST:3123/"
-	require.True(t, B5([]string{"resend"}, table, mock, rec, nil, "").OK)
+	c := &config.CrawlConfig{Providers: []string{"resend"}, EnvPrecedence: "process"}
+	require.True(t, B5(c, table, mock, rec, nil).OK)
 	for _, bad := range []string{"https://localhost:3123", "http://localhost:3124", "http://other:3123", mock("") + "/path"} {
 		rec["web"]["RESEND_API_URL"] = bad
 		files := EnvFiles{"RESEND_API_URL": {{source: ".env", value: mock("")}}}
-		require.Equal(t, "fail", B5([]string{"resend"}, table, mock, rec, files, "file").Status)
+		require.Equal(t, "fail", B5(c, table, mock, rec, files).Status)
 	}
 	require.Contains(t, B4([]string{"stripe", "postmark"}, table, nil, nil).Refusal, "stripe")
 }
@@ -196,7 +197,7 @@ func TestCrawlCandidateSources(t *testing.T) {
 			}
 			in.Record["812"][key] = "wrong"
 			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=" + safe)}}
-			refuse(t, in, id, "fail", "812")
+			require.Equal(t, Verifying, Preflight(t.Context(), in).State)
 			in.FS = fstest.MapFS{".env": {Data: []byte(key + "=wrong")}}
 			for precedence, first := range map[string]string{"file": ".env", "process": "812"} {
 				in.Config.Crawl.EnvPrecedence = precedence
@@ -204,6 +205,9 @@ func TestCrawlCandidateSources(t *testing.T) {
 				require.Contains(t, strings.Split(r.Results[len(r.Results)-1].Refusal, "\n")[0], first)
 			}
 			in.Record["812"][key] = safe
+			in.Config.Crawl.EnvPrecedence = "process"
+			require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+			in.Config.Crawl.EnvPrecedence = "file"
 			refuse(t, in, id, "fail", ".env")
 		})
 	}
@@ -232,4 +236,60 @@ func TestCrawlEnvBareKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, files, "KEY")
 	require.Len(t, files["EMPTY"], 1)
+}
+
+func TestCrawlEffectiveEnvFiles(t *testing.T) {
+	in := fixture()
+	files := fstest.MapFS{}
+	in.FS = files
+	for _, name := range []string{".env.production", ".envrc", ".env.production.local"} {
+		files[name] = &fstest.MapFile{Data: []byte("STRIPE_API_BASE=wrong\nOIDC_ISSUER=wrong")}
+	}
+	require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	files[".env"] = &fstest.MapFile{Data: []byte("STRIPE_API_BASE=" + in.MockURL("stripe") + "\nOIDC_ISSUER=" + in.IssuerURL)}
+	files[".env.development.local"] = files[".env.production"]
+	refuse(t, in, "B5", "fail", ".env.development.local")
+	in.Config.Crawl.EnvFiles = []string{".env.development.local", ".env"}
+	r := Preflight(t.Context(), in)
+	require.Equal(t, Verifying, r.State)
+	for _, check := range r.Results[4:] {
+		require.Contains(t, check.Evidence, "from .env")
+	}
+	in.Config.Crawl.EnvFiles = nil
+	in.Config.Crawl.EnvPrecedence = "process"
+	r = Preflight(t.Context(), in)
+	require.Equal(t, Verifying, r.State)
+	for _, check := range r.Results[4:] {
+		require.Contains(t, check.Evidence, "from 812")
+	}
+}
+
+func TestCrawlLiveKeySymlinkPackage(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "build", "package")
+	require.NoError(t, os.MkdirAll(pkg, 0700))
+	require.NoError(t, os.Symlink(pkg, filepath.Join(dir, "app")))
+	require.NoError(t, os.Symlink(dir, filepath.Join(pkg, "loop")))
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "outside")))
+	key := strings.Join([]string{"sk", "live", strings.Repeat("hidden", 4)}, "_")
+	require.NoError(t, os.WriteFile(filepath.Join(pkg, ".env"), []byte("OTHER="+key), 0600))
+	files, err := ReadEnvFiles(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Len(t, files["OTHER"], 1)
+	r := B4(nil, ProviderTable(config.DefaultAgntConfig()), nil, files)
+	require.Equal(t, "fail", r.Status)
+	require.Contains(t, r.Refusal, "OTHER in build/package/.env")
+	require.NotContains(t, r.Refusal, "hidden")
+}
+
+func TestCrawlEnvFilesLinkedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "package")
+	require.NoError(t, os.Mkdir(pkg, 0700))
+	require.NoError(t, os.Symlink(pkg, filepath.Join(dir, "app")))
+	require.NoError(t, os.WriteFile(filepath.Join(pkg, ".env"), []byte("STRIPE_API_BASE=wrong"), 0600))
+	in := fixture()
+	in.FS = os.DirFS(dir)
+	in.Config.Crawl.EnvFiles = []string{"app/.env"}
+	refuse(t, in, "B5", "fail", "app/.env")
 }

@@ -70,11 +70,12 @@ func (s *Set) LeasedReset(owner string, seed uint64) error {
 }
 
 // OnLiveKey installs a synchronous notification of rejected keys. Only the
-// public prefix is passed to the callback. Pass nil to detach.
-func (s *Set) OnLiveKey(f func(service, prefix string)) {
+// public prefix is passed to the callback. The returned release only detaches this installation.
+func (s *Set) OnLiveKey(f func(service, prefix string)) func() {
 	if f == nil {
 		s.onLiveKey.Store(nil)
-		return
+		return func() {}
 	}
 	s.onLiveKey.Store(&f)
+	return func() { s.onLiveKey.CompareAndSwap(&f, nil) }
 }

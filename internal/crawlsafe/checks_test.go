@@ -99,7 +99,8 @@ func TestCrawlSafety_RefusesLiveKeyInEnvFile(t *testing.T) {
 	in.FS = fstest.MapFS{".env.local": {Data: []byte("export STRIPE_SECRET_KEY = 'sk_live_" + strings.Repeat("secret", 4) + "' # comment\nSTRIPE_SECRET_KEY=sk_test_" + strings.Repeat("y", 4))}}
 	in.Record["812"]["STRIPE_API_KEY"] = "unknown"
 	refuse(t, in, "B4", "fail", "STRIPE_SECRET_KEY in .env.local is a live key (sk_live_…)")
-	in.FS = fstest.MapFS{".env.example": {Data: []byte("STRIPE_SECRET_KEY=sk_live_" + strings.Repeat("x", 4))}, ".env.dev.sample": {Data: []byte("STRIPE_SECRET_KEY=sk_live_" + strings.Repeat("x", 4))}}
+	refuse(t, in, "B4", "fail", "is a live key")
+	in.FS = fstest.MapFS{}
 	in.Record["812"]["STRIPE_API_KEY"] = "rk_test_" + strings.Repeat("y", 4)
 	in.Record["812"]["STRIPE_WEBHOOK_SECRET"] = "not-checked"
 	if r := Preflight(t.Context(), in); r.State != "verifying" {
@@ -141,7 +142,9 @@ func TestCrawlSafety_RefusesForeignIssuer(t *testing.T) {
 	in.FS = fstest.MapFS{".env": {Data: []byte("OIDC_ISSUER=https://login.example.com")}}
 	refuse(t, in, "B6", "fail", "OIDC_ISSUER is https://login.example.com, not dev-oidc")
 	in.Config.Crawl.EnvPrecedence = "process"
-	refuse(t, in, "B6", "fail", ".env")
+	if r := Preflight(t.Context(), in); r.State != Verifying {
+		t.Fatal(r)
+	}
 	in.Config.Crawl.NoSignIn = true
 	in.Config.Crawl.IssuerEnv = ""
 	if r := Preflight(t.Context(), in); r.State != "verifying" {

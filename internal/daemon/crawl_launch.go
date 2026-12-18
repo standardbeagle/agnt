@@ -33,7 +33,8 @@ func classifyLaunch(project string, env []string) *crawlLaunch {
 			urls["AGNT_MOCK_"+strings.ToUpper(name)+"_URL"] = true
 		}
 	}
-	for _, p := range crawlsafe.ProviderTable(cfg) {
+	table := crawlsafe.ProviderTable(cfg)
+	for _, p := range table {
 		for _, k := range p.CredentialVars {
 			if _, duplicate := credentials[k]; duplicate {
 				credentials[k] = crawlsafe.Provider{}
@@ -49,9 +50,19 @@ func classifyLaunch(project string, env []string) *crawlLaunch {
 		env = os.Environ()
 	}
 	values := map[string]string{}
+	liveKeys := map[string]bool{}
 	for _, pair := range env {
 		k, v, ok := strings.Cut(pair, "=")
 		if !ok || k == "" {
+			continue
+		}
+		// A duplicate assignment must not erase a live finding.
+		if liveKeys[k] {
+			continue
+		}
+		if live, ok := crawlsafe.LiveProvider(table, v); ok {
+			liveKeys[k] = true
+			values[k] = crawlsafe.LaunchCredential(live, v)
 			continue
 		}
 		p, credential := credentials[k]

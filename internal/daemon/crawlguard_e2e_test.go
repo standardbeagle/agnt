@@ -95,7 +95,7 @@ func TestCrawlGuardForeignTargets(t *testing.T) {
 			profile, err := os.MkdirTemp("", "agnt-crawlguard-")
 			require.NoError(t, err)
 			defer os.RemoveAll(profile)
-			s := newCrawlBrowser(profile, nil)
+			s := newCrawlBrowser(profile, map[string]string{"127.0.0.1": "127.0.0.1"})
 			require.NoError(t, s.Start(ctx))
 			defer s.Stop(context.Background())
 			stopped := make(chan string, 1)
@@ -118,6 +118,8 @@ func TestCrawlGuardForeignTargets(t *testing.T) {
 				require.Equal(t, chromedp.StateStopped, s.State())
 				if tc.socket {
 					require.Equal(t, "off-allowlist WebSocket to "+foreign.URL, reason)
+					foreign.Close()
+					require.Zero(t, hits.Load(), "foreign WebSocket handshake reached the server")
 				} else {
 					require.Equal(t, "off-allowlist request to "+foreign.URL, reason)
 					foreign.Close()
@@ -131,4 +133,25 @@ func TestCrawlGuardForeignTargets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise the design-library launcher without Fetch so only Chrome's
+// resolver rules can account for blocking an unlisted localhost alias.
+func TestCrawlBrowserResolverChrome(t *testing.T) {
+	designSkipIfNoBrowser(t)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<body id=served>ok</body>") }))
+	defer app.Close()
+	address := func(host string) string { return strings.Replace(app.URL, "127.0.0.1", host, 1) }
+	g := breakableCrawl(address("localhost"), "", nil, []string{address("api.test")}, nil, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pins, err := g.browserPins(ctx, map[string][]string{"api.test": {"127.0.0.1"}})
+	require.NoError(t, err)
+	s := newCrawlBrowser(t.TempDir(), pins)
+	require.NoError(t, s.Start(ctx))
+	defer s.Stop(context.Background())
+	for _, host := range []string{"localhost", "api.test"} {
+		require.NoError(t, s.Run(cdp.Navigate(address(host)), cdp.WaitReady("#served", cdp.ByQuery)))
+	}
+	require.ErrorContains(t, s.Run(cdp.Navigate(address("unlisted.localhost"))), "ERR_NAME_NOT_RESOLVED")
 }

@@ -167,9 +167,13 @@ func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *pr
 }
 
 func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.ProxyServer, verify bool, seed uint64) crawlResult {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
 	cfg, hash, err := config.LoadAllowedConfigHash(project)
+	budget := 45 * time.Second
+	if verify && cfg != nil && cfg.Crawl != nil {
+		budget += canaryBudget(cfg.Crawl)
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	m := d.mocksFor(project)
 	receipt := crawlReceipt(hash, px, m)
 	records := crawlsafe.EnvRecord{}
@@ -223,13 +227,17 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 	return out
 }
 
-func (m *projectMocks) holdCrawl(owner string, stop func(string)) (func(), error) {
-	release, err := m.Lease(owner, time.Minute)
+func canaryBudget(cfg *config.CrawlConfig) time.Duration {
+	return time.Duration(len(cfg.Providers)) * time.Duration(cfg.CanaryTimeout) * time.Second
+}
+
+func (m *projectMocks) holdCrawl(owner string, ttl time.Duration, stop func(string)) (func(), error) {
+	release, err := m.Lease(owner, ttl)
 	if err != nil {
 		return nil, err
 	}
-	m.OnLiveKey(func(service, _ string) { stop("live key rejected by " + service) })
-	return func() { m.OnLiveKey(nil); release() }, nil
+	detach := m.OnLiveKey(func(service, _ string) { stop("live key rejected by " + service) })
+	return func() { detach(); release() }, nil
 }
 
 // watchCrawlReceipt joins the watcher before pins and the lease are
@@ -243,8 +251,8 @@ func watchCrawlReceipt(ctx context.Context, receipt crawlsafe.Receipt, interval 
 
 type crawlVerification struct {
 	proxy interface {
-		SetDialPin(map[string]string)
-		ClearDialPin()
+		SetCrawlPin(string, map[string]string)
+		ClearCrawlPin(string)
 		URL() string
 	}
 	dial    func(context.Context, string, string) (net.Conn, error)
@@ -302,7 +310,7 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 		if m == nil {
 			return "", errors.New("no project mocks to lease")
 		}
-		release, err := m.holdCrawl(nonce, stop)
+		release, err := m.holdCrawl(nonce, time.Minute+canaryBudget(cfg), stop)
 		if err != nil {
 			return "", err
 		}
@@ -312,10 +320,11 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 	if err != nil {
 		return "", err
 	}
-	if len(pins) > 0 {
-		run.proxy.SetDialPin(pins)
-		defer run.proxy.ClearDialPin()
+	if len(pins) == 0 {
+		return "", errors.New("no verified proxy dial pin")
 	}
+	run.proxy.SetCrawlPin(nonce, pins)
+	defer run.proxy.ClearCrawlPin(nonce)
 	current := func() crawlsafe.Receipt { return run.current(ctx) }
 	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, current, stop)
 	defer join()
@@ -337,7 +346,7 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 		if err := check(); err != nil {
 			return err
 		}
-		if err := crawlCanary(ctx, run.proxy.URL(), path, nonce); err != nil {
+		if err := crawlCanary(ctx, run.proxy.URL(), path, nonce, cfg.CanaryTimeout, nil); err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				return cause
 			}
@@ -364,7 +373,7 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 	return strconv.FormatUint(seed, 10), err
 }
 
-func crawlCanary(ctx context.Context, base, path, nonce string) error {
+func crawlCanary(ctx context.Context, base, path, nonce string, seconds int, transport http.RoundTripper) error {
 	u, err := url.Parse(base)
 	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return errors.New("verify requires a loopback proxy listener")
@@ -378,11 +387,18 @@ func crawlCanary(ctx context.Context, base, path, nonce string) error {
 		return errors.New("invalid canary path")
 	}
 	req.Header.Set("X-Agnt-Crawl-Run", nonce)
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second,
+	if transport == nil {
+		transport = &http.Transport{DisableKeepAlives: true}
+	}
+	timeout := time.Duration(seconds) * time.Second
+	client := http.Client{Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("proxy request failed")
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return fmt.Errorf("GET %s timed out after %s", path, timeout)
+		}
+		return fmt.Errorf("proxy request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

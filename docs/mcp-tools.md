@@ -795,17 +795,26 @@ report lists status and evidence through the first refusal, with a final
 state of `guarded` or `breakable-eligible`. B1 checks the approved
 [configuration](configuration.md#crawl-safety-crawl-in-agntkdl), B2 checks
 loopback addresses, B3 checks listener ownership, B4 checks credentials,
-B5 checks mock URLs and B6 checks the sign-in issuer.
+B5 checks mock URLs and B6 checks the sign-in issuer. B4 rejects live key
+shapes in any backend launch variable or project `.env*` assignment, including
+undeclared variables and files the dev server ignores. It reports only the
+variable, source and public prefix. B5 and B6 report the effective source
+after merging `env-files` in order (later files win) and applying
+`env-precedence` (`file` by default, or `process` for launch values first).
 
 `crawl {action: "verify"}` requires Pro `whole_site`. After a successful
 preflight it opens a TCP connection without sending HTTP to find a listening
-loopback address for each backend, trying IPv4 first. It pins the proxy
-upstream even when there are no providers. With providers, verification
+loopback address for each backend, trying IPv4 first. It registers a private upstream
+connection pool for the run, even when there are no providers. Only requests
+with the registered `X-Agnt-Crawl-Run` nonce use these loopback pins. Other
+traffic keeps the proxy's ordinary connections. With providers, verification
 leases the project's mocks, resets them and sends B7 GET canaries through
 the loopback project proxy. Pass a nonzero integer `seed` to replay a reset.
 Zero or omission generates a seed. The report gives the seed used as a
 decimal string in `run_seed`.
-Redirects are refused. Each provider must receive a new call. A matching
+Each GET has a `canary-timeout` of 30 seconds by default (1–600 seconds).
+A timeout identifies the path and deadline. Other transport failures include
+the cause. Redirects are refused. Each provider must receive a new call. A matching
 `X-Agnt-Crawl-Run` nonce verifies attribution. A missing header leaves
 attribution unverified because a background job could have made the call.
 
@@ -915,8 +924,10 @@ remove, cancel, add, approve, confirm, reset, pay or unsubscribe (split on
 intercepts requests for every resource type, including those from frames,
 workers and popups. It allows only GET, HEAD and OPTIONS to the proxy origin,
 and refuses documents with unsafe paths. The `blocked` list omits query
-strings. WebSocket handshakes are outside Chrome's Fetch interception.
-The guard allows same-origin WebSockets for hot reload. A GET handler or
+strings. Chrome resolves only allowlisted hostnames using explicit loopback
+mappings. Pages and frames refuse foreign WebSockets before the handshake.
+The guard also watches Chrome's socket events, including workers where the
+page wrapper cannot run. Same-origin WebSockets remain available for hot reload. A GET handler or
 a same-origin WebSocket can still write on the server.
 
 **Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory

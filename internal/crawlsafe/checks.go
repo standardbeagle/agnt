@@ -89,14 +89,14 @@ func Preflight(ctx context.Context, in Inputs) Report {
 			return r
 		}
 	}
-	files, err := ReadEnvFiles(in.FS)
+	files, err := ReadEnvFiles(in.FS, c.EnvFiles...)
 	if err != nil {
 		check(unverified("B4", err.Error()))
 		return r
 	}
 	table := ProviderTable(in.Config)
 	if check(B4(c.Providers, table, records, files)) &&
-		check(B5(c.Providers, table, in.MockURL, records, files, c.EnvPrecedence)) &&
+		check(B5(c, table, in.MockURL, records, files)) &&
 		check(B6(c, records, files, in.IssuerURL)) {
 		r.Transition(Verifying)
 	}

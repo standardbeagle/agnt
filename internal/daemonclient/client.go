@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -1575,10 +1576,25 @@ func (c *Client) secRun(raw []byte, err error) (*secaudit.RunStatus, error) {
 	return &st, nil
 }
 
+// The shared IPC deadline is 30s. Scoped verification needs room for
+// preflight and one full timeout per provider without blocking other calls.
+// Preserve the original connection when it supplies the implicit session.
+func (c *Client) crawlConnection(action string, filter protocol.DirectoryFilter) *client.Conn {
+	if action != "VERIFY" || filter.SessionCode == "" && filter.Directory == "" {
+		return c.conn
+	}
+	budget := time.Minute + time.Duration(len(config.CrawlProviders())*config.MaxCanaryTimeout)*time.Second
+	return client.NewConn(client.WithSocketPath(c.SocketPath()), client.WithTimeout(budget))
+}
+
 // Crawl checks or verifies one project's crawl environment.
 func (c *Client) Crawl(action string, filter protocol.DirectoryFilter, proxyID string, seed uint64) (map[string]any, error) {
 	payload := outboxScope(filter)
 	payload["proxy_id"] = proxyID
 	payload["seed"] = seed
-	return c.conn.Request(protocol.VerbCrawl, action).WithJSON(payload).JSON()
+	conn := c.crawlConnection(action, filter)
+	if conn != c.conn {
+		defer conn.Close()
+	}
+	return conn.Request(protocol.VerbCrawl, action).WithJSON(payload).JSON()
 }

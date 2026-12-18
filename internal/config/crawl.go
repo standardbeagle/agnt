@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"io/fs"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -35,12 +37,21 @@ type CrawlConfig struct {
 	Providers     []string            `kdl:"providers"`
 	IssuerEnv     string              `kdl:"issuer-env"`
 	NoSignIn      bool                `kdl:"no-sign-in"`
+	EnvFiles      []string            `kdl:"env-files"`
+	CanaryTimeout int                 `kdl:"canary-timeout"`
 	EnvPrecedence string              `kdl:"env-precedence"`
 	APIOrigins    []string            `kdl:"api-origins"`
 	Canaries      Canaries            `kdl:"canaries"`
 	Credentials   map[string][]string `kdl:"credentials"`
 	BaseURLEnv    map[string][]string `kdl:"base-url-env"`
 	Reset         string              `kdl:"reset"`
+}
+
+const DefaultCanaryTimeout = 30
+const MaxCanaryTimeout = 600
+
+func DefaultCrawlEnvFiles() []string {
+	return []string{".env", ".env.local", ".env.development", ".env.development.local"}
 }
 
 // CrawlProviders is pinned to mocks.Names by crawlsafe's tests. Importing
@@ -88,6 +99,19 @@ func validateCrawl(cfg *AgntConfig, names []string) error {
 	}
 	if c.NoSignIn && c.IssuerEnv != "" || c.Breakable && !c.NoSignIn && strings.TrimSpace(c.IssuerEnv) == "" {
 		return fmt.Errorf("crawl: choose exactly one of issuer-env and no-sign-in when breakable, never both")
+	}
+	if c.CanaryTimeout == 0 {
+		c.CanaryTimeout = DefaultCanaryTimeout
+	}
+	if c.EnvFiles == nil {
+		c.EnvFiles = DefaultCrawlEnvFiles()
+	}
+	seen := map[string]bool{}
+	for _, file := range c.EnvFiles {
+		if !fs.ValidPath(file) || strings.ContainsAny(file, "\\:*?[]\x00\r\n") || !strings.HasPrefix(path.Base(file), ".env") || seen[file] {
+			return fmt.Errorf("crawl.env-files requires distinct project-relative .env filenames")
+		}
+		seen[file] = true
 	}
 	switch c.EnvPrecedence {
 	case "":

@@ -540,9 +540,9 @@ func designBrowserFlags(pins map[string]string) map[string]string {
 	return flags
 }
 
-func newCrawlBrowser(profile string, pins crawlsafe.Pins) *chromedp.AutomationSession {
+func newCrawlBrowser(profile string, pins map[string]string) *chromedp.AutomationSession {
 	return chromedp.NewSession(chromedp.SessionConfig{
-		UserDataDir: profile, ExtraFlags: designBrowserFlags(pins.Preferred()), ID: "design-library", URL: "about:blank", Headless: true,
+		UserDataDir: profile, ExtraFlags: designBrowserFlags(pins), ID: "design-library", URL: "about:blank", Headless: true,
 		WindowSize: fmt.Sprintf("%d,%d", designViewportW, designViewportH),
 		NoSandbox:  os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1",
 		Timeout:    designNavTimeout,
@@ -594,15 +594,21 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer os.RemoveAll(profile)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	sess := newCrawlBrowser(profile, pins)
+	v = &designVisitor{base: base, store: st, shots: shots, state: c}
+	guard := guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
+	browserPins, err := guard.browserPins(ctx, pins)
+	if err != nil {
+		finish(crawl.Result{Stopped: "error"}, err.Error())
+		return
+	}
+	sess := newCrawlBrowser(profile, browserPins)
+	v.sess = sess
 	if err := sess.Start(ctx); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "starting headless Chrome: "+err.Error())
 		return
 	}
 	defer sess.Stop(context.Background())
 
-	v = &designVisitor{sess: sess, base: base, store: st, shots: shots, state: c}
-	guard := guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
 	guard.documentRefused = func() { v.mu.Lock(); v.blockedDocuments++; v.mu.Unlock() }
 	if err := guard.install(sess); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "setting the crawl's navigation guard: "+err.Error())

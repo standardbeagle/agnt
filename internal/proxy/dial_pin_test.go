@@ -10,46 +10,71 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-// Exercise the production dial wrapper with a DNS answer that changes after
-// B2. The fake network records the destination of every attempted dial.
-func TestCrawlSafety_PinsResolvedAddress(t *testing.T) {
-	ps, err := NewProxyServer(ProxyConfig{ID: "pin", TargetURL: "http://app.test:8080"})
+// Each keep-alive connection returns its dial destination and a unique ID.
+func connectionIDs(t *testing.T) {
+	var next atomic.Int32
+	pinTestTransport(t, func(_ context.Context, _, address string) (net.Conn, error) {
+		client, server := net.Pipe()
+		id := fmt.Sprintf("%s/%d", address, next.Add(1))
+		go func() {
+			defer server.Close()
+			br := bufio.NewReader(server)
+			for {
+				if _, err := http.ReadRequest(br); err != nil {
+					return
+				}
+				if _, err := fmt.Fprintf(server, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(id), id); err != nil {
+					return
+				}
+			}
+		}()
+		return client, nil
+	})
+}
+
+func TestDialPinIsolatedConnections(t *testing.T) {
+	connectionIDs(t)
+	http.DefaultTransport.(*http.Transport).Proxy = nil
+	const upstream = "http://app.test:8080"
+	ps, err := NewProxyServer(ProxyConfig{ID: "pin", TargetURL: upstream})
 	require.NoError(t, err)
 	defer ps.StopChaos()
-	answers := map[string]string{"app.test": "127.0.0.2"}
-	var destinations []string
-	dial := ps.upstreamDialer(func(_ context.Context, network, addr string) (net.Conn, error) {
-		host, port, _ := net.SplitHostPort(addr)
-		if ip, ok := answers[host]; ok {
-			host = ip
-		}
-		destinations = append(destinations, net.JoinHostPort(host, port))
-		a, b := net.Pipe()
-		b.Close()
-		return a, nil
-	})
-	ps.SetDialPin(answers)
-	answers["app.test"] = "127.0.0.1"
-	c, err := dial(t.Context(), "tcp", "app.test:8080")
-	require.NoError(t, err)
-	c.Close()
-	_, err = dial(t.Context(), "tcp", "other.test:8080")
-	require.ErrorContains(t, err, "crawl dial pin refused host")
-	require.Equal(t, []string{"127.0.0.2:8080"}, destinations)
-	ps.ClearDialPin()
-	c, err = dial(t.Context(), "tcp", "app.test:8080")
-	require.NoError(t, err)
-	c.Close()
-	require.Equal(t, []string{"127.0.0.2:8080", "127.0.0.1:8080"}, destinations)
+	defer ps.baseTransport.closeIdle()
+	get := func(nonce string) string {
+		req := httptest.NewRequest("GET", "http://localhost/resource", nil)
+		req.Header.Set("X-Agnt-Crawl-Run", nonce)
+		w := httptest.NewRecorder()
+		ps.proxy.ServeHTTP(w, req)
+		require.Equal(t, 200, w.Code)
+		return w.Body.String()
+	}
+	shared := get("")
+	ps.SetCrawlPin("refuse", nil)
+	defer ps.ClearCrawlPin("refuse")
+	// Force a fresh ordinary dial while the registered pin refuses this host.
+	ps.baseTransport.closeIdle()
+	ordinary := get("")
+	require.NotEqual(t, shared, ordinary)
+	shared = ordinary
+	require.Equal(t, shared, get("unknown"))
+	pins := map[string]string{"app.test": "127.0.0.2"}
+	ps.SetCrawlPin("run", pins)
+	delete(pins, "app.test")
+	crawl := get("run")
+	require.NotEqual(t, shared, crawl)
+	require.Equal(t, crawl, get("run"))
+	ps.ClearCrawlPin("run")
+	require.Equal(t, shared, get("run"))
+	pool, _ := ps.crawlPins.Load("refuse")
+	_, err = pool.(*crawlPool).RoundTrip(httptest.NewRequest("GET", upstream, nil))
+	require.ErrorContains(t, err, "crawl dial pin refused")
 }
-func TestDialPin_PinsResolvedAddress(t *testing.T) { TestCrawlSafety_PinsResolvedAddress(t) }
 
 // Use a fresh proxy function because http.ProxyFromEnvironment caches the
 // first environment it sees. Simulate DNS changing after preflight.
@@ -74,19 +99,18 @@ func pinTestTransport(t *testing.T, dial upstreamDialFunc) {
 }
 
 func TestDialPinHTTPProxyAndResolver(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer upstream.Close()
-	pinTestTransport(t, (&net.Dialer{Timeout: time.Second}).DialContext)
-	ps, err := NewProxyServer(ProxyConfig{ID: "pin", TargetURL: strings.Replace(upstream.URL, "127.0.0.1", "app.test", 1)})
+	connectionIDs(t)
+	ps, err := NewProxyServer(ProxyConfig{ID: "pin", TargetURL: "http://app.test:8080"})
 	require.NoError(t, err)
 	defer ps.StopChaos()
-	ps.SetDialPin(map[string]string{"app.test": "127.0.0.1"})
-	defer ps.ClearDialPin()
+	defer ps.baseTransport.closeIdle()
+	ps.SetCrawlPin("run", map[string]string{"app.test": "127.0.0.1"})
+	defer ps.ClearCrawlPin("run")
 	w := httptest.NewRecorder()
-	ps.proxy.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/resource", nil))
-	require.Equal(t, http.StatusNoContent, w.Code)
+	req := httptest.NewRequest("GET", "http://localhost/resource", nil)
+	req.Header.Set("X-Agnt-Crawl-Run", "run")
+	ps.proxy.ServeHTTP(w, req)
+	require.Equal(t, "127.0.0.1:8080/1", w.Body.String())
 }
 
 func TestDialPinTransportPoolsAndUpgrade(t *testing.T) {
@@ -111,8 +135,10 @@ func TestDialPinTransportPoolsAndUpgrade(t *testing.T) {
 	ps, err := NewProxyServer(ProxyConfig{ID: "pin", TargetURL: "http://app.test:8080"})
 	require.NoError(t, err)
 	defer ps.StopChaos()
-	ps.SetDialPin(pins)
+	defer ps.baseTransport.closeIdle()
+	ps.SetCrawlPin("run", pins)
 	req := httptest.NewRequest("GET", "http://localhost/socket", nil)
+	req.Header.Set("X-Agnt-Crawl-Run", "run")
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	w := httptest.NewRecorder()
@@ -121,12 +147,14 @@ func TestDialPinTransportPoolsAndUpgrade(t *testing.T) {
 	secure, err := NewProxyServer(ProxyConfig{ID: "tls", TargetURL: "https://app.test:8080"})
 	require.NoError(t, err)
 	defer secure.StopChaos()
-	secure.SetDialPin(pins)
-	for _, pool := range []*swapTransport{ps.baseTransport, secure.tlsFallback.secure, secure.tlsFallback.insecure} {
+	secure.SetCrawlPin("run", pins)
+	p, _ := secure.crawlPins.Load("run")
+	fallback := p.(*crawlPool).RoundTripper.(*TLSFallbackTransport)
+	require.True(t, fallback.allow("app.test"))
+	require.False(t, fallback.allow("other.test"))
+	for _, pool := range []*swapTransport{fallback.secure, fallback.insecure} {
 		tr := pool.cur.Load()
-		proxy, err := tr.Proxy(req)
-		require.NoError(t, err)
-		require.Nil(t, proxy)
+		require.Nil(t, tr.Proxy)
 		c, err := tr.DialContext(t.Context(), "tcp", "app.test:8080")
 		require.NoError(t, err)
 		c.Close()

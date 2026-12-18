@@ -67,14 +67,9 @@ breakable ──any in-run failure──► stopping (reset, publish nothing mor
 | Mock state (fault, event, playbook, time, `Set.Reset`) | no | no | `Set.Reset` only | yes | `Set.Reset` |
 | Persona sign-in | no | no | no | yes | no |
 
-**Guarded** extends today's design-library crawl.
+**Guarded** is the design-library link walk. The browser intercepts every resource type with `Fetch`. It uses `Target.setAutoAttach` with `waitForDebuggerOnStart` to guard new targets before they resume. App requests must stay on the proxy origin and use GET, HEAD or OPTIONS. Proxy-owned routes may receive telemetry. Pages and frames may open same-origin WebSockets for hot reload.
 
-- **Today:** `guardNavigation` intercepts document navigations only (`designlib.go:832-847`).
-- **C1 extends the same `Fetch` handler to:**
-  - every resource type, using `Target.setAutoAttach` with `waitForDebuggerOnStart` so iframes and workers get it too;
-  - refuse every method except GET, HEAD and OPTIONS.
-- **Result:** in an unknown environment, a page that POSTs on load is refused in the browser.
-- **Remaining risk, stated in every guarded report:** a GET handler that writes on the server.
+Every guarded report identifies the remaining risk of a GET handler or a same-origin WebSocket that writes on the server.
 
 Scenarios never perform, reset or advance in guarded (§ 3).
 
@@ -85,21 +80,19 @@ Breakable is reached only if every preflight check passes (all passive: no reque
 | # | Check (preflight, passive) | How | Refusal |
 |---|---|---|---|
 | B1 | Operator opted in | `crawl { breakable }` in `.agnt.kdl`, loaded through `LoadAllowedConfig` (`trust.go:96`), so it is bound to `agnt allow`. | "breakable is not declared in the approved .agnt.kdl" |
-| B2 | Every backend is loopback | The proxy target **and every declared `api-origin`** resolve only to loopback addresses (127.0.0.0/8, ::1). The resolved address is pinned for the run in two places, so DNS cannot change mid-run:
-- the browser's host resolver is mapped to it (Chrome `--host-resolver-rules`);
-- the proxy's upstream dialer is pinned to it for the run (C1 adds a per-run dial override on the `ProxyServer` transport). | "api-origin api.dev.example resolves to 10.0.0.4, not loopback" |
+| B2 | Every backend is loopback | The proxy target and each declared `api-origin` must resolve only to loopback. `SetCrawlPin` registers a cloned transport keyed by the run nonce. Only matching `X-Agnt-Crawl-Run` requests use its private pools, including TLS retries and WebSocket upgrades. Dials bypass environment proxies and accept only pinned loopback addresses. Ordinary, unknown and expired nonces use the shared transport. The daemon registers before sending canaries and clears the nonce on release. The C2 guard sets the same header on browser requests. | "api-origin api.dev.example resolves to 10.0.0.4, not loopback" |
 | B3 | Every backend is this project's | Each loopback port in B2 is held by a process agnt manages **for this project**, or by a descendant of one. Today's `managedTreeChecker` (`port_preflight.go:151`) answers "managed by agnt", not "by which project". C1 adds a project-scoped variant: it walks the listener's ancestors to a managed PID, then maps that PID through the process registry to its `ProjectPath` and process id. The ancestor walk covers wrappers such as `npm run` and nodemon. Remedy when refused: start the server through `agnt run` or a declared script. | "port 4000 is held by pid 812, which no script of this project started; start it with a declared script" |
-| B4 | No live credential reaches the app | **Env record (new in C1):** for each process id, the exact env that `launchEnviron` (`outbox.go:223`) produced at launch. For each credential variable in the provider table, the record keeps the value's **class**, worked out at launch (`test`, `live`, `mock-token` or `unknown`), together with a 6-character prefix. Every other secret value is kept only as a hash. When `launchEnviron` returns nil, the process inherits the daemon's environment (`outbox.go:227-229`), and the record stores the daemon's `os.Environ()` classified the same way. Today's `launchEnv` (`daemon.go:345`) holds only the env before secrets are injected. **Check:** for each declared provider, read the credential variables named in the provider table from that record **and** from every `.env*` file in the project, except `*.example` and `*.sample`. Each must hold a value the provider documents as test-only, or the mock's configured token (`mocks.services.<svc>.token`, `config/mocks.go:66`). A live-shaped value anywhere fails. | "STRIPE_SECRET_KEY in .env.local is a live key (sk_live_…)" / "POSTMARK_SERVER_TOKEN is not POSTMARK_API_TEST or the mock's token" |
-| B5 | Every declared provider points at its mock | Each declared provider's base-URL variable (provider table) must equal that mock's URL. The value is resolved from the env record and the `.env*` files, with the app's own precedence: a `.env*` file wins over the process env, unless `crawl { env-precedence "process" }` says otherwise. A provider with no base-URL variable (an SDK that hard-codes its host) needs a documented route to the mock (`Info.Override`). Otherwise it is `unverified` and breakable is refused. | "AGNT_MOCK_STRIPE_URL is overridden in .env.development" |
+| B4 | No live credential reaches the app | Classify every launch value, including inherited values, against every provider's live pattern. Store only the verdict and public prefix for a match. Refuse any live class on any backend or any live-shaped assignment in any project `.env*` file, including samples, examples and overridden values. Follow directory links only inside the project and count each real directory once toward the 5,000-directory limit. Separately, every declared credential assignment (excluding sample and example files) must be a documented test credential or the mock's configured token. | "OTHER in .env.local is a live key (sk_live_…)" |
+| B5 | Every declared provider points at its mock | Check each effective application base URL and any injected mock URL against the mock origin. An injected variable alone cannot verify application routing. Merge `env-files` in order, later values winning. The default is `".env" ".env.local" ".env.development" ".env.development.local"`. With `env-precedence "file"` (default), files override each backend's launch values. With `"process"`, files fill gaps only. B5 and B6 report the effective source and ignore unlisted files. | "AGNT_MOCK_STRIPE_URL is overridden in .env.development" |
 | B6 | Sign-in is dev-oidc | `crawl { issuer-env "OIDC_ISSUER" }` names where the app reads its issuer. Its value, resolved by B5's rules, must equal the dev-oidc issuer URL. An app without sign-in declares `crawl { no-sign-in }`. In-run, any redirect to an origin off the allowlist stops the run, so a login that still goes to a real IdP is caught on its first use. | "OIDC_ISSUER is https://login.example.com, not dev-oidc" |
 
 **Verify** runs only after B1–B6 pass.
 
 - **B7 canary.**
-  - **Declared:** each declared provider names a canary in `.agnt.kdl`, so it is bound to `agnt allow`. It is not declared in `app.json`, which is unbound by design (AGENTS.md rule 9). The form is `canary "stripe" path="/api/products"`.
-  - **GET only:** the method is always GET. A canary with any other method is refused at load.
+  - **Declared:** each declared provider names a canary in `.agnt.kdl`, so it is bound to `agnt allow`. It is not declared in `app.json`, which is unbound by design (AGENTS.md rule 9). The `canaries` block contains entries such as `stripe "/api/products"`.
+  - **GET only:** the method is always GET. A canary with any other method is refused at load. Each GET has a `canary-timeout` in whole seconds (1–600, default 30). A timeout names the deadline and path. Other transport failures retain their cause.
   - **The check:** verify calls `Set.Reset(run_seed)`, sends the canary through the proxy, then requires at least one new call on that provider's mock (`Set.Calls`, `mocks.go:528`).
-  - **Attribution:** for the whole run the crawl holds an exclusive **mocks lease** on the project. During the lease, the `mocks` tool's mutating actions, the panel and playbooks refuse with "a crawl owns the mocks until <time>". Reads still work. Calls the app makes on its own, from background jobs or a user's own tab, can still land. So a canary's calls are counted only if they carry the canary's run nonce: the crawl sends `X-Agnt-Crawl-Run`, and the app must forward it to providers. Without that, B7 passes with "attribution: unverified", and the report says so.
+  - **Attribution:** for the whole run the crawl holds an exclusive **mocks lease** on the project. During the lease, the `mocks` tool's mutating actions, the panel and playbooks refuse with "a crawl owns the mocks until <time>". Reads still work. Lease release detaches only its own live-key callback. Calls the app makes on its own, from background jobs or a user's own tab, can still land. So a canary's calls are counted only if they carry the canary's run nonce: the crawl sends `X-Agnt-Crawl-Run`, and the app must forward it to providers. Without that, B7 passes with "attribution: unverified", and the report says so.
   - **What it proves:** B7 only shows the app is wired to the mock. A GET against the real provider with a test credential (B4) has no effect, so even a wrong result is safe.
 - **Run receipt.** On success, the run records:
   - the approved config hash;
@@ -120,7 +113,9 @@ Breakable is reached only if every preflight check passes (all passive: no reque
   - mock origins (`Set.Origins`, `mocks.go:460`);
   - B2-verified `api-origin`s.
   
-  WebSockets cannot be filtered by `Fetch`. The crawl watches `Network.webSocketCreated`, and a socket to any origin off the allowlist stops the run.
+  In both modes Chrome maps the proxy hostname to verified loopback. Breakable also maps allowlisted issuer and API names. IP literals keep their addresses. Resolver rules end with `MAP * ~NOTFOUND`.
+
+  `Fetch` cannot intercept WebSockets. Before resuming each page or iframe, the guard installs a `window.WebSocket` wrapper with `Page.addScriptToEvaluateOnNewDocument`. It throws before a foreign handshake and reports the refusal. Guarded allows only the proxy origin. Breakable uses the origins above. `Network.webSocketCreated` remains a stop signal, including for workers where the page script cannot run.
 - **Expected provider calls.** A scenario whose model bindings name a provider must cause at least one call on that mock, or it fails: "expected a call on <provider>; none came".
 
 **Provider table.** This ships with agnt and is extended per mock. Each row is checked against the provider's docs.
@@ -266,7 +261,10 @@ The C1 `crawl { }` block (§ 1) gains, all bound to `agnt allow`:
 
 ```kdl
 crawl {
-    // … C1 settings unchanged …
+    env-files ".env" ".env.local" ".env.development" ".env.development.local"
+    env-precedence "file"
+    canary-timeout 30
+    // … other C1 settings …
     models "models"                 // where models and bindings live; default "models"
     statewalk "statewalk"           // the executable; default: on PATH
     adapters "redux" "xstate"       // the framework adapters this app opts into (§ 4)

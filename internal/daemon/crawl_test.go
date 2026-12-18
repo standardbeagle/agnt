@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/config"
@@ -49,7 +51,7 @@ func TestCrawlSafetyDaemon_StopsOnLiveKey(t *testing.T) {
 	defer set.Close()
 	m := &projectMocks{Set: set}
 	ctx, stop := context.WithCancelCause(t.Context())
-	release, err := m.holdCrawl("run", func(reason string) { stop(fmt.Errorf("%s", reason)) })
+	release, err := m.holdCrawl("run", time.Minute, func(reason string) { stop(fmt.Errorf("%s", reason)) })
 	require.NoError(t, err)
 	defer release()
 	require.ErrorContains(t, m.Reset(1), "a crawl owns the mocks")
@@ -99,9 +101,9 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	require.Equal(t, "off-allowlist request to https://api.test:443", reason)
 	require.Empty(t, stopped)
 	require.Equal(t, "wss://api.test/socket", blocked[len(blocked)-1])
-	require.Equal(t, "MAP api.test 127.0.0.2, MAP app.test [::1]", crawlBrowserFlags(map[string]string{"api.test": "127.0.0.2", "app.test": "::1"})["host-resolver-rules"])
+	require.Equal(t, "MAP api.test 127.0.0.2, MAP app.test [::1], MAP * ~NOTFOUND", crawlBrowserFlags(map[string]string{"api.test": "127.0.0.2", "app.test": "::1"})["host-resolver-rules"])
 	flags := designBrowserFlags(map[string]string{"api.test": "127.0.0.2"})
-	require.Equal(t, "MAP api.test 127.0.0.2", flags["host-resolver-rules"])
+	require.Equal(t, "MAP api.test 127.0.0.2, MAP * ~NOTFOUND", flags["host-resolver-rules"])
 	require.Equal(t, "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4", flags["blink-settings"])
 	require.Equal(t, crawlMouseBlinkSettings, designBrowserFlags(nil)["blink-settings"])
 }
@@ -353,8 +355,8 @@ func TestCrawlMocksInstanceID(t *testing.T) {
 func TestCrawlCanaryLocalhost(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.EqualError(t, crawlCanary(ctx, "http://localhost:3000", "/", "nonce"), "proxy request failed")
-	require.ErrorContains(t, crawlCanary(ctx, "http://other.test:3000", "/", "nonce"), "loopback")
+	require.ErrorIs(t, crawlCanary(ctx, "http://localhost:3000", "/", "nonce", 30, nil), context.Canceled)
+	require.ErrorContains(t, crawlCanary(ctx, "http://other.test:3000", "/", "nonce", 30, nil), "loopback")
 }
 
 func TestCrawlVerifyWithoutProviders(t *testing.T) {
@@ -385,9 +387,9 @@ type recordingCrawlProxy struct {
 	cleared bool
 }
 
-func (p *recordingCrawlProxy) SetDialPin(pins map[string]string) { p.pins = pins }
-func (p *recordingCrawlProxy) ClearDialPin()                     { p.cleared = true }
-func (*recordingCrawlProxy) URL() string                         { return "http://localhost" }
+func (p *recordingCrawlProxy) SetCrawlPin(nonce string, pins map[string]string) { p.pins = pins }
+func (p *recordingCrawlProxy) ClearCrawlPin(nonce string)                       { p.cleared = true }
+func (*recordingCrawlProxy) URL() string                                        { return "http://localhost" }
 
 func TestCrawlVerifyPinsAndSeed(t *testing.T) {
 	for _, seed := range []uint64{0, 42, 1<<64 - 2} {
@@ -477,4 +479,73 @@ func TestCrawlIPv6OnlyPin(t *testing.T) {
 	n, err := conn.Read(make([]byte, 1))
 	require.Zero(t, n)
 	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestCrawlUndeclaredLiveKey(t *testing.T) {
+	dir := t.TempDir()
+	prefix := strings.Join([]string{"sk", "live", ""}, "_")
+	key := prefix + strings.Repeat("hidden", 5)
+	table := crawlsafe.ProviderTable(config.DefaultAgntConfig())
+	for _, source := range []string{"web", ".env.local", ".env.production.local", ".envrc"} {
+		var rec crawlsafe.EnvRecord
+		if source == "web" {
+			values := classifyLaunch(dir, []string{"UNDECLARED=" + key, "UNDECLARED=other"}).values
+			require.Equal(t, "\x00stripe\x00live\x00"+prefix, values["UNDECLARED"])
+			rec = crawlsafe.EnvRecord{"web": values}
+		} else {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, source), []byte("UNDECLARED="+key), 0600))
+		}
+		files, err := crawlsafe.ReadEnvFiles(os.DirFS(dir))
+		require.NoError(t, err)
+		r := crawlsafe.B4(nil, table, rec, files)
+		require.Equal(t, "fail", r.Status)
+		require.Equal(t, "UNDECLARED in "+source+" is a live key ("+prefix+"…)", r.Refusal)
+		require.NotContains(t, fmt.Sprint(r), "hidden")
+		if source != "web" {
+			require.NoError(t, os.Remove(filepath.Join(dir, source)))
+		}
+	}
+}
+
+func TestCrawlExpiredLeaseCallback(t *testing.T) {
+	set, err := mocks.Open(mocks.Options{NoListen: true, Services: []mocks.ServiceConfig{{Name: "stripe"}}})
+	require.NoError(t, err)
+	defer set.Close()
+	m := &projectMocks{Set: set}
+	old, err := m.holdCrawl("old", time.Nanosecond, func(string) { t.Error("old callback") })
+	require.NoError(t, err)
+	time.Sleep(time.Millisecond)
+	var stopped string
+	release, err := m.holdCrawl("new", time.Minute, func(reason string) { stopped = reason })
+	require.NoError(t, err)
+	defer release()
+	old()
+	req := httptest.NewRequest("GET", "http://127.0.0.1/stripe.js", nil)
+	req.Header.Set("Authorization", strings.Join([]string{"sk", "live", strings.Repeat("x", 20)}, "_"))
+	m.Server("stripe").ServeHTTP(httptest.NewRecorder(), req)
+	require.Equal(t, "live key rejected by stripe", stopped)
+}
+
+type slowCrawlTransport struct{}
+
+func (slowCrawlTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("X-Agnt-Crawl-Run") != "run" {
+		return nil, fmt.Errorf("missing run header")
+	}
+	select {
+	case <-time.After(15 * time.Second):
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	}
+}
+
+func TestCrawlCanaryTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		get := func(seconds int) error {
+			return crawlCanary(t.Context(), "http://localhost", "/slow", "run", seconds, slowCrawlTransport{})
+		}
+		require.NoError(t, get(config.DefaultCanaryTimeout))
+		require.EqualError(t, get(2), "GET /slow timed out after 2s")
+	})
 }

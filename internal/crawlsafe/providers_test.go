@@ -77,7 +77,7 @@ func TestCrawlCredentialVariables(t *testing.T) {
 	}
 	for name, keys := range map[string]string{"ses": "AWS_ENDPOINT_URL_SESV2 AWS_ENDPOINT_URL", "resend": "RESEND_BASE_URL RESEND_API_URL"} {
 		for _, key := range strings.Fields(keys) {
-			r := B5([]string{name}, table, func(string) string { return "http://localhost:3123" }, EnvRecord{"app": {key: "elsewhere"}}, nil, "file")
+			r := B5(&config.CrawlConfig{Providers: []string{name}}, table, func(string) string { return "http://localhost:3123" }, EnvRecord{"app": {key: "elsewhere"}}, nil)
 			if r.Status != "fail" || !strings.Contains(r.Refusal, key) {
 				t.Error(name, key, r)
 			}

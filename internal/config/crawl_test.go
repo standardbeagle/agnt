@@ -76,3 +76,22 @@ func TestCrawlCanaryMethod(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestCrawlEnvFilesAndCanaryTimeout(t *testing.T) {
+	parse := func(setting string) (*AgntConfig, error) {
+		return ParseAgntConfig(strings.Replace(crawlExample, "breakable true", "breakable true\n "+setting, 1))
+	}
+	cfg, err := parse("")
+	if err != nil || cfg.Crawl.CanaryTimeout != 30 || strings.Join(cfg.Crawl.EnvFiles, ",") != ".env,.env.local,.env.development,.env.development.local" {
+		t.Fatal(cfg, err)
+	}
+	cfg, err = parse("env-files \".env.dev\" \"app/.env\"\n canary-timeout 600")
+	if err != nil || cfg.Crawl.CanaryTimeout != 600 || strings.Join(cfg.Crawl.EnvFiles, ",") != ".env.dev,app/.env" {
+		t.Fatal(cfg, err)
+	}
+	for _, setting := range []string{`env-files`, `env-files "../.env"`, `env-files ".env" ".env"`, `env-files "config"`, `env-files ".env*"`, `canary-timeout 0`, `canary-timeout 601`, `canary-timeout 1.5`, `canary-timeout "30"`} {
+		if _, err := parse(setting); err == nil {
+			t.Errorf("accepted %s", setting)
+		}
+	}
+}

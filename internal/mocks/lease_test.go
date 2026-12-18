@@ -153,3 +153,40 @@ func TestLiveKeyRequestShapes(t *testing.T) {
 		t.Fatal("matched mode")
 	}
 }
+
+func TestServedScriptChecksBodyBeforeDispatch(t *testing.T) {
+	r := crawlRig(t, "stripe")
+	get := func(body string) reply { return r.do("stripe", "GET", "/stripe.js", body) }
+	if out := get(""); out.Code != 200 || out.Raw != stripeWebJS || len(r.set.Calls("stripe", false, 0)) != 0 {
+		t.Fatal("script missing or logged as API call")
+	}
+	key := strings.Join([]string{"sk", "live", strings.Repeat("hidden", 4)}, "_")
+	if out := get("key=" + key); out.Code != 401 || strings.Contains(out.Raw, "hidden") {
+		t.Fatal("live key not refused safely")
+	}
+	if out := get(strings.Repeat("a", maxBody+1)); out.Code != 413 {
+		t.Fatal(out.Code)
+	}
+	calls := r.set.Calls("stripe", false, 0)
+	if len(calls) != 2 || calls[0].Status != 413 || calls[1].Status != 401 || strings.Contains(string(jsonBytes(calls)), "hidden") {
+		t.Fatal("unexpected refusal log")
+	}
+}
+
+func TestServedTrackedRedirectLiveKey(t *testing.T) {
+	r := crawlRig(t, "postmark")
+	path := trackPrefix + "message/1"
+	const destination = "http://localhost/products"
+	srv := r.set.Server("postmark")
+	srv.mu.Lock()
+	srv.prov.(*postmark).tracked = map[string]pmTracked{path: {link: destination}}
+	srv.mu.Unlock()
+	if out := r.do("postmark", "GET", path, ""); out.Code != 302 || out.Header.Get("Location") != destination || len(r.set.Calls("postmark", false, 0)) != 0 {
+		t.Fatal("tracking redirect missing or logged as API call")
+	}
+	key := strings.Join([]string{"sk", "live", strings.Repeat("hidden", 4)}, "_")
+	out := r.do("postmark", "GET", path, "", "Authorization", key)
+	if out.Code != 401 || out.Header.Get("Location") != "" || len(r.set.Calls("postmark", false, 0)) != 1 {
+		t.Fatal("expected logged live-key refusal before redirect")
+	}
+}

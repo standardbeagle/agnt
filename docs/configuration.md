@@ -964,7 +964,9 @@ crawl {
     breakable true
     providers "stripe" "postmark"
     issuer-env "OIDC_ISSUER"
+    env-files ".env" ".env.local" ".env.development" ".env.development.local"
     env-precedence "file"
+    canary-timeout 30
     api-origins "http://127.0.0.1:4000"
     credentials {
         stripe "STRIPE_SECRET_KEY" "STRIPE_API_KEY"
@@ -988,15 +990,25 @@ crawl {
 - List mock services under `providers`. Optional `credentials` and
   `base-url-env` entries name the variables the app reads. The generic
   `AGNT_MOCK_<SERVICE>_URL` remains checked. Supply documented test credentials
-  or a configured mock token. agnt checks every assignment in
-  backend launch records and project `.env*` files, including nested files
-  except `*.example` and `*.sample`. Every provider URL must match its mock
-  and every issuer value must match dev-oidc when sign-in is enabled.
-  A live key or conflicting URL fails verification even if another source
-  has a safe value. `env-precedence` only controls which source is reported
-  first for a variable, either `"file"` (default) or `"process"`.
+  or a configured mock token for every declared credential assignment in
+  launch records and project `.env*` files (except examples and samples).
+- B4 rejects a known live key shape under **any** variable name, even for
+  undeclared providers, overridden assignments, `*.example`, `*.sample`,
+  `.envrc` and files outside `env-files`. It reports the variable, source and
+  public prefix. Discovery follows directory links inside the project and
+  counts each real directory once toward the 5,000-directory limit.
+- B5 and B6 check the effective mock URLs and dev-oidc issuer per backend.
+  List the files the dev server loads in `env-files`, lowest precedence first.
+  The example shows the default order. Use distinct project-relative paths
+  with a filename starting with `.env`. Later assignments win. With
+  `env-precedence "file"` (default), files override launch values. With
+  `"process"`, files only fill missing launch variables. Other files have
+  no effect on URL or issuer selection. The report names the winning source.
 - Declare one read-only GET path per provider in `canaries`. The app should
   forward `X-Agnt-Crawl-Run` to the corresponding mock for attribution.
+  Only the registered nonce selects the run's private, loopback-pinned
+  upstream connections. `canary-timeout` sets a deadline for each GET in
+  whole seconds (1 through 600, default 30).
   `reset` must name a declared script. Verification resets only the mocks.
 - After editing the config, approve it again and restart managed backends
   so their launch records reflect the approved variables and tokens.

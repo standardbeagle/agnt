@@ -225,8 +225,19 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 				return nil, err
 			}
 		case "crawl":
+			if err := checkTypedIntNodes(top.Children, map[string]intRule{"canary-timeout": {1, MaxCanaryTimeout}}, "crawl"); err != nil {
+				return nil, err
+			}
+			seen := map[string]bool{}
 			for _, field := range top.Children {
-				if nodeName(field) == "env-precedence" && (len(field.Arguments) != 1 || field.Arguments[0].Value == "") {
+				name := nodeName(field)
+				if name == "env-files" || name == "canary-timeout" {
+					if seen[name] || len(field.Arguments) == 0 || field.Properties.Len() != 0 || len(field.Children) != 0 || name == "canary-timeout" && len(field.Arguments) != 1 {
+						return nil, fmt.Errorf("invalid crawl.%s", name)
+					}
+					seen[name] = true
+				}
+				if name == "env-precedence" && (len(field.Arguments) != 1 || field.Arguments[0].Value == "") {
 					return nil, fmt.Errorf("crawl.env-precedence must be file or process")
 				}
 			}

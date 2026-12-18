@@ -22,6 +22,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/standardbeagle/agnt/internal/chromedp"
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -29,6 +30,7 @@ import (
 
 type crawlGuard struct {
 	mode            crawlsafe.State
+	nonce           string // registered proxy pin for a verified browser run
 	origins         map[string]bool
 	proxyOrigin     string
 	blocked         func(string)
@@ -142,22 +144,90 @@ func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 	return allowed, ""
 }
 
+// Only browser-visible origins belong here. The backend behind the proxy
+// may also have a receipt pin but is not itself a browser destination.
+func (g *crawlGuard) browserPins(ctx context.Context, verified crawlsafe.Pins) (map[string]string, error) {
+	preferred := verified.Preferred()
+	pins := map[string]string{}
+	for origin := range g.origins {
+		u, err := url.Parse(origin)
+		if err != nil || u.Hostname() == "" {
+			return nil, errors.New("invalid crawl browser origin")
+		}
+		host := u.Hostname()
+		if _, ok := pins[host]; ok {
+			continue
+		}
+		if net.ParseIP(host) != nil {
+			pins[host] = host
+			continue
+		}
+		if strings.ContainsAny(host, "*,? ") {
+			return nil, errors.New("invalid crawl resolver hostname")
+		}
+		ip := preferred[host]
+		if ip == "" {
+			// The local proxy and dev-oidc issuer need not be B2 backend names.
+			result, answers, _ := crawlsafe.B2(ctx, &config.CrawlConfig{}, origin, net.DefaultResolver)
+			if !result.OK {
+				return nil, errors.New(result.Refusal)
+			}
+			ip = answers.Preferred()[host]
+		}
+		if !net.ParseIP(ip).IsLoopback() {
+			return nil, fmt.Errorf("no loopback pin for %s", host)
+		}
+		pins[host] = ip
+	}
+	return pins, nil
+}
+
 func crawlBrowserFlags(pins map[string]string) map[string]string {
 	var rules []string
 	for host, ip := range pins {
+		if net.ParseIP(host) != nil {
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+			rules = append(rules, "EXCLUDE "+host)
+			continue
+		}
 		if strings.Contains(ip, ":") {
 			ip = "[" + ip + "]"
-		}
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
 		}
 		rules = append(rules, "MAP "+host+" "+ip)
 	}
 	sort.Strings(rules)
-	if len(rules) == 0 {
-		return nil
-	}
+	rules = append(rules, "MAP * ~NOTFOUND")
 	return map[string]string{"host-resolver-rules": strings.Join(rules, ", ")}
+}
+
+const socketBinding = "__agntCrawlSocketBlocked"
+
+// Fetch does not see upgrades. Check the URL once and pass that exact URL
+// to the native constructor, even when the caller supplied a stringifier.
+func (g *crawlGuard) socketScript() string {
+	origins, _ := json.Marshal(g.origins)
+	return `(() => {
+ const allowed = ` + string(origins) + `;
+ const report = window.` + socketBinding + `;
+ const parse = URL, construct = Reflect.construct;
+ window.WebSocket = new Proxy(window.WebSocket, {
+   construct(target, args, newTarget) {
+     const url = new parse(args[0], document.baseURI);
+     const secure = url.protocol === "wss:" || url.protocol === "https:";
+     const scheme = secure ? "https:" : "http:";
+     const origin = scheme + "//" + url.hostname + ":" + (url.port || (secure ? "443" : "80"));
+     if (!allowed[origin] || url.username || url.password ||
+         !["http:", "https:", "ws:", "wss:"].includes(url.protocol)) {
+       report(origin);
+       throw new DOMException("Crawl refused WebSocket", "SecurityError");
+     }
+     args[0] = url.href;
+     return construct(target, args, newTarget);
+   }
+ });
+})();`
 }
 
 // chromedp drops flattened events for sessions it did not itself attach.
@@ -343,11 +413,34 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				}
 				return nil
 			}
-			children := func() error { return send(session, "Target.setAutoAttach", attach, a.TargetInfo, resume) }
-			enable := func() error {
-				return send(session, "Network.enable", struct{}{}, a.TargetInfo, children)
+			// Wait for each acknowledgement before sending the next command.
+			type step struct {
+				method string
+				params any
 			}
-			err = send(session, "Fetch.enable", patterns, a.TargetInfo, enable)
+			steps := []step{{"Fetch.enable", patterns}, {"Network.enable", struct{}{}}}
+			if g.mode == crawlsafe.Breakable && g.nonce != "" {
+				steps = append(steps, step{"Network.setExtraHTTPHeaders", network.SetExtraHTTPHeaders(network.Headers{"X-Agnt-Crawl-Run": g.nonce})})
+			}
+			if a.TargetInfo.Type == "page" || a.TargetInfo.Type == "iframe" {
+				steps = append(steps,
+					step{"Runtime.enable", struct{}{}},
+					step{"Runtime.addBinding", map[string]string{"name": socketBinding}},
+					step{"Page.enable", struct{}{}},
+					step{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": g.socketScript(), "runImmediately": true}},
+				)
+			}
+			steps = append(steps, step{"Target.setAutoAttach", attach})
+			var advance func() error
+			advance = func() error {
+				if len(steps) == 0 {
+					return resume()
+				}
+				next := steps[0]
+				steps = steps[1:]
+				return send(session, next.method, next.params, a.TargetInfo, advance)
+			}
+			err = advance()
 		case "Fetch.requestPaused":
 			var req fetch.EventRequestPaused
 			if err = json.Unmarshal(e.Params, &req); err != nil {
@@ -364,6 +457,21 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					g.stop(reason)
 					return errors.New(reason)
 				}
+			}
+		case "Runtime.bindingCalled":
+			var event struct{ Name, Payload string }
+			if err = json.Unmarshal(e.Params, &event); err != nil {
+				return err
+			}
+			if event.Name == socketBinding {
+				origin := crawlOrigin(event.Payload)
+				if origin == "" {
+					origin = "unknown origin"
+				}
+				g.blocked(origin)
+				reason := "off-allowlist WebSocket to " + origin
+				g.stop(reason)
+				return errors.New(reason)
 			}
 		case "Network.webSocketCreated":
 			var socket network.EventWebSocketCreated

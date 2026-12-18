@@ -2,6 +2,7 @@ package crawlsafe
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -43,13 +44,13 @@ func LaunchCredential(p Provider, value string) string {
 }
 
 // EnvFiles retains duplicate assignments so a later safe entry cannot hide
-// a live key. File-to-file precedence is unknown, so check every candidate.
+// a live key. Only B5 and B6 apply precedence.
 type EnvFiles map[string][]assignment
 
 // ReadEnvFiles scans a project filesystem. For os.DirFS use an OS-enforced
 // root for the actual reads, so even replacing a checked link cannot
 // redirect a read outside the project.
-func ReadEnvFiles(root fs.FS) (EnvFiles, error) {
+func ReadEnvFiles(root fs.FS, listed ...string) (EnvFiles, error) {
 	if root == nil {
 		return nil, fmt.Errorf("missing project filesystem for .env*")
 	}
@@ -60,7 +61,7 @@ func ReadEnvFiles(root fs.FS) (EnvFiles, error) {
 	defer f.Close()
 	local, ok := f.(*os.File)
 	if !ok {
-		return readEnvFiles(root, "")
+		return readEnvFiles(root, "", listed)
 	}
 	dir, err := filepath.Abs(local.Name())
 	if err != nil {
@@ -75,7 +76,7 @@ func ReadEnvFiles(root fs.FS) (EnvFiles, error) {
 		return nil, err
 	}
 	defer confined.Close()
-	return readEnvFiles(confined.FS(), dir)
+	return readEnvFiles(confined.FS(), dir, listed)
 }
 
 func skipEnvDir(name string) bool {
@@ -114,8 +115,27 @@ func envLink(root fs.FS, dir, name string) (string, error) {
 	return target, nil
 }
 
-func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
+func readEnvFiles(root fs.FS, dir string, listed []string) (EnvFiles, error) {
 	out := EnvFiles{}
+	// Preserve configured names even when the walk visits the real directory
+	// under a different path. Read explicitly listed files in skipped trees too.
+	pending := map[string]bool{}
+	for _, name := range listed {
+		if path.Dir(name) != "." {
+			pending[name] = true
+		}
+	}
+	read := func(name, target string, mode fs.FileMode) error {
+		if !mode.IsRegular() {
+			return fmt.Errorf("cannot verify non-regular %s", name)
+		}
+		f, err := root.Open(target)
+		if err != nil {
+			return fmt.Errorf("cannot read %s: %w", name, err)
+		}
+		defer f.Close()
+		return scanEnv(out, name, bufio.NewScanner(f))
+	}
 	seen := map[string]bool{".": true}
 	todo := []string{"."}
 	for len(todo) > 0 {
@@ -126,7 +146,8 @@ func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
 			return nil, fmt.Errorf("cannot list .env* in %s: %w", current, err)
 		}
 		for _, e := range entries {
-			if skipEnvDir(e.Name()) || (!e.IsDir() && !strings.HasPrefix(e.Name(), ".env")) {
+			dotenv := strings.HasPrefix(e.Name(), ".env")
+			if skipEnvDir(e.Name()) || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0 && !dotenv) {
 				continue
 			}
 			name := path.Join(current, e.Name())
@@ -134,10 +155,16 @@ func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
 			if mode&fs.ModeSymlink != 0 {
 				target, err = envLink(root, dir, name)
 				if err != nil {
+					if !dotenv {
+						continue
+					}
 					return nil, fmt.Errorf("cannot verify symlink %s: %w", name, err)
 				}
 				info, err := fs.Stat(root, target)
 				if err != nil {
+					if !dotenv {
+						continue
+					}
 					return nil, fmt.Errorf("cannot verify symlink %s: %w", name, err)
 				}
 				mode = info.Mode()
@@ -152,21 +179,36 @@ func readEnvFiles(root fs.FS, dir string) (EnvFiles, error) {
 				}
 				continue
 			}
-			if strings.HasSuffix(name, ".example") || strings.HasSuffix(name, ".sample") {
+			if !dotenv {
 				continue
 			}
-			if !mode.IsRegular() {
-				return nil, fmt.Errorf("cannot verify non-regular %s", name)
-			}
-			f, err := root.Open(target)
-			if err != nil {
-				return nil, fmt.Errorf("cannot read %s: %w", name, err)
-			}
-			err = scanEnv(out, name, bufio.NewScanner(f))
-			f.Close()
-			if err != nil {
+			delete(pending, name)
+			if err := read(name, target, mode); err != nil {
 				return nil, err
 			}
+		}
+	}
+	for name := range pending {
+		target := name
+		if dir != "" {
+			resolved, err := envLink(root, dir, name)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("cannot verify %s: %w", name, err)
+			}
+			target = resolved
+		}
+		info, err := fs.Stat(root, target)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot verify %s: %w", name, err)
+		}
+		if err := read(name, target, info.Mode()); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -256,42 +298,90 @@ func quotedEnv(raw string, next func() (string, bool)) (string, bool) {
 	}
 }
 
-func (rec EnvRecord) values(key string, files EnvFiles, precedence string) []assignment {
-	file := files[key]
-	var process []assignment
-	for _, id := range slices.Sorted(maps.Keys(rec)) {
-		if v, ok := rec[id][key]; ok {
-			process = append(process, assignment{id, v, true})
+// LiveProvider checks the entire provider table, independent of declared variables.
+func LiveProvider(table Table, value string) (Provider, bool) {
+	for _, p := range table {
+		if p.LiveRe != nil && p.LiveRe.MatchString(value) {
+			return p, true
 		}
 	}
-	// Precedence orders diagnostics only. A dotenv loader may keep either source.
-	if precedence == "" || precedence == "file" {
-		return slices.Concat(file, process)
+	return Provider{}, false
+}
+
+func (rec EnvRecord) values(key string, files EnvFiles) []assignment {
+	var values []assignment
+	for _, id := range slices.Sorted(maps.Keys(rec)) {
+		if v, ok := rec[id][key]; ok {
+			values = append(values, assignment{id, v, true})
+		}
 	}
-	return append(process, file...)
+	return append(values, files[key]...)
+}
+
+// Each backend has its own launch environment. Under process precedence
+// a missing variable on one backend can still be supplied by a file.
+func (rec EnvRecord) effective(key string, files EnvFiles, c *config.CrawlConfig) []assignment {
+	order := c.EnvFiles
+	if order == nil {
+		order = config.DefaultCrawlEnvFiles()
+	}
+	var winner assignment
+	for _, name := range order {
+		for _, a := range files[key] {
+			if a.source == name {
+				winner = a
+			}
+		}
+	}
+	if winner.source != "" && c.EnvPrecedence != "process" {
+		return []assignment{winner}
+	}
+	values := rec.values(key, nil)
+	if winner.source != "" && (len(values) < len(rec) || len(rec) == 0) {
+		values = append(values, winner)
+	}
+	return values
+}
+
+func liveRefusal(key, source, prefix string) Result {
+	return fail("B4", fmt.Sprintf("%s in %s is a live key (%s…)", key, source, prefix))
 }
 
 func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
+	for id, env := range record {
+		for key, value := range env {
+			if strings.HasPrefix(value, "\x00") {
+				_, verdict, _ := strings.Cut(value[1:], "\x00")
+				if prefix, ok := strings.CutPrefix(verdict, "live\x00"); ok {
+					return liveRefusal(key, id, mocks.LiveKeyPrefix(prefix))
+				}
+			} else if _, ok := LiveProvider(table, value); ok {
+				return liveRefusal(key, id, mocks.LiveKeyPrefix(value))
+			}
+		}
+	}
+	for key, entries := range files {
+		for _, a := range entries {
+			if _, ok := LiveProvider(table, a.value); ok {
+				return liveRefusal(key, a.source, mocks.LiveKeyPrefix(a.value))
+			}
+		}
+	}
 	var reasons, sources []string
 	for _, name := range names {
 		p := table[name]
 		found := false
 		for _, key := range p.CredentialVars {
-			for _, a := range record.values(key, files, "all") {
-				found = true
-				// A documented live shape is never safe, even if configured as a token.
-				if p.LiveRe != nil && p.LiveRe.MatchString(a.value) {
-					return fail("B4", fmt.Sprintf("%s in %s is a live key (%s…)", key, a.source, mocks.LiveKeyPrefix(a.value)))
+			for _, a := range record.values(key, files) {
+				if !a.launch && (strings.HasSuffix(a.source, ".example") || strings.HasSuffix(a.source, ".sample")) {
+					continue
 				}
-				prefix := ""
+				found = true
 				class := p.Classify(a.value)
 				if a.launch && strings.HasPrefix(a.value, "\x00") {
 					class = Unknown
 					if rest, ok := strings.CutPrefix(a.value, "\x00"+name+"\x00"); ok {
-						verdict, stored, _ := strings.Cut(rest, "\x00")
-						if stored != "" {
-							prefix = " (" + stored + "…)"
-						}
+						verdict, _, _ := strings.Cut(rest, "\x00")
 						class = Class(verdict)
 					}
 				}
@@ -299,7 +389,7 @@ func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
 				case Test, MockToken:
 					continue
 				case Live:
-					return fail("B4", key+" in "+a.source+" is a live key"+prefix)
+					return liveRefusal(key, a.source, mocks.LiveKeyPrefix(a.value))
 				default:
 					safe := "a documented test credential"
 					if name == "postmark" {
@@ -340,19 +430,20 @@ func mockOrigin(raw string) string {
 	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
-// B5 checks every possible application setting regardless of precedence.
+// B5 checks effective application settings on each backend.
 // An injected URL cannot demonstrate that the application uses it.
-func B5(names []string, table Table, mockURL func(string) string, record EnvRecord, files EnvFiles, precedence string) Result {
-	var missing, failures []string
-	for _, name := range names {
+func B5(c *config.CrawlConfig, table Table, mockURL func(string) string, record EnvRecord, files EnvFiles) Result {
+	var missing, failures, sources []string
+	for _, name := range c.Providers {
 		expected := mockOrigin(mockURL(name))
 		injected := "AGNT_MOCK_" + strings.ToUpper(name) + "_URL"
 		check := func(key string, a assignment) {
+			sources = append(sources, key+" from "+a.source)
 			if expected != "" && mockOrigin(a.value) != expected {
 				failures = append(failures, key+" is overridden in "+a.source)
 			}
 		}
-		for _, a := range record.values(injected, files, precedence) {
+		for _, a := range record.effective(injected, files, c) {
 			check(injected, a)
 		}
 		found := false
@@ -360,7 +451,7 @@ func B5(names []string, table Table, mockURL func(string) string, record EnvReco
 			if strings.HasPrefix(key, "AGNT_MOCK_") && strings.HasSuffix(key, "_URL") {
 				continue
 			}
-			for _, a := range record.values(key, files, precedence) {
+			for _, a := range record.effective(key, files, c) {
 				found = true
 				check(key, a)
 			}
@@ -377,19 +468,20 @@ func B5(names []string, table Table, mockURL func(string) string, record EnvReco
 	if len(missing) > 0 {
 		return unverified("B5", strings.Join(missing, "\n"))
 	}
-	return pass("B5", "declared providers point at mocks")
+	return pass("B5", "declared providers point at mocks "+strings.Join(sources, ", "))
 }
 
 func B6(c *config.CrawlConfig, record EnvRecord, files EnvFiles, issuerURL string) Result {
 	if c.NoSignIn {
 		return pass("B6", "no sign-in declared")
 	}
-	values := record.values(c.IssuerEnv, files, c.EnvPrecedence)
+	values := record.effective(c.IssuerEnv, files, c)
 	if issuerURL == "" || len(values) == 0 {
 		return unverified("B6", c.IssuerEnv+" cannot be verified against dev-oidc")
 	}
-	var failures []string
+	var failures, sources []string
 	for _, a := range values {
+		sources = append(sources, a.source)
 		if a.value != issuerURL {
 			origin := "unknown"
 			if u, err := url.Parse(a.value); err == nil && u.Host != "" {
@@ -401,5 +493,5 @@ func B6(c *config.CrawlConfig, record EnvRecord, files EnvFiles, issuerURL strin
 	if len(failures) > 0 {
 		return fail("B6", strings.Join(failures, "\n"))
 	}
-	return pass("B6", c.IssuerEnv+" matches dev-oidc")
+	return pass("B6", c.IssuerEnv+" matches dev-oidc from "+strings.Join(sources, ", "))
 }

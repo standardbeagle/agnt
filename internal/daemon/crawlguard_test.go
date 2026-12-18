@@ -127,10 +127,34 @@ func TestCrawlDispositionErrors(t *testing.T) {
 }
 
 func TestCrawlBrowserLaunchPins(t *testing.T) {
-	// No pins: no resolver rules, only the mouse settings every crawl launches with.
-	require.Equal(t, map[string]string{"blink-settings": crawlMouseBlinkSettings}, newCrawlBrowser("", nil).Config().ExtraFlags)
-	s := newCrawlBrowser("", crawlsafe.Pins{"app.test": {"::1", "127.0.0.2"}})
-	require.Equal(t, "MAP app.test 127.0.0.2", s.Config().ExtraFlags["host-resolver-rules"])
+	// No pins: only the catch-all, plus the mouse settings every crawl launches with.
+	require.Equal(t, map[string]string{"host-resolver-rules": "MAP * ~NOTFOUND", "blink-settings": crawlMouseBlinkSettings}, newCrawlBrowser("", nil).Config().ExtraFlags)
+	verified := crawlsafe.Pins{"localhost": {"127.0.0.1"}, "api.test": {"::1", "127.0.0.2"}, "issuer.test": {"::1"}, "hidden.test": {"127.0.0.3"}}
+	for _, g := range []*crawlGuard{guardedCrawl("http://localhost", nil, nil), breakableCrawl("http://localhost", "https://issuer.test", nil, []string{"http://api.test"}, nil, nil)} {
+		pins, err := g.browserPins(t.Context(), verified)
+		require.NoError(t, err)
+		want := "MAP localhost 127.0.0.1, MAP * ~NOTFOUND"
+		if g.mode == crawlsafe.Breakable {
+			want = "MAP api.test 127.0.0.2, MAP issuer.test [::1], " + want
+		}
+		require.Equal(t, want, newCrawlBrowser("", pins).Config().ExtraFlags["host-resolver-rules"])
+	}
+}
+
+func TestCrawlSocketScriptBeforeResume(t *testing.T) {
+	for _, kind := range []string{"page", "iframe"} {
+		s := &scriptedGuardSocket{events: []string{fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"type":%q,"targetId":"a"},"waitingForDebugger":true}}`, kind)}}
+		for i := 2; i <= 8; i++ {
+			s.events = append(s.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+		}
+		g := guardedCrawl("http://localhost", nil, nil)
+		require.ErrorIs(t, g.serve(s, "a", make(chan struct{})), io.EOF)
+		require.Len(t, s.sent, 9)
+		require.Contains(t, s.sent[4], "Runtime.addBinding")
+		require.Contains(t, s.sent[6], "Page.addScriptToEvaluateOnNewDocument")
+		require.Contains(t, s.sent[6], "window.WebSocket")
+		require.Contains(t, s.sent[8], "Runtime.runIfWaitingForDebugger")
+	}
 }
 
 func TestCrawlLocalSchemes(t *testing.T) {
@@ -151,7 +175,7 @@ func TestCrawlLocalSchemes(t *testing.T) {
 
 func TestCrawlTargetSetupErrors(t *testing.T) {
 	for _, id := range []string{"child", "root"} {
-		for step := 2; step <= 5; step++ {
+		for step := 2; step <= 9; step++ {
 			for _, failure := range []struct {
 				code  int
 				msg   string
@@ -226,4 +250,15 @@ func TestCrawlGuardSessionClose(t *testing.T) {
 	cancel()
 	socket := &idleGuardSocket{closed: make(chan struct{})}
 	require.ErrorIs(t, (&crawlGuard{}).serveSession(ctx, socket, "root", make(chan struct{})), io.EOF)
+}
+
+func TestCrawlBrowserRunHeader(t *testing.T) {
+	g := breakableCrawl("http://localhost", "", nil, nil, nil, nil)
+	g.nonce = "run-nonce"
+	s := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"type":"page","targetId":"root"}}}`,
+		`{"id":2,"result":{}}`, `{"id":3,"result":{}}`,
+	}}
+	require.ErrorIs(t, g.serve(s, "root", make(chan struct{})), io.EOF)
+	require.JSONEq(t, `{"id":4,"method":"Network.setExtraHTTPHeaders","sessionId":"s","params":{"headers":{"X-Agnt-Crawl-Run":"run-nonce"}}}`, s.sent[3])
 }
