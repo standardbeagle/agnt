@@ -469,12 +469,14 @@ func TestAuditMenuAnchorPositionedSkipsJSFallback(t *testing.T) {
 	}
 }
 
-func TestEmbeddedGridAreasRegistration(t *testing.T) {
-	body, ok := GetStyleEditorExt("grid-areas")
-	if !ok || !strings.Contains(body, "__devtool_style_editor_ext_register('grid-areas',") {
-		t.Fatal("Areas must register under its loader name")
-	}
-	if !strings.Contains(GetStyleEditor(), "loadExtension('grid-areas')") {
-		t.Fatal("Areas trigger missing from the style editor")
+func TestEmbeddedGridRegistration(t *testing.T) {
+	for _, name := range []string{"grid-areas", "grid-place"} {
+		body, ok := GetStyleEditorExt(name)
+		if !ok || !strings.Contains(body, "__devtool_style_editor_ext_register('"+name+"',") {
+			t.Errorf("%s must register under its loader name", name)
+		}
+		if !strings.Contains(GetStyleEditor(), "loadExtension('"+name+"')") {
+			t.Errorf("%s trigger missing from the style editor", name)
+		}
 	}
 }

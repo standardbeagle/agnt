@@ -4064,7 +4064,7 @@
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       if (sc.tracksNote) {
-        lines.push('    tracks: ' + sc.tracksNote);
+        lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }
       if (sc.layersOff && sc.layersOff.length) {
         for (var loi = 0; loi < sc.layersOff.length; loi++) {
@@ -4162,7 +4162,7 @@
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       if (sc.tracksNote) {
-        lines.push('    tracks: ' + sc.tracksNote);
+        lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }
       if (sc.layersOff && sc.layersOff.length) {
         for (var loi = 0; loi < sc.layersOff.length; loi++) {

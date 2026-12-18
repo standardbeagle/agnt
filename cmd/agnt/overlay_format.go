@@ -1259,6 +1259,15 @@ func appendGridAreas(b *strings.Builder, property, current string) {
 	}
 }
 
+func appendTrackNote(b *strings.Builder, property, note string) {
+	label := "tracks"
+	switch property {
+	case "grid-column", "grid-row", "grid-area":
+		label = "parent grid"
+	}
+	fmt.Fprintf(b, "    %s: %s\n", label, note)
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1331,7 +1340,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
-			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
+			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}
 		for _, ol := range ch.LayersOff {
 			if ol.CSS != "" {
@@ -1479,7 +1488,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
-			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
+			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}
 		for _, ol := range ch.LayersOff {
 			if ol.CSS != "" {

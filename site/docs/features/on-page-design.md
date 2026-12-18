@@ -238,6 +238,25 @@ in the footer. One undo restores all those placements. Short sheets put the
 tabs in the header row beside **Close**. A fade above the footer means more
 rows are below.
 
+### Grid placement
+
+Select a grid item and click **Place** beside `grid-column`, `grid-row` or
+`grid-area`. You can also click **Place** on the item in the grid track
+overlay. Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
+area**. The names come from the parent grid.
+
+Drag an edge to resize the item or drag its middle to move it. The badge
+shows the CSS you'll get on release. Press Escape to cancel. One undo
+restores the whole drag. At the final line, keep the number or choose
+**To the end (-1)** to follow the grid if it grows. If the item fills a
+named area, you can use that name instead.
+
+Inspect shows which extra track a placement would create. Turn on **Allow
+implicit track** and repeat the edit to accept it. Red outlines mark
+overlapping placements. The AI receives the parent tracks, any accepted
+extra track and the overlapping items. For subgrid or automatic repeats,
+use the CSS input on the row.
+
 ### Filters
 
 Click the **filter** or **backdrop-filter** summary. Add a function,
@@ -497,9 +516,6 @@ why. Your AI gets the same explanation with the edit.
   square grip (see **Move in the layout**) changes its place in the
   document order instead.
 - Layout moves work on one element at a time, in the base style.
-- Numeric grid placement and spans (`grid-column: 2 / span 3`) have no
-  visual editor; their rows take typed values. Named areas do (**Grid
-  areas**).
 - Matrix and 3D transforms are shown read-only in the transform editor and
   edited as text. `@keyframes` rules are not edited; an animation's name,
   timing and playback are.

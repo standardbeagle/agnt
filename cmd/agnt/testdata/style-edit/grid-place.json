@@ -1,0 +1,12 @@
+{
+  "type": "style-edit",
+  "selector": "#tile",
+  "element": {"tag": "div", "id": "tile"},
+  "changes": [{
+    "property": "grid-column",
+    "scope": "inline",
+    "original": "1 / 2",
+    "current": "1 / 5",
+    "tracksNote": "columns [start] repeat(3, 1fr) [end], rows 80px; allowed implicit column 4; overlaps #other"
+  }]
+}

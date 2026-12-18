@@ -1105,6 +1105,7 @@ func TestFormatStyleEdit_SourceMapGolden(t *testing.T) {
 
 func TestFormatStyleEdit_GridAreasGolden(t *testing.T) {
 	testStyleEditGolden(t, "grid-areas")
+	testStyleEditGolden(t, "grid-place")
 }
 
 func TestFormatStyleEdit_MoveGolden(t *testing.T) {

@@ -532,6 +532,7 @@
           applyInlineStyleEdit(property, value, undefined, undefined, { commitStep: true });
           refreshRowForProperty(property);
         },
+        locked: function(el) { return (state.frameClient && state.frameClient.active) || isElementLockedByFrame(el); },
         assign: function(children, values) {
           if ((state.frameClient && state.frameClient.active) || children.some(isElementLockedByFrame)) return false;
           applyMultiStyleEdit(children, 'grid-area', values, undefined, undefined,
@@ -553,13 +554,48 @@
     };
   }
 
+  // A grid shorthand can have an empty inline value even though one of
+  // its longhands is set. Keep those declarations with the undo snapshot.
+  function gridDeclarations(el, prop) {
+    var list = [];
+    var axes = prop === 'grid-area' ? ['grid-column', 'grid-row'] : [prop];
+    axes.forEach(function(axis) {
+      [axis + '-start', axis + '-end'].forEach(function(name) {
+        var value = el.style.getPropertyValue(name);
+        if (value) list.push([name, value, el.style.getPropertyPriority(name)]);
+      });
+    });
+    return list;
+  }
+
+  function restoreGridDeclarations(el, list) {
+    if (list) list.forEach(function(item) { el.style.setProperty(item[0], item[1], item[2]); });
+  }
+
+  // Replace conflicting placement previews without resetting a rule edit.
+  function takePlacement(name) {
+    var label = editScopeLabel(), el = state.selectedElement;
+    var snapshot = snapshotLedger([name], label);
+    var old = label === 'inline' ? el.style.getPropertyValue(name) : getScopedValue(el, label, name);
+    var orig = snapshot.originals[name + '|' + label];
+    if (label !== 'inline') setScopedValue(el, label, name, '');
+    else if (orig) {
+      el.style.setProperty(name, orig.inline || '');
+      restoreGridDeclarations(el, orig.gridDeclarations);
+    }
+    restoreLedger([name], label, { changes: [], originals: {} });
+    refreshRowForProperty(name);
+    return { property: name, before: old, ledgerSnap: snapshot };
+  }
+
   // Removing a motion layer can shorten several parallel longhand lists.
   // Reuse multi-edit snapshots for the affected (element, property) pairs.
   function commitExtensionProperties(prop, edits) {
     var subs = [], targets = getSelection();
     edits.forEach(function(edit) {
-      var single = state.editTarget || edits.length === 1 || (state.frameClient && state.frameClient.active);
+      var single = state.editTarget || (edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
       var options = single ? { commitStep: true } : { collect: subs };
+      if (edit.tracksNote) options.tracksNote = edit.tracksNote;
       if (edit.off) {
         options.shadowModel = edit.off;
         options.prevShadowModel = getSavedShadowModel(state.selectedElement, edit.property, editScopeLabel()) || [];
@@ -567,8 +603,16 @@
       if (single) {
         applyInlineStyleEdit(edit.property, edit.value, undefined, undefined, options);
       } else {
+        var replaced = edit.replace && edit.replace.map(takePlacement);
+        var previousCount = subs.length;
+        if (replaced && replaced.length) options.forceQueue = true;
         applyMultiStyleEdit(targets, edit.property, targets.map(function() { return edit.value; }),
           undefined, undefined, options);
+        if (edit.tracksNote && subs.length > previousCount) {
+          var part = subs[subs.length - 1];
+          part.tracksNote = edit.tracksNote;
+          part.replaced = replaced;
+        }
       }
       refreshRowForProperty(edit.property);
     });
@@ -3857,6 +3901,12 @@
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
+    if (gridChild(element)) {
+      ['grid-column', 'grid-row', 'grid-area'].forEach(function(prop) {
+        add(prop, 'Layout', 'auto');
+        seen[prop].isDefault = false;
+      });
+    }
     Object.keys(SIDE_GROUPS).forEach(function(prop) {
       var cat = prop === 'border-radius' ? 'Border' : 'Spacing';
       var sides = SIDE_GROUPS[prop];
@@ -3893,7 +3943,7 @@
   // follows alphabetically.
   var DESIGN_ORDER = [
     'display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'gap', 'row-gap', 'column-gap',
-    'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+    'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-column', 'grid-row', 'grid-area', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'aspect-ratio', 'box-sizing',
     'position', 'top', 'right', 'bottom', 'left', 'z-index', 'overflow', 'overflow-x', 'overflow-y',
     'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
@@ -6971,7 +7021,7 @@
       if (ledger.originalValues[key]) {
         var o = ledger.originalValues[key];
         snap.originals[key] = { value: o.value, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
-          resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
+          gridDeclarations: o.gridDeclarations, resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
       }
     }
     return snap;
@@ -7554,6 +7604,8 @@
           continue;
         }
       }
+      var partialGrid = tracksNote && /^grid-(area|column|row)$/.test(property) ?
+        gridDeclarations(el, property) : null;
       var iSnap = snapshotLedgerFor(ledger, [property], 'inline');
       var prevShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
         ? cloneEditorModel(opts.prevShadowModel)
@@ -7577,6 +7629,7 @@
           value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(el).getPropertyValue(property).trim(),
           scopeElement: el,
           inline: prevInlineOrig,
+          gridDeclarations: partialGrid,
           source: src0
         };
         rememberWritten(el, property, prevInlineOrig, src0);
@@ -7649,6 +7702,7 @@
         property: property,
         scope: 'inline',
         before: inlineNow || '',
+        gridDeclarations: partialGrid,
         after: newValue,
         prevShadowModel: prevShadowModel,
         ledgerSnap: iSnap
@@ -8207,6 +8261,7 @@
           } else {
             if (sub.before) sel.style.setProperty(sub.property, sub.before);
             else clearInlineProperty(sel, sub.property);
+            restoreGridDeclarations(sel, sub.gridDeclarations);
             if (sub.prevShadowModel !== undefined) {
               setSavedShadowModel(sel, sub.property, 'inline', sub.prevShadowModel);
             }
@@ -8214,6 +8269,12 @@
               restoreLedgerFor(sLedger, [sub.property], 'inline', sub.ledgerSnap);
             }
           }
+          if (sub.replaced) sub.replaced.forEach(function(old) {
+            if (entry.scope === 'inline') sel.style.setProperty(old.property, old.before);
+            else setScopedValue(sel, entry.scope, old.property, old.before);
+            if (!entry.attached) restoreLedgerFor(sLedger, [old.property], entry.scope, old.ledgerSnap);
+            refreshRowForProperty(old.property);
+          });
         }
         if (!anyLive) {
           state.undoing = false;
@@ -8493,7 +8554,9 @@
         mSubs.push({
           elementRef: mel,
           property: msub.property,
-          value: mVal,
+          value: msub.tracksNote ? msub.after : mVal,
+          tracksNote: msub.tracksNote,
+          replace: msub.replaced && msub.replaced.map(function(old) { return old.property; }),
           shadowModel: mel ? getSavedShadowModel(mel, msub.property, mScope) : null
         });
       }
@@ -8885,6 +8948,7 @@
       if (hadInline !== null) {
         if (hadInline) element.style.setProperty(property, hadInline);
         else clearInlineProperty(element, property);
+        if (orig) restoreGridDeclarations(element, orig.gridDeclarations);
       }
 
       for (var i = ledger.changes.length - 1; i >= 0; i--) {
@@ -15173,7 +15237,7 @@
           specifiedAfter = element.style.getPropertyValue(property).trim();
         }
         var C1 = rowStyle(element).getPropertyValue(property).trim();
-        var cMatches = (C1 === C0) || (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
+        var cMatches = (C1 === C0) || (opts.initial && !C0 && C1 === opts.initial && !S0) || (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
         var reParsed = specifiedAfter ? parser(specifiedAfter) : null;
         var specMatches = true;
         if (opts && typeof opts.specifiedMatches === 'function') {
@@ -15207,6 +15271,12 @@
   // removed slot. Keep functional easings containing commas intact.
   function pauseTransitions(element, property, props) {
     var matches = [property, 'all'].concat(shorthandsFor(property));
+    if (/^grid-(area|column|row)$/.test(property)) {
+      matches.push('grid-area');
+      ['grid-column', 'grid-row'].forEach(function(axis) {
+        if (property === axis || property === 'grid-area') matches.push(axis, axis + '-start', axis + '-end');
+      });
+    }
     var keep = [];
     props.forEach(function(p, index) {
       if (matches.indexOf(p) === -1 && touchedPropertiesForRuleEdit(p, 'initial').indexOf(property) === -1) keep.push(index);
@@ -15299,7 +15369,8 @@
           specifiedAfter = element.style.getPropertyValue(property).trim();
         }
         var parsedAfter = specifiedAfter ? parser(specifiedAfter) : null;
-        if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter)) {
+        if (!specifiedAfter || !parsedAfter || !equalsFn(model, parsedAfter) ||
+            (opts.acceptComputed && !opts.acceptComputed(rowStyle(element), model))) {
           result = { ok: false, reason: 'cssom-rejected', notice: (opts && opts.rejectNotice) || 'the browser rejected this shadow value' };
         } else {
           result = { ok: true };
@@ -18105,8 +18176,8 @@
 
   // Both grid sheets share the same move action and drag lifetime. The
   // overlay stays below the controls, with its labels beside the panel.
-  function gridPanel(menu, overlay) {
-    var panel = state.panel, target = visualTarget(state.selectedElement);
+  function gridPanel(menu, overlay, parent) {
+    var panel = state.panel, target = parent || visualTarget(state.selectedElement);
     if (!panel || !target || !/grid$/.test(getComputedStyle(target).display)) return;
     var header = menu.querySelector('[data-ui-kit=header]');
     var move = ui.button('Move panel', function() {
@@ -18143,7 +18214,7 @@
     }
     function down(e) {
       var node = e.composedPath()[0];
-      if (!node.closest || !node.closest('[data-grid-boundary-locked="0"],[data-grid-gap-handle],[data-transform-handle]')) return;
+      if (!node.closest || !node.closest('[data-grid-boundary-locked="0"],[data-grid-gap-handle],[data-grid-place-handle],[data-transform-handle]')) return;
       dragging = true;
       panel.style.opacity = '0.92';
     }
@@ -18191,6 +18262,26 @@
       'pointer-events: none'
     ].join(';');
     return ov;
+  }
+
+  function gridChild(el) {
+    return el && el.parentElement && /grid$/.test(getComputedStyle(el.parentElement).display);
+  }
+
+  function gridPlaceButton(el, prop, fromOverlay) {
+    var button = ui.button('Place', function() {
+      loadExtension('grid-place').then(function(api) {
+        if (!button.isConnected || !el.isConnected) return;
+        if (fromOverlay) {
+          if (state.activeMenuCloser) state.activeMenuCloser(false);
+          extensionHost().select(el);
+        }
+        if (state.selectedElement === el) api.open(state.panel.querySelector('[data-grid-place-button="' + prop + '"]') || button, prop);
+      }, function() { /* loader reports errors */ });
+    });
+    button.setAttribute('data-grid-place-button', prop);
+    button.title = 'Place ' + safeGenerateSelector(el);
+    return button;
   }
 
   function gridAreasButton() {
@@ -19262,6 +19353,13 @@
         }
 
         var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+        Array.prototype.forEach.call(target.children, function(child) {
+          var box = child.getBoundingClientRect();
+          if (!box.width || !box.height) return;
+          var place = gridPlaceButton(child, 'grid-column', true);
+          place.style.cssText += ';pointer-events:auto;position:fixed;left:' + (box.left + 4) + 'px;top:' + (box.top + 4) + 'px';
+          ov.appendChild(place);
+        });
         mountRoot.appendChild(ov);
         gridOverlay = ov;
         if (popover._syncGrid) popover._syncGrid();
@@ -19478,6 +19576,13 @@
       wrap.appendChild(text);
       wrap.appendChild(gridAreasButton());
       return wrap;
+    }
+    if (/^grid-(column|row|area)$/.test(property) && gridChild(state.selectedElement)) {
+      var holder = document.createElement('div');
+      holder.style.cssText = ui.row + 'width:100%;min-width:0';
+      holder.appendChild(TextInput(value, onChange)).style.minWidth = '0';
+      holder.appendChild(gridPlaceButton(state.selectedElement, property));
+      return holder;
     }
     var detected = detectControlType(property, value);
 
@@ -19888,6 +19993,7 @@
         if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
           if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
           else clearInlineProperty(orig.scopeElement, name);
+          restoreGridDeclarations(orig.scopeElement, orig.gridDeclarations);
         } else if (isSelectorScope(scope) && name.indexOf('--') !== 0 || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
           // A state or breakpoint edit: drop it from the scoped preview rules.
           setScopedValue(orig.scopeElement, scope, name, '');
@@ -20922,6 +21028,9 @@
       var changes = ledger.changes.concat(ledger.requests);
       for (var ci = 0; ci < changes.length; ci++) {
         var ch = changes[ci];
+        if (extensions['grid-place'] && ch.tracksNote && /^grid-(area|column|row)$/.test(ch.property)) {
+          extensions['grid-place'].updateNote(ledger.element, ch);
+        }
         // Repeated moves can have identical endpoints with a different
         // intervening move. Keep every drop in the attachment.
         var key = ch.kind === 'move' ? 'move:' + li + ':' + ci : changeGroupKey(ch);
@@ -22362,6 +22471,7 @@
         if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
           if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
           else clearInlineProperty(orig.scopeElement, name);
+          restoreGridDeclarations(orig.scopeElement, orig.gridDeclarations);
         } else if ((isSelectorScope(scope) && name.indexOf('--') !== 0) || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
           setScopedValue(orig.scopeElement, scope, name, '');
         } else {

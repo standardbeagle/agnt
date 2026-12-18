@@ -213,6 +213,9 @@ var (
 	//go:embed style-editor-ext-grid-areas.js
 	styleEditorGridAreasJS string
 
+	//go:embed style-editor-ext-grid-place.js
+	styleEditorGridPlaceJS string
+
 	//go:embed override-store.js
 	overrideStoreJS string
 
@@ -950,6 +953,7 @@ const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 var styleEditorExtensions = map[string]string{
 	"effects":    styleEditorEffectsJS,
 	"grid-areas": styleEditorGridAreasJS,
+	"grid-place": styleEditorGridPlaceJS,
 	"layout":     styleEditorLayoutJS,
 	"source":     styleEditorSourceJS,
 }

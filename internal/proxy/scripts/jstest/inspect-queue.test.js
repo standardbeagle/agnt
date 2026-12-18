@@ -277,6 +277,27 @@ const KINDS = [
     prop: kind + '-duration', scope: 'inline', value: '300ms',
     shows: t => t.el('a').style.getPropertyValue(kind + '-duration') === '300ms',
   })),
+  ...['grid-column', 'grid-row', 'grid-area'].map(prop => ({
+    name: prop + ' placement',
+    beforeOpen(t) {
+      const grid = t.el('g');
+      grid.style.gridTemplateRows = '80px 80px';
+      grid.style.gridTemplateAreas = '"Hero Hero" ". ."';
+      grid.appendChild(t.el('a'));
+    },
+    setup: async t => {
+      t.win.eval(shipped('style-editor-ext-grid-place.js'));
+      press(t.win, t.panel().querySelector(`[data-grid-place-button="${prop}"]`));
+      await tick();
+    },
+    make(t) {
+      const field = t.panel().querySelector('[data-grid-place-editor] select');
+      field.value = prop === 'grid-area' ? 'Hero' : 'Lines';
+      field.dispatchEvent(new t.win.Event('change'));
+    },
+    prop, scope: 'inline', value: prop === 'grid-area' ? 'Hero' : '1 / 2',
+    shows(t) { return t.el('a').style.getPropertyValue(prop) === this.value; },
+  })),
   {
     name: 'child grid-area assignment', target: 'g', child: 'child',
     noRow: 'Assignments edit a child from the parent grid without a child reset row',
