@@ -242,21 +242,24 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"screenshot_capture": (*wsConnState).handleScreenshotCaptureMsg,
 	"audit_capture":      (*wsConnState).handleAuditCapture,
 	"style-edit_capture": (*wsConnState).handleStyleEditCapture,
-	"design_state":       (*wsConnState).handleDesignState,
-	"design_request":     (*wsConnState).handleDesignRequest,
-	"design_chat":        (*wsConnState).handleDesignChat,
-	"design_edit":        (*wsConnState).handleDesignEdit,
-	"responsive_request": (*wsConnState).handleResponsiveRequest,
-	"responsive_state":   (*wsConnState).handleResponsiveState,
-	"session_request":    (*wsConnState).handleSessionRequestMsg,
-	"store_request":      (*wsConnState).handleStoreRequestMsg,
-	"board_request":      (*wsConnState).handleBoardRequestMsg,
-	"chaos_request":      (*wsConnState).handleChaosRequestMsg,
-	"security_request":   (*wsConnState).handleSecurityRequestMsg,
-	"outbox_request":     (*wsConnState).handleOutboxRequestMsg,
-	"mocks_request":      (*wsConnState).handleMocksRequestMsg,
-	"voice_start":        (*wsConnState).handleVoiceStart,
-	"voice_stop":         (*wsConnState).handleVoiceStop,
+	// A rule edit for a multi-selection (style-editor.js E7b) is attached as
+	// its own type; without this entry ws_handler.go dropped its capture.
+	"style-rule-edit_capture": (*wsConnState).handleStyleRuleEditCapture,
+	"design_state":            (*wsConnState).handleDesignState,
+	"design_request":          (*wsConnState).handleDesignRequest,
+	"design_chat":             (*wsConnState).handleDesignChat,
+	"design_edit":             (*wsConnState).handleDesignEdit,
+	"responsive_request":      (*wsConnState).handleResponsiveRequest,
+	"responsive_state":        (*wsConnState).handleResponsiveState,
+	"session_request":         (*wsConnState).handleSessionRequestMsg,
+	"store_request":           (*wsConnState).handleStoreRequestMsg,
+	"board_request":           (*wsConnState).handleBoardRequestMsg,
+	"chaos_request":           (*wsConnState).handleChaosRequestMsg,
+	"security_request":        (*wsConnState).handleSecurityRequestMsg,
+	"outbox_request":          (*wsConnState).handleOutboxRequestMsg,
+	"mocks_request":           (*wsConnState).handleMocksRequestMsg,
+	"voice_start":             (*wsConnState).handleVoiceStart,
+	"voice_stop":              (*wsConnState).handleVoiceStop,
 }
 
 // pngSignature is the 8-byte magic every PNG file starts with.
@@ -1054,6 +1057,14 @@ func (c *wsConnState) handleAuditCapture(msg *wsMessage) {
 // editor (style-editor.js `attachStyleEdits` / the React-props handoff).
 func (c *wsConnState) handleStyleEditCapture(msg *wsMessage) {
 	capture := parseGenericCapture("style-edit", msg.Data, c.timestamp, msg.URL)
+	c.record(LogEntry{Type: LogTypeStyleEditCapture, StyleEditCapture: &capture})
+}
+
+// handleStyleRuleEditCapture handles a style-rule-edit attachment: one shared
+// rule's edits for a multi-selection (style-editor.js, E7b). It is logged
+// with the style-edit captures, tagged by its capture type.
+func (c *wsConnState) handleStyleRuleEditCapture(msg *wsMessage) {
+	capture := parseGenericCapture("style-rule-edit", msg.Data, c.timestamp, msg.URL)
 	c.record(LogEntry{Type: LogTypeStyleEditCapture, StyleEditCapture: &capture})
 }
 

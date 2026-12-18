@@ -102,6 +102,36 @@ func TestHandleStyleEditCapture_LogsEntry(t *testing.T) {
 	assert.Equal(t, ".header", entries[0].StyleEditCapture.Data["selector"])
 }
 
+// A style-rule-edit capture goes through the same dispatch table the read
+// loop uses, and lands in the log as a style-edit capture of its own type.
+func TestStyleRuleEditCapture_DispatchedAndLogged(t *testing.T) {
+	c := newTestConnState(t)
+	msg := &wsMessage{
+		Type: "style-rule-edit_capture",
+		URL:  testURL,
+		Data: map[string]interface{}{
+			"id": "rule1",
+			"data": map[string]interface{}{
+				"label":    ".card: 2 rule changes",
+				"summary":  ".card (styles 3 elements)",
+				"selector": ".card",
+				"matches":  float64(3),
+			},
+		},
+	}
+
+	handler, ok := wsMessageHandlers[msg.Type]
+	require.True(t, ok, "style-rule-edit_capture must have a wsMessageHandlers entry, or ws_handler.go drops it")
+	handler(c, msg)
+
+	entries := c.ps.logger.Query(LogFilter{Types: []LogEntryType{LogTypeStyleEditCapture}})
+	require.Len(t, entries, 1)
+	require.NotNil(t, entries[0].StyleEditCapture)
+	assert.Equal(t, "style-rule-edit", entries[0].StyleEditCapture.CaptureType)
+	assert.Equal(t, ".card", entries[0].StyleEditCapture.Data["selector"])
+	assert.Equal(t, ".card (styles 3 elements)", entries[0].StyleEditCapture.Summary)
+}
+
 // ── logUnknownMessageType ───────────────────────────────────────────────────
 
 func TestLogUnknownMessageType_LogsAsDiagnosticAndCaps(t *testing.T) {
