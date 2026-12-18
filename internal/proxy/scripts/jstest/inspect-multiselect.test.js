@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder } from './load-bundle.js';
+import { loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Each test boots whole jsdom pages (hundreds of elements here); on a loaded
 // runner running the full jsdom tier that takes longer than the 5s default.
@@ -61,13 +61,13 @@ const PAGE = `<!doctype html><html><head><style>
 
 const MODULES = new Set([
   'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
-  'palette', 'style-editor', 'override-store', 'transform',
+  'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform',
 ]);
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 async function boot(html = PAGE) {
-  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {
     html,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
@@ -120,7 +120,7 @@ async function boot(html = PAGE) {
 }
 
 async function loadIndicator() {
-  const mods = moduleOrder().filter((n) => n !== 'bootstrap');
+  const mods = withLazyEditor(moduleOrder()).filter((n) => n !== 'bootstrap');
   const inst = loadModules(mods, {
     html: '<!doctype html><html><body><div class="card" id="c1">A</div></body></html>',
     before: (win) => {

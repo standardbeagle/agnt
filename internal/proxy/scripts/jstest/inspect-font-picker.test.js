@@ -5,7 +5,7 @@
 // with fontNote, refusal of undeclared/uninstalled typed families, and single-step undo.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Each test boots whole jsdom pages (hundreds of elements here); on a loaded
 // runner running the full jsdom tier that takes longer than the 5s default.
@@ -46,7 +46,7 @@ const DEFAULT_PAGE = `<!doctype html><html><head><style>
 </body></html>`;
 
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
-  'palette', 'style-editor', 'override-store', 'transform']);
+  'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
@@ -101,7 +101,7 @@ async function boot(opts = {}) {
   const fontSet = makeStubFontFaceSet(faces);
   const extraModules = opts.includeIndicator ? new Set([...MODULES, 'indicator']) : MODULES;
 
-  rt = loadModules(moduleOrder().filter((n) => extraModules.has(n)), {
+  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => extraModules.has(n)), {
     html,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};

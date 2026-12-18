@@ -8,7 +8,7 @@
 // and open/emit guards including probe misread (minmax(0, 1fr) vs 1fr).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -65,7 +65,7 @@ const DEFAULT_PAGE = `<!doctype html><html><head><style>
 </body></html>`;
 
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
-  'palette', 'style-editor', 'override-store', 'transform']);
+  'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
@@ -115,7 +115,7 @@ function stubResolvedTracks(win, el, prop, authoredCss, resolvedPxStr, extra = {
 }
 
 async function boot(opts = {}) {
-  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {
     html: opts.html || DEFAULT_PAGE,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};

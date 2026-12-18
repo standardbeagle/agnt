@@ -178,6 +178,25 @@ func handleInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The style editor, loaded on demand by style-editor-loader.js the first
+	// time Inspect opens (not part of any bundle).
+	if strings.HasPrefix(r.URL.Path, scripts.StyleEditorAssetPrefix) {
+		body := []byte(scripts.GetStyleEditor())
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		if r.URL.Path == scripts.StyleEditorAssetPath() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			// An old hash from a page cached across an upgrade: serve the
+			// current editor, but do not let it be cached under the old name.
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		_, _ = w.Write(body)
+		return
+	}
 	loadCachedScript()
 	// Resolve which bundle flavour this content-addressed path names. An
 	// unknown hash (e.g. a page cached across a binary upgrade requesting the

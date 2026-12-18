@@ -31,6 +31,19 @@ export function moduleOrder() {
   return names;
 }
 
+// withLazyEditor returns order with the style editor evaluated right after its
+// loader. The editor is not in the injected bundle: style-editor-loader.js
+// fetches it when Inspect first opens. Tests of Inspect itself load both, so
+// the editor registers with the loader's stand-in exactly as it does in a page.
+export function withLazyEditor(order) {
+  const out = [];
+  for (const n of order) {
+    out.push(n);
+    if (n === 'style-editor-loader') out.push('style-editor');
+  }
+  return out;
+}
+
 // FakeWebSocket records every socket the page opens and every frame it sends.
 // Sockets start CONNECTING; the test drives open()/serverClose() itself.
 export function fakeWebSocket() {

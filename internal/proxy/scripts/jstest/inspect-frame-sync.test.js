@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageChannel } from 'node:worker_threads';
-import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30000 });
 
 const MODULES = new Set([
   'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom',
-  'toast', 'palette', 'style-editor', 'override-store', 'transform',
+  'toast', 'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform',
 ]);
 
 const MAIN_HTML = `<!doctype html><html><head><style>
@@ -68,7 +68,7 @@ async function flush(ms = 15) {
 }
 
 function bootRuntime(html, opts = {}) {
-  const rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+  const rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {
     html,
     url: opts.url || 'http://proxy.test/page',
     before: (win) => {

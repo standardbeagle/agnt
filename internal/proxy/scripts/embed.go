@@ -2,7 +2,9 @@
 package scripts
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"strings"
 	"sync"
 )
@@ -194,6 +196,9 @@ var (
 
 	//go:embed style-editor.js
 	styleEditorJS string
+
+	//go:embed style-editor-loader.js
+	styleEditorLoaderJS string
 
 	//go:embed override-store.js
 	overrideStoreJS string
@@ -474,7 +479,10 @@ var moduleOrder = []moduleEntry{
 	// /s/{token} route so it stays inert in every dev bundle.
 	{"public-boot", []string{"variant-engine", "walkthrough-viewer"}},
 	{"palette", []string{"core", "utils", "page-dom"}},
-	{"style-editor", []string{"core", "utils"}},
+	// style-editor-loader stands in for the ~21k-line style editor, which is
+	// served on demand from StyleEditorAssetPath() the first time Inspect
+	// opens (style-editor-loader.js). The editor itself is not in any bundle.
+	{"style-editor-loader", []string{"core", "utils"}},
 	// override-store injects the delta stylesheet; transform renders the
 	// geometry handles, listens for design.js's palette-show, snaps drags, and
 	// emits design_edit. transform depends on the store + core + utils, and
@@ -515,7 +523,7 @@ var moduleOrder = []moduleEntry{
 	{"outbox", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
 	// mocks is the panel's Mocks tab.
 	{"mocks", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
-	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "persona-chip"}},
+	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor-loader", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "persona-chip"}},
 	// agent-loop renders the in-page read-out of the incident pipeline (the
 	// "caught by agnt · sent to agent" cards, the verified-fixed re-check) and
 	// the chaos HUD, from the daemon's agent_loop frames and the proxy's
@@ -544,7 +552,7 @@ var moduleOrder = []moduleEntry{
 		"audit-quality", "audit-api", "audit-loading", "audit-animations", "audit-design", "audit-report", "interaction", "mutation",
 		"voice", "indicator", "sketch", "board", "design", "walkthrough", "palette",
 		"diagnostics", "session", "store", "content",
-		"wireframe", "responsive", "responsive-mode", "style-editor",
+		"wireframe", "responsive", "responsive-mode", "style-editor-loader",
 		"text-fragility", "responsive-risk", "snapshot-helper", "toast",
 	}},
 }
@@ -704,7 +712,7 @@ var moduleScript = map[string]string{
 	"feedback-client":       feedbackClientJS,
 	"public-boot":           publicBootJS,
 	"palette":               paletteJS,
-	"style-editor":          styleEditorJS,
+	"style-editor-loader":   styleEditorLoaderJS,
 	"override-store":        overrideStoreJS,
 	"transform":             transformJS,
 	"indicator-bridge":      indicatorBridgeJS,
@@ -799,6 +807,10 @@ func buildCombinedScript(role Role) string {
 		sb.WriteString("  window.__devtool_version = '")
 		sb.WriteString(Version)
 		sb.WriteString("';\n\n")
+		// Where style-editor-loader.js loads the style editor from.
+		sb.WriteString("  window.__devtool_style_editor_src = '")
+		sb.WriteString(StyleEditorAssetPath())
+		sb.WriteString("';\n\n")
 	}
 
 	// Load modules in dependency order from moduleOrder
@@ -877,6 +889,27 @@ func GetImpeccableDetect() string {
 
 // GetHtml2Canvas returns the bundled html2canvas-pro library, served on demand
 // (not inlined into the always-injected bundle) from /__devtool_html2canvas.
+// GetStyleEditor returns the style editor served on demand (style-editor.js,
+// with its own IIFE intact).
+func GetStyleEditor() string {
+	return styleEditorJS
+}
+
+// StyleEditorAssetPath is the content-addressed path the proxy serves the
+// style editor at, under its reserved /__devtool/ subtree. The hash changes
+// with the editor's bytes, so the asset can be cached immutably.
+func StyleEditorAssetPath() string {
+	return styleEditorAssetPath()
+}
+
+var styleEditorAssetPath = sync.OnceValue(func() string {
+	sum := sha256.Sum256([]byte(styleEditorJS))
+	return StyleEditorAssetPrefix + hex.EncodeToString(sum[:8]) + ".js"
+})
+
+// StyleEditorAssetPrefix is the reserved path prefix of the style editor asset.
+const StyleEditorAssetPrefix = "/__devtool/style-editor."
+
 func GetHtml2Canvas() string {
 	return html2canvasProJS
 }

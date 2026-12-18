@@ -5,24 +5,38 @@ import (
 	"testing"
 )
 
-// TestStyleEditorScriptEmbedded verifies the style-editor module is reachable
-// from the combined script bundle and exposes its public API surface.
-func TestStyleEditorScriptEmbedded(t *testing.T) {
-	combined := buildCombinedScript(RoleFull)
-
-	if !strings.Contains(combined, "// style-editor module") {
-		t.Error("style-editor module marker not found in combined script — embed.go moduleOrder entry missing")
-	}
-
-	required := []string{
-		"window.__devtool_style_editor",
-		"open: open",
-		"close: close",
-	}
-	for _, want := range required {
-		if !strings.Contains(combined, want) {
-			t.Errorf("combined script missing style-editor API export %q", want)
+// TestStyleEditorIsLazy verifies the style editor is NOT in any injected
+// bundle: every bundle carries the small stand-in (style-editor-loader) and
+// the path it loads the editor from, and the editor itself is served on
+// demand as its own asset with its public API.
+func TestStyleEditorIsLazy(t *testing.T) {
+	for _, role := range []Role{RoleFull, RoleChrome, RoleContent} {
+		combined := buildCombinedScript(role)
+		if !strings.Contains(combined, "// style-editor-loader module") {
+			t.Errorf("%s bundle: style-editor-loader missing", role)
 		}
+		if strings.Contains(combined, "// style-editor module") {
+			t.Errorf("%s bundle: the ~21k-line style editor is in the injected bundle; it must load on demand", role)
+		}
+		if strings.Contains(combined, "function buildPropertyRow") {
+			t.Errorf("%s bundle: style editor code found in the injected bundle", role)
+		}
+		want := "window.__devtool_style_editor_src = '" + StyleEditorAssetPath() + "'"
+		if !strings.Contains(combined, want) {
+			t.Errorf("%s bundle: missing %q", role, want)
+		}
+	}
+	if strings.Contains(buildCombinedScript(RolePublic), "style-editor") {
+		t.Error("public bundle must not carry the style editor or its loader")
+	}
+	editor := GetStyleEditor()
+	for _, want := range []string{"window.__devtool_style_editor", "open: open", "close: close", "__register(publicApi)"} {
+		if !strings.Contains(editor, want) {
+			t.Errorf("served style editor missing %q", want)
+		}
+	}
+	if !strings.HasPrefix(StyleEditorAssetPath(), StyleEditorAssetPrefix) || !strings.HasSuffix(StyleEditorAssetPath(), ".js") {
+		t.Errorf("asset path %q is not under %q", StyleEditorAssetPath(), StyleEditorAssetPrefix)
 	}
 }
 

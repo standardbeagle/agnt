@@ -5,6 +5,10 @@
 (function() {
   'use strict';
 
+  // Loaded a second time behind the lazy stand-in: keep the first.
+  var existingEditor = window.__devtool_style_editor;
+  if (existingEditor && existingEditor.__lazyStub && existingEditor.isLoaded && existingEditor.isLoaded()) return;
+
   // Use getters to ensure modules are available at call time, not at parse time
   function getCore() { return window.__devtool_core; }
   function getUtils() { return window.__devtool_utils; }
@@ -21400,8 +21404,11 @@
   }
   installFrameWindowMessageListener();
 
-  // Export public API
-  window.__devtool_style_editor = {
+  // Export public API. In a proxied page the always-injected bundle carries
+  // style-editor-loader.js, whose stand-in is already window.__devtool_style_editor
+  // and is the object callers hold: hand it the real API. Loaded on its own
+  // (tests, or no loader), publish the API directly.
+  var publicApi = {
     open: open,
     close: close,
     toggle: toggle,
@@ -21487,6 +21494,12 @@
       getHistory: function() { return state.history.slice(); }
     }
   };
+  var lazyStandIn = window.__devtool_style_editor;
+  if (lazyStandIn && lazyStandIn.__lazyStub && typeof lazyStandIn.__register === 'function') {
+    lazyStandIn.__register(publicApi);
+  } else {
+    window.__devtool_style_editor = publicApi;
+  }
 
   // Attach the cross-surface design-state listener at module load. Idempotent
   // by guard inside attachDesignStateListener — double-loads of the bundle
