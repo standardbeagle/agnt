@@ -1,0 +1,6 @@
+design-library {
+    render-states true
+    exclusive "btn--ghost" "btn--danger" "btn--link"
+    exclusive "btn--sm" "btn--lg"
+    exclusive "badge--ok" "badge--warn"
+}

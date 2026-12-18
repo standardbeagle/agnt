@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +35,7 @@ func findingKinds(t *testing.T, g *designlib.StateGraph) []string {
 }
 
 func TestFinding_KilnRealFindings(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := "../coverage/designlib/testdata/kiln"
 	var fixed atomic.Bool
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,74 +60,125 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 	defer site.Close()
 	fixture := renderProxy(t, site)
 	fixture.ctx = t.Context()
+	kdl, err := os.ReadFile(filepath.Join(dir, config.AgntConfigFileName))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.dir, config.AgntConfigFileName), kdl, 0600))
+	require.NoError(t, config.SetProjectAllowed(fixture.dir, true))
 	for _, repair := range []bool{false, true} {
 		fixed.Store(repair)
-		g := fixture.crawl(t)
+		g := fixture.crawlQuery(t, designQuery{})
+		require.Equal(t, [][]string{{"btn--ghost", "btn--danger", "btn--link"}, {"btn--sm", "btn--lg"}, {"badge--ok", "badge--warn"}}, fixture.store.States().Exclusive)
 		require.Equal(t, 3, fixture.store.Summary().Pages)
-		kinds := findingKinds(t, g)
 		t.Logf("fixed=%t %s", repair, g.StateGap())
-		// S3 probes ARIA even without an authored disabled rule and
-		// deliberately combines modifiers unless an exclusive group is declared.
-		// Check the brief's three cases by their actual selector evidence. Log and
-		// account for the additional independently measured outcomes too.
-		var focus, ghost, missing, rendered int
-		for id, c := range g.Skipped {
-			rendered += c.RenderedPure
-			for _, count := range c.RenderedImpure {
-				rendered += count
-			}
+		want := []string{"contrast", "no_match"}
+		if !repair {
+			want = append(want, "no_visible_focus")
+		}
+		require.Equal(t, want, findingKinds(t, g))
+		for id, counts := range g.Skipped {
+			require.Zero(t, counts.Checks.FindingsCut)
 			records, _ := g.FamilyEvidence(id)
 			for _, finding := range g.Findings[id] {
 				switch finding.Kind {
 				case "no_visible_focus":
-					focus++
+					var focused int
 					for _, i := range finding.Evidence {
 						e := records[i]
-						if e.Assignment.Value(keyboardID) == "on" {
-							require.True(t, slices.ContainsFunc(e.MatchedRules, func(r designlib.MatchedRule) bool { return r.Selector == ".btn:focus" }))
+						if len(e.Assignment) == 0 {
+							continue
 						}
+						require.Equal(t, designlib.NewAssignment("self.keyboard-focus=on"), e.Assignment)
+						require.True(t, kilnMatches(e, ".btn:focus"))
+						// Chrome can report a nonzero computed medium width with style none.
+						require.Equal(t, "none", e.Longhands["outline-style"])
+						focused++
 					}
+					require.Positive(t, focused)
 				case "contrast":
+					var direct, synthetic bool
 					for _, i := range finding.Evidence {
 						e := records[i]
-						if slices.Equal(e.Assignment, designlib.NewAssignment("self.pseudo.hover=on")) && slices.ContainsFunc(e.MatchedRules, func(r designlib.MatchedRule) bool { return r.Selector == ".btn--ghost:hover" }) {
-							ghost++
-							t.Logf("Ghost hover %.4f:1, threshold %.1f:1", e.Measurement.Ratio, e.Measurement.Threshold)
-							require.Less(t, e.Measurement.Ratio, e.Measurement.Threshold)
+						if e.Assignment.Value("self.pseudo.hover") != "on" {
+							continue
 						}
+						require.True(t, kilnMatches(e, ".btn--ghost:hover"))
+						require.InDelta(t, 1.8002, e.Measurement.Ratio, .00005)
+						require.Equal(t, 4.5, e.Measurement.Threshold)
+						t.Logf("Ghost %v %.4f:1, threshold %.1f:1", e.Assignment, e.Measurement.Ratio, e.Measurement.Threshold)
+						direct = direct || len(e.Assignment) == 1
+						synthetic = synthetic || e.Assignment.Value("self.class.btn--ghost") == "on"
+					}
+					require.True(t, direct && synthetic, "retain both the existing ghost and the forced modifier")
+					if repair {
+						checkKilnRing(t, fixture.store, id, records)
 					}
 				case "no_match":
-					require.Equal(t, ".card .btn--link:hover", finding.Rule)
-					missing++
-				case "rule_no_effect", "declaration_no_effect":
-					require.Contains(t, []string{".btn--ghost", ".btn--danger", ".badge--ok", ".btn:focus"}, finding.Rule)
-				case "disabled_looks_enabled":
-					require.Contains(t, finding.Message, "aria-disabled")
-				default:
-					t.Errorf("additional finding %+v", finding)
+					require.Len(t, finding.Evidence, 1)
+					checkKilnExamples(t, finding, records[finding.Evidence[0]])
 				}
 			}
 		}
-		t.Logf("Kiln rendered %d, findings %d", rendered, len(kinds))
-		require.Equal(t, 1, ghost)
-		require.Equal(t, 1, missing)
-		require.Equal(t, map[bool]int{false: 1, true: 0}[repair], focus)
-		var ring bool
-		for _, e := range g.Evidence {
-			if repair && e.Render == "pure" && e.Assignment.Value(keyboardID) == "on" && e.Longhands["outline-width"] == "2px" && e.Longhands["outline-offset"] == "2px" && slices.ContainsFunc(e.MatchedRules, func(m designlib.MatchedRule) bool { return m.Selector == ".btn:focus-visible" }) {
-				html, err := designlib.RenderLibraryView(fixture.store, "Kiln", "nonce", url.Values{"matrix": {e.Example.Family}})
-				require.NoError(t, err)
-				require.Contains(t, string(html), "outline-offset")
-				require.NotEmpty(t, e.Shot)
-				require.Contains(t, string(html), e.Shot)
-				ring = true
-			}
-		}
-		if repair {
-			require.True(t, ring)
-		}
-
 	}
+}
+
+func kilnMatches(e designlib.Evidence, selector string) bool {
+	return slices.ContainsFunc(e.MatchedRules, func(m designlib.MatchedRule) bool { return m.Selector == selector })
+}
+
+func checkKilnRing(t *testing.T, store *designlib.Store, id string, records []designlib.Evidence) {
+	t.Helper()
+	html, err := designlib.RenderLibraryView(store, "Kiln", "nonce", url.Values{"matrix": {id}})
+	require.NoError(t, err)
+	for i, e := range records {
+		if e.Render != "pure" || !slices.Equal(e.Assignment, designlib.NewAssignment("self.keyboard-focus=on")) || !kilnMatches(e, ".btn") {
+			continue
+		}
+		if slices.ContainsFunc(e.MatchedRules, func(r designlib.MatchedRule) bool { return strings.HasPrefix(r.Selector, ".btn--") }) {
+			continue
+		}
+		require.True(t, kilnMatches(e, ".btn:focus-visible"))
+		require.Equal(t, "solid", e.Longhands["outline-style"])
+		require.Equal(t, "2px", e.Longhands["outline-width"])
+		require.Equal(t, "2px", e.Longhands["outline-offset"])
+		require.NotEmpty(t, e.Shot)
+		_, tail, ok := strings.Cut(string(html), fmt.Sprintf(`<tr id="record-%d">`, i+1))
+		require.True(t, ok)
+		row, _, ok := strings.Cut(tail, "</tr>")
+		require.True(t, ok)
+		require.Contains(t, row, "self.keyboard-focus=on")
+		require.Contains(t, row, ".btn:focus-visible")
+		require.Contains(t, row, "outline-style   none → solid")
+		require.Regexp(t, `outline-width\s+[^<]+ → 2px`, row)
+		require.Contains(t, row, "outline-offset   0px → 2px")
+		require.Contains(t, row, e.Shot)
+		t.Logf("Matrix #%d %s %s keyboard-focus: %s %s, offset %s", i+1, e.Example.Route, e.Example.Selector, e.Longhands["outline-width"], e.Longhands["outline-style"], e.Longhands["outline-offset"])
+		return
+	}
+	t.Fatal("no pure .btn keyboard-focus row in the Matrix")
+}
+
+func checkKilnExamples(t *testing.T, finding designlib.Finding, e designlib.Evidence) {
+	t.Helper()
+	const link = " html > body > div > main > div > button"
+	const nav = " html > body > div > nav > a:nth-of-type"
+	const projects = "/ html > body > div > main > section:nth-of-type(1) > div:nth-of-type(2) > button:nth-of-type"
+	const settings = "/settings html > body > div > main > section:nth-of-type(1) > div > button:nth-of-type"
+	const billing = "/billing html > body > div > main > section > div:nth-of-type(2) > button:nth-of-type"
+	const tested = "/" + link
+	require.Equal(t, ".card .btn--link:hover", finding.Rule)
+	require.Equal(t, tested, e.Example.Route+" "+e.Example.Selector)
+	require.Contains(t, finding.Contract, "needs ancestor .card")
+	prefix := finding.Rule + " didn't match on the 1 tested example (" + tested + "). None has a .card ancestor. 15 examples were not tested ("
+	names, ok := strings.CutPrefix(finding.Message, prefix)
+	require.True(t, ok, "%s", finding.Message)
+	require.ElementsMatch(t, []string{
+		"/" + nav + "(1)", "/settings" + nav + "(2)", "/billing" + nav + "(3)",
+		"/settings" + link, "/billing" + link,
+		projects + "(1)", projects + "(2)", projects + "(3)",
+		"/ html > body > div > main > section:nth-of-type(2) > div > button:nth-of-type(1)",
+		settings + "(1)", settings + "(2)",
+		billing + "(1)", billing + "(2)", billing + "(3)", billing + "(4)",
+	}, strings.Split(strings.TrimSuffix(names, ")."), ", "))
 }
 
 func TestFinding_NoVisibleFocus_GlobalReset(t *testing.T) {
@@ -315,4 +368,9 @@ func TestFinding_ContrastPaint(t *testing.T) {
 		}
 	}
 	require.GreaterOrEqual(t, g.Skipped[base.Example.Family].Checks.Undetermined, 5)
+}
+
+func TestFinding_FocusReset(t *testing.T) {
+	const css = findingBase + ".btn:focus{outline:none}"
+	findingTwins(t, css, findingBase+".btn:focus-visible{outline:2px solid blue}", "no_visible_focus", nil)
 }

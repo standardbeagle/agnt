@@ -227,3 +227,100 @@ func TestFinding_PairedAccessibility(t *testing.T) {
 		})
 	}
 }
+
+func TestFinding_ContrastOnExistingAndForcedModifier(t *testing.T) {
+	const hover = "self.pseudo.hover=on"
+	const modifier = "self.class.is-loading=on"
+	for _, mode := range []string{"same transition", "different rule", "different paint", "impure partner", "no direct hover"} {
+		t.Run(mode, func(t *testing.T) {
+			g := designlib.NewStateGraph()
+			f := &familyPlan{id: testFamily, coverage: designlib.StateCoverage{Checks: &designlib.StateChecks{}}}
+			g.Dimensions = map[string][]designlib.Dimension{testFamily: {flagDimension("is-loading"), {ID: "self.pseudo.hover", Confidence: "high"}}}
+			add := func(selector, color string, parts ...string) {
+				m := &designlib.StateMeasurement{}
+				m.SetContrast(color, "#ffffff", 14, 400)
+				e := designlib.Evidence{Example: designlib.ExampleIdentity{Family: testFamily, Selector: selector}, Origin: "rendered", Render: "pure", Measurement: m, Assignment: designlib.NewAssignment(parts...)}
+				if e.Assignment.Value("self.pseudo.hover") == "on" {
+					e.MatchedRules = []designlib.MatchedRule{{Selector: ".is-loading:hover"}}
+				}
+				g.Evidence = append(g.Evidence, e)
+			}
+			add("#plain", "#333333")
+			add("#plain", "#000000", modifier)
+			add("#plain", "#aaaaaa", modifier, hover)
+			add("#loading", "#000000")
+			add("#loading", "#aaaaaa", hover)
+			switch mode {
+			case "different rule":
+				g.Evidence[4].MatchedRules[0].Selector = ".other:hover"
+			case "different paint":
+				g.Evidence[1].Measurement.SetContrast("#111111", "#ffffff", 14, 400)
+			case "impure partner":
+				g.Evidence[1].Render = "impure: page mutated"
+			case "no direct hover":
+				g.Evidence = g.Evidence[:4]
+			}
+			a := familyAudit{family: f}
+			a.findings(g)
+			findings := g.Findings[testFamily]
+			switch mode {
+			case "same transition":
+				require.Len(t, findings, 1)
+				require.Contains(t, findings[0].Message, "in hover falls from 21.00:1")
+				require.ElementsMatch(t, []int{0, 1, 2, 3, 4}, findings[0].Evidence)
+			case "no direct hover":
+				require.Len(t, findings, 1)
+				require.Contains(t, findings[0].Message, ".is-loading + hover")
+			default:
+				require.Len(t, findings, 2)
+			}
+		})
+	}
+}
+
+func TestFinding_EffectOnAnotherVariant(t *testing.T) {
+	for _, mode := range []string{"longhands", "pixels", "impure", "unchanged"} {
+		t.Run(mode, func(t *testing.T) {
+			input := compoundInput()
+			other := input.components[0].Variants[0]
+			other.FP = "abcd5678"
+			other.Example.Sel = "#other"
+			input.components[0].Variants = append(input.components[0].Variants, other)
+			v := input.states.Families[0].Variants[0]
+			v.FP = other.FP
+			input.states.Families[0].Variants = append(input.states.Families[0].Variants, v)
+			plan := planStates(input, nil)
+			g := refusedPlan(t, plan)
+			f := plan.families[0]
+			f.coverage.Checks = &designlib.StateChecks{}
+			a := familyAudit{family: f, records: g.Evidence, equal: map[[2]int]bool{}}
+			for _, w := range f.witnesses {
+				x := f.examples[w.example].example
+				i, j := a.find(x, assignmentOf(w.witness.All[:1])), a.find(x, assignmentOf(w.witness.All))
+				g.Evidence[i].Render = "pure"
+				e := &g.Evidence[j]
+				e.Render = "pure"
+				e.MatchedRules = []designlib.MatchedRule{w.proof()}
+				a.equal[[2]int{i, j}] = true
+				if x == f.examples[1].example {
+					switch mode {
+					case "longhands", "impure":
+						e.Longhands = map[string]string{"color": "red"}
+						if mode == "impure" {
+							e.Render = "impure: page mutated"
+						}
+					case "pixels":
+						a.equal[[2]int{i, j}] = false
+					}
+				}
+			}
+			a.findings(g)
+			if mode == "impure" || mode == "unchanged" {
+				require.Len(t, g.Findings[testFamily], 1)
+				require.Equal(t, "rule_no_effect", g.Findings[testFamily][0].Kind)
+			} else {
+				require.Empty(t, g.Findings)
+			}
+		})
+	}
+}

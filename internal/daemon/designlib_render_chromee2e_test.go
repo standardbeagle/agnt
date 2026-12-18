@@ -80,8 +80,13 @@ func renderSite(t *testing.T, css, body string, extra http.HandlerFunc) renderFi
 
 func (f renderFixture) crawl(t *testing.T) *designlib.StateGraph {
 	t.Helper()
+	return f.crawlQuery(t, designQuery{States: new(true)})
+}
+
+func (f renderFixture) crawlQuery(t *testing.T, q designQuery) *designlib.StateGraph {
+	t.Helper()
 	state := &designCrawlState{running: true}
-	f.d.runDesignCrawl(f.ctx, state, f.store, nil, f.dir, f.base, f.origin, []string{"/"}, crawl.Budget{MaxPages: 30}, designQuery{States: new(true)})
+	f.d.runDesignCrawl(f.ctx, state, f.store, nil, f.dir, f.base, f.origin, []string{"/"}, crawl.Budget{MaxPages: 30}, q)
 	require.Empty(t, state.lastErr)
 	st, err := designlib.Open(f.dir)
 	require.NoError(t, err)

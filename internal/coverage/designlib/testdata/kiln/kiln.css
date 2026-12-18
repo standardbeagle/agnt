@@ -23,8 +23,9 @@ h1{margin:0;font-size:28px}
 .btn--danger:hover{background:#912018}
 .btn--sm{padding:6px 10px;font-size:13px}
 .btn--lg{padding:12px 22px;font-size:16px}
-.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled,.btn[aria-disabled=true],.toggle:disabled,.toggle[aria-disabled=true],.nav__link[aria-disabled=true]{opacity:.45;cursor:not-allowed}
 .btn--link{background:none;color:var(--brand);padding:0;border:0}
+.btn--link:hover{background:none;color:var(--brand-dark)}
 .card .btn--link:hover{text-decoration:underline}
 
 /* Fields */
@@ -32,7 +33,7 @@ h1{margin:0;font-size:28px}
 .field__input{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);min-width:260px}
 .field__input:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 .field__input[aria-invalid=true]{border-color:var(--danger);background:#fff6f5}
-.field__input:disabled{background:var(--wash);color:var(--muted)}
+.field__input:disabled,.field__input[aria-disabled=true]{background:var(--wash);color:var(--muted)}
 
 /* Badges and toggles */
 .badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:#eef0ff;color:var(--brand)}

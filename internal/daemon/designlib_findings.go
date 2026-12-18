@@ -123,6 +123,85 @@ func disabledSame(left, right map[string]string) bool {
 	return true
 }
 
+// A modifier may already be present on another example. Prefer its direct
+// interaction when the modifier's measured partner and the failing state
+// reproduce the same paint transition under the same newly matched rules.
+// Keep the original base and intervention in the finding's evidence too.
+func (a *familyAudit) contrastPair(g *designlib.StateGraph, i, j int) (int, designlib.Assignment) {
+	e := a.records[j]
+	if len(e.Assignment) < 2 {
+		return i, e.Assignment
+	}
+	last := len(e.Assignment) - 1
+	interaction := e.Assignment[last:]
+	if !strings.HasPrefix(interaction[0], "self.pseudo.") && interaction[0] != "self.keyboard-focus=on" {
+		return i, e.Assignment
+	}
+	for _, part := range e.Assignment[:last] {
+		if !strings.HasPrefix(part, "self.class.") {
+			return i, e.Assignment
+		}
+	}
+	partner := a.find(e.Example, e.Assignment[:last])
+	if partner < 0 || !g.Eligible(a.records[partner]) {
+		return i, e.Assignment
+	}
+	samePaint := func(x, y *designlib.StateMeasurement) bool {
+		return x.Foreground == y.Foreground && x.Background == y.Background && x.Threshold == y.Threshold && x.Ratio == y.Ratio
+	}
+	added := func(before, after designlib.Evidence) []designlib.MatchedRule {
+		var rules []designlib.MatchedRule
+		for _, rule := range after.MatchedRules {
+			if !slices.ContainsFunc(before.MatchedRules, rule.SameSelector) {
+				rules = append(rules, rule)
+			}
+		}
+		return rules
+	}
+	before := a.records[partner]
+	if before.Measurement.Ratio == 0 || before.Measurement.Ratio < before.Measurement.Threshold {
+		return i, e.Assignment
+	}
+	rules := added(before, e)
+	if len(rules) == 0 {
+		return i, e.Assignment
+	}
+	for _, direct := range a.records {
+		if !slices.Equal(interaction, direct.Assignment) || !g.Eligible(direct) || !samePaint(e.Measurement, direct.Measurement) {
+			continue
+		}
+		base := a.find(direct.Example, nil)
+		if base < 0 || !g.Eligible(a.records[base]) || !samePaint(before.Measurement, a.records[base].Measurement) {
+			continue
+		}
+		if slices.EqualFunc(rules, added(a.records[base], direct), designlib.MatchedRule.SameSelector) {
+			return partner, interaction
+		}
+	}
+	return i, e.Assignment
+}
+
+func (a *familyAudit) invisibleFocus(i, j int) bool {
+	b, e := a.records[i], a.records[j]
+	base, m := b.Measurement, e.Measurement
+	return b.Render == "pure" && e.Render == "pure" && base != nil && m != nil && base.Enabled && m.TabReachable &&
+		(e.Longhands["outline-style"] == "none" || e.Longhands["outline-width"] == "0px") &&
+		base.Ancestors != "" && base.Ancestors == m.Ancestors && a.same(i, j)
+}
+
+// Plain :focus can look identical to rest precisely because the rule
+// suppresses the browser's keyboard ring. Prefer the specific accessibility
+// finding when the same selector also matches that failed keyboard probe.
+func (a *familyAudit) focusReset(j int, proof designlib.MatchedRule) bool {
+	e := a.records[j]
+	if len(e.Assignment) != 1 || (e.Assignment[0] != "self.pseudo.focus=on" && e.Assignment[0] != "self.keyboard-focus=on") {
+		return false
+	}
+	i := a.find(e.Example, nil)
+	k := a.find(e.Example, designlib.NewAssignment("self.keyboard-focus=on"))
+	return i >= 0 && k >= 0 && a.records[k].Intent == "probe" && a.invisibleFocus(i, k) && slices.ContainsFunc(a.records[k].MatchedRules, proof.SameSelector)
+}
+
 func (a *familyAudit) findings(g *designlib.StateGraph) {
 	id := a.family.id
 	a.records, _ = g.FamilyEvidence(id)
@@ -143,6 +222,11 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			if r.Render != "pure" || !r.Unchanged {
 				continue
 			}
+			if (r.Property == "outline" || strings.HasPrefix(r.Property, "outline-")) && slices.ContainsFunc(e.MatchedRules, func(rule designlib.MatchedRule) bool {
+				return rule.Selector == r.Rule && a.focusReset(j, rule)
+			}) {
+				continue
+			}
 			msg := fmt.Sprintf("In state %s, %s’s %s had no measured effect.", designlib.StateLabel(e.Assignment), r.Rule, r.Declaration)
 			if len(r.AlsoSetBy) > 0 {
 				msg += " Also set by (unranked) " + strings.Join(r.AlsoSetBy, ", ") + "."
@@ -158,7 +242,12 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 		pair := []int{i, j}
 		state := designlib.StateLabel(e.Assignment)
 		if base.Ratio >= base.Threshold && base.Ratio > 0 && m.Ratio > 0 && m.Ratio < m.Threshold {
-			report(designlib.Finding{Kind: "contrast", Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", state, base.Ratio, m.Ratio, m.Threshold), Evidence: pair, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
+			from, assignment := a.contrastPair(g, i, j)
+			evidence := pair
+			if from != i {
+				evidence = []int{i, from, j}
+			}
+			report(designlib.Finding{Kind: "contrast", Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", designlib.StateLabel(assignment), a.records[from].Measurement.Ratio, m.Ratio, m.Threshold), Evidence: evidence, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
 		}
 		if base.Interactive && m.Interactive && base.Width >= 24 && base.Height >= 24 && (m.Width < 24 || m.Height < 24) {
 			report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target in %s is %.2f × %.2f CSS px. Check WCAG 2.5.8's spacing and inline exceptions.", state, m.Width, m.Height), Evidence: pair, Contract: "Interactive border box meets 24 × 24 CSS px at base and falls below it in this state."})
@@ -171,7 +260,7 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			if !m.TabReachable || !base.Enabled {
 				continue
 			}
-			if (e.Longhands["outline-style"] == "none" || e.Longhands["outline-width"] == "0px") && base.Ancestors != "" && base.Ancestors == m.Ancestors && a.same(i, j) {
+			if a.invisibleFocus(i, j) {
 				report(designlib.Finding{Kind: "no_visible_focus", Message: "No visible keyboard focus. A possible WCAG 2.4.7 failure. A script-drawn indicator or one outside the padded rect is not excluded.", Evidence: pair, Contract: "AX focusable, nonnegative tabIndex, enabled and visible. Focus and focus-visible forced together. No outline, no tracked element or intersecting ancestor changes, no stable pixel delta above 8/255."})
 			}
 			k := a.find(e.Example, designlib.NewAssignment("media.forced-colors=active"))
@@ -192,9 +281,11 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 func (a *familyAudit) rules(report func(designlib.Finding)) {
 	f := a.family
 	type group struct {
-		tested  []int
-		reason  string
-		blocked bool
+		tested    []int
+		reason    string
+		blocked   bool
+		changed   bool
+		unchanged [][2]int
 	}
 	groups := map[string]*group{}
 	unused, seen := map[string]bool{}, map[string]bool{}
@@ -239,10 +330,21 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 			}
 		}
 		i := a.find(x, assignmentOf(w.All[:len(w.All)-1]))
-		if i < 0 || a.records[i].Render != "pure" || slices.ContainsFunc(a.records[i].MatchedRules, proof.SameSelector) || !a.same(i, j) {
+		if i < 0 || a.records[i].Render != "pure" || slices.ContainsFunc(a.records[i].MatchedRules, proof.SameSelector) {
 			continue
 		}
-		report(designlib.Finding{Kind: "rule_no_effect", Rule: r.label, Evidence: []int{i, j}, Message: r.label + " matches but nothing you can see changes.", Contract: "Selector matches in the witness only. Removing the last state part changes neither tracked longhands nor stable pixels above 8/255."})
+		// One overridden variant cannot support a selector-wide claim
+		// when another measured pair visibly changes. Per-declaration
+		// removal results remain scoped to their individual states.
+		if a.focusReset(j, proof) || !maps.Equal(a.records[i].Longhands, e.Longhands) {
+			gr.changed = true
+		} else if equal, measured := a.equal[[2]int{i, j}]; measured {
+			if equal {
+				gr.unchanged = append(gr.unchanged, [2]int{i, j})
+			} else {
+				gr.changed = true
+			}
+		}
 	}
 	for label := range unused {
 		if !seen[label] {
@@ -251,6 +353,11 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 	}
 	for _, label := range slices.Sorted(maps.Keys(groups)) {
 		gr := groups[label]
+		if !gr.changed {
+			for _, pair := range gr.unchanged {
+				report(designlib.Finding{Kind: "rule_no_effect", Rule: label, Evidence: pair[:], Message: label + " matches but nothing you can see changes.", Contract: "Selector matches in the witness only. Removing the last state part changes neither tracked longhands nor stable pixels above 8/255."})
+			}
+		}
 		if gr.blocked || len(gr.tested) == 0 {
 			continue
 		}
