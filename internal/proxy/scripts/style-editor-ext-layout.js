@@ -8,6 +8,7 @@
     var content, tree, selected, cancelDrag, hideSheet;
     var expanded = [], hidden = [];
     var hiddenAttr = 'data-devtool-layer-hidden';
+    var sourceAttr = 'data-devtool-move-source';
     var cap = 200;
 
     function refuse(message) {
@@ -68,16 +69,31 @@
         !/^(html|head|script|style|template|area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|video|audio|canvas|iframe|object|select|textarea)$/i.test(el.tagName) && !own(el);
     }
 
-    function allowed(el, parent, order) {
-      if (!host.isOpen() || !el || !el.isConnected || el === document.body || own(el) ||
-          !container(parent) || el.contains(parent)) {
+    function allowed(el, parent) {
+      if (!host.isOpen() || !el || !el.isConnected || !el.parentElement || el.ownerDocument !== document || el === document.body || own(el) ||
+          !container(parent) || parent.ownerDocument !== document || el.contains(parent)) {
         return refuse('Choose a container outside the element. Nothing was queued.');
       }
-      if (!order) {
-        var owner = framework(el) || framework(el.parentElement) || framework(parent);
-        if (owner) return refuse('This list is rendered by ' + owner + '; agnt cannot preview moving it without breaking the page, so nothing was queued.');
-      }
       return true;
+    }
+
+    function renderedBy(el, parent) {
+      return framework(el) || framework(el.parentElement) || framework(parent);
+    }
+
+    function standIn(el) {
+      var copy = el.cloneNode(true);
+      copy.setAttribute('data-devtool-move-copy', '');
+      copy.setAttribute('aria-hidden', 'true');
+      copy.setAttribute('inert', '');
+      function rename(node) {
+        if (!node.hasAttribute('id')) return;
+        node.setAttribute('data-devtool-id', node.getAttribute('id'));
+        node.removeAttribute('id');
+      }
+      rename(copy);
+      Array.prototype.forEach.call(copy.querySelectorAll('[id]'), rename);
+      return copy;
     }
 
     function sheet(kind) {
@@ -126,7 +142,8 @@
     function move(el, parent, before) {
       var old = el.parentElement;
       var order = old === parent && !!old && ordered(old);
-      if (!allowed(el, parent, order)) return false;
+      if (!allowed(el, parent)) return false;
+      var owner = !order && renderedBy(el, parent);
       var next = el.nextSibling;
       var prior = children(old);
       var list = (old === parent ? prior : children(parent)).filter(function(n) { return n !== el; });
@@ -141,6 +158,8 @@
       var note = 'Move ' + name + ' in the source: from ' + summary(from) + ' to ' + summary(to) +
         '. This is a change of document order, not a position offset; do not use absolute positioning or transforms.';
       if (order) note += ' The preview used CSS order. Change the document order in the source.';
+      if (owner) note += " The preview showed a copy at the new place because " + owner +
+        " renders this list; move it in the component's JSX/template.";
       var itemComponent = component(el), parentComponent = component(parent);
       if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
       if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
@@ -148,22 +167,67 @@
       var source = host.authoredSourceFor(el, 'order');
       var change = {
         kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
-        excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'dom',
+        excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : owner ? 'copy' : 'dom',
         original: summary(from), current: summary(to), source: source && source.selector ? source : null, fixedNote: note
       };
-      var preview;
+      var preview, copy, observer;
+      function endPreview() {
+        host.endCopyPreview(change, false);
+      }
+      function selectionChanged(e) {
+        if (!e.detail.selection.length) endPreview();
+      }
       function restore() {
-        if (order) preview.remove();
+        if (owner) {
+          if (!copy) return;
+          observer.disconnect();
+          window.removeEventListener('pagehide', endPreview);
+          document.removeEventListener('devtool:selection-change', selectionChanged);
+          copy.remove();
+          copy = null;
+          el.removeAttribute(sourceAttr);
+          preview.remove();
+        } else if (order) preview.remove();
         else old.insertBefore(el, next && next.parentNode === old ? next : null);
       }
+      function applyCopy() {
+        var started = Date.now();
+        copy = standIn(el);
+        observer = new MutationObserver(function() {
+          if (el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) return;
+          var withdrawn = host.endCopyPreview(change, Date.now() - started < 500);
+          host.showNotice(content || host.panel(), withdrawn ?
+            'This list re-renders too often to preview a move; nothing was queued.' :
+            'The page re-rendered this list; the move is still queued but no longer previewed.');
+        });
+        // Watch direct children only, including the path to each parent so
+        // replacing an entire list also invalidates the preview.
+        function watch(node) {
+          for (; node; node = node.parentNode) observer.observe(node, { childList: true });
+        }
+        watch(old);
+        if (old !== parent) watch(parent);
+        parent.insertBefore(copy, anchor);
+        preview = sheet('copy');
+        preview.textContent = '[' + sourceAttr + ']{display:none !important}';
+        el.setAttribute(sourceAttr, '');
+        if (getComputedStyle(el).display !== 'none') {
+          restore();
+          return refuse('The page overrides the copy preview. Nothing was queued.');
+        }
+        window.addEventListener('pagehide', endPreview);
+        document.addEventListener('devtool:selection-change', selectionChanged);
+        return true;
+      }
       function apply() {
-        if (!allowed(el, parent, order)) return false;
+        if (!allowed(el, parent)) return false;
         var current = children(old);
-        if (el.parentElement !== old || (anchor && anchor.parentNode !== parent) ||
+        if (el.parentElement !== old || (!order && owner !== renderedBy(el, parent)) || (anchor && anchor.parentNode !== parent) ||
             order !== (old === parent && ordered(parent)) || current.length !== prior.length ||
             current.some(function(n, i) { return prior[i] !== n; })) {
           return refuse('The list changed. Choose the new position again.');
         }
+        if (owner) return applyCopy();
         if (order) {
           preview = sheet('order');
           preview.textContent = orderCSS(list);

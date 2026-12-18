@@ -465,6 +465,7 @@
       queueMove: function(element, change, apply, restore) {
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
+      endCopyPreview: endCopyPreview,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
@@ -5994,6 +5995,30 @@
       activeMoves.splice(i, 1)[0].restore();
     }
     if (layersOpen && extensions.layout && state.isOpen) extensions.layout.refresh();
+  }
+
+  // A render can invalidate a copy after other edits have been made.
+  // Retire just that preview, and only withdraw a still-pending request.
+  function endCopyPreview(change, withdraw) {
+    for (var i = 0; i < activeMoves.length; i++) {
+      if (activeMoves[i].change !== change) continue;
+      var item = activeMoves.splice(i, 1)[0];
+      item.restore();
+      var ledger = getLedger(item.element, false);
+      var index = ledger ? ledger.requests.indexOf(change) : -1;
+      if (withdraw && index >= 0) {
+        ledger.requests.splice(index, 1);
+        state.history = state.history.filter(function(entry) {
+          return !entry.requests || entry.requests.indexOf(item) < 0;
+        });
+        updateAttachButton();
+      }
+      notifyTransformMoved(item.element);
+      updateSelectionOutlines();
+      if (layersOpen) extensions.layout.refresh();
+      return withdraw && index >= 0;
+    }
+    return false;
   }
 
   function queueRequests(items, redoing) {

@@ -148,16 +148,20 @@ async function reselectTo(t, id) {
 // Every edit kind: how to make it, the property and scope it lands in, the
 // value, and how to read whether the page shows it.
 const KINDS = [
-  {
-    name: 'layout move',
+  ...[false, true].map(copy => ({
+    name: copy ? 'layout move with a copy' : 'layout move',
     setup: async (t) => {
       t.win.eval(shipped('style-editor-ext-layout.js'));
+      if (copy) t.el('a').__reactFiber$x = {};
       t.layout = await t.se._loadExtension('layout');
     },
     make: (t) => t.layout.move(t.el('a'), t.win.document.body, t.el('c')),
     prop: 'dom-position', scope: 'inline', value: 'inside html > body after #b before #c',
-    shows: (t) => t.el('a').previousElementSibling === t.el('b'),
-  },
+    shows: (t) => copy
+      ? t.win.getComputedStyle(t.el('a')).display === 'none' &&
+        t.el('b').nextElementSibling.matches('[data-devtool-move-copy][data-devtool-id="a"]')
+      : t.el('a').previousElementSibling === t.el('b'),
+  })),
   {
     name: 'style (base)',
     setup: () => {},

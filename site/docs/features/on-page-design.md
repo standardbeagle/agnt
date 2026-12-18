@@ -202,10 +202,13 @@ container. Escape cancels. The round move handle still offsets the element.
 
 Inside a flex or grid list, Inspect previews the move with CSS `order`.
 Your AI assistant gets instructions to change the document order in the
-source. Elsewhere, Inspect moves the element on the page for the preview.
-If React, Vue, Svelte or Angular controls that part of the page, moving
-the node can break the next render. Inspect explains why it refused the
-move and queues nothing.
+source. In other lists, Inspect moves the element on the page unless
+React, Vue, Svelte or Angular renders the list. In that case, Inspect
+shows a copy at the new place and hides the original.
+
+If the page re-renders the list, the copy preview goes away and the move
+stays queued. If the list re-renders within half a second, Inspect
+refuses the move and queues nothing.
 
 Each drop takes one undo step. **Reset All** and closing Inspect restore
 the layout. If you already attached the move, undo leaves the attachment

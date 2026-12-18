@@ -56,12 +56,102 @@ it('restores the exact DOM anchor on undo, reset and close including attached mo
   expect(a.nextSibling).toBe(next);
 });
 
-it('refuses unsafe destinations and framework-owned DOM with a visible notice', async () => {
-  const { root, el, se, layout, a, parent, next } = await open();
-  expect(layout.move(a, el('void'), null)).toBe(false);
+it('keeps the original in place through React copy, undo, redo, reset and close', async () => {
+  const { win, root, se, layout, a, b, parent, next } = await open();
+  parent.__reactFiber$abc = { type: function List() {} };
+  a.__reactFiber$abc = { type: function Item() {} };
+  a.innerHTML = '<span id="inner">A</span>';
+  const original = a.outerHTML;
+  function check(active) {
+    expect(a.parentNode).toBe(parent);
+    expect(a.nextSibling).toBe(next);
+    expect(a.hasAttribute('data-devtool-move-source')).toBe(active);
+    expect(a.style.display).toBe('');
+    expect(win.getComputedStyle(a).display).toBe(active ? 'none' : 'block');
+    const copy = parent.querySelector('[data-devtool-move-copy]');
+    if (!active) {
+      expect(copy).toBeNull();
+      expect(a.outerHTML).toBe(original);
+      expect(win.document.querySelector('[data-devtool="layout-copy"]')).toBeNull();
+      return;
+    }
+    expect(b.nextSibling).toBe(copy);
+    expect(copy.__reactFiber$abc).toBeUndefined();
+    expect(copy.hasAttribute('inert')).toBe(true);
+    expect(copy.getAttribute('aria-hidden')).toBe('true');
+    expect(copy.hasAttribute('id')).toBe(false);
+    expect(copy.querySelector('[id]')).toBeNull();
+    expect(copy.dataset.devtoolId).toBe('a');
+    expect(copy.firstChild.dataset.devtoolId).toBe('inner');
+  }
+  expect(layout.move(a, parent, null)).toBe(true);
+  check(true);
+  const [change] = se.getChanges();
+  expect(change.preview).toBe('copy');
+  expect(change.fixedNote).toContain("The preview showed a copy at the new place because React renders this list; move it in the component's JSX/template.");
+  expect(change.fixedNote).toContain('Item renders');
+  expect(change.fixedNote).toContain('List renders');
+  se.undo();
+  check(false);
+  se.redo();
+  check(true);
+  [...root.querySelectorAll('button')].find(b => b.textContent === 'Reset All').click();
+  check(false);
+  expect(se.getChanges()).toEqual([]);
+  layout.move(a, parent, null);
+  check(true);
+  se.close();
+  check(false);
+});
+
+it('keeps a stale move queued after a later render', async () => {
+  const { win, root, se, layout, a, parent } = await open();
   parent.__reactFiber$abc = {};
-  expect(layout.move(a, parent, null)).toBe(false);
-  expect(root.querySelector('[data-layout-notice]').textContent).toContain('rendered by React');
+  layout.move(a, parent, null);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  a.remove();
+  await Promise.resolve();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+  expect(se.getChanges()[0].preview).toBe('copy');
+  expect(root.querySelector('[data-layout-notice]').textContent).toBe('The page re-rendered this list; the move is still queued but no longer previewed.');
+  se.undo();
+  expect(win.document.body.contains(a)).toBe(false);
+});
+
+it.each(['original', 'copy', 'list'])('withdraws a fast React render removing the %s', async what => {
+  const { root, se, el, layout, a, parent } = await open();
+  parent.__reactFiber$abc = {};
+  layout.move(a, el('target'), null);
+  const copy = el('target').firstChild;
+  ({ original: a, copy, list: parent })[what].remove();
+  await Promise.resolve();
+  expect(copy.isConnected).toBe(false);
+  expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+  expect(se.getChanges()).toEqual([]);
+  expect(se._historyLength()).toBe(0);
+  expect(root.querySelector('[data-layout-notice]').textContent).toBe('This list re-renders too often to preview a move; nothing was queued.');
+});
+
+it.each(['empty selection', 'pagehide'])('ends a copy on %s', async event => {
+  const { win, se, layout, a, parent } = await open();
+  parent.__reactFiber$abc = {};
+  layout.move(a, parent, null);
+  if (event === 'pagehide') win.dispatchEvent(new win.Event(event));
+  else se.setSelection([]);
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+});
+
+it('refuses unsafe destinations even on React lists', async () => {
+  const { root, win, el, se, layout, a, parent, next } = await open();
+  parent.__reactFiber$abc = {};
+  const foreign = win.document.implementation.createHTMLDocument().body;
+  a.appendChild(win.document.createElement('div'));
+  for (const target of [el('void'), a, a.lastChild, foreign]) {
+    expect(layout.move(a, target, null)).toBe(false);
+  }
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('Nothing was queued');
   expect(a.nextSibling).toBe(next);
   expect(se.getChanges()).toEqual([]);
   expect(se._historyLength()).toBe(0);
@@ -83,17 +173,21 @@ it('attaches the instruction, warns on undo and offers an exact revert', async (
 });
 
 it.each([
+  ['Vue', n => { n.parentNode.__vue__ = {}; }],
   ['Vue', n => { n.__vueParentComponent = {}; }],
   ['Angular', n => n.setAttribute('ng-version', '18')],
   ['Angular', n => n.setAttribute('_ngcontent-demo', '')],
   ['Svelte', n => { n.__svelte_meta = {}; }],
-])('refuses DOM moves across a %s boundary', async (name, mark) => {
-  const { layout, se, el, a, next, root } = await open();
-  mark(el('target'));
-  expect(layout.move(a, el('target'), null)).toBe(false);
-  expect(root.querySelector('[data-layout-notice]').textContent).toContain(name);
+])('copies across a %s boundary', async (name, mark) => {
+  const { layout, se, el, a, next } = await open();
+  const target = el('target');
+  mark(target);
+  expect(layout.move(a, target, null)).toBe(true);
+  expect(target.firstChild.dataset.devtoolId).toBe('a');
   expect(a.nextSibling).toBe(next);
-  expect(se.getChanges()).toEqual([]);
+  expect(se.getChanges()[0]).toMatchObject({ preview: 'copy', fixedNote: expect.stringContaining(name) });
+  se.undo();
+  expect(target.firstChild).toBeNull();
 });
 
 it('supports the first grip gesture across registration and cancels with Escape', async () => {
