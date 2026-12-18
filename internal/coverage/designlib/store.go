@@ -1,9 +1,12 @@
 package designlib
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -90,10 +93,11 @@ type Crawl struct {
 }
 
 type file struct {
-	Version   int              `json:"version"`
-	Exclusive [][]string       `json:"exclusive,omitempty"`
-	Pages     map[string]*Page `json:"pages"`
-	Shots     map[string]int   `json:"shots"` // variant fp -> bytes on disk
+	StateGraph *StateGraph      `json:"state_graph,omitempty"`
+	Version    int              `json:"version"`
+	Exclusive  [][]string       `json:"exclusive,omitempty"`
+	Pages      map[string]*Page `json:"pages"`
+	Shots      map[string]int   `json:"shots"` // variant fp -> bytes on disk
 	// ShotGen is the crawl that took each screenshot: one from an earlier
 	// crawl is retaken when its variant is seen again, and shown as older.
 	ShotGen map[string]int `json:"shot_gen,omitempty"`
@@ -123,12 +127,20 @@ type Store struct {
 // Open loads the project's library, or starts an empty one.
 func Open(projectDir string) (*Store, error) {
 	s := &Store{dir: Dir(projectDir), data: file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}}
-	raw, err := os.ReadFile(filepath.Join(s.dir, "library.json"))
+	src, err := os.Open(filepath.Join(s.dir, "library.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	defer src.Close()
+	raw, err := io.ReadAll(io.LimitReader(src, MaxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > MaxFileBytes {
+		return nil, errors.New("design library exceeds size limit")
 	}
 	var f file
 	if err := json.Unmarshal(raw, &f); err != nil || f.Version != schemaVersion {
@@ -146,8 +158,28 @@ func Open(projectDir string) (*Store, error) {
 		if p != nil && p.States != nil && p.States.Version != StatesVersion {
 			p.States = nil
 		}
+		// Stored pages cannot claim to have been visited by the next crawl.
+		if p != nil && p.Gen > f.Gen {
+			p.Gen = f.Gen
+		}
 		if p == nil || p.Obs.Validate() != nil {
 			delete(f.Pages, k)
+		}
+	}
+	total := 0
+	for key, n := range f.Shots {
+		if !shotKey(key) || n <= 0 || n > MaxShotBytes {
+			delete(f.Shots, key)
+			continue
+		}
+		total += n
+	}
+	if len(f.Shots) > MaxShots || total > MaxShotsTotal {
+		return nil, ErrShotBudget
+	}
+	if f.StateGraph != nil {
+		if err := f.StateGraph.validate(f.Shots); err != nil {
+			return nil, err
 		}
 	}
 	s.data = f
@@ -180,6 +212,8 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
+	s.data.StateGraph = nil
+	s.gcShotsLocked()
 	s.data.Crawl = &Crawl{StartedAt: time.Now(), Stopped: "running", Start: start}
 	s.data.Evicted, s.data.EvictedRoutes = 0, nil
 	if noShots {
@@ -291,7 +325,7 @@ var ErrShotBudget = errors.New("design library screenshot budget reached")
 
 // PutShot saves a variant's screenshot (PNG only) within the budgets.
 func (s *Store) PutShot(fp string, png []byte) error {
-	if !fpRe.MatchString(fp) {
+	if !fpRe.MatchString(fp) && fp != StateShotKey(png) {
 		return fmt.Errorf("bad fingerprint %q", fp)
 	}
 	if len(png) < len(pngMagic) || string(png[:len(pngMagic)]) != string(pngMagic) {
@@ -344,7 +378,7 @@ func (s *Store) HasCurrentShot(fp string) bool {
 
 // ShotPath is the file of a variant's screenshot, or "" when it has none.
 func (s *Store) ShotPath(fp string) string {
-	if !fpRe.MatchString(fp) {
+	if !shotKey(fp) {
 		return ""
 	}
 	s.mu.Lock()
@@ -370,7 +404,7 @@ func (s *Store) ensureDirLocked() error {
 }
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
-// oldest pages until it fits.
+// state graph before dropping the oldest pages until it fits.
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -383,7 +417,24 @@ func (s *Store) Save() error {
 		if err != nil {
 			return err
 		}
-		if len(raw) <= MaxFileBytes || len(s.data.Pages) == 0 {
+		if len(raw) > MaxFileBytes && s.data.StateGraph != nil {
+			if s.data.Crawl == nil {
+				s.data.Crawl = &Crawl{}
+			}
+			n := 0
+			for _, counts := range s.data.StateGraph.Skipped {
+				n += counts.Planned
+			}
+			increment(&s.data.Crawl.Skipped, "state graph file budget", n)
+			s.data.StateGraph = nil
+			s.gcShotsLocked()
+			s.rev++
+			continue
+		}
+		if len(raw) > MaxFileBytes && len(s.data.Pages) == 0 {
+			return errors.New("design library exceeds size limit")
+		}
+		if len(raw) <= MaxFileBytes {
 			return pathutil.ReplaceFile(filepath.Join(s.dir, "library.json"), ".library-*", raw, 0o600, pathutil.SyncFile)
 		}
 		s.dropOldestLocked()
@@ -397,6 +448,13 @@ func (s *Store) gcShotsLocked() {
 	for _, p := range s.data.Pages {
 		for _, c := range p.Obs.Components {
 			used[c.FP] = true
+		}
+	}
+	if g := s.data.StateGraph; g != nil {
+		for _, e := range g.Evidence {
+			if e.Shot != "" {
+				used[e.Shot] = true
+			}
 		}
 	}
 	for fp := range s.data.Shots {
@@ -480,7 +538,10 @@ func (s *Store) Summary() *Summary {
 }
 
 // shotNameRe guards a shot file name taken from a URL.
-var shotNameRe = regexp.MustCompile(`^[0-9a-f]{8}\.png$`)
+var shotNameRe = regexp.MustCompile(`^([0-9a-f]{8}|[0-9a-f]{64})\.png$`)
+var stateShotRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func shotKey(fp string) bool { return fpRe.MatchString(fp) || stateShotRe.MatchString(fp) }
 
 // ShotFile resolves a requested shot file name ("1a2b3c4d.png") to its path,
 // or "" when the name is malformed or the shot does not exist.
@@ -488,5 +549,55 @@ func (s *Store) ShotFile(name string) string {
 	if !shotNameRe.MatchString(name) {
 		return ""
 	}
-	return s.ShotPath(name[:8])
+	return s.ShotPath(name[:len(name)-4])
+}
+
+// StateShotKey lets callers budget the exact serialized record before writing.
+func StateShotKey(png []byte) string {
+	h := sha256.Sum256(png)
+	return hex.EncodeToString(h[:])
+}
+
+// PutStateShot shares the component screenshot budget and file lifecycle,
+// using the entire digest so a state cannot overwrite a variant fingerprint.
+func (s *Store) PutStateShot(png []byte) (string, error) {
+	key := StateShotKey(png)
+	if err := s.PutShot(key, png); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// SetStateGraph takes ownership. Like Summary, StateGraph is read-only.
+func (s *Store) SetStateGraph(g *StateGraph) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g != nil {
+		if err := g.validate(s.data.Shots); err != nil {
+			return err
+		}
+	}
+	s.data.StateGraph = g
+	s.rev++
+	return nil
+}
+
+func (s *Store) StateGraph() *StateGraph {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.StateGraph
+}
+
+// RenderInputs excludes stale routes and failed observations. A retained
+// on-disk example is never authority to navigate on a later crawl.
+func (s *Store) RenderInputs() (StatesSummary, []Component) {
+	s.mu.Lock()
+	current := Store{data: file{Pages: map[string]*Page{}, Exclusive: s.data.Exclusive}}
+	for route, p := range s.data.Pages {
+		if p.Gen == s.data.Gen && p.States != nil && p.States.Failure == "" {
+			current.data.Pages[route] = p
+		}
+	}
+	s.mu.Unlock()
+	return current.States(), components(current.Pages(), nil)
 }

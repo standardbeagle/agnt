@@ -618,6 +618,11 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		return
 	}
 	defer sess.Stop(context.Background())
+	// Match the sealed browser contexts, including device scale factor.
+	if err := sess.Run(baseMetrics()); err != nil {
+		finish(crawl.Result{Stopped: "error"}, "setting crawl viewport: "+err.Error())
+		return
+	}
 	// The states reader enables CSS on the started session.
 	cfg := v.configureStates(ctx, d, project)
 	if cfg == nil || cfg.Crawl == nil || cfg.Crawl.StaticAssets != "off" {
@@ -641,6 +646,15 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			_ = st.Save()
 		}
 	})
+	if ctx.Err() == nil && v.extracted && res.Stopped != "timeout" {
+		if err := v.renderStates(ctx, guard); err != nil && ctx.Err() == nil {
+			finish(res, "rendering CSS states: "+err.Error())
+			return
+		}
+	}
+	if errors.Is(context.Cause(ctx), context.Canceled) {
+		res.Stopped = "canceled"
+	}
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		finish(res, cause.Error())
 		return
@@ -666,6 +680,7 @@ type designVisitor struct {
 	cssEnabled   bool
 	stateNotes   []string
 	indexedRules int
+	extracted    bool
 	// unshot holds variants a budget or a failed capture left without a
 	// screenshot, by fingerprint, so one variant on many pages counts once.
 	unshot           map[string]bool
@@ -786,6 +801,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	}
 	states := v.extractStates(navCtx, obs, headers)
 	v.store.AddWithStates(obs, time.Now(), states)
+	v.extracted = v.extracted || (states != nil && states.Failure == "" && len(states.Variants) > 0)
 	if v.shots {
 		v.shoot(navCtx, obs)
 	}
@@ -825,7 +841,7 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 	if capped {
 		obs.Truncated = append(obs.Truncated, "states")
 	}
-	if len(controls) == 0 {
+	if len(obs.Components) == 0 {
 		return
 	}
 	// A detached node or unsupported CSS domain must not lose the page.
@@ -844,12 +860,28 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 		if doc == nil {
 			return nil
 		}
-		for _, c := range controls {
+		// Read the entire set before forcing even the first control. A
+		// missing baseline can never certify a later render.
+		nodes := make(map[*designlib.PageComponent]proto.NodeID)
+		for i := range obs.Components {
+			c := &obs.Components[i]
+			if c.Sel == "" {
+				continue
+			}
 			id, err := dom.QuerySelector(doc.NodeID, c.Sel).Do(ctx)
 			if err != nil || id == 0 {
 				continue
 			}
-			readDesignControl(ctx, id, c)
+			nodes[c] = id
+			props, err := trackedStyles(ctx, id)
+			if err == nil {
+				c.Baseline = styleDigest(props)
+			}
+		}
+		for _, c := range controls {
+			if id := nodes[c]; id != 0 {
+				readDesignControl(ctx, id, c)
+			}
 		}
 		return nil
 	}))

@@ -49,14 +49,16 @@ type TextStyle struct {
 
 // Variant is one look of a component.
 type Variant struct {
-	FP      string   `json:"fp"`
-	Name    string   `json:"name"`
-	Style   Style    `json:"style"`
-	Uses    int      `json:"uses"`
-	Pages   int      `json:"pages"`
-	Routes  []string `json:"routes"`
-	Example Example  `json:"example"`
-	Shot    bool     `json:"shot"`
+	// Only the current crawl can supply a rendering baseline.
+	Baseline string   `json:"-"`
+	FP       string   `json:"fp"`
+	Name     string   `json:"name"`
+	Style    Style    `json:"style"`
+	Uses     int      `json:"uses"`
+	Pages    int      `json:"pages"`
+	Routes   []string `json:"routes"`
+	Example  Example  `json:"example"`
+	Shot     bool     `json:"shot"`
 	// ShotStale: the screenshot is from an earlier crawl (this one did not
 	// retake it), so it may not show the variant as it is now.
 	ShotStale bool             `json:"shot_stale,omitempty"`
@@ -661,7 +663,7 @@ func components(pages []Page, shots map[string]bool) []Component {
 			}
 			va := vs[c.FP]
 			if va == nil {
-				va = &vacc{v: Variant{FP: c.FP, Style: c.Style, State: c.State, States: c.States, Example: Example{Route: p.Route, Path: p.Path, Sel: c.Sel}},
+				va = &vacc{v: Variant{FP: c.FP, Baseline: c.Baseline, Style: c.Style, State: c.State, States: c.States, Example: Example{Route: p.Route, Path: p.Path, Sel: c.Sel}},
 					routes: map[string]bool{}, kind: c.Kind, name: c.Name}
 				if c.Rect != nil {
 					va.v.Height = c.Rect.H

@@ -80,6 +80,13 @@ type StateAssignment struct {
 	Value string `json:"value"`
 }
 
+// MediaCondition describes the entire query, including any alternatives
+// that did not contribute a supported environment to this witness.
+type MediaCondition struct {
+	Query       string `json:"query"`
+	Unsupported bool   `json:"unsupported,omitempty"`
+}
+
 // Rule is an index in the containing page's (or summary's) RuleKeys table.
 // Each All is one conjunction. Separate witnesses are alternatives.
 type StateWitness struct {
@@ -90,6 +97,10 @@ type StateWitness struct {
 	AtHash        string                 `json:"atHash,omitempty"`
 	At            []string               `json:"at,omitempty"`
 	PseudoElement string                 `json:"pseudoElement,omitempty"`
+	SelectorIndex int64                  `json:"selectorIndex,omitempty"`
+	AtTruncated   bool                   `json:"atTruncated,omitempty"`
+	Media         []MediaCondition       `json:"media,omitempty"`
+	Confidence    string                 `json:"confidence,omitempty"`
 }
 
 type StateTemplate struct {
@@ -446,7 +457,10 @@ var statePseudos = strings.Fields(`hover focus focus-visible focus-within active
  placeholder-shown open popover-open target visited read-only read-write autofill fullscreen
  modal picture-in-picture playing paused target-within link buffering stalled`)
 
-var stateAttribute = regexp.MustCompile(`^(?:(?:aria|data)-[-a-z0-9_\p{L}]+|open|disabled|checked|selected|hidden|required|readonly|multiple|inert|dir|popover|contenteditable)$`)
+// StateAttributePattern is shared by extraction and the isolated renderer.
+const StateAttributePattern = `^(?:(?:aria|data)-[-a-z0-9_\p{L}]+|open|disabled|checked|selected|hidden|required|readonly|multiple|inert|dir|popover|contenteditable)$`
+
+var stateAttribute = regexp.MustCompile(StateAttributePattern)
 var atFingerprint = regexp.MustCompile(`^(?:[a-z0-9]{1,7}-[a-z0-9]{1,7}|[a-f0-9]{64})$`)
 
 var mediaDomains = map[string][]string{
@@ -558,6 +572,9 @@ func validTemplate(d StateTemplate, counts map[string]int) bool {
 }
 
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
+	if r.SelectorIndex < 0 || r.SelectorIndex > 1<<20 || len(r.Media) > len(r.At) {
+		return false
+	}
 	if r.Rule < 0 || r.Rule >= nKeys || r.Matched < 1 || r.Matched > examples || r.Prefix < 0 || r.Prefix > r.Matched || r.Selector == "" {
 		return false
 	}
@@ -579,13 +596,34 @@ func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) boo
 		raw, _ := json.Marshal(r.At)
 		r.AtHash = fmt.Sprintf("%x", sha256.Sum256(raw))
 	}
+	media := 0
 	for i, at := range r.At {
 		if len(at) > 200 {
 			counts["atCut"]++
+			r.AtTruncated = true
+		}
+		if query, ok := strings.CutPrefix(at, "@media "); ok {
+			if len(r.Media) != 0 {
+				if media >= len(r.Media) || r.Media[media].Query != query {
+					return false
+				}
+				r.Media[media].Query = strings.Join(strings.Fields(query), " ")
+				media++
+			}
+			at = strings.Join(strings.Fields(at), " ")
 		}
 		r.At[i] = clean(at, 200)
+		if r.At[i] != at {
+			r.AtTruncated = true
+		}
 	}
-	r.All, r.Contexts = nil, nil
+	if media != len(r.Media) {
+		return false
+	}
+	if r.AtTruncated {
+		r.Media = nil
+	}
+	r.All, r.Contexts, r.Confidence = nil, nil, ""
 	names := make(map[string]bool, len(r.Classes))
 	for _, name := range r.Classes {
 		if name == "" || strings.ContainsAny(name, " \t\n\r\f") || names[name] || !stateIdentity("self.class."+name, counts) {
@@ -660,7 +698,7 @@ func validGlobalWitness(w *StateWitness, nKeys int, counts map[string]int) bool 
 	if problem != "" || !slices.EqualFunc(terms, w.All, func(t StateTemplate, a StateAssignment) bool { return t.ID == a.ID && t.Value == a.Value }) {
 		return false
 	}
-	w.AtHash = r.AtHash
+	w.AtHash, w.AtTruncated, w.Media, w.Confidence = r.AtHash, r.AtTruncated, r.Media, ""
 	return true
 }
 
@@ -1388,7 +1426,7 @@ func widthRange(group []StateTemplate) (string, string) {
 	return "", "unsupported"
 }
 
-func (v *variantIndex) classify(r indexedRecord, out *StatesSummary) {
+func (v *variantIndex) classify(r indexedRecord, out *StatesSummary, owners classOwners) {
 	unknown := func(name string) bool {
 		for _, sample := range v.partialClasses {
 			if _, known := sample[name]; !known {
@@ -1479,6 +1517,13 @@ func (v *variantIndex) classify(r indexedRecord, out *StatesSummary) {
 	contextOnly := anchor == "" && !standalone && r.Shadow == "" && slices.ContainsFunc(templates, func(t StateTemplate) bool {
 		return t.Kind == "context"
 	})
+	// Rank this rule's own anchor before stronger sources of the same
+	// dimensions merge. Standalone classes use the row 6 ownership test.
+	sourceDim := Dimension{BaseClass: anchor, ContextOnly: contextOnly}
+	if standalone {
+		sourceDim = Dimension{Row: 6, Kind: "class", ID: "self.class." + r.Classes[0]}
+	}
+	pending.witness.Confidence = confidence(&sourceDim, v, owners)
 	separate := slices.ContainsFunc(templates, func(t StateTemplate) bool { return t.ID == "self.keyboard-focus" })
 	for _, t := range templates {
 		if t.Kind == "attr-present" && t.OperatorValue == "" && t.Value == "present" && v.AttrCounts[strings.TrimPrefix(t.ID, "self.attr.")] == v.Examples {
@@ -1841,7 +1886,7 @@ func familyStates(name string, variants map[string]*variantIndex, owners classOw
 		slices.Sort(v.Anchors)
 		for _, r := range v.records {
 			r.Rule, _ = slices.BinarySearch(out.RuleKeys, r.key)
-			v.classify(r, out)
+			v.classify(r, out, owners)
 		}
 		v.records = nil
 		for _, d := range v.evidence {

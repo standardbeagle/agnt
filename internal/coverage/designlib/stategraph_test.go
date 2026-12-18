@@ -1,0 +1,232 @@
+package designlib
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestStates_AssignmentCanonical(t *testing.T) {
+	a := NewAssignment("self.pseudo.hover=on", "self.attr.data-x=a=b", "self.pseudo.hover=on")
+	b := Assignment{"self.attr.data-x=a=b", "self.pseudo.hover=on"}
+	require.Equal(t, b, a)
+	require.Equal(t, `["self.attr.data-x=a=b","self.pseudo.hover=on"]`, a.Canonical())
+	require.Equal(t, a.LogicalKey(), Assignment{a[1], a[0]}.LogicalKey())
+	require.Equal(t, NewAssignment().LogicalKey(), Assignment(nil).LogicalKey())
+	require.NotEqual(t, NewAssignment(StatePair("a=b", "c")).LogicalKey(), NewAssignment(StatePair("a", "b=c")).LogicalKey())
+}
+
+func graphEvidence(pairs ...string) Evidence {
+	a := NewAssignment(pairs...)
+	return Evidence{Example: ExampleIdentity{Route: "/", Selector: "#b", Family: "01234567", BaseFP: "12345678"}, Assignment: a, Key: a.LogicalKey(), Env: Environment{ViewportW: 1280, Chrome: "Chrome/123"}, Render: "pure", Origin: "rendered", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: Rect{W: 3, H: 3}}
+}
+
+func TestStates_RenderEdges(t *testing.T) {
+	g := NewStateGraph()
+	for _, e := range []Evidence{graphEvidence(), graphEvidence("a=1"), graphEvidence("a=2"), graphEvidence("a=2", "b=1"), graphEvidence("b=1")} {
+		g.Add(e)
+	}
+	require.Equal(t, []Edge{{0, 1}, {0, 2}, {1, 2}, {2, 3}, {0, 4}, {3, 4}}, g.Edges)
+	for _, change := range []func(*Evidence){
+		func(e *Evidence) { e.Example.Route = "/other" }, func(e *Evidence) { e.Example.Selector = ".other" },
+		func(e *Evidence) { e.Example.Family = "11223344" }, func(e *Evidence) { e.Example.BaseFP = "abcdef12" },
+		func(e *Evidence) { e.Env.Touch = true }, func(e *Evidence) { e.Env.Chrome = "other" },
+		func(e *Evidence) { e.Env.ViewportW++ }, func(e *Evidence) { e.Env.Media = map[string]string{"hover": "none"} },
+	} {
+		g := NewStateGraph()
+		g.Add(graphEvidence())
+		e := graphEvidence("a=1")
+		change(&e)
+		g.Add(e)
+		require.Empty(t, g.Edges)
+	}
+}
+
+func renderPNG(t *testing.T, value uint8) []byte {
+	t.Helper()
+	im := image.NewNRGBA(image.Rect(0, 0, 3, 3))
+	im.SetNRGBA(2, 2, color.NRGBA{G: value, A: 255})
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, im))
+	return b.Bytes()
+}
+
+func TestStates_RenderPixelThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		delta, threshold uint8
+		want             bool
+	}{{8, 8, false}, {9, 8, true}, {1, 0, true}, {0, 0, false}} {
+		got, err := PixelsDiffer(renderPNG(t, 0), renderPNG(t, tc.delta), tc.threshold)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got)
+		got, err = PixelsDiffer(renderPNG(t, 255), renderPNG(t, 255-tc.delta), tc.threshold)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got)
+	}
+	_, err := PixelsDiffer([]byte("bad png"), renderPNG(t, 0), 8)
+	require.Error(t, err)
+}
+
+func TestStates_RenderStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, st.Save())
+	path := filepath.Join(Dir(dir), "library.json")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "state_graph")
+	st, err = Open(dir)
+	require.NoError(t, err)
+	require.Nil(t, st.StateGraph())
+	png := renderPNG(t, 42)
+	key, err := st.PutStateShot(png)
+	require.NoError(t, err)
+	require.Len(t, key, 64)
+	g := NewStateGraph()
+	e := graphEvidence()
+	e.Shot = key
+	g.Add(e)
+	impure := graphEvidence("self.pseudo.hover=on")
+	impure.Render = "impure: page mutated"
+	g.Add(impure)
+	g.SkipBudget(e.Example.Family, 5)
+	require.NoError(t, st.SetStateGraph(g))
+	require.NoError(t, st.Save())
+	st, err = Open(dir)
+	require.NoError(t, err)
+	require.Equal(t, g, st.StateGraph())
+	data, err := os.ReadFile(st.ShotFile(key + ".png"))
+	require.NoError(t, err)
+	require.Equal(t, png, data)
+	st.BeginCrawl(nil, false)
+	require.Nil(t, st.StateGraph())
+	require.False(t, st.HasShot(key))
+}
+
+func TestStates_RenderStoreHostileLoad(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, st.Save())
+	for name, corrupt := range map[string]func(*StateGraph){
+		"version":   func(g *StateGraph) { g.Version = "unknown" },
+		"key":       func(g *StateGraph) { g.Evidence[0].Key = "bad" },
+		"traversal": func(g *StateGraph) { g.Evidence[0].Shot = "../../other" },
+		"reason":    func(g *StateGraph) { g.Evidence[0].Render = "impure: " + strings.Repeat("x", 201) },
+		"injected":  func(g *StateGraph) { g.Evidence[0].Example.Selector = "bad\u202e" },
+		"longhand":  func(g *StateGraph) { g.Evidence[0].Longhands["color"] = strings.Repeat("x", 1025) },
+		"edges":     func(g *StateGraph) { g.Edges = []Edge{{0, 999}} },
+		"counts":    func(g *StateGraph) { g.Skipped["01234567"].Planned++ },
+		"records":   func(g *StateGraph) { g.Evidence = make([]Evidence, MaxEvidence+1) },
+		"dimension": func(g *StateGraph) { g.Evidence[0] = graphEvidence("a=x", "a=y") },
+		"bounds":    func(g *StateGraph) { g.Evidence[0].PadRect.W = 1 << 30 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := NewStateGraph()
+			g.Add(graphEvidence())
+			corrupt(g)
+			raw, err := json.Marshal(file{Version: schemaVersion, StateGraph: g})
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(Dir(dir), "library.json"), raw, 0600))
+			_, err = Open(dir)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestStates_RenderRecordBounds(t *testing.T) {
+	g := NewStateGraph()
+	good := graphEvidence("media.hover=hover")
+	good.Env.Media = map[string]string{"hover": "hover"}
+	g.Add(good)
+	for _, bad := range []Evidence{
+		graphEvidence("x=" + strings.Repeat("a", 201)),
+		graphEvidence("media.condition." + strings.Repeat("x", 601) + "=on"),
+		graphEvidence("bad\nname=on"),
+		graphEvidence("a=bad\u202e"),
+	} {
+		g.Add(bad)
+	}
+	for k, v := range map[string]string{"unsafe\nname": "dark", "feature": "unsafe\u202e", "long": strings.Repeat("x", 201)} {
+		bad := graphEvidence()
+		bad.Env.Media = map[string]string{k: v}
+		g.Add(bad)
+	}
+	require.Equal(t, []Evidence{good}, g.Evidence)
+	require.Equal(t, &StateCounts{Planned: 8, RenderedPure: 1, NotRendered: map[string]int{"budget": 7}}, g.Skipped[good.Example.Family])
+	require.NoError(t, g.validate(nil))
+}
+
+func TestStates_RenderShedGraphBeforePages(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	require.NoError(t, err)
+	st.BeginCrawl([]string{"/"}, false)
+	key, err := st.PutStateShot(renderPNG(t, 42))
+	require.NoError(t, err)
+	g := NewStateGraph()
+	e := graphEvidence()
+	e.Shot = key
+	g.Add(e)
+	g.SkipBudget(e.Example.Family, 3)
+	require.NoError(t, st.SetStateGraph(g))
+	st.data.Pages["/"] = &Page{Route: "/", Path: "/", Obs: PageObs{V: 1, URL: "/"}, States: &StatesPage{Version: StatesVersion}}
+	raw, err := json.Marshal(st.data)
+	require.NoError(t, err)
+	st.data.Pages["/"].States.RuleKeys = []string{strings.Repeat("a", MaxFileBytes-len(raw)+1)}
+	path := st.ShotPath(key)
+	require.NoError(t, st.Save())
+	require.NoFileExists(t, path)
+	st, err = Open(dir)
+	require.NoError(t, err)
+	require.Nil(t, st.StateGraph())
+	require.Len(t, st.Pages(), 1)
+	require.Zero(t, st.data.Evicted)
+	require.Equal(t, 4, st.data.Crawl.Skipped["state graph file budget"])
+	require.Empty(t, st.Shots())
+}
+
+func TestStates_RenderProvenanceBounds(t *testing.T) {
+	for _, at := range [][]string{{"@media (hover: hover)"}, make([]string, 65)} {
+		r := StateRecord{StateWitness: StateWitness{Selector: ".btn", At: at, Media: []MediaCondition{{Query: "(pointer: fine)"}}}, Matched: 1}
+		require.False(t, validRecord(&r, 1, 1, map[string]int{}))
+	}
+	// S1 retains long conditions by hash. Their shortened display text
+	// cannot serve as proof in S2.
+	long := StateRecord{StateWitness: StateWitness{Selector: ".btn", At: []string{"@media " + strings.Repeat("x", 201)}}, Matched: 1}
+	require.True(t, validRecord(&long, 1, 1, map[string]int{}))
+	require.True(t, long.AtTruncated)
+	require.NotEmpty(t, long.AtHash)
+	require.Len(t, long.At[0], 200)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".btn", At: []string{"@media (hover: hover)\n and (pointer: fine)"}}, Matched: 1}
+	require.True(t, validRecord(&r, 1, 1, map[string]int{}))
+	require.Equal(t, "@media (hover: hover) and (pointer: fine)", r.At[0])
+}
+
+func TestStates_RenderWitnessConfidenceBeforeMerge(t *testing.T) {
+	st := stateStore(t)
+	path := ContextPath{Combinator: "descendant", Path: ":scope *"}
+	context := StateTemplate{ID: "ancestor(.group).pseudo.hover", Kind: "context", Anchor: "ancestor(.group)", Context: &path, Values: []string{"off", "on"}, Value: "on"}
+	classes := map[string]int{"btn": 3}
+	addStatePage(t, st, "/", stateRecordPage(3, classes,
+		StateRecord{StateWitness: StateWitness{Selector: ".group:hover .btn"}, Matched: 3, Classes: []string{"btn"}, Carried: classes, Templates: []StateTemplate{context}},
+		StateRecord{StateWitness: StateWitness{Rule: 1, Selector: ".group:hover button", Confidence: "high"}, Matched: 3, Templates: []StateTemplate{context}},
+	))
+	v := st.States().Families[0].Variants[0]
+	require.Len(t, v.Dims, 1)
+	require.Equal(t, "high", v.Dims[0].Confidence)
+	got := map[string]string{}
+	for _, w := range v.Witnesses {
+		got[w.Selector] = w.Confidence
+	}
+	require.Equal(t, map[string]string{".group:hover .btn": "high", ".group:hover button": "low"}, got)
+}

@@ -1,6 +1,6 @@
 # CSS state graph: every look a component can take
 
-Status: spec, revised 2026-12-17 after review round 2. Nothing here is built. Owner: the design library (Pro `component_extract`) and the app-centric crawl (`docs/design/2026-12-17-app-centric-crawl.md`).
+S0 through S2 are complete. S2 passed in real Chrome on beagle-ab on 2026-12-18. Owner: the design library (Pro `component_extract`) and the app-centric crawl (`docs/design/2026-12-17-app-centric-crawl.md`).
 
 ## The idea
 
@@ -233,7 +233,7 @@ Findings are made only on `high` and `medium` dimensions, plus the probes in § 
    - `Network.emulateNetworkConditions({offline: true})` and `Network.setBypassServiceWorker(true)` on every attached target;
    - `Fetch` interception on every attached target for all resource types.
 
-   While sealed, a request **for an image, font or stylesheet with method GET** is answered from the HTTP cache when it is cached, and otherwise failed. A missing hover background shows as a visible render difference, and the node is marked `impure: resource not cached` rather than wrong. Every other request is failed, and the bundle is marked `impure: the page made a request`.
+   While sealed, every intercepted request fails with `BlockedByClient`. A GET for an image, font or stylesheet marks the node `impure: resource not cached`. Any other request marks it `impure: the page made a request`. CDP has no documented cache-only reply.
 5. **Open channels.** If the page holds an open WebSocket, EventSource or WebTransport connection (from `Network.webSocketCreated` and the EventSource and WebTransport events since load), the bundle is **refused** (`not_rendered: open connection`) unless the crawl is in breakable mode. In breakable mode every outbound provider is verified as a mock (crawl spec §1), so a reaction can't reach anything real. S0 showed that offline emulation does **not** silence already-open connections (`TestS0_OfflineVsOpenSocket`), so this refusal is permanent.
 
 **Freeze motion.**
@@ -266,6 +266,22 @@ Property-only changes, canvas drawing and reactions that come after the window a
 - the matched styles, including pseudo-elements;
 - the computed longhands (`CSS.getComputedStyleForNode`);
 - a screenshot of a **padded rect**: the border box grown by the larger of 16 px and, for every box-shadow, |offset| + blur + spread, plus `outline-width` + `outline-offset`. Pixels are compared only between screenshots taken at the same rect, at device scale factor 1, in sRGB.
+
+**S2 rendering decisions (2026-12-18)**
+
+- Only successful S1 observations from this crawl supply routes. Families sort by display name then fingerprint, variants by fingerprint. Use the first selector on the first sorted route, navigate its concrete path and store the route template. Each variant gets a base and the distinct high- and medium-confidence witness conjunctions in S1 order. Rule confidence is retained before dimensions merge. Touch witnesses get separate bundles.
+- Assignments list changes to the example. Their canonical string is a JSON array of sorted `id=value` strings with `%` and `=` escaped in IDs. The key is the first eight bytes of SHA-256 in hex. Edges use evidence indices because keys can repeat. For a value dimension, `absent` removes an attribute, `present` requires presence, `=value` is a literal and `~=word`, `|=lang`, `^=prefix`, `$=suffix` and `*=part` are predicates. The renderer receives the operation and operand separately.
+- The renderer opens the first target in each fresh browser context with `newWindow: true`. Chrome rejects an explicit tab request when that context has no window. The disposable page suppresses creation of the proxy's own `/__devtool_metrics` transport before navigation. Navigation waits for guard setup and has a separate deadline. Preparation, each capture and each reset get fresh 30-second limits under the crawl lifetime.
+- The guard enables Fetch and Network before resuming targets. The seal precedes static asset routing. Existing targets acknowledge offline emulation and service worker bypass, as do new ones before resume. Dedicated workers inherit their page's interception. A same-origin browser-level service or shared worker with unknown context ownership, or one whose origin cannot be established, prevents certification. Dispose before removing the seal.
+- At seal time and after each observation window the guard waits for a round trip on every flattened session, then checks membership again on its reader. A missing acknowledgement, incomplete setup or lost target during a command fails closed with `not_rendered: seal incomplete`. The barrier has a five-second deadline. The guarded design crawl refuses open WebSocket, EventSource and WebTransport channels. Only an already verified breakable crawl can waive this refusal. HTTP interception is counted at `Fetch.requestPaused`. A cache hit can emit `Network.requestWillBeSent`. That event alone is never evidence of an HTTP request.
+- The walk and renderer use a 1280 × 800 CSS viewport at scale 1. Before forcing any legacy hover or focus states, the walk reads the tracked computed longhands with CDP and keeps a SHA-256 digest of the normalised map with the current example. Both reads use the same filter, 200-property limit and 1024-byte value limit. A missing baseline refuses rendering. A different digest or legacy Style makes the bundle impure. Setup errors retain their own reason, including `example unavailable`.
+- An inspector stylesheet and playback rate zero freeze the page. The isolated world adopts the freeze sheet into each open shadow root. It scans again around settle and at the end of observation. A new root counts as a mutation. Observers discard only the renderer's own attribute record, including during reset. The injected UI refreshes its palette after load and on media changes. The observer ignores changes to `style`, `data-agnt-scheme` and `data-agnt-motion` only on the original `#__devtool-root` shadow host. The guard observes exceptions and console errors on child frames and workers too.
+- After two frames, font readiness and 100 ms, read back class membership, attribute predicates and `matches` for each requested pseudo on the resolved nodes. Keyboard focus requires both `:focus` and `:focus-visible`. A missing postcondition is `not_rendered: not realised <what>`. A rule witness requires its selector text, selector-list index, pseudo-element and ordered at-rule path in the subject's matched rules. Missing proof is `rule not matched`. An existing container whose intended rule did not match gives `container query unmatched`. Unrepresentable matched provenance refuses the capture instead of shortening a selector or at-rule.
+- Plan by assignment and complete realisation requirements. S1 carries each full media query and whether it could expand the whole condition. S2 verifies both the chosen branch and every enclosing query with `matchMedia`. Unsupported parts give `media not realised` even if another part holds. Width and container inline-size probes use integer CSS pixels, case-insensitive units and 16 px estimates for em and rem. Height and unsupported container features are refused.
+- Check geometry after every apply. An empty or hidden subject gives `not_rendered: not visible`. A clipped subject cannot certify a complete capture. Container overflow is `impure: container resize`. Clamp the padded clip to document bounds and exclude inset shadows from the padding calculation.
+- Reuse a context only after a pure capture. Skip reset after the unchanged base. Any application reaction or uncertain application retires the context, even if the base pixels would be unchanged. Reset restores attributes, classes, container styles, forced pseudos, media and viewport under continuous observation. Compare the base longhands, rect and pixels. Count a failed reset once and retire the context. Repeat captures require exact pixels. Reset and effect comparisons require a channel difference greater than 8/255.
+- A realisation or measurement refusal takes precedence over specific impurities, which take precedence over bundle-wide `base differs`. Keep secondary reasons in `diagnostics` and count only the final verdict. A missing measurement never defaults to pure. Limits of observation still include property-only changes, canvas drawing and reactions after the observation barrier.
+- Store at most 64 evidence records per family and 600 per crawl. Count excess assignments and records that cannot fit the validated fields under `not_rendered.budget`. Bound and sanitise page strings before storage. Limit each final serialised record to 16 KiB, 128 matched selectors and 4 Mi pixels per image. Reasons are bounded to 200 UTF-8 bytes. Budget the full SHA-256 shot key before writing the PNG. With `no_shots` compare transient pixels and retain no image. Loading checks record bounds, keys, referenced shot metadata, edges and counts. If the library exceeds the file budget, shed the graph and its shots before evicting pages. The crawl records the number of affected plans under `state graph file budget`.
 
 ## 4. What to render: evidence bundles
 
@@ -459,10 +475,10 @@ All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, 
 | `TestS0_ShadowMutationsSeen` | Confirmed | An observer on `document` with `subtree` did not see a change inside an open shadow root; an observer on that shadow root did | § 3's watch installs one observer per open shadow root, as written |
 | `TestS0_TransitionFrozen` | Confirmed | With the freeze style and `Animation.setPlaybackRate(0)`, the end value read two frames after the change; the unfrozen control read an in-between value | None |
 
-**Round-3 objections S0 did not settle.** These stay open, and S2 must answer them before it builds on them:
-- **Sealing is not atomic.** The page runs its scripts before the seal, by design, and the fidelity gate (§ 3 "Apply") is what catches a page that changed itself. New targets created after the seal must be paused on creation (`Target.setAutoAttach` with `waitForDebuggerOnStart: true`) and sealed before they resume, as the crawl guard does. S0 sealed targets that already existed and did not probe that pause.
-- **Cache-only images.** No probe found a documented way to answer an intercepted request from the HTTP cache only. Until one exists, every request while sealed is failed. A missing hover background shows as a render difference, and the node is `impure: resource not cached`.
-- **Resetting between renders within a bundle.** S0 showed that forcing an empty pseudo-class list clears the forcing, but it did not probe a full reset of classes, attributes and media between renders. S2 adds `TestStates_ResetBetweenRenders` and, until it passes, renders one state per context.
+**S2 results for the remaining round 3 questions**
+- **Sealing is not atomic.** The guard maps sessions to browser contexts at attachment and installs Fetch before resuming paused targets. The context seal also applies to later attachments. `TestStates_SealCoversNewTargets` and `TestStates_SealCrossSiteOOPFrame` include unsealed controls. The latter requires an actual separate iframe target. The fidelity gate covers changes before sealing.
+- **Cache-only images.** Fail every intercepted request. A GET image, font or stylesheet counts as `impure: resource not cached`. See `TestStates_SealDispatch`.
+- **Resetting between renders within a bundle.** `TestStates_ResetBetweenRenders` exercises one context across pseudo, class, attribute, viewport and media changes. It passed in real Chrome on beagle-ab on 2026-12-18, enabling reuse within a bundle (`renderOneStatePerContext = false`).
 
 **Done when** each capability is recorded as supported or not, and the spec matches. Done 2026-12-17.
 
@@ -491,9 +507,13 @@ All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, 
 - `TestStates_ImpureOnRequest`;
 - `TestStates_OpenSocketRefusedInGuarded`;
 - `TestStates_UserBrowserUntouched`: the live session's DOM hash is unchanged across a render batch;
-- `TestStates_NoContaminationAcrossBundles`.
+- `TestStates_NoContaminationAcrossBundles`;
+- `TestStates_ResetBetweenRenders`;
+- `TestStates_SealCoversNewTargets`;
+- `TestStates_SealCrossSiteOOPFrame`;
+- `TestStates_HarborAllPureOrNamed`.
 
-**Done when** every Harbor target is either pure or `not_rendered` with a named reason.
+**Done when** every Harbor target is either pure or `not_rendered` with a named reason. `TestStates_HarborAllPureOrNamed` passed with both per-state isolation and reuse within a bundle.
 
 **S3: planning and graph.** Everything in § 4 plus the Matrix tab and the MCP `states` action. Named tests:
 - `TestStates_WitnessHasPartner`;

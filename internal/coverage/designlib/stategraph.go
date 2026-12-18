@@ -1,0 +1,343 @@
+package designlib
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+const (
+	MaxEvidence       = 600
+	MaxFamilyEvidence = 64
+	MaxStatePixels    = 4 << 20
+	MaxEvidenceBytes  = 16 << 10
+	MaxMatchedRules   = 128
+)
+
+// Assignment is sparse. Omitted dimensions retain the unchanged example.
+// Escape '=' in IDs (selectors and container queries can contain it), never
+// in values. JSON framing makes the canonical form unambiguous even for CSS
+// strings containing separators.
+type Assignment []string
+
+var escapeStateID = strings.NewReplacer("%", "%25", "=", "%3D")
+
+func StatePair(id, value string) string {
+	return escapeStateID.Replace(id) + "=" + value
+}
+
+func pairOrder(a, b string) int {
+	ai, _, _ := strings.Cut(a, "=")
+	bi, _, _ := strings.Cut(b, "=")
+	return cmp.Or(strings.Compare(ai, bi), strings.Compare(a, b))
+}
+
+func NewAssignment(pairs ...string) Assignment {
+	a := append(Assignment{}, pairs...)
+	slices.SortFunc(a, pairOrder)
+	return slices.Compact(a)
+}
+
+func (a Assignment) Canonical() string {
+	data, _ := json.Marshal(NewAssignment(a...))
+	return string(data)
+}
+
+func (a Assignment) LogicalKey() string {
+	h := sha256.Sum256([]byte(a.Canonical()))
+	return hex.EncodeToString(h[:8])
+}
+
+// FitsEvidence leaves room for the concrete route, selector, environment
+// and reason even when the measurement itself exceeds the record budget.
+func (a Assignment) FitsEvidence() bool {
+	if len(a) > maxFamilyDims || len(a.Canonical()) > MaxEvidenceBytes/2 {
+		return false
+	}
+	prev := ""
+	for _, p := range a {
+		id, value, ok := strings.Cut(p, "=")
+		if !ok || id == "" || id == prev || !boundedText(id, 600) || !boundedText(value, 200) {
+			return false
+		}
+		prev = id
+	}
+	return true
+}
+
+type ExampleIdentity struct {
+	Route    string `json:"route"`
+	Selector string `json:"selector"`
+	Family   string `json:"family"`
+	BaseFP   string `json:"base_fp"`
+}
+
+type Environment struct {
+	ViewportW int               `json:"viewport_w"`
+	Media     map[string]string `json:"media,omitempty"`
+	Touch     bool              `json:"touch"`
+	Chrome    string            `json:"chrome"`
+}
+
+type MatchedRule struct {
+	Selector      string   `json:"selector"`
+	Index         int64    `json:"index"`
+	At            []string `json:"at,omitempty"`
+	PseudoElement string   `json:"pseudo_element,omitempty"`
+}
+
+// SameSelector includes the index within the authored selector list,
+// subject pseudo-element and the enclosing at-rule path.
+func (m MatchedRule) SameSelector(other MatchedRule) bool {
+	return m.Index == other.Index && m.Selector == other.Selector && m.PseudoElement == other.PseudoElement && slices.Equal(m.At, other.At)
+}
+func (m MatchedRule) valid() bool {
+	if m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
+		return false
+	}
+	for _, at := range m.At {
+		if !boundedText(at, 200) {
+			return false
+		}
+	}
+	return true
+}
+
+type Evidence struct {
+	Assignment   Assignment        `json:"assignment"`
+	Key          string            `json:"key"`
+	Example      ExampleIdentity   `json:"example"`
+	Env          Environment       `json:"env"`
+	Witness      *MatchedRule      `json:"witness,omitempty"`
+	MatchedRules []MatchedRule     `json:"matched_rules,omitempty"`
+	Longhands    map[string]string `json:"longhands,omitempty"`
+	Shot         string            `json:"shot,omitempty"`
+	PadRect      Rect              `json:"pad_rect"`
+	Diagnostics  []string          `json:"diagnostics,omitempty"`
+	Render       string            `json:"render"`
+	Origin       string            `json:"origin"`
+	Reachable    string            `json:"reachable"`
+}
+
+// Edge endpoints index Evidence, since logical keys can repeat.
+type Edge struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
+type StateCounts struct {
+	Planned        int            `json:"planned"`
+	RenderedPure   int            `json:"rendered_pure"`
+	RenderedImpure map[string]int `json:"rendered_impure,omitempty"`
+	NotRendered    map[string]int `json:"not_rendered,omitempty"`
+}
+
+type StateGraph struct {
+	Version     string                  `json:"version"`
+	Evidence    []Evidence              `json:"evidence"`
+	Edges       []Edge                  `json:"edges"`
+	Skipped     map[string]*StateCounts `json:"skipped"`
+	ResetFailed int                     `json:"resetFailed,omitempty"`
+}
+
+func NewStateGraph() *StateGraph {
+	return &StateGraph{Version: StatesVersion, Skipped: map[string]*StateCounts{}}
+}
+
+func (g *StateGraph) counts(family string) *StateCounts {
+	c := g.Skipped[family]
+	if c == nil {
+		c = &StateCounts{}
+		g.Skipped[family] = c
+	}
+	return c
+}
+
+func increment(m *map[string]int, reason string, n int) {
+	if *m == nil {
+		*m = map[string]int{}
+	}
+	(*m)[reason] += n
+}
+
+// Budget overflow is counted without allocating a record per skipped witness.
+func (g *StateGraph) SkipBudget(family string, n int) {
+	if n <= 0 {
+		return
+	}
+	c := g.counts(family)
+	c.Planned += n
+	increment(&c.NotRendered, "budget", n)
+}
+
+func (g *StateGraph) Add(e Evidence) {
+	// Keep live page data from invalidating unrelated records. Actual
+	// shot metadata is checked against the store again on publication.
+	if len(g.Evidence) >= MaxEvidence || !e.FitsStorage() {
+		g.SkipBudget(e.Example.Family, 1)
+		return
+	}
+	c := g.counts(e.Example.Family)
+	c.Planned++
+	switch {
+	case e.Render == "pure":
+		c.RenderedPure++
+	case strings.HasPrefix(e.Render, "impure: "):
+		increment(&c.RenderedImpure, strings.TrimPrefix(e.Render, "impure: "), 1)
+	default:
+		increment(&c.NotRendered, strings.TrimPrefix(e.Render, "not_rendered: "), 1)
+	}
+	for i, other := range g.Evidence {
+		if other.Example == e.Example && other.Env.ViewportW == e.Env.ViewportW && other.Env.Chrome == e.Env.Chrome && other.Env.Touch == e.Env.Touch && maps.Equal(other.Env.Media, e.Env.Media) && oneChange(other.Assignment, e.Assignment) {
+			g.Edges = append(g.Edges, Edge{i, len(g.Evidence)})
+		}
+	}
+	g.Evidence = append(g.Evidence, e)
+}
+
+// Sorted sparse assignments allow a single insertion, deletion or value change.
+func oneChange(a, b Assignment) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	for i, v := range b {
+		if i == len(a) {
+			return true
+		}
+		if a[i] == v {
+			continue
+		}
+		if len(a) < len(b) {
+			return slices.Equal(a[i:], b[i+1:])
+		}
+		id, _, _ := strings.Cut(v, "=")
+		return strings.HasPrefix(a[i], id+"=") && slices.Equal(a[i+1:], b[i+1:])
+	}
+	return false
+}
+
+func TrackedLonghand(name string) bool {
+	switch name {
+	case "background-color", "background-image", "color", "box-shadow", "opacity", "filter", "cursor", "transform", "text-decoration", "visibility", "pointer-events", "width", "height", "line-height":
+		return true
+	}
+	for _, prefix := range []string{"border-", "outline-", "font-", "padding-", "text-decoration-"} {
+		if strings.HasPrefix(name, prefix) {
+			return propRe.MatchString(name)
+		}
+	}
+	return false
+}
+
+func StateText(s string, limit int) string  { return strings.TrimSpace(clean(s, limit)) }
+func (s Style) Matches(observed Style) bool { return s == cleanStyle(observed) }
+
+func boundedText(s string, n int) bool { return len(s) <= n && clean(s, n) == s }
+
+// FitsStorage checks one wire record. The store checks that its shot
+// exists when accepting the graph.
+func (e Evidence) FitsStorage() bool {
+	x := e.Example
+	if !fpRe.MatchString(x.Family) || !fpRe.MatchString(x.BaseFP) || !strings.HasPrefix(x.Route, "/") || strings.HasPrefix(x.Route, "//") || strings.ContainsAny(x.Route, "?#") || !boundedText(x.Route, maxPathLen) || x.Selector == "" || !boundedText(x.Selector, MaxSelectorLen) {
+		return false
+	}
+	if !e.Assignment.FitsEvidence() || !slices.Equal(e.Assignment, NewAssignment(e.Assignment...)) || e.Key != e.Assignment.LogicalKey() {
+		return false
+	}
+	if len(e.Diagnostics) > 16 {
+		return false
+	}
+	for _, d := range e.Diagnostics {
+		if !boundedText(d, 214) || !(strings.HasPrefix(d, "impure: ") || strings.HasPrefix(d, "not_rendered: ")) {
+			return false
+		}
+	}
+	if e.Origin != "rendered" && e.Origin != "captured" || e.Reachable != "unknown" || e.Env.ViewportW < 0 || e.Env.ViewportW > 10000 || !boundedText(e.Env.Chrome, 200) || len(e.Env.Media) > maxFamilyDims {
+		return false
+	}
+	for k, v := range e.Env.Media {
+		if k == "" || !boundedText(k, 200) || !boundedText(v, 200) {
+			return false
+		}
+	}
+	if e.Render == "not_rendered: budget" {
+		return false
+	} // reserved for omitted assignments
+	if e.Render != "pure" {
+		kind, reason, ok := strings.Cut(e.Render, ": ")
+		if !ok || kind != "impure" && kind != "not_rendered" || reason == "" || !boundedText(reason, 200) {
+			return false
+		}
+	}
+	r := e.PadRect
+	if r.X < -1000000 || r.Y < -1000000 || r.X > 1000000 || r.Y > 1000000 || r.W < 0 || r.H < 0 || r.W > 10000 || r.H > 10000 || r.W*r.H > MaxStatePixels {
+		return false
+	}
+	if e.Render == "pure" && (len(e.Longhands) == 0 || e.Env.Chrome == "" || e.Env.ViewportW == 0 || r.W*r.H == 0) {
+		return false
+	}
+	if e.Shot != "" && (!stateShotRe.MatchString(e.Shot) || r.W*r.H == 0) {
+		return false
+	}
+	if len(e.MatchedRules) > MaxMatchedRules || len(e.Longhands) > 200 {
+		return false
+	}
+	if e.Witness != nil {
+		if !e.Witness.valid() {
+			return false
+		}
+		if e.Render == "pure" && !slices.ContainsFunc(e.MatchedRules, e.Witness.SameSelector) {
+			return false
+		}
+	}
+	for _, m := range e.MatchedRules {
+		if !m.valid() {
+			return false
+		}
+	}
+	for k, v := range e.Longhands {
+		if !TrackedLonghand(k) || !boundedText(v, 1024) {
+			return false
+		}
+	}
+	raw, err := json.Marshal(e)
+	return err == nil && len(raw) <= MaxEvidenceBytes
+}
+
+// Rebuild the derived data rather than trusting edge indices or totals.
+func (g *StateGraph) validate(shots map[string]int) error {
+	bad := errors.New("invalid design library state graph")
+	if g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+		return bad
+	}
+	check := NewStateGraph()
+	for f, c := range g.Skipped {
+		if !fpRe.MatchString(f) || c == nil || c.NotRendered["budget"] < 0 || c.NotRendered["budget"] > MaxPages*MaxComponents*(maxWitnesses+1) {
+			return bad
+		}
+		check.SkipBudget(f, c.NotRendered["budget"])
+	}
+	for _, e := range g.Evidence {
+		if !e.FitsStorage() || e.Shot != "" && (shots[e.Shot] <= 0 || shots[e.Shot] > MaxShotBytes) {
+			return bad
+		}
+		check.Add(e)
+		c := check.counts(e.Example.Family)
+		if c.Planned-c.NotRendered["budget"] > MaxFamilyEvidence {
+			return bad
+		}
+	}
+	if !slices.Equal(g.Edges, check.Edges) || !reflect.DeepEqual(g.Skipped, check.Skipped) {
+		return bad
+	}
+	return nil
+}

@@ -30,6 +30,7 @@ import (
 )
 
 type crawlGuard struct {
+	renderSeals
 	ctx             context.Context
 	assets          *crawlAssets
 	mode            crawlsafe.State
@@ -421,7 +422,14 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			continue
 		}
 		var err error
+		g.observeConnection(e)
 		switch e.Method {
+		case "Target.detachedFromTarget":
+			var a target.EventDetachedFromTarget
+			if err = json.Unmarshal(e.Params, &a); err != nil {
+				return err
+			}
+			g.detach(string(a.SessionID))
 		case "Target.attachedToTarget":
 			var a target.EventAttachedToTarget
 			if err = json.Unmarshal(e.Params, &a); err != nil {
@@ -431,6 +439,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				return errors.New("invalid attached target")
 			}
 			session := string(a.SessionID)
+			attached := g.attachRenderTarget(session, e.Session, a.TargetInfo, send)
 			resume := func() error {
 				if a.TargetInfo.TargetID == root {
 					select {
@@ -461,10 +470,21 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					step{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": g.socketScript(), "runImmediately": true}},
 				)
 			}
+			if attached.id != "" && (attached.kind == "worker" || attached.kind == "service_worker" || attached.kind == "shared_worker") {
+				steps = append(steps, step{"Runtime.enable", struct{}{}})
+			}
 			steps = append(steps, step{"Target.setAutoAttach", attach})
 			var advance func() error
 			advance = func() error {
 				if len(steps) == 0 {
+					if _, sealed := g.sealed.Load(attached.id); sealed {
+						return attached.offline(func() error {
+							attached.sealed.Store(true)
+							attached.ready.Store(true)
+							return resume()
+						})
+					}
+					attached.ready.Store(true)
 					return resume()
 				}
 				next := steps[0]
@@ -481,6 +501,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				return errors.New("missing paused request")
 			}
 			raw, rt := req.Request.URL, req.ResourceType
+			// Before redirects, allowlisting and the static asset fetcher.
+			if g.sealedRequest(e.Session, raw, req.Request.Method, rt) {
+				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)
+				break
+			}
 			origin := crawlOrigin(raw)
 			external := g.mode == crawlsafe.Guarded && origin != "" && !g.origins[origin]
 			if external && origin == g.targetOrigin && req.Request.Method == "GET" && staticResource(rt) {

@@ -1,0 +1,337 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/target"
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/crawlsafe"
+	"github.com/stretchr/testify/require"
+)
+
+func TestStates_RenderPlanBudget(t *testing.T) {
+	var input renderSummary
+	for i := 10; i >= 0; i-- {
+		f := fmt.Sprintf("%08x", i)
+		input.components = append(input.components, designlib.Component{Family: f, Name: "family" + f, Variants: []designlib.Variant{{FP: f, Example: designlib.Example{Route: "/a", Sel: "#example"}}}})
+		v := designlib.VariantStates{FP: f, Examples: 1}
+		for j := range 7 {
+			v.Dims = append(v.Dims, designlib.Dimension{Anchor: "self", ID: fmt.Sprintf("self.class.c%d", j), Confidence: "medium", Kind: "class", Values: []string{"on", "off"}})
+		}
+		for j := 1; j <= 70; j++ {
+			var all []designlib.StateAssignment
+			for k, d := range v.Dims {
+				if j&(1<<k) != 0 {
+					all = append(all, designlib.StateAssignment{ID: d.ID, Value: "on"})
+				}
+			}
+			v.Witnesses = append(v.Witnesses, designlib.StateWitness{Rule: j, All: all})
+		}
+		v.Witnesses = append(v.Witnesses, v.Witnesses[0], designlib.StateWitness{Confidence: "low", All: []designlib.StateAssignment{{ID: "self.class.c0", Value: "off"}}})
+		input.states.Families = append(input.states.Families, designlib.FamilyStates{Family: f, Variants: []designlib.VariantStates{v}})
+	}
+	plan := planS2(input)
+	slices.Reverse(input.components)
+	slices.Reverse(input.states.Families)
+	require.Equal(t, plan, planS2(input))
+	total, skipped := 0, 0
+	for _, b := range plan {
+		if len(b.states) > 0 {
+			require.Empty(t, b.states[0].assignment)
+		}
+		require.LessOrEqual(t, len(b.states), 64)
+		total += len(b.states)
+		skipped += b.overBudget
+	}
+	require.Equal(t, "00000000", plan[0].example.Family)
+	require.Len(t, plan[0].states, 64)
+	require.Equal(t, "0000000a", plan[len(plan)-1].example.Family)
+	require.Equal(t, 71, plan[len(plan)-1].overBudget)
+	require.Equal(t, 600, total)
+	require.Equal(t, 11*71-600, skipped)
+}
+
+func TestStates_RenderConditions(t *testing.T) {
+	require.True(t, conflictingPseudos([]string{"enabled", "hover", "disabled"}))
+	require.False(t, conflictingPseudos([]string{"focus", "focus-visible"}))
+	for query, want := range map[string]int{"(width < 500px)": 499, "(min-width: 100rem)": 1600, "(400px <= width < 610px)": 609, "(max-width: 40em)": 640, "(width > 12000px)": 0} {
+		require.Equal(t, want, renderWidth(query), query)
+	}
+	v := designlib.VariantStates{Dims: []designlib.Dimension{{Anchor: "media", Kind: "media", ID: "media.hover", Values: []string{"none", "hover"}, Confidence: "high"}}}
+	s, ok := witnessState(v, designlib.StateWitness{All: []designlib.StateAssignment{{ID: "media.hover", Value: "none"}}, At: []string{"@media (hover: none)"}}, nil)
+	require.True(t, ok)
+	require.True(t, s.touch)
+	require.Equal(t, []designlib.MediaCondition{{Query: "(hover: none)"}, {Query: "(hover:none)"}}, s.media)
+}
+
+func TestStates_RenderPaddedRect(t *testing.T) {
+	box := renderBox{X: 100, Y: 200, Width: 40, Height: 30}
+	require.Equal(t, designlib.Rect{X: 84, Y: 184, W: 72, H: 62}, paddedRect(box, nil))
+	style := map[string]string{"outline-width": "6px", "outline-offset": "3px", "box-shadow": "rgb(1, 2, 3) 0px 8px 20px 0px, rgba(1, 2, 3, .4) -30px 0px 5px 4px"}
+	require.Equal(t, designlib.Rect{X: 52, Y: 152, W: 136, H: 126}, paddedRect(box, style))
+}
+
+func TestStates_SealDispatch(t *testing.T) {
+	g := guardedCrawl("http://app.test", func(string) { t.Fatal("fell through") }, func(string) { t.Fatal("stopped") })
+	var seen []string
+	g.seal("sealed", func(_ string, rt string) { seen = append(seen, rt) })
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"sealed","targetId":"t","type":"page"}}}`,
+		`{"method":"Target.attachedToTarget","sessionId":"s","params":{"sessionId":"child","targetInfo":{"targetId":"w","type":"worker"}}}`,
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"other","targetInfo":{"browserContextId":"live","targetId":"l","type":"page"}}}`,
+		`{"method":"Fetch.requestPaused","sessionId":"child","params":{"requestId":"1","resourceType":"Image","request":{"url":"http://app.test/a","method":"GET"}}}`,
+		`{"method":"Fetch.requestPaused","sessionId":"s","params":{"requestId":"2","resourceType":"Image","request":{"url":"http://app.test/b","method":"POST"}}}`,
+		`{"method":"Fetch.requestPaused","sessionId":"other","params":{"requestId":"3","resourceType":"Fetch","request":{"url":"http://app.test/c","method":"GET"}}}`,
+	}}
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.Equal(t, []string{"Image", "Other"}, seen)
+	require.Contains(t, socket.sent[4], "BlockedByClient")
+	require.Contains(t, socket.sent[5], "BlockedByClient")
+	require.Contains(t, socket.sent[6], "Fetch.continueRequest")
+	g.unseal("sealed")
+	require.False(t, g.sealedRequest("s", "", "GET", network.ResourceTypeImage))
+	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
+		for i, method := range pair {
+			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: []byte(`{"requestId":"1","transportId":"2","type":"EventSource"}`)})
+			require.Equal(t, i == 0, g.openConnection("sealed"))
+		}
+	}
+}
+
+func TestStates_SealBeforeChildResume(t *testing.T) {
+	g := guardedCrawl("http://app.test", func(string) {}, func(string) {})
+	g.seal("sealed", func(string, string) {})
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"sealed","targetId":"t","type":"iframe"},"waitingForDebugger":true}}`,
+	}}
+	// Fetch, Network, Runtime, binding, Page, script, auto-attach, offline,
+	// and bypass must all be acknowledged before runIfWaitingForDebugger.
+	for id := 2; id <= 10; id++ {
+		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, id))
+	}
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.Len(t, socket.sent, 11)
+	require.Contains(t, socket.sent[0], `"waitForDebuggerOnStart":true`)
+	require.Contains(t, socket.sent[1], "Fetch.enable")
+	require.Contains(t, socket.sent[7], `"waitForDebuggerOnStart":true`)
+	require.Contains(t, socket.sent[8], `"offline":true`)
+	require.Contains(t, socket.sent[9], `"bypass":true`)
+	require.Contains(t, socket.sent[10], "Runtime.runIfWaitingForDebugger")
+}
+
+func TestStates_RenderAttributeOperations(t *testing.T) {
+	for _, tc := range []struct{ tag, op, value string }{
+		{"absent", "absent", ""}, {"present", "present", ""}, {"=absent", "=", "absent"},
+		{"=present", "=", "present"}, {"=off", "=", "off"}, {"=on", "=", "on"}, {"=", "=", ""},
+		{"=^=a", "=", "^=a"}, {"==a", "=", "=a"}, {"~=a", "~=", "a"}, {"^=a", "^=", "a"},
+		{"*=a", "*=", "a"}, {"|=a", "|=", "a"}, {"$=a", "$=", "a"}, {"off", "", ""},
+	} {
+		op, value := attributeOperation(tc.tag)
+		require.Equal(t, tc.op, op, tc.tag)
+		require.Equal(t, tc.value, value, tc.tag)
+	}
+}
+
+func TestStates_RenderCompoundMedia(t *testing.T) {
+	for q, w := range map[string]int{"(MIN-WIDTH:400PX)": 1280, "(MAX-WIDTH:400PX)": 400, "(500px < height)": 0, "(height:200px)": 0, "style(--x:1)": 0, "(width > 600px) and (height < 800px)": 0, "(20em < INLINE-SIZE <= 30em)": 480} {
+		require.Equal(t, w, renderWidth(q), q)
+	}
+	const base = "@media (prefers-color-scheme: dark)"
+	for _, suffix := range []string{" and (color)", " and (500px < height)", ", (min-resolution:5dppx)"} {
+		for _, reverse := range []bool{false, true} {
+			w := designlib.StateWitness{Confidence: "high", Selector: ".btn", All: []designlib.StateAssignment{{ID: "media.prefers-color-scheme", Value: "dark"}}, At: []string{base}}
+			compound := w
+			compound.At = []string{base + suffix}
+			multiline := w
+			multiline.At = []string{"@media (prefers-color-scheme:\n dark)"}
+			long := w
+			long.At = []string{base + strings.Repeat("x", 601)}
+			v := designlib.VariantStates{FP: "12345678", Examples: 1, Dims: []designlib.Dimension{{ID: "media.prefers-color-scheme", Anchor: "media", Kind: "media", Values: []string{"dark"}}}, Witnesses: []designlib.StateWitness{w, compound, multiline, long}}
+			if reverse {
+				slices.Reverse(v.Witnesses)
+			}
+			input := renderSummary{states: designlib.StatesSummary{Families: []designlib.FamilyStates{{Family: "01234567", Variants: []designlib.VariantStates{v}}}}, components: []designlib.Component{{Family: "01234567", Variants: []designlib.Variant{{FP: v.FP, Example: designlib.Example{Route: "/", Sel: ".btn"}}}}}}
+			plan := planS2(input)
+			require.Len(t, plan, 2)
+			require.Equal(t, 1, plan[1].overBudget)
+			require.Len(t, plan[0].states, 3)
+			unsupported := 0
+			for _, s := range plan[0].states[1:] {
+				require.True(t, s.assignment.FitsEvidence())
+				require.NotContains(t, s.assignment.Canonical(), `\n`)
+				if s.media[0].Unsupported {
+					unsupported++
+					require.Equal(t, "media not realised", (&renderPage{}).apply(s, &designlib.Environment{}))
+				}
+			}
+			require.Equal(t, 1, unsupported)
+		}
+	}
+}
+
+func TestStates_RenderRuleIdentity(t *testing.T) {
+	w := designlib.MatchedRule{Selector: ".btn:hover", Index: 1, At: []string{"@container card (width > 300px)"}}
+	s := renderState{witness: w, changes: []renderChange{{Kind: "container", Anchor: "card"}}}
+	for _, change := range []func(*designlib.MatchedRule){
+		func(r *designlib.MatchedRule) { r.Selector = ".other" },
+		func(r *designlib.MatchedRule) { r.Index = 0 },
+		func(r *designlib.MatchedRule) { r.PseudoElement = "before" },
+		func(r *designlib.MatchedRule) { r.At = []string{"@container other (width > 300px)"} },
+	} {
+		r := w
+		change(&r)
+		require.Equal(t, "container query unmatched", confirmWitness(s, []designlib.MatchedRule{r}))
+		require.Empty(t, confirmWitness(s, []designlib.MatchedRule{r, w}))
+	}
+	s.changes = nil
+	require.Equal(t, "rule not matched", confirmWitness(s, nil))
+}
+
+func TestStates_RenderGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		x, y float64
+		want designlib.Rect
+	}{
+		{0, 0, designlib.Rect{W: 56, H: 46}},
+		{60, 50, designlib.Rect{X: 44, Y: 34, W: 56, H: 46}},
+	} {
+		box := renderBox{X: tc.x, Y: tc.y, Width: 40, Height: 30, DocWidth: 100, DocHeight: 80}
+		require.Equal(t, tc.want, paddedRect(box, map[string]string{"box-shadow": "rgb(0, 0, 0) 100px 100px 400px inset, 0px 2px 3px black"}))
+	}
+}
+
+func TestStates_RenderFinalization(t *testing.T) {
+	for _, tc := range []struct {
+		initial, want string
+		reasons       []string
+	}{
+		{"not_rendered: shot budget", "not_rendered: shot budget", []string{"impure: page mutated", "impure: base differs"}},
+		{"pure", "not_rendered: rule not matched", []string{"impure: console error", "not_rendered: rule not matched", "impure: base differs"}},
+		{"impure: base differs", "impure: page mutated", []string{"impure: page mutated"}},
+		{"", "not_rendered: measurement unavailable", nil},
+	} {
+		e := designlib.Evidence{Render: tc.initial}
+		finalizeEvidence(&e, tc.reasons...)
+		require.Equal(t, tc.want, e.Render)
+		for _, why := range tc.reasons {
+			if why != e.Render {
+				require.Contains(t, e.Diagnostics, why)
+			}
+		}
+	}
+	e := designlib.Evidence{Render: "pure", Shot: strings.Repeat("f", 64), Longhands: map[string]string{"color": ""}}
+	raw, _ := json.Marshal(e)
+	e.Longhands["color"] = strings.Repeat("x", designlib.MaxEvidenceBytes-len(raw))
+	finalizeEvidence(&e)
+	require.Equal(t, "pure", e.Render)
+	finalizeEvidence(&e, "impure: base differs")
+	require.Equal(t, "not_rendered: evidence budget", e.Render)
+	require.Empty(t, e.Shot)
+	require.Contains(t, e.Diagnostics, "impure: base differs")
+	raw, _ = json.Marshal(e)
+	require.LessOrEqual(t, len(raw), designlib.MaxEvidenceBytes)
+}
+
+func TestStates_RenderDeadline(t *testing.T) {
+	p := renderPage{ctx: t.Context()}
+	parent := p.ctx
+	done := p.deadline()
+	first := p.ctx
+	_, bounded := first.Deadline()
+	require.True(t, bounded)
+	done()
+	require.ErrorIs(t, first.Err(), context.Canceled)
+	require.Equal(t, parent, p.ctx)
+	defer p.deadline()()
+	require.NoError(t, p.ctx.Err())
+}
+
+func TestStates_SealBarrier(t *testing.T) {
+	for _, kind := range []string{"ready", "detached", "failed", "missing ack", "shared_worker", "service_worker", "unready", "channel"} {
+		t.Run(kind, func(t *testing.T) {
+			g := guardedCrawl("http://app.test", nil, nil)
+			observed := 0
+			g.sealed.Store(cdp.BrowserContextID("c"), &renderSeal{origin: g.proxyOrigin, request: func(string, string) { observed++ }})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			send := func(session, method string, _ any, _ *target.Info, done func() error) error {
+				if session == "child" {
+					switch kind {
+					case "detached":
+						g.detach(session)
+						return nil
+					case "failed":
+						return io.ErrClosedPipe
+					case "missing ack":
+						cancel()
+						return nil
+					}
+					if method == "Runtime.getIsolateId" {
+						g.observeConnection(guardEvent{Session: session, Method: "Network.requestWillBeSent", Params: []byte(`{"type":"Image","request":{"url":"http://app.test/cached"}}`)})
+						require.Zero(t, observed)
+						if kind == "channel" {
+							g.observeConnection(guardEvent{Session: session, Method: "Network.webSocketCreated", Params: []byte(`{"requestId":"ws"}`)})
+						} else {
+							g.sealedRequest(session, "", "GET", network.ResourceTypeImage)
+						}
+					}
+				}
+				return done()
+			}
+			g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "c", TargetID: "page", Type: "page"}, send).ready.Store(true)
+			if strings.HasSuffix(kind, "_worker") {
+				g.attachRenderTarget("child", "", &target.Info{TargetID: "w", Type: kind, URL: "http://app.test/worker.js"}, send)
+			} else {
+				g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send).ready.Store(kind != "unready")
+			}
+			err := g.sealChildren(ctx, "c", "page")
+			switch kind {
+			case "ready":
+				require.NoError(t, err)
+				require.Equal(t, 1, observed)
+			case "channel":
+				require.ErrorIs(t, err, errOpenConnection)
+				require.True(t, g.refuseConnection("c"))
+				g.mode = crawlsafe.Breakable
+				require.False(t, g.refuseConnection("c"))
+			default:
+				require.ErrorIs(t, err, errSealIncomplete)
+			}
+		})
+	}
+}
+
+func TestStates_RenderStructuredWitness(t *testing.T) {
+	const anchor = `ancestor([type="button"])`
+	const id = anchor + ".attr.data-x"
+	v := designlib.VariantStates{Dims: []designlib.Dimension{{
+		Anchor: anchor, ID: id, Kind: "context", Values: []string{"absent", "=a=b"}, Confidence: "high",
+	}}}
+	w := designlib.StateWitness{
+		Confidence: "medium",
+		All:        []designlib.StateAssignment{{ID: id, Value: "=a=b"}},
+		Contexts:   map[string]designlib.ContextPath{id: {Combinator: "child", Path: ":scope > *"}},
+		At:         []string{"@media (hover)"}, Media: []designlib.MediaCondition{{Query: "(hover)"}},
+	}
+	s, ok := witnessState(v, w, nil)
+	require.True(t, ok)
+	require.Equal(t, designlib.NewAssignment(designlib.StatePair(id, "=a=b")), s.assignment)
+	require.Equal(t, []renderChange{{Anchor: anchor, Path: ":scope > *", Kind: "attr", Name: "data-x", Operation: "=", Value: "a=b"}}, s.changes)
+	require.Equal(t, w.Media, s.media)
+	w.AtTruncated = true
+	s, ok = witnessState(v, w, nil)
+	require.True(t, ok)
+	require.True(t, s.invalid)
+	w.AtTruncated = false
+	w.Confidence = "low"
+	_, ok = witnessState(v, w, nil)
+	require.False(t, ok)
+}

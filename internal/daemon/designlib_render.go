@@ -1,0 +1,625 @@
+package daemon
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/chromedp/cdproto/animation"
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/css"
+	"github.com/chromedp/cdproto/dom"
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/log"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/chromedp"
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/proxy/scripts"
+)
+
+// TestStates_ResetBetweenRenders verifies reuse within a single bundle.
+const renderOneStatePerContext = false
+
+//go:embed designlib_render.js
+var renderSource string
+
+var renderJS = strings.Replace(renderSource, "__STATE_ATTRIBUTE__", designlib.StateAttributePattern, 1)
+
+const freezeCSS = `*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}`
+
+// Both agnt frames normally open a control channel. Prevent its creation
+// in this disposable page only. No real connection is exempt from refusal.
+const noRenderTransport = `(() => {
+ const Native=window.WebSocket;
+ window.WebSocket=new Proxy(Native,{construct(target,args,ctor) {
+   if (args[0]===(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/__devtool_metrics')
+     return Object.assign(new EventTarget(),{readyState:3,close(){}});
+   return Reflect.construct(target,args,ctor);
+ }});
+})()`
+
+type stateRenderer struct {
+	visitor     *designVisitor
+	guard       *crawlGuard
+	resetFailed int
+}
+
+func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
+	states, components := v.store.RenderInputs()
+	if len(states.Families) == 0 {
+		return nil
+	}
+	graph := designlib.NewStateGraph()
+	r := stateRenderer{visitor: v, guard: guard}
+	for _, b := range planS2(renderSummary{states, components}) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		graph.SkipBudget(b.example.Family, b.overBudget)
+		for _, e := range r.renderBundle(ctx, b) {
+			graph.Add(e)
+		}
+	}
+	graph.ResetFailed = r.resetFailed
+	return v.store.SetStateGraph(graph)
+}
+
+type renderPage struct {
+	guard                      *crawlGuard
+	ctx                        context.Context // target executor, valid until close
+	close                      func()
+	world                      stateWorld
+	node                       cdp.NodeID
+	forced                     []cdp.NodeID
+	env                        designlib.Environment
+	badBase, retired           bool
+	sealErr                    error
+	request, resource, console atomic.Bool
+}
+
+func (p *renderPage) listen(event any) {
+	switch e := event.(type) {
+	case *runtime.EventExceptionThrown:
+		p.console.Store(true)
+	case *log.EventEntryAdded:
+		if e.Entry != nil && e.Entry.Level == log.LevelError {
+			p.console.Store(true)
+		}
+	case *runtime.EventConsoleAPICalled:
+		if e.Type == runtime.APITypeError {
+			p.console.Store(true)
+		}
+	}
+}
+
+func (p *renderPage) evaluate(expr string, out any) error {
+	return chromedp.Evaluate(expr, out, func(a *runtime.EvaluateParams) *runtime.EvaluateParams {
+		return a.WithContextID(p.world.id).WithAwaitPromise(true)
+	}).Do(p.ctx)
+}
+
+func (p *renderPage) nodeID(expr string) (cdp.NodeID, error) {
+	var obj *runtime.RemoteObject
+	if err := p.world.evaluate(expr, &obj).Do(p.ctx); err != nil {
+		return 0, err
+	}
+	if obj == nil || obj.ObjectID == "" {
+		return 0, errors.New("missing state node")
+	}
+	defer runtime.ReleaseObject(obj.ObjectID).Do(p.ctx)
+	id, err := dom.RequestNode(obj.ObjectID).Do(p.ctx)
+	if err == nil && id == 0 {
+		err = errors.New("unresolved state node")
+	}
+	return id, err
+}
+
+func baseMetrics() *emulation.SetDeviceMetricsOverrideParams {
+	return emulation.SetDeviceMetricsOverride(designViewportW, designViewportH, 1, false)
+}
+
+func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error) {
+	parent := r.visitor.sess.Context()
+	if parent == nil || ctx.Err() != nil {
+		return nil, errors.New("crawl browser stopped")
+	}
+	// chromedp.WithNewBrowserContext sends newWindow:false. Chrome cannot
+	// open a tab in a fresh context until it has its first window.
+	browserCtx := cdp.WithExecutor(parent, chromedp.FromContext(parent).Browser)
+	lifetime, cancel := context.WithCancel(browserCtx)
+	// The first chromedp.Run owns the target reader for its entire life.
+	// Stop the navigation timer without cancelling that reader.
+	nav := time.AfterFunc(designNavTimeout, cancel)
+	defer nav.Stop()
+	stop := context.AfterFunc(ctx, cancel)
+	id, err := target.CreateBrowserContext().WithDisposeOnDetach(true).Do(lifetime)
+	if err != nil || id == "" {
+		stop()
+		cancel()
+		if err == nil {
+			err = errors.New("missing browser context")
+		}
+		return nil, err
+	}
+	dispose := func() {
+		stop()
+		cancel()
+		cleanup, done := context.WithTimeout(browserCtx, 5*time.Second)
+		defer done()
+		if err := target.DisposeBrowserContext(id).Do(cleanup); err != nil {
+			// Never release a seal on a context that might still be live.
+			if parent.Err() == nil {
+				r.guard.stop("disposing sealed browser context: " + err.Error())
+			}
+			return
+		}
+		r.guard.unseal(id)
+	}
+	tid, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithNewWindow(true).Do(lifetime)
+	if err != nil {
+		dispose()
+		return nil, err
+	}
+	tab, closeTab := chromedp.NewContext(lifetime, chromedp.WithTargetID(tid))
+	// WithTargetID does not populate the browser context on attachment.
+	chromedp.FromContext(tab).BrowserContextID = id
+	p := &renderPage{guard: r.guard, close: func() {
+		closeTab()
+		dispose()
+	}}
+	chromedp.ListenTarget(tab, p.listen)
+	err = chromedp.Run(tab, chromedp.ActionFunc(func(exec context.Context) error {
+		p.ctx = exec
+		c := chromedp.FromContext(exec)
+		if err := r.guard.waitGuarded(exec, c.BrowserContextID, c.Target.TargetID); err != nil {
+			return errSealIncomplete
+		}
+		if _, err := page.AddScriptToEvaluateOnNewDocument(noRenderTransport).Do(exec); err != nil {
+			return err
+		}
+		if err := css.Enable().Do(exec); err != nil {
+			return err
+		}
+		_, version, _, _, _, err := browser.GetVersion().Do(cdp.WithExecutor(exec, c.Browser))
+		if err != nil {
+			return err
+		}
+		p.env.Chrome = designlib.StateText(version, 200)
+		if err := baseMetrics().Do(exec); err != nil {
+			return err
+		}
+		if err := chromedp.Navigate(r.visitor.base + b.path).Do(exec); err != nil {
+			return err
+		}
+		if err := chromedp.Poll("("+designReadyJS+")===1", nil, chromedp.WithPollingTimeout(designReadyTimeout)).Do(exec); err != nil {
+			return err
+		}
+		if err := chromedp.Evaluate(hideAgntChrome, nil).Do(exec); err != nil {
+			return err
+		}
+		if err := p.world.create(exec); err != nil {
+			return err
+		}
+		// Use exactly the same Style normalisation and quiet window as Visit.
+		adapter := `window.__devtool_page={doc:()=>document,query:s=>document.querySelector(s),computed:el=>getComputedStyle(el)};`
+		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+renderJS+"\n__devtool_designlib.settle()", nil)
+	}))
+	if err != nil {
+		p.close()
+		return nil, err
+	}
+	return p, nil
+}
+
+var errOpenConnection = errors.New("open connection")
+
+// Each operation gets a fresh deadline under the crawl lifetime.
+func (p *renderPage) deadline() func() {
+	parent := p.ctx
+	ctx, cancel := context.WithTimeout(parent, designNavTimeout)
+	p.ctx = ctx
+	return func() { cancel(); p.ctx = parent }
+}
+
+func (p *renderPage) barrier() error {
+	c := chromedp.FromContext(p.ctx)
+	p.sealErr = p.guard.sealChildren(p.ctx, c.BrowserContextID, c.Target.TargetID)
+	return p.sealErr
+}
+
+func (p *renderPage) seal() error {
+	id := chromedp.FromContext(p.ctx).BrowserContextID
+	p.console.Store(false)
+	p.guard.sealed.Store(id, &renderSeal{
+		origin:  p.guard.proxyOrigin,
+		console: func() { p.console.Store(true) },
+		request: func(_ string, rt string) {
+			if renderResource(network.ResourceType(rt)) {
+				p.resource.Store(true)
+			} else {
+				p.request.Store(true)
+			}
+		},
+	})
+	if p.guard.refuseConnection(id) {
+		return errOpenConnection
+	}
+	return p.barrier()
+}
+
+func (p *renderPage) prepare(b Bundle) error {
+	defer p.deadline()()
+	if err := p.seal(); err != nil {
+		return err
+	}
+	sheet, err := css.CreateStyleSheet(p.world.frame).Do(p.ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = css.SetStyleSheetText(sheet, freezeCSS).Do(p.ctx); err != nil {
+		return err
+	}
+	if err = animation.Enable().Do(p.ctx); err != nil {
+		return err
+	}
+	if err = animation.SetPlaybackRate(0).Do(p.ctx); err != nil {
+		return err
+	}
+	if err = p.evaluate("renderState.settle(0)", nil); err != nil {
+		return err
+	}
+	var style *designlib.Style
+	sel, _ := json.Marshal(b.example.Selector)
+	freeze, _ := json.Marshal(freezeCSS)
+	if err = p.evaluate("renderState.init("+string(sel)+","+string(freeze)+")", &style); err != nil {
+		return err
+	}
+	if style == nil {
+		return errors.New("example unavailable")
+	}
+	p.badBase = !b.style.Matches(*style)
+	if err = p.evaluate("innerWidth", &p.env.ViewportW); err != nil {
+		return err
+	}
+	// Bind the content document to this DOM session before requesting
+	// frontend IDs for JS objects from its isolated world.
+	if _, err = dom.GetDocument().WithDepth(-1).WithPierce(true).Do(p.ctx); err != nil {
+		return err
+	}
+	p.node, err = p.nodeID("renderState.element")
+	if err != nil {
+		return err
+	}
+	if b.baseline == "" {
+		return errors.New("baseline unavailable")
+	}
+	props, err := trackedStyles(p.ctx, p.node)
+	if err != nil {
+		return err
+	}
+	p.badBase = p.badBase || b.baseline != styleDigest(props)
+	return nil
+}
+
+func conflictingPseudos(names []string) bool {
+	for _, pair := range [][2]string{{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"}, {"required", "optional"}, {"read-only", "read-write"}, {"in-range", "out-of-range"}, {"visited", "link"}} {
+		if slices.Contains(names, pair[0]) && slices.Contains(names, pair[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
+	for _, m := range s.media {
+		if m.Unsupported {
+			return "media not realised"
+		}
+	}
+	if s.contradictory {
+		return "contradictory"
+	}
+	var features []*emulation.MediaFeature
+	for _, c := range s.changes {
+		if c.Kind != "media" {
+			continue
+		}
+		if env.Media == nil {
+			env.Media = map[string]string{}
+		}
+		name, value := designlib.StateText(c.Name, 200), designlib.StateText(c.Value, 200)
+		if name == "" || name != c.Name || value != c.Value {
+			return "media not realised"
+		}
+		env.Media[name] = value
+		switch c.Name {
+		case "hover", "pointer":
+		case "width":
+			width := renderWidth(c.Value)
+			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil {
+				return "media not realised"
+			}
+		default:
+			if strings.HasPrefix(c.Name, "prefers-") || c.Name == "forced-colors" {
+				features = append(features, &emulation.MediaFeature{Name: c.Name, Value: c.Value})
+			}
+		}
+	}
+	if len(features) > 0 && emulation.SetEmulatedMedia().WithFeatures(features).Do(p.ctx) != nil {
+		return "media not realised"
+	}
+	if s.touch {
+		if emulation.SetTouchEmulationEnabled(true).WithMaxTouchPoints(1).Do(p.ctx) != nil {
+			return "media not realised"
+		}
+		env.Touch = true
+	}
+	if len(s.changes) == 0 {
+		return ""
+	}
+	changes, _ := json.Marshal(s.changes)
+	var result struct {
+		Reason  string
+		Pseudos [][]string
+	}
+	if p.evaluate("renderState.apply("+string(changes)+")", &result) != nil {
+		return "not forceable"
+	}
+	if result.Reason != "" {
+		return result.Reason
+	}
+	for i, names := range result.Pseudos {
+		if conflictingPseudos(names) {
+			return "contradictory"
+		}
+		id, err := p.nodeID(fmt.Sprintf("renderState.forced[%d]", i))
+		if err != nil || css.ForcePseudoState(id, names).Do(p.ctx) != nil {
+			return "not realised :" + strings.Join(names, " :")
+		}
+		p.forced = append(p.forced, id)
+	}
+	return ""
+}
+
+func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
+	defer p.deadline()()
+	e.Env = p.env
+	// Always close the observation window, including early refusals. Swap
+	// at the end so events during reset or between reads cannot be lost.
+	defer func() {
+		var reasons []string
+		var changed bool
+		if p.evaluate("renderState.changed", &changed) != nil {
+			reasons = append(reasons, "not_rendered: watch failed")
+		}
+		if err := p.barrier(); err != nil {
+			reasons = append(reasons, "not_rendered: "+err.Error())
+		}
+		if p.request.Swap(false) {
+			reasons = append(reasons, "impure: the page made a request")
+		}
+		if p.resource.Swap(false) {
+			reasons = append(reasons, "impure: resource not cached")
+		}
+		if changed {
+			reasons = append(reasons, "impure: page mutated")
+		}
+		if p.console.Swap(false) {
+			reasons = append(reasons, "impure: console error")
+		}
+		if p.badBase {
+			reasons = append(reasons, "impure: base differs")
+		}
+		finalizeEvidence(e, reasons...)
+		p.retired = p.retired || e.Render != "pure"
+	}()
+	if p.retired {
+		e.Render = "not_rendered: context retired"
+		return nil
+	}
+	if why := p.apply(s, &e.Env); why != "" {
+		e.Render = "not_rendered: " + designlib.StateText(why, 200)
+		return nil
+	}
+	if p.evaluate("renderState.settle(100)", nil) != nil {
+		e.Render = "not_rendered: settle failed"
+		return nil
+	}
+	if len(s.media) > 0 {
+		data, _ := json.Marshal(s.media)
+		var ok bool
+		if p.evaluate(string(data)+".every(m=>matchMedia(m.query).matches)", &ok) != nil || !ok {
+			e.Render = "not_rendered: media not realised"
+			return nil
+		}
+	}
+	var why string
+	if p.evaluate("renderState.verify()", &why) != nil {
+		why = "not realised state"
+	}
+	if why != "" {
+		e.Render = "not_rendered: " + designlib.StateText(why, 200)
+		return nil
+	}
+	return p.read(s, e)
+}
+
+// A measurement or realisation refusal wins over every impurity. A
+// specific impurity wins over bundle fidelity. Keep the remaining reasons
+// in order and apply the byte limit to the final wire representation.
+func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
+	rank := func(reason string) int {
+		switch {
+		case strings.HasPrefix(reason, "not_rendered: "):
+			return 0
+		case reason == "impure: base differs":
+			return 2
+		case strings.HasPrefix(reason, "impure: "):
+			return 1
+		default:
+			return 3
+		}
+	}
+	if e.Render == "" {
+		e.Render = "not_rendered: measurement unavailable"
+	}
+	all := append([]string{e.Render}, e.Diagnostics...)
+	all = append(all, reasons...)
+	e.Diagnostics = nil
+	for _, r := range all {
+		if r == "" || r == "pure" || r == e.Render || slices.Contains(e.Diagnostics, r) {
+			continue
+		}
+		if rank(r) < rank(e.Render) {
+			e.Render, r = r, e.Render
+		}
+		if r != "pure" {
+			e.Diagnostics = append(e.Diagnostics, r)
+		}
+	}
+	if raw, err := json.Marshal(e); err != nil || len(raw) > designlib.MaxEvidenceBytes {
+		if e.Render != "pure" && e.Render != "not_rendered: evidence budget" {
+			e.Diagnostics = append(e.Diagnostics, e.Render)
+		}
+		e.Render = "not_rendered: evidence budget"
+		e.MatchedRules = nil
+		e.Longhands = nil
+		e.Shot = ""
+	}
+}
+
+type renderSample struct {
+	evidence designlib.Evidence
+	png      []byte
+}
+
+func (p *renderPage) reset(base renderSample) (ok bool) {
+	defer p.deadline()()
+	defer func() {
+		if !ok {
+			p.retired = true
+		}
+	}()
+	if p.retired || base.evidence.Render != "pure" {
+		return false
+	}
+	if p.evaluate("renderState.reset()", nil) != nil {
+		return false
+	}
+	for _, id := range p.forced {
+		if css.ForcePseudoState(id, []string{}).Do(p.ctx) != nil {
+			return false
+		}
+	}
+	p.forced = nil
+	if emulation.SetEmulatedMedia().Do(p.ctx) != nil || baseMetrics().Do(p.ctx) != nil {
+		return false
+	}
+	var e designlib.Evidence
+	png := p.capture(renderState{}, &e)
+	if e.Render != "pure" || base.evidence.Render != "pure" || !maps.Equal(e.Longhands, base.evidence.Longhands) || e.PadRect != base.evidence.PadRect {
+		return false
+	}
+	differs, err := designlib.PixelsDiffer(base.png, png, 8)
+	return err == nil && !differs
+}
+
+func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.Evidence {
+	var out []designlib.Evidence
+	var shots [][]byte
+	var p *renderPage
+	var base renderSample
+	var refusal string
+	baseDiffers := false
+	for i, s := range b.states {
+		e := designlib.Evidence{Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown"}
+		if s.witness.Selector != "" {
+			e.Witness = &s.witness
+		}
+		if ctx.Err() != nil {
+			refusal = "cancelled"
+		}
+		if refusal == "" && p == nil {
+			var err error
+			p, err = r.open(ctx, b)
+			if errors.Is(err, errSealIncomplete) {
+				refusal = errSealIncomplete.Error()
+			} else if err != nil {
+				refusal = "needs setup"
+			} else if err = p.prepare(b); err != nil {
+				refusal = designlib.StateText(err.Error(), 200)
+			}
+			if err != nil {
+				r.visitor.stateNote(b.example.Route, fmt.Errorf("render setup: %w", err))
+			}
+		}
+		var shot []byte
+		if refusal != "" {
+			e.Render = "not_rendered: " + refusal
+		} else {
+			shot = p.capture(s, &e)
+			baseDiffers = baseDiffers || p.badBase
+			isBase := len(s.assignment) == 0
+			if isBase {
+				base = renderSample{e, shot}
+			}
+			if !isBase && !p.retired && base.evidence.Render == "pure" && !s.touch && !renderOneStatePerContext && i+1 < len(b.states) && !p.reset(base) {
+				r.resetFailed++
+			}
+			if p.sealErr != nil {
+				refusal = p.sealErr.Error()
+			}
+		}
+		if p != nil && (refusal != "" || renderOneStatePerContext || p.retired || s.touch || base.evidence.Render != "pure" || i+1 == len(b.states)) {
+			p.close()
+			p = nil
+		}
+		// Stage at most MaxFamilyEvidence * MaxShotBytes until the
+		// bundle verdict is known. Never store a discarded shot.
+		if !r.visitor.shots {
+			shot = nil
+		}
+		if len(shot) > designlib.MaxShotBytes {
+			finalizeEvidence(&e, "not_rendered: shot budget")
+			shot = nil
+		}
+		out = append(out, e)
+		shots = append(shots, shot)
+	}
+	for i := range out {
+		e := &out[i]
+		var reasons []string
+		if refusal == "open connection" || refusal == "seal incomplete" {
+			reasons = append(reasons, "not_rendered: "+refusal)
+		}
+		if baseDiffers {
+			reasons = append(reasons, "impure: base differs")
+		}
+		if len(shots[i]) > 0 && e.Render != "not_rendered: evidence budget" {
+			e.Shot = designlib.StateShotKey(shots[i])
+		}
+		finalizeEvidence(e, reasons...)
+		if e.Shot != "" && e.FitsStorage() {
+			if err := r.visitor.store.PutShot(e.Shot, shots[i]); err != nil {
+				e.Shot = ""
+				why := "shot storage failed"
+				if errors.Is(err, designlib.ErrShotBudget) {
+					why = "shot budget"
+				}
+				finalizeEvidence(e, "not_rendered: "+why)
+			}
+		}
+	}
+	return out
+}

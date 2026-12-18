@@ -597,16 +597,22 @@
       }
       return fp.key();
     }
-    function witnessAt(at) {
+    function witnessAt({at, media}) {
       if (!at.length) return undefined;
       if (!atEntries.has(at)) {
         const atHash = atFingerprint(at);
+        let atTruncated;
         const display = at.map(entry => {
           const {read} = encoder.encodeInto(entry, atBuffer);
-          if (read < entry.length) count('atCut');
+          if (read < entry.length) {
+            count('atCut');
+            atTruncated = true;
+          }
           return entry.slice(0, read);
         });
-        atEntries.set(at, {at: display, atHash});
+        // A display prefix cannot prove a matched rule. Keep S1's hash
+        // and bounds, and only send complete media for renderable paths.
+        atEntries.set(at, {at: display, atHash, atTruncated, media: atTruncated ? undefined : media});
       }
       return atEntries.get(at);
     }
@@ -661,7 +667,7 @@
           // focus folding and class ownership depend on other pages).
           const record = {rule, selector, classes: names, carried, matched, prefix: prefix || undefined,
             shadow: shadow?.name, pseudoElement: t.pseudoElement,
-            ...witnessAt(ctx.at), templates: templates.length ? templates : undefined};
+            selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx), templates: templates.length ? templates : undefined};
           v.total++;
           retain(v.records, record);
         }
@@ -810,7 +816,7 @@
             for (const env of ctx.environments) {
               if (!dims.length && !env.length) continue;
               record('global', {selector, part, rule, matched: 1, templates: dims.concat(env),
-                pseudoElement: t.pseudoElement, ...witnessAt(ctx.at)});
+                pseudoElement: t.pseudoElement, selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx)});
             }
             owned = true;
           } else {
@@ -838,16 +844,20 @@
       if (!query) return ctx;
       const at = ctx.at.concat('@media ' + query);
       const alternatives = [];
+      const condition = {query};
       try {
         for (const branch of selectorList(query)) {
           const dims = mediaCondition(branch);
           if (!dims) {
+            condition.unsupported = true;
             record('media.unparsed', branch);
             continue;
           }
           for (const env of dims) {
-            if (env.some(oversizedCondition)) record('unresolved', 'condition too long: ' + branch);
-            else {
+            if (env.some(oversizedCondition)) {
+              condition.unsupported = true;
+              record('unresolved', 'condition too long: ' + branch);
+            } else {
               if ((alternatives.length + 1) * Math.max(1, ctx.environments.length) > 256) throw Error('expansion');
               alternatives.push(env);
             }
@@ -858,7 +868,7 @@
         return {...ctx, at, environments: []};
       }
       const environments = product(ctx.environments, alternatives, (a, b) => a.concat(b));
-      return {...ctx, at, environments};
+      return {...ctx, at, environments, media: (ctx.media || []).concat(condition)};
     }
     function withAt(ctx, at) {
       record('atRules', at);
@@ -955,7 +965,7 @@
                     if (m[0] === '(' && ++nesting > 32) throw Error('expansion depth');
                     if (m[0] === ')') nesting--;
                   }
-                  selectorRule(branch, ctx, scope.root, keys.get(id));
+                  selectorRule(branch, {...ctx, selectorIndex: branches - 1}, scope.root, keys.get(id));
                   // Only descendants consume the parent table. Classify
                   // every branch above, even after this table is full.
                   if (r.cssRules?.length) {
