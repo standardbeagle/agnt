@@ -27,7 +27,7 @@ make cross-compile-check   # windows/amd64 + darwin/arm64 build (no make: `tman 
 
 - **Full-suite gate is `go test -p 1 ./...`** (serial packages). Parallel `./...` fails on cross-package port contention, not product bugs. CI runs it with `go vet ./...` and `make vendor-check` on every push and pull request (`.github/workflows/test-linux.yml`).
 - There is no pre-commit hook. While working, run focused tests as needed (`make test-pkg`, on a fleet runner via `fleet-run` for anything heavy); CI runs on every push.
-- **Batch the gate before a deploy.** Do not re-gate per commit or after every rebase. Before any deploy (a fleet install, `make install-local` to shared machines, a release), run one batched gate on a runner over everything since the last deploy: `go test -race -p 1 ./...`, `go vet ./...`, `make vendor-check`, `make cross-compile-check`, plus `make test-js` and `make test-chrome-e2e` (unloaded runner) when browser code changed. Deploy only from a green batch.
+- **Batch the gate before a deploy.** Do not re-gate per commit or after every rebase. Before any deploy (a fleet install, `make install-local` to shared machines, a release), run one batched gate on a runner over everything since the last deploy: `go test -race -p 1 -timeout 30m ./...` (`internal/mocks` alone takes ~10 minutes under `-race`, past Go's 10-minute default), `go vet ./...`, `make vendor-check`, `make cross-compile-check`, plus `make test-js` and `make test-chrome-e2e` (unloaded runner) when browser code changed. Deploy only from a green batch.
 - Tests that start real OS processes must not use `t.Parallel()`.
 - Daemon tests use `NewForTest`, never `Start()`.
 
