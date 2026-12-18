@@ -673,3 +673,11 @@ it('places a new scoped rule at the mapped source of the matching base rule', as
   expect(attached[0]).toMatchObject({type:'style-new-rule',scope:':hover',
     placement: "in src/Button.module.css:2 after .primary (the rule that styles these elements), from the stylesheet's source map"});
 });
+
+it('names the style attribute when the page authored the value inline', async () => {
+  const {api,el,se} = await boot(utilities,'p-4');
+  el.style.padding = '8px';
+  const source = se.authoredSource(el, 'padding', '8px', 'inline');
+  expect(api.batch()({property:'padding', current:'24px', scope:'inline', source}, el)).toEqual({kind:'unmapped',
+    reason:"the value is in the element's style attribute; change it where the markup is rendered"});
+});

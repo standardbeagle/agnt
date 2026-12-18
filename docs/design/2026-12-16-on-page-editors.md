@@ -655,7 +655,10 @@ The width is chosen and then verified.
 
 Inspect loads the `widths` extension on opening the panel. Below Edit, the ladder
 marks the current width and shows the primary element’s value source for the
-focused or clicked property (initially padding). Each button selects the winning
+focused or clicked property (initially padding; a click anywhere in a row
+counts, including its editor buttons). Each button shows its interval, then
+Base or @media with the value; the full query is in its title. Each button
+selects the winning
 media query, or a page query covering the interval when the property still uses
 its base value. An interval without a query selects Base. With responsive mode
 open, the frame moves into the chosen interval.

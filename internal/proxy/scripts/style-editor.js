@@ -485,7 +485,7 @@
 
   function extensionHost() {
     return {
-      overlayZ: SE_Z.panel - 1, parseColor: parseColor, formatColor: formatRgbOrRgba,
+      overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: parseColor, formatColor: formatRgbOrRgba,
       openKeyframes: openKeyframes, scopedOid: scopedOid,
       keyframeNotice: function(text) { showNotice('warning', 'Keyframes', text); },
       keyframeBlocked: function(el, property) {
@@ -2341,8 +2341,10 @@
         refreshWidths();
       }
     }
-    panel.addEventListener('focusin', inspectProperty);
-    panel.addEventListener('click', inspectProperty);
+    // Capture: the content box stops click propagation, and a row's editor
+    // button must still move the ladder to that row's property.
+    panel.addEventListener('focusin', inspectProperty, true);
+    panel.addEventListener('click', inspectProperty, true);
     panel.appendChild(createTargetButton());
     var summary = document.createElement('div');
     summary.setAttribute('data-rule-summary', '1');
@@ -5516,7 +5518,15 @@
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
     var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected +
       (state.editTarget ? ' matching elements' : ' selected elements');
-    showNotice('warning', 'Rule overridden on some elements', msg);
+    // The toast belongs to this banner: clearing the banner (a new target,
+    // selection or value) dismisses it, so it never outlives what it describes.
+    var toast = window.__devtool_toast;
+    if (toast && typeof toast.show === 'function') {
+      state.ruleLosingToast = toast.show({ type: 'warning', title: 'Rule overridden on some elements', message: msg,
+        key: 'style-editor-rule-losing' });
+    } else {
+      showNotice('warning', 'Rule overridden on some elements', msg);
+    }
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -5557,6 +5567,11 @@
   }
 
   function clearRuleLosingBanner() {
+    if (state.ruleLosingToast !== undefined && state.ruleLosingToast !== null) {
+      var toast = window.__devtool_toast;
+      if (toast && typeof toast.dismiss === 'function') toast.dismiss(state.ruleLosingToast);
+      state.ruleLosingToast = null;
+    }
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -21141,6 +21156,7 @@
   // Close the style editor and clean up
   function close() {
     if (!state.isOpen) return;
+    clearRuleLosingBanner();
     if (state.frameSession && state.frameSession.active) {
       endMainFrameSession({ closeResponsive: true });
     }
@@ -21168,6 +21184,13 @@
     state.redo = [];
     state.pinned = false;
     state.scope = 'base';
+    // The palette keeps its scope badge across a hide; tell it the scope
+    // is back to base so the next selection never shows a stale "Editing".
+    try {
+      document.dispatchEvent(new CustomEvent('devtool:design-state', {
+        detail: { source: 'panel', kind: 'scope', label: '' }
+      }));
+    } catch (e) { /* the palette shows no badge */ }
     applyForcedState();
     clearSelectionOutlines();
     announceUndoOwner(false);

@@ -70,7 +70,7 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
     }
     host.sheets().forEach(function(sheet, i) {
       if (sheet.disabled || (sheet.media && sheet.media.mediaText && window.matchMedia && !matchMedia(sheet.media.mediaText).matches)) return;
-      try { visit(sheet, sheet.cssRules, [], sheet.href || 'inline sheet ' + (i + 1)); }
+      try { visit(sheet, sheet.cssRules, [], host.sheetLabel(sheet)); }
       catch (err) { throw Error('A stylesheet is unreadable or cross-origin. Cannot verify the winning rule.'); }
     });
     if (!matches.length) throw Error('No readable @keyframes ' + name + ' rule.');

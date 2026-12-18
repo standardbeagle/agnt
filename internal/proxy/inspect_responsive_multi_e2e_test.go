@@ -37,7 +37,8 @@ func TestE2E_Inspect_ResponsiveMulti(t *testing.T) {
 	})()`)
 	wait(`(function() {
 	  var bar = __i.panel().querySelector('[data-width-ladder]');
-	  return bar && bar.textContent.includes('max-width: 501px') && bar.textContent.includes('min-width: 768px');
+	  var sources = bar ? Array.prototype.map.call(bar.querySelectorAll('[data-width-source]'), function(n) { return n.dataset.widthSource; }).join(' | ') : '';
+	  return sources.includes('max-width: 501px') && sources.includes('min-width: 768px');
 	})()`)
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(frame+`.__devtool_style_editor.editProperty('padding', '24px')`, nil)))
 	wait(`['a','b'].every(function(id) {

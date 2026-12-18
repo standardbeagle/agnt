@@ -99,7 +99,11 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
       button.style.cssText += ';height:auto;min-height:28px;flex:none;white-space:nowrap;display:block';
       button.dataset.widthScope = r.scope;
       if (current) button.setAttribute('aria-current', 'true');
-      var detail = host.ui.caption(r.source + (r.value ? ' · ' + r.value : ''));
+      // The range is the button's first line, so the detail names only the
+      // kind of rule (Base or @media); the full query stays in the title.
+      var kind = r.source === 'Base' ? 'Base' : r.source.split(' ')[0];
+      var detail = host.ui.caption(kind + (r.value ? ' · ' + r.value : ''));
+      detail.dataset.widthSource = r.source;
       detail.style.display = 'block';
       button.appendChild(detail);
       button.title = property + ' from ' + r.source + ' · Edit ' + (r.scope || 'Base');

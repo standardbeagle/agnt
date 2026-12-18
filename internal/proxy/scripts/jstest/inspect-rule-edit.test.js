@@ -430,6 +430,22 @@ describe('E7b: In-place rule edits', () => {
     expect(t.el('c6').style.getPropertyValue('padding')).toBe('20px');
   });
 
+  it('the overridden toast never outlives its banner', async () => {
+    const t = await boot();
+    const shown = [], dismissed = [];
+    t.win.__devtool_toast = { show: (o) => { shown.push(o); return shown.length; }, dismiss: (id) => dismissed.push(id) };
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c6')]);
+    await tick();
+    expect(t.se.addToRule(findCardRule(t.win), 'padding', '20px', { confirmedUtility: true }).losingMembers.length).toBe(1);
+    expect(shown.map((o) => o.title)).toEqual(['Rule overridden on some elements']);
+    expect(shown[0].key).toBe('style-editor-rule-losing');
+    t.se.close();
+    expect(dismissed).toEqual([1]);
+    expect(t.panel()?.querySelector('[data-rule-losing-banner]') || null).toBeNull();
+  });
+
   it('two edits on one rule: undo of the second keeps the first in both orders', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
@@ -1440,4 +1456,16 @@ it('keeps a target row focused and undoes each committed number in one step', as
   expect(findCardRule(t.win).style.padding).toBe('25px');
   t.se.undo();
   expect(findCardRule(t.win).style.padding).toBe('4px');
+});
+
+it('closing the editor tells the palette the scope is back to base', async () => {
+  const t = await boot();
+  const labels = [];
+  t.win.document.addEventListener('devtool:design-state', e => { if (e.detail.kind === 'scope') labels.push(e.detail.label); });
+  t.se.open(t.el('c1'));
+  await tick();
+  t.se.setScope('mq:(min-width: 1024px)');
+  expect(labels.at(-1)).toBe('@media (min-width: 1024px)');
+  t.se.close();
+  expect(labels.at(-1)).toBe('');
 });

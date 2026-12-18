@@ -891,6 +891,14 @@ describe('Responsive selection', () => {
     t.se.setScope('base');
     t.se.editProperty('padding', '12px');
     expect(t.se.getChanges().find(ch => ch.scope === 'inline').overriddenAt).toContain('1024px and up by @media (min-width: 1024px)');
+    // A click anywhere in a row, even on a control whose container stops
+    // propagation, moves the ladder to that row's property.
+    const row = t.panel().querySelector('[data-property-row="color"]');
+    const control = row.querySelector('input, button, select');
+    control.addEventListener('click', e => e.stopPropagation());
+    control.click();
+    await new Promise(r => setTimeout(r, 0));
+    expect(t.panel().querySelector('[data-width-ladder]').textContent).toContain('color');
   });
 });
 

@@ -674,6 +674,11 @@
           if (source.unreadable) return miss('the stylesheet is on another origin');
           if (source.base) return miss('there is no rule for the edited scope');
           if (!source.selector && !source.none) return miss('the authored rule is unavailable');
+          // The page's own style attribute has no stylesheet location: the
+          // value comes from whatever renders the element's markup.
+          if (!source.sheet && source.selector === 'the element\'s style attribute') {
+            return miss('the value is in the element\'s style attribute; change it where the markup is rendered');
+          }
           var live = host.authored(el, ch.property, '', ch.scope === 'inline' ? '' : ch.scope);
           if (source.none && live.none) return utility(ch, el, null, pseudo, slot);
           if (!live._rule || live.selector !== source.selector || live.media !== source.media ||

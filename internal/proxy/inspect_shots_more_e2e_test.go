@@ -37,10 +37,20 @@ body { margin: 0; padding: 28px; font-family: Georgia, serif; background: #f8faf
 .hero:hover { transform: rotate(-1deg) scale(1.02); }
 .wrap { container: card / inline-size; }
 .cards { display: flex; gap: 12px; margin-top: 20px; }
-.card { width: 200px; box-shadow: 0 8px 24px rgba(15,23,42,.12); }
+.card { color: #334155; font-size: 16px; width: 200px; box-shadow: 0 8px 24px rgba(15,23,42,.12); }
 .card:hover { box-shadow: 0 12px 32px rgba(15,23,42,.18); }
 @container card (min-width: 400px) { .card { width: 220px; } }
-@keyframes pulse { from { opacity: 1 } to { opacity: .6 } }
+#c3 { color: #92400e; padding: 20px; }
+#c3::before { content: "PRO"; display: inline-block; margin-right: 8px; padding: 4px 8px;
+  font-size: 12px; font-weight: 700; color: #4338ca; background-color: #e0e7ff; border-radius: 6px; }
+@media (max-width: 767px) { .card { font-size: 14px; } }
+@media (min-width: 768px) and (max-width: 1023px) { .card { font-size: 17px; } }
+@media (min-width: 1024px) { .card { font-size: 18px; } }
+@keyframes pulse {
+  from { opacity: 1 }
+  50% { opacity: .5; animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1) }
+  to { opacity: 1 }
+}
 .badge { display: inline-block; padding: 4px 8px; background: #fde68a; animation: pulse 1.2s ease-in-out infinite alternate; }
 .layout { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: 48px 120px 40px; gap: 8px; margin-top: 20px;
   grid-template-areas: "head head" "side main" "foot foot"; }
@@ -50,11 +60,11 @@ ul.list { margin-top: 16px; padding-left: 20px; max-width: 560px; }
 <h1 id="title" class="Card_title__x7Yq2">Design on the live page</h1>
 <div class="hero" id="hero"></div>
 <div class="wrap"><div class="cards" id="cards">
-  <div class="card p-4 rounded-lg bg-white" id="c1">Card one <span class="badge" id="badge">new</span></div>
-  <div class="card p-4 rounded-lg bg-white" id="c2">Card two</div>
+  <div class="card p-4 rounded-lg bg-white featured" id="c1">Card one <span class="badge" id="badge">new</span></div>
+  <div class="card p-4 rounded-lg bg-white featured" id="c2">Card two</div>
   <div class="card p-4 rounded-lg bg-white" id="c3">Card three</div>
 </div></div>
-<div class="layout" id="layout"><div style="grid-area: head">head</div><div style="grid-area: side">side</div>
+<div class="layout" id="layout"><div id="head" style="grid-area: head">head</div><div style="grid-area: side">side</div>
 <div style="grid-area: main">main</div><div style="grid-area: foot">foot</div></div>
 <ul class="list" id="list"><li id="l1">First step</li><li id="l2">Second step</li><li id="l3">Third step</li></ul>
 </body></html>`
@@ -111,11 +121,19 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
 	var ignored any
-	shot := func(name string) {
+	saveShot := func(t *testing.T, name string) {
 		var buf []byte
 		require.NoError(t, cdp.Run(ctx, cdp.Sleep(500*time.Millisecond), cdp.FullScreenshot(&buf, 90)))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".png"), buf, 0o644))
 	}
+	// viewShot captures the viewport without the full-page resize, which
+	// would (correctly) cancel an on-page drag in progress.
+	viewShot := func(t *testing.T, name string) {
+		var buf []byte
+		require.NoError(t, cdp.Run(ctx, cdp.Sleep(500*time.Millisecond), cdp.CaptureScreenshot(&buf)))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".png"), buf, 0o644))
+	}
+	shot := func(name string) { saveShot(t, name) }
 	run := func(js string) {
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){`+js+`})()`, &ignored), cdp.Sleep(400*time.Millisecond)))
 	}
@@ -189,10 +207,10 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	run(`var row = __i.panel().querySelector('[data-property-row="box-shadow"]'); if (row) row.scrollIntoView({block: 'center'});`)
 	shot("15-hover-rule-scope")
 
-	// The text the AI receives: a Tailwind class swap, a CSS-module rule, a
-	// layout move, a hover rule edit and a filter change.
+	// Collect the original attachment examples before changing the fixture.
 	var texts struct {
-		Utility, Module, Rule string
+		Utility, Module, Rule                            string
+		NewRule, Keyframes, Grid, Clip, Rotation, Widths string
 	}
 	run(`var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c2')); se._loadExtension('source').then(function(){ window.__srcReady = true; });`)
@@ -212,10 +230,179 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	    rule = re && re.type === 'style-rule-edit' ? ind.formatStyleRuleEdit(re) : JSON.stringify(all.map(function(x){return {selector:x.selector, scope:x.scope};})); }
 	  else rule = 'rule edit refused: ' + (r && r.reason);
 	  return {Utility: utility, Module: module, Rule: rule};`, &texts)
+
+	// Keep each editor in its own subtest so a missing control or a failed
+	// gesture leaves diagnostics without losing the rest of the review.
+	const helpers = `
+	  const w = __i.cw(), se = w.__devtool_style_editor, ind = window.__devtool_indicator;
+	  const q = s => __i.panel()?.querySelector(s), root = __i.croot(), el = __i.page;
+	  function inSheet(node) {
+	    if (!node) return false;
+	    const r = node.getBoundingClientRect(), body = node.closest('[data-popover-scroll]').getBoundingClientRect();
+	    return r.height > 0 && r.top >= body.top && r.bottom <= body.bottom;
+	  }
+	  function target(selector) {
+	    q('[data-edit-target]').click();
+	    const field = q('[data-target-selector]');
+	    field.value = selector;
+	    field.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+	  }`
+	do := func(t *testing.T, js string) {
+		t.Helper()
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate("(()=>{"+helpers+js+"})()", nil)), js)
+	}
+	wait := func(t *testing.T, condition string) {
+		t.Helper()
+		if err := cdp.Run(ctx, cdp.Poll("(()=>{"+helpers+"return !!("+condition+")})()", nil,
+			cdp.WithPollingTimeout(10*time.Second))); err != nil {
+			var why string
+			evalJSON(ctx, t, `return __i.panel()?.innerText.slice(0, 1500) || 'no panel';`, &why)
+			t.Fatalf("waiting for %s: %v\n%s", condition, err, why)
+		}
+	}
+	review := func(name, id string, show func(*testing.T)) {
+		t.Run(name, func(t *testing.T) {
+			do(t, fmt.Sprintf(`if (se.isOpen()) se.close();
+			  w.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:900,y:20,w:520}));
+			  se.open(el(%q));`, id))
+			wait(t, `q('[data-edit-target]')`)
+			show(t)
+		})
+	}
+	// Read the actual posted blocks, including separate child and parent
+	// ledgers for the 3D example. Source mapping may delay their arrival.
+	attach := func(t *testing.T, match string, count int, dst *string) {
+		t.Helper()
+		do(t, `q('#__devtool-style-attach-btn').click();`)
+		blocks := "ind.state.attachments.filter(a => " + match + ")"
+		wait(t, fmt.Sprintf("%s.length === %d", blocks, count))
+		evalJSON(ctx, t, helpers+"return "+blocks+`.map(a => a.type === 'style-edit' ?
+	      ind.formatStyleEdit(a.data) : ind.formatStyleRuleEdit(a.data)).join('\n');`, dst)
+	}
+
+	review("16-edit-target", "c1", func(t *testing.T) {
+		do(t, `target('.card'); se.editProperty('color', '#4338ca');`)
+		wait(t, `root.querySelectorAll('[data-selection-outline]').length === 3 &&
+	      root.querySelectorAll('[data-target-overridden]').length === 1 &&
+	      root.querySelector('[data-target-overridden="#c3"]')`)
+		do(t, `q('[data-edit-target]').click();`)
+		wait(t, `q('[data-target-popover]')?.textContent.includes('#c3 wins')`)
+		do(t, `q('[data-target-popover] [data-popover-scroll]').lastElementChild.scrollIntoView({block:'nearest'});`)
+		wait(t, `inSheet(q('[data-target-popover] [data-popover-scroll]').lastElementChild)`)
+		saveShot(t, "16-edit-target")
+	})
+
+	// Leave room for the on-page handles beside the panel. The header uses
+	// explicit lines here so it can be resized outside its named area.
+	run(`__i.page('layout').style.maxWidth = __i.page('hero').style.maxWidth = '810px';
+	  __i.page('head').style.cssText = 'grid-column: 1 / 3; grid-row: 1 / 2';`)
+	review("17-grid-placement", "head", func(t *testing.T) {
+		const handle = `__i.croot().querySelector('[data-grid-place-handle="left"]')`
+		wait(t, `q('[data-grid-place-button="grid-column"]')`)
+		do(t, `q('[data-grid-place-button="grid-column"]').click();`)
+		wait(t, `q('[data-grid-place-editor]') && root.querySelector('[data-grid-place-line]')?.textContent.includes('1 / -3') && `+handle)
+		start := pointOf(ctx, t, handle, "header left edge")
+		var end hitPoint
+		evalJSON(ctx, t, `const r = __i.page('layout').children[2].getBoundingClientRect(); return __i.toShell(r.left, r.top);`, &end)
+		end.Y = start.Y
+		require.NoError(t, cdp.Run(ctx,
+			input.DispatchMouseEvent(input.MouseMoved, start.X, start.Y),
+			input.DispatchMouseEvent(input.MousePressed, start.X, start.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1)))
+		release := input.DispatchMouseEvent(input.MouseReleased, end.X, end.Y).WithButton(input.Left).WithClickCount(1)
+		func() {
+			defer func() { require.NoError(t, cdp.Run(ctx, release)) }()
+			require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, end.X, end.Y).WithButton(input.Left).WithButtons(1)))
+			wait(t, `root.querySelector('[data-grid-place-badge]')?.textContent.includes('grid-column: 2 / 3')`)
+			viewShot(t, "17-grid-placement")
+		}()
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-column')`, 1, &texts.Grid)
+	})
+	review("18-clip-path", "hero", func(t *testing.T) {
+		wait(t, `q('[data-clip-button]')`)
+		do(t, `se.editProperty('clip-path','polygon(4% 0%, 96% 0%, 100% 68%, 76% 100%, 0% 82%)');
+	      q('[data-clip-button]').click();`)
+		wait(t, `q('[data-clip-editor]') && root.querySelectorAll('[data-clip-handle]').length === 5`)
+		saveShot(t, "18-clip-path")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'clip-path')`, 1, &texts.Clip)
+	})
+	// The panel caps its height at 70vh. Give the timeline and the easing
+	// curve enough vertical space to appear together without scrolling.
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
+	review("19-keyframes", "badge", func(t *testing.T) {
+		wait(t, `q('[data-keyframes-button]')`)
+		do(t, `q('[data-keyframes-button]').click();`)
+		wait(t, `q('[data-keyframes-editor="pulse"]')?.querySelectorAll('[data-stop]').length === 3`)
+		do(t, `q('[data-stop="50"]').click();
+	      const opacity = q('[data-keyframes-editor] [aria-label=opacity]');
+	      opacity.value = '0.65';
+	      opacity.dispatchEvent(new w.Event('change'));
+	      const head = q('[data-keyframes-editor] input[type=range]');
+	      head.value = 50;
+	      head.dispatchEvent(new w.Event('input'));`)
+		wait(t, `inSheet(q('[data-keyframes-editor] [data-motion-curve]')) && inSheet(q('[data-stop="50"]')) &&
+	      q('[data-keyframes-editor] input[type=range]').value === '50' && q('[data-stop="50"]').textContent === '◆'`)
+		saveShot(t, "19-keyframes")
+		attach(t, `a.type === 'style-keyframes-edit' && a.data.name === 'pulse'`, 1, &texts.Keyframes)
+	})
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900)))
+	review("20-3d-gizmo", "c2", func(t *testing.T) {
+		wait(t, `q('[data-property-control="transform"] [data-transform-button]')`)
+		do(t, `se.editProperty('transform','rotateY(28deg)');
+	      q('[data-property-control="transform"] [data-transform-button]').click();`)
+		wait(t, `q('[data-parent-perspective]')`)
+		do(t, `q('[data-parent-perspective]').click();`)
+		wait(t, `q('[data-transform-editor]') && root.querySelectorAll('[data-rotation-ring]').length === 3 &&
+	      w.getComputedStyle(el('cards')).perspective === '800px' && w.getComputedStyle(el('c2')).transform.startsWith('matrix3d(')`)
+		saveShot(t, "20-3d-gizmo")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => ['transform','perspective'].includes(c.property))`, 2, &texts.Rotation)
+		require.Contains(t, texts.Rotation, "added perspective: 800px")
+	})
+	review("21-breakpoint-ladder", "c1", func(t *testing.T) {
+		do(t, `se.addToSelection(el('c2'));
+	      q('[data-property-row="font-size"]').dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));`)
+		wait(t, `q('[data-width-ladder]').querySelectorAll('[data-width-scope]').length >= 3 &&
+	      q('[data-width-scope][aria-current]')?.textContent.includes('1024px and up')`)
+		do(t, `se.editProperty('font-size','17px');
+	      q('[data-width-scope][aria-current]').click();
+	      se.editProperty('font-size','21px');`)
+		wait(t, `q('[data-changed-widths]')?.textContent.includes('1024px and up')`)
+		do(t, `const strip = q('[data-changed-strip]');
+	      if (strip.firstChild.getAttribute('aria-expanded') === 'false') strip.firstChild.click();
+	      strip.scrollIntoView({block:'nearest'});`)
+		wait(t, `q('[data-changed-strip] [data-property-row="font-size"]')?.getClientRects().length`)
+		saveShot(t, "21-breakpoint-ladder")
+		attach(t, `a.type === 'style-edit' && a.data.elements?.length === 2 && a.data.changes.some(c => c.widths)`, 1, &texts.Widths)
+		require.Contains(t, texts.Widths, "widths:")
+		require.Contains(t, texts.Widths, "overridden at:")
+	})
+	review("22-cascade-rules", "c3", func(t *testing.T) {
+		wait(t, `q('[data-cascade-button="padding"]')`)
+		do(t, `q('[data-cascade-button="padding"]').click();`)
+		wait(t, `Array.from(q('[data-cascade-popover="padding"]')?.querySelectorAll('[data-cascade-rule]') || [],
+	      r => r.dataset.cascadeRule).join(',') === '#c3,.p-4'`)
+		saveShot(t, "22-cascade-rules")
+	})
+	review("23-before-scope", "c3", func(t *testing.T) {
+		do(t, `se.setScope('::before'); __i.weightField();`)
+		wait(t, `q('#__devtool-style-scope').value === '::before' &&
+	      q('[data-property-control="font-weight"] input[type=number]')?.value === '700'`)
+		saveShot(t, "23-before-scope")
+	})
+	review("featured-rule", "c1", func(t *testing.T) {
+		do(t, `target('.card.featured'); se.editProperty('border-radius','18px');`)
+		attach(t, `a.type === 'style-new-rule' && a.data.selector === '.card.featured' && a.data.matches === 2`, 1, &texts.NewRule)
+	})
+
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "attachments.txt"), []byte(
 		"# Tailwind utility (padding 1rem -> 24px on .card.p-4)\n"+texts.Utility+
 			"\n# CSS module through the stylesheet's source map\n"+texts.Module+
-			"\n# Hover rule edit on three cards\n"+texts.Rule), 0o644))
+			"\n# Hover rule edit on three cards\n"+texts.Rule+
+			"\n# Typed selector for featured cards\n"+texts.NewRule+
+			"\n# Pulse animation\n"+texts.Keyframes+
+			"\n# Grid placement\n"+texts.Grid+
+			"\n# Polygon clip path\n"+texts.Clip+
+			"\n# Card rotation and parent perspective\n"+texts.Rotation+
+			"\n# Responsive typography on two cards\n"+texts.Widths), 0o644))
 }
 
 func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
