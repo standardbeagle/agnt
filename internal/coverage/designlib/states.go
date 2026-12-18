@@ -18,10 +18,12 @@ var statesJS string
 func StatesJS() string { return parselJS + "\n" + statesJS }
 
 const (
-	StatesVersion = "designlib.states/1"
-	MaxStateRules = 50000
-	maxFamilyDims = 32
-	maxDimValues  = 16
+	StatesVersion  = "designlib.states/1"
+	MaxStateRules  = 50000
+	MaxStatesBytes = 1536 << 10
+	maxWitnesses   = 4000
+	maxFamilyDims  = 32
+	maxDimValues   = 16
 )
 
 // Dimension keeps selector evidence until confidence can be assigned across pages.
@@ -43,7 +45,6 @@ type Dimension struct {
 	ObservedHere      bool     `json:"observedHere,omitempty"`
 	ContextOnly       bool     `json:"contextOnly,omitempty"`
 	PseudoElement     string   `json:"pseudoElement,omitempty"`
-	Logic             string   `json:"logic,omitempty"`
 	// ValueKeys stores exceptions to the default that every rule supports
 	// the value, plus operator evidence pending attribute promotion.
 	ValueKeys  map[string][]string `json:"valueKeys,omitempty"`
@@ -55,14 +56,55 @@ type Dimension struct {
 	seenSources map[string]bool
 }
 
-// VariantStates holds example counts for one style fingerprint. Anchors are
-// page-level evidence for ownership of standalone modifiers.
+// Rule is an index in the containing page's (or summary's) RuleKeys table.
+// Each All is one conjunction. Separate witnesses are alternatives.
+type StateWitness struct {
+	Rule          int      `json:"rule"`
+	Selector      string   `json:"selector"`
+	All           []string `json:"all"`
+	At            []string `json:"at,omitempty"`
+	PseudoElement string   `json:"pseudoElement,omitempty"`
+}
+
+type StateTemplate struct {
+	ID            string   `json:"id"`
+	Kind          string   `json:"kind"`
+	Anchor        string   `json:"anchor"`
+	Values        []string `json:"values"`
+	Value         string   `json:"value"`
+	AttrValue     bool     `json:"attrValue,omitempty"`
+	OperatorValue string   `json:"operatorValue,omitempty"`
+}
+
+// StateRecord stores one matching branch before crawl-wide anchor selection.
+// Matched counts class-free candidates. Carried counts their subject classes.
+type StateRecord struct {
+	StateWitness
+	Classes   []string        `json:"classes,omitempty"`
+	Carried   map[string]int  `json:"carried,omitempty"`
+	Matched   int             `json:"matched"`
+	Prefix    int             `json:"prefix,omitempty"`
+	Shadow    string          `json:"shadow,omitempty"`
+	Templates []StateTemplate `json:"templates,omitempty"`
+}
+
 type VariantStates struct {
-	Family   string      `json:"family"`
-	FP       string      `json:"fp"`
-	Examples int         `json:"examples"`
-	Anchors  []string    `json:"anchors,omitempty"`
-	Dims     []Dimension `json:"dims"`
+	Family             string         `json:"family"`
+	FP                 string         `json:"fp"`
+	Examples           int            `json:"examples"`
+	UnresolvedExamples int            `json:"unresolvedExamples,omitempty"`
+	Unresolved         bool           `json:"unresolved,omitempty"`
+	ClassCounts        map[string]int `json:"classCounts,omitempty"`
+	AttrCounts         map[string]int `json:"attrCounts,omitempty"`
+	Records            []StateRecord  `json:"records,omitempty"`
+	Witnesses          []StateWitness `json:"witnesses,omitempty"`
+	Anchors            []string       `json:"anchors,omitempty"`
+	Dims               []Dimension    `json:"dims"`
+}
+
+type FailedStatePage struct {
+	Route  string `json:"route"`
+	Reason string `json:"reason"`
 }
 
 type FamilyStates struct {
@@ -97,6 +139,11 @@ type StateSheets struct {
 
 // StatesPage is one route's CSS observation, versioned independently of PageObs.
 type StatesPage struct {
+	Failure         string          `json:"failure,omitempty"`
+	Oversize        int             `json:"oversize,omitempty"`
+	Unresolved      []string        `json:"unresolved,omitempty"`
+	MediaUnparsed   []string        `json:"media.unparsed,omitempty"`
+	AtRulesSkipped  []string        `json:"atRulesSkipped,omitempty"`
 	RuleKeys        []string        `json:"ruleKeys,omitempty"`
 	ShadowLocal     []string        `json:"shadowLocal,omitempty"`
 	ShadowScoped    []string        `json:"shadowScoped,omitempty"`
@@ -115,23 +162,32 @@ type StatesPage struct {
 // StatesSummary reports LowShare over all family dimensions plus unique
 // global selectors. ThinShare uses variants as its denominator.
 type StatesSummary struct {
-	Sheets          StateSheets     `json:"sheets"`
-	PseudoElements  []StateSelector `json:"pseudoElements"`
-	AtRules         []string        `json:"atRules"`
-	ShadowLocal     []string        `json:"shadowLocal"`
-	ShadowScoped    []string        `json:"shadowScoped"`
-	Version         string          `json:"version"`
-	Families        []FamilyStates  `json:"families"`
-	Unread          []string        `json:"unread"`
-	Counts          map[string]int  `json:"counts"`
-	Global          []string        `json:"global"`
-	Structural      []string        `json:"structural,omitempty"`
-	UnmatchedStatic []string        `json:"unmatchedStatic,omitempty"`
-	Unresolvable    []string        `json:"unresolvable"`
-	LowShare        float64         `json:"lowShare"`
-	ThinShare       float64         `json:"thinShare"`
-	Cuts            []string        `json:"cuts"`
-	Exclusive       [][]string      `json:"exclusive,omitempty"`
+	Complete           bool              `json:"complete"`
+	RuleKeys           []string          `json:"ruleKeys,omitempty"`
+	PagesFailed        int               `json:"pagesFailed"`
+	FailedPages        []FailedStatePage `json:"failedPages,omitempty"`
+	UnresolvedVariants int               `json:"unresolvedVariants"`
+	Unresolved         []string          `json:"unresolved,omitempty"`
+	MediaUnparsed      []string          `json:"media.unparsed,omitempty"`
+	AtRulesSkipped     []string          `json:"atRulesSkipped,omitempty"`
+	NoAnchor           []string          `json:"noAnchor,omitempty"`
+	Sheets             StateSheets       `json:"sheets"`
+	PseudoElements     []StateSelector   `json:"pseudoElements"`
+	AtRules            []string          `json:"atRules"`
+	ShadowLocal        []string          `json:"shadowLocal"`
+	ShadowScoped       []string          `json:"shadowScoped"`
+	Version            string            `json:"version"`
+	Families           []FamilyStates    `json:"families"`
+	Unread             []string          `json:"unread"`
+	Counts             map[string]int    `json:"counts"`
+	Global             []string          `json:"global"`
+	Structural         []string          `json:"structural,omitempty"`
+	UnmatchedStatic    []string          `json:"unmatchedStatic,omitempty"`
+	Unresolvable       []string          `json:"unresolvable"`
+	LowShare           float64           `json:"lowShare"`
+	ThinShare          float64           `json:"thinShare"`
+	Cuts               []string          `json:"cuts"`
+	Exclusive          [][]string        `json:"exclusive,omitempty"`
 }
 
 // StateRuleIndex belongs to one crawl (or one summary). Older stored pages
@@ -185,12 +241,19 @@ func stateNames(in []string, name string, counts map[string]int) []string {
 	for _, s := range stateLimit(in, MaxStateRules, name, counts) {
 		if stateIdentity(s, counts) {
 			out = append(out, s)
+		} else {
+			counts[name+"Cut"]++
 		}
 	}
 	return out
 }
 
-func parseDim(raw json.RawMessage, counts map[string]int) (Dimension, bool) {
+func parseDim(raw json.RawMessage, counts map[string]int) (result Dimension, accepted bool) {
+	defer func() {
+		if !accepted {
+			counts["rejectedDims"]++
+		}
+	}()
 	var d Dimension
 	if json.Unmarshal(raw, &d) != nil {
 		return Dimension{}, false
@@ -220,17 +283,18 @@ func parseDim(raw json.RawMessage, counts map[string]int) (Dimension, bool) {
 		d.Rules = len(d.RuleKeys)
 	}
 	d.AttrValue = d.Kind == "attr-value" || (d.Kind == "context" && strings.Contains(d.ID, ".attr.") && (d.AttrValue || slices.Contains(d.Values, "absent")))
+	if len(d.Values) == 0 {
+		counts["emptyDims"]++
+	}
 	if d.ID == "" || d.Anchor == "" || d.Rules <= 0 || d.Rules > MaxStateRules || len(d.Values) == 0 {
 		return Dimension{}, false
 	}
-	if d.Logic != "any-of" && d.Logic != "none-of" {
-		d.Logic = ""
-	}
+
 	d.Confidence, d.ProbablyExclusive = "", ""
 	weights := map[string]int{}
 	for _, v := range d.Values {
-		n := d.ValueRules[v]
-		if n <= 0 || n > d.Rules {
+		n, known := d.ValueRules[v]
+		if !known || n < 0 || n > d.Rules {
 			n = d.Rules
 		}
 		weights[v] = n
@@ -241,14 +305,15 @@ func parseDim(raw json.RawMessage, counts map[string]int) (Dimension, bool) {
 			valid[key] = true
 		}
 		for value, keys := range d.ValueKeys {
-			if !stateIdentity(value, counts) || (weights[value] == 0 && !operatorEvidence(d, value)) {
+			if _, known := weights[value]; !stateIdentity(value, counts) || (!known && !operatorEvidence(d, value)) {
+				counts["valueKeysCut"]++
 				delete(d.ValueKeys, value)
 				continue
 			}
 			keys = slices.DeleteFunc(keys, func(k string) bool { return !valid[k] })
 			slices.Sort(keys)
 			d.ValueKeys[value] = slices.Compact(keys)
-			if weights[value] > 0 {
+			if n, ok := weights[value]; ok && n > 0 {
 				weights[value] = len(d.ValueKeys[value])
 			}
 		}
@@ -258,11 +323,54 @@ func parseDim(raw json.RawMessage, counts map[string]int) (Dimension, bool) {
 	return d, true
 }
 
+func validateObservations(obs map[string]int, examples, limit int, name string, counts map[string]int) {
+	for i, key := range slices.Sorted(maps.Keys(obs)) {
+		if i >= limit || key == "" || !stateIdentity(key, counts) || obs[key] < 1 || obs[key] > examples {
+			counts[name+"Cut"]++
+			delete(obs, key)
+		}
+	}
+}
+
+func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
+	if r.Rule < 0 || r.Rule >= nKeys || r.Matched < 1 || r.Matched > examples || r.Prefix < 0 || r.Prefix > r.Matched || r.Selector == "" {
+		return false
+	}
+	r.Selector = stateText(r.Selector, counts)
+	r.At = stateStrings(r.At, 64, "atRules", counts)
+	r.PseudoElement = stateText(r.PseudoElement, counts)
+	r.All = nil
+	owned := len(r.Classes) == 0 || r.Prefix > 0
+	for _, name := range r.Classes {
+		if name == "" || !stateIdentity("self.class."+name, counts) || r.Carried[name] < 0 || r.Carried[name] > r.Matched {
+			return false
+		}
+		owned = owned || r.Carried[name] > 0
+	}
+	for _, d := range r.Templates {
+		switch d.Kind {
+		case "class", "attr-present", "attr-value", "pseudo", "keyboard-focus", "context", "media", "container":
+		default:
+			return false
+		}
+		if d.ID == "" || d.Anchor == "" || !stateIdentity(d.ID, counts) || !stateIdentity(d.Anchor, counts) || !stateIdentity(d.OperatorValue, counts) || len(d.OperatorValue) == 1 || !slices.Contains(d.Values, d.Value) {
+			return false
+		}
+		r.All = append(r.All, d.ID+"="+d.Value)
+		for _, value := range d.Values {
+			if !stateIdentity(value, counts) {
+				return false
+			}
+		}
+	}
+	return owned
+}
+
 // ParseStatesPage isolates bad dimensions so one malformed entry cannot
 // discard other variants. Family and value budgets apply after aggregation.
 func ParseStatesPage(raw []byte) (*StatesPage, error) {
-	if len(raw) > MaxFileBytes {
-		return nil, fmt.Errorf("CSS state reading exceeds %d bytes", MaxFileBytes)
+	if len(raw) > MaxStatesBytes {
+		return nil, fmt.Errorf("CSS state reading exceeds %d bytes", MaxStatesBytes)
 	}
 	var p StatesPage
 	var wire struct {
@@ -276,14 +384,15 @@ func ParseStatesPage(raw []byte) (*StatesPage, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return nil, err
 	}
-	if wire.StatesPage == nil || wire.Variants == nil {
+	if wire.StatesPage == nil || wire.Variants == nil && p.Oversize == 0 && p.Failure == "" {
 		return nil, fmt.Errorf("missing CSS state variants")
 	}
 	p.Version = StatesVersion
 	counts := map[string]int{}
 	for _, k := range strings.Fields(`rules notIndexed unresolved structural structuralCut unmatched unmatchedStatic unmatchedStaticCut unread unresolvable shadowScoped shadowLocal
  global pseudoElements atRules overlong variantsCut globalCut unresolvableCut pseudoElementsCut
- shadowLocalCut shadowScopedCut atRulesCut`) {
+ shadowLocalCut shadowScopedCut atRulesCut unresolvedCut unresolvedExamples candidateErrors rejectedDims rejectedVariants
+ witnessesCut classCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut`) {
 		counts[k] = max(0, min(p.Counts[k], 1<<30))
 	}
 	p.RuleKeys = stateLimit(p.RuleKeys, MaxStateRules, "ruleKeys", counts)
@@ -298,6 +407,13 @@ func ParseStatesPage(raw []byte) (*StatesPage, error) {
 	p.UnmatchedStatic = stateStrings(p.UnmatchedStatic, 200, "unmatchedStatic", counts)
 	counts["unread"] = max(counts["unread"], len(p.Sheets.Unread))
 	p.Unresolvable = stateStrings(p.Unresolvable, 200, "unresolvable", counts)
+	p.Failure = stateText(p.Failure, counts)
+	if p.Oversize > 0 {
+		p.Failure = fmt.Sprintf("oversize (%d bytes)", p.Oversize)
+	}
+	p.Unresolved = stateStrings(p.Unresolved, 200, "unresolved", counts)
+	p.MediaUnparsed = stateStrings(p.MediaUnparsed, 200, "media.unparsed", counts)
+	p.AtRulesSkipped = stateStrings(p.AtRulesSkipped, 200, "atRulesSkipped", counts)
 	p.AtRules = stateStrings(p.AtRules, 200, "atRules", counts)
 	p.ShadowLocal = stateStrings(p.ShadowLocal, 200, "shadowLocal", counts)
 	p.ShadowScoped = stateStrings(p.ShadowScoped, 200, "shadowScoped", counts)
@@ -308,16 +424,30 @@ func ParseStatesPage(raw []byte) (*StatesPage, error) {
 			list[i] = StateSelector{stateText(r.Selector, counts), stateText(r.Part, counts)}
 		}
 	}
+	unresolvedExamples := 0
 	for _, item := range stateLimit(wire.Variants, MaxComponents, "variants", counts) {
 		v := item.VariantStates
-		if !stateIdentity(v.Family, counts) || !stateIdentity(v.FP, counts) {
-			continue
-		}
-		if v.Family == "" || v.FP == "" || v.Examples < 0 {
+		if !stateIdentity(v.Family, counts) || !stateIdentity(v.FP, counts) || v.Family == "" || v.FP == "" || v.Examples < 0 || v.UnresolvedExamples < 0 {
+			counts["rejectedVariants"]++
 			continue
 		}
 		counts["examplesCut"] += max(0, v.Examples-MaxStateRules)
 		v.Examples = min(v.Examples, MaxStateRules)
+		v.Witnesses = nil // Derived only after the crawl.
+		counts["examplesCut"] += max(0, v.UnresolvedExamples-MaxStateRules)
+		v.UnresolvedExamples = min(v.UnresolvedExamples, MaxStateRules)
+		unresolvedExamples += v.UnresolvedExamples
+		validateObservations(v.ClassCounts, v.Examples, 64, "classCounts", counts)
+		validateObservations(v.AttrCounts, v.Examples, MaxStateRules, "attrCounts", counts)
+		records := v.Records
+		v.Records = nil
+		for _, record := range stateLimit(records, maxWitnesses, "witnesses", counts) {
+			if !validRecord(&record, v.Examples, len(p.RuleKeys), counts) {
+				counts["rejectedDims"]++
+				continue
+			}
+			v.Records = append(v.Records, record)
+		}
 		v.Anchors = stateNames(v.Anchors, "anchors", counts)
 		for _, r := range stateLimit(item.Dims, MaxStateRules, "dims", counts) {
 			if d, ok := parseDim(r, counts); ok {
@@ -326,6 +456,7 @@ func ParseStatesPage(raw []byte) (*StatesPage, error) {
 		}
 		p.Variants = append(p.Variants, v)
 	}
+	counts["unresolvedExamples"] = max(counts["unresolvedExamples"], unresolvedExamples)
 	return &p, nil
 }
 
@@ -353,6 +484,85 @@ func operatorEvidence(d Dimension, value string) bool {
 		len(value) >= 2 && value[1] == '=' && strings.ContainsRune("^$*~|", rune(value[0]))
 }
 
+// Promote before merging, so even presence-only variants share the family's
+// value model. Operator evidence describes a predicate, not arbitrary presence.
+func promoteAttribute(d *Dimension) {
+	if d.AttrValue {
+		return
+	}
+	d.AttrValue = true
+	if d.Kind == "attr-present" {
+		d.Kind = "attr-value"
+	}
+	weights := map[string]int{}
+	keys := map[string][]string{}
+	for val, subset := range d.ValueKeys {
+		if len(val) >= 2 && val[1] == '=' {
+			weights[val] = len(subset)
+			keys[val] = subset
+		}
+	}
+	for flag, value := range map[string]string{"off": "absent", "on": "present"} {
+		weight, ok := d.ValueRules[flag]
+		if !ok {
+			if !slices.Contains(d.Values, flag) {
+				continue
+			}
+			weight = d.Rules
+		}
+		if flag == "on" && len(weights) > 0 {
+			// Do not add a generic "present" when every rule was an operator.
+			onlyOperators := StateRuleIndex{}
+			for val, subset := range keys {
+				if val != "absent" {
+					for _, k := range subset {
+						onlyOperators[k] = true
+					}
+				}
+			}
+			if len(onlyOperators) > 0 {
+				subset := d.RuleKeys
+				if actual, ok := d.ValueKeys[flag]; ok {
+					subset = actual
+				}
+				for _, key := range subset {
+					if !onlyOperators[key] {
+						keys[value] = append(keys[value], key)
+					}
+				}
+				weight = len(keys[value])
+				if weight == 0 {
+					continue
+				}
+			}
+		}
+		weights[value] = weight
+		if subset, ok := d.ValueKeys[flag]; ok && keys[value] == nil {
+			keys[value] = subset
+		}
+	}
+	d.ValueRules, d.ValueKeys = weights, keys
+	d.Values = slices.Sorted(maps.Keys(weights))
+}
+
+// Use the strongest single source for descriptive metadata. A deterministic
+// tie-break prevents a shared base class from replacing stronger evidence.
+func preferEvidence(a, b Dimension) bool {
+	if a.Confidence != b.Confidence {
+		return stateRank[a.Confidence] > stateRank[b.Confidence]
+	}
+	if a.Row != b.Row {
+		return fmt.Sprint(a.Row) < fmt.Sprint(b.Row)
+	}
+	if a.BaseClass != b.BaseClass {
+		return a.BaseClass < b.BaseClass
+	}
+	if a.PrefixOnly != b.PrefixOnly {
+		return !a.PrefixOnly
+	}
+	return !a.ContextOnly && b.ContextOnly
+}
+
 func (index dimIndex) merge(d Dimension) {
 	// The store JSON decoder restores numeric rows in the mixed string/number field as float64.
 	if row, ok := d.Row.(float64); ok {
@@ -374,9 +584,9 @@ func (index dimIndex) merge(d Dimension) {
 		dst = &merged
 		index[d.ID] = dst
 	}
-	if d.Row == 5 && dst.Row == 6 {
-		dst.Row = 5
-		dst.BaseClass = d.BaseClass
+	if preferEvidence(d, *dst) {
+		dst.BaseClass, dst.Row, dst.Confidence = d.BaseClass, d.Row, d.Confidence
+		dst.PrefixOnly, dst.ContextOnly = d.PrefixOnly, d.ContextOnly
 	}
 	previous := len(dst.RuleKeys)
 	for _, key := range d.RuleKeys {
@@ -388,18 +598,7 @@ func (index dimIndex) merge(d Dimension) {
 	added := len(dst.RuleKeys) - previous + max(0, d.Rules-len(d.RuleKeys))
 	dst.Rules += added
 	dst.ObservedHere = dst.ObservedHere || d.ObservedHere
-	// Combining two weak sources (naming and context) cannot create
-	// evidence for an anchored subject.
-	if !d.PrefixOnly && !d.ContextOnly {
-		if dst.PrefixOnly || dst.ContextOnly {
-			dst.BaseClass = d.BaseClass
-		}
-		dst.PrefixOnly, dst.ContextOnly = false, false
-	}
-	if stateRank[d.Confidence] > stateRank[dst.Confidence] {
-		dst.Confidence = d.Confidence
-	}
-	if dst.PseudoElement == "" {
+	if dst.PseudoElement == "" || d.PseudoElement != "" && d.PseudoElement < dst.PseudoElement {
 		dst.PseudoElement = d.PseudoElement
 	}
 	// The page only retains five strings. Count its omitted sources once
@@ -411,28 +610,27 @@ func (index dimIndex) merge(d Dimension) {
 		if !dst.seenSources[src] {
 			dst.seenSources[src] = true
 			dst.SourcesTotal++
-			if len(dst.Sources) < 5 {
-				dst.Sources = append(dst.Sources, src)
+			dst.Sources = append(dst.Sources, src)
+			slices.Sort(dst.Sources)
+			if len(dst.Sources) > 5 {
+				dst.Sources = dst.Sources[:5]
 			}
 		}
 	}
-	if d.Kind == "attr-value" {
-		d.AttrValue = true // Older stored observations predate the context flag.
-	}
-	if d.AttrValue && !dst.AttrValue {
-		dst.AttrValue = true
-		dst.Kind = d.Kind
-		for _, flag := range []string{"off", "on"} {
-			delete(dst.ValueRules, flag)
-			delete(dst.seenValues, flag)
+	for _, value := range d.Values {
+		n, known := d.ValueRules[value]
+		if !known {
+			n = d.Rules
 		}
-		for value, keys := range dst.seenValues {
-			dst.ValueRules[value] = len(keys)
+		keys, ok := d.ValueKeys[value]
+		if seen := d.seenValues[value]; seen != nil {
+			keys = slices.Collect(maps.Keys(seen))
+		} else if !ok {
+			keys = d.RuleKeys[:min(n, len(d.RuleKeys))]
 		}
-	}
-	// Presence-only pages keep operator evidence hidden until equality
-	// selectors turn the dimension into a set of values.
-	mergeValue := func(value string, keys []string, n int, hidden bool) {
+		if n == 0 {
+			keys = nil
+		}
 		if dst.seenValues[value] == nil {
 			dst.seenValues[value] = map[string]bool{}
 		}
@@ -441,44 +639,123 @@ func (index dimIndex) merge(d Dimension) {
 		for _, key := range keys {
 			seen[key] = true
 		}
-		if !hidden || dst.AttrValue {
-			dst.ValueRules[value] += len(seen) - before + max(0, n-len(keys))
-		}
+		dst.ValueRules[value] += len(seen) - before + max(0, n-len(keys))
 	}
-	if !d.AttrValue {
-		for value, keys := range d.ValueKeys {
-			if operatorEvidence(d, value) {
-				mergeValue(value, keys, len(keys), true)
-			}
-		}
-		for value, keys := range d.seenValues {
-			if operatorEvidence(d, value) {
-				mergeValue(value, slices.Collect(maps.Keys(keys)), len(keys), true)
-			}
-		}
-		if dst.AttrValue {
-			return
-		}
-	}
-	for _, value := range d.Values {
-		n := d.ValueRules[value]
-		if n == 0 {
-			n = d.Rules
-		}
-		keys, ok := d.ValueKeys[value]
-		if seen := d.seenValues[value]; seen != nil {
-			keys = slices.Collect(maps.Keys(seen))
-		} else if !ok {
-			// Older pages have only aggregate weights.
-			keys = d.RuleKeys[:min(n, len(d.RuleKeys))]
-		}
-		mergeValue(value, keys, n, false)
-	}
+}
+
+type indexedRecord struct {
+	StateRecord
+	key string
+}
+
+// Keep assignment parts separate until focus folding and promotion are
+// known. CSS identifiers and attribute values can themselves contain "=".
+type pendingWitness struct {
+	witness    StateWitness
+	conditions []StateTemplate
 }
 
 type variantIndex struct {
 	VariantStates
-	dims dimIndex
+	dims     dimIndex
+	records  []indexedRecord
+	evidence []Dimension
+	pending  []pendingWitness
+}
+
+type classOwners map[string]map[string]bool
+
+func (v *variantIndex) classify(r indexedRecord, out *StatesSummary) {
+	// Prefer a plain block over a state-like class in a uniform pair.
+	anchor := ""
+	for _, name := range r.Classes {
+		if v.ClassCounts[name] != v.Examples {
+			continue
+		}
+		if anchor == "" {
+			anchor = name
+		}
+		if !strings.Contains(name, "--") && !strings.HasPrefix(name, "is-") && !strings.HasPrefix(name, "has-") {
+			anchor = name
+			break
+		}
+	}
+	standalone := anchor == "" && len(r.Classes) == 1
+	if anchor == "" && len(r.Classes) > 1 {
+		out.Counts["noAnchor"]++
+		out.NoAnchor = append(out.NoAnchor, r.Selector)
+		return
+	}
+	w := r.StateWitness
+	w.All = []string{}
+	pending := pendingWitness{witness: w}
+	source := strings.Join(append(slices.Clone(w.At), w.Selector), " ")
+	templates := slices.Clone(r.Templates)
+	for _, name := range r.Classes {
+		if name != anchor {
+			templates = append(templates, StateTemplate{ID: "self.class." + name, Kind: "class", Anchor: "self", Values: []string{"off", "on"}, Value: "on"})
+		}
+	}
+	for _, t := range templates {
+		if t.Kind == "attr-present" && t.OperatorValue == "" && t.Value == "on" && v.AttrCounts[strings.TrimPrefix(t.ID, "self.attr.")] == v.Examples {
+			continue
+		}
+		d := Dimension{
+			ID: t.ID, Kind: t.Kind, Anchor: t.Anchor, Values: t.Values, AttrValue: t.AttrValue,
+			Row: 4, BaseClass: anchor, ContextOnly: anchor == "" && !standalone && r.Shadow == "",
+			Rules: 1, RuleKeys: []string{r.key}, ValueRules: map[string]int{},
+			SourcesTotal: 1, Sources: []string{stateText(source, out.Counts)}, PseudoElement: w.PseudoElement,
+		}
+		for _, val := range d.Values {
+			d.ValueRules[val] = 1
+		}
+		if standalone {
+			d.Row = 6
+			d.BaseClass = r.Classes[0]
+			d.PrefixOnly = r.Carried[d.BaseClass] == 0
+		}
+		switch t.Kind {
+		case "class":
+			name := strings.TrimPrefix(t.ID, "self.class.")
+			d.ObservedHere = r.Carried[name] > 0
+			if !standalone || name != r.Classes[0] {
+				d.Row = 5
+			}
+		case "context":
+			d.Row = "ctx"
+		case "media", "container":
+			d.Row = "at"
+		case "attr-present", "attr-value":
+			d.Row = "attr"
+		}
+		if t.OperatorValue != "" {
+			d.ValueKeys = map[string][]string{t.OperatorValue: {r.key}}
+			d.Sources[0] = stateText(source+" [op="+t.OperatorValue[:2]+"]", out.Counts)
+		}
+		v.evidence = append(v.evidence, d)
+		pending.conditions = append(pending.conditions, t)
+	}
+	v.pending = append(v.pending, pending)
+}
+
+func confidence(d Dimension, v *variantIndex, owners classOwners) string {
+	if d.Row == 6 && d.Kind == "class" {
+		seen := owners[strings.TrimPrefix(d.ID, "self.class.")]
+		if !seen[v.Family] {
+			return "low"
+		}
+		if len(seen) == 1 {
+			return "high"
+		}
+		return "medium"
+	}
+	if d.ContextOnly || d.PrefixOnly {
+		return "low"
+	}
+	if v.Examples < 3 || len(owners[d.BaseClass]) > 1 {
+		return "medium"
+	}
+	return "high"
 }
 
 // Keep observation totals in Counts while listing each diagnostic once.
@@ -492,8 +769,12 @@ func appendUnique[T comparable](dst []T, items []T, seen map[T]bool) []T {
 	return dst
 }
 
-// States merges only the latest reading of each retained route. Stable route
-// order also decides which five source selectors survive a tie.
+func diagnosticList(items []string, name string, counts map[string]int) []string {
+	slices.Sort(items)
+	return stateLimit(slices.Compact(items), 200, name, counts)
+}
+
+// States merges only the latest reading of each retained route.
 func (s *Store) States() StatesSummary {
 	s.mu.Lock()
 	out := StatesSummary{Version: StatesVersion, Counts: map[string]int{}, Exclusive: cloneExclusive(s.data.Exclusive)}
@@ -501,12 +782,16 @@ func (s *Store) States() StatesSummary {
 	for _, route := range slices.Sorted(maps.Keys(s.data.Pages)) {
 		if p := s.data.Pages[route].States; p != nil {
 			pages = append(pages, p)
+			if p.Failure != "" {
+				out.PagesFailed++
+				out.FailedPages = append(out.FailedPages, FailedStatePage{route, p.Failure})
+			}
 		}
 	}
 	s.mu.Unlock()
 
 	families := map[string]map[string]*variantIndex{}
-	owners := map[string]map[string]bool{}
+	owners := classOwners{}
 	rules := StateRuleIndex{}
 	viaText := map[string]bool{}
 	unread, global, unresolved := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -531,6 +816,9 @@ func (s *Store) States() StatesSummary {
 			viaText[u] = true
 		}
 
+		out.Unresolved = append(out.Unresolved, p.Unresolved...)
+		out.MediaUnparsed = append(out.MediaUnparsed, p.MediaUnparsed...)
+		out.AtRulesSkipped = append(out.AtRulesSkipped, p.AtRulesSkipped...)
 		out.PseudoElements = appendUnique(out.PseudoElements, p.PseudoElements, pseudoElements)
 		out.AtRules = appendUnique(out.AtRules, p.AtRules, atRules)
 		out.ShadowLocal = appendUnique(out.ShadowLocal, p.ShadowLocal, shadowLocal)
@@ -553,7 +841,10 @@ func (s *Store) States() StatesSummary {
 			variants := families[v.Family]
 			idx := variants[v.FP]
 			if idx == nil {
-				idx = &variantIndex{VariantStates: VariantStates{Family: v.Family, FP: v.FP}, dims: dimIndex{}}
+				idx = &variantIndex{
+					VariantStates: VariantStates{Family: v.Family, FP: v.FP, ClassCounts: map[string]int{}, AttrCounts: map[string]int{}},
+					dims:          dimIndex{},
+				}
 				variants[v.FP] = idx
 			}
 			idx.Examples += v.Examples
@@ -563,26 +854,60 @@ func (s *Store) States() StatesSummary {
 				}
 				owners[name][v.Family] = true
 			}
-			for _, name := range v.Anchors {
+			idx.UnresolvedExamples += v.UnresolvedExamples
+			for name, n := range v.ClassCounts {
+				idx.ClassCounts[name] += n
 				observe(name)
+			}
+			for name, n := range v.AttrCounts {
+				idx.AttrCounts[name] += n
+			}
+			for _, name := range v.Anchors {
+				if v.ClassCounts == nil {
+					idx.ClassCounts[name] += v.Examples
+				}
+				observe(name)
+			}
+			for _, r := range v.Records {
+				if r.Rule < 0 || r.Rule >= len(p.RuleKeys) {
+					out.Counts["rejectedDims"]++
+					continue
+				}
+				for _, name := range r.Classes {
+					if r.Carried[name] > 0 {
+						observe(name)
+					}
+				}
+				idx.records = append(idx.records, indexedRecord{r, p.RuleKeys[r.Rule]})
 			}
 			for _, d := range v.Dims {
 				if d.Kind == "class" && d.ObservedHere {
 					observe(strings.TrimPrefix(d.ID, "self.class."))
 				}
-				idx.dims.merge(d)
+				idx.evidence = append(idx.evidence, d)
 			}
 		}
 	}
+	out.RuleKeys = slices.Sorted(maps.Keys(rules))
+	out.Unresolved = diagnosticList(out.Unresolved, "unresolved", out.Counts)
+	out.MediaUnparsed = diagnosticList(out.MediaUnparsed, "media.unparsed", out.Counts)
+	out.AtRulesSkipped = diagnosticList(out.AtRulesSkipped, "atRulesSkipped", out.Counts)
+	out.FailedPages = stateLimit(out.FailedPages, 200, "failedPages", out.Counts)
+	slices.SortFunc(out.PseudoElements, func(a, b StateSelector) int {
+		if a.Selector != b.Selector {
+			return strings.Compare(a.Selector, b.Selector)
+		}
+		return strings.Compare(a.Part, b.Part)
+	})
 	out.Unread = slices.Sorted(maps.Keys(unread))
 	out.Sheets.Unread = out.Unread
 	out.Sheets.ViaText = slices.Sorted(maps.Keys(viaText))
 	out.PseudoElements = stateLimit(out.PseudoElements, 200, "pseudoElements", out.Counts)
-	out.AtRules = stateLimit(out.AtRules, 200, "atRules", out.Counts)
-	out.ShadowLocal = stateLimit(out.ShadowLocal, 200, "shadowLocal", out.Counts)
-	out.ShadowScoped = stateLimit(out.ShadowScoped, 200, "shadowScoped", out.Counts)
-	out.Structural = stateLimit(out.Structural, 200, "structural", out.Counts)
-	out.UnmatchedStatic = stateLimit(out.UnmatchedStatic, 200, "unmatchedStatic", out.Counts)
+	out.AtRules = diagnosticList(out.AtRules, "atRules", out.Counts)
+	out.ShadowLocal = diagnosticList(out.ShadowLocal, "shadowLocal", out.Counts)
+	out.ShadowScoped = diagnosticList(out.ShadowScoped, "shadowScoped", out.Counts)
+	out.Structural = diagnosticList(out.Structural, "structural", out.Counts)
+	out.UnmatchedStatic = diagnosticList(out.UnmatchedStatic, "unmatchedStatic", out.Counts)
 	out.Global = stateLimit(slices.Sorted(maps.Keys(global)), 200, "global", out.Counts)
 	out.Unresolvable = stateLimit(slices.Sorted(maps.Keys(unresolved)), 200, "unresolvable", out.Counts)
 	if n := out.Counts["notIndexed"]; n > 0 {
@@ -591,7 +916,7 @@ func (s *Store) States() StatesSummary {
 	low, total := len(global), len(global)
 	thin, variants := 0, 0
 	for _, name := range slices.Sorted(maps.Keys(families)) {
-		f, nLow, nTotal := familyStates(name, families[name], owners, out.Counts)
+		f, nLow, nTotal := familyStates(name, families[name], owners, &out)
 		low += nLow
 		total += nTotal
 		thin += f.ThinVariants
@@ -607,17 +932,70 @@ func (s *Store) States() StatesSummary {
 	if variants > 0 {
 		out.ThinShare = float64(thin) / float64(variants)
 	}
+	out.NoAnchor = diagnosticList(out.NoAnchor, "noAnchor", out.Counts)
+	out.Counts["refsCut"] += out.Sheets.RefsCut
+	out.Counts["unresolvedVariants"] = out.UnresolvedVariants
+	out.Counts["pagesFailed"] = out.PagesFailed
+	for _, failure := range out.FailedPages {
+		out.Cuts = append(out.Cuts, failure.Route+" "+failure.Reason)
+	}
+	incomplete := []string{
+		"unread", "unresolved", "unresolvedExamples", "unresolvedVariants", "candidateErrors",
+		"rejectedDims", "rejectedVariants", "emptyDims", "overlong", "atRulesSkipped", "media.unparsed", "noAnchor",
+	}
+	for _, key := range slices.Sorted(maps.Keys(out.Counts)) {
+		if n := out.Counts[key]; n > 0 && (strings.HasSuffix(key, "Cut") || slices.Contains(incomplete, key)) {
+			out.Cuts = append(out.Cuts, fmt.Sprintf("%d %s", n, key))
+		}
+	}
+	out.Complete = len(out.Cuts) == 0 && len(out.Unread) == 0
 	return out
 }
 
-func familyStates(name string, variants map[string]*variantIndex, owners map[string]map[string]bool, counts map[string]int) (FamilyStates, int, int) {
+func familyStates(name string, variants map[string]*variantIndex, owners classOwners, out *StatesSummary) (FamilyStates, int, int) {
+	counts := out.Counts
+	promoted := map[string]bool{}
+	for _, v := range variants {
+		for class, n := range v.ClassCounts {
+			if n == v.Examples && n > 0 {
+				v.Anchors = append(v.Anchors, class)
+			}
+		}
+		slices.Sort(v.Anchors)
+		for _, r := range v.records {
+			r.Rule, _ = slices.BinarySearch(out.RuleKeys, r.key)
+			v.classify(r, out)
+		}
+		for _, d := range v.evidence {
+			if d.AttrValue || d.Kind == "attr-value" {
+				promoted[d.ID] = true
+			}
+		}
+	}
 	f := FamilyStates{Family: name}
 	dims := dimIndex{}
 	siblings := map[string]map[string]bool{}
 	for _, fp := range slices.Sorted(maps.Keys(variants)) {
 		v := variants[fp]
-		if v.Examples < 3 {
+		if v.Examples == 0 {
+			v.Unresolved = true
+			out.UnresolvedVariants++
+		} else if v.Examples < 3 {
 			f.ThinVariants++
+		}
+		for _, d := range v.evidence {
+			if row, ok := d.Row.(float64); ok {
+				d.Row = int(row)
+			}
+			if promoted[d.ID] {
+				promoteAttribute(&d)
+			}
+			if len(d.Values) == 0 {
+				counts["emptyDims"]++
+				continue
+			}
+			d.Confidence = confidence(d, v, owners)
+			v.dims.merge(d)
 		}
 		// The two focus selectors can come from different pages of a variant.
 		if focus := v.dims["self.pseudo.focus"]; focus != nil && v.dims["self.keyboard-focus"] != nil {
@@ -629,25 +1007,8 @@ func familyStates(name string, variants map[string]*variantIndex, owners map[str
 		for _, d := range v.dims {
 			counts["variantSourcesCut"] += max(0, len(d.seenSources)-5)
 			d.Values = slices.Sorted(maps.Keys(d.ValueRules))
-			d.Confidence = "high"
-			if v.Examples < 3 || len(owners[d.BaseClass]) > 1 {
-				d.Confidence = "medium"
-			}
-			if d.ContextOnly || d.PrefixOnly {
-				d.Confidence = "low"
-			}
 			if d.Kind == "class" {
 				class := strings.TrimPrefix(d.ID, "self.class.")
-				if d.Row == 6 {
-					switch seen := owners[class]; {
-					case !seen[name]:
-						d.Confidence = "low"
-					case len(seen) > 1:
-						d.Confidence = "medium"
-					default:
-						d.Confidence = "high"
-					}
-				}
 				if base, _, ok := strings.Cut(class, "--"); ok {
 					if siblings[base] == nil {
 						siblings[base] = map[string]bool{}
@@ -713,10 +1074,69 @@ func familyStates(name string, variants map[string]*variantIndex, owners map[str
 					delete(d.ValueRules, value)
 					return true
 				})
+				if len(d.Values) == 0 {
+					counts["emptyDims"]++
+					continue
+				}
 				v.Dims = append(v.Dims, *d)
 			}
 		}
+		v.finishWitnesses(promoted, counts)
+		v.ClassCounts, v.AttrCounts = nil, nil
 		f.Variants = append(f.Variants, v.VariantStates)
 	}
 	return f, low, len(dims)
+}
+
+// Remap assignments along with their dimensions. Never keep half a
+// conjunction when a value or a whole dimension was removed by the caps.
+func (v *variantIndex) finishWitnesses(promoted map[string]bool, counts map[string]int) {
+	valid := map[string]bool{}
+	for _, d := range v.Dims {
+		for _, value := range d.Values {
+			valid[d.ID+"="+value] = true
+		}
+	}
+	unique := map[string]StateWitness{}
+	for _, pending := range v.pending {
+		w := pending.witness
+		for _, condition := range pending.conditions {
+			id, value := condition.ID, condition.Value
+			if id == "self.pseudo.focus" && v.dims["self.keyboard-focus"] != nil {
+				id = "self.keyboard-focus"
+			}
+			if promoted[id] && !condition.AttrValue && condition.Kind != "attr-value" {
+				switch {
+				case condition.OperatorValue != "":
+					value = condition.OperatorValue
+				case value == "on":
+					value = "present"
+				case value == "off":
+					value = "absent"
+				}
+			}
+			w.All = append(w.All, id+"="+value)
+		}
+		slices.Sort(w.All)
+		w.All = slices.Compact(w.All)
+		key := fmt.Sprintf("%d\x00%s\x00%s\x00%s", w.Rule, strings.Join(w.All, "\x00"), strings.Join(w.At, "\x00"), w.PseudoElement)
+		if old, ok := unique[key]; !ok || w.Selector < old.Selector {
+			unique[key] = w
+		}
+	}
+	type branchKey struct {
+		rule     int
+		selector string
+	}
+	branches := map[branchKey]int{}
+	for _, key := range slices.Sorted(maps.Keys(unique)) {
+		w := unique[key]
+		branch := branchKey{w.Rule, w.Selector}
+		if len(v.Witnesses) >= maxWitnesses || branches[branch] >= 64 || slices.ContainsFunc(w.All, func(a string) bool { return !valid[a] }) {
+			counts["witnessesCut"]++
+			continue
+		}
+		branches[branch]++
+		v.Witnesses = append(v.Witnesses, w)
+	}
 }

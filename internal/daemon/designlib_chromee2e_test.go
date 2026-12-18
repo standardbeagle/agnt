@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/css"
 	cdp "github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
@@ -791,4 +792,100 @@ func crawlTestProfile(t *testing.T) string {
 		}
 	})
 	return profile
+}
+
+// The second frame starts after the first loads, so the two requests for
+// shared.css cannot be coalesced into a single in-flight request.
+func stateFrameBrowser(t *testing.T, body, allowedOrigin string) (context.Context, *designVisitor, *stateSheets) {
+	t.Helper()
+	designSkipIfNoBrowser(t)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Referrer-Policy", "unsafe-url")
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<!doctype html><iframe id=__devtool_content_frame src="/content" onload="if(!document.getElementById('other')){const el=document.createElement('iframe');el.id='other';el.src='/other';document.body.append(el)}"></iframe>`)
+			return
+		}
+		fmt.Fprint(w, "<!doctype html>"+body)
+	}))
+	t.Cleanup(app.Close)
+	v := &designVisitor{base: app.URL, state: &designCrawlState{}}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	t.Cleanup(cancel)
+	guard := guardedCrawl(app.URL, v.blockedNav, func(string) { cancel() })
+	if allowedOrigin != "" {
+		guard.origins[crawlOrigin(allowedOrigin)] = true
+	}
+	pins, err := guard.browserPins(ctx, nil)
+	require.NoError(t, err)
+	v.sess = newCrawlBrowser(crawlTestProfile(t), pins)
+	require.NoError(t, v.sess.Start(ctx))
+	t.Cleanup(func() { v.sess.Stop(context.Background()) })
+	require.NoError(t, guard.install(v.sess))
+	nav, stop := context.WithTimeout(v.sess.Context(), designNavTimeout)
+	t.Cleanup(stop)
+	require.NoError(t, cdp.Run(nav, css.Enable()))
+	headers := listenStateSheets(nav)
+	require.NoError(t, cdp.Run(nav, cdp.Navigate(app.URL)))
+	stateCrawls.Store(v, &stateCrawl{rules: designlib.StateRuleIndex{}})
+	t.Cleanup(func() { stateCrawls.Delete(v) })
+	return nav, v, headers
+}
+
+func TestDesignLib_StatesCrossFrameTextNotLeaked_RealChrome(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Vary", "Referer")
+		if strings.HasSuffix(r.Referer(), "/other") {
+			fmt.Fprint(w, ".btn{color:blue}.btn:active{color:red}")
+		} else {
+			fmt.Fprint(w, ".btn{color:red}.btn:hover{color:blue}")
+		}
+	}))
+	t.Cleanup(origin.Close)
+	href := origin.URL + "/shared.css"
+	ctx, v, headers := stateFrameBrowser(t, `<link rel="stylesheet" href="`+href+`"><button class="btn">OK</button>`, origin.URL)
+	// Confirm that both different responses applied and CDP saw both headers.
+	require.Eventually(t, func() bool {
+		var ready bool
+		err := cdp.Run(ctx, cdp.Evaluate(`(()=>{const color=id=>{const win=document.getElementById(id)?.contentWindow;
+   const b=win?.document.querySelector(".btn");return b&&win.getComputedStyle(b).color};
+   return color("__devtool_content_frame")==="rgb(255, 0, 0)"&&color("other")==="rgb(0, 0, 255)"})()`, &ready))
+		headers.mu.Lock()
+		defer headers.mu.Unlock()
+		frames := map[string]bool{}
+		for _, h := range headers.headers {
+			if h.SourceURL == href {
+				frames[string(h.FrameID)] = true
+			}
+		}
+		return err == nil && ready && len(frames) == 2
+	}, 10*time.Second, 50*time.Millisecond)
+	obs := designlib.PageObs{V: 1, URL: "/", Components: []designlib.PageComponent{{Family: "btn", FP: "v", Sel: ".btn"}}}
+	page := v.extractStates(ctx, obs, headers)
+	require.Empty(t, page.Failure)
+	require.Contains(t, page.Sheets.ViaText, href)
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	st.AddWithStates(obs, time.Now(), page)
+	sum := st.States()
+	require.Len(t, sum.Families, 1)
+	require.Len(t, sum.Families[0].Dims, 1)
+	require.Equal(t, "self.pseudo.hover", sum.Families[0].Dims[0].ID)
+}
+
+func TestDesignLib_StatesBudgetRefundOnFailure_RealChrome(t *testing.T) {
+	ctx, v, headers := stateFrameBrowser(t, `<style>.btn:hover{color:red}</style><button class=btn>OK</button>`, "")
+	var world stateWorld
+	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(world.create)))
+	v.indexedRules = designlib.MaxStateRules - 1
+	failed := v.evaluateStates(ctx, world, `(()=>{throw Error("intentional evaluation failure")})()`, "/bad", designlib.StateRuleIndex{})
+	require.Equal(t, "evaluate failed", failed.Failure)
+	require.Equal(t, designlib.MaxStateRules-1, v.indexedRules)
+	next := v.extractStates(ctx, designlib.PageObs{V: 1, URL: "/next"}, headers)
+	require.Empty(t, next.Failure)
+	require.Equal(t, 1, next.Counts["rules"])
+	require.Zero(t, next.Counts["notIndexed"])
+	require.Equal(t, designlib.MaxStateRules, v.indexedRules)
 }

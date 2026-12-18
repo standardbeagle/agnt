@@ -257,7 +257,7 @@ func TestStates_WeakEvidenceAndContextAcrossPages(t *testing.T) {
 		addStatePage(t, st, path, StatesPage{Variants: []VariantStates{{Family: "btn", FP: "v", Examples: 3, Dims: []Dimension{hover, attr}}}})
 	}
 	dims := st.States().Families[0].Dims
-	if len(dims) != 2 || !slices.Equal(dims[0].Values, []string{"absent", "open"}) || dims[1].Confidence != "low" {
+	if len(dims) != 2 || !slices.Equal(dims[0].Values, []string{"absent", "open", "present"}) || dims[1].Confidence != "low" {
 		t.Fatalf("%+v", dims)
 	}
 }
@@ -323,5 +323,165 @@ func TestStatesSheetRefsBoundedAcrossPages(t *testing.T) {
 	sheets := st.States().Sheets
 	if len(sheets.Refs) != 200 || sheets.RefsCut != 26 {
 		t.Fatalf("got %d refs, %d cut", len(sheets.Refs), sheets.RefsCut)
+	}
+}
+
+func stateRecordPage(examples int, classes map[string]int, records ...StateRecord) StatesPage {
+	return StatesPage{RuleKeys: []string{"sheet.1", "sheet.2"}, Variants: []VariantStates{{
+		Family: "button", FP: "one", Examples: examples, ClassCounts: classes, Records: records,
+	}}}
+}
+
+func TestStates_AnchorAcrossRoutes(t *testing.T) {
+	st := stateStore(t)
+	both := map[string]int{"btn": 2, "is-loading": 2}
+	record := StateRecord{StateWitness: StateWitness{Selector: ".is-loading.btn"}, Classes: []string{"is-loading", "btn"}, Matched: 2, Carried: both}
+	addStatePage(t, st, "/a", stateRecordPage(2, both, record))
+	addStatePage(t, st, "/b", stateRecordPage(1, map[string]int{"btn": 1}))
+	sum := st.States()
+	v := sum.Families[0].Variants[0]
+	if !sum.Complete || v.Examples != 3 || !slices.Equal(v.Anchors, []string{"btn"}) || len(v.Dims) != 1 || v.Dims[0].ID != "self.class.is-loading" || v.Dims[0].Row != 5 || v.Dims[0].BaseClass != "btn" || len(v.Witnesses) != 1 || !slices.Equal(v.Witnesses[0].All, []string{"self.class.is-loading=on"}) {
+		t.Fatalf("%+v", sum)
+	}
+}
+
+func TestStates_ModifierSeenOnOneRouteOnly(t *testing.T) {
+	st := stateStore(t)
+	classes := map[string]int{"btn": 1, "btn--big": 1, "other": 1}
+	standalone := StateRecord{StateWitness: StateWitness{Selector: ".btn--big"}, Classes: []string{"btn--big"}, Matched: 1, Carried: classes}
+	pair := StateRecord{StateWitness: StateWitness{Selector: ".other.btn--big", Rule: 1}, Classes: []string{"other", "btn--big"}, Matched: 1, Carried: classes}
+	addStatePage(t, st, "/first", stateRecordPage(1, classes, standalone, pair))
+	if v := st.States().Families[0].Variants[0]; len(v.Dims) != 1 || v.Dims[0].Row != 5 {
+		t.Fatalf("uniform BEM class must anchor its standalone rule: %+v", v)
+	}
+	addStatePage(t, st, "/second", stateRecordPage(1, map[string]int{"btn": 1}))
+	sum := st.States()
+	ds := sum.Families[0].Dims
+	if len(ds) != 1 || ds[0].Row != 6 || !ds[0].ObservedHere || ds[0].Confidence != "high" || sum.Counts["noAnchor"] != 1 || !slices.Equal(sum.NoAnchor, []string{pair.Selector}) {
+		t.Fatalf("%+v", sum)
+	}
+}
+
+func TestStates_ConfidenceOrderIndependent(t *testing.T) {
+	classes := map[string]int{"shared": 1, "unique": 1}
+	hover := StateTemplate{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Value: "on", Values: []string{"off", "on"}}
+	makeRule := func(name string, rule int) StateRecord {
+		return StateRecord{StateWitness: StateWitness{Rule: rule, Selector: "." + name + ":hover"}, Matched: 1, Carried: classes, Classes: []string{name}, Templates: []StateTemplate{hover}}
+	}
+	var want string
+	for i := range 4 {
+		rules := []StateRecord{makeRule("unique", 0), makeRule("shared", 1)}
+		if i&1 != 0 {
+			slices.Reverse(rules)
+		}
+		pages := []StatesPage{stateRecordPage(1, classes, rules...), stateRecordPage(2, map[string]int{"shared": 2, "unique": 2}, rules[0])}
+		pages[0].Variants = append(pages[0].Variants, VariantStates{Family: "link", FP: "link", Examples: 1, ClassCounts: map[string]int{"shared": 1}})
+		if i&2 != 0 {
+			slices.Reverse(pages)
+		}
+		st := stateStore(t)
+		for j, page := range pages {
+			addStatePage(t, st, fmt.Sprintf("/route-%d", j), page)
+		}
+		sum := st.States()
+		v := sum.Families[0].Variants[0]
+		if len(v.Dims) != 1 || v.Dims[0].Confidence != "high" || v.Dims[0].BaseClass != "unique" || len(v.Witnesses) != 2 {
+			t.Fatalf("%+v", sum)
+		}
+		raw, err := json.Marshal(sum)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			want = string(raw)
+		} else if string(raw) != want {
+			t.Fatalf("order %d: %s vs %s", i, raw, want)
+		}
+	}
+}
+
+func TestStates_AttrPromotionKeepsDomain(t *testing.T) {
+	st := stateStore(t)
+	for i, kind := range []string{"attr-present", "attr-value"} {
+		attr := StateTemplate{ID: "self.attr.data-x", Anchor: "self", Kind: kind, Values: []string{"off", "on"}, Value: "on"}
+		if i == 1 {
+			attr.Values = []string{"absent", "open"}
+			attr.Value = "open"
+			attr.AttrValue = true
+		}
+		p := stateRecordPage(1, map[string]int{"btn": 1}, StateRecord{StateWitness: StateWitness{Rule: i, Selector: ".btn[data-x]"}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1}, Templates: []StateTemplate{attr}})
+		p.Variants[0].FP = kind
+		addStatePage(t, st, "/"+kind, p)
+	}
+	f := st.States().Families[0]
+	v := f.Variants[0]
+	if len(v.Dims) != 1 || v.Dims[0].Kind != "attr-value" || !slices.Equal(v.Dims[0].Values, []string{"absent", "present"}) || !slices.Equal(f.Dims[0].Values, []string{"absent", "open", "present"}) || len(v.Witnesses) != 1 || !slices.Equal(v.Witnesses[0].All, []string{"self.attr.data-x=present"}) {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestStates_ZeroWeightValueNotResurrected(t *testing.T) {
+	st := stateStore(t)
+	d := Dimension{ID: "self.attr.data-x", Kind: "attr-value", Row: "attr", Anchor: "self", RuleKeys: []string{"key"}, Values: []string{"open", "closed", "absent"}, ValueRules: map[string]int{"open": 0}, ValueKeys: map[string][]string{"closed": {}}}
+	addStatePage(t, st, "/", StatesPage{Variants: []VariantStates{{Family: "btn", FP: "x", Examples: 3, Dims: []Dimension{d}}}})
+	f := st.States().Families[0]
+	for _, got := range []Dimension{f.Dims[0], f.Variants[0].Dims[0]} {
+		if !reflect.DeepEqual(got.ValueRules, map[string]int{"absent": 1, "open": 0, "closed": 0}) {
+			t.Fatalf("%+v", got)
+		}
+	}
+}
+
+func TestStates_RejectionsCounted(t *testing.T) {
+	st := stateStore(t)
+	addStatePage(t, st, "/", StatesPage{Variants: []VariantStates{
+		{Family: "bad\u200b", FP: "fp"}, {Family: "ok"},
+		{Family: "ok", FP: "fp", UnresolvedExamples: 1, Dims: []Dimension{{}, stateFlag(strings.Repeat("a", 201), 4, true)}},
+	}, Counts: map[string]int{"unresolvedExamples": 1, "candidateErrors": 2, "witnessesCut": 3, "classCountsCut": 4}})
+	sum := st.States()
+	for k, n := range map[string]int{"rejectedDims": 2, "rejectedVariants": 2, "unresolvedExamples": 1, "candidateErrors": 2, "witnessesCut": 3, "classCountsCut": 4} {
+		if sum.Counts[k] != n {
+			t.Errorf("%s=%d, want %d", k, sum.Counts[k], n)
+		}
+	}
+	if sum.Complete || sum.UnresolvedVariants != 1 || !sum.Families[0].Variants[0].Unresolved || sum.Families[0].ThinVariants != 0 {
+		t.Fatalf("%+v", sum)
+	}
+}
+
+func TestStates_FailedPageSurfaced(t *testing.T) {
+	st := stateStore(t)
+	addStatePage(t, st, "/bad", StatesPage{Failure: "evaluate failed"})
+	addStatePage(t, st, "/large", StatesPage{Oversize: 2000000, RuleKeys: []string{"key"}, Counts: map[string]int{"rules": 1}})
+	sum := st.States()
+	if sum.Complete || sum.PagesFailed != 2 || sum.Counts["rules"] != 1 || len(sum.Cuts) < 2 || !slices.Equal(sum.FailedPages, []FailedStatePage{{"/bad", "evaluate failed"}, {"/large", "oversize (2000000 bytes)"}}) {
+		t.Fatalf("%+v", sum)
+	}
+	addStatePage(t, st, "/bad", StatesPage{Variants: []VariantStates{}})
+	addStatePage(t, st, "/large", StatesPage{Variants: []VariantStates{}})
+	if sum = st.States(); !sum.Complete || sum.PagesFailed != 0 {
+		t.Fatalf("%+v", sum)
+	}
+}
+
+func TestStates_WitnessLimitsAcrossRoutes(t *testing.T) {
+	st := stateStore(t)
+	for page := range 2 {
+		var records []StateRecord
+		for i := range 40 {
+			// Ten duplicate conditions are seen on both routes. Distinct import
+			// contexts make 70 witnesses for one branch before the merged cap.
+			records = append(records, StateRecord{
+				StateWitness: StateWitness{Selector: ".btn:hover", At: []string{fmt.Sprintf("@layer x%d", page*30+i)}},
+				Matched:      1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1},
+				Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}},
+			})
+		}
+		addStatePage(t, st, fmt.Sprintf("/route-%d", page), stateRecordPage(1, map[string]int{"btn": 1}, records...))
+	}
+	sum := st.States()
+	v := sum.Families[0].Variants[0]
+	if sum.Complete || len(v.Witnesses) != 64 || sum.Counts["witnessesCut"] != 6 || v.Dims[0].Rules != 1 {
+		t.Fatalf("witnesses=%d counts=%v", len(v.Witnesses), sum.Counts)
 	}
 }
