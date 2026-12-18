@@ -1096,6 +1096,7 @@ func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
 // shared golden fixture (also read line for line by the indicator jsdom test).
 func TestFormatStyleEdit_GroupedGolden(t *testing.T) {
 	testStyleEditGolden(t, "grouped")
+	testStyleEditGolden(t, "grouped-tokens")
 }
 
 func TestFormatStyleEdit_SourceMapGolden(t *testing.T) {

@@ -194,11 +194,10 @@
       if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
       if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
       if (itemComponent && parentComponent && itemComponent !== parentComponent) note += ' This move crosses components.';
-      var source = host.authoredSourceFor(el, 'order');
       var change = {
         kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
         excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
-        original: summary(from), current: summary(to), source: source && source.selector ? source : null, fixedNote: note
+        original: summary(from), current: summary(to), source: null, fixedNote: note
       };
       var preview, copy, observer;
       function endPreview() {

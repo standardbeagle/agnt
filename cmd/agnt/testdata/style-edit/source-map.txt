@@ -3,7 +3,7 @@ style-edit: #button
     rule: .p-4 sets padding: 1rem
     source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   margin: 0px → 24px (inline)
-    source: add class m-6 (Tailwind utility; .m-6 sets margin: 1.5rem)
+    source: add class m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
   color: red → blue (inline)
     rule: .Button_primary__a1b2c sets color: red
     source: .primary in src/components/Button.module.css:12 (CSS module; generated class .Button_primary__a1b2c), from the stylesheet's source map

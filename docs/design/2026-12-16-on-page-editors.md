@@ -813,22 +813,46 @@ after delivery.
 4. One match gives `class-swap` with `from`, `to`, the element's `classes`,
    `framework` and the generated declaration's `value`. Only when no class
    sets the property and there is no authored declaration can one match
-   give `class-add` with `add` and a reason. Only rules in a stylesheet
-   Tailwind generated count, as the source rule or as a candidate. Such a
-   sheet declares a `--tw-*` custom property or has a readable `tailwindcss`
-   banner comment. A one-declaration rule in any other sheet (`.card:hover {
-   box-shadow }`, `.box { padding }`) is never a utility. Mapping one to
-   another would be a guess, so it is unmapped: "a rule in a stylesheet
-   Tailwind did not generate". `framework` is always `tailwind`.
-5. Zero matches report “no generated utility sets padding: 24px”. For Tailwind
+   give `class-add` with `add` and a reason. Both actions tell the AI to edit
+   the class in the markup. For an add, match the full ordered set of
+   conditions, including named and unnamed containers and combined media
+   and container queries. Layers do not impose a query. For a swap, match
+   the enclosing layers too. At Attach recheck `container` and `nestedIn`
+   along with the other fields of the authored rule.
+5. Zero matches report “no generated utility sets padding: 24px”. For a swap
    append “Tailwind only ships classes your source uses, so either use an
    arbitrary value (the AI chooses the class) or a theme step”. For several,
    report “N utilities set that value (a, b, c); pick one” with the full count
    and up to five names. Duplicate declarations that make a class ambiguous
    also prevent a swap.
-6. A rule edit on a Tailwind utility (a rule in a Tailwind sheet) is always `unmapped`. Explain “editing the utility rule
-   .p-4 changes every element using it; change the class in the markup instead”.
+6. A rule edit on a proven Tailwind utility is always `unmapped`. Explain
+   “editing the utility rule .p-4 changes every element using it; change the
+   class in the markup instead”.
    A CSS module identified by its original selector and file is a module rule.
+
+Apply the same evidence check to the original class, every proposed class
+and the rule-edit warning. The framework is always `tailwind`. Accept any
+of the following evidence.
+
+- The rule is inside an `@layer utilities` block, including one inside
+  another layer. This identifies only the rules in that block.
+- The generated selector maps to a line in `sourcesContent` containing
+  `@tailwind utilities`, `@tailwind components`, or an `@import` of
+  `tailwindcss` or `tailwindcss/utilities` in single or double quotes.
+- In the absence of a map or explicit utilities layer, a sheet with a
+  `tailwindcss` banner or `--tw-*` declaration qualifies only when every
+  style rule has utility or base shape. A utility has one class and one
+  property (including its longhands), plus optional `--tw-*` declarations.
+  Base selectors include elements, `*`, `::before`, `::after`, `:root` and
+  `[type=…]`. Any other rule disqualifies the sheet from this fallback.
+
+Keep a mapped component location. Without proof or an original location,
+report “cannot tell whether .card is a Tailwind utility (no @layer utilities
+and no source map to the Tailwind directive)”. Before removing a class, scan
+all readable selectors for the same CSS identifier, including compound,
+descendant, nested and functional pseudo-class selectors. Report the first
+conflict and how many more there are. Removing the class would change those
+rules too.
 
 ### Original stylesheet locations
 
@@ -837,8 +861,8 @@ the page with same-origin credentials. Refuse other origins (“the stylesheet
 is on another origin”) and include the HTTP status on fetch failures. Use the
 last `/*# sourceMappingURL=… */` comment. Decode inline JSON data URLs
 (base64 or percent-encoded UTF-8), or resolve the URL against the stylesheet
-and fetch only on the same origin. Without a comment or utility mapping,
-report “the stylesheet has no source map (enable CSS source maps in dev: Vite
+and fetch only on the same origin. For rules without a map or a more
+specific utility explanation, report “the stylesheet has no source map (enable CSS source maps in dev: Vite
 css.devSourcemap: true)”. Cache parsed maps by href or style element, text
 length and hash, invalidating on any text change. Never cache element values.
 Refuse “source map larger than 5 MB”.
@@ -855,7 +879,10 @@ mapping at the rule on that line”.
 Join `sourceRoot` and the named source, stripping only a `webpack://<name>/`
 prefix and leading `./`. Report one-based `line` and `column`. Read the
 original `selector` from that position up to the opening brace in
-`sourcesContent`. A different selector in a `.module.css`, `.module.scss`,
+`sourcesContent`. Ignore block comments, line comments in SCSS and Less, and
+delimiters inside quoted strings. Preserve quoted selector values. Refuse
+empty selectors or text that crosses a rule boundary or includes a nesting
+reference. A different selector in a `.module.css`, `.module.scss`,
 `.module.sass` or `.module.less` file gives `module` with the generated selector
 in `generated`. Other locations give `sourcemap`. Without original content,
 classify by filename and omit the selector (“selector not in the map”).
@@ -865,7 +892,21 @@ classify by filename and omit the selector (“selector not in the map”).
 A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
 or “unmapped”. Hover for the reason. Both message formatters put one
 `source:` line after the change's `rule:` line, including for rule edits.
-The shared `source-map` and `rule-edit` fixtures define the exact wording.
+When several equally suitable token names match the new value, `token` is
+`{names, count}` with up to five names and the full count. Both formatters
+ask the AI to pick the name that fits this use. One match keeps the existing
+string and wording.
+
+For a block listing N elements, the number of other matches is
+`source.shared + 1 - N`. Omit the shared warning if none remain or the
+change is a class swap. For N greater than one, name the number outside
+the group and say “the user changed only the N selected elements”. Suggest
+editing the rule if all should change or giving the selected elements their
+own rule. Keep the single-element wording for one element. A document move
+has `source: null` and its own move instructions.
+
+The shared `source-map`, `grouped`, `grouped-tokens` and `rule-edit` fixtures
+define the exact wording.
 
 ## 12. Filter, transform and motion editors
 

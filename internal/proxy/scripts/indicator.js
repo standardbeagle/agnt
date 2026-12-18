@@ -3956,13 +3956,26 @@
     if (m.kind === 'class-swap' || m.kind === 'class-add') {
       var swap = m.kind === 'class-swap';
       var target = swap ? m.to : m.add;
-      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target + ' on this element' : 'add class ' + target) +
-        ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; .' + target +
-        ' sets ' + ch.property + ': ' + m.value + ')' + (swap ? '. Edit the class in the markup, not the stylesheet' : '');
+      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target : 'add class ' + target) +
+        ' on this element (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; .' + target +
+        ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
     return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line +
       (m.kind === 'module' ? ' (CSS module; generated class ' + m.generated + ')' : '') +
       ", from the stylesheet's source map";
+  }
+
+  function appendToken(lines, token) {
+    if (!token) return;
+    var prefix = '    token: the new value equals ';
+    if (typeof token === 'string') {
+      lines.push(prefix + 'var(' + token + '), a token named for this kind of property; write the token');
+    } else if (token.names && token.names.length > 1) {
+      var vars = token.names.map(function(name) { return 'var(' + name + ')'; });
+      var last = vars.pop();
+      lines.push(prefix + vars.join(', ') + ' and ' + last + ' (' + token.count +
+        ' tokens with this value); pick the one that names this use');
+    }
   }
 
   function appendGridAreas(lines, change) {
@@ -4016,9 +4029,7 @@
       } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
         lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
       }
-      if (sc.token) {
-        lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
-      }
+      appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       if (sc.tracksNote) {
         lines.push('    tracks: ' + sc.tracksNote);
@@ -4060,7 +4071,14 @@
       if (sc.sourceMap) lines.push(sourceLine(sc));
       // A class swap changes only this element (see overlay_format.go).
       if (sc.source && sc.source.selector && sc.source.shared > 0 && !(sc.sourceMap && sc.sourceMap.kind === 'class-swap')) {
-        lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
+        var n = d.elements && d.elements.length || 1;
+        var others = sc.source.shared + 1 - n;
+        if (n === 1) {
+          lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
+        } else if (others > 0) {
+          lines.push('    shared: that rule also styles ' + others + ' other element(s) that were not selected; the user changed only the ' +
+            n + ' selected elements. Edit the rule if all should change, or give the selected elements their own rule');
+        }
       }
     }
     if (d.reactProps && d.reactProps.component) {
@@ -4104,9 +4122,7 @@
     for (var ci = 0; ci < changes.length; ci++) {
       var sc = changes[ci];
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
-      if (sc.token) {
-        lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
-      }
+      appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       if (sc.tracksNote) {
         lines.push('    tracks: ' + sc.tracksNote);

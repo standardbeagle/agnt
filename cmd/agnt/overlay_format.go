@@ -1149,6 +1149,21 @@ func styleContainer(src *styleSource) string {
 	return " (inside " + src.Container + ")"
 }
 
+func tokenLine(ch styleChange) string {
+	const prefix = "    token: the new value equals "
+	if n := len(ch.TokenNames); n > 1 {
+		vars := make([]string, n)
+		for i, name := range ch.TokenNames {
+			vars[i] = "var(" + name + ")"
+		}
+		return fmt.Sprintf("%s%s and %s (%d tokens with this value); pick the one that names this use\n", prefix, strings.Join(vars[:n-1], ", "), vars[n-1], ch.TokenCount)
+	}
+	if ch.Token != "" {
+		return prefix + "var(" + ch.Token + "), a token named for this kind of property; write the token\n"
+	}
+	return ""
+}
+
 // sourceLine prints where the edit goes in the source (§11), or nothing.
 func sourceLine(ch styleChange) string {
 	m := ch.SourceMap
@@ -1160,17 +1175,16 @@ func sourceLine(ch styleChange) string {
 	case "unmapped":
 		return prefix + "unmapped: " + m.Reason + "\n"
 	case "class-swap", "class-add":
-		target, action, suffix := m.Add, "add class "+m.Add, ""
+		target, action := m.Add, "add class "+m.Add
 		if m.Kind == "class-swap" {
 			target = m.To
-			action = "swap class " + m.From + " → " + target + " on this element"
-			suffix = ". Edit the class in the markup, not the stylesheet"
+			action = "swap class " + m.From + " → " + target
 		}
 		framework := ""
 		if m.Framework == "tailwind" {
 			framework = "Tailwind "
 		}
-		return prefix + action + " (" + framework + "utility; ." + target + " sets " + ch.Property + ": " + m.Value + ")" + suffix + "\n"
+		return prefix + action + " on this element (" + framework + "utility; ." + target + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
 	default:
 		selector := m.Selector
 		if selector == "" {
@@ -1250,9 +1264,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
 			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
 		}
-		if ch.Token != "" {
-			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
-		}
+		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
@@ -1315,7 +1327,11 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		// should change" would contradict it.
 		swap := ch.SourceMap != nil && ch.SourceMap.Kind == "class-swap"
 		if src := ch.Source; src != nil && src.Selector != "" && src.Shared > 0 && !swap {
-			b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
+			if n := len(att.StyleElements); n <= 1 {
+				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
+			} else if others := src.Shared + 1 - n; others > 0 {
+				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s) that were not selected; the user changed only the %d selected elements. Edit the rule if all should change, or give the selected elements their own rule\n", others, n))
+			}
 		}
 	}
 	if att.ReactComponent != "" {
@@ -1391,9 +1407,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	}
 	for _, ch := range changes {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
-		if ch.Token != "" {
-			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
-		}
+		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))

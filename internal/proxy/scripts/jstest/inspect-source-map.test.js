@@ -8,12 +8,14 @@ afterEach(() => {
   rt?.close();
 });
 const utilities = String.raw`
+@layer utilities {
 .p-4{padding:1rem}.p-6{padding:1.5rem}
 .px-4{padding-left:1rem;padding-right:1rem}
 .p-\[13px\]{padding:13px}
 @media (min-width:768px){.md\:p-4{padding:1rem}.md\:p-6{padding:1.5rem}}
 .hover\:bg-blue-500:hover{--tw-bg-opacity:1;background-color:rgb(59 130 246/var(--tw-bg-opacity))}
 .hover\:bg-red:hover{--tw-bg-opacity:1;background-color:rgb(255 0 0/var(--tw-bg-opacity))}
+}
 .card{color:red;padding:2px}
 `;
 const raw = {version:3, names:[], sources:['./Button.module.css'], sourceRoot:'webpack://app/src',
@@ -64,11 +66,18 @@ it('supports URL-encoded index maps and section offsets', async () => {
 it.each([
   [sheet(inline(raw),'.x{padding:1px}.x{padding:2px}'), 'appears 2 times'],
   ['div.x{padding:1px}', 'css.devSourcemap'],
-  [sheet('https://elsewhere.test/file.map'), 'another origin'],
-  [sheet('data:application/json;base64,'+'A'.repeat(7000000)), 'larger than 5 MB']
+  [sheet('https://elsewhere.test/file.map'), 'another origin']
 ])('refuses ambiguous or unavailable source $#', async (css,reason) => {
   const {map} = await boot(css);
   expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining(reason)});
+});
+
+it('refuses an oversized inline map before decoding it', async () => {
+  const {win,map} = await boot('.x{padding:2px}');
+  // Exercise the same data URL limit without parsing 7 MB of HTML in jsdom.
+  Object.defineProperty(win.document.querySelector('#css').sheet,'href',{value:'http://proxy.test/app.css'});
+  win.fetch = vi.fn(async () => ({ok:true,text:async () => sheet('data:application/json;base64,'+'A'.repeat(7000000))}));
+  expect(await map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('larger than 5 MB')});
 });
 
 it('resolves relative links against the sheet URL and reports HTTP errors', async () => {
@@ -81,7 +90,7 @@ it('resolves relative links against the sheet URL and reports HTTP errors', asyn
 });
 
 it('matches generated classes, scopes, escaped brackets and exact tokens', async () => {
-  const {map,el} = await boot(utilities+'.token{padding:var(--gap)}','p-4');
+  const {map,el} = await boot(utilities+'@layer utilities{.token{padding:var(--gap)}}','p-4');
   expect(map()).toMatchObject({kind:'class-swap',framework:'tailwind',from:'p-4',to:'p-6',value:'1.5rem'});
   expect(map('padding','13px').to).toBe('p-[13px]');
   expect(map('padding','var(--gap)').to).toBe('token');
@@ -101,9 +110,9 @@ it('matches generated classes, scopes, escaped brackets and exact tokens', async
 });
 
 it('lists ties and warns when the rule itself is edited', async () => {
-  const {map,api,win} = await boot(utilities+'.other{padding:24px}', 'p-4');
+  const {map,api,win} = await boot(utilities+'@layer utilities{.other{padding:24px}}', 'p-4');
   expect(map().reason).toContain('2 utilities set that value (p-6, other)');
-  const rule = win.document.querySelector('#css').sheet.cssRules[0];
+  const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0];
   expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule .p-4');
 });
 
@@ -162,7 +171,7 @@ it('a one-declaration rule in a stylesheet Tailwind did not generate is never a 
   se.editProperty('padding','20px');
   const m = se.attachChanges().changes[0].sourceMap;
   expect(m.kind).toBe('unmapped');
-  expect(m.reason).toContain('Tailwind did not generate');
+  expect(m.reason).toContain('cannot tell whether .card is a Tailwind utility');
 });
 
 it('rejects different priority, uses element em units, and detects the banner', async () => {
@@ -191,4 +200,85 @@ it('flushes a pending Attach once on navigation', async () => {
   await done;
   expect(attached).toHaveLength(1);
   expect(attached[0].changes[0].sourceMap.reason).toBe('the source map was still loading');
+});
+
+const pair = '.p-4{padding:1rem}.p-6{padding:1.5rem}';
+const layer = '@layer utilities{' + pair + '}';
+
+it('rejects mixed globals.css components as sources, targets and rule warnings', async () => {
+  const {map,api,win,el} = await boot('/*! tailwindcss */*{--tw-ring:0}' + pair +
+    '.header{display:flex;color:red}.card{padding:1rem}.featured{padding:1.5rem}', 'card');
+  expect(map()).toEqual({kind:'unmapped',reason:'cannot tell whether .card is a Tailwind utility (no @layer utilities and no source map to the Tailwind directive)'});
+  const rules = win.document.querySelector('#css').sheet.cssRules;
+  expect(api.batch()({rule:rules[4],property:'padding'}).reason).not.toContain('editing the utility');
+  el.className = '';
+  expect(map().kind).toBe('unmapped');
+});
+
+it('recognizes v4 utilities nested in a layer without granting the rest of globals.css provenance', async () => {
+  const {map,api,win} = await boot('/*! tailwindcss */@layer app{' + layer + '}.featured{padding:1.5rem}', 'p-4');
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0].cssRules[0];
+  expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule .p-4');
+});
+
+it.each(['@tailwind utilities;', '@tailwind components;', '@import "tailwindcss";', "@import 'tailwindcss';", '@import "tailwindcss/utilities";'])('uses a mapping to %s for both classes', async directive => {
+  const m = {...raw, sources:['globals.css'], sourcesContent:[directive+'\n.featured { padding:1.5rem }'], mappings:'AAAA;AACA'};
+  const {map,api,win,el} = await boot(sheet(inline(m),pair+'\n.featured{padding:1.5rem}'), 'p-4');
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  const rule = win.document.querySelector('#css').sheet.cssRules[0];
+  expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule');
+  el.className = '';
+  expect(map()).toMatchObject({kind:'class-add',add:'p-6'});
+});
+
+it.each(['.p-4.foo', '.group:hover .p-4', ':is(.p-4)', ':has(.p-4)', '.p-4:hover'])('refuses to remove a class also used by %s', async selector => {
+  const {map} = await boot(layer+'</style><style>'+selector+'{color:red}.p-4.bar{display:block}', 'p-4');
+  expect(map()).toEqual({kind:'unmapped',reason:'p-4 is also used by '+selector+' (and 1 more); swapping it would change that rule too'});
+});
+
+it('compares complete CSS identifiers when looking for other uses', async () => {
+  const {map} = await boot(layer+'.p-40{color:blue}[title=".p-4"]{color:red}', 'p-4');
+  expect(map().to).toBe('p-6');
+});
+
+it('never adds an unscoped class for a container edit', async () => {
+  const {map} = await boot('/*! tailwindcss */'+pair);
+  expect(map('padding','24px','@container card (width > 10px)').kind).toBe('unmapped');
+});
+
+it('matches the exact named, unnamed and combined container scope', async () => {
+  const named = '@container card (width > 10px)', unnamed = '@container (width > 10px)', media = '@media (width > 20px)';
+  const {map} = await boot('/*! tailwindcss */.base{padding:24px}'+named+'{.named{padding:24px}}'+
+    unnamed+'{.unnamed{padding:24px}}'+media+'{'+named+'{.combined{padding:24px}}}');
+  for (const [scope,add] of [['inline','base'],[named,'named'],[unnamed,'unnamed'],[media+' '+named,'combined']]) {
+    expect(map('padding','24px',scope)).toMatchObject({kind:'class-add',add});
+  }
+});
+
+it.each(['container','nestedIn'])('detects a stale %s at Attach', async field => {
+  const {api,se,el} = await boot('/*! tailwindcss */'+pair,'p-4');
+  const source = {...se.authoredSource(el,'padding','','inline'), [field]:'old'};
+  expect(api.batch()({property:'padding',scope:'inline',current:'24px',source},el).reason).toContain('authored rule changed');
+});
+
+it.each(['scss','less'])('masks comments and quoted braces in original %s selectors', async ext => {
+  const content = '/* .wrong { */ // .also-wrong {\n.real[data-x="{;"] /* } */ { padding:2px }';
+  const {map} = await boot(sheet(inline({...raw,sources:['app.'+ext],sourcesContent:[content],mappings:'AAAA'})));
+  expect(map().selector).toBe('.real[data-x="{;"]');
+});
+
+it.each(['/* only */ {', '.outer\n  & .inner {', '/* .fake { */ ; .inner {'])('rejects an ambiguous original selector %s', async content => {
+  const {map} = await boot(sheet(inline({...raw,sourcesContent:[content],mappings:'AAAA'})));
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('original selector')});
+});
+
+it('reports a conflicting selector even when it makes the same sheet mixed', async () => {
+  const {map} = await boot('/*! tailwindcss */'+pair+'.p-4.hot{color:red}', 'p-4');
+  expect(map().reason).toBe('p-4 is also used by .p-4.hot; swapping it would change that rule too');
+});
+
+it('allows preflight selectors and shorthand expansions in a utility-only sheet', async () => {
+  const {map} = await boot('*,::before,::after{--tw-x:0}:root,html,body,[type="text"]{color:red;margin:0}'+pair,'p-4');
+  expect(map()).toMatchObject({kind:'class-swap',from:'p-4',to:'p-6'});
 });

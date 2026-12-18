@@ -115,12 +115,19 @@
       var result = { kind: 'sourcemap', file: path, line: hit.line + 1, column: hit.column + 1 };
       var content = m.sourcesContent && m.sourcesContent[hit.index];
       if (typeof content === 'string') {
-        var rows = content.split(/\r\n?|\n/);
-        if (hit.line >= rows.length || hit.column > rows[hit.line].length) return miss('the original selector could not be read');
-        rows[hit.line] = rows[hit.line].slice(hit.column);
-        var match = /^\s*([^;{}]+)\{/.exec(rows.slice(hit.line).join('\n'));
-        if (!match || !match[1].trim()) return miss('the original selector could not be read');
-        result.selector = match[1].trim().replace(/[\r\n]+/g, ' ');
+        // Mask the entire file first: the mapping may follow a multiline comment.
+        var lineComments = /\.(scss|less)$/i.test(path);
+        var rows = mask(content, null, true, lineComments).split(/\r\n?|\n/);
+        var row = rows[hit.line], unreadable = 'the original selector could not be read';
+        if (row === undefined || hit.column > row.length) return miss(unreadable);
+        if (/^\s*@(?:tailwind\s+(?:utilities|components)|import\s+(["'])tailwindcss(?:\/utilities)?\1)\s*;?\s*$/.test(row)) {
+          return { kind: 'directive' };
+        }
+        rows[hit.line] = row.slice(hit.column);
+        var tail = rows.slice(hit.line).join('\n');
+        var match = /^([^;{}]+)\{/.exec(mask(tail));
+        if (!match || !match[1].trim() || /[&@]/.test(match[1]) || /^\s*["']/.test(tail)) return miss(unreadable);
+        result.selector = tail.slice(0, match[1].length).trim().replace(/[\r\n]+/g, ' ');
       }
       if (/\.module\.(css|scss|sass|less)$/.test(path) && result.selector !== selector) {
         result.kind = 'module';
@@ -129,8 +136,11 @@
       return result;
     }
 
-    function mask(text, comment, keepStrings) {
-      return text.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, function(t) {
+    function mask(text, comment, keepStrings, lineComments) {
+      var pattern = lineComments ?
+        /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g :
+        /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+      return text.replace(pattern, function(t) {
         if (t[0] !== '/') return keepStrings ? t : t.replace(/[^\r\n]/g, '_');
         if (comment) comment(t);
         return t.replace(/[^\r\n]/g, ' ');
@@ -243,43 +253,105 @@
       });
     }
 
+    function utilityShape(ctx) {
+      if (ctx.parentSelector) return false;
+      var sel = ctx.writtenSelector;
+      if (!single(sel, '')) {
+        return sel.split(',').every(function(part) {
+          return /^(?:[a-z][\w-]*|\*|::?before|::?after|:root|\[type\s*=\s*[^\]]+\])$/i.test(part.trim());
+        });
+      }
+      var style = ctx.rule.style, props = [];
+      for (var i = 0; i < style.length; i++) {
+        if (style[i].indexOf('--tw-') !== 0) props.push(style[i]);
+      }
+      if (!props.length || props[0].indexOf('--') === 0) return false;
+      return props.length === 1 || [props[0]].concat(host.shorthands(props[0])).some(function(prop) {
+        var allowed = host.longhands[prop] || [];
+        return props.every(function(k) { return k === prop || allowed.indexOf(k) >= 0; });
+      });
+    }
+
+    function references(selector, name) {
+      // Consume escapes as a unit so an escaped dot never starts a class.
+      var tokens = mask(selector).match(/\\(?:[\da-f]{1,6}\s?|.)|\.(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|.))+/gi) || [];
+      return tokens.some(function(token) { return single(token, '') === name; });
+    }
+
+    function otherUse(rules, from, name) {
+      var others = rules.filter(function(ctx) {
+        return ctx !== from && references(ctx.resolvedSelector, name);
+      });
+      if (others.length) return miss(name + ' is also used by ' + others[0].resolvedSelector +
+        (others.length > 1 ? ' (and ' + (others.length - 1) + ' more)' : '') + '; swapping it would change that rule too');
+    }
+
     function batch() {
-      // twSheets: the sheets Tailwind generated, known by a --tw-* declaration
-      // or a tailwindcss banner comment. Only a rule in one of them is a
-      // utility class; a one-declaration component rule (.card:hover) is not.
-      var rules = [], byRule = new Map(), texts = new Map(), tw = false, banners, twSheets = [];
-      var sheets = host.sheets();
+      var rules = [], byRule = new Map(), sheets = new Map(), locations = new Map();
       host.walk(function(ctx) {
         rules.push(ctx);
         byRule.set(ctx.rule, ctx);
-        if (sheets.indexOf(ctx.sheet) < 0) sheets.push(ctx.sheet);
+        var info = sheets.get(ctx.sheet);
+        if (!info) {
+          info = { pure: true, marker: false };
+          sheets.set(ctx.sheet, info);
+        }
+        ctx.utilities = ctx.conditions.some(function(c) { return c.kind === 'layer' && c.label === '@layer utilities'; });
+        // An explicit utilities layer identifies its own rules only.
+        if (info.pure && (ctx.utilities || !utilityShape(ctx))) info.pure = false;
         var style = ctx.rule.style;
-        for (var i = 0; i < style.length; i++) {
-          if (/^--tw-/.test(style[i])) {
-            tw = true;
-            if (twSheets.indexOf(ctx.sheet) < 0) twSheets.push(ctx.sheet);
-            break;
-          }
+        for (var i = 0; !info.marker && i < style.length; i++) {
+          if (/^--tw-/.test(style[i])) info.marker = true;
         }
       });
 
-      function sheetText(sheet) {
-        if (!texts.has(sheet)) {
+      // Read each sheet once per batch. Only look up mappings for the
+      // edited rule and candidates whose declarations actually match.
+      function locationFor(ctx) {
+        if (locations.has(ctx)) return locations.get(ctx);
+        var sheet = ctx.sheet, info = sheets.get(sheet);
+        if (!info.loaded) {
           var node = owner(sheet);
-          texts.set(sheet, sheet.href ? fetchText(local(sheet.href, document.baseURI), false) : node && node.textContent || '');
+          var text = sheet.href ? fetchText(local(sheet.href, document.baseURI), false) : node && node.textContent || '';
+          info.loaded = then(text, function(css) {
+            var url;
+            mask(css, function(t) {
+              if (/\btailwindcss\b/i.test(t)) info.marker = true;
+              var match = /^\/\*#\s*sourceMappingURL\s*=\s*(\S+?)\s*\*\/$/.exec(t);
+              if (match) url = match[1];
+            });
+            info.css = css;
+            if (!url) return true;
+            return then(parsed(sheet.href || node, css, url, sheet.href || document.baseURI), function(m) {
+              info.map = m;
+              return true;
+            });
+          });
         }
-        return texts.get(sheet);
+        var result = then(info.loaded, function() {
+          if (info.map) return original(info.map, info.css, ctx.writtenSelector);
+          return null;
+        });
+        locations.set(ctx, result);
+        return result;
+      }
+
+      function proven(ctx, mapped) {
+        var info = sheets.get(ctx.sheet);
+        if (mapped && mapped.kind === 'module') return false;
+        return ctx.utilities || (mapped ? mapped.kind === 'directive' : info.marker && info.pure);
+      }
+
+      function contextOf(ctx) {
+        return ctx.conditions.filter(function(c) { return c.kind !== 'layer'; })
+          .map(function(c) { return c.label; }).join(' ');
       }
 
       function utility(ch, el, from, pseudo) {
         var prop = ch.property, source = ch.source || {};
-        var context = from ? from.conditionText : ch.scope && ch.scope.indexOf('@media ') === 0 ? ch.scope : '';
+        var context = from ? from.conditionText : /^@(media|container) /.test(ch.scope) ? ch.scope : '';
         var name = from && single(from.writtenSelector, pseudo);
         var reason = 'the value comes from ' + source.selector + ', not a single utility class';
-        if (from && twSheets.indexOf(from.sheet) < 0) {
-          return miss('the value comes from ' + source.selector + ', a rule in a stylesheet Tailwind did not generate');
-        }
-        if (!from && !twSheets.length) return miss('no rule sets ' + prop + ' and the page has no Tailwind stylesheet');
         if (from) {
           if (!name || from.parentSelector || !el.classList.contains(name)) return miss(reason);
           if (source.via) return miss(name + (/^(padding|margin)$/.test(source.via) ? ' sets all four sides' :
@@ -291,57 +363,38 @@
         rules.forEach(function(ctx) {
           var style = ctx.rule.style;
           var cls = single(ctx.writtenSelector, pseudo);
-          if (!cls || ctx.parentSelector || twSheets.indexOf(ctx.sheet) < 0) return;
+          if (!cls || ctx.parentSelector) return;
           if (!from && el.classList.contains(cls) && (style.getPropertyValue(prop) ||
               host.shorthands(prop).concat(host.longhands[prop] || []).some(function(k) {
                 return style.getPropertyValue(k);
               }))) existing = true;
           var media = ctx.sheet.media && ctx.sheet.media.mediaText || '';
           var fromMedia = from && from.sheet.media && from.sheet.media.mediaText || '';
-          if (ctx.conditionText !== context || media !== fromMedia) return;
+          if ((from ? ctx.conditionText : contextOf(ctx)) !== context || media !== fromMedia) return;
           candidates[cls] = (candidates[cls] || 0) + 1;
           if (cls === name || el.classList.contains(cls) || !atomic(style, prop) ||
               (style.getPropertyPriority(prop) === 'important') !== !!source.important) return;
           var value = style.getPropertyValue(prop).trim();
-          if (normalized(el, prop, value, style) === wanted) matches.push({ name: cls, value: value });
+          if (normalized(el, prop, value, style) === wanted) matches.push({ ctx: ctx, name: cls, value: value });
         });
         if (existing) return miss('an existing class already sets ' + prop);
         if (name && candidates[name] !== 1) return miss('several rules set styles for ' + name);
-        if (!matches.length) return miss('no generated utility sets ' + prop + ': ' + ch.current +
-          (tw ? '; Tailwind only ships classes your source uses, so either use an arbitrary value (the AI chooses the class) or a theme step' : ''));
-        if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
-          matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
-        var target = matches[0];
-        if (candidates[target.name] !== 1) return miss('several rules set styles for ' + target.name);
-        var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
-          classes: Array.prototype.slice.call(el.classList), value: target.value };
-        if (from) { result.from = name; result.to = target.name; }
-        else { result.add = target.name; result.reason = 'no class sets ' + prop; }
-        return result;
-      }
-
-      function classify(fn) {
-        if (banners) return banners.then(fn);
-        var pending = [];
-        sheets.forEach(function(sheet) {
-          if (twSheets.indexOf(sheet) >= 0) return;
-          function banner(css) {
-            mask(css, function(comment) {
-              if (/\btailwindcss\b/i.test(comment)) {
-                tw = true;
-                if (twSheets.indexOf(sheet) < 0) twSheets.push(sheet);
-              }
-            });
-          }
-          try {
-            var text = sheetText(sheet);
-            if (text.then) pending.push(text.then(banner, function() { /* no readable banner */ }));
-            else banner(text);
-          } catch (e) { /* cross-origin sheets cannot provide a banner */ }
-        });
-        if (!pending.length) return fn();
-        banners = Promise.all(pending);
-        return banners.then(fn);
+        var pending = matches.map(function(m) { return locationFor(m.ctx); });
+        function choose(mapped) {
+          matches = matches.filter(function(m, i) { return proven(m.ctx, mapped[i]); });
+          if (!matches.length) return miss('no generated utility sets ' + prop + ': ' + ch.current +
+            (from ? '; Tailwind only ships classes your source uses, so either use an arbitrary value (the AI chooses the class) or a theme step' : ''));
+          if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
+            matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
+          var target = matches[0];
+          if (candidates[target.name] !== 1) return miss('several rules set styles for ' + target.name);
+          var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
+            classes: Array.prototype.slice.call(el.classList), value: target.value };
+          if (from) { result.from = name; result.to = target.name; }
+          else { result.add = target.name; result.reason = 'no class sets ' + prop; }
+          return result;
+        }
+        return pending.some(function(m) { return m && m.then; }) ? Promise.all(pending).then(choose) : choose(pending);
       }
 
       function mapChange(ch, el) {
@@ -354,8 +407,9 @@
           if (source.base) return miss('there is no rule for the edited scope');
           if (!source.selector && !source.none) return miss('the authored rule is unavailable');
           var live = host.authored(el, ch.property, '', ch.scope === 'inline' ? '' : ch.scope);
-          if (source.none && live.none) return classify(function() { return utility(ch, el, null, pseudo); });
+          if (source.none && live.none) return utility(ch, el, null, pseudo);
           if (!live._rule || live.selector !== source.selector || live.media !== source.media ||
+              live.container !== source.container || live.nestedIn !== source.nestedIn ||
               live.sheet !== source.sheet || live.value !== source.value || live.important !== source.important ||
               live.via !== source.via) return miss('the authored rule changed or is unavailable');
           rule = live._rule;
@@ -363,40 +417,24 @@
         var ctx = byRule.get(rule);
         if (!ctx) return miss('the authored rule is unavailable');
         var selector = ctx.writtenSelector;
-        // A rule edit on a Tailwind utility; known only once the sheets'
-        // banners are read, so it is a function, called inside classify.
-        function utilityRule() {
-          return !!ch.rule && twSheets.indexOf(ctx.sheet) >= 0 && !ctx.parentSelector &&
-            !!single(selector, pseudo) && atomic(rule.style, ch.property);
-        }
-        function ruleWarning() {
-          return miss('editing the utility rule ' + selector + ' changes every element using it; change the class in the markup instead');
-        }
-        return then(sheetText(ctx.sheet), function(css) {
-          var url;
-          mask(css, function(t) {
-            var match = /^\/\*#\s*sourceMappingURL\s*=\s*(\S+?)\s*\*\/$/.exec(t);
-            if (match) url = match[1];
-          });
-          if (url) {
-            var map = parsed(ctx.sheet.href || owner(ctx.sheet), css, url, ctx.sheet.href || document.baseURI);
-            return then(map, function(m) {
-              var mapped = original(m, css, selector);
-              if (mapped.kind === 'module') return mapped;
-              if (ch.rule) return classify(function() { return utilityRule() ? ruleWarning() : mapped; });
-              if (!ch.rule && mapped.kind === 'sourcemap' && !ctx.parentSelector &&
-                  single(selector, pseudo) && atomic(rule.style, ch.property)) {
-                return classify(function() {
-                  var swap = utility(ch, el, ctx, pseudo);
-                  return swap.kind === 'class-swap' ? swap : mapped;
-                });
-              }
-              return mapped;
-            });
+        return then(locationFor(ctx), function(mapped) {
+          if (mapped && mapped.kind === 'module') return mapped;
+          var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
+          if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
+          var evidence = proven(ctx, mapped);
+          if (!ch.rule && (evidence || (!mapped && sheets.get(ctx.sheet).marker)) && atomic(rule.style, ch.property)) {
+            var conflict = otherUse(rules, ctx, single(selector, pseudo));
+            if (conflict) return conflict;
           }
-          if (ctx.parentSelector || !single(selector, pseudo)) return miss(noMap);
-          if (ch.rule) return classify(function() { return utilityRule() ? ruleWarning() : miss(noMap); });
-          return classify(function() { return utility(ch, el, ctx, pseudo); });
+          if (!evidence) {
+            if (mapped || ch.rule) return fallback;
+            if (!atomic(rule.style, ch.property)) return miss('the value comes from ' + selector + ', not a single utility class');
+            return miss('cannot tell whether ' + selector +
+              ' is a Tailwind utility (no @layer utilities and no source map to the Tailwind directive)');
+          }
+          if (!ch.rule) return utility(ch, el, ctx, pseudo);
+          if (!atomic(rule.style, ch.property)) return fallback;
+          return miss('editing the utility rule ' + selector + ' changes every element using it; change the class in the markup instead');
         });
       }
       function failed(err) { return miss(err.message || 'source mapping failed'); }

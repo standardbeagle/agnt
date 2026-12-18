@@ -39,6 +39,14 @@ it('uses stylesheet order even for React flex lists, including repeated moves', 
   expect(win.getComputedStyle(a).order).toBe(original);
 });
 
+it('omits the unrelated order rule from a layout move', async () => {
+  const { win, se, layout, a, parent } = await open();
+  win.document.head.appendChild(win.document.createElement('style')).textContent = '#a{order:3}';
+  expect(se.authoredSourceFor(a, 'order').selector).toBe('#a');
+  layout.move(a, parent, null);
+  expect(se.attachChanges().changes[0]).toMatchObject({property:'dom-position', source:null});
+});
+
 it('previews a plain list with a copy and leaves the original in place', async () => {
   const { root, el, se, layout, a, parent, next } = await open();
   layout.move(a, parent, null);

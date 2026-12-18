@@ -677,7 +677,9 @@ type styleChange struct {
 	Original string `json:"original"`
 	Current  string `json:"current"`
 	// Token is the CSS custom property whose value equals Current ("--ink").
-	Token string `json:"token"`
+	Token      string `json:"token"`
+	TokenNames []string
+	TokenCount int
 	// LayersOff holds shadow layers the user turned off, with their position among all layers.
 	LayersOff []offLayer `json:"layersOff,omitempty"`
 	// TracksNote records when editing one track inside a repeat() wrote the repeat out in full.
@@ -858,6 +860,16 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			FixedNote:             getStr(cm, "fixedNote"),
 			OverridesRuleEdit:     getStr(cm, "overridesRuleEdit"),
 			OverridesRuleSelector: getStr(cm, "overridesRuleSelector"),
+		}
+		if tie, ok := cm["token"].(map[string]interface{}); ok {
+			names, _ := tie["names"].([]interface{})
+			for _, name := range names {
+				if str, ok := name.(string); ok {
+					sc.TokenNames = append(sc.TokenNames, str)
+				}
+			}
+			count, _ := tie["count"].(float64)
+			sc.TokenCount = int(count)
 		}
 		if m, ok := cm["sourceMap"].(map[string]interface{}); ok {
 			var sm styleSourceMap

@@ -6,7 +6,7 @@ style-edit: #c1 (+2 more)
   padding: 4px → 20px (inline)
     token: the new value equals var(--space-5), a token named for this kind of property; write the token
     rule: .card in /styles.css sets padding: 4px
-    shared: that rule also styles 5 other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule
+    shared: that rule also styles 3 other element(s) that were not selected; the user changed only the 3 selected elements. Edit the rule if all should change, or give the selected elements their own rule
   width: auto → 240px (inline), resized with the handles
     was auto; now a fixed 240px
     rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element

@@ -3649,8 +3649,6 @@
     return sel;
   }
 
-  // tokenFor names the design token (CSS custom property in scope on the
-  // element) whose value equals `value`, or ''.
   // Name hints per property family: a 16px padding should match
   // --space-4, not --font-base, when both are 16px.
   var TOKEN_HINTS = [
@@ -3670,6 +3668,7 @@
   // element) whose value equals `value` and fits the property: a colour
   // property only takes a colour token, and a name that suits the property
   // (--space-4 for padding) wins over one that only shares the value.
+  // Ties carry up to five names and the total, never an arbitrary winner.
   function tokenFor(element, value, property) {
     if (!element || !value || /var\(/.test(value)) return '';
     var want = normalizeTokenValue(value);
@@ -3681,17 +3680,20 @@
     for (var h = 0; property && h < TOKEN_HINTS.length; h++) {
       if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
     }
-    var best = '', bestScore = -1;
+    var names = [], count = 0, bestScore = -1;
     for (var i = 0; i < vars.length; i++) {
       if (normalizeTokenValue(vars[i].value) !== want) continue;
       if (isColorProp !== looksLikeColor(vars[i].value)) continue;
       var score = hint && hint.test(vars[i].name) ? 1 : 0;
-      if (score > bestScore) { best = vars[i].name; bestScore = score; }
+      if (score < bestScore) continue;
+      if (score > bestScore) { names = []; count = 0; bestScore = score; }
+      count++;
+      if (names.length < 5) names.push(vars[i].name);
     }
     // A length token whose name says nothing about this property is a
     // coincidence of value, not a match.
-    if (best && !isColorProp && hint && bestScore === 0) return '';
-    return best;
+    if (!isColorProp && hint && bestScore === 0) return '';
+    return count > 1 ? { names: names, count: count } : names[0] || '';
   }
 
   // elementContext: what a coding assistant greps for to find the element.
@@ -19992,7 +19994,7 @@
       ch.resize || '',
       ch.kind || '',
       ch.fixedNote || '',
-      ch.token || '',
+      JSON.stringify(ch.token || ''),
       ch.fontNote || '',
       ch.tracksNote || '',
       ch.seenAt ? String(ch.seenAt) : '',

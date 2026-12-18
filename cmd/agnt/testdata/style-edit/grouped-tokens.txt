@@ -1,0 +1,8 @@
+style-edit: #a (+1 more)
+  elements (2 of 4 selected):
+    #a <div id="a">
+    #b <div id="b">
+  gap: 4px → 8px (inline)
+    token: the new value equals var(--gap) and var(--space-2) (2 tokens with this value); pick the one that names this use
+    rule: .row sets gap: 4px
+    shared: that rule also styles 1 other element(s) that were not selected; the user changed only the 2 selected elements. Edit the rule if all should change, or give the selected elements their own rule

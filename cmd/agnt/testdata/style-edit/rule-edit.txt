@@ -5,6 +5,6 @@ style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
   padding: 4px → 20px
-    token: the new value equals var(--space-5), a token named for this kind of property; write the token
+    token: the new value equals var(--space-5), var(--pad) and var(--spacing) (3 tokens with this value); pick the one that names this use
     rule: .card in /styles.css sets padding: 4px
     source: .card in src/styles/cards.scss:40, from the stylesheet's source map

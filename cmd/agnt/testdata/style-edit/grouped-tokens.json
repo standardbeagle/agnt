@@ -1,0 +1,11 @@
+{
+  "type": "style-edit",
+  "selector": "#a (+1 more)",
+  "selection": {"selected": 4},
+  "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
+  "changes": [{
+    "property":"gap", "original":"4px", "current":"8px",
+    "token":{"names":["--gap","--space-2"],"count":2},
+    "source":{"selector":".row","value":"4px","shared":2}
+  }]
+}

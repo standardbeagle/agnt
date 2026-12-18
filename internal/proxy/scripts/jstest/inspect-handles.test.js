@@ -877,6 +877,18 @@ describe('Inspect: round-3 fixes', () => {
     expect(t.se.tokenFor(t.el('a'), '20px', 'font-size')).toBe('');
   });
 
+  it('keeps tied token names and the full count on the queued change', async () => {
+    const t = await boot();
+    const el = t.el('a');
+    el.style.setProperty('--font-base', '21px');
+    for (let i = 1; i <= 6; i++) el.style.setProperty('--space-' + i, '21px');
+    t.se.open(el);
+    t.se.editProperty('padding', '21px');
+    expect(t.se.attachChanges().changes[0].token).toEqual({
+      names: ['--space-1', '--space-2', '--space-3', '--space-4', '--space-5'], count: 6
+    });
+  });
+
   it('a breakpoint edit names the rule inside that @media', async () => {
     const t = await boot();
     const src = t.se.authoredSource(t.el('a'), 'padding', '', '@media (max-width: 767px)');

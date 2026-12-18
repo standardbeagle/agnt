@@ -278,12 +278,24 @@ style-edit: html > body > main > section > h1
 
 Inspect shows a source hint below each changed property. If you change
 padding from 16px to 24px, for example, your AI might see a suggestion to
-swap `p-4` for `p-6` in the markup. Inspect suggests a class only for
-Tailwind: the rule must be in a stylesheet Tailwind generated (it carries
-Tailwind's `--tw-*` variables or its banner comment), and the new class must
-be one the page already generated that matches the edit exactly, including
-any hover state or breakpoint. A one-property rule in your own CSS, such as
-`.card:hover { box-shadow: … }`, is never treated as a utility class.
+swap `p-4` for `p-6` in the markup. Inspect checks both classes. Each rule must be
+inside `@layer utilities`, map to a Tailwind directive or import, or come
+from a sheet that looks entirely like Tailwind output. That last check
+requires a Tailwind banner or `--tw-*` variable and only base rules or
+single-class rules for one property. A component with several properties
+in the same sheet rules out that fallback.
+
+The new class must already exist and match the value, state, media queries
+and container queries, including container names and nested conditions.
+Inspect checks other readable selectors before suggesting a swap. If
+`.p-4.featured` or `:has(.p-4)` also uses `p-4`, the hint names the
+conflicting selector and explains why removing the class would affect it.
+
+When several suitable design tokens equal the new value, your AI sees up
+to five names and the total count so it can choose the name that fits.
+For a group edit, the shared-rule warning counts the other elements outside
+the group and says how many selected elements you changed. It suggests
+giving those elements their own rule if the others should stay as they are.
 
 If your build emits CSS source maps, Inspect can point to the original
 selector, file and line, even when CSS Modules changed the class name.
