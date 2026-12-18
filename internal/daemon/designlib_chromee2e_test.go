@@ -153,6 +153,10 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 		refusedLogout = refusedLogout || strings.HasSuffix(b, "/logout")
 	}
 	assert.True(t, refusedLogout, "the redirect to /logout was not refused: %v", s.Crawl.Blocked)
+	// agnt's own routes are answered by the proxy and are never refusals.
+	for _, b := range s.Crawl.Blocked {
+		assert.NotContains(t, b, "/__devtool", "agnt's own route was refused: %v", s.Crawl.Blocked)
+	}
 	// 1rem resolves to the 16px spacing token: the site's name for it.
 	for _, sp := range s.Spacing {
 		if sp.Value == "16px" {

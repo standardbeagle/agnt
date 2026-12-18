@@ -24,11 +24,13 @@ import (
 	"github.com/standardbeagle/agnt/internal/chromedp"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
+	"github.com/standardbeagle/agnt/internal/proxy"
 )
 
 type crawlGuard struct {
 	mode            crawlsafe.State
 	origins         map[string]bool
+	proxyOrigin     string
 	blocked         func(string)
 	stop            func(string)
 	documentRefused func()
@@ -60,7 +62,7 @@ func crawlOrigin(raw string) string {
 
 func guardedCrawl(base string, blocked, stop func(string)) *crawlGuard {
 	origin := crawlOrigin(base)
-	return &crawlGuard{mode: crawlsafe.Guarded, origins: map[string]bool{origin: true}, blocked: blocked, stop: stop}
+	return &crawlGuard{mode: crawlsafe.Guarded, origins: map[string]bool{origin: true}, proxyOrigin: origin, blocked: blocked, stop: stop}
 }
 
 // Only construct this mode after verification, with B2's API origins.
@@ -100,6 +102,16 @@ func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 		}
 	}
 	allowed := origin != "" && g.origins[origin]
+	// agnt's own routes on the proxy origin (its beacon, bundle, outbox,
+	// mocks, design library, dev-oidc) are answered by the proxy and never
+	// reach the app, so a POST there cannot change the app's state. Only the
+	// exact routes the proxy's mux serves qualify (proxy.ServedByProxy): an
+	// unregistered /__devtool... path still falls through to the app.
+	if allowed && g.mode == crawlsafe.Guarded && origin == g.proxyOrigin {
+		if u, err := url.Parse(raw); err == nil && proxy.ServedByProxy(u.Path) {
+			return true, ""
+		}
+	}
 	if allowed && g.mode == crawlsafe.Guarded {
 		allowed = method == "GET" || method == "HEAD" || method == "OPTIONS"
 		if document {

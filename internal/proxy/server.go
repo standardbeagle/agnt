@@ -1407,3 +1407,20 @@ func (ps *ProxyServer) upstreamDialer(originalDialContext upstreamDialFunc) upst
 		return originalDialContext(ctx, network, addr)
 	}
 }
+
+// ServedByProxy reports whether the proxy answers path itself, on its own mux
+// (server.go), so a request to it never reaches the app. It is narrower than
+// IsAgntRoute: an unregistered /__devtool... or /__agnt/... path falls
+// through to the app. Keep in step with the mux.
+func ServedByProxy(path string) bool {
+	switch path {
+	case "/__devtool_metrics", beaconPath, "/__devtool_axe", "/__devtool_html2canvas", "/__devtool_impeccable":
+		return true
+	}
+	for _, prefix := range []string{"/__devtool/", outboxPrefix, mocksPrefix, designlib.ViewPath, devoidc.Prefix + "/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
