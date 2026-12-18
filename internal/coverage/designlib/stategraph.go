@@ -72,6 +72,8 @@ func (a Assignment) FitsEvidence() bool {
 }
 
 type ExampleIdentity struct {
+	Persona  string `json:"persona,omitempty"`
+	Fixture  string `json:"fixture,omitempty"`
 	Route    string `json:"route"`
 	Selector string `json:"selector"`
 	Family   string `json:"family"`
@@ -182,11 +184,11 @@ func (g *StateGraph) SkipBudget(family string, n int) {
 func (g *StateGraph) Add(e Evidence) {
 	// Keep live page data from invalidating unrelated records. Actual
 	// shot metadata is checked against the store again on publication.
-	if len(g.Evidence) >= MaxEvidence || !e.FitsStorage() {
+	c := g.counts(e.Example.Family)
+	if len(g.Evidence) >= MaxEvidence || c.Planned-c.NotRendered["budget"] >= MaxFamilyEvidence || !e.FitsStorage() {
 		g.SkipBudget(e.Example.Family, 1)
 		return
 	}
-	c := g.counts(e.Example.Family)
 	c.Planned++
 	switch {
 	case e.Render == "pure":
@@ -267,13 +269,13 @@ func boundedText(s string, n int) bool { return len(s) <= n && clean(s, n) == s 
 // exists when accepting the graph.
 func (e Evidence) FitsStorage() bool {
 	x := e.Example
-	if !fpRe.MatchString(x.Family) || !fpRe.MatchString(x.BaseFP) || !strings.HasPrefix(x.Route, "/") || strings.HasPrefix(x.Route, "//") || strings.ContainsAny(x.Route, "?#") || !boundedText(x.Route, maxPathLen) || x.Selector == "" || !boundedText(x.Selector, MaxSelectorLen) {
+	if !boundedText(x.Persona, 200) || !boundedText(x.Fixture, 200) || !fpRe.MatchString(x.Family) || !fpRe.MatchString(x.BaseFP) || !strings.HasPrefix(x.Route, "/") || strings.HasPrefix(x.Route, "//") || strings.ContainsAny(x.Route, "?#") || !boundedText(x.Route, maxPathLen) || x.Selector == "" || !boundedText(x.Selector, MaxSelectorLen) {
 		return false
 	}
 	if !e.Assignment.FitsEvidence() || !slices.Equal(e.Assignment, NewAssignment(e.Assignment...)) || e.Key != e.Assignment.LogicalKey() {
 		return false
 	}
-	if len(e.Diagnostics) > 16 {
+	if len(e.Diagnostics) > 16 || e.Render == "pure" && len(e.Diagnostics) > 0 {
 		return false
 	}
 	for _, d := range e.Diagnostics {
@@ -302,10 +304,10 @@ func (e Evidence) FitsStorage() bool {
 	if r.X < -1000000 || r.Y < -1000000 || r.X > 1000000 || r.Y > 1000000 || r.W < 0 || r.H < 0 || r.W > 10000 || r.H > 10000 || r.W*r.H > MaxStatePixels {
 		return false
 	}
-	if e.Render == "pure" && (len(e.Longhands) == 0 || e.Env.Chrome == "" || e.Env.ViewportW == 0 || r.W*r.H == 0) {
+	if (e.Render == "pure" || e.Measured()) && (len(e.Longhands) == 0 || e.Env.Chrome == "" || e.Env.ViewportW == 0 || r.W*r.H == 0) {
 		return false
 	}
-	if e.Shot != "" && (!stateShotRe.MatchString(e.Shot) || r.W*r.H == 0) {
+	if e.Shot != "" && (!e.Measured() || !stateShotRe.MatchString(e.Shot) || r.W*r.H == 0) {
 		return false
 	}
 	if len(e.MatchedRules) > MaxMatchedRules || len(e.Longhands) > 200 {
@@ -321,7 +323,10 @@ func (e Evidence) FitsStorage() bool {
 		}
 		proof = c
 	}
-	if proof != nil && e.Render == "pure" && !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
+	if e.Origin == "rendered" && len(e.Assignment) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") && proof == nil {
+		return false
+	}
+	if proof != nil && e.Measured() && !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
 		return false
 	}
 	for _, m := range e.MatchedRules {
@@ -355,13 +360,12 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 		}
 		check.SkipBudget(f, c.NotRendered["budget"])
 	}
-	for _, e := range g.Evidence {
+	for i, e := range g.Evidence {
 		if !e.FitsStorage() || e.Shot != "" && (shots[e.Shot] <= 0 || shots[e.Shot] > MaxShotBytes) {
 			return bad
 		}
 		check.Add(e)
-		c := check.counts(e.Example.Family)
-		if c.Planned-c.NotRendered["budget"] > MaxFamilyEvidence {
+		if len(check.Evidence) != i+1 {
 			return bad
 		}
 	}

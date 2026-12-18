@@ -551,6 +551,18 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 	})
 }
 
+func stateGraphReason(graph *designlib.StateGraph) string {
+	if graph == nil {
+		return "no eligible states"
+	}
+	for _, e := range graph.Evidence {
+		if e.Measured() {
+			return ""
+		}
+	}
+	return "all states refused"
+}
+
 func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base, targetOrigin string, start []string, budget crawl.Budget, q designQuery) {
 	shots := !q.NoShots
 	statesReason := "crawl failed"
@@ -668,16 +680,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			return
 		}
 		if ctx.Err() == nil {
-			statesReason = "no eligible states"
-			if graph := st.StateGraph(); graph != nil {
-				statesReason = "all states refused"
-				for _, e := range graph.Evidence {
-					if e.Measured() {
-						statesReason = ""
-						break
-					}
-				}
-			}
+			statesReason = stateGraphReason(st.StateGraph())
 		}
 	}
 	if errors.Is(context.Cause(ctx), context.Canceled) {

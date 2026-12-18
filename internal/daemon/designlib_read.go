@@ -30,12 +30,12 @@ func cssNumber(raw string) float64 {
 var shadowLength = regexp.MustCompile(`-?(?:[0-9]+\.)?[0-9]+px`)
 
 type renderBox struct {
-	X, Y, Width, Height                    float64
-	Left, Top, Right, Bottom               float64
-	FrameUnavailable                       bool
-	Inside, Connected, Intersects, Clipped bool
-	DocWidth, DocHeight                    float64
-	Viewport                               int
+	X, Y, Width, Height                                float64
+	Left, Top, Right, Bottom                           float64
+	FrameUnavailable, Invisible, Transformed, HasFrame bool
+	Inside, Connected, Intersects, Clipped             bool
+	DocWidth, DocHeight                                float64
+	Viewport                                           int
 }
 
 func shotPadding(props map[string]string) float64 {
@@ -216,7 +216,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	collect := func(matches []*css.RuleMatch, pseudo string) bool {
 		for _, match := range matches {
 			r := match.Rule
-			if r == nil || r.SelectorList == nil {
+			if r == nil || r.SelectorList == nil || r.Origin == css.StyleSheetOriginInspector || r.Origin == css.StyleSheetOriginUserAgent {
 				continue
 			}
 			at, ok := ruleContext(r)
@@ -337,14 +337,8 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if why != "" {
 		return box, "not_rendered: " + designlib.StateText(why, 200)
 	}
-	if len(s.assignment) == 0 {
-		var style *designlib.Style
-		if p.evaluate("renderState.baseStyle()", &style) != nil || style == nil {
-			return box, "not_rendered: example unavailable"
-		}
-		if !p.style.Matches(*style) {
-			p.badBase = true
-		}
+	if len(s.assignment) == 0 && !p.checkBaseStyle() {
+		return box, "not_rendered: example unavailable"
 	}
 	if err := p.evaluate("renderState.geometry()", &box); err != nil || box.FrameUnavailable {
 		return box, "not_rendered: frame unavailable"
@@ -356,8 +350,14 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if !box.Inside {
 		return box, "impure: container resize"
 	}
-	if box.Width <= 0 || box.Height <= 0 || !box.Intersects {
+	if box.Invisible || box.Width <= 0 || box.Height <= 0 || !box.Intersects {
 		return box, "not_rendered: not visible"
+	}
+	if box.HasFrame {
+		return box, "not_rendered: unobserved frame"
+	}
+	if box.Transformed {
+		return box, "not_rendered: transformed ancestor"
 	}
 	if box.Clipped {
 		return box, "not_rendered: clipped by frame or ancestor"
@@ -390,6 +390,60 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	return box, ""
 }
 
+func screenshot(rect designlib.Rect) *page.CaptureScreenshotParams {
+	clip := &page.Viewport{X: float64(rect.X), Y: float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Scale: 1}
+	// The full clip has already been verified visible. Capturing beyond
+	// the viewport can temporarily override the emulated device metrics.
+	return page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(false).WithClip(clip)
+}
+
+func (p *renderPage) checkBaseStyle() bool {
+	var style *designlib.Style
+	if p.evaluate("renderState.baseStyle()", &style) != nil || style == nil {
+		return false
+	}
+	if !p.style.Matches(*style) {
+		p.badBase = true
+	}
+	return true
+}
+
+// Compare the settled, unchanged example to the original capture. A
+// refused base (e.g. hidden until activated) has no pixels to reproduce.
+func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
+	if !p.checkBaseStyle() {
+		e.Render = "not_rendered: example unavailable"
+		return
+	}
+	props, err := trackedStyles(p.ctx, p.node)
+	if err != nil {
+		e.Render = "not_rendered: " + err.Error()
+		return
+	}
+	e.Longhands = props
+	e.Render = "not_rendered: baseline mismatch"
+	if len(base.evidence.Longhands) > 0 && !reflect.DeepEqual(props, base.evidence.Longhands) {
+		return
+	}
+	if len(base.png) == 0 {
+		e.Render = "pure"
+		return
+	}
+	var box renderBox
+	rect := base.evidence.PadRect
+	if p.evaluate("renderState.geometry()", &box) != nil || box.FrameUnavailable || !box.Connected || box.Transformed || box.HasFrame || paddedRect(box, props) != rect {
+		return
+	}
+	png, err := screenshot(rect).Do(p.ctx)
+	if err != nil {
+		return
+	}
+	differs, err := designlib.PixelsDiffer(base.png, png, 8)
+	if err == nil && !differs {
+		e.Render = "pure"
+	}
+}
+
 func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	before, why := p.measure(s, e)
 	if why != "" {
@@ -397,10 +451,7 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 		return nil
 	}
 	rect := e.PadRect
-	clip := &page.Viewport{X: float64(rect.X), Y: float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Scale: 1}
-	// The full clip has already been verified visible. Capturing beyond
-	// the viewport can temporarily override the emulated device metrics.
-	shot := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(false).WithClip(clip)
+	shot := screenshot(rect)
 	first, err := shot.Do(p.ctx)
 	if err != nil {
 		e.Render = "not_rendered: screenshot failed"
@@ -421,8 +472,11 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	if why != "" || after != before || e.PadRect != post.PadRect || !reflect.DeepEqual(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
 		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
 		if why != "" {
-			detail := strings.TrimPrefix(why, "not_rendered: ")
-			e.Diagnostics = append(e.Diagnostics, "impure: "+designlib.StateText("after capture "+detail, 200))
+			if strings.HasPrefix(why, "not_rendered: ") {
+				e.Render = why
+				return nil
+			}
+			e.Diagnostics = append(e.Diagnostics, why)
 		}
 	}
 	diff, err := designlib.PixelsDiffer(first, second, 0)

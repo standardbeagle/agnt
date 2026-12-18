@@ -126,6 +126,9 @@ func TestStates_HoverWitnessRendersRuleValue(t *testing.T) {
 		e := renderWitness(t, g, base.Example, base.Env, w, "self.pseudo.hover=on")
 		require.Equal(t, "pure", e.Render)
 		require.True(t, slices.ContainsFunc(e.MatchedRules, w.SameSelector))
+		for _, rule := range e.MatchedRules {
+			require.True(t, strings.HasPrefix(rule.Selector, ".btn"), "unexpected non-author rule %+v", rule)
+		}
 		require.Equal(t, "rgb(1, 2, 3)", e.Longhands["background-color"])
 		require.NotEqual(t, base.Shot, e.Shot)
 		file, err := os.Open(f.store.ShotPath(e.Shot))
@@ -418,7 +421,7 @@ func TestStates_HarborAllPureOrNamed(t *testing.T) {
 		}
 		reason, ok := strings.CutPrefix(e.Render, "not_rendered: ")
 		require.True(t, ok, "%v %v: %s", e.Example, e.Assignment, e.Render)
-		require.Contains(t, []string{"not visible", "incomplete padding", "clipped by frame or ancestor", "baseline not verified", "example unavailable", "rule not matched"}, reason, "%+v", e)
+		require.Contains(t, []string{"not visible", "incomplete padding", "clipped by frame or ancestor"}, reason, "%+v", e)
 	}
 	require.GreaterOrEqual(t, pure, 8)
 	for _, name := range []string{"hover", "focus"} {
@@ -515,7 +518,7 @@ func TestStates_SealCrossSiteOOPFrame(t *testing.T) {
 			oop := false
 			r.guard.sessions.Range(func(_, value any) bool {
 				s := value.(*renderTarget)
-				oop = oop || s.id == id && s.kind == "iframe" && s.ready.Load()
+				oop = oop || s.id == id && s.kind == "iframe" && s.isReady()
 				return true
 			})
 			require.True(t, oop, "cross-site frame did not get its own guarded CDP target")
@@ -728,9 +731,16 @@ func TestStates_RenderCachedImage(t *testing.T) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		io.WriteString(w, `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="blue"/></svg>`)
 	})
-	g := f.crawl(t)
-	e := renderFind(t, g, "self.class.is-active=on")
-	require.GreaterOrEqual(t, hits.Load(), int32(2))
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	before := hits.Load()
+	require.Positive(t, before)
+	var e designlib.Evidence
+	p.capture(b.states[1], &e)
+	require.Equal(t, before, hits.Load())
 	require.Equal(t, "pure", e.Render, e.Diagnostics)
 	require.Contains(t, e.Longhands["background-image"], "/cached.svg")
 }
@@ -885,6 +895,7 @@ func TestStates_RenderObservationWindow(t *testing.T) {
 		name, script, want string
 		at                 int
 	}{
+		{"proof", `document.styleSheets[0].deleteRule(document.styleSheets[0].cssRules.length-1)`, "not_rendered: rule not matched", 1},
 		{"cssom", `document.styleSheets[0].insertRule('#save{color:green!important}')`, "impure: observation changed", 1},
 		{"dom", `document.body.toggleAttribute("other")`, "impure: page mutated", 1},
 		{"pixels", `document.querySelector('canvas').getContext('2d').fillRect(0,0,20,20)`, "impure: unstable pixels", 2},
@@ -906,7 +917,12 @@ func TestStates_RenderObservationWindow(t *testing.T) {
 				}
 			}})
 			var e designlib.Evidence
-			p.capture(b.states[1], &e)
+			shot := p.capture(b.states[1], &e)
+			if tc.name == "proof" {
+				require.Empty(t, shot)
+				require.False(t, e.Measured())
+				require.Contains(t, e.Diagnostics, "impure: observation changed")
+			}
 			require.Equal(t, tc.want, e.Render, e.Diagnostics)
 			require.True(t, p.retired)
 		})
@@ -1017,18 +1033,15 @@ func TestStates_SealWorkerLifecycle(t *testing.T) {
 				return true
 			})
 			require.NotNil(t, worker)
-			require.True(t, worker.ready.Load())
+			require.True(t, worker.isReady())
 			err = p.prepare(b)
-			if worker.unknownWorker() {
-				require.ErrorIs(t, err, errSealIncomplete)
-			} else {
-				require.NoError(t, err)
-				require.True(t, worker.sealed.Load())
-				require.Equal(t, "blocked", eval(probe))
-				require.NoError(t, p.barrier())
-				require.True(t, p.console.Load())
-				require.True(t, p.request.Load())
-			}
+			require.False(t, worker.unknownWorker(), kind)
+			require.NoError(t, err)
+			require.True(t, worker.sealed.Load())
+			require.Equal(t, "blocked", eval(probe))
+			require.NoError(t, p.barrier())
+			require.True(t, p.console.Load())
+			require.True(t, p.request.Load())
 			require.Equal(t, int32(1), hits.Load())
 			p.close()
 			closed = true
@@ -1109,14 +1122,32 @@ func TestStates_RenderCompoundAndContext(t *testing.T) {
 }
 
 func TestStates_RenderSettledBaselineAfterRetirement(t *testing.T) {
-	f := renderSite(t, `body{padding-top:1200px}.btn.is-hidden{display:none}.btn.is-active{color:red}`,
-		renderButton+`<script>addEventListener('scroll',()=>{document.styleSheets[0].insertRule('#save{filter:blur(2px)}')},{once:true})</script>`, nil)
+	var loads atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><style>body{margin:100px;padding-top:1200px}.btn.is-hidden{display:none}.btn.is-active{color:red}</style>`+renderButton)
+		if req.Header.Get("Sec-Fetch-Dest") == "iframe" && loads.Add(1) == 3 {
+			fmt.Fprint(w, `<script>addEventListener('scroll',()=>{document.styleSheets[0].insertRule('#save{filter:blur(2px)}')},{once:true})</script>`)
+		}
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
 	r, b := f.renderer(t, "")
+	r.reuse = true
 	require.Len(t, b.states, 3)
-	b.states = b.states[2:]
+	if b.states[1].witness.Selector != ".btn.is-hidden" {
+		b.states[1], b.states[2] = b.states[2], b.states[1]
+	}
 	out := r.renderBundle(f.ctx, b)
-	require.NotEqual(t, "pure", out[0].Render)
-	require.Contains(t, out[0].Diagnostics, "impure: base differs")
+	require.Equal(t, int32(3), loads.Load())
+	require.Equal(t, "pure", out[0].Render)
+	require.Equal(t, "not_rendered: not visible", out[1].Render)
+	require.Equal(t, "not_rendered: baseline mismatch", out[2].Render)
+	require.Contains(t, out[2].Diagnostics, "impure: base differs")
 }
 
 func TestStates_RenderObserverBoundaries(t *testing.T) {
@@ -1135,4 +1166,177 @@ func TestStates_RenderObserverBoundaries(t *testing.T) {
  if(renderState.element.getAttribute('data-foo')!=='yes')throw Error('not applied');
  return renderState.watch().mutated})()`, &mutated))
 	require.False(t, mutated)
+}
+
+func TestStates_RenderScrolledAndFixed(t *testing.T) {
+	f := renderSite(t, `
+ html{overflow-x:hidden;overflow-y:scroll} body{padding-top:1400px}
+ .btn.is-fixed,.btn.is-contained{position:fixed;top:100px;left:100px}
+ .wrap:has(.is-fixed),.wrap:has(.is-contained){overflow:hidden;width:60px;height:50px}
+ .wrap:has(.is-contained){contain:layout}
+ .wrap:has(.is-scaled){width:80px;overflow:hidden;padding:20px}
+ body:has(.is-scaled){transform:scale(.5)}
+ .wrap:has(.is-transparent){opacity:0}
+ .btn.is-scaled,.btn.is-transparent{color:red}
+ `, `<div class="wrap">`+renderButton+`</div>`, nil)
+	g := f.crawl(t)
+	require.Equal(t, "pure", renderFind(t, g).Render)
+	for name, want := range map[string]string{"fixed": "pure", "contained": "not_rendered: clipped by frame or ancestor", "scaled": "not_rendered: transformed ancestor", "transparent": "not_rendered: not visible"} {
+		e := renderFind(t, g, "self.class.is-"+name+"=on")
+		require.Equal(t, want, e.Render, name)
+	}
+}
+
+func TestStates_RenderNestedFrame(t *testing.T) {
+	f := renderSite(t, hoverRule, `<button class=btn><iframe width=40 height=20 srcdoc="<script>setInterval(()=>document.body.toggleAttribute('x'),20)</script>"></iframe></button>`, nil)
+	g := f.crawl(t)
+	for _, e := range g.Evidence {
+		require.Equal(t, "not_rendered: unobserved frame", e.Render)
+		require.Empty(t, e.Shot)
+	}
+}
+
+func TestStates_RenderContainerIntersection(t *testing.T) {
+	f := renderSite(t, `
+ @container card (min-width: 300px){.btn{color:red}}
+ @container card (max-width: 400px){@container (min-width: 300px){.btn{background:blue}}}
+ @container card (min-width: 300px){@container (max-width: 400px){.btn{border-color:red}}}
+ @container outer (min-width: 600px){@container card (max-width: 400px){.btn{outline-color:blue}}}
+ `, `<div style="container:outer / inline-size"><div style="container:card / inline-size;box-sizing:border-box;padding:22px;border:4px solid">`+renderButton+`</div></div>`, nil)
+	g := f.crawl(t)
+	witnesses := 0
+	for _, e := range g.Evidence {
+		if e.Example.Selector == "#save" && e.Witness != nil {
+			witnesses++
+			require.Equal(t, "pure", e.Render, "%+v", e.Witness)
+		}
+	}
+	require.Equal(t, 4, witnesses)
+}
+
+func TestStates_RenderAttributePreservation(t *testing.T) {
+	f := renderSite(t, hoverRule, `<button class=btn data-state="open pinned">Save</button>`, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	for _, tc := range []struct{ op, value, want string }{
+		{"~=", "open", "open pinned"}, {"^=", "op", "open pinned"}, {"$=", "ned", "open pinned"},
+		{"*=", "pin", "open pinned"}, {"~=", "busy", "open pinned busy"},
+	} {
+		s := renderState{changes: []renderChange{{Anchor: "self", Kind: "attr", Name: "data-state", Operation: tc.op, Value: tc.value}}}
+		require.Empty(t, p.apply(s, &p.env))
+		var got, why string
+		require.NoError(t, p.evaluate("renderState.element.getAttribute('data-state')", &got))
+		require.Equal(t, tc.want, got)
+		require.NoError(t, p.evaluate("renderState.verify()", &why))
+		require.Empty(t, why)
+		if tc.value == "busy" {
+			require.NoError(t, p.evaluate("renderState.element.setAttribute('data-state','busy');renderState.verify()", &why))
+			require.Contains(t, why, "not realised")
+		}
+		require.NoError(t, p.evaluate("renderState.reset()", nil))
+	}
+}
+
+func TestStates_RenderNoShotsVisualBaseline(t *testing.T) {
+	var loads atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			http.NotFound(w, req)
+			return
+		}
+		label := "Save"
+		if req.Header.Get("Sec-Fetch-Dest") == "iframe" && loads.Add(1) == 3 {
+			label = "Lost"
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<!doctype html><style>body{margin:100px}.btn{width:120px;height:40px}.btn.is-first{color:red}.btn.is-next{color:blue}.btn.is-last{color:green}</style><button class="btn">%s</button>`, label)
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
+	r, b := f.renderer(t, "")
+	require.False(t, r.visitor.shots)
+	out := r.renderBundle(f.ctx, b)
+	require.Len(t, out, 4)
+	require.Equal(t, int32(4), loads.Load())
+	for i, e := range out {
+		want := "pure"
+		if i == 2 {
+			want = "not_rendered: baseline mismatch"
+		}
+		require.Equal(t, want, e.Render, "%d %+v", i, e.Diagnostics)
+		require.NotEmpty(t, e.Env.Chrome)
+		require.Positive(t, e.Env.ViewportW)
+		require.Empty(t, e.Shot)
+	}
+	require.Empty(t, f.store.Shots())
+}
+
+func TestStates_RenderVisibleWitnessAfterBaseRefusal(t *testing.T) {
+	for _, tc := range []struct{ name, css, reason string }{
+		{"edge", `body{margin:0}.btn.is-visible{margin:100px}`, "incomplete padding"},
+		{"hidden", `body{opacity:0}body:has(.is-visible){opacity:1}.btn.is-visible{color:red}`, "not visible"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := renderSite(t, tc.css, renderButton, nil).crawl(t)
+			require.Equal(t, "not_rendered: "+tc.reason, renderFind(t, g).Render)
+			require.Equal(t, "pure", renderFind(t, g, "self.class.is-visible=on").Render)
+			require.Empty(t, g.Edges)
+		})
+	}
+}
+
+func TestStates_SealWitnessSocket(t *testing.T) {
+	body := renderButton + strings.Replace(onClass, "ACTION", `window.socket=new WebSocket('ws://'+location.host+'/socket')`, 1)
+	f := renderSite(t, `.btn.is-first{color:red}.btn.is-active{color:blue}.btn.is-later{color:green}`, body, nil)
+	g := f.crawl(t)
+	require.Equal(t, "pure", renderFind(t, g).Render)
+	for _, name := range []string{"first", "later"} {
+		e := renderFind(t, g, "self.class.is-"+name+"=on")
+		require.Equal(t, "pure", e.Render)
+		require.NotEmpty(t, e.Shot)
+	}
+	require.Equal(t, "impure: the page made a request", renderFind(t, g, "self.class.is-active=on").Render)
+}
+
+// The third navigation is the first replacement context. Its pre-existing
+// channel must neither revoke the earlier captures nor prevent reopening.
+func TestStates_SealRefusalScopedToContext(t *testing.T) {
+	var loads atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<!doctype html><style>body{margin:100px}.btn.is-first{color:red}.btn.is-next{color:blue}.btn.is-last{color:green}</style>`+renderButton)
+			if req.Header.Get("Sec-Fetch-Dest") == "iframe" && loads.Add(1) == 3 {
+				fmt.Fprint(w, `<script>window.stream=new EventSource('/events')</script>`)
+			}
+		case "/events":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: open\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-req.Context().Done():
+			case <-time.After(time.Minute):
+			}
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
+	r, b := f.renderer(t, "")
+	r.visitor.shots = true
+	out := r.renderBundle(f.ctx, b)
+	require.Len(t, out, 4)
+	require.Equal(t, int32(4), loads.Load())
+	require.Equal(t, "not_rendered: open connection", out[2].Render)
+	require.NotEmpty(t, out[2].Env.Chrome)
+	require.Empty(t, out[2].Shot)
+	for _, i := range []int{0, 1, 3} {
+		require.Equal(t, "pure", out[i].Render)
+		require.NotEmpty(t, out[i].Shot)
+	}
 }

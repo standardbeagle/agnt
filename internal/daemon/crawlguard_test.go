@@ -339,7 +339,7 @@ func TestStates_GuardServiceWorkerStartup(t *testing.T) {
 			for i, method := range []string{"Target.setAutoAttach", "Fetch.enable", "Network.enable", "Runtime.runIfWaitingForDebugger", "Runtime.enable", "Target.setAutoAttach"}[:tc.want] {
 				require.Contains(t, socket.sent[i], method)
 			}
-			require.Equal(t, tc.name == "ready", g.session("sw").ready.Load())
+			require.Equal(t, tc.name == "ready", g.session("sw").isReady())
 		})
 	}
 }

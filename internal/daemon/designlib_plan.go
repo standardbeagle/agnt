@@ -41,7 +41,7 @@ type renderState struct {
 type renderChange struct {
 	Anchor, Kind, Name, Value string
 	Operation, Path           string
-	Size                      int
+	MinWidth, MaxWidth        int
 }
 
 var mediaFeature = regexp.MustCompile(`^(?:prefers-color-scheme:(?:dark|light)|prefers-reduced-motion:(?:reduce|no-preference)|prefers-contrast:(?:more|less|custom|no-preference)|forced-colors:(?:active|none)|hover:(?:none|hover)|pointer:(?:fine|coarse|none))$`)
@@ -122,7 +122,7 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 			}
 		case "container":
 			c.Name = strings.TrimPrefix(id, "container."+d.Anchor+".")
-			c.Size = containerWidth(strings.TrimSpace(strings.TrimPrefix(c.Name, c.Anchor+" ")))
+			c.MinWidth, c.MaxWidth = widthBounds(strings.TrimSpace(strings.TrimPrefix(c.Name, c.Anchor+" ")))
 		case "keyboard-focus":
 		default:
 			c.Kind, c.Name, _ = strings.Cut(c.Name, ".")
@@ -232,7 +232,7 @@ func planS2(summary renderSummary) []Bundle {
 			if dims.Examples < 1 || v.Example.Sel == "" {
 				continue
 			}
-			b := Bundle{example: designlib.ExampleIdentity{Family: f.Family, BaseFP: v.FP, Route: v.Example.Route, Selector: v.Example.Sel}, path: v.Example.Path, style: v.Style, baseline: v.Baseline}
+			b := Bundle{example: designlib.ExampleIdentity{Family: f.Family, BaseFP: v.FP, Route: v.Example.Route, Selector: v.Example.Sel, Persona: v.Example.Persona, Fixture: v.Example.Fixture}, path: v.Example.Path, style: v.Style, baseline: v.Baseline}
 			var touch []Bundle
 			seen := map[string]bool{}
 			schedule := func(s renderState) {
@@ -292,10 +292,12 @@ const cssLength = `([0-9]*\.[0-9]+|[0-9]+)(px|em|rem)?`
 
 var widthBound = regexp.MustCompile(`^(?:` + cssLength + `\s*([<>]=?|=)\s*)?(min-|max-)?(?:width|inline-size)(?:\s*([:<>]=?|=)\s*` + cssLength + `)?$`)
 
-func renderWidth(query string) int    { return widthProbe(query, false) }
-func containerWidth(query string) int { return widthProbe(query, true) }
+func renderWidth(query string) int {
+	lo, hi := widthBounds(query)
+	return max(lo, min(hi, designViewportW))
+}
 
-func widthProbe(query string, container bool) int {
+func widthBounds(query string) (int, int) {
 	q := strings.ToLower(strings.Join(strings.Fields(query), " "))
 	lo, hi := 1, 10000
 	bound := func(op, num, unit string) {
@@ -328,7 +330,7 @@ func widthProbe(query string, container bool) int {
 		}
 		m := widthBound.FindStringSubmatch(part)
 		if m == nil || m[1] == "" && m[6] == "" {
-			return 0
+			return 0, 0
 		}
 		if m[1] != "" {
 			bound(strings.NewReplacer("<", ">", ">", "<").Replace(m[3]), m[1], m[2])
@@ -336,7 +338,7 @@ func widthProbe(query string, container bool) int {
 		op := m[5]
 		if m[4] != "" {
 			if m[1] != "" || op != ":" {
-				return 0
+				return 0, 0
 			}
 			if m[4] == "min-" {
 				op = ">="
@@ -349,10 +351,7 @@ func widthProbe(query string, container bool) int {
 		}
 	}
 	if lo > hi {
-		return 0
+		return 0, 0
 	}
-	if container && lo > 1 {
-		return lo
-	}
-	return max(lo, min(hi, designViewportW))
+	return lo, hi
 }

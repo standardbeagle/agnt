@@ -37,11 +37,20 @@ type renderTarget struct {
 	id       cdp.BrowserContextID
 	target   target.ID
 	kind     string
-	ready    atomic.Bool
+	ready    chan struct{}
 	offline  func(func() error) error
 	// Only the guard reader changes the set. The renderer reads the count.
 	channels map[string]bool
 	open     atomic.Int32
+}
+
+func (s *renderTarget) isReady() bool {
+	select {
+	case <-s.ready:
+		return true
+	default:
+		return false
+	}
 }
 
 func (g *renderSeals) session(id string) *renderTarget {
@@ -53,7 +62,7 @@ func (g *renderSeals) session(id string) *renderTarget {
 type guardSend func(string, string, any, *target.Info, func() error) error
 
 func (g *renderSeals) attachRenderTarget(session, parent string, info *target.Info, send guardSend) *renderTarget {
-	s := &renderTarget{id: info.BrowserContextID, target: info.TargetID, kind: info.Type, detached: make(chan struct{})}
+	s := &renderTarget{id: info.BrowserContextID, target: info.TargetID, kind: info.Type, ready: make(chan struct{}), detached: make(chan struct{})}
 	if p := g.session(parent); p != nil && s.id == "" {
 		s.id = p.id
 	}
@@ -87,7 +96,7 @@ func (g *renderSeals) waitGuarded(ctx context.Context, id cdp.BrowserContextID, 
 		found := false
 		g.sessions.Range(func(_, v any) bool {
 			s := v.(*renderTarget)
-			found = s.id == id && s.target == tid && s.ready.Load()
+			found = s.id == id && s.target == tid && s.isReady()
 			return !found
 		})
 		if found {
@@ -167,7 +176,11 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 			return errSealIncomplete
 		}
 		for _, s := range batch {
-			if !s.ready.Load() {
+			select {
+			case <-s.ready:
+			case <-s.detached:
+				return errSealIncomplete
+			case <-ctx.Done():
 				return errSealIncomplete
 			}
 			if !s.sealed.Load() {
@@ -199,9 +212,8 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 			return errSealIncomplete
 		}
 		if complete {
-			if g.refuseConnection(id) {
-				return errOpenConnection
-			}
+			// Only initial preparation refuses a pre-existing channel.
+			// observeConnection reports post-seal opens as requests.
 			return nil
 		}
 	}
@@ -290,12 +302,12 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 		if s.channels == nil {
 			s.channels = map[string]bool{}
 		}
+		g.sealedRequest(e.Session, "", "GET", network.ResourceTypeOther)
 		if len(s.channels) >= 4096 {
 			s.open.Store(-1)
 			return
 		}
 		s.channels[key] = true
-		g.sealedRequest(e.Session, "", "GET", network.ResourceTypeOther)
 	default:
 		delete(s.channels, key)
 	}

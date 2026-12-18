@@ -13,9 +13,11 @@ import (
 // Example points at one element using a value: the route it was seen on,
 // the path visited, and a selector there.
 type Example struct {
-	Route string `json:"route"`
-	Path  string `json:"path"`
-	Sel   string `json:"sel"`
+	Route   string `json:"route"`
+	Persona string `json:"persona,omitempty"`
+	Fixture string `json:"fixture,omitempty"`
+	Path    string `json:"path"`
+	Sel     string `json:"sel"`
 }
 
 // Token is one value across the library.

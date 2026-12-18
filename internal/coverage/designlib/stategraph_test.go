@@ -26,7 +26,12 @@ func TestStates_AssignmentCanonical(t *testing.T) {
 
 func graphEvidence(pairs ...string) Evidence {
 	a := NewAssignment(pairs...)
-	return Evidence{Example: ExampleIdentity{Route: "/", Selector: "#b", Family: "01234567", BaseFP: "12345678"}, Assignment: a, Key: a.LogicalKey(), Env: Environment{ViewportW: 1280, Chrome: "Chrome/123"}, Render: "pure", Origin: "rendered", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: Rect{W: 3, H: 3}}
+	e := Evidence{Example: ExampleIdentity{Route: "/", Selector: "#b", Family: "01234567", BaseFP: "12345678"}, Assignment: a, Key: a.LogicalKey(), Env: Environment{ViewportW: 1280, Chrome: "Chrome/123"}, Render: "pure", Origin: "rendered", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: Rect{W: 3, H: 3}}
+	if len(a) > 0 {
+		e.Witness = &MatchedRule{Selector: "#b"}
+		e.MatchedRules = []MatchedRule{*e.Witness}
+	}
+	return e
 }
 
 func TestStates_RenderEdges(t *testing.T) {
@@ -293,4 +298,48 @@ func TestStates_RenderSaveFailure(t *testing.T) {
 	require.NoFileExists(t, shot)
 	require.False(t, s.Summary().Crawl.StatesRendered)
 	require.Equal(t, "state graph save failed", s.Summary().Crawl.StatesSkipped)
+}
+
+func TestStates_RenderVerdictInvariants(t *testing.T) {
+	key := StateShotKey(renderPNG(t, 1))
+	for _, change := range []func(*Evidence){
+		func(e *Evidence) { e.Shot = key; e.Render = "not_rendered: not visible" },
+		func(e *Evidence) { e.Diagnostics = []string{"impure: console error"} },
+		func(e *Evidence) { e.Witness = nil },
+		func(e *Evidence) { e.Render = "impure: page mutated"; e.Witness = nil },
+		func(e *Evidence) { e.Render = "impure: page mutated"; e.MatchedRules = nil },
+		func(e *Evidence) { e.Render = "impure: page mutated"; e.PadRect = Rect{} },
+	} {
+		e := graphEvidence("self.class.is-on=on")
+		change(&e)
+		require.False(t, e.FitsStorage(), "%+v", e)
+		g := NewStateGraph()
+		g.Evidence = []Evidence{e}
+		counts := g.counts(e.Example.Family)
+		counts.Planned = 1
+		switch {
+		case e.Render == "pure":
+			counts.RenderedPure = 1
+		case strings.HasPrefix(e.Render, "impure: "):
+			counts.RenderedImpure = map[string]int{"page mutated": 1}
+		default:
+			counts.NotRendered = map[string]int{"not visible": 1}
+		}
+		require.Error(t, g.checkGraph(map[string]int{key: 100}, true))
+		require.Error(t, g.validate(map[string]int{key: 100}))
+	}
+}
+
+func TestStates_RenderFamilyEvidenceCap(t *testing.T) {
+	g := NewStateGraph()
+	e := graphEvidence()
+	g.SkipBudget(e.Example.Family, 3)
+	for range MaxFamilyEvidence + 1 {
+		g.Add(e)
+	}
+	require.Len(t, g.Evidence, MaxFamilyEvidence)
+	require.Equal(t, 4, g.Skipped[e.Example.Family].NotRendered["budget"])
+	require.NoError(t, g.validate(nil))
+	g.Evidence = append(g.Evidence, e)
+	require.Error(t, g.checkGraph(nil, true))
 }

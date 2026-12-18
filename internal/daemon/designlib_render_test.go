@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/css"
@@ -292,11 +294,16 @@ func TestStates_SealBarrier(t *testing.T) {
 				}
 				return done()
 			}
-			g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "c", TargetID: "page", Type: "page"}, send).ready.Store(true)
+			close(g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "c", TargetID: "page", Type: "page"}, send).ready)
 			if strings.HasSuffix(kind, "_worker") {
 				g.attachRenderTarget("child", "", &target.Info{TargetID: "w", Type: kind, URL: "https://cross-origin.test/worker.js"}, send)
 			} else {
-				g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send).ready.Store(kind != "unready")
+				child := g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send)
+				if kind != "unready" {
+					close(child.ready)
+				} else {
+					cancel()
+				}
 			}
 			err := g.sealChildren(ctx, "c", "page")
 			switch kind {
@@ -304,7 +311,8 @@ func TestStates_SealBarrier(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, 1, observed)
 			case "channel":
-				require.ErrorIs(t, err, errOpenConnection)
+				require.NoError(t, err)
+				require.Equal(t, 1, observed)
 				require.True(t, g.refuseConnection("c"))
 				g.mode = crawlsafe.Breakable
 				require.False(t, g.refuseConnection("c"))
@@ -344,7 +352,9 @@ func TestStates_RenderStructuredWitness(t *testing.T) {
 
 func TestStates_RenderWidthIntersection(t *testing.T) {
 	const compound = "(width >= 400px) and (width < 600px)"
-	require.Equal(t, 300, containerWidth("(min-width: 300px)"))
+	lo, hi := widthBounds("(min-width: 300px)")
+	require.Equal(t, 300, lo)
+	require.Equal(t, 10000, hi)
 	require.Equal(t, 599, renderWidth(compound))
 	require.Equal(t, 1280, renderWidth("width > 0"))
 	require.Zero(t, renderWidth("width > 2"))
@@ -424,12 +434,12 @@ func TestStates_SealRacingMembership(t *testing.T) {
 						if kind == "cancel" {
 							cancel()
 						}
-						g.attachRenderTarget("child", "", info, send).ready.Store(true)
+						close(g.attachRenderTarget("child", "", info, send).ready)
 					}
 				}
 				return done()
 			}
-			g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "context", TargetID: "main", Type: "page"}, send).ready.Store(true)
+			close(g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "context", TargetID: "main", Type: "page"}, send).ready)
 			err := g.sealChildren(ctx, "context", "main")
 			if kind == "unknown" || kind == "cancel" {
 				require.ErrorIs(t, err, errSealIncomplete)
@@ -455,4 +465,80 @@ func TestStates_RenderActiveSheetEvents(t *testing.T) {
 	require.True(t, p.sheetsChanged.Swap(false))
 	p.listen(&css.EventStyleSheetAdded{})
 	require.True(t, p.sheetOverflow.Load())
+}
+
+func TestStates_SealWaitsForAttachment(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := guardedCrawl("http://app.test", nil, nil)
+		g.seal("ctx", func(string, string) {})
+		send := func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }
+		main := g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "page", Type: "page"}, send)
+		close(main.ready)
+		child := g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send)
+		result := make(chan error, 1)
+		go func() { result <- g.sealChildren(t.Context(), "ctx", "page") }()
+		synctest.Wait()
+		require.Empty(t, result)
+		close(child.ready)
+		require.NoError(t, <-result)
+		require.True(t, child.sealed.Load())
+
+		// The same deadline bounds setup as well as CDP acknowledgements.
+		pending := g.attachRenderTarget("pending", "main", &target.Info{TargetID: "worker", Type: "worker"}, send)
+		started := time.Now()
+		require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "page"), errSealIncomplete)
+		require.Equal(t, 5*time.Second, time.Since(started))
+		require.False(t, pending.sealed.Load())
+	})
+}
+
+func TestStates_RenderEvidenceBudgetFallback(t *testing.T) {
+	a := designlib.NewAssignment("self.class.is-on=on")
+	w := &designlib.MatchedRule{Selector: ".is-on"}
+	for range 64 {
+		w.At = append(w.At, strings.Repeat(">", 200))
+	}
+	e := designlib.Evidence{Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Reachable: "unknown",
+		Example: designlib.ExampleIdentity{Route: "/", Selector: "#b", Family: "01234567", BaseFP: "12345678"},
+		Render:  "not_rendered: rule not matched", Witness: w}
+	finalizeEvidence(&e)
+	require.Equal(t, "not_rendered: evidence budget", e.Render)
+	require.Contains(t, e.Diagnostics, "not_rendered: rule not matched")
+	require.True(t, e.FitsStorage())
+	g := designlib.NewStateGraph()
+	g.Add(e)
+	require.Len(t, g.Evidence, 1)
+	require.Equal(t, 1, g.Skipped[e.Example.Family].NotRendered["evidence budget"])
+}
+
+func TestStates_RenderEmptyPlan(t *testing.T) {
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	st.BeginCrawl([]string{"/"}, true)
+	st.AddWithStates(designlib.PageObs{V: 1, URL: "/"}, time.Now(), &designlib.StatesPage{Version: designlib.StatesVersion, Variants: []designlib.VariantStates{{Family: "01234567", FP: "12345678", Examples: 1}}})
+	states, _ := st.RenderInputs()
+	require.NotEmpty(t, states.Families)
+	v := designVisitor{store: st}
+	require.NoError(t, v.renderStates(t.Context(), nil))
+	require.Nil(t, st.StateGraph())
+	require.Equal(t, "no eligible states", stateGraphReason(st.StateGraph()))
+}
+
+func TestStates_RenderNeedsSetup(t *testing.T) {
+	for _, x := range []designlib.Example{{Persona: "member"}, {Fixture: "seed"}} {
+		x.Sel = "#save"
+		x.Route = "/"
+		input := renderSummary{
+			components: []designlib.Component{{Family: "01234567", Variants: []designlib.Variant{{FP: "12345678", Example: x}}}},
+			states:     designlib.StatesSummary{Families: []designlib.FamilyStates{{Family: "01234567", Variants: []designlib.VariantStates{{FP: "12345678", Examples: 1}}}}},
+		}
+		plan := planS2(input)
+		require.Len(t, plan, 1)
+		r := stateRenderer{visitor: &designVisitor{}, guard: guardedCrawl("http://app.test", nil, nil)}
+		e := r.renderBundle(t.Context(), plan[0])[0]
+		require.Equal(t, x.Persona, e.Example.Persona)
+		require.Equal(t, x.Fixture, e.Example.Fixture)
+		require.Equal(t, "not_rendered: needs setup", e.Render)
+		require.True(t, e.FitsStorage())
+	}
 }

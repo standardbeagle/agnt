@@ -50,6 +50,9 @@ type stateRenderer struct {
 	visitor     *designVisitor
 	guard       *crawlGuard
 	resetFailed int
+	// Plans keep touch bundles adjacent to their example. Retain only
+	// this example's transient reference, even with no_shots.
+	base renderSample
 	// Reference path for comparing reset and fresh-context results in tests.
 	// Production never applies two witnesses in one context: a timer can
 	// leave residue after a clean reset and a quiet observation window.
@@ -58,7 +61,8 @@ type stateRenderer struct {
 
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
 	states, components := v.store.RenderInputs()
-	if len(states.Families) == 0 {
+	plan := planS2(renderSummary{states, components})
+	if len(plan) == 0 {
 		return nil
 	}
 	// Reconcile the staged PNGs with the published graph on every exit,
@@ -66,7 +70,7 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	defer v.store.ReconcileShots()
 	graph := designlib.NewStateGraph()
 	r := stateRenderer{visitor: v, guard: guard}
-	for _, b := range planS2(renderSummary{states, components}) {
+	for _, b := range plan {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -217,7 +221,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	tab, closeTab := chromedp.NewContext(lifetime, chromedp.WithTargetID(tid))
 	// WithTargetID does not populate the browser context on attachment.
 	chromedp.FromContext(tab).BrowserContextID = id
-	p := &renderPage{guard: r.guard, close: func() {
+	p := &renderPage{env: designlib.Environment{ViewportW: designViewportW}, guard: r.guard, close: func() {
 		closeTab()
 		dispose()
 	}}
@@ -304,10 +308,13 @@ func (p *renderPage) seal() error {
 			}
 		},
 	})
+	if err := p.barrier(); err != nil {
+		return err
+	}
 	if p.guard.refuseConnection(id) {
 		return errOpenConnection
 	}
-	return p.barrier()
+	return nil
 }
 
 func (p *renderPage) prepare(b Bundle) error {
@@ -444,6 +451,12 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 }
 
 func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
+	return p.observe(s, e, nil)
+}
+
+// Fidelity reads use the same settle, guard and observation window as
+// captures, without imposing capture eligibility on the unchanged state.
+func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *renderSample) []byte {
 	finish := p.deadline()
 	e.Env = p.env
 	// Always close the observation window, including early refusals. Swap
@@ -511,6 +524,10 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 		e.Render = "not_rendered: settle failed"
 		return nil
 	}
+	if reference != nil {
+		p.checkBaseline(*reference, e)
+		return nil
+	}
 	return p.read(s, e)
 }
 
@@ -550,15 +567,47 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 	if strings.HasPrefix(e.Render, "not_rendered: ") {
 		e.Shot = ""
 	}
-	if raw, err := json.Marshal(e); err != nil || len(raw) > designlib.MaxEvidenceBytes {
-		if e.Render != "pure" && e.Render != "not_rendered: evidence budget" {
-			e.Diagnostics = append(e.Diagnostics, e.Render)
-		}
-		e.Render = "not_rendered: evidence budget"
-		e.CanonicalWitness = nil
-		e.MatchedRules = nil
-		e.Longhands = nil
-		e.Shot = ""
+	if len(e.Diagnostics) > 16 {
+		e.Diagnostics = e.Diagnostics[:16]
+	}
+	fitsBytes := func() bool {
+		raw, err := json.Marshal(e)
+		return err == nil && len(raw) <= designlib.MaxEvidenceBytes
+	}
+	if fitsBytes() {
+		return
+	}
+
+	// Preserve the original verdict first. Oversized provenance and media
+	// can exceed the wire limit even after removing all measured fields.
+	const budget = "not_rendered: evidence budget"
+	if e.Render != "pure" && e.Render != budget {
+		e.Diagnostics = append([]string{designlib.StateText(e.Render, 214)}, e.Diagnostics...)
+	}
+	e.Render = budget
+	e.CanonicalWitness = nil
+	e.MatchedRules = nil
+	e.Longhands = nil
+	e.Shot = ""
+	if e.FitsStorage() {
+		return
+	}
+	e.Witness = nil
+	e.Env.Media = nil
+	e.PadRect = designlib.Rect{}
+	if len(e.Diagnostics) > 1 {
+		e.Diagnostics = e.Diagnostics[:1]
+	}
+	// A transient check has no example or key. Check the final wire
+	// size independently of those publication-only fields.
+	if fitsBytes() {
+		return
+	}
+	e.Env.Chrome = ""
+	if !fitsBytes() {
+		// Keep the bounded primary reason even when nothing else fits.
+		// Add accounts for an unrepresentable identity as a budget skip.
+		e.Diagnostics = nil
 	}
 }
 
@@ -617,107 +666,89 @@ func renderSetupReason(ctx context.Context, err error) string {
 
 func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.Evidence {
 	var out []designlib.Evidence
-	var shots [][]byte
 	var p *renderPage
-	var base renderSample
-	var refusal string
-	baseDiffers := false
+	if r.base.evidence.Example != b.example || len(b.states) > 0 && len(b.states[0].assignment) == 0 {
+		r.base = renderSample{}
+	}
 	for i, s := range b.states {
-		e := designlib.Evidence{Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown"}
+		isBase := len(s.assignment) == 0
+		e := designlib.Evidence{Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown", Env: designlib.Environment{ViewportW: designViewportW}}
 		if s.witness.Selector != "" {
 			e.Witness = &s.witness
 		}
 		if ctx.Err() != nil {
-			refusal = "cancelled"
-		}
-		if refusal == "" && p == nil {
+			e.Render = "not_rendered: cancelled"
+		} else if b.example.Persona != "" || b.example.Fixture != "" {
+			// The design-library walk has no setup replay. Never substitute an
+			// anonymous visit for a persona or seeded fixture.
+			e.Render = "not_rendered: needs setup"
+		} else if p == nil {
 			var err error
 			p, err = r.open(ctx, b)
 			if err == nil {
 				err = p.prepare(b)
+				e.Env = p.env
 				if errors.Is(err, context.DeadlineExceeded) {
 					err = errors.New("preparation timeout")
 				}
 			}
 			if err != nil {
-				refusal = renderSetupReason(ctx, err)
+				e.Render = "not_rendered: " + renderSetupReason(ctx, err)
 				r.visitor.stateNote(b.example.Route, fmt.Errorf("render setup: %w", err))
+			} else if !isBase {
+				var check designlib.Evidence
+				p.observe(renderState{}, &check, &r.base)
+				switch check.Render {
+				case "pure":
+				case "impure: base differs":
+					// Keep the crawl fidelity diagnostic on this context's witness.
+					p.retired = false
+				default:
+					e.Render = check.Render
+					e.Diagnostics = check.Diagnostics
+					if !strings.HasPrefix(e.Render, "not_rendered: ") {
+						finalizeEvidence(&e, "not_rendered: baseline not verified")
+					}
+				}
 			}
 		}
 		var shot []byte
-		if refusal != "" {
-			e.Render = "not_rendered: " + refusal
-		} else {
-			isBase := len(s.assignment) == 0
-			if !isBase && base.png == nil {
-				// Touch-only bundles and replacement contexts have no
-				// published base of their own. Measure one before applying.
-				base.png = p.capture(renderState{}, &base.evidence)
-				if base.evidence.Render == "impure: base differs" && len(base.png) > 0 {
-					// Keep diagnostics but never certify a pure witness.
-					p.retired = false
-				} else if p.retired {
-					e.Render = "not_rendered: baseline not verified"
-					e.Diagnostics = append(e.Diagnostics, base.evidence.Render)
-				}
-			}
-			if !p.retired {
-				shot = p.capture(s, &e)
-			}
-			baseDiffers = baseDiffers || p.badBase
+		if e.Render == "" {
+			shot = p.capture(s, &e)
 			if isBase {
-				base = renderSample{e, shot}
-			}
-			if !isBase && !p.retired && base.evidence.Render == "pure" && !s.touch && r.reuse && i+1 < len(b.states) && !p.reset(base) {
+				r.base = renderSample{e, shot}
+			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {
 				r.resetFailed++
 			}
-			if p.sealErr != nil {
-				refusal = p.sealErr.Error()
-			}
 		}
-		if p != nil && (refusal != "" || !r.reuse && len(s.assignment) > 0 || p.retired || s.touch || base.evidence.Render != "pure" || i+1 == len(b.states)) {
+		if p != nil && (e.Render != "pure" || !r.reuse && !isBase || p.retired || s.touch || i+1 == len(b.states)) {
 			p.close()
 			p = nil
-			base = renderSample{}
 		}
-		// Stage at most MaxFamilyEvidence * MaxShotBytes until the
-		// bundle verdict is known. Never store a discarded shot.
-		if !r.visitor.shots {
-			shot = nil
+		if !isBase && (r.base.evidence.Render == "impure: base differs" || slices.Contains(r.base.evidence.Diagnostics, "impure: base differs")) {
+			finalizeEvidence(&e, "impure: base differs")
 		}
-		if len(shot) > designlib.MaxShotBytes {
-			finalizeEvidence(&e, "not_rendered: shot budget")
-			shot = nil
+		if r.visitor.shots && len(shot) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") {
+			if len(shot) > designlib.MaxShotBytes {
+				finalizeEvidence(&e, "not_rendered: shot budget")
+			} else {
+				e.Shot = designlib.StateShotKey(shot)
+			}
 		}
-		out = append(out, e)
-		shots = append(shots, shot)
-	}
-	for i := range out {
-		e := &out[i]
-		var reasons []string
-		if refusal == "open connection" || refusal == "seal incomplete" {
-			reasons = append(reasons, "not_rendered: "+refusal)
-		}
-		if baseDiffers {
-			reasons = append(reasons, "impure: base differs")
-		}
-		if len(shots[i]) > 0 && e.Render != "not_rendered: evidence budget" {
-			e.Shot = designlib.StateShotKey(shots[i])
-		}
-		finalizeEvidence(e, reasons...)
+		finalizeEvidence(&e)
 		if e.Shot != "" && !e.FitsStorage() {
 			e.Shot = ""
 		}
 		if e.Shot != "" {
-			if err := r.visitor.store.PutShot(e.Shot, shots[i]); err != nil {
-				e.Shot = ""
+			if err := r.visitor.store.PutShot(e.Shot, shot); err != nil {
 				why := "shot storage failed"
 				if errors.Is(err, designlib.ErrShotBudget) {
 					why = "shot budget"
 				}
-				finalizeEvidence(e, "not_rendered: "+why)
+				finalizeEvidence(&e, "not_rendered: "+why)
 			}
 		}
+		out = append(out, e)
 	}
 	return out
 }

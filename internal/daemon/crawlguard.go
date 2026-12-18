@@ -480,11 +480,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					if _, sealed := g.sealed.Load(attached.id); sealed {
 						return attached.offline(func() error {
 							attached.sealed.Store(true)
-							attached.ready.Store(true)
+							close(attached.ready)
 							return resume()
 						})
 					}
-					attached.ready.Store(true)
+					close(attached.ready)
 					return resume()
 				}
 				next := steps[0]

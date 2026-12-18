@@ -80,18 +80,30 @@ globalThis.renderState = (() => {
     }
   }
   function apply(changes) {
-    const pseudos = new Map();
-    for (const {Anchor:a, Kind:k, Name:name, Value:v, Operation:op, Path:path, Size:size} of changes) {
-      if (k === 'media') continue;
-      if (k === 'container') {
-        const c=container(a);
-        if (!c) return {reason:'needs container ' + a};
-        if (!size || getComputedStyle(c).writingMode !== 'horizontal-tb') return {reason:'container query not supported'};
-        snapshot(c,'style');
-        write(c, 'style', () => c.style.setProperty('inline-size',size+'px','important'));
-        containers.push(c);
-        continue;
-      }
+    const pseudos = new Map(), bounds = new Map();
+    // Different names (including the unnamed query) can resolve to the
+    // same node. Keep the per-query order for CDP proof, but resize once.
+    for (const {Kind, Anchor, MinWidth, MaxWidth} of changes) {
+      if (Kind !== 'container') continue;
+      const c=container(Anchor);
+      if (!c) return {reason:'needs container ' + Anchor};
+      if (!MinWidth || !MaxWidth || getComputedStyle(c).writingMode !== 'horizontal-tb')
+        return {reason:'container query not supported'};
+      const [lo,hi]=bounds.get(c) || [1,10000];
+      bounds.set(c,[Math.max(lo,MinWidth),Math.min(hi,MaxWidth)]);
+      containers.push(c);
+    }
+    for (const [c,[lo,hi]] of bounds) {
+      if (lo>hi) return {reason:'contradictory'};
+      const size=lo>1 ? lo : Math.min(hi,innerWidth);
+      const s=getComputedStyle(c);
+      const extra=s.boxSizing==='border-box' ?
+        [s.paddingLeft,s.paddingRight,s.borderLeftWidth,s.borderRightWidth].reduce((sum,v)=>sum+parseFloat(v),0) : 0;
+      snapshot(c,'style');
+      write(c, 'style', () => c.style.setProperty('inline-size',(size+extra)+'px','important'));
+    }
+    for (const {Anchor:a, Kind:k, Name:name, Value:v, Operation:op, Path:path} of changes) {
+      if (k === 'media' || k === 'container') continue;
       const node=resolve(a,path);
       if (typeof node === 'string') return {reason:node};
       if (k === 'class') {
@@ -103,15 +115,23 @@ globalThis.renderState = (() => {
         if (!/__STATE_ATTRIBUTE__/u.test(name))
           return {reason:'not forceable'};
         if (!op) return {reason:'not realised '+a+' attribute '+name};
-        checks.push([a+' attribute '+name,()=>node.isConnected &&
-          (op==='absent' ? !node.hasAttribute(name) : op==='present' ? node.hasAttribute(name) :
-            node.getAttribute(name)===v && (op==='=' || node.matches('['+CSS.escape(name)+op+'"'+CSS.escape(v)+'"]')))]);
+        const old=node.getAttribute(name);
+        const matches=()=>op==='absent' ? !node.hasAttribute(name) : op==='present' ? node.hasAttribute(name) :
+          op==='=' ? node.getAttribute(name)===v : node.matches('['+CSS.escape(name)+op+'"'+CSS.escape(v)+'"]');
+        const satisfied=matches();
+        // Verify the original tokens too, even after a page reaction that
+        // leaves the requested token in place.
+        const tokens=op==='~=' && old ? old.split(/[\t\n\f\r ]+/).filter(Boolean) : [];
+        checks.push([a+' attribute '+name,()=>node.isConnected && matches() &&
+          (!satisfied || node.getAttribute(name)===old) &&
+          tokens.every(t=>node.matches('['+CSS.escape(name)+'~="'+CSS.escape(t)+'"]'))]);
+        if (satisfied) continue;
         snapshot(node,name);
         write(node, name, () => {
           if (op==='absent') node.removeAttribute(name);
-          else if (op==='present') {
-            if (!node.hasAttribute(name)) node.setAttribute(name,'');
-          } else node.setAttribute(name,v);
+          else if (op==='present') node.setAttribute(name,'');
+          else if (op==='~=' && old) node.setAttribute(name,old+' '+v);
+          else node.setAttribute(name,v);
         });
       } else if (k === 'pseudo' || k === 'keyboard-focus') {
         // :not(:focus-visible) still allows :focus on the same subject.
@@ -214,6 +234,14 @@ globalThis.renderState = (() => {
     }
     return false;
   }
+  function hasFrame(root) {
+    if (root.matches('iframe,frame,object,embed')) return true;
+    for (const child of root.shadowRoot?.children || root.children)
+      if (hasFrame(child)) return true;
+    if (root instanceof HTMLSlotElement)
+      for (const child of root.assignedElements()) if (hasFrame(child)) return true;
+    return false;
+  }
   function geometry() {
     const r=el.getBoundingClientRect(), frame=window.frameElement;
     if (!frame || !frame.isConnected || !frame.checkVisibility({visibilityProperty:true,opacityProperty:true}))
@@ -232,24 +260,41 @@ globalThis.renderState = (() => {
     let right=Math.min(parent.innerWidth,ox+Math.min(innerWidth,frame.clientWidth));
     let bottom=Math.min(parent.innerHeight,oy+Math.min(innerHeight,frame.clientHeight));
     let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
-    function clip(n,x,y) {
-      for (;n;n=n.parentElement) {
+    let transformed=false;
+    function clip(subject,x,y) {
+      let fixed=false;
+      for (let n=subject;n;n=n.parentElement) {
         const s=n.ownerDocument.defaultView.getComputedStyle(n);
+        // Client offsets are untransformed CSS pixels. Never combine
+        // them with transformed ancestor or proxy-frame rectangles.
+        if (n!==el && (s.transform!=='none' || s.translate!=='none' || s.scale!=='none' ||
+            s.rotate!=='none' || s.perspective!=='none' || s.offsetPath!=='none' || parseFloat(s.zoom)!==1))
+          transformed=true;
         const paint=/\b(paint|strict|content)\b/.test(s.contain);
+        if (fixed && (paint || /\blayout\b/.test(s.contain) || s.filter!=='none' ||
+            s.backdropFilter!=='none' || s.contentVisibility==='auto' ||
+            /\b(transform|filter|perspective|contain|translate|rotate|scale)\b/.test(s.willChange))) fixed=false;
+        const escapes=fixed;
+        if (s.position==='fixed') fixed=true;
+        if (n===subject) continue;
         if (s.clipPath!=='none' || s.clip!=='auto' || s.maskImage!=='none') uncertain=true;
+        // Root overflow is already bounded by the viewport. Its rect
+        // scrolls while its client dimensions remain viewport-relative.
+        if (escapes || n===n.ownerDocument.documentElement) continue;
         if (!paint && s.overflowX==='visible' && s.overflowY==='visible') continue;
-        if (s.transform!=='none' || s.borderRadius!=='0px') uncertain=true;
+        if (s.borderRadius!=='0px') uncertain=true;
         const b=n.getBoundingClientRect(), l=x+b.left+n.clientLeft,t=y+b.top+n.clientTop;
         if (paint || s.overflowX!=='visible') {left=Math.max(left,l);right=Math.min(right,l+n.clientWidth);}
         if (paint || s.overflowY!=='visible') {top=Math.max(top,t);bottom=Math.min(bottom,t+n.clientHeight);}
       }
     }
-    clip(el.parentElement,ox,oy);
-    clip(frame.parentElement,0,0);
+    clip(el,ox,oy);
+    clip(frame,0,0);
     const clipped=uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
     return {x:r.x+ox+parent.scrollX, y:r.y+oy+parent.scrollY,
       left:left+parent.scrollX,top:top+parent.scrollY,right:right+parent.scrollX,bottom:bottom+parent.scrollY,
       docWidth:parent.document.documentElement.scrollWidth,docHeight:parent.document.documentElement.scrollHeight,
+      invisible:!el.checkVisibility({visibilityProperty:true,opacityProperty:true}),hasFrame:hasFrame(el),transformed,
       width:r.width,height:r.height,inside,intersects,clipped,viewport:innerWidth,connected:el.isConnected};
   }
   return {
