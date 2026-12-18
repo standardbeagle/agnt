@@ -20,7 +20,9 @@ import (
 //     concrete `<type>_capture` strings this can produce is exactly the set
 //     of literal first arguments to `addAttachment(...)` across every script.
 func TestWSMessageHandlers_CoverEveryShippedSendType(t *testing.T) {
-	src := scripts.GetCombinedScript()
+	// The style editor is served on demand, not in the bundle; its sends and
+	// attachments reach the same read loop, so scan it too.
+	src := scripts.GetCombinedScript() + "\n" + scripts.GetStyleEditor()
 
 	literalSendRe := regexp.MustCompile(`core\.send\(\s*['"]([a-zA-Z0-9_\-]+)['"]`)
 	addAttachmentRe := regexp.MustCompile(`addAttachment\(\s*['"]([a-zA-Z0-9_\-]+)['"]`)
