@@ -13,7 +13,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 let rt = null;
-afterEach(() => { if (rt) { rt.close(); rt = null; } });
+// The rAF shim runs on Node's timers, which outlive the jsdom window: a
+// frame callback queued by one test could fire after its window closed
+// and throw on a missing document, failing whichever test ran next. Track
+// the shim's timers and clear them before closing.
+const rafTimers = new Set();
+const rafShim = (fn) => { const id = setTimeout(() => { rafTimers.delete(id); fn(0); }, 0); rafTimers.add(id); return id; };
+const cancelRafShim = (id) => { rafTimers.delete(id); clearTimeout(id); };
+afterEach(() => {
+  for (const id of rafTimers) clearTimeout(id);
+  rafTimers.clear();
+  if (rt) { rt.close(); rt = null; }
+});
 
 const PAGE = `<!doctype html><html><head><style>
   :root { --space-5: 20px; }
@@ -56,8 +67,8 @@ async function boot(html = PAGE) {
     html,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
-      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
-      win.cancelAnimationFrame = (id) => clearTimeout(id);
+      win.requestAnimationFrame = rafShim;
+      win.cancelAnimationFrame = cancelRafShim;
     },
   });
   expect(rt.errors).toEqual({});
@@ -110,8 +121,8 @@ async function loadIndicator() {
     html: '<!doctype html><html><body><div class="card" id="c1">A</div></body></html>',
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
-      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
-      win.cancelAnimationFrame = (id) => clearTimeout(id);
+      win.requestAnimationFrame = rafShim;
+      win.cancelAnimationFrame = cancelRafShim;
     },
   });
   expect(inst.errors).toEqual({});
