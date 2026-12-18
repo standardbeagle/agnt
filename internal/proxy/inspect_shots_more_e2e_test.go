@@ -44,7 +44,7 @@ body { margin: 0; padding: 28px; font-family: Georgia, serif; background: #f8faf
 .layout { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: 48px 120px 40px; gap: 8px; margin-top: 20px;
   grid-template-areas: "head head" "side main" "foot foot"; }
 .layout > div { background: #e0e7ff; }
-ul.list { margin-top: 16px; padding-left: 20px; }
+ul.list { margin-top: 16px; padding-left: 20px; max-width: 560px; }
 </style></head><body>
 <h1 id="title" class="Card_title__x7Yq2">Design on the live page</h1>
 <div class="hero" id="hero"></div>
