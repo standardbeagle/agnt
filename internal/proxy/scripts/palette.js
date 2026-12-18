@@ -9,7 +9,7 @@
 // (open, pick, Re-select) so the palette is decoupled from the editor. The palette
 // can also be invoked directly via window.__devtool_palette.show(el).
 //
-// Sizing: max ~240px wide, single row of icons + scrubbers. Prefers nearby
+// Sizing: 288px wide with one row per control group. Prefers nearby
 // space clear of page content. Auto-repositions on scroll/resize. Draggable.
 // Dismiss with Escape or click outside; re-shows on next selection.
 
@@ -148,6 +148,7 @@
       case 'block':
       default:
         base = [
+          { id: 'border-radius', label: 'radius', kind: 'scrubber', prop: 'borderRadius', unit: 'px', min: 0, max: 32, step: 1 },
           { id: 'padding', label: 'pad', kind: 'scrubber', prop: 'padding', unit: 'px', min: 0, max: 64, step: 1 },
           { id: 'background-color', label: 'fill', kind: 'swatch', prop: 'backgroundColor' }
         ];
@@ -462,6 +463,7 @@
   }
 
   function sizeField(input) {
+    if (input.style.width === '100%') return;
     input.style.width = Math.max(6, (input.value || input.placeholder).length + 2) + 'ch';
   }
 
@@ -775,19 +777,35 @@
         wrap.removeChild(label);
         input.style.cssText = 'border:1px solid ' + dangerText + ';color:' + dangerText + ';background:' + paletteTheme.surface + ';border-radius:3px;padding:1px 6px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer';
         if (descriptor.action === 'delete') {
-          input.textContent = 'Delete';
+          var trash = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          trash.setAttribute('width', '16');
+          trash.setAttribute('height', '16');
+          trash.setAttribute('viewBox', '0 0 24 24');
+          trash.setAttribute('aria-hidden', 'true');
+          var path = document.createElementNS(trash.namespaceURI, 'path');
+          path.setAttribute('d', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7');
+          path.setAttribute('stroke', 'currentColor');
+          path.setAttribute('stroke-width', '2');
+          path.setAttribute('fill', 'none');
+          trash.appendChild(path);
+          input.style.cssText += ';display:grid;place-items:center;border:0;padding:0';
           var cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.textContent = 'Cancel';
           cancel.style.cssText = input.style.cssText;
           function disarm() {
-            input.textContent = 'Delete';
+            input.textContent = '';
+            input.appendChild(trash);
+            input.style.width = '24px';
             input.setAttribute('aria-label', 'Delete element');
             cancel.remove();
           }
+          disarm();
+          cancel.style.padding = '0 4px';
           cancel.addEventListener('click', disarm);
           input.addEventListener('click', function() {
             if (!cancel.parentNode) {
+              input.style.width = 'auto';
               input.textContent = 'Delete?';
               input.setAttribute('aria-label', 'Confirm delete');
               wrap.appendChild(cancel);
@@ -814,7 +832,9 @@
       input.style.minWidth = descriptor.kind === 'toggle' ? '28px' : '26px';
       input.style.fontVariantNumeric = 'tabular-nums';
       input.setAttribute('aria-label', input.getAttribute('aria-label') || wrap.title);
-      if (cancel) cancel.style.height = '28px';
+      if (cancel) {
+        input.style.minWidth = input.style.height = cancel.style.height = '24px';
+      }
     }
     return wrap;
   }
@@ -860,12 +880,8 @@
       'box-shadow: 0 4px 16px rgba(0,0,0,0.12)',
       'z-index: ' + (window.__devtoolTokens ? window.__devtoolTokens.z.panel : 2147483644),
       'display: flex',
-      'flex-direction: row',
-      'align-items: center',
+      'flex-direction: column',
       'gap: 6px',
-      // Controls wrap onto a second row rather than scrolling out of sight.
-      'flex-wrap: wrap',
-      'row-gap: 6px',
       'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
     ].join(';');
 
@@ -888,12 +904,70 @@
       'user-select: none',
       'flex-shrink: 0'
     ].join(';');
-    bank.appendChild(handle);
-
-    // Build context-aware controls.
+    // Keep each related set on one line. Flexible fields share the space
+    // left by the grip, swatches and icon buttons.
     var controls = controlsFor(element);
-    controls.forEach(function(desc) {
-      bank.appendChild(buildControl(desc, element));
+    var groups = {
+      Type: ['font-size', 'font-weight-bold', 'font-style-italic', 'color', 'line-height'],
+      Box: ['padding', 'border-radius', 'background-color', 'object-fit'],
+      Layout: ['display', 'text-align', 'flex-direction', 'align-pad', 'gap'],
+      Opacity: ['opacity', 'delete']
+    };
+    // Buttons have two swatches and no other type controls.
+    if (state.elementType === 'button') {
+      delete groups.Type;
+      groups.Box.push('color');
+    }
+    Object.keys(groups).forEach(function(name) {
+      var group = document.createElement('div');
+      group.dataset.paletteGroup = name;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', name);
+      group.style.cssText = 'display:flex;align-items:flex-end;gap:6px;flex:none;min-width:0';
+      groups[name].forEach(function(id) {
+        var descriptor = controls.filter(function(d) { return d.id === id; })[0];
+        if (!descriptor) return;
+        var ctl = group.appendChild(buildControl(descriptor, element));
+        var field = ctl.querySelector('input,select');
+        if (descriptor.kind === 'alignpad') {
+          // The open pad needs a full line of its own.
+          group.style.flexWrap = 'wrap';
+          var pad = ctl.lastChild;
+          ctl.style.display = 'contents';
+          pad.style.order = '1';
+          pad.style.flexBasis = '100%';
+          pad.style.justifyContent = 'center';
+        } else if (id === 'opacity') {
+          ctl.style.cssText += ';flex:1;min-width:0';
+          var slider = document.createElement('input');
+          slider.type = 'range';
+          slider.min = field.min;
+          slider.max = field.max;
+          slider.step = field.step;
+          slider.value = field.value;
+          slider.setAttribute('aria-label', 'Opacity slider');
+          slider.style.cssText = 'flex:1;min-width:0;width:0;height:28px;margin:0;accent-color:' + paletteTheme.primary;
+          slider.oninput = function() {
+            field.value = slider.value;
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+          };
+          field.addEventListener('input', function() { slider.value = field.value; });
+          ctl.appendChild(slider);
+        } else if (id === 'delete') {
+          ctl.style.alignSelf = 'center';
+        } else if (field) {
+          ctl.style.cssText += ';flex-direction:column;align-items:flex-start;gap:2px';
+          if (descriptor.kind !== 'swatch') {
+            ctl.style.cssText += ';flex:1 1 0;min-width:0';
+            field.style.cssText += ';align-self:stretch;flex:none;min-inline-size:0;max-width:100%;box-sizing:border-box';
+            if (name !== 'Type') field.style.width = '100%';
+          }
+        }
+      });
+      if (!group.childElementCount) return;
+      if (!bank.childElementCount) group.insertBefore(handle, group.firstChild);
+      else group.style.cssText += ';padding-top:6px;border-top:1px solid ' + paletteTheme.border;
+      bank.appendChild(group);
     });
     state.paletteEl = palette;
     showScopeBadge();
@@ -980,10 +1054,18 @@
     label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
     label.textContent = getSelectedElements().length > 1 ? getSelectedElements().length + ' selected' : currentSelector() || element.localName;
     var chip = document.createElement('span');
-    chip.style.cssText = 'width:16px;height:16px;border-radius:3px;border:1px solid #79889c;background:repeating-conic-gradient(#cbd5e1 0% 25%,white 0% 50%) 0 0/8px 8px';
-    var fill = document.createElement('span');
-    fill.style.cssText = 'display:block;height:100%';
-    chip.appendChild(fill);
+    chip.dataset.paletteBackground = '';
+    chip.style.cssText = 'width:16px;height:16px;border-radius:3px;border:1px solid #79889c';
+    palette.refreshBackground = function() {
+      var color = computedValue(element, 'backgroundColor');
+      var image = computedValue(element, 'backgroundImage');
+      var transparent = !color || color === 'transparent' || /^rgba\(.*,[ ]*0\)$/.test(color);
+      chip.style.backgroundColor = color;
+      chip.style.backgroundImage = image && image !== 'none' ? image : transparent ?
+        'repeating-conic-gradient(#cbd5e1 0% 25%, white 0% 50%)' : 'none';
+      chip.style.backgroundSize = transparent && (!image || image === 'none') ? '8px 8px' : 'cover';
+    };
+    palette.refreshBackground();
     var dot = document.createElement('span');
     dot.style.cssText = 'flex:none;width:6px;height:6px;border-radius:50%;background:' + paletteTheme.primary;
     pill.appendChild(dot);
@@ -1036,7 +1118,7 @@
       palette.style.left = x + 'px';
       palette.style.top = y + 'px';
       pill.style.display = 'flex';
-      fill.style.backgroundColor = computedValue(element, 'backgroundColor');
+      palette.refreshBackground();
       bank.style.position = 'absolute';
       bank.style.left = p ? 'auto' : '0';
       bank.style.right = p ? '0' : 'auto';
@@ -1276,6 +1358,7 @@
   // ---------------------------------------------------------------------------
   function syncControlValue(property, value) {
     if (!state.paletteEl) return;
+    if (/^background/.test(property)) state.paletteEl.refreshBackground();
     // Find the descriptor whose `prop` matches the incoming property; that
     // is the only control that needs its rendered value patched.
     var ctls = state.paletteEl.querySelectorAll('[data-palette-ctl]');
@@ -1312,6 +1395,8 @@
       var shownV = value && !/^var\(/.test(String(value)) ? value : computedValue(state.selectedElement, descriptor.prop);
       if (input.tagName === 'INPUT' && input.type === 'number') {
         showNumber(input, descriptor, state.selectedElement, shownV);
+        var slider = ctls[i].querySelector('input[type=range]');
+        if (slider) slider.value = input.value;
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {

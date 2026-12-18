@@ -818,3 +818,45 @@ describe('Inspect disclosure', () => {
     expect(pal.querySelector('input').style.height).toBe('28px');
   });
 });
+
+it('reserves corner space for all three box model labels', async () => {
+  const t = await boot();
+  t.se.open(t.el('a'));
+  for (const name of ['margin', 'border', 'padding']) {
+    const label = t.panel().querySelector('[data-box-label="' + name + '"]');
+    const top = label.parentNode.querySelector('[data-box-top]');
+    expect(label.style.fontSize).toBe('11px');
+    expect(label.parentNode.style.alignItems).toBe('stretch');
+    expect(top.style.left).toBe('50%');
+    expect(top.style.maxWidth).toContain('112px');
+  }
+});
+
+it('groups palette controls, keeps trash with opacity and previews gradients', async () => {
+  const t = await boot();
+  const el = t.el('a');
+  el.style.backgroundImage = 'linear-gradient(red, blue)';
+  t.se.open(el);
+  const pal = t.root.querySelector('[data-palette-bank]');
+  const groups = [...pal.querySelectorAll('[data-palette-group]')];
+  expect(groups.map(g => g.dataset.paletteGroup)).toEqual(['Box', 'Layout', 'Opacity']);
+  expect(groups[1].style.borderTopWidth).toBe('1px');
+  const trash = groups[2].lastChild.querySelector('button');
+  expect(trash.querySelector('svg')).toBeTruthy();
+  expect([trash.style.width, trash.style.height]).toEqual(['24px', '24px']);
+  const chip = pal.parentNode.querySelector('[data-palette-background]');
+  expect(chip.style.backgroundImage).toContain('linear-gradient');
+  el.style.backgroundImage = 'none';
+  el.style.backgroundColor = 'red';
+  pal.parentNode.refreshBackground();
+  expect(chip.style.backgroundImage).toBe('none');
+  expect(chip.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  el.style.backgroundColor = 'transparent';
+  pal.parentNode.refreshBackground();
+  expect(chip.style.backgroundImage).toContain('repeating-conic-gradient');
+  const slider = groups[2].querySelector('input[type=range]');
+  slider.value = '0.45';
+  slider.dispatchEvent(new t.win.Event('input'));
+  expect(el.style.opacity).toBe('0.45');
+  expect(groups[2].querySelector('input[type=number]').value).toBe('0.45');
+});

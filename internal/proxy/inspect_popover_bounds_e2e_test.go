@@ -131,6 +131,14 @@ if (m.hasAttribute('data-grid-areas-editor')) {
   var footer = m.querySelector('[data-area-footer]');
   if (!body || !footer || !children.length) problems.push('missing scroll body or grid children');
   else {
+    var css = footer.querySelector('[data-editor-css]');
+    if (!css || !css.firstChild || !css.querySelector('input')) problems.push('missing CSS field');
+    else {
+      var range = css.ownerDocument.createRange();
+      range.selectNodeContents(css.firstChild);
+      if (range.getClientRects().length !== 1 || rect(css.querySelector('input')).r > rect(footer).r + e)
+        problems.push('CSS caption wraps or field overflows');
+    }
     body.scrollTop = body.scrollHeight;
     var child = rect(children[children.length - 1]), visible = rect(body);
     if (visible.b > rect(footer).t + e) problems.push('scroll body extends under the footer');
@@ -368,4 +376,39 @@ func TestE2E_Inspect_FilterUnitBaselines(t *testing.T) {
 		require.Len(t, bottoms, 2)
 		require.InDelta(t, bottoms[0], bottoms[1], 1, "filter %s input and suffix text bottoms", unit)
 	}
+}
+
+func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, popoverBoundsPage, "grid")
+	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){
+	  var cw = __i.cw();
+	  cw.__devtool_style_editor.open(cw.document.getElementById('grid'));
+	})()`, &ignored), cdp.Sleep(300*time.Millisecond)))
+	var problems []string
+	evalJSON(ctx, t, `
+	  var p = __i.panel(), problems = [];
+	  [320, 360, 400, 480, 560].forEach(function(w) {
+	    p.style.width = w + 'px';
+	    ['margin', 'border', 'padding'].forEach(function(name) {
+	      var label = p.querySelector('[data-box-label="' + name + '"]');
+	      var value = p.querySelector('[data-box-top="' + name + '"]');
+	      var l = label.getBoundingClientRect(), v = value.getBoundingClientRect();
+	      var region = label.parentNode.getBoundingClientRect();
+	      if (!l.width || !v.width || (l.right > v.left && v.right > l.left && l.bottom > v.top && v.bottom > l.top))
+	        problems.push(w + ' ' + name + ' missing or overlapping value');
+	      if (Math.abs(v.left + v.right - region.left - region.right) > 1)
+	        problems.push(w + ' ' + name + ' off centre');
+	    });
+	  });
+	  var bank = __i.croot().querySelector('[data-palette-bank]');
+	  if (!bank || bank.scrollWidth > bank.clientWidth) problems.push('toolbar missing or overflowing');
+	  else {
+	    var trash = bank.querySelector('[data-palette-ctl="delete"] button').getBoundingClientRect();
+	    var opacity = bank.querySelector('[data-palette-ctl="opacity"] input').getBoundingClientRect();
+	    if (trash.width !== 24 || trash.height !== 24 || trash.top >= opacity.bottom || trash.bottom <= opacity.top)
+	      problems.push('trash size or alignment');
+	  }
+	  return problems;`, &problems)
+	require.Empty(t, problems)
 }

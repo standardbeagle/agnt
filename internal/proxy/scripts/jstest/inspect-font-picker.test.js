@@ -212,7 +212,7 @@ describe('Inspect font picker (E5)', () => {
     t.se.open(t.el('a'));
     press(t.win, t.fontBtn());
     expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('renders as Times New Roman');
-    expect(t.picker().textContent).toContain('Georgia is not available here; the browser falls back');
+    expect(t.picker().textContent).toContain('Georgia is not available here, so the browser shows Times New Roman.');
     const close = t.picker().querySelector('[data-popover-close]');
     expect(close.hidden).toBe(true);
     expect(close.style.width).toBe('24px');

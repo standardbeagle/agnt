@@ -707,7 +707,7 @@ Children so the final row can scroll fully into view.
 
 Editors align with both edges of the content box. The unit list stays 72–96px wide and aligns to the trigger’s right edge within that box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
 
-Grid areas keeps **Assign children** in a sticky footer. Like the other popovers it shows **Close** in the header or **← Back** in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
+Grid areas keeps **Assign children** and the **CSS** field in a sticky footer. Like the other popovers it shows **Close** in the header or **← Back** in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
 
 Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
@@ -1048,8 +1048,11 @@ define the exact wording.
 
 ## 12. Filter, transform and motion editors
 
-The first **Edit** click on an effects row loads the shared `effects` extension
-(§10). The row keeps its text input. All three dialogs use the panel content
+Clicking an effects summary opens the editor and loads the shared `effects`
+extension (§10) on first use. The summary is the row’s only control. F2
+focuses the CSS field inside the editor. Filter and transform show one
+expanded function at a time. Select a summary to expand it, or add a
+function to open its controls. All three dialogs use the panel content
 bounds, the §2.0 guards and the §0 read order. A failed guard leaves a notice.
 The editor preserves untouched functions and units from the specified CSS
 available to Inspect. The browser may have normalised that CSS already.
@@ -1070,7 +1073,7 @@ opacity and sepia (0–100%), hue-rotate (0–360deg) and drop-shadow. Unitless
 ratios display as percentages. Drop-shadow uses the text-shadow parser for
 two offsets, non-negative blur and colour. URL references, unknown functions
 and arguments the fields cannot represent stay locked with their CSS visible.
-Only the text row edits their contents.
+Use the CSS field to edit their contents.
 
 ### Transform
 
@@ -1112,9 +1115,9 @@ The dialog reports matching reduced-motion rules in readable sheets.
 
 ## 13. Grid template areas
 
-On a grid or inline grid, **Areas** on the `grid-template-areas` row or in
-the grid track editor opens the same panel popover. The first click loads
-the `grid-areas` extension through §10. The text row remains available.
+On a grid or inline grid, click the `grid-template-areas` summary or choose
+**Areas** in the grid track editor to open the same panel popover. The first
+click loads the `grid-areas` extension through §10.
 
 The editor reads the value in I6 order and uses the §2.0 preview guards.
 It parses single- or double-quoted rows. A run of dots is one empty cell.
@@ -1137,6 +1140,9 @@ Adding or removing a row or column at either edge changes only the map.
 One cell per axis is the minimum. If an axis outgrows a fixed track list
 (including numeric repeats), **Add a track** appends one `1fr` track through
 the grid editor as a separate step. Track sizes remain in the grid editor.
+
+The header has **Close** or, in sheet mode, **Back**. The fixed footer
+holds **Assign children** and the **CSS** field on one line.
 
 Each element child shows its computed `grid-area`. Choose names in the
 selects and press **Assign children** to commit the selected placements

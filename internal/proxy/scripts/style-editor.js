@@ -2083,7 +2083,8 @@
       var s = make('span', 'swatch', 'position:relative;flex:none;border-radius:3px;width:' + size +
         'px;height:' + size + 'px;background:' + checker);
       var fill = s.appendChild(make('span', '', 'position:absolute;inset:0;border-radius:inherit'));
-      fill.style.backgroundColor = color;
+      if (/gradient\(/i.test(color)) fill.style.backgroundImage = color;
+      else fill.style.backgroundColor = color;
       return s;
     }
     function colorButton(color, fn) {
@@ -2233,10 +2234,17 @@
       }
       if (o.remove) card.removeButton = bar.appendChild(iconButton('Remove ' + o.title, 'close', o.remove));
       card.body = card.appendChild(make('div', 'layer-body', stack));
-      if (!on) {
-        bar.style.opacity = '0.65';
-        card.body.style.display = 'none';
+      var expanded = on && o.expanded !== false;
+      if (o.select) {
+        title.setAttribute('aria-expanded', String(expanded));
+        title.disabled = !on;
+        bar.style.cursor = on ? 'pointer' : 'default';
+        bar.onclick = function(e) {
+          if (!e.target.closest('button')) title.click();
+        };
       }
+      if (!on) bar.style.opacity = '0.65';
+      if (!expanded) card.body.style.display = 'none';
       return card;
     }
     return { convertUnit: convert, turns: turns, popover: popover, popoverHeader: popoverHeader, toolbar: toolbar, body: body,
@@ -3118,7 +3126,8 @@
         'background: ' + color.bg,
         'display: flex',
         'flex-direction: column',
-        'align-items: center',
+        'align-items: stretch',
+        'padding: 17px 28px',
         'cursor: pointer'
       ].join(';');
 
@@ -3141,6 +3150,8 @@
         'font-weight: 600',
         'pointer-events: none'
       ].join(';');
+      boxLabel.setAttribute('data-box-label', name);
+      boxLabel.style.fontFamily = 'system-ui, sans-serif';
       boxLabel.textContent = name;
       box.appendChild(boxLabel);
 
@@ -3164,6 +3175,11 @@
           'pointer-events: none',
           'white-space: nowrap'
         ].join(';');
+        // Reserve equal gutters so long values stay centred and clear the corner.
+        if (li === 0) lbl.setAttribute('data-box-top', name);
+        lbl.style.maxWidth = li === 0 ? 'calc(100% - 112px)' : li === 2 ? '100%' : '24px';
+        lbl.style.overflow = 'hidden';
+        lbl.style.textOverflow = 'ellipsis';
         lbl.textContent = '0';
         box.appendChild(lbl);
         labels.push(lbl);
@@ -3203,15 +3219,6 @@
     diagram.appendChild(marginLayer.el);
     container.appendChild(diagram);
 
-    // Apply padding to each layer to make space for the value labels.
-    function applyLayerPadding(layer, values) {
-      var t = Math.max(16, values[0] > 0 ? 16 : 14);
-      var r = Math.max(24, values[1] > 0 ? 24 : 20);
-      var b = Math.max(14, values[2] > 0 ? 14 : 12);
-      var l = Math.max(24, values[3] > 0 ? 24 : 20);
-      layer.el.style.padding = t + 'px ' + r + 'px ' + b + 'px ' + l + 'px';
-    }
-
     // Format a numeric value for display: strip trailing zeros, show '-' for 0
     // Sub-pixel values (a 0.67px border at 150% zoom) round to one decimal
     // so adjacent labels never run together ("0.6720").
@@ -3231,10 +3238,6 @@
       }
 
       contentLabel.textContent = v.width + ' \u00d7 ' + v.height;
-
-      applyLayerPadding(marginLayer, v.margin);
-      applyLayerPadding(borderLayer, v.border);
-      applyLayerPadding(paddingLayer, v.padding);
     }
 
     // Initial render
@@ -11339,7 +11342,8 @@
       if (si > 0 && stack.length) {
         var fallback = document.createElement('div');
         fallback.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted;
-        fallback.textContent = stack[0] + ' is not available here; the browser falls back';
+        fallback.textContent = stack[0] + ' is not available here, so the browser shows ' +
+          (rendered ? rendered.name : 'its default font') + '.';
         weightSection.appendChild(fallback);
       }
 
@@ -14798,6 +14802,7 @@
     }
 
     var currentLayers = [];
+    var activeShadowId;
     var renderLayersFn = null;
     var popoverNoticeEl = null;
 
@@ -14965,6 +14970,7 @@
         var prev = cloneShadowLayers(currentLayers);
         var next = cloneShadowLayers(currentLayers);
         next.push(makeDefaultShadowLayer(state.selectedElement, isTextShadow));
+        activeShadowId = next[next.length - 1].id;
         commitLayers(next, prev);
       });
 
@@ -15177,6 +15183,10 @@
 
       function renderLayers() {
         listEl.innerHTML = '';
+        if (!currentLayers.some(function(l) { return l.id === activeShadowId && l.on !== false; })) {
+          var first = currentLayers.filter(function(l) { return l.on !== false; })[0];
+          activeShadowId = first && first.id;
+        }
         if (currentLayers.length === 0) {
           var empty = document.createElement('div');
           empty.setAttribute('data-shadow-empty', '1');
@@ -15189,7 +15199,14 @@
         for (var i = 0; i < currentLayers.length; i++) {
           (function(layer, idx) {
             var card = ui.layerCard({
-              title: layer.token ? 'Token ' + layer.token : 'Layer ' + (idx + 1),
+              title: serialiseShadowLayer(layer, isTextShadow).replace(/(\d)px\b/g, '$1'),
+              expanded: layer.id === activeShadowId,
+              select: function() {
+                if (layer.on !== false && activeShadowId !== layer.id) {
+                  activeShadowId = layer.id;
+                  renderLayers();
+                }
+              },
               color: layer.token ? null : layer.color || 'currentColor',
               grip: { index: idx, count: currentLayers.length, move: function(from, to) {
                 var next = cloneShadowLayers(currentLayers);
@@ -15200,6 +15217,7 @@
               toggle: function() {
                 var next = cloneShadowLayers(currentLayers);
                 next[idx].on = layer.on === false;
+                if (next[idx].on) activeShadowId = layer.id;
                 commitLayers(next, currentLayers);
               },
               remove: function() {
@@ -15780,19 +15798,19 @@
 
     function ensureSelectedIndices() {
       if (selectedLayerIdx < 0 || selectedLayerIdx >= currentLayers.length ||
-          currentLayers[selectedLayerIdx].kind !== 'gradient') {
+          currentLayers[selectedLayerIdx].kind !== 'gradient' || currentLayers[selectedLayerIdx].off) {
         selectedLayerIdx = -1;
         for (var i = 0; i < currentLayers.length; i++) {
-          if (currentLayers[i].kind === 'gradient') {
-            selectedLayerIdx = i;
-            break;
-          }
+          if (currentLayers[i].kind !== 'gradient') continue;
+          selectedLayerIdx = i;
+          if (!currentLayers[i].off) break;
         }
       }
       if (selectedLayerIdx >= 0) {
         var stops = currentLayers[selectedLayerIdx].stops || [];
-        if (selectedStopIdx < 0 || selectedStopIdx >= stops.length) {
+        if (!stops[selectedStopIdx] || stops[selectedStopIdx].off) {
           selectedStopIdx = 0;
+          while (selectedStopIdx < stops.length && stops[selectedStopIdx].off) selectedStopIdx++;
         }
       } else {
         selectedStopIdx = 0;
@@ -16286,8 +16304,11 @@
             return;
           }
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
+          var gradient = serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: l.type.charAt(0).toUpperCase() + l.type.slice(1) + ' ' + (n + 1),
+            title: gradient,
+            color: gradient,
+            expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
             select: function() {
               closeCrosshair();
@@ -16314,14 +16335,12 @@
           }));
           card.label.setAttribute('data-gradient-tab', idx);
           card.label.setAttribute('data-gradient-tab-active', String(selected));
-          card.label.setAttribute('aria-expanded', String(selected && !l.off));
           card.grip.setAttribute('data-gradient-layer-drag', idx);
           card.grip.setAttribute('data-gradient-layer-prev', '1');
           card.grip.setAttribute('data-gradient-layer-next', '1');
           card.toggle.setAttribute('data-gradient-layer-toggle', idx);
           card.removeButton.setAttribute('data-gradient-layer-remove', '1');
-          if (!selected) card.body.style.display = 'none';
-          else {
+          if (selected) {
             card.setAttribute('data-gradient-layer-editor', idx);
             editorBox = card.body;
           }
@@ -16897,12 +16916,20 @@
             commitLayers(next, currentLayers);
           }
           var card = editorBox.appendChild(ui.layerCard({
-            title: 'Stop ' + (index + 1), color: stop.color, on: !stop.off,
+            title: stop.color + (stop.pos ? ' ' + stop.pos : ''), color: stop.color, on: !stop.off,
+            expanded: selectedStopIdx === index,
+            select: function() {
+              selectedStopIdx = index;
+              renderBody();
+            },
             grip: { index: index, count: layer.stops.length, move: function(from, to) {
               selectedStopIdx = to;
               editStop(function(stops) { stops.splice(to, 0, stops.splice(from, 1)[0]); });
             } },
-            toggle: function() { editStop(function(stops) { stops[index].off = !stop.off; }); },
+            toggle: function() {
+              if (stop.off) selectedStopIdx = index;
+              editStop(function(stops) { stops[index].off = !stop.off; });
+            },
             remove: function() { editStop(function(stops) { stops.splice(index, 1); }); }
           }));
           card.setAttribute('data-gradient-stop-inspector', index);
@@ -18623,12 +18650,14 @@
     if (!label) {
       label = document.createElement('label');
       label.setAttribute('data-editor-css', '');
-      label.style.cssText = ui.row + 'flex:1;gap:6px';
+      label.style.cssText = ui.row + 'flex:1;gap:6px;white-space:nowrap;overflow-wrap:normal';
       var footer = menu.querySelector('[data-area-footer]') || menu.appendChild(ui.toolbar());
       footer.appendChild(label);
     }
     if (!label.contains(summary.cssInput)) {
       label.textContent = 'CSS';
+      summary.cssInput.style.flex = '1 1 0';
+      summary.cssInput.style.minWidth = '0';
       label.appendChild(summary.cssInput);
     }
     if (summary.focusCSS) {

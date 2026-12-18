@@ -469,7 +469,13 @@
       row.setAttribute('aria-selected', el === selected);
       row.tabIndex = -1;
       row.style.cssText = 'display:flex;align-items:center;cursor:pointer;touch-action:none;min-height:28px;padding-left:' +
-        (depth - 1) * 12 + 'px;background:' + (el === selected ? colors.surfaceAlt : 'transparent');
+        (depth - 1) * 12 + 'px;border-left:3px solid ' + (el === selected ? colors.primary : 'transparent');
+      var tint = el === selected ? '#e0e7ff' : 'transparent';
+      row.style.backgroundColor = tint;
+      row.addEventListener('mouseenter', function() {
+        row.style.backgroundColor = el === selected ? '#c7d2fe' : colors.surfaceAlt;
+      });
+      row.addEventListener('mouseleave', function() { row.style.backgroundColor = tint; });
       function toggle() {
         if (open) expanded.splice(expanded.indexOf(el), 1);
         else expanded.push(el);

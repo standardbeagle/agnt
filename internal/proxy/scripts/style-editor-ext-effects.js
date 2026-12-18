@@ -465,10 +465,18 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       }
       field(body, 'origin', items[0].raw, null, function(v) { replace(0, v); });
     }
+    var activeEffectId;
     function cardFor(item, i, title, fixed, primary) {
       if (!item.id) item.id = 'effect-' + (++seq);
       var card = body.appendChild(ui.layerCard({
-        title: title, on: !item.off,
+        title: kind === 'motion' ? title : item.raw, on: !item.off,
+        expanded: kind === 'motion' || activeEffectId === item.id,
+        select: kind === 'motion' ? null : function() {
+          if (!item.off && activeEffectId !== item.id) {
+            activeEffectId = item.id;
+            render();
+          }
+        },
         grip: fixed ? null : { index: i, count: items.length, move: function(from, to) {
           var next = items.slice();
           next.splice(to, 0, next.splice(from, 1)[0]);
@@ -477,6 +485,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         toggle: function() {
           var next = copy(items);
           next[i].off = !item.off;
+          if (next[i].off === false) activeEffectId = item.id;
           write(next);
         },
         remove: function() {
@@ -512,8 +521,14 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         button(addRow, '+ Add', 'Add function', kind + '-add', function() {
           var name = individual ? prop : pick.value;
           var raw = individual ? menu[name].replace(',', '') : name + '(' + menu[name] + ')';
-          write(items.concat(parse(prop, raw)));
+          var added = parse(prop, raw);
+          added[0].id = activeEffectId = 'effect-' + (++seq);
+          write(items.concat(added));
         });
+      }
+      if (!activeEffectId || !items.some(function(item) { return item.id === activeEffectId && !item.off; })) {
+        var first = items.filter(function(item) { return !item.off; })[0];
+        if (first) activeEffectId = first.id || (first.id = 'effect-' + (++seq));
       }
       items.forEach(function(item, i) {
         var card = cardFor(item, i, item.name, individual);

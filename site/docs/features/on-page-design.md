@@ -64,6 +64,8 @@ an excerpt and its source.
   value to individual controls.
 - Click a summary such as **2 shadows** to open its editor. Hover for the
   complete CSS value or focus the summary and press F2 to edit the CSS directly.
+  In the shadow, gradient, filter and transform editors, click a layer’s
+  summary to expand its controls. Adding a layer opens it automatically.
 - **Type a value** in a field, drag its slider, drag its name left or right,
   or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
   name to step it; a plain wheel scrolls the panel. Colours take a hex value
@@ -183,9 +185,9 @@ one rectangle. Red outlines show what to fix before the page updates.
 Add or remove cells along any edge. Edit track sizes in the grid editor.
 When the map outgrows the track list, **Add a track** extends it in a
 separate undo step. To place children, choose their areas and click
-**Assign children**. It stays beside **Close** at the bottom while you
-scroll through the grid. A fade above the buttons means more rows are
-below. One undo restores all those placements.
+**Assign children**. The footer keeps this button and the **CSS** field in
+view while you scroll. Use **Close** in the header or **Back** in sheet
+mode. A fade above the footer means more rows are below. One undo restores all those placements.
 
 ### Filters
 
@@ -193,7 +195,7 @@ Click the **filter** or **backdrop-filter** summary. Add a function,
 drag its grip to change the order, or switch it off to compare the result.
 Use the slider or type a number. For a drop shadow, edit its offsets, blur
 and colour. Inspect keeps URL references and unfamiliar functions as written.
-Use the text row to change them.
+Use the **CSS** field to change them.
 
 ### Transforms
 
@@ -201,7 +203,7 @@ Click the **transform** summary to translate, rotate, scale or skew.
 Drag functions into a different order or turn one off. Your units stay in
 place, including percentages, rem, turns and radians. A move you made with
 the handle appears here too. Use **transform-origin** to pick one of nine
-positions or type a value. Matrices and 3D transforms stay in the text row.
+positions or type a value. Use the **CSS** field for matrices and 3D transforms.
 
 ### Transitions and animations
 

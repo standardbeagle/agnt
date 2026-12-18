@@ -5,18 +5,7 @@ import { bootLayout, shipped } from './load-bundle.js';
 let rt;
 afterEach(() => rt.close());
 
-it.each([
-  ['box-shadow', 'shadow', '0 2px 4px black'],
-  ['text-shadow', 'shadow', '1px 2px 3px red'],
-  ['background-image', 'gradient', 'linear-gradient(90deg, red, blue)'],
-  ['grid-template-columns', 'grid', '100px 1fr'],
-  ['grid-template-areas', 'grid-areas', '"a b"', 'grid-areas'],
-  ['filter', 'filter', 'blur(2px) saturate(125%) hue-rotate(90deg)', 'effects'],
-  ['transform', 'transform', 'rotate(15deg)', 'effects'],
-  ['transition', 'motion', 'opacity 2s ease', 'effects'],
-  ['animation', 'motion', 'pulse 1s infinite', 'effects'],
-  ['font-size', 'unit', '16px'],
-])('%s uses shared popover controls', async (property, kind, value, extension) => {
+async function openEditor(property, kind, value, extension) {
   rt = bootLayout(`<!doctype html><style>#a{display:grid;${property}:${value}}</style><div id="a"><div></div></div>`, false);
   const a = rt.el('a');
   a.getClientRects = () => [{ width: 120, height: 80 }];
@@ -29,6 +18,22 @@ it.each([
     await rt.se._loadExtension(extension);
     await Promise.resolve();
   }
+  return q;
+}
+
+it.each([
+  ['box-shadow', 'shadow', '0 2px 4px black'],
+  ['text-shadow', 'shadow', '1px 2px 3px red'],
+  ['background-image', 'gradient', 'linear-gradient(90deg, red, blue)'],
+  ['grid-template-columns', 'grid', '100px 1fr'],
+  ['grid-template-areas', 'grid-areas', '"a b"', 'grid-areas'],
+  ['filter', 'filter', 'blur(2px) saturate(125%) hue-rotate(90deg)', 'effects'],
+  ['transform', 'transform', 'rotate(15deg)', 'effects'],
+  ['transition', 'motion', 'opacity 2s ease', 'effects'],
+  ['animation', 'motion', 'pulse 1s infinite', 'effects'],
+  ['font-size', 'unit', '16px'],
+])('%s uses shared popover controls', async (property, kind, value, extension) => {
+  const q = await openEditor(property, kind, value, extension);
   const menu = kind === 'unit';
   const pop = q(menu ? '[data-unit-menu]' : `[data-${kind}-editor]`);
   expect(pop).toBeTruthy();
@@ -43,6 +48,15 @@ it.each([
     expect(css.getAttribute('aria-label')).toBe(property + ' CSS');
     expect(css.value).toBe(row.querySelector('button').title);
     expect(part('header').style.height).toBe('40px');
+    expect(row.querySelector('button').dataset.compoundSummary).toBe(property);
+    expect(row.querySelector('button').textContent.trim()).toBeTruthy();
+    expect(part('header').querySelector('[data-popover-close]').hidden).toBe(true);
+    expect(part('header').querySelectorAll('[data-menu-back]')).toHaveLength(1);
+    if (kind === 'grid-areas') {
+      expect(css.closest('[data-area-footer]')).toBeTruthy();
+      expect(css.parentNode.style.whiteSpace).toBe('nowrap');
+      expect(css.style.minWidth).toBe('0px');
+    }
     expect(part('toolbar').style.height).toBe('36px');
     expect(part('card')).toBeTruthy();
     expect(part('field').style.height).toBe('28px');
@@ -70,4 +84,36 @@ it.each([
     expect(suffix.style.fontSize).toBe(input.style.fontSize);
     expect(suffix.style.lineHeight).toBe(input.style.lineHeight);
   }
+});
+
+it.each([
+  ['box-shadow', 'shadow', '0 2px 4px black, 0 8px 24px red', '0 8 24'],
+  ['background-image', 'gradient', 'linear-gradient(red, blue), radial-gradient(white, black)', 'radial-gradient'],
+  ['filter', 'filter', 'blur(2px) saturate(125%)', 'saturate(125%)', 'effects'],
+  ['transform', 'transform', 'rotate(15deg) scale(2)', 'scale(2)', 'effects']
+])('%s expands one card and selects additions', async (prop, kind, value, summary, ext) => {
+  const q = await openEditor(prop, kind, value, ext);
+  const pop = q('[data-' + kind + '-editor]');
+  const selector = kind === 'gradient' ? '[data-gradient-tab]' : '[data-' + kind + '-layer] > [data-ui-kit=layer-header] > [aria-expanded]';
+  const labels = () => [...pop.querySelectorAll(selector)];
+  function check(index) {
+    expect(labels().filter(b => b.getAttribute('aria-expanded') === 'true')).toEqual([labels()[index]]);
+    labels().forEach((b, i) => {
+      const card = b.closest('[data-ui-kit=card]');
+      expect(card.body.style.display === 'none').toBe(i !== index);
+      expect(b.style.whiteSpace).toBe('nowrap');
+    });
+  }
+  check(0);
+  expect(labels()[1].textContent).toContain(summary);
+  labels()[1].click();
+  check(1);
+  if (kind === 'gradient') {
+    const stops = () => [...pop.querySelectorAll('[data-gradient-stop-inspector]')];
+    expect(stops()[1].body.style.display).toBe('none');
+    stops()[1].label.click();
+    expect(stops()[0].body.style.display).toBe('none');
+  }
+  pop.querySelector('[data-' + kind + '-add]').click();
+  check(2);
 });

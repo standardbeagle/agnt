@@ -478,6 +478,9 @@ describe('Inspect: palette labels and line height', () => {
     t.se.open(t.el('h'));
     await tick(10);
     const pal = t.root.querySelector('#__devtool-palette');
+    const type = pal.querySelector('[data-palette-group="Type"]');
+    expect([...type.querySelectorAll('[data-palette-ctl]')].map(c => c.dataset.paletteCtl))
+      .toEqual(['font-size', 'font-weight-bold', 'font-style-italic', 'color', 'line-height']);
     for (const ctl of pal.querySelectorAll('[data-palette-ctl]')) expect(ctl.title).not.toBe(ctl.dataset.paletteCtl);
     expect(pal.querySelector('[data-palette-ctl="line-height"] input').value).toBe('1.1');
     expect(pal.querySelector('[data-palette-ctl="font-size"] input').value).toBe('50');
@@ -715,7 +718,8 @@ describe('Inspect: round-2 fixes', () => {
     press(t.win, del);
     expect(del.textContent).toBe('Delete?');
     press(t.win, [...ctl.querySelectorAll('button')].find((b) => b.textContent === 'Cancel'));
-    expect(del.textContent).toBe('Delete');
+    expect(del.querySelector('svg')).toBeTruthy();
+    expect(del.getAttribute('aria-label')).toBe('Delete element');
     expect(t.el('b').outerHTML).toBe(before);
     expect(t.se.getChanges()).toEqual([]);
     expect(t.se._historyLength()).toBe(0);

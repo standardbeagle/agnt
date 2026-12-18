@@ -118,3 +118,18 @@ it('keeps Layers visibly pressed after pointer leave', async () => {
   expect(b.getAttribute('aria-pressed')).toBe('false');
   expect(b.style.background).not.toBe(tint);
 });
+
+it('keeps a tinted selection with a primary bar through hover', async () => {
+  await open();
+  const a = row('a'), b = row('b');
+  expect(a.style.borderLeftWidth).toBe('3px');
+  expect(a.style.borderLeftColor).not.toBe('transparent');
+  expect(a.style.backgroundColor).not.toBe(b.style.backgroundColor);
+  for (const r of [a, b]) {
+    const before = r.style.backgroundColor;
+    r.dispatchEvent(new rt.win.MouseEvent('mouseenter'));
+    expect(r.style.backgroundColor).not.toBe(before);
+    r.dispatchEvent(new rt.win.MouseEvent('mouseleave'));
+    expect(r.style.backgroundColor).toBe(before);
+  }
+});

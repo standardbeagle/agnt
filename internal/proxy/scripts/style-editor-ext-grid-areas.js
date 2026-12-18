@@ -157,7 +157,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     // The footer occupies its own flex row. Keep the body’s 12px inset so
     // a short sheet can scroll the entire last child into view.
     footer.setAttribute('data-area-footer', '');
-    var actions = node(footer, 'div');
+    var actions = node(footer, 'div', '', 'flex:none;white-space:nowrap');
 
     function close(restoreFocus) {
       if (!pop) return;
