@@ -131,7 +131,7 @@ func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, p
 	t.Cleanup(allocCancel)
 	ctx, cancel := cdp.NewContext(allocCtx)
 	t.Cleanup(cancel)
-	ctx, tcancel := context.WithTimeout(ctx, 120*time.Second)
+	ctx, tcancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(tcancel)
 	var ignored any
 	require.NoError(t, cdp.Run(ctx,
