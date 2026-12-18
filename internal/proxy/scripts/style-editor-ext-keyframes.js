@@ -579,7 +579,7 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
       button(line, 'Reset', function() { reset(r); }).setAttribute('data-keyframes-reset', '');
       notes(stops).forEach(function(n) { body.appendChild(ui.caption(n)).style.whiteSpace = 'normal'; });
       if (stops.length) inspector(find(stops, selected));
-      var sharing = body.appendChild(ui.layerCard({ title: 'Used by ' + (1 + r.others.length) + ' elements' })).body;
+      var sharing = body.appendChild(ui.layerCard({ title: 'Used by ' + (1 + r.others.length) + (r.others.length ? ' elements' : ' element') })).body;
       sharing.appendChild(ui.caption([r.selector].concat(r.others).join(', '))).style.whiteSpace = 'normal';
       if (ctx.selectors.length) sharing.appendChild(ui.caption('Selectors · ' + ctx.selectors.join(', '))).style.whiteSpace = 'normal';
       sharing.appendChild(ui.caption('Ask AI to'));
