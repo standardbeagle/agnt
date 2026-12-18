@@ -93,7 +93,21 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 	seen := map[string]string{}
 	add := func(id, value string, d designlib.Dimension) {
 		if old, ok := seen[id]; ok {
-			if old != value {
+			if old != value && id == "media.width" {
+				// S1 normally intersects nested widths. Older witnesses can
+				// still supply one bound per enclosing media rule.
+				both := widthQuery(old) + " and " + widthQuery(value)
+				if renderWidth(both) == 0 {
+					s.contradictory = true
+				}
+				seen[id] = both
+				for i := range s.changes {
+					if s.changes[i].Kind == "media" && s.changes[i].Name == "width" {
+						s.changes[i].Value = both
+						pairs[i] = designlib.StatePair(id, both)
+					}
+				}
+			} else if old != value {
 				s.contradictory = true
 			}
 			return
@@ -108,7 +122,7 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 			}
 		case "container":
 			c.Name = strings.TrimPrefix(id, "container."+d.Anchor+".")
-			c.Size = renderWidth(strings.TrimSpace(strings.TrimPrefix(c.Name, c.Anchor+" ")))
+			c.Size = containerWidth(strings.TrimSpace(strings.TrimPrefix(c.Name, c.Anchor+" ")))
 		case "keyboard-focus":
 		default:
 			c.Kind, c.Name, _ = strings.Cut(c.Name, ".")
@@ -186,7 +200,8 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 		if c.Kind == "media" {
 			body := c.Name + ":" + c.Value
 			if c.Name == "width" {
-				body = c.Value
+				s.media = append(s.media, mediaRequirementFor(widthQuery(c.Value)))
+				continue
 			}
 			s.media = append(s.media, mediaRequirementFor("("+body+")"))
 		}
@@ -261,18 +276,38 @@ func planS2(summary renderSummary) []Bundle {
 
 // Choose an interior CSS pixel where possible. The actual browser query
 // (or matched container rule) remains authoritative.
-const cssLength = `([0-9]+(?:\.[0-9]+)?)(px|em|rem)`
+func widthQuery(value string) string {
+	parts := strings.Split(value, " and ")
+	for i, part := range parts {
+		part = strings.TrimSpace(part)
+		if !strings.HasPrefix(part, "(") {
+			part = "(" + part + ")"
+		}
+		parts[i] = part
+	}
+	return strings.Join(parts, " and ")
+}
+
+const cssLength = `([0-9]*\.[0-9]+|[0-9]+)(px|em|rem)?`
 
 var widthBound = regexp.MustCompile(`^(?:` + cssLength + `\s*([<>]=?|=)\s*)?(min-|max-)?(?:width|inline-size)(?:\s*([:<>]=?|=)\s*` + cssLength + `)?$`)
 
-func renderWidth(query string) int {
+func renderWidth(query string) int    { return widthProbe(query, false) }
+func containerWidth(query string) int { return widthProbe(query, true) }
+
+func widthProbe(query string, container bool) int {
 	q := strings.ToLower(strings.Join(strings.Fields(query), " "))
 	lo, hi := 1, 10000
 	bound := func(op, num, unit string) {
 		n := cssNumber(num)
+		if unit == "" && n != 0 || math.IsInf(n, 0) {
+			hi = 0
+			return
+		}
 		if unit != "px" {
 			n *= 16
 		}
+		n = min(n, 10001)
 		switch op {
 		case ">":
 			lo = max(lo, int(n)+1)
@@ -315,6 +350,9 @@ func renderWidth(query string) int {
 	}
 	if lo > hi {
 		return 0
+	}
+	if container && lo > 1 {
+		return lo
 	}
 	return max(lo, min(hi, designViewportW))
 }

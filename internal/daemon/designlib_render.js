@@ -1,9 +1,9 @@
 // Runs only in the content frame's isolated world. Keep handles across class
 // changes, since the original selector may no longer match the same element.
 globalThis.renderState = (() => {
-  const observers = [], undo = [], forced = [], containers = [], checks = [];
+  const observers = [], roots = [], undo = [], forced = [], containers = [], checks = [];
   const watched = new WeakSet(), freeze = new CSSStyleSheet();
-  let el, mutated = false;
+  let el, selector, sheets, mutated = false, cssChanged = false, unknown = false;
   // ui-tokens.js reapplies the palette after load and on media changes.
   // Pin the injected host once. App nodes (including open shadow trees)
   // remain observable even if they use the same attribute names.
@@ -16,13 +16,14 @@ globalThis.renderState = (() => {
     if (!watched.has(root)) {
       if (!initial) mutated = true; // Includes attachment to an existing host.
       watched.add(root);
+      roots.push(root);
       if (root !== document) root.adoptedStyleSheets.push(freeze);
       const observer = new MutationObserver(records => { if (records.some(pageMutation)) mutated = true; });
       observer.observe(root, {subtree:true, childList:true, attributes:true, characterData:true});
       observers.push(observer);
     }
     for (const node of root.querySelectorAll('*')) {
-      if (node.shadowRoot) scan(node.shadowRoot, initial);
+      if (node !== uiHost && node.shadowRoot) scan(node.shadowRoot, initial);
     }
   }
   function drain() {
@@ -33,10 +34,11 @@ globalThis.renderState = (() => {
   function write(node, name, change) {
     drain();
     change();
+    const attribute = node instanceof HTMLElement ? name.replace(/[A-Z]/g,c=>c.toLowerCase()) : name;
     let own = true;
     for (const observer of observers) {
       for (const record of observer.takeRecords()) {
-        if (own && record.type === 'attributes' && record.target === node && record.attributeName === name)
+        if (own && record.type === 'attributes' && record.target === node && record.attributeName === attribute)
           own = false;
         else if (pageMutation(record)) mutated = true;
       }
@@ -61,6 +63,7 @@ globalThis.renderState = (() => {
       }
       return 'needs ancestor ' + sel;
     }
+    if (!anchor.startsWith('sibling(') || !/,[ ](adjacent|general)\)$/.test(anchor)) return 'not forceable';
     const split = anchor.lastIndexOf(',');
     const sel = anchor.slice(8,split);
     for (let n=el.previousElementSibling; n; n=n.previousElementSibling) {
@@ -72,7 +75,7 @@ globalThis.renderState = (() => {
   function container(name) {
     for (let n=el.parentElement; n; n=n.parentElement) {
       const s=getComputedStyle(n);
-      if (s.containerType !== 'normal' &&
+      if (s.containerType.split(/\s+/).some(t=>t==='inline-size'||t==='size') &&
           (name === '*' || s.containerName.split(/\s+/).includes(name))) return n;
     }
   }
@@ -83,7 +86,7 @@ globalThis.renderState = (() => {
       if (k === 'container') {
         const c=container(a);
         if (!c) return {reason:'needs container ' + a};
-        if (!size) return {reason:'container query not supported'};
+        if (!size || getComputedStyle(c).writingMode !== 'horizontal-tb') return {reason:'container query not supported'};
         snapshot(c,'style');
         write(c, 'style', () => c.style.setProperty('inline-size',size+'px','important'));
         containers.push(c);
@@ -156,32 +159,111 @@ globalThis.renderState = (() => {
     for(let i=0;i<2;i++) await new Promise(resolve=>requestAnimationFrame(resolve));
     await document.fonts.ready;
     if (ms) await new Promise(resolve=>setTimeout(resolve,ms));
-    if (el) scan(document);
+    if (el) watch();
     return true;
+  }
+  // Chrome's stylesheet events cover inspector edits. A script can also
+  // edit a CSSRule in place without any DOM or inspector notification.
+  function sheetSnapshot() {
+    const result=[];
+    let remaining=4<<20;
+    try {
+      const seen=new Set();
+      function visit(sheet) {
+        if (!sheet || result.length>50000) return false;
+        result.push(sheet);
+        if (seen.has(sheet)) return true;
+        seen.add(sheet);
+        result.push(sheet.disabled,sheet.media.mediaText);
+        for (const rule of sheet.cssRules) {
+          const text=rule.cssText;
+          remaining-=text.length;
+          if (remaining<0 || result.length>50000) return false;
+          result.push(text);
+          if (rule instanceof CSSImportRule && !visit(rule.styleSheet)) return false;
+        }
+        return true;
+      }
+      for (const root of roots) {
+        result.push(root,root.styleSheets.length,root.adoptedStyleSheets.length);
+        for (const sheet of root.styleSheets) if (!visit(sheet)) return null;
+        for (const sheet of root.adoptedStyleSheets) if (!visit(sheet)) return null;
+      }
+    } catch (_) {return null;}
+    return result;
+  }
+  function watch() {
+    scan(document);
+    drain();
+    const now=sheetSnapshot();
+    if (!sheets || !now) unknown=true;
+    else if (now.length!==sheets.length || now.some((v,i)=>v!==sheets[i])) cssChanged=true;
+    return {mutated, unknown, cssChanged};
+  }
+  function motion() {
+    // A zero playback rate also freezes intermediate WAAPI and transition
+    // frames. Refuse them even when two screenshots would be identical.
+    if (el.getAnimations({subtree:true}).some(a=>a.playState!=='finished')) return true;
+    for (let n=el.parentElement;n;n=n.parentElement)
+      if (n.getAnimations().some(a=>a.playState!=='finished')) return true;
+    for (const pseudo of [null,'::before','::after']) {
+      const s=getComputedStyle(el,pseudo);
+      if (s.animationName!=='none' ||
+          (s.transitionProperty!=='none' &&
+           [s.transitionDuration,s.transitionDelay].some(v=>v.split(',').some(t=>parseFloat(t)!==0)))) return true;
+    }
+    return false;
   }
   function geometry() {
     const r=el.getBoundingClientRect(), frame=window.frameElement;
+    if (!frame || !frame.isConnected || !frame.checkVisibility({visibilityProperty:true,opacityProperty:true}))
+      return {frameUnavailable:true};
     const f=frame.getBoundingClientRect(), doc=document.documentElement;
+    const ox=f.left+frame.clientLeft, oy=f.top+frame.clientTop;
     const intersects=r.right+scrollX>0 && r.bottom+scrollY>0 &&
       r.left+scrollX<doc.scrollWidth && r.top+scrollY<doc.scrollHeight &&
       r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight;
-    const clipped=r.left<0 || r.top<0 || r.right>innerWidth || r.bottom>innerHeight;
     const inside=containers.every(node=>{
       const b=node.getBoundingClientRect();
       return node.isConnected && intersects &&
         r.left>=b.left && r.right<=b.right && r.top>=b.top && r.bottom<=b.bottom;
     });
-    return {x:r.x+f.left+frame.clientLeft+parent.scrollX, y:r.y+f.top+frame.clientTop+parent.scrollY,
+    let left=Math.max(0,ox), top=Math.max(0,oy);
+    let right=Math.min(parent.innerWidth,ox+Math.min(innerWidth,frame.clientWidth));
+    let bottom=Math.min(parent.innerHeight,oy+Math.min(innerHeight,frame.clientHeight));
+    let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
+    function clip(n,x,y) {
+      for (;n;n=n.parentElement) {
+        const s=n.ownerDocument.defaultView.getComputedStyle(n);
+        const paint=/\b(paint|strict|content)\b/.test(s.contain);
+        if (s.clipPath!=='none' || s.clip!=='auto' || s.maskImage!=='none') uncertain=true;
+        if (!paint && s.overflowX==='visible' && s.overflowY==='visible') continue;
+        if (s.transform!=='none' || s.borderRadius!=='0px') uncertain=true;
+        const b=n.getBoundingClientRect(), l=x+b.left+n.clientLeft,t=y+b.top+n.clientTop;
+        if (paint || s.overflowX!=='visible') {left=Math.max(left,l);right=Math.min(right,l+n.clientWidth);}
+        if (paint || s.overflowY!=='visible') {top=Math.max(top,t);bottom=Math.min(bottom,t+n.clientHeight);}
+      }
+    }
+    clip(el.parentElement,ox,oy);
+    clip(frame.parentElement,0,0);
+    const clipped=uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
+    return {x:r.x+ox+parent.scrollX, y:r.y+oy+parent.scrollY,
+      left:left+parent.scrollX,top:top+parent.scrollY,right:right+parent.scrollX,bottom:bottom+parent.scrollY,
       docWidth:parent.document.documentElement.scrollWidth,docHeight:parent.document.documentElement.scrollHeight,
       width:r.width,height:r.height,inside,intersects,clipped,viewport:innerWidth,connected:el.isConnected};
   }
   return {
     init(sel,css) {
+      selector=sel;
       el=document.querySelector(sel);
-      if (!el) return null;
+      if (!el) return false;
       freeze.replaceSync(css);
       scan(document,true);
-      return __devtool_designlib.styleFor(sel);
+      sheets=sheetSnapshot();
+      return true;
+    },
+    baseStyle(){
+      return document.querySelector(selector)===el ? __devtool_designlib.styleFor(selector) : null;
     },
     reset(){
       for (const restore of undo.reverse()) restore();
@@ -189,7 +271,7 @@ globalThis.renderState = (() => {
       drain();
       return true;
     },
-    get changed(){scan(document); drain(); return mutated;},
+    watch, motion, containers,
     get element(){return el;}, forced, apply, canonicalRules, verify, settle, geometry
   };
 })();

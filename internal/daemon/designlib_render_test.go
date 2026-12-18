@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/css"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/chromedp"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
 	"github.com/stretchr/testify/require"
@@ -99,8 +101,12 @@ func TestStates_SealDispatch(t *testing.T) {
 	g.unseal("sealed")
 	require.False(t, g.sealedRequest("s", "", "GET", network.ResourceTypeImage))
 	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
+		params := []byte(`{"requestId":"1","type":"EventSource"}`)
+		if pair[0] == "webTransportCreated" {
+			params = []byte(`{"transportId":"2"}`)
+		}
 		for i, method := range pair {
-			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: []byte(`{"requestId":"1","transportId":"2","type":"EventSource"}`)})
+			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: params})
 			require.Equal(t, i == 0, g.openConnection("sealed"))
 		}
 	}
@@ -259,7 +265,7 @@ func TestStates_SealBarrier(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			g := guardedCrawl("http://app.test", nil, nil)
 			observed := 0
-			g.sealed.Store(cdp.BrowserContextID("c"), &renderSeal{origin: g.proxyOrigin, request: func(string, string) { observed++ }})
+			g.sealed.Store(cdp.BrowserContextID("c"), &renderSeal{request: func(string, string) { observed++ }})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			send := func(session, method string, _ any, _ *target.Info, done func() error) error {
@@ -288,7 +294,7 @@ func TestStates_SealBarrier(t *testing.T) {
 			}
 			g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "c", TargetID: "page", Type: "page"}, send).ready.Store(true)
 			if strings.HasSuffix(kind, "_worker") {
-				g.attachRenderTarget("child", "", &target.Info{TargetID: "w", Type: kind, URL: "http://app.test/worker.js"}, send)
+				g.attachRenderTarget("child", "", &target.Info{TargetID: "w", Type: kind, URL: "https://cross-origin.test/worker.js"}, send)
 			} else {
 				g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send).ready.Store(kind != "unready")
 			}
@@ -334,4 +340,119 @@ func TestStates_RenderStructuredWitness(t *testing.T) {
 	w.Confidence = "low"
 	_, ok = witnessState(v, w, nil)
 	require.False(t, ok)
+}
+
+func TestStates_RenderWidthIntersection(t *testing.T) {
+	const compound = "(width >= 400px) and (width < 600px)"
+	require.Equal(t, 300, containerWidth("(min-width: 300px)"))
+	require.Equal(t, 599, renderWidth(compound))
+	require.Equal(t, 1280, renderWidth("width > 0"))
+	require.Zero(t, renderWidth("width > 2"))
+	for _, values := range [][]string{{compound}, {"width >= 400px", "width < 600px"}} {
+		v := designlib.VariantStates{Dims: []designlib.Dimension{{Anchor: "media", Kind: "media", ID: "media.width", Values: values}}}
+		w := designlib.StateWitness{Confidence: "high"}
+		for _, x := range values {
+			w.All = append(w.All, designlib.StateAssignment{ID: "media.width", Value: x})
+		}
+		s, ok := witnessState(v, w, nil)
+		require.True(t, ok)
+		require.False(t, s.contradictory)
+		require.Equal(t, designlib.NewAssignment("media.width="+compound), s.assignment)
+		require.Equal(t, []designlib.MediaCondition{{Query: compound}}, s.media)
+	}
+}
+
+func TestStates_RenderRuleContextOrder(t *testing.T) {
+	r := &css.Rule{Media: []*css.Media{{Text: "screen"}}, Supports: []*css.Supports{{Text: "(display: grid)"}}}
+	for _, order := range [][]css.RuleType{nil, {css.RuleTypeMediaRule}, {css.RuleTypeMediaRule, css.RuleTypeMediaRule}} {
+		r.RuleTypes = order
+		_, ok := ruleContext(r)
+		require.False(t, ok)
+	}
+	r.RuleTypes = []css.RuleType{css.RuleTypeMediaRule, css.RuleTypeSupportsRule}
+	at, ok := ruleContext(r)
+	require.True(t, ok)
+	require.Equal(t, []string{"@supports (display: grid)", "@media screen"}, at)
+	require.Equal(t, `.a [data-x="a  b"]`, cssWhitespace(".a\n\t[data-x=\"a  b\"]"))
+	rules := []designlib.MatchedRule{{Selector: ".x"}, {Selector: ".x"}}
+	require.True(t, canonicalValid(rules, 1))
+	rules[0].At = []string{strings.Repeat("a", 201)}
+	require.False(t, canonicalValid(rules, 1))
+	rules[0].At = nil
+	rules[1].Selector = strings.Repeat("a", designlib.MaxSelectorLen+1)
+	require.False(t, canonicalValid(rules, 1))
+}
+
+func TestStates_RenderOpenReasons(t *testing.T) {
+	for err, want := range map[error]string{
+		context.DeadlineExceeded: "navigation timeout", chromedp.ErrPollingTimeout: "ready timeout",
+		context.Canceled: "crawl browser stopped", io.ErrClosedPipe: io.ErrClosedPipe.Error(), errSealIncomplete: "seal incomplete",
+	} {
+		require.Equal(t, want, renderSetupReason(t.Context(), err))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Equal(t, "cancelled", renderSetupReason(ctx, io.ErrClosedPipe))
+	e := designlib.Evidence{Render: "pure", Shot: "pending"}
+	finalizeEvidence(&e, "not_rendered: seal incomplete")
+	require.Empty(t, e.Shot)
+}
+
+func TestStates_SealRacingMembership(t *testing.T) {
+	for _, kind := range []string{"iframe", "shared_worker", "service_worker", "unknown", "cancel"} {
+		t.Run(kind, func(t *testing.T) {
+			g := guardedCrawl("http://app.test", nil, nil)
+			g.seal("context", func(string, string) {})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var child []string
+			var send guardSend
+			flushes := 0
+			send = func(session, method string, _ any, _ *target.Info, done func() error) error {
+				if session == "child" {
+					child = append(child, method)
+				}
+				if session == "main" && method == "Runtime.getIsolateId" {
+					flushes++
+					if flushes == 2 {
+						info := &target.Info{BrowserContextID: "context", TargetID: "child", Type: kind}
+						if kind == "unknown" {
+							info.BrowserContextID = ""
+							info.Type = "shared_worker"
+							info.URL = "https://elsewhere.test/code.js"
+						}
+						if kind == "cancel" {
+							cancel()
+						}
+						g.attachRenderTarget("child", "", info, send).ready.Store(true)
+					}
+				}
+				return done()
+			}
+			g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "context", TargetID: "main", Type: "page"}, send).ready.Store(true)
+			err := g.sealChildren(ctx, "context", "main")
+			if kind == "unknown" || kind == "cancel" {
+				require.ErrorIs(t, err, errSealIncomplete)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"Network.emulateNetworkConditions", "Network.setBypassServiceWorker", "Runtime.getIsolateId"}, child)
+		})
+	}
+}
+
+func TestStates_RenderActiveSheetEvents(t *testing.T) {
+	p := &renderPage{}
+	p.listen(&css.EventStyleSheetAdded{Header: &css.StyleSheetHeader{StyleSheetID: "app"}})
+	require.True(t, p.sheetsChanged.Swap(false))
+	// Blink's synthetic inline style IDs and detached parser sheets have
+	// no styleSheetAdded. Inline writes are checked by the DOM observer.
+	p.listen(&css.EventStyleSheetChanged{StyleSheetID: "inline"})
+	require.False(t, p.sheetsChanged.Swap(false))
+	p.listen(&css.EventStyleSheetChanged{StyleSheetID: "app"})
+	require.True(t, p.sheetsChanged.Swap(false))
+	p.listen(&css.EventStyleSheetRemoved{StyleSheetID: "app"})
+	require.True(t, p.sheetsChanged.Swap(false))
+	p.listen(&css.EventStyleSheetAdded{})
+	require.True(t, p.sheetOverflow.Load())
 }

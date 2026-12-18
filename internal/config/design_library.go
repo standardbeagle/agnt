@@ -9,13 +9,14 @@ import (
 )
 
 type DesignLibraryConfig struct {
-	Exclusive [][]string
+	Exclusive    [][]string
+	RenderStates *bool
 }
 
 // UnmarshalKDL preserves repeated exclusive nodes and validates the groups together.
 func (c *DesignLibraryConfig) UnmarshalKDL(node *document.Node) error {
 	if len(node.Arguments) != 0 || node.Properties.Len() != 0 {
-		return fmt.Errorf("design-library expects exclusive nodes")
+		return fmt.Errorf("design-library expects exclusive or render-states nodes")
 	}
 	owners := map[string]int{}
 	for i, group := range c.Exclusive {
@@ -24,9 +25,20 @@ func (c *DesignLibraryConfig) UnmarshalKDL(node *document.Node) error {
 		}
 	}
 	for _, n := range node.Children {
+		if nodeName(n) == "render-states" {
+			if c.RenderStates != nil || len(n.Children) != 0 || n.Properties.Len() != 0 || len(n.Arguments) != 1 {
+				return fmt.Errorf("design-library render-states expects one boolean, once")
+			}
+			value, ok := n.Arguments[0].Value.(bool)
+			if !ok {
+				return fmt.Errorf("design-library render-states expects a boolean")
+			}
+			c.RenderStates = &value
+			continue
+		}
 		i := len(c.Exclusive)
 		if nodeName(n) != "exclusive" || len(n.Children) != 0 || n.Properties.Len() != 0 {
-			return fmt.Errorf("design-library: expected exclusive followed by class names, got %q", nodeName(n))
+			return fmt.Errorf("design-library: expected exclusive followed by class names or render-states followed by a boolean, got %q", nodeName(n))
 		}
 		var group []string
 		for _, a := range n.Arguments {

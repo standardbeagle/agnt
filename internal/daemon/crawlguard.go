@@ -470,7 +470,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					step{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": g.socketScript(), "runImmediately": true}},
 				)
 			}
-			if attached.id != "" && (attached.kind == "worker" || attached.kind == "service_worker" || attached.kind == "shared_worker") {
+			if attached.kind == "worker" || attached.kind == "service_worker" || attached.kind == "shared_worker" {
 				steps = append(steps, step{"Runtime.enable", struct{}{}})
 			}
 			steps = append(steps, step{"Target.setAutoAttach", attach})
@@ -489,6 +489,27 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				}
 				next := steps[0]
 				steps = steps[1:]
+				// Chrome defers the service worker's Network.enable reply
+				// until startup resumes. Only for a known, unsealed context,
+				// after Fetch.enable has succeeded, queue Network first and
+				// await both replies. Sealing refuses any unfinished setup.
+				if next.method == "Network.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
+					if _, sealed := g.sealed.Load(attached.id); !sealed {
+						remaining := 2
+						ack := func() error {
+							remaining--
+							if remaining == 0 {
+								return advance()
+							}
+							return nil
+						}
+						if err := send(session, next.method, next.params, a.TargetInfo, ack); err != nil {
+							return err
+						}
+						a.WaitingForDebugger = false
+						return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, ack)
+					}
+				}
 				return send(session, next.method, next.params, a.TargetInfo, advance)
 			}
 			err = advance()

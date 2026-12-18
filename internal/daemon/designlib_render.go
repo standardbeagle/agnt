@@ -28,9 +28,6 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy/scripts"
 )
 
-// TestStates_ResetBetweenRenders verifies reuse within a single bundle.
-const renderOneStatePerContext = false
-
 //go:embed designlib_render.js
 var renderSource string
 
@@ -53,6 +50,10 @@ type stateRenderer struct {
 	visitor     *designVisitor
 	guard       *crawlGuard
 	resetFailed int
+	// Reference path for comparing reset and fresh-context results in tests.
+	// Production never applies two witnesses in one context: a timer can
+	// leave residue after a clean reset and a quiet observation window.
+	reuse bool
 }
 
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
@@ -60,6 +61,9 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	if len(states.Families) == 0 {
 		return nil
 	}
+	// Reconcile the staged PNGs with the published graph on every exit,
+	// including cancellation after the last bundle and failed validation.
+	defer v.store.ReconcileShots()
 	graph := designlib.NewStateGraph()
 	r := stateRenderer{visitor: v, guard: guard}
 	for _, b := range planS2(renderSummary{states, components}) {
@@ -70,6 +74,9 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 		for _, e := range r.renderBundle(ctx, b) {
 			graph.Add(e)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	graph.ResetFailed = r.resetFailed
 	return v.store.SetStateGraph(graph)
@@ -84,12 +91,39 @@ type renderPage struct {
 	forced                     []cdp.NodeID
 	env                        designlib.Environment
 	badBase, retired           bool
+	baseline                   string
+	style                      designlib.Style
+	sheetsChanged              atomic.Bool
+	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
+	sheetOverflow              atomic.Bool
+	captureTimeout             time.Duration
 	sealErr                    error
 	request, resource, console atomic.Bool
 }
 
 func (p *renderPage) listen(event any) {
 	switch e := event.(type) {
+	case *css.EventStyleSheetAdded:
+		if p.activeSheets == nil {
+			p.activeSheets = make(map[css.StyleSheetID]bool)
+		}
+		if e.Header == nil || e.Header.StyleSheetID == "" || len(p.activeSheets) >= maxStateHeaders {
+			p.sheetOverflow.Store(true)
+		} else {
+			p.activeSheets[e.Header.StyleSheetID] = true
+		}
+		p.sheetsChanged.Store(true)
+	case *css.EventStyleSheetRemoved:
+		delete(p.activeSheets, e.StyleSheetID)
+		p.sheetsChanged.Store(true)
+	case *css.EventStyleSheetChanged:
+		// CSS.enable enumerates active sheets before navigation. Blink
+		// also reports synthetic inline declarations on any attribute
+		// write, and detached scratch sheets used by canonicalRules.
+		// Neither is active. The DOM observer accounts for inline edits.
+		if p.activeSheets[e.StyleSheetID] {
+			p.sheetsChanged.Store(true)
+		}
 	case *runtime.EventExceptionThrown:
 		p.console.Store(true)
 	case *log.EventEntryAdded:
@@ -131,22 +165,28 @@ func baseMetrics() *emulation.SetDeviceMetricsOverrideParams {
 
 func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error) {
 	parent := r.visitor.sess.Context()
-	if parent == nil || ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if parent == nil {
 		return nil, errors.New("crawl browser stopped")
 	}
 	// chromedp.WithNewBrowserContext sends newWindow:false. Chrome cannot
 	// open a tab in a fresh context until it has its first window.
 	browserCtx := cdp.WithExecutor(parent, chromedp.FromContext(parent).Browser)
-	lifetime, cancel := context.WithCancel(browserCtx)
+	lifetime, cancel := context.WithCancelCause(browserCtx)
 	// The first chromedp.Run owns the target reader for its entire life.
 	// Stop the navigation timer without cancelling that reader.
-	nav := time.AfterFunc(designNavTimeout, cancel)
+	nav := time.AfterFunc(designNavTimeout, func() { cancel(context.DeadlineExceeded) })
 	defer nav.Stop()
-	stop := context.AfterFunc(ctx, cancel)
+	stop := context.AfterFunc(ctx, func() { cancel(ctx.Err()) })
 	id, err := target.CreateBrowserContext().WithDisposeOnDetach(true).Do(lifetime)
 	if err != nil || id == "" {
+		if cause := context.Cause(lifetime); cause != nil {
+			err = cause
+		}
 		stop()
-		cancel()
+		cancel(nil)
 		if err == nil {
 			err = errors.New("missing browser context")
 		}
@@ -154,7 +194,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	}
 	dispose := func() {
 		stop()
-		cancel()
+		cancel(nil)
 		cleanup, done := context.WithTimeout(browserCtx, 5*time.Second)
 		defer done()
 		if err := target.DisposeBrowserContext(id).Do(cleanup); err != nil {
@@ -168,6 +208,9 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	}
 	tid, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithNewWindow(true).Do(lifetime)
 	if err != nil {
+		if cause := context.Cause(lifetime); cause != nil {
+			err = cause
+		}
 		dispose()
 		return nil, err
 	}
@@ -188,6 +231,9 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		if _, err := page.AddScriptToEvaluateOnNewDocument(noRenderTransport).Do(exec); err != nil {
 			return err
 		}
+		if err := log.Enable().Do(exec); err != nil {
+			return err
+		}
 		if err := css.Enable().Do(exec); err != nil {
 			return err
 		}
@@ -200,10 +246,10 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 			return err
 		}
 		if err := chromedp.Navigate(r.visitor.base + b.path).Do(exec); err != nil {
-			return err
+			return fmt.Errorf("navigation failed: %w", err)
 		}
 		if err := chromedp.Poll("("+designReadyJS+")===1", nil, chromedp.WithPollingTimeout(designReadyTimeout)).Do(exec); err != nil {
-			return err
+			return fmt.Errorf("ready check failed: %w", err)
 		}
 		if err := chromedp.Evaluate(hideAgntChrome, nil).Do(exec); err != nil {
 			return err
@@ -216,6 +262,9 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+renderJS+"\n__devtool_designlib.settle()", nil)
 	}))
 	if err != nil {
+		if cause := context.Cause(lifetime); cause != nil {
+			err = cause
+		}
 		p.close()
 		return nil, err
 	}
@@ -227,7 +276,11 @@ var errOpenConnection = errors.New("open connection")
 // Each operation gets a fresh deadline under the crawl lifetime.
 func (p *renderPage) deadline() func() {
 	parent := p.ctx
-	ctx, cancel := context.WithTimeout(parent, designNavTimeout)
+	timeout := p.captureTimeout
+	if timeout == 0 {
+		timeout = designNavTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	p.ctx = ctx
 	return func() { cancel(); p.ctx = parent }
 }
@@ -242,7 +295,6 @@ func (p *renderPage) seal() error {
 	id := chromedp.FromContext(p.ctx).BrowserContextID
 	p.console.Store(false)
 	p.guard.sealed.Store(id, &renderSeal{
-		origin:  p.guard.proxyOrigin,
 		console: func() { p.console.Store(true) },
 		request: func(_ string, rt string) {
 			if renderResource(network.ResourceType(rt)) {
@@ -279,16 +331,16 @@ func (p *renderPage) prepare(b Bundle) error {
 	if err = p.evaluate("renderState.settle(0)", nil); err != nil {
 		return err
 	}
-	var style *designlib.Style
+	var found bool
 	sel, _ := json.Marshal(b.example.Selector)
 	freeze, _ := json.Marshal(freezeCSS)
-	if err = p.evaluate("renderState.init("+string(sel)+","+string(freeze)+")", &style); err != nil {
+	if err = p.evaluate("renderState.init("+string(sel)+","+string(freeze)+")", &found); err != nil {
 		return err
 	}
-	if style == nil {
+	if !found {
 		return errors.New("example unavailable")
 	}
-	p.badBase = !b.style.Matches(*style)
+	p.style = b.style
 	if err = p.evaluate("innerWidth", &p.env.ViewportW); err != nil {
 		return err
 	}
@@ -304,11 +356,10 @@ func (p *renderPage) prepare(b Bundle) error {
 	if b.baseline == "" {
 		return errors.New("baseline unavailable")
 	}
-	props, err := trackedStyles(p.ctx, p.node)
-	if err != nil {
-		return err
-	}
-	p.badBase = p.badBase || b.baseline != styleDigest(props)
+	p.baseline = b.baseline
+	// Navigation, the inspector freeze sheet and initial shadow adoption
+	// precede this fence. All subsequent sheet changes retire the context.
+	p.sheetsChanged.Store(false)
 	return nil
 }
 
@@ -393,18 +444,33 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 }
 
 func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
-	defer p.deadline()()
+	finish := p.deadline()
 	e.Env = p.env
 	// Always close the observation window, including early refusals. Swap
 	// at the end so events during reset or between reads cannot be lost.
 	defer func() {
 		var reasons []string
-		var changed bool
-		if p.evaluate("renderState.changed", &changed) != nil {
-			reasons = append(reasons, "not_rendered: watch failed")
+		timedOut := errors.Is(p.ctx.Err(), context.DeadlineExceeded)
+		finish()
+		// The barrier gets its own five seconds on the target lifetime.
+		// A slow screenshot cannot invalidate previously certified nodes.
+		if timedOut {
+			e.Render = "not_rendered: capture timeout"
 		}
 		if err := p.barrier(); err != nil {
 			reasons = append(reasons, "not_rendered: "+err.Error())
+		}
+		var watch struct{ Mutated, CSSChanged, Unknown bool }
+		if !timedOut {
+			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+			parent := p.ctx
+			p.ctx = ctx
+			err := p.evaluate("renderState.watch()", &watch)
+			p.ctx = parent
+			cancel()
+			if err != nil {
+				reasons = append(reasons, "not_rendered: watch failed")
+			}
 		}
 		if p.request.Swap(false) {
 			reasons = append(reasons, "impure: the page made a request")
@@ -412,11 +478,20 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 		if p.resource.Swap(false) {
 			reasons = append(reasons, "impure: resource not cached")
 		}
-		if changed {
+		if watch.Mutated {
 			reasons = append(reasons, "impure: page mutated")
 		}
 		if p.console.Swap(false) {
 			reasons = append(reasons, "impure: console error")
+		}
+		if watch.CSSChanged || p.sheetsChanged.Load() {
+			reasons = append(reasons, "impure: stylesheet changed")
+		}
+		if watch.Unknown || p.sheetOverflow.Load() {
+			reasons = append(reasons, "impure: stylesheet unavailable")
+		}
+		if len(s.assignment) == 0 && len(e.Longhands) > 0 && styleDigest(e.Longhands) != p.baseline {
+			p.badBase = true
 		}
 		if p.badBase {
 			reasons = append(reasons, "impure: base differs")
@@ -434,22 +509,6 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 	}
 	if p.evaluate("renderState.settle(100)", nil) != nil {
 		e.Render = "not_rendered: settle failed"
-		return nil
-	}
-	if len(s.media) > 0 {
-		data, _ := json.Marshal(s.media)
-		var ok bool
-		if p.evaluate(string(data)+".every(m=>matchMedia(m.query).matches)", &ok) != nil || !ok {
-			e.Render = "not_rendered: media not realised"
-			return nil
-		}
-	}
-	var why string
-	if p.evaluate("renderState.verify()", &why) != nil {
-		why = "not realised state"
-	}
-	if why != "" {
-		e.Render = "not_rendered: " + designlib.StateText(why, 200)
 		return nil
 	}
 	return p.read(s, e)
@@ -488,11 +547,15 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 			e.Diagnostics = append(e.Diagnostics, r)
 		}
 	}
+	if strings.HasPrefix(e.Render, "not_rendered: ") {
+		e.Shot = ""
+	}
 	if raw, err := json.Marshal(e); err != nil || len(raw) > designlib.MaxEvidenceBytes {
 		if e.Render != "pure" && e.Render != "not_rendered: evidence budget" {
 			e.Diagnostics = append(e.Diagnostics, e.Render)
 		}
 		e.Render = "not_rendered: evidence budget"
+		e.CanonicalWitness = nil
 		e.MatchedRules = nil
 		e.Longhands = nil
 		e.Shot = ""
@@ -535,6 +598,23 @@ func (p *renderPage) reset(base renderSample) (ok bool) {
 	return err == nil && !differs
 }
 
+func renderSetupReason(ctx context.Context, err error) string {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "crawl timeout"
+	case ctx.Err() != nil:
+		return "cancelled"
+	case errors.Is(err, chromedp.ErrPollingTimeout):
+		return "ready timeout"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "navigation timeout"
+	case errors.Is(err, context.Canceled):
+		return "crawl browser stopped"
+	default:
+		return designlib.StateText(err.Error(), 200)
+	}
+}
+
 func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.Evidence {
 	var out []designlib.Evidence
 	var shots [][]byte
@@ -553,14 +633,14 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		if refusal == "" && p == nil {
 			var err error
 			p, err = r.open(ctx, b)
-			if errors.Is(err, errSealIncomplete) {
-				refusal = errSealIncomplete.Error()
-			} else if err != nil {
-				refusal = "needs setup"
-			} else if err = p.prepare(b); err != nil {
-				refusal = designlib.StateText(err.Error(), 200)
+			if err == nil {
+				err = p.prepare(b)
+				if errors.Is(err, context.DeadlineExceeded) {
+					err = errors.New("preparation timeout")
+				}
 			}
 			if err != nil {
+				refusal = renderSetupReason(ctx, err)
 				r.visitor.stateNote(b.example.Route, fmt.Errorf("render setup: %w", err))
 			}
 		}
@@ -568,22 +648,37 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		if refusal != "" {
 			e.Render = "not_rendered: " + refusal
 		} else {
-			shot = p.capture(s, &e)
-			baseDiffers = baseDiffers || p.badBase
 			isBase := len(s.assignment) == 0
+			if !isBase && base.png == nil {
+				// Touch-only bundles and replacement contexts have no
+				// published base of their own. Measure one before applying.
+				base.png = p.capture(renderState{}, &base.evidence)
+				if base.evidence.Render == "impure: base differs" && len(base.png) > 0 {
+					// Keep diagnostics but never certify a pure witness.
+					p.retired = false
+				} else if p.retired {
+					e.Render = "not_rendered: baseline not verified"
+					e.Diagnostics = append(e.Diagnostics, base.evidence.Render)
+				}
+			}
+			if !p.retired {
+				shot = p.capture(s, &e)
+			}
+			baseDiffers = baseDiffers || p.badBase
 			if isBase {
 				base = renderSample{e, shot}
 			}
-			if !isBase && !p.retired && base.evidence.Render == "pure" && !s.touch && !renderOneStatePerContext && i+1 < len(b.states) && !p.reset(base) {
+			if !isBase && !p.retired && base.evidence.Render == "pure" && !s.touch && r.reuse && i+1 < len(b.states) && !p.reset(base) {
 				r.resetFailed++
 			}
 			if p.sealErr != nil {
 				refusal = p.sealErr.Error()
 			}
 		}
-		if p != nil && (refusal != "" || renderOneStatePerContext || p.retired || s.touch || base.evidence.Render != "pure" || i+1 == len(b.states)) {
+		if p != nil && (refusal != "" || !r.reuse && len(s.assignment) > 0 || p.retired || s.touch || base.evidence.Render != "pure" || i+1 == len(b.states)) {
 			p.close()
 			p = nil
+			base = renderSample{}
 		}
 		// Stage at most MaxFamilyEvidence * MaxShotBytes until the
 		// bundle verdict is known. Never store a discarded shot.
@@ -610,7 +705,10 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			e.Shot = designlib.StateShotKey(shots[i])
 		}
 		finalizeEvidence(e, reasons...)
-		if e.Shot != "" && e.FitsStorage() {
+		if e.Shot != "" && !e.FitsStorage() {
+			e.Shot = ""
+		}
+		if e.Shot != "" {
 			if err := r.visitor.store.PutShot(e.Shot, shots[i]); err != nil {
 				e.Shot = ""
 				why := "shot storage failed"

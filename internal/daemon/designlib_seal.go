@@ -25,14 +25,12 @@ type renderSeals struct {
 var errSealIncomplete = errors.New("seal incomplete")
 
 type renderSeal struct {
-	origin    string
 	request   func(string, string)
 	console   func()
 	uncertain atomic.Bool
 }
 
 type renderTarget struct {
-	origin   string
 	detached chan struct{}
 	flush    func(func() error) error
 	sealed   atomic.Bool
@@ -55,7 +53,7 @@ func (g *renderSeals) session(id string) *renderTarget {
 type guardSend func(string, string, any, *target.Info, func() error) error
 
 func (g *renderSeals) attachRenderTarget(session, parent string, info *target.Info, send guardSend) *renderTarget {
-	s := &renderTarget{id: info.BrowserContextID, target: info.TargetID, kind: info.Type, origin: crawlOrigin(info.URL), detached: make(chan struct{})}
+	s := &renderTarget{id: info.BrowserContextID, target: info.TargetID, kind: info.Type, detached: make(chan struct{})}
 	if p := g.session(parent); p != nil && s.id == "" {
 		s.id = p.id
 	}
@@ -111,7 +109,7 @@ func (s *renderTarget) unknownWorker() bool {
 	return s.id == "" && (s.kind == "service_worker" || s.kind == "shared_worker")
 }
 func (seal *renderSeal) checkWorker(s *renderTarget) {
-	if s.unknownWorker() && (s.origin == "" || seal.origin == "" || s.origin == seal.origin) {
+	if s.unknownWorker() {
 		seal.uncertain.Store(true)
 	}
 }
@@ -197,7 +195,7 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 				return done()
 			})
 		})
-		if err != nil || seal.uncertain.Load() {
+		if err != nil || ctx.Err() != nil || seal.uncertain.Load() {
 			return errSealIncomplete
 		}
 		if complete {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/css"
+	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/page"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 )
@@ -29,12 +31,14 @@ var shadowLength = regexp.MustCompile(`-?(?:[0-9]+\.)?[0-9]+px`)
 
 type renderBox struct {
 	X, Y, Width, Height                    float64
+	Left, Top, Right, Bottom               float64
+	FrameUnavailable                       bool
 	Inside, Connected, Intersects, Clipped bool
 	DocWidth, DocHeight                    float64
 	Viewport                               int
 }
 
-func paddedRect(box renderBox, props map[string]string) designlib.Rect {
+func shotPadding(props map[string]string) float64 {
 	pad := 16.0
 	// Only commas at depth zero separate shadows. Computed lengths are px,
 	// including zero, and colours can contain commas.
@@ -67,6 +71,11 @@ func paddedRect(box renderBox, props map[string]string) designlib.Rect {
 		}
 	}
 	pad += max(0, cssNumber(props["outline-width"])+cssNumber(props["outline-offset"]))
+	return pad
+}
+
+func paddedRect(box renderBox, props map[string]string) designlib.Rect {
+	pad := shotPadding(props)
 	x, y := max(0, math.Floor(box.X-pad)), max(0, math.Floor(box.Y-pad))
 	right, bottom := math.Ceil(box.X+box.Width+pad), math.Ceil(box.Y+box.Height+pad)
 	if box.DocWidth > 0 {
@@ -112,7 +121,7 @@ func styleDigest(props map[string]string) string {
 
 // CDP returns a separate innermost-first list per grouping type, and
 // ruleTypes gives the interleaving. Older Chrome can omit ruleTypes.
-func ruleContext(r *css.Rule) []string {
+func ruleContext(r *css.Rule) ([]string, bool) {
 	byType := map[css.RuleType][]string{}
 	add := func(kind css.RuleType, s string) {
 		if len(byType[kind]) <= 64 {
@@ -134,21 +143,68 @@ func ruleContext(r *css.Rule) []string {
 	for _, q := range r.Scopes {
 		add(css.RuleTypeScopeRule, "@scope "+q.Text)
 	}
+	for range r.StartingStyles {
+		add(css.RuleTypeStartingStyleRule, "@starting-style")
+	}
 	for _, q := range r.NestingSelectors {
 		add(css.RuleTypeStyleRule, q)
 	}
 	var result []string
-	for _, kind := range r.RuleTypes {
-		if items := byType[kind]; len(items) > 0 {
+	if len(r.RuleTypes) == 0 && len(byType) <= 1 {
+		for _, items := range byType {
+			result = items
+		}
+	} else {
+		for _, kind := range r.RuleTypes {
+			items := byType[kind]
+			if len(items) == 0 {
+				return nil, false
+			}
 			result = append(result, items[0])
 			byType[kind] = items[1:]
 		}
-	}
-	for _, kind := range []css.RuleType{css.RuleTypeStyleRule, css.RuleTypeScopeRule, css.RuleTypeLayerRule, css.RuleTypeSupportsRule, css.RuleTypeContainerRule, css.RuleTypeMediaRule} {
-		result = append(result, byType[kind]...)
+		for _, items := range byType {
+			if len(items) != 0 {
+				return nil, false
+			}
+		}
 	}
 	slices.Reverse(result)
-	return result
+	return result, true
+}
+
+// Fold CSS whitespace outside literals only. Spaces inside attribute
+// values and escaped spaces are significant to selector identity.
+func cssWhitespace(text string) string {
+	var out strings.Builder
+	var quote rune
+	space, escape := false, false
+	for _, ch := range text {
+		if !escape && quote == 0 && strings.ContainsRune(" \n\r\t\f", ch) {
+			space = true
+			continue
+		}
+		if space && out.Len() > 0 {
+			out.WriteByte(' ')
+		}
+		space = false
+		out.WriteRune(ch)
+		switch {
+		case escape:
+			escape = false
+		case ch == '\\':
+			escape = true
+		case quote != 0 && ch == quote:
+			quote = 0
+		case quote == 0 && (ch == '"' || ch == '\''):
+			quote = ch
+		}
+	}
+	return out.String()
+}
+
+func canonicalValid(rules []designlib.MatchedRule, n int) bool {
+	return len(rules) == n+1 && n <= designlib.MaxMatchedRules && !slices.ContainsFunc(rules, func(r designlib.MatchedRule) bool { return !r.Valid() })
 }
 
 func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
@@ -156,17 +212,20 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	if err != nil {
 		return "matched styles unavailable"
 	}
+	failure := "matched rules budget"
 	collect := func(matches []*css.RuleMatch, pseudo string) bool {
 		for _, match := range matches {
 			r := match.Rule
 			if r == nil || r.SelectorList == nil {
 				continue
 			}
-			at := ruleContext(r)
+			at, ok := ruleContext(r)
+			if !ok {
+				failure = "ambiguous rule context"
+				return false
+			}
 			for i, text := range at {
-				if strings.HasPrefix(text, "@media ") {
-					text = strings.Join(strings.Fields(text), " ")
-				}
+				text = cssWhitespace(text)
 				if len(text) > 200 || text != designlib.StateText(text, 200) {
 					return false
 				}
@@ -176,7 +235,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				if idx < 0 || idx >= int64(len(r.SelectorList.Selectors)) {
 					return false
 				}
-				sel := strings.TrimSpace(r.SelectorList.Selectors[idx].Text)
+				sel := cssWhitespace(r.SelectorList.Selectors[idx].Text)
 				if len(e.MatchedRules) >= designlib.MaxMatchedRules || len(at) > 64 || len(sel) > designlib.MaxSelectorLen || sel == "" || sel != designlib.StateText(sel, designlib.MaxSelectorLen) || len(pseudo) > 200 {
 					return false
 				}
@@ -186,11 +245,11 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 		return true
 	}
 	if !collect(rules, "") {
-		return "matched rules budget"
+		return failure
 	}
 	for _, pseudo := range pseudos {
 		if !collect(pseudo.Matches, string(pseudo.PseudoType)) {
-			return "matched rules budget"
+			return failure
 		}
 	}
 	if s.witness.Selector != "" && confirmWitness(s, e.MatchedRules) != "" {
@@ -201,11 +260,43 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 		if p.evaluate("renderState.canonicalRules("+string(raw)+")", &canonical) != nil || len(canonical) != len(e.MatchedRules)+1 {
 			return "matched styles unavailable"
 		}
+		if !canonicalValid(canonical, len(e.MatchedRules)) {
+			return "matched rules budget"
+		}
 		s.witness = canonical[len(e.MatchedRules)]
-		e.Witness = &s.witness
+		e.CanonicalWitness = &s.witness
 		e.MatchedRules = canonical[:len(e.MatchedRules)]
 	}
-	return confirmWitness(s, e.MatchedRules)
+	if why := confirmWitness(s, e.MatchedRules); why != "" {
+		return why
+	}
+	// Check Chrome's own query-container selection against the exact
+	// element whose size we changed, including after style recalculation.
+	i := 0
+	for _, c := range s.changes {
+		if c.Kind != "container" {
+			continue
+		}
+		q := dom.GetContainerForNode(p.node)
+		if c.Anchor != "*" {
+			q = q.WithContainerName(c.Anchor)
+		}
+		if strings.Contains(strings.ToLower(c.Name), "inline-size") {
+			q = q.WithLogicalAxes(dom.LogicalAxesInline)
+		} else {
+			q = q.WithPhysicalAxes(dom.PhysicalAxesHorizontal)
+		}
+		actual, err := q.Do(p.ctx)
+		if err != nil || actual == 0 {
+			return "container query unmatched"
+		}
+		expected, err := p.nodeID(fmt.Sprintf("renderState.containers[%d]", i))
+		if err != nil || actual != expected {
+			return "container query unmatched"
+		}
+		i++
+	}
+	return ""
 }
 
 // Selector indices are local to a selector list. Require the same text,
@@ -230,46 +321,86 @@ func confirmWitness(s renderState, rules []designlib.MatchedRule) string {
 	return "rule not matched"
 }
 
-func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
+func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, string) {
 	var box renderBox
-	if p.evaluate("renderState.geometry()", &box) != nil || !box.Connected {
-		e.Render = "not_rendered: example unavailable"
-		return nil
+	if len(s.media) > 0 {
+		data, _ := json.Marshal(s.media)
+		var ok bool
+		if p.evaluate(string(data)+".every(m=>matchMedia(m.query).matches)", &ok) != nil || !ok {
+			return box, "not_rendered: media not realised"
+		}
+	}
+	var why string
+	if p.evaluate("renderState.verify()", &why) != nil {
+		return box, "not_rendered: not realised state"
+	}
+	if why != "" {
+		return box, "not_rendered: " + designlib.StateText(why, 200)
+	}
+	if len(s.assignment) == 0 {
+		var style *designlib.Style
+		if p.evaluate("renderState.baseStyle()", &style) != nil || style == nil {
+			return box, "not_rendered: example unavailable"
+		}
+		if !p.style.Matches(*style) {
+			p.badBase = true
+		}
+	}
+	if err := p.evaluate("renderState.geometry()", &box); err != nil || box.FrameUnavailable {
+		return box, "not_rendered: frame unavailable"
+	}
+	if !box.Connected {
+		return box, "not_rendered: example unavailable"
 	}
 	e.Env.ViewportW = box.Viewport
-	if box.Width <= 0 || box.Height <= 0 || !box.Intersects && box.Inside {
-		e.Render = "not_rendered: not visible"
-		return nil
-	}
 	if !box.Inside {
-		e.Diagnostics = append(e.Diagnostics, "impure: container resize")
+		return box, "impure: container resize"
 	}
-	if box.Clipped && box.Inside {
-		e.Render = "not_rendered: clipped by frame"
-		return nil
+	if box.Width <= 0 || box.Height <= 0 || !box.Intersects {
+		return box, "not_rendered: not visible"
+	}
+	if box.Clipped {
+		return box, "not_rendered: clipped by frame or ancestor"
 	}
 	if why := p.matched(s, e); why != "" {
-		e.Render = "not_rendered: " + designlib.StateText(why, 200)
-		return nil
+		return box, "not_rendered: " + designlib.StateText(why, 200)
 	}
 	props, err := trackedStyles(p.ctx, p.node)
 	if err != nil {
-		e.Render = "not_rendered: " + err.Error()
-		return nil
+		return box, "not_rendered: " + err.Error()
 	}
 	e.Longhands = props
 	if props["visibility"] == "hidden" || props["visibility"] == "collapse" {
-		e.Render = "not_rendered: not visible"
-		return nil
+		return box, "not_rendered: not visible"
 	}
-	rect := paddedRect(box, e.Longhands)
-	if rect.W <= 0 || rect.H <= 0 || rect.W > 10000 || rect.H > 10000 || rect.W*rect.H > designlib.MaxStatePixels || rect.X < -1000000 || rect.Y < -1000000 || rect.X > 1000000 || rect.Y > 1000000 {
-		e.Render = "not_rendered: shot budget"
-		return nil
+	var motion bool
+	if p.evaluate("renderState.motion()", &motion) != nil || motion {
+		return box, "not_rendered: motion not suppressed"
+	}
+	rect := paddedRect(box, props)
+	if rect.W <= 0 || rect.H <= 0 || rect.W > 10000 || rect.H > 10000 || rect.W*rect.H > designlib.MaxStatePixels || rect.X > 1000000 || rect.Y > 1000000 {
+		return box, "not_rendered: shot budget"
+	}
+	// Check the requested extent before the document clamp too.
+	pad := shotPadding(props)
+	if math.Floor(box.X-pad) < box.Left || math.Floor(box.Y-pad) < box.Top || math.Ceil(box.X+box.Width+pad) > min(box.Right, box.DocWidth) || math.Ceil(box.Y+box.Height+pad) > min(box.Bottom, box.DocHeight) {
+		return box, "not_rendered: incomplete padding"
 	}
 	e.PadRect = rect
+	return box, ""
+}
+
+func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
+	before, why := p.measure(s, e)
+	if why != "" {
+		e.Render = why
+		return nil
+	}
+	rect := e.PadRect
 	clip := &page.Viewport{X: float64(rect.X), Y: float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Scale: 1}
-	shot := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(true).WithClip(clip)
+	// The full clip has already been verified visible. Capturing beyond
+	// the viewport can temporarily override the emulated device metrics.
+	shot := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(false).WithClip(clip)
 	first, err := shot.Do(p.ctx)
 	if err != nil {
 		e.Render = "not_rendered: screenshot failed"
@@ -284,6 +415,15 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	if err != nil {
 		e.Render = "not_rendered: screenshot failed"
 		return nil
+	}
+	var post designlib.Evidence
+	after, why := p.measure(s, &post)
+	if why != "" || after != before || e.PadRect != post.PadRect || !reflect.DeepEqual(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
+		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
+		if why != "" {
+			detail := strings.TrimPrefix(why, "not_rendered: ")
+			e.Diagnostics = append(e.Diagnostics, "impure: "+designlib.StateText("after capture "+detail, 200))
+		}
 	}
 	diff, err := designlib.PixelsDiffer(first, second, 0)
 	switch {

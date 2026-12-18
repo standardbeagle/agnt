@@ -39,6 +39,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	neg := -1
 	for _, in := range []DesignLibraryInput{
 		{Action: "nuke"},
+		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
 		{Action: "status", Global: &yes},
 		{Action: "crawl", Start: []string{"https://evil.example/"}},
@@ -50,7 +51,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 			t.Errorf("accepted %+v", in)
 		}
 	}
-	if err := validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", Start: []string{"/", "/pricing"}}); err != nil {
+	if err := validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", States: &yes, Start: []string{"/", "/pricing"}}); err != nil {
 		t.Errorf("refused a good crawl: %v", err)
 	}
 }

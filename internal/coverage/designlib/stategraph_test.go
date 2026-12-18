@@ -230,3 +230,67 @@ func TestStates_RenderWitnessConfidenceBeforeMerge(t *testing.T) {
 	}
 	require.Equal(t, map[string]string{".group:hover .btn": "high", ".group:hover button": "low"}, got)
 }
+
+func TestStates_RenderRefusalEdgesAndProvenance(t *testing.T) {
+	g := NewStateGraph()
+	g.Add(graphEvidence())
+	e := graphEvidence("x=1")
+	e.Render = "not_rendered: clipped by frame"
+	g.Add(e)
+	require.Empty(t, g.Edges)
+	g.Edges = []Edge{{0, 1}}
+	require.Error(t, g.validate(nil))
+	require.NoError(t, g.checkGraph(nil, true))
+	require.Empty(t, g.Edges)
+	e.Render = "pure"
+	e.Witness = &MatchedRule{Selector: ".a>.b"}
+	e.CanonicalWitness = &MatchedRule{Selector: ".a > .b"}
+	e.MatchedRules = []MatchedRule{*e.CanonicalWitness}
+	require.True(t, e.FitsStorage())
+	e.CanonicalWitness.Index = 2
+	require.False(t, e.FitsStorage())
+}
+
+func TestStates_RenderPublicationFailure(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, s.Save())
+	key, err := s.PutStateShot(renderPNG(t, 1))
+	require.NoError(t, err)
+	path := s.ShotPath(key)
+	g := NewStateGraph()
+	g.Version = "invalid"
+	require.Error(t, s.SetStateGraph(g))
+	s.ReconcileShots()
+	require.NoFileExists(t, path)
+	require.Empty(t, s.Shots())
+	reopened, err := Open(dir)
+	require.NoError(t, err)
+	require.Nil(t, reopened.StateGraph())
+	require.Empty(t, reopened.Shots())
+}
+
+func TestStates_RenderSaveFailure(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	require.NoError(t, err)
+	s.BeginCrawl([]string{"/"}, false)
+	key, err := s.PutStateShot(renderPNG(t, 1))
+	require.NoError(t, err)
+	shot := s.ShotPath(key)
+	g := NewStateGraph()
+	e := graphEvidence()
+	e.Shot = key
+	g.Add(e)
+	require.NoError(t, s.SetStateGraph(g))
+	s.EndCrawl(Crawl{StatesRendered: true})
+	// Make the final atomic rename fail after every PNG has been written.
+	require.NoError(t, os.Mkdir(filepath.Join(Dir(dir), "library.json"), 0700))
+	require.Error(t, s.Save())
+	require.Nil(t, s.StateGraph())
+	require.Empty(t, s.Shots())
+	require.NoFileExists(t, shot)
+	require.False(t, s.Summary().Crawl.StatesRendered)
+	require.Equal(t, "state graph save failed", s.Summary().Crawl.StatesSkipped)
+}

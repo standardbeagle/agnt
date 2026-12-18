@@ -947,10 +947,17 @@ Use one `exclusive` line per group of class names that cannot apply together.
 
 ```kdl
 design-library {
+    render-states true
     exclusive "btn--sm" "btn--md" "btn--lg"
     exclusive "btn--primary" "btn--secondary"
 }
 ```
+
+State rendering is off by default. After approving the configuration with
+`agnt allow`, `render-states true` makes design crawls render CSS state
+witnesses in disposable Chrome contexts. This can take several times as
+long as a normal crawl. The `design_library` crawl option `states` overrides
+this setting for one run. CSS state discovery runs either way.
 
 Each group needs at least two distinct names. A name in two groups is a
 configuration error. Similar BEM names alone only suggest exclusivity.

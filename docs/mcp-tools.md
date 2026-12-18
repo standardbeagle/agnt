@@ -875,7 +875,7 @@ are converted to sRGB first; one it cannot convert is listed as a gap.
 
 | Action | Params | Returns |
 |---|---|---|
-| `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), never follows a link whose path has logout, sign-out, delete, remove, unsubscribe, deactivate, revoke or cancel-subscription in a segment, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
+| `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `states` (boolean), `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), never follows a link whose path has logout, sign-out, delete, remove, unsubscribe, deactivate, revoke or cancel-subscription in a segment, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
 | `status` | | Crawl progress (`running`, `visited`, `failed`, `current`, `shots`), library counts, the last crawl's outcome and skipped links by reason, and `view`: the library page's URL on each of the project's proxies |
 | `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500), `offset` (zero-based, default 0) | Each paged list carries `<list>_total` and `<list>_offset`. Pass `<list>_next_offset` as `offset` to continue until that field disappears. `truncated` names lists with more items |
 | `export` | `path` (`DESIGN.md`), `name`, `overwrite` | Writes a [DESIGN.md](https://github.com/google-labs-code/design.md): YAML front matter with `colors`, `typography`, `rounded`, `spacing` and `components` (variants reference the tokens, `{colors.brand}`), then Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components and Do's and Don'ts (the off-system values). Only system values become tokens. It refuses to replace a DESIGN.md it did not write unless `overwrite`; the path must stay inside the project and end in `.md` |
@@ -915,6 +915,15 @@ readings. A crawl from another start, one cut short, or one whose list of
 unvisited routes was capped prunes nothing.
 Screenshots are retaken for every variant the crawl sees (one from an earlier
 crawl is marked as such), and `no_shots` removes the ones kept.
+
+Use `design_library {action: "crawl", states: true}` to render CSS state
+witnesses after discovery. This slower step is off unless enabled for this
+crawl or by `design-library { render-states true; }` in the approved project
+configuration. Explicit `states: false` skips it. The last crawl records
+`states_rendered` and, when false, a reason in `states_skipped`. A true value
+means at least one measurement was recorded. Individual witnesses can
+still be impure or refused. With `no_shots`, rendering still checks pixels
+but saves no images.
 
 **What a crawl never does.** It never follows a link that looks
 state-changing: its decoded path has a word such as logout, sign out, delete,

@@ -126,6 +126,7 @@ type designQuery struct {
 	MaxPages  int      `json:"max_pages"`
 	MaxDepth  int      `json:"max_depth"`
 	TimeoutS  int      `json:"timeout_seconds"`
+	States    *bool    `json:"states"`
 	NoShots   bool     `json:"no_shots"`
 	Section   string   `json:"section"`
 	Offset    int      `json:"offset"`
@@ -509,7 +510,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	run := func() {
 		defer cancel()
 		// The design-library link walk is guarded and has no verified receipt.
-		d.runDesignCrawl(ctx, c, st, nil, project, base, targetOrigin, start, budget, !q.NoShots)
+		d.runDesignCrawl(ctx, c, st, nil, project, base, targetOrigin, start, budget, q)
 	}
 	if !d.goTracked(run) {
 		cancel()
@@ -550,13 +551,15 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 	})
 }
 
-func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base, targetOrigin string, start []string, budget crawl.Budget, shots bool) {
+func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base, targetOrigin string, start []string, budget crawl.Budget, q designQuery) {
+	shots := !q.NoShots
+	statesReason := "crawl failed"
 	started := time.Now()
 	st.BeginCrawl(start, !shots)
 	var v *designVisitor
 	var guard *crawlGuard
 	finish := func(res crawl.Result, errText string) {
-		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
+		rec := designlib.Crawl{StatesRendered: statesReason == "", StatesSkipped: statesReason, StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if guard != nil && guard.assets != nil {
 			rec.StaticAssets, rec.AssetsFetched, rec.AssetsRefused, rec.AssetBytes, rec.AssetBytesDownloaded, rec.AssetLogCut = guard.assets.report()
@@ -625,6 +628,10 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	}
 	// The states reader enables CSS on the started session.
 	cfg := v.configureStates(ctx, d, project)
+	if q.States == nil && cfg != nil && cfg.DesignLibrary != nil {
+		q.States = cfg.DesignLibrary.RenderStates
+	}
+	v.measureBaselines = q.States != nil && *q.States
 	if cfg == nil || cfg.Crawl == nil || cfg.Crawl.StaticAssets != "off" {
 		guard.assets = newCrawlAssets(newAssetFetcher())
 	}
@@ -646,10 +653,31 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			_ = st.Save()
 		}
 	})
-	if ctx.Err() == nil && v.extracted && res.Stopped != "timeout" {
+	switch {
+	case !v.measureBaselines:
+		statesReason = "disabled"
+	case ctx.Err() != nil || res.Stopped == "timeout":
+		statesReason = "crawl interrupted"
+	case !v.extracted:
+		statesReason = "no CSS state observations"
+	default:
+		statesReason = "render interrupted"
 		if err := v.renderStates(ctx, guard); err != nil && ctx.Err() == nil {
+			statesReason = "render failed"
 			finish(res, "rendering CSS states: "+err.Error())
 			return
+		}
+		if ctx.Err() == nil {
+			statesReason = "no eligible states"
+			if graph := st.StateGraph(); graph != nil {
+				statesReason = "all states refused"
+				for _, e := range graph.Evidence {
+					if e.Measured() {
+						statesReason = ""
+						break
+					}
+				}
+			}
 		}
 	}
 	if errors.Is(context.Cause(ctx), context.Canceled) {
@@ -671,16 +699,17 @@ func (c *designCrawlState) visitedCount() int {
 // designVisitor loads one page through the proxy in headless Chrome, reads
 // it with design-lib.js, and screenshots its new component variants.
 type designVisitor struct {
-	sess         *chromedp.AutomationSession
-	base         string
-	store        *designlib.Store
-	shots        bool
-	state        *designCrawlState
-	taken        int
-	cssEnabled   bool
-	stateNotes   []string
-	indexedRules int
-	extracted    bool
+	sess             *chromedp.AutomationSession
+	base             string
+	store            *designlib.Store
+	shots            bool
+	state            *designCrawlState
+	taken            int
+	cssEnabled       bool
+	measureBaselines bool
+	stateNotes       []string
+	indexedRules     int
+	extracted        bool
 	// unshot holds variants a budget or a failed capture left without a
 	// screenshot, by fingerprint, so one variant on many pages counts once.
 	unshot           map[string]bool
@@ -841,7 +870,7 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 	if capped {
 		obs.Truncated = append(obs.Truncated, "states")
 	}
-	if len(obs.Components) == 0 {
+	if len(obs.Components) == 0 || !v.measureBaselines && len(controls) == 0 {
 		return
 	}
 	// A detached node or unsupported CSS domain must not lose the page.
@@ -863,8 +892,14 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 		// Read the entire set before forcing even the first control. A
 		// missing baseline can never certify a later render.
 		nodes := make(map[*designlib.PageComponent]proto.NodeID)
-		for i := range obs.Components {
-			c := &obs.Components[i]
+		examples := controls
+		if v.measureBaselines {
+			examples = make([]*designlib.PageComponent, len(obs.Components))
+			for i := range obs.Components {
+				examples[i] = &obs.Components[i]
+			}
+		}
+		for _, c := range examples {
 			if c.Sel == "" {
 				continue
 			}
@@ -873,6 +908,9 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 				continue
 			}
 			nodes[c] = id
+			if !v.measureBaselines {
+				continue
+			}
 			props, err := trackedStyles(ctx, id)
 			if err == nil {
 				c.Baseline = styleDigest(props)

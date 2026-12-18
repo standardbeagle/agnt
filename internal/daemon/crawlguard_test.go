@@ -40,23 +40,25 @@ func TestCrawlChildGuard(t *testing.T) {
 		`{"id":2,"sessionId":"child","result":{}}`,
 		`{"id":3,"sessionId":"child","result":{}}`,
 		`{"id":4,"sessionId":"child","result":{}}`,
+		`{"id":5,"sessionId":"child","result":{}}`,
 		`{"method":"Fetch.requestPaused","sessionId":"child","params":{"requestId":"a","resourceType":"Fetch","request":{"url":"http://other.test/data?secret","method":"GET"}}}`,
 		`{"method":"Fetch.requestPaused","sessionId":"child","params":{"requestId":"b","resourceType":"Fetch","request":{"url":"http://app.test/save","method":"POST"}}}`,
 	}}
 	var blocked []string
 	g := guardedCrawl("http://app.test", func(raw string) { blocked = append(blocked, raw) }, func(s string) { t.Fatal(s) })
 	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
-	require.Len(t, socket.sent, 7)
+	require.Len(t, socket.sent, 8)
 	require.JSONEq(t, `{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}}`, socket.sent[0])
 	require.JSONEq(t, `{"id":2,"sessionId":"child","method":"Fetch.enable","params":{"handleAuthRequests":false,"patterns":[{"urlPattern":"*","requestStage":"Request"}]}}`, socket.sent[1])
 	require.Contains(t, socket.sent[2], "Network.enable")
-	require.JSONEq(t, `{"id":4,"sessionId":"child","method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}}`, socket.sent[3])
-	require.JSONEq(t, `{"id":5,"sessionId":"child","method":"Runtime.runIfWaitingForDebugger","params":{}}`, socket.sent[4])
+	require.Contains(t, socket.sent[3], "Runtime.enable")
+	require.JSONEq(t, `{"id":5,"sessionId":"child","method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}}`, socket.sent[4])
+	require.JSONEq(t, `{"id":6,"sessionId":"child","method":"Runtime.runIfWaitingForDebugger","params":{}}`, socket.sent[5])
 	for _, msg := range socket.sent {
 		require.NotContains(t, msg, "Fetch.continueRequest")
 	}
-	require.JSONEq(t, `{"id":6,"sessionId":"child","method":"Fetch.failRequest","params":{"requestId":"a","errorReason":"BlockedByClient"}}`, socket.sent[5])
-	require.JSONEq(t, `{"id":7,"sessionId":"child","method":"Fetch.failRequest","params":{"requestId":"b","errorReason":"BlockedByClient"}}`, socket.sent[6])
+	require.JSONEq(t, `{"id":7,"sessionId":"child","method":"Fetch.failRequest","params":{"requestId":"a","errorReason":"BlockedByClient"}}`, socket.sent[6])
+	require.JSONEq(t, `{"id":8,"sessionId":"child","method":"Fetch.failRequest","params":{"requestId":"b","errorReason":"BlockedByClient"}}`, socket.sent[7])
 	require.Equal(t, []string{"http://other.test/data", "http://app.test/save"}, blocked)
 }
 
@@ -307,4 +309,37 @@ func TestCrawlWebTransportStop(t *testing.T) {
 	require.EqualError(t, g.serve(s, "root", make(chan struct{})), "crawl refused WebTransport")
 	require.Equal(t, "WebTransport", blocked)
 	require.Equal(t, "crawl refused WebTransport", stopped)
+}
+
+func TestStates_GuardServiceWorkerStartup(t *testing.T) {
+	const attached = `{"method":"Target.attachedToTarget","params":{"sessionId":"sw","targetInfo":{"type":"service_worker","targetId":"worker","browserContextId":"ctx"},"waitingForDebugger":true}}`
+	for _, tc := range []struct {
+		name    string
+		sealed  bool
+		replies []int
+		want    int
+	}{
+		{"waiting for fetch", false, nil, 2},
+		{"sealed waits for network", true, []int{2}, 3},
+		{"waiting for network", false, []int{2, 4}, 4},
+		{"waiting for resume", false, []int{2, 3}, 4},
+		{"ready", false, []int{2, 4, 3, 5, 6}, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			socket := &scriptedGuardSocket{events: []string{attached}}
+			for _, id := range tc.replies {
+				socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"sessionId":"sw","result":{}}`, id))
+			}
+			g := guardedCrawl("http://app.test", nil, nil)
+			if tc.sealed {
+				g.seal("ctx", func(string, string) {})
+			}
+			require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+			require.Len(t, socket.sent, tc.want)
+			for i, method := range []string{"Target.setAutoAttach", "Fetch.enable", "Network.enable", "Runtime.runIfWaitingForDebugger", "Runtime.enable", "Target.setAutoAttach"}[:tc.want] {
+				require.Contains(t, socket.sent[i], method)
+			}
+			require.Equal(t, tc.name == "ready", g.session("sw").ready.Load())
+		})
+	}
 }

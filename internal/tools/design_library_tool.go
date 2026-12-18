@@ -20,6 +20,7 @@ type DesignLibraryInput struct {
 	MaxPages  int      `json:"max_pages,omitempty" jsonschema:"For crawl: pages to visit at most (default 40, ceiling 200). One page per route: /orders/17 stands for /orders/:id"`
 	MaxDepth  int      `json:"max_depth,omitempty" jsonschema:"For crawl: link hops from a start path (default 4)"`
 	Timeout   int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl: stop the crawl after this long (default 300, ceiling 1800)"`
+	States    *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
 	NoShots   bool     `json:"no_shots,omitempty" jsonschema:"For crawl: skip component screenshots (faster)"`
 	Wait      *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl: wait up to this long for the crawl to finish before answering (default 120, at most 600; 0 returns at once and status reports progress)"`
 	Section   string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
@@ -71,6 +72,9 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if globalEnabled(in.Global) {
 		return errors.New("the design library belongs to the current project; global does not apply")
 	}
+	if in.States != nil && in.Action != "crawl" {
+		return errors.New("states applies only to crawl")
+	}
 	switch in.Action {
 	case "crawl", "status", "summary", "export", "stop", "clear":
 	default:
@@ -120,6 +124,9 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		params := map[string]interface{}{}
 		switch in.Action {
 		case "crawl":
+			if in.States != nil {
+				params["states"] = *in.States
+			}
 			params["proxy_id"], params["start"], params["max_pages"], params["max_depth"] = in.ProxyID, in.Start, in.MaxPages, in.MaxDepth
 			params["timeout_seconds"], params["no_shots"] = in.Timeout, in.NoShots
 		case "summary":

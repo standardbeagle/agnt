@@ -59,3 +59,28 @@ func TestDesignLibraryRejectsArgumentsAndProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestDesignLibraryRenderStates(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		cfg, err := ParseAgntConfig("design-library {\n render-states " + value + "\n exclusive \"sm\" \"lg\"\n}")
+		if err != nil {
+			t.Error(value, err)
+			continue
+		}
+		if opt := cfg.DesignLibrary.RenderStates; opt == nil || *opt != strings.HasSuffix(value, "true") {
+			t.Error(value, opt)
+		}
+	}
+	for _, value := range []string{"", "1", `"true"`, "true false", "true\n render-states false"} {
+		if _, err := ParseAgntConfig("design-library {\n render-states " + value + "\n}"); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}
+
+func TestDesignLibraryRenderStatesInline(t *testing.T) {
+	cfg, err := ParseAgntConfig(`design-library { render-states true; }`)
+	if err != nil || cfg.DesignLibrary.RenderStates == nil || !*cfg.DesignLibrary.RenderStates {
+		t.Fatal(err)
+	}
+}

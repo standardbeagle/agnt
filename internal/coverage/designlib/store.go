@@ -56,14 +56,16 @@ type AssetFetch struct {
 
 // Crawl records the last crawl's outcome for the view and status.
 type Crawl struct {
-	StartedAt time.Time      `json:"started_at"`
-	EndedAt   time.Time      `json:"ended_at"`
-	Visited   int            `json:"visited"`
-	Failed    int            `json:"failed"`
-	Stopped   string         `json:"stopped"`
-	Skipped   map[string]int `json:"skipped,omitempty"`
-	Notes     []string       `json:"notes,omitempty"`
-	Errors    []string       `json:"errors,omitempty"` // first few page errors, "path: error"
+	StatesRendered bool           `json:"states_rendered"`
+	StatesSkipped  string         `json:"states_skipped,omitempty"`
+	StartedAt      time.Time      `json:"started_at"`
+	EndedAt        time.Time      `json:"ended_at"`
+	Visited        int            `json:"visited"`
+	Failed         int            `json:"failed"`
+	Stopped        string         `json:"stopped"`
+	Skipped        map[string]int `json:"skipped,omitempty"`
+	Notes          []string       `json:"notes,omitempty"`
+	Errors         []string       `json:"errors,omitempty"` // first few page errors, "path: error"
 	// Routes a budget kept the crawl from (up to 100), and how many in all.
 	Unvisited      []string `json:"unvisited,omitempty"`
 	UnvisitedCount int      `json:"unvisited_count,omitempty"`
@@ -119,9 +121,10 @@ type Store struct {
 	data file
 	// rev counts changes; sum caches the summary of rev, so status polling
 	// and page views do not recompute an unchanged library.
-	rev    int
-	sum    *Summary
-	sumRev int
+	rev          int
+	sum          *Summary
+	sumRev       int
+	pendingGraph bool // set until the first durable save of a new graph
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -178,7 +181,7 @@ func Open(projectDir string) (*Store, error) {
 		return nil, ErrShotBudget
 	}
 	if f.StateGraph != nil {
-		if err := f.StateGraph.validate(f.Shots); err != nil {
+		if err := f.StateGraph.checkGraph(f.Shots, true); err != nil {
 			return nil, err
 		}
 	}
@@ -213,6 +216,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	defer s.mu.Unlock()
 	s.data.Gen++
 	s.data.StateGraph = nil
+	s.pendingGraph = false
 	s.gcShotsLocked()
 	s.data.Crawl = &Crawl{StartedAt: time.Now(), Stopped: "running", Start: start}
 	s.data.Evicted, s.data.EvictedRoutes = 0, nil
@@ -405,9 +409,23 @@ func (s *Store) ensureDirLocked() error {
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
 // state graph before dropping the oldest pages until it fits.
-func (s *Store) Save() error {
+func (s *Store) Save() (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer func() {
+		// A failed first save leaves the on-disk library without this
+		// graph. Never discard a previously published graph on a retry.
+		if err != nil && s.pendingGraph && s.data.StateGraph != nil {
+			s.data.StateGraph = nil
+			if c := s.data.Crawl; c != nil {
+				c.StatesRendered = false
+				c.StatesSkipped = "state graph save failed"
+			}
+			s.gcShotsLocked()
+			s.rev++
+		}
+		s.pendingGraph = false
+	}()
 	if err := s.ensureDirLocked(); err != nil {
 		return err
 	}
@@ -426,6 +444,8 @@ func (s *Store) Save() error {
 				n += counts.Planned
 			}
 			increment(&s.data.Crawl.Skipped, "state graph file budget", n)
+			s.data.Crawl.StatesRendered = false
+			s.data.Crawl.StatesSkipped = "state graph file budget"
 			s.data.StateGraph = nil
 			s.gcShotsLocked()
 			s.rev++
@@ -439,6 +459,13 @@ func (s *Store) Save() error {
 		}
 		s.dropOldestLocked()
 	}
+}
+
+// ReconcileShots drops pending shots that did not reach a published graph.
+func (s *Store) ReconcileShots() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gcShotsLocked()
 }
 
 // gcShotsLocked deletes screenshots no stored page's variant uses any more
@@ -471,6 +498,7 @@ func (s *Store) gcShotsLocked() {
 func (s *Store) Clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pendingGraph = false
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
 	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
@@ -578,6 +606,7 @@ func (s *Store) SetStateGraph(g *StateGraph) error {
 		}
 	}
 	s.data.StateGraph = g
+	s.pendingGraph = g != nil
 	s.rev++
 	return nil
 }

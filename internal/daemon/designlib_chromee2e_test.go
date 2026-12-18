@@ -150,6 +150,8 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	}
 	assert.True(t, opened, "missing open menu variant")
 	require.NotNil(t, s.Crawl)
+	require.False(t, s.Crawl.StatesRendered)
+	require.Equal(t, "disabled", s.Crawl.StatesSkipped)
 	require.Equal(t, "done", s.Crawl.Stopped, "crawl errors: %v", s.Crawl.Errors)
 	assert.True(t, s.Complete, "a finished crawl of whole pages is complete; gaps: %v", s.Gaps)
 	assert.Zero(t, s.Crawl.Failed, "%v", s.Crawl.Errors)

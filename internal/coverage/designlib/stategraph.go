@@ -97,7 +97,9 @@ type MatchedRule struct {
 func (m MatchedRule) SameSelector(other MatchedRule) bool {
 	return m.Index == other.Index && m.Selector == other.Selector && m.PseudoElement == other.PseudoElement && slices.Equal(m.At, other.At)
 }
-func (m MatchedRule) valid() bool {
+
+// Valid checks the wire bounds before a rule is used as evidence.
+func (m MatchedRule) Valid() bool {
 	if m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
 		return false
 	}
@@ -110,19 +112,20 @@ func (m MatchedRule) valid() bool {
 }
 
 type Evidence struct {
-	Assignment   Assignment        `json:"assignment"`
-	Key          string            `json:"key"`
-	Example      ExampleIdentity   `json:"example"`
-	Env          Environment       `json:"env"`
-	Witness      *MatchedRule      `json:"witness,omitempty"`
-	MatchedRules []MatchedRule     `json:"matched_rules,omitempty"`
-	Longhands    map[string]string `json:"longhands,omitempty"`
-	Shot         string            `json:"shot,omitempty"`
-	PadRect      Rect              `json:"pad_rect"`
-	Diagnostics  []string          `json:"diagnostics,omitempty"`
-	Render       string            `json:"render"`
-	Origin       string            `json:"origin"`
-	Reachable    string            `json:"reachable"`
+	Assignment       Assignment        `json:"assignment"`
+	Key              string            `json:"key"`
+	Example          ExampleIdentity   `json:"example"`
+	Env              Environment       `json:"env"`
+	Witness          *MatchedRule      `json:"witness,omitempty"`
+	CanonicalWitness *MatchedRule      `json:"canonical_witness,omitempty"`
+	MatchedRules     []MatchedRule     `json:"matched_rules,omitempty"`
+	Longhands        map[string]string `json:"longhands,omitempty"`
+	Shot             string            `json:"shot,omitempty"`
+	PadRect          Rect              `json:"pad_rect"`
+	Diagnostics      []string          `json:"diagnostics,omitempty"`
+	Render           string            `json:"render"`
+	Origin           string            `json:"origin"`
+	Reachable        string            `json:"reachable"`
 }
 
 // Edge endpoints index Evidence, since logical keys can repeat.
@@ -193,12 +196,29 @@ func (g *StateGraph) Add(e Evidence) {
 	default:
 		increment(&c.NotRendered, strings.TrimPrefix(e.Render, "not_rendered: "), 1)
 	}
-	for i, other := range g.Evidence {
-		if other.Example == e.Example && other.Env.ViewportW == e.Env.ViewportW && other.Env.Chrome == e.Env.Chrome && other.Env.Touch == e.Env.Touch && maps.Equal(other.Env.Media, e.Env.Media) && oneChange(other.Assignment, e.Assignment) {
-			g.Edges = append(g.Edges, Edge{i, len(g.Evidence)})
-		}
+	if e.Measured() {
+		g.Edges = appendEdges(g.Edges, g.Evidence, e, false)
 	}
 	g.Evidence = append(g.Evidence, e)
+}
+
+func appendEdges(edges []Edge, previous []Evidence, e Evidence, includeRefused bool) []Edge {
+	for i, other := range previous {
+		if !includeRefused && !other.Measured() {
+			continue
+		}
+		if other.Example == e.Example && other.Env.ViewportW == e.Env.ViewportW &&
+			other.Env.Chrome == e.Env.Chrome && other.Env.Touch == e.Env.Touch &&
+			maps.Equal(other.Env.Media, e.Env.Media) && oneChange(other.Assignment, e.Assignment) {
+			edges = append(edges, Edge{i, len(previous)})
+		}
+	}
+	return edges
+}
+
+// Measured excludes refusals and impurities discovered before measurement.
+func (e Evidence) Measured() bool {
+	return len(e.Longhands) > 0 && (e.Render == "pure" || strings.HasPrefix(e.Render, "impure: "))
 }
 
 // Sorted sparse assignments allow a single insertion, deletion or value change.
@@ -291,16 +311,21 @@ func (e Evidence) FitsStorage() bool {
 	if len(e.MatchedRules) > MaxMatchedRules || len(e.Longhands) > 200 {
 		return false
 	}
-	if e.Witness != nil {
-		if !e.Witness.valid() {
+	proof := e.Witness
+	if proof != nil && !proof.Valid() {
+		return false
+	}
+	if c := e.CanonicalWitness; c != nil {
+		if proof == nil || !c.Valid() || c.Index != proof.Index || c.PseudoElement != proof.PseudoElement || len(c.At) != len(proof.At) {
 			return false
 		}
-		if e.Render == "pure" && !slices.ContainsFunc(e.MatchedRules, e.Witness.SameSelector) {
-			return false
-		}
+		proof = c
+	}
+	if proof != nil && e.Render == "pure" && !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
+		return false
 	}
 	for _, m := range e.MatchedRules {
-		if !m.valid() {
+		if !m.Valid() {
 			return false
 		}
 	}
@@ -315,6 +340,10 @@ func (e Evidence) FitsStorage() bool {
 
 // Rebuild the derived data rather than trusting edge indices or totals.
 func (g *StateGraph) validate(shots map[string]int) error {
+	return g.checkGraph(shots, false)
+}
+
+func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
 	if g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
@@ -336,8 +365,23 @@ func (g *StateGraph) validate(shots map[string]int) error {
 			return bad
 		}
 	}
-	if !slices.Equal(g.Edges, check.Edges) || !reflect.DeepEqual(g.Skipped, check.Skipped) {
+	if !reflect.DeepEqual(g.Skipped, check.Skipped) {
 		return bad
+	}
+	if !slices.Equal(g.Edges, check.Edges) {
+		if !loading {
+			return bad
+		}
+		// Earlier S2 files also connected refused records. Accept only
+		// that exact derived edge list and replace it with measured edges.
+		var legacy []Edge
+		for i, e := range g.Evidence {
+			legacy = appendEdges(legacy, g.Evidence[:i], e, true)
+		}
+		if !slices.Equal(g.Edges, legacy) {
+			return bad
+		}
+		g.Edges = check.Edges
 	}
 	return nil
 }
