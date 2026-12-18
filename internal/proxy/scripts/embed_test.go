@@ -312,10 +312,10 @@ func TestAuditMenuAnchorPositioningProgressiveEnhancement(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("indicator.js missing %q; cannot guard anchor positioning regression", marker)
 	}
-	// Scan a generous window for the function body.
+	// The whole function body: up to the next top-level function.
 	window := indicatorJS[idx:]
-	if len(window) > 3000 {
-		window = window[:3000]
+	if end := strings.Index(window[len(marker):], "\n  function "); end >= 0 {
+		window = window[:len(marker)+end]
 	}
 
 	// Feature-detect gate: CSS.supports('anchor-name: --x') must be tested.
@@ -339,6 +339,21 @@ func TestAuditMenuAnchorPositioningProgressiveEnhancement(t *testing.T) {
 	for _, rule := range rules {
 		if !strings.Contains(window, rule) {
 			t.Errorf("injectAuditMenuStyles missing anchor positioning rule %q. Body:\n%s", rule, window)
+		}
+	}
+
+	// Where position-area is supported the menu is capped to the room on the
+	// side it opens and placed on the side with the most room; without it,
+	// the anchor() placement above stays as the fallback. Both must exist.
+	for _, rule := range []string{
+		"CSS.supports('position-area",
+		"position-area: block-end span-inline-end",
+		"position-try-order: most-block-size",
+		"max-height: 100%",
+		"top: anchor(bottom)",
+	} {
+		if !strings.Contains(window, rule) {
+			t.Errorf("injectAuditMenuStyles missing %q (position-area path or its anchor() fallback). Body:\n%s", rule, window)
 		}
 	}
 
