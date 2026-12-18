@@ -94,6 +94,62 @@
       return framework(el) || framework(el.parentElement) || framework(parent);
     }
 
+    var controls = 'input,select,textarea,button,fieldset';
+    var controlState = /:(?:disabled|enabled|checked|default|required|optional|read-only|read-write|placeholder-shown|indeterminate)(?![\w-])/i;
+
+    function canCopy(el) {
+      var nodes = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+      var ids = new Set(), selectors = new Set();
+      nodes.forEach(function(node) {
+        if (node.id) ids.add('#' + host.escapeIdent(node.id));
+      });
+      var localSVG = nodes.some(function(node) {
+        if (node.namespaceURI !== 'http://www.w3.org/2000/svg') return false;
+        if (node.localName === 'defs' && (node.id || node.querySelector('[id]'))) return true;
+        var ref = node.getAttribute('href') || node.getAttribute('xlink:href');
+        return ref && ref.charAt(0) === '#' && ids.has('#' + host.escapeIdent(ref.slice(1)));
+      });
+      if (localSVG) return refuse('This SVG uses local IDs that the preview copy cannot carry; nothing was queued.');
+
+      var hasControls = nodes.some(function(node) { return node.matches(controls + ',option,optgroup'); });
+      if (!ids.size && !hasControls) return true;
+      host.walk(function(ctx) {
+        if (!ctx.conditionsActive) return;
+        host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
+          var sel = part.trim();
+          // Ignore attribute strings such as [href="#card"]. Match the
+          // whole identifier, including CSS.escape escapes, never a prefix.
+          var tokens = sel.replace(/\[(?:[^\]"']|"[^"]*"|'[^']*')*\]/g, '');
+          var references = tokens.match(/#(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|.))+/gi) || [];
+          var byID = references.some(function(id) { return ids.has(id); });
+          var byState = hasControls && controlState.test(tokens);
+          if (!byID && !byState) return;
+          // :disabled can start matching only after sanitizing the copy.
+          var possible = byState ? sel.replace(/:disabled(?![\w-])/gi, ':is(:disabled,:enabled)') : sel;
+          if (nodes.some(function(node) {
+            try { return node.matches(sel) || (sel !== possible && node.matches(possible)); }
+            catch (e) { return false; }
+          })) selectors.add(sel);
+        });
+      });
+      if (!selectors.size) return true;
+      var first = selectors.values().next().value;
+      return refuse('This element is styled through ' + first +
+        (selectors.size > 1 ? ' (and ' + (selectors.size - 1) + ' more)' : '') +
+        ', which the preview copy cannot carry; nothing was queued.');
+    }
+
+    function explicitlyPlaced(node) {
+      var css = getComputedStyle(node);
+      return ['grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end', 'grid-area',
+        'grid-row', 'grid-column'].some(function(prop) {
+        var value = css.getPropertyValue(prop).trim();
+        return value && !/^auto(?:\s*\/\s*auto)*$/.test(value);
+      });
+    }
+
+    var gridReason = 'These grid items are placed with grid-row/grid-column (or named areas); document order does not move them. Edit their placement (Grid areas, or the grid-column row) instead; nothing was queued.';
+
     function standIn(el) {
       // Build in a template's inert document so media cannot start loading
       // while we remove it, even before the copy reaches the page.
@@ -118,7 +174,7 @@
           node.setAttribute('data-devtool-id', node.getAttribute('id'));
           node.removeAttribute('id');
         }
-        if (node.matches('input,select,textarea,button,fieldset')) {
+        if (node.matches(controls)) {
           node.removeAttribute('name');
           node.setAttribute('disabled', '');
         }
@@ -234,6 +290,7 @@
         } else preview.remove();
       }
       function applyCopy() {
+        if (!canCopy(el)) return false;
         var started = Date.now();
         copy = standIn(el);
         active = { source: el, copy: copy, old: old, parent: parent };
@@ -297,11 +354,27 @@
           return refuse('The list changed. Choose the new position again.');
         }
         if (!order) return applyCopy();
+        var grid = /^(inline-)?grid$/.test(getComputedStyle(parent).display);
+        if (grid && list.some(explicitlyPlaced)) return refuse(gridReason);
+        // This is the new neighbour we must pass, even in reverse or
+        // wrapped layouts. A shift of the whole list is not a reorder.
+        var neighbour = list[index + (index > prior.indexOf(el) ? -1 : 1)];
+        var start = el.getBoundingClientRect(), other = neighbour.getBoundingClientRect();
         preview = sheet('order');
         preview.textContent = orderCSS(list);
         if (list.some(function(n, i) { return getComputedStyle(n).order !== String(i); })) {
           restore();
           return refuse('The page overrides the order preview. Nothing was queued.');
+        }
+        var end = el.getBoundingClientRect(), now = neighbour.getBoundingClientRect();
+        // Either axis can establish a crossing in a wrapped layout.
+        function passed(axis) {
+          var was = start[axis] - other[axis], current = end[axis] - now[axis];
+          return current !== 0 && was * current <= 0;
+        }
+        if ((start.left === end.left && start.top === end.top) || (!passed('left') && !passed('top'))) {
+          restore();
+          return refuse(grid ? gridReason : 'CSS order did not move this item relative to its neighbours; nothing was queued.');
         }
         return true;
       }

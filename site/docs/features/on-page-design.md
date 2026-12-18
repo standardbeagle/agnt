@@ -27,7 +27,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Next to the element. If space is tight, it may cover part of the element. It never covers the editor panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
+| Quick palette | Inspect chooses the spot beside the selection that covers the least nearby text and neighbouring content. If no nearby spot fits, the palette docks in a corner away from the panel. It may cover part of the selection only when no clear spot fits. It never covers the editor panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the arrows in the editor's title bar) picks another element.
@@ -221,8 +221,9 @@ to restore visibility.
 
 ### Move in the layout
 
-Select one element in base scope. Look for the square grip just above it.
-Inspect keeps the grip outside the element whenever there’s room. Drag the
+Select one element in base scope. Look for the square grip near its
+top-left corner. Inspect tries the left gutter first and keeps the grip
+outside the selection and clear of nearby text where it can. Drag the
 grip or a Layers row to reorder siblings. The panel and quick palette fade
 while you drag. A line on the page marks the insertion point and a label
 beside the pointer names the destination, such as `before li#l3`. You can
@@ -236,6 +237,19 @@ even when Inspect can’t identify the framework. The copy has disabled
 controls without form names or associations, so submitting the form still
 sends each value once. Empty outlines stand in for media and embedded
 content to avoid loading or playing them twice.
+
+Inspect queues nothing when it can’t show the move accurately.
+
+- If any grid item has an explicit row, column or named area, edit
+  **Grid areas** or the **grid-column** or **grid-row** setting instead.
+  Inspect also rolls back a flex or grid preview if the item stays in
+  place relative to its new neighbour.
+- A copy loses its IDs and disables form controls. Inspect refuses the
+  copy if CSS styles the element or its contents through those IDs or
+  form states such as `:disabled` or `:checked`. The notice names the
+  first selector and counts any others.
+- Inspect also refuses copies with local SVG definitions or references
+  such as `<use href="#icon">` that depend on those IDs.
 
 The outline, grip, quick palette, resize handles and box model follow the
 copy. Keep editing the selected element to see your changes at its new

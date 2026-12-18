@@ -140,7 +140,65 @@
     function win() { return getWin() || window; }
     function doc() { var w = getWin(); return w ? w.document : emptyDocument(); }
 
+    // Rank Inspect surfaces by covered page area. Keep candidate order on
+    // ties. A node hit at several sample points contributes only once.
+    function bestPlacement(targets, candidates, w, h, vw, vh, obstacles) {
+      function area(c, r) {
+        return Math.max(0, Math.min(c.x + w, r.right) - Math.max(c.x, r.left)) *
+          Math.max(0, Math.min(c.y + h, r.bottom) - Math.max(c.y, r.top));
+      }
+      var valid = candidates.filter(function(c) {
+        return c.x >= 0 && c.y >= 0 && c.x + w <= vw && c.y + h <= vh &&
+          !obstacles.some(function(r) { return area(c, r) > 0; });
+      });
+      // A single legal position needs no page measurements.
+      if (valid.length < 2) return valid[0] || null;
+      var boxes = new Map();
+      var parents = new Set();
+      function nearby(node) {
+        if (!node || boxes.has(node) || isAgntNode(node)) return;
+        var r = node.getBoundingClientRect();
+        if (!valid.some(function(c) { return area(c, r) > 0; })) return;
+        var css = win().getComputedStyle(node);
+        if (css.visibility === 'visible' && css.opacity !== '0') boxes.set(node, r);
+      }
+      targets.forEach(function(target) {
+        for (var depth = 0; depth < 2 && target && target.parentElement; depth++) {
+          var parent = target.parentElement;
+          if (!parents.has(parent)) {
+            parents.add(parent);
+            Array.prototype.forEach.call(parent.children, function(node) {
+              if (node !== target) nearby(node);
+            });
+          }
+          target = parent;
+        }
+      });
+      valid.forEach(function(c) {
+        function sample(x, y) {
+          api.elementsFromPoint(x, y).forEach(function(node) {
+            if (!boxes.has(node) && Array.prototype.some.call(node.childNodes, function(child) {
+              return child.nodeType === 3 && /\S/.test(child.nodeValue);
+            })) nearby(node);
+          });
+        }
+        sample(c.x, c.y);
+        sample(c.x + w - 1, c.y);
+        sample(c.x, c.y + h - 1);
+        sample(c.x + w - 1, c.y + h - 1);
+        sample(c.x + w / 2, c.y + h / 2);
+      });
+      var best = null, lowest = Infinity;
+      valid.forEach(function(c) {
+        var cost = 0;
+        boxes.forEach(function(r) { cost += area(c, r); });
+        if (cost < lowest) { best = c; lowest = cost; }
+      });
+      return best;
+    }
+
     var api = {
+      bestPlacement: bestPlacement,
       // win: the host app's window (see ROOT CONTRACT). In a shell with no
       // content frame this is the shell window, but doc() is then empty.
       win: win,

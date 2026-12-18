@@ -388,13 +388,13 @@
         grip.style.cssText = 'position:fixed;box-sizing:border-box;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
         grip.addEventListener('pointerdown', startLayoutDrag);
         box.appendChild(grip);
-        placeLayoutGrip(grip, rect, mount);
+        placeLayoutGrip(grip, rect, mount, visualTarget(el));
       }
     }
   }
 
   // Keep the grip outside the content whenever the viewport and UI allow.
-  function placeLayoutGrip(grip, rect, mount) {
+  function placeLayoutGrip(grip, rect, mount, target) {
     var size = 20;
     var obstacles = [];
     if (state.panel && state.panel.isConnected) obstacles.push(state.panel.getBoundingClientRect());
@@ -406,34 +406,25 @@
     for (var h = 0; h < handles.length; h++) {
       if (handles[h].getClientRects().length) obstacles.push(handles[h].getBoundingClientRect());
     }
-    var candidates = [
-      [rect.left, rect.top - 22],
-      [rect.right - size, rect.top - 22],
-      [rect.left, rect.top - 28],
-      [rect.right - size, rect.top - 28],
-      [rect.left - 28, rect.top],
-      [rect.right + 8, rect.top],
-      [rect.left, rect.bottom + 8],
-      [rect.right - size, rect.bottom + 8],
-      [rect.left + 6, rect.top + 6],
-      [rect.right - size - 6, rect.top + 6],
-      [rect.left + 6, rect.bottom - size - 6],
-      [rect.right - size - 6, rect.bottom - size - 6]
-    ];
-    function clear(x, y) {
-      if (x < 0 || y < 0 || x + size > window.innerWidth || y + size > window.innerHeight) return false;
-      for (var i = 0; i < obstacles.length; i++) {
-        var o = obstacles[i];
-        if (x < o.right && x + size > o.left && y < o.bottom && y + size > o.top) return false;
-      }
-      return true;
+    function pick(candidates, blocked) {
+      return window.__devtool_page.bestPlacement([target], candidates, size, size,
+        window.innerWidth, window.innerHeight, blocked);
     }
-    var pick = [rect.left + 6, rect.top + 6];
-    for (var c = 0; c < candidates.length; c++) {
-      if (clear(candidates[c][0], candidates[c][1])) { pick = candidates[c]; break; }
-    }
-    grip.style.left = pick[0] + 'px';
-    grip.style.top = pick[1] + 'px';
+    var inside = { x: rect.left + 6, y: rect.top + 6 };
+    var pos = pick([
+      { x: rect.left - 28, y: rect.top },
+      { x: rect.left, y: rect.top - 22 },
+      { x: rect.right - size, y: rect.top - 22 },
+      { x: rect.left, y: rect.top - 28 },
+      { x: rect.right - size, y: rect.top - 28 },
+      { x: rect.left, y: rect.bottom + 8 }
+    ], obstacles.concat(rect)) || pick([
+      inside, { x: rect.right - size - 6, y: inside.y },
+      { x: inside.x, y: rect.bottom - size - 6 },
+      { x: rect.right - size - 6, y: rect.bottom - size - 6 }
+    ], obstacles) || inside;
+    grip.style.left = pos.x + 'px';
+    grip.style.top = pos.y + 'px';
   }
 
   function scheduleOutlineUpdate() {
@@ -523,7 +514,7 @@
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       singleClass: singleClass, scanUtilities: scanUtilities,
-      walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
+      walk: walkReadableRules, splitSelectors: splitSelectorList, escapeIdent: escapeCssIdent, authored: authoredSource, sheets: allPageStyleSheets,
       longhands: SHORTHAND_LONGHANDS, shorthands: shorthandsFor,
       normalize: normaliseCssValueViaSheet, color: parseColor,
       grid: {

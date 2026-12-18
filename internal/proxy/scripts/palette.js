@@ -9,9 +9,8 @@
 // (open, pick, Re-select) so the palette is decoupled from the editor. The palette
 // can also be invoked directly via window.__devtool_palette.show(el).
 //
-// Sizing: max ~240px wide, single row of icons + scrubbers. Positioned
-// 8px to the right of the element's bbox; falls back to below when there
-// is no horizontal room. Auto-repositions on scroll/resize. Draggable.
+// Sizing: max ~240px wide, single row of icons + scrubbers. Prefers nearby
+// space clear of page content. Auto-repositions on scroll/resize. Draggable.
 // Dismiss with Escape or click outside; re-shows on next selection.
 
 (function() {
@@ -167,148 +166,68 @@
   // ---------------------------------------------------------------------------
   // Positioning
   //
-  // computePosition returns {x,y} for the palette top-left given the
-  // selected element's bounding rect. Default placement: 8px to the right
-  // of the rect. Falls back to below when right-of would overflow the
-  // viewport. Always clamps to viewport bounds so the palette never
-  // disappears off-screen on narrow viewports.
-  // ---------------------------------------------------------------------------
-  function computePosition(rect, viewportW, viewportH, paletteH) {
-    var w = PALETTE_WIDTH;
-    var h = paletteH || PALETTE_HEIGHT_GUESS;
-
-    // Try right side: 8px gap from element right edge.
-    var x = rect.right + GAP;
-    var y = rect.top;
-
-    if (x + w > viewportW) {
-      // No horizontal room — fall back to below the element.
-      x = rect.left;
-      y = rect.bottom + GAP;
-
-      // If still no room below either, place above. This is the rare
-      // viewport-bottom + viewport-right corner case.
-      if (y + h > viewportH) {
-        y = Math.max(0, rect.top - h - GAP);
-      }
-    }
-
-    // Final clamp to viewport bounds.
-    x = Math.max(0, Math.min(x, viewportW - w));
-    y = Math.max(0, Math.min(y, viewportH - h));
-
-    return { x: x, y: y };
+  function computePosition(rect, viewportW, viewportH, paletteH, obstacles, targets, width) {
+    return computeMultiPosition([rect], viewportW, viewportH, paletteH, obstacles, targets, width);
   }
 
-  // computeMultiPosition places the palette outside the union of all selected
-  // elements' rects (preferring below the union, then above, then to the side,
-  // kept inside the viewport). If no position avoids every selected rect,
-  // places the palette at the viewport edge farthest from the union.
-  function computeMultiPosition(rects, viewportW, viewportH, paletteH, extraObstacles) {
-    var w = PALETTE_WIDTH;
-    var h = paletteH || PALETTE_HEIGHT_GUESS;
-    var vw = viewportW || window.innerWidth;
-    var vh = viewportH || window.innerHeight;
-    var maxX = Math.max(0, vw - w);
-    var maxY = Math.max(0, vh - h);
-
-    if (!rects || rects.length === 0) return { x: 0, y: 0 };
-    if (rects.length === 1) return computePosition(rects[0], vw, vh, h);
-
-    var uLeft = rects[0].left;
-    var uTop = rects[0].top;
-    var uRight = rects[0].right;
-    var uBottom = rects[0].bottom;
-    for (var i = 1; i < rects.length; i++) {
-      if (rects[i].left < uLeft) uLeft = rects[i].left;
-      if (rects[i].top < uTop) uTop = rects[i].top;
-      if (rects[i].right > uRight) uRight = rects[i].right;
-      if (rects[i].bottom > uBottom) uBottom = rects[i].bottom;
+  function computeMultiPosition(rects, viewportW, viewportH, paletteH, obstacles, targets, width) {
+    if (!rects || !rects.length) return { x: 0, y: 0 };
+    var w = width || PALETTE_WIDTH, h = paletteH || PALETTE_HEIGHT_GUESS;
+    viewportW = viewportW || window.innerWidth;
+    viewportH = viewportH || window.innerHeight;
+    obstacles = obstacles || [];
+    var panel = obstacles[0];
+    var rect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    rects.forEach(function(r) {
+      rect.left = Math.min(rect.left, r.left);
+      rect.right = Math.max(rect.right, r.right);
+      rect.top = Math.min(rect.top, r.top);
+      rect.bottom = Math.max(rect.bottom, r.bottom);
+    });
+    function fit(x, y) {
+      return { x: Math.max(0, Math.min(x, viewportW - w)), y: Math.max(0, Math.min(y, viewportH - h)) };
     }
-    var union = { left: uLeft, top: uTop, right: uRight, bottom: uBottom };
-    var extra = Array.isArray(extraObstacles) ? extraObstacles : [];
-
-    function fit(c) {
-      return {
-        x: Math.max(0, Math.min(c.x, maxX)),
-        y: Math.max(0, Math.min(c.y, maxY))
-      };
-    }
-
-    function overlaps(c, o) {
-      return c.x < o.right && c.x + w > o.left && c.y < o.bottom && c.y + h > o.top;
-    }
-
-    function clearsList(c, list) {
-      for (var k = 0; k < list.length; k++) {
-        if (overlaps(c, list[k])) return false;
-      }
-      return true;
-    }
-
-    var midX = union.left + (union.right - union.left - w) / 2;
-    var candidates = [
-      // Below the union
-      { x: union.left, y: union.bottom + GAP },
-      { x: union.right - w, y: union.bottom + GAP },
-      { x: midX, y: union.bottom + GAP },
-      // Above the union
-      { x: union.left, y: union.top - h - GAP },
-      { x: union.right - w, y: union.top - h - GAP },
-      { x: midX, y: union.top - h - GAP },
-      // To the side of the union (right, then left)
-      { x: union.right + GAP, y: union.top },
-      { x: union.right + GAP, y: union.bottom - h },
-      { x: union.left - w - GAP, y: union.top },
-      { x: union.left - w - GAP, y: union.bottom - h }
+    var right = rect.right + GAP, left = rect.left - w - GAP;
+    var below = rect.bottom + GAP, above = rect.top - h - GAP;
+    var mid = (rect.left + rect.right - w) / 2;
+    var candidates = rects.length === 1 ? [
+      fit(right, rect.top), fit(rect.left, below), fit(rect.left, above), fit(left, rect.top),
+      fit(rect.right - w, below), fit(rect.right - w, above)
+    ] : [
+      fit(rect.left, below), fit(rect.right - w, below), fit(mid, below),
+      fit(rect.left, above), fit(rect.right - w, above), fit(mid, above),
+      fit(right, rect.top), fit(right, rect.bottom - h), fit(left, rect.top), fit(left, rect.bottom - h)
     ];
+    if (panel) {
+      [panel.right + GAP, panel.left - w - GAP].forEach(function(x) {
+        candidates.push(fit(x, below), fit(x, above));
+      });
+    }
+    function pick(options, avoid) {
+      return pageDom.bestPlacement(targets || [], options, w, h, viewportW, viewportH, obstacles.concat(avoid));
+    }
+    var pos = pick(candidates, rect);
+    if (pos) return pos;
 
-    // Pass 1: outside union and clear of extra obstacles (e.g. style panel).
-    var ci, cand;
-    if (extra.length > 0) {
-      for (ci = 0; ci < candidates.length; ci++) {
-        cand = fit(candidates[ci]);
-        if (!overlaps(cand, union) && clearsList(cand, extra)) return cand;
+    // Prefer a clear corner over covering the selection. If none exists,
+    // sacrifice selection clearance only. Never obscure the panel.
+    var corners = [fit(0, viewportH), fit(viewportW, viewportH), fit(0, 0), fit(viewportW, 0)];
+    var reference = panel || rect;
+    function distance(c) {
+      var dx = 2 * c.x + w - reference.left - reference.right;
+      var dy = 2 * c.y + h - reference.top - reference.bottom;
+      return dx * dx + dy * dy;
+    }
+    corners.sort(function(a, b) { return distance(b) - distance(a); });
+    if (rects.length > 1) pos = pick(candidates, rects);
+    if (pos) return pos;
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < corners.length; i++) {
+        pos = pick([corners[i]], pass ? [] : rects);
+        if (pos) return pos;
       }
     }
-
-    // Pass 2: outside union (even if adjacent to style panel).
-    for (ci = 0; ci < candidates.length; ci++) {
-      cand = fit(candidates[ci]);
-      if (!overlaps(cand, union)) return cand;
-    }
-
-    // Pass 3: try positions (including viewport edges/corners) that still avoid every selected rect.
-    var fallbackCandidates = candidates.concat([
-      { x: 0, y: maxY },
-      { x: maxX, y: maxY },
-      { x: 0, y: 0 },
-      { x: maxX, y: 0 }
-    ]);
-    if (extra.length > 0) {
-      for (ci = 0; ci < fallbackCandidates.length; ci++) {
-        cand = fit(fallbackCandidates[ci]);
-        if (clearsList(cand, rects) && clearsList(cand, extra)) return cand;
-      }
-    }
-    for (ci = 0; ci < fallbackCandidates.length; ci++) {
-      cand = fit(fallbackCandidates[ci]);
-      if (clearsList(cand, rects)) return cand;
-    }
-
-    // Pass 4: no position avoids every selected rect — place at the viewport edge
-    // farthest from the union (largest clearance; tie-break: bottom, top, right, left).
-    var edges = [
-      { dist: vh - union.bottom, pos: fit({ x: union.left, y: maxY }) },
-      { dist: union.top, pos: fit({ x: union.left, y: 0 }) },
-      { dist: vw - union.right, pos: fit({ x: maxX, y: union.top }) },
-      { dist: union.left, pos: fit({ x: 0, y: union.top }) }
-    ];
-    var best = edges[0];
-    for (var ei = 1; ei < edges.length; ei++) {
-      if (edges[ei].dist > best.dist) best = edges[ei];
-    }
-    return best.pos;
+    return null;
   }
 
   function visualTarget(el) {
@@ -974,93 +893,19 @@
       return;
     }
     var h = state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS;
-    var selectedEls = getSelectedElements();
-    if (selectedEls.length > 1) {
-      var rects = [];
-      for (var i = 0; i < selectedEls.length; i++) {
-        var el = selectedEls[i];
-        if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') continue;
-        rects.push(visualTarget(el).getBoundingClientRect());
-      }
-      if (rects.length > 1) {
-        var extraObstacles = [];
-        var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
-        var panel = root && root.querySelector ? root.querySelector('#__devtool-style-panel') : null;
-        if (panel) {
-          var p = panel.getBoundingClientRect();
-          if (p.width) extraObstacles.push(p);
-        }
-        var multiPos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, h, extraObstacles);
-        state.paletteEl.style.left = multiPos.x + 'px';
-        state.paletteEl.style.top = multiPos.y + 'px';
-        return;
-      }
-    }
-    var rect = visualTarget(state.selectedElement).getBoundingClientRect();
-    var pos = computePosition(
-      rect,
-      window.innerWidth,
-      window.innerHeight,
-      h
-    );
-    pos = avoidStylePanel(pos, rect, h);
+    var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
+    var rects = targets.map(function(el) { return el.getBoundingClientRect(); });
+    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var panel = root.querySelector('#__devtool-style-panel');
+    var obstacles = panel ? [panel.getBoundingClientRect()] : [];
+    if (obstacles.length && !obstacles[0].width) obstacles = [];
+    var pos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, h, obstacles, targets,
+      state.paletteEl.offsetWidth);
+    // No corner can fit even the palette alone beside the panel.
+    state.paletteEl.style.visibility = pos ? '' : 'hidden';
+    if (!pos) return;
     state.paletteEl.style.left = pos.x + 'px';
     state.paletteEl.style.top = pos.y + 'px';
-  }
-
-  // avoidStylePanel places the palette off both the style editor panel and
-  // the element being edited: the computed place if it is clear, else the
-  // first clear one of right of, below, above or left of the element.
-  function avoidStylePanel(pos, rect, h) {
-    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
-    var panel = root && root.querySelector ? root.querySelector('#__devtool-style-panel') : null;
-    var obstacles = [rect];
-    if (panel) {
-      var p = panel.getBoundingClientRect();
-      if (p.width) obstacles.push(p);
-    }
-    var w = PALETTE_WIDTH;
-    var vw = window.innerWidth, vh = window.innerHeight;
-    function clear(c) {
-      for (var i = 0; i < obstacles.length; i++) {
-        var o = obstacles[i];
-        if (c.x < o.right && c.x + w > o.left && c.y < o.bottom && c.y + h > o.top) return false;
-      }
-      return true;
-    }
-    function fit(c) {
-      return { x: Math.max(0, Math.min(c.x, vw - w)), y: Math.max(0, Math.min(c.y, vh - h)) };
-    }
-    var tries = [
-      pos,
-      { x: rect.right + GAP, y: rect.top },
-      { x: rect.left, y: rect.bottom + GAP },
-      { x: rect.left, y: rect.top - h - GAP },
-      { x: rect.left - w - GAP, y: rect.top },
-      // A wide element under the panel: the same rows, at its right end.
-      { x: rect.right - w, y: rect.bottom + GAP },
-      { x: rect.right - w, y: rect.top - h - GAP }
-    ];
-    if (obstacles.length > 1) {
-      // ...and just past the panel's edge, below or above the element.
-      var pr = obstacles[1];
-      tries.push({ x: pr.right + GAP, y: rect.bottom + GAP }, { x: pr.right + GAP, y: rect.top - h - GAP },
-        { x: pr.left - w - GAP, y: rect.bottom + GAP }, { x: pr.left - w - GAP, y: rect.top - h - GAP });
-    }
-    for (var i = 0; i < tries.length; i++) {
-      var c = fit(tries[i]);
-      if (clear(c)) return c;
-    }
-    // Nothing clears both: the panel matters more (it holds Attach), so the
-    // palette may cover part of the element but never the panel.
-    if (obstacles.length > 1) {
-      obstacles = [obstacles[1]];
-      for (var j = 0; j < tries.length; j++) {
-        var d = fit(tries[j]);
-        if (clear(d)) return d;
-      }
-    }
-    return pos;
   }
 
   // isAgntUIEvent: the event's real target (composedPath()[0] sees through

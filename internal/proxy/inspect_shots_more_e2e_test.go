@@ -8,6 +8,7 @@ package proxy
 // AGNT_INSPECT_SHOTS names a directory to write into.
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -57,6 +58,30 @@ ul.list { margin-top: 16px; padding-left: 20px; max-width: 560px; }
 <div style="grid-area: main">main</div><div style="grid-area: foot">foot</div></div>
 <ul class="list" id="list"><li id="l1">First step</li><li id="l2">Second step</li><li id="l3">Third step</li></ul>
 </body></html>`
+}
+
+func requirePaletteClearOfSiblings(t *testing.T, ctx context.Context, id string) {
+	t.Helper()
+	var covered []string
+	evalJSON(ctx, t, fmt.Sprintf(`var item = __i.page(%q), palette = __i.croot().querySelector('#__devtool-palette');
+	  if (!palette || __i.cw().getComputedStyle(palette).visibility === 'hidden') return ['missing palette'];
+	  var p = palette.getBoundingClientRect();
+	  if (!p.width || !p.height) return ['empty palette'];
+	  return Array.from(item.parentElement.children).filter(function(node) {
+	    var r = node.getBoundingClientRect();
+	    return node !== item && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top;
+	  }).map(function(node) { return node.id; });`, id), &covered)
+	require.Empty(t, covered, "palette covers siblings despite free space")
+}
+
+func TestE2E_Inspect_PaletteClearOfSiblingCards(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function() {
+	  var cw = __i.cw();
+	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:1040, y:20, w:380}));
+	  cw.__devtool_style_editor.open(__i.page('c1'));
+	})()`, nil), cdp.Poll(`!!__i.croot().querySelector('#__devtool-palette')`, nil)))
+	requirePaletteClearOfSiblings(t, ctx, "c1")
 }
 
 func TestE2E_Inspect_EditorShotsMore(t *testing.T) {

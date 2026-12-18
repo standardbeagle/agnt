@@ -19,6 +19,9 @@ async function open() {
 it('uses stylesheet order even for React flex lists, including repeated moves', async () => {
   const { win, se, layout, a, b, parent, next } = await open();
   parent.style.display = 'flex';
+  for (const [i, node] of [a, b].entries()) {
+    node.getBoundingClientRect = () => new win.DOMRect(100 * Number(win.getComputedStyle(node).order || i), 0, 100, 30);
+  }
   const original = win.getComputedStyle(a).order;
   parent.__reactFiber$abc = { type: function List() {}, _debugSource: { fileName: 'List.jsx' } };
   layout.move(a, parent, null);
@@ -45,8 +48,8 @@ it('uses stylesheet order even for React flex lists, including repeated moves', 
 
 it('omits the unrelated order rule from a layout move', async () => {
   const { win, se, layout, a, parent } = await open();
-  win.document.head.appendChild(win.document.createElement('style')).textContent = '#a{order:3}';
-  expect(se.authoredSourceFor(a, 'order').selector).toBe('#a');
+  win.document.head.appendChild(win.document.createElement('style')).textContent = 'main > div{order:3}';
+  expect(se.authoredSourceFor(a, 'order').selector).toBe('main > div');
   layout.move(a, parent, null);
   expect(se.attachChanges().changes[0]).toMatchObject({property:'dom-position', source:null});
 });
@@ -128,13 +131,14 @@ it.each(['destination', 'anchor'])('refuses redo after a change to the %s', asyn
   expect(target.querySelector('[data-devtool-move-copy]')).toBeNull();
 });
 
-it('puts the grip above the selection when there is room', async () => {
-  rt = bootLayout('<span id="a">Badge</span>');
-  rt.el('a').getBoundingClientRect = () => ({ top: 100, left: 70, right: 112, bottom: 116, width: 42, height: 16 });
+it('prefers the left gutter to a heading above a wide selection', async () => {
+  rt = bootLayout('<h2 id="title">Heading</h2><span id="a">Badge</span>');
+  rt.el('title').getBoundingClientRect = () => new rt.win.DOMRect(70, 60, 930, 40);
+  rt.el('a').getBoundingClientRect = () => new rt.win.DOMRect(70, 100, 930, 16);
   rt.se.open(rt.el('a'));
   const grip = rt.root.querySelector('[data-layout-move-grip]');
-  expect(grip.style.top).toBe('78px');
-  expect(grip.style.left).toBe('70px');
+  expect(grip.style.top).toBe('100px');
+  expect(grip.style.left).toBe('42px');
 });
 
 it('keeps the original in place through React copy, undo, redo, reset and close', async () => {
@@ -348,7 +352,7 @@ it('anchors the outline, grip, palette, handles and box model to the visible cop
   expect(se.getSelection()[0]).toBe(a);
   const style = selector => root.querySelector(selector).style;
   expect(style('[data-selection-outline]').top).toBe('220px');
-  expect(style('[data-layout-move-grip]').top).toBe('198px');
+  expect(style('[data-layout-move-grip]').top).toBe('220px');
   expect(style('#__devtool-palette').left).toBe('218px');
   expect(style('#__devtool-palette').top).toBe('220px');
   expect(style('[data-transform-frame]').width).toBe('130px');
@@ -478,6 +482,110 @@ it('places the layout grip clear of both the round offset and resize handles', a
   }
   se.setScope('base');
   const grip = root.querySelector('[data-layout-move-grip]');
-  expect(grip.style.left).toBe('108px');
-  expect(grip.style.top).toBe('100px');
+  expect(grip.style.left).toBe('80px');
+  expect(grip.style.top).toBe('124px');
+});
+
+it('scores grip overlap with sampled text and parent siblings', async () => {
+  const { win, el, root, se, a } = await open();
+  a.getBoundingClientRect = () => new win.DOMRect(80, 100, 200, 100);
+  el('target').getBoundingClientRect = () => new win.DOMRect(50, 100, 30, 30);
+  const text = el('target').appendChild(win.document.createElement('span'));
+  text.textContent = 'Heading';
+  text.getBoundingClientRect = () => new win.DOMRect(80, 60, 200, 40);
+  win.document.elementsFromPoint = (x, y) => y < 100 ? [text] : [];
+  se.setScope('base');
+  expect(root.querySelector('[data-layout-move-grip]').style.top).toBe('208px');
+});
+
+it('refuses copy styles on the root and descendants, counting only matching selectors', async () => {
+  const { win, layout, a, parent, root, se } = await open();
+  a.innerHTML = '<span id="card">title</span>';
+  win.document.head.appendChild(win.document.createElement('style')).textContent =
+    '#a .missing, #list span, #card {color:red} #a > span {color:blue}';
+  expect(layout.move(a, parent, null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('#card (and 1 more)');
+  expect(se._historyLength()).toBe(0);
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+});
+
+it.each(['disabled','enabled','checked','default','required','optional','read-only','read-write','placeholder-shown','indeterminate'])(
+  'refuses copy styles on :%s controls', async pseudo => {
+    const { win, layout, a, parent, root, se } = await open();
+    a.innerHTML = '<input placeholder="x">';
+    const input = a.firstChild;
+    if (['checked','default','indeterminate'].includes(pseudo)) input.type = 'checkbox';
+    if (pseudo === 'indeterminate') input.indeterminate = true;
+    if (pseudo === 'checked' || pseudo === 'default') input.defaultChecked = true;
+    if (pseudo === 'required') input.required = true;
+    if (pseudo === 'read-only') input.readOnly = true;
+    win.document.head.appendChild(win.document.createElement('style')).textContent = 'input:' + pseudo + '{color:red}';
+    expect(layout.move(a, parent, null)).toBe(false);
+    expect(root.querySelector('[data-layout-notice]').textContent).toContain('input:' + pseudo);
+    expect(se.getChanges()).toEqual([]);
+  });
+
+it.each(['<defs><linearGradient id="paint"/></defs><rect fill="url(#paint)"/>',
+  '<path id="icon"/><use href="#icon"/>'])('refuses copy with local SVG references %s', async markup => {
+  const { layout, a, parent, root, se } = await open();
+  a.innerHTML = '<svg>' + markup + '</svg>';
+  expect(layout.move(a, parent, null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('SVG');
+  expect(se.getChanges()).toEqual([]);
+});
+
+it.each(['grid-row-start','grid-row-end','grid-column-start','grid-column-end','grid-area'])(
+  'rejects explicit grid placement before applying order (%s)', async prop => {
+    const { win, layout, a, b, parent, root, se } = await open();
+    parent.style.display = 'inline-grid';
+    (prop.includes('row') ? a : b).style.setProperty(prop, prop === 'grid-area' ? 'main' : '2');
+    a.getBoundingClientRect = () => new win.DOMRect(win.getComputedStyle(a).order === '1' ? 100 : 0, 0, 80, 20);
+    b.getBoundingClientRect = () => new win.DOMRect(50, 0, 40, 20);
+    expect(layout.move(a, parent, null)).toBe(false);
+    expect(root.querySelector('[data-layout-notice]').textContent).toContain('grid-row/grid-column');
+    expect(se._historyLength()).toBe(0);
+  });
+
+it.each(['grid', 'flex'])('restores %s order when neighbours shift together', async display => {
+  const { win, layout, a, b, parent, se } = await open();
+  parent.style.display = display;
+  for (const [i, node] of [a, b].entries()) {
+    node.getBoundingClientRect = () => new win.DOMRect(i * 100 + (win.getComputedStyle(a).order === '1' ? 10 : 0), 0, 80, 20);
+  }
+  expect(layout.move(a, parent, null)).toBe(false);
+  expect(win.document.querySelector('[data-devtool="layout-order"]')).toBeNull();
+  expect(se.getChanges()).toEqual([]);
+  expect(se._historyLength()).toBe(0);
+});
+
+it('refuses a flex item that shifts without passing its neighbour', async () => {
+  const { win, layout, a, b, parent, se } = await open();
+  parent.style.display = 'flex';
+  a.getBoundingClientRect = () => new win.DOMRect(win.getComputedStyle(a).order === '1' ? 10 : 0, 0, 80, 20);
+  b.getBoundingClientRect = () => new win.DOMRect(100, 0, 80, 20);
+  expect(layout.move(a, parent, null)).toBe(false);
+  expect(win.document.querySelector('[data-devtool="layout-order"]')).toBeNull();
+  expect(se._historyLength()).toBe(0);
+});
+
+it('allows an auto-placed grid reorder across rows', async () => {
+  const { win, layout, a, b, parent } = await open();
+  parent.style.display = 'grid';
+  a.style.gridArea = 'auto / auto / auto / auto';
+  a.getBoundingClientRect = () => new win.DOMRect(0, win.getComputedStyle(a).order === '1' ? 60 : 0, 80, 20);
+  b.getBoundingClientRect = () => new win.DOMRect(0, 30, 80, 20);
+  expect(layout.move(a, parent, null)).toBe(true);
+});
+
+it('rechecks the root ID on redo without refusing unrelated selectors', async () => {
+  const { win, layout, a, parent, root, se } = await open();
+  const style = win.document.head.appendChild(win.document.createElement('style'));
+  style.textContent = '#list div, #abc, input:disabled { color:red }';
+  expect(layout.move(a, parent, null)).toBe(true);
+  se.undo();
+  style.textContent += '#a { color:blue }';
+  se.redo();
+  expect(root.querySelector('[data-layout-notice]').textContent).toBe(
+    'This element is styled through #a, which the preview copy cannot carry; nothing was queued.');
+  expect(se.getChanges()).toEqual([]);
 });

@@ -947,3 +947,28 @@ describe('Multi-select quick palette positioning', () => {
     expect(pLeft.left).toBe(0);
   });
 });
+
+it('scores sibling cards for single and multiple selections and docks opposite a blocking panel', async () => {
+  const { win, el, root, se } = await boot();
+  win.innerWidth = 1000;
+  win.innerHeight = 800;
+  const box = (node, ...args) => { node.getBoundingClientRect = () => new win.DOMRect(...args); };
+  for (const node of win.document.body.children) box(node, 0, 0, 0, 0);
+  box(el('c1'), 30, 100, 200, 80);
+  box(el('c2'), 240, 100, 200, 80);
+  se.open(el('c1'));
+  await tick(10);
+  const palette = () => root.querySelector('#__devtool-palette').style;
+  expect(palette().top).toBe('188px');
+  box(el('c3'), 20, 180, 500, 60);
+  se.setSelection([el('c1'), el('c2')]);
+  await tick(10);
+  expect(palette().top).toBe('48px');
+  box(root.querySelector('#__devtool-style-panel'), 0, 0, 350, 500);
+  box(el('c1'), 0, 0, 1000, 800);
+  for (const selection of [[el('c1')], [el('c1'), el('c2')]]) {
+    se.setSelection(selection);
+    await tick(10);
+    expect([palette().left, palette().top]).toEqual(['760px', '756px']);
+  }
+});

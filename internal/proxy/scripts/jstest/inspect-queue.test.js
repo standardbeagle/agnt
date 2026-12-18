@@ -152,7 +152,14 @@ const KINDS = [
     name: copy ? 'layout move with a copy' : 'layout move with CSS order',
     setup: async (t) => {
       t.win.eval(shipped('style-editor-ext-layout.js'));
-      if (!copy) t.win.document.body.style.display = 'flex';
+      if (!copy) {
+        t.win.document.body.style.display = 'flex';
+        // jsdom computes order but has no flex layout.
+        for (const [i, id] of ['a', 'b', 'c'].entries()) {
+          const node = t.el(id);
+          node.getBoundingClientRect = () => new t.win.DOMRect(200 * Number(t.win.getComputedStyle(node).order || i), 20, 180, 80);
+        }
+      }
       t.layout = await t.se._loadExtension('layout');
     },
     make: (t) => t.layout.move(t.el('a'), t.win.document.body, t.el('c')),

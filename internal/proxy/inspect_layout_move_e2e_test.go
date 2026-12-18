@@ -110,10 +110,10 @@ main div{height:90px;width:140px;background:#eee}
 
 // TestE2E_Inspect_LayoutGripClearOfThePanel: a full-width element whose left
 // side is under the panel (the panel cannot avoid it) still gets a grip a
-// click reaches: the grip takes the first corner the panel and the palette
+// click reaches: the grip takes a position the panel and the palette
 // leave clear. It sat under the panel before, out of reach.
 func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
-	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px}</style></head>
+	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px} li+li{width:65%}</style></head>
 <body><form id="steps"><ul id="list" style="margin:0;padding:0;list-style:none"><li id="l1">First step<input name="step" value="one"></li><li id="l2">Second step</li><li id="l3">Third step</li></ul></form></body></html>`
 	ctx := startInspectFixture(t, 1280, 800, page, "l3")
 	var ignored any
@@ -124,6 +124,7 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), l = __i.page('l1').getBoundingClientRect();
 	  return p.left <= l.left + 26 && p.right >= l.left + 26 && p.top <= l.top + 6 && p.bottom >= l.top + 26;`, &covered)
 	require.True(t, covered, "premise: the panel covers the element's top-left corner")
+	requirePaletteClearOfSiblings(t, ctx, "l1")
 	var paletteOverPanel string
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), q = __i.croot().querySelector('#__devtool-palette');
 	  if (!q) return 'no palette';
