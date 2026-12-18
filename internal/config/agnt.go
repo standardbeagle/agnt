@@ -1318,7 +1318,7 @@ func LoadAgntConfigFile(path string) (*AgntConfig, error) {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
 	}
 
-	return ParseAgntConfig(string(data))
+	return parseProjectConfig(filepath.Dir(path), data)
 }
 
 // ParseAgntConfig parses KDL configuration data using the official kdl-go parser.

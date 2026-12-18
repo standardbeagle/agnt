@@ -228,7 +228,19 @@ func Playbooks() []PlaybookInfo {
 // Start runs a playbook in the background. service picks the payment or email
 // mock when the project has several. seed 0 picks one.
 func (s *Set) Start(id, service string, seed uint64) (*Report, error) {
-	if err := s.beginMutation(""); err != nil {
+	return s.startPlaybook("", id, service, seed)
+}
+
+// LeasedStart requires a current crawl lease, even when the set is idle.
+func (s *Set) LeasedStart(owner, id, service string, seed uint64) (*Report, error) {
+	if owner == "" {
+		return nil, errMissingOwner
+	}
+	return s.startPlaybook(owner, id, service, seed)
+}
+
+func (s *Set) startPlaybook(owner, id, service string, seed uint64) (*Report, error) {
+	if err := s.beginMutation(owner); err != nil {
 		return nil, err
 	}
 	defer s.leaseMu.RUnlock()

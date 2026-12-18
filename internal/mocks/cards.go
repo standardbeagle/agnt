@@ -76,3 +76,20 @@ func init() {
 		}
 	}
 }
+
+// TestValues returns fresh maps of published provider sandbox values for bindings.
+func TestValues() map[string]map[string]string {
+	stripe := map[string]string{
+		"card_visa":               "4242424242424242",
+		"card_declined":           "4000000000000002",
+		"card_insufficient_funds": "4000000000009995",
+		"card_3ds":                "4000002760003184",
+		"card_3ds_declined":       "4000008400001629",
+	}
+	for id := range cardByPM {
+		if strings.HasPrefix(id, "pm_card_") {
+			stripe[id] = id
+		}
+	}
+	return map[string]map[string]string{"stripe": stripe, "postmark": {"token": "POSTMARK_API_TEST"}}
+}

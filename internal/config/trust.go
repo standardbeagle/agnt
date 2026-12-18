@@ -114,6 +114,6 @@ func LoadAllowedConfigHash(dir string) (*AgntConfig, string, error) {
 	if err := checkTrust(record, data); err != nil {
 		return nil, "", err
 	}
-	cfg, err := ParseAgntConfig(string(data))
+	cfg, err := parseProjectConfig(dir, data)
 	return cfg, digest(data), err
 }

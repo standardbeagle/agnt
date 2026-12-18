@@ -165,7 +165,11 @@ func parseBy(v any) (time.Duration, error) {
 // runs, oldest first. The mocks share one clock, so every service moves, not
 // only the one named.
 func (s *Set) advanceTime(params map[string]any) (any, error) {
-	if err := s.beginMutation(""); err != nil {
+	return s.advanceTimeFor("", params)
+}
+
+func (s *Set) advanceTimeFor(owner string, params map[string]any) (any, error) {
+	if err := s.beginMutation(owner); err != nil {
 		return nil, err
 	}
 	defer s.leaseMu.RUnlock()

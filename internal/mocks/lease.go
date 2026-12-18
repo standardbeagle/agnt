@@ -44,8 +44,8 @@ func (s *Set) Lease(owner string, d time.Duration) (func(), error) {
 	}, nil
 }
 
-// beginMutation holds admission until the caller returns. Only LeasedReset
-// supplies an owner, and it requires a current lease.
+// beginMutation holds admission until the caller returns. A supplied owner
+// must hold a current lease.
 func (s *Set) beginMutation(owner string) error {
 	s.leaseMu.RLock()
 	err := s.leaseError()
@@ -64,7 +64,7 @@ func (s *Set) beginMutation(owner string) error {
 
 func (s *Set) LeasedReset(owner string, seed uint64) error {
 	if owner == "" {
-		return errors.New("missing crawl lease owner")
+		return errMissingOwner
 	}
 	return s.reset(owner, seed)
 }
@@ -78,4 +78,27 @@ func (s *Set) OnLiveKey(f func(service, prefix string)) func() {
 	}
 	s.onLiveKey.Store(&f)
 	return func() { s.onLiveKey.CompareAndSwap(&f, nil) }
+}
+
+var errMissingOwner = errors.New("missing crawl lease owner")
+
+// RenewLease extends the existing lease in place so its release still works.
+// An expired owner must acquire a new lease.
+func (s *Set) RenewLease(owner string, d time.Duration) error {
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	now := time.Now()
+	if d <= 0 {
+		return errors.New("renewal requires a positive duration")
+	}
+	if s.lease == nil || !now.Before(s.lease.until) {
+		return errors.New("no active crawl lease")
+	}
+	if owner != s.lease.owner {
+		return errors.New("cannot renew another crawl's lease")
+	}
+	if until := now.Add(d); until.After(s.lease.until) {
+		s.lease.until = until
+	}
+	return nil
 }

@@ -964,6 +964,9 @@ Breakable writes and script execution are unavailable until a later phase.
 
 ```kdl
 scripts {
+    seed-cart {
+        run "npm run seed-cart"
+    }
     reset-db {
         run "npm run reset-test-db"
     }
@@ -978,6 +981,15 @@ crawl {
     breakable true
     providers "stripe" "postmark"
     issuer-env "OIDC_ISSUER"
+    persona-check "/api/me"
+    persona-login-click "Sign in"
+    models "models"
+    statewalk "statewalk"
+    adapters "redux" "xstate"
+    seeds "seed-cart"
+    seed-timeout 60
+    max-dom-only 0.5
+    tlc
     env-files ".env" ".env.local" ".env.development" ".env.development.local"
     env-precedence "file"
     canary-timeout 30
@@ -1051,6 +1063,29 @@ agnt cannot verify
 - server-to-server calls to services that are **not** declared providers;
 - credentials the app reads from places other than its env and `.env*` files, such as a secrets manager or a config file;
 - a database that is not disposable.
+
+**Models and bindings.** Keep the statewalk model in `models/<name>.kdl`
+and its bindings in `models/<name>.agnt.json`. The bindings map roles to
+personas, fixtures to seeds, and model actions and states to operations and
+observations. They cannot define commands. The approved `models` directory
+defaults to `models` and must stay inside the project. The `statewalk`
+executable defaults to `statewalk` on PATH. List declared scripts in
+`seeds`. Each must exit successfully within `seed-timeout` (1–600 seconds,
+default 60).
+
+- `persona-check` is required for breakable runs unless `no-sign-in true`.
+  The driver design calls for a same-origin GET from the page using
+  `fetch(path, {credentials: "include"})`. For a signed-in persona, HTTP 200
+  must return a JSON object whose top-level `email` equals the persona's
+  email claim. For `anon`, accept 401 or 403, or 200 with a JSON object
+  whose `email` is absent, null or empty. Anything else is a driver fault
+  (`setup_failed: signed in as <got>, expected <persona>`). Set the optional
+  `persona-login-click` to the accessible name of the login button when
+  sign-in requires a click.
+- `adapters` opts into `redux` or `xstate` bindings. Framework observations
+  are planned for C3. The optional CI settings are validated now for C4.
+  `max-dom-only` limits the fraction of observed states identified from the
+  DOM alone (0–1), and a bare `tlc` enables statewalk model checking with Docker.
 
 See the [crawl tool](mcp-tools.md#crawl-tool) for checks and receipts.
 

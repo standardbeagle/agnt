@@ -64,7 +64,19 @@ var faultMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OP
 // part of agnt Pro, like the playbooks. While a playbook runs it owns the
 // faults, so none can be added.
 func (s *Set) AddFault(service string, f FaultSpec) (Fault, error) {
-	if err := s.beginMutation(""); err != nil {
+	return s.addFault("", service, f)
+}
+
+// LeasedAddFault requires a current crawl lease, even when the set is idle.
+func (s *Set) LeasedAddFault(owner, service string, f FaultSpec) (Fault, error) {
+	if owner == "" {
+		return Fault{}, errMissingOwner
+	}
+	return s.addFault(owner, service, f)
+}
+
+func (s *Set) addFault(owner, service string, f FaultSpec) (Fault, error) {
+	if err := s.beginMutation(owner); err != nil {
 		return Fault{}, err
 	}
 	defer s.leaseMu.RUnlock()

@@ -112,10 +112,22 @@ func (s *Set) Deliveries(service string, limit int) []Delivery {
 // Trigger makes something happen at a provider that no API call of the app
 // causes: the customer's bank, the clock, or a delivery sent again.
 func (s *Set) Trigger(service, event string, params map[string]any) (any, error) {
-	if event == "advance_time" && s.servers[service] != nil {
-		return s.advanceTime(params)
+	return s.trigger("", service, event, params)
+}
+
+// LeasedTrigger requires a current crawl lease, even when the set is idle.
+func (s *Set) LeasedTrigger(owner, service, event string, params map[string]any) (any, error) {
+	if owner == "" {
+		return nil, errMissingOwner
 	}
-	if err := s.beginMutation(""); err != nil {
+	return s.trigger(owner, service, event, params)
+}
+
+func (s *Set) trigger(owner, service, event string, params map[string]any) (any, error) {
+	if event == "advance_time" && s.servers[service] != nil {
+		return s.advanceTimeFor(owner, params)
+	}
+	if err := s.beginMutation(owner); err != nil {
 		return nil, err
 	}
 	defer s.leaseMu.RUnlock()

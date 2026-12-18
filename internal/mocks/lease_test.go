@@ -190,3 +190,85 @@ func TestServedTrackedRedirectLiveKey(t *testing.T) {
 		t.Fatal("expected logged live-key refusal before redirect")
 	}
 }
+
+func TestLeasedMutations(t *testing.T) {
+	s := openShop(t, false)
+	for _, tc := range []struct {
+		name string
+		run  func(string) error
+	}{
+		{"event", func(o string) error { _, err := s.LeasedTrigger(o, "stripe", "webhooks_hold", nil); return err }},
+		{"clock", func(o string) error {
+			_, err := s.LeasedTrigger(o, "stripe", "advance_time", map[string]any{"by": "1h"})
+			return err
+		}},
+		{"fault", func(o string) error {
+			_, err := s.LeasedAddFault(o, "stripe", FaultSpec{Type: "http_error", Status: []int{503}})
+			return err
+		}},
+		{"playbook", func(o string) error { _, err := s.LeasedStart(o, "webhook-never", "stripe", 3); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, owner := range []string{"", "a"} {
+				if err := tc.run(owner); err == nil {
+					t.Fatal("accepted without lease", owner)
+				}
+			}
+			release, err := s.Lease("a", time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			if err := tc.run("b"); err == nil || !strings.Contains(err.Error(), "crawl owns") {
+				t.Fatal("other owner", err)
+			}
+			if err := s.LeasedReset("a", 3); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.run("a"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRenewLease(t *testing.T) {
+	s := crawlRig(t, "stripe").set
+	release, err := s.Lease("a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := s.lease.until
+	if s.RenewLease("b", time.Hour) == nil || s.RenewLease("a", 0) == nil || s.lease.until != before {
+		t.Fatal("invalid renewal")
+	}
+	if err := s.RenewLease("a", time.Hour); err != nil || !s.lease.until.After(before.Add(58*time.Minute)) {
+		t.Fatal("extension", err)
+	}
+	s.lease.until = time.Now().Add(-time.Minute)
+	if s.RenewLease("a", time.Hour) == nil {
+		t.Fatal("revived expired lease")
+	}
+	release()
+	if s.lease != nil || s.RenewLease("a", time.Hour) == nil {
+		t.Fatal("renewed after release")
+	}
+}
+
+func TestTestValues(t *testing.T) {
+	values := TestValues()
+	if values["postmark"]["token"] != "POSTMARK_API_TEST" {
+		t.Fatal("postmark token")
+	}
+	stripe := values["stripe"]
+	for name, id := range map[string]string{"card_visa": "pm_card_visa", "card_declined": "pm_card_visa_chargeDeclined", "card_insufficient_funds": "pm_card_visa_chargeDeclinedInsufficientFunds", "card_3ds": "pm_card_authenticationRequired", "card_3ds_declined": "pm_card_threeDSecureRequiredChargeDeclined"} {
+		if cardByPM[id] == nil || stripe[name] != cardByPM[id].number {
+			t.Errorf("%s must match %s", name, id)
+		}
+	}
+	for id := range cardByPM {
+		if strings.HasPrefix(id, "pm_card_") && stripe[id] != id {
+			t.Error(id)
+		}
+	}
+}

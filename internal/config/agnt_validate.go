@@ -225,12 +225,15 @@ func inspectAgntDocument(data string) (warnings []string, err error) {
 				return nil, err
 			}
 		case "crawl":
-			if err := checkTypedIntNodes(top.Children, map[string]intRule{"canary-timeout": {1, MaxCanaryTimeout}}, "crawl"); err != nil {
+			if err := checkTypedIntNodes(top.Children, map[string]intRule{"canary-timeout": {1, MaxCanaryTimeout}, "seed-timeout": {1, 600}}, "crawl"); err != nil {
 				return nil, err
 			}
 			seen := map[string]bool{}
 			for _, field := range top.Children {
 				name := nodeName(field)
+				if err := checkModelNode(field, seen); err != nil {
+					return nil, err
+				}
 				if name == "env-files" || name == "canary-timeout" {
 					if seen[name] || len(field.Arguments) == 0 || field.Properties.Len() != 0 || len(field.Children) != 0 || name == "canary-timeout" && len(field.Arguments) != 1 {
 						return nil, fmt.Errorf("invalid crawl.%s", name)
